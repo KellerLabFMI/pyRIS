@@ -17,8 +17,8 @@ Regions are in frame pixels (column x, row y of the frame as stored), the same f
 The 14 pixels of the pco time stamp (start of the first line) are left out of the means. Frames
 marked 'blank' in the _frames.csv (a trigger without a frame) have no value (NaN) in the traces.
 
-A recording can be without movies: ePhys, auxiliary recorder or stimulation alone (recorded.py finds what there is). It is then played on
-a clock of its own, RATE_HZ, from the first to the last thing in it.
+A recording can be without movies: ePhys, auxiliary recorder, photometry, behaviour camera or stimulation alone (recorded.py finds what there is).
+It is then played on a clock of its own, RATE_HZ, from the first to the last thing in it. The images of the behaviour camera: behaviour/film.py.
 
 Beside the movies there is an _acq.json if that was chosen. _frames.csv and _rois.json are in records_folder, or beside the movie in
 older recordings: see files.py.

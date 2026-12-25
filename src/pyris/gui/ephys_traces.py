@@ -69,7 +69,7 @@ class EphysTraces(QtCore.QObject):
         self._waited = False
         self._asked = False  # a button was pressed though there is nothing to show
         self.below_btn = self._button("ephys", "below", "Signals of the other devices with this stack ID below the image traces: EEG, LFP, patch clamp, "
-                                                        "injected current, fibers, auxiliary recorder.")
+                                                        "injected current, fibers, photometry, auxiliary recorder, pupil and body parts.")
         self.over_btn = self._button("overlay", "over_images", "The first chosen signal over the image traces. Its axis is at the right.")
         self.back_btn = self._button("overlay", "over_ephys", "Draw this over the chosen signal, if that is one alone. Its axis is at the right.")
         self.channel, self.other = SignalChoice("Signals"), theme.ShortCombo(12)
