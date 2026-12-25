@@ -625,11 +625,14 @@ class QuestsPage(QtWidgets.QWidget):
             one, cells, tools = ONE[q.game], q.game == "cells", self.tools.is_open
             if play.stage == p.MARK:
                 sides = self.board.turn is not None
+                on_it = q.game == "spines" and q.upright[list(play.asked)].any()  # no network has found it
                 helps = ("Click: draws the outline from there. Drag: moves it. Wheel: shrinks and enlarges it. Then answer as always." if cells and tools else
                          "Its outline is drawn." if cells else
                          "Click where it is in the picture of one depth, or drag the four lines there. Then answer as always." if tools and self.board.in_3d else
                          "Click where it is, from above or in one depth, or drag the four lines there. Then answer as always." if tools and sides else
                          "Click where it is, in the depth before or after as well, or drag the four lines there. Then answer as always." if tools else
+                         "A spine straight up or down, or only a bright swelling of the dendrite? Turn it to see." if on_it and self.board.in_3d else
+                         "A spine straight up or down, or only a bright swelling of the dendrite? Look from the side, or press 3." if on_it and sides else
                          "It is between the four lines. Turn it to see whether it stands out. A swelling without a dendrite is not a spine." if self.board.in_3d else
                          "It is between the four lines. One that points straight up stands out from the side. A swelling without a dendrite is not a spine." if sides else
                          "It is between the four lines. A swelling of a thin process without a dendrite is not a spine.")

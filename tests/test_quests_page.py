@@ -353,6 +353,15 @@ def lines_at(page, view) -> tuple:
     return item.xData.mean(), item.yData.mean()
 
 
+def test_a_bright_spot_on_a_dendrite_is_asked_about_in_other_words(opened, sided, monkeypatch):
+    one = MAKE["spines"]
+    monkeypatch.setitem(MAKE, "spines", lambda *a: replace(q := one(*a), upright=np.arange(len(q.places)) == 0))
+    page = opened("spines")
+    assert "straight up or down" in page.help.text() and "press 3" in page.help.text()
+    page.say(YES)
+    assert "straight up or down" not in page.help.text()  # the next mark was found by a network
+
+
 def test_a_spine_from_above_along_its_dendrite_and_across(opened, sided):
     page = opened("spines")
     b, q = page.board, page.play.q

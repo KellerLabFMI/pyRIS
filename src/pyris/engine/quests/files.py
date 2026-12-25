@@ -54,6 +54,7 @@ class Question:
     marks: np.ndarray = _none(0, 0, kind=np.uint16)
     places: np.ndarray = _none(0, 3)  # of each mark, or of each body part: picture, line, pixel. NaN: nothing is proposed
     sure: np.ndarray = _none(0)  # how sure the network is of each, 0 to 1
+    upright: np.ndarray = _none(0, kind=bool)  # spines: of each mark, whether it is a bright spot on a dendrite (upright.py) and not what a network has found
     parts: tuple = ()  # pose: the body parts
     # spines: what is around the image, more depths and more to each side, for the views from the side (twophoton/sideviews.py). [averaged, deconvolved; depth,
     # line, pixel]; without the second one if it could not be made. Only to look at: no network learns from it
@@ -77,6 +78,8 @@ class Question:
         n = len(self.places)
         if len(self.sure) != n:
             self.sure = np.full(n, np.nan, np.float32)
+        if len(self.upright) != n:
+            self.upright = np.zeros(n, bool)
         if self.game == "pose" and len(self.parts) != n:
             raise ValueError("There is not one place for each body part.")
         if self.game != "pose" and self.marks.shape != (self.image.shape if self.game == "spines" else self.image.shape[1:]):
