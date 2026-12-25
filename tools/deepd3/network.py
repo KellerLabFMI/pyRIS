@@ -70,6 +70,21 @@ class Network(nn.Module):
         return torch.sigmoid(torch.cat(out, 1))
 
 
+class Joined(nn.Module):
+    """Two networks as one: the spines of the first, and the dendrites that either of them sees. pyRIS looks for spines only near a dendrite."""
+
+    def __init__(self, spines: Network, dendrites: Network):
+        super().__init__()
+        if spines.depths > dendrites.depths:
+            raise ValueError("The network for the dendrites has to look at as many depths as the one for the spines.")
+        self.spines, self.dendrites, self.depths = spines, dendrites, dendrites.depths
+
+    def forward(self, x):
+        beside = (self.depths - self.spines.depths) // 2
+        one, other = self.spines(x[:, beside:beside + self.spines.depths]), self.dendrites(x)
+        return torch.cat([torch.maximum(one[:, :1], other[:, :1]), one[:, 1:]], 1)
+
+
 def of_keras(path: Path, depths: int = 1) -> Network:
     """A network that was trained in DeepD3 (.h5). Of several depths it uses only the middle one until it has learned more."""
     import h5py
@@ -102,22 +117,34 @@ def of_keras(path: Path, depths: int = 1) -> Network:
     return net
 
 
-def load(path: Path) -> Network:
-    """From .pt or .h5."""
-    path = Path(path)
-    if path.suffix == ".h5":
-        return of_keras(path)
-    kept = torch.load(path, map_location="cpu", weights_only=True)
+PARTS = "spines", "dendrites"  # of a joined one
+
+
+def _kept(net: Network | Joined) -> dict:
+    if isinstance(net, Joined):
+        return {part: _kept(getattr(net, part)) for part in PARTS}
+    return {"filters": net.filters, "depths": net.depths, "weights": {name: v.cpu() for name, v in net.state_dict().items()}}
+
+
+def _made(kept: dict) -> Network | Joined:
+    if "weights" not in kept:
+        return Joined(*(_made(kept[part]) for part in PARTS))
     net = Network(kept["filters"], kept["depths"])
     net.load_state_dict(kept["weights"])
     return net
 
 
-def save(net: Network, path: Path, about: dict) -> float:
+def load(path: Path) -> Network | Joined:
+    """From .pt or .h5."""
+    path = Path(path)
+    return of_keras(path) if path.suffix == ".h5" else _made(torch.load(path, map_location="cpu", weights_only=True))
+
+
+def save(net: Network | Joined, path: Path, about: dict) -> float:
     """path.onnx and path.pt. Gives how far the probabilities of the .onnx are from those of torch."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    torch.save({"filters": net.filters, "depths": net.depths, "weights": {name: v.cpu() for name, v in net.state_dict().items()}}, path.with_suffix(".pt"))
+    torch.save(_kept(net), path.with_suffix(".pt"))
     return write_onnx(net, path.with_suffix(".onnx"), about)
 
 
@@ -133,7 +160,7 @@ class ForPyris(nn.Module):
         return both[:, 0:1].permute(0, 2, 3, 1), both[:, 1:2].permute(0, 2, 3, 1)
 
 
-def write_onnx(net: Network, path: Path, about: dict) -> float:
+def write_onnx(net: Network | Joined, path: Path, about: dict) -> float:
     """Gives how far its probabilities are from those of torch."""
     import onnx
     import onnxruntime

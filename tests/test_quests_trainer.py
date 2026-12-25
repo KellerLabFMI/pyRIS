@@ -365,12 +365,13 @@ def test_what_nobody_has_judged_stays_as_it_was():
     assert float(t.error(more, before, kind)) < float(t.error(before, before, kind)) < float(t.error(fewer, before, kind))  # what was judged counts, not what was there before
 
 
-def test_a_network_for_spines_is_trained_further(tmp_path):
+@pytest.mark.parametrize("joined", (False, True))
+def test_a_network_for_spines_is_trained_further(tmp_path, joined):
     pytest.importorskip("torch")
     pytest.importorskip("onnx")
     t = tool("quests", "train_spines")
     network = tool("deepd3", "network")
-    net = network.Network(4, 3)
+    net = network.Joined(network.Network(4, 1), network.Network(4, 3)) if joined else network.Network(4, 3)
     network.save(net, tmp_path / "old" / "network", {"um_per_px": UM, "um_per_z": 1.0})
     for k in range(4):
         judged(tmp_path, spines(f"S{k}__000", place=f"place {k}"), YES, NO, YES)

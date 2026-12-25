@@ -9,7 +9,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 pytest.importorskip("h5py")
-pytest.importorskip("onnxscript")
+pytest.importorskip("onnx")
 sys.path.insert(0, str(Path(__file__).parents[1] / "tools" / "deepd3"))
 import again
 import network
@@ -111,3 +111,22 @@ def test_a_network_learns_from_real_images_alone(places, tmp_path, monkeypatch):
         got = net.eval()(torch.from_numpy(x) * 2 - 1)[:, 1].numpy()
     high = np.array([p[f <= 0.35 / train.PX].max() for p, f in zip(got, far)])
     assert np.median(high[yes]) > np.median(high[~yes]) + 0.2, (high[yes], high[~yes])
+
+
+def test_two_networks_become_one(tmp_path, monkeypatch):
+    """The spines of the first, looking at one depth, and the dendrites that either of them sees (join.py)."""
+    import join
+    torch.manual_seed(2)
+    spines, dendrites = network.Network(2, 1), network.Network(2, 3)
+    network.save(spines, tmp_path / "spines", {}), network.save(dendrites, tmp_path / "dendrites", {})
+    monkeypatch.setattr(sys, "argv", ["join.py", *(str(tmp_path / name) for name in ("spines.pt", "dendrites.pt", "both.onnx"))])
+    join.main()
+    both, x = network.load(tmp_path / "both.pt").eval(), torch.rand(2, 3, 64, 64) * 2 - 1
+    with torch.no_grad():
+        got, one, other = both(x), spines.eval()(x[:, 1:2]), dendrites.eval()(x)
+    assert torch.allclose(got[:, 1], one[:, 1]) and torch.allclose(got[:, 0], torch.maximum(one[:, 0], other[:, 0])) and both.depths == 3
+    session = pytest.importorskip("onnxruntime").InferenceSession(str(tmp_path / "both.onnx"), providers=["CPUExecutionProvider"])
+    seen = session.run(["spines"], {"image": x.permute(0, 2, 3, 1).numpy()})[0]
+    assert np.abs(seen[..., 0] - got[:, 1].numpy()).max() < 1e-4
+    with pytest.raises(ValueError, match="as many depths"):
+        network.Joined(dendrites, spines)
