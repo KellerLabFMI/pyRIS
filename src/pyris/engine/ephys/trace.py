@@ -1,6 +1,6 @@
 """Signals of finished recordings, to be shown in line with the images of the same stack ID, or alone. Read only, no Qt.
 
-    sources, problems = find("S1-T350012", folders)      # EEG, LFP, patch clamp, fibers, auxiliary recorder: whatever is there
+    sources, problems = find("S1-T350012", folders)      # EEG, LFP, patch clamp, fibers, auxiliary recorder, behaviour camera: whatever is there
     sources[0].line_up(seconds)                # how long the images lasted, by the clock of the imaging computer
     reader = Reader(sources[0])
     reader.want(channel, first_s, last_s)      # returns at once
@@ -9,6 +9,8 @@
   Board      raw data of electrodes and patch clamp (.oebin and .dat, see oefile.py)
   Recorder   the auxiliary recorder (.lvd and .ach, see auxrec/lvdfile.py), also of the LabVIEW program AuxRec
   Fibers     the traces of a fiber recording (_aux.h5, see fiber/fiberfile.py)
+  Lights     fibre photometry with a detector (_photometry.csv, see photometry/engine.py)
+  Camera     body parts, pupil and images of the behaviour camera (see behaviour/film.py)
 
 Times are s from the start trigger of the images, as in their traces. That trigger is recorded by the board, so the beginning is exact to a sample (or to
 about 5 ms, where the program watches it). The clocks of two boards differ by some ten millionths: 0.1 s after an hour. The end of the
@@ -31,12 +33,13 @@ import numpy as np
 
 from ..auxrec.lvdfile import HEAD, read_ach, read_head
 from ..files import record_folder
-from ..stim.rows import Row
+from ..stim.rows import Row, source_nm
 
 BIN = 256  # samples
 AT_ONCE = 4_000_000  # bytes that are read before the reader looks whether something else is wanted
 CLOCKS = 3e-4  # two clocks differ by less than this share
 END_S = 0.03  # the trigger goes low so much earlier or later than the last image ends
+lowest, highest = np.fmin.reduce, np.fmax.reduce  # of the values that are there: NaN only where there is none
 
 
 class Nothing(ValueError):
@@ -52,6 +55,12 @@ class Source:
     stop: int | None
     own: int | None = None  # and the one of its own start, if that was another one
     rough = False  # it has started the recording, and does not know when the images began
+    label = ""  # what the device is called, if that is not clear from its kind
+    at_first: list[int] | None = None  # the channels that are drawn before somebody chooses. None: all
+    nm: dict[int, float] = {}  # channel: wavelength of the light that it was measured with
+    part: dict[int, int] = {}  # channel: number of the body part that it belongs to
+    film = None  # images, see behaviour/film.py
+    problems: list[str] = []  # that it had during the recording, if its files say so
 
     def _ready(self) -> None:
         self.known = self.start is not None  # when the start trigger came
@@ -89,7 +98,7 @@ class Source:
         """First and last time."""
         return self.time(0), self.time(self.samples)
 
-    def time(self, sample):
+    def time(self, sample, channel: int = 0):
         return (sample - self.start) / self.rate * self.stretch
 
     def from_start(self, seconds):
@@ -98,6 +107,10 @@ class Source:
 
     def sample(self, t: float) -> int:
         return int(np.clip(round(t / self.stretch * self.rate) + self.start, 0, self.samples))
+
+    def between(self, first_s: float, last_s: float) -> tuple[int, int]:
+        """The samples to draw, for a plot from first_s to last_s."""
+        return self.sample(first_s), self.sample(last_s)
 
     def data(self):
         """All samples [samples x channels], read when they are used."""
@@ -203,6 +216,7 @@ class Recorder(Source):
             about = read_ach(self.path.with_suffix(".ach"))
         except OSError:
             about = {}
+        self.about = about
         names = [about.get(f"auxrec.channel{k}") or f"Channel {k}" for k in range(self.count)]
         self.channels = [(n, "V") for n in names]
         self.start = self.stop = None
@@ -260,12 +274,125 @@ class Fibers(Source):
         return self._values
 
 
+class Timed(Source):
+    """A table in which every line, or every value, has a time of its own. All of it is in memory."""
+
+    dtype = np.dtype("<f8")
+    GAP_S = 1.0  # a longer time without a line, and much longer than usual, is a gap in the trace, not a straight line
+
+    def _fill(self, at: np.ndarray, values: np.ndarray, high_s: float | None = None) -> None:
+        """at: s since the start trigger by the clock of the device [lines x channels, or x 1], rising. NaN in values: there was none. high_s: how long the
+        trigger was high."""
+        self._at, self._values, self._high = *self._with_gaps(at, values), high_s
+        self.samples, self.count = self._values.shape
+        took = float(self._at[-1, 0] - self._at[0, 0]) if self.samples > 1 else 0.0
+        self.rate, self.per_bit = (self.samples - 1) / took if took > 0 else 1.0, np.ones(self.count)
+        self.start, self.stop = 0, None
+        self._ready()
+
+    def _with_gaps(self, at, values) -> tuple[np.ndarray, np.ndarray]:
+        """As many empty lines in each gap as there would have been, so that it is seen at every zoom."""
+        steps = np.diff(at, axis=0, append=at[-1:])
+        usual = np.median(steps[:-1, 0]) if len(at) > 2 else np.inf
+        more = np.where(steps[:, 0] > max(self.GAP_S, 5 * usual), np.clip(steps[:, 0] / max(usual, 1e-6) - 1, 1, 10_000), 0).astype(int)
+        if not more.any():
+            return at, values
+        line = np.repeat(np.arange(len(at)), more + 1)
+        after = np.arange(len(line)) - np.flatnonzero(np.diff(line, prepend=-1))[line]
+        return at[line] + (after / (more[line] + 1))[:, None] * steps[line], np.where(after[:, None], np.nan, values[line])
+
+    @property
+    def high_s(self) -> float | None:
+        return self._high
+
+    def time(self, sample, channel: int = 0):
+        at = self._at[:, channel if self._at.shape[1] > 1 else 0]
+        return np.interp(sample, np.arange(len(at)), at) * self.stretch
+
+    def from_start(self, seconds):
+        return seconds * self.stretch
+
+    def sample(self, t: float) -> int:
+        return int(np.searchsorted(self._at[:, 0], t / self.stretch))
+
+    def between(self, first_s, last_s):
+        """One more on both sides: there are few of them, and the line should reach the edge of the plot."""
+        return max(0, self.sample(first_s) - 1), min(self.samples, self.sample(last_s) + 1)
+
+    def data(self):
+        return self._values
+
+
+class Lights(Timed):
+    """Fibre photometry with a detector: the ΔF/F of each light, corrected with the control light as in the live window, and the volts of all of them,
+    one value in each round. The table was made from the file of the auxiliary recorder with the same name, and has its clock."""
+
+    kind, ENDING = "Photometry", "_photometry.csv"
+
+    def __init__(self, table):
+        """OSError or ValueError if it cannot be read."""
+        self.path = Path(table)
+        try:
+            with open(self.path, encoding="utf-8", newline="") as f:
+                rows = [(r["light"], float(r["time_s"]), float(r["volts"])) for r in csv.DictReader(f)]
+        except (KeyError, TypeError) as error:
+            raise ValueError(f"{self.path.name} is not a table of pulses: {error}") from None
+        if not rows:
+            raise Nothing(f"{self.path.name} is empty")
+        lvd = self.path.with_name(self.path.name[:-len(self.ENDING)] + ".lvd")
+        self._recorder = Recorder(lvd) if lvd.exists() else None
+        about = self._recorder.about if self._recorder else {}
+        lights = list(dict.fromkeys(r[0] for r in rows))
+        light = np.array([lights.index(r[0]) for r in rows])
+        turn = np.cumsum(np.diff(light, prepend=len(lights)) <= 0) - 1  # a new round begins with a light that does not come after the one before
+        at, volts = (np.full((turn[-1] + 1, len(lights)), np.nan) for _ in range(2))
+        at[turn, light], volts[turn, light] = np.array([r[1:] for r in rows]).T
+        told, k = {}, 0  # where the .ach file has each light
+        while (name := about.get(f"pyris.photometry.light{k}")) is not None:
+            told[name], k = f"pyris.photometry.light{k}", k + 1
+        control = next((k for k, name in enumerate(lights) if about.get(f"{told.get(name)}.control") == "1"), None)
+        others = [k for k in range(len(lights)) if k != control]
+        values = np.column_stack([*(self._corrected(at, volts, k, control) for k in others), volts])
+        for k in range(len(lights)):  # where a light is missing in a round, its time is in between
+            there = np.flatnonzero(np.isfinite(at[:, k]))
+            at[:, k] = np.interp(np.arange(len(at)), there, at[there, k])
+        self.channels = [*((f"{lights[k]} ΔF/F", "") for k in others), *((name, "V") for name in lights)]
+        order = [*others, *range(len(lights))]
+        nm = [float(about.get(f"{told.get(name)}.wavelength_nm") or 0) or source_nm({}, "", name) for name in lights]
+        self.nm = {c: nm[k] for c, k in enumerate(order) if nm[k]}
+        r = self._recorder
+        self._fill(at[:, order] - (r.start / r.rate if r else 0.0), values, r and r.high_s)
+
+    @staticmethod
+    def _corrected(at, volts, k, control) -> np.ndarray:
+        from ..photometry.demultiplex import corrected
+        from ..playback import divide_by_median
+        out, there = np.full(len(volts), np.nan), np.isfinite(volts[:, k])
+        t, v = at[there, k], volts[there, k]
+        if control is None:
+            out[there] = divide_by_median(v)
+        else:
+            c = np.isfinite(volts[:, control])
+            out[there] = corrected(t, v, at[c, control], volts[c, control])
+        return out
+
+    def line_up(self, seconds, of="") -> None:
+        r = self._recorder
+        if r is None:
+            self.stretch, self.exact, self.known = 1.0, False, False
+            self.words = "Not lined up: the .lvd file with the same name is not there. Its first sample is at 0 s"
+            return
+        r.line_up(seconds, of)
+        self.stretch, self.words, self.exact, self.known = r.stretch, r.words, r.exact, r.known
+
+
 def folders_of(text: str) -> list[Path]:
     """The setting ephys_folders: one or several, with ; between them."""
     return [Path(f.strip()) for f in str(text or "").split(";") if f.strip()]
 
 
-KINDS = ((Board, "_*.oebin", "the ePhys data"), (Fibers, "_aux.h5", "the traces of the fibers"), (Recorder, ".lvd", "the auxiliary recording"))
+KINDS = ((Board, "_*.oebin", "the ePhys data"), (Fibers, "_aux.h5", "the traces of the fibers"), (Lights, "_photometry.csv", "the fibre photometry"),
+         (Recorder, ".lvd", "the auxiliary recording"))
 
 
 def places_of(base: str, folders) -> list[Path]:
@@ -275,11 +402,14 @@ def places_of(base: str, folders) -> list[Path]:
 
 def find(base: str, folders) -> tuple[list[Source], list[str]]:
     """The signals of the recording `base` in these folders or in the subfolder of its stack ID, and what is wrong with others."""
+    from ..behaviour import film  # it needs Timed
+    kinds = [(make, lambda folder, ending=ending: sorted(folder.glob(glob.escape(base) + ending)), words) for make, ending, words in KINDS]
+    kinds.append((film.Camera, lambda folder: film.cameras_of(folder, base), "the behaviour camera"))
     out, problems, seen = [], [], set()
-    for make, ending, words in KINDS:
+    for make, files, words in kinds:
         for folder in places_of(base, folders):
             try:
-                paths = sorted(folder.glob(glob.escape(base) + ending))
+                paths = files(folder)
             except OSError:
                 continue
             for path in paths:
@@ -376,15 +506,15 @@ class Reader:
         a, b = self.done, min(self.bins, self.done + n)
         block = np.asarray(data[a * BIN:b * BIN])
         whole = len(block) // BIN
-        parts = block[:whole * BIN].reshape(whole, BIN, -1)
-        self._low[a:a + whole], self._high[a:a + whole] = parts.min(axis=1), parts.max(axis=1)
+        parts = block[:whole * BIN].reshape(whole, BIN, self.source.count)
+        self._low[a:a + whole], self._high[a:a + whole] = lowest(parts, axis=1), highest(parts, axis=1)
         if whole < b - a:
-            self._low[b - 1], self._high[b - 1] = block[whole * BIN:].min(axis=0), block[whole * BIN:].max(axis=0)
+            self._low[b - 1], self._high[b - 1] = lowest(block[whole * BIN:], axis=0), highest(block[whole * BIN:], axis=0)
         self.done = b
 
     def _read(self, data, channels, first_s, last_s, most) -> dict:
         s = self.source
-        a, b = s.sample(first_s), s.sample(last_s)
+        a, b = s.between(first_s, last_s)
         out = {}
         if b <= a:
             return {c: (np.zeros(0), np.zeros(0)) for c in channels}
@@ -394,22 +524,22 @@ class Reader:
             for c in channels:
                 y = block[:, c]
                 if step == 1:
-                    out[c] = s.time(a + np.arange(len(y))), y * s.per_bit[c]
+                    out[c] = s.time(a + np.arange(len(y)), c), y * s.per_bit[c]
                 else:
                     n = len(y) // step
                     parts = y[:n * step].reshape(n, step)
-                    out[c] = self._both(a + step * np.arange(n), step, parts.min(axis=1), parts.max(axis=1), c)
+                    out[c] = self._both(a + step * np.arange(n), step, lowest(parts, axis=1), highest(parts, axis=1), c)
             return out
         a, b = a // BIN, min(self.done, -(-b // BIN))
         step = max(1, 2 * (b - a) // most)
         for c in channels:
             n = max(0, b - a) // step
             low, high = (v[a:a + n * step, c].reshape(n, step) for v in (self._low, self._high))
-            out[c] = self._both(BIN * (a + step * np.arange(n)), BIN * step, low.min(axis=1) if n else low[:, 0:0].ravel(),
-                                high.max(axis=1) if n else high[:, 0:0].ravel(), c)
+            out[c] = self._both(BIN * (a + step * np.arange(n)), BIN * step, lowest(low, axis=1) if n else low[:, 0:0].ravel(),
+                                highest(high, axis=1) if n else high[:, 0:0].ravel(), c)
         return out
 
     def _both(self, at, width, low, high, channel):
         """The lowest and the highest value of each stretch, one after the other."""
         s = self.source
-        return np.repeat(s.time(at + width / 2), 2), np.stack([low, high], axis=1).ravel() * s.per_bit[channel]
+        return np.repeat(s.time(at + width / 2, channel), 2), np.stack([low, high], axis=1).ravel() * s.per_bit[channel]
