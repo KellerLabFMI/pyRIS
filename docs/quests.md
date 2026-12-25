@@ -16,7 +16,7 @@ each kind for the whole lab.
 
 ## Play
 
-pyRIS marks what it believes to be a spine, a cell or a body part, and asks about one mark after the other. A round has 10 images.
+pyRIS marks what it believes to be a spine, a cell or a body part, and asks about one mark after the other. A round has 10 images, and ends with confetti.
 
 | Key | Answer |
 |---|---|
