@@ -62,7 +62,7 @@ def test_the_next_run_has_the_new_length_and_the_mouse_is_at_the_start():
     m = Mouse(t)
     while not t.runs:
         m.go(units=0.1)
-    assert t.length == 8.0 and t.training.length == 12.0 and t.volts()["reward"] == 5.0 and t.volts()["along"] == 5.0
+    assert t.length == 8.0 and t.training.length == 12.0 and t.reward and t.volts()["along"] == 5.0
     while t.pausing:
         m.go(units=0.1)
     assert t.length == 12.0 and t.y == 0.0 and t.picture(0.4)["course"][3] == 12.0

@@ -75,8 +75,8 @@ VR: dict = {
         "perturbation": {"on": False, "degrees": 30.0, "from": 0.2, "to": 0.8,  # where: parts of the length
                          "probability": 1.0},  # in how many of the runs. The old settings say 0.8, but it came in every run
         # Analog outputs for the auxiliary recorder, all 0 to 5 V, or empty. heading: 2.5 V is straight ahead, 5 V 180 degrees to the left. along: 5 V at the target.
-        # across: 2.5 V in the middle, 1.25 V per unit to the right. reward: 5 V for one picture. perturbation: 2.5 V, for one picture 0 V when turned to the left, 5 V to the right
-        "outputs": {"heading": "", "along": "", "across": "", "reward": "", "perturbation": ""},
+        # across: 2.5 V in the middle, 1.25 V per unit to the right. perturbation: 2.5 V, for one picture 0 V when turned to the left, 5 V to the right
+        "outputs": {"heading": "", "along": "", "across": "", "perturbation": ""},
     },
     # Local feedback mismatch: lfmVR.py. Walls 6 units apart and 4 high with a random pattern. A voltage makes a patch of a wall stand still for the mouse
     "lfm": {

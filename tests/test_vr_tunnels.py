@@ -118,7 +118,7 @@ def test_no_perturbation_when_it_is_off_or_improbable():
 def test_voltages_are_those_of_the_present_program():
     t = tunnel()
     t.x, t.y, t.heading = 1.0, 5.0, 90.0
-    assert t.volts() == {"heading": 3.75, "along": 1.25, "across": 3.75, "reward": 0.0, "perturbation": 2.5}
+    assert t.volts() == {"heading": 3.75, "along": 1.25, "across": 3.75, "perturbation": 2.5}
     t.x, t.heading = -2.0, -180.0
     assert t.volts()["across"] == 0 and t.volts()["heading"] == 0
 
@@ -229,7 +229,7 @@ def wired(**hardware):
     cfg = copy.deepcopy(VR)
     cfg["hardware"].update(hardware)
     cfg["position"]["input"], cfg["marker"]["lines"] = "Dev1/ai0", ["Dev1/ao0"]
-    cfg["tunnel_2d"].update(turn_input="Dev1/ai1", reward_line="Dev1/port0/line0", outputs={"heading": "/dev1/ao0", "along": "Dev1/ao1", "across": "", "reward": "Dev1/ao2", "perturbation": ""})
+    cfg["tunnel_2d"].update(turn_input="Dev1/ai1", reward_line="Dev1/port0/line0", outputs={"heading": "/dev1/ao0", "along": "Dev1/ao1", "across": "", "perturbation": "Dev1/ao2"})
     cfg["lfm"].update(trigger_input="Dev1/ai2", ready_line="Dev1/port0/line0")
     return cfg
 
@@ -272,13 +272,15 @@ def display(stimulus):
 def test_outputs_of_the_2d_tunnel():
     d, volts, board = display("tunnel_2d")
     d._mark(*d._what(0.0)[1])
-    assert board.volts == [2.5, 0.0, 0.0] and board.on == [False]
+    assert board.volts == [2.5, 0.0, 2.5] and board.on == [False]
     d.tunnel.y = 17.99
     volts["position"] = -1.0
     d._mark(*d._what(0.1)[1])
-    assert board.on == [True] and board.volts[1:] == [5.0, 5.0]
+    assert board.on == [True] and board.volts[1:] == [5.0, 2.5]
     d._mark(*d._what(0.2)[1])
-    assert board.on == [False] and board.volts[2] == 0.0
+    assert board.on == [False]
+    d.tunnel.perturbed = 30.0
+    assert d.tunnel.volts()["perturbation"] == 0.0
     d._command("reward")
     d._mark(*d._what(0.3)[1])
     assert board.on == [True]

@@ -141,7 +141,7 @@ def tunnel_text(shows: list[dict], since: float, until: float, head: dict) -> st
         section(begin, now["length"], now["initial"], target, now["rewards"], now["interval_s"])
         if not n and head:
             lines.extend(f"{k} = {v}" for k, v in {**head, "read(0)": _when(begin), "m_scale": show["units_per_volt"], "r_scale": show["right_deg_per_volt"],
-                                                  "X_range": 2}.items())
+                                                  "X_range": 4}.items())
             head = {}
         length = now["length"]
         for e in show["events"]:

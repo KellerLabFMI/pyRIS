@@ -154,7 +154,8 @@ Each run begins at the start of the tunnel.
   of the next run and the mean time between the rewards. **Enter the length for each mouse:** the last one stays there. It counts from the next run on.
 - **`.vrd` file:** each recording of the auxiliary recorder on the same computer gets one, with the length, the time of each run and the mean time between the rewards, as before.
   The same file has to be entered in both programs: *File with what is shown* here, *File with what the virtual reality shows* there.
-- **Outputs for the recorder:** x, y, heading and reward, each on an analog output of its own. The perturbation can have a fifth.
+- **Outputs for the recorder:** x, y, heading and perturbation, each on an analog output of its own. The reward is a digital output, which the recorder can have
+  on one of its inputs.
 - **Turn the view once in a run:** a perturbation. The view jumps to the left or right between two places in the tunnel, in as many of the runs as entered.
 - **Give a reward** and **Back to the start** work while the tunnel is shown.
 - The log says when the mouse has reached the target and how long it took.

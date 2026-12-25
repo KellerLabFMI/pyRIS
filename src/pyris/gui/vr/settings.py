@@ -7,11 +7,10 @@ from ..settings_page import LIVE, RESTART, _Field as F
 
 
 TUNNEL_LINES = [(("tunnel_2d", "turn_input"), "2D tunnel: input of the turning", "From the VR controller, for example Dev1/ai1"),
-                (("tunnel_2d", "reward_line"), "2D tunnel: reward", "Digital output, on for one picture at the target. For example Dev1/port0/line0"),
+                (("tunnel_2d", "reward_line"), "2D tunnel: reward", "Digital output, on for one picture at the target. The recorder can have it too. For example Dev1/port0/line0"),
                 (("tunnel_2d", "outputs", "along"), "2D tunnel: output of y, the way", "0 V at the start, 5 V at the target"),
                 (("tunnel_2d", "outputs", "across"), "2D tunnel: output of x, the place across", "2.5 V in the middle, more to the right"),
                 (("tunnel_2d", "outputs", "heading"), "2D tunnel: output of the heading", "2.5 V straight ahead, more to the left"),
-                (("tunnel_2d", "outputs", "reward"), "2D tunnel: output of the reward", "Analog, 5 V for one picture. Beside the digital one, for the recorder"),
                 (("tunnel_2d", "outputs", "perturbation"), "2D tunnel: output of the perturbation", "2.5 V; for one picture 0 V: turned to the left, 5 V: to the right"),
                 (("lfm", "trigger_input"), "LFM tunnel: input that asks for a patch", "From the VR controller, for example Dev1/ai2"),
                 (("lfm", "ready_line"), "LFM tunnel: ready for the next patch", "Digital output, on while the next patch can come")]

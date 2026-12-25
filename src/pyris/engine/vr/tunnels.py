@@ -150,7 +150,7 @@ class Tunnel2D:
         """name of the output: voltage."""
         along = 1.0 if self.pausing else self.y / self.length
         return {"heading": 2.5 + self.heading / 180 * 2.5, "along": 5 * min(along, 1.0), "across": 2.5 + self.x / self.HALF_WIDTH * 5,
-                "reward": 5.0 if self.reward else 0.0, "perturbation": 2.5 - 2.5 * float(np.sign(self.perturbed))}
+                "perturbation": 2.5 - 2.5 * float(np.sign(self.perturbed))}
 
     def picture(self, background: float) -> dict:
         if self.pausing:

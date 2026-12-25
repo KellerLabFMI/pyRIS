@@ -1840,7 +1840,7 @@ sparse noise.
   recorder on the same computer (`vr_stimulus_file`) takes from it what falls into a recording and writes `S1-T<stack ID>.vrd` beside the `.lvd` file when that is
   closed. Sections and names are the old ones: `Current_Length`, `Initial_Length`, `Target_IRI`, `n_Rewards`, `Curr_IRI`, `read(n)`, `traversal_time_in_s(n)`; callioPY's `parse_vrd`
   reads it. A section begins with the recording and with each new length. A run stands in the section of the length that it had; `read(n)` has the date too.
-- **Outputs of the 2D tunnel**, 0 to 5 V: x, y, heading, reward, and the perturbation if wanted. Each has a line of its own (four analog outputs without the perturbation).
+- **Outputs of the 2D tunnel**, as in the old program: x, y, heading and perturbation are analog, 0 to 5 V, each on a line of its own; the reward is a digital line.
 - **Patches on the walls** (`wall_patches`, in place of `movpatch_VR.py`): walls 3.5 from the animal, places and voltages as there: 1 V both walls, 2 and 3 V above and below on the
   right, 4 and 5 V on the left. The old program showed its ring smaller by 23/25 than all others (its camera was farther away); here it is the ring of the setup.
 - **Sparse noise** (`noise.py`, in place of `noise_VR.py`): the same rule for the places, the same marker (for one picture 2 V + colour of the first dot + half the colour of
