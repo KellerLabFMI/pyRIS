@@ -72,7 +72,7 @@ class CalibrationPart(QtWidgets.QWidget):
         c = e.map.calibration
         if self._asked and (f.busy or f.error):
             self.status.set("busy" if f.busy else "error", f.busy or f.error)
-        elif not c:
+        elif "px_per_um" not in c:
             self.status.set("warning", "Not yet measured how the image moves with the stage. Find reference needs it")
         elif f.px_per_um is None:
             self.status.set("warning", f"Calibrated {c['measured']}, but at another rotation of the stage")
