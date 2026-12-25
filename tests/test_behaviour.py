@@ -6,6 +6,8 @@ import json
 import os
 import queue
 import signal
+import subprocess
+import sys
 import threading
 import time
 
@@ -577,6 +579,50 @@ def test_what_was_saved_is_kept_when_the_camera_process_dies(make, tmp_path):
     assert len(read_eye(tmp_path / "data" / "S1-T1.eye")[1]) > 10
     e.connect()
     until(lambda: e.ready)
+
+
+PROGRAM = """
+import json, sys, time
+from pyris.engine.behaviour.engine import BehaviourEngine
+e = BehaviourEngine(json.loads(sys.argv[1]))
+e.wait_ready()
+e.listen()
+e.record_by_hand(sys.argv[2] == "by hand")
+while (e.current() or {"images": 0})["images"] < 10:
+    time.sleep(0.01)
+print("recording", flush=True)
+time.sleep(600)
+"""
+
+
+@pytest.mark.parametrize("started, format", [("signal", "avi"), ("by hand", "eye")])
+def test_a_recording_goes_on_to_its_end_when_the_program_with_the_window_crashes(tmp_path, started, format):
+    cfg = settings(on=False)
+    cfg.update(save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0, _path=str(tmp_path / "rig.yaml"))
+    cfg["simulation"].update(first_s=0.5 if started == "signal" else 600, high_s=6.0, period_s=10.0)
+    cfg["save"]["format"] = format
+    program = subprocess.Popen([sys.executable, "-c", PROGRAM, json.dumps(cfg), started], stdout=subprocess.PIPE, text=True)
+    assert program.stdout.readline() == "recording\n"
+    program.kill()
+    program.wait()
+
+    def saved_s():
+        if format == "eye":
+            return read_eye(next((tmp_path / "data").glob("behaviour_*.eye")))[0][-1, 0] / 1000
+        try:
+            return float(lines(next((tmp_path / "data").glob("behaviour_*_eye_times.csv")))[-1]["ms"]) / 1000
+        except (TypeError, ValueError):  # its last line is being written
+            return 0.0
+    if started == "signal":
+        until(lambda: saved_s() > 5)
+    time.sleep(6)  # the next signal would come 4 s after the first one fell. A recording by hand has no end of its own: it ends at once
+    end = saved_s()
+    time.sleep(0.5)
+    assert saved_s() == end and (end < 7 or started == "by hand")
+    assert sorted(p.suffix for p in (tmp_path / "data").iterdir()) == ([".avi", ".csv"] if format == "avi" else [".eye"])
+    if format == "avi":
+        times, images = video.read_images(next((tmp_path / "data").glob("*.avi")))
+        assert len(times) == len(images) > 100
 
 
 def test_by_hand_without_a_signal_and_stopped_in_the_middle(make, tmp_path):
