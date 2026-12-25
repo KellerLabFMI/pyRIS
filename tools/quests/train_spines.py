@@ -195,7 +195,7 @@ def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int =
     if differs > 1e-2:
         raise ValueError(f"The new .onnx file differs from the network by {differs:.1e}.")
     was, now = measured(old, test), measured(new / "network.onnx", test)
-    return {"network": "network.onnx", "old": was, "new": now, "better": now["f1"] > was["f1"], "images": len(some), "images_apart": len(test),
+    return {"network": "network.onnx", "old": was, "new": now, "better": networks.clearly_better(was, now), "images": len(some), "images_apart": len(test),
             "spines": yes, "none": no, "apart": sorted(apart), "error": round(off, 4)}
 
 

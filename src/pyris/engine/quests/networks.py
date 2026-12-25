@@ -3,8 +3,8 @@
     <folder>/<game>/networks/<when>.onnx    and <when>.json with how good it is
     <folder>/<game>/training.json           what the computer that trains does (`state`)
 
-There is one network for each game, for all setups. The computer that trains (tools/quests/trainer.py) puts a network there only if it does better than
-the one before, in recordings that were kept out of the training. Its .json comes last: from then on it counts. A file with the same name and
+There is one network for each game, for all setups. The computer that trains (tools/quests/trainer.py) puts a network there only if it does clearly better
+than the one before, in recordings that were kept out of the training. Its .json comes last: from then on it counts. A file with the same name and
 another ending belongs to it: the weights from which the next training goes on.
 
 That computer reads this file too, so only the standard library is needed here.
@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import time
 from pathlib import Path
 
@@ -141,6 +142,14 @@ def in_words(told: dict, answered: int) -> str:
     missing = next_at(learned_from(told)) - answered
     words = f"The next network learns after {missing} more image{'s' * (missing != 1)}" if missing > 0 else "There are enough images for the next network"
     return f"The last training failed: {told.get('words', '')}\n{words}" if told.get("state") == "failed" else words
+
+
+def clearly_better(old: dict, new: dict) -> bool:
+    """What two networks found in the same images, which neither has learned from: right, missed and wrong, and f1. For points also close: at most as many as
+    are right, fewer the farther away they are. In a comparison, a network that is no better wins half of the time, and then all setups would get another one for
+    nothing. So it has to make fewer errors by more than such numbers vary by themselves: by the root of all of them."""
+    before, after = (n["right"] + n["missed"] + n["wrong"] - n.get("close", n["right"]) for n in (old, new))
+    return new["f1"] > old["f1"] and before - after > math.sqrt(before + after)
 
 
 def kept_apart(places) -> set:

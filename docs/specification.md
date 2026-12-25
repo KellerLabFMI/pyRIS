@@ -1361,10 +1361,10 @@ to use it: `quests.md`.
 - **Record says it first** (`BaseWindow._recording_begins`), before the recording is prepared: the window wakes the thread that ends the process (`helpers.when_one_begins`).
   Another pyRIS on this computer sees it within a tenth of a second. A recording at several locations counts as one, also while the stage moves.
 - **Measured, not only said:** `tools/quests/beside_recordings.py` records with simulated devices with and without somebody who plays, here or in a second pyRIS, and
-  compares missing frames, frames that waited, and how late the control signals came. On 2026-12-25, on Linux with 4 cores: 74 recordings of 8 s, widefield,
-  two-photon and fiber, 30,640 frames, none missing. The signals came 0.1 to 0.8 ms after their time (median), 99.9 % of them within 3 to 16 ms, with somebody who plays as without.
+  compares missing frames, frames that waited, and how late the control signals came. On 2026-12-25, on Linux with 4 cores: 104 recordings of 8 s, widefield,
+  two-photon and fiber, 42,000 frames, none missing. The signals came 0.1 to 0.8 ms after their time (median), 99.9 % of them within 3 to 16 ms, with somebody who plays as without.
   The process was gone 0.01 to 0.02 s after Record in the same window, and at most 0.09 s after it if somebody played in another pyRIS. One two-photon recording beside a second
-  pyRIS stood still for 0.24 s, long after the game had paused; 10 more did not show that again, and the cause is not known. Not measured yet on Windows or with real devices.
+  pyRIS stood still for 0.24 s, long after the game had paused; 19 more did not show that again, and the cause is not known. Not measured yet on Windows or with real devices.
 - **Files, no server program** (`files.py`): one file for a question, one for the answers of each person to it. Each file has one writer and is written as a whole, so nobody has
   to lock anything, and the names alone say which setup, which recording and who. The programs that train read the same files, so only numpy is needed for them.
 - **No answer is lost** if the shared folder is away: it is tried again, and what is left at the end of the program is written on this computer (`sources.KEPT`). The desk hands
@@ -1376,18 +1376,20 @@ to use it: `quests.md`.
 - **One network for each game**, for all setups. The cameras see the mouse from different sides; a network that has learned all views also works for a camera that was moved.
 - **The same proposals as elsewhere** (`making.py`): spines come from the code of the 3D view, cells from that of the data viewer (`celljob.plan_for`), body parts from the trackers of
   the behaviour camera. So what people correct is what they would get there. Without a network, spines are looked for by eye, and active cells are proposed.
-- **Not every faint spot** (`making.MANY`, `WEAK`): of an image with cells, at most 6 are asked about that two searches or more have found, and 2 that only one has found. With
-  all of them, about two of three answers would be "no" (by eye, in images of the lab). The others are drawn with a dashed outline at the end: a click takes them. Nothing is learned
-  from a mark that nobody was asked about.
+- **Not every faint spot** (`making.MANY`, `WEAK`): of an image with cells, at most 6 are asked about that are clear (the network sees them in the mean, or two searches found them),
+  and 2 others. With all of them, about two of three answers would be "no" (by eye, in images of the lab). The others are drawn with a dashed outline at the end: a click takes them.
+  Nothing is learned from a mark that nobody was asked about. What only the search over time finds, and the network nowhere, gets no mark: by eye, none of 30 such places was a cell.
 - **Brightness** (`look.py`): each picture has its own black and white, on a common scale with one strip for the contrast. What is asked about is drawn at a set brightness; a dendrite
   beside a dim spine is then not one white block. If it is itself the brightest, only its brightest pixel is white. Only what is drawn changes.
 - **Trained with, or compared with, never both** (`networks.kept_apart`): one of five places in the brain (recordings, for the cameras) is chosen by the hash of its name. It is the same one in
-  every training, so the comparison of the old and the new network is fair, also after ten trainings. A new network that is not better is thrown away.
+  every training, so the comparison of the old and the new network is fair, also after ten trainings. A new network that is not better is thrown away, also one that is better by no more
+  than chance gives (`networks.clearly_better`): its errors have to be fewer by the root of those of both. Of two networks that are equally good the new one then wins at most
+  one time in six, instead of every second time. The first training with a person's answers (84 images, 15 minutes on a GTX 1080) found 5 of 14 spines instead of 7: too few images to learn from.
 - **The newest network, everywhere** (`newest.py`, `networks.fetch`): its `.json` comes last and makes it count. Each computer keeps a copy, renewed by a thread while nothing is recorded: a
   server that hangs holds up nothing. Deleting the `.json` takes a network back on all computers.
 - **The training** (`trainer.py`) runs each time in a process of its own, which is ended when its computer records. How far it is stands in `training.json`, which the page reads. DeepD3 is
   trained in PyTorch (`tools/deepd3/network.py`), because its TensorFlow version does not run with the other two in one environment. Doubtful places are left out, not learned as "none".
-- Not done with people's answers yet, nor on a graphics card.
+- Cells and body parts were trained with made-up answers only.
 
 ## Fibre photometry with a point detector (engine/photometry/, gui/photometry/, drivers/modulation/)
 

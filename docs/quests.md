@@ -85,8 +85,8 @@ python tools/quests/trainer.py <shared folder>
 
 It looks into the folder every minute. It trains a network as soon as 20 images of its game are answered, and again after every 20 more, later after a quarter more.
 
-- **A new network is used only if it is better.** One of five places in the brain (for the cameras: one of five recordings) is never trained with. The old and the new
-  network are compared there. So answers in at least two recordings are needed.
+- **A new network is used only if it is clearly better.** One of five places in the brain (for the cameras: one of five recordings) is never trained with. The old and the new
+  network are compared there. So answers in at least two recordings are needed. A small difference can be chance: instead of 100 errors, it may make 86 at most.
 - It takes at least 5 spines and 5 marks that are none, or 10 images with body parts.
 - The newest answer to an image counts.
 - If this computer begins to record, the training is ended, and begins anew afterwards.
@@ -114,7 +114,8 @@ micromamba run -n quests python tools/quests/trainer.py <shared folder>
 
 PyTorch 2.5 also runs on cards from before 2018 (GTX 10). Newer cards may need a newer one.
 
-**Not tried yet:** a graphics card, and answers of people. With made-up answers and without a graphics card every step worked.
+**Tried so far:** spines with the answers of a person, on Windows with a GTX 1080: 84 images in 15 minutes, with 4.5 GB of its memory. Cells and body parts with
+made-up answers only.
 
 ## Who uses the networks
 

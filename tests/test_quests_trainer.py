@@ -33,8 +33,8 @@ old = {f.name: f.read_text() for f in (place / "old").iterdir()}
 (place / "new").mkdir()
 (place / "new" / "network.onnx").write_text(json.dumps([labels, old]))
 (place / "new" / "network.pt").write_text("new weights")
-found = lambda n: {"right": n, "missed": 10 - n, "wrong": 1, "f1": n / 10}
-(place / "result.json").write_text(json.dumps({"network": "network.onnx", "old": found(6), "new": found(5 if how == "worse" else 8), "better": how != "worse", "images": 16}))
+found = lambda n: {"right": n, "missed": 100 - n, "wrong": 10, "f1": n / 100}
+(place / "result.json").write_text(json.dumps({"network": "network.onnx", "old": found(60), "new": found({"worse": 50, "a bit": 62}.get(how, 80)), "better": True, "images": 16}))
 """
 
 
@@ -95,8 +95,8 @@ def test_twenty_new_images_begin_a_training_and_a_better_network_is_used(compute
     assert after != before and after.with_suffix(".pt").read_text() == "new weights" and (about["answers"], about["from"]) == (20, before.name)
     told = networks.state(computer.folder, "spines")
     assert (told["state"], told["better"], told["answers"]) == ("done", True, 20)
-    assert told["words"] == ("The new network finds 8 of 10, and 1 where there are none, in recordings that it never saw. The one before: 6 of 10, and 1 where "
-                             "there are none. It is used from now on")
+    assert told["words"] == ("The new network finds 80 of 100, and 10 where there are none, in recordings that it never saw. The one before: 60 of 100, and 10 "
+                             "where there are none. It is used from now on")
     assert computer() is None and not any(computer.work.iterdir())
     answer(computer.folder, 20, 39)  # five of them have the answer of a program already
     assert computer() is None
@@ -104,11 +104,27 @@ def test_twenty_new_images_begin_a_training_and_a_better_network_is_used(compute
     assert computer() is True
 
 
-def test_a_network_that_is_not_better_is_not_used(computer):
+@pytest.mark.parametrize("how, words", (("worse", "So the one before stays"), ("a bit", "That can be chance, so the one before stays until there are more answers")))
+def test_a_network_that_is_not_clearly_better_is_not_used(computer, how, words):
     answer(computer.folder, 0, 20)
-    assert computer("worse") is True
-    assert len(networks.all_of(computer.folder, "spines")) == 1 and "So the one before stays" in networks.state(computer.folder, "spines")["words"]
+    assert computer(how) is True
+    told = networks.state(computer.folder, "spines")
+    assert len(networks.all_of(computer.folder, "spines")) == 1 and told["words"].endswith(words) and told["better"] is False
     assert computer() is None  # the same images would give the same
+
+
+def test_a_difference_has_to_be_larger_than_chance():
+    def found(right, missed, wrong, **more):
+        return {"right": right, "missed": missed, "wrong": wrong, "f1": 2 * right / (2 * right + missed + wrong), **more}
+    assert networks.clearly_better(found(60, 40, 10), found(80, 20, 10)) and not networks.clearly_better(found(80, 20, 10), found(60, 40, 10))
+    assert not networks.clearly_better(found(6, 4, 1), found(8, 2, 1))  # the same shares of only ten
+    assert not networks.clearly_better(found(50, 50, 300), found(0, 100, 0))  # fewer errors, because it finds nothing
+    assert networks.clearly_better({**found(200, 0, 0, close=100), "f1": 0.67}, {**found(200, 0, 0, close=150), "f1": 0.86})  # points: all found, and now much closer
+    rng, wins = np.random.default_rng(0), 0
+    for _ in range(400):  # two networks that are equally good
+        a, b = (found(int(n), 100 - int(n), int(w)) for n, w in zip(rng.binomial(100, 0.8, 2), rng.poisson(10, 2)))
+        wins += networks.clearly_better(a, b)
+    assert wins < 0.2 * 400
 
 
 @pytest.mark.parametrize("how, words", (("fails", "MemoryError: the graphics card has not enough memory"), ("too few", "At least 5 spines are needed")))
@@ -293,7 +309,7 @@ def test_a_network_for_spines_is_trained_further(tmp_path):
     t.STEPS = 3
     said = []
     got = t.train(tmp_path / "spines", tmp_path / "old" / "network.onnx", tmp_path / "new", lambda k, n, words: said.append((k, n)), 4)
-    assert said == [(k, 4) for k in range(5)] and got["better"] == (got["new"]["f1"] > got["old"]["f1"]) and got["spines"] >= 9 and got["apart"]
+    assert said == [(k, 4) for k in range(5)] and got["better"] == networks.clearly_better(got["old"], got["new"]) and got["spines"] >= 9 and got["apart"]
     from pyris.engine.twophoton.spines import Network
     new = Network(tmp_path / "new" / "network.onnx")
     assert (new.depths, new.um_per_z, new.um_per_px) == (3, 1.0, (UM, UM)) and (tmp_path / "new" / "network.pt").is_file()

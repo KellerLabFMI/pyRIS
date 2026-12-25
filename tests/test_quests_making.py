@@ -103,18 +103,19 @@ def test_cells_are_asked_about_with_their_brightness_over_time(recorded, monkeyp
 
 
 def test_of_many_cells_only_some_are_asked_about(recorded, monkeypatch):
-    """Three that several searches have found, and one of the others: but all of them have a mark."""
+    """Three clear ones, and one of the others: but all of them have a mark, except those that only the search over time has found."""
     from pyris.engine.twophoton import celljob
     labels = np.zeros(drawn().shape, np.int32)
     for k in range(20):
         labels[20 + 30 * (k // 5):30 + 30 * (k // 5), 10 + 35 * (k % 5):20 + 35 * (k % 5)] = k + 1
     movie_images = {k: np.random.default_rng(0).normal(100, 9, labels.shape) for k in ("mean", "activity", "highest")}
-    times = np.array([4, 2, 3, 2, 4, 3] + [1] * 14)
-    monkeypatch.setattr(celljob, "at_once", lambda plan, step: ({**movie_images, "shifts": np.zeros((600, 2))}, labels, times / 4, times))
+    by = np.zeros((20, 4), bool)  # mean, activity, maximum, over time
+    by[:3, 0], by[3:6, 1:3], by[6:12, 1], by[12:16, 2], by[16:, 3] = [True] * 5
+    monkeypatch.setattr(celljob, "at_once", lambda plan, step: ({**movie_images, "shifts": np.zeros((600, 2))}, labels, np.arange(1, 21) / 20, by))
     monkeypatch.setattr(making, "MANY", 3), monkeypatch.setattr(making, "WEAK", 1)
     monkeypatch.setattr(making, "CELLS_UM", 1e4)
     q, again = (next(making.cells(source(recorded, "cells"), (str(CELLS),), set(), nothing)) for _ in range(2))
-    assert sorted(q.sure > 0.25) == [False, True, True, True] and len(q.traces) == 4 and len(np.unique(q.marks)) == 21
+    assert sorted(q.sure <= 0.3) == [False, True, True, True] and q.sure.max() <= 0.8 and len(q.traces) == 4 and len(np.unique(q.marks)) == 17
     assert np.array_equal(q.marks, again.marks) and np.all(np.diff([y // 40 * 1000 + x for _, y, x in q.places]) > 0)
     for k, (_, y, x) in enumerate(q.places):
         assert q.marks[round(float(y)), round(float(x))] == k + 1

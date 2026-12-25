@@ -97,9 +97,8 @@ def measured(files_: list, examples: list[Example]) -> dict:
             found = {**dict(zip(net.parts, net.find(e.image).tolist())), **found}
         for key, n in compared(found, e).items():
             total[key] += n
-    seen, close = total["right"] + total["missed"], total.pop("close")
-    many = close + seen + total["wrong"]
-    return {**{k: round(n, 1) for k, n in total.items()}, "f1": round(2 * close / many, 4) if many else 1.0}
+    many = total["close"] + total["right"] + total["missed"] + total["wrong"]
+    return {**{k: round(n, 1) for k, n in total.items()}, "f1": round(2 * total["close"] / many, 4) if many else 1.0}
 
 
 def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int | None = None) -> dict | None:
@@ -123,7 +122,7 @@ def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int |
     finally:
         sys.argv = before
     was, now = (measured(networks.with_those_of_pyris(f, "pose"), test) for f in (old, network))
-    return {"network": network.name, "old": was, "new": now, "better": now["f1"] > was["f1"], "images": len(some), "images_apart": len(test),
+    return {"network": network.name, "old": was, "new": now, "better": networks.clearly_better(was, now), "images": len(some), "images_apart": len(test),
             "parts": sorted({p for e in some for p in e.points}), "apart": sorted(apart)}
 
 

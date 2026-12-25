@@ -5,7 +5,7 @@
 
 FOLDER is the one that all setups share; without it, the one that is entered in pyRIS (quest_folder in rigs/lab.yaml). The program looks there every
 minute. After 20 newly answered images it trains the network of this game, later after a quarter more each time (engine/quests/networks.py). A new network
-goes into the shared folder only if it does better than the one before in recordings that were kept out of the training. Every pyRIS uses it from
+goes into the shared folder only if it does clearly better than the one before in recordings that were kept out of the training. Every pyRIS uses it from
 then on. The page Quests says how far a training is. It goes on until Ctrl+C. With --once it ends when nothing is left to do, for example as a job of a cluster.
 
 Spines and cells are trained further from a network that is there already. --begin puts the first one into the folder: for spines a network of DeepD3 (.h5),
@@ -123,6 +123,7 @@ class Trainer:
             result = self._run(game, place, about)
             if result.get("problem"):
                 raise ValueError(result["problem"])
+            result["better"] = networks.clearly_better(result["old"], result["new"])
             words = in_words(game, result)
             if result["better"]:
                 self._insist(lambda: networks.put(self.folder, game, place / "new" / result["network"], {**result, "answers": answered, "from": old}))
@@ -213,6 +214,8 @@ def in_words(game: str, result: dict) -> str:
         seen = n["right"] + n["missed"]
         return f"{n['right']:g} of {seen:g}, and {n['wrong']:g} where there are none" if seen else "nothing"
     end = "It is used from now on" if result["better"] else "So the one before stays"
+    if not result["better"] and result["new"]["f1"] > result["old"]["f1"]:
+        end = "That can be chance, so the one before stays until there are more answers"
     return f"The new network finds {one(result['new'])}, in recordings that it never saw. The one before: {one(result['old'])}. {end}"
 
 

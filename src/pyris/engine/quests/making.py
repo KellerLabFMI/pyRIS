@@ -25,8 +25,8 @@ from .sources import Source
 EACH = 6  # questions from a recording at a time: there are others
 TILE, UM = 128, 0.135  # spines: pixels of an image and their size in µm, as the networks of DeepD3 get them
 CELLS_UM, CELLS_PX = 110.0, 200  # cells: width of an image in µm, or in pixels if their size is not known. On the screen it is a square
-MANY, WEAK = 6, 2  # cells that are asked about in an image, at most: so many of those that two searches or more have found, and of the others. Nobody plays
-#                    for long who has to say no most of the time. The rest is shown at the end, and can be clicked
+MANY, WEAK = 6, 2  # cells that are asked about in an image, at most: so many that are clear, because the network sees them in the mean or two searches found
+#                    them, and of the others. Nobody plays for long who has to say no most of the time. The rest is shown at the end, and can be clicked
 FROM = {"max": "highest", "mean": "mean", "activity": "activity"}  # names of the images: in a question, and in celljob.py
 SAMPLES = 900  # of the brightness of a cell over time
 AROUND = 2  # depths before and after the one in the middle. The first and the last are only there to look at
@@ -167,7 +167,7 @@ def cells(source: Source, networks: tuple, known: set, step, layer: int | None =
     network = networks[0] if networks and not finder.missing() else ""
     # the search of the data viewer, with what only one image shows: there a network can learn the most
     plan = celljob.plan_for(movie, network, {**TWOPHOTON["cells"], "found_by": "one"}, layer, source.um)
-    images, labels, sure, times = celljob.at_once(plan, lambda name, done, of: part(celljob.WORDS[name])(done, of))
+    images, labels, sure, by = celljob.at_once(plan, lambda name, done, of: part(celljob.WORDS[name])(done, of))
     size, in_um = celljob.scale_of(movie, source.um)
     um = size if in_um else (0.0, 0.0)
     kinds = tuple(k for k in ("max", "mean", "activity") if FROM[k] in images)
@@ -175,14 +175,17 @@ def cells(source: Source, networks: tuple, known: set, step, layer: int | None =
     traces, hz = _over_time(movie, labels, images["shifts"], part("Brightness over time")) if labels.any() else (np.zeros((0, 0), np.float16), 0.0)
     sizes = np.bincount(labels.ravel(), minlength=len(sure) + 1)
     middles = np.array(ndimage.center_of_mass(labels > 0, labels, np.arange(1, len(sure) + 1))).reshape(-1, 2)
+    clear = by[:, 0] | (by.sum(1) > 1)
+    if plan.needs("network") and plan.needs("time"):  # what a network sees nowhere is no cell (by eye: none of 30 such places in recordings of the lab)
+        labels = np.where(np.concatenate([[False], by[:, -1] & ~clear])[labels], 0, labels)
     for number, (y0, x0, h, w) in enumerate(_tiles(labels.shape, size[1] / size[0], CELLS_UM / um[1] if in_um else CELLS_PX, _chance(source), _first_line(movie))):
         if (number := 100 * layer + number) in known:
             continue
         box = slice(y0, y0 + h), slice(x0, x0 + w)
         inside = np.bincount(labels[box].ravel(), minlength=len(sizes))
         asked = np.array([k for k in np.unique(labels[box]) if k and inside[k] >= 0.8 * sizes[k]], int)
-        often, chance = times[asked - 1] >= min(2, times.max(initial=0)), _chance(source, number)
-        asked = np.concatenate([chance.permutation(asked[often])[:MANY], chance.permutation(asked[~often])[:WEAK]])
+        some, chance = clear[asked - 1], _chance(source, number)
+        asked = np.concatenate([chance.permutation(asked[some])[:MANY], chance.permutation(asked[~some])[:WEAK]])
         asked = asked[np.lexsort((middles[asked - 1, 1], middles[asked - 1, 0] // 40))]
         places = np.column_stack([np.zeros(len(asked)), middles[asked - 1] - (y0, x0)]) if len(asked) else np.zeros((0, 3))
         yield Question("cells", source.setup, source.base, pictures[:, *box], kinds, um, movie.aspect, marks=_renumbered(labels[box], asked), places=places.astype(np.float32),

@@ -97,14 +97,14 @@ def _steps(plan: Plan, steps, folder: Path, step):
 
 
 def at_once(plan: Plan, step=lambda name, done, of: None) -> tuple[dict, np.ndarray, np.ndarray, np.ndarray]:
-    """All of it in this process, for programs without a window. (images: mean, activity, highest, shifts; numbers of the cells; how certain each one is; in
-    how many searches it was found, or in all if there was only one)"""
+    """All of it in this process, for programs without a window. (images: mean, activity, highest, shifts; numbers of the cells; how certain each one is; which
+    searches found it [cell, search]: the network in one image after the other, mean first, and then over time, as far as they were made)"""
     with tempfile.TemporaryDirectory(prefix="pyris_cells_") as folder:
         results = dict(_steps(plan, [k for k in STEPS if plan.needs(k)], Path(folder), step))
         with np.load(Path(folder) / "images.npz") as f:
             images = {k: _whole(f[k], int(f["top"])) if f[k].ndim == 2 and k != "shifts" else f[k] for k in f.files if k != "top"}
-        certain = np.array(results["find"]["certain"])
-        return images, np.load(Path(folder) / "labels.npy"), certain, np.rint(certain * results["find"]["searches"]).astype(int)
+        found = results["find"]
+        return images, np.load(Path(folder) / "labels.npy"), np.array(found["certain"]), np.array(found["by"], bool).reshape(-1, found["searches"])
 
 
 def _work(plan: Plan, steps: tuple, folder: str, say) -> None:
@@ -191,8 +191,8 @@ def _find(plan: Plan, folder: Path, step) -> dict:
     with np.load(folder / "images.npz") as f:
         labels = _whole(out.labels, int(f["top"]), mode="constant")
     np.save(folder / "labels.npy", labels)
-    return {"outlines": [cells.outline(labels == k) for k in range(1, out.count + 1)], "certain": out.certain.tolist(), "searches": len(found), "diameter": s.diameter,
-            "left_out": out.left_out}
+    return {"outlines": [cells.outline(labels == k) for k in range(1, out.count + 1)], "certain": out.certain.tolist(), "searches": len(found), "by": out.by.tolist(),
+            "diameter": s.diameter, "left_out": out.left_out}
 
 
 # ---------------------------------------------------------------------- in the program
