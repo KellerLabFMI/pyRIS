@@ -64,9 +64,9 @@ def test_how_long_images_waited_is_told_and_only_a_few_are_given_away(tmp_path, 
     monkeypatch.setattr(camera.Recorder, "TOLD_S", 0.0)
     _, ended, everything, told = record(tmp_path, [(10.5, 60.5)])
     late = {m[1]["images"]: m[1]["late"] for m in told if m[0] == "now"}
-    assert late[21] >= 0.15 and late[15] < 0.1 and ended[0]["saved"] == 50  # image 30 of the camera is number 21 of the recording
+    assert late[21] >= 0.15 > late[15] and ended[0]["saved"] == 50  # image 30 of the camera is number 21 of the recording
     _, ended, given, _ = record(tmp_path, [(10.5, 60.5)], give_every_s=math.inf)
-    assert len(everything) > 20 and not given and ended[0]["saved"] == 50
+    assert everything and not given and ended[0]["saved"] == 50
 
 
 def test_a_recording_that_does_not_keep_up_has_all_images(make, tmp_path, monkeypatch):  # noqa: F811

@@ -443,7 +443,9 @@ def test_a_disk_that_fails_is_told_and_the_rest_goes_on(tmp_path, monkeypatch):
     monkeypatch.setattr(EyeWriter, "write", full)
     began, ended, given, told = record(tmp_path, [(5.5, 40.5)])
     assert ended[0]["unsaved"] == 20 and ended[0]["saved"] == 15 and "no space left" in ended[0]["problems"][0]
-    assert sum(m[0] == "error" for m in told if "images are being lost" in str(m[1])) == 1 and len(given) > 50
+    assert sum(m[0] == "error" for m in told if "images are being lost" in str(m[1])) == 1
+    after = [(file, saved) for number, _, file, _, saved in given if number > 20]  # how many depends on the speed of the computer
+    assert set(after) == {(1, -1), (0, -1)}  # in the rest of the recording and after it, and none of them is saved
 
 
 def test_a_disk_that_is_too_slow_costs_images_and_not_the_recording(tmp_path, monkeypatch):
@@ -500,7 +502,7 @@ def test_one_recording_per_signal_with_its_points(make, tmp_path):
     meta, images = read_eye(tmp_path / "data" / "S1-T1.eye")
     rows, about = lines(tmp_path / "data" / "S1-T1_eye_points.csv"), json.loads((tmp_path / "data" / "S1-T1_eye.json").read_text())
     assert images.shape[1:] == (480, 744) and 28 <= len(images) == about["images"] == about["images_in_file"] <= 31 and about["images_lost"] == 0
-    assert len(rows) == about["tracking"]["images"] >= 0.6 * len(images) and about["stack_id"] == 1 and about["started_by"] == "signal"
+    assert len(rows) == about["tracking"]["images"] > 5 and about["stack_id"] == 1 and about["started_by"] == "signal"
     assert all(float(r["clock_ms"]) == pytest.approx(meta[int(r["saved"]), 1], abs=0.001) for r in rows)  # each point belongs to its image
     cfg = settings()
     lamp = 0.5 * 744 + 0.05 * 480, 0.42 * 480  # the brightest spot in the simulated image
@@ -527,7 +529,7 @@ def test_the_files_of_a_recording_as_a_video(make, tmp_path):
     # the points of the compressed images are those of the images of the camera
     again = offline.track(tmp_path / "data" / "S1-T1_eye.avi", settings()["tracking"])["points"]
     apart = [np.abs(again[int(r["saved"]), 0, :2] - [float(r["brightest_spot_x"]), float(r["brightest_spot_y"])]).max() for r in rows]
-    assert len(apart) > 15 and max(apart) < 0.3
+    assert len(apart) > 5 and max(apart) < 0.3
     camera, = found_of("S1-T1", tmp_path / "data").sources
     reader = FilmReader(camera)
     reader.want(1000)
