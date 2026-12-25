@@ -146,7 +146,7 @@ def test_a_click_on_a_dot_shows_that_spike_and_its_unit(window):  # noqa: F811
     w.resize(1500, 950)
     a.tabs.setCurrentIndex(1)
     assert v.isVisibleTo(a) and not a.plots.isVisibleTo(a)
-    w.until(lambda: v.table.rowCount() >= 3, 30)
+    w.until(lambda: [v.table.item(k, 0).text() for k in range(v.table.rowCount())][:3] == ["1", "2", "3"], 30)  # a unit is in the table with its first spike after the learning
     assert v.band.path().isEmpty()
     assert not v.trace.isVisibleTo(v) and not v.intervals.isVisibleTo(v)
     assert len(v.means) >= 3
@@ -172,10 +172,20 @@ def test_a_click_on_a_dot_shows_that_spike_and_its_unit(window):  # noqa: F811
     low, top = v.waves.getPlotItem().vb.viewRange()[1]
     assert low < box.top() and box.bottom() < top
     assert len(v.ring.data) == 1
-    v.table.cellClicked.emit(1, 0)  # its newest spike
+    box = v.trace.getPlotItem().vb
+    for again in (v.reset.reset, lambda: v.table.cellClicked.emit(1, 0)):  # the button, or the newest spike of another unit
+        box.setXRange(-0.1, 0.1, padding=0)
+        box.sigRangeChangedManually.emit(box.mouseEnabled())  # as by the mouse wheel
+        assert v.reset.changed
+        again()
+        w.until(lambda: box.viewRange()[0] == pytest.approx([-0.5, 0.5]))
+        assert not v.reset.changed
     assert v.chosen[1] == 2 and v.chosen[0] == max(k for *_, u, k in v.view["sorting"]["points"] if u == 2)
-    left, right = v.space.getPlotItem().vb.viewRange()
-    click(left[0] + 0.02 * (left[1] - left[0]), right[0] + 0.5 * (right[1] - right[0]))
+    (left, right), (low, top) = v.space.getPlotItem().vb.viewRange()
+    dots = np.column_stack(v.dots.getData()) - (left, low)
+    empty = max(((x, y) for x in np.linspace(0.02, 0.98, 25) for y in np.linspace(0.02, 0.98, 25)),  # where no dot is near
+                key=lambda at: np.hypot(*(dots / (right - left, top - low) - at).T).min())
+    click(left + empty[0] * (right - left), low + empty[1] * (top - low))
     assert v.chosen is None and not v.trace.isVisibleTo(v) and not v.table.selectedItems() and not len(v.ring.data)
     assert v.band.path().isEmpty()
     v.choose_unit(1)

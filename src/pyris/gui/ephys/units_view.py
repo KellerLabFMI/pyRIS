@@ -16,6 +16,7 @@ from labstyle import SIZE, plot_pen
 from ...engine.ephys.detectors import DEFAULTS, channels_of
 from ...engine.ephys.units import INTERVALS_MS, NOW_S, SHORT_MS, shape_of
 from .. import tables, theme
+from ..reset_view import ResetView
 
 NEAR = 12  # pixels from a dot, for a click
 AROUND_S = 0.5  # of the signal, before and after a spike
@@ -69,6 +70,8 @@ class UnitsView(QtWidgets.QWidget):
         self.intervals.setToolTip("How many intervals there are between two spikes of the unit, by their length")
         self.trace.setMouseEnabled(x=True, y=False)
         self.trace.setLimits(xMin=-AROUND_S, xMax=AROUND_S)
+        self.reset = ResetView(self._whole_trace)
+        self.reset.add(self.trace)
         self.space.scene().sigMouseClicked.connect(self._clicked)
         self.space.setToolTip("Every dot is a spike. Click on one to see its waveform, and the signal of this unit around it")
         self.table = QtWidgets.QTableWidget()
@@ -331,4 +334,8 @@ class UnitsView(QtWidgets.QWidget):
         room = max(0.05 * (top - low), 1e-9)
         self.trace.setYRange(low - room, top + room, padding=0)
         if new:
-            self.trace.setXRange(-AROUND_S, AROUND_S, padding=0)
+            self.reset.clear()
+            self._whole_trace()
+
+    def _whole_trace(self) -> None:
+        self.trace.setXRange(-AROUND_S, AROUND_S, padding=0)
