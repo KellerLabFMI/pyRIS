@@ -1618,6 +1618,14 @@ Shreyas, 2026-12-24: the EEG recorded so far with Open Ephys and HACER-MAN has t
   `openephys.impedances` does what the plugin does: the chip makes a sine that goes through one of three small capacitors to one electrode, and the size and
   phase of what is measured there give the impedance. At the end a short run with the usual list tells the chips to switch the current off. The formula
   (`rhd2000.impedance`) is the plugin's, with its corrections found by trying; compiled and run beside this one, it gave the same for 28 made-up electrodes.
+- **Shunts** (`rhd2000.shunts`, issue #311) need no measurement of their own, because the chips read all electrodes while one gets the current. The share of its
+  voltage that is also at another electrode is Z / (R + Z), with Z the impedance of that other one and R the way between the two. So more than half means that
+  the way between them has less impedance than the electrode itself. Neighbours in the tissue share a third at most, wires beside each other about a quarter.
+  Two more things look like a shunt: the voltage that drops at the ground electrode is common to all electrodes in the tissue, which matters for an EEG with its
+  few kΩ, and with a reference of its own it is seen at inputs without an electrode instead. So all is compared with the voltage of the tissue, which is taken
+  from the electrodes that differ most from the one with the current. Tried on 16,000 computed networks (4 to 32 electrodes for LFP or EEG, 100 to 3000 Hz, with
+  open inputs, wires, tissue and poor grounds): of the shunts with less than 30 % of the electrodes' impedance 99.8 % were found. 0.5 % of the networks had a pair
+  that is not connected, all of them an EEG whose ground is worse than its electrodes.
 - Not run with real boards: `rigs/rig2-wf-1c/eeg/TODO.md`, `rigs/xdaq-lfp/TODO.md`.
 
 ### Stimulation through electrodes

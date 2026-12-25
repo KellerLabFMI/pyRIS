@@ -379,13 +379,14 @@ class Core:
         """What a board for electrodes has found and set."""
         return {} if self.cell else {**self.device.about(), "sample_rate_hz": self.device.rate, "can_measure": self.device.can_measure}
 
-    def impedances(self) -> dict:
-        """{name of the channel: (ohm, degrees)}"""
+    def impedances(self) -> tuple[dict, list]:
+        """{name of the channel: (ohm, degrees)}, and the shunts: [(name, the other name or GROUND, how much of the voltage of one is also at the other)]"""
         if self.listening:
             raise RuntimeError("Not while listening: the board measures with a signal of its own.")
         self._loaded, self._sites = [], []  # it changes the settings of the headstage
-        found = self.device.impedances(float(self.cfg["electrodes"]["impedance_hz"]))
-        return {c["name"]: found[c["input"]] for c in self.cfg["channels"] if c["input"] in found}
+        found, shunts = self.device.impedances(float(self.cfg["electrodes"]["impedance_hz"]))
+        names = {c["input"]: c["name"] for c in self.cfg["channels"]}
+        return {c["name"]: found[c["input"]] for c in self.cfg["channels"] if c["input"] in found}, [(names[a], names.get(b, b), share) for a, b, share in shunts]
 
     def test(self, output: str, on: bool) -> None:
         """An output by hand, to check its wire: START_LINE and SYNC_LINE stay as they are set, a pulse output gives one pulse of TEST_S."""

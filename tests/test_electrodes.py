@@ -95,6 +95,7 @@ def rises(x, level):
 def test_an_eeg_recording_as_it_was_with_open_ephys(make, tmp_path, process):
     e = make(process, load_config(rigs.rigs()["rig2-wf-1c eeg"].path))
     assert e.label == "Simulated electrodes, Simulated lines" and not e.cell
+    e.measure_impedances()
     e.listen()
     until(lambda: e.state == "recording" and e.current_name() == "S1-T1")
     until(lambda: e.recordings)
@@ -118,6 +119,7 @@ def test_an_eeg_recording_as_it_was_with_open_ephys(make, tmp_path, process):
     about = json.loads((tmp_path / "records/0/S1-T1_EEG_ephys.json").read_text(encoding="utf-8"))
     assert about["stack_id"] == 1 and about["problems"] == [] and about["board"]["headstages"] == ["A1: 32 electrodes"]
     assert about["settings"]["sync"] == {"shortest_s": 0.5, "longest_s": 1.0}
+    assert len(about["impedances"]) == 32 and about["shunts"] == [["CH9", "CH10", 0.994]]
     assert e.shutdown().failed == []
 
 
@@ -191,7 +193,8 @@ def test_impedances(make):
     e = make()
     e.start_impedances()
     until(lambda: not e.measuring)
-    assert len(e.impedances) == 32 and 1e5 < e.impedances["CH1"][0] < 1e6 and "Impedances at 1000 Hz of 32 electrodes" in e.log[-1][2]
+    assert len(e.impedances) == 32 and 1e5 < e.impedances["CH1"][0] < 1e6 and "Impedances at 1000 Hz of 32 electrodes" in e.log[-2][2]
+    assert e.shunts == [("CH9", "CH10", 0.994)] and e.log[-1][1:] == ("WARN", "Shunts: CH9 with CH10.")  # the simulated ones have one
     e._ask = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no headstage"))
     e.start_impedances()
     until(lambda: not e.measuring)
