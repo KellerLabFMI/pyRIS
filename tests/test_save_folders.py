@@ -115,10 +115,9 @@ def test_a_folder_entered_while_listening_counts_from_the_next_time(recorder, tm
     assert (tmp_path / "data" / "S1-T1.lvd").exists() and not (tmp_path / "later").exists()
     e.stop()
     until(lambda: e.state == "idle")
-    n = len(e.recordings)
     e.listen()
-    until(lambda: len(e.recordings) > n)
-    assert e.recordings[-1]["folder"] == str(tmp_path / "later")
+    until(lambda: e.recordings[-1]["folder"] == str(tmp_path / "later"))  # the last one from before can be told as finished only now
+    assert all(r["folder"] == str(tmp_path / "data") for r in e.recordings[:-1])
 
 
 def test_two_recorders_in_one_folder_lose_nothing(recorder, tmp_path):
