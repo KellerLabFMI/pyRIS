@@ -1,4 +1,4 @@
-"""What is at the electrodes: the headstages that were found, their filters, the reference, the sync pulse and the impedances."""
+"""What is at the electrodes: the headstages that were found, their filters, the reference and the sync pulse, and in a panel of its own the impedances."""
 
 from __future__ import annotations
 
@@ -30,8 +30,8 @@ class ElectrodePanel(QtWidgets.QWidget):
         lay.setSpacing(SIZE["gap"])
         lay.addWidget(self._headstages())
         lay.addWidget(self._reference())
-        self.impedance_panel = self._impedances()
-        lay.addWidget(self.impedance_panel, 1)
+        lay.addStretch(1)
+        self.impedance_panel = self._impedances()  # the window has a tab for it
         self.load()
 
     # ------------------------------------------------------------------ parts
@@ -150,7 +150,6 @@ class ElectrodePanel(QtWidgets.QWidget):
         line = str(self.cfg["lines"]["sync"]).strip()
         self.sync.set(*(("active", f"Sync pulse on {line}") if line and e.listening else ("idle", f"Sync pulse on {line} while listening") if line
                         else ("idle", "No line for a sync pulse")))
-        self.impedance_panel.setVisible(bool(about.get("can_measure")))
         self.measure_btn.setEnabled(bool(e.label) and not e.measuring and e.state != "recording")
         if e.measuring:
             self.measure_words.set("active", "Measuring")
@@ -158,7 +157,7 @@ class ElectrodePanel(QtWidgets.QWidget):
             self._again = False
             self.listen()
         else:
-            self.measure_words.set("idle", f"At {float(self.cfg['electrodes']['impedance_hz']):g} Hz")
+            self.measure_words.set("idle", f"At {float(self.cfg['electrodes']['impedance_hz']):g} Hz" + ", not during a recording" * (e.state == "recording"))
         if e.impedances is not self._shown and not e.measuring:
             self._shown = e.impedances
             for r, c in enumerate(self.rows):

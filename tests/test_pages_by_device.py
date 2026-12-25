@@ -181,6 +181,12 @@ def test_a_page_can_be_opened_without_its_device_to_change_the_settings(start, m
     assert "Acquire" not in w.page_list.locked and w.pages.currentIndex() == 0
 
 
+def test_a_setup_is_described_by_what_it_stands_for():
+    assert streams.title("ephys", "rig2-wf-1c") == "EEG of rig2-wf-1c" and streams.title("imaging", "rig2-wf-1c").startswith("Widefield")
+    assert streams.title("vr", "rig4-2p-aux") == "VR controller of rig 4\nVirtual reality of rig 4"
+    assert streams.title("auxrec", "rig4-2p-aux").startswith("Auxiliary computer")
+
+
 def test_the_computer_of_a_recorder_is_chosen_in_the_settings(start):
     from pyris.gui.computers import ComputersPart
     w = start()

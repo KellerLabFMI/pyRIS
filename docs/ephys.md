@@ -106,8 +106,8 @@ wired to. In the Commander, membrane potential and membrane current have to be a
 - **Band and offset filter** are set in the headstage, which only knows certain steps. The page shows what it really is.
 - **Reference:** the mean of all or some electrodes can be taken off, for the display and the detectors. **The file always has what the headstage
   gives.**
-- **Impedances:** *Measure* sends a small current through one electrode after the other, some seconds for 32 of them, with both boards. Listening stops
-  meanwhile. They are written into the details of the recordings after that.
+- **Impedances** have a tab beside *Electrodes*. *Measure* sends a small current through one electrode after the other, some seconds for 32 of them, with
+  both boards. Listening stops meanwhile. They are written into the details of the recordings after that.
 - **Sync pulse:** a line of an NI board goes high and low for random times (0.5 to 1 s each) while the program listens. Recorded by this board
   and by the [auxiliary recorder](auxiliary-and-vr.md#auxiliary-recorder), it tells afterwards which sample of one belongs to which of the other.
 - **Lost samples:** the boards number their samples. If some got lost, their place is filled with the last value and a message says how many, so the
@@ -142,7 +142,7 @@ With an XDAQ and a headstage for stimulation, any electrode can give current whi
 - **Limits:** the highest current and the highest charge of a phase are entered in Settings, *Stimulator*. Without them a real headstage gives
   nothing. More is refused, and so is a time that is not possible: at 30 kHz a phase is a multiple of 33.3 µs. Currents go in steps that all
   electrodes of a headstage chip share, and are rounded down by at most 1 %; the page shows what is really given.
-- **Impedances first:** a real headstage gives nothing before *Measure* (panel *Impedances*) was pressed. A current is refused if the electrode would need
+- **Impedances first:** a real headstage gives nothing before *Measure* (tab *Impedances*) was pressed. A current is refused if the electrode would need
   more than the 7 V of the headstage, as far as its impedance at one frequency can tell.
 - **Times:** within a train every pulse is exact to one sample of the recording, 33.3 µs at 30 kHz. This is the shortest step that the headstage has. The start of a
   train is given by the program: with a simulated board it came 0.4 ms after the start trigger (slowest 0.5 ms), and within 0.1 ms of its time if it begins later. For this
