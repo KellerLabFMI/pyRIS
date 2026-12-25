@@ -297,11 +297,15 @@ class PlaybackPage(QtWidgets.QWidget):
         self.corrected.setToolTip("The images and the ROIs of each depth are moved by what the check has found. Off: as recorded. The file is not changed")
         self.corrected.setChecked(True)
         self.corrected.toggled.connect(self._move_stack)
-        row.addWidget(self.corrected, 0, QtCore.Qt.AlignmentFlag.AlignTop)
         self.stack_btn = QtWidgets.QPushButton("3D (experimental)")
         self.stack_btn.setToolTip("Show this z series in 3D, and find its dendrites and spines")
         self.stack_btn.clicked.connect(self._show_stack)
-        row.addWidget(self.stack_btn, 0, QtCore.Qt.AlignmentFlag.AlignTop)
+        beside = QtWidgets.QHBoxLayout()  # in line with each other, and at the top beside a text of several lines
+        beside.setSpacing(SIZE["gap"])
+        beside.addWidget(self.corrected)
+        beside.addWidget(self.stack_btn)
+        row.addLayout(beside)
+        row.setAlignment(beside, QtCore.Qt.AlignmentFlag.AlignTop)
         self.stack_row.hide()
         return self.stack_row
 
