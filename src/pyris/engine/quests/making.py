@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import threading
 import zlib
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -37,6 +38,12 @@ SAME_UM = 250.0  # recordings nearer to each other in x and y may show the same 
 def _chance(source: Source) -> np.random.Generator:
     """The same recording gives the same images in the same order each time, so the ones that are there already are known by their number."""
     return np.random.default_rng(zlib.crc32(f"{source.game} {source.base}".encode()))
+
+
+def _first_line(movie) -> int:
+    """While the y mirror goes back there is no image. Files of Iris do not say how many lines that takes: as many as in pyRIS are left out."""
+    from ..twophoton.settings import TWOPHOTON
+    return 0 if "pyris.flyback_lines" in movie.info else TWOPHOTON["scan"]["flyback_lines"]
 
 
 # ------------------------------------------------------------------ spines
@@ -72,7 +79,8 @@ def spines(source: Source, networks: tuple, known: set, step):
         spots = np.column_stack([np.rint(z), [x.y_um / size[1] - 0.5 for x in got.spines], [x.x_um / size[2] - 0.5 for x in got.spines]]) if got.spines else spots
         sure = np.array([x.probability for x in got.spines])
     whole = _whole_numbers(images)
-    for number, (d, y0, x0) in enumerate(_places_for_spines(images, spots, _chance(source))):
+    top = int(np.ceil(_first_line(movie) * s.size_um[1] / size[1]))
+    for number, (d, y0, x0) in enumerate(_places_for_spines(images, spots, _chance(source), top)):
         if number in known:
             continue
         box = slice(d - AROUND, d + AROUND + 1), slice(y0, y0 + TILE), slice(x0, x0 + TILE)
@@ -85,20 +93,21 @@ def spines(source: Source, networks: tuple, known: set, step):
                        name=files.name_for(source.base, number))
 
 
-def _places_for_spines(images, spots, chance) -> list[tuple]:
+def _places_for_spines(images, spots, chance, top: int = 0) -> list[tuple]:
     """(depth in the middle, first line, first pixel) of images that show each possible spine once, and in between some of places that are bright without
-    one: there a network may have missed them."""
+    one: there a network may have missed them. top: lines that show nothing."""
     n, h, w = images.shape
     room = TILE // 2 - 2 * AT_EDGE - 8
+    top = min(top, h - TILE)
 
     def around(d, y, x):
         y, x = (v + chance.integers(-room, room + 1) for v in (y, x))  # not always in the middle
-        return int(np.clip(d, AROUND, n - 1 - AROUND)), int(np.clip(round(y - TILE / 2), 0, h - TILE)), int(np.clip(round(x - TILE / 2), 0, w - TILE))
+        return int(np.clip(d, AROUND, n - 1 - AROUND)), int(np.clip(round(y - TILE / 2), top, h - TILE)), int(np.clip(round(x - TILE / 2), 0, w - TILE))
 
     def in_it(tile, at, by=0):
         d, y0, x0 = tile
         return (np.abs(at[:, 0] - d) <= AROUND - 1) & (at[:, 1] >= y0 + by) & (at[:, 1] < y0 + TILE - by) & (at[:, 2] >= x0 + by) & (at[:, 2] < x0 + TILE - by)
-    out, left = [], np.ones(len(spots), bool)
+    out, left = [], np.array([y >= top for _, y, _ in spots], bool)
     for k in chance.permutation(len(spots)):
         if left[k]:
             tile = around(*spots[k])
@@ -142,9 +151,7 @@ def _renumbered(labels: np.ndarray, asked) -> np.ndarray:
 def cells(source: Source, networks: tuple, known: set, step, layer: int | None = None):
     """Of one layer: the one with the fewest questions so far. The numbers of its questions begin with 100 times that of the layer."""
     from ..playback import open_movie
-    from ..twophoton import cellimages, spines
-    from ..twophoton import cells as finder
-    from ..twophoton.settings import TWOPHOTON
+    from ..twophoton import cellimages
     movie = open_movie(source.path, 0, source.records or None)
     if layer is None:
         layer = min(range(movie.layers), key=lambda k: (sum(n // 100 == k for n in known), k))
@@ -152,21 +159,17 @@ def cells(source: Source, networks: tuple, known: set, step, layer: int | None =
 
     def part(words):
         return lambda done, of: step(f"{words}, {100 * done / max(1, of):.0f} %")
-    images = cellimages.read(movie, part("Reading the recording"))
+    images = cellimages.read(movie, part("Reading the recording"), keep=True)
     um = _um_of(movie, source)
     as_seen = um if min(um) > 0 else (1 / movie.aspect, 1.0)  # as gui/twophoton/cells_window.scale_of
-    labels, sure, made = np.zeros(images.mean.shape, np.int32), np.zeros(0), "without a network"
-    if networks and not spines.missing():
-        d = TWOPHOTON["cells"]
-        found = finder.find(images.mean, images.activity, as_seen, finder.Network(networks[0]),
-                            finder.Settings(d["diameter_um"] if min(um) > 0 else d["diameter_px"], picture=d["picture"]), part("Looking for cells"))
-        labels, sure, made = found.labels, np.asarray(found.certain, float), Path(networks[0]).name
+    found, made = _searched(images, as_seen, min(um) > 0, networks, part("Looking for cells"))
+    labels, sure = found.labels, found.certain
     kinds = ("max", "mean") + (("activity",) if images.activity is not None else ())
     pictures = np.concatenate([_whole_numbers(np.asarray(a, np.float64)[None]) for a in (images.highest, images.mean, images.activity) if a is not None])
     traces, hz = _over_time(movie, labels, images.shifts, part("Brightness over time")) if labels.any() else (np.zeros((0, 0), np.float16), 0.0)
     sizes = np.bincount(labels.ravel(), minlength=len(sure) + 1)
     middles = np.array(ndimage.center_of_mass(labels > 0, labels, np.arange(1, len(sure) + 1))).reshape(-1, 2)
-    for number, (y0, x0, h, w) in enumerate(_tiles(labels.shape, as_seen[1] / as_seen[0], CELLS_UM / um[1] if min(um) > 0 else CELLS_PX, _chance(source))):
+    for number, (y0, x0, h, w) in enumerate(_tiles(labels.shape, as_seen[1] / as_seen[0], CELLS_UM / um[1] if min(um) > 0 else CELLS_PX, _chance(source), _first_line(movie))):
         if (number := 100 * layer + number) in known:
             continue
         box = slice(y0, y0 + h), slice(x0, x0 + w)
@@ -179,6 +182,30 @@ def cells(source: Source, networks: tuple, known: set, step, layer: int | None =
                        name=files.name_for(source.base, number))
 
 
+def _searched(images, um_per_px, known: bool, networks: tuple, step):
+    """(cells, what found them), as the data viewer shows them with its first settings (celljob.py): each image is searched by the network, and the whole
+    recording for what is active together, also without a network. certain: the share of these searches that found a cell. known: um_per_px is in µm."""
+    from ..twophoton import cellactivity, spines
+    from ..twophoton import cells as finder
+    from ..twophoton.settings import TWOPHOTON
+    d, shape = TWOPHOTON["cells"], images.mean.shape
+    s = finder.Settings(d["diameter_um" if known else "diameter_px"], finder.Settings.guess if known else finder.GUESS_PX, d["likely"], d["misfit"], picture=d["picture"])
+    network = finder.Network(networks[0]) if networks and not spines.missing() else None
+    pieces, um = cellactivity.packed(images.pieces, um_per_px, s.diameter or s.guess)
+    images.pieces = None  # up to a GB
+
+    def over_time(diameter):
+        return cellactivity.unpacked(cellactivity.find(pieces, um, diameter, d["likely"]), shape)
+    step(0, 1)
+    if not s.diameter:
+        first = finder.find(images.mean, None, um_per_px, network, replace(s, diameter=s.guess, picture="mean")) if network else over_time(s.guess)
+        s = finder.sized(first.labels, um_per_px, s)
+    found = [over_time(s.diameter)]
+    if network:
+        found += finder.searched(finder.ask(images.mean, images.activity, um_per_px, network, s, step, images.highest), shape, um_per_px, s)
+    return finder.agreed(found, finder.smallest_of(um_per_px, s)), Path(networks[0]).name if network else "without a network"
+
+
 def _um_of(movie, source: Source) -> tuple[float, float]:
     """(height, width) of a pixel in µm; 0: not known."""
     try:
@@ -188,11 +215,11 @@ def _um_of(movie, source: Source) -> tuple[float, float]:
         return source.um
 
 
-def _tiles(shape, aspect: float, width: float, chance) -> list[tuple]:
-    """(first line, first pixel, lines, pixels) of images that cover the whole field, in an order by chance."""
+def _tiles(shape, aspect: float, width: float, chance, top: int = 0) -> list[tuple]:
+    """(first line, first pixel, lines, pixels) of images that cover the whole field from line `top` on, in an order by chance."""
     w = int(np.clip(width, 64, shape[1]))
-    h = int(np.clip(w * aspect, 48, shape[0]))
-    ys, xs = (np.linspace(0, n - m, int(np.ceil(n / m - 0.15)) or 1).round().astype(int) for n, m in zip(shape, (h, w)))
+    h = int(np.clip(w * aspect, 48, shape[0] - top))
+    ys, xs = (np.linspace(first, n - m, int(np.ceil((n - first) / m - 0.15)) or 1).round().astype(int) for n, m, first in zip(shape, (h, w), (top, 0)))
     out = [(int(y), int(x), h, w) for y in ys for x in xs]
     return [out[k] for k in chance.permutation(len(out))]
 

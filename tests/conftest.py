@@ -85,6 +85,17 @@ def own_users(tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def own_quests(tmp_path_factory):
+    """No test sees the networks that this computer has from the page Quests, or the folder that all setups share. Gives an empty one instead."""
+    from pyris.engine.quests import networks, sources
+    folder = tmp_path_factory.mktemp("quests")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(networks, "COPIES", folder / "copies")
+        patch.setattr(sources, "shared_folder", lambda: (folder / "shared", False))
+        yield folder
+
+
+@pytest.fixture(autouse=True)
 def no_other_recording(tmp_path_factory):
     """Neither the recording of a test before, nor one of other tests or of pyRIS on the same computer, makes the data viewer wait here."""
     from pyris.engine import helpers

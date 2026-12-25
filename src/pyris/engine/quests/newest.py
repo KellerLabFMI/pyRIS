@@ -38,7 +38,9 @@ class Newest:
     def _look(self) -> None:
         try:
             folder = self.folder or sources.shared_folder()[0]
-            found = networks.fetch(folder, self.game, self.here) if folder else None
+            found = networks.fetch(folder, self.game, self.here, self.rests) if folder else None
             self.file = found[0] if found else networks.here(self.here, self.game)
+        except InterruptedError:  # a recording has begun: next time
+            self._looked = -self.LOOK_S
         except (OSError, ValueError):  # the one that is here stays
             pass

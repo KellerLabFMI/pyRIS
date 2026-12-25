@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import shutil
 import time
 from pathlib import Path
 
@@ -70,8 +69,9 @@ def put(folder, game: str, network: Path, about: dict) -> Path:
     return to
 
 
-def fetch(folder, game: str, to) -> tuple[Path, dict] | None:
-    """The newest one, copied to this computer: a server that is away then stops nothing. May take long, so not in the thread of a window."""
+def fetch(folder, game: str, to, rests=lambda: False) -> tuple[Path, dict] | None:
+    """The newest one, copied to this computer: a server that is away then stops nothing. May take long, so not in the thread of a window.
+    rests: this computer has something more important to do. Then copying is given up (InterruptedError)."""
     found = newest(folder, game)
     if found is None:
         return None
@@ -80,7 +80,11 @@ def fetch(folder, game: str, to) -> tuple[Path, dict] | None:
     if not own.is_file() or own.stat().st_size != file.stat().st_size:
         own.parent.mkdir(parents=True, exist_ok=True)
         part = own.with_name(own.name + ".tmp")
-        shutil.copyfile(file, part)
+        with open(file, "rb") as source, open(part, "wb") as target:
+            while piece := source.read(2 ** 20):
+                if rests():
+                    raise InterruptedError
+                target.write(piece)
         part.replace(own)
     copies = sorted(own.parent.glob("*.onnx"), key=lambda f: f.name)
     at = copies.index(own)

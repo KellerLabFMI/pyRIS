@@ -13,7 +13,7 @@ from scipy import ndimage
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pyris.engine.playback import Region, open_movie
-from pyris.engine.twophoton import cellimages, celljob, cells
+from pyris.engine.twophoton import cellactivity, cellimages, celljob, cells
 from pyris.engine.twophoton.binfile import BinWriter, write_ini
 
 NETWORK = Path(__file__).parent / "data" / "cells_small.onnx"
@@ -164,10 +164,11 @@ def test_a_network_finds_cells_in_pixels_that_are_not_square(series):
     truth = np.roll(labels, tuple(np.round(np.median(images.shifts + way, 0)).astype(int)), (0, 1))
     right = {}
     for picture in cells.PICTURES:
-        found = cells.find(images.mean, images.activity, UM, cells.Network(NETWORK, 1), cells.Settings(picture=picture))
+        found = cells.find(images.mean, images.activity, UM, cells.Network(NETWORK, 1), cells.Settings(picture=picture), highest=images.highest)
         right[picture], wrong = score(found.labels, truth)
-        assert wrong <= 1 or picture in ("activity", "each")
+        assert wrong <= 1 or picture not in ("both", "mean")
     assert right["both"] >= 0.75 * labels.max() and right["both"] >= right["activity"], right
+    assert min(right["all"], right["each"]) >= right["both"] - 1, right
 
 
 def test_cells_of_two_images_are_joined():
@@ -177,6 +178,59 @@ def test_cells_of_two_images_are_joined():
     raw = np.stack([given(np.unique(a, return_inverse=True)[1].reshape(a.shape).astype(np.int32)) for a in (one, two)])
     found = cells.cells_in(raw, labels.shape, (0.4, 0.4))
     assert score(found.labels, labels) == (n, 0) and len(found.certain) == n and np.array_equal(np.unique(found.labels), np.arange(n + 1))
+
+
+def test_the_size_of_the_cells_is_found_out(series):
+    pytest.importorskip("onnxruntime")
+    path, labels, *_ = series
+    images, net, right = cellimages.read(open_movie(path)), cells.Network(NETWORK, 1), []
+    for s in (cells.Settings(picture="mean"), cells.Settings(diameter=0, guess=18.0, picture="mean")):
+        found = cells.find(images.mean, None, UM, net, s)
+        right.append(found.count)
+    assert abs(right[0] - right[1]) <= 2
+    assert cells.across(labels, UM) == pytest.approx(12, abs=1) and cells.across(labels * (labels < 5), UM) == 0
+    s = cells.Settings(diameter=0, guess=18.0)
+    assert cells.sized(labels, UM, s).diameter == pytest.approx(12, abs=1) and cells.sized(0 * labels, UM, s).diameter == 18
+    assert cells.sized(labels, UM, cells.Settings(diameter=0, guess=12.5)).diameter == 12.5  # near enough
+
+
+def test_most_searches_decide_what_a_cell_is():
+    labels = drawn((200, 300), (0.4, 0.4), seed=5)
+    n = labels.max()
+    halves = np.where((labels == 1) & (np.arange(300)[None] > np.nonzero(labels == 1)[1].mean()), n + 1, labels)  # two that one search takes for one
+    alone = np.where(labels == 2, 0, halves)
+    free = tuple(np.argwhere(ndimage.minimum_filter(labels == 0, 21, mode="constant"))[0])
+    alone[free[0] - 8:free[0] + 9, free[1] - 8:free[1] + 9] = n + 2  # a cell that only this one sees, and one that it does not
+    found = [cells.Found(a := cells.tidied(k)[0], np.ones(a.max())) for k in (labels, halves, np.roll(halves, 1, 0), alone)]
+    out = cells.agreed(found)
+    many = out.by.sum(1)
+    assert out.count == n + 2 == out.labels.max() and score(out.labels, halves) == (n + 1, 1)
+    assert np.allclose(out.certain, many / 4) and many[out.labels[free] - 1] == 1 and sorted(many.tolist())[1] == 3
+    nothing = cells.agreed([cells.Found(np.zeros((9, 9), np.int32))] * 2)
+    assert nothing.count == 0 and not nothing.labels.any()
+
+
+# ---------------------------------------------------------------------- the search over time
+def test_active_cells_are_found_without_a_network(series):
+    path, labels, _, way = series
+    images = cellimages.read(open_movie(path), keep=True)
+    assert images.pieces.shape == (120, *labels.shape) and np.allclose(images.pieces.max(0), images.highest)  # one of each second
+    truth = np.roll(labels, tuple(np.round(np.median(images.shifts + way, 0)).astype(int)), (0, 1))
+    numbers = np.arange(1, labels.max() + 1)
+    active = np.where(np.isin(truth, numbers[numbers % 3 != 1]), truth, 0)  # the others are silent
+    before = images.pieces.copy()
+    found = cellactivity.find(images.pieces, UM, 12.0, likely=0.2)
+    right, wrong = score(found.labels, active)
+    assert right >= 0.8 * len(np.unique(active)[1:]) and wrong <= 1 and found.count == found.labels.max() and np.array_equal(before, images.pieces)
+    steady = cellactivity.steady(images.pieces, truth, UM, 12.0)
+    assert (steady[numbers % 3 != 1] > 0.99).all() and steady[numbers % 3 == 1].mean() < 0.9, steady
+    assert len(cellactivity.steady(images.pieces, 0 * truth, UM, 12.0)) == 0
+
+
+def test_noise_has_no_active_cells():
+    pieces = np.random.default_rng(0).normal(100, 10, (120, 90, 130)).astype(np.float32)
+    found = cellactivity.find(pieces, (1.0, 1.0), 15.0, likely=0.0)
+    assert found.count == 0 and found.labels.shape == (90, 130)
 
 
 def test_another_network_is_refused():
@@ -216,11 +270,24 @@ def test_the_process_ends_while_something_is_recorded(series):
         until(job, lambda: job.state == "idle")
         assert job.error == "" and len(job.result["outlines"]) >= 0.6 * labels.max()
         assert (job.folder / "images.npz").stat().st_mtime_ns == images  # what was finished is not done again
-        network = (job.folder / "network.npy").stat().st_mtime_ns
+        done = [(job.folder / k).stat().st_mtime_ns for k in ("network.npy", "time.npz")]
         many = len(job.result["outlines"])
-        job.start(celljob.Plan(str(path), "", str(NETWORK), UM, settings=cells.Settings(likely=0.95)))
+        assert job.result["searches"] == 4  # the network in three images, and what is active over time
+        job.start(celljob.Plan(str(path), "", str(NETWORK), UM, settings=cells.Settings(agree=4)))
         until(job, lambda: job.state == "idle")
-        assert (job.folder / "network.npy").stat().st_mtime_ns == network and len(job.result["outlines"]) <= many
+        both = len(job.result["outlines"])
+        assert [(job.folder / k).stat().st_mtime_ns for k in ("network.npy", "time.npz")] == done and 3 <= both < many and min(job.result["certain"]) == 1
+        job.start(celljob.Plan(str(path), "", "", UM))  # no network: only what is active
+        until(job, lambda: job.state == "idle")
+        assert job.error == "" and job.result["searches"] == 1 and both <= len(job.result["outlines"]) <= many
+        images = (job.folder / "images.npz").stat().st_mtime_ns
+        job.start(celljob.Plan(str(path), "", str(NETWORK), UM, settings=cells.Settings(diameter=0, guess=17.0)))  # the size is not known
+        until(job, lambda: job.state == "idle")
+        assert job.error == "" and job.result["diameter"] == pytest.approx(12, abs=1.5) and len(job.result["outlines"]) >= 0.6 * labels.max()
+        assert (job.folder / "images.npz").stat().st_mtime_ns == images
+        job.start(celljob.Plan(str(path), "", "", UM, settings=cells.Settings(diameter=6)))  # so small that more has to be known of the pixels
+        until(job, lambda: job.state == "idle")
+        assert job.error == "" and (job.folder / "images.npz").stat().st_mtime_ns > images
         job.start(celljob.Plan(str(path), "", str(NETWORK.with_name("nothing.onnx")), UM))
         until(job, lambda: job.state == "idle")
         assert job.error and job.result is None
@@ -261,14 +328,26 @@ def test_the_window_in_the_data_viewer(series, tmp_path):
         page.cells_btn.click()
         w = page.cells_window
         assert w.diameter.value() == 12 and w.diameter.suffix() == " µm"
+        w.network.setText(str(NETWORK.with_name("nothing.onnx")))
         w.find_btn.click()
-        assert w.job.state == "idle" and "Choose a network" in w.status.text()
+        assert w.job.state == "idle" and "not found" in w.status.text()
+        w.network.setText("")  # without one, the cells that are active
+        w.find_btn.click()
+        pump(lambda: w.job.state == "idle" and len(page.regions) > 1)
+        active = len(page.regions) - 1
+        assert w.job.result["searches"] == 1
         w.network.setText(str(NETWORK))
         assert e.cfg["cells"]["network"] == str(NETWORK)
         w.find_btn.click()
         assert w.stop_btn.isEnabled() and not w.find_btn.isEnabled()
-        pump(lambda: w.job.state == "idle" and len(page.regions) > 1)
+        pump(lambda: w.job.state == "idle" and w._told is w.job.result is not None)
         n = len(w.job.result["outlines"])
+        assert n > active
+        w.agree.setValue(2)
+        w.over_time.setChecked(False)
+        assert e.cfg["cells"]["agree"] == 2 and not e.cfg["cells"]["over_time"]
+        w.agree.setValue(1)
+        w.over_time.setChecked(True)
         assert n >= 0.6 * labels.max() and [r.name for r in page.regions] == ["R1", *(f"C{k}" for k in range(1, n + 1))]
         assert f"{n} cells" in w.status.text() and page._next_name() == "R2" and "movement of the animal" in w.words.text()
         w.likely.setValue(0.9)
@@ -286,7 +365,7 @@ def test_the_window_in_the_data_viewer(series, tmp_path):
         # by itself, with the window closed
         page.open(str(plain))
         pump(lambda: page._rec is not None)
-        assert w.diameter.suffix() == " pixels" and w.diameter.value() == 20 and w._rec is page._rec
+        assert w.diameter.suffix() == " pixels" and w.diameter.text() == "Automatic" and w._rec is page._rec
         assert [r.name for r in page.regions] == ["R1"] and w.job.state == "working" and page.cells_btn.text().startswith("Auto ROIs: ")
         page.open(str(path))  # what was being looked for is given up
         assert w.job.state == "idle" and w._rec is None
@@ -331,7 +410,25 @@ def test_networks_are_compared_by_what_is_found_again(series, tmp_path):
     np.savez(tmp_path / "out" / "S1-T3_layer0.npz", **same)
     row, = compare.networks(tmp_path / "out", [NETWORK], [24.0], ["both"], ["round"], 0.5, "")
     assert row["again"] > 0.7 and row["cells_per_layer"] > 5
+    assert row["chance"] < 0.2
     assert compare.again(labels, np.roll(labels, (5, -9), (0, 1)), (-5, 9)) == 1 and compare.again(labels, 0 * labels, (0, 0)) == 0
+
+
+def test_where_the_stage_was_says_what_is_the_same_place(series):
+    sys.path.insert(0, str(Path(__file__).parents[1] / "tools" / "cellpose"))
+    try:
+        import compare
+    finally:
+        sys.path.pop(0)
+
+    class Movie:
+        info = {"stage.x.get": "120.5", "stage.y.get": "-3", "stage.finez.get": "20", "stage.coarsez.get": "100", "stage.name": "MCM", "pyris.stage_x_um": "nothing"}
+    assert compare.stage_of(Movie) == {"x": 120.5, "y": -3.0, "z": 120.0}
+    path, *_ = series
+    mean = cellimages.read(open_movie(path)).mean
+    here = {"mean": mean, "layer": 0}
+    data = {"a": {**here, "stage": {"x": 0.0, "z": 5.0}}, "b": {**here, "stage": {"x": 4.0, "z": 9.0}}, "c": {**here, "stage": {"x": 0.0, "z": 30.0}}, "d": {**here, "stage": {}}}
+    assert [(a, b) for a, b, *_ in compare.pairs(data)] == [("a", "b"), ("a", "d"), ("b", "d"), ("c", "d")]  # not known: alike
 
 
 # ---------------------------------------------------------------------- training with labels
@@ -382,6 +479,55 @@ def test_labels_are_read_and_compared(training, tmp_path):
         training.kept_apart(["r1", "r1"])
 
 
+def test_what_searches_agree_on_becomes_a_label(series, tmp_path):
+    pytest.importorskip("onnxruntime")
+    sys.path.insert(0, str(Path(__file__).parents[1] / "tools" / "cellpose"))
+    try:
+        import firstlabels
+    finally:
+        sys.path.pop(0)
+    path, labels, *_ = series
+    firstlabels.search(tmp_path / "found", [path], [(NETWORK, 12.0 / UM[1])], 12.0 / UM[1], 0.5)
+    with np.load(tmp_path / "found" / f"{path.stem}_layer0.npz") as f:
+        assert list(f["searches"]) == ["by_cells_small_mean", "by_cells_small_activity", "by_cells_small_max", "by_time"] and len(f["by"]) == f["labels"].max() == len(f["steady"])
+        d = {k: f[k] for k in f.files}
+    n = int(firstlabels.judged(d, firstlabels.votes(d["by"], d["searches"]))[0].sum())
+    firstlabels.write(tmp_path / "found", tmp_path / "labels", "rig0-2p")
+    question, answer = sorted((tmp_path / "labels" / "rig0-2p").iterdir(), key=lambda p: len(p.name))
+    assert (question.name, answer.name) == (f"{path.stem}__000.npz", f"{path.stem}__000.program.npz")
+    with np.load(question) as q, np.load(answer) as a:
+        assert q["image"].shape == (3, *labels.shape) and list(q["kinds"]) == ["max", "mean", "activity"] and str(q["place"]) == path.stem
+        assert a["marks"].max() == n >= 8 and (a["said"] == 1).sum() == n and len(a["said"]) == len(q["places"]) == len(q["sure"]) == q["marks"].max()
+        assert a["whole"] and not (a["left_out"] & (a["marks"] > 0)).any() and (q["sure"][:n] >= 0.5).all()
+    # one network in the two images of what is active is one vote; what is small and only there is a bouton
+    searches = ["by_a_mean", "by_a_activity", "by_a_max", "by_b_c_mean", "by_time"]
+    by = np.array([[1, 1, 0, 0, 0], [0, 1, 1, 0, 0], [0, 1, 1, 0, 0], [0, 1, 0, 0, 1], [1, 0, 0, 1, 0], [0, 0, 0, 0, 1], *[[1, 1, 1, 1, 1]] * 5], bool)
+    assert firstlabels.votes(by, searches).sum(1).tolist() == [2, 1, 1, 2, 2, 1, *[4] * 5]
+    marks = np.zeros((20, 200), np.int32)
+    for k in range(len(by)):
+        marks[2:12, 15 * k:15 * k + (3 if k == 2 else 10)] = k + 1
+    one = {"by": by, "searches": searches, "labels": marks}
+    cell, nothing = firstlabels.judged(one, firstlabels.votes(by, searches))
+    assert cell.tolist() == [True, False, False, True, True, False, *[True] * 5] and nothing.tolist() == [k == 2 for k in range(11)]
+    # in another recording of the same place, the mean shows the second one too
+    other = {"by": by[:1] & [[1, 0, 0, 0, 0]], "searches": searches, "labels": np.where(marks == 2, 1, 0)}
+    assert firstlabels.same_cells(marks, np.roll(other["labels"], 5, 1), (0, -5)) == [(2, 1)]
+    image = ndimage.gaussian_filter(np.random.default_rng(0).normal(size=(120, 200)), 2)
+    both = {k: {**v, "mean": image, "layer": 0, "stage": {"x": 1.0}, "labels": np.pad(v["labels"], ((0, 100), (0, 0)))} for k, v in (("a", one), ("b", other))}
+    more = firstlabels.elsewhere(both)
+    assert more["a"].sum(1).tolist() == [2, 2, 1, 2, 2, 1, *[4] * 5] and more["b"].sum(1).tolist() == [2]
+
+
+def test_people_know_better_than_the_program(training, tmp_path):
+    questions(tmp_path, 2)
+    labels = drawn(seed=20)
+    for k in range(2):
+        np.savez(tmp_path / f"q{k}.program.npz", marks=np.where(labels == 1, 1, 0), whole=True, left_out=labels > 1)  # newer than what a person said
+    (tmp_path / "q1.someone.npz").unlink()
+    (first, second), agree = training.read(tmp_path)
+    assert first.marks.max() == labels.max() and second.marks.max() == 1 and agree == []
+
+
 def test_a_network_is_trained_further(training, tmp_path):
     (tmp_path / "labels").mkdir()
     questions(tmp_path / "labels")
@@ -391,3 +537,38 @@ def test_a_network_is_trained_further(training, tmp_path):
     assert result["images"] + result["images_apart"] == 6 and 0 <= result["new"]["f1"] <= 1 and result["old"]["f1"] > 0.7, result
     cells.Network(tmp_path / "new" / "network.onnx")
     assert training.train(tmp_path / "labels", NETWORK, tmp_path / "none", lambda *a: a[0] < 1, epochs=3) is None and not (tmp_path / "none").exists()
+
+
+def test_the_newest_network_of_quests_is_used_by_itself(series, tmp_path, own_quests):
+    pytest.importorskip("onnxruntime")
+    from PySide6 import QtWidgets
+
+    from pyris.engine.quests import networks
+    from pyris.engine.twophoton.engine import TwoPhotonEngine
+    from pyris.gui.playback_page import PlaybackPage
+    from test_twophoton_engine import make
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    path, labels, *_ = series
+    e = TwoPhotonEngine(make(tmp_path))
+    assert e.cfg["cells"]["network"] == "" and e.cfg["cells"]["auto"]
+    networks.put(own_quests / "shared", "cells", NETWORK, {})
+    page = PlaybackPage(e)
+
+    def pump(done, seconds=90):
+        end = time.time() + seconds
+        while not done():
+            assert time.time() < end, page.cells_window and page.cells_window.status.text()
+            app.processEvents()
+            time.sleep(0.01)
+    try:
+        page.show()
+        pump(lambda: not page.newest_cells.looks and page.newest_cells.file)
+        assert page.newest_cells.file.parent == own_quests / "copies" / "cells"
+        page.open(str(path))
+        pump(lambda: page._rec is not None and page.cells_window is not None and page.cells_window._told is not None)
+        w = page.cells_window
+        assert not w.isVisible() and w.job.plan.network == str(page.newest_cells.file) and w.network.text() == "" and "newest" in w.network.placeholderText()
+        assert len(page.regions) >= 0.6 * labels.max()
+    finally:
+        page.close()
+        e.shutdown()

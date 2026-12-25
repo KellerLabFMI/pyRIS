@@ -3,9 +3,10 @@
     train(labels, old, new, say)        called by the program that trains all networks
 
 labels: a folder with questions, <question>.npz, and answers, <question>.<person>.npz, also in folders within it
-    question    image [picture, line, pixel], kinds (names of the pictures: mean, activity, ...), um (line, pixel; 0: not known), recording,
-                place (optional: recordings of the same cells have the same name here, and are never on both sides of the comparison)
+    question    image [picture, line, pixel], kinds (names of the pictures: mean, activity, max), um (line, pixel; 0: not known), aspect (then: width / height of a
+                pixel), recording, place (optional: recordings of the same cells have the same name here, and are never on both sides of the comparison)
     answer      marks (numbers of the cells, 0: none), whole (no cell is missing), left_out (places where the person could not tell)
+<question>.program.npz is an answer of firstlabels.py: it counts as long as no person has answered
 old: the .onnx file of the network that is in use, with its .pth beside it (export_model.py); new: folder for the new one, network.onnx and network.pth
 
 One of five places is never trained with. On these the old and the new network are compared, by the same code with which pyRIS finds cells.
@@ -34,7 +35,8 @@ from pyris.engine.twophoton import cells
 
 UNKNOWN = 2  # beside 0, no cell, and 1, a cell
 FEWEST = 5  # cells in an image, from which its own size of a cell is taken
-BATCH, EPOCH = 8, 200  # images; at most so many are used in an epoch
+BATCH, EPOCH, CUT = 8, 200, 224  # images, and their size in pixels; at most so many are cut out in an epoch
+PROGRAM = "program"  # instead of the name of a person
 SEEN = 0.5  # by so many standard deviations of what is around it a cell is brighter
 SAME = 0.5  # two outlines are one cell if they have so much in common, of all that is in either
 
@@ -45,6 +47,7 @@ class Example:
     recording: str  # or place
     mean: np.ndarray
     activity: np.ndarray | None
+    highest: np.ndarray | None
     um: tuple
     marks: np.ndarray
     whole: bool
@@ -53,10 +56,11 @@ class Example:
 
 
 def read(folder) -> tuple[list[Example], list[float]]:
-    """(all questions with an answer, how well two people agree where there are two answers). The newest answer counts."""
+    """(all questions with an answer, how well two people agree where there are two answers). The newest answer of a person counts."""
     out, agree = [], []
     for path in sorted(Path(folder).rglob("*.npz")):
         answers = sorted((p for p in path.parent.glob(f"{path.stem}.*.npz") if p != path), key=lambda p: p.stat().st_mtime)
+        answers = [p for p in answers if p.suffixes[-2] != f".{PROGRAM}"] or answers
         if not answers:
             continue
         with np.load(path, allow_pickle=False) as q:
@@ -64,6 +68,7 @@ def read(folder) -> tuple[list[Example], list[float]]:
                 continue
             pictures = dict(zip(map(str, q["kinds"]), q["image"]))
             um, recording = tuple(float(v) for v in q["um"]), next((str(q[k]) for k in ("place", "recording") if k in q and str(q[k])), path.stem)
+            um = um if min(um) > 0 else (1 / float(q["aspect"]) if "aspect" in q else 1.0, 1.0)
         if "mean" not in pictures:
             continue
         given = []
@@ -76,7 +81,7 @@ def read(folder) -> tuple[list[Example], list[float]]:
         marks, whole, left_out = given[-1]
         if marks.shape != pictures["mean"].shape or not (whole or marks.any()):
             continue
-        out.append(Example(path.stem, recording, pictures["mean"], pictures.get("activity"), um if min(um) > 0 else (1.0, 1.0), marks, whole, left_out))
+        out.append(Example(path.stem, recording, pictures["mean"], pictures.get("activity"), pictures.get("max"), um, marks, whole, left_out))
     sizes = {id(e): 2 * np.sqrt(np.bincount(e.marks.ravel())[1:] * e.um[0] * e.um[1] / np.pi) for e in out}
     for e in out:
         own = sizes[id(e)][sizes[id(e)] > 0]
@@ -109,7 +114,7 @@ def measured(network: Path, examples: list[Example]) -> dict:
     """What pyRIS would find with this network."""
     net, total = cells.Network(network), dict.fromkeys(("right", "missed", "wrong"), 0)
     for e in examples:
-        found = cells.find(e.mean, e.activity, e.um, net, cells.Settings(diameter=e.diameter, picture=net.picture))
+        found = cells.find(e.mean, e.activity, e.um, net, cells.Settings(diameter=e.diameter, picture=net.picture), highest=e.highest)
         one = compared(found.labels, e.marks, e.left_out)
         for k in total:
             total[k] += one[k]
@@ -125,9 +130,13 @@ def kept_apart(names) -> set:
     return {n for n in names if int(hashlib.md5(n.encode()).hexdigest(), 16) % 5 == 0 and n != names[-1]} or {names[0]}
 
 
+def _picture(e: Example, picture: str) -> np.ndarray:
+    return cells.picture(e.mean, e.activity, picture, e.highest, tuple(e.diameter / d for d in e.um))
+
+
 def _hidden(e: Example, picture: str) -> np.ndarray:
     """Pixels of the cells that this image alone hardly shows: the network must not learn to find what cannot be seen."""
-    image, out = cells.picture(e.mean, e.activity, picture), np.zeros(e.marks.shape, bool)
+    image, out = _picture(e, picture), np.zeros(e.marks.shape, bool)
     wide = [max(1, round(e.diameter / 2 / d)) for d in e.um]
     for k, box in enumerate(ndimage.find_objects(e.marks), 1):
         if box is None:
@@ -141,20 +150,34 @@ def _hidden(e: Example, picture: str) -> np.ndarray:
 
 def _prepared_all(e: Example, diameter: float, picture: str) -> list:
     """An image for each that the network will be asked about."""
-    if picture != "each":
+    if picture not in cells.SERIES:
         return [_prepared(e, diameter, picture)]
-    return [_prepared(replace(e, left_out=e.left_out | _hidden(e, one)), diameter, one) for one in ("mean", *(["activity"] if e.activity is not None else []))]
+    return [_prepared(replace(e, left_out=e.left_out | _hidden(e, one)), diameter, one) for one in cells.pictures_of(picture, e.activity, e.highest)]
 
 
 def _prepared(e: Example, diameter: float, picture: str):
     """(image, [what is a cell, directions]) at the size at which the network knows cells."""
     by = tuple(d * diameter / e.diameter for d in e.um)
-    image = cells._scaled(cells.picture(e.mean, e.activity, picture), by)
+    image = cells._scaled(_picture(e, picture), by)
     at = np.ix_(*(np.minimum((np.arange(n) + 0.5) * m / n, m - 1).astype(int) for n, m in zip(image.shape, e.marks.shape)))
     marks = e.marks[at]
     kind = np.where(marks > 0, 1, 0 if e.whole else UNKNOWN)
     kind[e.left_out[at]] = UNKNOWN
     return image, np.concatenate([kind[None], cells.directions(marks)]).astype(np.float32)
+
+
+def _varied(images: np.ndarray, rng) -> np.ndarray:
+    """[image, line, pixel] as it could look on another day: other light, contrast and sharpness, and more noise. Cells that were found in a good image are
+    then also found in a worse one."""
+    out = np.empty_like(images)
+    ramp = np.linspace(-1, 1, images.shape[-1], dtype=np.float32)
+    for k, a in enumerate(images):
+        a = np.sign(a) * np.abs(a) ** np.exp(rng.uniform(-0.3, 0.3))
+        a = a * rng.uniform(0.8, 1.25) * (1 + rng.uniform(-0.25, 0.25) * ramp + rng.uniform(-0.25, 0.25) * ramp[:, None])
+        if rng.random() < 0.3:
+            a = ndimage.gaussian_filter(a, rng.uniform(0.3, 1.2))
+        out[k] = a + rng.normal(0, rng.uniform(0, 0.15), a.shape)
+    return out
 
 
 def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int = 100, rate: float = 1e-3) -> dict | None:
@@ -177,17 +200,19 @@ def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int =
     weights = [p for name, p in net.named_parameters() if not name.startswith("diam_")]
     optimizer = torch.optim.AdamW(weights, lr=rate, weight_decay=1e-5)
     loss_of, loss = torch.nn.BCEWithLogitsLoss(reduction="none"), float("nan")
+    cuts = np.repeat(np.arange(len(data)), [max(1, round(image.size / CUT ** 2)) for image, _ in data])  # large images have more to show
     for epoch in range(epochs):
         if say(epoch, epochs, f"{len(data)} images, error {loss:.3f}" if epoch else f"{len(data)} images") is False:
             return None
         for group in optimizer.param_groups:
             group["lr"] = rate * min(1.0, (epoch + 1) / 10, max(0.02, (epochs - epoch) / (epochs * 0.4)))
         net.train()
-        order = np.concatenate([rng.permutation(len(data)) for _ in range(-(-BATCH // len(data)))])[:EPOCH]
+        order = np.concatenate([rng.permutation(cuts) for _ in range(-(-BATCH // len(cuts)))])[:EPOCH]
         losses = []
         for k in range(0, len(order) - len(order) % BATCH, BATCH):
             some = [data[i] for i in order[k:k + BATCH]]
             x, y = random_rotate_and_resize([np.stack([a, *[np.zeros_like(a)] * (net.nchan - 1)]) for a, _ in some], Y=[b for _, b in some], scale_range=0.5)[:2]
+            x[:, 0] = _varied(x[:, 0], rng)
             x, y = torch.from_numpy(x).to(device), torch.from_numpy(y).to(device)
             known, inside = (y[:, 0] != UNKNOWN).float(), (y[:, 0] == 1).float()
             got = net(x)[0]

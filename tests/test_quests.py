@@ -398,6 +398,14 @@ def test_the_windows_have_the_newest_network_without_waiting(tmp_path):
     assert look() == b"network 4" and len(list((tmp_path / "here" / "spines").iterdir())) == 2  # the copies do not pile up
     last.with_suffix(".json").unlink()  # it was no good, and is taken back
     assert look() == b"network 3" and networks.here(tmp_path / "here", "spines").read_bytes() == b"network 3"
+    n.LOOK_S, n._looked = 600.0, -600.0
+    there(5)
+    busy = iter((False, True))  # a recording begins while it is copied
+    n.rests = lambda: next(busy, False)
+    assert look() == b"network 3" and look() == b"network 5"  # it is tried again without waiting
+    n.LOOK_S, n.rests = 0.0, lambda: False
+    networks.newest(tmp_path / "nas", "spines")[0].with_suffix(".json").unlink()
+    assert look() == b"network 3"
     fetch = networks.fetch
     networks_fetch = lambda *a: held.wait(20) and fetch(*a)  # noqa: E731
     with pytest.MonkeyPatch.context() as patch:

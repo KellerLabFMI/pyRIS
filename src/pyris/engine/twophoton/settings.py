@@ -271,8 +271,8 @@ TWOPHOTON: dict = {
         "network": "",  # .onnx file of a network of Cellpose: tools/cellpose/export_model.py. Empty: the newest that was trained with the labels
         "auto": True,  # as soon as a time series is shown in the data viewer, if there is a network
         "diameter_um": 12.0,  # of a cell
-        "diameter_px": 20.0,  # the same for files that do not say the size of a pixel (Iris)
-        "likely": 0.5, "misfit": 0.4, "picture": "",  # see cells.Settings
+        "diameter_px": 0.0,  # the same for files that do not say the size of a pixel (Iris). 0: as large as most cells are that a first look finds
+        "likely": 0.5, "misfit": 0.4, "picture": "", "over_time": True, "agree": 1,  # see cells.Settings
     },
     "storage": {
         "limit_file": True,  # off: a recording is one file, however long it is

@@ -182,6 +182,8 @@ class Desk:
                 self._read_ahead()
                 self._make()
                 self.error = ""
+            except InterruptedError:  # a recording has begun
+                pass
             except (OSError, ValueError) as error:
                 if self._over:
                     return
@@ -201,7 +203,7 @@ class Desk:
                 entries[key] = e
         network, training = None, ""
         if self.folder is not None:
-            network = networks.fetch(self.folder, game, self.networks_here)
+            network = networks.fetch(self.folder, game, self.networks_here, self.rests)
             training = networks.in_words(networks.state(self.folder, game), sum(bool(e.by) for e in entries.values()))
         if game == "pose":
             self._count_parts(entries.values())

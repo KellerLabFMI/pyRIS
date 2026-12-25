@@ -20,6 +20,7 @@ from PySide6 import QtCore, QtWidgets
 from ..engine.config import resolve_path
 from ..engine.files import recording_folders, stack_id_of
 from ..engine.playback import MEDIAN_FRAMES, Region, divide_by_median, find_recordings
+from ..engine.quests.newest import Newest
 from ..engine.twophoton import stackcheck
 from ..engine.twophoton.settings import channel_words
 from ..engine.twophoton.zlayout import layout_of
@@ -89,6 +90,7 @@ class PlaybackPage(QtWidgets.QWidget):
         gentle = self.player.gentle
         self.player.gentle = lambda: gentle() or any(g.engine.state == "recording" for g in guests)
         self._elsewhere, self._far = _Elsewhere(), []  # recordings in folders of other computers
+        self.newest_cells = Newest("cells", lambda: self.player.busy() or self.player.gentle())  # network of the page Quests
         self.regions: list[Region] = []
         self._other_layers: dict[int, list] = {}  # ROIs on the piezo layers that are not on screen
         self._step = 100  # every step-th frame is played and used for the traces
@@ -349,6 +351,8 @@ class PlaybackPage(QtWidgets.QWidget):
     def look(self):
         """The page was chosen: the list as it is now, and a new recording."""
         self.refresh()
+        if self.engine.cfg.get("cells", {}).get("auto"):
+            self.newest_cells.look()
         if self.engine.state not in ("recording", "calibrating"):
             self._open_newest()
 
@@ -548,7 +552,7 @@ class PlaybackPage(QtWidgets.QWidget):
                 self.cells_window.close()
             return
         if self.cells_window is None:
-            if not (cfg["auto"] and cfg["network"]):
+            if not (cfg["auto"] and (cfg["network"] or self.newest_cells.file)):
                 return
             self._make_cells_window()
         self.cells_window.take(rec, look=not any(_was_found(r) for r in self.regions))  # there may be some of when this layer was shown before
