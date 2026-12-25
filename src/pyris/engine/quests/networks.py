@@ -22,6 +22,8 @@ from ..savefile import write_bytes
 
 FOLDER, STATE = "networks", "training.json"
 MORE = 20  # images that were answered: so many until the first training, and until each further one. Later a quarter of all
+FEWEST = 30  # spines, cells or points to find in the images of a comparison: with fewer, one or two images decide it
+FINDS = 0.9  # of what the network before found, a new one has to find
 WEIGHTS = (".pt", ".pth")  # of spines and of cells
 ROOT = Path(__file__).resolve().parents[4]
 COPIES = ROOT / "data" / "quest_networks"  # on this computer, of those in the shared folder
@@ -144,12 +146,27 @@ def in_words(told: dict, answered: int) -> str:
     return f"The last training failed: {told.get('words', '')}\n{words}" if told.get("state") == "failed" else words
 
 
-def clearly_better(old: dict, new: dict) -> bool:
-    """What two networks found in the same images, which neither has learned from: right, missed and wrong, and f1. For points also close: at most as many as
-    are right, fewer the farther away they are. In a comparison, a network that is no better wins half of the time, and then all setups would get another one for
-    nothing. So it has to make fewer errors by more than such numbers vary by themselves: by the root of all of them."""
+def against(old: dict, new: dict) -> str:
+    """What speaks against a new network. If nothing does (""), all setups use it before anybody has looked at it.
+
+    old, new: what both found in the same images, which neither has learned from: right, missed, wrong, and f1. For points also close: at most as many as are
+    right, fewer the farther away they are. In a comparison, a network that is no better wins half of the time. So a new one has to make fewer errors by more
+    than such numbers vary by themselves: by the root of all of them. And it has to find about as much as the one before: otherwise one that marks hardly
+    anything wins, because it is seldom wrong, and Quests would not ask about the rest any more."""
     before, after = (n["right"] + n["missed"] + n["wrong"] - n.get("close", n["right"]) for n in (old, new))
-    return new["f1"] > old["f1"] and before - after > math.sqrt(before + after)
+    if new["f1"] <= old["f1"]:
+        return "So the one before stays"
+    if new["right"] + new["missed"] < FEWEST:
+        return f"With fewer than {FEWEST} to find, this says little, so the one before stays until there are more answers"
+    if new["right"] < FINDS * old["right"]:
+        return "It is seldom wrong, but it finds less than the one before, so that one stays"
+    if before - after <= math.sqrt(before + after):
+        return "That can be chance, so the one before stays until there are more answers"
+    return ""
+
+
+def clearly_better(old: dict, new: dict) -> bool:
+    return not against(old, new)
 
 
 def kept_apart(places) -> set:

@@ -86,7 +86,8 @@ python tools/quests/trainer.py <shared folder>
 It looks into the folder every minute. It trains a network as soon as 20 images of its game are answered, and again after every 20 more, later after a quarter more.
 
 - **A new network is used only if it is clearly better.** One of five places in the brain (for the cameras: one of five recordings) is never trained with. The old and the new
-  network are compared there. So answers in at least two recordings are needed. A small difference can be chance: instead of 100 errors, it may make 86 at most.
+  network are compared there. So answers in at least two recordings are needed, and at least 30 spines, cells or points to find in those that are kept apart. A small difference
+  can be chance: instead of 100 errors, it may make 86 at most. And it has to find at least nine tenths of what the old one finds: a network that marks hardly anything is seldom wrong.
 - It takes at least 5 spines and 5 marks that are none, or 10 images with body parts.
 - The newest answer to an image counts.
 - If this computer begins to record, the training is ended, and begins anew afterwards.

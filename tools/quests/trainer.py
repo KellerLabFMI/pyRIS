@@ -213,9 +213,7 @@ def in_words(game: str, result: dict) -> str:
     def one(n):
         seen = n["right"] + n["missed"]
         return f"{n['right']:g} of {seen:g}, and {n['wrong']:g} where there are none" if seen else "nothing"
-    end = "It is used from now on" if result["better"] else "So the one before stays"
-    if not result["better"] and result["new"]["f1"] > result["old"]["f1"]:
-        end = "That can be chance, so the one before stays until there are more answers"
+    end = networks.against(result["old"], result["new"]) or "It is used from now on"
     return f"The new network finds {one(result['new'])}, in recordings that it never saw. The one before: {one(result['old'])}. {end}"
 
 

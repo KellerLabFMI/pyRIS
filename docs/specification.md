@@ -1383,8 +1383,10 @@ to use it: `quests.md`.
   beside a dim spine is then not one white block. If it is itself the brightest, only its brightest pixel is white. Only what is drawn changes.
 - **Trained with, or compared with, never both** (`networks.kept_apart`): one of five places in the brain (recordings, for the cameras) is chosen by the hash of its name. It is the same one in
   every training, so the comparison of the old and the new network is fair, also after ten trainings. A new network that is not better is thrown away, also one that is better by no more
-  than chance gives (`networks.clearly_better`): its errors have to be fewer by the root of those of both. Of two networks that are equally good the new one then wins at most
-  one time in six, instead of every second time. The first training with a person's answers (84 images, 15 minutes on a GTX 1080) found 5 of 14 spines instead of 7: too few images to learn from.
+  than chance gives (`networks.against`): its errors have to be fewer by the root of those of both. Of two networks that are equally good the new one then wins at most one time in six,
+  instead of every second time. At least 30 have to be there to find, and it finds at least nine tenths of what the old one finds: in a try, a network that found 7 of 20 cells would have
+  taken the place of one that found 17, because it was seldom wrong. The first training with a person's answers (84 images, 15 minutes on a GTX 1080) found 5 of 14 spines instead of 7.
+  It was free to change whatever nobody had judged, so it could forget what it knew there. Now it has to see that as before (`train_spines.error`).
 - **The newest network, everywhere** (`newest.py`, `networks.fetch`): its `.json` comes last and makes it count. Each computer keeps a copy, renewed by a thread while nothing is recorded: a
   server that hangs holds up nothing. Deleting the `.json` takes a network back on all computers.
 - **The training** (`trainer.py`) runs each time in a process of its own, which is ended when its computer records. How far it is stands in `training.json`, which the page reads. DeepD3 is

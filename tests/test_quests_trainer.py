@@ -117,8 +117,11 @@ def test_a_difference_has_to_be_larger_than_chance():
     def found(right, missed, wrong, **more):
         return {"right": right, "missed": missed, "wrong": wrong, "f1": 2 * right / (2 * right + missed + wrong), **more}
     assert networks.clearly_better(found(60, 40, 10), found(80, 20, 10)) and not networks.clearly_better(found(80, 20, 10), found(60, 40, 10))
-    assert not networks.clearly_better(found(6, 4, 1), found(8, 2, 1))  # the same shares of only ten
+    assert "chance" in networks.against(found(20, 10, 4), found(23, 7, 4)) and networks.clearly_better(found(200, 100, 40), found(230, 70, 40))
     assert not networks.clearly_better(found(50, 50, 300), found(0, 100, 0))  # fewer errors, because it finds nothing
+    assert "finds less" in networks.against(found(170, 30, 670), found(70, 130, 50))  # f1 0.44 instead of 0.33
+    assert "finds less" not in networks.against(found(80, 20, 60), found(72, 28, 10)) and networks.clearly_better(found(80, 20, 60), found(72, 28, 10))
+    assert "fewer than 30" in networks.against(found(7, 7, 4), found(14, 0, 0)) and networks.clearly_better(found(15, 15, 9), found(30, 0, 0))
     assert networks.clearly_better({**found(200, 0, 0, close=100), "f1": 0.67}, {**found(200, 0, 0, close=150), "f1": 0.86})  # points: all found, and now much closer
     rng, wins = np.random.default_rng(0), 0
     for _ in range(400):  # two networks that are equally good
