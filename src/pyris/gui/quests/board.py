@@ -1,8 +1,13 @@
-"""The images of a question with its marks, and what is clicked in them.
+"""The pictures of a question with its marks, and what is clicked in them.
 
-Spines: large the depth that is asked about, beside it small the one before, the one after and all in one (maximum projection). They stand in one
-ImagePanel, so that they have one contrast and zoom together. Cells: the maximum projection of the time series, beside it another picture (mean or
-activity). Body parts: the image of the camera.
+Three pictures of the same size stand side by side, a smaller one below the left one shows what is around, and beside that is the question (`ask`).
+While a mark is asked about, the three are close-ups of it, always in the middle:
+
+  spines      the depth before, that of the mark, the one after
+  cells       mean, maximum projection of the time series, activity
+  body parts  only two: the image of the camera, and a close-up
+
+Is one missing? Then the three show the whole image with all marks. One strip (`lut`) sets the contrast and the colours of all pictures.
 """
 
 from __future__ import annotations
@@ -11,164 +16,355 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from labstyle import SIZE
+from labstyle import SIZE, set_kind
 
 from ...engine.quests import play as p
 from ...engine.quests.files import NO, UNSURE, YES
 from .. import theme
 from ..behaviour.marks import mark_of, words_of
-from ..image_panel import ImagePanel
+from ..image_panel import ImagePanel, _DrawBox
 
-GAP = 3  # pixels between the pictures
-LARGE = 3  # so many small pictures stand beside a large one
-ALL = -1  # the picture that has all depths in one
-KINDS = {"max": "Maximum projection", "mean": "Mean", "activity": "Activity"}
+WORDS = 22  # pixels: the line below a picture
+LOW = 0.75  # height of the small picture, as a share of a large one
+CLOSE_UM = 8.0  # width of the close-up of a spine
+CLOSE_PX = 60  # the same if the size of a pixel is not known
+KINDS = {"mean": "Mean", "max": "Maximum projection of the time series", "activity": "Activity"}
+Rect = QtCore.QRectF
 
 
-def for_screen(image: np.ndarray) -> np.ndarray:
-    """As an ImagePanel takes it: whole numbers. Fractions, such as those of an activity picture, fill the scale."""
-    if image.dtype == np.uint8 or image.dtype.kind == "i" and image.dtype.itemsize == 2:
-        return image
-    image = np.nan_to_num(np.asarray(image, np.float32))
-    low, high = np.percentile(image, (0.1, 99.95))
-    return np.clip((image - low) * (24000 / max(high - low, 1e-9)), -4000, 32767).astype(np.int16)
+def on_scale(images: np.ndarray) -> np.ndarray:
+    """What the strip for the contrast takes: 8 bit as it is, all else so that it fills most of the scale, whatever its values were. So pictures of
+    another kind (a mean, an activity) can share one contrast."""
+    if images.dtype == np.uint8:
+        return images
+    steps = images.dtype.kind in "iu"
+    images = np.nan_to_num(np.asarray(images, np.float32))
+    low, high = np.percentile(images, (0.1, 99.95))
+    if steps:  # whole numbers, which lie apart on the new scale: spread evenly between them, or the histogram would be a comb
+        images = images + np.random.default_rng(0).random(images.shape, np.float32) - 0.5
+    return np.clip((images - low) * (24000 / max(high - low, 1e-9)), -4000, 32767).astype(np.int16)
+
+
+class Contrast(ImagePanel):
+    """The strip with histogram, colour and buttons. Its own image is lent to the middle picture."""
+
+    changed = QtCore.Signal()  # contrast or colours
+    detachable = False
+
+    def __init__(self):
+        self.whole = None  # Auto contrast follows this, not only the picture that is shown: the depths of a z series keep one contrast
+        super().__init__("", (100, 100), kind="int16")
+        self.title.hide()
+        self.info.hide()
+        self.sensor_rect.hide()
+        self.color_chosen.connect(lambda _channel, name: self.set_color(name))
+        self.hist.sigLookupTableChanged.connect(lambda *_: self.changed.emit())
+
+    def _aim_at(self, frame):
+        super()._aim_at(frame if self.whole is None else self.whole)
+
+    def _set_levels(self, lo, hi, drawn=None):
+        super()._set_levels(lo, hi, drawn)
+        self.changed.emit()
+
+    def _region_changed(self):
+        super()._region_changed()
+        self.changed.emit()
+
+
+class _Scale(QtWidgets.QWidget):
+    """At the right end of the line below a picture, so that it covers nothing of it: a line as long as some µm are in the picture."""
+
+    LENGTHS, MOST = (1, 2, 5, 10, 20, 50, 100, 200, 500), 110  # µm; pixels of the screen
+
+    def __init__(self):
+        super().__init__()
+        self.words, self.long = "", 0
+        self.setFixedHeight(WORDS)
+
+    def set(self, px_per_um: float) -> None:
+        """Pixels of the screen for one µm. 0: not known."""
+        um = max((v for v in self.LENGTHS if v * px_per_um <= self.MOST), default=0) if px_per_um > 0 else 0
+        self.words, self.long = f"{um} µm" if um else "", round(um * px_per_um)
+        self.setFixedWidth(self.fontMetrics().horizontalAdvance(self.words) + SIZE["gap"] + self.long if um else 0)
+        self.update()
+
+    def paintEvent(self, _ev) -> None:
+        painter = QtGui.QPainter(self)
+        painter.setPen(pg.mkPen(theme.current().text2, width=2))
+        y = self.height() // 2
+        painter.drawLine(self.width() - self.long, y, self.width(), y)
+        painter.drawText(self.rect(), QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignVCenter, self.words)
+
+
+class View(QtWidgets.QWidget):
+    """One picture and the words below it. It shows what it is told: the mouse clicks in it, and does not zoom."""
+
+    clicked = QtCore.Signal(float, float)  # x, y in pixels of the image, the first one from 0 to 1
+    moved = QtCore.Signal(float, float)  # the same, of the mouse
+    drawn = QtCore.Signal(object)  # corners of a polygon
+    turned = QtCore.Signal(int)  # the wheel: 1 down, -1 up
+
+    def __init__(self, contrast: Contrast | None = None):
+        """contrast: the one whose own image this is."""
+        super().__init__()
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        self.contrast = contrast
+        if contrast is not None:
+            contrast.put_image(lay)
+            self.glw, self.vb, self.img = contrast.glw, contrast.vb, contrast.img
+        else:
+            self.glw, self.vb, self.img = pg.GraphicsLayoutWidget(), _DrawBox(), pg.ImageItem()
+            self.glw.addItem(self.vb)
+            self.vb.addItem(self.img)
+            self.vb.invertY(True)
+            self.vb.scene().sigMouseMoved.connect(self.vb.mouse_moved)
+            lay.addWidget(self.glw, 1)
+        self.vb.setMouseEnabled(False, False)
+        self.vb.setMenuEnabled(False)
+        self.glw.ci.layout.setContentsMargins(0, 0, 0, 0)
+        self.glw.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform)
+        self.glw.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)  # the arrow keys are for the answers
+        self.glw.viewport().installEventFilter(self)
+        below = QtWidgets.QHBoxLayout()
+        self.words, self.scale, self.um_per_px = theme.ElidedLabel(), _Scale(), 0.0
+        self.words.setFixedHeight(WORDS)
+        below.addWidget(self.words, 1)
+        below.addWidget(self.scale)
+        lay.addLayout(below)
+        self.picture = -1  # which of the question it shows
+        self.shape, self.rect, self._image = (1, 1), Rect(0, 0, 1, 1), None
+        self.vb.scene().sigMouseClicked.connect(self._on_click)
+        self.vb.scene().sigMouseMoved.connect(lambda at: self._tell(self.moved, at))
+        self.vb.polygon_drawn.connect(self.drawn)
+        self.vb.sigResized.connect(lambda *_: self._fit())
+
+    def show_image(self, image: np.ndarray, words: str, picture: int, rect: Rect | None = None, aspect: float = 1.0, important: bool = False) -> None:
+        """rect: the part of it that is seen; None: all."""
+        h, w = self.shape = image.shape
+        self.picture = picture
+        self.vb.aspect = aspect
+        self.vb.setAspectLocked(True, aspect)
+        if self.contrast is not None:
+            self.contrast.sensor_size = (w, h)
+            self.contrast.show_frame(image, (0, 0, w, h), 1)
+        else:
+            self.img.setImage(image, autoLevels=False)
+            self.img.setRect(0, 0, w, h)
+        set_kind(self.words, "" if important else "secondary")
+        self.words.setText(words)
+        self.look_at(rect)
+
+    def look_at(self, rect: Rect | None) -> None:
+        self.rect = Rect(0, 0, *self.shape[::-1]) if rect is None else rect
+        self._fit()
+
+    def _fit(self) -> None:
+        self.vb.setRange(self.rect, padding=0)
+        self.scale.set(1 / (self.um_per_px * max(self.vb.viewPixelSize()[0], 1e-9)) if self.um_per_px > 0 and self.picture >= 0 else 0.0)
+
+    def show_nothing(self, words: str) -> None:
+        self.img.clear()
+        self.picture = -1
+        set_kind(self.words, "secondary")
+        self.words.setText(words)
+        self._fit()
+
+    def _tell(self, signal, scene_pos) -> None:
+        at = self.vb.mapSceneToView(scene_pos)
+        if self.picture >= 0 and 0 <= at.x() < self.shape[1] and 0 <= at.y() < self.shape[0]:
+            signal.emit(at.x(), at.y())
+
+    def _on_click(self, ev) -> None:
+        if ev.button() == QtCore.Qt.MouseButton.LeftButton and self.vb.shape_to_draw is None:
+            self._tell(self.clicked, ev.scenePos())
+
+    def eventFilter(self, _viewport, ev) -> bool:
+        if ev.type() == QtCore.QEvent.Type.Wheel:
+            if ev.angleDelta().y():
+                self.turned.emit(-1 if ev.angleDelta().y() > 0 else 1)
+            return True
+        return False
 
 
 class Board(QtWidgets.QWidget):
     clicked = QtCore.Signal(int, float, float)  # picture, line, pixel, all as in the question
     drawn = QtCore.Signal(object)  # mask [line, pixel]
 
-    def __init__(self):
+    def __init__(self, ask: QtWidgets.QWidget):
         super().__init__()
         self.play: p.Play | None = None
         self.hidden = False  # the marks
+        self.ask = ask
+        self.lut = Contrast()  # the page puts it below
+        self.left, self.middle, self.right, self.around = self.views = View(), View(self.lut), View(), View()
+        for w in (*self.views, ask):
+            w.setParent(self)
+        for v in self.views:
+            v.clicked.connect(lambda x, y, v=v: self._clicked(v, x, y))
+            v.moved.connect(lambda x, y, v=v: self._mouse(v, x, y))
+            v.drawn.connect(self._polygon)
+            v.turned.connect(self.turn_depth)
+        self.lut.changed.connect(self._recolor)
         self._items: list = []
-        self._places: list[tuple[int, int, int, int]] = []  # spines: (depth or ALL, x and y of its corner, pixels for one of the image)
-        self._around = 1  # spines: the depth that is large
-        self._shown = (None, 0)
-        self.other_kind = ""
-        self.main = ImagePanel("", (100, 100), vertical_lut=True, kind="int16")
-        self.other = ImagePanel("", (100, 100), vertical_lut=True, kind="int16")
-        for panel in (self.main, self.other):
-            panel.detachable = False
-            panel.info.hide()
-            panel.vb.setCursor(QtCore.Qt.CursorShape.CrossCursor)
-            panel.color_chosen.connect(lambda _channel, name, panel=panel: panel.set_color(name))
-            panel.sensor_rect.hide()
-            panel.zoom_btn.setChecked(True)  # the light of these images is a small part of what the scale holds
-        self.main.clicked.connect(lambda x, y: self._clicked(self.main, x, y))
-        self.other.clicked.connect(lambda x, y: self._clicked(self.other, x, y))
-        self.main.polygon_drawn.connect(self._polygon)
-        # the two show the same place at the same zoom, once they are different pictures of it
-        self.main.vb.sigRangeChanged.connect(lambda *_: self._follow(self.main, self.other))
-        self.other.vb.sigRangeChanged.connect(lambda *_: self._follow(self.other, self.main))
-        self._together = self._following = False
-        lay = QtWidgets.QHBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(SIZE["gap"])
-        lay.addWidget(self.main, 1)
-        lay.addWidget(self.other, 1)
-        self.other.hide()
+        self._images = None  # of this question, on one scale
+        self._depth = 0  # spines: the one in the middle
 
-    # ------------------------------------------------------------------ the images
+    # ------------------------------------------------------------------ places
+    @staticmethod
+    def height_for(height: int, need: int) -> int:
+        """Of a large picture, so that all has room. need: height of the question."""
+        rest = height - 2 * WORDS - SIZE["padding"]
+        return max(80, int(min(rest / (1 + LOW), rest - need)))
+
+    def resizeEvent(self, ev) -> None:
+        super().resizeEvent(ev)
+        self.lay_out()
+
+    def lay_out(self) -> None:
+        gap, pad, w, h = SIZE["gap"], SIZE["padding"], self.width(), self.height()
+        need = self.ask.sizeHint().height()
+        if self.play is not None and self.play.pose:
+            q = self.play.q
+            wide = (w - gap) // 2
+            high = max(60, min(int(wide * q.image.shape[1] / (q.image.shape[2] * q.aspect)), h - WORDS - pad - need))
+            self.middle.setGeometry(0, 0, wide, high + WORDS)
+            self.right.setGeometry(wide + gap, 0, w - wide - gap, high + WORDS)
+            self.ask.setGeometry(0, high + WORDS + pad, w, need)
+            return
+        wide = (w - 2 * gap) // 3
+        high = min(wide, self.height_for(h, need))  # squares, or wider ones in a low window
+        for k, v in enumerate((self.left, self.middle, self.right)):
+            v.setGeometry(k * (wide + gap), 0, wide, high + WORDS)
+        top = high + WORDS + pad
+        small = max(int(LOW * high), min(need, wide))
+        self.around.setGeometry(0, top, small, small + WORDS)
+        self.ask.setGeometry(small + pad, top, w - small - pad, max(need, small))
+
+    # ------------------------------------------------------------------ the pictures
     def set_play(self, play: p.Play | None) -> None:
         self.stop_drawing()
         self.play = play
-        for panel in (self.main, self.other):
-            panel.auto.setChecked(True)
-            panel._follower.reset()  # another image: its contrast does not come from the one before
         if play is None:
-            self.main.clear_frame()
-            self.other.clear_frame()
             self._clear()
             return
         q = play.q
-        self.other.setVisible(q.game == "cells")
-        self._together = q.game == "cells"
-        for panel in (self.main, self.other):
-            panel.set_aspect(q.aspect)
-        if q.game == "cells":
-            self.main.title.setText("Maximum projection of the time series")
-            self._show(self.main, for_screen(q.picture("max")))
-            self.show_other(self.other_kind if self.other_kind in q.kinds else next((k for k in ("mean", "activity") if k in q.kinds), "max"))
-        elif q.game == "pose":
-            self.main.title.setText("Image of the camera")
-            self._show(self.main, q.image[0])
+        self._images = on_scale(q.image) if q.game != "cells" else np.stack([on_scale(a) for a in q.image])
+        self._depth = len(q.image) // 2
+        self.lut.whole = self._images.reshape(-1, q.image.shape[2]) if q.game == "spines" else None
+        self.lut._follower.reset()  # its contrast does not come from the image before
+        for v in (self.left, self.around):
+            v.setVisible(not play.pose)
+        for v in self.views:
+            v.um_per_px = q.um[1] if min(q.um) > 0 else 0.0
+        self.lay_out()
         self.show_marks()
 
-    def show_other(self, kind: str) -> None:
-        """cells: which picture is beside the projection."""
-        self.other_kind = kind
-        if self.play is not None and self.play.q.game == "cells":
-            self.other.title.setText(KINDS.get(kind, kind))
-            self._show(self.other, for_screen(self.play.q.picture(kind)))
-            self.show_marks()
-
-    def _show(self, panel: ImagePanel, image: np.ndarray) -> None:
-        h, w = image.shape
-        if (w, h) != tuple(panel.sensor_size):
-            panel.set_sensor_size(w, h)
-        panel.show_frame(image, (0, 0, w, h), 1)
-
-    def _follow(self, one: ImagePanel, two: ImagePanel) -> None:
-        if self._together and not self._following and two.isVisible():
-            self._following = True
-            two.vb.setRange(one.vb.viewRect(), padding=0)
-            self._following = False
-
-    def _lay_spines(self) -> None:
-        q = self.play.q
-        n, h, w = q.image.shape
-        at = self.play.at
-        if self.play.stage == p.MARK and at >= 0:
-            middle = int(round(float(q.places[at, 0])))
-        else:
-            middle = self._around if self._shown[0] == id(q) else n // 2  # turn_depth
-        middle = min(max(middle, 0), n - 1)
-        if self._shown == (id(q), middle):
-            return
-        self._shown, self._around = (id(q), middle), middle
-        side = (LARGE * h - 2 * GAP) // 3  # the three small ones are as high as the large one, with the gaps between them
-        self._places = [(middle, 0, 0, LARGE)]
-        for row, depth in enumerate((middle - 1, middle + 1, ALL)):
-            if depth == ALL or 0 <= depth < n:
-                self._places.append((depth, LARGE * w + GAP, row * (side + GAP), 1))
-        mosaic = np.full((LARGE * h, (LARGE + 1) * w + GAP), int(np.percentile(q.image, 1)), q.image.dtype)
-        for depth, x, y, large in self._places:
-            picture = q.image.max(0) if depth == ALL else q.image[depth]
-            if large > 1:
-                picture = picture.repeat(large, 0).repeat(large, 1)
-            room = mosaic[y:y + picture.shape[0], x:x + picture.shape[1]]
-            room[:] = picture[:room.shape[0], :room.shape[1]]
-        self.main.title.setText("The depth that is asked about, at the right the one before it, the one after it, and all in one")
-        self._show(self.main, mosaic)
-
-    def _name_depths(self) -> None:
-        q, t = self.play.q, theme.current()
-        ground = pg.mkColor(t.window)
-        ground.setAlpha(150)
-        for depth, x, y, _ in self._places:
-            words = "All depths" if depth == ALL else f"{q.z_um[depth]:.1f} µm" if len(q.z_um) > depth else f"Image {depth + 1}"
-            item = pg.TextItem(words, color=t.text, anchor=(0, 0), fill=ground)
-            item.setPos(x, y)
-            self._add(self.main, item)
+    def _recolor(self) -> None:
+        for v in self.views:
+            if v.contrast is None:
+                v.img.setLookupTable(self.lut.hist.getLookupTable)
+                v.img.setLevels(self.lut.levels())
 
     def turn_depth(self, by: int) -> None:
-        """spines: another depth is large, while something is looked for that is missing."""
+        """spines: another depth, while something is looked for that is missing."""
         if self.play is not None and self.play.q.game == "spines" and self.play.stage != p.MARK:
-            self._around = min(max(self._around + by, 0), len(self.play.q.image) - 1)
+            self._depth = min(max(self._depth + by, 0), len(self._images) - 1)
             self.show_marks()
+
+    def _asked_places(self) -> np.ndarray:
+        """Body parts: [line, pixel] of what is asked about. Empty: it has no place yet."""
+        play = self.play
+        if play.stage not in (p.MARK, p.CLICK) or play.stage == p.CLICK and not play.pupil:
+            return np.zeros((0, 2))
+        at = play.q.places[list(play.asked)][:, 1:]
+        if play.edge:
+            at = np.vstack([at, np.array(play.edge, float)])
+        return at[np.isfinite(at).all(1)]
+
+    def _close(self) -> Rect | None:
+        """What the close-ups show. None: all."""
+        play, q = self.play, self.play.q
+        h, w = q.image.shape[1:]
+        if q.game == "spines":
+            y, x = q.places[play.at, 1:] + 0.5
+            wide = CLOSE_UM / q.um[1] if min(q.um) > 0 else CLOSE_PX
+        elif q.game == "cells":
+            mask = play.outline_of(play.at)
+            ys, xs = np.nonzero(q.marks == play.at + 1 if mask is None else mask)
+            if not len(ys):
+                return None
+            y, x = (ys.min() + ys.max() + 1) / 2, (xs.min() + xs.max() + 1) / 2
+            wide = 2.6 * max(np.ptp(xs) + 1, (np.ptp(ys) + 1) / q.aspect, 6)
+        else:
+            at = self._asked_places() + 0.5
+            if not len(at):
+                return None
+            (y0, x0), (y1, x1) = at.min(0), at.max(0)
+            y, x, wide = (y0 + y1) / 2, (x0 + x1) / 2, max(2.2 * (x1 - x0), 2.2 * (y1 - y0) * w / h, 0.25 * w)
+            return Rect(x - wide / 2, y - wide * h / w / 2, wide, wide * h / w)
+        high = wide * q.aspect  # a square on the screen
+        return Rect(x - wide / 2, y - high / 2, wide, high)
+
+    def _lay_pictures(self) -> None:
+        play, q, images = self.play, self.play.q, self._images
+        asked = play.stage == p.MARK
+        close = self._close() if asked or play.pose else None
+        if q.game == "spines":
+            if asked:
+                self._depth = int(np.clip(round(float(q.places[play.at, 0])), 0, len(images) - 1))
+            for v, by, words in ((self.left, -1, "One depth before"), (self.middle, 0, "This depth"), (self.right, 1, "One depth after")):
+                d = self._depth + by
+                if 0 <= d < len(images):
+                    v.show_image(images[d], words if asked else f"Depth {d + 1} of {len(images)}", d, close, q.aspect, by == 0)
+                else:
+                    v.show_nothing("No depth before it" if by < 0 else "No depth after it")
+            if asked:
+                self.around.show_image(images[self._depth], "Around it, this depth", self._depth, None, q.aspect)
+            else:
+                self.around.show_image(images.max(0), "All depths in one", len(images), None, q.aspect)
+        elif q.game == "cells":
+            for v, kind in ((self.left, "mean"), (self.middle, "max"), (self.right, "activity")):
+                if kind in q.kinds:
+                    k = q.kinds.index(kind)
+                    v.show_image(images[k], KINDS[kind], k, close, q.aspect, kind == "max")
+                else:
+                    v.show_nothing(f"{KINDS[kind]}: not known")
+            best = q.kinds.index("max") if "max" in q.kinds else 0
+            self.around.show_image(images[best], "Around it" if asked else "Under the mouse", best, None, q.aspect)
+        else:
+            self.middle.show_image(images[0], "Image of the camera", 0, None, q.aspect, True)
+            self.right.show_image(images[0], "Close-up" if close else "Under the mouse", 0, close, q.aspect)
+
+    def _mouse(self, view: View, x: float, y: float) -> None:
+        """Where a click is wanted, one picture shows larger what is under the mouse."""
+        play = self.play
+        if play is None:
+            return
+        q = play.q
+        glass = self.around if q.game == "cells" and play.stage == p.MISSING else \
+            self.right if play.pose and play.stage == p.CLICK and not len(self._asked_places()) else None
+        if glass is None or glass is view:
+            return
+        h, w = q.image.shape[1:]
+        wide = (0.3 if q.game == "cells" else 0.2) * w
+        high = wide * q.aspect if q.game == "cells" else wide * h / w
+        if glass.picture != view.picture:
+            glass.show_image(self._images[view.picture], glass.words.text(), view.picture, None, q.aspect)
+        glass.look_at(Rect(x - wide / 2, y - high / 2, wide, high))
 
     # ------------------------------------------------------------------ the marks
     def _clear(self) -> None:
-        for panel, item in self._items:
-            panel.vb.removeItem(item)
+        for view, item in self._items:
+            view.vb.removeItem(item)
         self._items = []
 
-    def _add(self, panel, item, words: str = "") -> None:
+    def _add(self, view: View, item) -> None:
         item.setZValue(10)
-        panel.vb.addItem(item, ignoreBounds=True)
-        self._items.append((panel, item))
+        view.vb.addItem(item, ignoreBounds=True)
+        self._items.append((view, item))
 
     def hide_marks(self, on: bool) -> None:
         self.hidden = on
@@ -176,39 +372,48 @@ class Board(QtWidgets.QWidget):
 
     def show_marks(self) -> None:
         play = self.play
-        if play is None:
+        if play is None or play.stage == p.DONE:
             return
         self._clear()
-        if play.q.game == "spines":
-            self._lay_spines()
-            self._name_depths()
-        if self.hidden:
-            return
-        {"spines": self._mark_spines, "cells": self._mark_cells, "pose": self._mark_parts}[play.q.game]()
+        self._lay_pictures()
+        for v in self.views:
+            v.glw.setCursor(QtCore.Qt.CursorShape.CrossCursor if play.pose or play.stage != p.MARK else QtCore.Qt.CursorShape.ArrowCursor)
+        if play.stage == p.MARK and not play.pose:
+            self._frame(self.around, self.middle.rect)
+        if not self.hidden:
+            {"spines": self._mark_spines, "cells": self._mark_cells, "pose": self._mark_parts}[play.q.game]()
 
     def _color(self, number: int) -> str:
-        """The one that is asked about stands out; what was answered shows how."""
-        if self.play.stage == p.MARK and number == self.play.at:
-            return theme.current().accent
+        """How it was answered."""
         return theme.COLOR[{YES: "ok", NO: "idle", UNSURE: "warning"}.get(self.play.said[number], "text_secondary")]
 
-    def _ticks(self, panel, x: float, y: float, color: str, width: float = 2.0, inner: float = 5.0, outer: float = 9.0) -> None:
-        """Four short lines that point at a place and leave it free."""
-        a = np.array([[-outer, 0], [-inner, 0], [inner, 0], [outer, 0], [0, -outer], [0, -inner], [0, inner], [0, outer]], float)
-        self._add(panel, pg.PlotDataItem(x + a[:, 0], y + a[:, 1], connect="pairs", pen=pg.mkPen(color, width=width)))
+    def _frame(self, view: View, rect: Rect) -> None:
+        item = QtWidgets.QGraphicsRectItem(rect)
+        item.setPen(pg.mkPen(theme.current().accent, width=1))
+        self._add(view, item)
+
+    def _ticks(self, view: View, x: float, y: float, color: str, width: float, inner: float, outer: float) -> None:
+        """Four short lines that point at a place and leave it free. inner, outer: their ends, in pixels of the image."""
+        k = self.play.q.aspect  # as long up and down as to the sides
+        a = np.array([[-outer, 0], [-inner, 0], [inner, 0], [outer, 0], [0, -outer * k], [0, -inner * k], [0, inner * k], [0, outer * k]], float)
+        self._add(view, pg.PlotDataItem(x + a[:, 0], y + a[:, 1], connect="pairs", pen=pg.mkPen(color, width=width)))
 
     def _mark_spines(self) -> None:
         play, q = self.play, self.play.q
-        marks = [(at, k, play.stage == p.MARK and k == play.at) for k, at in enumerate(q.places)] + [(at, None, False) for at, _ in play.added]
-        for depth, x0, y0, large in self._places:
-            for (d, y, x), k, asked in marks:
-                here = depth == ALL or round(float(d)) == depth
-                if asked or here and (k is None or play.said[k] in (YES, NO, UNSURE)):
-                    color = theme.COLOR["ok"] if k is None else self._color(k)
-                    inner, outer = (5.0, 10.0) if asked else (3.5, 5.5)
-                    self._ticks(self.main, x0 + large * (x + 0.5), y0 + large * (y + 0.5), color, 2.0 if asked else 1.0, large * inner, large * outer)
+        if play.stage == p.MARK:
+            y, x = q.places[play.at, 1:] + 0.5
+            wide = self.middle.rect.width()
+            for v in (self.left, self.middle, self.right):
+                if v.picture >= 0:
+                    self._ticks(v, x, y, theme.current().accent, 2.0, 0.09 * wide, 0.15 * wide)
+            return
+        marks = [(at, self._color(k)) for k, at in enumerate(q.places)] + [(at, theme.COLOR["ok"]) for at, _ in play.added]
+        for v in self.views:
+            for (d, y, x), color in marks:
+                if v is self.around or round(float(d)) == v.picture:
+                    self._ticks(v, x + 0.5, y + 0.5, color, 1.5, 4.0, 7.0)
 
-    def _outline(self, panel, mask: np.ndarray, color: str, width: float) -> None:
+    def _outline(self, view: View, mask: np.ndarray, color: str, width: float) -> None:
         """The edge of a mask, along the edges of its pixels."""
         ys, xs = np.nonzero(mask)
         if not len(ys):
@@ -221,84 +426,90 @@ class Board(QtWidgets.QWidget):
         j, i = np.nonzero(m[:, 1:] != m[:, :-1])
         lines.append(np.stack([i + 1, j, i + 1, j + 1], 1))
         at = np.concatenate(lines).reshape(-1, 2) + (x0 - 1, y0 - 1)
-        self._add(panel, pg.PlotDataItem(at[:, 0], at[:, 1], connect="pairs", pen=pg.mkPen(color, width=width)))
+        self._add(view, pg.PlotDataItem(at[:, 0], at[:, 1], connect="pairs", pen=pg.mkPen(color, width=width)))
 
     def _mark_cells(self) -> None:
         play, q = self.play, self.play.q
-        for panel in (self.main, self.other):
-            for k in range(len(q.places)):
-                mask = play.outline_of(k)
-                self._outline(panel, q.marks == k + 1 if mask is None else mask, self._color(k), 2.0 if play.stage == p.MARK and k == play.at else 1.0)
-            for _, mask in play.added:
-                self._outline(panel, mask, theme.COLOR["ok"], 1.0)
+
+        def mask_of(k):
+            mask = play.outline_of(k)
+            return q.marks == k + 1 if mask is None else mask
+        if play.stage == p.MARK:
+            for v in (self.left, self.middle, self.right):
+                self._outline(v, mask_of(play.at), theme.current().accent, 2.0)
+            return
+        marks = [(mask_of(k), self._color(k)) for k in range(len(q.places))] + [(mask, theme.COLOR["ok"]) for _, mask in play.added]
+        for v in self.views:
+            for mask, color in marks:
+                self._outline(v, mask, color, 1.5)
 
     def _mark_parts(self) -> None:
-        play, q, t = self.play, self.play.q, theme.current()
-        size = 13
+        play, q = self.play, self.play.q
+        if len(self._asked_places()):
+            self._frame(self.middle, self.right.rect)
         for number, ask in enumerate(play.asks):
             now = play.stage in (p.MARK, p.CLICK) and ask[0] == play.at
-            if len(ask) > 1:  # the edge of the pupil
-                at = np.array([play.places[k] for k in ask], float) if not now else q.places[list(ask)][:, 1:]
-                if now and play.stage == p.CLICK:
-                    at = np.array(play.edge, float).reshape(-1, 2)
-                    found = play.ellipse()
-                    if found is not None:
-                        on = p.on_ellipse(*found, 60)
-                        on = np.vstack([on, on[:1]])
-                        self._add(self.main, pg.PlotDataItem(on[:, 0] + 0.5, on[:, 1] + 0.5, pen=pg.mkPen(t.accent, width=2)))
-                at = at[np.isfinite(at).all(1)]
-                if len(at):
-                    color = t.accent if now else mark_of(number)[1]
-                    if len(at) > 4 and not (now and play.stage == p.CLICK):
-                        ring = np.vstack([at, at[:1]])
-                        self._add(self.main, pg.PlotDataItem(ring[:, 1] + 0.5, ring[:, 0] + 0.5, pen=pg.mkPen(color, width=2 if now else 1)))
-                    self._add(self.main, pg.ScatterPlotItem(at[:, 1] + 0.5, at[:, 0] + 0.5, size=6, symbol="o", pen=pg.mkPen(color), brush=pg.mkBrush(color)))
-                continue
-            k = ask[0]
-            y, x = q.places[k, 1:] if now else play.places[k]
-            if now and play.stage == p.CLICK or not np.isfinite([y, x]).all():
-                continue
             symbol, color = mark_of(number)
-            ground = pg.mkColor(t.window)
-            ground.setAlpha(150)
-            left = x > 0.8 * q.image.shape[2]
-            item = pg.TargetItem((x + 0.5, y + 0.5), size=size + 4 if now else size, symbol=symbol, movable=False, pen=pg.mkPen(color, width=2),
-                                 brush=pg.mkBrush(None if now else color), label=words_of(q.parts[k]),
-                                 labelOpts={"offset": ((-1 if left else 1) * (size // 2 + 3), 0), "anchor": (float(left), 0.5), "color": color, "fill": ground})
-            self._add(self.main, item)
+            color = theme.current().accent if now else color
+            if len(ask) > 1:
+                self._mark_edge(ask, now, color)
+                continue
+            if now and play.stage == p.CLICK:
+                continue  # it is not where it was proposed
+            y, x = q.places[ask[0], 1:] if now else play.places[ask[0]]
+            if not np.isfinite([y, x]).all():
+                continue
             if now:
-                self._ticks(self.main, x + 0.5, y + 0.5, t.accent, 2.0, *(np.array([0.02, 0.04]) * max(q.image.shape)))
+                for v in (self.middle, self.right):
+                    wide = v.rect.width()
+                    self._ticks(v, x + 0.5, y + 0.5, color, 2.0, 0.03 * wide, 0.06 * wide)
+            else:
+                self._name(self.middle, x + 0.5, y + 0.5, symbol, color, words_of(q.parts[ask[0]]))
+
+    def _mark_edge(self, ask, now: bool, color: str) -> None:
+        """The edge of the pupil: a line through its points; while it is clicked, the clicks and the ellipse through them."""
+        play, q = self.play, self.play.q
+        clicks = now and play.stage == p.CLICK
+        at = np.array(play.edge if clicks else q.places[list(ask)][:, 1:] if now else [play.places[k] for k in ask], float).reshape(-1, 2)
+        at = at[np.isfinite(at).all(1)] + 0.5
+        ring = np.vstack([at, at[:1]])[:, ::-1] if len(at) > 2 and not clicks else None
+        if clicks and (found := play.ellipse()) is not None:
+            ring = p.on_ellipse(*found, 60) + 0.5
+            ring = np.vstack([ring, ring[:1]])
+        for v in (self.middle, self.right):
+            if ring is not None:
+                self._add(v, pg.PlotDataItem(ring[:, 0], ring[:, 1], pen=pg.mkPen(color, width=2 if now else 1.5)))
+            if len(at) and now:
+                self._add(v, pg.ScatterPlotItem(at[:, 1], at[:, 0], size=6, symbol="o", pen=pg.mkPen(color), brush=pg.mkBrush(color)))
+
+    def _name(self, view: View, x: float, y: float, symbol: str, color: str, words: str) -> None:
+        ground = pg.mkColor(theme.current().window)
+        ground.setAlpha(150)
+        left = x > 0.8 * view.shape[1]
+        self._add(view, pg.TargetItem((x, y), size=13, symbol=symbol, movable=False, pen=pg.mkPen(color, width=2), brush=pg.mkBrush(color), label=words,
+                                      labelOpts={"offset": (-10 if left else 10, 0), "anchor": (float(left), 0.5), "color": color, "fill": ground}))
 
     # ------------------------------------------------------------------ clicks
-    def _clicked(self, panel: ImagePanel, x: float, y: float) -> None:
-        """x, y: pixels of the panel, the first one from 0 to 1."""
-        if self.play is None or panel.vb.shape_to_draw is not None:
+    def _clicked(self, view: View, x: float, y: float) -> None:
+        if self.play is None:
             return
-        q = self.play.q
-        n, h, w = q.image.shape
-        if q.game == "spines":
-            for depth, x0, y0, large in self._places:
-                if x0 <= x < x0 + large * w and y0 <= y < y0 + large * h:
-                    at = (y - y0) / large - 0.5, (x - x0) / large - 0.5
-                    if depth == ALL:  # the one in which it is brightest there
-                        j, i = (int(np.clip(round(v), 0, m - 1)) for v, m in zip(at, (h, w)))
-                        depth = int(q.image[:, max(0, j - 1):j + 2, max(0, i - 1):i + 2].mean((1, 2)).argmax())
-                    self.clicked.emit(depth, *at)
-                    return
-            return
-        if 0 <= x < w and 0 <= y < h:
-            kind = "max" if panel is self.main else self.other_kind
-            self.clicked.emit(q.kinds.index(kind) if kind in q.kinds else 0, y - 0.5, x - 0.5)
+        picture, at = view.picture, (y - 0.5, x - 0.5)
+        if picture == len(self._images):  # all depths in one: the depth in which it is brightest there
+            j, i = (int(np.clip(round(v), 0, n - 1)) for v, n in zip(at, self._images.shape[1:]))
+            picture = int(self._images[:, max(0, j - 1):j + 2, max(0, i - 1):i + 2].mean((1, 2)).argmax())
+        self.clicked.emit(picture, *at)
 
     def start_drawing(self) -> None:
-        self.main.start_drawing("polygon")
+        for v in self.views:
+            v.vb.set_shape("polygon")
 
     def stop_drawing(self) -> None:
-        self.main.stop_drawing()
+        for v in self.views:
+            v.vb.set_shape(None)
 
     @property
     def drawing(self) -> bool:
-        return self.main.vb.shape_to_draw is not None
+        return self.middle.vb.shape_to_draw is not None
 
     def _polygon(self, corners) -> None:
         self.stop_drawing()

@@ -75,9 +75,14 @@ class Play:
         return self.asks[self._s.at][0] if self._s.at < len(self.asks) else -1
 
     @property
+    def asked(self) -> tuple:
+        """Numbers of all marks or body parts that are asked about together: more than one only for the edge of the pupil."""
+        return self.asks[self._s.at] if self._s.at < len(self.asks) else ()
+
+    @property
     def pupil(self) -> bool:
         """The edge of the pupil is asked about."""
-        return self.pose and self._s.at < len(self.asks) and len(self.asks[self._s.at]) > 1
+        return self.pose and len(self.asked) > 1
 
     @property
     def said(self) -> list[int]:

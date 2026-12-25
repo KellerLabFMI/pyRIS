@@ -1,15 +1,20 @@
 """The page Quests: short labelling games, whose answers train the networks of the lab (engine/quests/).
 
+One question at a time: the game as a tab at the top, large pictures, below them the question with its three buttons, and one strip for the contrast of
+all pictures at the bottom (board.py). Everything else opens with one small button (`Options`).
+
 Nothing is made, read or started before somebody opens the page (place.py). While this computer records, it does nothing at all: no thread reads, no
 process calculates (engine/quests/desk.py), and the timer here only looks whether the recording has ended.
 """
 
 from __future__ import annotations
 
+import time
+
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from labstyle import SIZE, set_kind
+from labstyle import SIZE
 
 from ...engine import helpers
 from ...engine.quests import play as p
@@ -17,14 +22,17 @@ from ...engine.quests.desk import ROUND, Desk
 from ...engine.quests.files import NO, UNSURE, YES
 from .. import tables, theme
 from ..behaviour.marks import words_of
-from .board import KINDS, Board
+from ..detach import on_screen
+from .board import Board
 
 Key = QtCore.Qt.Key
-GAMES = {"spines": "Spine or not?", "cells": "Cell or not?", "pose": "Where is it?"}
+GAMES = {"spines": "Spine by me", "cells": "Ring any cells?", "pose": "Say cheese"}
 ABOUT = {"spines": "Dendritic spines in z series of the two-photon microscope",
          "cells": "Cells in time series of the two-photon microscope",
          "pose": "Pupil, paws and other body parts of the mouse, from the behaviour cameras"}
-ONE = {"spines": "spine", "cells": "cell"}
+ONE = {"spines": "spine", "cells": "cell", "pose": "body part"}
+LEAST = 900  # pixels: width of the game, if the window has them
+NOTE_S = 0.4  # without an image, until the page says why: the next one is mostly there at once
 
 
 class Scoreboard(QtWidgets.QTableWidget):
@@ -54,6 +62,60 @@ class Scoreboard(QtWidgets.QTableWidget):
                 self.setItem(r, c, QtWidgets.QTableWidgetItem(f"{value:,}" if c else value))
 
 
+class Options(QtWidgets.QFrame):
+    """Who plays, whose images, and how far all setups are. It opens below its button, and closes with a click beside it."""
+
+    changed = QtCore.Signal()
+
+    def __init__(self, parent: QtWidgets.QWidget, user: str):
+        super().__init__(parent, QtCore.Qt.WindowType.Popup)
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(*4 * (SIZE["padding"],))
+        lay.setSpacing(SIZE["gap"])
+        self.who = QtWidgets.QLineEdit(user)
+        self.who.setPlaceholderText("Your name")
+        self.who.setToolTip("Stands in the names of your answers, so that they can be compared with those of others")
+        self.who.editingFinished.connect(self.changed)
+        lay.addWidget(theme.form_field("Who plays", self.who))
+        self.where = QtWidgets.QComboBox()
+        self.where.addItems(["All setups of the lab, in turn", "A folder of my own"])
+        self.where.currentIndexChanged.connect(self._where_changed)
+        lay.addWidget(theme.form_field("Images from", self.where))
+        self.folder = theme.PathEdit()
+        self.folder.setPlaceholderText("A folder with recordings")
+        self.folder.editingFinished.connect(self.changed)
+        self.folder_field = QtWidgets.QWidget()
+        row = theme.folder_row(self.folder, self._choose_folder)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.folder_field.setLayout(row)
+        self.folder_field.hide()
+        lay.addWidget(self.folder_field)
+        self.shares = Scoreboard()
+        lay.addWidget(self.shares, 1)
+        self.network = theme.label("", wrap=True)
+        lay.addWidget(self.network)
+
+    @property
+    def own_folder(self) -> str:
+        return self.folder.text().strip().strip('"') if self.where.currentIndex() == 1 else ""
+
+    def _where_changed(self, k: int) -> None:
+        self.folder_field.setVisible(k == 1)
+        self.changed.emit()
+
+    def _choose_folder(self) -> None:
+        path = QtWidgets.QFileDialog.getExistingDirectory(self.parentWidget(), "Folder with recordings", self.folder.text())
+        if path:
+            self.folder.setText(path)
+            self.changed.emit()
+
+    def open_below(self, button: QtWidgets.QWidget) -> None:
+        size = QtCore.QSize(340, 440)
+        at = QtCore.QRect(button.mapToGlobal(QtCore.QPoint(button.width() - size.width(), button.height())), size)
+        self.setGeometry(on_screen(at, [button.screen().availableGeometry()]))
+        self.show()
+
+
 class QuestsPage(QtWidgets.QWidget):
     def __init__(self, user: str = "", desk: Desk | None = None, say=None):
         super().__init__()
@@ -61,151 +123,136 @@ class QuestsPage(QtWidgets.QWidget):
         self.play: p.Play | None = None
         self.game = "spines"
         self.done = 0  # images of this round
-        self.counted = {YES: 0, NO: 0, UNSURE: 0}  # in this round
-        lay = QtWidgets.QHBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(SIZE["gap"])
-        side = QtWidgets.QVBoxLayout()
-        side.setSpacing(SIZE["gap"])
-        for panel, share in ((self._build_games(user), 0), (self._build_round(), 0), (self._build_setups(), 1)):
-            panel.setFixedWidth(330)
-            side.addWidget(panel, share)
-        lay.addLayout(side)
-        lay.addWidget(self._build_question(), 1)
+        self.counted = dict.fromkeys((YES, NO, UNSURE), 0)  # in this round
+        self.over = False  # the round: its result is shown
+        self._without = time.monotonic()  # since when no image is shown
+        self.options = Options(self, user)
+        self.options.changed.connect(self._use)
+        self.header = self._build_header()
+        self.bar = QtWidgets.QProgressBar()
+        self.bar.setRange(0, 100 * ROUND)
+        self.bar.setTextVisible(False)
+        self.ask = self._build_question()
+        self.board = Board(self.ask)
+        self.board.clicked.connect(self._clicked)
+        self.board.drawn.connect(self._drawn)
+        self.note = self._build_note()
+        for w in (self.header, self.bar, self.board, self.board.lut, self.note):
+            w.setParent(self)
         self._keys()
         self.timer = QtCore.QTimer(self)
         self.timer.setInterval(100)
         self.timer.timeout.connect(self._tick)
-        self.games.setCurrentRow(0)
+        self._show()
 
     # ------------------------------------------------------------------ the parts of the page
-    def _build_games(self, user: str):
-        g = theme.Panel("Quests")
-        self.games = QtWidgets.QListWidget()
-        set_kind(self.games, "sidelist")
-        self.games.setAccessibleName("Games")
-        self.games.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)  # the arrow keys are for the answers
-        self.games.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        for game, title in GAMES.items():
-            item = QtWidgets.QListWidgetItem(title)
-            item.setToolTip(ABOUT[game])
-            self.games.addItem(item)
-        self.games.setFixedHeight(sum(self.games.sizeHintForRow(k) for k in range(len(GAMES))) + 2 * self.games.frameWidth() + 2)
-        self.games.currentRowChanged.connect(lambda k: self.choose(list(GAMES)[k]))
-        g.body.addWidget(self.games)
-        self.about = theme.label("", wrap=True)
-        g.body.addWidget(self.about)
-        self.who = QtWidgets.QLineEdit(user)
-        self.who.setPlaceholderText("Your name")
-        self.who.setToolTip("Stands in the names of your answers, so that they can be compared with those of others")
-        self.who.editingFinished.connect(self._use)
-        g.body.addWidget(theme.form_field("Who plays", self.who))
-        self.where = QtWidgets.QComboBox()
-        self.where.addItems(["All setups of the lab, in turn", "A folder of my own"])
-        self.where.currentIndexChanged.connect(self._where_changed)
-        g.body.addWidget(theme.form_field("Images from", self.where))
-        self.folder = theme.PathEdit()
-        self.folder.setPlaceholderText("A folder with recordings")
-        self.folder.editingFinished.connect(self._use)
-        self.folder_field = QtWidgets.QWidget()
-        row = theme.folder_row(self.folder, self._choose_folder)
+    def _build_header(self):
+        w = QtWidgets.QWidget()
+        row = QtWidgets.QHBoxLayout(w)
         row.setContentsMargins(0, 0, 0, 0)
-        self.folder_field.setLayout(row)
-        self.folder_field.hide()
-        g.body.addWidget(self.folder_field)
-        return g
-
-    def _build_round(self):
-        g = theme.Panel("This round")
-        self.of_round = QtWidgets.QLabel("")
-        g.body.addWidget(self.of_round)
-        self.bar = QtWidgets.QProgressBar()
-        self.bar.setRange(0, ROUND)
-        self.bar.setTextVisible(False)
-        g.body.addWidget(self.bar)
-        self.score = theme.label("", wrap=True)
-        g.body.addWidget(self.score)
-        return g
-
-    def _build_setups(self):
-        g = theme.Panel("Images of all setups")
-        self.shares = Scoreboard()
-        g.body.addWidget(self.shares, 1)
-        self.state = theme.Status()
-        g.body.addWidget(self.state)
-        self.network = theme.label("", wrap=True)
-        g.body.addWidget(self.network)
-        return g
+        row.setSpacing(2 * SIZE["gap"])
+        self.tabs = QtWidgets.QTabBar()
+        self.tabs.setDrawBase(False)
+        self.tabs.setExpanding(False)
+        self.tabs.setUsesScrollButtons(False)  # there is room for all
+        self.tabs.setAccessibleName("Games")
+        self.tabs.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)  # the arrow keys are for the answers
+        for game, title in GAMES.items():
+            self.tabs.setTabToolTip(self.tabs.addTab(title), ABOUT[game])
+        self.tabs.currentChanged.connect(lambda k: self.choose(list(GAMES)[k]))
+        row.addWidget(self.tabs, 1)
+        self.state = theme.Status(short=True)
+        row.addWidget(self.state)
+        self.count = QtWidgets.QLabel("")
+        row.addWidget(self.count)
+        self.options_btn = theme.icon_button("gear", "Who plays, whose images, and how far all setups are", lambda: self.options.open_below(self.options_btn), own=False)
+        self.options_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+        row.addWidget(self.options_btn)
+        return w
 
     def _build_question(self):
         g = theme.Panel("Question")
+        g.detachable = False
         self.title = g.findChild(QtWidgets.QLabel)
-        row = QtWidgets.QHBoxLayout()
-        row.setSpacing(SIZE["gap"])
-        self.words = QtWidgets.QLabel("")
-        self.words.setWordWrap(True)
-        row.addWidget(self.words, 1)
-        self.kind = QtWidgets.QComboBox()
-        self.kind.setToolTip("The picture beside the maximum projection")
-        self.kind.setAccessibleName(self.kind.toolTip())
-        self.kind.currentIndexChanged.connect(lambda _k: self.board.show_other(self.kind.currentData()) if self.kind.currentData() else None)
-        row.addWidget(self.kind)
-        self.draw_btn = QtWidgets.QPushButton("Draw outline")
-        self.draw_btn.setCheckable(True)
-        self.draw_btn.setToolTip("Click corner by corner around the cell, and end with a double click. The right button takes the last corner back (D)")
-        self.draw_btn.clicked.connect(self._draw)
-        self.hide_btn = QtWidgets.QPushButton("Hide marks")
-        self.hide_btn.setCheckable(True)
-        self.hide_btn.setToolTip("The image without anything on it (H)")
-        self.hide_btn.toggled.connect(lambda on: self.board.hide_marks(on))
-        for b in (self.draw_btn, self.hide_btn):
-            row.addWidget(b)
-        g.body.addLayout(row)
-        self.board = Board()
-        self.board.clicked.connect(self._clicked)
-        self.board.drawn.connect(self._drawn)
-        self.empty = theme.Status()  # instead of the images
-        self.empty.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed)
-        g.body.addWidget(self.empty)
-        g.body.addWidget(self.board, 1)
+        self.help = theme.label("", wrap=True)
+        g.body.addWidget(self.help)
         self.trace = pg.PlotWidget()  # cells: brightness of the one that is asked about
-        self.trace.setFixedHeight(110)
         self.trace.setMouseEnabled(x=False, y=False)
         self.trace.setMenuEnabled(False)
         self.trace.hideButtons()
+        self.trace.getPlotItem().getAxis("left").setWidth(48)
         for side in ("left", "bottom"):
             self.trace.getPlotItem().getAxis(side).enableAutoSIPrefix(False)
-        self.trace.getPlotItem().getAxis("left").setWidth(48)
-        g.body.addWidget(self.trace)
-        g.body.addLayout(self._build_answers())
-        return g
-
-    def _build_answers(self):
+        self.for_trace = QtWidgets.QWidget()  # its room stays where there is none to show, so that the buttons do not move
+        self.for_trace.setFixedHeight(90)
+        room = QtWidgets.QVBoxLayout(self.for_trace)
+        room.setContentsMargins(0, 0, 0, 0)
+        room.addWidget(self.trace)
+        g.body.addWidget(self.for_trace)
+        large = QtWidgets.QWidget()
+        large.setFixedHeight(72)
+        row = QtWidgets.QHBoxLayout(large)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(SIZE["gap"])
+        self.no_btn, self.unsure_btn, self.yes_btn = (QtWidgets.QPushButton() for _ in range(3))
+        for b, answer, arrow in ((self.no_btn, NO, "left"), (self.unsure_btn, UNSURE, "down"), (self.yes_btn, YES, "right")):
+            b.setIcon(theme.own_icon(f"arrow-{arrow}"))
+            b.clicked.connect(lambda _on=False, answer=answer: self.say(answer))
+            stays = QtWidgets.QSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Expanding)  # equally wide, whatever they say
+            stays.setRetainSizeWhenHidden(True)
+            b.setSizePolicy(stays)
+            row.addWidget(b, 1)
+        g.body.addWidget(large)
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
         self.back_btn = QtWidgets.QPushButton("Back")
         self.back_btn.setToolTip("Takes back your last answer in this image (Backspace)")
         self.back_btn.clicked.connect(self.back)
-        self.no_btn, self.unsure_btn, self.yes_btn = (QtWidgets.QPushButton() for _ in range(3))
+        self.hide_btn = QtWidgets.QPushButton("Hide marks")
+        self.hide_btn.setCheckable(True)
+        self.hide_btn.setToolTip("The pictures without anything on them (H)")
+        self.hide_btn.toggled.connect(lambda on: self.board.hide_marks(on))
+        self.draw_btn = QtWidgets.QPushButton("Draw outline")
+        self.draw_btn.setCheckable(True)
+        self.draw_btn.setToolTip("Click corner by corner around the cell, and end with a double click. The right button takes the last corner back (D)")
+        self.draw_btn.clicked.connect(self._draw)
         self.skip_btn = QtWidgets.QPushButton("Another image")
         self.skip_btn.setToolTip("Leaves this image without an answer (S)")
         self.skip_btn.clicked.connect(self.skip)
-        for b, answer, arrow in ((self.no_btn, NO, "left"), (self.unsure_btn, UNSURE, "down"), (self.yes_btn, YES, "right")):
-            b.setMinimumWidth(190)
-            b.setIcon(theme.own_icon(f"arrow-{arrow}"))
-            b.clicked.connect(lambda _on=False, answer=answer: self.say(answer))
-        row.addWidget(self.back_btn)
-        row.addStretch(1)
-        for b in (self.no_btn, self.unsure_btn, self.yes_btn):
+        for b in (self.back_btn, self.hide_btn, self.draw_btn, self.skip_btn):
             row.addWidget(b)
         row.addStretch(1)
-        row.addWidget(self.skip_btn)
-        return row
+        g.body.addLayout(row)
+        g.body.addStretch(1)
+        for b in g.findChildren(QtWidgets.QPushButton):
+            b.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)  # Space and the arrow keys stay with the page
+        return g
+
+    def _build_note(self):
+        """In the middle, while there is no image: the result of a round, or why there is none."""
+        g = theme.Panel("Quests")
+        g.detachable = False
+        self.note_title = g.findChild(QtWidgets.QLabel)
+        self.why = theme.Status()
+        g.body.addWidget(self.why)
+        self.result = QtWidgets.QLabel("")
+        self.result.setWordWrap(True)
+        g.body.addWidget(self.result)
+        self.best = theme.label("", wrap=True)
+        g.body.addWidget(self.best)
+        self.again_btn = QtWidgets.QPushButton("Another round")
+        self.again_btn.setToolTip("Key: Enter")
+        self.again_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+        self.again_btn.clicked.connect(self.another_round)
+        g.body.addWidget(self.again_btn)
+        g.hide()
+        return g
 
     def _keys(self) -> None:
-        for keys, do in (((Key.Key_Right, Key.Key_Return, Key.Key_Enter), lambda: self.say(YES)), ((Key.Key_Left,), lambda: self.say(NO)),
+        for keys, do in (((Key.Key_Return, Key.Key_Enter), lambda: self.another_round() if self.over else self.say(YES)),
+                         ((Key.Key_Right,), lambda: self.say(YES)), ((Key.Key_Left,), lambda: self.say(NO)),
                          ((Key.Key_Down,), lambda: self.say(UNSURE)), ((Key.Key_Backspace,), self.back), ((Key.Key_S,), self.skip),
-                         ((Key.Key_H,), self.hide_btn_click), ((Key.Key_D,), lambda: self.draw_btn.isVisible() and self.draw_btn.click()),
+                         ((Key.Key_H,), self.hide_btn.toggle), ((Key.Key_D,), lambda: self.draw_btn.isVisible() and self.draw_btn.click()),
                          ((Key.Key_Escape,), self._stop_drawing), ((Key.Key_PageUp,), lambda: self.board.turn_depth(-1)),
                          ((Key.Key_PageDown,), lambda: self.board.turn_depth(1))):
             for key in keys:
@@ -213,33 +260,41 @@ class QuestsPage(QtWidgets.QWidget):
                 shortcut.setContext(QtCore.Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self.setFocusPolicy(QtCore.Qt.FocusPolicy.StrongFocus)
 
-    def hide_btn_click(self) -> None:
-        self.hide_btn.toggle()
+    # ------------------------------------------------------------------ places: as large as the window allows, in the middle
+    def minimumSizeHint(self) -> QtCore.QSize:
+        return QtCore.QSize(760, 520)
+
+    def resizeEvent(self, ev) -> None:
+        super().resizeEvent(ev)
+        self._place()
+
+    def _place(self) -> None:
+        gap, pad, w, h = SIZE["gap"], SIZE["padding"], self.width(), self.height()
+        head, strip = self.header.sizeHint().height(), self.board.lut.sizeHint().height()
+        top = head + self.bar.sizeHint().height() + pad
+        free = h - top - pad - strip
+        need = self.ask.sizeHint().height() + (self.for_trace.height() + gap) * self.for_trace.isHidden()  # so all games are equally wide
+        wide = min(w, max(3 * Board.height_for(free, need) + 2 * gap, LEAST))
+        x = max(0, (w - wide) // 2)
+        self.header.setGeometry(x, 0, wide, head)
+        self.bar.setGeometry(x, head, wide, 4)
+        self.board.setGeometry(x, top, wide, free)
+        self.board.lut.setGeometry(x, h - strip, wide, strip)
+        note = QtCore.QSize(min(480, w), self.note.heightForWidth(min(480, w)) if self.note.hasHeightForWidth() else self.note.sizeHint().height())
+        self.note.setGeometry(QtCore.QRect(QtCore.QPoint((w - note.width()) // 2, max(top, (h - note.height()) // 3)), note))
 
     # ------------------------------------------------------------------ which game, whose images
     def choose(self, game: str) -> None:
         self._put_back()
         self.game = game
-        self.about.setText(ABOUT[game])
-        self.done, self.counted = 0, dict.fromkeys(self.counted, 0)
+        self._new_round()
         self._use()
         self.setFocus()
 
-    def _where_changed(self, k: int) -> None:
-        self.folder_field.setVisible(k == 1)
-        self._use()
-
-    def _choose_folder(self) -> None:
-        path = QtWidgets.QFileDialog.getExistingDirectory(self, "Folder with recordings", self.folder.text())
-        if path:
-            self.folder.setText(path)
-            self._use()
-
     def _use(self) -> None:
-        own = self.folder.text().strip().strip('"') if self.where.currentIndex() == 1 else ""
         before = self.desk.game, self.desk.me, self.desk.own_folder
         if self.isVisible():
-            self.desk.use(self.game, self.who.text(), own)
+            self.desk.use(self.game, self.options.who.text(), self.options.own_folder)
         if (self.desk.game, self.desk.me, self.desk.own_folder) != before:
             self._put_back()
         self._show()
@@ -260,40 +315,41 @@ class QuestsPage(QtWidgets.QWidget):
         self.desk.close()
 
     # ------------------------------------------------------------------ the game
+    def _set_play(self, play: p.Play | None) -> None:
+        self.play = play
+        self._without = time.monotonic()
+        self.board.set_play(play)
+
     def _put_back(self) -> None:
         """The image that is shown was not finished."""
         if self.play is not None:
             self.desk.leave(self.play.q)
-            self.play = None
-            self.board.set_play(None)
+            self._set_play(None)
+
+    def _new_round(self) -> None:
+        self.done, self.counted, self.over = 0, dict.fromkeys(self.counted, 0), False
+
+    def another_round(self) -> None:
+        if self.over:
+            self._new_round()
+            self._tick()
+            self._show()
 
     def _tick(self) -> None:
-        if self.play is None and not helpers.recording():
+        if self.play is None and not self.over and not helpers.recording():
             q = self.desk.next()
             if q is not None and q.game == self.game:
-                self._open(q)
+                self.hide_btn.setChecked(False)
+                self.for_trace.setVisible(q.traces.size > 0)
+                self._set_play(p.Play(q))
+                self._show()
+                return
         self._show_state()
 
-    def _open(self, q) -> None:
-        if self.done >= ROUND:
-            self.done, self.counted = 0, dict.fromkeys(self.counted, 0)
-        self.play = p.Play(q)
-        self.hide_btn.setChecked(False)
-        self.board.set_play(self.play)
-        self.kind.blockSignals(True)
-        self.kind.clear()
-        for k in q.kinds:
-            if k != "max":
-                self.kind.addItem(KINDS.get(k, k), k)
-        self.kind.setCurrentIndex(max(0, self.kind.findData(self.board.other_kind)))
-        self.kind.blockSignals(False)
-        self._show()
-
     def say(self, answer: int) -> None:
-        if self.play is None:
-            return
-        self.play.say(answer)
-        self._went_on()
+        if self.play is not None:
+            self.play.say(answer)
+            self._went_on()
 
     def back(self) -> None:
         if self.play is not None and self.play.back():
@@ -302,8 +358,7 @@ class QuestsPage(QtWidgets.QWidget):
     def skip(self) -> None:
         """It may come again, but not at once."""
         if self.play is not None:
-            self.play = None
-            self.board.set_play(None)
+            self._set_play(None)
             self._tick()
             self._show()
 
@@ -337,49 +392,44 @@ class QuestsPage(QtWidgets.QWidget):
                 self.counted[k] += int((answer.said == k).sum())
             self.counted[YES] += len(answer.added)
             self.done += 1
-            self.play = None
-            self.board.set_play(None)
+            self.over = self.done >= ROUND
+            self._set_play(None)
             self._tick()  # the next one is mostly there already
         else:
             self.board.show_marks()
         self._show()
 
     # ------------------------------------------------------------------ words
-    def _question(self) -> tuple[str, str, str, str]:
-        """(question, and what the three buttons say)"""
+    def _question(self) -> tuple[str, str, str, str, str]:
+        """(question, what helps to answer it, and what the three buttons say)"""
         play, q = self.play, self.play.q
         if q.game != "pose":
             one = ONE[q.game]
             if play.stage == p.MARK:
-                where = "between the four lines" if q.game == "spines" else "in the bright outline"
-                return f"Is this a {one}? The one {where}, {play.at + 1} of {len(play.asks)}", f"No {one}", "Cannot tell", f"A {one}"
-            how = "Click it in the image." if q.game == "spines" else "Click it, or draw its outline."
-            return f"Is a {one} without a mark? {how}", "", "Cannot tell for all", "None is missing"
-        what = "the edge of the pupil" if play.pupil else words_of(q.parts[play.at])
+                helps = ("It is between the four lines. A swelling of a thin process without a dendrite is not a spine." if q.game == "spines" else
+                         "Its outline is drawn. If this is a cell, but the outline is wrong, draw a better one.")
+                return f"Is this a {one}? {play.at + 1} of {len(play.asks)}", helps, f"Not a {one}", "Cannot tell", one.capitalize()
+            helps = ("Click each spine that has no mark. The wheel shows the other depths." if q.game == "spines" else
+                     "Click each cell that has no outline, or draw one around it.")
+            return f"Is a {one} missing?", helps, "", "Not sure", "No, all are marked"
+        what = "the edge of the pupil" if play.pupil else f"the {words_of(q.parts[play.at])}"
         if play.stage == p.MARK:
-            return f"Is {what} here? Or click the right place", "No", "Cannot be seen", "Yes, here"
+            return f"Is this {what}?", "If it is somewhere else, click the right place.", "No", "Cannot be seen", "Yes"
         if play.pupil:
-            n = len(play.edge)
-            more = f", at least {p.EDGE - n} more" if n < p.EDGE else ". Yes, when the line is on the edge"
-            return f"Click the edge of the pupil, all around it: {n} clicks{more}", "", "Cannot be seen", "Yes, here"
-        return f"Click: {what}", "", "Cannot be seen", ""
+            more = max(0, p.EDGE - len(play.edge))
+            return "Where is the edge of the pupil?", f"Click it all around, at least {more} more times." if more else "Say yes when the line lies on the edge, or click more.", \
+                "", "Cannot be seen", "Yes, here"
+        return f"Where is {what}?", "Click it in one of the pictures.", "", "Cannot be seen", ""
 
     def _show(self) -> None:
         play = self.play
         self.board.setVisible(play is not None)
-        self.empty.setVisible(play is None)
-        self.trace.setVisible(play is not None and self.game == "cells" and play.q.traces.size > 0)
-        self.kind.setVisible(play is not None and self.kind.count() > 1)
-        self.draw_btn.setVisible(play is not None and self.game == "cells")
-        self.hide_btn.setVisible(play is not None)
-        for b in (self.back_btn, self.no_btn, self.unsure_btn, self.yes_btn, self.skip_btn):
-            b.setEnabled(play is not None)
-        self.title.setText(GAMES[self.game])
-        if play is None:
-            self.words.setText("")
-        else:
-            question, *answers = self._question()
-            self.words.setText(question)
+        self.board.lut.setVisible(play is not None)
+        if play is not None:
+            title, helps, *answers = self._question()
+            self.title.setText(title)
+            self.help.setText(helps)
+            self.draw_btn.setVisible(self.game == "cells")
             self.back_btn.setEnabled(bool(play._before))
             for b, words, key in zip((self.no_btn, self.unsure_btn, self.yes_btn), answers, ("arrow to the left", "arrow down", "arrow to the right, or Enter")):
                 b.setText(words)
@@ -387,37 +437,54 @@ class QuestsPage(QtWidgets.QWidget):
                 b.setVisible(bool(words))
             self.yes_btn.setEnabled(play.stage != p.CLICK or play.ellipse() is not None)
             self._show_trace()
-        self.bar.setValue(self.done)
-        self.of_round.setText(f"{self.done} of {ROUND} images answered")
-        said = play.said if play is not None else []
-        yes, no, unsure = (self.counted[k] + said.count(k) for k in (YES, NO, UNSURE))
-        yes += len(play.added) if play is not None else 0
-        one = ONE.get(self.game, "body part")
-        self.score.setText(f"{yes} {one}{'s' * (yes != 1)}, {f'{no} not, ' if self.game != 'pose' else ''}{unsure} {'cannot be seen' if self.game == 'pose' else 'not clear'}")
+        done, of = play.progress() if play is not None else (0, 1)
+        self.bar.setValue(round(100 * (self.done + done / max(1, of))))
+        self.count.setText(f"Image {min(self.done + 1, ROUND)} of {ROUND}")
         self._show_state()
+        self._place()
 
     def _show_trace(self) -> None:
-        q = self.play.q
-        if self.trace.isHidden():
-            return
-        self.trace.clear()
-        k = self.play.at
-        if self.play.stage == p.MARK and 0 <= k < len(q.traces):
+        q, k = self.play.q, self.play.at
+        on = self.play.stage == p.MARK and 0 <= k < len(q.traces)
+        self.trace.setVisible(on)
+        if on:
             y = q.traces[k]
             x = [n / q.trace_hz for n in range(len(y))] if q.trace_hz > 0 else list(range(len(y)))
+            self.trace.clear()
             self.trace.plot(x, y, pen=pg.mkPen(theme.current().accent, width=1))
-        self.trace.setLabel("left", "ΔF/F")
-        self.trace.setLabel("bottom", "Time (s)" if q.trace_hz > 0 else "Time")
+            self.trace.setLabel("left", "ΔF/F")
+            self.trace.setLabel("bottom", "Time (s)" if q.trace_hz > 0 else "Time")
 
     def _show_state(self) -> None:
         kind, words = self.desk.state()
         self.state.set(kind, words)
-        self.empty.set(kind if kind != "ok" else "idle", words if kind != "ok" or self.desk.open_for_me() else
-                       "You have answered all images. New ones come with the next recordings, or choose a folder of your own.")
-        self.shares.set_shares(self.desk.shares())
+        self.state.setVisible(self.play is not None)
+        self._show_note(kind, words)
+        if not self.options.isVisible():
+            return
+        self.options.shares.set_shares(self.desk.shares())
         network = self.desk.network
-        self.network.setText(f"Proposals by the network of {network[1].get('at', '') or 'the lab'}" if network else "No network yet: the first labels train one")
+        words = f"Proposals by the network of {network[1].get('at', '') or 'the lab'}" if network else "No network yet: the first labels train one"
+        self.options.network.setText(f"{words}\n{self._best()}".strip())
+
+    def _best(self) -> str:
         people = self.desk.people()
-        if people:
-            best = ", ".join(f"{who} {n}" for who, n in people.most_common(3))
-            self.network.setText(f"{self.network.text()}\nImages answered: {best}")
+        return "Images answered: " + ", ".join(f"{who} {n}" for who, n in people.most_common(3)) if people else ""
+
+    def _show_note(self, kind: str, words: str) -> None:
+        on = self.play is None and (self.over or time.monotonic() - self._without > NOTE_S)
+        if on:
+            self.note_title.setText("Round finished" if self.over else GAMES[self.game])
+            self.why.setVisible(not self.over)
+            self.why.set(kind if kind != "ok" else "idle", words if kind != "ok" or self.desk.open_for_me() else
+                         "You have answered all images. New ones come with the next recordings, or choose a folder of your own.")
+            for w in (self.result, self.best, self.again_btn):
+                w.setVisible(self.over)
+            one = ONE[self.game]
+            yes, no, unsure = self.counted.values()
+            self.result.setText(f"You found {yes} {one}{'s' * (yes != 1)} in {self.done} images. "
+                                + (f"{unsure} could not be seen." if self.game == "pose" else f"{no} mark{'s were' if no != 1 else ' was'} wrong, {unsure} not clear."))
+            self.best.setText(self._best())
+        if on != self.note.isVisibleTo(self):
+            self.note.setVisible(on)
+            self._place()
