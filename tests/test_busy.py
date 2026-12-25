@@ -75,11 +75,11 @@ def test_the_data_viewer_says_that_it_looks_on_other_computers(app):
     from pyris.gui.recording_list import Lister
     go = threading.Event()
     e = Lister(lambda folders: go.wait(30) and [])
-    assert not e.busy
+    assert not e.looking()
     e.look(["far"])
-    assert e.busy
+    assert e.looking()
     go.set()
-    until(app, lambda: not e.busy)
+    until(app, lambda: not e.looking())
     assert e.take() == []
 
 

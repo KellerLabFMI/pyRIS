@@ -6,6 +6,7 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE
 
+from . import theme
 from .detach import on_screen
 
 CHECKED, UNCHECKED = QtCore.Qt.CheckState.Checked, QtCore.Qt.CheckState.Unchecked
@@ -20,6 +21,7 @@ class SignalChoice(QtWidgets.QPushButton):
         self.setAccessibleName(words)
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Fixed)
         self.list = QtWidgets.QFrame(self, QtCore.Qt.WindowType.Popup)
+        theme.set_kind(self.list, "bar")
         lay = QtWidgets.QVBoxLayout(self.list)
         lay.setContentsMargins(*4 * (SIZE["gap"],))
         self.tree = QtWidgets.QTreeWidget()

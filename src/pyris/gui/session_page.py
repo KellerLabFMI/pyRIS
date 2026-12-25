@@ -237,7 +237,7 @@ class SessionPage(QtWidgets.QWidget):
         self.table.set_recordings([{**r, "stack_id": stack_id_of(r["base"])} for r in items])
 
     def _listed(self):
-        busy = self._files.busy  # asked first: what comes after that is taken the next time
+        busy = self._files.looking()  # asked first: what comes after that is taken the next time
         if (today := self._files.take()) is not None:
             self._today = today
             self.refresh()

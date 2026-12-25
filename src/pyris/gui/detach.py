@@ -579,7 +579,8 @@ class Detacher(QtCore.QObject):
 
     def _store_borders(self):
         self.place_borders()
-        old = [x for x in self.window.cfg["display"].get("borders") or [] if isinstance(x, dict) and x.get("border") not in self.borders]
+        old = [x for x in self.window.cfg["display"].get("borders") or []
+               if isinstance(x, dict) and isinstance(x.get("sizes"), list) and x.get("border") not in self.borders]
         now = [{"border": key, "sizes": b.moved()} for key, b in self.borders.items() if b.moved()]
         self.window.cfg["display"]["borders"] = sorted(old + now, key=lambda x: str(x.get("border")))
 
