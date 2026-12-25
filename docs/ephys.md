@@ -271,7 +271,7 @@ take two electrodes together, or more than four, too. *Spikes*, below the signal
 *Drawn from* to 300 Hz and *to* to 6000 Hz.
 
 **One spike, one unit:** *Spikes* has a dot for every spike, and spikes that look alike lie together. Click on a dot: you see the waveform of that spike over the mean of its
-unit, the signal half a second before and after it on the electrode where the unit is largest, with all spikes of the unit in its colour, and the intervals between its spikes. The
+unit, with a band of one standard deviation (of about the last 200 spikes of the unit) around the mean, the signal half a second before and after it on the electrode where the unit is largest, with all spikes of the unit in its colour, and the intervals between its spikes. The
 mouse wheel zooms into the signal. A click on a line of the table does the same for the newest spike of that unit, and a click beside the dots ends it. The signal is kept
 for about a minute, the waveforms of the last 2000 spikes. For an older spike you see the signal around the newest one of its unit, and the plot says so.
 

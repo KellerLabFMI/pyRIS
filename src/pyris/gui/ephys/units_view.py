@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import SIZE, plot_pen
 
@@ -20,6 +20,7 @@ from .. import tables, theme
 NEAR = 12  # pixels from a dot, for a click
 AROUND_S = 0.5  # of the signal, before and after a spike
 LOWEST = 96  # pixels, of a plot
+BAND = 90  # of 255, how the waveforms of the chosen unit vary
 FAINT = 70  # of 255, what does not belong to the chosen unit
 COLUMNS = {
     "Unit": "",
@@ -62,7 +63,8 @@ class UnitsView(QtWidgets.QWidget):
         self.waves, self.space = _plot("Means, time (ms)", ""), _plot("Component 1", "Component 2")
         self.trace, self.intervals = _plot("", ""), _plot("Intervals (ms)", "")
         self.intervals.getPlotItem().getAxis("left").setWidth(36)  # whole numbers
-        self.waves.setToolTip("The mean waveform of each unit, of a group its electrodes side by side. White or black: that of the chosen spike")
+        self.waves.setToolTip("The mean waveform of each unit, of a group its electrodes side by side. White or black: the chosen spike. "
+                              "The band around the mean of the chosen unit: one standard deviation of its spikes, up and down")
         self.trace.setToolTip("The filtered signal of the electrode where the unit is largest, its spikes in its colour. The mouse wheel zooms")
         self.intervals.setToolTip("How many intervals there are between two spikes of the unit, by their length")
         self.trace.setMouseEnabled(x=True, y=False)
@@ -87,6 +89,9 @@ class UnitsView(QtWidgets.QWidget):
         for lay in (top, left, row):
             lay.setSpacing(SIZE["gap"])
         self.means, self.wave = {}, self._curve(self.waves)  # unit: its curve; that of the chosen spike
+        self.band = QtWidgets.QGraphicsPathItem()  # one standard deviation around the mean of the chosen unit
+        self.band.setPen(pg.mkPen(None))
+        self.waves.addItem(self.band)
         self.dots, self.ring = pg.ScatterPlotItem(size=4, pen=None), pg.ScatterPlotItem(size=12, brush=None)
         for item in (self.dots, self.ring):
             self.space.addItem(item)
@@ -109,6 +114,7 @@ class UnitsView(QtWidgets.QWidget):
         for curve in self.means.values():
             self.waves.removeItem(curve)
         self.means = {}
+        self.band.setPath(QtGui.QPainterPath())
         self.dots.clear()
         self.table.setRowCount(0)
         self.choose(None)
@@ -217,12 +223,25 @@ class UnitsView(QtWidgets.QWidget):
             faint = chosen is not None and unit != chosen
             self.means[unit].setZValue(0 if faint else 1)
             ends.append(show(self.means[unit], self._mean(unit), pg.mkPen(color(unit, faint), width=1 if faint else 2)))
+        path = QtGui.QPainterPath()
+        if chosen in self.means:
+            mean, spread = self._mean(chosen), self.view["sorting"]["spreads"][chosen].reshape(-1, len(self._channels))
+            x = self.means[chosen].xData.reshape(len(self._channels), -1)
+            for c, t in enumerate(x[:, :-1]):  # the last one is the gap
+                up, down = mean[:, c] + spread[:, c], mean[:, c] - spread[:, c]
+                path.addPolygon(QtGui.QPolygonF([QtCore.QPointF(*p) for p in zip(np.append(t, t[::-1]).tolist(), np.append(up, down[::-1]).tolist())]))
+            ends = [(x[0, 0], x[-1, -1], (mean - spread).min(), (mean + spread).max())]  # as large as it can be: the others may go beyond the plot
+            shade = color(chosen)
+            shade.setAlpha(BAND)
+            self.band.setBrush(shade)
+        self.band.setPath(path)
+        self.waves.setLabel("bottom", "Means ± SD, time (ms)" if chosen in self.means else "Means, time (ms)")
         self.wave.setVisible(self._wave is not None and len(self._wave) > 0)
         if self.wave.isVisible():
             self.wave.setZValue(2)
             ends.append(show(self.wave, self._wave, pg.mkPen(theme.current().text, width=1)))
         if ends:
-            first, last, low, top = (f(e) for f, e in zip((min, max, min, max), zip(*ends)))
+            first, last, low, top = (float(f(e)) for f, e in zip((min, max, min, max), zip(*ends)))
             room = max(0.05 * (top - low), 1e-9)
             self.waves.setXRange(first, last, padding=0)
             self.waves.setYRange(low - room, top + room, padding=0)

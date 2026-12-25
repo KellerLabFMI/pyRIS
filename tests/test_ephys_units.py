@@ -54,7 +54,8 @@ def test_the_waveform_of_each_spike_is_kept():
     assert len(v["points"]) >= 180 and (np.diff(v["points"][:, 3]) > 0).all() and set(v["points"][:, 2]) <= {0, 1, 2}
     mine = v["points"][v["points"][:, 2] == 1]
     waves = np.stack([s.wave(k) for k in mine[:, 3].astype(int)])
-    assert np.abs(waves.mean(axis=0) - v["means"][1]).max() < 8  # with noise of 10
+    assert np.abs(waves.mean(axis=0) - v["means"][1]).max() < 1e-3 and np.abs(waves.std(axis=0) - v["spreads"][1]).max() < 1e-3
+    assert 5 < np.median(v["spreads"][1]) < 15  # noise of 10, filtered
     assert s.wave(int(mine[0, 3]) + 1) is None
     s.begin()  # Stop and Listen: the samples are counted from 0 again
     again = s.view()
@@ -146,6 +147,7 @@ def test_a_click_on_a_dot_shows_that_spike_and_its_unit(window):  # noqa: F811
     a.tabs.setCurrentIndex(1)
     assert v.isVisibleTo(a) and not a.plots.isVisibleTo(a)
     w.until(lambda: v.table.rowCount() >= 3, 30)
+    assert v.band.path().isEmpty()
     assert not v.trace.isVisibleTo(v) and not v.intervals.isVisibleTo(v)
     assert len(v.means) >= 3
 
@@ -165,12 +167,17 @@ def test_a_click_on_a_dot_shows_that_spike_and_its_unit(window):  # noqa: F811
     channel = v.trace.getPlotItem().getAxis("bottom").labelText
     assert channel.startswith(GROUP.split(", ")[int(np.argmin(v._mean(1).min(axis=0)))]) and "from this spike" in channel
     assert v.table.selectedItems()[0].text() == "1"
+    box, spread = v.band.path().boundingRect(), v.view["sorting"]["spreads"][1].reshape(-1, 4)
+    assert box.top() == pytest.approx((v._mean(1) - spread).min()) and box.bottom() == pytest.approx((v._mean(1) + spread).max())
+    low, top = v.waves.getPlotItem().vb.viewRange()[1]
+    assert low < box.top() and box.bottom() < top
     assert len(v.ring.data) == 1
     v.table.cellClicked.emit(1, 0)  # its newest spike
     assert v.chosen[1] == 2 and v.chosen[0] == max(k for *_, u, k in v.view["sorting"]["points"] if u == 2)
     left, right = v.space.getPlotItem().vb.viewRange()
     click(left[0] + 0.02 * (left[1] - left[0]), right[0] + 0.5 * (right[1] - right[0]))
     assert v.chosen is None and not v.trace.isVisibleTo(v) and not v.table.selectedItems() and not len(v.ring.data)
+    assert v.band.path().isEmpty()
     v.choose_unit(1)
     w.engine.stop()  # what is shown stays, and can be looked at
     v.choose_unit(2)
