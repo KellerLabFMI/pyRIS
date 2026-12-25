@@ -225,13 +225,16 @@ no network and no graphics card. To look for spines use [3D (experimental)](#z-s
 
 - **Turn it:** drag. Right button: move. Wheel: zoom. Double click: back to the first view. *Turn by itself* turns it slowly.
 - **Movement in x and y:** *Corrected* takes out the movement of the animal during each depth, and what the [check](#check-of-every-z-series) has found from one depth to
-  the next. *As recorded* shows the plain mean of the frames of each depth. Once both were calculated you can switch at once, from the same side: a structure that is
+  the next. *As recorded* shows the plain mean of the frames of each depth. This one is there first, because following the movement
+  in all frames takes longer: about 3 minutes for 30 depths of 200 frames on a busy PC with 8 cores. Once both were calculated you can switch at once, from the same side: a structure that is
   straight in one and jagged or blurred in the other shows what the movement does. The text at the lower left says how much was found.
 - **Show:** *Brightest points* (thin and dim structures), *See-through* (everything along a line of sight adds up) or *Solid* (surfaces under a lamp; the front hides what
   is behind it). What is farther away is darker.
 - **Colour by depth** gives each depth its colour, in place of those of the channels. **For red-cyan glasses** makes one picture for each eye.
 - **Cut into it:** *From the front*, or Shift and wheel, takes away what is nearest to you. *Keep the cut where it is*, then turn the stack to look at the cut from the
   side. *From depth* and *To depth* show only a part of the depths.
+- Along z everything looks longer than it is, because the microscope blurs more in z than in the plane: thin structures are sharpest from above. In densely labelled tissue
+  *Solid* shows little more than a crust; use *Brightest points* there, or raise *Leave out below*.
 - **Click a place** to see where it is; the data viewer goes to its depth.
 - **Save picture** writes what you see as a `.png` file.
 

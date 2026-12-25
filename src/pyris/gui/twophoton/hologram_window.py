@@ -50,7 +50,7 @@ class Hologram(View):
 
     def reset(self):
         super().reset()
-        self.look(render.turned(-25, 0) @ render.turned(0, -55))
+        self.look(render.turned(-12, 0) @ render.turned(0, -25))  # mostly from above, where the images are sharpest
 
     def paintEvent(self, ev):
         super().paintEvent(ev)
@@ -92,6 +92,7 @@ class HologramWindow(QtWidgets.QWidget):
         self.painter = None
         self._rec, self._plan, self._at = None, None, 0  # what is shown; its first plan; the channel that is calculated
         self._kept: dict[reconstruct.Plan, tuple] = {}  # with and without the correction: (scenes, what the check has found)
+        self._after: reconstruct.Plan | None = None  # comes next: the corrected images, while those as recorded are calculated, which is quicker
         self._loading = None  # the scenes of before, while the thread loads others
         self._stale, self._note, self._error = False, "", ""
         self._cut_from, self._then, self._colors = None, 0.0, None  # the view that the cut faces; time of the last tick; colours of the depths
@@ -178,9 +179,9 @@ class HologramWindow(QtWidgets.QWidget):
             self.way.addItem(words, key)
             self.way.setItemData(self.way.count() - 1, tip, Qt.ItemDataRole.ToolTipRole)
         self.way.setCurrentIndex(max(0, self.way.findData(self.cfg["way"])))
-        self.way.currentIndexChanged.connect(self._look_changed)
+        self.way.currentIndexChanged.connect(self._way_chosen)
         form.addRow("Show", self.way)
-        self.low = self._slider(0, 95, self.cfg["low"], "%", "Leave out below", "What is darker than this is left out", form)
+        self.low = self._slider(0, 95, self.cfg["low"][self.way.currentData()], "%", "Leave out below", "What is darker than this is left out", form)
         self.high = self._slider(5, 100, self.cfg["high"], "%", "Full light from", "What is brighter than this is shown with full light", form)
         self.by_depth = self._tick_box("Colour by depth", "Colours from the top to the bottom of the stack, in place of those of the channels", form, self.cfg["by_depth"])
         self.glasses = self._tick_box("For red-cyan glasses", "One picture for each eye: with red-cyan glasses (red on the left) the stack stands in front of you. "
@@ -256,7 +257,7 @@ class HologramWindow(QtWidgets.QWidget):
             self.setWindowTitle(f"{rec.base}: hologram")
             self.movies = [m for m in rec.movies if layout_of(m, self.engine.cfg) is not None]
             self._fill(rec)
-        elif self._first_plan() == self._plan and not self._error:
+        elif self._first_plan() == (self._after or self._plan) and not self._error:
             return
         self._start()
 
@@ -305,9 +306,14 @@ class HologramWindow(QtWidgets.QWidget):
 
     def _start(self):
         """What is on screen stays until the new images are there, if it is the same stack."""
+        wanted = self._first_plan()
+        plain = wanted and replace(wanted, frames_in_line=False, depths_in_line=False, even_shift=False)
+        if self.jobs and not self._kept and wanted is not None and self._plan == plain:  # these come first in any case
+            self._after = wanted if wanted != plain else None
+            return
         self._close_jobs()
         self._error = self._note = ""
-        before, self._plan = self._plan, self._first_plan()
+        before, self._plan = self._plan, wanted
         if self._plan is None:
             self._nothing()
             self._note = "This file has no whole stack." if self.stack.count() == 0 else \
@@ -318,8 +324,13 @@ class HologramWindow(QtWidgets.QWidget):
         if self._plan in self._kept:
             self._show(self._kept[self._plan][0])
             return
+        if not self._kept and wanted != plain:
+            self._plan, self._after = plain, wanted
+        self._calculate_plan()
+
+    def _calculate_plan(self):
         self._at, self.jobs = 0, [reconstruct.Reconstruction(self.waits) for _ in self.movies]
-        if self.movement.currentData():
+        if self._plan.depths_in_line:
             found = self.page._checked.get(self._plan.stack) if self.page._rec is self._rec and self.page._layout == self._plan.layout else None
         else:
             found = stackcheck.Found(())  # nothing is looked for, and each frame stays at its depth
@@ -337,7 +348,7 @@ class HologramWindow(QtWidgets.QWidget):
     def _close_jobs(self):
         for job in self.jobs:
             job.close()
-        self.jobs, self._loading = [], None
+        self.jobs, self._loading, self._after = [], None, None
 
     def _stop(self):
         """Back to what is on screen, or to nothing."""
@@ -348,7 +359,7 @@ class HologramWindow(QtWidgets.QWidget):
             self.movement.blockSignals(True)
             self.movement.setCurrentIndex(0 if self._plan.depths_in_line else 1)
             self.movement.blockSignals(False)
-            self.cfg["corrected"], self._note = self.movement.currentData(), "Stopped."
+            self._note = "Stopped."
 
     def _forget(self):
         self._close_jobs()
@@ -378,8 +389,15 @@ class HologramWindow(QtWidgets.QWidget):
             (self.bottom if self.sender() is self.top else self.top).setValue(self.sender().value())
         self._changed()
 
+    def _way_chosen(self, *_):
+        """Each has a limit of its own: surfaces need a higher one, or noise is a crust around everything."""
+        self.cfg["way"] = self.way.currentData()
+        self.low._box.setValue(self.cfg["low"][self.cfg["way"]])
+        self._look_changed()
+
     def _look_changed(self, *_):
-        self.cfg.update(way=self.way.currentData(), low=int(self.low.value()), high=int(self.high.value()), by_depth=self.by_depth.isChecked())
+        self.cfg["low"][self.way.currentData()] = int(self.low.value())
+        self.cfg.update(way=self.way.currentData(), high=int(self.high.value()), by_depth=self.by_depth.isChecked())
         self.way.setToolTip(WAYS[self.way.currentData()][1])
         self._changed()
 
@@ -436,8 +454,12 @@ class HologramWindow(QtWidgets.QWidget):
         if self._loading is not None:
             if self.painter.scene is not self._loading[0]:
                 self._kept[self._plan] = self.painter.scene, job.plan.found
+                after = self._after
                 self._close_jobs()  # its files are not needed any more
                 self._stale = True
+                if after is not None:
+                    self._plan = after
+                    self._calculate_plan()
             elif self.painter.error:
                 self._error = self.painter.error
                 self._close_jobs()
@@ -472,7 +494,8 @@ class HologramWindow(QtWidgets.QWidget):
             self.status.set("active", "Preparing the view")
         elif self.jobs:
             job, of = self.jobs[self._at], len(self.jobs)
-            self.status.set("active", reconstruct.WORDS.get(job.step, "") + (f", channel {self._at + 1} of {of}" if of > 1 else ""))
+            self.status.set("active", reconstruct.WORDS.get(job.step, "") + (f", channel {self._at + 1} of {of}" if of > 1 else "")
+                            + (". Until then the picture stays as it is" if self._scenes() else ""))
         elif self._note:
             self.status.set("idle", self._note)
         elif self._scenes():

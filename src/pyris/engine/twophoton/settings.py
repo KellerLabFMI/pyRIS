@@ -270,7 +270,7 @@ TWOPHOTON: dict = {
     "hologram": {  # data viewer, any z series in 3D (gui/twophoton/hologram_window.py)
         "way": "brightest",  # see hologram.WAYS
         "corrected": True,  # movement in x and y is taken out; off: the plain mean of the frames of each depth
-        "low": 25, "high": 90,  # %: what is darker is left out, what is brighter has full light
+        "low": {"brightest": 25, "through": 20, "solid": 40}, "high": 90,  # %: what is darker is left out, what is brighter has full light
         "by_depth": False,  # colours from the top to the bottom of the stack in place of those of the channels
     },
     "cells": {  # data viewer, cells of a time series (gui/twophoton/cells_window.py, experimental)

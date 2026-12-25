@@ -150,7 +150,8 @@ def test_the_window_of_a_z_series_with_two_channels(tmp_path, viewer):
     pump, page = viewer.pump, viewer.page
     w = viewer.open(path)
     pump(lambda: w.view._image is not None)
-    assert len(w.channels) == 2 and len(w._scenes()) == 2 and w.status.text().startswith("Drag to turn")
+    pump(lambda: not w.jobs)
+    assert len(w.channels) == 2 and len(w._kept) == 2 and len(w._scenes()) == 2 and w.status.text().startswith("Drag to turn")
     assert not w.um[0].isVisible() and not w.stack.isVisible() and len(w.view.edges) == 12
 
     def another(do):
@@ -165,7 +166,7 @@ def test_the_window_of_a_z_series_with_two_channels(tmp_path, viewer):
     pump(lambda: not w.view._data[..., 0].any())
     for k in (1, 2):
         another(lambda k=k: w.way.setCurrentIndex(k))
-    assert viewer.engine.cfg["hologram"]["way"] == "solid"
+    assert viewer.engine.cfg["hologram"]["way"] == "solid" and w.low.value() == 40
     another(w.by_depth.click)
     assert w.view.scale is not None and w.view.scale[2] == "16 µm deeper"
     w.view.cuts.emit(1)  # Shift and wheel
@@ -239,7 +240,15 @@ def test_a_file_that_does_not_say_its_pixels(tmp_path, viewer):
 def test_movement_in_x_and_y_is_shown_corrected_or_as_recorded(tmp_path, viewer):
     path, _ = recording(tmp_path / "data", shake=8)  # the animal moves by up to 0.8 µm
     w, pump = viewer.open(path), viewer.pump
-    pump(lambda: w.view._image is not None)
+    w.movement.setCurrentIndex(1)  # while those as recorded are calculated: nothing begins anew
+    jobs = w.jobs
+    assert w._after is None
+    w.movement.setCurrentIndex(0)
+    assert w.jobs is jobs and w._after is not None
+    pump(lambda: w._kept)
+    pump(lambda: "Until then" in w.status.text() and "as recorded" in w.checked.text() and w.view._image is not None)
+    pump(lambda: not w.jobs)
+    w._kept.pop(next(p for p in w._kept if not p.depths_in_line))
     corrected, turn = w._scenes(), render.turned(20, -30)
     assert w.movement.currentText() == "Corrected" and w.checked.text().startswith("z series checked")
     w.view.look(turn)
