@@ -26,7 +26,9 @@ import json
 import os
 import sys
 import tempfile
+import threading
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -45,6 +47,7 @@ BATCH, EPOCH, CUT = 8, 200, 224  # images, and their size in pixels; at most so 
 PROGRAM = "program"  # instead of the name of a person
 FOUND = "found.npz"  # beside the new network: what both networks find where they are compared (blind.py)
 SEEN = {"mean": 0.0, "activity": 0.8, "max": 0.6}  # by so many standard deviations of what is around it a cell is brighter that can be seen in this image
+THREADS = 4  # for one image
 SAME = 0.5  # two outlines are one cell if they have so much in common, of all that is in either
 
 
@@ -122,13 +125,17 @@ def compared(found: np.ndarray, marks: np.ndarray, left_out: np.ndarray) -> dict
 
 def measured(network: Path, examples: list[Example], found: dict | None = None) -> dict:
     """What pyRIS would find with this network, in all images and in those of each setup. found: gets the outlines, {name: labels}."""
-    net, some = cells.Network(network), []
-    for e in examples:
-        labels = cells.find(e.mean, e.activity, e.um, net, cells.Settings(diameter=e.diameter, picture=net.picture), highest=e.highest).labels
-        some.append((e.setup, compared(labels, e.marks, e.left_out)))
-        if found is not None:
-            found[e.name] = labels
-    return _summed(some)
+    own = threading.local()  # several images at the same time, with half of the processor: more threads for one image hardly make it faster
+
+    def look(e):
+        if not hasattr(own, "net"):
+            own.net = cells.Network(network, THREADS)
+        return cells.find(e.mean, e.activity, e.um, own.net, cells.Settings(diameter=e.diameter, picture=own.net.picture), highest=e.highest).labels
+    with ThreadPoolExecutor(min(8, max(1, (os.cpu_count() or 2) // 2 // THREADS))) as pool:
+        labels = list(pool.map(look, examples))
+    if found is not None:
+        found.update({e.name: one for e, one in zip(examples, labels)})
+    return _summed([(e.setup, compared(one, e.marks, e.left_out)) for e, one in zip(examples, labels)])
 
 
 def _summed(some: list[tuple[str, dict]]) -> dict:
