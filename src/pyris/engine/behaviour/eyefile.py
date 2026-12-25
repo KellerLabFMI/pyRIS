@@ -127,16 +127,22 @@ def join_points(files) -> None:
         Path(f).unlink()
 
 
-def read_eye(path) -> tuple[np.ndarray, np.ndarray]:
-    """(meta [images x 9], images [images x rows x columns]) of an .eye file, not loaded into memory. The big-endian files
-    of the early years are not read; calliopy does that."""
+def open_eye(path) -> np.ndarray:
+    """The records of an .eye file, not loaded into memory: meta [9] and image [rows x columns] of each. Only the first one is looked at: in a long file
+    each of them is at another place of the disk. The big-endian files of the early years are not read; calliopy does that."""
     path = Path(path)
     head = np.fromfile(path, "<f8", META)
     w, h = (head[4], head[5]) if len(head) == META else (0, 0)
     if not (1 <= w <= 20000 and 1 <= h <= 20000 and w % 1 == 0 and h % 1 == 0):
         raise ValueError(f"{path.name} is not an .eye file, or one from before the present format")
     kind = np.dtype([("meta", "<f8", (META,)), ("image", "u1", (int(h), int(w)))])
-    data = np.memmap(path, kind, "r", shape=(path.stat().st_size // kind.itemsize,))
-    if not (np.all(data["meta"][:, 4] == w) and np.all(data["meta"][:, 5] == h)):
-        raise ValueError(f"{path.name}: the size of the images changes within the file")
-    return data["meta"], data["image"]
+    return np.memmap(path, kind, "r", shape=(path.stat().st_size // kind.itemsize,))
+
+
+def read_eye(path) -> tuple[np.ndarray, np.ndarray]:
+    """(meta [images x 9], images [images x rows x columns]) of an .eye file, not loaded into memory."""
+    data = open_eye(path)
+    meta = data["meta"]
+    if not np.all(meta[:, 4:6] == meta[:1, 4:6]):
+        raise ValueError(f"{Path(path).name}: the size of the images changes within the file")
+    return meta, data["image"]

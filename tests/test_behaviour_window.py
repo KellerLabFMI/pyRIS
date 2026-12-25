@@ -246,6 +246,6 @@ def test_the_format_counts_from_the_next_recording_on(make, tmp_path):
 
 
 def test_the_marks_of_many_body_parts_differ():
-    from pyris.gui.behaviour.window import mark_of
+    from pyris.gui.behaviour.marks import mark_of
     assert len({mark_of(k) for k in range(25)}) == 25
     assert np.all([len(mark_of(k)) == 2 for k in range(64)])

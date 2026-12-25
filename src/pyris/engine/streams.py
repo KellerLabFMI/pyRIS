@@ -77,6 +77,12 @@ def choices(stream: str) -> dict:
     return {name: known[name] for name in dict.fromkeys(r.setup for r in known.values() if r.engine in STREAMS[stream].engines)}
 
 
+def title(stream: str, name: str) -> str:
+    """What a setup named in the settings stands for here, in words: a widefield setup whose part is the EEG is that EEG."""
+    known = rigs.rigs()
+    return known[name].title if known[name].engine in STREAMS[stream].engines else "\n".join(known[n].title for n in members(stream, name, known))
+
+
 def setups(stream: str) -> dict:
     """name -> Rig of all setups that record this."""
     return {name: r for name, r in rigs.rigs().items() if r.engine in STREAMS[stream].engines}

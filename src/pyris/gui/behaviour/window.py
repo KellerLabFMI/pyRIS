@@ -31,7 +31,7 @@ from ..log_panel import LogPanel
 from ..recording_list import RecordingsPanel
 from ..settings_page import LIVE, RESTART, SettingsPage, _Field as F, file_limit
 from ..stim_trace import StimStrip, StimSwitch
-from .marks import mark_icon, mark_of, words_of
+from .marks import Marks, mark_icon, words_of
 from .points import PointsWindow, TrainingState
 
 PAGES = ("Behaviour", "Log", "Settings")
@@ -446,11 +446,8 @@ class BehaviourWindow(BaseWindow):
                 item.hide()
                 self.image.vb.addItem(item, ignoreBounds=True)
             self.boxes[key] = box, name
-        self.pupil = QtWidgets.QGraphicsEllipseItem()
-        self.pupil.setPen(pg.mkPen(theme.SET2[0], width=2))
-        self.points = pg.ScatterPlotItem(size=int(self.cfg["display"]["marker_px"]), hoverable=True, tip=lambda x, y, data: data)
-        for item in (self.pupil, self.points):
-            self.image.vb.addItem(item, ignoreBounds=True)
+        self.marks = Marks(self.image.vb, int(self.cfg["display"]["marker_px"]))
+        self.pupil, self.points = self.marks.pupil, self.marks.points
         return g
 
     def _build_traces(self):
@@ -871,22 +868,13 @@ class BehaviourWindow(BaseWindow):
             self.image.info.setText(f"{w} x {h} pixels")
             self._show_size()
         self.image.show_frame(frame.image[::every, ::every], (0, 0, w, h), every)
-        spots, outline = [], None
+        places, outline = np.zeros((0, 3)), None
         if frame.points is not None and len(frame.points) == len(self._parts):
-            for k, ((x, y, sure), on, least) in enumerate(zip(frame.points, self.parts_table.shown(), self._least())):
-                if on and np.isfinite(x) and sure >= least:  # x and y are the middle of a pixel, which is drawn half a pixel from its corner
-                    symbol, color = mark_of(k)
-                    spots.append({"pos": (x + 0.5, y + 0.5), "symbol": symbol, "brush": pg.mkBrush(color), "pen": pg.mkPen(theme.current().window),
-                                  "data": words_of(self._parts[k])})
-            if self._others and self.parts_table.shown()[self._pupil_at()] and np.isfinite(frame.others[0]):
+            shown = np.array(self.parts_table.shown(), dtype=bool)
+            places = np.where((shown & (frame.points[:, 2] >= self._least()))[:, None], frame.points, np.nan)
+            if self._others and shown[self._pupil_at()] and np.isfinite(frame.others[0]):
                 outline = *frame.points[self._pupil_at()][:2], *frame.others[1:len(SHAPE)]
-        self.points.setData(spots)
-        self.pupil.setVisible(outline is not None)
-        if outline:
-            x, y, long, short, angle = outline
-            self.pupil.setRect(-long / 2, -short / 2, long, short)
-            self.pupil.setPos(x + 0.5, y + 0.5)
-            self.pupil.setRotation(angle)
+        self.marks.show(self._parts, places, outline)
 
     def _draw_traces(self, t, points, others):
         if len(t) and points.shape[1] != len(self._parts):

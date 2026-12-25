@@ -193,11 +193,13 @@ class EphysWindow(BaseWindow):
         lay.addWidget(self.stack, 1)
         self.source = CellPanel(engine, self._change, self._problem) if self.engine.cell else \
             ElectrodePanel(engine, self._change, self._problem, self._listen)
-        self.part_names = ("Cell" if self.engine.cell else "Electrodes", "Events", "Closed loop", "Recordings")
         self.detectors, self.rules = DetectorList(engine, self._change), RuleList(engine, self._change)
         done = RecordingsPanel(("name", "started", "duration", "status"), "Made since the program started, newest first", kind="Recordings since the start")
         self.table = done.table
-        for name, w in zip(self.part_names, (self.source, self.detectors, self.rules, done)):
+        parts = {"Cell": self.source} if self.engine.cell else {"Electrodes": self.source, "Impedances": self.source.impedance_panel}
+        parts.update({"Events": self.detectors, "Closed loop": self.rules, "Recordings": done})
+        self.part_names = tuple(parts)
+        for name, w in parts.items():
             area = QtWidgets.QScrollArea()
             area.setWidgetResizable(True)
             area.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
@@ -597,6 +599,8 @@ class EphysWindow(BaseWindow):
     def _draw(self, busy):
         for w in (self.source, self.detectors, self.rules):
             w.update_status()
+        if about := self.engine.about:  # of a board for electrodes
+            self.parts.setTabVisible(self.part_names.index("Impedances"), bool(about["can_measure"]))
         now = self.engine.now
         self.f_behind.setText(f"{max(0.0, now['behind_ms']):.0f} ms" if "behind_ms" in now else "–")
         self.f_queue.setText(f"{now['waiting_mb']:.1f} MB" if "waiting_mb" in now else "–")

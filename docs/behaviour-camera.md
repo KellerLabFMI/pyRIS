@@ -11,8 +11,8 @@ It takes the place of the LabVIEW program eye_monitor. **It has not run with a r
 
 What all windows share (top bar, contrast, profiles, settings) is described in [The window](window.md).
 
-**On this page:** [Try it](#try-it) · [Beside other recordings](#beside-other-recordings) · [Recording](#recording) · [Files](#files) · [Motion JPEG or uncompressed](#motion-jpeg-or-uncompressed) ·
-[Live tracking](#live-tracking) · [The recording goes first](#the-recording-goes-first) · [Click a body part](#click-a-body-part) · [Stimulation](#stimulation) · [Pupil](#pupil) ·
+**On this page:** [Try it](#try-it) · [Beside other recordings](#beside-other-recordings) · [Recording](#recording) · [Files](#files) · [In the data viewer](#in-the-data-viewer) ·
+[Motion JPEG or uncompressed](#motion-jpeg-or-uncompressed) · [Live tracking](#live-tracking) · [The recording goes first](#the-recording-goes-first) · [Click a body part](#click-a-body-part) · [Stimulation](#stimulation) · [Pupil](#pupil) ·
 [Networks that come with pyRIS](#networks-that-come-with-pyris) · [Make a network](#make-a-network) · [How fast is it?](#how-fast-is-it)
 
 ## Try it
@@ -83,6 +83,21 @@ times, images = read_images("S1-T350000_eye.avi")   # or an .eye file. images[n]
 ```
 
 In MATLAB: `v = VideoReader("S1-T350000_eye.avi"); im = read(v, n);`
+
+## In the data viewer
+
+The page *Data viewer* of the imaging programs shows a finished recording of this camera together with everything else of the same stack ID
+([how they are lined up](ephys.md#in-line-with-the-images)):
+
+- **The image that was on at the time in view** is beside those of the microscope, with the pupil and the body parts as they were followed during the recording.
+  The small button above the image hides them. Several cameras are beside each other.
+- **As traces** below the images: at first the diameter of the pupil and the place of each body part. *Signals* has the rest, for example the likelihoods.
+  Points that were less likely than the setting *Likelihood* of that recording have no mark, and their trace has a gap.
+- **The pulses at its inputs** are in the strip of the digital inputs (button with the wave), with "(camera)" after their names.
+- **A recording of this camera alone** is in the list too, also one that was made by hand. That one has no stack ID, and its times count from its own beginning.
+
+If another computer has the camera, enter its save folder in *Settings*, *General*, *Folders with ePhys and auxiliary recordings*. To show videos the extra `behaviour`
+([Try it](#try-it)) has to be on the computer with the data viewer too. The images are only read while nothing is recorded there.
 
 ## Motion JPEG or uncompressed
 
