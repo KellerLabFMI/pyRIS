@@ -45,8 +45,10 @@ To do:
 
 **Virtual reality (page VR controller)**
 
-- [ ] Which computer draws the eight displays, and which one has the boards of the four controllers? `vr` in `rig.yaml` says the imaging computer for both. That is
-      not confirmed; if it is another one, write `aux` there (or Settings, Computers), and the page is locked here
+- [ ] Which computer has the boards of the four VR controllers? See the first point of [rig1-wf-1c-4x-aux](../rig1-wf-1c-4x-aux/TODO.md): probably this one,
+      not confirmed. `vr` in `rig.yaml` says the imaging computer; if it is another one, write `aux` there (or Settings, Computers), and the page
+      is locked here
+- [ ] Which computer draws the eight displays? Not known; see [the list of the displays](../rig1-wf-1c-4x-aux/vr/TODO.md)
 - [ ] Can one computer record four cameras and draw eight displays at the same time? Record all four with the pictures on, and compare lost frames and late pictures
 
 **Stimulation (Stim page)**
