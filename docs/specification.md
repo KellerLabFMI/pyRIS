@@ -1081,6 +1081,14 @@ then gives no positions. The simulated stage shows them. What moves nothing stil
 Settings, Stage, *Move the stage with pyRIS* sets `shared_line: false`, after a window that says why it is dangerous, for the next start; taking the tick away
 stops and locks the stage at once. pyRIS never sends home (`Z`, through the whole travel) and never sets a new zero (`z`).
 
+**Size of a pixel, from moves of the stage** (`pixelsize.py`, `gui/twophoton/pixel_size.py`, in the Stage panel). Images at the start, after x, back, after y,
+back, and after z if wanted: by pyRIS (`alone`, only while it may move the stage; fine z goes up) or one by one while the user moves (`begin`, `image`), which moves
+nothing and so also works while the stage is locked. Each move is compared with the middle of the two images at the start around it, so an even drift does not
+count. What is left at the start is shown; an error above 5 % is a warning. With positions the result is the same matrix that *Calibrate* gives, kept with the
+rotation. Without them the user enters the distance, the direction is not known, and only the size is kept (`calibration.um_per_px`): Find reference keeps its
+matrix. The size holds at every rotation. With a real resonant scanner it is also kept for files of Iris at the zoom of pyRIS (`zlayout.keep_for_zoom`): Iris
+writes the volts of the resonant scanner and the whole range of the y galvo.
+
 **Finding a reference again** (`register.py`, `finder.py`).
 
 1. *Calibrate* (Settings, Stage; in Find reference only while there is no calibration for the present rotation): the stage moves by -30, 0
