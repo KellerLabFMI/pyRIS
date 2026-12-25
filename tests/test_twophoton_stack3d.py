@@ -753,6 +753,7 @@ def test_the_window_in_playback(tmp_path):
         assert page.stack_btn.isVisible()
         page.stack_btn.click()
         w = page.stack_window
+        assert w.height() < w.screen().availableGeometry().height()  # with its title bar it fits on the screen
         pump(lambda: w.view._image is not None and w.network_um[0].value() > 0 and page._checked)
         assert [x.value() for x in w.network_um] == [0.1, 0.1] and not w.frames.isEnabled() and w.frames.value() == 6
         assert not w.show_parts["spines"].isEnabled() and not w.table.isVisible()

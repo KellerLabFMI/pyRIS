@@ -26,6 +26,7 @@ from ...engine.twophoton.psf import SAME_NM
 from ...engine.twophoton.settings import channel_words
 from .. import tables, theme
 from ..borders import SIDE, UP, Borders
+from ..detach import fit
 
 Qt = QtCore.Qt
 COLUMNS = {"No.": "number", "z (µm)": "z_um", "y (µm)": "y_um", "x (µm)": "x_um", "Length (µm)": "length_um", "Volume (µm³)": "volume_um3",
@@ -196,7 +197,7 @@ class StackWindow(QtWidgets.QWidget):
     def __init__(self, page):
         super().__init__(page, Qt.WindowType.Window)
         self.setWindowTitle("z series in 3D (experimental)")
-        self.resize(1280, 900)
+        self.resize(fit(QtCore.QRect(0, 0, 1280, 900), [page.screen().availableGeometry()]).size())  # not larger than the screen
         self.page, self.engine, self.player = page, page.engine, page.player
         self.cfg = self.engine.cfg["stack3d"]
         self.job = reconstruct.Reconstruction(self.waits)
