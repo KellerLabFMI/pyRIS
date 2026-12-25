@@ -202,7 +202,7 @@ class EphysPage(QtWidgets.QWidget):
         if place is None:
             return "idle", ""
         if place != self.win.HERE:
-            return "idle", f"On {PLACES[place]}: control it there. Playback shows its recordings here too."
+            return "idle", f"On {PLACES[place]}: control it there. The data viewer shows its recordings here too."
         return ("ok", "On this page") if name in self.names else ("warning", "On this page when pyRIS is started again")
 
     def kind_changed(self) -> None:

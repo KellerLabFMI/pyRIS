@@ -1,17 +1,17 @@
-"""Follower mode: which stack ID does a recording belong to?
+"""For a listener: which stack ID does a recording belong to?
 
-The leader is the computer that starts the recordings. It writes its file with the numbers (stackid.write_current) before
+The main program (leader in the code) starts the recordings. It writes its file with the numbers (stackid.write_current) before
 the shutter signal rises: the number of the first file before the first rise, each next one before its rise, sometimes a
 minute early. So the n-th rise of a recording belongs to its n-th number.
 
-A number is only used if that is certain. The file still names the last recording when the leader could not write it, so a
+A number is only used if that is certain. The file still names the last recording when the main program could not write it, so a
 recording that was seen before gives no number: the data then keep their temporary name, and the user is told. Looking
 ends when the signal falls, because after that the file may already be about the next recording.
 
 Listening can begin in the middle of a recording: the program was started late, or its board had stopped and came back. How
 many rises there were before is not known then, so this file gets no number, only the words which one it probably is. One of
-the next files gets one again: between two rises the leader writes one number, long before the second of them. So if there is
-a new one just after a rise, it belongs to that rise (only if the leader says how long its files are: "file_min").
+the next files gets one again: between two rises the main program writes one number, long before the second of them. So if there is
+a new one just after a rise, it belongs to that rise (only if the main program says how long its files are: "file_min").
 """
 
 from __future__ import annotations
@@ -21,18 +21,18 @@ import time
 
 from .. import stackid
 
-SOON_S = 2.0  # so soon after a rise the leader has not yet written the number of the file after this one
+SOON_S = 2.0  # so soon after a rise the main program has not yet written the number of the file after this one
 SHORTEST_MIN = 0.5  # if its files are at least so long: it writes half a file early
 
 
 class _Recording:
-    """Of the leader, as seen from here."""
+    """Of the main program, as seen from here."""
 
     def __init__(self, blind: str = ""):
-        self.name = None  # as in the leader's file, once it was read
+        self.name = None  # as in the main program's file, once it was read
         self.rises = 0
         self.blind = blind  # why it is not known which of its numbers is next
-        self.there: int | None = None  # so many numbers the leader's file had just after the last rise
+        self.there: int | None = None  # so many numbers the main program's file had just after the last rise
 
 
 class Follower:
@@ -40,10 +40,10 @@ class Follower:
     AGAIN_S = 0.25
 
     def __init__(self, read):
-        """read(): what the leader's file says, {"recording", "stack_ids"}, or None if there is none yet."""
+        """read(): what the main program's file says, {"recording", "stack_ids"}, or None if there is none yet."""
         self._read = read
         self._lock = threading.Lock()
-        self._seen: set[str] = set()  # recordings of the leader that are over, or under way
+        self._seen: set[str] = set()  # recordings of the main program that are over, or under way
         self._now: _Recording | None = None
         self._newest = None
         self.known = False  # what the file said before the first rise
@@ -90,7 +90,7 @@ class Follower:
     def _number(self, look: "Lookup", told: dict | None) -> tuple[int | None, str]:
         """(number, or why there is none)"""
         if not told:
-            return None, "the leader has not written a stack ID yet"
+            return None, "the main program has not written a stack ID yet"
         name, ids = told["recording"], told["stack_ids"]
         with self._lock:
             if not self.known:  # the file may be an old one
@@ -103,14 +103,14 @@ class Follower:
             if name != r.name:
                 if name in self._seen:
                     if r.name is not None or not r.blind:
-                        return None, r.blind or "the leader has not written a new stack ID"
+                        return None, r.blind or "the main program has not written a new stack ID"
                 elif r.name is not None or r.blind:
                     if look is not self._newest:
-                        return None, r.blind or "the leader has gone on to another recording"
+                        return None, r.blind or "the main program has gone on to another recording"
                     if not r.blind or r.rises > 1 and not (late and len(ids) > 1):
                         r = look.recording = self._now = _Recording()  # another recording, right after the last one
                         r.rises, look.index = 1, 0
-                    r.there = None  # otherwise it is the one that was joined late: the leader could not write it sooner
+                    r.there = None  # otherwise it is the one that was joined late: the main program could not write it sooner
                 r.name = name
                 self._seen.add(name)
             if look is self._newest and r.there is None:
@@ -122,7 +122,7 @@ class Follower:
                     return None, r.blind + (f", probably {' or '.join(f'{prefix}{n}' for n in ids[-2:])}" if ids else "")
                 r.blind, r.rises, look.index = "", len(ids), len(ids) - 1  # from here on they are known
             if look.index >= len(ids):
-                return None, "the leader has not written the stack ID of this file"
+                return None, "the main program has not written the stack ID of this file"
             look.first = int(ids[0])
             return int(ids[look.index]), ""
 
@@ -139,7 +139,7 @@ class Lookup:
         self.why = ""
         self.fell = threading.Event()  # to be set when the signal has fallen
         self.done = threading.Event()
-        self._thread = threading.Thread(target=self._run, name="stack ID of the leader", daemon=True)
+        self._thread = threading.Thread(target=self._run, name="stack ID of the main program", daemon=True)
 
     def start(self) -> None:
         self._thread.start()

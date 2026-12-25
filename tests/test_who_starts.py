@@ -1,4 +1,4 @@
-"""Who starts a recording: the imaging, a board for electrophysiology on the same computer, or one on the other computer; and a board that records alone."""
+"""Main and listener: the imaging starts a recording, a board for electrophysiology on the same computer, or one on the other computer; and a board that records alone."""
 
 import csv
 import json
@@ -128,9 +128,9 @@ def quick(w, seconds):
 def test_the_eeg_starts_and_the_imaging_follows(start, tmp_path, kind):  # noqa: F811
     w = start(kind, {"rig2-eeg": "imaging"})
     guest, = w.guests
-    assert w.starter.isVisible() and w.starter.currentText() == "Imaging starts, EEG listens" and guest.who.currentText() == w.starter.currentText()
+    assert w.starter.isVisible() and w.starter.currentText() == "Main: Imaging, listener: EEG" and guest.who.currentText() == w.starter.currentText()
     choose(w, "rig2-eeg")
-    assert w.cfg["started_by"] == "rig2-eeg" and guest.who.currentText() == "EEG starts, imaging listens" and w.rec_btn.text() == "Record"
+    assert w.cfg["started_by"] == "rig2-eeg" and guest.who.currentText() == "Main: EEG, listener: Imaging" and w.rec_btn.text() == "Record"
     quick(w, 1.5)
     w.until(w.rec_btn.isEnabled)
     listened(w)
@@ -182,12 +182,12 @@ def test_the_eeg_on_the_other_computer_starts(start, tmp_path, kind):  # noqa: F
     file = w.engine._follower_file(w.cfg)
     stackid.write_current(file, "S1-T40", "rig2-eeg", [40])
     choose(w, "rig2-eeg")
-    assert w.starter.currentText() == "EEG on the auxiliary computer starts, imaging listens" and w.rec_btn.text() == "Listen"
+    assert w.starter.currentText() == "Main: EEG on the auxiliary computer, listener: Imaging" and w.rec_btn.text() == "Listen"
     quick(w, 1.5)
     w._live()
     w.until(lambda: w.engine.state == "live" and w.rec_btn.isEnabled())
     w.rec_btn.click()
-    w.until(lambda: w.state_shown() == ("active", "Waits until EEG starts") and not w.rec_btn.isEnabled())
+    w.until(lambda: w.state_shown() == ("active", "Listener: waits until EEG starts") and not w.rec_btn.isEnabled())
     time.sleep(0.3)
     (tmp_path / "records").mkdir(exist_ok=True)
     (tmp_path / "records" / "S1-T41_EEG_events.csv").write_text("", encoding="utf-8")  # the other program may write into the same folder
@@ -195,7 +195,7 @@ def test_the_eeg_on_the_other_computer_starts(start, tmp_path, kind):  # noqa: F
     w.until(lambda: w.engine.state == "recording")
     stackid.write_current(file, "S1-T42", "rig2-eeg", [42])
     w.until(lambda: "has started S1-T42, but the imaging was busy" in w.problem_text())
-    w.until(lambda: w.engine.state == "idle" and w.state_shown() == ("active", "Waits until EEG starts"))
+    w.until(lambda: w.engine.state == "idle" and w.state_shown() == ("active", "Listener: waits until EEG starts"))
     raw = {p.name.split("_")[0] for p in (tmp_path / "raw").iterdir()}
     assert raw == {"S1-T41"}
     w.stop_btn.click()
@@ -233,7 +233,7 @@ def test_a_board_that_is_not_open_cannot_start(start, monkeypatch):  # noqa: F81
 def test_the_choice_on_the_auxiliary_computer(start, tmp_path):  # noqa: F811
     w = start("auxrec", {"rig2-eeg": "aux"})
     guest, = w.guests
-    assert w.starter is None and guest.who.currentText() == "Imaging starts, EEG listens" and guest.rec_btn.text() == "Record alone"
+    assert w.starter is None and guest.who.currentText() == "Main: Imaging, listener: EEG" and guest.rec_btn.text() == "Record alone"
     guest.who.setCurrentIndex(1)
     guest.who.activated.emit(1)
     assert guest.cfg["started_by"] == "here"

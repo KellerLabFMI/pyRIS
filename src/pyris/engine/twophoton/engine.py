@@ -1171,7 +1171,7 @@ class TwoPhotonEngine(StartsUp):
 
         def get():
             number = None
-            if led and led.shares:  # that of the leader, which comes later: a minute before the next file, or half a file
+            if led and led.shares:  # that of the main program, which comes later: a minute before the next file, or half a file
                 number = led.number(index, 60 * led.minutes - min(60, 30 * led.minutes) / 2, job["stop"].is_set)
                 if job["stop"].is_set():
                     return
@@ -1579,7 +1579,7 @@ class TwoPhotonEngine(StartsUp):
             steps.append((NAMES["power_meter"], lambda item: self._end_link(self.sample_power.meter, "Connection closed", "")))
         steps += [("Recording", self._end_files), link("stage", "Standing, connection closed", "Check that it stands still."),
                   *([("Mouse folder", lambda item: self.mouse.close())] if self.mouse.mouse or self.mouse.folders.waiting() else []),
-                  ("Scanner and digitizer", self._end_scanner), ("Playback", lambda item: self.player.shutdown() or "Files closed"),
+                  ("Scanner and digitizer", self._end_scanner), ("Data viewer", lambda item: self.player.shutdown() or "Files closed"),
                   ("Processes and memory", self._end_processes)]
         c.work(*steps)
         for item in c.failed:

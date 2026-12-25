@@ -203,11 +203,11 @@ user profile. *Delete module…* removes it for good.
 The stimulation is shown in line with the traces of the images, below them, with the same time axis:
 
 - **Imaging:** during a recording, for everything that this computer gives. What the auxiliary computer gives is not known here.
-- **Playback:** what was given, from `_stim.csv` and `_estim.csv` of the recording. Also what the [ePhys program](ephys.md#in-line-with-the-images) gave, if its folder
+- **Data viewer:** what was given, from `_stim.csv` and `_estim.csv` of the recording. Also what the [ePhys program](ephys.md#in-line-with-the-images) gave, if its folder
   is entered.
 - **ePhys window:** the pulses of the last seconds, below the signals.
 
-The perturbations of the VR controller are there too, in Playback, as the auxiliary recorder saw them (`events.mismatch` of its setup). They are
+The perturbations of the VR controller are there too, in the data viewer, as the auxiliary recorder saw them (`events.mismatch` of its setup). They are
 controlled in the VR controller, not on this page.
 
 The button with the lightning shows or hides it. Without stimulation there is nothing below the traces.

@@ -847,7 +847,7 @@ class Engine(StartsUp):
             def get():
                 try:
                     number = None
-                    if led and not told:  # that of the leader, if it comes in time
+                    if led and not told:  # that of the main program, if it comes in time
                         number = led.number(len(job["parts"]), min(60, 30 * job["file_min"]) / 2, lambda: job.get("stop_requested"))
                     files = self._new_files(job["cfg"], job["all_channels"], number)
                     if not led or number is None and led.may_tell():
@@ -1713,7 +1713,7 @@ class Engine(StartsUp):
             steps.append(("LED drivers", self._end_leds))
         steps += [(f"Camera {i} ({self.cfg['cameras'][i]['suffix']})", lambda item, i=i: self._end_camera(i))
                   for i in self.installed]
-        steps.append(("Playback", lambda item: self.player.shutdown() or "Files closed"))
+        steps.append(("Data viewer", lambda item: self.player.shutdown() or "Files closed"))
         if self.compressors:
             steps.append(("Compression", lambda item: self._end_compression(item, c.restart)))
         c.work(*steps, ("Processes and memory", self._end_processes))

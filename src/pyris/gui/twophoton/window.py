@@ -1,7 +1,7 @@
 """The window of a two-photon setup, laid out like the one of the widefield setups (base_window.py).
 
 Acquire: laser, detectors, acquisition, region and recording on the left; images, ROIs and traces in the middle; stage and
-saved locations on the right. Then Playback, Stim, Optics, PSF, Recordings, Devices and Settings.
+saved locations on the right. Then data viewer, stimulation, Optics, PSF, Recordings, Devices and Settings.
 """
 
 from __future__ import annotations
@@ -174,7 +174,7 @@ class TwoPhotonWindow(BaseWindow):
         self.panels = []
         self.over_box = QtWidgets.QVBoxLayout()  # the image of all channels on top of each other, see _apply_show
         middle.addLayout(self.over_box)
-        images = Borders(SIDE, "images")  # side by side as in Playback: images as high as wide are largest so
+        images = Borders(SIDE, "images")  # side by side as in the data viewer: images as high as wide are largest so
         middle.addWidget(images, 1)
         self.middle, self.image_box = middle, images
         for k, suffix in enumerate(engine.channels):
@@ -642,7 +642,7 @@ class TwoPhotonWindow(BaseWindow):
             self._params()
             if stack is None:
                 if self.starter.elsewhere and self.acq.across.isChecked():
-                    raise ValueError("Several locations cannot be recorded while the ePhys on the auxiliary computer starts: each of its recordings "
+                    raise ValueError("Several locations cannot be recorded while the ePhys on the auxiliary computer is main: each of its recordings "
                                      "has one stack ID. Let the imaging start, or switch the locations off.")
                 if self.starter.record(bool(self.engine.saved_channels)):
                     return

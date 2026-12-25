@@ -27,8 +27,8 @@ Known, from pictures of Open Ephys 0.6.7 and HACER-MAN and from the LabVIEW sett
 **In line with the images**
 
 - [ ] On the imaging computer (rig2-wf-1c): Settings, General, *Folders with the ePhys recordings*, the two folders of this program, as they are seen from there
-- [ ] A light that is seen by the camera and by an input of this board, at the start and at the end of a long recording: are both at the same time in Playback?
-      Once with the imaging that starts, and once with this program (*EEG starts, imaging listens*, on both computers). The cable of the start trigger is needed
+- [ ] A light that is seen by the camera and by an input of this board, at the start and at the end of a long recording: are both at the same time in the data viewer?
+      Once with the imaging as main, and once with this program (*Main: EEG, listener: Imaging*, on both computers). The cable of the start trigger is needed
       in both cases
 
 **To check with the real board**

@@ -8,9 +8,9 @@ must not wait is in a process of its own, core.py. This object gives the command
                      |-> raw data and events on the disk, under a temporary name
                      |-> shared memory: the last samples, for the window
 
-Recordings are started by another program (started_by: trigger) or here. With the trigger it is a follower like the auxiliary recorder: it gets
-"pyRIS start trigger in" and reads the stack ID that the leader has written. Started here it is the leader: it takes the stack ID, writes it
-for the auxiliary recorder, and gives "pyRIS start trigger out".
+Recordings are started by another program (started_by: trigger) or here. With the trigger it is a listener like the auxiliary recorder: it gets
+"pyRIS start trigger in" and reads the stack ID that the main program has written. Started here it is the main program: it takes the stack ID,
+writes it for the listeners, and gives "pyRIS start trigger out".
 
 Files of a recording S1-T350012: S1-T350012_patch.dat, .npy and .oebin in the save folder (oefile.py; for electrodes _EEG or _LFP, as file_ending
 says, and the digital inputs), and in the records folder S1-T350012_patch_events.csv with everything that was found and done,
@@ -623,17 +623,18 @@ class EphysEngine(StartsUp):
         """(status kind, words) for the window."""
         if self.cfg["started_by"] == "here":
             cfg, test = self._numbers()
-            return ("ok", "Test stack IDs") if test else ("ok", "Takes the stack IDs") if cfg["stack_id_folder"] \
+            return ("ok", "Main: test stack IDs") if test else ("ok", "Main: takes the stack IDs") if cfg["stack_id_folder"] \
                 else ("warning", "No folder with the stack IDs is set")
         if self.host:
-            return ("error", f"Its stack ID cannot be read: {self.follower.error}") if self.follower.error else ("ok", "Has the stack ID of this program's recordings")
+            return ("error", f"Its stack ID cannot be read: {self.follower.error}") if self.follower.error \
+                else ("ok", "Listener: has the stack ID of this program's recordings")
         if self.simulated:
-            return "ok", "Simulated leader, test stack IDs"
+            return "ok", "Listener: simulated main program, test stack IDs"
         if self.leader_file is None:
             return "warning", "No file with the stack ID is set"
         if self.follower.error:
-            return "error", f"Stack ID of the leader cannot be read: {self.follower.error}"
-        return ("ok", "Follows the leader's stack ID") if self.follower.known else ("idle", "Not read yet")
+            return "error", f"Stack ID of the main program cannot be read: {self.follower.error}"
+        return ("ok", "Listener: has the stack ID of the main program") if self.follower.known else ("idle", "Not read yet")
 
     def current_stack_id(self) -> int | None:
         """Of the running recording, as soon as it is known."""
@@ -887,7 +888,7 @@ class EphysEngine(StartsUp):
         while not self.follower.look_before():
             if not told and self.leader_file is not None:
                 told = True
-                self._msg(f"The stack ID of the leader cannot be read: {self.follower.error}", "ERROR")
+                self._msg(f"The stack ID of the main program cannot be read: {self.follower.error}", "ERROR")
             if self.leader_file is None and not self.simulated and not self.host or halt.wait(self.LOOK_S):
                 return
 
@@ -1377,7 +1378,7 @@ class EphysEngine(StartsUp):
             number, f["why"] = look.number, look.why
             f["file"], f["first_number"] = (look.index + 1, look.first) if number is not None else (None, None)
         if number is None:
-            problems.append(f"no stack ID: {f['why'] or 'the leader did not answer in time'}")
+            problems.append(f"no stack ID: {f['why'] or 'the main program did not answer in time'}")
         s = f["settings"]
         images = {k: None if at is None else at - f["first"] for k, at in zip(("high_at_sample", "low_at_sample"), f.get("images") or ())} or None
         ending, digital = f["ending"], bool(self.digital)

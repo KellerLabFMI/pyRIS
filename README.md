@@ -74,7 +74,7 @@ If something goes wrong, send the newest file in `logs/` along.
 | [Stimulation](docs/stimulation.md) | the Stimulation page: opto, ECT, TMS, DBS and transcranial stimulation, and which computer gives the pulses |
 | [Widefield](docs/widefield.md) | the widefield window: imaging modes, opto stimulation, optics, several setups in one window |
 | [Fiber photometry](docs/fiber.md) | the fiber window: fibers, fiber scan, stimulation protocols |
-| [The window](docs/window.md) | what all share: contrast, profiles, playback, settings, detached windows |
+| [The window](docs/window.md) | what all share: contrast, profiles, data viewer, settings, detached windows |
 | [Auxiliary recorder and VR controller](docs/auxiliary-and-vr.md) | the two programs that run beside the imaging |
 | [Fibre photometry with a detector](docs/photometry.md) | lights in turn through one fibre, one trace for each |
 | [ePhys](docs/ephys.md) | patch clamp, EEG and other electrodes, detection of events, spike sorting, closed loop |

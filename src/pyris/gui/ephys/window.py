@@ -1,7 +1,8 @@
 """The window of a setup for electrophysiology: patch clamp, or electrodes (EEG, LFP). Its page ePhys has what is given to the cell or what is at
 the electrodes, and what is looked for, on the left; the signals on the right.
 
-It listens as soon as the board is there. Recordings are started by the start trigger of another program, or with Record, as chosen below the tabs.
+It listens as soon as the board is there. Recordings are started by the start trigger of another program, the main one, or with Record if this is the
+main one, as chosen below the tabs (starter.py).
 """
 
 from __future__ import annotations
@@ -38,7 +39,7 @@ from .fields import Fields, Item
 from .lists import ACCEPTABLE, DetectorList, RuleList
 from .protocol_view import ProtocolView
 from .sites_view import SitesView
-from .starter import ask_to_end
+from .starter import MAIN, ask_to_end, roles
 from .traces import Traces
 from .views import CellAnswers, ElectrodeAnswers, Signals
 
@@ -52,14 +53,15 @@ def sections(cfg: dict, imaging: bool = False) -> list[tuple]:
     return [
         ("General", ("file_prefix", "records_folder", "current_stack_id_file", "stack_id_folder", "min_free_disk_gb"), RESTART, [
             F(("current_stack_id_file",), "File with the stack ID of the running recording",
-              tip="Written by the program that starts the recordings, read by the others. Usually on the NAS"),
-            F(("stack_id_folder",), "Folder with the stack IDs", tip="Only needed if this program starts the recordings"),
+              tip="Written by the main program, the one that starts the recordings, and read by the listeners. Usually on the NAS"),
+            F(("stack_id_folder",), "Folder with the stack IDs", tip="Only needed if this is the main program, the one that starts the recordings"),
             F(("records_folder",), "Folder for events and settings of the recordings", tip="The save folder gets only the raw data"),
             F(("file_prefix",), "File name prefix"),
             F(("min_free_disk_gb",), "Tell when less is free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB")]),
         ("Storage", (), "The limit for the length of a file is set for all recordings of this program together, on its own page Settings (Storage, Limit the "
          "length of a file).", []) if imaging else
-        ("Storage", ("storage",), "For recordings that are started here, from the next one on. If the imaging starts, a new file begins with each of its files.",
+        ("Storage", ("storage",), "For recordings that are started here, from the next one on. As a listener, this program begins a new file with each file "
+         "of the main program.",
          file_limit("No limit: a recording is one file, however long it is. A computer with less memory than that may not be able to open it. "
                     "The free disk space is checked as before.")),
         *(_patch_sections() if kind(cfg) == "patch" else _electrode_sections(cfg)),
@@ -256,7 +258,7 @@ class EphysWindow(BaseWindow):
         return self.cfg["started_by"] == "here"
 
     def _show_who(self) -> None:
-        """The buttons, for who starts the recordings."""
+        """The buttons, for the main program or for a listener."""
         here = self.here
         self.rec_btn.setIcon(icon("record", "on_accent" if here else "text"))
         self.rec_btn.setToolTip(f"Take a stack ID, give {START_OUT} and save all channels" if here else
@@ -269,7 +271,7 @@ class EphysWindow(BaseWindow):
         self.trigger_state.setVisible(not here)
 
     def _who_changed(self, _) -> None:
-        """Whoever starts, the board has to be opened anew for it."""
+        """The board has to be opened anew for it."""
         by, again = self.who.currentData(), self.engine.listening
         if by == self.cfg["started_by"]:
             return
@@ -290,7 +292,7 @@ class EphysWindow(BaseWindow):
 
     def _who_names(self) -> list[tuple]:
         kind_ = called(self.cfg)
-        return [(f"Imaging starts, {kind_} listens", "trigger"), (f"{kind_} starts, imaging listens", "here")]
+        return [(roles("Imaging", [kind_]), "trigger"), (roles(kind_, ["Imaging"]), "here")]
 
     def _recorder_changed(self, key: str, value) -> None:
         if key != "file_ending":
@@ -322,8 +324,8 @@ class EphysWindow(BaseWindow):
         """Below the tabs, so that the save folder is seen whatever is set above."""
         g = self._group("Recording")
         self.who = QtWidgets.QComboBox()
-        self.who.setAccessibleName("Who starts a recording")
-        self.who.setToolTip("If it is set on two computers, both have to say the same")
+        self.who.setAccessibleName("Main and listener")
+        self.who.setToolTip(f"{MAIN}\nIf it is set on two computers, both have to say the same.")
         for words, by in self._who_names():
             self.who.addItem(words, by)
         self.who.setCurrentIndex(self.who.findData(self.cfg["started_by"]))
@@ -331,6 +333,7 @@ class EphysWindow(BaseWindow):
         self.who_place = QtWidgets.QVBoxLayout()
         self.who_place.addWidget(self.who)
         g.body.addLayout(self.who_place)
+        g.body.addWidget(theme.label("Main starts every recording, a listener waits for its start trigger.", wrap=True))
         self.trigger_state = theme.Status("idle", "")
         self.leader_state = theme.Status("idle", "")
         g.body.addWidget(self.trigger_state)
@@ -585,8 +588,8 @@ class EphysWindow(BaseWindow):
             self.host_state.set_status("error", f"{what}: not recorded")
             if self._alone_since != self._alone_told:
                 self._alone_told = self._alone_since
-                self.host._problem(f"{what} is not recorded: " + ("it is not listening." if state != "live" else f"it is set to start the recordings, but the "
-                                   "imaging has started." if self.here else f"no start trigger came on {START_IN}."))
+                self.host._problem(f"{what} is not recorded: " + ("it is not listening." if state != "live" else "it is set as main, but the imaging has "
+                                   "started." if self.here else f"no start trigger came on {START_IN}."))
 
     def _draw(self, busy):
         for w in (self.source, self.detectors, self.rules):

@@ -1,4 +1,4 @@
-"""The signals of the other devices with the same stack ID on the Playback page: EEG, LFP, patch clamp, injected current, the traces of fibers and the
+"""The signals of the other devices with the same stack ID on the page Data viewer: EEG, LFP, patch clamp, injected current, the traces of fibers and the
 channels of the auxiliary recorder.
 
 The chosen signals are drawn below the image traces: one alone with its axis, several under each other. The first of them can also go over the image

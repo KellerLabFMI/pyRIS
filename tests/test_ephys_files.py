@@ -322,7 +322,7 @@ def test_the_images_have_the_files_of_the_leader(start, tmp_path, kind):  # noqa
     quick(w, 5.0)
     w.until(w.rec_btn.isEnabled)
     w.rec_btn.click()
-    w.until(lambda: w.state_shown() == ("active", "Waits until EEG starts"))
+    w.until(lambda: w.state_shown() == ("active", "Listener: waits until EEG starts"))
     time.sleep(0.3)
     stackid.write_current(file, "S1-T41", "rig2-eeg", [41], 2 / 60)
     w.until(lambda: w.engine.state == "recording")

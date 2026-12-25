@@ -1,6 +1,6 @@
 """Simulated analog inputs: a shutter signal that comes again and again, a sawtooth or steps on the other channels.
 
-It also plays the leader: it takes a test number just before the shutter signal rises (leader), so that the recordings
+It also plays the main program: it takes a test number just before the shutter signal rises (leader), so that the recordings
 get names as on a real setup.
 """
 
