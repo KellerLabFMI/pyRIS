@@ -300,6 +300,13 @@ def test_a_network_finds_cells_in_pixels_that_are_not_square(series):
     assert min(right["all"], right["each"]) >= right["both"] - 1, right
 
 
+def test_only_a_network_that_has_learned_from_it_sees_all_three_images_in_one():
+    def seen(says, wants="", activity=1, highest=1):
+        return cells.searches(SimpleNamespace(picture=says), cells.Settings(picture=wants), activity, highest)
+    assert seen("all") == ("mean", "activity", "sum") and seen("") == ("mean", "activity") and seen("", "all") == seen("all") and seen("all", "mean") == ("mean",)
+    assert seen("all", activity=None) == ("mean", "sum") and seen("", activity=None) == ("mean",) and seen("all", highest=None) == ("mean", "activity")
+
+
 def test_cells_of_two_images_are_joined():
     labels = drawn((200, 300), (0.4, 0.4), seed=5)
     n = labels.max()
@@ -387,7 +394,7 @@ def test_the_process_ends_while_something_is_recorded(series):
     before = {p.name: p.stat().st_mtime_ns for p in path.parent.iterdir()}
     records = [True]
     job = celljob.CellJob(lambda: records[0])
-    plan = celljob.Plan(str(path), "", str(NETWORK), UM, settings=cells.Settings(found_by="one"))
+    plan = celljob.Plan(str(path), "", str(NETWORK), UM, settings=cells.Settings(found_by="one", picture="all"))
     try:
         job.start(plan)
         assert job.state == "waits" and job._process is None
@@ -410,7 +417,7 @@ def test_the_process_ends_while_something_is_recorded(series):
         done = [(job.folder / k).stat().st_mtime_ns for k in ("network.npz", "time.npz")]
         many = len(job.result["outlines"])
         assert job.result["searches"] == 4  # the network in three images, and what is active over time
-        job.start(celljob.Plan(str(path), "", str(NETWORK), UM, settings=cells.Settings(found_by="two")))
+        job.start(celljob.Plan(str(path), "", str(NETWORK), UM, settings=cells.Settings(found_by="two", picture="all")))
         until(job, lambda: job.state == "idle")
         both = len(job.result["outlines"])
         assert [(job.folder / k).stat().st_mtime_ns for k in ("network.npz", "time.npz")] == done and 3 <= both <= many and min(job.result["certain"]) >= 0.5
@@ -479,7 +486,7 @@ def test_quests_and_tools_find_what_the_data_viewer_finds(series):
     seen = []
     images, found, certain, by = celljob.at_once(plan, lambda name, done, of: seen.append(name))
     assert list(dict.fromkeys(seen)) == [k for k in celljob.STEPS if k != "follow"] and found.max() == len(certain) and set(images) == {"mean", "activity", "highest", "shifts"}
-    assert by.shape == (len(certain), 4) and by.any(1).all() and by.all(1).any() and np.allclose(by.mean(1), certain)  # mean, activity, maximum, over time
+    assert by.shape == (len(certain), 3) and by.any(1).all() and by.all(1).any() and np.allclose(by.mean(1), certain)  # mean, activity, over time
     assert {images[k].shape for k in ("mean", "activity", "highest")} == {labels.shape} == {found.shape} and not found[:3].any()
     truth = np.roll(labels, tuple(np.round(np.median(images["shifts"] + way, 0)).astype(int)), (0, 1))  # the places are those of the recording
     middles = [np.array(ndimage.center_of_mass(a > 0, a, np.arange(1, a.max() + 1))) for a in (found, truth)]

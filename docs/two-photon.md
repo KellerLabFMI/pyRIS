@@ -290,13 +290,14 @@ Several searches follow each other, because no single one finds all cells:
 - A network of [Cellpose](https://github.com/MouseLand/cellpose) (Stringer et al., Nat. Methods 2021) looks at the mean image, where silent cells are seen
   too; then at the image of the activity, in which each pixel shows how much it goes up and down together with those around it; then at one image made of these
   two and of the brightest moment of each pixel. In that one each pixel is compared with its surroundings, so that dim cells stand out as much as bright ones.
+  A network that has never learned from such images (one that comes with Cellpose) is not asked about the last one: it takes too much for a cell there.
 - Without a network, pixels that become bright together over the recording are put together, as in [Suite2p](https://github.com/MouseLand/suite2p).
 
 The settings:
 
 - **Network:** the `.onnx` file, see below. While the field is empty, the newest one of Quests is used. If there is none either, only active cells are found, with
   *Find cells*.
-- **Image:** what the network looks at: all three, one after the other, unless its file says something else (`--picture` below).
+- **Image:** what the network looks at. *As the network was trained*: as its file says (`--picture` below), or else the mean, then the activity.
 - **Diameter of a cell:** in µm, or in pixels along a line if the file does not say how large they are (Iris). *Automatic*: as large as most cells that a
   first look finds.
 - **From probability:** lower gives more and larger cells, and more that are none.

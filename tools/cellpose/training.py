@@ -246,7 +246,7 @@ def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int =
     if apart and not test:
         raise ValueError("None of the recordings that are kept apart has an image in which all cells are marked.")
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    net, picture = network_of(old.with_suffix(".pth"), device), cells.Network(old, 1).picture or cells.UNKNOWN_PICTURE
+    net, picture = network_of(old.with_suffix(".pth"), device), cells.Network(old, 1).picture or "all"
     data, whose = [], []
     for e in examples:
         if e.recording not in apart:

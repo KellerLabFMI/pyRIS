@@ -1,8 +1,9 @@
 """The cells in the images of a two-photon time series, with a network that was trained in Cellpose (Stringer et al., Nat. Methods 2021).
 
   1. `picture`: the mean of the recording, the image of its activity, and the sum of these two and the brightest moment of each pixel (cellimages.py), one
-     after the other. In the sum each is in units of how bright and how varied it is around there: so a dim cell stands out as much as a bright one. A network
-     that was trained to see all three at once, each in a channel of its own, missed a third of the cells on two setups of the lab.
+     after the other. In the sum each is in units of how bright and how varied it is around there: so a dim cell stands out as much as a bright one. That is
+     for a network that has learned from such images (tools/cellpose/training.py). The brightest moment by itself shows hardly any cell that mean and activity
+     do not show. A network that was trained to see all three at once, each in a channel of its own, missed a third of the cells on two setups of the lab.
   2. `Network`: a Cellpose network in an .onnx file (made by tools/cellpose/export_model.py). For each pixel it gives a direction, which leads to the middle
      of the cell, and how likely it is that the pixel belongs to a cell. The image is brought to the size at which the network knows cells (30 pixels
      across, mostly), and given to it in tiles.
@@ -27,7 +28,7 @@ from scipy import ndimage, sparse, special
 STEPS = 200  # that a pixel goes along the directions
 OVERLAP = 0.1  # of the tiles, at least
 FACTOR = 5.0  # by which the directions of a network are longer than 1
-UNKNOWN_PICTURE = "all"  # for a network that does not say with what it was trained
+UNKNOWN_PICTURE = "each"  # for a network that does not say with what it was trained: in the sum it finds hardly more cells, but more that are none
 ALIKE = 0.4  # two searches found the same cell if their outlines have so much in common, of all that is in either
 ON_IT = 0.5  # share of the smaller of two outlines that lies on the other one: from here on only one of them is a cell
 PICTURES = {"both": "Mean and activity in one", "all": "Mean, then activity, then all in one", "each": "Mean, then activity", "mean": "Mean", "activity": "Activity", "max": "Maximum",
