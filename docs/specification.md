@@ -443,6 +443,11 @@ items (plots, the light path) read colours and sizes from labstyle's tokens. `gu
 small helpers on top: forms with the label above the field, `Status` (the lab status dot plus words
 that wrap) and `StatusList`. A user can choose a theme for the colours (`gui/themes.yaml`, section on users).
 
+Whatever can take longer than 3 s shows that the program works (`tests/test_busy.py`): a progress bar where it is known how far it is (`theme.Working`), otherwise the
+loading symbol. `Status` and `StateDot` show it in place of the dot for the state "busy", which the engines can give too; "active" stays for what runs without
+making anybody wait, such as a recording. The work itself is done in a thread or process of its own. Only the windows of a setup have to be made in the thread that also
+draws: `gui/opening.py` shows a bar meanwhile that goes on with each step, or with each setup if a computer has several.
+
 Two habits of PySide6 (it replaced PyQt6 on 2026-12-23):
 
 - Python must not look for unused objects while Qt makes a graphics item, or the program crashes now and then while ROIs are

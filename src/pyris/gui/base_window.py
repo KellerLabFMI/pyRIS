@@ -33,7 +33,7 @@ from .profile_dialog import NewUser, ProfileDialog, ask_name
 from .resources_bar import ResourcesBar
 from .session_page import details_on
 from .shutdown_panel import shut_down
-from labstyle import SIZE, ProblemStrip, StatusDot, icon, set_kind
+from labstyle import SIZE, ProblemStrip, icon, set_kind
 
 from . import theme
 
@@ -334,7 +334,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         lay = QtWidgets.QHBoxLayout(h)
         simulated = " (simulated)" if self.cfg.get("_simulate") else ""
         lay.addWidget(QtWidgets.QLabel(f"pyRIS {rig_name(self.cfg)}".strip() + simulated))
-        self.state_dot = StatusDot("idle", "Idle")
+        self.state_dot = theme.StateDot("idle", "Idle")
         lay.addWidget(self.state_dot)
         self.rec_name = theme.RecordingName()
         lay.addWidget(self.rec_name)
@@ -444,7 +444,7 @@ class BaseWindow(QtWidgets.QMainWindow):
 
     def state_shown(self) -> tuple[str, str]:
         """(status kind, words) as in the top bar."""
-        return getattr(self, "_state_shown", None) or ("idle", "Starting")
+        return getattr(self, "_state_shown", None) or ("busy", "Starting")
 
     def problem_text(self) -> str:
         """The newest problem that nobody has acknowledged, or an empty text."""

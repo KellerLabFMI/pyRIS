@@ -1213,12 +1213,12 @@ class MainWindow(BaseWindow):
     def _update_header(self, state):
         # the state in words (guidelines 4.3): the user can always see whether data is being saved
         kinds = {"recording": ("active", "Recording"), "live": ("idle", "Live, not saving"),
-                 "calibrating": ("active", "Calibrating, not saving"),
-                 "testing": ("active", "Test pulse, not saving"), "starting": ("idle", "Starting"),
+                 "calibrating": ("busy", "Calibrating, not saving"),
+                 "testing": ("active", "Test pulse, not saving"), "starting": ("busy", "Starting"),
                  "idle": self._final or ("idle", "Idle")}
         job = self.engine.job or {}
         if state == "recording" and job.get("board_done"):  # may take a while after a fast recording
-            kinds["recording"] = ("active", "Writing to disk")
+            kinds["recording"] = ("busy", "Writing to disk")
         self._show_state(*kinds.get(state, ("idle", state.capitalize())))
         self._show_clock(time.time() - self._rec_t0 if (self._rec_t0 and state == "recording") else 0)
         if self._sched is not None:

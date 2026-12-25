@@ -243,7 +243,7 @@ class OptoPage(OptoTab):
         e, h = self.engine, self.engine.head
         r, cal = h.result, e.calibration
         if h.busy:
-            shown = ("active", h.busy)
+            shown = ("busy", h.busy)
         elif h.error:
             shown = ("warning" if h.error == "Stopped." else "error", h.error)
         elif cal is None:
@@ -291,7 +291,7 @@ class OptoPage(OptoTab):
                 w.setEnabled(state == "idle" and link.connected and not self.engine.head.busy)
             self.check_btn.setEnabled(self.check_btn.isEnabled() and self.engine.calibration is not None)
         if not link.connected:
-            shown = ("error" if link.answered else "idle", "Opto laser: " + ("not connected" if link.answered else "connecting"))
+            shown = ("error" if link.answered else "busy", "Opto laser: " + ("not connected" if link.answered else "connecting"))
         elif link.state.get("emission"):
             shown = ("active", f"{self.laser_name}: on, {float(link.state.get('power_mw') or 0):g} mW, light with the pulses only")
         else:

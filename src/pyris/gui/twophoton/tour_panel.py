@@ -336,7 +336,7 @@ class TourPanel(theme.Panel):
         if t.busy != self._t:
             self._t = t.busy
             if t.busy:
-                self.words.set("active", t.busy)
+                self.words.set("busy", t.busy)
             else:
                 self.words.set("warning" if t.error == "Stopped." else "error" if t.error else "ok",
                                t.error if t.error and t.error != "Stopped." else f"{'Stopped after' if t.error else 'Done,'} {t.number} of {t.total} recordings")

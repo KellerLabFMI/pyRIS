@@ -166,7 +166,7 @@ class Training:
         self.python = ""  # that is used
         self.missing: dict | None = None  # {game: packages that are not there}; None: not known (yet)
         self.card = ("", "")  # (its name, why there is none)
-        self.programs = ("active", CHECKING)  # (status kind, words)
+        self.programs = ("busy", CHECKING)  # (status kind, words)
         self.known = {game: Known() for game in files.GAMES}
         self.looked = False
         self.error = ""  # why the shared folder cannot be used
@@ -215,7 +215,7 @@ class Training:
         self.check()
 
     def check(self) -> None:
-        self.programs = ("active", CHECKING)
+        self.programs = ("busy", CHECKING)
         self._tasks.put(("check",))
 
     def stop(self) -> None:
@@ -387,7 +387,7 @@ class Training:
         if not Path(python).is_file():
             self.programs = ("error", f"There is no {python}")
             return
-        self.programs = ("active", CHECKING)
+        self.programs = ("busy", CHECKING)
         said: list[str] = []
         program = Program([self.python, self.trainer, "--check"], said.append, _surroundings(self.python))
         while (code := program.wait(0.2)) is None:

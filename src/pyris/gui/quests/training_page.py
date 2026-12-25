@@ -115,11 +115,11 @@ class GamePanel(theme.Panel):
             return "error", work.error
         if part is not None:
             if work.ending:
-                return "active", "The training is being ended"
+                return "busy", "The training is being ended"
             where = f" on {told['computer']}" if work.is_trained(self.game) and told.get("computer") not in (None, work.me) else ""
-            return "active", f"Training{where}: {100 * part:.0f} %" if part else f"Training{where}: preparing"
+            return "busy", f"Training{where}: {100 * part:.0f} %" if part else f"Training{where}: preparing"
         if work.busy == "begin" and work.game == self.game:
-            return "active", "The first network is being put into the shared folder"
+            return "busy", "The first network is being put into the shared folder"
         if not work.looked:
             return "idle", ""
         if self.game != "pose" and not work.known[self.game].networks:
@@ -238,7 +238,7 @@ class TrainingPage(QtWidgets.QWidget):
         work = self.work
         kind, words = work.programs
         if work.busy == "install":
-            kind, words = "active", "The programs for the training are being installed"
+            kind, words = "busy", "The programs for the training are being installed"
         self.programs.set(kind, words)
         lacks = work.busy != "install" and (words == training.NOT_FOUND or bool(work.missing and any(work.missing.values())))
         installer = getattr(self, "_installer", None)

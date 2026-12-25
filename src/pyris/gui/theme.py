@@ -730,6 +730,24 @@ class Spinner(QtWidgets.QWidget):
             p.drawArc(at, first * 16, long * 16)
 
 
+class StateDot(StatusDot):
+    """The lab StatusDot with one kind more: "busy", for whatever makes the user wait. The loading symbol then turns in place of the dot."""
+    _spinner = None  # few of them ever need one
+
+    def set_status(self, status: str, text: str) -> None:
+        busy = status == "busy"
+        super().set_status("active" if busy else status, text)
+        if busy and self._spinner is None:
+            self._spinner = Spinner(12)
+            self.layout().insertWidget(0, self._spinner)
+        if self._spinner is not None:
+            self._spinner.setVisible(busy)
+        self._dot.setVisible(not busy)
+
+    def busy(self) -> bool:
+        return self._spinner is not None and self._spinner.isVisibleTo(self)
+
+
 class Working(QtWidgets.QWidget):
     """How far something is that takes a while: a bar, the number, and the button that stops it. Seen only while it works."""
     stopped = QtCore.Signal()
@@ -777,7 +795,7 @@ class Status(QtWidgets.QWidget):
     """A status or message line that wraps: the lab StatusDot plus words.
 
     set(kind, text) with kind ok, warning, error, idle or active shows the dot; setText(text) shows
-    a plain note without a dot. busy=True: in place of the dot a symbol turns, for whatever makes the user wait. With short=True it is one line that ends in an ellipsis (whole text as
+    a plain note without a dot. kind "busy", or busy=True: in place of the dot a symbol turns, for whatever makes the user wait. With short=True it is one line that ends in an ellipsis (whole text as
     tooltip); an error is always shown in full.
     """
 
@@ -797,6 +815,8 @@ class Status(QtWidgets.QWidget):
         self.set(kind, text)
 
     def set(self, kind: str, text: str, busy: bool = False) -> None:
+        if kind == "busy":
+            kind, busy = "active", True
         if busy and self._spinner is None:
             self._spinner = Spinner(gap=8)
             self.layout().insertWidget(1, self._spinner)

@@ -346,7 +346,7 @@ class AuxRecWindow(BaseWindow):
         if self._new_log_entries():
             self.log.refresh()
         self._show_list()
-        words = {"starting": ("idle", "Connecting"), "live": ("idle", "Listening, not saving"),
+        words = {"starting": ("busy", "Connecting"), "live": ("idle", "Listening, not saving"),
                  "recording": ("active", "Recording")}
         self._show_state(*words.get(state, ("error", "Board not connected") if e.device is None else ("idle", "Not listening")))
         last = e.recordings[-1] if e.recordings else None
