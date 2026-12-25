@@ -27,6 +27,7 @@ WORDS = {
     "set_seal": "Seal test: {on:on|off}",
     "stop_protocol": "Protocol: stop",
     "give": "By hand: {rule}",
+    "look_at_spike": None,
     "learn": "Spike sorting: units of {detector} are learned again",
     "set_loop": "Closed loop: {on:on|off}",
     "apply": "Settings: changed",

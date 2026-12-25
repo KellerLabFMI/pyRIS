@@ -18,6 +18,7 @@ import numpy as np
 COMPONENTS = 3
 OUTSIDE = 16.27  # squared distance that 0.1 % of the spikes of a unit have (chi squared, 3 degrees of freedom)
 KEPT = 2000  # newest spikes, for the display
+BEFORE = 1 << 40  # taken off the samples of the spikes that came before the last Listen, since when the samples are counted anew
 
 
 def aligned(wave: np.ndarray, peak: int, channel: int) -> np.ndarray:
@@ -42,6 +43,7 @@ def aligned(wave: np.ndarray, peak: int, channel: int) -> np.ndarray:
 class Sorter:
     def __init__(self, learn: int = 500, most: int = 6, seed: int = 0):
         self.need, self.most, self.seed = max(30, learn), max(1, most), seed
+        self.begun = 0
         self._lock = threading.Lock()
         self.learn()
 
@@ -49,34 +51,46 @@ class Sorter:
         """Forget the units and learn new ones from the next spikes."""
         with self._lock:
             self.waves: list[np.ndarray] = []
+            self.times: list[int] = []  # and the samples at which they came
             self.model = None  # (mean, components, [(unit, weight, centre, inverse covariance, log determinant)])
             self.units = 0
             self.counts = {}
-            self.points: list[tuple] = []  # (component 1, component 2, unit)
+            self.since = None  # the sample from which on spikes get a unit
             self.means: dict = {}
+            self._spots, self._shown, self._n = np.zeros((KEPT, 4)), None, 0  # the newest ones: component 1, component 2, unit, sample; and their waveforms
             self._fitting = False
+
+    def begin(self) -> None:
+        """The samples are counted from 0 again. The units stay."""
+        with self._lock:
+            self.begun += 1
+            self._spots[:, 3] -= BEFORE
+            self.times = [at - BEFORE for at in self.times]
+            if self.model is not None:
+                self.since = -1
 
     @property
     def state(self) -> str:
         return f"{self.units} {'unit' if self.units == 1 else 'units'}" if self.model else \
             f"learning, {min(len(self.waves), self.need)} of {self.need} spikes"
 
-    def add(self, wave: np.ndarray) -> int:
-        """The unit of this spike, 0 while the units are not known, or if it fits none."""
+    def add(self, wave: np.ndarray, at: int = 0) -> int:
+        """The unit of this spike, 0 while the units are not known, or if it fits none. at: its sample"""
         v = np.asarray(wave, dtype=float).ravel()
         with self._lock:
             if self.model is None:
                 if len(self.waves) < self.need:
                     self.waves.append(v)
+                    self.times.append(at)
                 if len(self.waves) < self.need or self._fitting:
                     return 0
                 self._fitting = True
             else:
-                return self._assign(v)
+                return self._assign(v, at)
         threading.Thread(target=self._fit, args=(np.array(self.waves), self.waves), name="spike sorting", daemon=True).start()
         return 0
 
-    def _assign(self, v) -> int:
+    def _assign(self, v, at: int) -> int:
         mean, components, groups = self.model
         p = (v - mean) @ components
         best, unit = -np.inf, 0
@@ -88,9 +102,10 @@ class Sorter:
         self.counts[unit] = n = self.counts.get(unit, 0) + 1
         old = self.means.get(unit)
         self.means[unit] = v if old is None else old + (v - old) / min(n, 200)
-        self.points.append((p[0], p[1] if len(p) > 1 else 0.0, unit))
-        if len(self.points) > 2 * KEPT:
-            self.points = self.points[-KEPT:]
+        if self._shown is None:
+            self._shown = np.zeros((KEPT, len(v)), np.float32)
+        k, self._n = self._n % KEPT, self._n + 1
+        self._spots[k], self._shown[k] = (p[0], p[1] if len(p) > 1 else 0.0, unit, at), v
         return unit
 
     def _fit(self, waves, collected) -> None:
@@ -98,16 +113,22 @@ class Sorter:
         with self._lock:
             if collected is not self.waves:  # learn() was called meanwhile
                 return
-            self.model, self.units = model, max(g[0] for g in model[2])
-            for v in waves:
-                self._assign(v)
+            self.model, self.units, self.since = model, max(g[0] for g in model[2]), max(-1, self.times[-1])
+            for v, at in zip(waves, self.times):
+                self._assign(v, at)
             self.counts = {}  # from here on
 
     def view(self) -> dict:
-        """For the display."""
+        """For the display. points: of the newest spikes, component 1, component 2, unit and sample. That is below 0 if it came before the last Listen."""
         with self._lock:
-            return {"state": self.state, "units": self.units, "counts": dict(self.counts), "points": np.array(self.points[-KEPT:]),
-                    "means": {u: m.copy() for u, m in self.means.items()}}
+            return {"state": self.state, "units": self.units, "counts": dict(self.counts), "points": self._spots[:self._n].copy(),
+                    "means": {u: m.copy() for u, m in self.means.items()}, "since": self.since, "begun": self.begun}
+
+    def wave(self, at: int) -> np.ndarray | None:
+        """The waveform of the spike at this sample, if it is one of the newest."""
+        with self._lock:
+            found = np.flatnonzero(self._spots[:self._n, 3] == at)
+            return self._shown[found[0]].copy() if len(found) else None
 
 
 def fit(waves: np.ndarray, most: int, seed: int = 0) -> tuple:
