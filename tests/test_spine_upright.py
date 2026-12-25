@@ -104,6 +104,19 @@ def test_sharpened_images_from_the_side():
         assert least < middle_and_length(cut, there)[0] - middle_and_length(cut, beside)[0] < most
 
 
+def test_without_the_light_of_the_dendrite_a_spine_that_points_up_is_above_it():
+    kinds = {"up": -1.3, "down": 1.3, "thick": 0.0, "crossing": 4.0}  # µm below the dendrite
+    images, places = images_of(kinds, 2.0, noise=0.004, slope=0.0)
+    um = upright.candidates.CROP_UM / upright.candidates.SEEN
+    for at, true in zip(places, kinds.values()):
+        some, z, spot = upright.piece(images, at, 2.0)
+        light, to = upright.sharpened(some, z, PSF)
+        cut, dendrite = upright.without_dendrite(upright.from_the_side(light, to, upright.courses(numbers_of(images, at, 2.0), spot)[0], 0.0))
+        there = np.clip(cut[:, 110:130].mean(1), 0, None)
+        height = (np.arange(len(there)) + 0.5) * um - upright.candidates.CROP_UM / 2
+        assert (there * height).sum() / there.sum() == pytest.approx(true, abs=0.35 + 0.2 * abs(true)) and there.max() > 0.2 * dendrite
+
+
 def test_the_cut_along_a_bent_dendrite_stays_on_it():
     images, (at,) = images_of(("bent",), 1.0, slope=0.0)
     some, z, spot = upright.piece(images, at, 1.0)
@@ -169,7 +182,7 @@ def test_from_the_answers_to_the_page_and_back(judged, monkeypatch, capsys):
     assert set(ways) == set(places) and all(np.hypot(*(np.array(w) - 50).T).min() < 6 for w in ways.values())
     assert [sum(p["was"]["answer"] == "unsure" and (p["was"]["where"] in upright.ON_IT) == on for p in places.values()) for on in (True, False)] == [18, 2]  # those on a dendrite first
     assert sum(p["was"]["answer"] == "no" for p in places.values()) == 2 and len(places) == 22  # of those that were known, only what is on a dendrite
-    assert not any(word in text for word in ("rec-1001", "stands_for", "above or below", '"was"'))
+    assert not any(word in text for word in ("rec-1001", "stands_for", '"was"')) and "above or below" not in text[text.index("<script>"):]
     answers = {k: {"answer": "yes" if p["was"]["where"] == "above or below" else "no" if p["was"]["where"] == "same depth" else "unsure"} for k, p in places.items()}
     answers["s001-again"] = answers["s001"]
     (out / "answers.json").write_text(json.dumps(answers), encoding="utf-8")

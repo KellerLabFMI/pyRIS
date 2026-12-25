@@ -18,9 +18,9 @@ measure: folder is one of candidates.py, with candidates.json and the images (na
          places that are as bright, by the error of most.
   PSF    how long (z) and wide (sideways) the image of a small thing is: that of the thin dendrites at the plain places of each recording, many laid over each
          other, so that what lies around each of them becomes an even background. --psf: another one for all, at half height in µm.
-page: the places of which the person could not tell, first those on a dendrite, now with views from the side: along the dendrite, around its bends, and
-across it, as they were recorded and sharpened with the PSF (Richardson-Lucy, onto depths 0.5 µm apart). --known: so many of which the person was sure come
-among them, to see if the answers stay the same.
+page: the places of which the person could not tell, first those on a dendrite, now with views from the side: along the dendrite, around its bends, as it was
+recorded, sharpened with the PSF (Richardson-Lucy, onto depths 0.5 µm apart), and without the light of the dendrite; and across it. --known: so many of which
+the person was sure come among them, to see if the answers stay the same.
 count: what became of "cannot tell", and how that fits to the depth of the light.
 take: the answers files of measure once more, with what the person can tell now in place of "cannot tell".
 
@@ -86,8 +86,8 @@ def turned(a, b):
 
 
 def ways(rays, taken=()):
-    """For each direction the brightest way outwards that ends there: how bright it is all along (a fifth of it may be darker), and [reach, way] its direction.
-    rays [reach, direction]: the light around a spot. taken: ways from which the new ones stay 40 degrees away."""
+    """For each direction the brightest way outwards that ends there: how bright it is all along (a fifth of it may be darker), its mean, and [reach, way] its
+    direction. rays [reach, direction]: the light around a spot. taken: ways from which the new ones stay 40 degrees away."""
     rays, every = rays.copy(), np.arange(len(TURNS))
     for way in taken:
         for k, t in enumerate(way):
@@ -101,7 +101,7 @@ def ways(rays, taken=()):
     way[-1] = every
     for k in range(len(rays) - 1, 0, -1):
         way[k - 1] = before[k][way[k]]
-    return np.sort(rays[np.arange(len(rays))[:, None], way], axis=0)[len(rays) // 5], way
+    return np.sort(rays[np.arange(len(rays))[:, None], way], axis=0)[len(rays) // 5], total / len(rays), way
 
 
 def measure(images, z, at, psf_um):
@@ -124,10 +124,10 @@ def measure(images, z, at, psf_um):
 
     def rays(flat, reach=REACH):
         return ndimage.map_coordinates(flat, (y + np.outer(reach, np.sin(TURNS)) / PX, x + np.outer(reach, np.cos(TURNS)) / PX), order=1, mode="nearest")
-    bright, way = ways(rays(here))
-    mid, one = int(np.abs(REACH - 1.5).argmin()), int(bright.argmax())
+    bright, mean, way = ways(rays(here))
+    mid, one = int(np.abs(REACH - 1.5).argmin()), int((bright + mean).argmax())
     opposite = np.minimum(turned(np.arange(len(TURNS)), one), turned(way[mid], way[mid][one])) >= 100
-    other = int(np.where(opposite, bright, -np.inf).argmax()) if opposite.any() else (one + len(TURNS) // 2) % len(TURNS)
+    other = int(np.where(opposite, bright + mean, -np.inf).argmax()) if opposite.any() else (one + len(TURNS) // 2) % len(TURNS)
     a, b = way[:, one], way[:, other] if opposite.any() else np.full(len(REACH), other)
     outer = REACH >= 1.4  # nearer to the spot a third way would be the flank of the dendrite
     third = max(ways(rays(seen_at(d))[outer], (a[outer], b[outer]))[0].max() for d in (-PASSES_UM, 0.0, PASSES_UM) if z.min() <= d <= z.max())
@@ -137,8 +137,8 @@ def measure(images, z, at, psf_um):
     def farther(w):
         some = rays(here, FAR)
         some[:len(w)][turned(np.arange(len(TURNS)), w[:, None]) > 0] = -np.inf  # as far as it is known
-        bright, way = ways(some)
-        return way[:, bright.argmax()].tolist()
+        _, mean, way = ways(some)
+        return way[:, mean.argmax()].tolist()
 
     def light(points, aside):
         """Through the depths: that of some points of a dendrite, less that of its darker side. aside: the direction there."""
@@ -230,6 +230,15 @@ def from_the_side(images, z, course, depth, um=candidates.CROP_UM):
     cut = ndimage.map_coordinates(rows, np.meshgrid(np.interp(down, z, np.arange(len(z))), np.arange(count), indexing="ij"), order=1)
     cut[(down < z.min()) | (down > z.max())] = 0  # nothing was recorded there
     return cut
+
+
+def without_dendrite(cut, um=candidates.CROP_UM):
+    """What is left of a cut along a dendrite if the light of the dendrite on both sides of the spot is taken off, and how bright that is.
+    A spine that points up or down is then alone, above or below the middle; a thick part is in the middle."""
+    along = ((np.arange(cut.shape[1]) + 0.5) / cut.shape[1] - 0.5) * um
+    left, right = (cut[:, (side * along > REACH[ARMS][0]) & (side * along < REACH[ARMS][-1])].mean(1, keepdims=True) for side in (-1, 1))
+    share = np.clip(0.5 + along / 4, 0, 1)
+    return cut - (1 - share) * left - share * right, float(np.ptp((left + right) / 2))
 
 
 # ---------------------------------------------------------------------- many places
@@ -390,9 +399,13 @@ def page(a):
         light, to = sharpened(some, z, about["psf_um"])
 
         def sides(low, high):
-            sharp = [from_the_side(light, to, course, depth) for course in both]
-            dark, white = np.percentile(light, 20), np.percentile(sharp[0], 99.8)
-            return [(s - dark) / max(white - dark, 1e-6) for s in sharp] + [(from_the_side(some, z, course, depth) - low) / max(high - low, 1e-6) for course in both]
+            along, across = (from_the_side(light, to, course, depth) for course in both)
+            dark, white = np.percentile(light, 20), np.percentile(along, 99.8)
+            raw = from_the_side(some, z, both[0], depth)
+            more, dendrite = without_dendrite(along)
+            middle = more[:, candidates.SEEN * 2 // 5:candidates.SEEN * 3 // 5]
+            return [(along - dark) / max(white - dark, 1e-6), more / max(np.percentile(middle, 99), 0.2 * dendrite, 1e-6), (raw - low) / max(high - low, 1e-6),
+                    (across - dark) / max(white - dark, 1e-6)]
         k = int(round(p["voxel"][0]))
         near = np.asarray(images[max(0, k - 1):k + 2], np.float32)
         way = 50 + 100 * PX / candidates.CROP_UM * (both[0][0][::-1, ::8] - np.array(at)[::-1, None])  # x and y in the picture, in hundredths of it
