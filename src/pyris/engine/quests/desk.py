@@ -265,7 +265,7 @@ class Desk:
                 self.folder.mkdir(parents=True, exist_ok=True)  # nobody may have used it yet. If its server is away, this says so
                 entries.update(files.look(self.folder, game))
                 network = networks.fetch(self.folder, game, self.networks_here, self.rests)
-                training = networks.in_words(networks.state(self.folder, game), sum(bool(e.by) for e in entries.values()))
+                training = networks.in_words(networks.state(self.folder, game), sum(bool(e.by) for e in entries.values()), networks.enough(self.folder))
             except InterruptedError:
                 raise
             except OSError as error:  # the first images can still be answered

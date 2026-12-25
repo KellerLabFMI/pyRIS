@@ -101,6 +101,7 @@ computer. `quest_parts` in the same file are the body parts that *Say cheese* as
 | `<game>/<setup>/<question>.<person>.npz` | what this person has answered |
 | `<game>/networks/` | the networks, with how good each one is (`.json`) |
 | `<game>/training.json` | how far the training is |
+| `settings.json` | how many new images it takes until a network learns |
 
 `<game>` is `spines`, `cells` or `pose`. What is in the files: `src/pyris/engine/quests/files.py`.
 
@@ -116,7 +117,8 @@ Use a computer with a graphics card for the training; to play, any will do.
 found in recordings that were kept out of the training.
 
 - **Train now** learns from all answers so far, however few are new. The new network is used only if it is clearly better, as always (see below).
-- **Train by itself after enough new answers:** as long as the window is open, a training begins after 20 new images, later after a quarter more. You can play meanwhile.
+- **Train by itself after enough new answers:** as long as the window is open, a training begins after 100 new images of a game, later after a quarter more. You can play meanwhile.
+- **New images before a training:** another number in place of these 100. It stands in the shared folder and counts for each game, on all computers of the lab. *Train now* does not wait for them.
 - **Stop** ends a training, and switches *Train by itself* off. Closing the window ends it too, after a question. The networks so far stay as they are.
 - **Choose the first network:** spines and cells need one to begin with (see below).
 
@@ -134,7 +136,8 @@ One program trains all three. The page *Training* starts it. It can also be star
 python tools/quests/trainer.py <shared folder>
 ```
 
-It looks into the folder every minute. It trains a network as soon as 20 images of its game are answered, and again after every 20 more, later after a quarter more.
+It looks into the folder every minute. It trains a network as soon as 100 images of its game are answered, and again after every 100 more, later after a quarter more. The page
+*Training* sets [another number](#train-from-pyris).
 
 - **A new network is used only if it is clearly better.** One of five places in the brain (for the cameras: one of five recordings) is never trained with. The old and the new
   network are compared there. So answers in at least two recordings are needed, and at least 30 spines, cells or points to find in those that are kept apart. A small difference
