@@ -245,7 +245,8 @@ class Reconstruction:
         """What is calculated just now is given up; finished steps stay."""
         if self._process is not None:
             self._process.kill()
-            self._process.join(timeout=2)
+            if not self.waits():  # a file server that does not answer can hold its end
+                self._process.join(timeout=2)
             self._process = None
             self._say.close()
         self.state = "idle"
