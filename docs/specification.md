@@ -1248,7 +1248,8 @@ that thread for the first z series, and the 3D window when it is first opened: s
 - The 3D view (`reconstruct.py`, a process of its own) takes over what the check has found, or does it first. The process is ended when a recording begins,
   not only held: some of its steps take seconds and gigabytes. Afterwards it goes on with the step that it was at. Results are not saved meanwhile either.
 - **Chosen dendrites** (`engine/twophoton/dendrite.py`, `Plan.ways`): a second job with a folder of its own cuts them out of the images of the first one, so both stay and nothing is read
-  again. The way between two clicks is the cheapest one through all depths, where a µm in the dark costs 20 times as much as one in the light of the dimmer end; a µm in z costs
+  again. A click is followed in pieces of 6 µm: the cheapest way to a place so far ahead, not more than 41 degrees off the direction so far, with at least 0.45 and at most 2.5
+  times the light so far; 3 µm are tried before it ends. A point is kept every 12 µm. The way between two points is the cheapest one through all depths, where a µm in the dark costs 20 times as much as one in the light of the dimmer end; a µm in z costs
   0.3, because the focus is long. They are sharpened with 6 µm of what is around them, whose light reaches into them. The mask (3 µm to the sides, 4 µm more in z) is laid over the picture and
   over the probabilities of the network, never over the saved images.
 - **Model** (`engine/twophoton/solid.py`): the middle of each run of voxels along z gives the depth, the distance to the edge within the plane the thickness; balls along these

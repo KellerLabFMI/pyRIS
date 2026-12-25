@@ -42,7 +42,9 @@ SHORT_Z_TIP = (f"The microscope blurs about ten times more in z than in the plan
 SEEN = {"Look from above": render.turned(0, 0), "Look from the front": render.turned(0, -90),
         "Look from the side": np.array([[0, 1, 0], [0, 0, 1], [1, 0, 0]], float)}
 ABOVE, TILTED = (render.turned(0, 0), 1.0), (render.turned(20, -50), 0.8)  # first view, turn and zoom; of a model, so that its flat picture is seen below it
-CLICKS = "Click on the start of a dendrite, then along it. A line follows it between the clicks. A double click ends it. Drag to move, wheel to zoom."
+CLICKS = "Click on a dendrite to choose all of it, or draw over a part of it. Right button: move, wheel: zoom."
+EDIT = "Drag a point to correct a line, click on a line to add one, right click to remove."
+HIT = 9  # pixels of the screen around a point or a line
 QUIET_S = 0.25  # after this the model is drawn finely; while it is turned, quickly
 ROUGH = 250_000  # pixels of a picture that is drawn quickly
 INFERRED = "inferred"  # the PSF, from the images
@@ -111,7 +113,8 @@ def _draw(scene, turn, model, short, **how):
 
 
 class _Ways:
-    """Follows the dendrites between the clicks, in a thread. Only the newest clicks count."""
+    """Follows the chosen dendrites, in a thread. Only the newest choice counts. Each dendrite is chosen as (how, places): "whole" from one place (y, x), "along" a
+    line that was drawn over it, or "points" of it, which is what the others become."""
 
     def __init__(self):
         self._wake, self._lock = threading.Event(), threading.Lock()
@@ -119,14 +122,14 @@ class _Ways:
         self.error, self._closing = "", False
         threading.Thread(target=self._run, name="follow dendrite", daemon=True).start()
 
-    def ask(self, folder, images, clicks):
-        """images: which ones lie in this folder (Plan.images). clicks: for each dendrite some (y, x) in µm; none: only gets ready."""
+    def ask(self, folder, images, picked):
+        """images: which ones lie in this folder (Plan.images). picked: none: only gets ready."""
         with self._lock:
-            self._want, self._got = (folder, images, tuple(tuple(c) for c in clicks if c)), None
+            self._want, self._got = (folder, images, tuple(picked)), None
         self._wake.set()
 
     def take(self):
-        """(clicks, ways)"""
+        """(what was asked, the same as points, ways)"""
         with self._lock:
             got, self._got = self._got, None
         return got
@@ -136,7 +139,7 @@ class _Ways:
         self._wake.set()
 
     def _run(self):
-        done = {}  # clicks along one dendrite: its way
+        done = {}  # of what was chosen: its points, its way
         while not self._closing:
             self._wake.wait()
             self._wake.clear()
@@ -144,19 +147,28 @@ class _Ways:
                 want, self._want = self._want, None
             if want is None:
                 continue
-            folder, images, clicks = want
+            folder, images, picked = want
             try:
                 if images != self._key:
                     self._finder, done = None, {}  # its memory first
                     with np.load(Path(folder) / "images.npz") as f:
                         self._finder = dendrite.Finder(f["images"], f["size_um"])
                     self._key = images
-                done = {one: done[one] if one in done else self._finder.way([self._finder.place(*c) for c in one]) for one in clicks}
+                found = [done.get(one) or self._follow(*one) for one in picked]
+                done = {**dict(zip(picked, found)), **{("points", points): (points, way) for points, way in found}}
                 self.error = ""
                 with self._lock:
-                    self._got = clicks, [done[one] for one in clicks]
+                    self._got = picked, [("points", points) for points, _ in found], [way for _, way in found]
             except Exception as error:
                 self.error = f"The dendrite could not be followed: {error}"
+
+    def _follow(self, how, places):
+        if how == "whole":
+            places = self._finder.whole(*places[0])
+        elif how == "along":
+            places = self._finder.along(places)
+        points = tuple(self._finder.place(*p) for p in places)
+        return points, self._finder.way(points)
 
 
 class View(QtWidgets.QWidget):
@@ -165,7 +177,9 @@ class View(QtWidgets.QWidget):
     turned = QtCore.Signal()
     clicked = QtCore.Signal(float, float)  # place in the picture
     shifted = QtCore.Signal()  # moved, zoomed or of another size: only pictures that are drawn for one place on the screen need it
-    ended = QtCore.Signal()  # a double click, while it is still
+    dragged = QtCore.Signal(int, float, float)  # while it is still: one of the dots, to this place in the picture
+    drew = QtCore.Signal(object)  # while it is still: places in the picture along a line that was drawn with the mouse
+    taken = QtCore.Signal(float, float)  # while it is still: a right click
 
     def __init__(self):
         super().__init__()
@@ -179,7 +193,8 @@ class View(QtWidgets.QWidget):
         self.z_drawn = 1.0  # part of its length with which z is drawn
         self.first = lambda: ABOVE  # turn and zoom of the first view
         self.lines, self.dots = [], np.zeros((0, 3))  # places like this one: lines, and points on them
-        self.still = False  # dragging moves the picture and does not turn it
+        self.still = False  # dragging draws a line or moves a dot, and does not turn it
+        self._line, self._dot = [], None  # places on the screen of the line that is being drawn; which dot is being moved
         self.place = None  # (x, y, z) in cubes from the middle: four lines point at it from every side
         self._press = None
         self._numbers = theme.label("", "numbers")  # never seen: what is painted here has its font
@@ -234,7 +249,7 @@ class View(QtWidgets.QWidget):
         s = self._scale()
         p.drawImage(QtCore.QRectF(self._corner(), QtCore.QSizeF(self._image.size()) * (s / self._fine)), self._image)
         px = s / self.um_per_px  # of the screen, for 1 µm
-        if len(self.dots):
+        if len(self.dots) or self._line:
             self._draw_lines(p)
         if self.place is not None:
             self._draw_place(p, self._on_screen(self._drawn[:2] @ self.place), px)
@@ -260,6 +275,10 @@ class View(QtWidgets.QWidget):
             return [self._on_screen(self._drawn[:2] @ at) for at in places]
         p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
         lines, dots = [QtGui.QPolygonF(seen(line)) for line in self.lines], seen(self.dots)
+        if self._dot is not None:
+            dots[self._dot] = self._press
+        if self._line:
+            lines.append(QtGui.QPolygonF(self._line))
         for color, more in ((theme.current().window, 2), (theme.current().accent, 0)):  # with a dark edge
             p.setPen(QtGui.QPen(QtGui.QColor(color), 1.5 + more))
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -293,6 +312,10 @@ class View(QtWidgets.QWidget):
 
     def mousePressEvent(self, ev):
         self._press = self._start = ev.position()
+        self._line, self._dot = [], None
+        if self.still and self._image is not None and ev.button() == Qt.MouseButton.LeftButton and len(self.dots):
+            far = [(self._on_screen(self._drawn[:2] @ at) - self._press).manhattanLength() for at in self.dots]
+            self._dot = int(np.argmin(far)) if min(far) < 1.4 * HIT else None
 
     def mouseMoveEvent(self, ev):
         if self._press is None:
@@ -301,20 +324,39 @@ class View(QtWidgets.QWidget):
         if ev.buttons() & Qt.MouseButton.LeftButton and not self.still:
             self.turn = render.turned(-way.x() * 0.4, way.y() * 0.4) @ self.turn
             self.turned.emit()
+        elif ev.buttons() & Qt.MouseButton.LeftButton:
+            if self._dot is None:
+                self._line = [*(self._line or [self._start]), self._press]
+            self.update()
         else:
             self.moved += way
             self.shifted.emit()
             self.update()
 
     def mouseReleaseEvent(self, ev):
-        if self._press is not None and (ev.position() - self._start).manhattanLength() < 4 and self._image is not None and ev.button() == Qt.MouseButton.LeftButton:
-            at = (ev.position() - self._corner()) * (self._fine / self._scale())
-            self.clicked.emit(at.x(), at.y())
-        self._press = None
+        if self._press is None:
+            return
+        self._press, line, dot, left = None, self._line, self._dot, ev.button() == Qt.MouseButton.LeftButton
+        self._line, self._dot = [], None
+        if self._image is None:
+            return
+
+        def there(at):
+            at = (at - self._corner()) * (self._fine / self._scale())
+            return at.x(), at.y()
+        stayed = max([(at - self._start).manhattanLength() for at in (*line, ev.position())]) < 4
+        if stayed and left:
+            self.clicked.emit(*there(ev.position()))
+        elif stayed and self.still:
+            self.taken.emit(*there(ev.position()))
+        elif left and dot is not None:
+            self.dragged.emit(dot, *there(ev.position()))
+        elif left and line:
+            self.drew.emit([there(at) for at in line])
+        self.update()
 
     def mouseDoubleClickEvent(self, ev):
         if self.still:
-            self.ended.emit()
             return
         self._press = None
         self.reset()
@@ -342,7 +384,8 @@ class StackWindow(QtWidgets.QWidget):
         self.cfg = self.engine.cfg["stack3d"]
         self.whole, self.one = reconstruct.Reconstruction(self.waits), reconstruct.Reconstruction(self.waits)  # everything, the chosen dendrites
         self._alone = False  # these are shown
-        self._clicks, self._found = [[]], None  # for each dendrite some (y, x) in µm along it; their ways once they were found
+        self._picked, self._way, self._before = [], {}, []  # chosen dendrites, see _Ways; the way of each; what was chosen before each change
+        self._follows = False  # their ways are being looked for
         self.ways = None
         self._seen = None  # scene of the picture that is seen
         self._there = None  # what is seen at each pixel of a picture of the model
@@ -390,7 +433,9 @@ class StackWindow(QtWidgets.QWidget):
         self.view.turned.connect(self._stale_now)
         self.view.shifted.connect(lambda: self.solid and self._stale_now())
         self.view.clicked.connect(self._clicked)
-        self.view.ended.connect(self._next_dendrite)
+        self.view.dragged.connect(self._dragged)
+        self.view.drew.connect(self._drew)
+        self.view.taken.connect(self._taken)
         upper = QtWidgets.QWidget()
         up = QtWidgets.QVBoxLayout(upper)
         up.setContentsMargins(0, 0, 0, 0)
@@ -462,11 +507,8 @@ class StackWindow(QtWidgets.QWidget):
         self.around = self._spin(1, 20, 1, 0.5, " µm", "What is farther from the middle of the dendrite is not shown. Spines are up to about 2 µm long", unknown="")
         self.around.setValue(float(self.cfg["around_um"]))
         self.around.valueChanged.connect(self._around_changed)
-        self.following = QtWidgets.QPushButton("Next dendrite")
-        self.following.setToolTip("Ends this one, so that the next click begins another (or double click)")
-        self.following.clicked.connect(self._next_dendrite)
         self.take_back = QtWidgets.QPushButton("Take back")
-        self.take_back.setToolTip("Takes the last click back")
+        self.take_back.setToolTip("Takes the last change back")
         self.take_back.clicked.connect(self._take_back)
         self.clear_btn = QtWidgets.QPushButton("Clear")
         self.clear_btn.setToolTip("Takes all dendrites away again")
@@ -480,7 +522,7 @@ class StackWindow(QtWidgets.QWidget):
         form = QtWidgets.QFormLayout(self.one_box)
         form.setContentsMargins(0, 0, 0, 0)
         form.addRow("To each side", self.around)
-        form.addRow(theme.side_by_side(self.following, self.take_back, self.clear_btn))
+        form.addRow(theme.side_by_side(self.take_back, self.clear_btn))
         form.addRow(theme.side_by_side(self.alone_btn, self.change))
         self.one_box.hide()
         p.body.addWidget(self.one_box)
@@ -692,7 +734,7 @@ class StackWindow(QtWidgets.QWidget):
 
     def _forget_one(self):
         self.one.close()
-        self._alone, self._clicks, self._found = False, [[]], None
+        self._alone, self._picked, self._way, self._before, self._follows = False, [], {}, [], False
         self._mark()
 
     def _what_changed(self, only: bool):
@@ -711,7 +753,7 @@ class StackWindow(QtWidgets.QWidget):
 
     def _ask_way(self):
         if self.picking and self.whole.has("read") and not self.waits():
-            self.ways.ask(self.whole.folder, self.whole.plan.images, self._clicks)
+            self.ways.ask(self.whole.folder, self.whole.plan.images, self._picked)
 
     @property
     def solid(self) -> bool:
@@ -734,31 +776,107 @@ class StackWindow(QtWidgets.QWidget):
         self._again = self._again or self._alone
 
     def _take_back(self):
-        if len(self._clicks) > 1 and not self._clicks[-1]:
-            self._clicks.pop()
-        self._clicks[-1] = self._clicks[-1][:-1]
-        self._clicks_changed()
+        if self._before:
+            self._pick(self._before.pop(), keep=False)
 
     def _clear(self):
-        self._clicks = [[]]
-        self._clicks_changed()
+        self._pick([])
 
-    def _next_dendrite(self):
-        if self.picking and len(self._clicks[-1]) > 1:
-            self._clicks.append([])
-
-    def _clicks_changed(self):
-        self._found = None
+    def _pick(self, picked, keep=True):
+        """picked: of each dendrite how it was chosen, see _Ways."""
+        if keep:
+            self._before.append(self._picked)
+        self._picked, self._note = picked, ("", "")
+        self._follows = bool(picked)
         self.alone_btn.setEnabled(False)  # until their ways were found
         self._ask_way()
         self._mark()
+
+    def _followed(self, picked, ways):
+        """The ways were found. A click on nothing that could be followed is forgotten."""
+        self._follows = False
+        self._way = {one: way for one, way in zip(picked, ways) if len(way) > 1}
+        self._picked = list(self._way)
+        if len(self._way) < len(picked):
+            self._before = self._before[:-1]
+            self._note = "warning", "No dendrite could be followed there. Draw over it instead."
+        self._mark()
+
+    @property
+    def _found(self) -> list:
+        return [self._way[one] for one in self._picked if one in self._way]
+
+    def _place(self, x, y) -> tuple | None:
+        """(y, x) in µm at a place in the picture from above, or None outside the images."""
+        scene, middle = self._seen, self.view._image.width() / 2
+        at = render.from_above(scene, x - middle, y - middle)
+        return at if all(0 < v < end for v, end in zip(at, scene.extent_um[1:])) else None
+
+    def _hit(self, at) -> tuple:
+        """(dendrite or None, its point or None) at (y, x) in µm."""
+        reach = HIT * self._seen.cube_um / self.view._scale()
+        for n, (how, points) in enumerate(self._picked):
+            if how != "points":
+                continue
+            far = [np.hypot(*np.subtract(p[-2:], at)) for p in points]
+            if min(far) < reach:
+                return n, int(np.argmin(far))
+        for n, one in enumerate(self._picked):
+            if (way := self._way.get(one)) is not None and np.hypot(*(way[:, 1:] - at).T).min() < reach:
+                return n, None
+        return None, None
+
+    def _with(self, n, points) -> list:
+        """What was chosen, with other points of dendrite n; with fewer than two it is gone."""
+        return [*self._picked[:n], *([("points", tuple(points))] if len(points) > 1 else []), *self._picked[n + 1:]]
+
+    def _can_pick(self) -> bool:
+        return self.picking and self._seen is not None and self._seen.folder == self.whole.folder
+
+    def _pick_at(self, x, y):
+        at = self._place(x, y) if self._can_pick() else None
+        if at is None:
+            return
+        n, k = self._hit(at)
+        if n is None:
+            self._pick([*self._picked, ("whole", (at,))])
+        elif k is None:  # one more point of this line
+            way, points = self._way[self._picked[n]], self._picked[n][1]
+            new = int(np.hypot(*(way[:, 1:] - at).T).argmin())
+            order = [int(np.hypot(*(way[:, 1:] - p[-2:]).T).argmin()) for p in points]
+            k = sum(o < new for o in order[:-1]) or 1
+            self._pick(self._with(n, [*points[:k], tuple(float(v) for v in way[new]), *points[k:]]))
+
+    def _dragged(self, k, x, y):
+        at = self._place(x, y) if self._can_pick() else None
+        if at is None:
+            return self._mark()  # back to where it was
+        for n, (how, points) in enumerate(self._picked):
+            if how != "points":
+                continue
+            if k < len(points):
+                return self._pick(self._with(n, [*points[:k], at, *points[k + 1:]]))
+            k -= len(points)
+
+    def _drew(self, line):
+        if self._can_pick():
+            line = [at for at in (self._place(x, y) for x, y in line) if at is not None]
+            if len(line) > 1:
+                self._pick([*self._picked, ("along", tuple(line))])
+
+    def _taken(self, x, y):
+        at = self._place(x, y) if self._can_pick() else None
+        n, k = self._hit(at) if at is not None else (None, None)
+        if n is not None:
+            points = self._picked[n][1]
+            self._pick(self._with(n, [p for i, p in enumerate(points) if i != k] if k is not None else []))
 
     def _change(self):
         self.one.close()
         self._alone, self._note, self._next = False, ("", ""), False
         self.view.reset()
         self._fill_table()
-        self._clicks_changed()
+        self._pick(self._picked, keep=False)
 
     def _show_alone(self):
         self.whole.stop()
@@ -774,8 +892,8 @@ class StackWindow(QtWidgets.QWidget):
         view.still = self.picking
         view.lines, view.dots = [], np.zeros((0, 3))
         if self.picking and scene is not None and scene.folder == self.whole.folder:
-            view.dots = np.array([render.place_of(scene, 0, *c) for one in self._clicks for c in one]).reshape(-1, 3)
-            view.lines = [np.array([render.place_of(scene, *at) for at in way[::2]]).reshape(-1, 3) for way in self._found or ()]
+            view.dots = np.array([render.place_of(scene, 0, *p[-2:]) for how, points in self._picked if how == "points" for p in points]).reshape(-1, 3)
+            view.lines = [np.array([render.place_of(scene, *at) for at in way[::2]]).reshape(-1, 3) for way in self._found]
         view.update()
 
     def _channel_chosen(self, *_):
@@ -941,7 +1059,7 @@ class StackWindow(QtWidgets.QWidget):
         if not find:
             self._chosen = 0
         if self._alone:
-            way = {"ways": tuple(tuple(tuple(float(v) for v in at) for at in way) for way in self._found if len(way) > 1), "around_um": self.around.value(), "source": str(self.whole.folder), "found": self.whole.plan.found}
+            way = {"ways": tuple(tuple(tuple(float(v) for v in at) for at in way) for way in self._found), "around_um": self.around.value(), "source": str(self.whole.folder), "found": self.whole.plan.found}
         self.job.start(replace(plan, **way), find)
 
     def job_stop(self):
@@ -980,9 +1098,8 @@ class StackWindow(QtWidgets.QWidget):
             self._start(self.job.has("find") or self.job.state != "idle" and not self._next)
         if self._next and self.job.state == "idle" and not waits and not self.picking:
             self._go_on()
-        if self.ways is not None and (got := self.ways.take()) is not None and got[0] == tuple(tuple(c) for c in self._clicks if c):
-            self._found = got[1]
-            self._mark()
+        if self.ways is not None and (got := self.ways.take()) is not None and got[0] == tuple(self._picked):
+            self._followed(*got[1:])
         if self._coarse and time.monotonic() - self._turned > QUIET_S:
             self._stale, self._coarse = True, False
         if self._stale and not waits and self.job.has("shown"):
@@ -1027,11 +1144,11 @@ class StackWindow(QtWidgets.QWidget):
         elif self.picking and job.has("shown"):
             if self.ways.error:
                 self.status.set("error", self.ways.error)
-            elif self._clicks[0] and self._found is None:
+            elif self._follows:
                 self.status.set("busy", "Following the dendrite")
-            elif many := sum(len(way) > 1 for way in self._found or ()):
+            elif many := len(self._found):
                 self.status.set("ok", f"{many} dendrite{'s' * (many > 1)}, {sum(dendrite.length_um(way) for way in self._found):.0f} µm. " +
-                                ("Click further along it. A double click ends it." if self._clicks[-1] else "Click on the start of the next one, or show them."))
+                                EDIT)
             else:
                 self.status.set("idle", CLICKS)
         elif job.has("find"):
@@ -1049,12 +1166,11 @@ class StackWindow(QtWidgets.QWidget):
         self.only.setEnabled(self.whole.has("shown") or self.only.isChecked())
         self.one_box.setVisible(self.only.isChecked())
         self.change.setVisible(self._alone)
-        for w in (self.following, self.take_back, self.clear_btn, self.alone_btn):
+        for w in (self.take_back, self.clear_btn, self.alone_btn):
             w.setVisible(not self._alone)
-        for w in (self.take_back, self.clear_btn):
-            w.setEnabled(bool(self._clicks[0]))
-        self.following.setEnabled(len(self._clicks[-1]) > 1)
-        self.alone_btn.setEnabled(any(len(way) > 1 for way in self._found or ()) and not waits)
+        self.take_back.setEnabled(bool(self._before))
+        self.clear_btn.setEnabled(bool(self._picked))
+        self.alone_btn.setEnabled(bool(self._found) and not self._follows and not waits)
         for w in self.from_sides:
             w.setEnabled(not self.picking)
         self.short_z.setEnabled(not self.solid)
@@ -1104,12 +1220,8 @@ class StackWindow(QtWidgets.QWidget):
         self._stale = True
 
     def _clicked(self, x, y):
-        if self.picking and self._seen is not None and self._seen.folder == self.whole.folder:
-            middle, scene = self.view._image.width() / 2, self._seen
-            at = render.from_above(scene, x - middle, y - middle)
-            if all(0 < v < end for v, end in zip(at, scene.extent_um[1:])) and at not in self._clicks[-1]:
-                self._clicks[-1].append(at)
-                self._clicks_changed()
+        if self.picking:
+            self._pick_at(x, y)
         elif self.job.has("find") and self._seen is not None and self._seen.surfaces and self.show_parts["spines"].isChecked():
             if self._there is not None:
                 around = self._there[max(0, int(y) - 3):int(y) + 4, max(0, int(x) - 3):int(x) + 4]

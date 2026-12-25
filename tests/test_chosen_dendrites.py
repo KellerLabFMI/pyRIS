@@ -96,3 +96,22 @@ def test_the_background_is_changed_without_sharpening_again(tmp_path, images):
     assert second == first and len(steps) == had
     left, right = (np.median(s.values[s.points[:, 0] > 0]) for s in (flat, reconstruct.load_scene(tmp_path, False)))
     assert left < right
+
+
+def test_a_click_takes_the_whole_dendrite_and_no_other(images):
+    finder = dendrite.Finder(images, SIZE)
+    points = finder.whole(21.5, 30)  # not where the other one crosses below
+    way = finder.way(points)
+    assert np.abs(way[:, 1] - np.interp(way[:, 2], *np.array(OWN).T[[2, 1]])).max() < 1.3
+    assert way[:, 2].min() < 6 and way[:, 2].max() > 44 and len(points) >= 4
+    assert np.allclose(points, [finder.place(*p) for p in points])  # they keep their depth
+    other = finder.way(finder.whole(10, 21))
+    assert np.abs(other[:, 2] - np.interp(other[:, 1], *np.array(OTHER).T[[1, 2]])).max() < 1.3 and np.ptp(other[:, 1]) > 33 and abs(np.median(other[:, 0]) - 32) < 3
+    assert len(finder.whole(45, 5)) == 1  # nothing there
+
+
+def test_a_line_drawn_beside_a_dendrite_goes_over_to_it(images):
+    finder = dendrite.Finder(images, SIZE)
+    way = finder.way(finder.along([(24, 8), (22.5, 15), (19, 24.5), (22, 32)]))
+    beside = np.abs(way[:, 1] - np.interp(way[:, 2], *np.array(OWN).T[[2, 1]]))
+    assert beside[4:-4].max() < 1.2 and way[0, 2] < 10 and way[-1, 2] > 30

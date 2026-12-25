@@ -1,7 +1,8 @@
-"""Some dendrites of a z series, each chosen by a few clicks along it: their ways through the images, and what lies around them.
+"""Some dendrites of a z series, each chosen by one click on it or by a line drawn over it: their ways through the images, and what lies around them.
 
-A click is a place in the view from above. There the brightest depth is taken, for that is what one sees. Between two clicks the way goes where it is
-bright, through all depths: so it does not change over to another dendrite that crosses above or below.
+A click is a place in the view from above. There the brightest depth is taken, for that is what one sees. From there the dendrite is followed to both ends:
+straight on where others cross or branch off. Its way is kept as a few points, which can be moved: between two of them it goes where it is bright, through
+all depths, so it does not change over to another dendrite that crosses above or below.
 """
 
 from __future__ import annotations
@@ -21,6 +22,14 @@ DARK = 0.05  # to go a µm in the dark costs 1 / DARK times as much as in the li
 EVERY = 0.25  # µm between two places of the way
 SMOOTH = 0.75  # µm, sigma along it
 DEEPER = 4.0  # µm more above and below than to the sides: the focus smears a dendrite and its spines out so far
+AHEAD = (6.0, 3.0)  # µm to look ahead when a dendrite is followed: near its end only the shorter one finds something
+FAINT = 0.45  # it ends where what comes next has less than this part of its light so far
+BEND = 0.75  # cosine of the sharpest bend
+POINTS = 12.0  # µm between the points that are kept of a way
+CORRIDOR = 1.8  # µm to each side of a drawn line in which its dendrite is looked for
+CLEAR = 3.0  # times the noise: what is darker is not followed
+BRIGHT = 2.5  # or more than this many times its light: another one
+LONGEST = 400  # steps
 SOFT = 0.6  # µm at the edge in which the light goes down
 STEPS = [(z, y, x) for z in (-1, 0, 1) for y in (-1, 0, 1) for x in (-1, 0, 1) if (z, y, x) > (0, 0, 0)]
 
@@ -34,11 +43,16 @@ class Finder:
         d, h, w = len(images), *(max(1, n // b) for n, b in zip(images.shape[1:], by))
         small = images[:, :h * by[0], :w * by[1]].reshape(d, h, by[0], w, by[1]).mean((2, 4), dtype=np.float32)
         self.size = size * (1, *by)
-        self.light = np.maximum(ndimage.gaussian_filter(small - background(small, self.size[1:]), (0.5, 0.5, 0.5)), 0)
+        light = ndimage.gaussian_filter(small - background(small, self.size[1:]), (0.5, 0.5, 0.5))
+        some = light.ravel()[::7]
+        self.noise = 1.48 * float(np.median(np.abs(some - np.median(some))))
+        self.light = np.maximum(light, 0)
 
-    def place(self, y_um: float, x_um: float) -> tuple:
-        """z, y, x in µm from the corner of the images, of the brightest voxel at a click."""
-        d, h, w = self.light.shape
+    def place(self, *at) -> tuple:
+        """z, y, x in µm from the corner of the images, of the brightest voxel at a click (y, x). A place that has its depth already stays as it is."""
+        if len(at) == 3:
+            return tuple(float(v) for v in at)
+        (y_um, x_um), (d, h, w) = at, self.light.shape
         (a, b), (c, e) = ((max(0, int((v - SNAP) / s)), min(n, int((v + SNAP) / s) + 1)) for v, s, n in zip((y_um, x_um), self.size[1:], (h, w)))
         if a >= b or c >= e:
             raise ValueError("This place is outside the images.")
@@ -56,11 +70,88 @@ class Finder:
         smooth[[0, -1]] = way[[0, -1]]
         return smooth
 
-    def _between(self, a, b) -> np.ndarray:
+    def whole(self, y_um: float, x_um: float) -> list:
+        """Points (z, y, x) along the whole dendrite at a click."""
+        start = np.array(self.place(y_um, x_um))
+        for part in (1, 0.6, 0.36):  # a spine or a swelling is brighter than its dendrite
+            light = part * self._at(start)
+            first = self._on(start, None, [light]) if light > CLEAR * self.noise else None
+            if first is not None:
+                break
+        else:
+            return [tuple(start)]
+        halves = []
+        for way in (first, self._on(start, start - first[-1], [self._at(p) for p in first[1:]])):
+            half = [start]
+            while way is not None and len(halves) + len(half) < LONGEST:
+                half.extend(way[1:])
+                seen = np.array(halves[0] + half if halves else half)
+                if len(seen) > 40 and (np.abs(seen[:-20] - half[-1]) < (3, 1, 1)).all(1).any():
+                    break  # back where it was
+                way = self._on(half[-1], half[-1] - half[max(0, len(half) - 9)], [self._at(p) for p in half[-60:]])
+            halves.append(half)
+        return self.points(_evenly(np.array(halves[1][::-1] + halves[0][1:])))
+
+    def along(self, line) -> list:
+        """Points along the dendrite over which a line of (y, x) was drawn."""
+        line = np.array(line, float)
+        a, b = (np.array(self.place(*line[k])) for k in (0, -1))
+        return self.points(_evenly(self._between(a, b, line)))
+
+    @staticmethod
+    def points(way) -> list:
+        n = max(2, int(round(length_um(way * (0, 1, 1)) / POINTS)) + 1)
+        return [tuple(float(v) for v in way[k]) for k in np.unique(np.linspace(0, len(way) - 1, n).round().astype(int))]
+
+    def _at(self, place) -> float:
+        k = np.clip((np.asarray(place) / self.size).astype(int), 0, np.array(self.light.shape) - 1)
+        return float(self.light[tuple(k)])
+
+    def _on(self, start, onward, lights):
+        """The next piece of a dendrite [place, (z, y, x)], or None where it ends. onward: where it came from points here, or None."""
+        bright = max(1e-6, float(np.median(lights)))
+        for ahead in AHEAD:
+            low = np.maximum(0, ((start - (1e9, ahead, ahead)) / self.size).astype(int))
+            high = np.minimum(self.light.shape, ((start + (1e9, ahead, ahead)) / self.size).astype(int) + 2)
+            box = self.light[tuple(slice(*v) for v in zip(low, high))]
+            first = tuple(np.clip((start / self.size).astype(int) - low, 0, np.array(box.shape) - 1))
+            cost = 1 / (DARK + np.clip(box / bright, 0, 1))
+            far, came = _reach(cost, self.size, first)
+            to = [((np.arange(n) + a + 0.5) * s - v) for n, a, s, v in zip(box.shape, low, self.size, start)]
+            across = np.hypot(to[1][:, None], to[2])
+            ring = np.abs(across - ahead + self.size[1]) < self.size[1:].max()
+            if onward is not None and np.hypot(*onward[1:]) > 0:
+                straight = (to[1][:, None] * onward[1] + to[2] * onward[2]) / np.maximum(across, 1e-6) / np.hypot(*onward[1:])
+            else:
+                straight = np.ones_like(across)
+            ring &= straight > BEND
+            if not ring.any():
+                continue  # the edge of the images
+            each = far.reshape(box.shape)[:, ring] * (1.6 - 0.6 * straight[ring])
+            k, n = np.unravel_index(each.argmin(), each.shape)
+            y, x = (v[n] for v in np.nonzero(ring))
+            way = _back(came, np.ravel_multi_index((k, y, x), box.shape), box.shape)
+            light = box[tuple(way.T)] / bright
+            if np.clip(light, 0, 1)[1:].mean() < FAINT or not FAINT < np.median(light[-3:]) < BRIGHT:
+                continue
+            way = (way + low + 0.5) * self.size
+            return np.concatenate([start[None], way[1:]])
+        return None
+
+    def _between(self, a, b, line=None) -> np.ndarray:
+        """line: only beside these places (y, x)."""
         beside = BESIDE + np.hypot(*(b - a)[1:]) / 3
-        low = np.maximum(0, ((np.minimum(a, b) - (1e9, beside, beside)) / self.size).astype(int))
-        high = np.minimum(self.light.shape, ((np.maximum(a, b) + (1e9, beside, beside)) / self.size).astype(int) + 1)
+        lowest, highest = np.minimum(a, b), np.maximum(a, b)
+        if line is not None:
+            lowest, highest = np.minimum(lowest, (0, *line.min(0))), np.maximum(highest, (0, *line.max(0)))
+        low = np.maximum(0, ((lowest - (1e9, beside, beside)) / self.size).astype(int))
+        high = np.minimum(self.light.shape, ((highest + (1e9, beside, beside)) / self.size).astype(int) + 1)
         box, size = self.light[tuple(slice(*v) for v in zip(low, high))], self.size.copy()
+        if line is not None:
+            free = np.ones(box.shape[1:], bool)
+            at = (_evenly(np.column_stack([np.zeros(len(line)), line]))[:, 1:] / size[1:] - low[1:]).astype(int)
+            free[tuple(np.clip(at, 0, np.array(free.shape) - 1).T)] = False
+            box = np.where(ndimage.distance_transform_edt(free, sampling=size[1:]) <= CORRIDOR, box, -1e9)
         by = max(1, int(np.ceil(np.sqrt(box.size / MOST))))
         if by > 1:  # larger voxels, and the brightest one counts: a thin dendrite stays
             pad = [(0, 0), *((0, -n % by) for n in box.shape[1:])]
@@ -69,21 +160,31 @@ class Finder:
             size = size * (1, by, by)
         start, end = (tuple(np.clip(((v - low * self.size) / size).astype(int), 0, np.array(box.shape) - 1)) for v in (a, b))
         ends = max(1e-6, min(box[start], box[end]))  # as bright as the dimmer end is bright enough: a brighter dendrite beside it does not draw the way over
-        cost = 1 / (DARK + np.clip(box / ends, 0, 1))
-        number = np.arange(box.size).reshape(box.shape)
-        rows, columns, long = [], [], []
-        for step in STEPS:
-            here = tuple(slice(max(0, -s), n - max(0, s)) for s, n in zip(step, box.shape))
-            there = tuple(slice(max(0, s), n - max(0, -s)) for s, n in zip(step, box.shape))
-            um = np.sqrt((((IN_Z, 1, 1) * size * step) ** 2).sum())
-            rows.append(number[here].ravel()), columns.append(number[there].ravel()), long.append((um / 2 * (cost[here] + cost[there])).ravel())
-        graph = sparse.csr_matrix((np.concatenate(long), (np.concatenate(rows), np.concatenate(columns))), shape=(box.size, box.size))
-        _, came = csgraph.dijkstra(graph, directed=False, indices=int(number[start]), return_predecessors=True)
-        at = [int(number[end])]
-        while at[-1] != number[start] and at[-1] >= 0:
-            at.append(int(came[at[-1]]))
-        way = (np.stack(np.unravel_index([k for k in at[::-1] if k >= 0], box.shape), 1) + 0.5) * size + low * self.size
+        cost = np.where(box > -1e8, 1 / (DARK + np.clip(box / ends, 0, 1)), 100 / DARK)
+        _, came = _reach(cost, size, start)
+        way = (_back(came, np.ravel_multi_index(end, box.shape), box.shape) + 0.5) * size + low * self.size
         return np.concatenate([a[None], way[1:-1], b[None]])
+
+
+def _reach(cost, size, start) -> tuple:
+    """What it costs from start to each voxel, and from which one it is reached."""
+    number = np.arange(cost.size).reshape(cost.shape)
+    rows, columns, long = [], [], []
+    for step in STEPS:
+        here = tuple(slice(max(0, -s), n - max(0, s)) for s, n in zip(step, cost.shape))
+        there = tuple(slice(max(0, s), n - max(0, -s)) for s, n in zip(step, cost.shape))
+        um = np.sqrt((((IN_Z, 1, 1) * size * step) ** 2).sum())
+        rows.append(number[here].ravel()), columns.append(number[there].ravel()), long.append((um / 2 * (cost[here] + cost[there])).ravel())
+    graph = sparse.csr_matrix((np.concatenate(long), (np.concatenate(rows), np.concatenate(columns))), shape=(cost.size, cost.size))
+    return csgraph.dijkstra(graph, directed=False, indices=int(number[start]), return_predecessors=True)
+
+
+def _back(came, end, shape) -> np.ndarray:
+    """[place, (z, y, x)] in voxels from the start to this one."""
+    at = [int(end)]
+    while came[at[-1]] >= 0:
+        at.append(int(came[at[-1]]))
+    return np.stack(np.unravel_index(at[::-1], shape), 1)
 
 
 def _evenly(way: np.ndarray) -> np.ndarray:

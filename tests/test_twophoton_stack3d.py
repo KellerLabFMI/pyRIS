@@ -836,7 +836,7 @@ def test_errors_are_said_and_stop_ends_the_process(tmp_path):
 # ---------------------------------------------------------------------- the window
 def test_the_window_in_playback(tmp_path):
     pytest.importorskip("onnxruntime")
-    from PySide6 import QtCore, QtTest, QtWidgets
+    from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
     from pyris.engine.twophoton.engine import TwoPhotonEngine
     from pyris.engine.twophoton.psf import LOG
@@ -922,23 +922,29 @@ def test_the_window_in_playback(tmp_path):
         w.flat.click()
         pump(lambda: w.job.plan.flat and w.job.state == "idle")
 
-        # one dendrite, from its left end to its right one
-        def click(y, x):
-            scene = w._seen
-            at = render.place_of(scene, 0, y, x)[:2] + w.view._image.width() / 2
-            w.view.clicked.emit(*at)
+        # one dendrite: a click on it is enough
+        def screen(y, x):
+            at = render.place_of(w._seen, 0, y, x)[:2]
+            return w.view._on_screen(at)
+
+        def drag(*places, button=QtCore.Qt.MouseButton.LeftButton):
+            for kind, at in ((QtCore.QEvent.Type.MouseButtonPress, places[0]), *((QtCore.QEvent.Type.MouseMove, p) for p in places[1:]),
+                             (QtCore.QEvent.Type.MouseButtonRelease, places[-1])):
+                held = QtCore.Qt.MouseButton.NoButton if kind == QtCore.QEvent.Type.MouseButtonRelease else button
+                app.sendEvent(w.view, QtGui.QMouseEvent(kind, screen(*at), w.view.mapToGlobal(screen(*at)), button if kind != QtCore.QEvent.Type.MouseMove else QtCore.Qt.MouseButton.NoButton, held,
+                                                        QtCore.Qt.KeyboardModifier.NoModifier))
+
+        def followed(n):
+            pump(lambda: not w._follows and w.alone_btn.isEnabled() == (n > 0) and len(w._found) == n)
         w.only.click()
         assert w.picking and w.view.still and not w.alone_btn.isEnabled()
-        pump(lambda: np.allclose(w.view._drawn, np.eye(3)) and "Click on the start" in w.status.text())
-        assert w.one_box.isVisible() and not w.change.isVisible() and not w.following.isEnabled() and not w.find_btn.isEnabled() and not any(b.isEnabled() for b in w.from_sides)
-        click(10, 4), click(300, 4), click(20, 25)  # the second lies outside, the third on the branch
-        assert len(w._clicks[0]) == 2
-        pump(lambda: w.take_back.isEnabled())
-        w.take_back.click()
-        click(10, 34)
-        pump(lambda: w.alone_btn.isEnabled())
-        assert w.status.text().startswith("1 dendrite, 3") and len(w.view.lines[0]) > 40 and len(w.view.dots) == 2
-        assert np.abs(w._found[0][:, 1] - 10).max() < 0.8 and 28 < reconstruct.dendrite.length_um(w._found[0]) < 36
+        pump(lambda: np.allclose(w.view._drawn, np.eye(3)) and "Click on a dendrite" in w.status.text())
+        assert w.one_box.isVisible() and not w.change.isVisible() and not w.find_btn.isEnabled() and not any(b.isEnabled() for b in w.from_sides)
+        drag((300, 4)), drag((10, 18))  # the first lies outside
+        followed(1)
+        way = w._found[0]
+        assert w.status.text().startswith("1 dendrite, ") and np.abs(way[:, 1] - 10).max() < 0.8 and 28 < reconstruct.dendrite.length_um(way) < 42
+        assert len(w.view.lines[0]) > 40 and len(w.view.dots) == len(w._picked[0][1]) >= 3
         w.grab()
         w.alone_btn.click()
         pump(lambda: w.job.has("view") and w.job.state == "idle" and w._shown == (w.one, w.one.scene_number))
@@ -959,22 +965,35 @@ def test_the_window_in_playback(tmp_path):
         about = next((tmp_path / "records").rglob("*_3d_dendrites/*.json")).read_text()
         assert str(w.whole.folder) not in about and '"around_um": 3.0' in about
         w.change.click()  # the branch too
-        assert w.picking and w._clicks[0] and w.one.folder is None
-        click(12, 21)
-        assert len(w._clicks[0]) == 2  # the picture of the dendrite alone is still there: not the places of the whole one
-        pump(lambda: w.view.still and w._seen.folder == w.whole.folder and w.following.isEnabled())
-        w.view.ended.emit()
-        click(12, 21)
-        pump(lambda: w._found and len(w._found) == 2)
-        w.take_back.click(), w.take_back.click()
-        assert len(w._clicks) == 1 and len(w._clicks[0]) == 1
-        click(10, 34), w.following.click()
-        assert len(w._clicks) == 1  # not enabled before the next look at it
-        pump(lambda: w.following.isEnabled())
-        w.following.click()
-        click(12, 21), click(19, 24.5)
-        pump(lambda: w._found and w.status.text().startswith("2 dendrites, "))
-        assert len(w.view.lines) == 2 and len(w.view.dots) == 4
+        assert w.picking and w._picked and w.one.folder is None
+        w.view.clicked.emit(100, 100)
+        assert len(w._picked) == 1  # the picture of the dendrite alone is still there: not the places of the whole one
+        pump(lambda: w.view.still and w._seen.folder == w.whole.folder)
+        followed(1)
+        drag((12, 21), (15, 22.5), (19, 24.5))  # drawn over it
+        followed(2)
+        assert w.status.text().startswith("2 dendrites, ") and len(w.view.lines) == 2 and w._found[1][0, 1] < 13 and w._found[1][-1, 1] > 18
+        drag((12, 21), (13, 28), button=QtCore.Qt.MouseButton.RightButton)  # moves the picture
+        assert len(w._picked) == 2 and w.view.moved.x() > 0
+        points = w._picked[0][1]
+        k = len(points) // 2
+        x = (points[k - 1][2] + points[k][2]) / 2
+        drag((points[k][1], x))  # one more point on the line
+        followed(2)
+        assert len(w._picked[0][1]) == len(points) + 1 and abs(w._picked[0][1][k][2] - x) < 0.6
+        end = points[-1]
+        drag(end[1:], (10, end[2] - 2), (10, end[2] - 5))  # shorter
+        followed(2)
+        assert abs(w._picked[0][1][-1][2] - end[2] + 5) < 1.5
+        drag(w._picked[0][1][k][1:], button=QtCore.Qt.MouseButton.RightButton)
+        followed(2)
+        assert len(w._picked[0][1]) == len(points)
+        for n in (2, 2, 2, 1):
+            w.take_back.click()
+            followed(n)
+        assert w._picked[0][1] == points
+        drag((12, 21), (15, 22.5), (19, 24.5))
+        followed(2)
         w.alone_btn.click()
         pump(lambda: w.job is w.one and w.job.has("view") and w.job.state == "idle" and w._shown == (w.one, w.one.scene_number))
         assert len(w.job.plan.ways) == 2 and w.view.extent[1] > 14
@@ -985,9 +1004,17 @@ def test_the_window_in_playback(tmp_path):
         w.only.click()
         assert w.job is w.one and w.table.rowCount() == len(w.one.result["spines"])
         w.change.click()
-        pump(lambda: w.view.still and w._shown[0] is w.whole and w.clear_btn.isEnabled())
+        pump(lambda: w.view.still and w._seen.folder == w.whole.folder and w.clear_btn.isEnabled())
+        followed(2)
+        at = w._found[1][len(w._found[1]) // 2 + 6]
+        drag(at[1:], button=QtCore.Qt.MouseButton.RightButton)  # beside its points: the whole line
+        pump(lambda: not w._follows)
+        assert len(w._picked) == 1
         w.clear_btn.click()
-        assert w._clicks == [[]] and not w.view.lines and not len(w.view.dots)
+        assert not w._picked and not w.view.lines and not len(w.view.dots)
+        w.take_back.click()
+        followed(1)
+        w.clear_btn.click()
         w.everything.click()
         pump(lambda: w.find_btn.isEnabled())
         assert w._there is None and w.short_z.isEnabled()

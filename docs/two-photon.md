@@ -265,11 +265,12 @@ The data viewer shows the button **3D (experimental)** above the images when the
    not say the size of a pixel: enter it, and check the frames per depth (`FPGA.framesperlayer`) and the step.
 2. **Movement with z:** *Move the depths into line* takes out what the [check](#check-of-every-z-series) has found, in parts of a pixel. Untick *Also an
    even shift* if most dendrites run obliquely the same way: then only the jumps are taken out. By how much each depth was moved is in `about.json`.
-3. **Everything or chosen dendrites:** choose *Chosen dendrites*, then click on the start of a dendrite and along it in the view from above. A line follows it between the
-   clicks, through all depths, so it does not change over to a dendrite that crosses above or below. A double click or *Next dendrite* ends it, and the next click begins
-   another: as many as you like. *Take back* removes the last click. *Show them* shows only what is around these dendrites: *To each side* in the plane, and 4 µm more above and
-   below, where the focus smears them out. Nothing in front hides them, and only they are sharpened and searched for spines, which is much quicker than everything: choose
-   them as soon as the first picture is there. *Change the choice* goes back to add more, *Everything* brings all back.
+3. **Everything or chosen dendrites:** choose *Chosen dendrites*, then click on a dendrite in the view from above. It is followed from there to both ends, through all depths:
+   straight on where others cross or branch off, until its light is gone. As many as you like. Where the line goes wrong, drag one of its points. A click on the line adds a
+   point there, a right click on a point takes it away, a right click on the line all of it. Or draw over a dendrite with the mouse held down: the line then goes over to the
+   dendrite beside it. The right button moves the picture, the wheel zooms. *Take back* undoes the last change. *Show them* shows only what is around these dendrites: *To
+   each side* in the plane, and 4 µm more above and below, where the focus smears them out. Nothing in front hides them, and only they are sharpened and searched for spines,
+   which is much quicker than everything: choose them as soon as the first picture is there. *Change the choice* goes back to add more, *Everything* brings all back.
 4. **Background removed** takes away the light between the dendrites, which comes from other depths: what lies between the bright structures, blurred over 5 µm, is
    subtracted from each depth. Only the picture changes; the network and the saved images have it still.
 5. **Images or Model:** *Images* shows the images in 3D with what was found over them. *Model* shows only what was found, as solid shapes: green dendrites and pink spines
