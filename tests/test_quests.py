@@ -13,7 +13,7 @@ import pytest
 from pyris.engine.quests import files, look, networks, sources, turns
 from pyris.engine.quests.files import CLICKED, DRAWN, MOVED, NO, NOT_ASKED, RESIZED, UNSURE, YES, Answer, Entry, Question
 from pyris.engine.quests.newest import Newest
-from pyris.engine.quests.play import CLICK, DONE, MARK, MISSING, SHAPE, Play, on_ellipse
+from pyris.engine.quests.play import CLICK, DONE, MARK, MISSING, Play, on_ellipse
 from pyris.engine.quests.shapes import SIZES, SPINE_SHAPES
 from pyris.engine.quests.sources import Source
 
@@ -371,22 +371,16 @@ def test_the_place_of_a_spine_is_put_right():
     assert a.how.tolist() == [CLICKED | MOVED, 0, 0, CLICKED] and np.allclose(a.clicks[3], MISSED)
 
 
-def test_the_shape_of_a_spine_is_asked_for_once_it_is_one(tmp_path):
+def test_the_shape_of_a_spine_is_said_with_the_yes(tmp_path):
     p = Play(q := spines(), ask_shape=True)
-    p.say(YES)
-    assert p.stage == SHAPE and p.on_mark and p.at == 0
-    p.say(NO), p.say(YES), p.say_shape(len(SPINE_SHAPES)), p.click(2, 100, 100)  # say nothing about a shape
-    assert p.stage == SHAPE and p.at == 0 and not p.added
-    p.say_shape(3)
+    p.say(YES, 3)
     assert p.stage == MARK and p.at == 1 and p.progress()[0] == 1
+    assert p.answer("Anna").spine_shapes[0] == 3
     p.back()
-    assert p.stage == SHAPE and p.at == 0
-    p.back()
-    assert p.stage == MARK and p.at == 0 and p.said[0] == NOT_ASKED
-    p.say(YES), p.say_shape(1), p.say(NO), p.say(YES), p.say(UNSURE)
+    assert p.at == 0 and p.said[0] == NOT_ASKED and p.answer("Anna").spine_shapes[0] == NOT_ASKED
+    p.say(YES, 1), p.say(NO, 2), p.say(YES)
     assert p.stage == MISSING
-    p.say_shape(1)  # not asked now
-    p.click(2, *MISSED[1:]), p.say(YES)
+    p.click(2, *MISSED[1:]), p.say(YES, 1)
     a = files.read_answer(files.write_answer(tmp_path, q, p.answer("Anna")))
     assert a.said.tolist() == [YES, NO, YES] and len(a.added) == 1
     assert a.spine_shapes.tolist() == [1, NOT_ASKED, UNSURE, NOT_ASKED]
@@ -394,8 +388,8 @@ def test_the_shape_of_a_spine_is_asked_for_once_it_is_one(tmp_path):
 
 def test_only_spines_are_asked_for_a_shape_and_older_answers_have_none(tmp_path):
     p = Play(cells(), ask_shape=True)
-    p.say(YES)
-    assert p.stage == MARK and p.at == 1
+    p.say(YES, 2)
+    assert p.stage == MARK and p.at == 1 and not len(p.answer("Anna").spine_shapes)
     q = spines()
     file = files.write_answer(tmp_path, q, answered(Play(q), YES, YES, YES, YES))
     with np.load(file) as z:
@@ -407,7 +401,7 @@ def test_only_spines_are_asked_for_a_shape_and_older_answers_have_none(tmp_path)
 def test_each_shape_has_a_drawing_a_key_and_usual_sizes():
     keys = [s.key for s in SPINE_SHAPES]
     assert [s.name for s in SPINE_SHAPES] == ["Stubby", "Thin", "Mushroom", "Filopodium"]  # the numbers in the answers
-    assert len(set(keys)) == 4 and all(s.key in s.name.upper() for s in SPINE_SHAPES)
+    assert "".join(keys) == "QWER"
     for s in SPINE_SHAPES:
         assert len(s.usual) == len(s.more) == len(SIZES)
         assert (Path(files.__file__).parents[2] / "gui" / "icons" / f"spine-{s.name.lower()}.svg").exists()

@@ -60,7 +60,7 @@ def limits(play: Play) -> tuple[np.ndarray, float]:
             white = np.clip(np.percentile(rest, UNBURNT), black, white)
         white = ends[0, 1] = max(white, black + COUNTS)
         return ends, _gamma((np.median(q.image[0]) - black) / (white - black), MIDDLE, q.game)
-    if not play.on_mark:
+    if play.stage != MARK:
         return ends, LOOK_FOR
     black, span = ends[:, 0], ends[:, 1] - ends[:, 0]
     bright, own = np.array([_bright(play, k) for k in range(len(ends))]).T - black

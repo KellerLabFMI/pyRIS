@@ -30,6 +30,7 @@ from ...engine.twophoton.render import Z_DRAWN
 from .. import theme
 from ..behaviour.marks import mark_of, words_of
 from ..image_panel import ImagePanel, _DrawBox
+from .keyboard import KeyboardPicture
 
 WORDS = 22  # pixels: the line below a picture
 LOW = 0.75  # height of what is below the pictures, in heights of a picture
@@ -351,8 +352,9 @@ class Board(QtWidgets.QWidget):
         self._held: int | None = None  # number of the mark that the mouse holds; -1: it began where none is
         self._off = (0, 0)  # lines and pixels by which it was dragged so far
         self.lut, self.ask, self.trace = Contrast(), ask, trace
+        self.keyboard, self.with_keyboard = KeyboardPicture(), True  # above the contrast, if somebody wants it and there is room
         self.left, self.middle, self.right, self.around = self.views = View(), View(self.lut), View(), View()
-        for w in (*self.views, self.lut, ask, trace):
+        for w in (*self.views, self.lut, ask, trace, self.keyboard):
             w.setParent(self)
         for v in self.views:
             v.clicked.connect(lambda x, y, v=v: self._clicked(v, x, y))
@@ -425,10 +427,14 @@ class Board(QtWidgets.QWidget):
         x = 2 * (column + apart) + max(0, more - apart)
         beside = small + apart
         alone = self.ask_width > ASK and (column + apart - more < beside or w - x < self.lut.minimumSizeHint().width())  # a narrow window
-        self.lut.setVisible(not alone)  # the contrast stays as it is, and comes back with the next question
+        self.lut.setVisible(not alone)  # the contrast stays as it is
         self.ask.setGeometry(*(beside, top, w - beside, low) if alone else (column + apart - more, top, column + 2 * more, low))
         self.lut.setGeometry(x, top + low - lut, w - x, lut)
         self.trace.setGeometry(x, top, w - x, min(low - lut - apart, round(TRACE * column)))
+        size = self.keyboard.size_in(w - x, low - lut - apart) if self.with_keyboard and self.lut.isVisibleTo(self) else None
+        self.keyboard.setVisible(size is not None and self.play is not None and self.play.q.game == "spines")  # cells have their trace there
+        if size is not None:
+            self.keyboard.setGeometry(QtCore.QRect(QtCore.QPoint(x + (w - x - size.width()) // 2, top + low - lut - apart - size.height()), size))
         if self.which.isVisible():
             self.middle.words.setText(self.which.words(column))
 
@@ -461,12 +467,12 @@ class Board(QtWidgets.QWidget):
 
     def _put_on_scale(self) -> None:
         play, q = self.play, self.play.q
-        now = None if play.pose else (play.on_mark or play.stage, play.at)
-        views = q.look_from_the_side() if play.on_mark and q.game == "spines" else None
+        now = None if play.pose else (play.stage, play.at)
+        views = q.look_from_the_side() if play.stage == p.MARK and q.game == "spines" else None
         new = self._images is None or now != self._seen
         if new:
             self._depth = len(q.image) // 2  # all depths with marks are seen then
-            if play.on_mark and q.game == "spines":
+            if play.stage == p.MARK and q.game == "spines":
                 self._depth = int(np.clip(round(play.place_of(play.at)[0]), 0, len(q.image) - 1))
             self._seen = now
         if views is not None:
@@ -555,7 +561,7 @@ class Board(QtWidgets.QWidget):
 
     def turn_depth(self, by: int) -> None:
         """spines: another depth, while something is looked for that is missing, or beside the views from the side."""
-        if self.play is not None and self.play.q.game == "spines" and (not self.play.on_mark or self.turn is not None):
+        if self.play is not None and self.play.q.game == "spines" and (self.play.stage != p.MARK or self.turn is not None):
             self._depth = min(max(self._depth + by, 0), len(self._images) - 1)
             self.show_marks()
 
@@ -600,7 +606,7 @@ class Board(QtWidgets.QWidget):
 
     def _lay_pictures(self) -> None:
         play, q, images = self.play, self.play.q, self._images
-        asked = play.on_mark
+        asked = play.stage == p.MARK
         close = self._close() if asked or play.pose else None
         choice = q.game == "cells" and set(self.which.choices) <= set(q.kinds)  # older questions have the maximum only
         self.which.setVisible(choice)
@@ -693,13 +699,13 @@ class Board(QtWidgets.QWidget):
         self._lay_pictures()
         self._show_round()
         for v in self.views:
-            v.glw.setCursor(QtCore.Qt.CursorShape.CrossCursor if play.pose or not play.on_mark or self.tools and play.stage == p.MARK else QtCore.Qt.CursorShape.ArrowCursor)
+            v.glw.setCursor(QtCore.Qt.CursorShape.CrossCursor if play.pose or play.stage != p.MARK or self.tools else QtCore.Qt.CursorShape.ArrowCursor)
         self._mark()
 
     def _mark(self) -> None:
         self._clear()
         play = self.play
-        if play.on_mark and not play.pose and self.turn is None:
+        if play.stage == p.MARK and not play.pose and self.turn is None:
             self._frame(self.around, self.middle.rect)
         if self.turn is not None:
             self._z_bar()
@@ -755,7 +761,7 @@ class Board(QtWidgets.QWidget):
 
     def _mark_spines(self) -> None:
         play = self.play
-        if play.on_mark:
+        if play.stage == p.MARK:
             d, y, x = self._place_now(play.at)
             wide = self.right.rect.width()
             if self.turn is not None:
@@ -864,7 +870,7 @@ class Board(QtWidgets.QWidget):
     def _drag(self, view: View, start, now, ended: bool) -> None:
         """The mark that is asked about goes with the mouse; while one looks for missing ones, the mark at which the drag began."""
         play = self.play
-        if play is None or play.pose or play.stage in (p.SHAPE, p.DONE) or view.picture < 0:
+        if play is None or play.pose or play.stage == p.DONE or view.picture < 0:
             return
         if self._held is None:
             self._held = play.at if play.stage == p.MARK else play.near(*self._at(view, start.x(), start.y()))

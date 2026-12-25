@@ -1,11 +1,14 @@
-"""The four usual shapes of dendritic spines, and how large they usually are.
+"""The four usual shapes of dendritic spines, and how large they are in the cortex.
 
-The sizes are those of Harris, Jensen and Tsao 1992 (doi.org/10.1523/JNEUROSCI.12-07-02685.1992) and others, as put together in table 1 of Alimohamadi et al.
-2021 (doi.org/10.3389/fphys.2021.657074): mostly electron microscopy of the hippocampus (CA1) of rats, mean and spread. A head there has a volume but no width;
-its diameter is that of a ball with this volume. Pyramidal cells in layer 2/3 of the visual cortex of mice: neck 0.66 ± 0.37 µm long and 0.20 ± 0.06 µm wide, volume
-0.09 ± 0.07 µm³, all spines together (Arellano et al. 2007, doi.org/10.3389/neuro.01.1.1.010.2007). There, and in other large samples, the shapes run into each other.
+The sizes are medians of 3,738 spines of mouse somatosensory cortex, measured for pyRIS in the open electron microscopy of Kasthuri et al. 2015
+(doi.org/10.1016/j.cell.2015.06.054): one volume of tissue of one young adult mouse. Nobody has said there which shape a spine has, and no paper that could be read
+gives sizes per shape for the cortex, so usual rules decide: a neck shorter than 0.25 µm is stubby; a head of 0.6 µm or more is a mushroom (Harris et al. 1992,
+doi.org/10.1523/JNEUROSCI.12-07-02685.1992), a smaller one thin; more than 3 times as long as wide, and nowhere 1.5 times as wide as its neck, is a filopodium (close to Vardalaki et al. 2022,
+doi.org/10.1038/s41586-022-05483-6). Length and neck: along the middle. Head diameter: that of a ball with the volume of the head. How it was measured, and compared
+with sizes that were published for spines of the same data (Ofer et al. 2021, doi.org/10.1002/dneu.22829): tools/quests/cortex_spines.py.
 
-They are to compare with, and no rule: nothing is measured here. Under a two-photon microscope a neck is thinner than the focus, and everything looks larger.
+They are to compare with, and no rule: nothing is measured here, and in the cortex the shapes run into each other. Under a two-photon microscope a neck is
+thinner than the focus, and everything looks larger.
 """
 
 from __future__ import annotations
@@ -17,20 +20,20 @@ SIZES = ("Length (µm)", "Neck length (µm)", "Head diameter (µm)", "Volume (µ
 
 class SpineShape(NamedTuple):
     name: str
-    key: str  # on the keyboard, a letter of its name
+    key: str  # on the keyboard: side by side, above F (none) and D (cannot tell)
     looks: str
     usual: tuple[str, ...]  # as SIZES; "–": not known, or it has none
-    more: tuple[str, ...]  # about each size: its spread, and what else there is to know
+    more: tuple[str, ...]  # half of them are in this range
 
 
 # Their places in this list are what the answers say (files.Answer.spine_shapes): add new ones at the end
 SPINE_SHAPES = (
-    SpineShape("Stubby", "B", "Short and thick, without a neck", ("0.44", "–", "0.32", "0.03", "0.45"),
-               ("± 0.15", "", "± 0.13, of the whole spine: it has no head of its own", "± 0.01", "± 0.14")),
-    SpineShape("Thin", "T", "A long thin neck with a small head", ("0.98", "0.51", "0.4", "0.04", "0.59"),
-               ("± 0.42", "± 0.34. It is 0.10 ± 0.03 µm wide", "Calculated from its volume, as for a ball", "± 0.02", "± 0.29")),
-    SpineShape("Mushroom", "M", "A large head on a neck", ("1.5", "0.43", "0.8", "0.29", "2.7"),
-               ("± 0.25", "± 0.21. It is 0.20 ± 0.07 µm wide", "Calculated from its volume, as for a ball", "± 0.13", "± 0.93")),
-    SpineShape("Filopodium", "F", "Long and thin, without a head", ("> 2", "–", "< 0.3", "–", "–"),
-               ("Up to 20", "", "Of the whole: it has no head", "", "")),
+    SpineShape("Stubby", "Q", "Short and thick, almost without a neck", ("0.85", "0.15", "0.44", "0.05", "0.77"),
+               ("0.61 to 1.32", "0.10 to 0.20", "0.35 to 0.56", "0.02 to 0.10", "0.46 to 1.44")),
+    SpineShape("Thin", "W", "A long thin neck with a small head", ("2.0", "1.3", "0.44", "0.06", "1.1"),
+               ("1.5 to 2.5", "0.9 to 1.8", "0.39 to 0.49", "0.04 to 0.08", "0.9 to 1.4")),
+    SpineShape("Mushroom", "E", "A large head on a neck", ("2.3", "1.2", "0.70", "0.21", "2.5"),
+               ("2.0 to 2.7", "0.8 to 1.6", "0.64 to 0.78", "0.17 to 0.29", "2.1 to 3.0")),
+    SpineShape("Filopodium", "R", "Long and thin, without a head", ("1.7", "–", "–", "0.04", "0.84"),
+               ("1.1 to 2.1. Only 44 were found", "", "", "0.02 to 0.05", "0.54 to 1.0")),
 )

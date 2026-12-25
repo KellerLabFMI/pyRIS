@@ -1652,13 +1652,8 @@ def quests(shots: Path) -> None:
                 page.tools.open_btn.click()
                 shot(f"{name}_tools")
                 page.tools.close_btn.click()
-                while page.play.on_mark:
-                    if page.play.stage == "shape":
-                        if not page.play.at:
-                            shot(f"{name}_shape")
-                        page.say_shape(1)
-                    else:
-                        page.say(1)
+                while page.play.stage == "mark":
+                    page.say(1)
                 shot(f"{name}_end")
         page.options_btn.click()
         pump(0.5)
