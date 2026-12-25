@@ -28,6 +28,7 @@ import numpy as np
 from . import psf_guess, render, sharpen, spines, stackcheck, stacklook, zstack
 
 STEPS = ("read", "view", "network", "find")
+SCENES = {"scene": 1.0, "scene_short": render.Z_DRAWN}  # files: how z is drawn
 WORDS = {"check": "Checking the z series", "read": "Reading the images", "view": "Preparing the view", "network": "Looking for dendrites and spines", "find": "Putting them together in 3D"}
 
 
@@ -129,8 +130,9 @@ def _view(plan: Plan, folder: Path, step) -> None:
         np.savez(folder / "sharp.npz", images=images, rounds=rounds, psf_um=psf_um, why=why)  # why: not with a guessed PSF
     if not plan.scene:
         return
-    scene = render.make_scene(images, size)
-    np.savez(folder / "scene.npz", cube_um=scene.cube_um, extent_um=scene.extent_um, points=scene.points, values=scene.values)
+    for name, z_drawn in SCENES.items():
+        scene = render.make_scene(images, size, z_drawn)
+        np.savez(folder / f"{name}.npz", cube_um=scene.cube_um, extent_um=scene.extent_um, points=scene.points, values=scene.values, z_drawn=z_drawn)
 
 
 def _ask_network(plan: Plan, folder: Path, step) -> None:
@@ -157,13 +159,14 @@ def _find(plan: Plan, folder: Path, step) -> dict:
     with np.load(folder / "images.npz") as f:
         z_um = f["z_um"]
     found = spines.find(dendrite, spine, images, size, z_um, plan.settings, step)
-    with np.load(folder / "scene.npz") as f:
-        cube = float(f["cube_um"])
-    parts = {}
-    for name, labels in (("dendrites", found.dendrite_labels), ("spines", found.spine_labels)):
-        for what, a in zip(("points", "directions", "numbers"), render.surface(labels, size, cube)):
-            parts[f"{name}_{what}"] = a
-    np.savez(folder / "surfaces.npz", **parts)
+    for scene, z_drawn in SCENES.items():
+        with np.load(folder / f"{scene}.npz") as f:
+            cube = float(f["cube_um"])
+        parts = {}
+        for name, labels in (("dendrites", found.dendrite_labels), ("spines", found.spine_labels)):
+            for what, a in zip(("points", "directions", "numbers"), render.surface(labels, render.drawn(size, z_drawn), cube)):
+                parts[f"{name}_{what}"] = a
+        np.savez(folder / f"{scene}_surfaces.npz", **parts)
     np.savez(folder / "labels.npz", dendrites=found.dendrite_labels.astype(np.uint16), spines=found.spine_labels.astype(np.uint16))
     return {"dendrites": found.dendrites, "spines": found.spines, "left_out": found.left_out}
 
@@ -277,11 +280,15 @@ class Reconstruction:
 
 
 def load_scene(folder: Path, surfaces: bool) -> render.Scene:
-    with np.load(folder / "scene.npz") as f:
-        scene = render.Scene(float(f["cube_um"]), f["extent_um"], f["points"], f["values"])
-    if surfaces:
-        with np.load(folder / "surfaces.npz") as f:
-            scene.surfaces = {k: tuple(f[f"{k}_{what}"] for what in ("points", "directions", "numbers")) for k in render.SURFACES}
+    """With the one without the spread in z beside it."""
+    def one(name):
+        with np.load(folder / f"{name}.npz") as f:
+            scene = render.Scene(float(f["cube_um"]), f["extent_um"], f["points"], f["values"], z_drawn=float(f["z_drawn"]))
+        if surfaces:
+            with np.load(folder / f"{name}_surfaces.npz") as f:
+                scene.surfaces = {k: tuple(f[f"{k}_{what}"] for what in ("points", "directions", "numbers")) for k in render.SURFACES}
+        return scene
+    scene, scene.short = (one(name) for name in SCENES)
     return scene
 
 
