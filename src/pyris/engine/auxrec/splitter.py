@@ -18,7 +18,7 @@ import numpy as np
 class Part:
     rise: int  # sample number since the start of listening
     first: int  # first sample that belongs to it
-    follows: bool  # the signal was low only for a moment: next file of the same recording of the leader
+    follows: bool  # the signal was low only for a moment: next file of the same recording of the main program
     whole: bool  # False: the signal was high already when listening started
     fall: int | None = None
     end: int | None = None  # first sample that does not belong to it any more

@@ -91,7 +91,7 @@ def test_page_list_shows_icons_and_can_show_names(window):
     from pyris.gui.main_window import PAGES
     from pyris.gui.page_list import page_title
     titles = [page_title(p) for p in PAGES]
-    assert titles[:7] == ["Imaging", "Electrophysiology", "Auxiliary recorder", "Behaviour camera", "Stimulation", "VR controller", "Playback"]
+    assert titles[:7] == ["Imaging", "Electrophysiology", "Auxiliary recorder", "Behaviour camera", "Stimulation", "VR controller", "Data viewer"]
     w = window
     w.elsewhere.clear()  # as if the devices of all pages were on this computer
     for page in w.PAGES:
@@ -145,7 +145,7 @@ def test_pages_can_be_dragged_into_another_order_which_the_profile_keeps(window)
     w.show_page("Stim")
     assert w.pages.currentWidget() is w.stim and w.nav.currentRow() == 5
     again = PageList(w.PAGES, w.PAGE_ICONS, True, w.cfg["display"]["page_order"])  # at the next start
-    assert [again.list.item(k).text() for k in range(3)] == ["Imaging", "Playback", "Electrophysiology"]
+    assert [again.list.item(k).text() for k in range(3)] == ["Imaging", "Data viewer", "Electrophysiology"]
     w.page_list.item("Calibration").setHidden(True)
     w.page_list.move("Optics", -1)  # over the hidden one as well
     assert w.page_list.order()[6:9] == ["Optics", "VR", "Calibration"] and w.page_list.item("Calibration").isHidden()

@@ -7,7 +7,7 @@ belongs to another command, or it changes only what is on the screen. {0}, {1}: 
 from __future__ import annotations
 
 OWNERS = {"finder": "Reference", "psf": "PSF", "psf.log": "PSF", "tour": "Several locations", "sample_power": "Laser power",
-          "power.log": "Laser power", "head": "Opto scan head", "map": "Stage", "mouse": "Mouse", "job": "Stage", "playback": "Playback",
+          "power.log": "Laser power", "head": "Opto scan head", "map": "Stage", "mouse": "Mouse", "job": "Stage", "playback": "Data viewer",
           "stim": "Stimulation", "manipulator": "Micromanipulator"}
 
 WORDS = {
@@ -36,6 +36,7 @@ WORDS = {
     "startup": None,
     "shutdown": "Program: closing is finished",
     "set_live_during_recording": "Display: live view during recordings {0:on|off}",
+    "limit_live": None,  # the closed loop says itself what is drawn less
     "set_output": "Board: output {key} {on:on|off}",
     "set_static": None,
     "set_shutter": "Shutter {name}: {is_open:open|closed}",
@@ -153,9 +154,9 @@ WORDS = {
     "manipulator.stop": None,
     "manipulator.halt": None,
     "manipulator.close": None,
-    "playback.open": "Playback: opening a recording",
+    "playback.open": "Data viewer: opening a recording",
     "playback.close_recording": None,
-    "playback.show_dff": "Playback: ΔF/F {on:on|off}",
+    "playback.show_dff": "Data viewer: ΔF/F {on:on|off}",
     "playback.set_regions": None,
     "playback.set_step": None,
     "playback.shutdown": None,

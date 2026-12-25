@@ -8,9 +8,9 @@ must not wait is in a process of its own, core.py. This object gives the command
                      |-> raw data and events on the disk, under a temporary name
                      |-> shared memory: the last samples, for the window
 
-Recordings are started by another program (started_by: trigger) or here. With the trigger it is a follower like the auxiliary recorder: it gets
-"pyRIS start trigger in" and reads the stack ID that the leader has written. Started here it is the leader: it takes the stack ID, writes it
-for the auxiliary recorder, and gives "pyRIS start trigger out".
+Recordings are started by another program (started_by: trigger) or here. With the trigger it is a listener like the auxiliary recorder: it gets
+"pyRIS start trigger in" and reads the stack ID that the main program has written. Started here it is the main program: it takes the stack ID,
+writes it for the listeners, and gives "pyRIS start trigger out".
 
 Files of a recording S1-T350012: S1-T350012_patch.dat, .npy and .oebin in the save folder (oefile.py; for electrodes _EEG or _LFP, as file_ending
 says, and the digital inputs), and in the records folder S1-T350012_patch_events.csv with everything that was found and done,
@@ -46,7 +46,7 @@ import numpy as np
 from ... import drivers
 from .. import journal, savefile, stackid
 from ..auxrec.follower import Follower
-from ..config import resolve_path, rig_name, save_session
+from ..config import START_OUT, resolve_path, rig_name, save_session
 from ..files import SPACE, check_folders, file_minutes, record_folder, records_folder
 from ..journal import commands
 from ..manipulator import Manipulator, has_one
@@ -55,13 +55,13 @@ from ..startup import StartsUp
 from ..stim.rows import Row, forms_of, name_of
 from . import amplifier
 from .around import KEPT, PULSES, Around, Came
-from .core import DISK, MAY_GO_ON, Given, run
+from .core import DISK, MAY_GO_ON, START_LINE, SYNC_LINE, TEST_S, Given, run
 from .drawing import Drawing
 from .oefile import endings, repair
 from .protocol import command_hz, holding_volts, locate, protocol_volts, pulses, seal_volts, seen
 from .series import Series
 from .settings import COMMAND, board, check, electrodes, kind, uses_lines
-from .host import needs, source_of
+from .host import called, needs, source_of
 from .stim import EphysStim
 from .view import Held, Samples
 
@@ -71,8 +71,8 @@ AROUND_S = 0.02  # at most so long at once for the means around an event, which 
 SHOWN_PULSES = 100_000
 SHOWN_BYTES = 200e6
 REACH_S = 0.25  # the true start of a waveform is looked for so far around the one that the program knows
-LIVE = ("event_detectors", "closed_loop", "command", "recorder", "storage", "trigger", "seal", "protocol", "reference", "stimulator")  # may be changed
-# while listening
+LIVE = ("event_detectors", "closed_loop", "command", "recorder", "storage", "trigger", "seal", "protocol", "reference", "stimulator",
+        "file_ending")  # may be changed while listening
 ARMED = "Stimulation is armed. Disarm it first."
 
 
@@ -107,7 +107,8 @@ def _views(memory, shape) -> tuple[np.ndarray, np.ndarray]:
     return np.ndarray(shape, np.int16, memory.buf, 8), np.ndarray(1, np.int64, memory.buf)
 
 
-@commands(but=("wait_ready", "leader_state", "folder", "folder_text", "use_folder", "needs", "latest", "stim_rows", "last_protocol", "settle", "signal", "events_to_look_at", "look_around"))
+@commands(but=("wait_ready", "leader_state", "folder", "folder_text", "use_folder", "needs", "latest", "stim_rows", "last_protocol", "settle", "signal", "events_to_look_at", "look_around",
+               "outputs"))
 class EphysEngine(StartsUp):
     PROCESS = True  # False (tests): the core runs in a thread of this process
     # what ending in the middle of a recording, or a start shortly before, does to a file
@@ -160,6 +161,7 @@ class EphysEngine(StartsUp):
         self.impedances: dict = {}  # name of the channel: (ohm, degrees), as measured last
         self.measuring = False  # impedances
         self._loading = False  # listening stops for a moment, to get the stimulator ready
+        self._tests: dict = {}  # outputs that were switched on by hand: until when (time.monotonic())
         self._leader = None  # of the simulated leader
         self._files: dict = {}  # number: what is known about a recording
         self._protocols: list[dict] = []  # since the start of listening
@@ -218,6 +220,7 @@ class EphysEngine(StartsUp):
         """again: listening begins again after the board has stopped by itself, so the command to a cell goes to its holding value, not to 0."""
         self.starting, self.device_error, self.label = True, "", ""
         self.stim.armed.clear()  # the board forgets what it was ready for
+        self._tests.clear()
         self._ready = threading.Event()
         try:
             check(self.cfg)
@@ -620,17 +623,18 @@ class EphysEngine(StartsUp):
         """(status kind, words) for the window."""
         if self.cfg["started_by"] == "here":
             cfg, test = self._numbers()
-            return ("ok", "Test stack IDs") if test else ("ok", "Takes the stack IDs") if cfg["stack_id_folder"] \
+            return ("ok", "Main: test stack IDs") if test else ("ok", "Main: takes the stack IDs") if cfg["stack_id_folder"] \
                 else ("warning", "No folder with the stack IDs is set")
         if self.host:
-            return ("error", f"Its stack ID cannot be read: {self.follower.error}") if self.follower.error else ("ok", "Has the stack ID of this program's recordings")
+            return ("error", f"Its stack ID cannot be read: {self.follower.error}") if self.follower.error \
+                else ("ok", "Listener: has the stack ID of this program's recordings")
         if self.simulated:
-            return "ok", "Simulated leader, test stack IDs"
+            return "ok", "Listener: simulated main program, test stack IDs"
         if self.leader_file is None:
             return "warning", "No file with the stack ID is set"
         if self.follower.error:
-            return "error", f"Stack ID of the leader cannot be read: {self.follower.error}"
-        return ("ok", "Follows the leader's stack ID") if self.follower.known else ("idle", "Not read yet")
+            return "error", f"Stack ID of the main program cannot be read: {self.follower.error}"
+        return ("ok", "Listener: has the stack ID of the main program") if self.follower.known else ("idle", "Not read yet")
 
     def current_stack_id(self) -> int | None:
         """Of the running recording, as soon as it is known."""
@@ -867,6 +871,7 @@ class EphysEngine(StartsUp):
         self.forget_around()
         stops = self._stops
         about = self._ask("listen", self._loading or bool(self.stim.armed), within=self.LISTEN_S)
+        self._tests.clear()  # it has switched them off first
         self.rate, self.digital = about["rate"], about["digital"]
         self._use_scale(about["per_bit"])
         self._amplified = [(0, self._amplifier_about(self.amplifier.told))] if self.amplifier else []
@@ -883,7 +888,7 @@ class EphysEngine(StartsUp):
         while not self.follower.look_before():
             if not told and self.leader_file is not None:
                 told = True
-                self._msg(f"The stack ID of the leader cannot be read: {self.follower.error}", "ERROR")
+                self._msg(f"The stack ID of the main program cannot be read: {self.follower.error}", "ERROR")
             if self.leader_file is None and not self.simulated and not self.host or halt.wait(self.LOOK_S):
                 return
 
@@ -943,7 +948,7 @@ class EphysEngine(StartsUp):
         while not self._files:
             if time.monotonic() > end or not self.listening:
                 self._ask("record", False, wait=False)
-                raise RuntimeError(f"{self.cfg['file_ending']} was to start this recording, but did not begin.")
+                raise RuntimeError(f"{called(self.cfg)} was to start this recording, but did not begin.")
             time.sleep(0.002)
         threading.Thread(target=self._until_the_trigger, name="start trigger", daemon=True).start()
 
@@ -1079,6 +1084,44 @@ class EphysEngine(StartsUp):
     def set_loop(self, on: bool) -> None:
         self.apply({"closed_loop": {**self.cfg["closed_loop"], "on": bool(on)}})
 
+    # ------------------------------------------------------------------ outputs by hand, to check the wires
+    @property
+    def board_ok(self) -> bool:
+        return not self.starting and not self.device_error
+
+    @property
+    def testing(self) -> bool:
+        """Something was switched on by hand, and nothing has switched it off yet."""
+        return bool(self._tests)
+
+    def outputs(self) -> list[dict]:
+        """What can be switched by hand while the board is not read: key, name, line, kind (trigger: it stays on | pulse: one pulse), and whether it is on.
+        The command to a cell and the current of electrodes are not among them, they have tests of their own."""
+        cfg, now = self.cfg, time.monotonic()
+        lines = [(START_LINE, START_OUT, cfg["patch" if self.cell else "lines"]["start_line"], "trigger")]
+        if not self.cell:
+            lines.append((SYNC_LINE, "Sync pulse", cfg["lines"]["sync"], "trigger"))
+        rows = [r for r in lines if str(r[2]).strip() or r[0] == START_LINE and cfg["started_by"] == "here"]
+        rows += [(o["name"], o["name"], f"{o['counter']}, {o['terminal']}", "pulse") for o in cfg["pulse_outputs"]]
+        return [{"key": key, "name": name, "line": str(line).strip(), "kind": kind, "on": now < self._tests.get(key, 0.0)} for key, name, line, kind in rows]
+
+    def set_output(self, key: str, on: bool, power_mw: float | None = None) -> None:
+        """power_mw: as other engines have it, here it means nothing."""
+        o = next((o for o in self.outputs() if o["key"] == key), None)
+        if o is None or not o["line"]:
+            raise ValueError(f"{o['name']} has no line." if o else f"No output called {key}.")
+        if self.state != "idle":
+            raise RuntimeError("Not while the board is read. Press Stop first.")
+        self._ask("test", key, bool(on))
+        pulse = o["kind"] == "pulse"
+        self._tests[key] = (time.monotonic() + TEST_S if pulse else math.inf) if on else 0.0
+        self._msg(f"Test: {o['name']} ({o['line']}) {'one pulse' if pulse else 'on' if on else 'off'}")
+
+    def tests_off(self) -> None:
+        if self._tests and self.state == "idle" and self.board_ok:
+            self._ask("tests_off")
+        self._tests.clear()
+
     def set_gain(self, channel: str, gain: float) -> None:
         """As it is set at the amplifier, if that cannot tell it itself."""
         if self.amplifier and channel in (self.cfg["patch"]["vm"], self.cfg["patch"]["im"]):
@@ -1118,6 +1161,9 @@ class EphysEngine(StartsUp):
         new = {**self.cfg, **copy.deepcopy(sections)}
         check(new)
         rest = [k for k in sections if k not in LIVE and sections[k] != self.cfg[k]]
+        renamed = new["file_ending"] != self.cfg["file_ending"]
+        if renamed and (self._files or self._series):
+            raise ValueError("A recording is running. What is recorded can be changed after it.")
         if rest and self.listening:
             raise ValueError("Stop listening first: the channels and the board cannot be changed meanwhile.")
         if self.stim.armed and (rest or "stimulator" in sections and sections["stimulator"] != self.cfg["stimulator"]):
@@ -1133,6 +1179,10 @@ class EphysEngine(StartsUp):
             for give in given:
                 give()
         self.cfg.update(copy.deepcopy(sections))
+        if renamed:
+            self.source = source_of(self.cfg)
+            self._msg(f"{called(self.cfg)} from now on: the raw data are called {self.cfg['file_prefix']}…_{self.cfg['file_ending']}.dat and go to "
+                      f"{self.folder()}.")
         if {"event_detectors", "reference"} & set(sections):
             self._came.clear()  # what the old ones found
         if rest:
@@ -1328,10 +1378,10 @@ class EphysEngine(StartsUp):
             number, f["why"] = look.number, look.why
             f["file"], f["first_number"] = (look.index + 1, look.first) if number is not None else (None, None)
         if number is None:
-            problems.append(f"no stack ID: {f['why'] or 'the leader did not answer in time'}")
+            problems.append(f"no stack ID: {f['why'] or 'the main program did not answer in time'}")
         s = f["settings"]
         images = {k: None if at is None else at - f["first"] for k, at in zip(("high_at_sample", "low_at_sample"), f.get("images") or ())} or None
-        ending, digital = s["file_ending"], bool(self.digital)
+        ending, digital = f["ending"], bool(self.digital)
         files = endings(ending, digital)
         if f["samples"] is None:  # the process has died
             f["samples"] = repair(raw / f"{temporary}{files[0]}") if (raw / f"{temporary}{files[0]}").exists() else 0

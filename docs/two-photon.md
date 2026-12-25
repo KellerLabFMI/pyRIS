@@ -9,7 +9,7 @@ a 637 nm opto laser. It records 750 x 400 pixels in 2 channels at 60 Hz (this ne
 > tested against stand-ins. Both setups have `ready: false`, so they run simulated until the points in the to-do lists of
 > [rig2-2p](../rigs/rig2-2p/TODO.md) and [rig4-2p](../rigs/rig4-2p/TODO.md) are checked.
 
-What all windows share (top bar, contrast, profiles, playback, settings) is described in [The window](window.md). The files are
+What all windows share (top bar, contrast, profiles, data viewer, settings) is described in [The window](window.md). The files are
 described in [Files](files.md#two-photon).
 
 ![Recording a time series](screenshots/twophoton_acquire.png)
@@ -86,16 +86,16 @@ for each PMT. The FPGA card of the present setups cannot read such a scan, and p
 - **Overlay** (above the images) lays both channels on top of each other in one image, each with its own colour and contrast, in live
   view and while recording. Press it again for side by side. It is off while fewer than two channels are ticked.
 - **Flip** (Settings, *Image view*) mirrors the images of both PMTs, left to right or top to bottom. **Only the view changes, never the
-  saved files.** ROIs, thumbnail, playback, the map of the locations and the arrows of the stage follow the view, and "View flipped"
+  saved files.** ROIs, thumbnail, data viewer, the map of the locations and the arrows of the stage follow the view, and "View flipped"
   stands above each image.
 - **Proportions:** the scanned field is shown as a square, less the lines of the flyback, so the image is 3.5 % lower than wide.
   The files keep their pixels.
 - **Flyback:** the lines in which the galvo flies back to the top (now 14 of 400) are in the `.bin` files, not in the reference images. The
-  small button at the upper right of an image (Imaging and Playback) shows them above the image; it is off at every start. Display only.
+  small button at the upper right of an image (Imaging and Data viewer) shows them above the image; it is off at every start. Display only.
   `pyris.flyback_lines` in the `.ini` says how many to leave out in an analysis.
-- **Size:** the size above the images and in Playback is that of the raw frames as acquired, with the lines of the flyback, for example
+- **Size:** the size above the images and in the data viewer is that of the raw frames as acquired, with the lines of the flyback, for example
   750 x 400 px.
-- **ROIs** drawn on the images (Imaging and Playback) show the activity of cells. They are not saved. Click one to select it, move it
+- **ROIs** drawn on the images (Imaging and Data viewer) show the activity of cells. They are not saved. Click one to select it, move it
   with the mouse or the arrow keys (Shift: by 10 pixels), and delete it with the button or the Delete key.
 
 ## Stage and saved locations

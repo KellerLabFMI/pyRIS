@@ -1,4 +1,4 @@
-"""Playback of finished recordings and mean activity traces of drawn regions.
+"""Playback of finished recordings (the page Data viewer) and mean activity traces of drawn regions.
 
 Files are opened read-only and never changed. A Player reads in two background threads, so nothing
 slow runs in the GUI thread:
@@ -621,7 +621,7 @@ class Player:
         """source: an entry of find_recordings(), or the path of a .wid or .h5 file. The result
         arrives in .recording (or in take_errors())."""
         if self.busy():
-            raise RuntimeError("Playback waits until the recording has finished.")
+            raise RuntimeError("The data viewer waits until the recording has finished.")
         self.close_recording()
         with self._lock:
             self._opening = source
@@ -661,7 +661,7 @@ class Player:
                     take(waiting.pop(future), future.result())
         except BrokenExecutor as error:
             self._alone = True
-            self._error(f"Playback computes slowly now, without its helper processes: {error}")
+            self._error(f"The data viewer computes slowly now, without its helper processes: {error}")
             return False
         except (CancelledError, RuntimeError):
             if self._pool is pool:

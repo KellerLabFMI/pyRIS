@@ -11,7 +11,8 @@ settings, recordings and stack IDs.
 The computer beside an imaging setup is one setup too, <setup>-aux. What its rig.yaml says is the auxiliary recorder; the VR controller and the virtual
 reality, which run on the same computer, are its parts: folders vrcontrol and vr in its folder, each with settings of its own. They open as a page of
 the recorder, or alone (--rig "rig4-2p-aux vrcontrol"), and the start window does not list them. Where the inputs of the recorder are not known yet,
-the rig.yaml of the setup is that of the VR controller."""
+the rig.yaml of the setup is that of the VR controller. The EEG on the computer of an imaging setup is a part of that one: folder eeg, its page
+Electrophysiology."""
 
 from __future__ import annotations
 

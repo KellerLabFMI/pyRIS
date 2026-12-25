@@ -54,7 +54,7 @@ class EphysBoard(Driver):
         raise NotImplementedError
 
     def leader(self) -> dict | None:
-        """Simulated only: in place of the leader's file on the NAS."""
+        """Simulated only: in place of the main program's file on the NAS."""
         return None
 
     def stop(self) -> None:

@@ -9,27 +9,28 @@
 | Setup | What | Engine | State | To do |
 |---|---|---|---|---|
 | rig1-wf-2c | widefield, two pco.edge 4.2, two LEDs (opto laser and galvos taken out for now) | widefield | simulated only until it is rewired: still wired for LabVIEW | [list](../rigs/rig1-wf-2c/TODO.md) |
-| rig1-wf-optostim | widefield, one pco.edge 4.2 CLHS, 470 and 530 nm, Coherent OBIS with Thorlabs galvos | widefield | simulated only, wiring entered in part | [list](../rigs/rig1-wf-optostim/TODO.md) |
-| rig1-wf-1c-4x | four widefield setups A to D on one computer, each with a pco.panda, its own USB NI board and a 470 nm LED | widefield, four times | simulated only, wiring entered in part | [list](../rigs/rig1-wf-1c-4x/TODO.md) |
-| rig2-wf-1c | widefield, one pco.edge 4.2 CL, 470 and 405 nm | widefield | simulated only, planned wiring entered | [list](../rigs/rig2-wf-1c/TODO.md) |
-| rig2-2p | two-photon, resonant scanner, two PMTs, PXIe-7965R, MCM5000 stage | two-photon | simulated only, hardware to be checked | [list](../rigs/rig2-2p/TODO.md) |
-| rig4-2p | two-photon, resonant scanner, two PMTs, PXIe-7975R, MCM5000 stage | two-photon | simulated only, hardware to be checked | [list](../rigs/rig4-2p/TODO.md) |
-| rig8-wf-2c | widefield, two channels on one Photometrics Prime 95B | widefield | planned; simulated only | [list](../rigs/rig8-wf-2c/TODO.md) |
-| rig4-2p-aux | auxiliary inputs beside rig4-2p, NI board | auxiliary recorder | simulated only, inputs known | [list](../rigs/rig4-2p-aux/TODO.md) |
 | rig1-wf-2c-aux | auxiliary inputs beside rig1-wf-2c, NI board, on a computer of its own | auxiliary recorder | simulated only | [list](../rigs/rig1-wf-2c-aux/TODO.md) |
+| rig1-wf-2c-aux, part vrcontrol | optical mouse at the ball and analog outputs beside rig1-wf-2c, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig1-wf-2c-aux/vrcontrol/TODO.md) |
+| rig1-wf-optostim | widefield, one pco.edge 4.2 CLHS, 470 and 530 nm, Coherent OBIS with Thorlabs galvos | widefield | simulated only, wiring entered in part | [list](../rigs/rig1-wf-optostim/TODO.md) |
+| rig1-wf-optostim-aux | rotary encoder at the ball and analog outputs beside rig1-wf-optostim, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig1-wf-optostim-aux/TODO.md) |
+| rig1-wf-optostim-photometry | fibre photometry beside rig1-wf-optostim: OBIS 405 and 561 nm in turn, one detector (Newport 2151) | fibre photometry with a detector | simulated only, inputs and timing not known | [list](../rigs/rig1-wf-optostim-photometry/TODO.md) |
+| rig1-wf-1c-4x | four widefield setups A to D on one computer, each with a pco.panda, its own USB NI board and a 470 nm LED | widefield, four times | simulated only, wiring entered in part | [list](../rigs/rig1-wf-1c-4x/TODO.md) |
+| rig1-wf-1c-4x-aux | for each of the setups A to D a rotary encoder at the ball and analog outputs of its own two boards | VR controller, four times | simulated only, sensors and lines to be checked | [list](../rigs/rig1-wf-1c-4x-aux/TODO.md) |
+| rig1-wf-1c-4x-aux, part vr | for each of the setups A to D two flat LCD displays that meet in a V in front of the mouse | virtual reality, four times | simulated only, displays to be measured | [list](../rigs/rig1-wf-1c-4x-aux/vr/TODO.md) |
+| rig2-wf-1c | widefield, one pco.edge 4.2 CL, 470 and 405 nm | widefield | simulated only, planned wiring entered | [list](../rigs/rig2-wf-1c/TODO.md) |
+| rig2-wf-1c, part eeg | EEG on the computer of rig2-wf-1c, Open Ephys acquisition board, sync pulse from an NI board | ePhys | simulated only, start trigger to be checked | [list](../rigs/rig2-wf-1c/eeg/TODO.md) |
+| rig2-wf-1c-aux | rotary encoder at the ball and analog outputs beside rig2-wf-1c, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig2-wf-1c-aux/TODO.md) |
+| rig2-2p | two-photon, resonant scanner, two PMTs, PXIe-7965R, MCM5000 stage | two-photon | simulated only, hardware to be checked | [list](../rigs/rig2-2p/TODO.md) |
+| rig2-2p-aux | optical mouse at the ball and analog outputs beside rig2-2p, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig2-2p-aux/TODO.md) |
+| rig4-2p | two-photon, resonant scanner, two PMTs, PXIe-7975R, MCM5000 stage | two-photon | simulated only, hardware to be checked | [list](../rigs/rig4-2p/TODO.md) |
+| rig4-2p-aux | auxiliary inputs beside rig4-2p, NI board | auxiliary recorder | simulated only, inputs known | [list](../rigs/rig4-2p-aux/TODO.md) |
 | rig4-2p-aux, part vrcontrol | sensor at the ball and analog outputs beside rig4-2p | VR controller | simulated only, sensor and outputs to be checked | [list](../rigs/rig4-2p-aux/vrcontrol/TODO.md) |
 | rig4-2p-aux, part vr | projector for the toroidal screen of rig4-2p | virtual reality | simulated only, projector and board to be checked | [list](../rigs/rig4-2p-aux/vr/TODO.md) |
-| rig2-2p-aux | optical mouse at the ball and analog outputs beside rig2-2p, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig2-2p-aux/TODO.md) |
-| rig2-wf-1c-aux | rotary encoder at the ball and analog outputs beside rig2-wf-1c, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig2-wf-1c-aux/TODO.md) |
-| rig1-wf-2c-aux, part vrcontrol | optical mouse at the ball and analog outputs beside rig1-wf-2c, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig1-wf-2c-aux/vrcontrol/TODO.md) |
-| rig1-wf-1c-4x-aux | for each of the setups A to D a rotary encoder at the ball and analog outputs of its own two boards | VR controller, four times | simulated only, sensors and lines to be checked | [list](../rigs/rig1-wf-1c-4x-aux/TODO.md) |
-| rig1-wf-optostim-aux | rotary encoder at the ball and analog outputs beside rig1-wf-optostim, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig1-wf-optostim-aux/TODO.md) |
-| rig1-wf-1c-4x-aux, part vr | for each of the setups A to D two flat LCD displays that meet in a V in front of the mouse | virtual reality, four times | simulated only, displays to be measured | [list](../rigs/rig1-wf-1c-4x-aux/vr/TODO.md) |
 | rig4-ephys | patch clamp beside rig4-2p, NI board of its own | ePhys | simulated only, board not known yet, amplifier to be confirmed | [list](../rigs/rig4-ephys/TODO.md) |
-| rig2-eeg | EEG beside rig2-wf-1c, Open Ephys acquisition board, sync pulse from an NI board | ePhys | simulated only, start trigger to be checked | [list](../rigs/rig2-eeg/TODO.md) |
-| xdaq-lfp | electrodes with an XDAQ, 16-channel headstage, not tied to a rig | ePhys | simulated only, records only so far | [list](../rigs/xdaq-lfp/TODO.md) |
+| rig8-wf-2c | widefield, two channels on one Photometrics Prime 95B | widefield | planned; simulated only | [list](../rigs/rig8-wf-2c/TODO.md) |
+| rig8-wf-2c-aux | auxiliary computer beside rig8-wf-2c, with the XDAQ of xdaq-lfp | none yet | planned; cannot be opened yet | [list](../rigs/rig8-wf-2c-aux/TODO.md) |
+| xdaq-lfp | electrodes with an XDAQ, 16-channel headstage, on rig8-wf-2c-aux | ePhys | planned; simulated only, records only so far | [list](../rigs/xdaq-lfp/TODO.md) |
 | rig8-fiber | [fiber photometry](fiber.md), one Photometrics Prime 95B, 595 nm LED, Coherent OBIS 473 nm with Thorlabs galvos | fiber | simulated only, wiring to be entered | [list](../rigs/rig8-fiber/TODO.md) |
-| rig1-wf-optostim-photometry | fibre photometry beside rig1-wf-optostim: OBIS 405 and 561 nm in turn, one detector (Newport 2151) | fibre photometry with a detector | simulated only, inputs and timing not known | [list](../rigs/rig1-wf-optostim-photometry/TODO.md) |
 | behaviour-camera | the [behaviour camera](behaviour-camera.md): a USB camera on the auxiliary computer of an imaging setup | behaviour camera | simulated only, computer, camera and lines to be entered | [list](../rigs/behaviour-camera/TODO.md) |
 
 ## Installing and starting

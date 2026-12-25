@@ -15,7 +15,7 @@ LOW_S = 0.01  # so long its start trigger is low between two files
 class SimulatedLeader:
     def __init__(self, cfg: dict, rate: float):
         self.cfg, self.rate = cfg, rate
-        self.told: dict | None = None  # as the leader's file on the NAS
+        self.told: dict | None = None  # as the main program's file on the NAS
         self._tells_at: float | None = None  # at this sample it gets a new one
         # On the page ePhys of an imaging program its recordings lead: is one running? None: this leader has its own
         self.led: bool | None = False if cfg.get("_led") else None
