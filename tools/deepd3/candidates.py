@@ -2,7 +2,7 @@
 
     python candidates.py read stacks_folder recording.bin [more.bin ...] [--um 0.27 0.54] [--processes 4]
     python candidates.py choose out_folder recording.bin [more.bin ...] --networks one.onnx [other.onnx] [--um 0.27 0.54] [--count 150]
-                                [--test name [name ...]] [--squares 3] [--stacks stacks_folder]
+                                [--test name [name ...]] [--squares 3] [--stacks stacks_folder] [--dendrites other.onnx]
     python candidates.py count out_folder answers.json
 
 choose: reads each z series as the 3D view of pyRIS does (checked and corrected; the recordings are only read), asks the networks, and draws places by
@@ -11,6 +11,7 @@ dendrite that no network marks. How many there are of each kind is kept, so that
 --um: size of a pixel (x, y) for files that do not say it. --test: recordings that are never used for training get a third of the places.
 --squares: the networks look only at so many squares of 60 µm of each recording, chosen by lot: a whole field takes them many minutes.
 --stacks: where read has put the z series, or where they are put now.
+--dendrites: a network whose dendrites count too, beside those of the networks: a spine is looked for only near a dendrite.
 Written: page.html with the images, but without a word on where they are from and what the networks say; candidates.json, which knows it.
 
 page.html works as a file in a browser, which saves answers.json, and as a private page of claude.ai with a database (collection "answers").
@@ -94,16 +95,18 @@ def dots(images, dendrite, size):
     return np.argwhere(top & (away > 0.2) & (away < 2.5))
 
 
-def places_in(images, size, networks, say=print):
-    """[(depth, y, x) as numbers of voxels, probability of each network (0: not a spine for it)] of all places, and of dots that no network marks."""
+def places_in(images, size, networks, more=None, say=print):
+    """[(depth, y, x) as numbers of voxels, probability of each network (0: not a spine for it)] of all places, and of dots that no network marks.
+    more: a network whose dendrites count too."""
     places, dendrite = [], np.zeros(images.shape, bool)
+    also = np.stack([planes[0] for planes in more.planes(images, size[0])]) if more else np.zeros(1, np.uint8)
     near = NEAR_UM / PX
     for i, network in enumerate(networks):
         got = [np.empty(images.shape, np.uint8) for _ in range(2)]
         for k, planes in enumerate(network.planes(images, size[0])):
             for a, p in zip(got, planes):
                 a[k] = p
-        found = spines.find(*got, images, size, np.arange(len(images)), spines.Settings(spine_peak=LOW))
+        found = spines.find(np.maximum(got[0], also), got[1], images, size, np.arange(len(images)), spines.Settings(spine_peak=LOW))
         dendrite |= found.dendrite_labels > 0
         say(f"  {network.path.name}: {len(found.spines)} places with at least {LOW}")
         mine = []
@@ -173,7 +176,7 @@ def choose(a):
     a.out.mkdir(parents=True, exist_ok=True)
     if (a.out / "candidates.json").exists():
         raise SystemExit(f"{a.out} already has candidates.json: take another folder, the answers belong to it")
-    networks = [spines.Network(p) for p in a.networks]
+    networks, more = [spines.Network(p) for p in a.networks], a.dendrites and spines.Network(a.dendrites)
     sure = a.sure + [a.sure[-1]] * (len(networks) - len(a.sure))
     rng = np.random.default_rng(a.seed)
     names = [Path(p).stem for p in a.recordings]
@@ -184,7 +187,7 @@ def choose(a):
         print(name, flush=True)
         stack = read(path, tuple(a.um), a.stacks)
         images, size = spines.resampled(stack.images, stack.size_um, (PX, PX))
-        places = [{**p, "at": p["at"] + (0, y.start, x.start)} for y, x in squares(images.shape[1:], a.squares, rng) for p in places_in(images[:, y, x], size, networks)]
+        places = [{**p, "at": p["at"] + (0, y.start, x.start)} for y, x in squares(images.shape[1:], a.squares, rng) for p in places_in(images[:, y, x], size, networks, more)]
         edge = np.array([1.0, 1.0]) if stack.shifts is None else 1 + np.abs(stack.shifts).max(0) * stack.size_um[1:]  # µm: there not every depth has an image
         inside = [p for p in places if all(e / d < v < m - e / d for v, e, d, m in zip(p["at"][1:], edge, size[1:], images.shape[1:]))]
         for p in inside:
@@ -266,6 +269,7 @@ def main():
     c.add_argument("out", type=Path)
     c.add_argument("recordings", nargs="+", help=".bin of one channel each")
     c.add_argument("--networks", nargs="+", type=Path, required=True)
+    c.add_argument("--dendrites", type=Path, help="a network whose dendrites count too")
     c.add_argument("--sure", nargs="+", type=float, default=[0.6], help="from this probability on a network is sure, for each of them")
     c.add_argument("--um", nargs=2, type=float, default=(0.0, 0.0))
     c.add_argument("--count", type=int, default=150)

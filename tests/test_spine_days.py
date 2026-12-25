@@ -8,8 +8,8 @@ import pytest
 from scipy import ndimage
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "tools" / "deepd3"))
-import again  # noqa: E402
-from test_twophoton_stack3d import tissue  # noqa: E402
+import again
+from test_twophoton_stack3d import tissue
 
 SIZE = np.array([2.0, 0.54, 0.27])
 
@@ -48,7 +48,7 @@ def test_the_share_of_real_marks_comes_out():
         one, other = (np.concatenate([real[rng.random(600) < 0.9], rng.uniform((0, 10, 10), (30, 390, 370), (231, 3))]) for _ in range(2))
         one, other = (np.column_stack([v + rng.normal(0, 0.3, v.shape) * (0.5, 1, 1), np.full(len(v), 0.8)]) for v in (one, other))
         rows.append(again.back(one, other, lambda at: at, (30, 400, 380), rng))
-    number, there, chance, share, low, high = again.said(rows, 0.5, rng)
+    number, _, chance, share, low, high = again.said(rows, 0.5, rng)
     assert 600 < number < 800 and chance < 5
     assert share == pytest.approx(63, abs=5) and low < 63 < high  # 0.7 of them are real, and 0.9 of these are found on the other day too
     assert again.said(rows, 0.9, rng) is None

@@ -82,3 +82,25 @@ def test_what_is_counted_holds_for_all_places(tool):
     assert len(some) == 40 and kinds.count("unsure") == 3 and kinds.count("sure 1") == 20 and kinds.count("dot") == 17
     assert sum(p["stands_for"] for p in some if p["kind"] == "dot") == pytest.approx(400)
     assert [tool.kind({"p": p}, [0.6, 0.5]) for p in ([0, 0], [0.4, 0], [0.7, 0], [0.4, 0.5], [0.6, 0.6])] == ["dot", "unsure", "sure 1", "sure 2", "sure 1 2"]
+
+
+def test_the_dendrites_of_another_network_count_too(tool):
+    """A spine beside a dendrite that only the other network sees."""
+    y, x = np.mgrid[:128, :128]
+    shaft, spine = np.abs(y - 60) < 3, np.hypot(y - 50, x - 64) < 3
+
+    class Says:
+        path = Path("says.onnx")
+
+        def __init__(self, *what):
+            self.what = what
+
+        def planes(self, images, um_per_z):
+            for _ in images:
+                yield tuple((230 * a).astype(np.uint8) for a in self.what)
+    images = np.random.default_rng(0).normal(1, 0.01, (4, 128, 128)).astype(np.float32) + shaft + spine
+    size, nothing = np.array([2.0, tool.PX, tool.PX]), np.zeros((128, 128), bool)
+    first, other = Says(nothing, spine), Says(shaft, nothing)
+    assert not any(p["p"][0] for p in tool.places_in(images, size, [first], say=lambda text: None))
+    found = [p for p in tool.places_in(images, size, [first], other, say=lambda text: None) if p["p"][0]]
+    assert len(found) == 1 and np.hypot(*(found[0]["at"][1:] - (50, 64))) < 1
