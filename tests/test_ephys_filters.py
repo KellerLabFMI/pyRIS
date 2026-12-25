@@ -396,7 +396,8 @@ def test_the_reference_on_the_page(window, tmp_path):  # noqa: F811
     assert row.error.text() == "EEG is drawn as it was recorded: there is no electrode CH77" and f.of("EEG uV") is None
     assert row.names.property("state") == "error" and row.low.property("state") != "error"
     read(w, e)
-    assert e.status.text().startswith("EEG is drawn as it was recorded: there is no electrode CH77. ") and np.array_equal(e.data[e.names["EEG CH2"]][1], raw["EEG CH2"])
+    assert e.status.text().startswith("EEG is drawn as it was recorded: there is no electrode CH77. ")
+    assert np.array_equal(e.data[e.names["EEG CH2"]][1], raw["EEG CH2"])
     enter("")
     assert row.reference.currentData() == "" and not row.names.isVisible() and row.names.property("state") != "error" and f.of("EEG uV") is None
     enter("CH2, CH8")

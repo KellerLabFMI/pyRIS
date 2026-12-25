@@ -5,9 +5,9 @@ another reference for its electrodes, which is taken off before that.
     x = f.taken(source, data, first, last, channels)      # [channels x samples] of these channels from the file, less the reference
     y = f(x, rate)      # What is nearer than f.lead_s to an end of x is not right yet
 
-A filter gives what a Butterworth filter of second order gives that runs forwards and then backwards, in MATLAB filtfilt(butter(2, ...)): nothing is moved in time, so
-the signals stay in line with the images, and half of the amplitude is left at the limits. It is computed with the Fourier transform, and that of a piece that is
-longer by lead_s at both ends is enough. So any piece of a long recording can be filtered by itself, first the one that is on the screen.
+A filter gives what a Butterworth filter of second order gives that runs forwards and then backwards, in MATLAB filtfilt(butter(2, ...)): nothing is moved in
+time, so the signals stay in line with the images, and half of the amplitude is left at the limits. It is computed with the Fourier transform, and that of a
+piece that is longer by lead_s at both ends is enough. So any piece of a long recording can be filtered by itself, first the one that is on the screen.
 
 The filter of the live view (view.py) runs forwards only, because it does not know what comes next.
 """
