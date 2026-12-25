@@ -331,6 +331,7 @@ class _Way:
         self.high = self.current = False  # the trigger; the current at the last sample
         self.low = 0  # from this sample on the stimulator has seen that the trigger is off
         self.given = self.weak = self.unseen = 0  # pulses
+        self.late: list[int] = []  # of each train that began: samples after its time
         self.last = -1  # the last pulse
         self._told = -1  # and the last one that was counted as weak
 
@@ -425,7 +426,8 @@ class Runner:
                 if w.asked is None:
                     raise Failed(f"{p.name}: current without a trigger.")
                 w.since, w.edge = at, 0
-                self.late.append((p.at_events, at - w.origin - p.starts[w.train]))
+                w.late.append(at - w.origin - p.starts[w.train])
+                self.late.append((p.at_events, w.late[-1]))
             if lost:
                 break
             if w.edge >= p.edges:
@@ -477,10 +479,13 @@ class Runner:
         """(pulses given, planned, does a train run now) of each site."""
         return [(w.given, w.planned, w.since is not None and w.edge < w.p.edges and not self.over) for w in self.ways]
 
-    def problems(self) -> list[str]:
-        """After the recording."""
+    def problems(self, late_ms: float = math.inf) -> list[str]:
+        """After the recording. late_ms: so late the current may begin without a word."""
         out = [f"{w.p.name}: only {w.given} of {w.planned} pulses, because {self.over}" for w in self.ways if self.over and w.given < w.planned]
         for w in self.ways:
+            if late := [n for n in w.late if 1000 * n > late_ms * w.p.rate]:
+                out.append(f"{w.p.name}: the current began late {len(late)} of {len(w.late)} times, by up to {1000 * max(late) / w.p.rate:.1f} ms "
+                           "(true times in _estim.csv)")
             if w.weak:
                 out.append(f"{w.p.name}: in {w.weak} of {w.given} pulses the current was lower than set, because the electrode needs more voltage than "
                            "the headstage has")

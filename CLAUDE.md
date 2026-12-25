@@ -17,7 +17,8 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
 - The GUI follows the Keller lab GUI guidelines (see `AGENTS.md`). The look comes only from `labstyle/`
   (an unchanged copy, never edited here) and the themes for its colour roles in `gui/themes.yaml`; read colours when something is painted,
   never into a constant; no colour codes, fonts or `setStyleSheet` in `src/pyris/gui/`.
-  Red means error, data at risk or a destructive action, nothing else. Go through the guidelines checklist
+  Red means error, data at risk or a destructive action, and the button that stops a stage or a manipulator (`theme.stop_motion_button`),
+  nothing else. Go through the guidelines checklist
   before calling GUI work finished.
 - Whatever stands for a wavelength (LED, laser, filter, dye) is drawn in the colour of that wavelength: `wavelength_color(nm)` in
   `engine/optics.py`, no second function and no plot colours for it.
