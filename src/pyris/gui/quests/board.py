@@ -33,7 +33,7 @@ CLOSE_UM = 8.0  # width of the close-up of a spine
 CLOSE_PX = 60  # the same if the size of a pixel is not known
 CLOSE, WIDER = 2.6, 3.4  # width of the close-up of a cell, in widths of its outline; with the tools, so that there is room to draw
 NOTCH = 120  # one step of the wheel. Some mice and touch pads tell many small parts of one
-KINDS = {"mean": "Mean", "max": "Maximum projection of the time series", "activity": "Activity", "even": "Maximum projection, evenly bright"}
+KINDS = {"mean": "Mean", "max": "Maximum projection of the time series", "activity": "Activity", "even": "Maximum projection, locally normalised"}
 Rect = QtCore.QRectF
 
 

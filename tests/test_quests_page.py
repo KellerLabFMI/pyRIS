@@ -147,14 +147,14 @@ def test_what_the_pictures_show(opened):
     page.wait(lambda: page.note.isVisible())
 
 
-def test_the_evenly_bright_maximum_is_shown_if_there_is_one(opened, monkeypatch):
+def test_the_locally_normalised_maximum_is_shown_if_there_is_one(opened, monkeypatch):
     def with_even(name, setup):
         q = cells(name, setup)
         return replace(q, image=np.concatenate([q.image, q.image[:1] // 2]), kinds=(*q.kinds, "even"))
     monkeypatch.setitem(MAKE, "cells", with_even)
     page = opened("cells")
     q, b = page.play.q, page.board
-    assert [q.kinds[v.picture] for v in b.views] == ["mean", "even", "activity", "even"] and "evenly bright" in b.middle.words.text()
+    assert [q.kinds[v.picture] for v in b.views] == ["mean", "even", "activity", "even"] and "locally normalised" in b.middle.words.text()
     for _ in q.places:
         page.say(NO)
     assert page.play.stage == "missing" and q.kinds[b.middle.picture] == "even"

@@ -28,7 +28,6 @@ CELLS_UM, CELLS_PX = 110.0, 200  # cells: width of an image in µm, or in pixels
 CLEAREST, OTHERS = 5, 3  # cells that are asked about in an image, at most: the clearest ones, and some of the others by chance. Nobody plays for long who has
 #                          to say no most of the time. The rest is shown at the end, and can be clicked
 FROM = {"max": "highest", "mean": "mean", "activity": "activity"}  # names of the images: in a question, and in celljob.py
-LEVELS = 1000  # from black to white, of an image that is only there to look at
 SAMPLES = 900  # of the brightness of a cell over time
 AROUND = 2  # depths before and after the one in the middle. The first and the last are only there to look at
 LOW = 0.3  # how sure a network has to be of a spine to ask about it: the ones that it doubts teach the most
@@ -172,8 +171,8 @@ def cells(source: Source, networks: tuple, known: set, step, layer: int | None =
     size, in_um = celljob.scale_of(movie, source.um)
     um = size if in_um else (0.0, 0.0)
     kinds = tuple(k for k in FROM if FROM[k] in images)
-    even = np.rint(LEVELS * finder.for_the_eye(images["highest"], images["mean"], images["across"])).astype(np.int16)
-    pictures = np.concatenate([*(_whole_numbers(np.asarray(images[FROM[k]], np.float64)[None]) for k in kinds), even[None]])
+    even = finder.for_the_eye(images["highest"], images["mean"], images["across"])
+    pictures = np.concatenate([_whole_numbers(np.asarray(a, np.float64)[None]) for a in (*(images[FROM[k]] for k in kinds), even)])
     hints = np.rint(127 * np.clip(images["hints"], -1, 1)).astype(np.int8) if "hints" in images else np.zeros((0, *labels.shape), np.int8)
     traces, hz = _over_time(movie, labels, images["shifts"], part("Brightness over time")) if labels.any() else (np.zeros((0, 0), np.float16), 0.0)
     sizes = np.bincount(labels.ravel(), minlength=len(sure) + 1)

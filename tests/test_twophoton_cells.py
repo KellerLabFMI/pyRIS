@@ -172,6 +172,9 @@ def test_a_person_sees_dim_cells_beside_bright_ones():
     assert shown.shape == image.shape and shown.min() == 0 and shown.max() == 1
     plain, even = seen(image), seen(shown)
     assert plain[-1] < 0.3 * plain[1] and np.ptp(even[1:]) < 0.1 * even[1] and min(even[1:]) > 1.5 * max(plain[1:])
+    image[20, 200] += 2000  # one pixel stays one pixel: nothing is smoothed
+    changed = np.abs(cells.for_the_eye(image, np.full(image.shape, 300.0), (12, 24)) - shown) > 0.02
+    assert np.argwhere(changed).tolist() == [[20, 200]]
     assert np.isfinite(cells.for_the_eye(np.zeros((30, 30)), np.zeros((30, 30)), (12, 24))).all()
 
 
