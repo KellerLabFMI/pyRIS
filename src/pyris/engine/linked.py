@@ -10,6 +10,8 @@ All programs that record together share the file with the running stack ID (curr
     linked.recording()            one of the others records: nothing is read from its disk meanwhile
     linked.close()
 
+- While one of them records, nothing at all is read from any of them: they record together, and their disks are for the raw data. Record tells it
+  when it is pressed, before the first image is taken.
 - Files are only read, through the shared folders of Windows. pyRIS shares no folder itself: one that is not shared is told, see words().
 - Everything that asks a disk or a server is done in threads of its own. All calls return at once.
 - Programs with simulated devices neither tell nor look: they must not be mixed up with the recordings of the lab.
@@ -31,7 +33,7 @@ from . import helpers
 from .config import resolve_path, rig_name
 from .savefile import read_bytes, write_bytes
 
-LOOK_S = 0.5
+LOOK_S = 0.2
 TELL_S = 2.0  # so often a program that records says so again
 SILENT_S = 15.0  # one that says nothing new for so long does not record any more: it was ended by force
 UNSURE_S = 10.0  # without news from the common folder for so long nobody knows whether the others record
@@ -114,7 +116,7 @@ class Linked:
         self._news = self._wanted = float("-inf")
         self._answers: dict[str, tuple[bool, float]] = {}  # folder: it can be read, when it was tried
         self._trying: set[str] = set()
-        self._end, self._thread = threading.Event(), None
+        self._end, self._wake, self._thread = threading.Event(), threading.Event(), None
 
     # -------------------------------------------------------------- return at once
     def saves_to(self, folders, records=()) -> None:
@@ -123,6 +125,7 @@ class Linked:
         if self.folder is not None and self._thread is None:
             self._thread = threading.Thread(target=self._run, name="linked computers", daemon=True)
             self._thread.start()
+            helpers.when_one_begins(self._wake.set)
 
     def folders(self) -> list[Path]:
         """Of the other programs, those that answer."""
@@ -130,8 +133,8 @@ class Linked:
         return [Path(p) for p in dict.fromkeys(p.path for p in self._places if self._answers.get(p.path, (False,))[0])]
 
     def far(self, folder) -> bool:
-        """It is one of these folders, on another computer."""
-        return str(folder) in {str(Path(p.path)) for p in self._places if p.path and p.computer != self.computer}
+        """It is one of these folders, or in one, on another computer."""
+        return any(Path(folder).is_relative_to(p.path) for p in self._places if p.path and p.computer != self.computer)
 
     def records_of(self, folder) -> Path | None:
         """Where the program that saves its movies into this folder has the details of them."""
@@ -140,10 +143,10 @@ class Linked:
                      and self._answers.get(p.path, (False,))[0]), None)
 
     def recording(self) -> bool:
-        """Another computer whose files can be read records, or nobody can say whether it does."""
+        """One of the other computers records, or nobody can say whether they do: none of them is read."""
         now, self._wanted = time.monotonic(), time.monotonic()
         there = {p.computer for p in self._places if p.computer != self.computer and self._answers.get(p.path, (False,))[0]}
-        return bool(there) and (now - self._news > UNSURE_S or bool(there & self._recording_ones()))
+        return bool(there) and (now - self._news > UNSURE_S or bool(self._recording_ones() - {self.computer}))
 
     def words(self) -> tuple[str, str, str]:
         """(status kind, words, more of them) about the other computers. Empty: there are none."""
@@ -164,13 +167,15 @@ class Linked:
                 lines.append(f"{p.computer}: {p.path}")
                 continue
             bad = bad or not p.records and (not p.path or p.path in self._answers)
-        now = [c for c in good if c in recording]
-        text = f"{', '.join(now)} records: read afterwards" if now else "Some files cannot be read" if bad else \
+        now = [c for c in computers if c in recording]
+        text = f"{', '.join(now)} records: nothing is read" if now else "Some files cannot be read" if bad else \
             f"Also from {', '.join(good)}" if good else ""
         return ("busy" if now else "warning" if bad else "idle") if text else "", text, "\n".join(dict.fromkeys(lines))
 
     def close(self) -> None:
+        helpers.no_longer(self._wake.set)
         self._end.set()
+        self._wake.set()
 
     # -------------------------------------------------------------- in its thread
     def _recording_ones(self) -> set[str]:
@@ -179,7 +184,9 @@ class Linked:
 
     def _run(self) -> None:
         while True:
-            last = self._end.wait(LOOK_S)
+            self._wake.wait(LOOK_S)
+            self._wake.clear()
+            last = self._end.is_set()
             here = helpers.recording() and not last
             try:
                 self._tell(here)
@@ -225,7 +232,7 @@ class Linked:
         self._counts, self._places, self._news = counts, places, time.monotonic()
         busy = self._recording_ones()
         for p in places:
-            if p.path and p.path not in self._trying and p.computer not in busy and now - self._answers.get(p.path, (False, float("-inf")))[1] > AGAIN_S:
+            if p.path and not busy - {self.computer} and p.path not in self._trying and now - self._answers.get(p.path, (False, float("-inf")))[1] > AGAIN_S:
                 self._trying.add(p.path)
                 threading.Thread(target=self._try, args=(p.path,), name="folder of a linked computer", daemon=True).start()
 

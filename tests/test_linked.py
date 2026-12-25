@@ -105,7 +105,7 @@ def test_a_recording_there_comes_first(make, tmp_path, monkeypatch):
     until(lambda: a.folders() and not a.recording())
     say(a.folder, raw=raw, recording=True, count="2")
     until(a.recording)
-    assert a.words()[:2] == ("busy", "RIG-AUX records: read afterwards")
+    assert a.words()[:2] == ("busy", "RIG-AUX records: nothing is read")
     monkeypatch.setattr(linked, "SILENT_S", 1.0)  # it was ended by force
     until(lambda: a.folders() and not a.recording())
     say(a.folder, raw=raw, recording=True, count="3")
@@ -133,6 +133,14 @@ def test_a_recording_here_is_told(make, tmp_path, monkeypatch):
     until(lambda: told().get("recording") is True)
     count = told()["count"]
     until(lambda: told().get("count") != count)  # again and again
+    on[0] = False
+    until(lambda: told().get("recording") is False)
+    monkeypatch.setattr(linked, "LOOK_S", 60.0)
+    time.sleep(0.5)
+    on[0] = True
+    helpers.tell(a, True)  # Record is pressed: it does not wait for the next look
+    until(lambda: told().get("recording") is True, seconds=2)
+    helpers.tell(a, False)
     a.close()
     until(lambda: told().get("recording") is False)
 
@@ -151,7 +159,7 @@ def test_the_viewer_reads_the_trigger_from_the_other_computer(window, tmp_path, 
     shown(w, page)
     assert not e.names and page.table.rowCount() == 1
     say(e.linked.folder, raw=("D:\\Raw", far), recording=True)
-    until(lambda: page.far_status.text() == "" and e.linked._places, pump=w.pump)
+    until(lambda: page.far_status.text() == "RIG-AUX records: nothing is read", pump=w.pump)
     assert not e.names  # it records
     say(e.linked.folder, raw=("D:\\Raw", far), count="2")
     until(lambda: e.names and page.table.rowCount() == 2 and page.stim_strips["dff"].rows, pump=w.pump)
@@ -200,3 +208,39 @@ def test_the_box_includes_the_other_computer_or_not(window, tmp_path, make):  # 
     page.linked_box.click()
     w.pump(1)
     assert page._rec is None and page.table.rowCount() == 1 and not e.names
+
+
+def test_no_image_is_read_from_a_computer_that_records(window, tmp_path, make):  # noqa: F811
+    w, page, e = window, window.playback, window.playback.ephys
+    far, raw = tmp_path / "far", {}
+    far.mkdir()
+    images(tmp_path)
+    images(far, "S1-T4")
+    raw["raw"] = ("D:\\Raw", far)
+    e.linked = make()
+    say(e.linked.folder, **raw)
+    e.linked.saves_to([tmp_path])
+    shown(w, page, lambda: page.table.rowCount() == 2)
+
+    def choose(base):
+        page.table.selectRow(next(k for k, x in enumerate(page._entries) if x["base"] == base))
+    choose("S1-T4")
+    until(lambda: page._rec is not None and page._rec.base == "S1-T4", pump=w.pump)
+    page._toggle_play()
+    w.pump(0.3)
+    say(e.linked.folder, recording=True, count="2", **raw)
+    until(page.player.hold, seconds=2, pump=w.pump)
+    w.pump(0.5)
+    assert page._play_from is None and not page.player.busy()
+    read, movie = [], page.player.recording.movies[0]
+    movie.frame = lambda *a, **k: read.append(a)
+    page._go(50)
+    w.pump(1)
+    assert not read
+    choose("S1-T5")  # on this computer: it can be opened
+    until(lambda: page._rec is not None and page._rec.base == "S1-T5", pump=w.pump)
+    choose("S1-T4")
+    w.pump(1)
+    assert page._rec is None and "linked computer" in page.status.text()
+    say(e.linked.folder, count="3", **raw)
+    until(lambda: page._rec is not None and page._rec.base == "S1-T4", pump=w.pump)

@@ -39,7 +39,8 @@ the details of the recordings (events, ROIs, frame lists) share the folder for t
 
 - The line beside the box says which computers are read, and what is wrong: a folder that is not shared, or a computer that does not answer. Hold the mouse over it for details.
 - pyRIS must have been started once on the other computer since this version. Later it can be closed there; the computer has to be on.
-- **A recording comes first:** while a linked computer records, no signals are read from it and its folders are not listed. Movies from it are read slowly.
+- **A recording comes first:** while one of the linked computers records, nothing is read from any of them: no images, no signals, no lists. The line beside the box says so, and a recording that
+  is opened then waits. *Record* tells it to the others as soon as it is pressed. What is being read at that moment ends within a few tenths of a second.
 - Files on the other computer are only read, never changed.
 
 ## Widefield
