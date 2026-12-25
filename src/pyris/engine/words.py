@@ -29,7 +29,6 @@ WORDS = {
     "give": "By hand: {rule}",
     "learn": "Spike sorting: units of {detector} are learned again",
     "set_loop": "Closed loop: {on:on|off}",
-    "set_gain": "Amplifier: gain of {channel} is {gain:g}",
     "apply": "Settings: changed",
     "check_stack_ids": None,
     "save_snapshot": None,
@@ -80,7 +79,7 @@ WORDS = {
     "set_wavelength": "Imaging laser: to {nm:g} nm",
     "set_laser_shutter": "Imaging laser: shutter {is_open:open|closed}",
     "set_power": "Laser power: {percent:g} %",
-    "set_gain": "PMT {k:+1}: gain {percent:g} %",
+    "set_gain": ("PMT {k:+1}: gain {percent:g} %", "Amplifier: gain of {channel} is {gain:g}"),  # of two engines: the one that fits
     "set_pmt": "PMT {k:+1}: {on:on|off}",
     "set_opto": "Opto laser: {on:on|off}",
     "set_flicker": "Monitor flicker: {mode}",
@@ -176,10 +175,13 @@ def in_words(title: str, args=(), kw=None, names=(), always: bool = False) -> st
     if words is None and not always:
         return ""
     if words:
-        try:
-            values = {**dict(zip(names, args)), **(kw or {})}
-            return words.format(*map(_Value, args), **{k: _Value(v) for k, v in values.items()})
-        except Exception:
-            return words.split(":")[0]  # an argument was left out
+        words = words if isinstance(words, tuple) else (words,)
+        values = {**dict(zip(names, args)), **(kw or {})}
+        for text in words:
+            try:
+                return text.format(*map(_Value, args), **{k: _Value(v) for k, v in values.items()})
+            except Exception:
+                pass
+        return words[0].split(":")[0]  # an argument was left out
     owner, _, method = title.rpartition(".")
     return f"{OWNERS.get(owner, 'Engine')}: {method.replace('_', ' ')}"
