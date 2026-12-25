@@ -22,6 +22,7 @@ BURNT, UNBURNT = 0.9, 99.0  # a camera image: what is nearly as bright as its br
 #                             of the rest is white
 MIDDLE = 0.35  # half of its pixels are at least so bright, from black to white, with a gamma
 COUNTS = 20  # it has at least so many grey levels from black to white: or the noise of a dark one would look like snow
+SIDE_WHITE = 99.3  # percentile that is white in the views from the side: the dendrite and its spines are bright, what is around them is dark
 GAMMA = {"spines": 0.5, "cells": 0.5, "pose": 0.4}  # not lower
 
 
@@ -65,6 +66,15 @@ def limits(play: Play) -> tuple[np.ndarray, float]:
     bright, own = np.array([_bright(play, k) for k in range(len(ends))]).T - black
     white = np.clip(TIMES[q.game] * bright, LEAST * span, np.maximum(span, own))
     return np.stack([black, black + white], 1), _gamma(float((bright / white).min()), SHOWN[q.game], q.game)
+
+
+def side_limits(above: np.ndarray, flat: bool, near: np.ndarray, depths: int) -> tuple[np.ndarray, np.ndarray]:
+    """For the views from the side: (value that is black, value that is white) of all three, by the one from above, and the same for each depth of the question,
+    by what is `near` the place. flat: the background was taken away, so nothing is 0."""
+    black, white = np.nanpercentile(above, (DARKEST, SIDE_WHITE))
+    black = 0.0 if flat else float(black)
+    low, high = np.percentile(near, (DARKEST, SIDE_WHITE))
+    return np.array([[black, max(white, black + 1e-6)]]), np.tile((low, max(high, low + 1e-6)), (depths, 1))
 
 
 def on_scale(images: np.ndarray, ends: np.ndarray) -> np.ndarray:

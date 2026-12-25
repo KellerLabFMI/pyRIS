@@ -1,10 +1,11 @@
 """The pictures of a question with its marks, and what is clicked in them.
 
-Three pictures of the same size stand side by side, and at their right, as in the other windows, the contrast and the colours of all of them (`lut`). Below
-them, in the same three columns: a small one that shows what is around, the question (`ask`), and the trace. While a mark is asked about, the three are
-close-ups of it, always in the middle:
+Everything stands in three columns of the same width. Above three pictures of the same size; below them a smaller one that shows what is around, the question
+(`ask`), and under the picture on the right the trace and the contrast and colours of all pictures (`lut`), exactly as wide as that picture. While a mark is
+asked about, the three are close-ups of it, always in the middle:
 
-  spines      the depth before, that of the mark, the one after
+  spines      from above, along its dendrite and across it (engine/twophoton/sideviews.py), over two columns, and one depth, which the wheel changes. The place is
+              marked in all of them. Older questions have no such views: the depth before, that of the mark, the one after
   cells       mean; these three pictures in one, or the maximum projection of the time series, as one chooses in the line below it (`Middle`); activity
   body parts  only two, as wide as the three: the image of the camera, and a close-up
 
@@ -24,13 +25,21 @@ from labstyle import SIZE, set_kind
 from ...engine.quests import look
 from ...engine.quests import play as p
 from ...engine.quests.files import NO, UNSURE, YES
+from ...engine.twophoton import sideviews
+from ...engine.twophoton.render import Z_DRAWN
 from .. import theme
 from ..behaviour.marks import mark_of, words_of
 from ..image_panel import ImagePanel, _DrawBox
 
 WORDS = 22  # pixels: the line below a picture
+LOW = 0.75  # height of what is below the pictures, in heights of a picture
+ASK = 310  # pixels: so wide are the buttons of the question
+TRACE = 0.4  # its largest height, in widths of a column
+STRIP = 66  # pixels: height of the histogram with the bar of colours
 CLOSE_UM = 8.0  # width of the close-up of a spine
 CLOSE_PX = 60  # the same if the size of a pixel is not known
+ALONG = 45, 110  # pixels of the views from above and along the dendrite, to each side of the place
+Z_BAR = 20  # µm: the bar along z in the view along the dendrite
 CLOSE, WIDER = 2.6, 3.4  # width of the close-up of a cell, in widths of its outline; with the tools, so that there is room to draw
 NOTCH = 120  # one step of the wheel. Some mice and touch pads tell many small parts of one
 KINDS = {"mean": "Mean", "max": "Maximum projection of the time series", "activity": "Activity"}
@@ -38,25 +47,30 @@ Rect = QtCore.QRectF
 
 
 class Contrast(ImagePanel):
-    """The column with histogram, colours and buttons, as in the other windows. Its own image is lent to the middle picture."""
+    """The strip with the histogram and the colours, here with the buttons in one row below it. Its own image is lent to the middle picture."""
 
     changed = QtCore.Signal()  # contrast or colours
     detachable = False
 
     def __init__(self):
         self.own: dict[str, float] = {}  # {game: gamma that the person chose}
-        super().__init__("", (100, 100), kind="int16", vertical_lut=True)
+        super().__init__("", (100, 100), kind="int16")
         self.title.hide()
         self.info.hide()
         self.sensor_rect.hide()
         self.hist.axis.hide()  # the values of the common scale mean nothing to anybody
-        bar = self.hist.gradient
-        bar.setMaxDim(bar.rectSize)  # without the room for its handles, which are not used
-        for w in (self.hist.vb, self.hist_view):  # as wide as the buttons
-            w.setMinimumWidth(0)
-            w.setMaximumWidth(16777215)
         self.hist_view.ci.layout.setContentsMargins(0, 0, 0, 0)
         self.hist_view.setBackground(None)  # as the window: it is not one more picture
+        self.hist_view.setFixedHeight(STRIP)
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(SIZE["gap"])
+        row.addWidget(self.auto)
+        row.addStretch(1)
+        for w in (self.color_btn, self.full_btn, self.zoom_btn):
+            row.addWidget(w)
+        self.layout().setSpacing(SIZE["gap"])
+        self.layout().addWidget(self.hist_view)
+        self.layout().addLayout(row)
         self.full_btn.setToolTip("Darker: the brightest places are not plain white either")
         self.auto.setToolTip("Each picture is so bright that what is asked about can be seen. Off: the limits stay where you put them")
         self.game = ""
@@ -64,6 +78,12 @@ class Contrast(ImagePanel):
         self.auto.clicked.connect(lambda on: on and self.own.pop(self.game, None))
         self.color_chosen.connect(lambda _channel, name: self.set_color(name))
         self.hist.sigLookupTableChanged.connect(lambda *_: self.changed.emit())
+
+    def resizeEvent(self, ev) -> None:
+        super().resizeEvent(ev)
+        room = self.width() >= 302
+        self.auto.setText("Auto contrast" if room else "Auto")
+        self.full_btn.setText("Full range" if room else "Full")
 
     def offer(self, game: str, gamma: float) -> None:
         """A gamma for this picture, unless the person has chosen one in this game."""
@@ -143,6 +163,38 @@ class Middle(QtWidgets.QWidget):
 
     def turn(self) -> None:
         self.choices["max" if self.kind == "sum" else "sum"].setChecked(True)
+
+
+class Switches(QtWidgets.QWidget):
+    """spines: what the views from the side are made of."""
+
+    changed = QtCore.Signal()
+
+    def __init__(self):
+        super().__init__()
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(SIZE["gap"])
+        self.sharp, self.flat = QtWidgets.QCheckBox("Deconvolved"), QtWidgets.QCheckBox("Background removed")
+        self.flat.setToolTip("What lies between the bright structures of a depth is taken away, so that the dendrite and its spines stay bright on a dark ground")
+        for b in (self.sharp, self.flat):
+            b.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)  # Space and the arrow keys stay with the page
+            b.setChecked(True)
+            b.toggled.connect(lambda _on: self.changed.emit())
+            lay.addWidget(b)
+        self.words = theme.label(f"In the views from the side z is drawn at {100 * Z_DRAWN:.3g}\u00a0% of its length, because the microscope blurs so much more in z.",
+                                 "secondary", wrap=True)
+        lay.addWidget(self.words)
+        lay.addStretch(1)
+
+    def offer(self, views, made: str) -> None:
+        there = "deconvolved" in views.images
+        self.sharp.setEnabled(there)
+        self.sharp.setToolTip(f"What the microscope has blurred is put back, as well as the noise allows. {made}" if there else f"Not possible here. {made}")
+
+    @property
+    def name(self) -> str:
+        return "deconvolved" if self.sharp.isChecked() and self.sharp.isEnabled() else "averaged"
 
 
 class View(QtWidgets.QWidget):
@@ -287,6 +339,12 @@ class Board(QtWidgets.QWidget):
         self.which = Middle()
         self.which.changed.connect(self.show_marks)
         self.middle.below.insertWidget(1, self.which)
+        self.switches = Switches()
+        self.switches.setParent(self)
+        self.switches.changed.connect(self.show_marks)
+        self.switches.hide()
+        self.turn: sideviews.Turn | None = None  # of the views from the side; None: they are not shown
+        self._three = None  # these views, on one scale
         self._items: list = []
         self.apart = 2 * SIZE["padding"]  # pixels between two pictures
         self._images = self._seen = None  # of this question, on one scale; for which mark
@@ -295,43 +353,62 @@ class Board(QtWidgets.QWidget):
     # ------------------------------------------------------------------ places
     def room_for(self, width: int, height: int) -> int:
         """Side of a large picture, so that all has room."""
-        return max(80, min((width - self.lut.minimumSizeHint().width() - 3 * self.apart) // 3, height - 2 * WORDS - self.apart - self.need()))
+        rest = height - 2 * WORDS - self.apart
+        return max(80, min((width - 2 * self.apart) // 3, int(rest / (1 + LOW)), rest - self.need()))
 
     def width_for(self, side: int) -> int:
-        return 3 * (side + self.apart) + self.lut.minimumSizeHint().width()
+        return 3 * side + 2 * self.apart
 
     def need(self) -> int:
-        """Height of the question, with what is in it now."""
+        """Height of the question, with what is in it now, and at least what the trace and the contrast beside it need."""
         self.ask.layout().activate()  # Qt does it later, and gives the height of the question before until then
-        return self.ask.sizeHint().height()
+        return max(self.ask.sizeHint().height(), self.trace.minimumHeight() + self.apart + self.lut.sizeHint().height())
 
     def resizeEvent(self, ev) -> None:
         super().resizeEvent(ev)
         self.lay_out()
+        if self.turn is not None and self._held is None and self._half(self.play.q.views) != self.turn.half:
+            self.show_marks()
+            self.lay_out()
 
     def lay_out(self) -> None:
-        h, apart, lut = self.height(), self.apart, self.lut.minimumSizeHint().width()
-        w = self.width() - lut - apart  # of the pictures
+        w, h, apart = self.width(), self.height(), self.apart
         column = (w - 2 * apart) // 3
+        rest, need = h - 2 * WORDS - apart, self.need()
         if self.play is not None and self.play.pose:
             q = self.play.q
             wide = (w - apart) // 2
-            high = max(60, min(int(wide * q.image.shape[1] / (q.image.shape[2] * q.aspect)), h - WORDS - apart - self.need()))
+            high = max(60, min(int(wide * q.image.shape[1] / (q.image.shape[2] * q.aspect)), h - WORDS - apart - need))
             self.middle.setGeometry(0, 0, wide, high + WORDS)
             self.right.setGeometry(w - wide, 0, wide, high + WORDS)
         else:
-            high = min(column, max(80, h - 2 * WORDS - apart - self.need()))  # squares, or wider in a low window
+            high = min(column, max(80, min(int(rest / (1 + LOW)), rest - need)))  # squares, or wider in a low window
             for k, v in enumerate((self.left, self.middle, self.right)):
                 v.setGeometry(k * (column + apart), 0, column, high + WORDS)
-        self.lut.setGeometry(self.width() - lut, 0, lut, high)
+            if self.turn is not None:
+                self._lay_out_views(2 * column + apart, high + WORDS)
         top = high + WORDS + apart
-        low = min(column, h - top - WORDS)
-        self.around.setGeometry(0, top, low, low + WORDS)
-        ask = max(column, self.ask.minimumSizeHint().width())  # in a small window its buttons need more: beside the small picture there is room
-        self.ask.setGeometry(column + apart + (column - ask) // 2, top, ask, low)
-        self.trace.setGeometry(2 * (column + apart), top, column, low)
+        low = max(need, min(column, h - top - WORDS, round(LOW * high)))
+        small = min(column, low)
+        (self.around if self.turn is None else self.switches).setGeometry(0, top, small, small + WORDS)
+        more = max(0, ASK - column + 1) // 2  # in a small window: beside the small picture there is room, and the contrast gives some
+        self.ask.setGeometry(column + apart - more, top, column + 2 * more, low)
+        lut = self.lut.sizeHint().height()
+        x = 2 * (column + apart) + max(0, more - apart)
+        self.lut.setGeometry(x, top + low - lut, w - x, lut)
+        self.trace.setGeometry(x, top, w - x, min(low - lut - apart, round(TRACE * column)))
         if self.which.isVisible():
             self.middle.words.setText(self.which.words(column))
+
+    def _lay_out_views(self, width: int, height: int) -> None:
+        """From above, below it along the dendrite, beside it across: all with the same scale."""
+        gap, (high, wide), deep = self.apart // 2, self._three[0].shape, len(self._three[1])
+        px = min((width - gap) / (wide + deep), (height - 2 * WORDS - gap) / (high + deep))
+        x = max(0, round((width - gap - px * (wide + deep)) / 2))
+        wide, high, deep = (max(1, round(px * n)) for n in (wide, high, deep))
+        self.middle.setGeometry(x, 0, wide, high + WORDS)
+        self.left.setGeometry(x + wide + gap, 0, deep, high + WORDS)
+        self.around.setGeometry(x, high + WORDS + gap, wide, deep + WORDS)
 
     # ------------------------------------------------------------------ the pictures
     def set_play(self, play: p.Play | None) -> None:
@@ -345,20 +422,55 @@ class Board(QtWidgets.QWidget):
         self._depth = len(q.image) // 2
         for v in (self.left, self.around):
             v.setVisible(not play.pose)
-        for v in self.views:
-            v.um_per_px = q.um[1] if min(q.um) > 0 else 0.0
+        self.turn = None
         self.lay_out()
         self.show_marks()
 
     def _put_on_scale(self) -> None:
-        now = None if self.play.pose else (self.play.stage, self.play.at)
-        if self._images is None or now != self._seen:
-            if self.play.stage == p.MISSING:  # all depths with marks are seen then
-                self._depth = len(self.play.q.image) // 2
+        play, q = self.play, self.play.q
+        now = None if play.pose else (play.stage, play.at)
+        views = q.look_from_the_side() if play.stage == p.MARK and q.game == "spines" else None
+        new = self._images is None or now != self._seen
+        if new:
+            self._depth = len(q.image) // 2  # all depths with marks are seen then
+            if play.stage == p.MARK and q.game == "spines":
+                self._depth = int(np.clip(round(play.place_of(play.at)[0]), 0, len(q.image) - 1))
             self._seen = now
-            ends, gamma = look.limits(self.play)
-            self._images = look.on_scale(self.play.q.image, ends)
-            self.lut.offer(self.play.q.game, gamma)
+        if views is not None:
+            self._look_from_the_side(views)
+        elif new:
+            ends, gamma = look.limits(play)
+            self._images = look.on_scale(q.image, ends)
+            self.lut.offer(q.game, gamma)
+        if self.switches.isVisibleTo(self) != (views is not None):
+            self.switches.setVisible(views is not None)
+            self.turn = self.turn if views is not None else None
+            self.lay_out()
+
+    def _half(self, views) -> tuple:
+        """Pixels of the views to each side of the place: so many along the dendrite that they are as wide as the two columns."""
+        (_, to_side), deep = sideviews.HALF, round(sideviews.deep(views.deep_um) + 0.5)
+        width, height = self.right.x() - self.apart - self.apart // 2, self.right.height() - 2 * WORDS - self.apart // 2
+        along = width * (2 * to_side + 1 + deep) / max(1, height) - deep
+        return int(np.clip(along / 2, *ALONG)), to_side
+
+    def _look_from_the_side(self, views) -> None:
+        q, (d, y, x) = self.play.q, self.play.q.places[self.play.at]  # as it was proposed: the pictures stay where they are while somebody puts it right
+        self.switches.offer(views, q.sides_made)
+        flat, self.turn = self.switches.flat.isChecked(), views.turn(self._in_um(d, y, x), self._half(views))
+        three = views.three(self.turn, self.switches.name, flat)
+        close = self._close()
+        lines, pixels = (slice(max(0, int(a)), max(1, int(np.ceil(b)))) for a, b in ((close.top(), close.bottom()), (close.left(), close.right())))
+        ends, own = look.side_limits(three.above, flat, q.image[max(0, round(d) - 1):round(d) + 2, lines, pixels], len(q.image))
+        self._three = [look.on_scale(a[None], ends)[0] for a in (three.above, three.along, three.across)]
+        self._images = look.on_scale(q.image, own)
+        self.lut.offer(q.game, 1.0)
+
+    def _in_um(self, d: float, y: float, x: float) -> tuple:
+        """z, y, x of a place of the question, from the corner of what is around it."""
+        q = self.play.q
+        step = float(np.ptp(q.z_um)) / max(1, len(q.z_um) - 1)
+        return tuple((v + 0.5) * n + first for v, n, first in zip((d, y, x), (step, *q.um), q.sides_from))
 
     def _recolor(self) -> None:
         for v in self.views:
@@ -372,8 +484,8 @@ class Board(QtWidgets.QWidget):
             self.which.turn()
 
     def turn_depth(self, by: int) -> None:
-        """spines: another depth, while something is looked for that is missing."""
-        if self.play is not None and self.play.q.game == "spines" and self.play.stage != p.MARK:
+        """spines: another depth, while something is looked for that is missing, or beside the views from the side."""
+        if self.play is not None and self.play.q.game == "spines" and (self.play.stage != p.MARK or self.turn is not None):
             self._depth = min(max(self._depth + by, 0), len(self._images) - 1)
             self.show_marks()
 
@@ -423,8 +535,20 @@ class Board(QtWidgets.QWidget):
         choice = q.game == "cells" and set(self.which.choices) <= set(q.kinds)  # older questions have the maximum only
         self.which.setVisible(choice)
         self.middle.scale.setVisible(not choice)  # the pictures beside it have the same
-        if q.game == "spines":
-            if asked:
+        for v in self.views:
+            v.um_per_px = q.um[1] if min(q.um) > 0 else 0.0
+        if self.turn is not None:
+            of = int(np.clip(round(play.place_of(play.at)[0]), 0, len(images) - 1))
+            above, along, across = self._three
+            self.middle.um_per_px = sideviews.GRID
+            self.middle.show_image(above, "From above, all depths", of, important=True)
+            self.around.show_image(along, "Along the dendrite", -1)
+            self.left.show_image(across, "Across", -1)
+            by = self._depth - of
+            words = "This depth. Wheel: the others" if not by else f"{abs(by)} depth{'s' * (abs(by) > 1)} {'after' if by > 0 else 'before'}"
+            self.right.show_image(images[self._depth], words, self._depth, close, q.aspect)
+        elif q.game == "spines":
+            if asked:  # it is always in the middle, also after somebody has put it right
                 self._depth = int(np.clip(round(play.place_of(play.at)[0]), 0, len(images) - 1))
             for v, by, words in ((self.left, -1, "One depth before"), (self.middle, 0, "This depth"), (self.right, 1, "One depth after")):
                 d = self._depth + by
@@ -504,8 +628,10 @@ class Board(QtWidgets.QWidget):
     def _mark(self) -> None:
         self._clear()
         play = self.play
-        if play.stage == p.MARK and not play.pose:
+        if play.stage == p.MARK and not play.pose and self.turn is None:
             self._frame(self.around, self.middle.rect)
+        if self.turn is not None:
+            self._z_bar()
         if not self.hidden:
             {"spines": self._mark_spines, "cells": self._mark_cells, "pose": self._mark_parts}[play.q.game]()
 
@@ -534,9 +660,19 @@ class Board(QtWidgets.QWidget):
         item.setPen(pg.mkPen(theme.current().accent, width=1))
         self._add(view, item)
 
-    def _ticks(self, view: View, x: float, y: float, color: str, width: float, inner: float, outer: float) -> None:
+    def _z_bar(self) -> None:
+        """In the view along the dendrite, at the right: real µm in z."""
+        h, w = self.around.shape
+        long, x = Z_BAR * Z_DRAWN / sideviews.GRID, w - 3.0
+        color = theme.current().text
+        self._line(self.around, np.array([x, x]), (h + np.array([-long, long])) / 2, color, 2.0)
+        words = pg.TextItem(f"{Z_BAR} µm in z", color=color, anchor=(1, 0.5), fill=self._veil())
+        words.setPos(x - 1, h / 2)
+        self._add(self.around, words)
+
+    def _ticks(self, view: View, x: float, y: float, color: str, width: float, inner: float, outer: float, aspect: float = 0.0) -> None:
         """Four short lines that point at a place and leave it free. inner, outer: their ends, in pixels of the image."""
-        k = self.play.q.aspect  # as long up and down as to the sides
+        k = aspect or self.play.q.aspect  # as long up and down as to the sides
         a = np.array([[-outer, 0], [-inner, 0], [inner, 0], [outer, 0], [0, -outer * k], [0, -inner * k], [0, inner * k], [0, outer * k]], float)
         self._line(view, x + a[:, 0], y + a[:, 1], color, width, "pairs")
 
@@ -549,9 +685,14 @@ class Board(QtWidgets.QWidget):
     def _mark_spines(self) -> None:
         play = self.play
         if play.stage == p.MARK:
-            _, y, x = self._place_now(play.at)
-            wide = self.middle.rect.width()
-            for v in (self.left, self.middle, self.right):
+            d, y, x = self._place_now(play.at)
+            wide = self.right.rect.width()
+            if self.turn is not None:
+                z_um, *at = self._in_um(d, y, x)
+                (along, side), deep = self.turn.there(*at), sideviews.deep(z_um)
+                for v, x_, y_ in ((self.middle, along, side), (self.around, along, deep), (self.left, deep, side)):
+                    self._ticks(v, x_ + 0.5, y_ + 0.5, theme.current().accent, 2.0, 0.9 / sideviews.GRID, 1.6 / sideviews.GRID, 1.0)
+            for v in (self.left, self.middle, self.right) if self.turn is None else (self.right,):
                 if v.picture >= 0:
                     self._ticks(v, x + 0.5, y + 0.5, theme.current().accent, 2.0, 0.09 * wide, 0.15 * wide)
             return
@@ -619,16 +760,24 @@ class Board(QtWidgets.QWidget):
                 self._add(v, pg.ScatterPlotItem(at[:, 1], at[:, 0], size=6, symbol="o", pen=pg.mkPen(color), brush=pg.mkBrush(color)))
 
     def _name(self, view: View, x: float, y: float, symbol: str, color: str, words: str) -> None:
-        ground = pg.mkColor(theme.current().window)
-        ground.setAlpha(150)
         left = x > 0.8 * view.shape[1]
         self._add(view, pg.TargetItem((x, y), size=13, symbol=symbol, movable=False, pen=pg.mkPen(color, width=2), brush=pg.mkBrush(color), label=words,
-                                      labelOpts={"offset": (-10 if left else 10, 0), "anchor": (float(left), 0.5), "color": color, "fill": ground}))
+                                      labelOpts={"offset": (-10 if left else 10, 0), "anchor": (float(left), 0.5), "color": color, "fill": self._veil()}))
+
+    @staticmethod
+    def _veil() -> QtGui.QColor:
+        """Behind words in a picture."""
+        ground = pg.mkColor(theme.current().window)
+        ground.setAlpha(150)
+        return ground
 
     # ------------------------------------------------------------------ clicks
     def _at(self, view: View, x: float, y: float) -> tuple:
         """Picture, line and pixel of a place on the screen, as in the question."""
         picture, at = view.picture, (y - 0.5, x - 0.5)
+        if self.turn is not None and view is self.middle:
+            q = self.play.q
+            return picture, *((v - first) / n - 0.5 for v, first, n in zip(self.turn.back(x - 0.5, y - 0.5), q.sides_from[1:], q.um))
         if picture == len(self._images):  # all depths in one: the depth in which it is brightest there
             j, i = (int(np.clip(round(v), 0, n - 1)) for v, n in zip(at, self._images.shape[1:]))
             picture = int(self._images[:, max(0, j - 1):j + 2, max(0, i - 1):i + 2].mean((1, 2)).argmax())
@@ -636,7 +785,10 @@ class Board(QtWidgets.QWidget):
 
     def _clicked(self, view: View, x: float, y: float) -> None:
         if self.play is not None:
-            self.clicked.emit(*self._at(view, x, y))
+            picture, y, x = self._at(view, x, y)
+            h, w = self.play.q.image.shape[1:]
+            if -0.5 <= y < h - 0.5 and -0.5 <= x < w - 0.5:  # the views from the side show more than the question
+                self.clicked.emit(picture, y, x)
 
     def _drag(self, view: View, start, now, ended: bool) -> None:
         """The mark that is asked about goes with the mouse; while one looks for missing ones, the mark at which the drag began."""
@@ -645,7 +797,8 @@ class Board(QtWidgets.QWidget):
             return
         if self._held is None:
             self._held = play.at if play.stage == p.MARK else play.near(*self._at(view, start.x(), start.y()))
-        number, self._off = self._held, (round(now.y() - start.y()), round(now.x() - start.x()))
+        (_, y0, x0), (_, y1, x1) = (self._at(view, v.x(), v.y()) for v in (start, now))
+        number, self._off = self._held, (round(y1 - y0), round(x1 - x0))
         if number >= 0 and not ended:
             self._mark()
         if ended:

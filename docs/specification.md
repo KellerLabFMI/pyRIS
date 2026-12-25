@@ -114,6 +114,9 @@ nothing but frames while it runs (its readout time, asked then, ends the run); a
   where they are.
 - The last line of a tile is the footer of the unit in short: progress bar, frames written, dropped, queue.
 - Contrast (limits, gamma, auto) is handed over between the overview and the page of a unit when the tab changes.
+- Optics and Settings are built when they are opened for the first time (`Later` in `gui/later.py`, the same in a window with one setup): every unit has
+  them, and most are never looked at. `window.optics` and `window.settings` build them too, so code that runs while the window opens asks
+  `optics_place.made` first. New pages that show nothing by themselves should be added in the same way.
 - With hardware, the program does not start if two units have the same camera serial number (or none) or the same board.
 
 ## 3. Timing (engine/timing.py)
@@ -1462,6 +1465,12 @@ to use it: `quests.md`.
   nowhere else. Before, it was the maximum projection alone, normalised locally with a sigma of 0.5 or 1.5 cells: a silent cell could not be seen in it. It is made of the whole field
   and kept in the question, because what is around the edge of a question is only known then. The pixels are not smoothed: the lab prefers it sharp. Training takes the three
   images as they are.
+- **A spine from three sides** (`engine/twophoton/sideviews.py`): what is around an image, 8 µm to each side and 20 µm up and down, is kept in the question (`sides`: averaged, and
+  deconvolved with the PSF that `psf_guess` finds in the whole field, 15 rounds), because the cuts have to follow the dendrite out of the image, and because the PSF and the background are
+  only known from the whole field. That is about 0.3 MB for each question. The direction and the middle of the dendrite are looked for in the view from above, near the mark. Both cuts are maximum projections,
+  never along x or y of the image: the one along follows the dendrite and is 6 µm wide, about 4 times a dendrite; the one across is 2 µm thick. All views have one scale; z is drawn at `render.Z_DRAWN`, as in the 3D window with *Control the z-spread*.
+  The background of a depth is measured between its bright structures: a plain blur would also take away light of the dendrite itself. The views are cut in the thread that reads the
+  questions ahead, and the networks do not see them.
 - **Outlines are put right only by who wants to** ("Feeling adventurous?", `gui/quests/page.py::Tools`): yes, no and cannot tell stay the whole game for everybody else, because many
   simple answers are worth more than a few perfect ones. What a person has done to an outline is saved with it (`Answer.how`, `clicks`), and the question still has the one that was
   proposed. So a training can use either, and other ways to find an outline can be tried with the same clicks.
