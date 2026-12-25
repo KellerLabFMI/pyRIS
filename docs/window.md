@@ -175,6 +175,8 @@ that belongs to no setup.
   in 3D, windows of their own.
 - What belongs to one stack ID is put together, also when images, auxiliary recorder and records are in different folders below the chosen one. Choose a folder
   above all of them. A copy of a recording is listed as a recording of its own.
+- Files that only end like a recording are left out of the list: masks of cells, results of DeepLabCut, videos without the files of the behaviour camera.
+  *Open file* tries to open any file.
 - The folder is only read. Folder, colours and the other choices are kept for each user on this computer.
 - Images are shown as in the files: flips that are set on a setup are not known here.
 - While a program on the same computer records, the viewer waits.

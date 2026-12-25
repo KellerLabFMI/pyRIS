@@ -212,6 +212,12 @@ class EphysTraces(QtCore.QObject):
             r.close()
         self.sources, self.readers, self.names, self.images, self.data, self.scales, self.look = [], [], {}, {}, {}, {}, None
 
+    def leave(self) -> None:
+        """No recording is open any more."""
+        self.close()
+        self._use([])
+        self.page.cameras.use([])
+
     # ------------------------------------------------------------------ what the user does
     def _switched(self, key: str, on: bool) -> None:
         self.state[key] = bool(on)

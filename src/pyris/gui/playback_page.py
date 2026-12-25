@@ -516,7 +516,7 @@ class PlaybackPage(QtWidgets.QWidget):
             self.keep.setCurrentIndex(max(fits, default=0))
 
     def _opened(self, rec):
-        self._rec = rec
+        self._rec, self.chosen = rec, None  # the number of an ROI on the recording before
         self._show_layer(rec)
         n = len(rec.movies)
         for part in self.of_images:
@@ -579,6 +579,18 @@ class PlaybackPage(QtWidgets.QWidget):
         self._say_what()
         self._regions_changed()
         self.opened.emit()
+
+    def _clear(self):
+        """Nothing is open, because the last one could not be: what is on screen would be taken for it."""
+        for w in (*self.panels, self.thumb, self.stack_row):
+            w.hide()
+        self.time_label.clear()
+        self.files.set_files([])
+        self._find_cells(None)
+        for strip in (*self.stim_strips.values(), *self.event_strips.values()):
+            strip.set_rows([])
+        self.ephys.leave()
+        self._show_plots()
 
     def _offer(self, button, window, tip):
         """The button of a window that is loaded when it is opened for the first time. That takes a moment, in which this thread would not look after the
@@ -1128,6 +1140,7 @@ class PlaybackPage(QtWidgets.QWidget):
             self.problem.emit(text)
             if self._rec is None and not self.player.opening:
                 self._say("error", text)
+                self._clear()
         busy = self.player.busy()
         recording = self.engine.state == "recording"
         n_files = len(self.engine.finished_files()) if recording else 0

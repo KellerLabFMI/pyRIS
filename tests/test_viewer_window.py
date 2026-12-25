@@ -35,6 +35,10 @@ def folder(tmp_path):
     for k in (1, 2):
         (root / f"figure {k}").mkdir()
         (root / f"figure {k}" / "image_1.tif").write_bytes(bytes(k))
+        (root / f"figure {k}" / "image_1_config.h5").write_bytes(bytes(k))
+    (root / "analysis").mkdir()
+    for name in ("S1-T350005_cells.tif", "S1-T350005_eyeDLC_net.h5", "network.h5", "S1-T350005_eyeDLC_labeled.avi", "holiday_1.avi"):
+        (root / "analysis" / name).write_bytes(b"no recording")
     (root / ".hidden").mkdir()
     shutil.copy(root / "M1" / "S1-T350001_ch525.wid", root / ".hidden" / "S1-T350009_ch525.wid")
     for k, name in enumerate(("M2", "M1", "copy/M1")):  # the newest last
@@ -63,6 +67,13 @@ def test_a_folder_with_all_below_it(folder):
     assert list(second["signals"]) == ["Aux"] and set(second["places"]) == {folder / "M2", folder / "aux", folder / "records" / "350"}
     assert second["records"] == str(folder / "records" / "350")
     assert {p: p.stat().st_mtime for p in folder.rglob("*")} == before
+
+
+def test_what_only_looks_like_a_recording(tmp_path):
+    for name in ("a_ch525.h5", "b_green.h5", "b_green.wii", "c_eye.avi", "c_eye_times.csv", "d_eye_repaired.avi", "d_eye.json", "e.eye", "f.tif", "f_aux.h5",
+                 "x.tif", "x_1.h5", "x_eye.avi"):
+        (tmp_path / name).write_bytes(b"x")
+    assert sorted(e["base"] for e in listed(tmp_path)[1]) == list("abcdef")
 
 
 def test_only_the_folder_itself(folder):
@@ -150,6 +161,45 @@ def test_a_chosen_folder_is_viewed(open_window, folder, monkeypatch):
     w.until(lambda: "0 recordings" in w.found._label.text())
     w.until(lambda: page.table.rowCount() == 0)
     assert page._rec.base == "S1-T350002"
+
+
+def test_another_recording_after_one(open_window, folder):
+    """A smaller one while an ROI is selected that is not on it, and one that cannot be read: nothing of the one before stays."""
+    small = folder / "small"
+    small.mkdir()
+    _make(small, "S1-T350003", n=20, shape=(20, 30))
+    (folder / "bad.h5").write_bytes(b"")
+    import h5py
+    with h5py.File(folder / "bad.h5", "w") as f:
+        f["other"] = [1]
+    w = open_window()
+    page = w.playback
+    ready = lambda base: lambda: page._rec is not None and page._rec.base == base and 0 in page._frames  # noqa: E731
+    page.open(str(folder / "M1" / "S1-T350001_ch525.wid"))
+    w.until(ready("S1-T350001"))
+    page._region_drawn("rect", 45, 25, 55, 35)
+    page._select(0)
+    page.open(str(small / "S1-T350003_ch525.wid"))
+    w.until(ready("S1-T350003"))
+    assert page.regions == [] and page.chosen is None and not w.problem_text()
+    page.open(str(folder / "bad.h5"))
+    w.until(lambda: "holds no images" in page.status._label.text())
+    assert not any(p.isVisible() for p in (*page.panels, *page.plots.values(), page.thumb)) and not page.files.paths
+    page.open(str(folder / "M1" / "S1-T350001_ch525.wid"))
+    w.until(ready("S1-T350001"))
+    assert page.panels[0].isVisible() and any(p.isVisible() for p in page.plots.values())
+
+
+def test_the_folder_of_each_is_in_view(open_window, folder):
+    deep = folder / "a folder with a long name" / "and another one below it"
+    shutil.copytree(folder / "M1", deep)
+    w = open_window()
+    w.choose(str(folder))
+    table = w.playback.table
+    w.until(lambda: table.rowCount() == 6)
+    c = table.col("folder")
+    assert c == 1 and table.columnWidth(c) <= 170
+    assert any("below it" in table.item(row, c).toolTip() for row in range(6))
 
 
 def test_the_choices_are_kept_for_each_user(open_window, folder):

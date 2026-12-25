@@ -166,7 +166,10 @@ class Movie:
             import h5py
             import hdf5plugin  # noqa: F401  registers the zstd filter
             with h5py.File(self.path, "r") as f:
-                self.n, self.height, self.width = f["frames"].shape
+                frames = f.get("frames")
+                if len(getattr(frames, "shape", ())) != 3:
+                    raise ValueError(f"{self.path.name} holds no images of a recording.")
+                self.n, self.height, self.width = frames.shape
                 self.info = {k: str(v) for k, v in f.attrs.items()}
             self._wid = None
         else:

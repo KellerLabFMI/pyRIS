@@ -19,7 +19,7 @@ import yaml
 from . import helpers, journal
 from .config import DEFAULTS, REPO_ROOT, _merge, read_yaml
 from .files import stack_id_of
-from .playback import Player, find_recordings
+from .playback import FIBER_H5, Player, find_recordings
 from .savefile import write_text
 from .stim.modules import MODULES
 from .timing import SensorModel
@@ -29,6 +29,7 @@ KEPT = REPO_ROOT / "data" / "viewer"  # one file per user, on this computer only
 SECTIONS = ("folder", "subfolders", "display", "stack3d", "hologram", "cells")  # what is kept
 MOST = 1000  # so many recordings are listed, the newest
 _HEAD = re.compile(r"(.*?\d)[_.]")  # S1-T350012 of S1-T350012_ch525_frames.csv
+_CHANNEL = re.compile(r"_ch\d+$")
 
 
 class Viewer:
@@ -128,8 +129,10 @@ class Listing:
                 if name.endswith(("_frames.csv", "_rois.json")) and (m := _HEAD.match(name)):
                     records.setdefault(m[1], folder)
             if names:
+                there = set(names)
                 for entry in find_recordings(folder, limit=len(names), signals=True):
-                    add(found, entry, folder)
+                    if is_recording(entry, there):
+                        add(found, entry, folder)
             if number == self._number:
                 self.folders += 1
             if time.monotonic() > tell_at:  # less and less often: each time the whole list is made anew
@@ -153,6 +156,20 @@ class Listing:
                 out[-1]["records"] = str(own)
         if number == self._number:
             self._new, self.recordings = out, sum(map(len, found.values()))
+
+
+def is_recording(entry: dict, names) -> bool:
+    """Without the files of an entry that only have the ending of a recording, as those of an analysis: masks of cells (.tif), results and networks of
+    DeepLabCut (.h5), videos of any kind (.avi). names: all files in its folder. False if nothing else is there. Open file opens them all the same."""
+    def beside(path, *ends):
+        stem = Path(path).stem.removesuffix("_repaired")
+        return any(f"{stem}{end}" in names for end in ends)
+    known = {".tif": lambda path: beside(path, *FIBER_H5),
+             ".h5": lambda path: entry["meta"] or beside(path, ".wii", ".ini") or _CHANNEL.search(Path(path).stem),  # compressed images
+             ".avi": lambda path: beside(path, ".json", "_times.csv", "_points.csv")}
+    for k in ("channels", "signals"):
+        entry[k] = {name: path for name, path in entry[k].items() if known.get(Path(path).suffix.lower(), bool)(path)}
+    return bool(entry["channels"] or entry["signals"] or entry["meta"])
 
 
 def add(found: dict[str, list], entry: dict, folder: Path) -> None:
