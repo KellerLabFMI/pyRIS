@@ -225,9 +225,12 @@ no network and no graphics card. To look for spines use [3D (experimental)](#z-s
 
 - **Turn it:** drag. Right button: move. Wheel: zoom. Double click: back to the first view. *Turn by itself* turns it slowly.
 - **Movement in x and y:** *Corrected* takes out the movement of the animal during each depth, and what the [check](#check-of-every-z-series) has found from one depth to
-  the next. *As recorded* shows the plain mean of the frames of each depth. This one is there first, because following the movement
-  in all frames takes longer: about 3 minutes for 30 depths of 200 frames on a busy PC with 8 cores. Once both were calculated you can switch at once, from the same side: a structure that is
+  the next. *As recorded* shows the plain mean of the frames of each depth. If the check still runs, this one is there first.
+  Once both were calculated you can switch at once, from the same side: a structure that is
   straight in one and jagged or blurred in the other shows what the movement does. The text at the lower left says how much was found.
+- **Downsampled, for a quick view** is on at first: only some frames of each depth are used (600 in all, at least 8 of each depth), evenly over its time. Untick it to use
+  all of them, which gives less noise. The present picture stays until then. With 30 depths of 200 frames (750 x 400 pixels) and 4 cores, the first picture came after 2 s, the
+  corrected one after 15 s (8 s of it for the check), and that of all frames took 43 s.
 - **Show:** *Brightest points* (thin and dim structures), *See-through* (everything along a line of sight adds up) or *Solid* (surfaces under a lamp; the front hides what
   is behind it). What is farther away is darker.
 - **Colour by depth** gives each depth its colour, in place of those of the channels. **For red-cyan glasses** makes one picture for each eye.

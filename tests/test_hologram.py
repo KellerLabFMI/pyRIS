@@ -126,9 +126,10 @@ def viewer(tmp_path):
             app.processEvents()
             time.sleep(0.01)
 
-    def opened(path):
+    def opened(path, checked=True):
         page.open(str(path))
-        pump(lambda: page._rec is not None and page._rec.base == path.name.split("_ch")[0] and page._checked)
+        assert page.status.busy()
+        pump(lambda: page._rec is not None and page._rec.base == path.name.split("_ch")[0] and (page._checked or not checked))
         assert page.hologram_btn.isVisible()
         page.hologram_btn.click()
         return page.hologram_window
@@ -151,7 +152,7 @@ def test_the_window_of_a_z_series_with_two_channels(tmp_path, viewer):
     w = viewer.open(path)
     pump(lambda: w.view._image is not None)
     pump(lambda: not w.jobs)
-    assert len(w.channels) == 2 and len(w._kept) == 2 and len(w._scenes()) == 2 and w.status.text().startswith("Drag to turn")
+    assert len(w.channels) == 2 and len(w._kept) == 1 and not w.view.loading.isVisible() and len(w._scenes()) == 2 and w.status.text().startswith("Drag to turn")
     assert not w.um[0].isVisible() and not w.stack.isVisible() and len(w.view.edges) == 12
 
     def another(do):
@@ -240,17 +241,9 @@ def test_a_file_that_does_not_say_its_pixels(tmp_path, viewer):
 def test_movement_in_x_and_y_is_shown_corrected_or_as_recorded(tmp_path, viewer):
     path, _ = recording(tmp_path / "data", shake=8)  # the animal moves by up to 0.8 µm
     w, pump = viewer.open(path), viewer.pump
-    w.movement.setCurrentIndex(1)  # while those as recorded are calculated: nothing begins anew
-    jobs = w.jobs
-    assert w._after is None
-    w.movement.setCurrentIndex(0)
-    assert w.jobs is jobs and w._after is not None
-    pump(lambda: w._kept)
-    pump(lambda: "Until then" in w.status.text() and "as recorded" in w.checked.text() and w.view._image is not None)
-    pump(lambda: not w.jobs)
-    w._kept.pop(next(p for p in w._kept if not p.depths_in_line))
+    pump(lambda: w.view._image is not None and not w.jobs)
     corrected, turn = w._scenes(), render.turned(20, -30)
-    assert w.movement.currentText() == "Corrected" and w.checked.text().startswith("z series checked")
+    assert w.movement.currentText() == "Corrected" and "z series checked" in w.checked.text()
     w.view.look(turn)
     w.movement.setCurrentIndex(1)
     assert w.view._image is not None and w._scenes() is corrected  # it stays on screen until the other one is there
@@ -280,3 +273,61 @@ def test_movement_in_x_and_y_is_shown_corrected_or_as_recorded(tmp_path, viewer)
     pump(lambda: w.working.isVisible())
     w.working.stop_btn.click()
     assert w.movement.currentData() and w._scenes() is corrected and w._plan in w._kept
+
+
+def test_it_is_quick_at_first_and_says_what_it_does(tmp_path, viewer, monkeypatch):
+    from pyris.gui.twophoton import hologram_window
+    monkeypatch.setattr(hologram_window, "FRAMES", 100)
+    path, _ = recording(tmp_path / "data", frames=20)
+    page, pump, parts = viewer.page, viewer.pump, []
+    job = page.stack_check.look
+    slow = SimpleNamespace(stack=0, found=None, error="", waits=False, part=0.5, rec=None)
+    page.stack_check.look = lambda *what: slow  # the check of the data viewer takes long
+    w = viewer.open(path, checked=False)
+    pump(lambda: w.view.loading.isVisible())
+    assert w.status.busy() and w.view.words.text() == w.status.text() and page.stack_status.busy()
+    pump(lambda: w.view._image is not None)  # those as recorded need no check
+    assert not w.view.loading.isVisible() and "Made from 7 of the 20 frames" in w.checked.text() and "as recorded" in w.checked.text()
+    pump(lambda: w._awaits)
+    assert w.working.isVisible() and "stays as it is" in w.status.text() and w.quick.isChecked()
+    plain = w._scenes()
+    page.stack_check.look = job
+    slow.found = job(page._rec, page._layout, 0)
+    while slow.found.found is None:
+        time.sleep(0.01)
+    slow.found = slow.found.found
+
+    def until(done):
+        def look():
+            if w.jobs:
+                parts.append(w._part())
+            return done()
+        pump(look)
+    until(lambda: not w.jobs)
+    assert w._scenes() is not plain and "z series checked" in w.checked.text() and "Made from 7 of" in w.checked.text()
+    assert (np.diff(parts) >= 0).all() and parts[0] == 0.2
+    pump(lambda: not w.status.busy() and not w.working.isVisible())
+
+    quick = w._scenes()
+    w.quick.click()  # all of the frames: the quick one stays meanwhile
+    assert w._scenes() is quick and w.view._image is not None
+    pump(lambda: not w.jobs)
+    pump(lambda: "Made from 20 of the 20 frames" in w.checked.text())
+    assert w._scenes() is not quick and w._plan.samples == 0
+    w.quick.click()
+    assert w._scenes() is quick and not w.jobs
+
+
+def test_the_status_line_shows_the_loading_symbol_only_while_it_is_busy():
+    from PySide6 import QtWidgets
+
+    from pyris.gui import theme
+    _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    s = theme.Status()
+    s.show()
+    s.set("active", "Reading", busy=True)
+    assert s.busy() and not s._dot.isVisible() and s._spinner._timer.isActive()
+    s.grab()
+    s.set("ok", "Done")
+    assert not s.busy() and s._dot.isVisible() and not s._spinner._timer.isActive()
+    s.close()

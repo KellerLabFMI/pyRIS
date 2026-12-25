@@ -268,11 +268,11 @@ def _showing(there: list, layout: Layout, elsewhere) -> dict[int, dict]:
 
 
 def read_stack(movie, layout: Layout, stack: int = 0, region=None, frames_in_line: bool = True, shifts=None, elsewhere=(), without=(),
-               most_um: float = 5.0, step=lambda done, of: None) -> Stack:
+               most_um: float = 5.0, step=lambda done, of: None, samples: int = 0) -> Stack:
     """region: x0, y0, x1, y1 in pixels. What the check has found (stackcheck.py): shifts, (lines, pixels) by which each depth of the recording is moved, in
     parts of a pixel; elsewhere, frames that show another depth and are used there; without, numbers of depths that are not used. These, and depths that
     hardly any frame shows, get what is between their neighbours. most_um: the animal moves by no more than this. step() is called before every depth, and
-    may wait."""
+    may wait. samples: so many frames of each depth are read, evenly over its time (0: all of them)."""
     x0, y0, x1, y1 = region or (0, 0, movie.width, movie.height)
     x0, y0, x1, y1 = max(0, int(x0)), max(0, int(y0)), min(movie.width, int(x1)), min(movie.height, int(y1))
     if min(x1 - x0, y1 - y0) < 16:
@@ -280,6 +280,8 @@ def read_stack(movie, layout: Layout, stack: int = 0, region=None, frames_in_lin
     if min(layout.um_per_px) <= 0 or layout.step_um <= 0:
         raise ValueError("Enter the size of a pixel and the step in z first.")
     there = layout.numbers(movie.n, stack)
+    each = max(1, -(-layout.frames // samples)) if samples else 1
+    there = [(d, frames[::each]) for d, frames in there]
     if len(there) < 2:
         raise ValueError("This file has fewer than two depths of the stack.")
     if len(there) * (y1 - y0) * (x1 - x0) > MAX_VOXELS:
@@ -307,7 +309,7 @@ def read_stack(movie, layout: Layout, stack: int = 0, region=None, frames_in_lin
     for k, (depth, some) in enumerate(showing.items()):
         step(k, len(showing))
         many = sum(map(len, some.values()))
-        if not many or many < layout.frames * FEW and elsewhere:
+        if not many or many < layout.frames / each * FEW and elsewhere:
             continue
         total, order = 0.0, sorted(some, key=lambda d: (d != depth or len(some[d]) < many * FEW, -len(some[d])))  # its own first, if there are enough
         for d in order:

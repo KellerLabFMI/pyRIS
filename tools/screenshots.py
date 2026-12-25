@@ -803,7 +803,9 @@ def hologram(shots: Path) -> None:
         p.shot("hologram_button")
         page.hologram_btn.click()
         h = page.hologram_window
-        until(lambda: h.view._image is not None, "the hologram", 120)
+        until(lambda: h.view.loading.isVisible() and h._part() > 0.3, "the first progress")
+        h.grab().save(str(shots / "hologram_loading.png"))
+        until(lambda: h.view._image is not None and not h.jobs, "the hologram", 120)
         for name, way, by_depth, front in (("hologram", 0, False, 0), ("hologram_through", 1, False, 0), ("hologram_solid_cut", 2, False, 45),
                                            ("hologram_by_depth", 0, True, 0)):
             h.way.setCurrentIndex(way)

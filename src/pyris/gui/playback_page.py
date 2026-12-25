@@ -353,12 +353,12 @@ class PlaybackPage(QtWidgets.QWidget):
         for p in (*self.panels, *self.cameras.panels):
             p.set_color(theme.channel_color(self.engine.cfg, p.channel))
 
-    def _say(self, kind: str, text: str, base: str = "") -> None:
+    def _say(self, kind: str, text: str, base: str = "", busy: bool = False) -> None:
         """The line above the images. base: the recording it is about, with its stack ID to copy."""
         number = stack_id_of(base)
         self.name.set(base, () if number is None else (number,))
         self.name.setVisible(bool(base))
-        self.status.set(kind, text)
+        self.status.set(kind, text, busy)
 
     @cached_property
     def newest_cells(self):
@@ -464,7 +464,7 @@ class PlaybackPage(QtWidgets.QWidget):
             self.cells_window.leave()
         self._rec = self._stack_said = None
         name = source["base"] if isinstance(source, dict) else Path(source).name
-        self._say("idle", f"Opening {name}")
+        self._say("active", f"Opening {name}", busy=True)
         self._set_enabled()
 
     def _layer_chosen(self, i):
@@ -643,7 +643,7 @@ class PlaybackPage(QtWidgets.QWidget):
             now = now[0], f"Stack {job.stack + 1} of {self._layout.stacks}: {now[1]}"
         if now != self._stack_said:
             self._stack_said = now
-            self.stack_status.set(*now)
+            self.stack_status.set(*now, busy=now[0] == "active")
 
     def _move_stack(self, *_):
         """The images of the depths in line with each other, or as recorded."""
@@ -1022,7 +1022,7 @@ class PlaybackPage(QtWidgets.QWidget):
             total = sum(len(range(0, rec.movies[k].n, self._step)) for k, _i in traces)
             read = sum(np.count_nonzero(t.done[::self._step]) for t in known)
             self.trace_status.set("active", f"Reading the traces: {read:,} of {total:,} "
-                                            "frames. The curves fill in as they are read.")
+                                            "frames. The curves fill in as they are read.", busy=True)
 
     @staticmethod
     def _waiting_text(recording, n_files):
