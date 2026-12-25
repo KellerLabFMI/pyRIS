@@ -40,7 +40,8 @@ class Downsample(QtWidgets.QWidget):
         if rate != self._rate:
             self._rate = rate
             for i, p in enumerate(KEEP_PERCENT):
-                self.box.setItemText(i, f"{p}% ({rate * p / 100:,.0f} Hz)" if rate else f"{p}%")
+                hz = rate * p / 100
+                self.box.setItemText(i, f"{p}% ({f'{hz:,.0f}' if hz >= 10 else f'{hz:.2g}'} Hz)" if rate else f"{p}%")
 
     def points(self, samples: float, width: int) -> int:
         """For so many samples in a plot of this width."""

@@ -1,5 +1,5 @@
-"""The signals of the other devices with the same stack ID on the page Data viewer: EEG, LFP, patch clamp, injected current, the traces of fibers and the
-channels of the auxiliary recorder.
+"""The signals of the other devices with the same stack ID on the page Data viewer: EEG, LFP, patch clamp, injected current, the traces of fibers, the channels
+of the auxiliary recorder, the body parts and the pupil of the behaviour camera.
 
 The chosen signals are drawn below the image traces: one alone with its axis, several under each other. The first of them can also go over the image
 traces. Over a signal that is alone goes either the image traces or another signal, for example the injected current over the membrane potential. An icon
@@ -11,13 +11,14 @@ from __future__ import annotations
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import SIZE, plot_pen
 
 from ..engine.config import resolve_path
 from ..engine.ephys.trace import Reader, folders_of
 from ..engine.files import SOURCES, raw_folder, recording_folders
+from ..engine.optics import wavelength_color
 from ..engine.recorded import Found, Look, everything
 from ..engine.twophoton.settings import channel_words
 from . import theme
@@ -28,10 +29,14 @@ from .signal_choice import SignalChoice
 
 # channels: names of the chosen signals, None: nothing was chosen yet. alone: the same for recordings without images
 START = {"below": True, "over_images": False, "over_ephys": False, "channels": None, "alone": None, "other": ""}
-DEVICES = {"patch": "Patch clamp", "Aux": "Auxiliary recorder"}  # the others are called as in the names of their files
+DEVICES = {"patch": "Patch clamp", "Aux": "Auxiliary recorder", "Camera": "Behaviour camera"}  # the others are called as in the names of their files
 ROW = 14  # pixels that a name needs
 EXPANDING = QtWidgets.QSizePolicy.Policy.Expanding
 SETTING = "Folders with ePhys and auxiliary recordings"  # its name in Settings, General
+
+
+def name_of(source) -> str:
+    return source.label or DEVICES.get(source.kind, source.kind)
 
 
 def nice(value: float) -> float:
@@ -130,13 +135,14 @@ class EphysTraces(QtCore.QObject):
         self.problems = found.problems
         if found.sources != self.sources:
             self._use(found.sources)
+        self.page.cameras.use(found.sources)
         self.show()
         self.found.emit(found)
 
     def _use(self, sources) -> None:
         self.sources, self.readers = sources, [Reader(s, self.waits) for s in sources]
         self.names = {f"{s.kind} {name}": (k, c) for k, s in enumerate(sources) for c, (name, _) in enumerate(s.channels)}
-        groups = [(DEVICES.get(s.kind, s.kind), [(f"{s.kind} {name}", name) for name, _ in s.channels]) for s in sources]
+        groups = [(name_of(s), [(f"{s.kind} {name}", name) for name, _ in s.channels]) for s in sources if s.channels]
         self.channel.set_groups(groups)
         self.channel.choose(self._wanted())
         self.other.clear()
@@ -148,10 +154,11 @@ class EphysTraces(QtCore.QObject):
         self.other.setCurrentIndex(max(0, self.other.findData(self.state["other"])))
 
     def _wanted(self) -> list:
-        """Those that were chosen last. If this recording has none of them: the first one, or all if there are no images."""
+        """Those that were chosen last. If this recording has none of them: the first one, or if there are no images all that a device shows at first."""
         chosen = self.state[self._key]
         there = [n for n in self.names if n in (chosen or ())]
-        return there or ([] if chosen == [] else list(self.names) if self._key == "alone" else list(self.names)[:1])
+        first = [n for n, (k, c) in self.names.items() if self.sources[k].at_first is None or c in self.sources[k].at_first]
+        return there or ([] if chosen == [] else first if self._key == "alone" else first[:1])
 
     def close(self) -> None:
         if self.look:
@@ -212,7 +219,7 @@ class EphysTraces(QtCore.QObject):
 
     def show(self) -> None:
         """After a change of the recording, of a button or of a choice."""
-        there, s, images = bool(self.sources), self.state, bool(self.images)
+        there, s, images = bool(self.names), self.state, bool(self.images)
         below, over_images = s["below"] or not images, s["over_images"] and images
         self.row.setVisible((there or self._asked) and (below or over_images))
         self.below_btn.setEnabled(images)
@@ -277,9 +284,9 @@ class EphysTraces(QtCore.QObject):
             self.status.set("error", error[0].upper() + error[1:] + ".")
         elif self._waited and (reading or self.look and not self.look.done):
             self.status.set("idle", "The signals are read when the recording that runs has ended.")
-        elif self.look and not self.look.done and not self.sources:
+        elif self.look and not self.look.done and not self.names:
             self.status.set("active", "Looking for signals with this stack ID")
-        elif not self.sources:
+        elif not self.names:
             base = self.page._rec.base if self.page._rec else "this recording"
             where = " or ".join(dict.fromkeys(map(str, self.searched)))
             self.status.set("idle", f"No signals of {base} in {where}. Enter their folder in Settings, General: {SETTING}.")
@@ -290,7 +297,7 @@ class EphysTraces(QtCore.QObject):
         else:
             said: dict = {}
             for k in used:
-                said.setdefault(self.sources[k].words, []).append(DEVICES.get(self.sources[k].kind, self.sources[k].kind))
+                said.setdefault(self.sources[k].words, []).append(name_of(self.sources[k]))
             words = [w if len(said) == 1 else f"{', '.join(of)}: {w[0].lower()}{w[1:]}" for w, of in said.items()]
             self.status.set("ok" if all(self.sources[k].exact for k in used) else "error", ". ".join([*words, *self._scale_words()]) + ".")
 
@@ -320,7 +327,7 @@ class EphysTraces(QtCore.QObject):
             t, y = self.data.get(chosen[0], empty)
             for (k, kind), p in self.page.plots.items():
                 if kind in kinds and k < len(self.images):
-                    self._overlay(p).show([(t, y, pg.mkPen(theme.current().text2, width=1))], self._title(chosen[0]))
+                    self._overlay(p).show([(t, y, self._pen(chosen[0]))], self._title(chosen[0]))
         for kind, p in self.plots.items():
             if kind in kinds and (s["below"] or not self.images):
                 self._draw_one(kind, p, chosen[0]) if len(chosen) == 1 else self._draw_several(kind, p, chosen)
@@ -331,16 +338,17 @@ class EphysTraces(QtCore.QObject):
         self._no_stack(kind, p)
         p.getPlotItem().getAxis("left").setTicks(None)
         p.setLabel("left", self._title(what))
+        self.lines[kind].setPen(self._pen(what))
         self.lines[kind].setData(t, y)
-        if len(y):
-            low, high = float(y.min()), float(y.max())
+        if np.isfinite(y).any():
+            low, high = float(np.nanmin(y)), float(np.nanmax(y))
             room = max(0.05 * (high - low), 1e-9)
             p.setYRange(low - room, high + room, padding=0)
         if not self.state["over_ephys"]:
             return
         b = self._b()
         if isinstance(b, tuple):
-            self._overlay(p).show([(*self.data.get(b, empty), theme.signal_pen(1))], self._title(b))
+            self._overlay(p).show([(*self.data.get(b, empty), self._pen(b, 1))], self._title(b))
         elif b is not None:
             lines = [(*(v if v is not None else np.zeros(0) for v in (c.xData, c.yData)), plot_pen(i))
                      for (k, i, of), c in sorted(self.page.curves.items(), key=lambda x: x[0][:2]) if k == b and of == kind]
@@ -367,14 +375,14 @@ class EphysTraces(QtCore.QObject):
         for row, (line, what) in enumerate(zip(lines, chosen)):
             t, y = self.data.get(what, empty)
             middle, height = self.scales.get(what, (0.0, 1.0))
-            line.setPen(theme.signal_pen(row % len(theme.SET2)))
+            line.setPen(self._pen(what, row))
             line.setData(t, (y - middle) / height - row)
         n = max(1, len(chosen))
         p.setLabel("left", "")
         p.setYRange(0.6 - n, 0.6, padding=0)
         every = max(1, int(np.ceil(ROW * n / max(1.0, p.getPlotItem().vb.height()))))
         short = p.fontMetrics().elidedText
-        p.getPlotItem().getAxis("left").setTicks([[(-row, short(self.sources[k].channels[c][0], QtCore.Qt.TextElideMode.ElideRight, 62))
+        p.getPlotItem().getAxis("left").setTicks([[(-row, short(self.sources[k].channels[c][0], QtCore.Qt.TextElideMode.ElideMiddle, 62))
                                                    for row, (k, c) in enumerate(chosen) if row % every == 0]])
 
     def _measure(self, chosen) -> None:
@@ -383,7 +391,7 @@ class EphysTraces(QtCore.QObject):
         self.scales, spread = {}, {}
         for what in chosen:
             _, y = self.data.get(what, (None, ()))
-            if not len(y):
+            if not np.isfinite(y).any():
                 continue
             if self.sources[what[0]].together(what[1]):
                 low, middle, high = np.nanpercentile(y, (1, 50, 99))
@@ -397,6 +405,17 @@ class EphysTraces(QtCore.QObject):
             self.scales.update({what: (middle, height) for what, (middle, _) in self.scales.items()
                                 if what[0] == k and self.sources[k].together(what[1])})
 
+    def _pen(self, what, row: int | None = None) -> QtGui.QPen:
+        """A light has the colour of its wavelength, a body part that of its mark in the image, all others that of their row. row: None if it is alone."""
+        source, channel = self.sources[what[0]], what[1]
+        place = source.part.get(channel, row)
+        pen = theme.signal_pen((place or 0) % len(theme.SET2))
+        if channel in source.nm:
+            pen.setColor(QtGui.QColor(wavelength_color(source.nm[channel])))
+        elif place is None:
+            pen.setColor(QtGui.QColor(theme.current().text2))
+        return pen
+
     def _title(self, channel) -> str:
         name, units = self.sources[channel[0]].channels[channel[1]]
-        return f"{name} ({units.replace('uV', 'µV')})"
+        return f"{name} ({units.replace('uV', 'µV')})" if units else name
