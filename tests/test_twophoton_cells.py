@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -291,6 +292,9 @@ def test_the_process_ends_while_something_is_recorded(series):
         assert job.state == "waits" and time.perf_counter() - begins < 0.1  # the thread of the window does not wait for the end of it
         process.join(timeout=5)
         assert not process.is_alive()
+        job._process = SimpleNamespace(kill=lambda: None, join=lambda timeout: pytest.fail("The window waits."))  # for a process that a file server may hold
+        job.start(plan)
+        assert job.state == "waits" and job._process is None
         images = (job.folder / "images.npz").stat().st_mtime_ns
         records[0] = False
         until(job, lambda: job.state == "idle")
