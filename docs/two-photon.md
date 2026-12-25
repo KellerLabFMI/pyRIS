@@ -278,7 +278,8 @@ Several searches follow each other, because no single one finds all cells:
 The settings:
 
 - **Network:** the `.onnx` file, see below. Without one, only active cells are found, with *Find cells*.
-- **Image:** what the network looks at: all three, one after the other, unless its file says something else (`--picture` below).
+- **Image:** what the network looks at: all three, one after the other, unless its file says something else (`--picture` below). A network that was trained to
+  see all three at once always does so: one search instead of three.
 - **Diameter of a cell:** in µm, or in pixels along a line if the file does not say how large they are (Iris). *Automatic*: as large as most cells that a
   first look finds.
 - **From probability:** lower gives more and larger cells, and more that are none.
@@ -304,7 +305,7 @@ pyRIS has no network in it, because those that come with Cellpose were trained w
 Before anybody has marked cells, `tools/cellpose/firstlabels.py` makes labels of those on which several searches agree, and `tools/cellpose/review.py` shows
 the doubtful ones on sheets, to say by eye which are cells. `tools/cellpose/training.py` trains a network further with these labels and with those of people,
 and compares the new one with the old one at places that it was never trained with; with `--turns 4` each place is once kept apart, and the network that stays
-learns from all of them. `tools/cellpose/blind.py` then shows the cells that only one of the two finds, mixed, so that somebody can say which are cells
+learns from all of them. With `--at-once` the new network sees mean, activity and maximum together. `tools/cellpose/blind.py` then shows the cells that only one of the two finds, mixed, so that somebody can say which are cells
 without knowing whose they are. `tools/cellpose/compare.py` compares networks and settings without any marks: by how many cells are found again in another
 recording of the same place.
 

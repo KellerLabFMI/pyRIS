@@ -343,6 +343,19 @@ def test_quests_and_tools_find_what_the_data_viewer_finds(series):
         job.close()
 
 
+def test_a_cell_that_is_hardly_active_counts_if_another_search_finds_it_too(tmp_path):
+    labels = drawn((200, 300), (0.4, 0.4), seed=5)
+    n = labels.max()
+    np.savez(tmp_path / "images.npz", mean=np.zeros(labels.shape), highest=np.zeros(labels.shape))
+    np.save(tmp_path / "network.npy", given(np.where(labels == n, 0, labels)))  # the last one is not in the image
+    np.savez(tmp_path / "time.npz", labels=labels, certain=np.where(np.arange(1, n + 1) == 1, 0.1, 0.3))
+    many = {}
+    for agree in (1, 2):
+        plan = celljob.Plan("", "", "network", (0.4, 0.4), settings=cells.Settings(agree=agree))
+        many[agree] = len(celljob._find(plan, tmp_path, lambda *a: None)["outlines"])
+    assert many == {1: n - 1, 2: n - 2}  # 2: neither the one that only time shows nor the one that hardly is there over time
+
+
 # ---------------------------------------------------------------------- the window
 def test_the_window_in_the_data_viewer(series, tmp_path):
     pytest.importorskip("onnxruntime")
