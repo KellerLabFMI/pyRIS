@@ -30,7 +30,6 @@ CLEAREST, OTHERS = 5, 3  # cells that are asked about in an image, at most: the 
 FROM = {"max": "highest", "mean": "mean", "activity": "activity"}  # names of the images: in a question, and in celljob.py
 SAMPLES = 900  # of the brightness of a cell over time
 AROUND = 2  # depths before and after the one in the middle. The first and the last are only there to look at
-LOW = 0.3  # how sure a network has to be of a spine to ask about it: the ones that it doubts teach the most
 AT_EDGE = 4  # pixels: what is nearer to the edge of an image is not asked about
 BINNING = 2  # body parts: so many pixels of the camera become one, as for the live tracking
 PROPOSED = 0.3  # how sure a network has to be of a body part, so that its place is proposed
@@ -76,7 +75,7 @@ def spines(source: Source, networks: tuple, known: set, step):
         for k, planes in enumerate(net.planes(images, size[0], part("Looking for spines"))):
             for a, p in zip(both, planes):
                 a[k] = p
-        got = s3.find(*both, images, size, s.z_um, s3.Settings(spine_peak=LOW))
+        got = s3.find(*both, images, size, s.z_um, s3.Settings(spine_peak=s3.LOW))  # also what it doubts, and what a second look turns down: that teaches most
         labels, made = got.spine_labels.astype(np.uint16), Path(networks[0]).name
         z = np.interp([x.z_um for x in got.spines], s.z_um, np.arange(len(s.z_um)))
         spots = np.column_stack([np.rint(z), [x.y_um / size[1] - 0.5 for x in got.spines], [x.x_um / size[2] - 0.5 for x in got.spines]]) if got.spines else spots

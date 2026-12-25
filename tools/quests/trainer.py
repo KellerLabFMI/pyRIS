@@ -228,7 +228,8 @@ def in_words(game: str, result: dict) -> str:
         seen = n["right"] + n["missed"]
         return f"{n['right']:g} of {seen:g}, and {n['wrong']:g} where there are none" if seen else "nothing"
     end = networks.against(result["old"], result["new"]) or "It is used from now on"
-    return f"The new network finds {one(result['new'])}, in recordings that it never saw. The one before: {one(result['old'])}. {end}"
+    called = result.get("called", "The new network")
+    return f"{called} finds {one(result['new'])}, in recordings that it never saw. The one before: {one(result['old'])}. {end}"
 
 
 def begin(folder: Path, game: str, file: Path) -> None:

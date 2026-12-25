@@ -9,12 +9,16 @@ What a person has confirmed, clicked or drawn is a spine, what was turned down i
 said that none is missing. What nobody has judged, or could tell, the network has to see as it did before: otherwise it forgets there what it knew. So do all
 dendrites.
 
-One of five places in the brain is never trained with. On these the old and the new network are compared, by the same code with which pyRIS finds spines.
+The answers also say which marks of a network are spines. From that a second look at each mark is learned (engine/twophoton/secondlook.py), for the new
+network and for the one in use. It needs far fewer answers than a network, so mostly it is the one in use that gets better first.
+
+One of five places in the brain is never learned from. There the network in use is compared with these two, by the same code with which pyRIS finds spines.
 """
 
 import argparse
 import copy
 import json
+import shutil
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,13 +29,14 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tools" / "deepd3")]
 
 from pyris.engine.quests import files, networks
-from pyris.engine.twophoton import spines
+from pyris.engine.twophoton import secondlook, spines
 
-NO, YES, UNKNOWN = 0, 1, 2
+NO, YES, UNKNOWN, TWICE = 0, 1, 2, 3  # TWICE: a second mark on one spine
 BATCH, STEPS, EPOCHS, RATE = 32, 50, 60, 1e-4  # images in a step, steps in an epoch
 NEAR_UM = 0.5  # a mark within this distance, and one depth at most, is this spine
 EDGE = 4  # pixels: what is nearer to the edge of the image is not looked at
 FEWEST = 5  # spines, and places without one
+ENOUGH = 600  # marks for a second look: it learns five numbers
 
 
 @dataclass
@@ -76,40 +81,73 @@ def _inside(at, shape) -> bool:
     return 0.5 <= at[0] <= shape[0] - 1.5 and all(EDGE <= v <= n - 1 - EDGE for v, n in zip(at[1:], shape[1:]))
 
 
-def compared(found: list, e: Example) -> dict:
-    """found: [(depth, y, x)] of the marks of a network. How many spines have one, how many have none, and marks where there is no spine."""
-    size = np.array(e.size_um[1:])
+def judged(found: list, e: Example) -> tuple[list, int]:
+    """found: [(depth, y, x)] of the marks of a network. What each one is (YES, NO, TWICE, UNKNOWN), and how many spines have none."""
+    size, what, missed = np.array(e.size_um[1:]), [None] * len(found), 0
 
-    def away(a, b):
-        return float(np.hypot(*((np.subtract(a[1:], b[1:])) * size))) if abs(a[0] - b[0]) <= 1.01 else np.inf
-    left, right, missed, wrong = list(found), 0, 0, 0
-    for at, what in sorted(e.spots, key=lambda s: -s[1]):  # the spines choose first
-        near = min(left, key=lambda f: away(f, at), default=None)
-        hit = near is not None and away(near, at) <= NEAR_UM
+    def away(k, at):
+        return float(np.hypot(*((np.subtract(found[k][1:], at[1:])) * size))) if abs(found[k][0] - at[0]) <= 1.01 else np.inf
+    for at, is_one in sorted(e.spots, key=lambda s: -s[1]):  # the spines choose first
+        near = min((k for k, known in enumerate(what) if known is None), key=lambda k: away(k, at), default=None)
+        hit, counts = near is not None and away(near, at) <= NEAR_UM, _inside(at, e.image.shape)
         if hit:
-            left.remove(near)
-        if _inside(at, e.image.shape):
-            right += what == YES and hit
-            missed += what == YES and not hit
-            wrong += what == NO and hit
-    for at in left:
-        voxel = tuple(int(np.clip(round(v), 0, n - 1)) for v, n in zip(at, e.image.shape))
-        wrong += _inside(at, e.image.shape) and e.kind[voxel] != UNKNOWN  # where there is none, or a second one on the same spine
-    return {"right": int(right), "missed": int(missed), "wrong": int(wrong)}
+            what[near] = is_one if counts else UNKNOWN
+        missed += is_one == YES and counts and not hit
+    for k, at in enumerate(found):
+        if what[k] is None:
+            kind = e.kind[tuple(int(np.clip(round(v), 0, n - 1)) for v, n in zip(at, e.image.shape))] if _inside(at, e.image.shape) else UNKNOWN
+            what[k] = TWICE if kind == YES else int(kind)
+    return what, missed
 
 
-def measured(network: Path, examples: list[Example]) -> dict:
-    """What pyRIS finds with this network in these images."""
-    net, total = spines.Network(network), dict.fromkeys(("right", "missed", "wrong"), 0)
+def compared(found: list, e: Example) -> dict:
+    """How many spines have a mark, how many have none, and marks where there is no spine."""
+    what, missed = judged(found, e)
+    return {"right": what.count(YES), "missed": missed, "wrong": what.count(NO) + what.count(TWICE)}
+
+
+def marks(net: spines.Network, e: Example, again=None) -> list:
+    """[(depth, y, x)] of the spines that pyRIS finds with this network in this image."""
+    dendrite, spine = (np.stack(p) for p in zip(*net.planes(e.image, e.size_um[0])))
+    limits = spines.Settings(min_dendrite_um3=1.0)  # only a piece of the dendrite is in the image
+    got, order = spines.find(dendrite, spine, e.image, e.size_um, e.z_um, limits, again=again), np.argsort(e.z_um)
+    return [(float(np.interp(s.z_um, e.z_um[order], order)), s.y_um / e.size_um[1] - 0.5, s.x_um / e.size_um[2] - 0.5) for s in got.spines]
+
+
+def measured(net: spines.Network, examples: list[Example]) -> dict:
+    """What pyRIS finds with this network, and with its second look if it has one, in these images."""
+    look, total = secondlook.of(net), dict.fromkeys(("right", "missed", "wrong"), 0)
     for e in examples:
-        dendrite, spine = (np.stack(p) for p in zip(*net.planes(e.image, e.size_um[0])))
-        got = spines.find(dendrite, spine, e.image, e.size_um, e.z_um, spines.Settings(min_dendrite_um3=1.0))  # only a piece of the dendrite is in the image
-        order = np.argsort(e.z_um)
-        found = [(float(np.interp(s.z_um, e.z_um[order], order)), s.y_um / e.size_um[1] - 0.5, s.x_um / e.size_um[2] - 0.5) for s in got.spines]
-        for key, n in compared(found, e).items():
+        for key, n in compared(marks(net, e, look and secondlook.Again(net, look, e.image, e.size_um)), e).items():
             total[key] += n
     many = 2 * total["right"] + total["missed"] + total["wrong"]
     return {**total, "f1": round(2 * total["right"] / many, 4) if many else 1.0}
+
+
+def _asked(net: spines.Network, e: Example) -> tuple[list, list]:
+    """All marks that a second look would be taken at, and the voxel of each."""
+    voxels = []
+
+    def yes(voxel):
+        voxels.append(voxel)
+        return 1.0
+    return marks(net, e, yes), voxels
+
+
+def look_again(net: spines.Network, examples: list[Example]) -> secondlook.Look | None:
+    """Learned from the marks of this network that people called a spine, and from those that they turned down. None: there are too few of them."""
+    x, yes, place = [], [], []
+    for k in np.random.default_rng(0).permutation(len(examples)):
+        e = examples[k]
+        found, voxels = _asked(net, e)
+        some = [(at, what == YES) for what, at in zip(judged(found, e)[0], voxels) if what in (YES, NO)]
+        if some:
+            x.append(secondlook.numbers(net, e.image, e.size_um, [at for at, _ in some]))
+            yes += [is_one for _, is_one in some]
+            place += [e.place] * len(some)
+        if len(yes) >= ENOUGH:
+            break
+    return secondlook.learned(np.concatenate(x), yes, place) if FEWEST <= sum(yes) <= len(yes) - FEWEST else None
 
 
 class Batches:
@@ -143,6 +181,20 @@ def error(got, before, kind):
     dice = 1 - (2 * (want * spine).sum() + 1) / (((want + spine) * known).sum() + 1)
     changed = before * (before.clamp(1e-5, 1 - 1e-5) / got).log() + (1 - before) * ((1 - before).clamp(1e-5, 1 - 1e-5) / (1 - got)).log()  # 0: as before
     return entropy + dice + changed[:, 0].mean() + (changed[:, 1] * (1 - known)).sum() / (1 - known).sum().clamp(min=1)
+
+
+class OnCard(spines.Network):
+    """A network of which the .onnx file and the one in PyTorch are at hand, asked on the graphics card: a second look asks a dozen times for each mark."""
+
+    def __init__(self, file: Path, net):
+        super().__init__(file)
+        self.net, self.session = net, self
+
+    def run(self, _outputs, given) -> list:
+        import torch
+        with torch.no_grad():
+            both = self.net(torch.from_numpy(given[self.input]).to(next(self.net.parameters()).device).permute(0, 3, 1, 2)).cpu().numpy()
+        return [both[:, k, ..., None] for k in (0, 1)]
 
 
 def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int = EPOCHS) -> dict | None:
@@ -194,9 +246,21 @@ def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int =
     differs = save(net, new / "network", {"made_by": "pyRIS tools/quests", "um_per_px": PX, "um_per_z": um_per_z, "depths": net.depths, "trained_as": old.stem})
     if differs > 1e-2:
         raise ValueError(f"The new .onnx file differs from the network by {differs:.1e}.")
-    was, now = measured(old, test), measured(new / "network.onnx", test)
-    return {"network": "network.onnx", "old": was, "new": now, "better": networks.clearly_better(was, now), "images": len(some), "images_apart": len(test),
-            "spines": yes, "none": no, "apart": sorted(apart), "error": round(off, 4)}
+    shutil.copyfile(old, new / "before.onnx")
+    shutil.copyfile(weights, new / f"before{weights.suffix}")
+    was, found = measured(OnCard(old, first), test), {}
+    for name, its in (("network", net.to(device).eval()), ("before", first)):
+        file = new / f"{name}.onnx"
+        look = look_again(OnCard(file, its), some)
+        if look:
+            secondlook.put(file, look)
+        if look or name == "network":
+            found[name] = {"network": file.name, "new": measured(OnCard(file, its), test), "answers_again": look.answers if look else 0}
+    best = max(found.values(), key=lambda f: (networks.clearly_better(was, f["new"]), f["new"]["f1"]))
+    if best["network"] == "before.onnx":
+        best["called"] = "The same network with a second look at each mark"
+    return {**best, "old": was, "better": networks.clearly_better(was, best["new"]), "images": len(some), "images_apart": len(test), "spines": yes, "none": no,
+            "apart": sorted(apart), "error": round(off, 4)}
 
 
 def main() -> int:

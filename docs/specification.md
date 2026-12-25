@@ -1236,6 +1236,13 @@ that thread for the first z series, and the 3D window when it is first opened: s
 - `Player.set_moved` moves the regions, so that a trace stays on what it was drawn on; the page moves the images. Both leave the files alone.
 - *Deconvolve* (`engine/twophoton/deconvolve.py`, `gui/deconvolve.py`) runs the first two steps of the 3D view (`Plan.scene=False`: no volume) for each channel and
   puts the result in place of the frames, as whole numbers. Its timer runs also while another page is shown, so that a recording ends the process.
+- *A second look at each mark* (`secondlook.py`). In the lab's z series the public network is as sure of many an edge of a dendrite as of a spine. What tells them apart is what it says
+  there in mirror images and in the depths above and below, and how near a dendrite is: five numbers, weighed by a logistic regression, because a few hundred answers bear no
+  more. How bright, round or wide the mark is in the image, and whether it stands apart, added nothing. In 200 places of recordings that it had not learned from, it put the spine before
+  the mark that is none in 86 of 100 pairs (77 to 94 in nine of ten repetitions with other places), the network alone in 72. That was the public network for the spines, and for the
+  dendrites also one trained with z series of the lab. A second look is learned for one network and lies in its .onnx file (`metadata_props`), so it is copied, used and taken back
+  with it. The network still decides where a spine may be: only marks of at least 0.3 are looked at again, once each, and only those with the size of a spine and a dendrite beside them.
+  It is asked about a piece of 64 × 64 pixels around the mark. Pieces of 128 × 128 told spines no better (82 against 81 of 100 pairs, 312 marks) and took 3.4 times as long.
 - The 3D view (`reconstruct.py`, a process of its own) takes over what the check has found, or does it first. The process is ended when a recording begins,
   not only held: some of its steps take seconds and gigabytes. Afterwards it goes on with the step that it was at. Results are not saved meanwhile either.
 - *Hologram* (`engine/twophoton/hologram.py`, `gui/twophoton/hologram_window.py`) runs the same first two steps for each channel, one after the other, then draws the
@@ -1460,6 +1467,9 @@ to use it: `quests.md`.
   taken the place of one that found 17, because it was seldom wrong. The first training with a person's answers (84 images, 15 minutes on a GTX 1080) found 5 of 14 spines instead of 7.
   It was free to change whatever nobody had judged, so it could forget what it knew there. Since it has to see that as before (`train_spines.error`), the same answers give a
   network that finds 9 of 14, with 5 wrong marks instead of 4. That is not more than chance gives yet, so the one before stays.
+- **A second look at the marks of spines** (`train_spines.look_again`) is learned in each training from the marks of the network itself, not from the ones that were asked about when an older
+  network was in use: what people have said tells of each mark if it is a spine. Marks where nobody could tell are left out, and so is a second one on the same spine. *Quests* asks about
+  all marks from 0.3 on without it. Otherwise nobody would ever be asked about what it turns down, and it could not learn that this was wrong.
 - **The newest network, everywhere** (`newest.py`, `networks.fetch`): its `.json` comes last and makes it count. Each computer keeps a copy, renewed by a thread while nothing is recorded: a
   server that hangs holds up nothing. Deleting the `.json` takes a network back on all computers.
 - **The training** (`trainer.py`) runs each time in a process of its own, which is ended when its computer records. How far it is stands in `training.json`, which the page reads. DeepD3 is

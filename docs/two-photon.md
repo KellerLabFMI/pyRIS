@@ -306,6 +306,13 @@ A network that was trained further is exported in the same way and takes the pla
 DeepD3 looks at one plane at a time. pyRIS then joins the planes in 3D: a spine needs a clear peak of probability, two peaks that touch are divided, and
 what has no dendrite within 2 µm or does not stick out of it is left out and counted.
 
+**A second look at each mark** is taken if one comes with the network, as with those that were trained with the answers of [Quests](quests.md#the-networks-learn).
+The network is then asked again at each of its marks, also where it is only 0.3 sure: in the mirror images of the plane, and in the depths above and below. What it says
+there, and how near a dendrite is, together tell how likely a person would call it a spine. *Spines from probability* is then the limit for that: 0.6 at first, and kept apart
+from the limit of other networks. The text below the numbers says how many answers it was learned from.
+With many marks the search takes about two thirds longer. One person judged 547 places in z series of the lab. Learned from 347 of them and tried on the other 200, in other recordings:
+of a spine and a mark that is none, the second look was more sure of the spine in 86 of 100 cases, the network alone in 72.
+
 ## ROIs of cells, found by themselves (experimental)
 
 When a time series is open in the data viewer, pyRIS looks for its cells, and they become ROIs named C1, C2, ... with traces like all others. This happens
