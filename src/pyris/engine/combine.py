@@ -558,7 +558,7 @@ class _Build:
 
 
 # ------------------------------------------------------------------ write
-def combine(base: str, folders, out=None, noted=(), codec: str = "zstd", level: int = 1, again: bool = False, say=print,
+def combine(base: str, folders, out=None, noted=(), codec: str = "gzip", level: int = 1, again: bool = False, say=print,
             images: bool = False) -> Path:
     """Makes <out>/<base>.h5 and returns it. out: the first of the folders, if nothing is given. noted: from notes.read(). again: one that is there already
     is replaced, if everything in it is still there. images: also the .wid and .bin files. Raises CombineError."""
@@ -774,7 +774,7 @@ def main(argv=None) -> int:
     p.add_argument("folders", nargs="*", help="where its files are, on all computers")
     p.add_argument("--out", help="folder for the .h5 file, or for the files that are restored")
     p.add_argument("--images", action="store_true", help="put the .wid and .bin files into it too. Without this they stay as they are")
-    p.add_argument("--codec", default="zstd", choices=["zstd", "gzip"], help="for the images. gzip needs nothing in MATLAB, and is slower")
+    p.add_argument("--codec", default="gzip", choices=["gzip", "zstd"], help="for images. zstd is faster, and MATLAB needs a plugin for it")
     p.add_argument("--level", type=int, default=1)
     p.add_argument("--notes", help="folder with the notes of the programs, if it is not the one in rigs/lab.yaml")
     p.add_argument("--again", action="store_true", help="make it again, although it is there")

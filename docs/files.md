@@ -178,5 +178,5 @@ uv run pyris-combine --restore S1-T350012.h5 --out <folder>
 - **Two different files with one name,** or raw data that have changed since their program closed them: it stops.
 - **Recordings of the older programs:** images of Iris get their times from the galvo signal in the `.lvd`, an EEG of Open Ephys from the sync pulses, and images that a pco
   camera has lost are found by its counter. What could not be found out is said at the end, and in the file.
-- **MATLAB** reads the signals without anything. With `--images` it needs the folder of `pyris-compress --plugin-path` for the images (zstd), or `--codec gzip`.
+- **MATLAB** reads the file without anything. Only with `--codec zstd`, which is faster, it needs the folder of `pyris-compress --plugin-path` for the images.
 - The data viewer does not open this file yet.

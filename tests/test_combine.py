@@ -137,9 +137,11 @@ def test_the_images_stay_files_of_their_own(recording, tmp_path, two_photon):
     assert not validate(path=str(made))
 
 
-def test_plain_gzip(recording):
+def test_zstd_and_plain_gzip(recording):
     folders, movies, *_ = recording
-    made = whole(BASE, folders, codec="gzip", say=quiet)
+    with h5py.File(whole(BASE, folders, codec="zstd", say=quiet)) as f:
+        assert f["acquisition/widefield_ch525/data"].compression != "gzip"
+    made = whole(BASE, folders, again=True, say=quiet)
     assert made.parent == folders[0]
     with h5py.File(made) as f:
         assert f["acquisition/widefield_ch525/data"].compression == "gzip"
