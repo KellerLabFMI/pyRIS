@@ -213,7 +213,7 @@ class Opto(Module):
         laser, control = (sum(k for (kind, on), k in n.items() if on == which and kind != "mismatch") for which in (True, False))
         paired = sum(k for (kind, _), k in n.items() if kind != "alone")
         mean = self.plan(s)[-1].start_s / 60
-        return f"{laser} trials with the laser, {control} with the control light" + (f", {n['mismatch', False]} without light. {paired} have a mismatch" if paired else "") + \
+        return f"{laser} trials with the laser, {control} with the control light (none without a line for it)" + (f", {n['mismatch', False]} without light. {paired} have a mismatch" if paired else "") + \
             f". The last one begins after about {mean:.0f} min." + (" The order shown here is drawn again after each recording." if self.draws(s) else "")
 
     def words(self, s):

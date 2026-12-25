@@ -99,7 +99,7 @@ def test_what_needs_other_lines_is_not_armed():
 
 
 def test_the_note_counts():
-    assert M.note(settings()).startswith("50 trials with the laser, 50 with the control light. The last one") and "drawn again" not in M.note(settings())
+    assert M.note(settings()).startswith("50 trials with the laser, 50 with the control light (none without a line for it). The last one") and "drawn again" not in M.note(settings())
     text = M.note(settings(trials=40, share_with=1, share_before=1, share_mismatch=1, seed=0))
     assert "15 trials with the laser" not in text or "10 without light. 30 have a mismatch" in text
     assert "10 without light. 30 have a mismatch" in text and "drawn again after each recording" in text
