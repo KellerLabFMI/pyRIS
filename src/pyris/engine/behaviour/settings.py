@@ -45,8 +45,8 @@ BEHAVIOUR: dict = {
         "model": "",  # the .onnx file made by tools/deeplabcut/export_model.py. Empty: there is none
         "region": None,  # [x, y, width, height] in pixels of the camera image: where to look. None: the whole image
         "binning": 2,  # so many pixels in x and y become one for the tracking. The images are saved at full size all the same
-        "max_rate_hz": 30.0,  # images per second that are given to the tracking at most
-        "threads": 2,  # processor cores that a network may use at a time
+        "max_rate_hz": 0.0,  # images per second that are followed at most. 0: as many as it can
+        "cores": 0,  # of the processor, that a network may use at a time. 0: as many as there are to spare, see model.py
         "min_likelihood": 0.6,  # points below are not drawn, nor used for the pupil; they are saved all the same, with their likelihood
         # Body parts that were clicked in a still image. They are found again by their look, beside the method, unless its network knows them
         "clicked": [],
@@ -70,7 +70,8 @@ BEHAVIOUR: dict = {
     },
     "session_info": {},
     "display": {"page_names": False, "seconds": 20.0, "windows": [], "channel_colors": {"behaviour camera": "grey"},  # or magma, green, "#rrggbb"
-                "parts": {}},  # name of a body part: true or false, whether it is drawn. Not named: true, but false on the edge of a pupil
+                "parts": {},  # name of a body part: true or false, whether it is drawn. Not named: true, but false on the edge of a pupil
+                "marker_px": 11},  # size of the marks of the body parts in the image, in pixels of the screen
     "simulation": {"first_s": 3.0, "high_s": 8.0, "period_s": 14.0, "speed": 1.0, "fps": 30.0, "width": 744, "height": 480,
                    "lose_frames": [], "file": ""},  # file: play this .avi or .eye file of a real recording
 }
@@ -96,10 +97,10 @@ def check(cfg: dict) -> None:
         raise ValueError(f"tracking.method is one of {', '.join(METHODS)}, not {t['method']!r}.")
     if not 1 <= int(t["binning"]) <= 16:
         raise ValueError("The binning for the tracking has to be between 1 and 16.")
-    if not 1 <= int(t["threads"]) <= 64:
-        raise ValueError("The network needs at least one processor core.")
-    if not 0 < float(t["max_rate_hz"]) <= 1000:
-        raise ValueError("The highest rate of the tracking has to be above 0.")
+    if not 0 <= int(t["cores"]) <= 128:
+        raise ValueError("The network needs a number of processor cores, or 0 for all that there are to spare.")
+    if not 0 <= float(t["max_rate_hz"]) <= 1000:
+        raise ValueError("The highest rate of the tracking has to be above 0, or 0 for as many images as it can.")
     if not 0 <= float(t["min_likelihood"]) <= 1:
         raise ValueError("The likelihood is between 0 and 1.")
     if t["pupil_points"] is not None and not isinstance(t["pupil_points"], list):

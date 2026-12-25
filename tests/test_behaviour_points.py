@@ -114,12 +114,16 @@ def test_only_images_of_the_present_size_count_and_the_network_goes_first(tmp_pa
 
     class Network:
         parts, others, about = ["snout"], (), {"name": "net", "network": "net.onnx", "trained_on": None, "pupil_points": []}
+        at_a_time = 3
 
         def use(self, settings):
             pass
 
-        def find(self, image):
+        def look(self, image):
             return np.array([(1.0, 2.0, 0.5)]), ()
+
+        def place(self, image, seen):
+            return seen
     s = {"clicked": ["snout", "tail", "paw"], "labels": (str(folder.folder), 1)}
     t = WithClicked(Network(), s, 420, 300)
     assert t.parts == ["snout", "tail"] and t.about["clicked"] == ["tail"] and t.about["missing"] == ["paw"]

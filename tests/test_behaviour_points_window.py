@@ -91,6 +91,25 @@ def test_marks_are_moved_and_taken_away(opened, monkeypatch):
     w.until(lambda: w.engine.tracking_status == "off")
 
 
+def test_the_size_of_the_marks_can_be_set(opened):
+    w, p = opened()
+    p.place("eye", *CORNER)
+    w.until(lambda: len(w.points.data) == 1 and set(p._marks) == {"eye"})
+    assert w.marker.value() == 11 and w.points.boundingRect() is not None
+
+    def seen(item) -> float:
+        """Pixels of the screen."""
+        return item.sceneBoundingRect().width()
+    before = seen(p._marks["eye"]), w.points.pixelPadding()
+    w.marker.setValue(40)
+    w.until(lambda: seen(p._marks["eye"]) > 2 * before[0])
+    count = w._count
+    w.until(lambda: w._count != count and len(w.points.data) == 1)  # the next image has it too
+    assert w.points.opts["size"] == 40 == w.cfg["display"]["marker_px"] and w.points.pixelPadding() > 2 * before[1]
+    p.image.clicked.emit(CORNER[0] + 0.5 + 15 * p.image.vb.viewPixelSize()[0], CORNER[1] + 0.5)  # on the large mark
+    assert names(p.menu)[0] == "Eye cannot be seen in this image"
+
+
 def test_images_of_a_recording_with_proposals(opened, tmp_path):
     w, p = opened(first_s=0.5, high_s=2.0)
     w.until(lambda: w.engine.state == "recording")

@@ -55,11 +55,11 @@ def main(arguments=None):
     p.add_argument("--region", type=int, nargs=4)
     p.add_argument("--pad", type=int, nargs=4, help="region of the whisker pad, with --pupil")
     p.add_argument("--binning", type=int, default=1)
-    p.add_argument("--threads", type=int, default=2)
+    p.add_argument("--cores", type=int, default=2, help="of the processor, that a network may use")
     p.add_argument("--out", type=Path)
     a = p.parse_args(arguments)
     cfg = copy.deepcopy(BEHAVIOUR)
-    cfg["tracking"].update(method="pupil" if a.pupil else "network", model=a.model, region=a.region, binning=a.binning, threads=a.threads,
+    cfg["tracking"].update(method="pupil" if a.pupil else "network", model=a.model, region=a.region, binning=a.binning, cores=a.cores,
                            pupil_points=a.pupil_points)
     cfg["tracking"]["pupil"].update(pad=a.pad, looks="dark" if a.dark else "bright", **({"min_contrast": a.contrast} if a.contrast else {}))
     check(cfg)

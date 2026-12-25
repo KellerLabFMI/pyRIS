@@ -5,7 +5,8 @@
     copies of the stimulation lines -> [pulses] -> engine
 
 An image belongs to a recording if it arrived after the signal rose and before it fell. The writer waits until the watcher has looked at the
-signal after the image arrived, so a busy computer changes nothing about that. Each image is saved first and only then given away.
+signal after the image arrived, so a busy computer changes nothing about that. Each image is saved first and only then given away, and none is
+while others wait. How long images waited is told to the engine, which then lets window and network do less (room.py).
 
 What happens is told to the engine (engine.py), which knows the stack IDs, saves the points and gives the files their names.
 """
@@ -68,6 +69,7 @@ class Recorder:
         in its file, from 0, else -1. pulse_in(): the open device.PulseIn; None: no pulses are followed."""
         self.camera, self.trigger, self.send, self.give, self.pulse_in = camera, trigger, send, give, pulse_in
         self.by_hand = False  # a recording without the signal
+        self.give_every_s = 0.0  # at least so long between two images that are given away. inf: none
         self.fps, self.lost, self.high = 0.0, 0, False
         self._threads: list[threading.Thread] = []
         self._pulses: threading.Thread | None = None  # not one of them: nobody waits for it
@@ -198,6 +200,7 @@ class Recorder:
     # ------------------------------------------------------------------ writing
     def _write(self, halt, images):
         before, times, told = None, collections.deque(maxlen=60), 0.0
+        late, given = 0.0, -1e9
         reason = ""
         try:
             while True:
@@ -219,7 +222,9 @@ class Recorder:
                 self.lost += missing
                 f = self._file
                 saved = self._save(f, image, t, missing) if f is not None else -1
-                if images.empty() and image is not None:
+                late = max(late, time.perf_counter() - t)
+                if images.empty() and image is not None and t - given >= self.give_every_s:
+                    given = t
                     self.give(image, number, t, f.number if f else 0, f.count - 1 if f else -1, saved)
                 times.append(t)
                 if t - told > self.TOLD_S:
@@ -227,7 +232,8 @@ class Recorder:
                     self.fps = (len(times) - 1) / max(times[-1] - times[0], 1e-6)
                     self.send(("now", {"t": t, "fps": self.fps, "lost": self.lost, "high": self.high, "by_hand": self.by_hand,
                                        "images": f.count if f else 0, "bytes": f.images.bytes if f and f.images else 0,
-                                       "waiting": images.qsize()}))
+                                       "waiting": images.qsize(), "late": late}))
+                    late = 0.0
             self._follow_signal(float("inf"))
             if self._file is not None:
                 self._file.problems.append(f"ended before the signal went low: {reason or 'listening was stopped'}")
@@ -327,7 +333,8 @@ class Recorder:
 
 def camera_worker(cfg: dict, commands, messages, new_image) -> None:
     """commands: ("open",), ("listen", folder, cfg["save"], (most pixels, name) of the shared memory), ("save", cfg["save"]), ("stop",),
-              ("by_hand", on), ("exposure", ms), ("signal", on) for a simulated start signal, ("quit",)
+              ("by_hand", on), ("exposure", ms), ("give", at least so many seconds between two images),
+              ("signal", on) for a simulated start signal, ("quit",)
     messages: those of Recorder, ("opened", {...}), ("not_opened", [why]), ("exposure", ms), ("closed", problem)"""
     _high_priority()
     camera = trigger = pulses = recorder = frames = None
@@ -400,6 +407,8 @@ def camera_worker(cfg: dict, commands, messages, new_image) -> None:
                 trigger.wire = bool(values[0])
             elif command == "exposure":
                 send(("exposure", camera.set_exposure(values[0])))
+            elif command == "give":
+                recorder.give_every_s = values[0]
         except Exception as error:
             send(("error", f"The camera process: {error or type(error).__name__}"))
             if command == "listen":

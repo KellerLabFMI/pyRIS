@@ -458,7 +458,7 @@ class PointsWindow(QtWidgets.QDialog):
         at = self.image.vb.mapViewToScene(QtCore.QPointF(x, y))
         far = {part: np.hypot((item.pos().x() - x) / px, (item.pos().y() - y) / py) for part, item in self._marks.items()}
         near = min(far, key=far.get, default=None)
-        if near is not None and far[near] <= NEAR:
+        if near is not None and far[near] <= max(NEAR, self._marker_px() / 2):
             return near
         return next((part for part, item in self._marks.items() if item.label().sceneBoundingRect().contains(at)), None)
 
@@ -525,7 +525,7 @@ class PointsWindow(QtWidgets.QDialog):
         s.not_here.add(part)
         if part in s.points:
             self._save(s, {p: at for p, at in s.points.items() if p != part})
-        self._show_marks()
+        self.show_marks()
 
     def save_and_next(self) -> None:
         s = self.still
@@ -578,14 +578,18 @@ class PointsWindow(QtWidgets.QDialog):
     # ------------------------------------------------------------------ display
     def _show_parts(self) -> None:
         self._list_parts()
-        self._show_marks()
+        self.show_marks()
 
     def _list_parts(self) -> bool:
         network = [p for p in self.engine.tracker.get("parts", ()) if p not in self.engine.tracker.get("clicked", ())] if self.engine.tracking_status == "ready" else []
         followed = self.engine.cfg["tracking"]["clicked"]
         return self.parts.set_parts([(p, self.number_of(p), sum(p in s.points for s in self.stills if s.saved), p in followed, p in network) for p in self.known()])
 
-    def _show_marks(self) -> None:
+    def _marker_px(self) -> int:
+        """A little larger than in the window of the camera, to take hold of them."""
+        return int(self.engine.cfg["display"]["marker_px"]) + 2
+
+    def show_marks(self) -> None:
         for item in self._marks.values():
             item.setLabel(None)
             self.image.vb.removeItem(item)
@@ -602,12 +606,14 @@ class PointsWindow(QtWidgets.QDialog):
             return
         ground = pg.mkColor(t.window)
         ground.setAlpha(150)
+        size = self._marker_px()
         for part, (x, y) in {**s.proposed, **s.points}.items():
             symbol, color = mark_of(self.number_of(part))
             sure, left = part in s.points, x > 0.8 * self.image.sensor_size[0]  # there the name has no room at the right
-            item = pg.TargetItem((x + 0.5, y + 0.5), size=13, symbol=symbol, pen=pg.mkPen(t.window if sure else color, width=1 if sure else 2),
+            item = pg.TargetItem((x + 0.5, y + 0.5), size=size, symbol=symbol, pen=pg.mkPen(t.window if sure else color, width=1 if sure else 2),
                                  brush=pg.mkBrush(color if sure else None), hoverPen=pg.mkPen(t.text, width=2), hoverBrush=pg.mkBrush(color if sure else None),
-                                 label=words_of(part), labelOpts={"offset": (-9 if left else 9, 0), "anchor": (float(left), 0.5), "color": color, "fill": ground})
+                                 label=words_of(part), labelOpts={"offset": ((-1 if left else 1) * (size // 2 + 3), 0), "anchor": (float(left), 0.5),
+                                                                  "color": color, "fill": ground})
             item.sigPositionChangeFinished.connect(lambda _item, part=part, item=item: self.place(part, item.pos().x() - 0.5, item.pos().y() - 0.5))
             self.image.vb.addItem(item, ignoreBounds=True)
             self._marks[part] = item
@@ -641,7 +647,7 @@ class PointsWindow(QtWidgets.QDialog):
         proposed = {p: at for p, at in {**self._by_look, **sure}.items() if p in self.known() and p not in s.points and p not in s.not_here}
         if proposed != s.proposed:
             s.proposed = proposed
-            self._show_marks()
+            self.show_marks()
 
     def _tick(self) -> None:
         if not self.isVisible():
@@ -654,7 +660,7 @@ class PointsWindow(QtWidgets.QDialog):
         if self.engine.still is not self._network_said and self.still is not None:
             self._show_proposed()
         if not any(item.moving for item in self._marks.values()) and self._list_parts():
-            self._show_marks()  # what follows the body parts has changed, and with it the colours
+            self.show_marks()  # what follows the body parts has changed, and with it the colours
         self._show_state()
 
     def _show_state(self) -> None:

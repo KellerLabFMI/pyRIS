@@ -3,7 +3,10 @@
     parts                names of the points
     others               names of further values of an image
     about                dict for the window and for the file about a recording
-    find(image)          -> (points [parts x (x, y, likelihood)], others): in pixels of the camera image, NaN where nothing was found
+    look(image)          the first half of the work: what does not depend on any other image
+    place(image, seen)   the second half, for one image after the other. seen: what look() gave
+                         -> (points [parts x (x, y, likelihood)], others): in pixels of the camera image, NaN where nothing was found
+    at_a_time            for so many images look() may be at work at the same time, in threads of their own (tracking.py)
     use(settings)        takes settings in LIGHT without a new start
 
 A pupil is the point PUPIL and the values SHAPE, whatever finds it. A new one is a new class here and a name in settings.METHODS. Body parts that
@@ -61,7 +64,8 @@ class Network:
 
     def __init__(self, settings: dict, width: int, height: int):
         self.region, self.binning = settings["region"], int(settings["binning"])
-        self.model = PoseModel(str(settings["model"]).strip(), int(settings["threads"]))
+        self.model = PoseModel(str(settings["model"]).strip(), int(settings["cores"]))
+        self.at_a_time = self.model.at_a_time
         self.use(settings)
 
     def use(self, settings: dict) -> None:
@@ -74,7 +78,7 @@ class Network:
             raise RuntimeError(f"{m.name} has {len(m.parts)} body parts. With a pupil, at most {MOST_PARTS - 1} can be followed.")
         self.about = {"name": m.name, "network": m.network, "trained_on": m.trained_on, "pupil_points": edge}
 
-    def find(self, image: np.ndarray):
+    def look(self, image: np.ndarray):
         h, w = image.shape
         n = self.binning
         points, others = self.model.find(small(image, self.region, n)), ()
@@ -87,6 +91,9 @@ class Network:
             if len(self.parts) > len(points):
                 points = np.vstack([(x, y, edge[:, 2].mean() if found else 0.0), points])
         return in_the_image(points, self.region, w, h, n), others
+
+    def place(self, image: np.ndarray, seen):
+        return seen
 
 
 class _Pupil(PupilTracker):
@@ -111,7 +118,9 @@ class _Pupil(PupilTracker):
 
 
 class PupilAndPad:
-    """See pupil.py. The likelihood of the pupil is the part of its outline that was found, that of the pad its likeness with the first image."""
+    """See pupil.py. The likelihood of the pupil is the part of its outline that was found, that of the pad its likeness with the first image.
+    It goes on from what it found in the image before, so it looks at one after the other."""
+    at_a_time = 1
 
     def __init__(self, settings: dict, width: int, height: int):
         self.region, self.binning, s = settings["region"], int(settings["binning"]), settings["pupil"]
@@ -131,11 +140,14 @@ class PupilAndPad:
     def use(self, settings: dict) -> None:
         """They are all for networks."""
 
-    def find(self, image: np.ndarray):
+    def look(self, image: np.ndarray):
+        return None
+
+    def place(self, image: np.ndarray, seen):
         h, w = image.shape
         n = self.binning
-        seen = small(image, self.region, n)
-        p = self.pupil.find(255 - seen if self.dark else seen)  # it looks for what is brighter than its surround
+        eye = small(image, self.region, n)
+        p = self.pupil.find(255 - eye if self.dark else eye)  # it looks for what is brighter than its surround
         points = in_the_image([(p.x, p.y, p.quality if p.found else 0.0)], self.region, w, h, n)
         others = [p.diameter * n, p.long_axis * n, p.short_axis * n, self.pupil.angle, 255 - p.brightness if self.dark else p.brightness]
         if self.pad is not None:
@@ -151,6 +163,7 @@ class WithClicked:
     def __init__(self, tracker, settings: dict, width: int, height: int):
         """tracker: None if there is only what was clicked."""
         self.tracker, self.size = tracker, (width, height)
+        self.at_a_time = 1 if tracker is None else tracker.at_a_time
         self._from = None  # what self.clicked was made from
         self.use(settings)
 
@@ -171,17 +184,23 @@ class WithClicked:
         about = {"name": "", "network": "", "trained_on": None, "pupil_points": []} if t is None else t.about
         self.about = {**about, "clicked": clicked, "missing": [p for p in names if p not in clicked]}
 
-    def find(self, image: np.ndarray):
-        points, others = self.tracker.find(image) if self.tracker is not None else (np.zeros((0, 3)), ())
-        if self.clicked is not None:
+    def look(self, image: np.ndarray):
+        return None if self.tracker is None else self.tracker.look(image)
+
+    def place(self, image: np.ndarray, seen):
+        points, others = (np.zeros((0, 3)), ()) if self.tracker is None else self.tracker.place(image, seen)
+        if self.clicked is not None:  # these are searched around their last place
             points = np.vstack([points, self.clicked.find(image)[0]])
         return points, others
+
+    def find(self, image: np.ndarray):
+        return self.place(image, self.look(image))
 
     def find_still(self, image: np.ndarray) -> dict[str, tuple[float, float, float]]:
         """What a network finds in an image that is not the next one of the camera. The other trackers go by the image before."""
         if not isinstance(self.tracker, Network):
             return {}
-        return {p: tuple(at) for p, at in zip(self.tracker.parts, self.tracker.find(image)[0].tolist()) if p != PUPIL}
+        return {p: tuple(at) for p, at in zip(self.tracker.parts, self.tracker.look(image)[0].tolist()) if p != PUPIL}
 
 
 _CLASSES = {"network": Network, "pupil": PupilAndPad}
@@ -191,8 +210,9 @@ def _method(settings: dict, width: int, height: int):
     if settings["method"] == "network" and not str(settings["model"]).strip():
         return None
     tracker = _CLASSES[settings["method"]](settings, width, height)
+    dark = np.zeros((height, width), np.uint8)
     for _ in range(2):  # the first image takes longer than the others: it should not be one of a recording
-        tracker.find(np.zeros((height, width), np.uint8))
+        tracker.place(dark, tracker.look(dark))
     return _CLASSES[settings["method"]](settings, width, height) if settings["method"] == "pupil" else tracker  # it remembers the last image
 
 
