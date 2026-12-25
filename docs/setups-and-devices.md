@@ -26,6 +26,7 @@
 | rig4-2p-aux | auxiliary inputs beside rig4-2p, NI board | auxiliary recorder | simulated only, inputs known | [list](../rigs/rig4-2p-aux/TODO.md) |
 | rig4-2p-aux, part vrcontrol | sensor at the ball and analog outputs beside rig4-2p | VR controller | simulated only, sensor and outputs to be checked | [list](../rigs/rig4-2p-aux/vrcontrol/TODO.md) |
 | rig4-2p-aux, part vr | projector for the toroidal screen of rig4-2p | virtual reality | simulated only, projector and board to be checked | [list](../rigs/rig4-2p-aux/vr/TODO.md) |
+| rig4-2p-aux, part behaviour | camera at the eye beside rig4-2p, through NI MAX | [behaviour camera](behaviour-camera.md) | simulated only, camera and start signal to be checked | [list](../rigs/rig4-2p-aux/behaviour/TODO.md) |
 | rig4-ephys | patch clamp beside rig4-2p, NI board of its own | ePhys | simulated only, board not known yet, amplifier to be confirmed | [list](../rigs/rig4-ephys/TODO.md) |
 | rig8-wf-2c | widefield, two channels on one Photometrics Prime 95B | widefield | planned; simulated only | [list](../rigs/rig8-wf-2c/TODO.md) |
 | rig8-wf-2c-aux | auxiliary computer beside rig8-wf-2c, with the XDAQ of xdaq-lfp | none yet | planned; cannot be opened yet | [list](../rigs/rig8-wf-2c-aux/TODO.md) |
@@ -67,11 +68,12 @@ A setup can be spread over two computers. *Imaging*, *Electrophysiology*, *Auxil
 each can be opened only on the computer that has its device. On a locked page the mouse shows which device it expects, on which computer, and which one this is.
 
 - **The auxiliary computer of a setup** is one setup, named after it with `-aux`: rig4-2p and rig4-2p-aux. Its `rig.yaml` is the auxiliary recorder. The VR controller and
-  the virtual reality on the same computer are its parts, in the folders `vrcontrol` and `vr`, and a page of the recorder. Where the inputs of the recorder are not known yet,
+  the virtual reality on the same computer are its parts, in the folders `vrcontrol` and `vr`, and a page of the recorder. So is the camera at the eye, in the folder
+  `behaviour`. Where the inputs of the recorder are not known yet,
   the `rig.yaml` is that of the VR controller. A part can be opened alone: `--rig "rig4-2p-aux vrcontrol"`. Settings, profiles and private settings under the names from before
   24 December 2026 (rig4-aux, rig4-vrcontrol) are still used: `engine/renamed.py`.
 - **Which setups belong together** is in the `rig.yaml` of the imaging setup, or chosen in *Settings, Computers*: `auxrec: {rig4-2p-aux: aux}`,
-  `ephys: {rig4-ephys: aux}`, `behaviour: {behaviour-camera: aux}`, `vr: {rig4-2p-aux: aux}`. `aux` and `imaging` say which computer has the device. The auxiliary recorder
+  `ephys: {rig4-ephys: aux}`, `behaviour: {rig4-2p-aux: aux}`, `vr: {rig4-2p-aux: aux}`. `aux` and `imaging` say which computer has the device. The auxiliary recorder
   finds its images from there.
 - **If the private settings name the computers** of a setup (`rig.computers`), these names decide.
 - **A board on the imaging computer** makes the auxiliary recorder a page of the imaging program. It has its own settings and save folder, and takes the

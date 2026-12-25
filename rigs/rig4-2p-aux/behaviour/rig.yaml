@@ -1,0 +1,25 @@
+# rig4-2p-aux: the camera at the eye of the mouse on the two-photon setup rig4-2p. It runs on the computer of the auxiliary recorder (../rig.yaml), as
+# its page Behaviour camera, and takes the place of the LabVIEW program eye_monitor.
+# It runs with simulated devices until TODO.md beside this file is worked through.
+# Every setting with its explanation: src/pyris/engine/behaviour/settings.py; what is not said here has its value there.
+rig:
+  title: Behaviour camera of rig 4
+  engine: behaviour
+  computers: []  # Windows name of the PC: in the lab's private settings
+  ready: false  # true once everything is checked; until then only simulated devices
+
+hardware:
+  behaviour_camera: camera-ni-max
+  trigger_in: ni-start-signal
+  pulse_in: ni-stimulation-copy  # its lines: Settings, Stimulation
+
+camera:
+  name: ""  # in NI MAX. Not known yet
+
+# The line of the LabVIEW settings of this setup (GK_RIG04.ini, revision 687: eyemonitor.trigger1). CHECK
+trigger:
+  device: Dev2
+  line: port0/line2
+
+tracking:
+  method: pupil  # it is bright here: the light of the two-photon laser comes out of it. Needs no network

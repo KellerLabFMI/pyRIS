@@ -1282,7 +1282,8 @@ main program; files as before (`.lvd`). Song detection, playback, error handling
 
 Takes the place of eye_monitor (LabVIEW) and follows body parts live. The lab's constraints, 2026-12-24: images in their present
 size; any body part; networks are trained on another computer and run on the processor; no trigger is connected to the camera. The tracker for a bright
-pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way recordings are cut come from pull request 42. How to use it: `behaviour-camera.md`.
+pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way recordings are cut were made for the eye tracker of pull request 42, whose place
+this took. How to use it: `behaviour-camera.md`.
 
 - **Three processes** (`engine.py`): the camera process saves each image, then puts it into shared memory (`frames.py`). The tracking process, at low
   priority, takes the newest one and leaves out what it has no time for. The program has the window, the stack ID and the points. The camera process
@@ -1305,6 +1306,15 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
 - **A pupil** (`trackers.py`) is the point `pupil` and the values of its ellipse, with the same names from both methods, so that they can be exchanged. From a
   network it is the ellipse through its points on the edge: those chosen in the window, else those that the file names, else those with *pupil* in their name. A dark
   pupil is given to `pupil.py`, which looks for a bright one, as a turned image.
+- **Pupil without a network** (`pupil.py`, numpy only): it goes on from the pupil of the last image, or else searches for spots that are brighter than their surround on
+  every side, at several sizes (fur can be brighter than the pupil, but goes on in some direction). From its middle 64 rays go out; the steepest fall of brightness on
+  each is a point of the outline. A circle on which most points agree removes reflections, whiskers and the lid; the ellipse through the rest gives the middle, two axes and
+  the diameter. The likelihood is the part of the outline that was seen. On simulated images (pupils of 20 to 60 pixels, blinks, reflections, whiskers) place and diameter
+  were 0.1 pixels off (standard deviation). On 192 images of two real recordings, against the area above the middle between pupil and iris: 0.2 and 0.3 pixels, no pupil
+  missed. Weak points: a lid over half of the pupil, and a large reflection inside it. The old tracking of eye_monitor (circular edge, template) was not taken over.
+- **Whisker pad** (`pupil.py`): the shift of its rectangle against a reference image (normalised correlation, parts of a pixel), and the mean change of brightness between
+  two images. The reference stays when the tracker is made anew (`tracking.py`), so that a changed setting, or the tracking switched off and on in a recording, does
+  not move the pad in the files. Listening, another rectangle and the button take a new one.
 - **Labels without handwork** (`tools/deeplabcut/label_pupil.py`): the same trackers mark the pupil in images for the training, only where they are sure.
 - **Clicked body parts** (`clicked.py`) need no network: the place that looks most like one of the clicked places (normalized correlation of 25 x 25 pixels of an
   image of about 350), near the last place, and in turns in the whole image. They are followed beside the chosen method; what its network knows, the network follows.
@@ -1324,7 +1334,9 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
   which points make the pupil, so it has one value for a whole file.
 - **As a page** (`gui/behaviour/page.py`) of the auxiliary recorder or of an imaging program it is the window and the engine of the program of its own, with a `host`
   (`engine/ephys/host.py`) that gives the stack ID, and with simulated devices the start signal. With a real camera the start signal comes over its own wire here too.
-- Not run with a real camera: `rigs/behaviour-camera/TODO.md`.
+- **The camera of a setup is a part of it** (`config.PARTS`, folder `behaviour`), like the VR controller: rig 4 has one on its auxiliary computer. Its images for the training
+  have the name of the setup. The setup `behaviour-camera` is for a computer that has nothing else, or while its place is not known.
+- Not run with a real camera: `rigs/behaviour-camera/TODO.md`, `rigs/rig4-2p-aux/behaviour/TODO.md`.
 
 ## Fibre photometry with a point detector (engine/photometry/, gui/photometry/, drivers/modulation/)
 

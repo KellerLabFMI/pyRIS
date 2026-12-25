@@ -33,6 +33,7 @@ class _Tracking:
     def __init__(self, images: Frames, results: Frames, new_image, messages):
         self.images, self.results, self.new_image, self.messages = images, results, new_image, messages
         self.tracker, self.settings = None, {}
+        self.reference = None  # of the whisker pad, from the last tracker that had one
         self.least_s = 0.0  # between two images
         self.most = math.inf  # images at the same time, whatever the tracker can
         self.after, self.last_t = -1, -1e9  # of the newest image that was taken
@@ -49,9 +50,12 @@ class _Tracking:
                 t.use(settings)
                 self.tracker = t if t.parts else None
             else:
+                self.reference = t and t.reference or self.reference
                 self.tracker = t = None  # the old one is not used while the new one is loaded
                 self.messages.put(("loading", None))
                 self.tracker = trackers.load(settings, *size)
+                if self.tracker is not None:
+                    self.tracker.reference = self.reference
             t = self.tracker
             self.messages.put(("off", None) if t is None else ("ready", {"parts": list(t.parts), "others": list(t.others), **t.about}))
         except Exception as error:
@@ -59,6 +63,11 @@ class _Tracking:
         self.end_threads()
         if self.tracker is not None:
             self.threads = ThreadPoolExecutor(self.tracker.at_a_time, "look")
+
+    def new_reference(self) -> None:
+        self.reference = None
+        if self.tracker is not None:
+            self.tracker.reference = None
 
     def failed(self, error: Exception) -> None:
         self.tracker = None
@@ -100,6 +109,7 @@ def tracking_worker(images: tuple, results: tuple, new_image, commands, messages
     new_image: a semaphore, released for each new image.
 
     commands: ("use", cfg["tracking"], (width, height) of the camera image), ("still", its name, an image of that size),
+              ("reference",): the shift of the whisker pad is measured from the next image on,
               ("at_a_time", at most so many images), ("quit",)
     messages: ("loading", None), ("ready", {parts, others, name, network, trained_on, pupil_points, clicked, missing}), ("off", None), ("failed", why),
               ("still", (its name, {body part: (x, y, likelihood)})),
@@ -118,6 +128,8 @@ def tracking_worker(images: tuple, results: tuple, new_image, commands, messages
             t.use(*values)
         elif command == "at_a_time":
             t.most = values[0]
+        elif command == "reference":
+            t.new_reference()
         elif command == "still":
             messages.put(("still", (values[0], {} if t.tracker is None else t.tracker.find_still(values[1]))))
         else:

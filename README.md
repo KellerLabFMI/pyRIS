@@ -62,13 +62,13 @@ Each imaging setup is followed by its auxiliary computer (`-aux`) and by what el
 | rig2-2p | two-photon | [list](rigs/rig2-2p/TODO.md) |
 | rig2-2p-aux | auxiliary computer beside rig2-2p: VR controller | [list](rigs/rig2-2p-aux/TODO.md) |
 | rig4-2p | two-photon | [list](rigs/rig4-2p/TODO.md) |
-| rig4-2p-aux | auxiliary computer beside rig4-2p: auxiliary recorder, VR controller, dome display | [recorder](rigs/rig4-2p-aux/TODO.md), [VR controller](rigs/rig4-2p-aux/vrcontrol/TODO.md), [display](rigs/rig4-2p-aux/vr/TODO.md) |
+| rig4-2p-aux | auxiliary computer beside rig4-2p: auxiliary recorder, VR controller, dome display, camera at the eye | [recorder](rigs/rig4-2p-aux/TODO.md), [VR controller](rigs/rig4-2p-aux/vrcontrol/TODO.md), [display](rigs/rig4-2p-aux/vr/TODO.md), [camera](rigs/rig4-2p-aux/behaviour/TODO.md) |
 | rig4-ephys | patch clamp with closed loop beside rig4-2p | [list](rigs/rig4-ephys/TODO.md) |
 | rig8-wf-2c | widefield, two channels on one camera (planned) | [list](rigs/rig8-wf-2c/TODO.md) |
 | rig8-wf-2c-aux | auxiliary computer beside rig8-wf-2c, with the XDAQ (planned, cannot be opened yet) | [list](rigs/rig8-wf-2c-aux/TODO.md) |
 | xdaq-lfp | electrodes with an XDAQ, on rig8-wf-2c-aux (planned) | [list](rigs/xdaq-lfp/TODO.md) |
 | rig8-fiber | fiber photometry | [list](rigs/rig8-fiber/TODO.md) |
-| behaviour-camera | camera at the eye, face or body of the mouse | [list](rigs/behaviour-camera/TODO.md) |
+| behaviour-camera | camera at the eye, face or body of the mouse, for any computer | [list](rigs/behaviour-camera/TODO.md) |
 
 ## Read more
 

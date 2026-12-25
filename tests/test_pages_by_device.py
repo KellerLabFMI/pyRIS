@@ -199,7 +199,8 @@ def test_the_recorder_of_rig4_opens_with_the_electrophysiology_of_its_computer(t
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     cfg = load_config(rigs.rigs()["rig4-2p-aux"].path)
     (tmp_path / "rig4-2p-aux").mkdir()  # the setup is called as its folder
-    cfg.update(_simulate=True, _path=str(tmp_path / "rig4-2p-aux" / "rig.yaml"), save_folder=str(tmp_path / "aux_data"), test_stack_id_folder=str(tmp_path / "ids"))
+    cfg.update(_simulate=True, _path=str(tmp_path / "rig4-2p-aux" / "rig.yaml"), save_folder=str(tmp_path / "aux_data"), test_stack_id_folder=str(tmp_path / "ids"),
+               behaviour={})  # its camera: test_behaviour_page.py
     w = AuxRecWindow(AuxRecEngine(cfg))
     try:
         assert set(w.page_list.locked) == {"Acquire", "Behaviour"} and w.ephys.names == ["rig4-ephys"]

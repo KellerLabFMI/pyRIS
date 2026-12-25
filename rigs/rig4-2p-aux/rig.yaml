@@ -1,5 +1,5 @@
-# Setup rig4-2p-aux: the auxiliary computer beside the two-photon setup rig4-2p. This file is the auxiliary recorder; the VR controller and the virtual
-# reality on the same computer are in the folders vrcontrol and vr beside it, each with settings of its own.
+# Setup rig4-2p-aux: the auxiliary computer beside the two-photon setup rig4-2p. This file is the auxiliary recorder; the VR controller, the virtual
+# reality and the behaviour camera on the same computer are in the folders vrcontrol, vr and behaviour beside it, each with settings of its own.
 # It runs with simulated devices until TODO.md beside this file is worked through.
 # Every setting with its explanation: src/pyris/engine/auxrec/settings.py; what is not said here has its value there.
 # Board, inputs, channels, rate and range are those of the `.ach` files that AuxRec wrote on this setup in December 2026.
@@ -62,3 +62,6 @@ ephys: {rig4-ephys: aux}
 
 # The virtual reality and the VR controller that belong to this setup, and on which computer each is (imaging or aux). Page VR controller
 vr: {rig4-2p-aux: aux}
+
+# The camera at the eye, the same way. Page Behaviour camera
+behaviour: {rig4-2p-aux: aux}

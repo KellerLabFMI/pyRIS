@@ -319,7 +319,7 @@ def complete(cfg: dict) -> dict:
     return cfg
 
 
-PARTS = ("vrcontrol", "vr", "eeg")  # folders in that of a setup: programs with settings of their own that belong to it (rigs.py)
+PARTS = ("vrcontrol", "vr", "eeg", "behaviour")  # folders in that of a setup: programs with settings of their own that belong to it (rigs.py)
 
 
 def _above(path: Path) -> Path | None:

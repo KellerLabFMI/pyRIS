@@ -159,7 +159,8 @@ def test_the_direction_of_the_pupil_seen_from_the_side():
 
 def test_what_cannot_be_used_is_said(tmp_path, monkeypatch):
     for change in ({"binning": 0}, {"cores": -1}, {"max_rate_hz": -1}, {"method": "magic"}, {"region": [0, 0, 20, 20]}, {"region": [-1, 0, 200, 200]}, {"min_likelihood": 2},
-                   {"pupil_points": "nose"}, {"pupil": {**BEHAVIOUR["tracking"]["pupil"], "looks": "red"}}):
+                   {"pupil_points": "nose"}, {"pupil": {**BEHAVIOUR["tracking"]["pupil"], "looks": "red"}},
+                   {"pupil": {**BEHAVIOUR["tracking"]["pupil"], "min_quality": 0}}):
         with pytest.raises(ValueError):
             check(settings(**change))
     cfg = settings()

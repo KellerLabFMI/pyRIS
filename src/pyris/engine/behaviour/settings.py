@@ -60,6 +60,7 @@ BEHAVIOUR: dict = {
             "min_diameter": 12.0,  # larger than the reflection of a lamp
             "max_diameter": 150.0,
             "min_contrast": 10.0,  # pupil against its surround, in grey levels of 255
+            "min_quality": 0.4,  # so much of its outline has to be seen, up to 1. Less: also half behind a lid, but with larger errors
             "pad": None,  # region of the whisker pad. None: it is not followed
             "max_pad_shift": 20.0,
         },
@@ -123,6 +124,8 @@ def check(cfg: dict) -> None:
         raise ValueError(f"tracking.pupil.looks is bright or dark, not {t['pupil']['looks']!r}.")
     if not 4 <= float(t["pupil"]["min_diameter"]) < float(t["pupil"]["max_diameter"]):
         raise ValueError("The smallest pupil has to be at least 4 pixels, and smaller than the largest one.")
+    if not 0 < float(t["pupil"]["min_quality"]) <= 1:
+        raise ValueError("The part of the outline of the pupil that has to be seen is above 0 and at most 1.")
     least = SMALLEST * int(t["binning"])
     for name, region, pixels in (("tracking", t["region"], least), ("whisker pad", t["pupil"]["pad"], least), ("saved image", save["region"], 16)):
         if region is not None and (len(region) != 4 or min(region[:2]) < 0 or min(region[2:]) < pixels):

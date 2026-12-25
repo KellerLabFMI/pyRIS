@@ -1,8 +1,8 @@
 """Follows the body parts in every image of recorded files (.avi, .eye), with the same code as live: to compare networks and settings, or to
 have the points of all images after a recording. Writes <name>_eye_tracked.csv beside the files, or into another folder.
 
-    uv run --extra behaviour python -m pyris.engine.behaviour.offline S1-T350000_eye.avi --model face.onnx --binning 2
-    uv run python -m pyris.engine.behaviour.offline S1-T350000.eye --pupil --region 100 50 200 180 --binning 1  [--dark --contrast 5]
+    uv run --extra behaviour pyris-track S1-T350000_eye.avi --model face.onnx --binning 2
+    uv run pyris-track S1-T350000.eye --pupil --region 100 50 200 180  [--dark --contrast 5] [--pad 10 170 76 64]
 """
 
 from __future__ import annotations
@@ -45,12 +45,15 @@ def track(file, settings: dict, out=None, most: int | None = None) -> dict:
 
 
 def main(arguments=None):
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = argparse.ArgumentParser(prog="pyris-track", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("files", type=Path, nargs="+")
     p.add_argument("--model", default="")
     p.add_argument("--pupil", action="store_true", help="the pupil and whisker pad tracker, without a network")
     p.add_argument("--dark", action="store_true", help="with --pupil: the pupil is darker than the iris (an infrared lamp lights the eye)")
     p.add_argument("--contrast", type=float, help="with --pupil: of the pupil against what is around it, at least, in grey levels")
+    p.add_argument("--smallest", type=float, help="with --pupil: its diameter in pixels, at least")
+    p.add_argument("--largest", type=float, help="with --pupil: its diameter in pixels, at most")
+    p.add_argument("--outline", type=float, help="with --pupil: so much of its outline has to be seen, up to 1")
     p.add_argument("--pupil-points", nargs="*", metavar="PART", help="body parts of the network on the edge of the pupil, if its file does not say it")
     p.add_argument("--region", type=int, nargs=4)
     p.add_argument("--pad", type=int, nargs=4, help="region of the whisker pad, with --pupil")
@@ -63,7 +66,8 @@ def main(arguments=None):
     cfg = copy.deepcopy(BEHAVIOUR)
     cfg["tracking"].update(method="pupil" if a.pupil else "network", model=a.model, region=a.region, binning=a.binning, cores=a.cores,
                            pupil_points=a.pupil_points)
-    cfg["tracking"]["pupil"].update(pad=a.pad, looks="dark" if a.dark else "bright", **({"min_contrast": a.contrast} if a.contrast else {}))
+    numbers = {"min_contrast": a.contrast, "min_diameter": a.smallest, "max_diameter": a.largest, "min_quality": a.outline}
+    cfg["tracking"]["pupil"].update({k: v for k, v in numbers.items() if v is not None}, pad=a.pad, looks="dark" if a.dark else "bright")
     check(cfg)
     for file in a.files:
         out = (a.out or file.parent) / (file.stem + ("" if file.suffix.lower() == ".avi" else f"_{file.suffix[1:]}") + "_tracked.csv")

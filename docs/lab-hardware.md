@@ -20,6 +20,7 @@ with the real device yet.
 | Detector Newport 2151 | `signal-photometry-detector` | rig1-wf-optostim, fibre photometry | with the two lasers in turn: [Fibre photometry with a detector](photometry.md) |
 | Coherent Chameleon | `chameleon` | papers; setup not known | two-photon laser |
 | LED 595 nm | `led-595` | papers | Prizmatix, also as control light |
+| Camera at the eye or the body | `camera-ni-max` | rig4-2p, rig2-2p, rig2-wf-1c, rig1-wf-optostim: the lines of its start signal are in their settings files | [behaviour camera](behaviour-camera.md); which camera is where is not known |
 | Signals of the auxiliary recorder | `signal-*` | settings files of all setups | 37 signals with the names that the analysis looks for: running, lick, air puff, reward, photodiode, ECT, TMS, EEG and others |
 
 Cameras, boards, scanners, PMTs, stage, power control and the other lasers and LEDs were there before.
@@ -41,7 +42,6 @@ Cameras, boards, scanners, PMTs, stage, power control and the other lasers and L
 |---|---|
 | Reward valve, air puffer, sham light | a digital line each, given at set times: a module of one's own on the planned Stim page (#124). Their signals are in `devices/` |
 | Lick detector, photodiode, Hall sensor | only recorded: signals of the auxiliary recorder |
-| Eye cameras, screen of the virtual reality | in work (#42, #119) |
 | Patch clamp amplifier, manipulator, Open Ephys, XDAQ | in work (#117, #120) |
 | Arduino that switches the LEDs | its lines move to the NI board (`TODO.md` of rig1-wf-2c) |
 | Loudspeaker (Tucker-Davis SA1 and MF1, NI PCI-6738) | pyRIS plays no sounds |

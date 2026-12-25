@@ -1,7 +1,5 @@
-"""Bright pupil and whisker pad without a network: the tracker of the eye tracker, as it is in pull request 42 (engine/eyetracker/tracker.py,
-commit e7fd567). When that is in master, this copy goes and trackers.py takes it from there. Please change it there, not here.
-
-Where the pupil and the whisker pad are in one image of the eye camera. Only arrays in and numbers out.
+"""Where the pupil and the whisker pad are in one image of the eye camera, without a network. Only arrays in and numbers out.
+Made for the eye tracker of pull request 42, whose place the behaviour camera took. trackers.py uses it, also for a dark pupil and with binning.
 
 The pupil is bright: during two-photon imaging the infrared light of the laser comes out through it. Without that light
 there is no bright pupil, and none is reported.
@@ -16,7 +14,7 @@ Pupil:
 If too few rays agree, the pupil is not found in this image: the values are NaN, never those of the image before.
 
 Whisker pad: a region that the user draws. Its shift against a reference image (normalised cross-correlation, parts of a
-pixel) is the position; the mean change from one image to the next is the movement.
+pixel) is the position; the mean change since the last image that was given is the movement.
 
 Positions are in pixels of the whole camera image, 0 is the centre of the first pixel.
 """
@@ -289,13 +287,10 @@ class PadTracker:
         self._spectrum = None
         self._before = None
 
-    def set_reference(self, frame: np.ndarray) -> None:
-        self.reference = crop(frame, self.region)[0].copy() if self.region else None
+    def set_reference(self, frame: np.ndarray | None) -> None:
+        """The shift is measured from where the pad is in this image. None: in the next one that comes."""
+        self.reference = crop(frame, self.region)[0].copy() if self.region and frame is not None else None
         self._spectrum = None
-
-    def forget_last(self) -> None:
-        """Images are missing: the next one has no movement."""
-        self._before = None
 
     def find(self, frame: np.ndarray) -> Pad:
         if not self.region:

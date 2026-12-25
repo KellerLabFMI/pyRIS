@@ -115,9 +115,10 @@ def sets(folder) -> list[str]:
 
 
 def set_name(cfg: dict) -> str:
-    """Of the view that this setup records now."""
-    setup = Path(cfg.get("_path") or "behaviour-camera/rig.yaml").resolve().parent.name
-    return re.sub(r"[^\w-]+", "-", f"{setup}_{cfg['save']['ending']}")
+    """Of the view that this setup records now. The camera that is a part of a setup (rigs/<setup>/behaviour) has the name of the setup."""
+    folder = Path(cfg.get("_path") or "behaviour-camera/rig.yaml").resolve().parent
+    setup = folder.parent if (folder.parent / "rig.yaml").exists() else folder
+    return re.sub(r"[^\w-]+", "-", f"{setup.name}_{cfg['save']['ending']}")
 
 
 class Training:

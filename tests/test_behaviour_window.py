@@ -140,11 +140,21 @@ def test_the_method_and_its_regions(make):
     w.until(lambda: [b.text() for b in w.parts_table.boxes] == ["pupil"] and len(w.plots) == 3 and w.pupil.isVisible() and w.plots[0][0] == 0)
     truth = 0.12 * 480, 0.27 * 480  # of the diameter
     assert truth[0] < w.pupil.rect().width() < truth[1] and not w.model_field.isVisibleTo(w) and w.pad_field.isVisibleTo(w)
+    assert not w.reference_btn.isVisibleTo(w)
     w.regions["pad"][1].click()
     assert w._drawing == "pad" and w.regions["pad"][1].text() == "Cancel"
     w.image.roi_drawn.emit("rect", 300.0, 420.0, 90.0, 300.0)
     w.until(lambda: [b.text() for b in w.parts_table.boxes] == ["pupil", "whisker pad"])
     assert w.cfg["tracking"]["pupil"]["pad"] == [90, 300, 210, 120] and w.boxes["pad"][0].isVisible() and "210 x 120" in w.regions["pad"][0].text()
+    w.until(lambda: w.reference_btn.isEnabled())
+    w.reference_btn.click()
+    assert w.reference_btn.isVisibleTo(w) and "from its present place" in w.state_label.text()
+    w.engine.record_by_hand(True)
+    w.until(lambda: w.engine.state == "recording" and not w.reference_btn.isEnabled())
+    with pytest.raises(RuntimeError, match="Not during a recording"):
+        w.engine.take_pad_reference()
+    w.engine.record_by_hand(False)
+    w.until(lambda: w.engine.state == "live" and w.reference_btn.isEnabled())
     w._region_drawn("rect", 0, 0, 5, 5)  # nothing was asked for
     w.regions["look"][1].click()
     w.image.roi_drawn.emit("rect", 10.0, 10.0, 20.0, 20.0)  # too small

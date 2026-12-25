@@ -11,6 +11,7 @@ from test_pages_by_device import reasons, start  # noqa: F401  start: a fixture
 from pyris import rigs
 from pyris.engine import streams
 from pyris.engine.auxrec import host
+from pyris.engine.behaviour.training import set_name
 from pyris.engine.config import load_config
 
 HERE = {"behaviour-camera": "aux"}
@@ -43,9 +44,9 @@ def recorder(tmp_path):
     def make(**changes):
         cfg = load_config(rigs.rigs()["rig4-2p-aux"].path)
         (tmp_path / "rig4-2p-aux").mkdir()  # the setup is called as its folder
-        cfg.update(_simulate=True, _path=str(tmp_path / "rig4-2p-aux" / "rig.yaml"), min_free_disk_gb=0, ephys={},
-                   save_folder=str(tmp_path / "recorder"),  # not "aux": Windows refuses this name
-                   test_stack_id_folder=str(tmp_path / "ids"), **changes)
+        cfg.update({"_simulate": True, "_path": str(tmp_path / "rig4-2p-aux" / "rig.yaml"), "min_free_disk_gb": 0, "ephys": {}, "behaviour": {},
+                    "save_folder": str(tmp_path / "recorder"),  # not "aux": Windows refuses this name
+                    "test_stack_id_folder": str(tmp_path / "ids"), **changes})
         w = AuxRecWindow(AuxRecEngine(cfg))
         made.append(w)
         w.show()
@@ -68,11 +69,26 @@ def recorder(tmp_path):
 
 def test_the_page_says_where_the_camera_is(monkeypatch):
     monkeypatch.setattr(streams, "this_computer", lambda: "bench")
-    for rig, here in (("rig1-wf-2c", "imaging"), ("rig4-2p", "imaging"), ("rig8-fiber", "imaging"), ("rig4-2p-aux", "aux")):
+    for rig, here in (("rig1-wf-2c", "imaging"), ("rig2-2p", "imaging"), ("rig8-fiber", "imaging"), ("rig1-wf-2c-aux", "aux")):
         assert f"No setup for the behaviour camera belongs to {rig} yet. Choose it in Settings, Computers." in reasons(rig, here)["Behaviour"]
     assert "camera in NI MAX of behaviour-camera, on the auxiliary computer. You are on the imaging computer BENCH." in \
-        reasons("rig4-2p", "imaging", behaviour=HERE)["Behaviour"]
-    assert reasons("rig4-2p-aux", "aux", behaviour=HERE)["Behaviour"] == ""
+        reasons("rig2-2p", "imaging", behaviour=HERE)["Behaviour"]
+    assert "camera in NI MAX of rig4-2p-aux, on the auxiliary computer. You are on the imaging computer BENCH." in reasons("rig4-2p", "imaging")["Behaviour"]
+    assert reasons("rig4-2p-aux", "aux")["Behaviour"] == "" == reasons("rig1-wf-2c-aux", "aux", behaviour=HERE)["Behaviour"]
+
+
+def test_the_camera_of_rig_4_is_a_part_of_its_auxiliary_computer(private_settings):
+    own = private_settings / "pyris" / "rigs" / "rig4-2p-aux" / "rig.yaml"
+    own.parent.mkdir(parents=True)
+    own.write_text("rig: {computers: [pc-one]}\n", encoding="utf-8")
+    known = rigs.rigs()
+    camera = known["rig4-2p-aux behaviour"]
+    assert camera.is_part and camera.setup == "rig4-2p-aux" and camera.computers == ("pc-one",) and not known["rig4-2p-aux"].units
+    assert "rig4-2p-aux" in streams.choices("behaviour")
+    for setup in ("rig4-2p", "rig4-2p-aux"):
+        assert streams.places(load_config(known[setup].path), "behaviour") == {"rig4-2p-aux behaviour": "aux"}
+    assert set_name(load_config(camera.path)) == "rig4-2p-aux_eye" and set_name(load_config(known["behaviour-camera"].path)) == "behaviour-camera_eye"
+    assert "see rigs/rig4-2p-aux/behaviour/TODO.md" in host.why_not(camera, False)  # not with its devices before that list is done
 
 
 def test_every_window_with_pages_has_it_beside_the_recorder():
@@ -96,10 +112,12 @@ def test_the_computer_with_the_camera_is_chosen_in_the_settings(recorder):
     assert load_config(w.cfg["_path"])["behaviour"] == HERE
 
 
-def test_on_the_computer_of_the_auxiliary_recorder_it_records_along(recorder, own_folder, tmp_path):
+@pytest.mark.parametrize("setup, method", [("behaviour-camera", "network"), ("rig4-2p-aux", "pupil")])
+def test_on_the_computer_of_the_auxiliary_recorder_it_records_along(recorder, own_folder, tmp_path, setup, method):
     pytest.importorskip("av", reason="uv sync --extra behaviour")
-    w = recorder(behaviour=HERE)
+    w = recorder(behaviour={setup: "aux"})
     guest, = w.guests
+    assert guest.cfg["tracking"]["method"] == method
     assert "Behaviour" not in w.page_list.locked and guest.window() is w and guest.host is w
     assert "File with the stack ID" not in " ".join(f.label for _, _, _, fields in guest.settings.sections for f in fields)
     w.until(lambda: guest.engine.listening and guest.host_state._label.text() == "Behaviour: listening, not saving")

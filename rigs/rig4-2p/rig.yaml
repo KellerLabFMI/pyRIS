@@ -98,3 +98,6 @@ auxrec: {rig4-2p-aux: aux}
 
 # The virtual reality and the VR controller that belong to this setup, and on which computer each is (imaging or aux). Page VR controller
 vr: {rig4-2p-aux: aux}
+
+# The camera at the eye, the same way. Page Behaviour camera
+behaviour: {rig4-2p-aux: aux}

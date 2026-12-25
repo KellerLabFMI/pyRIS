@@ -118,7 +118,7 @@ class _Pupil(PupilTracker):
 
 
 class PupilAndPad:
-    """See pupil.py. The likelihood of the pupil is the part of its outline that was found, that of the pad its likeness with the first image.
+    """See pupil.py. The likelihood of the pupil is the part of its outline that was found, that of the pad its likeness with the reference.
     It goes on from what it found in the image before, so it looks at one after the other."""
     at_a_time = 1
 
@@ -126,19 +126,30 @@ class PupilAndPad:
         self.region, self.binning, s = settings["region"], int(settings["binning"]), settings["pupil"]
         n = self.binning
         self.dark = s["looks"] == "dark"
-        self.pupil = _Pupil(None, max(4.0, s["min_diameter"] / n), s["max_diameter"] / n, s["min_contrast"])
+        self.pupil = _Pupil(None, max(4.0, s["min_diameter"] / n), s["max_diameter"] / n, s["min_contrast"], s["min_quality"])
         self.pad = self.pad_region = None
         self.parts, self.others = [PUPIL], (*SHAPE, "pupil_brightness")
         if s["pad"]:
             self.pad_region = s["pad"]
             _, _, w, h = part_of(self.pad_region, width, height, n)
             self.pad = PadTracker([0, 0, w // n, h // n], s["max_pad_shift"] / n)
+            self.pad_place = tuple(self.pad_region), n, width, height
             self.parts.append("whisker_pad")
             self.others += ("whisker_pad_motion",)
         self.about = {"name": "pupil and whisker pad", "network": "", "trained_on": None, "pupil_points": []}
 
     def use(self, settings: dict) -> None:
         """They are all for networks."""
+
+    @property
+    def reference(self) -> tuple | None:
+        """Where the whisker pad is, and the image of it that its shift is measured from: that of the next image if there is none yet."""
+        return None if self.pad is None or self.pad.reference is None else (self.pad_place, self.pad.reference)
+
+    @reference.setter
+    def reference(self, new: tuple | None) -> None:
+        if self.pad is not None:  # one of another place says nothing about this one
+            self.pad.set_reference(None if new is None or new[0] != self.pad_place else new[1])
 
     def look(self, image: np.ndarray):
         return None
@@ -166,6 +177,16 @@ class WithClicked:
         self.at_a_time = 1 if tracker is None else tracker.at_a_time
         self._from = None  # what self.clicked was made from
         self.use(settings)
+
+    @property
+    def reference(self) -> tuple | None:
+        """Of the whisker pad, for the tracker after this one, see PupilAndPad."""
+        return getattr(self.tracker, "reference", None)
+
+    @reference.setter
+    def reference(self, new: tuple | None) -> None:
+        if hasattr(self.tracker, "reference"):
+            self.tracker.reference = new
 
     def use(self, settings: dict) -> None:
         t = self.tracker

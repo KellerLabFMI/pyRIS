@@ -60,6 +60,7 @@ vr = [
 [project.scripts]
 pyris = "pyris.main:main"
 pyris-compress = "pyris.engine.compression:main"
+pyris-track = "pyris.engine.behaviour.offline:main"
 
 [dependency-groups]
 dev = [

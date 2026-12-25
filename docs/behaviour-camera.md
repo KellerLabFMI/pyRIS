@@ -38,6 +38,9 @@ The behaviour camera is a page of the auxiliary recorder and of the imaging prog
 
 A computer that has only this camera runs it as a program of its own: `uv run pyris --rig behaviour-camera`.
 
+**Rig 4** has the camera at the eye as a part of its auxiliary computer (`rigs/rig4-2p-aux/behaviour`): it is a page there, or alone
+`uv run pyris --rig "rig4-2p-aux behaviour"`. Another setup gets one in the same way, with a folder `behaviour` beside its `rig.yaml`.
+
 ## Recording
 
 1. Press *Listen*. The camera runs, and the picture shows its newest image.
@@ -73,6 +76,8 @@ All in the save folder, for the recording with stack ID 350000. `eye` is a setti
 
 - **x and y are pixels of the camera image**, whatever part and binning the tracking used. The center of the first pixel is 0, 0.
 - In the points, `saved` is the number of the image in the video, from 0. Images that the tracking left out have no line.
+- An `.eye` file of pyRIS has no values of pupil and whisker pad in it (-1, as eye_monitor writes where it finds none), because an image is saved before it is
+  followed. They are in the points.
 - `delay_ms` says how long after its arrival the points of an image were known.
 
 In Python: `pandas.read_csv(...)` for the points, and for the images
@@ -143,8 +148,11 @@ enough, it leaves images out and always takes the newest one. How large the mark
 To follow all images after a recording, or to compare two networks on the same recording:
 
 ```
-uv run --extra behaviour python -m pyris.engine.behaviour.offline S1-T350000_eye.avi --model face.onnx --binning 2
+uv run --extra behaviour pyris-track S1-T350000_eye.avi --model face.onnx --binning 2
+uv run pyris-track S1-T350000.eye --pupil --region 100 50 200 180
 ```
+
+It writes `S1-T350000_eye_tracked.csv` and never changes the recording. `--help` lists the settings.
 
 ## The recording goes first
 
@@ -211,6 +219,20 @@ area), `pupil_long_axis`, `pupil_short_axis` and `pupil_angle` (of the long axis
 - **With a network** that has points on the edge of the pupil: an ellipse goes through them. Body parts with *pupil* in their names are taken for such
   points. If they have other names, tick them under *Pupil*, *Choose*. Points below the chosen likelihood are left out; at least three are
   needed, and not all on one side.
+
+**An empty value means that no pupil was found**, for example in a blink. Nothing is guessed. Without a network, a pupil that the lid covers by about half is
+often not found, or measured too small; how much of its outline has to be seen (40 %) is `tracking.pupil.min_quality` in the setup's file. Set
+*Smallest pupil* above the size of the reflections of lamps in the eye: a large one can otherwise be taken for the pupil. In two-photon imaging the pupil is
+bright only while the laser is on.
+
+`pupil_diameter` is a diameter. `pupil_diam` of callioPY's `find_saccades`, and the value in the `.eye` files of eye_monitor, are the radius, half of it.
+
+**The whisker pad** is a rectangle that you draw. Its columns:
+
+- `whisker_pad_x`, `whisker_pad_y`: where the middle of the rectangle has moved to, compared with a reference image. That is the first image after *Listen*, or after the
+  rectangle was drawn. *Take the pad's present place as reference* takes a new one, for example for the next mouse. It is the same for all recordings until then.
+- `whisker_pad_likelihood`: how much it looks like the reference, 1 if it is the same.
+- `whisker_pad_motion`: how much its grey values changed since the image that was followed before (mean). This needs no reference.
 
 **Which one is better?** For dark pupils both were compared with 215 images of 15 recordings, in which six points on the edge were marked by hand (pupils of 24 to 116 pixels):
 

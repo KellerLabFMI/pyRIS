@@ -537,6 +537,7 @@ class BehaviourEngine(StartsUp):
         self._main_thread.start()
         with self._lock:
             self._points.clear()
+        self._tracking_commands.put(("reference",))
         self.listening, self._follow_from = True, time.perf_counter()
         if self.simulated and self.host is not None:
             self._commands.put(("signal", high := self.host.running()))
@@ -596,6 +597,13 @@ class BehaviourEngine(StartsUp):
             self._start_tracking()
         else:
             self._use_tracking()
+
+    def take_pad_reference(self) -> None:
+        """The shift of the whisker pad is measured from its place in the next image, as when listening starts. RuntimeError during a recording."""
+        if self.state == "recording":
+            raise RuntimeError("Not during a recording: the whisker pad would jump in its file.")
+        if self._images is not None:
+            self._tracking_commands.put(("reference",))
 
     # ------------------------------------------------------------------ body parts that are clicked in still images
     @property

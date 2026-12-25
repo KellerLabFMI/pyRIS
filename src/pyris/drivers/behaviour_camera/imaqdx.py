@@ -2,7 +2,7 @@
 The camera has the same name as there: the one in NI MAX, and the size and kind of image that were set there. GigE, USB3 Vision
 and DirectShow cameras (The Imaging Source) all work this way.
 
-Not yet run with a camera. Points to check on the setup are marked CHECK. Written for the eye tracker (pull request 42).
+Not yet run with a camera. Points to check on the setup are marked CHECK. Made for the eye tracker of pull request 42.
 
 The driver has a ring of camera.buffers images. Each image is fetched by its number, so none is left out while the ring is
 not full; after that the driver gives a newer one, and the jump of the number shows how many were lost.
@@ -85,7 +85,8 @@ class ImaqdxCamera(BehaviourCamera):
         session = c_uint32()
         code = self.lib.IMAQdxOpenCamera(name.encode(), CONTROLLER, byref(session))
         if code < 0:
-            raise RuntimeError(f"The camera {name} cannot be opened: {self._words(code)}")
+            raise RuntimeError(f"The camera {name} cannot be opened: {self._words(code)}. If NI MAX shows it: does another program use it, or does Windows "
+                               "keep desktop apps from the camera (Settings, Privacy, Camera)?")
         self.session = session
         try:
             model = self._model()
