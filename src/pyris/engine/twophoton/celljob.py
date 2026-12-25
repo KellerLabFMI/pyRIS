@@ -7,7 +7,7 @@ memory, and starts again afterwards. What it has finished is in a temporary fold
   size     how large the cells are, if that is not given: as they are found with a first guess
   network  in each image: directions, and how likely each pixel belongs to a cell (cells.py)
   time     pixels that are active together (cellactivity.py)
-  find     the cells on which these searches agree, and their outlines
+  find     the cells on which these searches agree, and their outlines; and one image of the whole recording, to see them in
   follow   where the animal has moved them to in each frame, for their traces (cellimages.follow). The images on screen stay as they were recorded
 
 Without a network, only what is active over time is found.
@@ -107,7 +107,7 @@ def _steps(plan: Plan, steps, folder: Path, step):
 
 
 def at_once(plan: Plan, step=lambda name, done, of: None) -> tuple[dict, np.ndarray, np.ndarray, np.ndarray]:
-    """All of it in this process, for programs without a window. (images: mean, activity, highest, and with them shifts, hints, see cells.py, and across: lines
+    """All of it in this process, for programs without a window. (images: mean, activity, highest, and with them picture, all three in one, 0 to 255; shifts, hints, see cells.py, and across: lines
     and pixels of a cell; numbers of the cells; how certain each one is; which searches found it [cell, search]: the network in one image after the other, mean
     first, and then over time, as far as they were made)"""
     with tempfile.TemporaryDirectory(prefix="pyris_cells_") as folder:
@@ -121,6 +121,7 @@ def at_once(plan: Plan, step=lambda name, done, of: None) -> tuple[dict, np.ndar
                 images["hints"] = np.pad(cells.hints(f["raw"], (lines - top, pixels)), ((0, 0), (top, 0), (0, 0)))
         found = results["find"]
         images["across"] = found["diameter"] / np.array(plan.um_per_px)
+        images["picture"] = np.load(Path(folder) / "picture.npy")
         return images, np.load(Path(folder) / "labels.npy"), np.array(found["certain"]), np.array(found["by"], bool).reshape(-1, found["searches"])
 
 
@@ -204,8 +205,9 @@ def _follow(plan: Plan, folder: Path, step) -> None:
 
 def _find(plan: Plan, folder: Path, step) -> dict:
     step(0, 1)
-    images = [a for a in images_in(folder) if a is not None]
-    s, um, shape, found = plan.settings, plan.um_per_px, images[0].shape, []
+    mean, activity, highest = images_in(folder)
+    images = [a for a in (mean, activity, highest) if a is not None]
+    s, um, shape, found = plan.settings, plan.um_per_px, mean.shape, []
     if plan.needs("network"):
         with np.load(folder / "network.npz") as f:
             found = cells.searched(f["raw"], shape, um, s, f["names"].tolist())
@@ -214,8 +216,10 @@ def _find(plan: Plan, folder: Path, step) -> dict:
             found.append(cells.clearer(cells.Found(f["labels"], f["certain"]), min(s.likely, WITH_ANOTHER) if found and s.found_by != "one" else s.likely))
     out = cells.together(found, um, s, images)
     with np.load(folder / "images.npz") as f:
-        labels = _whole(out.labels, int(f["top"]), mode="constant")
+        top = int(f["top"])
+    labels = _whole(out.labels, top, mode="constant")
     np.save(folder / "labels.npy", labels)
+    np.save(folder / "picture.npy", _whole(cells.in_bytes(cells.picture(mean, activity, "sum", highest, [s.diameter / d for d in um])), top, mode="constant"))
     return {"outlines": [cells.outline(labels == k) for k in range(1, out.count + 1)], "certain": out.certain.tolist(), "searches": len(found), "by": out.by.tolist(),
             "diameter": s.diameter, "left_out": out.left_out}
 
@@ -249,6 +253,10 @@ class CellJob:
             self.result = None
             self._has.discard("find")
         self._go_on()
+
+    def picture(self) -> np.ndarray | None:
+        """To see the cells that were found: the mean, the brightest moment and the activity of the whole recording in one image, 0 to 255."""
+        return None if self.result is None else np.load(self.folder / "picture.npy")
 
     def movement(self) -> np.ndarray | None:
         """For the regions that were found: Region.moved. None: they stay, for it is not wanted, or nothing has moved."""
