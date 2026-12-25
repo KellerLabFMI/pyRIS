@@ -189,22 +189,29 @@ def read(movie, step=lambda done, of: None, keep: bool = False) -> Images:
     step(len(some), len(some) * 1.25)
     mean = _mean(pieces, by)
     moved = float(np.percentile(np.hypot(*by.T), 90))
-    for k, d in enumerate(by):
-        pieces[k] = _placed(pieces[k], d, mean)
+    _put_in_line(pieces, by)
     highest, activity = pieces.max(0), None
     if len(some) >= FEWEST:
         activity = together(pieces, lambda k: step(len(some) * (1 + k / len(some) / 4), len(some) * 1.25))
     return Images(mean, highest, activity, shifts, sum(map(len, some)), moved, float(1 - clear.mean()), pieces if keep else None, top)
 
 
-def _placed(image: np.ndarray, by, beside: np.ndarray) -> np.ndarray:
-    """Moved by whole (lines, pixels); what comes in from outside is taken from `beside`."""
-    y, x = int(by[0]), int(by[1])
-    if not (y or x):
-        return image
-    out, (h, w) = beside.copy(), image.shape
-    out[max(0, y):h + min(0, y), max(0, x):w + min(0, x)] = image[max(0, -y):h + min(0, -y), max(0, -x):w + min(0, -x)]
-    return out
+def _put_in_line(pieces: np.ndarray, by: np.ndarray) -> None:
+    """Each piece is moved by its whole (lines, pixels). What comes in from outside is as in the pieces before and after it that show this place: with the mean
+    there, the edge would go up and down as the animal moves, for the brain bleaches, and that would look like activity."""
+    h, w = pieces.shape[1:]
+    for p, (y, x) in zip(pieces, by):
+        if y or x:
+            p[max(0, y):h + min(0, y), max(0, x):w + min(0, x)] = p[max(0, -y):h + min(0, -y), max(0, -x):w + min(0, -x)].copy()
+    edges = (h, by[:, 0], pieces), (w, by[:, 1], pieces.swapaxes(1, 2))
+    for size, those, lines in (*edges, *edges):  # twice, for the corners
+        for i in (*range(max(0, those.max())), *range(size + min(0, those.min()), size)):
+            shown = (i >= those) & (i < size + those)
+            seen, empty = np.flatnonzero(shown), np.flatnonzero(~shown)  # it is shown in half of them at least: the middle of all places is 0
+            after = np.searchsorted(seen, empty)
+            a, b = seen[np.maximum(after - 1, 0)], seen[np.minimum(after, len(seen) - 1)]
+            part = ((empty - a) / np.maximum(b - a, 1)).clip(0, 1).astype(np.float32)[:, None]
+            lines[empty, i] = (1 - part) * lines[a, i] + part * lines[b, i]
 
 
 def _mean(pieces: np.ndarray, by: np.ndarray) -> np.ndarray:
@@ -233,7 +240,7 @@ def together(pieces: np.ndarray, step=lambda k: None) -> np.ndarray:
         part -= ndimage.uniform_filter1d(part, min(SLOW, n // 2 * 2 - 1), axis=0, mode="nearest")
         own, others, both = (np.zeros(part.shape[1:]) for _ in range(3))
         for p in part:
-            beside = ndimage.correlate1d(ndimage.correlate1d(p, near, 0, mode="nearest"), near, 1, mode="nearest") - p  # not the pixel itself: its own noise would be in both
+            beside = ndimage.correlate1d(ndimage.correlate1d(p, near, 0, mode="constant"), near, 1, mode="constant") - p  # not the pixel itself: its own noise would be in both
             own += p * p
             others += beside * beside
             both += p * beside

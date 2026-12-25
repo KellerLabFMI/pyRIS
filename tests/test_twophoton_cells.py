@@ -138,6 +138,24 @@ def test_every_frame_is_used_unless_the_recording_is_very_large():
     assert len(many) == 1000 and len(many[-1]) == 25 and many[-1][-1] == 399_999 and np.ptp(many[-1]) == 59
 
 
+def test_the_edge_shows_no_activity_that_is_not_there():
+    """A brain without any activity, which bleaches while the animal moves it: what is at the edge is not in every image."""
+    rng = np.random.default_rng(1)
+    brain = 60 + 200 * ndimage.gaussian_filter(rng.standard_normal((100, 120)), 3)
+    by = np.round(ndimage.gaussian_filter1d(rng.standard_normal((300, 2)), 2, axis=0) * 7).astype(int)
+    by = (by - np.round(np.median(by, 0)).astype(int)).clip(-7, 7)
+    assert (np.abs(by).max(0) >= 5).all()
+    pieces = np.stack([brain[10 + y:90 + y, 10 + x:110 + x] * (1 - 0.3 * k / 300) for k, (y, x) in enumerate(by)])
+    pieces = (pieces + rng.normal(0, 2, pieces.shape)).astype(np.float32)
+    highest = pieces.max()
+    cellimages._put_in_line(pieces, by)
+    assert np.isfinite(pieces).all() and pieces.max() <= highest
+    assert np.percentile(np.abs(pieces[:50].mean(0) - brain[10:90, 10:110] * 0.975), 99) < 2  # each place shows what is there
+    activity = cellimages.together(pieces)
+    edges = [round(float(e.mean()), 2) for k in range(7) for e in (activity[k], activity[-1 - k], activity[:, k], activity[:, -1 - k])]
+    assert max(edges) < 0.2 and activity[8:-8, 8:-8].mean() < 0.05, edges  # 0.8, if the mean was put there
+
+
 def test_dim_cells_stand_out_as_much_as_bright_ones_in_the_sum():
     y, x = np.mgrid[:240, :400]
     row, column = y // 80, x // 80
