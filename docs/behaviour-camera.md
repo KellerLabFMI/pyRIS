@@ -244,6 +244,10 @@ bright only while the laser is on.
 | Small network that [comes with pyRIS](#networks-that-come-with-pyris), trained on images of the same recordings that no person had labelled | in all | 1.8 pixels | 1.1 pixels |
 | The same training three times, each time without a third of the recordings, and measured in these | in all but one | 2.1 pixels | 2.1 pixels |
 
+![Three dark pupils that are missed without a network, and two bright ones that are found by both](pictures/pupils_with_and_without_a_network.png)
+
+*Images of five recordings. "Tracker of 42" is the method without a network: it came with pull request 42. The dark ones are brightened, so that the pupil can be seen.*
+
 - **Without a network it is as good or better where it finds the pupil**, and it says so where it does not: under a haze or many reflections, or if
   the contrast is too low. In 2 of the 15 recordings it found none at all, in 11 of them it did in more than 90 % of all images.
 - **For a bright pupil take it in any case.** In three two-photon recordings of an eye, one of them dark, it found the pupil in every image, in 3 ms. In 95 % of
