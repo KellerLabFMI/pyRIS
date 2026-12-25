@@ -12,9 +12,10 @@ from labstyle import SIZE
 from ...engine.twophoton import infer
 from ...engine.twophoton.scale_job import Finding, Moves, Series
 from .. import theme
-from ..playback_page import SCALE_TIP as TIP
+from ..playback_page import SCALE_TIP
 
 BUTTON = "Find the size of a pixel"
+TIP = SCALE_TIP
 KNOWN = "The file says the size of a pixel: {:.3g} × {:.3g} µm. An estimate can only be a rough check of it."
 ENTERED = "In use: {:.3g} × {:.3g} µm, as entered. This file does not say it."
 UNKNOWN = "This file does not say the size of a pixel. Lengths, volumes, deconvolution and the search for spines depend on it."
