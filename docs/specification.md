@@ -490,7 +490,8 @@ hidden while the schedule is refused. Below about 940 px window height the colum
 Panels that several windows have are one class with one title: the list of recordings (gui/recording_list.py: Recordings page, data viewer,
 auxiliary recorder; each shows the columns it knows, and `part_kind` keeps the names under which profiles store detached windows), the log
 (gui/log_panel.py) and the row for a folder (`theme.folder_row`). The data viewer shows when a file was written ("Saved"), not when the recording
-started: only the folder is read for its list. Every table is set up by `tables.set_up` (gui/tables.py): no grid, text under its
+started: only the folder is read for its list. The page Recordings asks the engine for what was recorded since the start of the program; the files in the save folder are
+looked at in a thread (`Lister` in gui/recording_list.py) when the page is opened, never while something is recorded. Every table is set up by `tables.set_up` (gui/tables.py): no grid, text under its
 header, numbers at the right; rows are numbered only where messages name them by number.
 
 Pages (gui/main_window.py): Imaging, Electrophysiology (gui/ephys/page.py), Stimulation (gui/stim_page.py), Data viewer
