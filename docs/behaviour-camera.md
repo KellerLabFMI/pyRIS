@@ -91,6 +91,9 @@ Measured with the lab's recordings of the side of a mouse, 565 x 393 pixels, 30 
 uv run --extra behaviour python -m pyris.engine.behaviour.video S1-T350000_eye.avi --to-eye
 ```
 
+**Save to a disk of this computer.** If a file cannot be written any more, because the disk is full or a network folder is gone, what was saved so
+far stays, the window says in red that images are being lost, and only the next recording starts a new file.
+
 **A video can be as long as you like**: one of 4.8 GB was read to its last image, and any image in it is found at once.
 
 **If the computer was cut off during a recording**, the video can be read up to the last image that was saved. It has no index then, so some players
@@ -297,20 +300,22 @@ Time for one image of 256 x 256 pixels, measured on a lab PC with processors fro
 So with `cspnext_s` every image of a camera with 30 images per second is followed. `resnet_50`, which DeepLabCut takes by default, reaches 6 to 10
 per second.
 
-The whole program on the same PC, with recordings in place of the camera, and binning 2. All images were saved:
+The whole program on the same PC, with recordings in place of the camera, binning 2 and all spare cores (14 of 16), while analyses of other
+people used half to three quarters of it. All images were saved:
 
-| Tracking | Image | Camera | Cores | Images followed | Points known after (median, longest) |
-|---|---|---|---|---|---|
-| `cspnext_s` | 565 x 393 | 30 per second | 2 | all | 21 ms, 28 ms |
-| `cspnext_s` | 565 x 393 | 30 per second | 4 | all | 16 ms, 23 ms |
-| `cspnext_s` | 565 x 393 | 100 per second | 4 | 82 per second | 21 ms, 28 ms |
-| `resnet_50` in 8 bit | 322 x 431 | 30 per second | 2 | 12 per second | 102 ms, 122 ms |
-| `resnet_50` in 8 bit | 322 x 431 | 30 per second | 4 | 20 per second | 70 ms, 105 ms |
-| `resnet_50` in 8 bit | 322 x 431 | 30 per second | 8 | 27 per second | 58 ms, 84 ms |
-| Pupil, without a network | 322 x 431 | 30 per second | 1 | all | 8 ms, 51 ms |
+| Tracking | Image | Camera | Images followed | Points known after (median, longest) |
+|---|---|---|---|---|
+| `cspnext_s` | 565 x 393 | 30 per second | all | 30 ms, 52 ms |
+| `cspnext_s` | 565 x 393 | 76 per second | 74 per second | 36 ms, 87 ms |
+| `cspnext_s` | 565 x 393 | 100 per second | 94 to 100 per second | 24 ms, 50 to 210 ms |
+| `resnet_50` in 8 bit | 322 x 431 | 30 per second | all | 64 to 72 ms, 119 ms |
+| `resnet_50` in 8 bit | 322 x 431 | 76 per second | 64 to 69 per second | 170 ms, 316 ms |
+| Pupil, without a network | 322 x 431 | 30 per second | all | 8 ms, 51 ms |
 
-The last four lines were measured while other programs used 6 to 7 of the 16 cores.
+If a network can hardly follow the camera, many images are worked on at the same time, each by one core: that gives the most images per second, but
+each point is known later. **If you need the points soon, set a lower *Highest rate***: `resnet_50` was 170 ms behind at 76 images per second, and
+less than half of that at 30.
 
 **The tracking gives way to everything else.** With 16 other programs that kept all 16 cores of this PC busy, every image was saved, also at 200 per second,
-and 26 of 30 images per second were followed, 52 ms after they arrived. If far more is to be computed at the same time, the tracking gets no time at all: the
+and 69 of 76 images per second were followed, half of them within 53 ms. If far more is to be computed at the same time, the tracking gets no time at all: the
 line below the tick box says so, and the body parts can be found in the saved images afterwards.
