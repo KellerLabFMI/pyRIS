@@ -296,7 +296,8 @@ def test_the_names_of_electrodes_below_the_limit_are_green(make):
             p.table.scrollToItem(item)
             picture = p.table.viewport().grab(p.table.visualItemRect(item)).toImage()
             colors = [picture.pixelColor(x, y) for x in range(picture.width()) for y in range(picture.height())]
-            if any(c.green() - c.red() > 40 for c in colors):
+            ink = [c for c in colors if abs(c.lightness() - colors[0].lightness()) > 30]  # the letters: their edges can be coloured, the mean is not
+            if sum(c.green() - c.red() for c in ink) > 20 * len(ink):
                 out.append(p.table.item(r, 0).text())
         bar.setValue(before)
         return out
