@@ -6,11 +6,15 @@ of a pixel is how much its brightness goes up and down together with that of the
 
 from __future__ import annotations
 
+import math
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 import numpy as np
 from scipy import ndimage
 
+from ..helpers import cores
 from .zstack import Aligner
 
 PIECES, FRAMES, PIECE_S = 400, 10, 1.0  # at most so many pieces, of at most so many frames spread over so long
@@ -20,6 +24,11 @@ SLOW = 41  # pieces: what changes more slowly is bleaching, or the brain that si
 BESIDE = 3  # pixels around one, with which it is compared
 STRIP = 64  # lines at a time: less memory
 FLYBACK = 0.025  # of all lines: so many of the first ones show the way back of the y galvo in files that do not say it (Iris)
+FOLLOW_S = 1 / 8  # frames of at most so long are looked at together to say where the animal is: it moves on while they are taken
+EXACT, CLEAR = 0.25, 0.95  # pixels each way, to which the noise may put it elsewhere; share of the places that have to be clear. A dim recording needs more frames for that
+TRIED = 100  # places in the recording, at which this is found out
+FAR = 6.0  # pixels beside where a piece of a second was: from there on a place has to stand out clearly more to be taken
+SHARP = 500  # places in the recording, for a mean image that shows what the frames can be laid on
 
 
 @dataclass
@@ -51,15 +60,98 @@ def pieces_of(movie) -> list[np.ndarray]:
     return [f[~movie.blank[f]] for f in frames if not movie.blank[f].all()]
 
 
+def _even(image: np.ndarray) -> np.ndarray:
+    """With bright and dim places more alike, so that a few bright cells do not decide alone."""
+    return np.sqrt(np.clip(image - image.min(), 0, None))
+
+
+def _most(h: int, w: int) -> int:
+    """Pixels each way, by which the animal is expected to move."""
+    return max(4, min(40, min(h, w) // 8))
+
+
 def _onto(pieces: np.ndarray, target: np.ndarray, most: int) -> tuple[np.ndarray, np.ndarray]:
     """([piece, (lines, pixels)] by which each has to be moved to lie on the target, which of them are clear)."""
-    aligner = Aligner(np.sqrt(np.clip(target - target.min(), 0, None)), most)
-    found = [aligner.find(aligner.waves(np.sqrt(np.clip(p - p.min(), 0, None)))) for p in pieces]
+    aligner = Aligner(_even(target), most)
+    found = [aligner.find(aligner.waves(_even(p))) for p in pieces]
     clear = np.array([f is not None for f in found])
     by = np.array([f or (0, 0) for f in found], float)
     if clear.any():  # the others: as those before and after them
         by = np.stack([np.interp(np.arange(len(by)), np.flatnonzero(clear), v[clear]) for v in by.T], axis=1)
     return np.round(by).astype(int), clear
+
+
+def follow(movie, mean: np.ndarray, shifts: np.ndarray, top: int = 0, every: int = 1, step=lambda done, of: None) -> np.ndarray:
+    """[frame, (lines, pixels)], whole numbers: the shifts of the pieces (Images.shifts), made finer, for the animal also moves within a second. mean, top: see
+    Images. every: only every so many-th frame has to be exact; those in between lie between them. It uses all cores. step() is called before every few
+    frames, and may wait."""
+    long = _long(movie, mean, shifts, top, lambda: step(0, 1))
+    if every > long:  # with the frames before and after each one that is wanted
+        middles = np.arange(0, movie.n, every)
+        starts = np.clip(middles - (long - 1) // 2, 0, max(0, movie.n - long))
+    else:
+        starts = np.arange(0, movie.n, long)
+        middles = np.minimum(starts + (long - 1) / 2, movie.n - 1)
+    some = starts[np.unique(np.linspace(0, len(starts) - 1, min(len(starts), SHARP)).astype(int))]
+    of = len(some) + len(starts)
+    # what the animal moves within a second blurs that mean: first a sharper one
+    found, sharp = _places(movie, some, long, mean, shifts, top, lambda k: step(k, of), True)
+    if np.isfinite(found[:, 0]).mean() > 0.5:
+        found, _ = _places(movie, starts, long, sharp, shifts, top, lambda k: step(len(some) + k, of))
+    known, out = np.isfinite(found[:, 0]), shifts.astype(float)
+    if known.mean() > 0.5:  # otherwise there is too little to see
+        at = np.arange(movie.n)
+        for axis, fine in enumerate(found.T):
+            beside = np.where(known, fine - np.interp(middles, at, shifts[:, axis]), 0)  # not known: where the piece of a second was
+            out[:, axis] += np.interp(at, middles, beside)
+    return np.round(out).astype(int)
+
+
+def _long(movie, mean: np.ndarray, shifts: np.ndarray, top: int, step) -> int:
+    """So many frames have to be looked at together to say where the animal is; one is the best, if there is enough light. Three groups in a row tell it: what
+    is left of their places when an even movement is taken out is noise."""
+    most, long = max(1, min(round((movie.fps or 40.0) * FOLLOW_S), movie.n // 3)), 1
+    while long < most:
+        starts = np.unique(np.linspace(0, movie.n - 3 * long, TRIED).astype(int))
+        one, two, three = (_places(movie, starts + k * long, long, mean, shifts, top, lambda _: step())[0] for k in range(3))
+        off = one - 2 * two + three
+        clear = np.isfinite(off[:, 0])
+        if clear.mean() >= CLEAR:
+            noise = 1.4826 * float(np.median(np.abs(off[clear]))) / 6 ** 0.5
+            return min(most, long * max(1, math.ceil((noise / EXACT) ** 2)))
+        long *= 2
+    return most
+
+
+def _places(movie, starts, long: int, target: np.ndarray, shifts: np.ndarray, top: int, step, total: bool = False) -> tuple:
+    """([place, (lines, pixels)] by which the mean of the `long` frames from each start on has to be moved to lie on the target, NaN if that is not clear; the
+    mean of all of them in line, if it is wanted)"""
+    (h, w), many, waiting, found = target.shape, cores(), deque(), []
+    aligner, sums = Aligner(_even(target), _most(h, w)), np.zeros((2, h, w))
+
+    def place(image: np.ndarray, by: np.ndarray) -> tuple:
+        near = 1 / (1 + ((aligner.ys[:, None] - by[0]) ** 2 + (aligner.xs - by[1]) ** 2) / FAR ** 2)
+        return aligner.top(aligner.likeness(aligner.waves(_even(image))), fine=True, favour=near) or (np.nan, np.nan)
+
+    with ThreadPoolExecutor(many) as pool:
+        for k, a in enumerate(starts):
+            step(k)
+            frames = np.arange(a, min(a + long, movie.n))
+            frames = frames[~movie.blank[frames]]
+            image = np.zeros((h, w), np.float32)
+            for lines in movie.rows(frames, top, movie.height):
+                image += lines
+            image /= max(1, len(frames))
+            waiting.append((pool.submit(place, image, shifts[a:a + long].mean(0)) if len(frames) else None, image if total else None))
+            while waiting and (len(waiting) > 4 * many or k == len(starts) - 1):
+                one, image = waiting.popleft()
+                found.append((np.nan, np.nan) if one is None else one.result())
+                if total and np.isfinite(found[-1][0]):
+                    y, x = np.rint(found[-1]).astype(int)
+                    here = slice(max(0, y), h + min(0, y)), slice(max(0, x), w + min(0, x))
+                    sums[0][here] += image[max(0, -y):h + min(0, -y), max(0, -x):w + min(0, -x)]
+                    sums[1][here] += 1
+    return np.array(found), np.where(sums[1] > 0, sums[0] / np.maximum(sums[1], 1), target).astype(np.float32) if total else None
 
 
 def read(movie, step=lambda done, of: None, keep: bool = False) -> Images:
@@ -76,8 +168,7 @@ def read(movie, step=lambda done, of: None, keep: bool = False) -> Images:
         for image in movie.rows(frames, top, movie.height):
             total += image
         pieces[k] = total / len(frames)
-    most = max(4, min(40, min(h, w) // 8))
-    first = max(1, len(some) // 40)
+    most, first = _most(h, w), max(1, len(some) // 40)
     by, clear = _onto(pieces, np.median(pieces[::first], axis=0), most)
     if len(some) > 2 and clear.mean() > 0.5:  # once more, onto the mean of all in line
         by, clear = _onto(pieces, _mean(pieces, by), most)

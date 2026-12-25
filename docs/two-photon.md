@@ -209,11 +209,17 @@ Files of Iris do not say the size of a pixel. Until it was entered once in the 3
 Press **Deconvolve** above the images in the data viewer to see a z series sharpened with the measured [PSF](#psf). Each frame is then shown as the deconvolved mean image
 of its depth, in all channels; *Show as recorded*, the same button, goes back. **The file, the traces and ΔF/F do not change.**
 
-- Without a measurement the button says *no PSF recorded*. Measure the PSF once with beads: z series that were recorded before can then be deconvolved, too.
+- Without a measurement it says *No PSF found* and asks if a PSF **inferred from the data** may be used. Better measure the PSF once with beads: z series that were recorded
+  before can then be deconvolved, too. A measured PSF always takes the place of an inferred one.
+- The inferred PSF is the blur of the thinnest dendrites and axons in the z series, for each channel by itself; its widths are given below the check. It is no measurement: it
+  includes the thickness of these processes and what moved while a depth was recorded. In made-up images of thin processes it was within 10 % in z and 20 to 30 % too wide at
+  most sideways; if all processes are 1.5 µm thick or more, nearly half too wide. If there are fewer than 12 thin, bright ones, for example in a dim z series or one of cell bodies, there
+  is no inferred PSF, and pyRIS says so. In real z series of the lab it was 7 to 9 µm in z and about 1 µm sideways;
+  whether that is the PSF of the microscope, only beads can tell.
 - It takes the PSF that the recording names, else the newest one of this setup from before the recording at about its wavelength, else a later one. The tooltip says which.
   To choose another one or to enter the widths, use the 3D window.
 - Most of the time goes into reading and lining up all frames: 37 s for 30 depths of 200 frames (750 x 400 pixels) on a computer with 4 cores, of which 2 s for the deconvolution.
-- Files of Iris do not say the size of a pixel: enter it once in the 3D window.
+- Files of Iris do not say the size of a pixel: the button asks for it once. It can be changed in the 3D window.
 - Nothing is calculated while anything is recorded; it goes on by itself afterwards.
 
 What it can and cannot do is the same as in [the 3D window](#sharpening-with-the-psf).
@@ -308,9 +314,9 @@ what has no dendrite within 2 µm or does not stick out of it is left out and co
 
 ## ROIs of cells, found by themselves (experimental)
 
-When a time series is open in the data viewer, pyRIS looks for its cells, and they become ROIs named C1, C2, ... with traces like all others. This happens
-by itself as soon as the recording is shown, once there is a network: the one that you choose, or the newest one that was trained with the answers of the
-page [Quests](quests.md). The button **Auto ROIs (experimental)** beside the ROI tools says how far it is, and opens the window with the settings.
+The data viewer can look for the cells of a time series. They become ROIs named C1, C2, ... with traces like all others. Press **Auto ROIs (experimental)**
+beside the ROI tools, then *Find cells*. Until then only the recording is shown, as it is. The search uses the network that you choose, or the newest one that
+was trained with the answers of the page [Quests](quests.md). You can close the window meanwhile: the button says how far it is.
 
 Several searches follow each other, because no single one finds all cells:
 
@@ -321,8 +327,7 @@ Several searches follow each other, because no single one finds all cells:
 
 The settings:
 
-- **Network:** the `.onnx` file, see below. While the field is empty, the newest one of Quests is used. If there is none either, only active cells are found, with
-  *Find cells*.
+- **Network:** the `.onnx` file, see below. While the field is empty, the newest one of Quests is used. If there is none either, only active cells are found.
 - **Image:** what the network looks at: all three, one after the other, unless its file says something else (`--picture` below).
 - **Diameter of a cell:** in µm, or in pixels along a line if the file does not say how large they are (Iris). *Automatic*: as large as most cells that a
   first look finds.
@@ -331,10 +336,18 @@ The settings:
 - **Found by:** which finds count. What the network sees in the mean image needs no other search, nor does what it sees in that of the activity, if it is as
   large as a cell. All else that only one search shows is mostly something else (a bouton, a piece of a dendrite, noise), so a second one has to find it
   too. *Two searches*: fewer, but more of them are right. *Any search*: all that was found.
-- **By itself, when a time series is opened** can be switched off; then *Find cells* starts it.
+- **ROIs follow the movement of the animal:** see below. Switched off, they stay at one place, like drawn ones.
+- **By itself, when a time series is opened:** once this is ticked, the search starts as soon as a recording is shown, if there is a network.
 
-A search replaces the ROIs of the one before (C...); those that were drawn (R...) stay. The movement of the animal is corrected in the images for the
-search, not in the recording or the traces: the ROIs stay at one place. Not every ROI is a cell: check them against the images before you use their traces.
+A search replaces the ROIs of the one before (C...); those that were drawn (R...) stay. Not every ROI is a cell: check them against the images before you use
+their traces. Click one to select it: then its corners can be dragged, and Delete removes it.
+
+The movement of the animal is corrected for the search and for the traces of the cells that were found, never in the images on screen: the data viewer
+shows the recording as it is. How far each frame lies beside the mean image is found out from the frames themselves (one at a time if there is enough
+light, otherwise up to 1/8 s of them together; in whole pixels, for all channels alike), and the pixels of a cell are taken from where it was in that
+frame. On the images, the outlines of these ROIs go with the animal, so you can see whether they stay on their cells. Drawn ROIs stay where they were
+drawn. The cells are shown as soon as they are found, and their traces a little later, when the movement is known. With *Downsample to* 100 % that takes
+longest, because every frame is read for it.
 The first lines of a file of Iris, in which the y galvo is on its way back, are not searched.
 
 Recording comes first: the search runs at low priority in a process of its own, which is ended as soon as anything is recorded and starts again afterwards.
