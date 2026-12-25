@@ -115,6 +115,6 @@ def test_the_four_electrodes_of_a_tetrode_are_chosen_in_the_window(make_window, 
 
 def test_only_spikes_are_looked_for_on_several_channels_together():
     names = ["CH1", "CH2"]
-    detectors.check({"name": "A", "kind": "spikes", "channel": "CH1, CH2"}, names, 30000)
+    detectors.check_detector({"name": "A", "kind": "spikes", "channel": "CH1, CH2"}, names, 30000)
     with pytest.raises(ValueError, match="only for spikes"):
-        detectors.check({"name": "A", "kind": "crossing", "channel": "CH1, CH2"}, names, 30000)
+        detectors.check_detector({"name": "A", "kind": "crossing", "channel": "CH1, CH2"}, names, 30000)
