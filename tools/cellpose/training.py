@@ -14,8 +14,8 @@ It needs Cellpose 3, onnx, onnxruntime and onnxscript; a graphics card is used i
 
     python training.py LABELS OLD.onnx NEW_FOLDER [--turns 4] [--at-once]
 
-With --turns, each place is once kept apart, in so many trainings, and the network that stays then learns from all of them. Afterwards blind.py shows where the
-old and the new network differ. With --at-once the new network sees the mean, the activity and the maximum together, and not one after the other; what is trained
+With --turns, each place is once kept apart, in so many trainings, and the network that stays then learns from all of them (--all: only this last one).
+Afterwards blind.py shows where the old and the new network differ. With --at-once the new network sees the mean, the activity and the maximum together, and not one after the other; what is trained
 further from such a network stays like this.
 """
 
@@ -375,12 +375,13 @@ def main() -> int:
     p.add_argument("--turns", type=int, default=0, help="so many networks are trained, each without some of the places, to see how good they are there, and then one with all")
     p.add_argument("--at-once", action="store_true", help="the new network sees mean, activity and maximum together")
     p.add_argument("--apart", nargs="+", metavar="SETUP/PLACE", help="places that it is not trained with, instead of those that the program chooses")
+    p.add_argument("--all", action="store_true", help="it learns from all places, and is not compared: for the final one, once it is known how good this way of training is")
     a = p.parse_args()
-    if a.apart and a.turns:
-        p.error("--turns keeps every place apart once: leave out --apart")
+    if bool(a.apart) + bool(a.turns) + a.all > 1:
+        p.error("only one of --turns, --apart and --all")
     how = {"say": lambda k, n, words: print(f"{k} of {n}: {words}", flush=True), "epochs": a.epochs, "rate": a.rate, "at_once": a.at_once}
     try:
-        result = in_turn(a.labels, a.old, a.new, a.turns, **how) if a.turns else train(a.labels, a.old, a.new, apart=a.apart, **how)
+        result = in_turn(a.labels, a.old, a.new, a.turns, **how) if a.turns else train(a.labels, a.old, a.new, apart=set() if a.all else a.apart, **how)
     except ValueError as error:
         p.error(str(error))
     (a.new / "result.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
