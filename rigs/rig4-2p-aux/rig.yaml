@@ -17,6 +17,7 @@ hardware:
 
 # current_stack_id_file: a path in the lab's network, so it is in the lab's private settings, not here.
 vr_controller_file: data/vr_controller.json  # of the VR controller (vrcontrol/rig.yaml), which runs on this computer from the same folder
+vr_stimulus_file: data/vr_stimulus.json  # of the virtual reality (vr/rig.yaml), on this computer too: for the .vrd files
 
 analog_in:
   device: Dev2

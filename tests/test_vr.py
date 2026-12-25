@@ -127,10 +127,10 @@ def painter():
     return Painter(context)
 
 
-def draw(painter, size=(1024, 768), **what):
+def draw(painter, size=(1024, 768), channel=0, **what):
     target = painter.context.simple_framebuffer(size, components=3)
     painter.draw(target, {**ring_picture({**VR["screen"], **what.pop("screen", {})}), **what})
-    return np.frombuffer(target.read(components=3, alignment=1), np.uint8).reshape(*size[::-1], 3)[::-1, :, 0].astype(float)
+    return np.frombuffer(target.read(components=3, alignment=1), np.uint8).reshape(*size[::-1], 3)[::-1, :, channel].astype(float)
 
 
 def grating(direction, frequency):

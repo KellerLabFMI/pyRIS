@@ -59,11 +59,13 @@ class RateTip(LimitTip):
 
 def sections(cfg: dict) -> list[tuple]:
     return [
-        ("General", ("file_prefix", "current_stack_id_file", "vr_controller_file", "min_free_disk_gb"), RESTART, [
+        ("General", ("file_prefix", "current_stack_id_file", "vr_controller_file", "vr_stimulus_file", "min_free_disk_gb"), RESTART, [
             F(("current_stack_id_file",), "File with the stack ID, written by the main program",
               tip=f"The main program is the one that starts the recordings. It writes this file before {START_IN} rises. Usually on the NAS."),
              F(("vr_controller_file",), "File with the settings of the VR controller",
                tip="The VR controller on this computer writes it. The settings go into the .ach file. Empty: there is none."),
+            F(("vr_stimulus_file",), "File with what the virtual reality shows",
+              tip="The virtual reality on this computer writes it. A recording of the 2D tunnel or of sparse noise then gets a .vrd file. Empty: there is none."),
             F(("file_prefix",), "File name prefix"),
             F(("min_free_disk_gb",), "Tell when less is free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB")]),
         ("Stimulation", ("hardware", "pulse_out", "sound_out"), RESTART, [

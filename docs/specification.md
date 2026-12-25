@@ -1841,7 +1841,8 @@ the one of the lab's protocol (Jordan 2021): Luigs & Neumann Mini 25, SM-5.
 
 ## Virtual reality (engine/vr/, gui/vr/, drivers/vr_screen/, vr_position/, vr_marker/)
 
-In place of the Panda3D programs of the lab (revision 627), 2026-12-24: tunnel, gratings all around, round patches.
+In place of the Panda3D programs of the lab (revision 627), 2026-12-24: tunnel, gratings all around, round patches; 2026-12-25: 2D tunnel, LFM tunnel, patches on the walls and
+sparse noise.
 
 - **One shader** (`scene.py`): for each pixel the place on the ring, the direction seen by the animal, and the grey value there. The old
   programs drew 12 views of 256 x 256 pixels, put them on a 3D model of the ring and looked at that with a 13th camera.
@@ -1856,6 +1857,32 @@ In place of the Panda3D programs of the lab (revision 627), 2026-12-24: tunnel, 
 - **Different on purpose**: the tunnel has no end, where the old one had a grey opening behind the animal that came back every 320 units.
   A slow change of the voltage adds up, where the old program dropped changes below 0.05 V per picture. Stripes finer than a pixel fade to their
   mean. Not taken over because no settings use them: standing gratings mixed in at random, and grey mixed with standing gratings between two.
+- **2D tunnel** (`tunnels.Tunnel2D`, in place of `automated_tunnel_2d.py`) and **LFM tunnel** (`tunnels.LFMTunnel`, in place of `lfmVR.py`), only for the
+  ring. The pictures on their walls are those of the old programs (`patterns.npz`: dots, stripes, the dashes on the target, 90 pieces of random blocks),
+  and a test compares both with pictures of the old programs (`tests/data/vr_present_tunnels.npz`).
+  Different on purpose in the 2D tunnel: each run begins at the start of the tunnel as before, but in the middle between the walls, where the old program put the
+  mouse at one of them; it keeps its heading, as before. The old settings asked for a
+  perturbation in 80 % of the runs, but the program drew again with each picture until it came, so it came in all; `probability` is now per run and 1.
+  The program does not end itself after an hour (`AUTO_DISABLE`, which was off).
+  Different in the LFM tunnel: a movement below 0.5 V adds up and is not held back until it is 0.5 V, which made steps of 0.2 units; a patch does not
+  vanish while the mouse still sees it, also when it lasted long. The old program called the walls of the voltages 2 and 3 right and those of 4 and 5 left on the
+  command line, but drew them the other way round; here they are called as they are drawn.
+- **Length of the 2D tunnel** (`tunnels.Training`): the rule of `RewardController.vi` (aux-code, revision 687), which wrote the length into the `.vrd` file from which
+  the old program took it. After every 4 rewards, also those given by hand: factor = wanted interval (26 s) / mean of the last 4 intervals, not below 1 and not above 1.5;
+  the length times that, to a whole number and up to the next multiple of 4, 100 at most. So the tunnel never becomes shorter by itself. It counts from the next run on and
+  stays from recording to recording and after Stop; for another mouse the length is entered. Different: the old program counted the rewards from the opening of the
+  shutter, this one from Show, since it does not know the shutter. Which way the old one made whole numbers is not certain from the block diagram; here to the nearest.
+- **`.vrd` file** (`runs.py`): the virtual reality writes what it shows with the time into `stimulus_file`, by the process of the window, never by the one that draws. The auxiliary
+  recorder on the same computer (`vr_stimulus_file`) takes from it what falls into a recording and writes `S1-T<stack ID>.vrd` beside the `.lvd` file when that is
+  closed. Sections and names are the old ones: `Current_Length`, `Initial_Length`, `Target_IRI`, `n_Rewards`, `Curr_IRI`, `read(n)`, `traversal_time_in_s(n)`; callioPY's `parse_vrd`
+  reads it. A section begins with the recording and with each new length. A run stands in the section of the length that it had; `read(n)` has the date too.
+- **Outputs of the 2D tunnel**, as in the old program: x, y, heading and perturbation are analog, 0 to 5 V, each on a line of its own; the reward is a digital line.
+- **Patches on the walls** (`wall_patches`, in place of `movpatch_VR.py`): walls 3.5 from the animal, places and voltages as there: 1 V both walls, 2 and 3 V above and below on the
+  right, 4 and 5 V on the left. The old program showed its ring smaller by 23/25 than all others (its camera was farther away); here it is the ring of the setup.
+- **Sparse noise** (`noise.py`, in place of `noise_VR.py`): the same rule for the places, the same marker (for one picture 2 V + colour of the first dot + half the colour of
+  the second), and the same `.vrd` file with the places of all dots of the whole presentation, a line for each picture. The first line belongs to the first marker.
+  `tests/data/vr_present_patches.npz` has pictures of both old programs.
+- **Reward and ready** are digital outputs of the marker board, the reward for one picture. Both, and all analog outputs, go off with Stop, an error and the end.
 - **Units**: as in the old programs. Tunnel 12 wide, 12 high, eye at 4. Gratings on a cylinder of radius 20 over 270°, open behind the
   animal. The old speed in radians per second is now a frequency (14 rad/s are 2.23 Hz). In `patches` the radius is the old `diskScale`.
 - **Own process for drawing** (`display.py`): wait until `margin_ms` before the projector takes the next picture, read the position, draw,
@@ -1869,7 +1896,7 @@ In place of the Panda3D programs of the lab (revision 627), 2026-12-24: tunnel, 
   display. The page changes the screen of the computer only while nothing is shown, and refuses the one on which its own window is.
 - **Markers**: voltage of the condition while it is shown, 0 V otherwise. Set by software just after the first picture was taken.
 - **Closing** ends the process, which sets the marker outputs to 0 V; it says so if that failed.
-- Not run with a real projector or board: `rigs/rig4-2p-aux/vr/TODO.md`. Not there yet: patches on the walls, sparse noise, other tunnels.
+- Not run with a real projector or board: `rigs/rig4-2p-aux/vr/TODO.md`. Not there yet: patches that the VR controller asks for (`lfmSensoryMap.py`).
 - **Two flat displays in a V** (`screen.shape: flat`, `drivers/vr_screen/displays.py`, setup `rig1-wf-1c-4x-aux vr`): the shader takes the place of each pixel in
   cm and from it the direction from the eye; everything after that is the same as for the ring. One picture over both displays, so that they change
   together. The place of the displays is measured and entered (`screen.flat`); without it only the grey is shown. Simulated displays have a place of their own.

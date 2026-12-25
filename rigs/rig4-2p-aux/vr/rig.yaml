@@ -2,7 +2,8 @@
 # the VR controller (../vrcontrol/rig.yaml).
 # It runs with simulated devices until TODO.md beside this file is worked through.
 # Every setting with its explanation: src/pyris/engine/vr/settings.py; what is not said here has its value there.
-# Lines are those of the settings file of the present VR programs for this setup (revision 627).
+# No line is entered. The settings file of the present VR programs for this setup (revision 627) is that of a computer of its own that is no longer
+# used, so its lines say nothing about the boards of this computer: see TODO.md
 rig:
   title: Virtual reality of rig 4
   engine: vr
@@ -18,7 +19,15 @@ screen:
   monitor: 0  # number of the projector among the screens of the PC: not known yet
 
 position:
-  input: Dev1/ai0
+  input: ""  # not known: visual flow from the VR controller
 
 marker:
-  lines: [Dev1/ao0]
+  lines: []  # not known: the analog output to GratingID of the auxiliary recorder
+
+tunnel_2d:
+  turn_input: ""  # not known: rotation from the VR controller
+  reward_line: ""  # not known
+
+lfm:
+  trigger_input: ""  # not known: which patch the VR controller asks for
+  ready_line: ""  # not known

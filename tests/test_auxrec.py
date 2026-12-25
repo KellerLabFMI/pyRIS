@@ -591,3 +591,23 @@ def test_a_pulse_of_one_sample_is_shown_at_a_high_rate():
     t, shown = m.AuxRecEngine.latest(e, 10)
     assert len(t) == 2000 and t[-1] == 0 and shown[:, 0].max() == 0
     assert t[shown[:, 1] == 5.0] == pytest.approx(0.4321 - 1, abs=0.002) and t[shown[:, 1] == -3.0] == pytest.approx(0.70001 - 1, abs=0.002)
+
+
+def test_a_recording_of_the_2d_tunnel_gets_a_vrd_file(run, tmp_path):
+    cfg, file = config(tmp_path), tmp_path / "shown_simulated.json"
+    cfg["vr_stimulus_file"] = str(tmp_path / "shown.json")
+    now = time.time()
+    file.write_text(json.dumps({"written": now, "shows": [{"kind": "tunnel_2d", "since": now - 9, "until": now + 999, "length": 24, "units_per_volt": -0.2,
+                                                         "right_deg_per_volt": 0.1, "target_interval_s": 26, "events": []}]}))
+    e = run(cfg)
+    until(lambda: e.recordings)
+    assert "Current_Length = 24" in (tmp_path / "data" / "S1-T1.vrd").read_text() and not e.recordings[0]["problems"]
+
+
+def test_a_vrd_file_that_cannot_be_written_is_told(run, tmp_path):
+    cfg = config(tmp_path)
+    cfg["vr_stimulus_file"] = str(tmp_path / "shown.json")
+    (tmp_path / "shown_simulated.json").write_text("not json")
+    e = run(cfg)
+    until(lambda: e.recordings)
+    assert any(".vrd" in p for p in e.recordings[0]["problems"]) and (tmp_path / "data" / "S1-T1.lvd").exists()
