@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from test_electrical_recording import DBS, armed, follows, listed, rules_of, told_how_late
 from test_electrodes import make, until  # noqa: F401
-from test_ephys_page import start  # noqa: F401
+from test_ephys_page import KINDS, start  # noqa: F401
 from test_ephys_safe import taken  # noqa: F401
 from test_who_starts import choose, quick
 
@@ -316,7 +316,8 @@ def test_what_the_leader_says_about_its_files():
 
 @pytest.mark.parametrize("kind", ["widefield", "twophoton"])
 def test_the_images_have_the_files_of_the_leader(start, tmp_path, monkeypatch, kind):  # noqa: F811
-    w = start(kind, {"rig2-wf-1c eeg": "aux"})
+    small = {"acquisition": {**KINDS["widefield"]["acquisition"], "binning": 4}} if kind == "widefield" else {}  # else 3.6 GB: a slow disk needs over a minute
+    w = start(kind, {"rig2-wf-1c eeg": "aux"}, **small)
     monkeypatch.setattr(type(w.engine), "LATE_S", 30.0)  # on a busy computer a stack ID comes late, and the recording would go on in the same file
     file = w.engine._follower_file(w.cfg)
     stackid.write_current(file, "S1-T40", "rig2-wf-1c eeg", [40])
