@@ -444,12 +444,11 @@ class BehaviourWindow(BaseWindow):
         self.marker.setValue(int(self.cfg["display"]["marker_px"]))
         self.marker.setToolTip("How large the marks of the body parts are, here and in the still images")
         self.marker.valueChanged.connect(self._marker_changed)
-        column.addLayout(theme.side_by_side((theme.label("Size of the markers in the image"), 1), (self.marker, 0)))
         column.addWidget(theme.label("Pixels of the camera image. The plots show how\nfar a body part is from its middle place."))
         self.stim_switch = PulseSwitch(self.cfg, self)
         self.stim_btn = self.stim_switch.button() if self.engine.pulses.names else theme.icon_button(
             StimSwitch.ICON, "Stimulation in line with the plots. Enter first at which digital input this computer gets a copy of its pulses", self._enter_input)
-        column.addLayout(theme.side_by_side((theme.label("Plots show the last"), 1), (self.seconds, 0), (self.stim_btn, 0)))
+        column.addLayout(theme.side_by_side(theme.form_field("Size of the markers", self.marker), theme.form_field("Plots show the last", self.seconds), (self.stim_btn, 0)))
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
         row.addWidget(side)

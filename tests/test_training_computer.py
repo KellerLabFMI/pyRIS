@@ -157,9 +157,15 @@ def test_every_body_part_keeps_an_image_for_the_training():
     assert program.kept_back([("a", None, {"snout": (1, 1)}), ("b", None, {"eye": (1, 1)})]) == [1]
 
 
-def test_the_network_learns_each_body_part_at_every_place_of_its_grid():
+def test_the_network_sees_the_images_as_live_and_at_every_place_of_its_grid():
     program = tool("train_clicked")
-    for side in range(95, 479):
+    for side in range(33, 449):
         part = program.seen_at_a_time(side)
-        assert part % program.GRID == 0 and program.GRID - 1 <= side - part < 2 * program.GRID, side
-    assert program.seen_at_a_time(960) == program.LARGEST and program.seen_at_a_time(40) == 64
+        assert part % program.GRID == 0 and 0 <= part - side < program.GRID, side
+    assert program.seen_at_a_time(960) == program.LARGEST
+    image = film(0)
+    h, w = image.shape
+    live, moved = program.as_live(image), program.as_live(image, program.GRID)
+    assert live.shape == tuple(program.seen_at_a_time(s) for s in image.shape) == tuple(s - program.GRID for s in moved.shape)
+    for padded in (live, moved):  # nothing is moved: the points stay where they are
+        assert (padded[:h, :w] == image).all() and not padded[h:].any() and not padded[:, w:].any()

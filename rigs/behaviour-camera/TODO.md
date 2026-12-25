@@ -15,6 +15,8 @@ program eye_monitor stays in use until this list is done. How it works: `docs/be
 - [ ] `current_stack_id_file` in the lab's private settings: the file that the Main computer writes, in a folder that both computers reach
 - [ ] `training.folder`: the folder that this computer and the one with the graphics card share. It is entered in the window and stays in the profile
 - [ ] A network for the body parts of this setup, trained in DeepLabCut: `tracking.model`
+- [ ] Whether the camera is to be triggered by the imaging. The manual of the colour twin of the DMK 22BUC03 (DFK 22BUC03) lists a trigger input (optocoupler, 3.3
+      to 24 V) in its 4-pin connector. pyRIS does not use it yet: the images follow the clock of the camera, at 76 per second at most with 744 x 480 pixels
 
 **To check with the real camera** (marked CHECK in `drivers/behaviour_camera/imaqdx.py`)
 

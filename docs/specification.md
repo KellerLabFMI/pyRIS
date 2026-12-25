@@ -1264,12 +1264,17 @@ leader; files as before (`.lvd`). Song detection, playback, error handling and a
 ## Behaviour camera (engine/behaviour/, gui/behaviour/, drivers/behaviour_camera/)
 
 Experimental. Takes the place of eye_monitor (LabVIEW) and follows body parts live. The lab's constraints, 2026-12-24: images in their present
-size; any body part; networks are trained on another computer and run on the processor; the camera has no trigger input. The tracker for a bright
+size; any body part; networks are trained on another computer and run on the processor; no trigger is connected to the camera. The tracker for a bright
 pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way recordings are cut come from pull request 42. How to use it: `behaviour-camera.md`.
 
 - **Three processes** (`engine.py`): the camera process saves each image, then puts it into shared memory (`frames.py`). The tracking process, at low
   priority, takes the newest one and leaves out what it has no time for. The program has the window, the stack ID and the points. The camera process
-  waits for neither of the others, only for the disk, and its queue holds 20 s.
+  waits for neither of the others, only for the disk, and its queue holds 1 GB.
+- **The recording goes first** (`room.py`): the camera process says how long images waited until they were saved. If they are late for half a second, window and
+  tracking go one step down (smaller and rarer picture and one image at a time in the network, 5 images per second, pause), and up again after a quiet time.
+- **Several images at the same time** (`tracking.py`): a method has two halves (`trackers.py`), `look()` for what does not depend on other images, in threads
+  of their own, and `place()` for one image after the other. The threads of a network's session are shared by its images (`model.py`), so one image alone
+  has all of them, and many images leave none of them without work.
 - **Which images belong to a recording**: those that arrived after the signal rose and before it fell. The writer waits until the signal was read
   after the image arrived. Start signal, names and stack ID as in the auxiliary recorder (`engine/auxrec/follower.py`).
 - **Networks** (`model.py`): one `.onnx` file, run by ONNX Runtime (MIT). It takes one grey image of any size and gives x, y and likelihood of
