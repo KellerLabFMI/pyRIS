@@ -73,3 +73,26 @@ def test_nothing_found_is_only_the_flat_picture():
     s = solid.make(empty, empty, SIZE, np.full((4, 4), 200, np.uint8))
     picture, number = solid.draw(s, ABOVE, COLORS, (50, 40), 1.0)
     assert not number.any() and picture[20, 25, 0] > 100
+
+
+def test_from_near_a_spine_stays_a_spine_without_gaps(model, monkeypatch):
+    """With fewer balls than there are the right number has to be known of each."""
+    _, whole = shown(model, ABOVE, px_um=0.04, middle=(0, 2))
+    monkeypatch.setattr(solid, "MOST", 150_000)
+    _, fewer = shown(model, ABOVE, px_um=0.04, middle=(0, 2))
+    assert (fewer == -7).sum() == pytest.approx((whole == -7).sum(), rel=0.2) and set(np.unique(fewer)) == set(np.unique(whole))
+    columns = (fewer[180:] == 1).sum(0) if (fewer[180:] == 1).any() else (fewer == 1).sum(0)
+    assert (columns > 0).all()  # the dendrite goes on through the whole picture
+
+
+def test_nothing_is_looked_for_at_the_edge_of_what_was_recorded(tmp_path):
+    from pyris.engine.twophoton import reconstruct
+    shifts = np.array([(0, 0), (4, -10)])  # lines, pixels
+    np.savez(tmp_path / "images.npz", shifts=shifts, edges=(-0, 100, -0, 200), size_um=(2.0, 0.5, 0.25))
+    inside = reconstruct._recorded(tmp_path, (2, 50, 200), (2.0, 1.0, 0.25))
+    for k, (rows, columns) in enumerate((((2, 48), (8, 192)), ((4, 50), (0, 182)))):
+        want = np.zeros((50, 200), bool)
+        want[slice(*rows), slice(*columns)] = True
+        assert (inside[k] == want).all()
+    np.savez(tmp_path / "images.npz", shifts=shifts * 0, edges=(-30, 170, -40, 260), size_um=(2.0, 0.5, 0.25))  # a region in the middle
+    assert reconstruct._recorded(tmp_path, (2, 50, 200), (2.0, 1.0, 0.25)).all()
