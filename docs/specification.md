@@ -359,7 +359,7 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
 - `_estim.csv`: the pulses that began in this file, cut off where the board was stopped, with shape and volts.
 - In line with the traces (`rows.py`, `gui/stim_trace.py`): `rows_of_run` of the running recording, `rows_of_files` of a saved one. A `StimStrip` follows
   the x axis of the plot above it, in s from the start of the recording, and draws only what is seen. The live widefield trace takes its times from
-  the frame numbers, not from when an image was displayed. One `StimSwitch` per window, kept in `display.stim_trace`. Playback has a second strip with
+  the frame numbers, not from when an image was displayed. One `StimSwitch` per window, kept in `display.stim_trace`. The data viewer has a second strip with
   `EventSwitch` (`display.event_trace`) for digital inputs, events and spikes.
 
 ## 6b. Optics (engine/optics.py, gui/optics_tab.py)
@@ -473,14 +473,14 @@ do not apply to the mode are hidden. Long texts end in an ellipsis with the whol
 The timing diagram gives way first when height is short (`_SettingsColumn`, 130 down to 72 px) and is
 hidden while the schedule is refused. Below about 940 px window height the column can still scroll.
 
-Panels that several windows have are one class with one title: the list of recordings (gui/recording_list.py: Recordings page, Playback,
+Panels that several windows have are one class with one title: the list of recordings (gui/recording_list.py: Recordings page, data viewer,
 auxiliary recorder; each shows the columns it knows, and `part_kind` keeps the names under which profiles store detached windows), the log
-(gui/log_panel.py) and the row for a folder (`theme.folder_row`). Playback shows when a file was written ("Saved"), not when the recording
+(gui/log_panel.py) and the row for a folder (`theme.folder_row`). The data viewer shows when a file was written ("Saved"), not when the recording
 started: only the folder is read for its list. Every table is set up by `tables.set_up` (gui/tables.py): no grid, text under its
 header, numbers at the right; rows are numbered only where messages name them by number.
 
-Pages (gui/main_window.py): Imaging, Electrophysiology (gui/ephys/page.py), Stimulation (gui/stim_page.py), Playback
-(gui/playback_page.py), Calibration, Optics, Recordings (gui/session_page.py), Devices (gui/devices_page.py), Settings (gui/settings_page.py). The
+Pages (gui/main_window.py): Imaging, Electrophysiology (gui/ephys/page.py), Stimulation (gui/stim_page.py), Data viewer
+(gui/playback_page.py, `Playback` in the code and in the profiles), Calibration, Optics, Recordings (gui/session_page.py), Devices (gui/devices_page.py), Settings (gui/settings_page.py). The
 intensity strip and Snapshot on Imaging use only the preview frames the
 display already gets; they never touch the camera queues or the files.
 The channel ticks set `Engine.unsaved` (suffixes), which `start_recording` reads once. The board runs the same plan whatever is
@@ -507,7 +507,7 @@ after a restart because devices are opened at start.
 - Emission is switched on only after every check of a run has passed, and off again if its start fails. A laser that
   does not confirm "off" is reported as an error (its TTL line is low all the same).
 - Manual laser in the calibration tab is off by default and marked CAUTION; it uses the power set there.
-- Test outputs (Devices page, `Engine.outputs`, `set_output`): every digital output by hand, only while idle. They go
+- Test outputs (Devices page, `Engine.outputs`, `set_output`; also of the ePhys, there through `Core.test`): every digital output by hand, only while idle. They go
   off when the page is left and before every run. The button shows the state the board has confirmed.
 - Galvo test (same panel): galvo X, galvo Y or both move on a sine around `calibration.center_v` until switched off;
   both share the amplitude (default `calibration.half_range_v`; refused beyond `galvo.limit_v`) and the frequency (up to
@@ -520,7 +520,7 @@ after a restart because devices are opened at start.
   low in NI MAX.
 - **Shutdown checklist** (Shreyas, 2026-12-23; `engine/shutdown.py`, `gui/shutdown_panel.py`). Closing the main window hides it and shows
   what is being done, step by step: settings or profile kept, recording stopped and its files closed, lights, shutters and board, opto
-  laser, LED drivers, each camera, playback, compression, no process left behind; two-photon: scan, imaging laser shutter, laser power 0,
+  laser, LED drivers, each camera, data viewer, compression, no process left behind; two-photon: scan, imaging laser shutter, laser power 0,
   PMTs, opto laser, files, stage, scanner and digitizer. If nothing failed the panel closes by itself after 2 s. If a step failed it stays,
   with what to check, until somebody closes it; the program ends with it.
   - Green means confirmed: a process says that its device closed without an error, a driver raised none. Grey ("Not used") is a device that was
@@ -580,7 +580,7 @@ after a restart because devices are opened at start.
     off before the exposure of the first row ends; it keeps its state between the bursts and at the start; no pulse comes out of the camera
     before its first exposure; the first image has the number 1; the frame period that the pco says is the one on the oscilloscope.
 
-## Live view during a recording, and playback
+## Live view during a recording, and the data viewer
 
 - The images keep updating while recording. The camera process hands every frame to the writer first; a
   separate thread then copies the newest frame to shared memory for the
@@ -593,14 +593,14 @@ after a restart because devices are opened at start.
 - Measured with two simulated cameras (not the rig), full frame, 99.8 Hz each, window in heavy use: all
   frames saved with the live view on and off. With every processor core kept busy by other programs the
   reader fell behind by up to 1.7 s, with the live view on or off; the driver buffer (2,000 frames) holds 20 s.
-- Playback (`engine/playback.py`, page Playback) opens files read-only and reads in its own threads. It
+- The data viewer (`engine/playback.py`, `gui/playback_page.py`) opens files read-only and reads in its own threads. It
   waits while a recording or calibration runs. Traces are the mean raw pixel value of a region in every
   frame, without the 14 time-stamp pixels; blank frames have no value.
   What else there is of a recording is looked for by its name, in threads (`engine/recorded.py`): `Look` finds the signals (`Source` in
   `engine/ephys/trace.py`, a class for each kind of file), the pulses of all programs, digital inputs, events, and all files; `Reader` reads the samples,
   first the lowest and highest value of each 256. Neither begins anything while this program or one of its pages records (`EphysTraces.waits`).
   A new kind of file gets a line in `recorded.WHAT`, and if it has signals a `Source` in `trace.KINDS`; `tests/test_recorded.py: found_of` fails for a file
-  that a program writes and Playback does not know. A recording without movies has positions at 100 Hz (`RATE_HZ`) from its first to its last signal or pulse.
+  that a program writes and the data viewer does not know. A recording without movies has positions at 100 Hz (`RATE_HZ`) from its first to its last signal or pulse.
   Folders of other computers (`ephys_folders`) are listed in a thread too, so that one that does not answer never holds the window.
   "Downsample to" sets the share of the frame rate used for the images and the traces (default 1 %, every
   100th frame); the frames in between are skipped, not averaged, so faster signals can alias.
@@ -615,31 +615,31 @@ after a restart because devices are opened at start.
 - "Auto contrast": 0.5 and 99.8 percentile of the image, averaged over about 0.5 s; the image always has these limits. Those drawn in the
   histogram stay until they are off by more than 8 % of its present axis, then they glide there (`_Follower` in `gui/image_panel.py`).
   They do not move while the mouse is on one of them; dragging one switches Auto contrast off. "Full range" goes back.
-- Playback opens with the ΔF/F traces; "Traces" also offers the mean, or both.
-- ΔF/F in playback is the mean of a region divided by its own median over the shown (downsampled) frames, so
+- The data viewer opens with the ΔF/F traces; "Traces" also offers the mean, or both.
+- ΔF/F in the data viewer is the mean of a region divided by its own median over the shown (downsampled) frames, so
   baseline is 1, as `act` in the metafiles. The camera's dark offset (about 100 counts) is not subtracted.
-- Playback, Images "ΔF/F" (off by default): every pixel divided by its own median over the recording, baseline 1. The
+- Data viewer, Images "ΔF/F" (off by default): every pixel divided by its own median over the recording, baseline 1. The
   median image comes from 101 frames spread evenly over the recording (blank ones left out), whatever the downsampling;
   the traces use all shown frames, so the two baselines can differ slightly. It is computed once per recording in its
   own thread, in strips of lines, on all cores (see below), and waits during a recording like all reading. Until then the images stay in counts. The time stamp pixels are shown as baseline. Limits start at 0.9 to
   1.1 and are kept apart from those of the counts.
 - **All cores, but never during a recording** (`engine/helpers.py`): the median images, the traces beyond the first about 500 frames, and the search
   for a reference image are computed by processes of their own with a low priority, one per core. While this program or another pyRIS on the
-  same computer records, shows a virtual reality or has a closed loop switched on, Playback ends these processes and reads with one thread, at most 80 MB/s; the search tries one angle
+  same computer records, shows a virtual reality or has a closed loop switched on, the data viewer ends these processes and reads with one thread, at most 80 MB/s; the search tries one angle
   after the other. Every window says what it does (`helpers.tell`), other programs see a file in the folder for temporary files that has to be new.
   Results are the same, bit by bit, with and without these processes (tested). Lossless copies (.h5) can only be read in whole frames: their
   median images are computed by one thread.
 - Gamma: the curve over the histogram is the brightness between black and white, `((v - lo) / (hi - lo)) ^ gamma`; its
   handle sets 0.1 to 5, a double click goes back to 1. Display only: files, snapshots and traces keep the counts.
 - `camera_folders` gives each camera its own folder for movies and .wii ("" = the save folder); `_acq.json` lists every movie's path.
-  Free space is checked per drive. Playback puts the channels together again.
+  Free space is checked per drive. The data viewer puts the channels together again.
 - Channel colours: `display.channel_colors` (default ch525 green, ch610 red; other names from the wavelength in
   them, else grey), black to that colour, also in the bar under the histogram. One choice for every page. Files
   and snapshot PNGs keep the grey counts.
 - The recording region fills the view. One thumbnail for all channels, in grey because the region is common, shows it
-  on the whole sensor: at the bottom right of Imaging and Playback, beside the traces, with the first channel shown and
+  on the whole sensor: at the bottom right of Imaging and Data viewer, beside the traces, with the first channel shown and
   the last full-frame image since the program was started dimmed around it, if there is one. While a region is drawn the whole
-  sensor is shown. Playback takes the place from the .wii file; older recordings without it have no thumbnail.
+  sensor is shown. The data viewer takes the place from the .wii file; older recordings without it have no thumbnail.
 - Only as many image pixels as the screen can show are coloured and drawn (every n-th; all of them when zoomed
   in), so that drawing does not take processor time from a recording.
 - Under the save folder, or under each camera's folder, Imaging shows the free space of its drive and how long it
@@ -648,10 +648,10 @@ after a restart because devices are opened at start.
 - After a zoom or pan by the user, every image and graph shows the same small button in its upper left corner, which brings the first view
   back (`gui/reset_view.py`). A graph that the mouse can zoom gets it with `ResetView(home).add(plot)`; `tests/test_reset_view.py` finds
   those without. pyqtgraph's own "A" button is hidden there.
-- Playback ROIs: rectangle and circle by dragging, polygon by clicking its corners (double click finishes, right
+- ROIs of the data viewer: rectangle and circle by dragging, polygon by clicking its corners (double click finishes, right
   click takes back a corner). A pixel belongs to an ROI when its centre is inside; a polygon that crosses itself
   follows the even-odd rule. The ROI row stands under the images, as on the two-photon Imaging page.
-- ROIs are a view for the moment, on Imaging and in Playback, and are never saved (`gui/regions.py`). A click selects the ROI under the mouse, the smallest if
+- ROIs are a view for the moment, on Imaging and in the data viewer, and are never saved (`gui/regions.py`). A click selects the ROI under the mouse, the smallest if
   there are several; its line is thicker. The arrow keys move it by a pixel, with Shift by ten, to where they point on the screen, also in a flipped view; Delete
   deletes it. The keys belong to the image that was clicked last, so they do nothing while something is typed. An ROI cannot be moved off the image.
 - The Opto page has a single image and keeps the (grey) thumbnail in its corner; there it hides while something is
@@ -694,7 +694,7 @@ after a restart because devices are opened at start.
 ## Speed (tools/performance.py)
 
 - Compares two versions on one computer, in turns, with simulated devices: the start of the program (logo, choice of user, window), opening the windows, live images, Find reference, writing files,
-  Playback, and memory. Times of different computers cannot be compared, only the versions that were measured in one run.
+  data viewer, and memory. Times of different computers cannot be compared, only the versions that were measured in one run.
 - A time is the shortest of three rounds. Much slower means by over a quarter and by over 0.15 s, 1 ms or 25 MB; it is measured six
   more times before it is reported.
 - `--since` measures a fixed older version too (`SINCE`), so that small losses which add up over many merges are seen.
@@ -794,15 +794,15 @@ after a restart because devices are opened at start.
 - When a file is finished the frames are checked. More than `storage.max_lost_percent` (1 %) lost, or any error,
   ends the recording; the few frames already in the next file are kept. Camera, board and write errors end it at once.
 - Online compression: one process per channel takes the files one after the other.
-- Playback during a recording offers only its finished files and never opens one by itself. It reads at most 80 MB/s,
+- The data viewer offers during a recording only its finished files and never opens one by itself. It reads at most 80 MB/s,
   and pauses for 10 s when more than 4 frames wait in a camera or for the disk (`Engine._playback_waits`).
-  `display.playback_after_recording` shows the Playback page when a recording has ended (off by default).
+  `display.playback_after_recording` shows the data viewer when a recording has ended (off by default).
 - Finished files are closed without forcing them to disk while the recording goes on: doing so made up to 57 frames wait
   in the write queue (2 x 99.8 Hz, full frame); without it the change of file is not visible in the arrival times.
 - Measured on this PC, simulated cameras: drive D: writes about 1 GB/s. 2 x 99.8 Hz full frame needs 1.7 GB/s; the
   difference collects in memory, and between 90 and 135 s the write queue (4 GB per camera) was full. Use a drive
   per camera, an ROI or binning for longer recordings at that rate. 330 s in minimal crosstalk (2 x 25 Hz full frame,
-  0.42 GB/s, file change at 300 s, playback open): at most 1 frame waiting, none lost.
+  0.42 GB/s, file change at 300 s, data viewer open): at most 1 frame waiting, none lost.
 
 ## Two-photon engine (engine/twophoton/, gui/twophoton/)
 
@@ -811,10 +811,10 @@ The display gets copies. Slow devices (PMTs, imaging laser, laser power, stage, 
 
 **The recording comes first.** The loop of that process only reads a frame, puts it into the queue of the writer and hands a reference to the
 display thread; it waits for neither. When more than 6 frames wait to be read or written, live images and traces pause for 5 s and go on
-at half the rate (`Display.offer`), and playback waits. Python's search for unused memory is off while a recording runs. Up to 4 GB may
+at half the rate (`Display.offer`), and the data viewer waits. Python's search for unused memory is off while a recording runs. Up to 4 GB may
 wait for the disk. After Stop, and when the program is closed, all frames that wait are written first. 750 x 400 pixels, 2 channels at 60 Hz
 are 72 MB/s. Time per frame on 1 core of a server, of 16.7 ms: conversion of the FPGA data 0.8 ms, writing 0.3 ms, reference sum 0.4 ms.
-Tested in the simulation in real time for 40 s with 40 ROIs, overlay, changing pages with playback, and all cores busy: no frame lost, at
+Tested in the simulation in real time for 40 s with 40 ROIs, overlay, changing pages with the data viewer, and all cores busy: no frame lost, at
 most 2 waited, and every 7th frame compared bit by bit with what the digitizer had given. A slow disk and Stop with frames waiting:
 `tests/test_twophoton_faults.py`. Not tested: the FPGA card, whose buffer holds `digitizer.buffer_s` (2 s; rig4: 13.5 s).
 The card writes into that buffer by DMA (`FIFO 5772` of the bitfile, target to host), and a loop does nothing but read it frame by frame and
@@ -827,7 +827,7 @@ and the piezo. Lines are recorded in both directions: lines/s = 2 x resonance. 7
 setups; 15 Hz for each of 4 piezo layers) and 40 Hz at 8 kHz. `scan.resonance_hz` is the only value to change for the other scanner.
 
 **Two galvos** (`scan.mirrors: galvo_galvo`; no setup of the lab has them, `scan.mirror_types` refuses them on rig2-2p and rig4-2p). `ScanPlan` stays one of lines
-in both directions, so files, display, ROIs and Playback are the same. Never run on hardware.
+in both directions, so files, display, ROIs and data viewer are the same. Never run on hardware.
 
 - *Clock.* The board is the clock: one sample of the outputs per pixel (`scan.pixel_waveforms`, `ni_galvos`), and a whole number of samples of
   the inputs per pixel (`ni_analog`), both divided from the same clock of the board. The outputs wait for the start trigger of the inputs. A rate that
@@ -851,19 +851,19 @@ moved by as many lines, so that their times count from the first frame of the fi
 
 **Full field only.** With `scan.regions: false` (rig2-2p and rig4-2p) `make_plan` gives the full field whatever `acquisition.roi` says, so an old
 region in a user profile has no effect, and the Imaging page has no Region panel. Everything below about regions holds for
-`scan.regions: true`. ROIs drawn for the traces, and playback of older recordings of a region, do not depend on it.
+`scan.regions: true`. ROIs drawn for the traces, and older recordings of a region in the data viewer, do not depend on it.
 
 **Flyback.** In the first `scan.flyback_lines` lines of every frame the y galvo returns. The `.bin` has them, as in the present
-program; display, playback, ROI files and reference images do not (`ScanPlan.shown`, `BinMovie.skip`). Files without
+program; display, data viewer, ROI files and reference images do not (`ScanPlan.shown`, `BinMovie.skip`). Files without
 `pyris.flyback_lines` are shown whole. The galvo follows its voltage late (rig4: 4 lines), so the voltage of every line is given `scanner.galvo_delay_lines`
 earlier; otherwise the first lines after the flyback still show the way back.
 
-The user can show them above the image (`ImagePanel.offer_flyback`, off at every start, on Imaging and Playback): only the frame that is drawn and the
+The user can show them above the image (`ImagePanel.offer_flyback`, off at every start, on Imaging and Data viewer): only the frame that is drawn and the
 field of the view change (`ScanPanel.place`, `PlaybackPage._place`). Places keep their coordinates, contrast and thumbnail follow the image
 without these lines (`show_frame(skip=...)`). Sizes that are named (`750 x 400 px`) are those of the raw frames, never those of the image shown.
 
 **Proportions of the image.** The scanned field (750 x 400 pixels) is taken as a square. The lines of the flyback are not shown, so the
-full image (750 x 386) is lower than wide by their share: 3.5 % for 14 of 400 lines. This holds in live view, playback, thumbnails and
+full image (750 x 386) is lower than wide by their share: 3.5 % for 14 of 400 lines. This holds in live view, data viewer, thumbnails and
 the overlay of the reference; a smaller region keeps the same proportions (`ScanPlan.aspect`, `ImagePanel.set_aspect`). It is
 only how it looks: files, snapshots and ROI coordinates stay in pixels. A circle is drawn round on the screen, so in pixels it is
 wider than high (`Region.aspect`).
@@ -877,7 +877,7 @@ scan runs all the same, since the shutter line of the FPGA is the start trigger.
 **Flip of the view.** `display.flip_x` and `flip_y` (Settings, Image view) mirror how the images of all PMTs are shown, for a microscope whose
 image comes out mirrored. Both PMTs flip together, as they come from the same scan. It is done in the view alone (`ImagePanel.set_flip` turns the
 axes of the view round), so ROIs, imaging region, opto targets and clicks keep their pixels of the scan, and a go-to or the laser goes to the same
-place as before. Thumbnail and playback are flipped with it, and so are the map of the saved locations and the
+place as before. Thumbnail and data viewer are flipped with it, and so are the map of the saved locations and the
 arrows for x, y and rotation: "right" is to the right on the screen. The curves and sections of the PSF page keep the axes of the scan.
 Nothing that is saved is flipped: `.bin`, ROI and reference files, snapshots. The words "View flipped" stand above each image, and the
 `.ini` notes it (`pyris.view_only_flip_x`, `pyris.view_only_flip_y`).
@@ -1229,8 +1229,8 @@ its `_config.h5`.
 ## Auxiliary recorder (engine/auxrec/, gui/auxrec/, drivers/analog_in/)
 
 Port of AuxRec (LabVIEW, `recorder2.vi`, revision 687). Georg's constraints, 2026-12-23: a running buffer so that 1 s before the shutter
-signal is recorded; 1 s after it, both adjustable; no knowledge of what gives the signal; follower mode, with the stack ID from a file of the
-leader; files as before (`.lvd`). Song detection, playback, error handling and automatic restart of AuxRec are left out on purpose.
+signal is recorded; 1 s after it, both adjustable; no knowledge of what gives the signal; it can be a listener, with the stack ID from a file of the
+main program; files as before (`.lvd`). Song detection, playback, error handling and automatic restart of AuxRec are left out on purpose.
 
 - **Way of the data**: the board samples on its own clock into the memory of its driver (`buffer_s`, 60 s) → reader thread → queue (30 s) →
   writer thread, which cuts and writes → finisher thread, which closes, names and describes the file. Unread samples are never overwritten: the
@@ -1248,8 +1248,8 @@ leader; files as before (`.lvd`). Song detection, playback, error handling and a
 - **Cutting** (`splitter.py`) counts samples only, no clock of the computer. First sample: `rise - pre`, last one: `fall + post - 1`. If the signal
   rises again within `post`, both recordings get all their samples and overlap.
 - **Names** (`follower.py`): written as `aux_<date>_<time>.lvd` and renamed at the end; never over an existing file. The n-th rise of a
-  recording gets its n-th number. A rise less than 1 s after the last fall belongs to the same recording (widefield makes a gap of 10 ms). The
-  leader's file still names the last recording if the leader could not write it, so a recording that was seen before, also when
+  recording gets its n-th number. A rise less than 1 s after the last fall belongs to the same recording (widefield makes a gap of 10 ms). The file
+  of the main program still names the last recording if it could not be written, so a recording that was seen before, also when
   listening started, gives no number. Looking ends when the signal falls, as the file may be about the next recording after that.
   A plain number (`ExpID.txt` of the LabVIEW programs) is read as well.
 - **`.lvd`**: big-endian doubles; samples per second, number of channels, start as the number YYYYMMDDhhmmss, input range in V; then the samples in
@@ -1397,17 +1397,33 @@ choices made for that.
   (`closed_loop.latency_ms`), else `block_ms`. Before each command the rest is done first, so a command always finds everything at the same sample. A program
   that is late reads all that waits, up to 20 ms (`EphysBoard.due`), so it catches up and loses nothing.
 - **What made it slow before:** 5 ms were read at once, so an event waited 2.5 ms on average. Smaller blocks alone did not help: the splitter copied all samples
-  kept from before the start with every block, and SciPy's `sosfilt` takes 0.1 ms for a few samples. The process also has no garbage collection while it
+  kept from before the start with every block, and SciPy's `sosfilt` takes 0.1 ms for a few samples. A short block is now filtered with one matrix, which the
+  filter itself makes once for each block length (`detectors._Filter`, up to `SHORT` samples): the same values but for rounding, so the same events, and the
+  detectors need half the time (phase of an oscillation 30 instead of 58 µs per block, spikes 20 instead of 32 µs). The process also has no garbage collection while it
   listens (`first_of_all`), a short time before a thread gives way (`SWITCH_S`), and on Windows the highest priority for the thread that reads.
 - **Less live view** (`drawing.py`, `gui/live_view.py`): once per second the core tells within which time 99 of 100 answers would begin (`reached_ms`: age of the
   oldest sample of a block once it was looked at, plus the median start of the output). Two values in a row above the acceptable delay take the view down one
   step, never up again in that state, because a try would cost late answers. If the boards alone need longer, nothing is taken away, as it would not help.
-- **Lowest acceptable delay 0.5 ms** (`LOWEST_MS`): its blocks are 0.125 ms long, and with them the process of the board, its simulation included, already
-  needed a whole processor of the computer that was measured. To be looked at again with the measurement on a real board.
+  What is not drawn is not copied either: the window tells the program of the images how many the screen needs (`LiveView.limit_images`, `limit_live`), and the
+  camera processes copy no more than that, with the progress bar only the last image. Measured in five rounds with 419 MB/s: 0.82 instead of 0.92 ms.
+- **Detectors without a rule** (`Core._look_in_turn`) are fed after the answers, so many of them with each block that each has had all samples after `REST_S`. All of
+  them with each block, eight tetrodes that are sorted beside a rule for something else, made half of the answers come after 0.9 instead of 0.4 ms: one tetrode
+  needs 28 µs for 8 samples, but only 55 µs for 150. When a file ends, all of them look first, so that what they find is written into the file it belongs to.
+- **Each *Listen* begins the detectors anew** (`Core._build(anew=True)`), because it counts the samples from 0 again. Kept from before, they found nothing for as long
+  as the last listening had lasted. Only the units of the spikes stay (`sorter`).
+- **Lowest acceptable delay 0.5 ms** (`LOWEST_MS`): its blocks are 0.125 ms long, and with them the process of the board, its simulation included, needs nearly
+  a whole processor of the computer that was measured. To be looked at again with the measurement on a real board.
+- **What is left of the delay,** measured with a board that costs nothing and 1 ms asked for: 0.27 ms in which a block fills up, 0.10 ms until the operating system
+  lets the program go on, 0.05 ms for the detectors. Faster code can change only the last of them.
 - **Boards that send in blocks** get the size when listening starts (`at_once`, `EphysBoard.sends`). Their `now()` is the clock of the computer, compared with the
   samples that came quickest within the last one to two seconds (`CountedBoard._compare`), so the wait for a block is in the delays that are told.
 - **Outputs are ready beforehand:** counters are stopped and the waveform of the first rule for the command is prepared again as soon as nothing runs
-  (`Core._prepare`), so an answer has only to start them.
+  (`Core._prepare`), so an answer has only to start them. A waveform that is given again keeps its task (`NiPatch.prepare`): to make one anew takes time in
+  which nothing is read or answered.
+- **How the program waits for the samples** (issue #244): with blocks shorter than 1 ms the driver of an NI board looks for them again and again
+  (`NiPatch._wait`, `WaitMode.YIELD`), as its other ways can take longer than such a block lasts. Longer blocks keep the usual way of the board, which needs less
+  of the processor. A board may refuse the change while it samples; then nothing else changes. An XDAQ hands its samples over by itself. The simulated boards
+  look at the clock for the last 0.7 ms on Windows (`drivers/simulated_clock.py`), where a sleep can last longer than a block.
 - **The disk** has a thread and 1 GB of room. A write that fails is tried again every 0.5 s, from the first byte that is not in the file. If the room is
   used up, listening ends with a message; nothing is left out silently.
 - **Raw data first** (issue #158): events, pulses and details are files of their own (`core._Lines`), and an error in a detector, the seal test or the sync
@@ -1418,15 +1434,20 @@ choices made for that.
   some milliseconds only. Its true sample is found afterwards in the recorded command (`protocol.locate`) and written to `_patch_ephys.json`. That needs the
   command as an input channel: `_ao0_vs_aognd`, a channel inside the board, or a cable.
 - **Pulses** come from counters, prepared beforehand. So each output belongs to one rule that is on.
+- **What is recorded** (issue #250): `file_ending` is EEG, LFP or tetrode (`settings.RECORDED`), of a cell always patch. It decides the names of the files and which of the
+  `save_folders` counts (`host.source_of`), nothing else; `host.called` has the word for it in the window. It can be changed while the board listens, but not in a recording. The process tells
+  the ending of each file that it opens, so the name is right even if a trigger comes at that very moment. A tetrode is a detector for spikes with four channels.
+- **Several boards** each have an engine and a process of their own. `EphysPage.places` has all that belong to the setup, also those on the other computer.
 - **Cutting and stack IDs** are those of the auxiliary recorder (`splitter.py`, `follower.py`). Started here, the Record button takes the place of the trigger channel.
-- **Who starts** (`started_by`; issue #178): in an ePhys setup `trigger` or `here`; in an imaging program empty, or the name of the ePhys setup, read only by
-  `gui/ephys/starter.py`. A board in the imaging program is always `trigger`. If it starts, the engine of the imaging calls `before_start` when all checks are
+- **Main and listener** (`started_by`; issues #178 and #252; leader and follower in the code): in an ePhys setup `trigger` or `here`; in an imaging
+  program empty, or the name of the ePhys setup, read only by
+  `gui/ephys/starter.py`. A board in the imaging program is always `trigger`. If it is main, the engine of the imaging calls `before_start` when all checks are
   done and the stack ID is told, and `EphysEngine.start_first` begins the recording by software (`Core.record(early=True)`). Once the trigger rises,
   `Core._take_over` moves `rise` there, so stimulation, pulse lists and `.oebin` are as if it had begun with the trigger. If the trigger does not come within
   `FIRST_S` after the imaging has stopped, the recording ends and says so. `EphysEngine.record()` with `trigger` is a recording of this board alone: it ends one
   sample before a rising trigger. With the board on the other computer, `engine/ephys/waiting.py` reads the shared file every 0.1 s, and the
   imaging gets the number with `start_recording(stack=…)`.
-- **Files of a long recording** (issue #222): `series.Series` takes the next stack ID early, tells it to those who follow, and only then `Core.divide` has the file
+- **Files of a long recording** (issue #222): `series.Series` takes the next stack ID early, tells it to the listeners, and only then `Core.divide` has the file
   change. With `started_by: here` the start trigger goes low for `LOW_S` (10 ms), as that of the imaging between two files; a recording of this board alone changes at
   one exact sample. The splitter keeps the samples of the gap, so nothing is missing whatever times before and after are set, and a part that `follows` keeps the
   runner of the stimulation, the protocol that waits and the counts of the rules. A protocol that is to start with the recording counts from the first file.
@@ -1435,7 +1456,7 @@ choices made for that.
   when the file ends. The next file begins `after_s` after that rise, not after the own one: between two files the trigger here is low for `LOW_S`
   and longer, the imaging does this within its last image, so the files of the two would drift apart by about 15 ms each. Lists of pulses count from the own
   start (`trace.Source.from_start`), `_events.csv` from the first sample of the file.
-- **Joined late** (`auxrec/follower.py`): how many rises there were is not known then. Between two rises the leader writes one number, long before the second one (if
+- **Joined late** (`auxrec/follower.py`): how many rises there were is not known then. Between two rises the main program writes one number, long before the second one (if
   its file has `file_min`), so a number that is new just after a rise belongs to it.
 - **Outputs:** 0 V before anything else when the board opens, at Stop and at the end. Holding values and the closed loop are
   never restored at the start of the program. Everything is checked against the limits before the board sees it, and refused, not cut off.
@@ -1496,7 +1517,7 @@ Shreyas, 2026-12-24: the EEG recorded so far with Open Ephys and HACER-MAN has t
   `openephys.impedances` does what the plugin does: the chip makes a sine that goes through one of three small capacitors to one electrode, and the size and
   phase of what is measured there give the impedance. At the end a short run with the usual list tells the chips to switch the current off. The formula
   (`rhd2000.impedance`) is the plugin's, with its corrections found by trying; compiled and run beside this one, it gave the same for 28 made-up electrodes.
-- Not run with real boards: `rigs/rig2-eeg/TODO.md`, `rigs/xdaq-lfp/TODO.md`.
+- Not run with real boards: `rigs/rig2-wf-1c/eeg/TODO.md`, `rigs/xdaq-lfp/TODO.md`.
 
 ### Stimulation through electrodes
 

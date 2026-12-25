@@ -5,7 +5,7 @@ For a fibre with two or more lasers that light it in turn, and one detector that
 
     uv run pyris --rig rig1-wf-optostim-photometry --simulate
 
-It records like the [auxiliary recorder](auxiliary-and-vr.md#auxiliary-recorder): it listens all the time, and saves from 1 s before the start trigger until 1 s after
+It records like the [auxiliary recorder](auxiliary-and-vr.md#auxiliary-recorder): it is a listener, reads all the time, and saves from 1 s before the start trigger until 1 s after
 it. In addition it switches the lights and shows one trace for each.
 
 1. Enter how long each light is on and how long it is dark after each. The window says how many values per second that gives.

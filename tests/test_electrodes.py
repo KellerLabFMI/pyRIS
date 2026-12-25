@@ -93,7 +93,7 @@ def rises(x, level):
 
 @pytest.mark.parametrize("process", [False, True])
 def test_an_eeg_recording_as_it_was_with_open_ephys(make, tmp_path, process):
-    e = make(process, load_config(rigs.rigs()["rig2-eeg"].path))
+    e = make(process, load_config(rigs.rigs()["rig2-wf-1c eeg"].path))
     assert e.label == "Simulated electrodes, Simulated lines" and not e.cell
     e.listen()
     until(lambda: e.state == "recording" and e.current_name() == "S1-T1")

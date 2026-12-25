@@ -1,4 +1,4 @@
-"""The stimulation in line with the traces of a recording: below the images, in Playback and in the ephys window.
+"""The stimulation in line with the traces of a recording: below the images, in the data viewer and in the ephys window.
 
 A strip below a plot whose x axis is s from the start of the recording, with one line for each line of the stimulation. It follows the x axis of
 that plot, a PlotWidget or a PlotItem. One switch per window shows or hides all of its strips; it is kept in display.stim_trace.

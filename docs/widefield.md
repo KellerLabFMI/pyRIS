@@ -7,7 +7,7 @@ What it drives:
 - optionally an opto laser (Coherent OBIS, or any laser with a TTL input), aimed by a Thorlabs galvo scan head
 - one NI board, the master clock for every camera trigger, LED, laser pulse and galvo sample
 
-What all windows share (top bar, contrast, profiles, playback, settings) is described in [The window](window.md). The files are
+What all windows share (top bar, contrast, profiles, data viewer, settings) is described in [The window](window.md). The files are
 described in [Files](files.md#widefield).
 
 ![Imaging while recording](screenshots/acquire_rec.png)
@@ -152,7 +152,7 @@ All of these need a restart.
 ## Several setups in one window
 
 rig1-wf-1c-4x is four setups in one. *All setups* shows them side by side. Each also has its own page, which is the usual window with its own
-settings, mouse, profile and playback. It can be started and stopped there while the others run.
+settings, mouse, profile and data viewer. It can be started and stopped there while the others run.
 
 ![Four setups](screenshots/four_setups.png)
 

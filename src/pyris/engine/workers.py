@@ -139,6 +139,7 @@ class PreviewFeeder:
     The recording comes first: waiting() is the number of frames not yet read from the camera or not
     yet written. Above MAX_WAITING nothing is copied until it has been fine again for HOLD_S, and the
     rate is halved, down to MIN_RATE_HZ. After RECOVER_S without delay it goes up again, step by step.
+    limit() is for the closed loop of the page ePhys: what is not drawn is not copied either.
 
     This thread keeps the normal priority of its process: a low-priority thread can be suspended
     while it holds the Python lock, and the camera reader would wait for it.
@@ -159,6 +160,8 @@ class PreviewFeeder:
         self._changed = time.perf_counter()  # last change of the rate, or last delay
         self.enabled = enabled
         self.error: str | None = None
+        self._most = None  # images per second, see limit()
+        self._end = [None] * len(previews)  # the newest frame while none is copied
         self._last = [0.0] * len(previews)
         self._slots = [None] * len(previews)
         self._wake = threading.Event()
@@ -166,8 +169,15 @@ class PreviewFeeder:
         self._thread = threading.Thread(target=self._loop, name="preview", daemon=True)
         self._thread.start()
 
+    def limit(self, hz: float | None) -> None:
+        """At most so many images per second, 0: none but the last one, when it is over. None: no limit but its own rate."""
+        self._most, self._end = hz, [None] * len(self.previews)
+
     def offer(self, k: int, frame, counter, frame_no: int) -> None:
         if not self.enabled:
+            return
+        if self._most == 0:
+            self._end[k] = (frame, int(counter), int(frame_no))
             return
         now = time.perf_counter()
         if self.waiting() > self.MAX_WAITING:
@@ -182,7 +192,7 @@ class PreviewFeeder:
         if self.rate < self.max_rate and now - self._changed > self.RECOVER_S:
             self.rate = min(self.max_rate, self.rate * 1.5)
             self._changed = now
-        if now - self._last[k] < 1.0 / self.rate:
+        if now - self._last[k] < 1.0 / min(self.rate, self._most or self.rate):
             return
         self._last[k] = now
         self._slots[k] = (frame, int(counter), int(frame_no))
@@ -194,13 +204,16 @@ class PreviewFeeder:
             self._wake.clear()
             for k, preview in enumerate(self.previews):
                 item, self._slots[k] = self._slots[k], None
-                if item is None:
-                    continue
-                try:
-                    preview.put(*item)
-                except Exception as error:  # the display must never stop a recording
-                    self.error = f"{type(error).__name__}: {error}"
-                    self.enabled = False
+                self._copy(preview, item)
+
+    def _copy(self, preview, item) -> None:
+        if item is None:
+            return
+        try:
+            preview.put(*item)
+        except Exception as error:  # the display must never stop a recording
+            self.error = f"{type(error).__name__}: {error}"
+            self.enabled = False
 
     def rate_now(self) -> float:
         """Images per second and channel at the moment, 0 while paused or off."""
@@ -210,6 +223,8 @@ class PreviewFeeder:
         self._closing = True
         self._wake.set()
         self._thread.join(timeout=2)
+        for preview, item in zip(self.previews, self._end):
+            self._copy(preview, item)
 
 
 def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger_queue=None, static_state=None,
@@ -383,6 +398,8 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
                 tap.set(*cmd[1:])
             elif cmd[0] == "preview":
                 feeder.enabled = bool(cmd[1])
+            elif cmd[0] == "preview_limit":
+                feeder.limit(cmd[1])
 
     def emit(k, fr, row):
         if k in output_of:
@@ -405,6 +422,7 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
     waiting = (lambda: max(recorder.queue.qsize(), cam.backlog())) if record else (lambda: 0)
     feeder = PreviewFeeder(previews, waiting=waiting,
                            max_rate_hz=float(job.get("preview_hz", 30.0)), enabled=bool(job.get("preview", True)))
+    feeder.limit(job.get("preview_limit"))
     stop_at = None
     if may_start:
         cam.start()
