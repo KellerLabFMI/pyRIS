@@ -283,7 +283,8 @@ The settings:
   first look finds.
 - **From probability:** lower gives more and larger cells, and more that are none.
 - **Also look for pixels that are active together** can be switched off.
-- **Found by at least:** 1 shows the cells of all searches, 2 only those on which two of them agree: fewer, but more of them are right.
+- **Found by:** which finds count. A cell that the network sees in the first image needs no other search; what only another image or the activity over time
+  shows is mostly something else, so a second search has to find it too. *Two searches*: fewer, but more of them are right. *Any search*: all that was found.
 - **By itself, when a time series is opened** can be switched off; then *Find cells* starts it.
 
 A search replaces the ROIs of the one before (C...); those that were drawn (R...) stay. The movement of the animal is corrected in the images for the

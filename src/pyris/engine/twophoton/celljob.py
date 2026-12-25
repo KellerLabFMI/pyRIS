@@ -73,7 +73,7 @@ def plan_for(movie, network: str, wanted: dict, layer: int = 0, um=(0.0, 0.0)) -
     size, known = scale_of(movie, um)
     return Plan(str(movie.path), str(movie.records or ""), str(network), size, layer, cells.Settings(
         diameter=float(wanted["diameter_um" if known else "diameter_px"]), guess=cells.Settings.guess if known else cells.GUESS_PX, likely=float(wanted["likely"]),
-        misfit=float(wanted["misfit"]), picture=wanted["picture"], over_time=bool(wanted["over_time"]), agree=int(wanted["agree"])))
+        misfit=float(wanted["misfit"]), picture=wanted["picture"], over_time=bool(wanted["over_time"]), found_by=wanted["found_by"]))
 
 
 # ---------------------------------------------------------------------- in the process
@@ -174,8 +174,8 @@ def _find(plan: Plan, folder: Path, step) -> dict:
     found = cells.searched(np.load(folder / "network.npy"), shape, um, s) if plan.needs("network") else []
     if plan.needs("time"):
         with np.load(folder / "time.npz") as f:
-            found.append(cells.clearer(cells.Found(f["labels"], f["certain"]), min(s.likely, WITH_ANOTHER) if found and s.agree > 1 else s.likely))
-    out = cells.agreed(found, cells.smallest_of(um, s), s.agree)
+            found.append(cells.clearer(cells.Found(f["labels"], f["certain"]), min(s.likely, WITH_ANOTHER) if found and s.found_by != "one" else s.likely))
+    out = cells.together(found, um, s)
     np.save(folder / "labels.npy", out.labels)
     return {"outlines": [cells.outline(out.labels == k) for k in range(1, out.count + 1)], "certain": out.certain.tolist(), "searches": len(found), "diameter": s.diameter,
             "left_out": out.left_out}
