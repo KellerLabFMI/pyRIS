@@ -49,7 +49,7 @@ def search(folder: Path, recordings: list[Path], networks: list[tuple[Path, floa
             images = cellimages.read(movie, keep=True)
             found = {k: v for k, v in before.items() if k.startswith("by_")}
             for net, across in nets:
-                for kind in cells.pictures_of("all", images.activity, images.highest):
+                for kind in (net.picture,) if net.picture == cells.AT_ONCE else cells.pictures_of("all", images.activity, images.highest):
                     if (name := f"by_{net.path.stem}_{kind}") not in found:
                         found[name] = cells.find(images.mean, images.activity, um, net, cells.Settings(across, likely, picture=kind), highest=images.highest).labels
             real = cells.across(next(iter(found.values())), um) or diameter  # as large as the first network finds them
@@ -72,7 +72,7 @@ def _before(path: Path) -> dict:
 
 
 def kinds(searches) -> list[tuple[str, str]]:
-    """(network, "mean" | "active" | "time") of each search: the activity and the brightest moment show the same."""
+    """(network, "mean" | "active" | "at once" | "time") of each search: the activity and the brightest moment show the same."""
     return [(net, "active" if image in ("activity", "max") else image) for net, _, image in (str(k).removeprefix("by_").rpartition("_") for k in searches)]
 
 

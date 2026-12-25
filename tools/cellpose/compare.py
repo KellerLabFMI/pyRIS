@@ -148,7 +148,7 @@ def networks(folder: Path, files: list[Path], diameters, pictures, shapes, likel
     print(f"{len(data)} layers, {len(same)} pairs of the same place: " + ", ".join(f"{a} and {b} ({alike:.2f})" for a, b, _, alike in same), flush=True)
     for file in files:
         net = cells.Network(file)
-        for which, shape, across in itertools.product(pictures, shapes, diameters):
+        for which, shape, across in itertools.product((net.picture,) if net.picture == cells.AT_ONCE else pictures, shapes, diameters):
             labels, wrong, start = {}, 0, time.time()
             for name, d in data.items():
                 um = (1 / d["aspect"], 1.0) if shape == "round" else (1.0, 1.0)

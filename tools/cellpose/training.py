@@ -12,10 +12,11 @@ old: the .onnx file of the network that is in use, with its .pth beside it (expo
 One of five places of each setup is never trained with. On these the old and the new network are compared, by the same code with which pyRIS finds cells.
 It needs Cellpose 3, onnx, onnxruntime and onnxscript; a graphics card is used if there is one. By hand:
 
-    python training.py LABELS OLD.onnx NEW_FOLDER [--turns 4]
+    python training.py LABELS OLD.onnx NEW_FOLDER [--turns 4] [--at-once]
 
 With --turns, each place is once kept apart, in so many trainings, and the network that stays then learns from all of them. Afterwards blind.py shows where the
-old and the new network differ.
+old and the new network differ. With --at-once the new network sees the mean, the activity and the maximum together, and not one after the other; what is trained
+further from such a network stays like this.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -47,6 +49,8 @@ BATCH, EPOCH, CUT = 8, 200, 224  # images, and their size in pixels; at most so 
 PROGRAM = "program"  # instead of the name of a person
 FOUND = "found.npz"  # beside the new network: what both networks find where they are compared (blind.py)
 SEEN = {"mean": 0.0, "activity": 0.8, "max": 0.6}  # by so many standard deviations of what is around it a cell is brighter that can be seen in this image
+FIRST = (0.5, 0.25, 0.25)  # a network that sees mean, activity and maximum at once begins with so much of each of them
+MISSING = 0.1  # so often it sees no activity, or no maximum, because there is none in some recordings
 THREADS = 4  # for one image
 SAME = 0.5  # two outlines are one cell if they have so much in common, of all that is in either
 
@@ -192,19 +196,40 @@ def _hidden(e: Example, picture: str) -> np.ndarray:
 
 
 def _prepared(e: Example, diameter: float, picture: str) -> list:
-    """(image, [what is a cell, directions]) at the size at which the network knows cells, for each image that it will be asked about."""
+    """(image [channel, line, pixel], [what is a cell, directions]) at the size at which the network knows cells, for each image that it will be asked about, or
+    for all of them at once."""
     by = tuple(d * diameter / e.diameter for d in e.um)
-    some = cells.pictures_of(picture, e.activity, e.highest)
-    images = [cells._scaled(_picture(e, one), by).astype(np.float16) for one in some]
-    at = np.ix_(*(np.minimum((np.arange(n) + 0.5) * m / n, m - 1).astype(int) for n, m in zip(images[0].shape, e.marks.shape)))
+    images, together = cells.seen(picture, e.mean, e.activity, e.highest, tuple(e.diameter / d for d in e.um), by).astype(np.float16), picture == cells.AT_ONCE
+    some = cells.pictures_of("all" if together else picture, e.activity, e.highest)
+    hidden = [_hidden(e, one) if len(some) > 1 else np.zeros(e.marks.shape, bool) for one in some]
+    images, hidden = (images[None], [np.all(hidden, 0)]) if together else (images[:, None], hidden)
+    at = np.ix_(*(np.minimum((np.arange(n) + 0.5) * m / n, m - 1).astype(int) for n, m in zip(images.shape[-2:], e.marks.shape)))
     marks = e.marks[at]
-    ways = cells.directions(marks)
-    out = []
-    for one, image in zip(some, images):
+    ways, out = cells.directions(marks), []
+    for image, not_seen in zip(images, hidden):
         kind = np.where(marks > 0, 1, 0 if e.whole else UNKNOWN)
-        kind[(e.left_out | _hidden(e, one) if len(some) > 1 else e.left_out)[at]] = UNKNOWN
+        kind[(e.left_out | not_seen)[at]] = UNKNOWN
         out.append((image, np.concatenate([kind[None], ways]).astype(np.float16)))
     return out
+
+
+def _widened(net, share: tuple = FIRST):
+    """A network that sees all images at once, out of one that sees a single one. share: with how much of each of them it begins; if they are all alike, it gives
+    the same as before."""
+    import torch
+    from cellpose.resnet_torch import CPnet
+    channels, state = [cells.CHANNELS[k] for k in ("mean", "activity", "max")], net.state_dict()
+    more = max(channels) + 1 - net.nchan
+    for name, v in list(state.items()):
+        if re.fullmatch(r"downsample\.down\.res_down_0\.(conv\.conv_0|proj)\.0\.(weight|bias|running_\w+)", name):  # how each image is made even
+            state[name] = torch.cat([v, v[:1].expand(more)])
+        elif re.fullmatch(r"downsample\.down\.res_down_0\.(conv\.conv_0\.2|proj\.1)\.weight", name):  # what is made of them
+            state[name] = torch.cat([v, v[:, :1].expand(-1, more, -1, -1)], 1)
+            for channel, part in zip(channels, share):
+                state[name][:, channel] = v[:, 0] * part
+    out = CPnet([net.nchan + more, *net.nbase[1:]], 3, 3)
+    out.load_state_dict(state)
+    return out.to(net.device).eval()
 
 
 def _varied(images: np.ndarray, rng) -> np.ndarray:
@@ -230,9 +255,9 @@ def _shares(whose: list[tuple[str, str]]) -> np.ndarray:
     return out / out.sum()
 
 
-def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int = 100, rate: float = 1e-3, apart: set | None = None) -> dict | None:
+def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int = 100, rate: float = 1e-3, apart: set | None = None, at_once: bool = False) -> dict | None:
     """say() is called before each epoch; if it gives False, the training ends there and nothing is written (None). apart: other places than apart_of() says.
-    None at all, set(): it learns from everything, and nobody can say how good it has become."""
+    None at all, set(): it learns from everything, and nobody can say how good it has become. at_once: the new network sees all images together."""
     import torch
     from cellpose.transforms import random_rotate_and_resize
     old, new = Path(old), Path(new)
@@ -245,6 +270,8 @@ def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int =
         raise ValueError("None of the recordings that are kept apart has an image in which all cells are marked.")
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     net, picture = network_of(old.with_suffix(".pth"), device), cells.Network(old, 1).picture or cells.UNKNOWN_PICTURE
+    if at_once and picture != cells.AT_ONCE:
+        net, picture = _widened(net), cells.AT_ONCE
     data, whose = [], []
     for e in examples:
         if e.recording not in apart:
@@ -257,7 +284,7 @@ def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int =
     weights = [p for name, p in net.named_parameters() if not name.startswith("diam_")]
     optimizer = torch.optim.AdamW(weights, lr=rate, weight_decay=1e-5)
     loss_of, loss = torch.nn.BCEWithLogitsLoss(reduction="none"), float("nan")
-    cuts = np.repeat(np.arange(len(data)), [max(1, round(image.size / CUT ** 2)) for image, _ in data])  # large images have more to show
+    cuts = np.repeat(np.arange(len(data)), [max(1, round(image[0].size / CUT ** 2)) for image, _ in data])  # large images have more to show
     shares = _shares([whose[k] for k in cuts])
     for epoch in range(epochs):
         if say(epoch, epochs, f"{len(data)} images, error {loss:.3f}" if epoch else f"{len(data)} images") is False:
@@ -268,8 +295,10 @@ def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int =
         losses = []
         for k in range(0, len(order) - len(order) % BATCH, BATCH):
             some = [[a.astype(np.float32) for a in data[i]] for i in order[k:k + BATCH]]
-            x, y = random_rotate_and_resize([np.stack([a, *[np.zeros_like(a)] * (net.nchan - 1)]) for a, _ in some], Y=[b for _, b in some], scale_range=0.5)[:2]
-            x[:, 0] = _varied(x[:, 0], rng)
+            x, y = random_rotate_and_resize([np.pad(a, ((0, net.nchan - len(a)), (0, 0), (0, 0))) for a, _ in some], Y=[b for _, b in some], scale_range=0.5)[:2]
+            for c in range(len(some[0][0])):
+                there = x[:, c].any((1, 2)) & (rng.random(len(x)) >= (MISSING if c else 0))
+                x[:, c] = _varied(x[:, c], rng) * there[:, None, None]
             x, y = torch.from_numpy(x).to(device), torch.from_numpy(y).to(device)
             known, inside = (y[:, 0] != UNKNOWN).float(), (y[:, 0] == 1).float()
             got = net(x)[0]
@@ -342,8 +371,9 @@ def main() -> int:
     p.add_argument("--epochs", type=int, default=100)
     p.add_argument("--rate", type=float, default=1e-3, help="how fast it learns")
     p.add_argument("--turns", type=int, default=0, help="so many networks are trained, each without some of the places, to see how good they are there, and then one with all")
+    p.add_argument("--at-once", action="store_true", help="the new network sees mean, activity and maximum together")
     a = p.parse_args()
-    how = {"say": lambda k, n, words: print(f"{k} of {n}: {words}", flush=True), "epochs": a.epochs, "rate": a.rate}
+    how = {"say": lambda k, n, words: print(f"{k} of {n}: {words}", flush=True), "epochs": a.epochs, "rate": a.rate, "at_once": a.at_once}
     try:
         result = in_turn(a.labels, a.old, a.new, a.turns, **how) if a.turns else train(a.labels, a.old, a.new, **how)
     except ValueError as error:

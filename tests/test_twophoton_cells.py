@@ -174,6 +174,25 @@ def test_a_network_finds_cells_in_pixels_that_are_not_square(series):
     assert min(right["all"], right["each"]) >= right["both"] - 1, right
 
 
+def test_a_network_may_see_all_images_at_once():
+    class Net:
+        diameter, picture, seen = 30.0, cells.AT_ONCE, []
+
+        def __call__(self, image, step):
+            self.seen.append(image)
+            return np.zeros((3, *image.shape[-2:]), np.float32)
+    rng, net = np.random.default_rng(0), Net()
+    mean, activity, highest = rng.random((3, 40, 60))
+    for s in (cells.Settings(), cells.Settings(picture="mean")):  # a network that was trained like this always gets all of them
+        assert cells.ask(mean, activity, (0.4, 0.8), net, s, highest=highest).shape == (3, 40, 120)
+    first, second = net.seen
+    assert first.shape == (4, 40, 120) and np.array_equal(first, second) and not first[1].any()  # 30 pixels for 12 µm, so lines stay as they are
+    for channel, which in (0, "mean"), (2, "activity"), (3, "max"):
+        assert np.allclose(first[channel, :, ::2].mean(), cells.picture(mean, activity, which, highest, (30, 15)).mean(), atol=0.05), which
+    cells.ask(mean, None, (0.4, 0.8), net)
+    assert np.array_equal(net.seen[-1][0], first[0]) and not net.seen[-1][1:].any()
+
+
 def test_cells_of_two_images_are_joined():
     labels = drawn((200, 300), (0.4, 0.4), seed=5)
     n = labels.max()
@@ -646,6 +665,22 @@ def test_a_network_is_trained_further(training, tmp_path):
         assert len(found.files) == 2 * result["images_apart"]
     cells.Network(tmp_path / "new" / "network.onnx")
     assert training.train(tmp_path / "labels", NETWORK, tmp_path / "none", lambda *a: a[0] < 1, epochs=3) is None and not (tmp_path / "none").exists()
+
+
+def test_a_network_learns_to_see_all_images_at_once(training, tmp_path):
+    import torch
+    net = training.network_of(NETWORK.with_suffix(".pth"))
+    a, no = torch.rand(1, 1, 224, 224), torch.zeros(1, 1, 224, 224)
+    with torch.no_grad():  # if all of them are alike it is still the same network
+        assert torch.allclose(training._widened(net)(torch.cat([a, no, a, a], 1))[0], net(torch.cat([a, no], 1))[0], atol=1e-3)
+    questions(tmp_path / "labels")
+    result = training.train(tmp_path / "labels", NETWORK, tmp_path / "new", epochs=2, at_once=True)
+    assert result["images"] == 6 - result["images_apart"]  # one example of each question, with all its images
+    made = cells.Network(tmp_path / "new" / "network.onnx")
+    assert made.picture == cells.AT_ONCE and made.channels == 4 and result["new"]["f1"] > 0.5, result
+    (tmp_path / "labels" / "q0.npz").unlink()
+    training.train(tmp_path / "labels", tmp_path / "new" / "network.onnx", tmp_path / "further", epochs=1)
+    assert cells.Network(tmp_path / "further" / "network.onnx").picture == cells.AT_ONCE
 
 
 def test_each_place_is_once_new_to_the_network(training, tmp_path):
