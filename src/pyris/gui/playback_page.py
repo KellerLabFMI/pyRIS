@@ -8,10 +8,9 @@ for frames and traces on a timer. While a recording runs, playback waits.
 from __future__ import annotations
 
 import datetime
-import threading
 import time
 from dataclasses import replace
-from functools import cached_property
+from functools import cached_property, partial
 from pathlib import Path
 
 import numpy as np
@@ -35,7 +34,7 @@ from .downsample import KEEP_PERCENT
 from .ephys_traces import DEVICES, EphysTraces
 from .files_panel import FilesPanel
 from .image_panel import MANY, ImagePanel, RoiThumbnail, view_flip
-from .recording_list import RecordingsPanel
+from .recording_list import Lister, RecordingsPanel
 from .reset_view import ResetView
 from .regions import SHAPES, RoiHands, delete_buttons, dragged, next_name, reshaped, shape_buttons
 from .stim_trace import EventSwitch, StimStrip, StimSwitch
@@ -45,26 +44,6 @@ KINDS = ("mean", "dff")  # the two plots of every channel
 FILTER = "Recordings (*.wid *.h5 *.bin *.tif *.oebin *.dat *.lvd *.avi *.eye *.eyeR);;All files of a recording (*)"
 BELOW = 100  # row under the plots of all channels
 STACK_TIP = "Show this z series in 3D, and find its dendrites and spines"
-
-
-class _Elsewhere:
-    """The recordings in folders that may be on another computer, listed in a thread: one that does not answer holds nobody."""
-
-    def __init__(self):
-        self._thread, self._new = None, None
-
-    def look(self, folders) -> None:
-        if folders and (self._thread is None or not self._thread.is_alive()):
-            self._thread = threading.Thread(target=self._run, args=(folders,), name="list recordings", daemon=True)
-            self._thread.start()
-
-    def _run(self, folders) -> None:
-        self._new = find_recordings(folders, signals=True)
-
-    def take(self) -> list[dict] | None:
-        """Once for each time that they were listed."""
-        new, self._new = self._new, None
-        return new
 
 
 CELLS, CELLS_TIP = "Auto ROIs (experimental)", "Let a network look for the cells of this time series and make ROIs of them"
@@ -92,7 +71,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.player = engine.player
         gentle = self.player.gentle
         self.player.gentle = lambda: gentle() or any(g.engine.state == "recording" for g in guests)
-        self._elsewhere, self._far = _Elsewhere(), []  # recordings in folders of other computers
+        self._elsewhere, self._far = Lister(partial(find_recordings, signals=True)), []  # recordings in folders of other computers
         self.regions: list[Region] = []
         self._other_layers: dict[int, list] = {}  # ROIs on the piezo layers that are not on screen
         self._step = 100  # every step-th frame is played and used for the traces
@@ -402,8 +381,8 @@ class PlaybackPage(QtWidgets.QWidget):
         recording = self.engine.state == "recording"
         # while recording only its own finished files are offered, and no folder is searched
         self._entries = self.engine.finished_files() if recording else self._with_others(find_recordings(folders, signals=True))
-        if look and not recording:
-            self._elsewhere.look(self.ephys.others())
+        if look and not recording and (others := self.ephys.others()):
+            self._elsewhere.look(others)
         self._list(folders, recording)
 
     def _with_others(self, entries) -> list[dict]:

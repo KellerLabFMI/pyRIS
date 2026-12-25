@@ -117,14 +117,16 @@ def recording_names(cfg: dict, stack_id: int, suffixes: list[str] | None = None,
     return out
 
 
-def recordings_today(cfg: dict) -> list[dict]:
+def recordings_today(cfg: dict, stop=lambda: False) -> list[dict] | None:
     """Recordings saved today in the save folder, oldest first: from their _acq.json, or if there is none from the movies.
-    Not to be called during a recording."""
+    Reads files: not in the thread of a window, and not during a recording. None: stop() said so in between."""
     from .playback import find_recordings
     folder = resolve_path(cfg, cfg["save_folder"])
     today = datetime.date.today()
     out = {}
     for r in reversed(find_recordings(recording_folders(cfg))):
+        if stop():
+            return None
         if datetime.date.fromtimestamp(r["modified"]) == today:
             try:
                 out[r["base"]] = _from_details(json.loads(Path(r["meta"]).read_text(encoding="utf-8")), folder) if r["meta"] else \

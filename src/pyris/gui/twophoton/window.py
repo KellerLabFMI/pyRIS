@@ -620,7 +620,7 @@ class TwoPhotonWindow(BaseWindow):
         elif PAGES[i] == "PSF":
             self.psf.refresh()
         elif PAGES[i] == "Recordings":
-            self.session.refresh()
+            self.session.refresh(look=True)
         elif PAGES[i] == "Playback" and self.detach.is_out(self.playback):  # otherwise it sees that it is shown
             self.playback.look()
 

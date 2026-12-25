@@ -90,3 +90,16 @@ except SystemExit:
     pass
 print(early, os.environ["OPENBLAS_NUM_THREADS"])
 """) == "[] 1"
+
+
+def test_the_first_trace_loads_nothing_more():
+    """It is drawn in the thread of the window, often just after Record."""
+    assert _run("""
+import sys
+import numpy as np
+import pyris.gui.twophoton.window
+from pyris.engine.playback import divide_by_median
+before = set(sys.modules)
+divide_by_median(np.arange(5.0))
+print(sorted(set(sys.modules) - before))
+""") == "[]"
