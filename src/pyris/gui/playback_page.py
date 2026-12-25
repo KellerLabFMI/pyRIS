@@ -30,7 +30,7 @@ from .detach import mark, seen
 from .downsample import KEEP_PERCENT
 from .ephys_traces import DEVICES, EphysTraces
 from .files_panel import FilesPanel
-from .image_panel import ImagePanel, RoiThumbnail, view_flip
+from .image_panel import MANY, ImagePanel, RoiThumbnail, view_flip
 from .recording_list import RecordingsPanel
 from .reset_view import ResetView
 from .regions import SHAPES, RoiHands, delete_buttons, dragged, next_name, reshaped, shape_buttons
@@ -881,6 +881,16 @@ class PlaybackPage(QtWidgets.QWidget):
         self._show_hint()
         self._draw_regions()
         self._set_enabled()
+        if len(self.regions) > MANY:
+            self._draw_traces()
+
+    def _with_traces(self) -> list[int]:
+        """Of many ROIs: the drawn ones and the selected one, or else the first of those that were found. Nobody can tell 200 curves apart."""
+        if len(self.regions) <= MANY:
+            return list(range(len(self.regions)))
+        found = [i for i, r in enumerate(self.regions) if _was_found(r)]
+        some = found[:MANY // 2] if self.chosen is None else []
+        return [i for i in range(len(self.regions)) if i == self.chosen or i in some or not _was_found(self.regions[i])]
 
     def _delete_region(self):
         if self.chosen is not None:
@@ -910,7 +920,8 @@ class PlaybackPage(QtWidgets.QWidget):
         if not rec.movies:
             self.trace_status.set("idle", "This recording has no images. Everything else of it is below, in line with the start trigger.")
             return
-        traces = {(k, i): self.player.trace(k, r) for k in range(len(rec.movies)) for i, r in enumerate(self.regions)}
+        some = self._with_traces()
+        traces = {(k, i): self.player.trace(k, self.regions[i]) for k in range(len(rec.movies)) for i in some}
         state = tuple((key, None if t is None else (t.count, t.error)) for key, t in traces.items())
         if state == self._drawn_state:
             return
@@ -939,6 +950,8 @@ class PlaybackPage(QtWidgets.QWidget):
             text = f"Mean raw pixel value (counts) of each ROI, {which}. ΔF/F: that mean divided by its median."
             if blank:
                 text += f" {blank} blank frames (triggers without a frame) are left out."
+            if len(some) < len(self.regions):
+                text += f" {len(some)} of {len(self.regions)} ROIs are plotted: click one on the image to see its own."
             self.trace_status.set("ok", text)
         else:
             total = sum(len(range(0, rec.movies[k].n, self._step)) for k, _i in traces)

@@ -284,6 +284,18 @@ def test_the_window_in_the_data_viewer(series, tmp_path):
         pump(lambda: len(page.regions) > 1)
         assert len(page.regions) == n + 1 and not w.isVisible() and not w.timer.isActive() and "(experimental)" in page.cells_btn.text()
         assert w.job.plan.movie == str(path)
+        # of many ROIs only the selected one has an item and curves of its own
+        many = [Region.polygon(f"C{k + 1}", [(5 + k % 19 * 10, 5 + k // 19 * 10), (12 + k % 19 * 10, 5 + k // 19 * 10), (5 + k % 19 * 10, 12 + k // 19 * 10)])
+                for k in range(190)]
+        start = time.perf_counter()
+        page._cells_found(many)
+        assert time.perf_counter() - start < 10 and len(page.regions) == 191 and len(page.panels[0].overlays) < 20  # 0.2 s; an item for each took a minute
+        assert page._with_traces() == list(range(21)) and {k[1] for k in page.curves} == set(range(21))
+        page._select(100)
+        assert page._with_traces() == [0, 100] and {k[1] for k in page.curves} == {0, 100}
+        pump(lambda: "2 of 191 ROIs" in page.trace_status.text())
+        page._cells_found(many[:n])
+        page._select(None)
         w.auto.setChecked(False)
         page.open(str(plain))
         pump(lambda: page._rec is not None)
@@ -293,6 +305,24 @@ def test_the_window_in_the_data_viewer(series, tmp_path):
         page.close()
         e.shutdown()
     assert not folder.exists()
+
+
+def test_networks_are_compared_by_what_is_found_again(series, tmp_path):
+    pytest.importorskip("onnxruntime")
+    sys.path.insert(0, str(Path(__file__).parents[1] / "tools" / "cellpose"))
+    try:
+        import compare
+    finally:
+        sys.path.pop(0)
+    path, labels, *_ = series
+    other, *_ = recording(tmp_path / "other", frames=60, name="S1-T8", seed=9)
+    compare.images(tmp_path / "out", [path, other])
+    with np.load(tmp_path / "out" / f"{path.stem}_layer0.npz") as f:  # the same place in another recording, which is moved a little
+        same = {k: np.roll(f[k], (5, -9), (0, 1)) if f[k].ndim == 2 else f[k] for k in f if k != "shifts"}
+    np.savez(tmp_path / "out" / "S1-T3_layer0.npz", **same)
+    row, = compare.networks(tmp_path / "out", [NETWORK], [24.0], ["both"], ["round"], 0.5, "")
+    assert row["again"] > 0.7 and row["cells_per_layer"] > 5
+    assert compare.again(labels, np.roll(labels, (5, -9), (0, 1)), (-5, 9)) == 1 and compare.again(labels, 0 * labels, (0, 0)) == 0
 
 
 # ---------------------------------------------------------------------- training with labels
