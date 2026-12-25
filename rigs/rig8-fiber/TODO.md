@@ -42,6 +42,8 @@ enough, started by the start trigger of the recording; then the times are exact 
       ECT to an auxiliary computer with the start trigger; TMS as well, or to the imaging board if its pulses have to fall between frames
 - [ ] DBS and transcranial: no line in any LabVIEW settings file, so both are **placeholders** ("line not set", never driven). Recommended: an auxiliary
       computer with the start trigger, or the computer of the stimulator. Name the stimulator, its trigger input and a free line
+- [ ] tTIS and tDCS: both are **placeholders** (outputs, mA for one volt and highest current not set, never driven). They come from analog outputs of an auxiliary
+      computer's board. What it needs is in the to-do list of rig4-2p-aux
 
 Later: the auxiliary signals of the animal (running, visual flow). FiberQuest did not record them either; the auxiliary recorder of
 pyRIS can.

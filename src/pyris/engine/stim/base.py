@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, fields
 
 from .pattern import Timing
+from .precision import STIMULATOR, Need
 
 
 @dataclass(frozen=True)
@@ -20,12 +21,13 @@ class Field:
     choices: dict | None = None  # value -> words: a list instead of a number
     start: object = None  # preset, of a module without a Timing
     text: bool = False  # a text instead of a number
+    empty: str = ""  # words in place of the lowest value, which means that nothing was entered
 
 
 START = Field("start_delay_s", "First pulse after", " s", tip="Counted from the start of the recording (its start trigger)")
 PULSES = (
     START,
-    Field("pulse_ms", "Pulse width", " ms", tip="How long the line is high for each pulse"),
+    Field("pulse_ms", "Pulse width", " ms", tip="How long the line is high for each pulse", empty="Not entered"),
     Field("pulses_per_burst", "Pulses per burst", lo=1, hi=1000, decimals=0, tip="1: single pulses at the inter burst frequency"),
     Field("intra_hz", "Intra burst frequency", " Hz", lo=0.001, tip="Pulses within a burst"),
     Field("inter_hz", "Inter burst frequency", " Hz", lo=0.001, tip="Bursts within a train"),
@@ -46,6 +48,9 @@ class Module:
     everywhere = True  # False: only on setups that name it in stim_lines
     board = "pulse_out"  # the kind of device on the auxiliary computer that plays it
     nm = None  # wavelength of its light, if it is always the same
+    device: tuple = ()  # Fields of what is connected to its lines, such as mA for one volt. They are kept with the lines and are part of its settings
+    row = ""  # what its trigger line is called in a plot, beside the name of the module
+    example = ""  # of a line on the auxiliary computer, if only one kind will do
 
     def defaults(self) -> dict:
         known = {f.name: f.default for f in fields(Timing)}
@@ -67,6 +72,10 @@ class Module:
         """Why these settings cannot be played; lines: those of its signals that are set."""
         return self.timing(s).problems(rate)
 
+    def refused(self, s: dict, lines: dict) -> list[str]:
+        """What is missing or too much for what is connected to its lines. It can be looked at in the plot, but not armed."""
+        return []
+
     def edges(self, s: dict, rate: float) -> dict:
         """signal -> (on, off) in samples after the start trigger."""
         return {"trigger": self.timing(s).ticks(rate)}
@@ -78,6 +87,14 @@ class Module:
     def line_problem(self, line: str) -> str:
         """Why this module cannot use such a line, or an empty text."""
         return ""
+
+    def note(self, s: dict) -> str:
+        """What follows from the settings, for the page."""
+        return ""
+
+    def stimulator(self, s: dict) -> tuple[Need, ...]:
+        """What it needs beside the board. Only a person can tell whether it is met."""
+        return (STIMULATOR,)
 
     def words(self, s: dict) -> str:
         """The settings, for the file of a recording."""

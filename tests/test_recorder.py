@@ -122,16 +122,48 @@ def test_losses_belong_to_their_file(tmp_path):
     assert [d["first_bad"] for kind, d in sent if kind == "part_done"][2] == 0
 
 
-def test_late_and_missing_next_file(tmp_path):
+def test_the_engine_is_asked_and_can_be_late(tmp_path):
     r, sent, _ = _recorder(tmp_path, 5)
     for i in range(7):
         r.put(0, _frame(i), {"frame": i, "counter": i, "arrival": i, "status": "ok"})
     time.sleep(0.3)
     assert r.written == [5] and r.error is None  # waits, frames stay in the queue
+    assert ("part_wanted", {"unit": 1}) in sent
     r.add_part(_part(tmp_path, 1))
-    r.WAIT_S = 0.2
-    for i in range(7, 12):  # a third file is never announced
-        r.put(0, _frame(i), {"frame": i, "counter": i, "arrival": i, "status": "ok"})
     r.close()
-    assert r.written == [10] and "stack ID" in r.error
-    assert len(WidReader(tmp_path / "p1_c0.wid")) == 5
+    assert r.error is None and len(WidReader(tmp_path / "p0_c0.wid")) == 5 and len(WidReader(tmp_path / "p1_c0.wid")) == 2
+
+
+@pytest.mark.parametrize("told", [True, False])
+def test_without_a_stack_id_it_goes_on_in_the_same_file(tmp_path, told):
+    """told: the engine says so. False: nothing is heard of it."""
+    r, sent, infos = _recorder(tmp_path, 5, 2)
+    r.WAIT_S = 10 if told else 0.2
+    if told:
+        r.add_part({"index": 0, "unit": 1, "goes_on": True, "outputs": [{"wii_extra": {"Frames_planned": 10}}] * 2})
+    third = {**_part(tmp_path, 1, 2), "unit": 2, "first": 10}
+    r.add_part(third)
+    for c in range(24):  # frame 7 is lost
+        r.put(c % 2, _frame(c), {"frame": c // 2, "counter": c + 1 + 2 * (c >= 14), "arrival": c, "status": "ok"})
+    r.close()
+    assert r.error is None and r.written == [12, 12]
+    assert (("part_kept", {"unit": 1}) in sent) != told
+    done = [d for kind, d in sent if kind == "part_done"]
+    assert [d["written_per_channel"] for d in done] == [[10, 10], [2, 2]] and [d["lost"] for d in done] == [2, 0]
+    for k in range(2):
+        values = [int(w.frame(j)[2, 2]) for i in (0, 1) for w in [WidReader(tmp_path / f"p{i}_c{k}.wid")] for j in range(len(w))]
+        assert values == list(range(k, 24, 2))
+    with open(tmp_path / "p0_c1_frames.csv", newline="") as f:
+        assert [int(x["frame"]) for x in csv.DictReader(f)] == list(range(10))
+    assert not told or infos[str(tmp_path / "p0_c0.wii")]["Frames_planned"] == 10
+
+
+def test_an_answer_that_comes_too_late_changes_nothing(tmp_path):
+    r, sent, _ = _recorder(tmp_path, 5)
+    r.WAIT_S = 0.1
+    for i in range(7):
+        r.put(0, _frame(i), {"frame": i, "counter": i, "arrival": i, "status": "ok"})
+    time.sleep(0.6)
+    r.add_part(_part(tmp_path, 1))
+    r.close()
+    assert r.error is None and len(WidReader(tmp_path / "p0_c0.wid")) == 7 and not (tmp_path / "p1_c0.wid").exists()

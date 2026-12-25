@@ -483,6 +483,9 @@ class EphysWindow(BaseWindow):
     def frames_saved(self) -> int:
         return 0
 
+    def _needs_the_cores(self) -> bool:
+        return super()._needs_the_cores() or self.engine.listening and self.engine.cfg["closed_loop"]["on"]  # it answers without a recording too
+
     def _tick(self):
         e, now = self.engine, time.monotonic()
         state = e.state

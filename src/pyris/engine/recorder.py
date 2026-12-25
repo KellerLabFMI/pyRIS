@@ -9,6 +9,12 @@ A part is one file per channel of this camera, under one stack ID:
    "lost_file": the temporary file of lostframes.py}
 The frames csv is written only if frames were lost.
 The first part comes with the job; the engine sends each next one well before it is needed.
+
+The frames are counted in units of the longest file. Each unit after the first is either the beginning of a new part
+("unit": its number, "first": its first frame), or, if there is no stack ID, more of the part before ("goes_on": True, with
+the outputs as they are now). The engine decides that, so that all cameras do the same: the writer asks for it ("part_wanted")
+if it knows nothing at the first frame of a unit. If no answer comes it goes on in the same file and says so ("part_kept").
+Nothing here ends a recording because of a stack ID.
 """
 
 from __future__ import annotations
@@ -34,6 +40,8 @@ def open_writer(output: dict):
 class _Part:
     def __init__(self, spec: dict, last_counter: int | None):
         self.index = spec["index"]
+        self.first = spec["first"]  # its first frame, counted from the start of the recording
+        self.before: _Part | None = None  # while channels still write into it
         self.outputs = spec["outputs"]
         self.writers = [open_writer(o) for o in self.outputs]
         self.rows = [[] for _ in self.outputs]
@@ -41,6 +49,14 @@ class _Part:
         self.counters: list[int] = []
         self.last_counter = last_counter  # of the frame before this part: a loss between two files is seen
         self.left = set()  # channels that went on to the next part
+
+    def changed(self, outputs: list[dict]) -> None:
+        """It is longer than planned: what its details have to say now."""
+        for o, writer, new in zip(self.outputs, self.writers, outputs):
+            if "wii_extra" in new:
+                o["wii_extra"] = new["wii_extra"]
+            if hasattr(writer, "changed"):
+                writer.changed(**new["fiber"])
 
     def check(self) -> dict:
         """Frames lost in this part: missing in the camera counter, or blank (a trigger without a frame)."""
@@ -54,7 +70,7 @@ class _Part:
 
 
 class Recorder:
-    WAIT_S = 10.0  # for the names of the next files, if the engine is late; frames wait in the queue
+    WAIT_S = 10.0  # for the engine to say how it goes on; frames wait in the queue
     STUCK_S = 120.0  # nothing written for so long: the disk or the network does not answer any more
 
     def __init__(self, first: dict, frames_per_file: int, max_queue: int, send, write_info, done_marker=False):
@@ -69,10 +85,11 @@ class Recorder:
         self.error: str | None = None
         self._last_counter = None
         self._missing = self._blank = 0  # so far
-        self._specs = {first["index"]: first}
+        self._specs: dict[int, dict] = {}  # unit -> what the engine said about it
         self._more = threading.Condition()
-        self._open: dict[int, _Part] = {}
-        self._begin(first["index"])  # a folder that cannot be written is found before the start
+        self._part_of: dict[int, _Part] = {}  # unit -> the part that has its frames
+        self._open: list[_Part] = []
+        self._begin(0, first)  # a folder that cannot be written is found before the start
         self._finish: queue.Queue = queue.Queue()
         self._writer = threading.Thread(target=self._write_loop, name="writer", daemon=True)
         self._finisher = threading.Thread(target=self._finish_loop, name="finish files", daemon=True)
@@ -86,9 +103,15 @@ class Recorder:
 
     # ---------------- camera loop
     def add_part(self, spec: dict) -> None:
+        """A new file, or that the present one goes on."""
         with self._more:
-            self._specs[spec["index"]] = spec
-            self._more.notify_all()
+            unit = spec.get("unit", spec["index"])
+            part = self._part_of.get(unit)
+            if part is None:
+                self._specs[unit] = spec
+                self._more.notify_all()
+            elif spec.get("goes_on"):  # it did so already
+                part.changed(spec["outputs"])
 
     def put(self, k: int, frame, row: dict, while_full=None) -> None:
         """k: number of the output, None for a frame of a channel that is not saved (only its counter is looked at).
@@ -126,25 +149,39 @@ class Recorder:
                     pass
             self._writer.join(0.05)
             tell()
-        for i in sorted(self._open):
-            self._finish.put(self._open.pop(i))
+        while self._open:
+            self._finish.put(self._open.pop(0))
         self._finish.put(None)
         while self._finisher.is_alive():
             self._finisher.join(0.05)
             tell()
 
     # ---------------- writer thread
-    def _begin(self, index: int) -> _Part:
-        with self._more:
-            end = time.perf_counter() + self.WAIT_S
-            while index not in self._specs and time.perf_counter() < end and not self._half_full():
-                self._more.wait(0.1)
-            if index not in self._specs:
-                raise RuntimeError("no stack ID for the next file")
-            spec = self._specs.pop(index)
-        part = self._open[index] = _Part(spec, self._last_counter)
-        self.send("part_started", {"index": index})
+    def _begin(self, unit: int, spec: dict) -> _Part:
+        part = _Part({"first": unit * self.per_file, **spec}, self._last_counter)
+        part.before = self._open[-1] if self._open else None
+        self._open.append(part)
+        self._part_of[unit] = part
+        self.send("part_started", {"index": part.index})
         return part
+
+    def _next(self, unit: int) -> _Part:
+        """The part for the frames from here on."""
+        with self._more:
+            if unit not in self._specs:
+                self.send("part_wanted", {"unit": unit})
+                end = time.perf_counter() + self.WAIT_S
+                while unit not in self._specs and time.perf_counter() < end and not self._half_full():
+                    self._more.wait(0.1)
+            spec = self._specs.pop(unit, None)
+            if spec is None or spec.get("goes_on"):
+                part = self._part_of[unit] = self._open[-1]
+                if spec is None:
+                    self.send("part_kept", {"unit": unit})
+                else:
+                    part.changed(spec["outputs"])
+                return part
+        return self._begin(unit, spec)
 
     def _half_full(self) -> bool:
         return self.queue.qsize() > self.queue.maxsize / 2
@@ -157,14 +194,14 @@ class Recorder:
                     return
                 k, frame, row = item
                 if k is None:  # it neither opens nor ends a file
-                    part = self._open[max(self._open)]
+                    part = self._open[-1]
                 else:
                     part = self._save(k, frame, row)
                 if row["counter"] != "":
                     before, self._last_counter = self._last_counter, int(row["counter"])
                     if before is not None and self._last_counter > before + 1:
                         self._missing += self._last_counter - before - 1
-                        part.lost.add(row["frame"] - part.index * self.per_file)
+                        part.lost.add(row["frame"] - part.first)
                     part.counters.append(self._last_counter)
                 if k is not None:
                     self.written[k] += 1
@@ -172,13 +209,15 @@ class Recorder:
             self.error = str(error) or type(error).__name__
 
     def _save(self, k, frame, row) -> _Part:
-        index = row["frame"] // self.per_file
-        part = self._open.get(index) or self._begin(index)
-        before = self._open.get(index - 1)
+        unit = row["frame"] // self.per_file
+        part = self._part_of.get(unit) or self._next(unit)
+        before = part.before
         if before is not None and k not in before.left:
             before.left.add(k)
             if len(before.left) == len(before.outputs):
-                self._finish.put(self._open.pop(index - 1))
+                part.before = None
+                self._open.remove(before)
+                self._finish.put(before)
         writer = part.writers[k]
         writer.write(frame)
         if hasattr(writer, "write_row"):
@@ -186,7 +225,7 @@ class Recorder:
         part.rows[k].append(row)
         if row["status"] == BLANK:
             self._blank += 1
-            part.lost.add(row["frame"] - index * self.per_file)
+            part.lost.add(row["frame"] - part.first)
         return part
 
     # ---------------- finishing thread
@@ -204,7 +243,7 @@ class Recorder:
                 try:
                     part.writers[k].close(wait_for_disk=not self._writer.is_alive())
                     if result["lost"]:
-                        self._write_rows(o["frames_csv"], part.rows[k], part.index * self.per_file)
+                        self._write_rows(o["frames_csv"], part.rows[k], part.first)
                     extra = dict(o.get("wii_extra", {}))
                     extra["Frames_saved"] = part.writers[k].frames
                     extra["Frames_blank"] = result["blank_per_channel"][k]

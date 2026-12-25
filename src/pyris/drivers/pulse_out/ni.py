@@ -5,13 +5,14 @@ the same edge. The auxiliary recorder samples its inputs on the board at the sam
 
 The board plays from a buffer of BUFFER_S, which is full before the start trigger. A thread refills it if the pattern is longer. Nothing is ever played
 twice: a board that runs dry stops and holds its last sample. The pieces end between two pulses wherever that is possible, so its lines are low then; the
-thread sees it, sets them low in any case, and problem() says so.
+thread sees it, sets them low in any case, and problem() says so. A block of current (engine/stim/current.py) is longer than a piece: there the board holds
+the last volts until the thread sees it, about PIECE_S / 4. If the program itself is gone, a process of its own sets the lines low (last_resort.py).
 
 The digital lines need a clock of their own that a trigger input can start. NI X Series boards (63xx) have one; M Series (62xx) and older ones do not,
 https://www.ni.com/en/support/documentation/supplemental/16/major-differences-between-e-series--m-series--and-x-series-ni-da.html; their analog outputs do.
 
 Not yet run on a board. CHECK there with an oscilloscope: first pulse after the start trigger, a pattern longer than BUFFER_S, all lines low after the
-last pulse, after Stop and when the program is closed. The VR controller plays with the clock of the analog outputs as well: an ao line of the same
+last pulse, after Stop, when the program is closed and when it is ended by force in the middle of a pulse. The VR controller plays with the clock of the analog outputs as well: an ao line of the same
 board cannot be used while it does.
 """
 
@@ -22,6 +23,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ...engine.auxrec.last_resort import LastResort
 from ...engine.auxrec.pulse_out import PulseOut, is_digital, split_line
 from ...engine.device import Wire
 from ...engine.stim.own import BOARD_V
@@ -38,6 +40,14 @@ class Supply:
     sent: int = 0
 
 
+def set_low(lines) -> None:
+    """(digital, analog) lines, by another process than the program: see last_resort.py."""
+    import nidaqmx
+    board = NiPulseOut.__new__(NiPulseOut)
+    board._ni, board._lines = nidaqmx, lines
+    board._low()
+
+
 class NiPulseOut(PulseOut):
     driver, title = "ni", "NI board"
     wiring = (Wire("pulse_out.start_in", "Input of the start trigger", "terminal", full=True),)
@@ -50,6 +60,7 @@ class NiPulseOut(PulseOut):
         self._lines: tuple = ([], [])  # digital, analog: those that were used
         self._thread, self._halt = None, threading.Event()
         self._problem, self._given = "", 0
+        self._last_resort = LastResort(__name__)
 
     def open(self) -> str:
         import nidaqmx
@@ -107,6 +118,7 @@ class NiPulseOut(PulseOut):
         parts = {True: [p for p in plays if is_digital(p.line)], False: [p for p in plays if not is_digital(p.line)]}
         self._lines = tuple(list(dict.fromkeys([*old, *(p.line for p in parts[d])])) for old, d in zip(self._lines, (True, False)))
         self._low()
+        self._last_resort.watch(self._lines)
         total = self.length(plays)
         buffer = total if at_once else min(total, round(self.BUFFER_S * self.rate))  # fire() plays the same buffer again and again
         try:
@@ -194,6 +206,10 @@ class NiPulseOut(PulseOut):
             thread.join(timeout=15)
         self._problem, self._given = "", 0
         self._stop()
+
+    def close(self) -> None:
+        super().close()
+        self._last_resort.close()
 
     def _stop(self) -> None:
         supplies, self._supplies = self._supplies, []
