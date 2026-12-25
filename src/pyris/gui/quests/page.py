@@ -547,9 +547,12 @@ class QuestsPage(QtWidgets.QWidget):
         if q.game != "pose":
             one, cells, tools = ONE[q.game], q.game == "cells", self.tools.is_open
             if play.stage == p.MARK:
+                sides = self.board.turn is not None
                 helps = ("Click: draws the outline from there. Drag: moves it. Wheel: shrinks and enlarges it. Then answer as always." if cells and tools else
                          "Its outline is drawn." if cells else
+                         "Click where it is, from above or in one depth, or drag the four lines there. Then answer as always." if tools and sides else
                          "Click where it is, in the depth before or after as well, or drag the four lines there. Then answer as always." if tools else
+                         "It is between the four lines. One that points straight up stands out from the side. A swelling without a dendrite is not a spine." if sides else
                          "It is between the four lines. A swelling of a thin process without a dendrite is not a spine.")
                 return f"Is this a {one}?", DRAWING if self.board.drawing else helps, f"Not a {one}", "Cannot tell", one.capitalize()
             more = " or only a dashed one" if (q.marks > len(q.places)).any() else ""  # those were not asked about

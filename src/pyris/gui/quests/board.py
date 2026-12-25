@@ -548,6 +548,8 @@ class Board(QtWidgets.QWidget):
             words = "This depth. Wheel: the others" if not by else f"{abs(by)} depth{'s' * (abs(by) > 1)} {'after' if by > 0 else 'before'}"
             self.right.show_image(images[self._depth], words, self._depth, close, q.aspect)
         elif q.game == "spines":
+            if asked:  # it is always in the middle, also after somebody has put it right
+                self._depth = int(np.clip(round(play.place_of(play.at)[0]), 0, len(images) - 1))
             for v, by, words in ((self.left, -1, "One depth before"), (self.middle, 0, "This depth"), (self.right, 1, "One depth after")):
                 d = self._depth + by
                 if 0 <= d < len(images):

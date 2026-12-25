@@ -8,6 +8,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
+import pyqtgraph as pg
 import pytest
 from test_quests import cells, pose, spines
 
@@ -267,6 +268,126 @@ def test_a_gamma_that_was_chosen_stays_for_this_game(opened):
     page.board.lut.auto.click(), page.board.lut.auto.click()  # Auto contrast again
     page.say(YES)
     assert curve.gamma != 0.33
+
+
+@pytest.fixture
+def sided(monkeypatch):
+    """The questions about spines have what is around them, as `making` makes them now: a dendrite that rises to the right, with a spine at the place in question."""
+    def with_it(name, setup):
+        q, size, first = spines(name, setup), (1.0, 0.2, 0.2), (15.0, 8.0, 8.0)
+        z, y, x = np.meshgrid(*((np.arange(n) + 0.5) * d for n, d in zip((40, 166, 166), size)), indexing="ij")
+        d0, y0, x0 = ((v + 0.5) * n + f for v, n, f in zip(q.places[0], (1.0, *q.um), first))
+        far, up = ((y - y0) * np.cos(TILT) - (x - x0) * np.sin(TILT)) - 2.0, z - d0
+        light = 3000 * np.exp(-0.5 * ((far / 0.4) ** 2 + (up / 3) ** 2)) + 2500 * np.exp(-0.5 * (((y - y0) ** 2 + (x - x0) ** 2) / 0.3 ** 2 + (up / 3) ** 2))
+        light = light + 200 + np.random.default_rng(2).normal(0, 20, light.shape)
+        return replace(q, sides=np.stack([light, light * 1.5]).astype(np.int16), sides_um=size, sides_from=first, sides_made="PSF as made up")
+    monkeypatch.setitem(MAKE, "spines", with_it)
+
+
+TILT = np.deg2rad(30)
+
+
+def lines_at(page, view) -> tuple:
+    """x and y in the middle of the four lines."""
+    *_, item = (item for v, item in page.board._items if v is view and isinstance(item, (pg.PlotCurveItem, pg.PlotDataItem)) and len(item.xData) == 8)
+    return item.xData.mean(), item.yData.mean()
+
+
+def test_a_spine_from_above_along_its_dendrite_and_across(opened, sided):
+    page = opened("spines")
+    b, q = page.board, page.play.q
+    assert [v.words.text() for v in b.views] == ["Across", "From above, all depths", "This depth. Wheel: the others", "Along the dendrite"]
+    assert np.rad2deg(b.turn.angle) == pytest.approx(30, abs=4) and "straight up" in page.help.text()
+    for view, image in ((b.middle, b._three[0]), (b.around, b._three[1]), (b.left, b._three[2])):
+        x, y = lines_at(page, view)
+        near = image[int(y) - 1:int(y) + 2, int(x) - 1:int(x) + 2]
+        assert near.mean() > 0.5 * look.WHITE > 5 * np.median(image), view.words.text()  # the spine is there in each
+    along, side, across = (v.geometry() for v in (b.middle, b.around, b.left))
+    assert along.left() == side.left() and along.width() == side.width() and along.top() == across.top() and along.height() == across.height()
+    scales = [v.vb.viewPixelSize() for v in (b.middle, b.around, b.left)]
+    assert np.ptp(scales) < 0.03 * np.mean(scales)  # all with the same size of a µm, but for z
+    for _ in q.places:
+        page.say(YES)
+    assert b.turn is None and not b.switches.isVisible() and [v.words.text() for v in b.views] == ["Depth 2 of 5", "Depth 3 of 5", "Depth 4 of 5", "All depths in one"]
+    page.back()
+    assert b.turn is not None and b.switches.isVisible()
+
+
+def test_the_wheel_shows_the_other_depths_beside_the_views(opened, sided):
+    page = opened("spines")
+    b, first = page.board, page.board.right.picture
+    before = b._three[0].copy()
+    turn(b.right, -120), turn(b.middle, -120)
+    by = b.right.picture - first
+    assert abs(by) == 2 and ("2 depths after" if by > 0 else "2 depths before") == b.right.words.text() and np.array_equal(b._three[0], before)
+    page.say(YES)
+    assert b.right.picture == round(page.play.q.places[1, 0])  # the next one is shown in its own depth
+
+
+def test_deconvolution_and_background_are_switched(opened, sided):
+    page = opened("spines")
+    b, s = page.board, page.board.switches
+    assert s.isVisible() and s.sharp.isChecked() and s.flat.isChecked() and "10.8" in s.words.text() and "PSF as made up" in s.sharp.toolTip()
+    seen, at = [b._three[0].copy()], page.play.at
+    for box in (s.flat, s.sharp):
+        box.click()
+        assert not np.array_equal(b._three[0], seen[-1])
+        seen.append(b._three[0].copy())
+    QTest.keyClick(page, Key.Key_Space)
+    assert not s.sharp.isChecked() and page.play.at == at
+    page.say(YES)
+    assert not s.sharp.isChecked() and not s.flat.isChecked()  # as the person left them
+
+
+def test_without_a_psf_there_is_nothing_to_deconvolve(opened, sided, monkeypatch):
+    whole = MAKE["spines"]
+    monkeypatch.setitem(MAKE, "spines", lambda *a: replace(q := whole(*a), sides=q.sides[:1], sides_made="The PSF could not be found in the images: too dark"))
+    s = opened("spines").board.switches
+    assert not s.sharp.isEnabled() and "too dark" in s.sharp.toolTip() and s.name == "averaged"
+
+
+def test_a_spine_is_put_right_in_the_view_from_above(app, opened, sided):
+    page = opened("spines")
+    page.tools.open(True)
+    b, q = page.board, page.play.q
+    d, y, x = map(float, q.places[0])
+    to = b.turn.there(*b._in_um(d, y + 3, x - 5)[1:])
+    click(app, b.middle, to[1], to[0])
+    assert page.play.place_of(0) == pytest.approx((d, y + 3, x - 5), abs=0.8)
+    assert lines_at(page, b.middle) == pytest.approx((to[0] + 0.5, to[1] + 0.5), abs=1)
+    back = b.turn.there(*b._in_um(d, y, x)[1:])
+    drag(app, b.middle, (to[1], to[0]), (back[1], back[0]))
+    assert page.play.place_of(0) == pytest.approx((d, y, x), abs=1.6)
+    before = page.play.place_of(0)
+    click(app, b.around, 10, 20), click(app, b.left, 20, 10)  # these two only show
+    assert page.play.place_of(0) == before
+    outside = b.turn.there(b._in_um(d, y, -20)[1], 1.0)  # what lies beside the image of the question
+    if 0 <= outside[0] < b.middle.shape[1] and 0 <= outside[1] < b.middle.shape[0]:
+        click(app, b.middle, outside[1], outside[0])
+        assert page.play.place_of(0) == before
+
+
+@pytest.mark.parametrize("size", ((1876, 960), (1228, 688), (760, 520)))
+def test_the_views_have_room_in_large_and_small_windows(opened, sided, size):
+    page = opened("spines", 1, size)
+    b = page.board
+    for _ in range(2):
+        QtWidgets.QApplication.processEvents()
+        found = [w.geometry() for w in (*b.views, b.switches, b.ask, b.lut)]
+        for k, r in enumerate(found):
+            assert b.rect().contains(r), (k, r, size)
+            assert not any(r.intersects(other) for other in found[k + 1:]), (k, r, found)
+        assert b.middle.width() >= 0.9 * (b.right.x() - b.apart - b.left.width() - b.apart // 2) or b.middle.shape[1] in (91, 221), size
+        s = b.switches
+        assert s.words.height() >= s.words.heightForWidth(s.words.width()) and s.flat.width() >= s.flat.sizeHint().width(), size
+        assert page.help.height() >= page.help.heightForWidth(page.help.width()), size
+        page.say(YES)
+    before = found
+    page.tools.open(True)
+    assert [w.geometry() for w in (*b.views, b.switches, b.ask, b.lut)] == before
+    page.resize(1500, 900)
+    QtWidgets.QApplication.processEvents()
+    assert b.middle.shape == b._three[0].shape and b.turn.half == b._half(page.play.q.views)
 
 
 def test_marks_can_be_hidden(opened):

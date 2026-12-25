@@ -12,7 +12,7 @@ each kind for the whole lab.
 *Quests* is in the list of pages of the widefield, the two-photon and the fiber window. It needs no hardware: any computer with pyRIS will do.
 **Train models** in the start window opens it without a setup, together with a page to [train the networks](#train-from-pyris).
 
-**On this page:** [Play](#play) · [Feeling adventurous?](#feeling-adventurous) · [Whose images](#whose-images) · [While something is recorded](#while-something-is-recorded) · [The shared folder](#the-shared-folder) ·
+**On this page:** [Play](#play) · [A spine from three sides](#a-spine-from-three-sides) · [Feeling adventurous?](#feeling-adventurous) · [Whose images](#whose-images) · [While something is recorded](#while-something-is-recorded) · [The shared folder](#the-shared-folder) ·
 [Train from pyRIS](#train-from-pyris) · [The networks learn](#the-networks-learn) · [Who uses the networks](#who-uses-the-networks)
 
 ## Play
@@ -34,7 +34,7 @@ After the last mark it asks whether one is missing. If so, click it; the arrow t
 In *Ring any cells?* you are asked about at most 8 cells of an image: the 5 clearest, and some of the others. The rest has a dashed outline at the end: click those that are cells.
 
 - **Contrast:** every picture is as bright as what is asked about needs it. *Auto* and the two limits, below the right picture, are those of all images in pyRIS.
-- **The pictures:** a spine in its own depth, with the one before and the one after beside it; a cell in the mean image, in the image of the activity, and between them in a
+- **The pictures:** a spine [from three sides](#a-spine-from-three-sides); a cell in the mean image, in the image of the activity, and between them in a
   picture of mean, maximum projection and activity together, with its ΔF/F over time. A small picture shows what is around.
 - **Mean, maximum and activity together** (*Ring any cells?*, in the middle): each of the three is made even first, which means: how far a pixel is above what is around it, in units of how
   much the brightness varies there. So a dim cell is seen beside a bright one, and a silent one beside an active one. The search for cells in the Data viewer uses the same picture.
@@ -44,6 +44,27 @@ In *Ring any cells?* you are asked about at most 8 cells of an image: the 5 clea
 Your name stands in the names of your answers. You see each image once, first those that nobody has answered; every eighth is one that somebody else has answered, to see
 how often two people say the same.
 
+## A spine from three sides
+
+While *Spine by me* asks about a mark, four short lines point at it in each picture:
+
+| Picture | What it shows |
+|---|---|
+| **From above, all depths** | the brightest of all depths. The dendrite runs from left to right |
+| **Along the dendrite**, below it | z from top to bottom: a cut parallel to the dendrite, about 4 times as wide as it is |
+| **Across**, beside it | z from left to right: a cut across the dendrite at the mark |
+| **This depth**, at the right | the image of one depth. The mouse wheel shows the others |
+
+A spine that points straight up or down can hardly be told from a swelling of the dendrite from above. In the two cuts it stands out from it. That needs small steps in z:
+1 µm or less is better than 2 µm.
+
+- **z is drawn at 10.8 % of its length** in the two cuts, because the microscope blurs so much more in z: a dendrite looks about round then. The bar gives real µm in z.
+- **Deconvolved:** what the microscope has blurred is put back. The PSF is found in the images themselves; hold the mouse on the box to see how large it is, or why there is none.
+- **Background removed:** what lies between the bright structures of each depth is taken away. The dendrites themselves are left out when it is measured, so they keep their light.
+
+Untick the two to see what was recorded. They are only to look at: the network learns from the images as they were recorded, averaged over the frames of each depth.
+Questions that were made before have no such views, and show the depth of the mark with the one before and the one after.
+
 ## Feeling adventurous?
 
 This button above the answers (A) opens tools to put right what is proposed, before you answer. They stay open until you close them. Without them a "yes" means the
@@ -51,7 +72,7 @@ outline as it is drawn.
 
 | | Ring any cells? | Spine by me |
 |---|---|---|
-| Click | draws the outline from there | the spine is there, in the depth of the clicked picture |
+| Click | draws the outline from there | the spine is there: from above, or in the depth of the picture at the right |
 | Drag, or Shift and an arrow key | moves the outline | moves the four lines |
 | Mouse wheel, + and − | enlarges and shrinks it | |
 | **Draw** (D) | a new outline by hand: in one stroke, or corner by corner. A double click ends it, the right mouse button takes the last corner back, Esc gives up | |
