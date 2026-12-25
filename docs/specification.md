@@ -388,7 +388,7 @@ that they are not mixed up with the built-in ones. Proteins without a spectrum t
 Legends (gui/legend.py): a click on a name hides its curve and shows it again. Hidden names stay hidden when the plot is
 drawn again, until the program is closed. Only the display changes, not the assessment.
 
-Two more views in the Optics tab (gui/lightpath.py, gui/spectrum_view.py):
+Three more views in the Optics tab (gui/lightpath.py, gui/spectrum_view.py):
 
 - Light path: a diagram drawn from the current set-up (LEDs and excitation filters, combiner,
   main dichroic, objective and sample, laser and galvo scan head, camera splitter, emission
@@ -419,6 +419,13 @@ Two more views in the Optics tab (gui/lightpath.py, gui/spectrum_view.py):
 - A laser can also be **switched by a shutter** (`laser.switched_by: shutter`, Cobolt 561): the laser line moves it, so the light comes `shutter_open_ms` after
   the TTL and goes `shutter_close_ms` after it. Both are measured at the setup; without them no opto plan runs. A pulse is at least as long as the opening, the
   mirrors wait for the closing before they move, and several points in one event are refused.
+- Ray diagram (engine/rays.py, gui/ray_view.py): elements in space (x, y the table, z the height), kept per microscope in optics.yaml under
+  `rays`; without it the example is shown. `trace()` follows rays in space for the drawing and for the light lost at the edge; `Path` unfolds the
+  axis of each source and calculates planes, magnification, focus and aperture with ray transfer matrices. Ideal thin lenses; the slope at the
+  sample stands for n·sin(angle), so that the pupil of an objective has the radius f·NA. Each source has one wavelength, and a dichroic either
+  reflects or passes it. Image planes are conjugate to the sample, pupil planes to the back focus of the objective. A two-photon focus is
+  given by the formulas of Zipfel et al. 2003, for an evenly filled pupil. It uses no data of the setup except the first LED, the first
+  channel, the sensor width and the imaging wavelength, for the example. Calculated only while the view is open, and when something is changed.
 - Spectrum explorer: tick any fluorophore, opsin, LED (bare or as delivered at the sample), filter,
   dichroic (T and R), camera detection path or the laser; linear or log scale (blocking), with a
   readout of every ticked curve at the cursor (values below 1 % also as OD).

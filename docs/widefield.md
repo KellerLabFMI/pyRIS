@@ -125,6 +125,14 @@ With a fluorescent slide it finds which galvo volts belong to which camera pixel
 - **Light path:** a diagram of the upright microscope. The beams have the colour they carry, and each element shows its transmission curve.
   Drag the elements; their places are kept per microscope. It follows the hardware live: LEDs on or pulsed, laser armed or firing, shutters
   open or closed (`shutters:` in `rig.yaml`, automatic or manual), cameras live or recording.
+- **Ray diagram:** a small optics simulator to try a layout before building it. It starts with an example, not with the optics of the setup.
+  - *Add* an LED, a laser, a sample that fluoresces, lenses, objective, iris, mirror, scan mirror, dichroic, filter, camera or detector, and
+    click where it should stand. Drag it to move it.
+  - *From the side* and *From above* show the same layout. From above, elements stand on the 25 mm grid of the table.
+  - Close to an optical axis an element latches onto it and turns along it. It also latches to a focus, an image or pupil plane, and the grid.
+  - *Image planes* are conjugate to the sample, *Pupil planes* to the pupil of the objective, each with its size relative to them.
+  - On the left: magnification, focus, field of view, NA and what limits it, light lost at the edge, how even the LED light is, how a laser
+    fills the pupil. Lenses are ideal and thin: no aberrations. The diagram is kept per microscope.
 - **Spectrum explorer:** overlays any dye, LED, filter, camera path or the laser, linear or log. A click on a name in a legend hides or shows
   its curve.
 
