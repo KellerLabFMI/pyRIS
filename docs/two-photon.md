@@ -307,7 +307,7 @@ The settings:
 - **By itself, when a time series is opened:** once this is ticked, the search starts as soon as a recording is shown, if there is a network.
 
 A search replaces the ROIs of the one before (C...); those that were drawn (R...) stay. Not every ROI is a cell: check them against the images before you use
-their traces.
+their traces. Click one to select it: then its corners can be dragged, and Delete removes it.
 
 The movement of the animal is corrected for the search and for the traces of the cells that were found, never in the images on screen: the data viewer
 shows the recording as it is. How far each frame lies beside the mean image is found out from the frames themselves (one at a time if there is enough
