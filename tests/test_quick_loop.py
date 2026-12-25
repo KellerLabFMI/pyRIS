@@ -355,8 +355,10 @@ def test_below_1_ms_a_recording_begins_with_less():
 
 
 # ------------------------------------------------------------------ the windows
-def test_the_window_asks_refuses_and_gives_way(make_window):
+def test_the_window_asks_refuses_and_gives_way(make_window, monkeypatch):
+    from pyris.engine.ephys import drawing as steps
     from pyris.gui.settings_page import SettingsPage
+    monkeypatch.setattr(steps, "TWICE", 10 ** 9)  # a busy computer does not reach 1 ms and would take the next step by itself
     changes = {k: {**ELECTRODES[k], **v} if isinstance(v, dict) else v for k, v in quick(on=False).items()}
     w = make_window(ELECTRODES, started_by="here", hardware={"electrodes": "simulated", "lines": "simulated"},
                     recorder={**ELECTRODES["recorder"], "pre_s": 0.5, "post_s": 0.25, "longest_s": 60}, **changes)
