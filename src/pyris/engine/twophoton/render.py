@@ -3,6 +3,9 @@
 A `Scene` is made once, with everything brought to cubes of the same size. The volume is shown as the brightest point along each line of sight:
 its points are kept in the order of their brightness, so that each brighter one simply overwrites the darker ones. Surfaces are points with a
 direction, drawn from the back to the front, brighter where they face the viewer.
+
+The focus of a two-photon microscope is some ten times as long as it is wide, and smears everything out in z by that much. So there can be a second scene of
+the same stack, in which z is shorter (`Z_DRAWN`): there a dendrite looks as round as it is. Only the picture is shorter. Places in µm are always real ones.
 """
 
 from __future__ import annotations
@@ -17,25 +20,41 @@ from .spines import _linear
 MOST = 2_000_000  # points of the volume that are drawn: the brightest ones
 LONGEST = 320  # cubes along the longest side
 SURFACES = ("dendrites", "spines")
+Z_DRAWN = 0.108  # of its length, without the spread. Chosen by eye on z series of the lab; the shape of a focus that is 6 to 8 µm long, by the optics, too
 
 
 @dataclass
 class Scene:
     cube_um: float
-    extent_um: np.ndarray  # z, y, x
+    extent_um: np.ndarray  # z, y, x, as they are drawn
     points: np.ndarray  # [point, (x, y, z)] in cubes from the middle, darkest first
     values: np.ndarray  # uint8 of each
     surfaces: dict = field(default_factory=dict)  # name: (points, directions, number of the spine or dendrite)
+    z_drawn: float = 1.0  # part of its length with which z is drawn
+    short: Scene | None = None  # the same stack without the spread in z
 
     @property
     def side(self) -> int:
         """Of the pictures, in pixels of one cube: whatever is turned stays inside."""
         return int(np.ceil(np.sqrt((self.extent_um ** 2).sum()) / self.cube_um)) + 4
 
+    @property
+    def deep_um(self) -> float:
+        """From the first depth to the last one, really."""
+        return float(self.extent_um[0]) / self.z_drawn
 
-def cube_of(shape, size_um) -> float:
-    extent = np.array(shape) * size_um
-    return float(max(min(size_um), extent.max() / LONGEST))
+    def seen(self, short: bool) -> Scene:
+        return self.short if short and self.short is not None else self
+
+
+def drawn(size_um, z_drawn: float) -> tuple:
+    return size_um[0] * z_drawn, *size_um[1:]
+
+
+def cube_of(shape, size_um, z_drawn: float = 1.0) -> float:
+    """Finer without the spread: a stack that is thinner has fewer cubes."""
+    extent = np.array(shape) * drawn(size_um, z_drawn)
+    return float(max(min(size_um), extent.max() / LONGEST) if z_drawn == 1 else max(min(size_um[1:]), extent.max() / (2 * LONGEST)))
 
 
 def _cubes(volume: np.ndarray, size_um, cube: float) -> np.ndarray:
@@ -54,10 +73,11 @@ def _from_middle(places: np.ndarray, shape) -> np.ndarray:
     return (places[:, ::-1] - (np.array(shape[::-1]) - 1) / 2).astype(np.float32)
 
 
-def make_scene(images: np.ndarray, size_um) -> Scene:
-    cube = cube_of(images.shape, size_um)
+def make_scene(images: np.ndarray, size_um, z_drawn: float = 1.0, cube_um: float = 0.0, limits: tuple | None = None) -> Scene:
+    """cube_um: 0 for the usual one. limits: what is black and what is the brightest; None: by the images."""
+    cube, size_um = cube_um or cube_of(images.shape, size_um, z_drawn), drawn(size_um, z_drawn)
     a = _cubes(images, size_um, cube)
-    low, high = np.percentile(a[:, ::2, ::2], (1, 99.95))
+    low, high = limits or np.percentile(a[:, ::2, ::2], (1, 99.95))
     a = np.clip((a - low) / max(high - low, 1e-6) * 255, 0, 255).astype(np.uint8)
     counts = np.bincount(a.ravel(), minlength=256)
     more = np.cumsum(counts[::-1])[::-1]  # points at least so bright
@@ -65,11 +85,11 @@ def make_scene(images: np.ndarray, size_um) -> Scene:
     places = np.argwhere(a >= least)
     values = a[a >= least]
     order = np.argsort(values, kind="stable")
-    return Scene(cube, np.array(images.shape) * size_um, _from_middle(places, a.shape)[order], values[order])
+    return Scene(cube, np.array(images.shape) * size_um, _from_middle(places, a.shape)[order], values[order], z_drawn=z_drawn)
 
 
 def surface(labels: np.ndarray, size_um, cube: float):
-    """(points, directions, numbers) of the outside of everything with a number."""
+    """(points, directions, numbers) of the outside of everything with a number. size_um: as it is drawn."""
     solid = _cubes(labels > 0, size_um, cube)
     solid = ndimage.gaussian_filter(solid, 0.7, mode="constant")
     inside = solid > 0.35
@@ -99,8 +119,9 @@ def turned(sideways: float, over: float) -> np.ndarray:
 
 
 def draw(scene: Scene, turn: np.ndarray, colors: dict, volume: bool = True, low: float = 0.0, high: float = 1.0, chosen: int = 0,
-         chosen_color=(255, 255, 255)) -> np.ndarray:
-    """uint8 [side, side, 3]. colors: "volume" and those surfaces that are shown: (r, g, b). chosen: number of a spine.
+         chosen_color=(255, 255, 255), table: np.ndarray | None = None) -> np.ndarray:
+    """uint8 [side, side, 3]. colors: "volume" and those surfaces that are shown: (r, g, b). chosen: number of a spine. table: [256, 3], the colours of
+    the volume from dark to bright, in place of colors["volume"], low and high.
     A larger z is deeper, away from the viewer."""
     side = scene.side
     out = np.zeros((side * side, 3), np.uint8)
@@ -114,7 +135,8 @@ def draw(scene: Scene, turn: np.ndarray, colors: dict, volume: bool = True, low:
         gray[places(scene.points)] = scene.values
         g = gray.reshape(side, side)
         g = np.maximum(g, ndimage.median_filter(g, 3))  # turned cubes leave single dark pixels between them
-        table = np.clip((np.arange(256) / 255 - low) / max(high - low, 1e-3), 0, 1)[:, None] * np.array(colors["volume"])
+        if table is None:
+            table = np.clip((np.arange(256) / 255 - low) / max(high - low, 1e-3), 0, 1)[:, None] * np.array(colors["volume"])
         out = table.astype(np.uint8)[g.ravel()]
     shown = [(k, scene.surfaces[k]) for k in SURFACES if k in colors and k in scene.surfaces and len(scene.surfaces[k][0])]
     if shown:
@@ -143,4 +165,4 @@ def spine_at(scene: Scene, turn: np.ndarray, x: float, y: float, near: float = 3
 
 def place_of(scene: Scene, z_um: float, y_um: float, x_um: float) -> np.ndarray:
     """(x, y, z) in cubes from the middle, for a place in µm from the corner."""
-    return (np.array([x_um, y_um, z_um]) - scene.extent_um[::-1] / 2) / scene.cube_um
+    return (np.array([x_um, y_um, z_um * scene.z_drawn]) - scene.extent_um[::-1] / 2) / scene.cube_um

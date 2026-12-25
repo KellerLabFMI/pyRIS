@@ -5,7 +5,7 @@ some of its steps take seconds and gigabytes. Afterwards it goes on with the ste
 other thresholds do not need the network again:
 
   read     one image per depth, corrected by what the check of the z series has found (stackcheck.py)
-  view     these, sharpened with the PSF if it is given, and the volume for the view
+  view     these, sharpened with the PSF if it is given or can be guessed from them, and the volume for the view
   network  the two probabilities of every voxel
   find     dendrites, spines and their measures, and the surfaces for the view
 
@@ -25,9 +25,10 @@ from pathlib import Path
 
 import numpy as np
 
-from . import render, sharpen, spines, stackcheck, stacklook, zstack
+from . import psf_guess, render, sharpen, spines, stackcheck, stacklook, zstack
 
 STEPS = ("read", "view", "network", "find")
+SCENES = {"scene": 1.0, "scene_short": render.Z_DRAWN}  # files: how z is drawn
 WORDS = {"check": "Checking the z series", "read": "Reading the images", "view": "Preparing the view", "network": "Looking for dendrites and spines", "find": "Putting them together in 3D"}
 
 
@@ -52,6 +53,7 @@ class Plan:
     samples: int = 0  # frames of each depth that are read; 0: all of them
     threads: int = 1  # that read and follow the frames
     scene: bool = True  # False: `view` only sharpens (deconvolve.py)
+    guess_psf: bool = False  # there is none: it is guessed from the images (psf_guess.py)
 
     def same_images(self, other) -> bool:
         return other is not None and all(getattr(self, k) == getattr(other, k) for k in (
@@ -59,14 +61,14 @@ class Plan:
 
     @property
     def sharpened(self) -> bool:
-        return max(self.psf_um) > 0
+        return self.guess_psf or max(self.psf_um) > 0
 
     def same_view(self, other) -> bool:
-        return self.same_images(other) and self.psf_um == other.psf_um
+        return self.same_images(other) and (self.psf_um, self.guess_psf) == (other.psf_um, other.guess_psf)
 
     def same_network(self, other) -> bool:
         def seen(plan):
-            return plan.network, plan.network_um, plan.psf_um if plan.sharp_network and plan.sharpened else None
+            return plan.network, plan.network_um, (plan.psf_um, plan.guess_psf) if plan.sharp_network and plan.sharpened else None
         return self.same_images(other) and seen(self) == seen(other)
 
 
@@ -116,12 +118,21 @@ def _view(plan: Plan, folder: Path, step) -> None:
         images, size = f["images"], tuple(f["size_um"])
     (folder / "sharp.npz").unlink(missing_ok=True)
     if plan.sharpened:
-        images, rounds = sharpen.sharpen(images, size, plan.psf_um, step=step)
-        np.savez(folder / "sharp.npz", images=images, rounds=rounds)
+        psf_um, rounds, why = plan.psf_um, 0, ""
+        if plan.guess_psf:
+            guess = psf_guess.guess(images, size, lambda done, of: step(done, 2 * of))
+            psf_um, why = guess.fwhm_um, guess.why
+            if guess and not any(sharpen.axes(size, psf_um)):
+                why = "the pixels and the steps in z are too large for it"
+        if not why:
+            images, rounds = sharpen.sharpen(images, size, psf_um, step=(lambda done, of: step(of + done, 2 * of)) if plan.guess_psf else step,
+                                             at_most=sharpen.MOST_GUESSED if plan.guess_psf else sharpen.MOST)
+        np.savez(folder / "sharp.npz", images=images, rounds=rounds, psf_um=psf_um, why=why)  # why: not with a guessed PSF
     if not plan.scene:
         return
-    scene = render.make_scene(images, size)
-    np.savez(folder / "scene.npz", cube_um=scene.cube_um, extent_um=scene.extent_um, points=scene.points, values=scene.values)
+    for name, z_drawn in SCENES.items():
+        scene = render.make_scene(images, size, z_drawn)
+        np.savez(folder / f"{name}.npz", cube_um=scene.cube_um, extent_um=scene.extent_um, points=scene.points, values=scene.values, z_drawn=z_drawn)
 
 
 def _ask_network(plan: Plan, folder: Path, step) -> None:
@@ -148,13 +159,14 @@ def _find(plan: Plan, folder: Path, step) -> dict:
     with np.load(folder / "images.npz") as f:
         z_um = f["z_um"]
     found = spines.find(dendrite, spine, images, size, z_um, plan.settings, step)
-    with np.load(folder / "scene.npz") as f:
-        cube = float(f["cube_um"])
-    parts = {}
-    for name, labels in (("dendrites", found.dendrite_labels), ("spines", found.spine_labels)):
-        for what, a in zip(("points", "directions", "numbers"), render.surface(labels, size, cube)):
-            parts[f"{name}_{what}"] = a
-    np.savez(folder / "surfaces.npz", **parts)
+    for scene, z_drawn in SCENES.items():
+        with np.load(folder / f"{scene}.npz") as f:
+            cube = float(f["cube_um"])
+        parts = {}
+        for name, labels in (("dendrites", found.dendrite_labels), ("spines", found.spine_labels)):
+            for what, a in zip(("points", "directions", "numbers"), render.surface(labels, render.drawn(size, z_drawn), cube)):
+                parts[f"{name}_{what}"] = a
+        np.savez(folder / f"{scene}_surfaces.npz", **parts)
     np.savez(folder / "labels.npz", dendrites=found.dendrite_labels.astype(np.uint16), spines=found.spine_labels.astype(np.uint16))
     return {"dendrites": found.dendrites, "spines": found.spines, "left_out": found.left_out}
 
@@ -268,11 +280,15 @@ class Reconstruction:
 
 
 def load_scene(folder: Path, surfaces: bool) -> render.Scene:
-    with np.load(folder / "scene.npz") as f:
-        scene = render.Scene(float(f["cube_um"]), f["extent_um"], f["points"], f["values"])
-    if surfaces:
-        with np.load(folder / "surfaces.npz") as f:
-            scene.surfaces = {k: tuple(f[f"{k}_{what}"] for what in ("points", "directions", "numbers")) for k in render.SURFACES}
+    """With the one without the spread in z beside it."""
+    def one(name):
+        with np.load(folder / f"{name}.npz") as f:
+            scene = render.Scene(float(f["cube_um"]), f["extent_um"], f["points"], f["values"], z_drawn=float(f["z_drawn"]))
+        if surfaces:
+            with np.load(folder / f"{name}_surfaces.npz") as f:
+                scene.surfaces = {k: tuple(f[f"{k}_{what}"] for what in ("points", "directions", "numbers")) for k in render.SURFACES}
+        return scene
+    scene, scene.short = (one(name) for name in SCENES)
     return scene
 
 

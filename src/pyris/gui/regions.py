@@ -76,7 +76,7 @@ def delete_buttons(one, all_) -> tuple:
     return b, every
 
 
-def at_point(regions, x: float, y: float, near: float = 3.0, frame: int = 0) -> int | None:
+def at_point(regions, x: float, y: float, near: float = 3.0, frame: int | None = 0) -> int | None:
     """Number of the ROI at this point of the image; the smallest if there are several. near: so many pixels beside it count too. frame: that is shown."""
     found, at = [], (x, y)
     for i, r in enumerate(regions):
@@ -97,15 +97,16 @@ def at_point(regions, x: float, y: float, near: float = 3.0, frame: int = 0) -> 
 
 class RoiHands(QtCore.QObject):
     """A click on an ROI selects it, one beside it none. The arrow keys move the selected one by a pixel, with Shift by ten, and the
-    Delete key deletes it. The keys belong to the image that was clicked last, so they do nothing while something is typed."""
+    Delete key deletes it. The keys belong to the image that was clicked last, so they do nothing while something is typed.
+    What a double click does is up to the page."""
 
     WAYS = {QtCore.Qt.Key.Key_Left: (-1, 0), QtCore.Qt.Key.Key_Right: (1, 0), QtCore.Qt.Key.Key_Up: (0, -1), QtCore.Qt.Key.Key_Down: (0, 1)}
 
-    def __init__(self, parent, shown, selected, select, change, delete):
+    def __init__(self, parent, shown, selected, select, change, delete, twice=None):
         """shown(): the ROIs on the images. selected(): number of the selected one among them, or None. select(number or None).
-        change(number, region). delete(): the selected one."""
+        change(number, region). delete(): the selected one. twice(number or None): for the second click of a double click, in place of select."""
         super().__init__(parent)
-        self.shown, self.selected, self.select, self.change, self.delete = shown, selected, select, change, delete
+        self.shown, self.selected, self.select, self.change, self.delete, self.twice = shown, selected, select, change, delete, twice or select
         self.panels = {}
 
     def add(self, panel) -> None:
@@ -116,8 +117,9 @@ class RoiHands(QtCore.QObject):
     def _clicked(self, panel, x, y):
         if panel.vb.shape_to_draw is None:
             panel.glw.setFocus()
+            said = self.twice if panel.twice else self.select
             # after the mouse handler has returned: the items are replaced
-            QtCore.QTimer.singleShot(0, lambda: self.select(at_point(self.shown(), x, y, frame=panel.followed)))
+            QtCore.QTimer.singleShot(0, lambda: said(at_point(self.shown(), x, y, frame=panel.followed)))
 
     def eventFilter(self, view, ev):
         if ev.type() not in (QtCore.QEvent.Type.KeyPress, QtCore.QEvent.Type.ShortcutOverride):

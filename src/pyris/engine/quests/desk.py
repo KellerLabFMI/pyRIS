@@ -26,7 +26,7 @@ from . import files, making, networks, sources, turns
 from .files import NOT_ASKED, YES, Entry, Question
 
 START = REPO_ROOT / "quests"  # the first images, which come with pyRIS
-ROUND = 10  # images
+ROUND = 20  # images
 READY = 3  # so many are read ahead
 FEW = 2 * ROUND  # with fewer that nobody has answered, new ones are made
 LOOK_S = 60.0  # until the shared folder is looked through again
@@ -311,6 +311,7 @@ class Desk:
             try:
                 q = files.read(e.file)
                 q.setup = e.setup
+                q.look_from_the_side()  # here, so that the page does not wait for it
             except (OSError, ValueError) as error:
                 self.say(str(error), "WARN")
                 q = None

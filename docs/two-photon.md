@@ -96,7 +96,8 @@ for each PMT. The FPGA card of the present setups cannot read such a scan, and p
 - **Size:** the size above the images and in the data viewer is that of the raw frames as acquired, with the lines of the flyback, for example
   750 x 400 px.
 - **ROIs** drawn on the images (Imaging and Data viewer) show the activity of cells. They are not saved. Click one to select it, move it
-  with the mouse or the arrow keys (Shift: by 10 pixels), and delete it with the button or the Delete key.
+  with the mouse or the arrow keys (Shift: by 10 pixels), and delete it with the button or the Delete key. In the data viewer, a double
+  click plots its trace alone.
 
 ## Stage and saved locations
 
@@ -204,16 +205,27 @@ are so dim that it could be nothing but noise.
 
 Files of Iris do not say the size of a pixel. Until it was entered once in the 3D window, the check counts in pixels.
 
-## Deconvolving a z series
+## Averaging and deconvolving a z series
 
-Press **Deconvolve** above the images in the data viewer to see a z series sharpened with the measured [PSF](#psf). Each frame is then shown as the deconvolved mean image
-of its depth, in all channels; *Show as recorded*, the same button, goes back. **The file, the traces and ΔF/F do not change.**
+Tick **Average each depth** above the images in the data viewer to see the mean of all frames of each depth, lined up with each other, in all channels. The slider, the
+arrow keys and the play button then go from depth to depth. Untick it to go through the single frames again.
 
-- Without a measurement the button says *no PSF recorded*. Measure the PSF once with beads: z series that were recorded before can then be deconvolved, too.
+Press **Deconvolve** to see these means sharpened with the measured [PSF](#psf); *Show without it*, the same button, shows the plain means again, so that both can be compared.
+**The file, the traces and ΔF/F do not change.**
+
+*Average*, the number of frames as in the live view, is for single frames: in a z series it stays within a depth and does not line them up.
+
+- Without a measurement it says *No PSF found* and asks if a PSF **inferred from the data** may be used. Better measure the PSF once with beads: z series that were recorded
+  before can then be deconvolved, too. A measured PSF always takes the place of an inferred one.
+- The inferred PSF is the blur of the thinnest dendrites and axons in the z series, for each channel by itself; its widths are given below the check. It is no measurement: it
+  includes the thickness of these processes and what moved while a depth was recorded. In made-up images of thin processes it was within 10 % in z and 20 to 30 % too wide at
+  most sideways; if all processes are 1.5 µm thick or more, nearly half too wide. If there are fewer than 12 thin, bright ones, for example in a dim z series or one of cell bodies, there
+  is no inferred PSF, and pyRIS says so. In real z series of the lab it was 7 to 9 µm in z and about 1 µm sideways;
+  whether that is the PSF of the microscope, only beads can tell.
 - It takes the PSF that the recording names, else the newest one of this setup from before the recording at about its wavelength, else a later one. The tooltip says which.
   To choose another one or to enter the widths, use the 3D window.
 - Most of the time goes into reading and lining up all frames: 37 s for 30 depths of 200 frames (750 x 400 pixels) on a computer with 4 cores, of which 2 s for the deconvolution.
-- Files of Iris do not say the size of a pixel: enter it once in the 3D window.
+- Files of Iris do not say the size of a pixel: the button asks for it once. It can be changed in the 3D window.
 - Nothing is calculated while anything is recorded; it goes on by itself afterwards.
 
 What it can and cannot do is the same as in [the 3D window](#sharpening-with-the-psf).
@@ -236,7 +248,10 @@ no network and no graphics card. To look for spines use [3D (experimental)](#z-s
 - **Colour by depth** gives each depth its colour, in place of those of the channels. **For red-cyan glasses** makes one picture for each eye.
 - **Cut into it:** *From the front*, or Shift and wheel, takes away what is nearest to you. *Keep the cut where it is*, then turn the stack to look at the cut from the
   side. *From depth* and *To depth* show only a part of the depths.
-- Along z everything looks longer than it is, because the microscope blurs more in z than in the plane: thin structures are sharpest from above. In densely labelled tissue
+- **Control the z-spread:** along z everything looks longer than it is, because the focus of the microscope is about ten times as long as it is wide. Tick this to draw
+  z at 10.8 % of its length: then dendrites look round, and the stack can be looked at from the side. The value was chosen by eye on z series of the lab; it is not
+  measured. The picture says it, with a bar in real µm for z, and a clicked place is the same one. Cells are drawn flat like this: they are thicker than the blur.
+- Without it, thin structures are sharpest from above. In densely labelled tissue
   *Solid* shows little more than a crust; use *Brightest points* there, or raise *Leave out below*.
 - **Click a place** to see where it is; the data viewer goes to its depth.
 - **Save picture** writes what you see as a `.png` file.
@@ -250,7 +265,9 @@ calculated or drawn.
 The data viewer shows the button **3D (experimental)** above the images when the open recording is a z series. It opens a window of its own.
 
 1. **Images:** the frames of each depth are averaged, after they were moved onto each other in parts of a pixel, and shown in 3D. In dim recordings the
-   way of the animal is found from many frames together. Drag to turn, right button to move, wheel to zoom. This needs nothing else. Files of Iris do
+   way of the animal is found from many frames together. Drag to turn, right button to move, wheel to zoom. This needs nothing else.
+   *Control the z-spread* below the picture is on at first: z is drawn at 10.8 % of its length, which takes away how much longer everything looks in z
+   ([more](#hologram-of-a-z-series)). It works for the whole field of view and for a region. Lengths and volumes in the table and the saved files do not change. Files of Iris do
    not say the size of a pixel: enter it, and check the frames per depth (`FPGA.framesperlayer`) and the step.
 2. **Movement with z:** *Move the depths into line* takes out what the [check](#check-of-every-z-series) has found, in parts of a pixel. Untick *Also an
    even shift* if most dendrites run obliquely the same way: then only the jumps are taken out. By how much each depth was moved is in `about.json`.
@@ -315,26 +332,39 @@ was trained with the answers of the page [Quests](quests.md). You can close the 
 Several searches follow each other, because no single one finds all cells:
 
 - A network of [Cellpose](https://github.com/MouseLand/cellpose) (Stringer et al., Nat. Methods 2021) looks at the mean image, where silent cells are seen
-  too; then at the image of the activity, in which each pixel shows how much it goes up and down together with those around it; then at the brightest moment
-  of each pixel. Cells that are dim at rest are in these two only.
+  too; then at the image of the activity, in which each pixel shows how much it goes up and down together with those around it; then at one image made of these
+  two and of the brightest moment of each pixel. In that one each pixel is compared with its surroundings, so that dim cells stand out as much as bright ones.
+  A network that has never learned from such images (one that comes with Cellpose) is not asked about the last one: it takes too much for a cell there.
 - Without a network, pixels that become bright together over the recording are put together, as in [Suite2p](https://github.com/MouseLand/suite2p).
 
 The settings:
 
 - **Network:** the `.onnx` file, see below. While the field is empty, the newest one of Quests is used. If there is none either, only active cells are found.
-- **Image:** what the network looks at: all three, one after the other, unless its file says something else (`--picture` below).
+- **Image:** what the network looks at. *As the network was trained*: as its file says (`--picture` below), or else the mean, then the activity.
 - **Diameter of a cell:** in µm, or in pixels along a line if the file does not say how large they are (Iris). *Automatic*: as large as most cells that a
   first look finds.
 - **From probability:** lower gives more and larger cells, and more that are none.
 - **Also look for pixels that are active together** can be switched off.
-- **Found by:** which finds count. What the network sees in the mean image needs no other search, nor does what it sees in that of the activity, if it is as
+- **Found by:** which finds count. What the network sees in the mean image needs no other search, nor does what it sees in the other two, if it is as
   large as a cell. All else that only one search shows is mostly something else (a bouton, a piece of a dendrite, noise), so a second one has to find it
-  too. *Two searches*: fewer, but more of them are right. *Any search*: all that was found.
+  too. That also holds for most of what the edge of the image cuts. *Two searches*: fewer, but more of them are right. What is darker than its
+  surroundings in all images, a cell without the indicator or a vessel, is left out, because its trace would only be that of the surroundings.
+  *Any search*: all that was found, these too.
 - **ROIs follow the movement of the animal:** see below. Switched off, they stay at one place, like drawn ones.
 - **By itself, when a time series is opened:** once this is ticked, the search starts as soon as a recording is shown, if there is a network.
 
 A search replaces the ROIs of the one before (C...); those that were drawn (R...) stay. Not every ROI is a cell: check them against the images before you use
-their traces. Click one to select it: then its corners can be dragged, and Delete removes it.
+their traces.
+
+- **Show ROI image:** as soon as the cells are found, one image of the whole recording takes the place of the frame, in the channel that was searched: mean,
+  maximum and activity together, the image in which cells stand out best. The movement of the animal is corrected in it, and lines that were not searched are
+  black. The button hides it and shows it again; it also goes when you press *Play*, go to another frame or change *Average*.
+- **Hide outlines:** this image, or the recording, without the ROIs on it. Their traces stay.
+- **Click** an ROI to select it: then its corners can be dragged, and Delete removes it.
+- **Double click** an ROI to plot its trace alone. While one is plotted alone, a click on another one shows that one. A second double click on it, or a click
+  beside the ROIs, brings the other traces back (of more than 40 ROIs, the first 20).
+
+All frames are used for these images, up to 15 GB of a file; of a larger one, as many as that, evenly spread. With fewer frames, cells are missed.
 
 The movement of the animal is corrected for the search and for the traces of the cells that were found, never in the images on screen: the data viewer
 shows the recording as it is. How far each frame lies beside the mean image is found out from the frames themselves (one at a time if there is enough
@@ -342,6 +372,7 @@ light, otherwise up to 1/8 s of them together; in whole pixels, for all channels
 frame. On the images, the outlines of these ROIs go with the animal, so you can see whether they stay on their cells. Drawn ROIs stay where they were
 drawn. The cells are shown as soon as they are found, and their traces a little later, when the movement is known. With *Downsample to* 100 % that takes
 longest, because every frame is read for it.
+Cells that the edge of the image cuts are found too. What the animal moves out of the image does not count for their traces in that frame.
 The first lines of a file of Iris, in which the y galvo is on its way back, are not searched.
 
 Recording comes first: the search runs at low priority in a process of its own, which is ended as soon as anything is recorded and starts again afterwards.

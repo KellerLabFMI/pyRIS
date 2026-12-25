@@ -1,13 +1,17 @@
 """The cells in the images of a two-photon time series, with a network that was trained in Cellpose (Stringer et al., Nat. Methods 2021).
 
-  1. `picture`: the mean of the recording, the image of its activity, and the brightest moment of each pixel (cellimages.py), one after the other. On
-     recordings whose cells were marked by people this finds more of them than any mixture of these in one image. A network that
-     was trained to see all three at once, each in a channel of its own, missed a third of the cells on two setups of the lab.
+  1. `picture`: the mean of the recording, the image of its activity, and the sum of these two and the brightest moment of each pixel (cellimages.py), one
+     after the other. In the sum each is in units of how bright and how varied it is around there: so a dim cell stands out as much as a bright one. That is
+     for a network that has learned from such images (tools/cellpose/training.py). The brightest moment by itself shows hardly any cell that mean and activity
+     do not show. A network that was trained to see all three at once, each in a channel of its own, missed a third of the cells on two setups of the lab.
   2. `Network`: a Cellpose network in an .onnx file (made by tools/cellpose/export_model.py). For each pixel it gives a direction, which leads to the middle
      of the cell, and how likely it is that the pixel belongs to a cell. The image is brought to the size at which the network knows cells (30 pixels
      across, mostly), and given to it in tiles.
   3. `divided`: every pixel follows the directions. Those that end at the same place are one cell. A cell whose shape does not fit the directions is left out.
-  4. `agreed`: the cells of all images, each of them once. The search over time (cellactivity.py) is one more.
+     If the edge of the image cuts it, its shape is not known: then they have to lead to one point, inside or outside of the image, and a second search has
+     to find it.
+  4. `agreed`: the cells of all images, each of them once. The search over time (cellactivity.py) is one more. `dark`: those in which nothing of the indicator
+     can be seen are left out.
 
     found = find(mean, activity, (um_y, um_x), Network(path), highest=highest)        found.labels: 0 is no cell, 1 to n are the cells
 
@@ -27,15 +31,19 @@ from scipy import ndimage, sparse, special
 STEPS = 200  # that a pixel goes along the directions
 OVERLAP = 0.1  # of the tiles, at least
 FACTOR = 5.0  # by which the directions of a network are longer than 1
-UNKNOWN_PICTURE = "all"  # for a network that does not say with what it was trained
+UNKNOWN_PICTURE = "each"  # for a network that does not say with what it was trained: in the sum it finds hardly more cells, but more that are none
+TO_ONE_POINT = 0.5  # of Settings.misfit, for what the edge of the image cuts. Such finds are then right about as often as the others
 ALIKE = 0.4  # two searches found the same cell if their outlines have so much in common, of all that is in either
 ON_IT = 0.5  # share of the smaller of two outlines that lies on the other one: from here on only one of them is a cell
-PICTURES = {"both": "Mean and activity in one", "all": "Mean, then activity, then maximum", "each": "Mean, then activity", "mean": "Mean", "activity": "Activity", "max": "Maximum"}
-SERIES = {"each": ("mean", "activity"), "all": ("mean", "activity", "max")}  # one image after the other
-FOUND_BY = {"first": "Mean or activity, or two searches", "two": "Two searches", "one": "Any search"}  # which cells count, see together()
-AS_LARGE = 0.7  # of the area of a round cell: what only the activity shows counts from here on. Smaller things there are boutons and pieces of dendrites
+PICTURES = {"both": "Mean and activity in one", "all": "Mean, then activity, then all in one", "each": "Mean, then activity", "mean": "Mean", "activity": "Activity", "max": "Maximum",
+            "sum": "Mean, activity and maximum in one"}
+SERIES = {"each": ("mean", "activity"), "all": ("mean", "activity", "sum")}  # one image after the other
+FOUND_BY = {"first": "One of the images, or two searches", "two": "Two searches", "one": "Any search"}  # which cells count, see together()
+AS_LARGE = 0.7  # of the area of a round cell: what the mean does not show counts from here on. Smaller things are boutons and pieces of dendrites
 WIDE = 2.0  # cells: the light of the maximum is made even over so far
-FOR_THE_EYE = {"even_0.5": 0.5, "even_1.5": 1.5}  # cells: a person chooses between these, and the brightest moment as it is
+AROUND = 1.54, 1.16  # cells: for the sum, each image is made even over so many lines and pixels
+CUT = 1, 99.8  # of 100 pixels: those that are darker or brighter weigh no more in the sum
+BESIDE = 0.08, 0.75  # cells: from where to where what is around a cell is looked at, see dark()
 GUESS_PX, FITS = 28.0, (0.87, 1.15)  # the size of a cell, if that of a pixel is not known; a guess that fits so well is kept
 
 
@@ -58,6 +66,7 @@ class Found:
     left_out: dict = field(default_factory=dict)  # why: how many
     by: np.ndarray = field(default_factory=lambda: np.zeros((0, 0), bool))  # [cell, search]: which of several searches found it, see agreed()
     search: str = ""  # the image, if it was one of several
+    cut: np.ndarray = field(default_factory=lambda: np.zeros(0, bool))  # for each cell: the edge of the image cuts it, and only its directions speak for it
 
     @property
     def count(self) -> int:
@@ -77,6 +86,9 @@ def picture(mean: np.ndarray, activity: np.ndarray | None = None, which: str = "
     brightest moment of each pixel. across: lines and pixels of a cell."""
     if which == "max" and highest is not None:
         return normalised(evened(highest, across))
+    if which == "sum" and highest is not None:
+        some = [lifted(mean, across), lifted(highest, across), *([] if activity is None else [activity])]
+        return normalised(_cut(sum(map(_cut, some))))
     if which in ("mean", "max") or activity is None:
         return normalised(mean)
     return normalised(activity) if which == "activity" else normalised(normalised(mean) + normalised(activity))
@@ -90,19 +102,29 @@ def evened(a: np.ndarray, across: tuple) -> np.ndarray:
     return a / np.maximum(around, 1e-3 * around.max() + 1e-6)
 
 
-def for_the_eye(highest: np.ndarray, mean: np.ndarray, across, wide: float) -> np.ndarray:
-    """The brightest moment of each pixel, 0 to 1, in units of how bright it is around there. So a dim cell is easier to see, above all where little light arrives.
-    The pixels themselves are not smoothed. across: lines and pixels of a cell. wide: the sigma of the Gaussian that says what is around, in cells."""
-    a = np.asarray(highest, np.float32) - np.percentile(mean, 0.5)
-    around = ndimage.gaussian_filter(a, [wide * k for k in across])
-    a = a / np.maximum(around, max(0.25 * float(np.median(around)), 1e-6))  # where hardly any light is, the noise stays dark
-    low, high = np.percentile(a, (1, 99.8))
-    return np.clip((a - low) / max(high - low, 1e-6), 0, 1)
+def lifted(a: np.ndarray, across: tuple) -> np.ndarray:
+    """How far each pixel is above the mean brightness around it, in units of how much the brightness varies there."""
+    a, wide = np.asarray(a, np.float64), [w * k for w, k in zip(AROUND, across)]
+    middle = ndimage.gaussian_filter(a, wide)
+    spread = np.sqrt(np.maximum(ndimage.gaussian_filter(a * a, wide) - middle ** 2, 0))
+    return ((a - middle) / np.maximum(spread, 1e-3 * np.median(spread) + 1e-9)).astype(np.float32)
+
+
+def _cut(a: np.ndarray) -> np.ndarray:
+    """0 to 1."""
+    a = np.asarray(a, np.float32)
+    low, high = np.percentile(a, CUT)
+    return np.clip((a - low) / max(high - low, 1e-9), 0, 1)
+
+
+def in_bytes(picture: np.ndarray) -> np.ndarray:
+    """For the screen: 0 to 255 from black to white."""
+    return np.round(255 * np.clip(picture, 0, 1)).astype(np.uint8)
 
 
 def pictures_of(which: str, activity, highest) -> tuple:
     """The images that are searched one after the other: those of them that there are."""
-    return tuple(k for k in SERIES.get(which, (which,)) if {"activity": activity, "max": highest}.get(k, True) is not None)
+    return tuple(k for k in SERIES.get(which, (which,)) if {"activity": activity, "max": highest, "sum": highest}.get(k, True) is not None)
 
 
 def _scaled(a: np.ndarray, by: tuple) -> np.ndarray:
@@ -236,23 +258,41 @@ def directions(labels: np.ndarray) -> np.ndarray:
     return out
 
 
-def divided(raw: np.ndarray, s: Settings = Settings()) -> tuple[np.ndarray, dict]:
-    """(numbers of the cells, what was left out) from what a network gives."""
+def _to_one_point(at: np.ndarray, flow: np.ndarray) -> float:
+    """By how much these directions differ from those that all lead to one point, wherever it lies. For a cell that the edge of the image cuts: its middle may be
+    outside, and a network that has learned from pieces of images points there. at, flow: [(line, pixel), pixel of the cell]"""
+    aside = (flow ** 2).sum(0) * np.eye(2)[..., None] - flow[:, None] * flow  # from the straight line through each pixel, along its direction
+    middle, whole = at.mean(1), aside.sum(2)
+    point = middle + np.linalg.solve(whole + 1e-3 * (np.trace(whole) + 1) * np.eye(2), np.einsum("ijk,jk->i", aside, at - middle[:, None]))  # nearest to all lines
+    way = point[:, None] - at
+    return float(((way / (np.hypot(*way) + 1e-9) - flow) ** 2).sum(0).mean())
+
+
+def divided(raw: np.ndarray, s: Settings = Settings()) -> tuple[np.ndarray, dict, np.ndarray]:
+    """(numbers of the cells, what was left out, the numbers of those that only their directions speak for, see _to_one_point) from what a network gives."""
     likely = float(np.clip(s.likely, 1e-6, 1 - 1e-6))
     inside, left = raw[2] > np.log(likely / (1 - likely)), {}
+    cut = np.zeros(0, int)
     if min(inside.shape) < 2 or not inside.any():
-        return np.zeros(inside.shape, np.int32), left
+        return np.zeros(inside.shape, np.int32), left, cut
     labels = _gathered(_ends(raw[:2], inside), inside)
     if s.misfit > 0 and labels.any():
-        off = ((directions(labels) - raw[:2] / FACTOR) ** 2).sum(0)
+        flow = raw[:2] / FACTOR
+        off = ((directions(labels) - flow) ** 2).sum(0)
         many = np.bincount(labels.ravel())
         numbers = np.arange(len(many))
         bad = np.bincount(labels.ravel(), off.ravel()) / np.maximum(many, 1) > s.misfit
         bad[0] = False
+        cut = np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]]))
+        cut = cut[bad[cut]]
+        for k in cut:
+            at = np.nonzero(labels == k)
+            bad[k] = _to_one_point(np.array(at), flow[:, *at]) > s.misfit * TO_ONE_POINT
+        cut = cut[~bad[cut]]
         if bad.any():
             left["shape does not fit"] = int(bad.sum())
         labels = np.where(bad, 0, numbers)[labels].astype(np.int32)
-    return labels, left
+    return labels, left, cut
 
 
 def tidied(labels: np.ndarray, smallest: float = 0) -> tuple[np.ndarray, int]:
@@ -320,24 +360,25 @@ def sized(labels: np.ndarray, um_per_px, s: Settings) -> Settings:
     return replace(s, diameter=s.guess if FITS[0] < d / s.guess < FITS[1] else float(np.clip(d, s.guess / 2, s.guess * 2)))
 
 
-def cells_in(raw: np.ndarray, shape, um_per_px, s: Settings = Settings(), names=()) -> Found:
-    """The cells, in the pixels of the recording, from what ask() gave. names: of the images, see searches()."""
+def cells_in(raw: np.ndarray, shape, um_per_px, s: Settings = Settings(), names=(), images=()) -> Found:
+    """The cells, in the pixels of the recording, from what ask() gave. names: of the images, see searches(). images: see together()."""
     found = searched(raw, shape, um_per_px, s, names)
-    return found[0] if len(found) == 1 else together(found, um_per_px, s)
+    return found[0] if len(found) == 1 else together(found, um_per_px, s, images)
 
 
 def searched(raw: np.ndarray, shape, um_per_px, s: Settings = Settings(), names=()) -> list[Found]:
     """The same for each image that was searched."""
     if raw.ndim == 4:
         return [replace(searched(one, shape, um_per_px, s)[0], search=str(name)) for one, name in zip(raw, names or [""] * len(raw), strict=True)]
-    labels, left = divided(raw, s)
+    labels, left, cut = divided(raw, s)
     at = _nearest(shape, labels.shape)
-    out, small = tidied(labels[at], smallest_of(um_per_px, s))
+    labels = labels[at]
+    out, small = tidied(labels, smallest_of(um_per_px, s))
     if small:
         left["too small"] = small
-    numbers = np.arange(1, out.max() + 1)
+    numbers, first = (a[1:] for a in np.unique(np.append(0, out), return_index=True))
     certain = np.asarray(ndimage.mean(special.expit(raw[2][at]), out, numbers)) if len(numbers) else np.zeros(0)
-    return [Found(out, certain, left)]
+    return [Found(out, certain, left, cut=np.isin(labels.ravel()[first - 1], cut))]
 
 
 def smallest_of(um_per_px, s: Settings) -> float:
@@ -345,26 +386,53 @@ def smallest_of(um_per_px, s: Settings) -> float:
     return s.smallest * np.pi / 4 * s.diameter ** 2 / (um_per_px[0] * um_per_px[1])
 
 
+def only(found: Found, kept: np.ndarray, why: str = "") -> Found:
+    """These of the cells, numbered anew. why: what the others are called in left_out."""
+    left = {**found.left_out, why: int((~kept).sum())} if why and not kept.all() else found.left_out
+    by, cut = (a[kept] if len(a) else a for a in (found.by, found.cut))
+    return Found(np.concatenate([[0], np.where(kept, np.cumsum(kept), 0)])[found.labels].astype(np.int32), found.certain[kept], left, by, found.search, cut)
+
+
 def clearer(found: Found, least: float) -> Found:
     """Only the cells that are so certain."""
-    kept = found.certain >= least
-    return Found(np.concatenate([[0], np.where(kept, np.cumsum(kept), 0)])[found.labels].astype(np.int32), found.certain[kept], found.left_out)
+    return only(found, found.certain >= least)
 
 
-def together(found: list[Found], um_per_px, s: Settings) -> Found:
+def together(found: list[Found], um_per_px, s: Settings, images=()) -> Found:
     """The cells that count, of all searches. Looked at by eye on two setups, without knowing which search it was: what only the mean image showed was a cell in
     34 of 35 places that could be told, only the activity (or the maximum) in 20 of 27, only the search over time in none of 30, two searches in 42 of 43. On
-    recordings marked by people, small things that only the activity shows are none."""
+    recordings marked by people, small things that only the activity shows are none. What the edge of the image cuts and only one image shows was a cell in none
+    of 4 places (and 11 of 25 on those recordings), if its shape does not speak for it. images: those of the recording, to leave out what is dark."""
     alone = {}
     if s.found_by == "first":
-        alone = {k: smallest_of(um_per_px, replace(s, smallest=AS_LARGE)) if k else 0 for k, f in enumerate(found) if k == 0 or f.search == "activity"}
-    return agreed(found, smallest_of(um_per_px, s), 1 if s.found_by == "one" else 2, alone)
+        large = smallest_of(um_per_px, replace(s, smallest=AS_LARGE))
+        alone = {k: large if k else 0 for k, f in enumerate(found) if k == 0 or f.search in ("activity", "sum")}
+    out = agreed(found, smallest_of(um_per_px, s), 1 if s.found_by == "one" else 2, alone)
+    if s.found_by == "one" or not len(images):
+        return out
+    return only(out, ~dark(out.labels, images, [s.diameter / d for d in um_per_px]), "darker than what is around it")
+
+
+def dark(labels: np.ndarray, images, across) -> np.ndarray:
+    """[cell]: whether it is darker than what is around it, in every one of the images. Then it is a vessel, or a cell without the indicator, and its trace would
+    be that of its surroundings. across: lines and pixels of a cell."""
+    out, wide = [], [max(2, round(BESIDE[1] * n)) for n in across]
+    for k, box in enumerate(ndimage.find_objects(labels), 1):
+        near = tuple(slice(max(0, s.start - w), s.stop + w) for s, w in zip(box, wide))
+        cell = labels[near] == k
+        far = ndimage.distance_transform_edt(~cell, [1 / n for n in across])
+        beside = (far > BESIDE[0]) & (far < BESIDE[1])
+        free = beside & (labels[near] == 0)
+        beside = free if free.sum() > cell.sum() / 4 else beside  # hardly anything but other cells around it
+        out.append(beside.any() and all(a[near][cell].mean() < np.median(a[near][beside]) for a in images))
+    return np.array(out, bool)
 
 
 def agreed(found: list[Found], smallest: float = 0, least: int = 1, alone: dict | None = None) -> Found:
     """The cells of several searches in the same recording, each of them once: first those on which most searches agree. An outline holds the pixels that most
     of the searches which found the cell gave it; half of them are enough with the one that is most like the others. certain: the share of the searches that
-    found it. least: so many have to find it, if there are as many. alone: {number of a search that needs no other one: from so many pixels on}."""
+    found it. least: so many have to find it, if there are as many. alone: {number of a search that needs no other one: from so many pixels on}, but not for
+    what Found.cut says."""
     shape, left = found[0].labels.shape, {}
     for f in found:
         for why, n in f.left_out.items():
@@ -382,12 +450,14 @@ def agreed(found: list[Found], smallest: float = 0, least: int = 1, alone: dict 
     best = np.stack([a + share[:, a:b].argmax(1) if b > a else np.full(first[-1], -1) for a, b in zip(first[:-1], first[1:])], axis=1)
     alike = np.where(best >= 0, np.take_along_axis(share, np.maximum(best, 0), 1), 0)
     alike[alike < ALIKE] = 0
+    cut = np.concatenate([f.cut if len(f.cut) else np.zeros(f.count, bool) for f in found])
     out, by, waiting, too_few = np.zeros(int(np.prod(shape)), np.int32), [], np.ones(first[-1], bool), 0
     for k in np.lexsort((-np.concatenate([f.certain for f in found]), -alike.sum(1))):
         if not waiting[k]:
             continue
         waiting[on_it[k] > ON_IT] = False
-        if (alike[k] > 0).sum() < min(least, len(found)) and not any(alike[k][i] > 0 and size[k] >= pixels for i, pixels in (alone or {}).items()):
+        enough = not cut[k] and any(alike[k][i] > 0 and size[k] >= pixels for i, pixels in (alone or {}).items())
+        if (alike[k] > 0).sum() < min(least, len(found)) and not enough:
             too_few += 1
             continue
         those = [k, *(i for i in best[k][alike[k] > 0] if i != k)]
@@ -412,7 +482,8 @@ def find(mean: np.ndarray, activity: np.ndarray | None, um_per_px, network: Netw
         raise ValueError("The size of a pixel and the diameter of a cell are needed.")
     if not s.diameter:  # a first look at the mean image
         s = sized(find(mean, None, um_per_px, network, replace(s, diameter=s.guess, picture="mean"), step).labels, um_per_px, s)
-    return cells_in(ask(mean, activity, um_per_px, network, s, step, highest), np.shape(mean), um_per_px, s, searches(network, s, activity, highest))
+    return cells_in(ask(mean, activity, um_per_px, network, s, step, highest), np.shape(mean), um_per_px, s, searches(network, s, activity, highest),
+                    [np.asarray(a) for a in (mean, activity, highest) if a is not None])
 
 
 # ---------------------------------------------------------------------- outlines
