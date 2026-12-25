@@ -38,6 +38,7 @@ def test_a_job_can_be_stopped_and_others_go_on():
     try:
         assert pool.size == min(2, helpers.cores())
         one, other = pool.job(), pool.job()
+        assert other.submit(max, 1, 2).result(timeout=60) == 2  # a process has started; busy.running() alone does not tell that
         busy = one.submit(count_until_stopped)
         _wait(busy.running)
         time.sleep(0.5)

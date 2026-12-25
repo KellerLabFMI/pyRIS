@@ -276,7 +276,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
         cfg["_simulate"] = self.simulate
         profiles.remember(profile, path)
         win = self.new_page(name, cfg)
-        win.setWindowFlags(QtCore.Qt.WindowType.Widget)
+        win.setParent(self.pages, QtCore.Qt.WindowType.Widget)  # both at once: Qt works out the style of the whole page each time
         win.resources.hide()  # it is above the pages, for all setups
         at = 1 + list(self.rig.units).index(name)
         self.wins[name] = win

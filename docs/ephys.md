@@ -4,7 +4,7 @@ Electrophysiology in pyRIS: patch clamp, and electrodes (EEG, LFP, spikes), with
 simulated devices, never with a real board (issue #116).
 
     uv run pyris --rig rig4-ephys --simulate   # patch clamp
-    uv run pyris --rig rig2-eeg --simulate     # EEG with the acquisition board of Open Ephys
+    uv run pyris --rig "rig2-wf-1c eeg" --simulate   # EEG with the acquisition board of Open Ephys
     uv run pyris --rig xdaq-lfp --simulate     # electrodes with an XDAQ
 
 It is also a page of the imaging programs and of the auxiliary recorder, see [below](#as-a-page-of-the-imaging-program).
@@ -18,7 +18,7 @@ The page *Electrophysiology* of the widefield program, the two-photon program an
 with the same settings and files.
 
 - **On either computer.** *Boards* on that page lists the ePhys setups. Choose for each if its board is on the imaging or on the auxiliary computer, or not used with
-  this setup. The program of that computer controls it; the other one says where that is. In `rig.yaml`: `ephys: {rig2-eeg: aux}`. A change needs a new start of pyRIS.
+  this setup. The program of that computer controls it; the other one says where that is. In `rig.yaml`: `ephys: {rig4-ephys: aux}`. A change needs a new start of pyRIS.
 - **One Record.** The board waits for the start trigger of the imaging, on a wire also when both are on one computer, and takes the stack ID of that
   recording. The top bar shows on every page what it does. If the images record and the board does not, a message says so within about 2 s.
 - **Who starts, who listens:** the choice beside *Record*, also at the left of this page, below the tabs. [How it works](#who-starts-a-recording)
@@ -366,7 +366,7 @@ r = read("S1-T350012_patch")  # data, times, rate, channels
 vm = r["data"][:, 0] * r["channels"][0]["bit_volts"]
 ```
 
-**EEG as before:** `rig2-eeg` writes the files that Open Ephys and HACER-MAN wrote: the same names, 32 electrodes and 8 analog inputs in the same
+**EEG as before:** `rig2-wf-1c eeg` writes the files that Open Ephys and HACER-MAN wrote: the same names, 32 electrodes and 8 analog inputs in the same
 order, the same numbers for the same voltage. The sync pulse is in channel 33 (`ADC1`).
 
 ### What cannot cost raw data

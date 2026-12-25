@@ -21,6 +21,7 @@ OLD = {
     "rig1-wf-optostim-vrcontrol": "rig1-wf-optostim-aux",
     "rig1-wf-1c-4x-vrcontrol": "rig1-wf-1c-4x-aux",
     "rig1-wf-1c-4x-vr": "rig1-wf-1c-4x-aux/vr",
+    "rig2-eeg": "rig2-wf-1c/eeg",  # since 25 December 2026: a part of its imaging setup
 }
 
 
