@@ -219,7 +219,7 @@ area), `pupil_long_axis`, `pupil_short_axis` and `pupil_angle` (of the long axis
 | Without a network | in 77 % | 1.1 pixels | 1.0 pixels |
 | Network (`resnet_50`) that was trained on images of the same recordings | in all | 1.5 pixels | 1.0 pixels |
 | Small network that [comes with pyRIS](#networks-that-come-with-pyris), trained on images of the same recordings that no person had labelled | in all | 1.8 pixels | 1.1 pixels |
-| Small network that has not seen the recording before | in all | 2.3 to 2.8 pixels | 2.5 to 2.7 pixels |
+| The same training three times, each time without a third of the recordings, and measured in these | in all but one | 2.1 pixels | 2.1 pixels |
 
 - **Without a network it is as good or better where it finds the pupil**, and it says so where it does not: under a haze or many reflections, or if
   the contrast is too low. In 2 of the 15 recordings it found none at all, in 11 of them it did in more than 90 % of all images.
