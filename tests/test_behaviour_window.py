@@ -9,7 +9,7 @@ import pupil_points
 import pytest
 
 from pyris.engine.behaviour.engine import BehaviourEngine
-from pyris.engine.behaviour.settings import BEHAVIOUR
+from pyris.engine.behaviour.settings import BEHAVIOUR, NETWORKS
 
 for library in ("av", "onnxruntime"):
     pytest.importorskip(library, reason="uv sync --extra behaviour")
@@ -185,11 +185,31 @@ def test_a_dark_pupil_without_a_network(make):
     assert w.cfg["tracking"]["pupil"]["looks"] == "dark"
 
 
+def test_a_network_that_comes_with_pyris_is_chosen_by_name(make, tmp_path):
+    def choose(network):
+        w.model.setCurrentIndex(w.model.findData(network))
+        w.model.activated.emit(w.model.currentIndex())
+    w = make({"model": ""}, first_s=60)
+    w.until(lambda: w.engine.listening)
+    assert [w.model.itemData(i) for i in range(w.model.count())] == ["", *NETWORKS] and w.model.currentText() == "None"
+    choose("networks/pupil.onnx")
+    w.until(lambda: w.engine.tracker.get("name") == "pupil.onnx" and w.edge_value.text() == "Ellipse through 12 points")
+    assert w.cfg["tracking"]["model"] == "networks/pupil.onnx" and w.model.toolTip() == NETWORKS["networks/pupil.onnx"]
+    own = tmp_path / "own.onnx"
+    own.write_bytes(pupil_points.FILE.read_bytes())
+    w._use_network(str(own))
+    w.until(lambda: w.engine.tracker.get("name") == "own.onnx")
+    assert w.model.currentText() == "own.onnx" and str(own) in w.model.toolTip()
+    choose("")
+    w.until(lambda: w.tracking_state.text() == "Click body parts with +, or choose a network")
+    choose(str(own))  # it stays in the list
+    w.until(lambda: w.engine.tracking_status == "ready")
+
+
 def test_a_network_that_cannot_be_used_is_said_and_the_recording_goes_on(make, tmp_path):
     w = make(first_s=2.0)
     w.until(lambda: w.engine.tracking_status == "ready")
-    w.model.setText(str(tmp_path / "none.onnx"))
-    w._model_changed()
+    w._use_network(str(tmp_path / "none.onnx"))
     w.until(lambda: "There is no file" in w.tracking_state.text() and "There is no file" in w.problem_text())
     w.until(lambda: w.table.rowCount() == 1)
     assert w.table.text(0, "status") == "Saved"

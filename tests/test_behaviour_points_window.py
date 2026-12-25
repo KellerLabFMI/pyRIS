@@ -178,7 +178,7 @@ def test_to_the_computer_that_trains_and_back(opened, tmp_path, monkeypatch):
     w.engine.record_by_hand(False)
     w.until(lambda: w.engine.tracker.get("name") and "nose" in w.engine.tracker["parts"])
     w.until(lambda: not w.training.use_btn.isVisibleTo(w))
-    assert w.model.text().endswith(".onnx") and w.engine.tracker["clicked"] == ["tail"] and w.method.currentData() == "network"
+    assert w.model.currentText().endswith(".onnx") and w.engine.tracker["clicked"] == ["tail"] and w.method.currentData() == "network"
     w.until(lambda: not p.parts.boxes["nose"].isEnabled() and p.parts.boxes["tail"].isEnabled())  # the network follows it
     p.take_still()
     w.until(lambda: w.engine.still[0] == p.still.file and "nose" in p.still.proposed

@@ -13,7 +13,7 @@ What all windows share (top bar, contrast, profiles, settings) is described in [
 
 **On this page:** [Try it](#try-it) · [Beside other recordings](#beside-other-recordings) · [Recording](#recording) · [Files](#files) · [Motion JPEG or uncompressed](#motion-jpeg-or-uncompressed) ·
 [Live tracking](#live-tracking) · [The recording goes first](#the-recording-goes-first) · [Click a body part](#click-a-body-part) · [Stimulation](#stimulation) · [Pupil](#pupil) ·
-[Make a network](#make-a-network) · [How fast is it?](#how-fast-is-it)
+[Networks that come with pyRIS](#networks-that-come-with-pyris) · [Make a network](#make-a-network) · [How fast is it?](#how-fast-is-it)
 
 ## Try it
 
@@ -119,7 +119,7 @@ do not jump in it. `--repair` in place of `--to-eye` makes a copy with an index.
 
 ## Live tracking
 
-[Click body parts](#click-a-body-part), or choose the *Method*, for a network its file, or both. Then *Listen*. Every body part is a mark in the picture. The plots below the picture show the **diameter
+[Click body parts](#click-a-body-part), or choose the *Method*, for a network which one ([two come with pyRIS](#networks-that-come-with-pyris)), or both. Then *Listen*. Every body part is a mark in the picture. The plots below the picture show the **diameter
 of the pupil** and the **place of every body part that is ticked** in the list beside them. A network can have up to 64 body parts, and more of them cost
 hardly any time: 18 in place of 3 took 4 % longer.
 
@@ -218,8 +218,8 @@ area), `pupil_long_axis`, `pupil_short_axis` and `pupil_angle` (of the long axis
 |---|---|---|---|
 | Without a network | in 77 % | 1.1 pixels | 1.0 pixels |
 | Network (`resnet_50`) that was trained on images of the same recordings | in all | 1.5 pixels | 1.0 pixels |
-| Small network (`cspnext_s`), trained on 1180 images of the same recordings that no person had labelled | in all | 1.8 pixels | 1.1 pixels |
-| Small network that has not seen the recording before | in all | 2.3 to 2.8 pixels | 2.5 to 2.7 pixels |
+| Small network that [comes with pyRIS](#networks-that-come-with-pyris), trained on images of the same recordings that no person had labelled | in all | 1.8 pixels | 1.1 pixels |
+| The same training three times, each time without a third of the recordings, and measured in these | in all but one | 2.1 pixels | 2.1 pixels |
 
 - **Without a network it is as good or better where it finds the pupil**, and it says so where it does not: under a haze or many reflections, or if
   the contrast is too low. In 2 of the 15 recordings it found none at all, in 11 of them it did in more than 90 % of all images.
@@ -229,6 +229,24 @@ area), `pupil_long_axis`, `pupil_short_axis` and `pupil_angle` (of the long axis
   finds no bright ones.
 - **More points on the edge do not make a network more exact**: with twelve in place of six the error was the same, because all points of an image are off in
   the same way. Images of the own rig, with its light, help far more.
+
+## Networks that come with pyRIS
+
+They are chosen by name in *Network*, and need no training. The folder button beside it takes a file of your own.
+
+| Network | Finds | Learned from |
+|---|---|---|
+| *Pupil, dark or bright* | 12 points on the edge of a dark or bright pupil, and by them its place and diameter | 1180 images of 18 recordings of eyes, labelled by programs. Pupils of 24 to 116 pixels |
+| *Mouse from the side* | snout, left ear, eye, root of the tail, left front paw | 26 images of 3 recordings of a mouse on a wheel (565 x 393 pixels), clicked in pyRIS |
+
+- **Take binning 2**, as in their training, or what makes the eye or the mouse as large in pixels as there.
+- **They know the light and the view of these recordings.** Look at their points in a recording of your own before you rely on them. If they are off, click
+  [your own images](#with-the-images-that-were-clicked) and train one with them: that helps far more than any network of other mice.
+- *Pupil*: [how exact it is](#pupil), against the method that needs no network.
+- *Mouse from the side*: in 331 other images of the same recordings snout, ear and eye were 0.2 to 0.5 pixels (median) from where a network with far more images saw
+  them, and in 4 images kept back the root of the tail was 3 pixels from the click. The paw is mostly not found.
+- Both are a `cspnext_s` that began with nothing, not with weights of others, and have the licence of pyRIS. The files are in `networks/`, in a `rig.yaml` for
+  example `tracking.model: networks/pupil.onnx`.
 
 ## Make a network
 
@@ -304,7 +322,7 @@ fast, on one from 2014 hardly faster.
 
 Networks for several animals, and those that look for the animal first (top-down), cannot be used.
 
-> The example network that comes with pyRIS was not trained. It finds the brightest spot, and is there to try the program.
+> `tracking.model: example` was not trained. It finds the brightest spot, and is there to try the program.
 
 ## How fast is it?
 

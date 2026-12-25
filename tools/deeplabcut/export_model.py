@@ -155,6 +155,20 @@ def moved_on_the_grid(run, images: list, divisor: int) -> list[float]:
     return [float(np.median(d[~np.isnan(d)])) if (~np.isnan(d)).any() else float("nan") for d in np.transpose(far)]
 
 
+def half_the_size(made) -> None:
+    """The weights in the file as 16 bit numbers. They become 32 bit again when it is opened, so that it is as fast as before. The points move by
+    some thousandths of a pixel."""
+    turned = []
+    for w in made.graph.initializer:
+        values = onnx.numpy_helper.to_array(w)
+        if values.dtype == np.float32 and values.size >= 256 and np.abs(values).max() < np.finfo(np.float16).max:
+            turned.append(onnx.helper.make_node("Cast", [w.name + "_16"], [w.name], to=onnx.TensorProto.FLOAT))
+            w.CopyFrom(onnx.numpy_helper.from_array(values.astype(np.float16), w.name + "_16"))
+    nodes = [*turned, *made.graph.node]
+    del made.graph.node[:]
+    made.graph.node.extend(nodes)
+
+
 def in_8_bit(file: Path, images: list, divisor: int) -> None:
     from onnxruntime.quantization import CalibrationDataReader, QuantFormat, QuantType, quantize_static
     from onnxruntime.quantization.shape_inference import quant_pre_process
@@ -229,6 +243,7 @@ def main():
         in_8_bit(out, images, divisor)
         notes["network"] += ", 8 bit"
     made = onnx.load(str(out))
+    half_the_size(made)
     onnx.helper.set_model_props(made, notes)
     onnx.save(made, str(out))
 

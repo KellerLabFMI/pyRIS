@@ -14,7 +14,7 @@ program eye_monitor stays in use until this list is done. How it works: `docs/be
       line that the Main computer drives, on lines of port0 of the same board, so that short pulses are not missed. The pulses need more than 2.2 V
 - [ ] `current_stack_id_file` in the lab's private settings: the file that the Main computer writes, in a folder that both computers reach
 - [ ] `training.folder`: the folder that this computer and the one with the graphics card share. It is entered in the window and stays in the profile
-- [ ] A network for the body parts of this setup, trained in DeepLabCut: `tracking.model`
+- [ ] A network for the body parts of this setup: does one of `networks/` fit, or has one to be trained? `tracking.model`
 - [ ] Whether the camera is to be triggered by the imaging. The manual of the colour twin of the DMK 22BUC03 (DFK 22BUC03) lists a trigger input (optocoupler, 3.3
       to 24 V) in its 4-pin connector. pyRIS does not use it yet: the images follow the clock of the camera, at 76 per second at most with 744 x 480 pixels
 

@@ -22,6 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..config import REPO_ROOT
 from .frames import MOST_PARTS
 from .settings import EXAMPLE
 
@@ -36,12 +37,13 @@ def cores_for(wanted: int) -> int:
 
 class PoseModel:
     def __init__(self, path: str, cores: int = 2):
-        """cores: of the processor that it may use at a time, see cores_for."""
+        """path: a relative one starts at the folder of pyRIS, as in settings.NETWORKS. cores: of the processor that it may use at a time, see
+        cores_for."""
         try:
             import onnxruntime
         except ImportError as error:
             raise RuntimeError(f"{MISSING} ({error})") from None
-        file = Path(__file__).with_name("example.onnx") if path == EXAMPLE else Path(path)
+        file = Path(__file__).with_name("example.onnx") if path == EXAMPLE else REPO_ROOT / path
         if not file.is_file():
             raise RuntimeError(f"There is no file {file}.")
         self.at_a_time = cores = cores_for(cores)  # images that it works on at the same time, each in the thread that calls find()

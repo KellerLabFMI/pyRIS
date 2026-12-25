@@ -7,6 +7,7 @@ body parts can be changed here; that never touches a recording (engine/behaviour
 from __future__ import annotations
 
 import time
+from pathlib import Path
 
 import numpy as np
 import pyqtgraph as pg
@@ -17,7 +18,7 @@ from labstyle import SIZE, icon, plot_pen, set_kind
 from ...drivers import choices
 from ...engine.auxrec.settings import START_IN
 from ...engine.behaviour.engine import FREE
-from ...engine.behaviour.settings import FORMATS, LOOKS, METHODS, format_of
+from ...engine.behaviour.settings import FORMATS, LOOKS, METHODS, NETWORKS, format_of
 from ...engine.behaviour.small import part_of
 from ...engine.behaviour.trackers import PUPIL, SHAPE
 from ...engine.files import SPACE, FolderWatch
@@ -354,10 +355,13 @@ class BehaviourWindow(BaseWindow):
             self.method.addItem(words, key)
         self.method.activated.connect(lambda _i: self._tracking(method=self.method.currentData()))
         g.body.addWidget(theme.form_field("Method", self.method))
-        self.model = theme.PathEdit(str(t["model"]))
-        self.model.setPlaceholderText("The .onnx file of your network")
-        self.model.editingFinished.connect(self._model_changed)
-        pick = theme.icon_button("folder-open", "Choose the file of a network. It is made from one that was trained in DeepLabCut.", self._choose_model, own=False)
+        self.model = theme.ShortCombo()
+        self.model.addItem("None", "")
+        for file, words in NETWORKS.items():
+            self.model.addItem(words, file)
+        self.model.activated.connect(lambda _i: self._use_network(self.model.currentData()))
+        pick = theme.icon_button("folder-open", "Choose the file of a network of your own. It is made from one that was trained in DeepLabCut.",
+                                 self._choose_model, own=False)
         self.model_field = theme.form_field("Network", theme.side_by_side((self.model, 1), (pick, 0)))
         g.body.addWidget(self.model_field)
         g.body.addWidget(self._region_row("look"))
@@ -604,7 +608,7 @@ class BehaviourWindow(BaseWindow):
         network = t["method"] == "network"
         self.follow.setChecked(bool(t["on"]))
         self.method.setCurrentIndex(self.method.findData(t["method"]))
-        self.model.setText(str(t["model"]))
+        self._show_network(str(t["model"]))
         self.looks.setCurrentIndex(self.looks.findData(t["pupil"]["looks"]))
         for w in (self.model_field, self.edge_field, self.cores_field):
             w.setVisible(network)
@@ -652,15 +656,22 @@ class BehaviourWindow(BaseWindow):
         self.sees.setText(f"{words}, trained on {trained[0]} x {trained[1]}" if trained else words,
                           "For a network, the body parts have to be about as large as in the images of its training." if t["method"] == "network" else "")
 
-    def _model_changed(self):
-        path = self.model.text().strip().strip('"')
+    def _show_network(self, path: str):
+        """One's own networks have the names of their files, and stay in the list while the window is open."""
+        if self.model.findData(path) < 0:
+            self.model.addItem(Path(path).name, path)
+        self.model.setCurrentIndex(self.model.findData(path))
+        self.model.help = "" if path in NETWORKS else path
+        self.model._tip()
+
+    def _use_network(self, path: str):
         if path != str(self.cfg["tracking"]["model"]):
             self._tracking(model=path, pupil_points=None)  # its body parts have other names
 
     def _choose_model(self):
         path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Network", str(self.cfg["tracking"]["model"]), "Networks for pyRIS (*.onnx)")
         if path:
-            self._tracking(model=path, pupil_points=None)
+            self._use_network(path)
 
     def _exposure_changed(self, ms):
         self.cfg["exposure_ms"] = ms  # 0: at the next start, as it is in the camera then
