@@ -176,13 +176,20 @@ def test_the_pupil_from_the_points_of_a_network(make):
 
 
 def test_a_dark_pupil_without_a_network(make):
+    def choose(looks):
+        w.looks.setCurrentIndex(w.looks.findData(looks))
+        w.looks.activated.emit(w.looks.currentIndex())
+
+    def at_the_pupil():  # that of the simulated eye is bright, and never far from here
+        return w.pupil.isVisible() and np.hypot(w.pupil.x() - 0.5 * 744, w.pupil.y() - 0.47 * 480) < 40
     w = make({"method": "pupil"}, first_s=60)
-    w.until(lambda: w.pupil.isVisible())
+    w.until(at_the_pupil)
     assert w.looks.isVisibleTo(w) and not w.edge_field.isVisibleTo(w)
-    w.looks.setCurrentIndex(w.looks.findData("dark"))
-    w.looks.activated.emit(w.looks.currentIndex())
-    w.until(lambda: not w.pupil.isVisible())  # that of the simulated eye is bright
+    choose("dark")
+    w.until(lambda: not at_the_pupil())  # what it finds now is a dark spot in the fur
     assert w.cfg["tracking"]["pupil"]["looks"] == "dark"
+    choose("bright")
+    w.until(at_the_pupil)
 
 
 def test_a_network_that_comes_with_pyris_is_chosen_by_name(make, tmp_path):

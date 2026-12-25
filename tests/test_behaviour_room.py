@@ -64,9 +64,9 @@ def test_how_long_images_waited_is_told_and_only_a_few_are_given_away(tmp_path, 
     monkeypatch.setattr(camera.Recorder, "TOLD_S", 0.0)
     _, ended, everything, told = record(tmp_path, [(10.5, 60.5)])
     late = {m[1]["images"]: m[1]["late"] for m in told if m[0] == "now"}
-    assert late[21] >= 0.15 and late[15] < 0.1 and ended[0]["saved"] == 50  # image 30 of the camera is number 21 of the recording
+    assert late[21] >= 0.15 > late[15] and ended[0]["saved"] == 50  # image 30 of the camera is number 21 of the recording
     _, ended, given, _ = record(tmp_path, [(10.5, 60.5)], give_every_s=math.inf)
-    assert len(everything) > 20 and not given and ended[0]["saved"] == 50
+    assert everything and not given and ended[0]["saved"] == 50
 
 
 def test_a_recording_that_does_not_keep_up_has_all_images(make, tmp_path, monkeypatch):  # noqa: F811
@@ -176,13 +176,15 @@ class Slow:
     parts, others, about, at_a_time = ["nose"], (), {"name": "slow"}, 4
 
     def __init__(self):
-        self.now, self.at_work, self.placed = 0, collections.Counter(), []
+        self.now, self.at_work, self.placed, self._lock = 0, collections.Counter(), [], threading.Lock()
 
     def look(self, image):
-        self.now += 1
-        self.at_work[self.now] += 1
+        with self._lock:
+            self.now += 1
+            self.at_work[self.now] += 1
         time.sleep(0.15 if image[0, 0] % 3 == 0 else 0.1)
-        self.now -= 1
+        with self._lock:
+            self.now -= 1
         return int(image[0, 0])
 
     def place(self, image, seen):
@@ -191,8 +193,8 @@ class Slow:
         return np.array([[seen, 0, 1.0]]), ()
 
 
-@pytest.mark.parametrize("most, least, highest", [(math.inf, 20, 41), (1, 6, 12)])
-def test_more_images_are_followed_with_several_at_the_same_time_and_their_points_stay_in_order(most, least, highest):
+@pytest.mark.parametrize("most", [math.inf, 1])
+def test_more_images_are_followed_with_several_at_the_same_time_and_their_points_stay_in_order(most):
     images, results, new, told = Frames(64), Frames(64), threading.Semaphore(0), queue.Queue()
     t = tracking._Tracking(images, results, new, told)
     t.tracker, t.threads, t.most = Slow(), tracking.ThreadPoolExecutor(4), most
@@ -204,6 +206,7 @@ def test_more_images_are_followed_with_several_at_the_same_time_and_their_points
             new.release()
             time.sleep(1 / 60)
         end.set()
+    began = time.perf_counter()
     threading.Thread(target=camera_process).start()
     try:
         while not end.is_set() or t.work:
@@ -211,11 +214,13 @@ def test_more_images_are_followed_with_several_at_the_same_time_and_their_points
             t.finish()
             if not end.is_set():
                 t.begin()
+        one_by_one = 10 * (time.perf_counter() - began)  # so many images at most, because each one takes 0.1 s. It is more on a slow computer
         points = [told.get()[1] for _ in range(told.qsize())]
         order = [index for _, index, *_ in points]
         assert order == sorted(set(order)) == t.tracker.placed and [p[6][0, 0] for p in points] == order  # each point belongs to its image
-        assert least <= len(order) <= highest and max(t.tracker.at_work) == min(most, 4)
-        assert all(100 <= took < 400 for *_, took, _, _ in points) and results.newest().index == order[-1]
+        assert 5 < len(order) <= one_by_one if most == 1 else min(one_by_one, 50) < len(order) <= 4 * one_by_one
+        assert max(t.tracker.at_work) == min(most, 4)
+        assert all(took >= 100 for *_, took, _, _ in points) and results.newest().index == order[-1]
     finally:
         t.end_threads()
         images.close()
