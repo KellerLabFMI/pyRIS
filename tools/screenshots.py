@@ -1587,6 +1587,87 @@ def twophoton(shots: Path) -> None:
         p.close()
 
 
+def quests(shots: Path) -> None:
+    """The games with the images that come with pyRIS and with cells of a recording made here, and the tools for outlines."""
+    from pyris.engine.quests import networks, sources
+    real = sources.shared_folder, sources.KEPT, networks.COPIES
+    sources.shared_folder, sources.KEPT, networks.COPIES = lambda: (WORK / "quests", False), WORK / "quest_answers", WORK / "quest_networks"
+    p = TwoPhoton(shots)
+    try:
+        w = p.w
+        p.live(1)
+        w.save_boxes["ch610"].click()  # the cells are active in the other one, and without a network only such cells are found
+        w.acq.duration.setValue(20)
+        p.record(1)
+        p.idle()
+        p.page("Quests")
+        until(lambda: w.quests.page is not None, "the page")
+        page = w.quests.page
+
+        def shot(name):  # it is not there while another program on this computer records, which may be a second run of this one
+            until(lambda: page.play is not None and page.board.isVisible(), f"an image for {page.game}", 180)
+            p.shot(f"quests_{name}")
+        for k, name in enumerate(("spines", "cells", "body_parts")):
+            page.options.folder.setText(str(WORK / "rig2-2p" / "data"))
+            (page.options.of_mine if name == "cells" else page.options.of_all).setChecked(True)
+            page.tabs.setCurrentIndex(k)
+            shot(name)
+            if name != "body_parts":
+                page.tools.open_btn.click()
+                shot(f"{name}_tools")
+                page.tools.close_btn.click()
+                while page.play.stage == "mark":
+                    page.say(1)
+                shot(f"{name}_end")
+        page.options_btn.click()
+        pump(0.5)
+        p.shot("quests_options", page.options)
+        page.options.hide()
+    finally:
+        p.close()
+        sources.shared_folder, sources.KEPT, networks.COPIES = real
+
+
+def twophoton_viewer(shots: Path) -> None:
+    """What the data viewer opens for a two-photon recording: its cells as ROIs, and a z series in 3D. Without networks: none comes with pyRIS."""
+    p = TwoPhoton(shots)
+    try:
+        w = p.w
+        view = w.playback
+        p.live(1)
+        w.acq.duration.setValue(20)
+        p.record(1)
+        p.idle()
+        p.page("Playback")
+        until(lambda: view._rec is not None and view._rec.movies[0].n > 300, "the recording", 20)
+        view.cells_btn.click()
+        view.cells_window.find_btn.click()
+        until(lambda: view.cells_window.job.state == "idle", "the cells", 120)
+        p.shot("twophoton_cells_window", view.cells_window)
+        view.cells_window.close()
+        p.shot("twophoton_cells_found")
+        first = view._rec.base
+        p.page("Acquire")
+        w.acq.types["z"].click()
+        w.acq._set_here("start")
+        p.go(z_fine=p.engine.position()["z_fine"] + 40)
+        w.acq._set_here("stop")
+        w.acq.step.setValue(2)
+        w.acq.frames.setValue(8)
+        p.record(1)
+        p.idle()
+        p.page("Playback")
+        until(lambda: view._rec is not None and view._rec.base != first and view.stack_btn.isVisible(), "the z series", 20)
+        view.stack_btn.click()
+        window = view.stack_window
+        until(lambda: window.view._image is not None and window.job.state == "idle", "the z series in 3D", 120)
+        pump(1)
+        p.shot("twophoton_3d", window)
+        window.close()
+    finally:
+        p.close()
+
+
 def shutter(rig: dict) -> None:
     rig["shutters"] = [{"name": "LED shutter", "line": "port0/line7", "mode": "auto", "covers": ["led:0", "led:1"]}]
 
@@ -1599,9 +1680,8 @@ def triggered(rig: dict) -> None:
 PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
             "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
-WINDOWS = {f.__name__: f for f in (auxrec, behaviour, hologram, stim, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, playback_camera, four_setups, manipulator, twophoton, twophoton_images, twophoton_locations,
-                                   twophoton_power, twophoton_psf,
-                                   twophoton_scan_head, vr, vrcontrol)}
+WINDOWS = {f.__name__: f for f in (auxrec, behaviour, hologram, stim, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, playback_camera, four_setups, manipulator, quests, twophoton, twophoton_images,
+                                   twophoton_locations, twophoton_power, twophoton_psf, twophoton_scan_head, twophoton_viewer, vr, vrcontrol)}
 PARTS = (*PROGRAMS, *WINDOWS)
 
 

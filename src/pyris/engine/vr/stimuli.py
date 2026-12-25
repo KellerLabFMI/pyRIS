@@ -1,6 +1,6 @@
 """What is on the screen at a time: the position in the tunnel from the voltage, and the sequence of gratings.
 
-Everything here is computed, nothing is drawn. picture() gives the values that the shader (scene.frag) takes.
+Everything here is computed, nothing is drawn. picture() gives the values that the shader (scene.py) takes.
 """
 
 from __future__ import annotations

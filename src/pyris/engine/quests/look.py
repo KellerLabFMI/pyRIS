@@ -26,7 +26,8 @@ GAMMA = {"spines": 0.5, "cells": 0.5, "pose": 0.4}  # not lower
 
 
 def _bright(play: Play, k: int) -> tuple[float, float]:
-    """How bright what is asked about is in picture k, and its brightest pixel; a spine, in the depths that are shown."""
+    """How bright what is asked about is in picture k, and its brightest pixel; a spine, in the depths that are shown. As it was proposed: the brightness
+    does not change while somebody puts it right."""
     q, at = play.q, play.at
     if q.game == "spines":
         d, y, x = (int(np.clip(round(float(v)), 0, n - 1)) for v, n in zip(q.places[at], q.image.shape))
@@ -34,8 +35,7 @@ def _bright(play: Play, k: int) -> tuple[float, float]:
         def around(r):
             return q.image[max(0, d - 1):d + 2, max(0, y - r):y + r + 1, max(0, x - r):x + r + 1]
         return float(around(1).mean((1, 2)).max()), float(around(OWN).max())
-    mask = play.outline_of(at)
-    inside = q.image[k][q.marks == at + 1 if mask is None else mask]
+    inside = q.image[k][q.marks == at + 1]
     return (float(np.percentile(inside, 98)), float(inside.max())) if len(inside) else (-np.inf, -np.inf)
 
 

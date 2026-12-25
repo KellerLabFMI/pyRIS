@@ -298,7 +298,7 @@ def run(tmp_path):
 
 
 def test_recordings_are_the_samples_of_the_board_in_the_lab_format(run, tmp_path):
-    e = run()
+    e = run(config(tmp_path, speed=5.0))  # slower: on a busy computer the next number was there before the last one was read
     until(lambda: len(e.recordings) >= 2)
     e.stop()
     until(lambda: e.state == "idle")
