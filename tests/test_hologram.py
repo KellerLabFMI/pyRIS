@@ -60,6 +60,20 @@ def test_the_front_hides_what_is_behind_only_if_it_is_solid():
     assert seen[:, :seen.shape[1] // 2].max() > 1.15 * seen[:, seen.shape[1] // 2:].max()
 
 
+def test_without_the_spread_in_z_a_place_is_the_same_one():
+    place, volume = (30.0, 20.0, 50.0), np.zeros((20, 60, 80), np.float32)
+    volume[15, 20, 50] = 1000
+    volume = ndimage.gaussian_filter(volume, (2, 1.5, 1.5))
+    for z_drawn in (1.0, render.Z_DRAWN):
+        scene = hologram.clearer(render.make_scene(volume, (2.0, 1.0, 1.0), z_drawn))
+        for turn in (np.eye(3), render.turned(20, -70)):
+            x, y = middle(hologram.draw([scene], turn, hologram.Look(low=0.5), [(255, 255, 255)]))
+            found = hologram.place_at([scene], turn, hologram.Look(low=0.5), x, y)
+            assert np.allclose(found, place, atol=(8, 3, 3)), (z_drawn, found)
+        through = hologram.draw([scene], np.eye(3), hologram.Look("through"), [(255, 255, 255)]).max()
+        assert through > 100  # from above as bright as before: what lies behind a point is really as thick
+
+
 def test_cuts_take_away_the_front_and_other_depths():
     scene = balls((8, 30, 20), (32, 30, 60))
     left = middle(hologram.draw([balls((8, 30, 20))], ABOVE, Look("solid", 0.3), [GREEN]))[0]
@@ -191,6 +205,16 @@ def test_the_window_of_a_z_series_with_two_channels(tmp_path, viewer):
     w._look_from(ABOVE)
     pump(lambda: not w._stale and np.array_equal(w.view.turn, ABOVE))
     assert not w.turning.isChecked()
+
+    assert not w.short_z.isChecked() and w.view.z_drawn == 1
+    w.short_z.click()  # at once, nothing is calculated again
+    pump(lambda: w.view.z_drawn == render.Z_DRAWN)
+    assert not w.jobs and viewer.engine.cfg["hologram"]["short_z"] and w.view.scale[2] == "16 µm deeper"
+    another(lambda: w._look_from(render.turned(0, -90)))
+    w.grab()
+    w._look_from(ABOVE)
+    w.short_z.click()
+    pump(lambda: w.view.z_drawn == 1)
 
     # a click on the dendrite: the data viewer goes to its depth
     scene = w._scenes()[0]
