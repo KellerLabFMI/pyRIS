@@ -124,6 +124,33 @@ def test_on_the_imaging_computer_it_records_along(start, own_folder, tmp_path): 
     assert json.loads((own_folder / "S1-T1_eye.json").read_text(encoding="utf-8"))["stack_id"] == 1
 
 
+def test_images_that_wait_are_seen():
+    from types import SimpleNamespace as Program
+
+    from pyris.engine.ephys.host import Host
+    for said in ({"cam_progress": [{}, {"queue": 2, "peak": 9}]}, {"progress": {"queue": 9}}):
+        assert Host(Program(cfg={}, state="recording", **said), "imaging").behind() and not Host(Program(cfg={}, state="idle", **said), "imaging").behind()
+    for said in ({"cam_progress": [{}, {"queue": 2, "peak": 6}]}, {"progress": {}}, {}):
+        assert not Host(Program(cfg={}, state="recording", **said), "imaging").behind()
+
+
+def test_view_and_tracking_give_way_to_the_images_of_the_program_around_it(start, own_folder, monkeypatch):  # noqa: F811
+    pytest.importorskip("av", reason="uv sync --extra behaviour")
+    from pyris.engine.ephys.host import Host
+    w = start(behaviour={"behaviour-camera": "imaging"})
+    guest, = w.guests
+    w.until(lambda: guest.engine.listening and guest.engine.now["fps"] > 0)
+    monkeypatch.setattr(Host, "MAX_WAITING", -1)  # as if images waited all the time
+    w.duration.setValue(4)
+    w._record(asked=True)
+    w.until(lambda: guest.engine.room.level == 3)
+    assert w.engine.state == "recording" and guest.engine.tracking_state()[0] == "warning"
+    w.until(lambda: w.engine.state == "idle" and guest.engine.recordings and guest.engine.room.level == 0)
+    done, = guest.engine.recordings
+    assert done["problems"] == [] and done["images"] == pytest.approx(30 * done["seconds"], abs=2)  # of its own images none is lost
+    assert "The images of the imaging wait for the disk. Live view and tracking paused from now on." in [text for *_, text in guest.engine.log]
+
+
 def test_a_camera_that_does_not_answer_locks_the_page(start, own_folder, monkeypatch):  # noqa: F811
     from pyris.engine.behaviour.engine import BehaviourEngine
     why = ["no camera with this name"]

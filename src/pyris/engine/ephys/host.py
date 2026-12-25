@@ -38,6 +38,8 @@ def here(cfg: dict, computer: str) -> list[str]:
 class Host:
     """What the ePhys engine takes from the program around it."""
 
+    MAX_WAITING = 6  # images: above it the imaging programs pause their own live view (workers.py, twophoton/worker.py)
+
     def __init__(self, engine, here: str):
         """here: imaging | aux, the computer that this program is for."""
         self.engine, self.cfg, self.here = engine, engine.cfg, here
@@ -57,6 +59,11 @@ class Host:
         """For simulated boards, in place of the wire with the start trigger."""
         job = getattr(self.engine, "job", None)
         return self.engine.state == "recording" and not (job and job.get("waiting_board"))
+
+    def behind(self) -> bool:
+        """Images of the running recording wait for the disk."""
+        said = [*getattr(self.engine, "cam_progress", ()), getattr(self.engine, "progress", {})]
+        return self.recording() and any(max(p.get("peak", 0), p.get("queue", 0)) > self.MAX_WAITING for p in said)
 
     def folder(self, source: str) -> str:
         """As entered in the program around it, for this kind of source or for all."""

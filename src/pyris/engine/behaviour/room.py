@@ -4,6 +4,8 @@ Both get an image only after it was saved, and none while others wait (camera.py
 but they still take processor time and memory. So if images wait longer than usual until they are saved all the same, first the live view and
 then the tracking go down one step after the other, until the recording has caught up. After a quiet time it is tried one step up again. Each time
 that this was too early, the quiet time is doubled.
+
+As a page of an imaging program they give way in the same way when the images of that program wait for the disk.
 """
 
 from __future__ import annotations
@@ -43,14 +45,14 @@ class Room:
     def step(self) -> Step:
         return STEPS[self.level]
 
-    def look(self, recording: bool, now: float, late_s: float) -> bool:
-        """For each message of the camera process. late_s: the longest that an image has waited since the message before. True: it is another step
-        from now on. Between two recordings nothing is held back."""
+    def look(self, recording: bool, now: float, late_s: float, around: bool = False) -> bool:
+        """For each message of the camera process. late_s: the longest that an image has waited since the message before. around: images of the program
+        that this is a page of wait. True: it is another step from now on. Between two recordings nothing is held back."""
         before = self.level
         if not recording:
             self.level, self._since, self._quiet_s, self._up = 0, None, self.QUIET_S, -math.inf
             return self.level != before
-        if late_s > self.LATE_S:
+        if around or late_s > self.LATE_S:
             self._late = now
             self._since = now if self._since is None else self._since
         else:
@@ -59,7 +61,8 @@ class Room:
             if now - self._up < self._quiet_s:  # the step up was too early
                 self._quiet_s = min(self.LONGEST_S, 2 * self._quiet_s)
             self.level, self._since, self._up = self.level + 1, now, -math.inf
-            self.tell(f"Images waited up to {late_s:.1f} s until they were saved. {self.step.words} from now on.", "WARN")
+            why = "The images of the imaging wait for the disk" if around else f"Images waited up to {late_s:.1f} s until they were saved"
+            self.tell(f"{why}. {self.step.words} from now on.", "WARN")
         elif self.level and now - max(self._late, self._up) > self._quiet_s:
             self.level, self._up = self.level - 1, now
             self.tell(f"The recording has caught up. {self.step.words} from now on.", "INFO")

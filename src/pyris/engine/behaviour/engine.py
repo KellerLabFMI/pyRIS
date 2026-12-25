@@ -305,7 +305,8 @@ class BehaviourEngine(StartsUp):
     def _from_camera(self, what: str, value) -> None:
         if what == "now":
             self.now = value
-            if self.room.look(self._current is not None, time.perf_counter(), value["late"]):
+            around = self.host is not None and self.host.recording()
+            if self.room.look(self._current is not None or around, time.perf_counter(), value["late"], around and self.host.behind()):
                 self._make_room()
             if (f := self._current) is not None and self.pulses.names:
                 self._save_pulses(f, value["t"])
