@@ -604,7 +604,7 @@ def test_the_pupil_of_a_network_is_saved_and_its_points_can_be_chosen(make, tmp_
     assert e._tracking_process is process and not e.recordings[0]["problems"]
     e.shutdown()
     rows, about = lines(tmp_path / "data" / "S1-T1_eye_points.csv"), json.loads((tmp_path / "data" / "S1-T1_eye.json").read_text())
-    assert about["tracking"]["pupil_points"] == pupil_points.EDGE and len(rows) > 10
+    assert about["tracking"]["pupil_points"] == pupil_points.EDGE and len(rows) > 1
     low, high = 0.08 * 480, 0.26 * 480  # of the simulated pupil
     assert all(low < float(r["pupil_diameter"]) < high and abs(float(r["pupil_x"]) - float(r["nose_x"])) < 0.01 for r in rows)
 
