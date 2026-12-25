@@ -158,12 +158,13 @@ def cut(plane, y, x, um):
     return ndimage.map_coordinates(plane, np.meshgrid(y + at, x + at, indexing="ij"), order=1 if um > CROP_UM else 3, mode="constant", cval=float(np.median(plane)))
 
 
-def picture(images, at):
-    """This depth, the one above, the one below, and this one in a wider view, side by side, as a JPEG in text. The same brightness in all."""
+def picture(images, at, more=lambda low, high: ()):
+    """This depth, the one above, the one below, and this one in a wider view, side by side, as a JPEG in text. The same brightness in all.
+    more: gets what is black and what is white in them, and gives further squares with 0 as black and 1 as white."""
     k, (y, x) = int(round(at[0])), at[1:]
     parts = [cut(images[int(np.clip(n, 0, len(images) - 1))], y, x, um) for n, um in ((k, CROP_UM), (k - 1, CROP_UM), (k + 1, CROP_UM), (k, WIDE_UM))]
     low, high = np.percentile(parts[3], 2), max(np.percentile(p, 99.8) for p in parts[:3])
-    grey = np.clip((np.concatenate(parts, 1) - low) / max(high - low, 1e-6), 0, 1) ** 0.8
+    grey = np.clip(np.concatenate([(np.concatenate(parts, 1) - low) / max(high - low, 1e-6), *more(low, high)], 1), 0, 1) ** 0.8
     grey = np.ascontiguousarray((255 * grey).astype(np.uint8))
     data = QByteArray()
     buffer = QBuffer(data)
@@ -205,7 +206,8 @@ def choose(a):
 
 
 def written(out, chosen, about, twice, rng, letter="p"):
-    """The page and candidates.json. chosen: places, each with its `picture`. twice: so many come a second time. letter: of their numbers on the page."""
+    """The page and candidates.json. chosen: places, each with its `picture`. twice: so many come a second time. letter: of their numbers on the page.
+    If a place has a `turn`, the direction of its dendrite in degrees, four views from the side follow in its picture (upright.py)."""
     order = rng.permutation(len(chosen))
     pictures = {}
     for number, i in enumerate(order, 1):
@@ -218,6 +220,7 @@ def written(out, chosen, about, twice, rng, letter="p"):
         shown.insert(int(rng.integers(min(first + 30, len(shown)), len(shown) + 1)), one + "-again")
     page = (Path(__file__).parent / "judge.html").read_text(encoding="utf-8")
     page = page.replace("{}/*PICTURES*/", json.dumps(pictures)).replace("[]/*ORDER*/", json.dumps(shown))
+    page = page.replace("{}/*TURNS*/", json.dumps({c["id"]: round(c["turn"]) for c in chosen if "turn" in c}))
     (out / "page.html").write_text(page, encoding="utf-8")
     (out / "candidates.json").write_text(json.dumps({**about, "places": sorted(chosen, key=lambda c: c["id"])}, indent=1), encoding="utf-8")
     print(f"{len(chosen)} places, {len(again)} of them twice: {out / 'page.html'}")

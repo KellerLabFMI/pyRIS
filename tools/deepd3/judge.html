@@ -25,16 +25,25 @@ main { padding-top: 0 }
 .under { display: grid; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); gap: 8px 24px; margin-top: 12px }
 figure { margin: 0 }
 .this { order: 2 } .above { order: 1 } .below { order: 3 }
+body { --all: 4 }
 figcaption { color: var(--second); padding: 4px 0 }
 .this figcaption { color: var(--text); font-weight: 600 }
 .view { position: relative; aspect-ratio: 1; background: #000; overflow: hidden; border-radius: 4px }
-.view i { position: absolute; inset: 0; background-size: 400% 100% }
-.above i { background-position: 33.333% 0 } .below i { background-position: 66.667% 0 } .wide i { background-position: 100% 0 }
+.view i { position: absolute; inset: 0; --nr: 0; background-size: calc(100% * var(--all)) 100%; background-position: calc(100% * var(--nr) / (var(--all) - 1)) 0 }
+.above i { --nr: 1 } .below i { --nr: 2 } .wide i { --nr: 3 } .along i { --nr: 4 } .across i { --nr: 5 } .along.raw i { --nr: 6 } .across.raw i { --nr: 7 }
 .mirrored i { transform: scaleX(-1) }
 svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: var(--accent); stroke-width: .7 }
 svg .bar { stroke: var(--text); stroke-width: 1.2 }
 svg text { fill: var(--text); stroke: none; font-size: 5px }
 .bare .marks { visibility: hidden }
+body:not(.sides) :is(.along, .across, .way, .sides-only) { display: none }
+.sides { --all: 8 }
+.sides .views { grid-template-columns: repeat(15, minmax(0, 1fr)) }
+.sides :is(.this, .along, .across) { grid-column: span 5; order: 1 }
+.sides :is(.wide, .above, .below, .raw) { grid-column: span 3; order: 2 }
+.sides .under { grid-template-columns: minmax(0, 1fr); margin-top: 0 }
+.sides header, .sides main { max-width: 1040px }
+.sides .answers button { min-height: 60px }
 .ask .question { margin: 0 0 12px; font-size: 20px }
 .answers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px }
 button { font: inherit; color: var(--text); background: var(--control); border: 1px solid var(--border); border-radius: 4px; min-height: 44px; padding: 6px 14px; cursor: pointer; touch-action: manipulation }
@@ -55,6 +64,8 @@ input { accent-color: var(--accent); width: 160px }
   .this { order: 0; grid-column: 1 / -1; width: min(100%, 48vh); margin: 0 auto }
   .under { grid-template-columns: minmax(0, 1fr) } .under .wide { order: 2; width: 60% }
   .answers button { padding: 6px 4px; font-size: 17px } .answers button span { display: none }
+  .sides .views { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .sides .views figure { grid-column: auto; width: auto; margin: 0 }
 }
 </style>
 </head>
@@ -68,9 +79,13 @@ input { accent-color: var(--accent); width: 160px }
 <main>
   <div id="place">
     <div class="views">
-      <figure class="this"><div class="view"><i></i><svg viewBox="0 0 100 100" aria-hidden="true"><path class="marks" d="M50 35v6M50 59v6M35 50h6M59 50h6"/><path class="bar" d="M4 95h20"/><text x="4" y="92">2 µm</text></svg></div><figcaption>This depth</figcaption></figure>
+      <figure class="this"><div class="view"><i></i><svg viewBox="0 0 100 100" aria-hidden="true"><path class="marks" d="M50 35v6M50 59v6M35 50h6M59 50h6"/><path class="bar" d="M4 95h20"/><text x="4" y="92">2 µm</text><path class="way" id="way" d="M-20 50h26M94 50h26"/></svg></div><figcaption>This depth</figcaption></figure>
       <figure class="above"><div class="view"><i></i><svg viewBox="0 0 100 100" aria-hidden="true"><path class="marks" d="M50 35v6M50 59v6M35 50h6M59 50h6"/></svg></div><figcaption>One depth before</figcaption></figure>
       <figure class="below"><div class="view"><i></i><svg viewBox="0 0 100 100" aria-hidden="true"><path class="marks" d="M50 35v6M50 59v6M35 50h6M59 50h6"/></svg></div><figcaption>One depth after</figcaption></figure>
+      <figure class="along"><div class="view"><i></i><svg viewBox="0 0 100 100" aria-hidden="true"><path class="marks" d="M50 35v6M50 59v6M35 50h6M59 50h6"/></svg></div><figcaption>From the side, along the dendrite, sharpened</figcaption></figure>
+      <figure class="across"><div class="view"><i></i><svg viewBox="0 0 100 100" aria-hidden="true"><path class="marks" d="M50 35v6M50 59v6M35 50h6M59 50h6"/></svg></div><figcaption>From the side, across it, sharpened</figcaption></figure>
+      <figure class="along raw"><div class="view"><i></i><svg viewBox="0 0 100 100" aria-hidden="true"><path class="marks" d="M50 35v6M50 59v6M35 50h6M59 50h6"/></svg></div><figcaption>Along it, as recorded</figcaption></figure>
+      <figure class="across raw"><div class="view"><i></i><svg viewBox="0 0 100 100" aria-hidden="true"><path class="marks" d="M50 35v6M50 59v6M35 50h6M59 50h6"/></svg></div><figcaption>Across it, as recorded</figcaption></figure>
     </div>
     <div class="under">
       <figure class="wide"><div class="view"><i></i><svg viewBox="0 0 100 100" aria-hidden="true"><path class="marks" d="M33.3 33.3h33.4v33.4h-33.4z"/><path class="bar" d="M4 95h33.3"/><text x="4" y="92">10 µm</text></svg></div><figcaption>Around it, this depth</figcaption></figure>
@@ -87,6 +102,8 @@ input { accent-color: var(--accent); width: 160px }
           <label for="bright">Brightness <input id="bright" type="range" min="0.5" max="4" step="0.05" value="1"></label>
           <button id="save" type="button" hidden>Save answers</button>
         </div>
+        <p class="help sides-only">The dendrite runs from side to side in the two views along it, at the height of the two marks left and right; a line at the edges of
+          “this depth” shows its direction. The depths before are at the top, those after at the bottom.</p>
         <p class="help">A swelling of a thin process without a dendrite is not a spine. Take “cannot tell” if you hesitate. Some places come twice.
           You can stop at any time: the page goes on where you left it.</p>
       </section>
@@ -96,7 +113,7 @@ input { accent-color: var(--accent); width: 160px }
 </main>
 <script>
 {
-  const PICTURES = {}/*PICTURES*/, ORDER = []/*ORDER*/;
+  const PICTURES = {}/*PICTURES*/, ORDER = []/*ORDER*/, TURNS = {}/*TURNS*/;  // TURNS: directions of the dendrites, if there are views from the side
   const $ = id => document.getElementById(id);
   const FILE = location.protocol === "file:";
   const STORE = "spines " + ORDER.length + " " + (PICTURES[ORDER[0]] || "").slice(-24);  // other places, other answers
@@ -127,6 +144,7 @@ input { accent-color: var(--accent); width: 160px }
     const id = ORDER[at], again = id.endsWith("-again");
     for (const i of document.querySelectorAll(".view i")) i.style.backgroundImage = `url(${PICTURES[id.replace("-again", "")]})`;
     $("place").classList.toggle("mirrored", again);
+    $("way").setAttribute("transform", `rotate(${(again ? 180 - 1 * TURNS[id.replace("-again", "")] : TURNS[id]) || 0} 50 50)`);
     for (const what of ["yes", "no", "unsure"]) $(what).classList.toggle("given", answers[id]?.answer === what);
     $("back").disabled = at === 0;
     began = Date.now();
@@ -201,6 +219,10 @@ input { accent-color: var(--accent); width: 160px }
 
   $("bright").value = store.get("bright") || 1;
   brightness();
+  if (Object.keys(TURNS).length) {
+    document.body.classList.add("sides");
+    document.querySelector(".views").append(document.querySelector(".wide"));
+  }
   for (const [id, a] of Object.entries(store.get("") || {})) if (ORDER.includes(id)) { answers[id] = a; waiting.add(id); }
   at = open(0);
   show();

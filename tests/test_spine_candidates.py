@@ -40,7 +40,7 @@ def test_the_page_says_nothing_about_the_places_and_the_answers_are_counted(tool
     about = json.loads((out / "candidates.json").read_text(encoding="utf-8"))
     page = (out / "page.html").read_text(encoding="utf-8")
     places = {p["id"]: p for p in about["places"]}
-    shown = json.loads(re.search(r"ORDER = (\[.*?\]);", page)[1])
+    shown = json.loads(re.search(r"ORDER = (\[.*?\]), TURNS = {};", page)[1])
     assert set(shown) - {k for k in shown if k.endswith("-again")} == set(places) and all(k[:4] in places for k in shown)
     assert len(places) >= 10 and page.count("data:image/jpeg") == len(places) and "/*" not in page.split("<script>")[1][:200]
     assert not any(word in page for word in (path.stem, NETWORK.name, "sure 1", "stands_for"))
