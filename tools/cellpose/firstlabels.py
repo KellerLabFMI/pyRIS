@@ -5,8 +5,11 @@
 
 The searches: each network in the mean, in the brightest moment and in the activity, and the one over time, which needs no network (cellactivity.py). They
 fail in different ways: a dark hole may look like a cell in the mean, but nobody finds it over time. So what two of them find is a cell (on public
-recordings, whose cells were marked by people, 9 of 10 were; of those found by a single one, 3 of 10). The others may be cells: they are left out, so that
-a network learns nothing from them, neither that they are cells nor that they are none. People are asked about them on the page Quests.
+recordings, whose cells were marked by people, 9 of 10 were; of those found by a single one, 3 of 10). The brightest moment and the activity show the same
+things, so what one network finds in both counts once.
+
+Something small that is only seen in these two is a bouton or a piece of a dendrite: a network learns that this is no cell. All others may be cells: they
+are left out, so that a network learns nothing from them, neither that they are cells nor that they are none. People are asked about them on the page Quests.
 
 The recordings are only read. FOLDER and LABELS hold images of them: keep them out of the repository.
 """
@@ -31,7 +34,8 @@ from pyris.engine.twophoton import cellactivity, cellimages, cells
 
 KINDS = ("max", "mean", "activity")  # of the images, as the page Quests has them
 WEAK = 0.25, 0.7  # how clear and how strong a cell has to be over time: less than it would show by itself, for another search has to find it too
-AGREE = 2  # searches
+AGREE = 2  # searches, see votes()
+SMALL, USUAL = 0.5, 3  # of the usual area of a cell, which is that of the cells with so many votes
 
 
 def search(folder: Path, recordings: list[Path], networks: list[tuple[Path, float]], diameter: float, likely: float) -> None:
@@ -73,6 +77,23 @@ def _before(path: Path) -> dict:
         return {k: f[k] for k in f.files}
 
 
+def votes(by: np.ndarray, searches) -> np.ndarray:
+    """[cell, vote]: for each network the mean, and the activity or the brightest moment; and the search over time."""
+    kinds = [str(k).removeprefix("by_").rpartition("_")[::2] for k in searches]  # (network, image)
+    groups = dict.fromkeys((net, "active" if image in ("activity", "max") else image) for net, image in kinds)
+    return np.stack([by[:, [(net, "active" if image in ("activity", "max") else image) == g for net, image in kinds]].any(1) for g in groups], axis=1)
+
+
+def judged(d: dict) -> tuple[np.ndarray, np.ndarray]:
+    """(which are cells, which are none) of one layer; about the others nothing is said."""
+    got, area = votes(d["by"], d["searches"]), np.bincount(d["labels"].ravel(), minlength=len(d["by"]) + 1)[1:]
+    many = got.sum(1)
+    usual = np.median(area[many >= USUAL]) if (many >= USUAL).sum() >= 5 else np.median(area) if len(area) else 0
+    small = area < SMALL * usual
+    elsewhere = np.array([not str(k).endswith(("_activity", "_max")) for k in d["searches"]])
+    return (many >= AGREE) & ~small, small & ~d["by"][:, elsewhere].any(1)
+
+
 def write(folder: Path, labels: Path, setup: str) -> None:
     """A question with an answer for each layer, as the page Quests writes them. Recordings of one place get the same place, so that a network is never compared
     with cells from which it has learned."""
@@ -85,26 +106,28 @@ def write(folder: Path, labels: Path, setup: str) -> None:
     for a, b, _, _ in pairs(data):
         one, two = sorted((place[data[a]["recording"]], place[data[b]["recording"]]))
         place = {k: one if v == two else v for k, v in place.items()}
-    out, sure, unsure = labels / setup, 0, 0
+    out, sure, none, unsure = labels / setup, 0, 0, 0
     out.mkdir(parents=True, exist_ok=True)
     for d in data.values():
-        many = d["by"].sum(1)
-        agreed = many >= AGREE
-        order = np.concatenate([np.flatnonzero(agreed), np.flatnonzero(~agreed)])  # the numbers of cells first
-        new = np.zeros(len(many) + 1, np.int32)
-        new[order + 1] = np.arange(1, len(many) + 1)
-        marks, n = new[d["labels"]], int(agreed.sum())
+        cell, nothing = judged(d)
+        order = np.concatenate([np.flatnonzero(cell), np.flatnonzero(~cell & ~nothing), np.flatnonzero(nothing)])  # the numbers of cells first
+        new = np.zeros(len(cell) + 1, np.int32)
+        new[order + 1] = np.arange(1, len(cell) + 1)
+        marks, n, asked = new[d["labels"]], int(cell.sum()), len(cell) - int(nothing.sum())
         kinds = [k for k in KINDS if k in d]
-        middles = np.array([np.argwhere(marks == k).mean(0) for k in range(1, len(many) + 1)]).reshape(-1, 2)
+        middles = np.array([np.argwhere(marks == k).mean(0) for k in range(1, len(cell) + 1)]).reshape(-1, 2)
         name = f"{d['recording']}__{100 * d['layer']:03d}"
         np.savez_compressed(out / f"{name}.npz", game="cells", setup=setup, recording=d["recording"], image=np.stack([d[k] for k in kinds]).astype(np.float32),
                             kinds=np.array(kinds), um=np.zeros(2), aspect=float(d["aspect"]), marks=marks.astype(np.uint16),
-                            places=np.column_stack([np.zeros(len(many)), middles]).astype(np.float32), sure=(many / len(d["searches"]))[order].astype(np.float32),
+                            places=np.column_stack([np.zeros(len(cell)), middles]).astype(np.float32), sure=d["by"].mean(1)[order].astype(np.float32),
                             made=" ".join(d["searches"]), place=place[d["recording"]], stage_um=np.array([d["stage"][k] for k in "xy" if k in d["stage"]]))
-        np.savez_compressed(out / f"{name}.program.npz", said=np.where(np.arange(len(many)) < n, 1, -2), marks=np.where(marks <= n, marks, 0).astype(np.int32),
-                            left_out=marks > n, whole=True, by="program", at=time.strftime("%Y-%m-%d %H:%M:%S"))
-        sure, unsure = sure + n, unsure + len(many) - n
-    print(f"{len(data)} layers of {len(place)} recordings at {len(set(place.values()))} places: {sure} cells, {unsure} left out")
+        numbers = np.arange(1, len(cell) + 1)
+        np.savez_compressed(out / f"{name}.program.npz", said=np.where(numbers <= n, 1, np.where(numbers <= asked, -2, 0)), marks=np.where(marks <= n, marks, 0).astype(np.int32),
+                            left_out=(marks > n) & (marks <= asked), whole=True, by="program", at=time.strftime("%Y-%m-%d %H:%M:%S"))
+        sure, unsure, none = sure + n, unsure + asked - n, none + len(cell) - asked
+    print(f"{len(data)} layers of {len(place)} recordings at {len(set(place.values()))} places: {sure} cells, {unsure} left out, {none} that are none")
+    for one in sorted(set(place.values())):
+        print(f"  {one}: " + ", ".join(sorted(k for k, v in place.items() if v == one)))
 
 
 def main() -> int:

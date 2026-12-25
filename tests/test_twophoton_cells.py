@@ -468,14 +468,23 @@ def test_what_searches_agree_on_becomes_a_label(series, tmp_path):
     firstlabels.search(tmp_path / "found", [path], [(NETWORK, 12.0 / UM[1])], 12.0 / UM[1], 0.5)
     with np.load(tmp_path / "found" / f"{path.stem}_layer0.npz") as f:
         assert list(f["searches"]) == ["by_cells_small_mean", "by_cells_small_activity", "by_cells_small_max", "by_time"] and len(f["by"]) == f["labels"].max() == len(f["steady"])
-        n = int((f["by"].sum(1) >= 2).sum())
+        n = int(firstlabels.judged({k: f[k] for k in f.files})[0].sum())
     firstlabels.write(tmp_path / "found", tmp_path / "labels", "rig0-2p")
     question, answer = sorted((tmp_path / "labels" / "rig0-2p").iterdir(), key=lambda p: len(p.name))
     assert (question.name, answer.name) == (f"{path.stem}__000.npz", f"{path.stem}__000.program.npz")
     with np.load(question) as q, np.load(answer) as a:
         assert q["image"].shape == (3, *labels.shape) and list(q["kinds"]) == ["max", "mean", "activity"] and str(q["place"]) == path.stem
         assert a["marks"].max() == n >= 8 and (a["said"] == 1).sum() == n and len(a["said"]) == len(q["places"]) == len(q["sure"]) == q["marks"].max()
-        assert a["whole"] and not (a["left_out"] & (a["marks"] > 0)).any() and np.array_equal(a["left_out"], q["marks"] > n) and (q["sure"][:n] >= 0.5).all()
+        assert a["whole"] and not (a["left_out"] & (a["marks"] > 0)).any() and (q["sure"][:n] >= 0.5).all()
+    # one network in the two images of what is active is one vote; what is small and only there is a bouton
+    searches = ["by_a_mean", "by_a_activity", "by_a_max", "by_b_c_mean", "by_time"]
+    by = np.array([[1, 1, 0, 0, 0], [0, 1, 1, 0, 0], [0, 1, 1, 0, 0], [0, 1, 0, 0, 1], [1, 0, 0, 1, 0], [0, 0, 0, 0, 1], *[[1, 1, 1, 1, 1]] * 5], bool)
+    assert firstlabels.votes(by, searches).sum(1).tolist() == [2, 1, 1, 2, 2, 1, *[4] * 5]
+    marks = np.zeros((20, 200), np.int32)
+    for k in range(len(by)):
+        marks[2:12, 15 * k:15 * k + (3 if k == 2 else 10)] = k + 1
+    cell, nothing = firstlabels.judged({"by": by, "searches": searches, "labels": marks})
+    assert cell.tolist() == [True, False, False, True, True, False, *[True] * 5] and nothing.tolist() == [k == 2 for k in range(11)]
 
 
 def test_people_know_better_than_the_program(training, tmp_path):
