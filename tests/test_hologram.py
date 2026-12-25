@@ -6,12 +6,13 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from scipy import ndimage
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pyris.engine.twophoton import hologram, render
 from pyris.engine.twophoton.hologram import Look
-from test_twophoton_stack3d import recording
+from test_twophoton_stack3d import neuron, recording
 
 GREEN, RED = (0, 255, 0), (255, 0, 0)
 ABOVE = render.turned(0, 0)
@@ -209,9 +210,9 @@ def test_the_window_of_a_z_series_with_two_channels(tmp_path, viewer):
     assert w.view._data is picture
     viewer.held[0] = False
     pump(lambda: w.view._data is not picture)
-    folders = [job.folder for job in w.jobs]
+    assert not w.jobs  # nothing is left of the calculation
     w.close()
-    assert len(folders) == 2 and not any(f.exists() for f in folders) and not w.timer.isActive()
+    assert not w._kept and not w._scenes() and not w.timer.isActive()
     assert {p: p.read_bytes() for p in path.parent.iterdir()} == before
 
 
@@ -233,3 +234,40 @@ def test_a_file_that_does_not_say_its_pixels(tmp_path, viewer):
     viewer.held[0] = False
     viewer.pump(lambda: w.view._image is not None)
     assert viewer.engine.cfg["stack3d"]["um_per_px"] == [0.1, 0.1] and w._scenes()[0].extent_um[2] == pytest.approx(40)
+
+
+def test_movement_in_x_and_y_is_shown_corrected_or_as_recorded(tmp_path, viewer):
+    path, _ = recording(tmp_path / "data", shake=8)  # the animal moves by up to 0.8 µm
+    w, pump = viewer.open(path), viewer.pump
+    pump(lambda: w.view._image is not None)
+    corrected, turn = w._scenes(), render.turned(20, -30)
+    assert w.movement.currentText() == "Corrected" and w.checked.text().startswith("z series checked")
+    w.view.look(turn)
+    w.movement.setCurrentIndex(1)
+    assert w.view._image is not None and w._scenes() is corrected  # it stays on screen until the other one is there
+    pump(lambda: w._scenes() is not corrected and not w.jobs)
+    plain = w._scenes()
+    pump(lambda: not w._stale and "as recorded" in w.checked.text())
+    assert np.array_equal(w.view.turn, turn) and not viewer.engine.cfg["hologram"]["corrected"]
+    plan = w._plan
+    assert not (plan.frames_in_line or plan.depths_in_line or plan.even_shift)
+
+    dendrite, heads, _ = neuron()
+    light = ndimage.gaussian_filter(dendrite * 400.0 + heads * 330.0, (0.6, 1.5, 1.5))
+
+    def like(scenes):
+        """The drawn points against what the made-up tissue is at their places."""
+        scene = scenes[0]
+        at = (scene.points[:, ::-1] * scene.cube_um + scene.extent_um / 2) / (1.0, 0.1, 0.1)
+        there = light[tuple(np.clip(at.astype(int), 0, np.array(light.shape) - 1).T)]
+        return np.corrcoef(there, scene.values)[0, 1]
+    assert like(corrected) > like(plain) + 0.1, (like(corrected), like(plain))
+    w.movement.setCurrentIndex(0)
+    assert w._scenes() is corrected and not w.jobs  # at once
+    pump(lambda: "z series checked" in w.checked.text())
+
+    w._kept.pop(plan)  # stopped on the way to the other one: what is on screen stays, and the choice says so
+    w.movement.setCurrentIndex(1)
+    pump(lambda: w.working.isVisible())
+    w.working.stop_btn.click()
+    assert w.movement.currentData() and w._scenes() is corrected and w._plan in w._kept

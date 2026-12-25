@@ -17,7 +17,7 @@ from labstyle import SIZE, SliderWithBox, icon
 
 from ...engine.config import resolve_path
 from ...engine.files import record_folder
-from ...engine.twophoton import hologram, reconstruct, render
+from ...engine.twophoton import hologram, reconstruct, render, stackcheck
 from ...engine.twophoton.settings import channel_words
 from .. import theme
 from ..borders import SIDE, Borders
@@ -91,7 +91,9 @@ class HologramWindow(QtWidgets.QWidget):
         self.jobs: list[reconstruct.Reconstruction] = []  # one for each channel
         self.painter = None
         self._rec, self._plan, self._at = None, None, 0  # what is shown; its first plan; the channel that is calculated
-        self._loaded, self._stale, self._note, self._error = False, False, "", ""
+        self._kept: dict[reconstruct.Plan, tuple] = {}  # with and without the correction: (scenes, what the check has found)
+        self._loading = None  # the scenes of before, while the thread loads others
+        self._stale, self._note, self._error = False, "", ""
         self._cut_from, self._then, self._colors = None, 0.0, None  # the view that the cut faces; time of the last tick; colours of the depths
         outer = QtWidgets.QVBoxLayout(self)
         outer.setContentsMargins(*[SIZE["padding"]] * 4)
@@ -103,6 +105,7 @@ class HologramWindow(QtWidgets.QWidget):
         lay.setSpacing(SIZE["gap"])
         for panel in (self._build_series(), self._build_look(), self._build_cut()):
             lay.addWidget(panel)
+        lay.addWidget(self.checked)  # below everything: its text may be long, and nothing else moves with it
         lay.addStretch(1)
         scroll = QtWidgets.QScrollArea()
         scroll.setWidgetResizable(True)
@@ -139,6 +142,16 @@ class HologramWindow(QtWidgets.QWidget):
         self._channels.setSpacing(4)
         form.addRow("Channels", box)
         self.channels: list[QtWidgets.QCheckBox] = []
+        self.movement = QtWidgets.QComboBox()
+        self.movement.addItem("Corrected", True)
+        self.movement.addItem("As recorded", False)
+        self.movement.setToolTip("Movement of the animal in x and y, during a depth and from one depth to the next. Corrected: it is taken out before the frames are "
+                                 "averaged. As recorded: the plain mean of the frames of each depth. Once both were calculated you can switch at once")
+        self.movement.setCurrentIndex(0 if self.cfg["corrected"] else 1)
+        self.movement.currentIndexChanged.connect(self._movement_chosen)
+        form.addRow("Movement in x and y", self.movement)
+        self.checked = theme.Status()  # what is shown now
+        self.checked.hide()
         self.um = []
         for name in "xy":
             w = QtWidgets.QDoubleSpinBox()
@@ -230,7 +243,7 @@ class HologramWindow(QtWidgets.QWidget):
         return self.player.busy() or self.player.gentle()
 
     def open(self, rec):
-        """A finished recording, as the data viewer shows it: with its corrections, and deconvolved if it is so there."""
+        """A finished recording, deconvolved if the data viewer shows it so."""
         if self.painter is None:
             self.painter = _Painter(lambda *folders: hologram.load(folders), hologram.draw)
         self.show()
@@ -269,6 +282,11 @@ class HologramWindow(QtWidgets.QWidget):
             self.form.setRowVisible(w, not lay.known)
         self._uncut()
 
+    def _movement_chosen(self, *_):
+        self.cfg["corrected"] = self.movement.currentData()
+        if self._rec is not None and self._plan is not None:
+            self._start()  # the other picture stays until this one is there
+
     def _um_entered(self):
         """Kept for the next file that does not say it, as in the 3D window."""
         self.engine.cfg["stack3d"]["um_per_px"] = [w.value() for w in self.um]
@@ -281,37 +299,61 @@ class HologramWindow(QtWidgets.QWidget):
         if stack is None or min(*lay.um_per_px, lay.step_um) <= 0:
             return None
         sharp = page.deconvolve.psf if page.deconvolve.button.isChecked() and page._rec is self._rec else None
-        cfg = self.engine.cfg["stack3d"]
-        return reconstruct.Plan(str(m.path), str(m.records or ""), lay, self._rec.layer, int(stack), None, cfg["frames_in_line"], page.corrected.isChecked(), cfg["even_shift"],
+        cfg, on = self.engine.cfg["stack3d"], self.movement.currentData()
+        return reconstruct.Plan(str(m.path), str(m.records or ""), lay, self._rec.layer, int(stack), None, on, on, on and cfg["even_shift"],
                                 tuple(reversed(sharp["fwhm_um"])) if sharp else (0.0, 0.0, 0.0), sharp["id"] if sharp else "")
 
     def _start(self):
+        """What is on screen stays until the new images are there, if it is the same stack."""
         self._close_jobs()
-        self._loaded, self._error, self._note = False, "", ""
-        self.view.clear()
-        self._plan = self._first_plan()
+        self._error = self._note = ""
+        before, self._plan = self._plan, self._first_plan()
         if self._plan is None:
+            self._nothing()
             self._note = "This file has no whole stack." if self.stack.count() == 0 else \
                 "This file does not say the size of a pixel. Enter it on the left, then press Show with these pixels."
             return
+        if before is None or (before.stack, before.layout) != (self._plan.stack, self._plan.layout):
+            self._nothing()
+        if self._plan in self._kept:
+            self._show(self._kept[self._plan][0])
+            return
         self._at, self.jobs = 0, [reconstruct.Reconstruction(self.waits) for _ in self.movies]
-        found = self.page._checked.get(self._plan.stack) if self.page._rec is self._rec and self.page._layout == self._plan.layout else None
+        if self.movement.currentData():
+            found = self.page._checked.get(self._plan.stack) if self.page._rec is self._rec and self.page._layout == self._plan.layout else None
+        else:
+            found = stackcheck.Found(())  # nothing is looked for, and each frame stays at its depth
         self.jobs[0].start(replace(self._plan, found=found), False)
+
+    def _show(self, scenes):
+        self.painter.scene, self._stale = scenes, True
+
+    def _nothing(self):
+        """No picture, and none kept."""
+        self._kept.clear()
+        self.painter.scene, self.painter.error = (), ""
+        self.view.clear()
 
     def _close_jobs(self):
         for job in self.jobs:
             job.close()
-        self.jobs = []
+        self.jobs, self._loading = [], None
 
     def _stop(self):
+        """Back to what is on screen, or to nothing."""
         self._close_jobs()
-        self._plan, self._note = None, "Stopped. Press Hologram in the data viewer to start again."
+        self._plan = next((plan for plan, (scenes, _) in self._kept.items() if scenes is self._scenes()), None)
+        self._note = "Stopped. Press Hologram in the data viewer to start again."
+        if self._plan is not None:
+            self.movement.blockSignals(True)
+            self.movement.setCurrentIndex(0 if self._plan.depths_in_line else 1)
+            self.movement.blockSignals(False)
+            self.cfg["corrected"], self._note = self.movement.currentData(), "Stopped."
 
     def _forget(self):
         self._close_jobs()
         self._rec = self._plan = None
-        self._loaded = False
-        self.view.clear()
+        self._nothing()
         self.view.reset()
 
     # ------------------------------------------------------------------ the look
@@ -362,15 +404,15 @@ class HologramWindow(QtWidgets.QWidget):
         self._calculate(waits)
         now, before = time.perf_counter(), self._then
         self._then = now
-        if self.turning.isChecked() and not self.view.held and not waits and self._loaded and not self._stale:
+        if self.turning.isChecked() and not self.view.held and not waits and self._scenes() and not self._stale:
             by = min(now - before, 0.1) * SPEED * np.pi / 180
             around = np.array([[np.cos(by), -np.sin(by), 0], [np.sin(by), np.cos(by), 0], [0, 0, 1]])
             self.view.look(self.view.turn @ around)
-        if self._stale and self._loaded and not waits and self._scenes():
+        if self._stale and not waits and self._scenes():
             self._stale = False
             self._ask()
         got = self.painter.take()
-        if got is not None and self._loaded and self._scenes():
+        if got is not None and self._scenes():
             scenes = self._scenes()
             self.view.um_per_px, self.view.extent = hologram.pixel_um(scenes), self._room(scenes)
             self.view.edges = hologram.edges(scenes, got[1])
@@ -385,13 +427,21 @@ class HologramWindow(QtWidgets.QWidget):
         return 1.05 * across, float(max(0.7 * across + 0.6 * z, y))
 
     def _calculate(self, waits: bool):
-        """One channel after the other."""
+        """One channel after the other. Then the thread loads them all."""
         for job in self.jobs:
             job.poll()
-        if self._loaded or not self.jobs:
+        if not self.jobs:
             return
         job = self.jobs[self._at]
-        if job.error:
+        if self._loading is not None:
+            if self.painter.scene is not self._loading[0]:
+                self._kept[self._plan] = self.painter.scene, job.plan.found
+                self._close_jobs()  # its files are not needed any more
+                self._stale = True
+            elif self.painter.error:
+                self._error = self.painter.error
+                self._close_jobs()
+        elif job.error:
             self._error = job.error
             self._close_jobs()
         elif job.has("view") and job.state == "idle":
@@ -400,9 +450,8 @@ class HologramWindow(QtWidgets.QWidget):
                 m = self.movies[self._at]
                 self.jobs[self._at].start(replace(self._plan, movie=str(m.path), records=str(m.records or ""), layout=layout_of(m, self.engine.cfg), found=job.plan.found), False)
             elif not waits:
-                self.painter.scene, self.painter.error = (), ""  # not the one of before
+                self.painter.error, self._loading = "", (self.painter.scene,)
                 self.painter.load(*(j.folder for j in self.jobs))
-                self._loaded = self._stale = True
 
     def _ask(self):
         colors = [(theme.rgb(theme.channel_color(self.engine.cfg, m.suffix)) or (255, 255, 255)) if w.isChecked() else None for m, w in zip(self.movies, self.channels)]
@@ -415,27 +464,30 @@ class HologramWindow(QtWidgets.QWidget):
         self.painter.draw(self.view.turn.copy(), look=self._look(), colors=colors, by_depth=by_depth)
 
     def _say(self, waits: bool):
-        working = bool(self.jobs) and not self._loaded
-        error = self._error or ("" if self._scenes() or not self._loaded else self.painter.error)
         if waits:
             self.status.set("idle", WAITS)
-        elif error:
-            self.status.set("error", error)
-        elif working:
+        elif self._error or self.painter.error:
+            self.status.set("error", self._error or self.painter.error)
+        elif self._loading is not None:
+            self.status.set("active", "Preparing the view")
+        elif self.jobs:
             job, of = self.jobs[self._at], len(self.jobs)
             self.status.set("active", reconstruct.WORDS.get(job.step, "") + (f", channel {self._at + 1} of {of}" if of > 1 else ""))
         elif self._note:
             self.status.set("idle", self._note)
-        elif self._loaded and not self._scenes():
-            self.status.set("active", "Preparing the view")
-        elif self._loaded:
+        elif self._scenes():
             self.status.set("ok", "Drag to turn, wheel to zoom, Shift and wheel to cut into it. Click a place to see it in the data viewer.")
-        self.working.set((self._at + self.jobs[self._at].part) / len(self.jobs) if working and not waits else None)
+        self.working.set((self._at + self.jobs[self._at].part) / len(self.jobs) if self.jobs and self._loading is None and not waits else None)
         self.save_btn.setEnabled(self.view._image is not None and not waits)
+        shown = next(((plan, found) for plan, (scenes, found) in self._kept.items() if scenes is self._scenes()), None)
+        if shown is not None:  # also while the other one is calculated
+            plan, found = shown
+            self.checked.set(*(stackcheck.words(found, plan.layout) if plan.depths_in_line else ("idle", "Shown as recorded: movement is not taken out.")))
+        self.checked.setVisible(shown is not None)
 
     # ------------------------------------------------------------------ a place, a picture
     def _clicked(self, x, y):
-        if self.waits() or not self._loaded:
+        if self.waits() or not self._scenes() or self._plan is None:
             return
         at = hologram.place_at([s for s, w in zip(self._scenes(), self.channels) if w.isChecked()], self.view.turn, self._look(), x, y)
         if at is None:
@@ -462,7 +514,6 @@ class HologramWindow(QtWidgets.QWidget):
         super().closeEvent(ev)
         self.timer.stop()
         self._forget()
-        self.painter.scene = ()  # up to 100 MB
 
     def shutdown(self):
         """With the program: no process and no folder is left behind. Called from another thread: nothing of the window is touched."""

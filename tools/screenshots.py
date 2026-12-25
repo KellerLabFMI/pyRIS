@@ -782,11 +782,12 @@ def hologram(shots: Path) -> None:
     try:
         folder = WORK / "rig2-2p" / "data"
         folder.mkdir(exist_ok=True)
+        moves = rng.integers(-2, 3, (depths, 1, 2)) * (rng.random((depths, 1, 1)) < 0.3) + rng.normal(0, 1.5, (depths, frames, 2)).round().astype(int)  # the animal
         for suffix, volume in zip(("ch525", "ch610"), hologram_cells(depths, shape, um, step)):
             w = BinWriter(folder / f"S1-T7_{suffix}.bin", shape)
-            for image in volume:
-                for _ in range(frames):
-                    w.write((image + rng.normal(100, 60, shape)).astype(np.int16))
+            for image, ways in zip(volume, moves):
+                for way in ways:
+                    w.write((np.roll(image, way, (0, 1)) + rng.normal(100, 60, shape)).astype(np.int16))
             w.close()
             write_ini(folder / f"S1-T7_{suffix}.ini", {
                 "piezo.nbrlayers": 1, "pyris.framerate_per_layer_hz": 30.0, "pyris.flyback_lines": 0, "pyris.first_frame_in_recording": 0,
@@ -808,6 +809,14 @@ def hologram(shots: Path) -> None:
             h.way.setCurrentIndex(way)
             h.by_depth.setChecked(by_depth)
             h.front._box.setValue(front)
+            pump(1)
+            p.shot(name, h)
+        h._uncut()
+        h.by_depth.setChecked(False)
+        h.view.zoom = 2.5
+        for name, k in (("hologram_as_recorded", 1), ("hologram_corrected", 0)):
+            h.movement.setCurrentIndex(k)
+            until(lambda: not h.jobs, "the other images", 120)
             pump(1)
             p.shot(name, h)
     finally:
