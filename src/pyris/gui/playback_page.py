@@ -370,7 +370,7 @@ class PlaybackPage(QtWidgets.QWidget):
     def look(self):
         """The page was chosen: the list as it is now, and a new recording."""
         self.refresh()
-        if self.engine.cfg.get("cells", {}).get("auto"):
+        if "cells" in self.engine.cfg:
             self.newest_cells.look()
         if self.engine.state not in ("recording", "calibrating"):
             self._open_newest()

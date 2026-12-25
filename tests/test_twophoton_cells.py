@@ -564,6 +564,8 @@ def test_the_window_in_the_data_viewer(series, tmp_path):
         assert w.job.state == "idle" and not w.working.isVisible()
         e.player.busy = free
         w.likely.setValue(0.5)
+        assert not w.auto.isChecked()
+        w.auto.setChecked(True)
         w.close()
         # by itself, with the window closed
         page.open(str(plain))
@@ -623,6 +625,8 @@ def test_the_rois_of_cells_go_with_the_animal_and_the_images_stay_as_recorded(se
         page.open(str(path))
         pump(lambda: page._rec is not None)
         page._add_region(Region("R1", "rect", 50, 50, width=10, height=10))
+        assert page.cells_window is None  # only the recording is shown until somebody asks for the cells
+        page.cells_btn.click()
         w, at_first = page.cells_window, []
 
         def cells_shown(regions):
@@ -630,6 +634,8 @@ def test_the_rois_of_cells_go_with_the_animal_and_the_images_stay_as_recorded(se
             page._draw_traces()
             at_first.append((w.follows_later, len(page.regions) == len(regions) + 1, [r.name for r in e.player.regions], page.trace_status.text()))
         w.found.connect(cells_shown)
+        assert w.job.state == "idle" and len(page.regions) == 1
+        w.find_btn.click()
         pump(lambda: at_first and w.job.state == "idle" and not w.follows_later)
         (later, shown, with_traces, words), = at_first
         assert later and shown and with_traces == ["R1"] and "how the animal has moved" in words  # the traces of the cells wait
@@ -682,7 +688,8 @@ def test_the_window_is_not_loaded_while_something_is_recorded(series, tmp_path):
     from test_twophoton_engine import make
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     e, records = TwoPhotonEngine(make(tmp_path)), [True]
-    e.cfg["cells"]["network"], e.player.gentle = str(NETWORK), lambda: records[0]
+    e.cfg["cells"].update(network=str(NETWORK), auto=True)
+    e.player.gentle = lambda: records[0]
     page = PlaybackPage(e)
 
     def pump(done, seconds=30):
@@ -987,7 +994,8 @@ def test_the_newest_network_of_quests_is_used_by_itself(series, tmp_path, own_qu
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     path, labels, *_ = series
     e = TwoPhotonEngine(make(tmp_path))
-    assert e.cfg["cells"]["network"] == "" and e.cfg["cells"]["auto"]
+    assert e.cfg["cells"]["network"] == "" and not e.cfg["cells"]["auto"]  # raw data first: nothing is looked for until somebody asks
+    e.cfg["cells"]["auto"] = True
     networks.put(own_quests / "shared", "cells", NETWORK, {})
     page = PlaybackPage(e)
 

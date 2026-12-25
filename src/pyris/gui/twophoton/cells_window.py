@@ -1,7 +1,7 @@
 """Finds the cells of a two-photon time series and makes ROIs of them (engine: celljob.py, cells.py). Opened from the data viewer. Experimental.
 
-By itself: as soon as a time series is shown, if there is a network: the one that was chosen, or the newest one that was trained with the answers of the
-page Quests. The window does not have to be open for that.
+With the network that was chosen, or the newest one that was trained with the answers of the page Quests. It starts when somebody asks for it, or, if that is
+ticked, as soon as a time series is shown; the window does not have to be open for that.
 
 Everything is calculated in a process of its own, which is ended as soon as anything is recorded and starts again afterwards.
 
