@@ -12,7 +12,7 @@ from test_recorded import found_of
 
 from pyris.engine import recorded
 from pyris.engine.behaviour import film, video
-from pyris.engine.behaviour.eyefile import EyeWriter, PointsWriter, PulseWriter
+from pyris.engine.behaviour.eyefile import EyeWriter, PointsWriter, PulseWriter, read_eye
 from pyris.engine.ephys import trace
 from pyris.engine.photometry.demultiplex import corrected
 from pyris.engine.playback import divide_by_median, find_recordings
@@ -295,6 +295,18 @@ def test_what_is_wrong_with_the_images_is_told(tmp_path):
     assert r.error == "S1-T5.eye cannot be read: the size of the images changes within the file"
     (tmp_path / "S1-T5.eye").write_bytes(b"something else, and longer than nine numbers of eight bytes, so that it could be a file with images")
     assert trace.find("S1-T5", [tmp_path])[1] == ["the behaviour camera cannot be read: S1-T5.eye is not an .eye file, or one from before the present format"]
+
+
+def test_a_file_that_was_cut_off_in_its_first_image_has_none(tmp_path):
+    camera(tmp_path, n=1, tracked=False)
+    file = tmp_path / "S1-T5.eye"
+    file.write_bytes(file.read_bytes()[:500])
+    meta, all_of_them = read_eye(file)
+    assert meta.shape == (0, 9) and all_of_them.shape == (0, *SIZE[::-1])
+    r = film.FilmReader(one(tmp_path))
+    r.want(0)
+    r._thread.join(5)
+    assert r.error == "S1-T5.eye cannot be read: it has no images"
 
 
 def test_a_video_without_its_library_is_told_and_its_traces_are_there(tmp_path, monkeypatch):
