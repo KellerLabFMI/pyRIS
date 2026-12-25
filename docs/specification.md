@@ -425,7 +425,8 @@ Three more views in the Optics tab (gui/lightpath.py, gui/spectrum_view.py):
   bends each ray at both surfaces (Snell's law, N-BK7, no thickness, no dispersion) in `trace()`, while the planes stay those close to the axis. The slope at the
   sample stands for n·sin(angle), so that the pupil of an objective has the radius f·NA. Each source has one wavelength, and a dichroic either
   reflects or passes it. XY scan head, beam expander and beam condenser are two elements
-  with the same `group` number: they move, turn and are deleted together. Image planes are conjugate to the sample, pupil planes to the back focus of the objective. A two-photon focus is
+  with the same `group` number: they move, turn and are deleted together. The view *At an angle* is the one from the side plus 0.4 × the
+  depth (y) to the right and up (`VIEWS` in gui/ray_view.py). Image planes are conjugate to the sample, pupil planes to the back focus of the objective. A two-photon focus is
   given by the formulas of Zipfel et al. 2003, for an evenly filled pupil. It uses no data of the setup except the first LED, the first
   channel, the sensor width and the imaging wavelength, for the example. Calculated only while the view is open, and when something is changed.
 - Spectrum explorer: tick any fluorophore, opsin, LED (bare or as delivered at the sample), filter,

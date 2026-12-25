@@ -732,6 +732,9 @@ class Latches:
             for a, b in zip(path.corners, path.corners[1:]):
                 if np.linalg.norm(b - a) > TOL:
                     self.lines.append((a, b, f"the axis of {path.source['name']}", True))
+        if self.e["kind"] in ("led", "laser"):  # its light goes the same way when it is nearer or farther away
+            c, n = np.array(self.e["pos"], float), np.array(self.e["dir"], float)
+            self.lines.append((c - FAR * n, c + FAR * n, "the axis that it had", False))
         for e in others:
             if focal_length(e):
                 c, n = np.array(e["pos"], float), np.array(e["dir"], float)
@@ -769,23 +772,25 @@ class Latches:
             return -axis  # it looks at the light
         return axis if axis @ np.array(self.e["dir"]) >= 0 else -axis
 
-    def at(self, pos, view: tuple[int, int], reach: float) -> Latched | None:
-        """pos: where the mouse has it. view: the two coordinates that are seen. reach: how close is close, in mm."""
+    def at(self, pos, view: tuple[int, int], reach: float, look=None) -> Latched | None:
+        """pos: where the mouse has it. view: the two coordinates that are seen. reach: how close is close, in mm. look: matrix from space to
+        the drawing, when the third coordinate is seen too."""
         pos, seen = np.array(pos, float), list(view)
-        best = min(((float(np.linalg.norm((p - pos)[seen])), k) for k, (p, *_) in enumerate(self.spots)), default=(math.inf, 0))
+        look = np.eye(3)[seen] if look is None else np.asarray(look, float)
+        best = min(((float(np.linalg.norm(look @ (p - pos))), k) for k, (p, *_) in enumerate(self.spots)), default=(math.inf, 0))
         if best[0] <= reach:
             point, axis, words, light = self.spots[best[1]]
             return Latched(point, self._turn(axis, light), words, (point - FAR * axis, point + FAR * axis))
         near = (reach, None)
         for a, b, name, light in self.lines:
-            flat = (b - a)[seen]
+            flat = look @ (b - a)
             if np.linalg.norm(flat) < 1e-6 * np.linalg.norm(b - a):  # seen from its end: the third coordinate stays
                 point = pos.copy()
-                point[seen] = a[seen]
+                point[seen] += look @ (a - pos)
             else:
-                t = float(np.clip((pos - a)[seen] @ flat / (flat @ flat), 0, 1))
+                t = float(np.clip((look @ (pos - a)) @ flat / (flat @ flat), 0, 1))
                 point = a + t * (b - a)
-            off = float(np.linalg.norm((point - pos)[seen]))
+            off = float(np.linalg.norm(look @ (point - pos)))
             if off <= near[0] and (near[1] is None or off < near[0] - 1e-9):
                 near = off, Latched(point, self._turn(unit(b - a), light), f"on {name}", (a, b))
         if near[1] is not None:

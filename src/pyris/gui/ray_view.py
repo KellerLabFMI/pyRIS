@@ -1,5 +1,5 @@
-"""Ray diagram on the Optics page: a small optics simulator. Elements stand in space and are seen from the side or from above; they are dragged,
-and latch onto an optical axis, a focus or the table grid when they come close. All numbers come from engine/rays.py; no hardware is touched.
+"""Ray diagram on the Optics page: a small optics simulator. Elements stand in space and are seen at an angle, from the side or from above; they
+are dragged, and latch onto an optical axis, a focus or the table grid when they come close. All numbers come from engine/rays.py; no hardware is touched.
 
 Rays have the colour of their wavelength (guidelines: data, not style). Everything else is painted with the colours of labstyle."""
 
@@ -19,10 +19,13 @@ from ..engine.optics import wavelength_color
 from . import theme
 from .reset_view import ResetView
 
-VIEWS = {  # name: (coordinates across and up, from where it is seen, name of the vertical axis)
-    "From the side": ((0, 2), (0, -1, 0), "height"),
-    "From above": ((0, 1), (0, 0, 1), "y"),
+SLANT = 0.4  # at an angle: what is 1 mm farther away is drawn this much to the right and up
+VIEWS = {  # name: (coordinates across and up, from where it is seen, name of the vertical axis, matrix from space to the drawing)
+    "At an angle": ((0, 2), (0, -1, 0), "height", np.array([(1, SLANT, 0), (0, SLANT, 1)])),  # as from the side, but with the depth in sight
+    "From the side": ((0, 2), (0, -1, 0), "height", np.eye(3)[[0, 2]]),
+    "From above": ((0, 1), (0, 0, 1), "y", np.eye(3)[[0, 1]]),
 }
+BODY = {"led": 16, "laser": 40, "camera": 18, "detector": 14}  # how deep they are, in pixels
 AXES = ("x", "y", "height")
 LATCH_PX = 10
 UNDO = 50
@@ -54,7 +57,8 @@ class RayDiagram(QtWidgets.QWidget):
         self.view_box = QtWidgets.QComboBox()
         self.view_box.addItems(list(VIEWS))
         self.view_box.setAccessibleName("View")
-        self.view_box.setToolTip("The same microscope, seen from the side (x and height) or from above, as it stands on the table (x and y)")
+        self.view_box.setToolTip("The same microscope from the side (x and height), from above, as it stands on the table (x and y), or at an angle: "
+                                 "from the side, with what stands farther away drawn to the upper right")
         self.view_box.currentIndexChanged.connect(self._view_changed)
         row.addWidget(self.view_box)
         self.show_planes = {}
@@ -234,7 +238,7 @@ class RayDiagram(QtWidgets.QWidget):
         pos = np.zeros(3)
         if self.elements:  # at the height (or the depth) of what was chosen last
             pos[:] = self.elements[self.selected]["pos"]
-        pos[list(axes)] = at
+        pos = self._in_space(pos, at)
         across, up = np.eye(3)[list(axes)]
         if kind in rm.ASSEMBLIES:
             self._add_assembly(kind, pos, axes, across)
@@ -244,6 +248,7 @@ class RayDiagram(QtWidgets.QWidget):
         self.elements.append(e)
         self.selected = len(self.elements) - 1
         self._latches = rm.Latches(self.elements, self.selected)
+        self._began = np.array(e["pos"], float)
         self._move_to(at)
         self._latches = None
 
@@ -252,7 +257,7 @@ class RayDiagram(QtWidgets.QWidget):
         _name, make, light = rm.ASSEMBLIES[what]
         light = across if light is None else light
         probe = rm.new("scanner", pos)  # latches onto axes and planes, as nothing here has one focus
-        latched = rm.Latches([*self.elements, probe], len(self.elements)).at(pos, axes, LATCH_PX * self.drawing.mm_per_px())
+        latched = rm.Latches([*self.elements, probe], len(self.elements)).at(pos, axes, LATCH_PX * self.drawing.mm_per_px(), self.view[3])
         if latched is not None:
             pos = latched.pos
             if latched.axis is not None:
@@ -265,6 +270,7 @@ class RayDiagram(QtWidgets.QWidget):
         self._before = copy.deepcopy(self.elements)
         self.selected = i
         self._latches = rm.Latches(self.elements, i)
+        self._began = np.array(self.elements[i]["pos"], float)
 
     def drag_to(self, at):
         self._move_to(at)
@@ -279,12 +285,16 @@ class RayDiagram(QtWidgets.QWidget):
         self._done(before)
         self._words()
 
+    def _in_space(self, pos, at) -> np.ndarray:
+        """The place that is drawn at (across, up), as far away as pos."""
+        pos = np.array(pos, float)
+        pos[list(self.view[0])] += np.asarray(at, float) - self.view[3] @ pos
+        return pos
+
     def _move_to(self, at):
         axes = self.view[0]
-        e = self.elements[self.selected]
-        pos = np.array(e["pos"], float)
-        pos[list(axes)] = at
-        self._latched = self._latches.at(pos, axes, LATCH_PX * self.drawing.mm_per_px())
+        pos = self._in_space(self._began, at)
+        self._latched = self._latches.at(pos, axes, LATCH_PX * self.drawing.mm_per_px(), self.view[3])
         if self._latched is not None:
             pos = self._latched.pos
             if self._latched.towards is not None:
@@ -337,10 +347,11 @@ class RayDiagram(QtWidgets.QWidget):
             cells.append(self._number(key, label, unit, lo, hi, decimals, e[key]))
         for key, (label, choices, tip) in rm.CHOICES.get(e["kind"], {}).items():
             cells.append(self._choice(key, label, choices, tip, e[key]))
-        cells += [self._number(k, AXES[k], "mm", -5000, 5000, 2, e["pos"][k]) for k in self.view[0]]
+        cells += [self._number(k, AXES[k], "mm", -5000, 5000, 2, e["pos"][k])
+                  for k in range(3) if self.view[3][:, k].any()]
         angle = self._angle(e)
         if angle is None:
-            cells.append(theme.form_field("Angle", theme.label("Faces you here")))
+            cells.append(theme.form_field("Angle", theme.label(f"Along {AXES[int(np.argmax(np.abs(e['dir'])))]}")))
         else:
             cells.append(self._number("angle", "Angle", "°", -360, 360, 1, angle))
             self.fields["angle"].setSingleStep(45)
@@ -400,16 +411,16 @@ class RayDiagram(QtWidgets.QWidget):
 
     # ------------------------------------------------------------------ drawing
     def _draw(self, *_):
-        axes, seen_from, name = self.view
+        _axes, seen_from, name, look = self.view
         self.plot.setLabel("left", f"{name} (mm)")
         self.paths = rm.paths(self.elements)
         fans = []
         for path in self.paths:
             color = wavelength_color(path.source["nm"])
             for part, points in path.fans(seen_from):
-                fans.append((color, part, points[:, :, list(axes)]))
+                fans.append((color, part, points @ look.T))
         planes = [p for p in rm.planes(self.paths) if self.show_planes[p.kind].isChecked()]
-        self.drawing.show_all(self.elements, axes, seen_from, fans, planes, self._latched)
+        self.drawing.show_all(self.elements, look, fans, planes, self._latched)
 
     def _assess(self):
         rows = []
@@ -422,9 +433,9 @@ class RayDiagram(QtWidgets.QWidget):
 
     def _whole(self):
         """All elements in view."""
-        seen = list(self.view[0])
-        spots = [np.array(e["pos"])[seen] + s * rm.radii(e)[0] for e in self.elements for s in (-1, 1)] or [np.zeros(2), np.ones(2) * 100]
-        spots += [np.array(e["pos"])[seen] - 25 * np.array(e["dir"])[seen] for e in self.elements if e["kind"] in ("led", "laser")]  # its body
+        look = self.view[3]
+        spots = [look @ e["pos"] + s * rm.radii(e)[0] for e in self.elements for s in (-1, 1)] or [np.zeros(2), np.ones(2) * 100]
+        spots += [look @ (np.array(e["pos"]) - 25 * np.array(e["dir"])) for e in self.elements if e["kind"] in ("led", "laser")]  # its body
         lo, hi = np.min(spots, axis=0), np.max(spots, axis=0)
         self.plot.getPlotItem().vb.setRange(QtCore.QRectF(*lo, *(hi - lo)), padding=0.08)
 
@@ -437,13 +448,22 @@ class _Drawing(pg.GraphicsObject):
         super().__init__()
         self.page = page
         self.elements, self.fans, self.planes, self.latched = [], [], [], None
-        self.axes, self.seen_from = (0, 2), (0, -1, 0)
+        self._look(np.eye(3)[[0, 2]])
         self._over = None
         self._dragged = False
 
-    def show_all(self, elements, axes, seen_from, fans, planes, latched):
-        self.elements, self.axes, self.seen_from, self.fans, self.planes, self.latched = elements, list(axes), seen_from, fans, planes, latched
+    def show_all(self, elements, look, fans, planes, latched):
+        self._look(look)
+        self.elements, self.fans, self.planes, self.latched = elements, fans, planes, latched
         self.update()
+
+    def _look(self, look):
+        self.look, self.seen_from = look, rm.unit(np.cross(*look))  # to where the viewer is
+
+    def _edge_on(self, e) -> bool:
+        """It looks along the drawing, so that a symbol shows it from its edge."""
+        away = int(np.argmax(np.abs(self.seen_from)))
+        return abs(e["dir"][away]) < 0.05
 
     def boundingRect(self):
         box = self.getViewBox()
@@ -465,9 +485,14 @@ class _Drawing(pg.GraphicsObject):
             off = np.array([pos.x(), pos.y()]) - self._flat(e["pos"])
             towards = self._flat(e["dir"])
             r = max(rm.radii(e)[0], 8 * mm)
-            along = abs(off @ towards)
-            side = math.sqrt(max(off @ off - along ** 2, 0)) if np.linalg.norm(towards) > 0.3 else math.hypot(*off)
-            if along <= (r if np.linalg.norm(towards) <= 0.3 else 12 * mm) and side <= r + 3 * mm:
+            if e["kind"] in BODY and (size := float(towards @ towards)) > 0.01:  # the body behind it counts, too
+                off = off - towards * float(np.clip(off @ towards / size, -BODY[e["kind"]] * mm, 0))
+            if self._edge_on(e):
+                along = abs(off @ towards)
+                hit = along <= 12 * mm and math.sqrt(max(off @ off - along ** 2, 0)) <= r + 3 * mm
+            else:
+                hit = math.hypot(*off) <= r + 3 * mm
+            if hit:
                 best = min(best, (float(np.hypot(*off)), i), key=lambda v: v[0])
         return best[1]
 
@@ -506,7 +531,7 @@ class _Drawing(pg.GraphicsObject):
 
     # ---- painting
     def _flat(self, v) -> np.ndarray:
-        return np.array(v, float)[self.axes]
+        return self.look @ np.array(v, float)
 
     def paint(self, p, *_):
         t = theme.current()
@@ -577,35 +602,8 @@ class _Drawing(pg.GraphicsObject):
         p.setPen(QtGui.QPen(color, 1.5))
         p.setBrush(body)
         p.translate(c)
-        flat = float(np.linalg.norm(towards))
-        if flat < 0.999:  # not in the plane of the drawing: a disc seen at an angle
-            p.rotate(-math.degrees(math.atan2(towards[1], towards[0])) if flat > 1e-3 else 0)
-            body.setAlpha(120)
-            p.setBrush(body)
-            wide = max(r * math.sqrt(1 - min(flat, 1) ** 2), 2)
-            if kind in ("led", "laser"):  # its housing with the light in it
-                p.setBrush(QtCore.Qt.BrushStyle.NoBrush)
-                half = r + 4
-                p.drawRect(QtCore.QRectF(-half * wide / r, -half, 2 * half * wide / r, 2 * half))
-                p.setPen(QtCore.Qt.PenStyle.NoPen)
-                light = QtGui.QColor(wavelength_color(e["nm"]))
-                light.setAlpha(150)
-                p.setBrush(light)
-                r, wide = 0.7 * r, 0.7 * wide
-            elif kind == "filter":
-                glass = QtGui.QColor(wavelength_color((e["low"] + e["high"]) / 2))
-                glass.setAlpha(110)
-                p.setBrush(glass)
-            disc = QtGui.QPainterPath()
-            disc.addEllipse(QtCore.QPointF(0, 0), wide, r)
-            p.drawPath(disc)
-            if kind in ("mirror", "scanner"):
-                self._paint_mirror_face(p, disc, wide, r, color, float(np.dot(e["dir"], self.seen_from)) > 0)
-                if kind == "scanner":  # it turns
-                    p.setBrush(QtCore.Qt.BrushStyle.NoBrush)
-                    p.setPen(QtGui.QPen(color, 1, QtCore.Qt.PenStyle.DashLine))
-                    p.drawEllipse(QtCore.QPointF(0, 0), wide + 4, r + 4)
-            return _around(c, r + 4, r + 4)
+        if not self._edge_on(e):
+            return self._paint_in_space(p, e, r, color, body).translated(c)
         angle = math.atan2(towards[1], towards[0])
         p.rotate(-math.degrees(angle))  # x: where it looks
         path = QtGui.QPainterPath()
@@ -691,16 +689,73 @@ class _Drawing(pg.GraphicsObject):
         middle = c + QtCore.QPointF(math.cos(angle), -math.sin(angle)) * (front - along)
         return _around(middle, cos * along + sin * r, sin * along + cos * r)
 
-    @staticmethod
-    def _paint_mirror_face(p, disc, wide, r, color, front):
-        """A mirror seen at an angle: two strokes of reflection on its front, hatched on its back as when seen from the edge."""
-        p.save()
-        p.setClipPath(disc, QtCore.Qt.ClipOperation.IntersectClip)
-        p.setPen(QtGui.QPen(color, 1.5 if front else 1))
-        for y in (-0.35 * r, 0.15 * r) if front else np.arange(-r - 2 * wide, r + 2 * wide, 5):
-            reach = 0.55 * wide if front else wide
-            p.drawLine(QtCore.QPointF(-reach, y + reach), QtCore.QPointF(reach, y - reach))
-        p.restore()
+    def _paint_in_space(self, p, e, r, color, body) -> QtCore.QRectF:
+        """An element that does not look along the drawing: a disc seen at an angle, with its body behind it. r: in pixels."""
+        kind, n = e["kind"], np.array(e["dir"], float)
+        a, b = rm.across(n)
+        front = float(n @ self.seen_from) > 0
+        turn = np.linspace(0, 2 * math.pi, 49)[:-1]
+
+        def shape(points):
+            path = QtGui.QPainterPath()
+            path.addPolygon(QtGui.QPolygonF([QtCore.QPointF(*v) for v in points @ self.look.T * (1, -1)]))
+            path.closeSubpath()
+            return path
+
+        def ring(r, u=a, v=b):
+            return r * (np.cos(turn)[:, None] * u + np.sin(turn)[:, None] * v)
+
+        disc = shape(ring(r))
+        room = disc.boundingRect()
+        if kind in BODY:
+            half = max(r, 5) + 4
+            face = np.array([half * (s * a + t * b) for s, t in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+            far = face - BODY[kind] * n
+            body.setAlpha(150)
+            p.setBrush(body)
+            sides = [shape(np.array([face[k - 1], face[k], far[k], far[k - 1]])) for k in range(4)]
+            for side in [shape(far), *sides, shape(face)][::1 if front else -1]:
+                p.drawPath(side)
+                room = room.united(side.boundingRect())
+            if kind in ("led", "laser"):
+                p.setPen(QtCore.Qt.PenStyle.NoPen)
+                light = QtGui.QColor(wavelength_color(e["nm"]))
+                light.setAlpha(230 if front else 110)
+                p.setBrush(light)
+            p.drawPath(disc)
+        elif kind in ("mirror", "scanner"):
+            p.setPen(QtGui.QPen(color, 1))
+            back = QtGui.QPainterPath()
+            back.addRect(disc.boundingRect().adjusted(-20, -20, 20, 20))
+            p.save()
+            if front:  # its back is hatched as when seen from the edge
+                p.setClipPath(back.subtracted(disc), QtCore.Qt.ClipOperation.IntersectClip)
+            for v in ring(r)[::max(1, round(48 * 6 / (2 * math.pi * r)))]:
+                one, other = self._flat(v), self._flat(v - 9 * n + 2.5 * a)
+                p.drawLine(QtCore.QPointF(one[0], -one[1]), QtCore.QPointF(other[0], -other[1]))
+            p.restore()
+            body.setAlpha(120)
+            p.setBrush(body)
+            p.setPen(QtGui.QPen(color, 2.5))
+            p.drawPath(disc)
+            p.save()
+            p.setClipPath(disc, QtCore.Qt.ClipOperation.IntersectClip)
+            p.setPen(QtGui.QPen(color, 1))
+            if front:  # a reflection
+                for x in (-0.12 * r, 0.22 * r):
+                    p.drawLine(QtCore.QPointF(x - 0.25 * r, 0.25 * r), QtCore.QPointF(x + 0.25 * r, -0.25 * r))
+            else:
+                for x in np.arange(-2 * r, 2 * r, 6):
+                    p.drawLine(QtCore.QPointF(x - r, r), QtCore.QPointF(x + r, -r))
+            p.restore()
+        else:
+            body.setAlpha(120)
+            if kind == "filter":
+                body = QtGui.QColor(wavelength_color((e["low"] + e["high"]) / 2))
+                body.setAlpha(110)
+            p.setBrush(body)
+            p.drawPath(disc)
+        return room
 
     def _paint_planes(self, p, at, t, words):
         for plane in self.planes:
