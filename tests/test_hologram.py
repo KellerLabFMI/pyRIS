@@ -248,9 +248,11 @@ def test_a_file_that_does_not_say_its_pixels(tmp_path, viewer):
     w = viewer.open(path)
     viewer.pump(lambda: "Enter it on the left" in w.status.text())
     assert w.um[0].isVisible() and not w.jobs
-    for box in w.um:
-        box.setValue(0.1)
-    w.um_btn.click()
+    w.scale_btn.click()
+    assert w.scale_window.isVisible() and "does not say the size" in w.scale_window.known.text()
+    w.scale_window.found.emit(0.1, 0.1)
+    w.scale_window.close()
+    assert [box.value() for box in w.um] == [0.1, 0.1]
     viewer.pump(lambda: w.working.isVisible())
     w.working.stop_btn.click()
     viewer.pump(lambda: w.status.text().startswith("Stopped"))
