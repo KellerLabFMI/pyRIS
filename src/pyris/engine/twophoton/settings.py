@@ -269,7 +269,7 @@ TWOPHOTON: dict = {
     },
     "cells": {  # data viewer, cells of a time series (gui/twophoton/cells_window.py, experimental)
         "network": "",  # .onnx file of a network of Cellpose: tools/cellpose/export_model.py. Empty: the newest that was trained with the labels
-        "auto": True,  # as soon as a time series is shown in the data viewer, if there is a network
+        "auto": False,  # on: as soon as a time series is shown in the data viewer, if there is a network. Off: when somebody asks for them
         "diameter_um": 12.0,  # of a cell
         "diameter_px": 0.0,  # the same for files that do not say the size of a pixel (Iris). 0: as large as most cells are that a first look finds
         "likely": 0.5, "misfit": 0.4, "picture": "", "over_time": True, "found_by": "first",  # see cells.Settings

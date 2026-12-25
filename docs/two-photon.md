@@ -281,9 +281,9 @@ what has no dendrite within 2 µm or does not stick out of it is left out and co
 
 ## ROIs of cells, found by themselves (experimental)
 
-When a time series is open in the data viewer, pyRIS looks for its cells, and they become ROIs named C1, C2, ... with traces like all others. This happens
-by itself as soon as the recording is shown, once there is a network: the one that you choose, or the newest one that was trained with the answers of the
-page [Quests](quests.md). The button **Auto ROIs (experimental)** beside the ROI tools says how far it is, and opens the window with the settings.
+The data viewer can look for the cells of a time series. They become ROIs named C1, C2, ... with traces like all others. Press **Auto ROIs (experimental)**
+beside the ROI tools, then *Find cells*. Until then only the recording is shown, as it is. The search uses the network that you choose, or the newest one that
+was trained with the answers of the page [Quests](quests.md). You can close the window meanwhile: the button says how far it is.
 
 Several searches follow each other, because no single one finds all cells:
 
@@ -295,8 +295,7 @@ Several searches follow each other, because no single one finds all cells:
 
 The settings:
 
-- **Network:** the `.onnx` file, see below. While the field is empty, the newest one of Quests is used. If there is none either, only active cells are found, with
-  *Find cells*.
+- **Network:** the `.onnx` file, see below. While the field is empty, the newest one of Quests is used. If there is none either, only active cells are found.
 - **Image:** what the network looks at. *As the network was trained*: as its file says (`--picture` below), or else the mean, then the activity.
 - **Diameter of a cell:** in µm, or in pixels along a line if the file does not say how large they are (Iris). *Automatic*: as large as most cells that a
   first look finds.
@@ -306,7 +305,7 @@ The settings:
   large as a cell. All else that only one search shows is mostly something else (a bouton, a piece of a dendrite, noise), so a second one has to find it
   too. *Two searches*: fewer, but more of them are right. *Any search*: all that was found.
 - **ROIs follow the movement of the animal:** see below. Switched off, they stay at one place, like drawn ones.
-- **By itself, when a time series is opened** can be switched off; then *Find cells* starts it.
+- **By itself, when a time series is opened:** once this is ticked, the search starts as soon as a recording is shown, if there is a network.
 
 A search replaces the ROIs of the one before (C...); those that were drawn (R...) stay. Not every ROI is a cell: check them against the images before you use
 their traces.
