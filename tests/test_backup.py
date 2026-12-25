@@ -290,10 +290,10 @@ def two(lab, tmp_path, monkeypatch):
         put(tmp_path / "rigs" / name / "rig.yaml", json.dumps(body).encode())
     monkeypatch.setattr(rigs, "RIG_FOLDER", tmp_path / "rigs")
     main = {**cfg, "_path": str(tmp_path / "rigs" / "rig9-2p" / "rig.yaml"), "auxrec": {"rig9-2p-aux": "aux"}}
-    aux = {"save_folder": str(tmp_path / "aux"), "file_prefix": "S1-T", "min_free_disk_gb": 0, "behaviour": {"cam9": "aux"},
+    aux = {"save_folder": str(tmp_path / "data_aux"), "file_prefix": "S1-T", "min_free_disk_gb": 0, "behaviour": {"cam9": "aux"},
            "_path": str(tmp_path / "rigs" / "rig9-2p-aux" / "rig.yaml")}
-    put(tmp_path / "aux" / "S1-T350012.lvd", b"signals")
-    put(tmp_path / "aux" / "S1-T350012.ach", b"names")
+    put(tmp_path / "data_aux" / "S1-T350012.lvd", b"signals")
+    put(tmp_path / "data_aux" / "S1-T350012.ach", b"names")
     monkeypatch.setattr(backup_links, "TELL_S", 0.05)
     return main, aux, roots
 
