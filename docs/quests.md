@@ -1,0 +1,124 @@
+# Quests
+
+A page of pyRIS with three short labelling games. The networks that find spines, cells and body parts learn from the answers, one network of
+each kind for the whole lab.
+
+| Game | What is asked about | Images from |
+|---|---|---|
+| **Spine by me** | dendritic spines | z series of the two-photon microscopes |
+| **Ring any cells?** | cells | time series of the two-photon microscopes |
+| **Say cheese** | the edge of the pupil, eye, ears, paws, whiskers and other body parts | videos of the behaviour cameras |
+
+*Quests* is in the list of pages of the widefield, the two-photon and the fiber window. It needs no hardware: any computer with pyRIS will do.
+
+**On this page:** [Play](#play) · [Whose images](#whose-images) · [While something is recorded](#while-something-is-recorded) · [The shared folder](#the-shared-folder) ·
+[The networks learn](#the-networks-learn) · [Who uses the networks](#who-uses-the-networks)
+
+## Play
+
+pyRIS marks what it believes to be a spine, a cell or a body part, and asks about one mark after the other. A round has 10 images.
+
+| Key | Answer |
+|---|---|
+| Arrow right, or Enter | yes |
+| Arrow left | no |
+| Arrow down | cannot tell. It is no mistake: such a mark is left out of the training |
+| Backspace | takes the last answer back |
+| H | hides the marks |
+| S | another image, without an answer |
+
+After the last mark it asks whether one is missing. Click it. In *Ring any cells?* you can also draw an outline (D): corner by corner, a double click ends it, the
+right mouse button takes the last corner back. In *Spine by me* the mouse wheel turns through the depths.
+
+- **Contrast:** every picture is as bright as what is asked about needs it. *Auto* and the two limits are those of all images in pyRIS.
+- **The pictures:** a spine in its own depth, with the one before and the one after beside it; a cell in the mean image, the maximum projection and the image of the
+  activity, with its ΔF/F over time. A small picture shows what is around.
+- **The gear** opens the rest: your name, whose images you see, how many images of each setup are answered, and when the next network comes.
+
+Your name stands in the names of your answers. You see each image once, first those that nobody has answered; every eighth is one that somebody else has answered, to see
+how often two people say the same.
+
+## Whose images
+
+- **All setups of the lab, in turn:** every pyRIS enters its finished recordings in a list in the shared folder. The next image comes from the setup with the fewest answers.
+  So the network sees all of them: the cameras look at the mouse from different sides, some closer than others, and each microscope has its own pixels.
+- **A folder of your own:** any folder with recordings, three levels deep.
+
+New images are made of the recordings while you play. The recordings are only read. The first images come with pyRIS, in the folder `quests/`.
+
+## While something is recorded
+
+Recordings come first. While this computer records, the page does nothing at all: it reads no file, and the process that makes images is ended, not paused.
+Answers that were given before are saved when the recording is over. Nothing of the page is loaded before somebody opens it.
+
+## The shared folder
+
+`quest_folder` in the lab's private `rigs/lab.yaml` ([private settings](setups-and-devices.md#private-settings)). The public file has a dummy, a folder of pyRIS on the same
+computer. `quest_parts` in the same file are the body parts that *Say cheese* asks about beside those that its network finds already.
+
+| In the folder | What it is |
+|---|---|
+| `recordings/<setup>/` | the list of recordings: a small file for each, with its path |
+| `<game>/<setup>/<question>.npz` | an image and what is proposed in it. Made once, never changed |
+| `<game>/<setup>/<question>.<person>.npz` | what this person has answered |
+| `<game>/networks/` | the networks, with how good each one is (`.json`) |
+| `<game>/training.json` | how far the training is |
+
+`<game>` is `spines`, `cells` or `pose`. What is in the files: `src/pyris/engine/quests/files.py`.
+
+## The networks learn
+
+One program trains all three. It runs on a computer with a graphics card, in a copy of pyRIS, and goes on until Ctrl+C:
+
+```
+python tools/quests/trainer.py <shared folder>
+```
+
+It looks into the folder every minute. It trains a network as soon as 20 images of its game are answered, and again after every 20 more, later after a quarter more.
+
+- **A new network is used only if it is better.** One of five places in the brain (for the cameras: one of five recordings) is never trained with. The old and the new
+  network are compared there. So answers in at least two recordings are needed.
+- It takes at least 5 spines and 5 marks that are none, or 10 images with body parts.
+- The newest answer to an image counts.
+- If this computer begins to record, the training is ended, and begins anew afterwards.
+- Several computers can look at the same folder. With `--once` the program ends when nothing is left to do, for example as a job of a cluster.
+- Its own files are in `pyris_training/quests` in the folder of the user (`--work` for another one).
+
+**The first network.** Body parts need none. Spines and cells are trained further from a network that is there already, which is put into the folder once:
+
+```
+python tools/quests/trainer.py <shared folder> --begin spines DeepD3_32F.h5
+python tools/quests/trainer.py <shared folder> --begin cells cells.onnx
+```
+
+For spines that is a network of [DeepD3](https://github.com/ankilab/DeepD3). For cells it is one of [Cellpose](https://github.com/MouseLand/cellpose) 3, made with
+`tools/cellpose/export_model.py`, with its `.pth` beside it. The networks that come with Cellpose were trained with images under CC-BY-NC, so neither they nor those that
+are trained further from them are in this repository.
+
+**Its environment** has PyTorch, DeepLabCut 3 and Cellpose 3. All of it comes from conda-forge; `--override-channels` keeps the `defaults` channel out, for which the lab has
+no license. With [micromamba](https://mamba.readthedocs.io/en/latest/installation/micromamba-installation.html), about 3 GB on Windows:
+
+```
+micromamba create -n quests -c conda-forge --override-channels python=3.11 "deeplabcut>=3.0" cellpose=3.1 "pytorch=2.5.*=cuda126*" onnx onnxruntime onnxscript h5py
+micromamba run -n quests python tools/quests/trainer.py <shared folder>
+```
+
+PyTorch 2.5 also runs on cards from before 2018 (GTX 10). Newer cards may need a newer one.
+
+**Not tried yet:** a graphics card, and answers of people. With made-up answers and without a graphics card every step worked.
+
+## Who uses the networks
+
+The newest one is used without choosing a file. It needs the extra `spines` (`uv sync --extra spines`, with the other extras of the setup). Each computer has its own copy, which
+it renews only while it does not record, so a file server that is away stops nothing.
+
+| Where | What it does |
+|---|---|
+| [3D view of a z series](two-photon.md#z-series-in-3d-experimental) | finds dendrites and spines as soon as the z series is shown |
+| [Data viewer, time series](two-photon.md#rois-of-cells-found-by-themselves-experimental) | finds the cells, which become ROIs |
+| Quests | proposes the marks |
+| [Behaviour camera](behaviour-camera.md) | only when its file is chosen there |
+
+A tick box switches the automatic search off, and a file can be chosen instead. Nothing is searched while something is recorded.
+
+**To take a network back,** delete its `.json` in `<game>/networks`: from then on everybody uses the one before it.
