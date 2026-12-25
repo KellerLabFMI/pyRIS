@@ -2,7 +2,9 @@
 
 import copy
 import json
+import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -50,6 +52,13 @@ def panel():
     p.close()
     p.deleteLater()
     app.processEvents()
+
+
+def test_the_stop_is_red_also_while_nothing_moves(panel):
+    p = panel
+    p.press(p.control)
+    p.until(lambda: not p.m.busy)
+    assert p.stop.isEnabled() and p.stop.property("kind") == "danger"
 
 
 def test_nothing_can_be_pressed_before_control_is_taken(panel):
@@ -111,7 +120,7 @@ def test_the_window_does_not_wait_for_a_silent_control_box(panel, monkeypatch):
     def quickly(button):
         start = time.monotonic()
         button.click()
-        assert time.monotonic() - start < 0.1
+        assert time.monotonic() - start < 0.9 * Manipulator.ANSWER_S  # so long it would take if it waited for the box
     quickly(p.go)
     assert not p.go.isEnabled() and not p.control.isEnabled() and p.stop.isEnabled()
     p.until(lambda: p.state.text() == "Waiting for the control box")
@@ -125,6 +134,20 @@ def test_the_window_does_not_wait_for_a_silent_control_box(panel, monkeypatch):
     p.until(lambda: p.said)
     assert "does not answer" in p.said[0]
     silent.clear()
+
+
+def test_the_keys_stay_on_when_a_step_ends_during_a_look(panel, monkeypatch):
+    """The step ends in another thread, at any moment: also between two questions of the same look."""
+    p = panel
+    p.press(p.control)
+    a_step = SimpleNamespace(axis="x", target=0.0, speed=1000.0, words="One step", step=True)
+    for before in range(12):  # so many questions of the window are answered with the step, those after them without
+        left = [a_step] * before
+        with monkeypatch.context() as now:
+            now.setattr(Manipulator, "_way", property(lambda m: left.pop() if left and threading.current_thread() is threading.main_thread() else None),
+                        raising=False)
+            p.update_state()
+            assert all(b.isEnabled() for b in p.keys.values()), before
 
 
 def test_goes_in_with_z(panel):

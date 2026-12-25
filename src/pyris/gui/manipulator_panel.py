@@ -10,7 +10,7 @@ import time
 
 from PySide6 import QtCore, QtWidgets
 
-from labstyle import SIZE, icon, set_kind
+from labstyle import SIZE
 
 from ..engine.manipulator import NAMES, NotDone
 from . import theme
@@ -33,7 +33,6 @@ class ManipulatorPanel(theme.Panel):
         super().__init__("Micromanipulator")
         self.m, self.problem = manipulator, problem
         self.setMinimumWidth(self.WIDTH)
-        self._stop_kind = ""
         self._orders: list = []  # (function, is it one step), the first one is being done
         self._refused: list[str] = []
         self._since, self._lock = 0.0, threading.Lock()
@@ -129,9 +128,7 @@ class ManipulatorPanel(theme.Panel):
         v.addLayout(theme.side_by_side(self.go, self.out))
 
         # ---- always in view
-        self.stop = QtWidgets.QPushButton("Stop")
-        self.stop.setIcon(icon("stop"))
-        self.stop.setToolTip("Stop every axis now")
+        self.stop = theme.stop_motion_button("Stop", "Stop every axis now")
         self.stop.clicked.connect(self._stop)
         self.control = QtWidgets.QPushButton("Take control")
         self.control.clicked.connect(self._change_control)
@@ -202,7 +199,7 @@ class ManipulatorPanel(theme.Panel):
         waits, steps = self.waiting, all(step for _, step in tuple(self._orders))
         while self._refused:
             self.problem(self._refused.pop(0))
-        at, depth, busy = m.at, m.depth, m.busy
+        at, depth, (busy, stepping) = m.at, m.depth, m.doing
         for a, w in self.values.items():
             text = number(at.get(a))
             if w.text() != text:
@@ -230,7 +227,7 @@ class ManipulatorPanel(theme.Panel):
         theme.lock([*self.keys.values(), self.surface, self.go, self.out], "" if m.taken else NOT_TAKEN)
         if m.taken:
             for (axis, _), b in self.keys.items():
-                b.setEnabled((free or steps and (m.stepping or not busy)) and (not inside or axis == m.axis))
+                b.setEnabled((free or steps and (stepping or not busy)) and (not inside or axis == m.axis))
             self.surface.setEnabled(free and m.deeper(m.axis) is not None)
             self.go.setEnabled(free and m.deeper(m.axis) is not None)
             self.out.setEnabled(free and known)
@@ -238,9 +235,6 @@ class ManipulatorPanel(theme.Panel):
         if not waits and self.into.currentData() != m.axis:  # it was refused
             self.into.setCurrentIndex(self.into.findData(m.axis))
         self.stop.setEnabled(m.may_move or waits)
-        if (kind := "danger" if busy else "") != self._stop_kind:
-            self._stop_kind = kind
-            set_kind(self.stop, kind)
         self.control.setText("Leave to the hand" if m.taken else "Take control" if m.connected else "Connect")
         self.control.setToolTip("Stop, and leave it to the hand control: pyRIS moves nothing until you take control again" if m.taken else
                                 "Let pyRIS move it. Look at the tip first" if m.connected else "Look for the control box again")

@@ -457,7 +457,8 @@ Window, top to bottom (guidelines 5.4):
 
 Colour meaning (guidelines 4): blue = main action, selection, an activity running; green = as
 expected; yellow = works but needs attention; red = error, data at risk or a destructive action
-(the Stop button in the stop dialog) and nothing else; grey = off or no information. Plot lines,
+(the Stop button in the stop dialog), and the button that stops a stage or a manipulator
+(`theme.stop_motion_button`, red whenever it can be pressed), and nothing else; grey = off or no information. Plot lines,
 opto targets use the style's plot colours. **Whatever stands for a wavelength has the colour of that wavelength** (data, not style): LEDs in the
 timing diagram, beams, spectra, laser lines. It comes from one function, `engine/optics.py: wavelength_color` (CIE 1931, scaled to the screen;
 `curve_color` for a spectrum). Without a known wavelength it is grey. The pseudocolours of the images are a choice of the user.
