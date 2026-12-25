@@ -42,7 +42,7 @@ SHORT_Z_TIP = (f"The microscope blurs about ten times more in z than in the plan
 # rotations of (x, y, z): the depth goes down on the screen in the two from the edge
 SEEN = {"Look from above": render.turned(0, 0), "Look from the front": render.turned(0, -90),
         "Look from the side": np.array([[0, 1, 0], [0, 0, 1], [1, 0, 0]], float)}
-ABOVE, TILTED = (render.turned(0, 0), 1.0), (render.turned(20, -50), 0.8)  # first view, turn and zoom; of a model, so that its flat picture is seen below it
+ABOVE, TILTED = (render.turned(0, 0), 1.0), (render.turned(0, -50) @ render.around(20), 0.9)  # first view, turn and zoom; of a model, so that its flat picture is seen below it
 CLICKS = "Click on a dendrite to choose all of it, or draw over a part of it. Right button: move, wheel: zoom."
 EDIT = "Drag a point to correct a line, click on a line to add one, right click to remove."
 HIT = 9  # pixels of the screen around a point or a line

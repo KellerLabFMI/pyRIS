@@ -20,6 +20,7 @@ FINE_UM = 0.14  # pixels in which the middle is looked for, at most
 THINNEST_UM = 0.18  # radius
 BELOW = 0.03  # the flat picture lies so much of the width of the stack below its last depth
 LIGHT = np.array([-0.40, -0.52, -0.75], np.float32)  # from above on the left, towards the viewer
+CLOSE = 0.25  # of their radius: of balls that are nearer to each other than this one is enough
 MOST = 6_000_000  # points of balls in one picture
 
 
@@ -121,6 +122,8 @@ def draw(solid: Solid, turn: np.ndarray, colors: dict, size: tuple, px_um: float
     here = (x > -r) & (x < w + r) & (y > -r) & (y < h + r)
     x, y, z, r, own = x[here], y[here], z[here], np.maximum(r[here], 0.7), solid.numbers[keep][here]
     if len(x):
+        some = _enough(x, y, z, r, own)
+        x, y, z, r, own = x[some], y[some], z[some], r[some], own[some]
         depth, normal, index = _balls(x, y, z, r, (h, w))
         seen = index >= 0
         number[seen.ravel()] = own[index[seen]]
@@ -128,13 +131,24 @@ def draw(solid: Solid, turn: np.ndarray, colors: dict, size: tuple, px_um: float
     return np.clip(out, 0, 255).astype(np.uint8), number.reshape(h, w)
 
 
+def _enough(x, y, z, r, own) -> np.ndarray:
+    """Which balls are drawn, the largest of each small cube: seen from near, there are far more than a smooth surface needs."""
+    close, wide = CLOSE, 2 ** np.floor(np.log2(r))
+    side = np.ceil(r).astype(np.int64) * 2 + 2
+    order = np.argsort(-r, kind="stable")
+    while True:
+        cubes = np.floor(np.stack([x, y, z]) / (close * wide)).astype(np.int64)
+        name = own.astype(np.int64) + (cubes * np.array([[73856093], [19349663], [83492791]])).sum(0) * 1_000_003 + np.log2(wide).astype(np.int64) * 7_368_787
+        some = np.sort(order[np.unique(name[order], return_index=True)[1]])
+        if (side[some] ** 2).sum() <= MOST or close > 1:
+            return some
+        close *= 1.3
+
+
 def _balls(x, y, z, r, shape):
     """Depth, direction of the surface and which ball is seen, for each pixel."""
     h, w = shape
     side = np.ceil(r).astype(int) * 2 + 2
-    while (total := int((side.astype(np.int64) ** 2).sum())) > MOST:  # near: not all of them are needed for a smooth shape
-        some = slice(None, None, int(np.ceil(total / MOST)))
-        x, y, z, r, side = (a[some] for a in (x, y, z, r, side))
     pixels, depths, which = [], [], []
     order = np.arange(len(x))
     for n in np.unique(side):

@@ -250,6 +250,7 @@ class Stack:
     size_um: tuple
     left_out: int = 0  # frames that were lost during the recording
     shifts: np.ndarray | None = None  # [depth, (lines, pixels)] by which the depths were moved
+    edges: tuple = ()  # first line, last line + 1, first pixel, last pixel + 1 of what was recorded, from the corner of the region
 
 
 def _showing(there: list, layout: Layout, elsewhere) -> dict[int, dict]:
@@ -354,4 +355,5 @@ def read_stack(movie, layout: Layout, stack: int = 0, region=None, frames_in_lin
     z = np.array([layout.z_um[d] for d in every], float)
     order = np.argsort(z)
     size = float(layout.step_um), float(layout.um_per_px[1]), float(layout.um_per_px[0])
-    return Stack(np.stack([images[i] for i in order]).astype(np.float32), z[order], size, lost, None if shifts is None else ways[every][order])
+    return Stack(np.stack([images[i] for i in order]).astype(np.float32), z[order], size, lost, None if shifts is None else ways[every][order],
+                 (-y0, movie.height - y0, -x0, movie.width - x0))
