@@ -383,7 +383,9 @@ class RayDiagram(QtWidgets.QWidget):
 
     def _whole(self):
         """All elements in view."""
-        spots = [np.array([e["pos"][k] for k in self.view[0]]) + s * rm.radii(e)[0] for e in self.elements for s in (-1, 1)] or [np.zeros(2), np.ones(2) * 100]
+        seen = list(self.view[0])
+        spots = [np.array(e["pos"])[seen] + s * rm.radii(e)[0] for e in self.elements for s in (-1, 1)] or [np.zeros(2), np.ones(2) * 100]
+        spots += [np.array(e["pos"])[seen] - 25 * np.array(e["dir"])[seen] for e in self.elements if e["kind"] in ("led", "laser")]  # its body
         lo, hi = np.min(spots, axis=0), np.max(spots, axis=0)
         self.plot.getPlotItem().vb.setRange(QtCore.QRectF(*lo, *(hi - lo)), padding=0.08)
 
@@ -661,7 +663,7 @@ class _Drawing(pg.GraphicsObject):
                 more = far * th
                 below, above = c.y() + h + 2 + more, c.y() - h - 2 - th - more
                 over = [(x, y) for x in (c.x() - tw / 2, c.x() - tw + w, c.x() - w) for y in (below, above)]
-                beside = [(x, c.y() - th / 2 + y) for y in (more, -more) for x in (c.x() + w + 4, c.x() - w - 4 - tw)]
+                beside = [(x, c.y() - th / 2 + y) for y in (more, -more, -more - 0.6 * th) for x in (c.x() + w + 4, c.x() - w - 4 - tw)]
                 places += over + beside if h > w else beside + over
             rects = [QtCore.QRectF(x, y, tw, th) for x, y in places]
             free = [r for r in rects if clip.contains(r) and not any(r.intersects(o) for o in taken)]
