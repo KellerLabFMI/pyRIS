@@ -7,7 +7,8 @@ followed live in small images, on the processor, as fast as it can. Raw data go 
     tracking process (tracking.py)  newest image -> small image -> points.  Low priority; leaves images out, holds up nothing
     this program                    stack ID, files with the points and with the pulses of the stimulation, names of the files, window
 
-The Main computer starts the recordings. The stack ID comes from its file, as with the auxiliary recorder (../auxrec/follower.py).
+The Main computer starts the recordings. The stack ID comes from its file, as with the auxiliary recorder (../auxrec/follower.py). As a page of
+another program (gui/behaviour/page.py) the engine takes the stack ID from there, and with simulated devices the start signal too.
 
 Script use:
     eng = BehaviourEngine(load_config("rigs/behaviour-camera/rig.yaml")); eng.wait_ready()
@@ -85,12 +86,14 @@ class BehaviourEngine(StartsUp):
     STUCK_S = 5.0  # no points for so long, or for three images: it is said
     OPEN_S = 30.0
     LEAST_IMAGES = 4  # with clicked body parts, for a training
+    WIRE_S = 0.005
     # no fault of the program or the setup
     NO_FAULT = ("listening was stopped", "the signal was high already when listening started")
     check = staticmethod(check)
 
-    def __init__(self, cfg: dict):
-        self.cfg = cfg
+    def __init__(self, cfg: dict, host=None):
+        """host: what is taken from the program that this is a page of (ephys/host.py, Host). None: a program of its own."""
+        self.cfg, self.host = cfg, host
         self.log: list[tuple] = []
         self.recordings: list[dict] = []  # since the start, oldest first
         self.camera: dict = {}  # what the camera process says about it: camera, trigger, width, height, exposure_range
@@ -105,9 +108,10 @@ class BehaviourEngine(StartsUp):
         self.pulses = Pulses(i["name"] for i in (pulse_inputs(cfg, drivers.is_simulated(cfg, "pulse_in")) if there else ()))  # of the stimulation
         self.pulses_from = self.pulses_error = ""  # what reads their inputs, and why it does not
         self.simulated = drivers.is_simulated(cfg, "trigger_in")
-        self._simulated_main = tempfile.TemporaryDirectory(prefix="pyris-behaviour-") if self.simulated else None
-        self.stack_id_file = Path(self._simulated_main.name) / "current_stackid.json" if self.simulated else \
+        self._simulated_main = tempfile.TemporaryDirectory(prefix="pyris-behaviour-") if self.simulated and host is None else None
+        self.stack_id_file = Path(self._simulated_main.name) / "current_stackid.json" if self._simulated_main else \
             resolve_path(cfg, cfg["current_stack_id_file"]) if str(cfg["current_stack_id_file"]).strip() else None
+        self.tells_ids = host is not None or self.stack_id_file is not None
         self.follower = Follower(self._ask_main)
         self._ending = False
         self._labelled = self._known = 0  # how often the images with clicked body parts have changed; and when the tracking was last told
@@ -144,6 +148,11 @@ class BehaviourEngine(StartsUp):
     @property
     def ready(self) -> bool:
         return bool(self.camera)
+
+    @property
+    def not_found(self) -> str:
+        """Why the camera does not answer. Empty: it does, or it is not known yet."""
+        return self.device_error if not self.camera and not self.starting else ""
 
     def _msg(self, text: str, level: str = "INFO") -> None:
         self.log.append((time.strftime("%H:%M:%S"), level, str(text)))
@@ -183,7 +192,7 @@ class BehaviourEngine(StartsUp):
             if self._camera_process is None or not self._camera_process.is_alive():
                 self._opened.clear()
                 self._commands, messages, self._new_image = self._ctx.Queue(), self._ctx.Queue(), self._ctx.Semaphore(0)
-                cfg = {**copy.deepcopy(self.cfg), "current_stack_id_file": str(self.stack_id_file or "")}
+                cfg = {**copy.deepcopy(self.cfg), "current_stack_id_file": str(self.stack_id_file or ""), "_in_a_page": self.host is not None}
                 p = self._camera_process = self._ctx.Process(target=camera_worker, args=(cfg, self._commands, messages, self._new_image),
                                                              name="behaviour camera", daemon=True)
                 p.start()
@@ -448,15 +457,17 @@ class BehaviourEngine(StartsUp):
 
     # ------------------------------------------------------------------ the Main computer
     def _ask_main(self):
+        if self.host is not None:
+            return self.host.leader()
         if self.stack_id_file is None:
             raise RuntimeError("no file with the stack ID is set")
         return stackid.read_current(self.stack_id_file)
 
     def stack_id_state(self) -> tuple[str, str]:
         """(status kind, words) for the window."""
-        if self.simulated:
+        if self.simulated and self.host is None:
             return "ok", "Simulated Main computer, test stack IDs"
-        if self.stack_id_file is None:
+        if not self.tells_ids:
             return "warning", "No file with the stack ID is set"
         if self.follower.error:
             return "error", f"The stack ID of the Main computer cannot be read: {self.follower.error}"
@@ -465,11 +476,19 @@ class BehaviourEngine(StartsUp):
     def _look_before(self, halt):
         told = False
         while not self.follower.look_before():
-            if not told and self.stack_id_file is not None:
+            if not told and self.tells_ids:
                 told = True
                 self._msg(f"The stack ID of the Main computer cannot be read: {self.follower.error}", "ERROR")
-            if self.stack_id_file is None or halt.wait(self.LOOK_S):
+            if not self.tells_ids or halt.wait(self.LOOK_S):
                 return
+
+    def _play_wire(self, halt, before: bool) -> None:
+        """Simulated devices in a page: the start signal of the program around it, in place of the wire."""
+        while not halt.is_set():
+            if (high := self.host.running()) != before:
+                self._commands.put(("signal", high))
+                before = high
+            time.sleep(self.WIRE_S)
 
     # ------------------------------------------------------------------ commands
     def listen(self) -> None:
@@ -487,7 +506,7 @@ class BehaviourEngine(StartsUp):
         if problem := check_folders([self.folder()]):
             raise RuntimeError(problem)
         self._check_disk()
-        if self.stack_id_file is None:
+        if not self.tells_ids:
             self._msg("No file with the stack ID is set: recordings will only get temporary names.", "WARN")
         self.follower.restart()
         self._halt = halt = threading.Event()
@@ -496,6 +515,9 @@ class BehaviourEngine(StartsUp):
         with self._lock:
             self._points.clear()
         self.listening, self._follow_from = True, time.perf_counter()
+        if self.simulated and self.host is not None:
+            self._commands.put(("signal", high := self.host.running()))
+            threading.Thread(target=self._play_wire, args=(halt, high), name="simulated start signal", daemon=True).start()
         self._commands.put(("listen", str(self.folder()), copy.deepcopy(self.cfg["save"]), (self._images.max_pixels, self._images.name)))
         self._msg("Listening.")
 

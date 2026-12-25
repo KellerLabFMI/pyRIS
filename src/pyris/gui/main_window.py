@@ -24,6 +24,7 @@ from ..engine.stim.rows import rows_of_run
 from ..engine.timing import MODES, Roi, diagram, full_roi
 from . import computers
 from .auxrec.page import AuxRecPage
+from .behaviour.page import BehaviourPage
 from .base_window import BaseWindow
 from .borders import SIDE, UP, Borders
 from .detach import mark, seen
@@ -48,8 +49,8 @@ CHANNEL_LABELS = {"separate": "Separate cameras (one channel per camera)", "sing
 MODE_LABELS = {"simultaneous": "Simultaneous",
                "minimal_crosstalk": "Minimal crosstalk (alternating + guard)",
                "sequential": "Sequential (LED from before the first row to after the last)"}
-PAGE_ICONS = ("camera", "ephys", "time-series", "lightning", "virtual-reality", "play", "crosshair", "prism", "clipboard", "plug", "gear")
-PAGES = ("Acquire", "ePhys", "Record", "Stim", "VR", "Playback", "Calibration", "Optics", "Recordings", "Devices", "Settings")
+PAGE_ICONS = ("camera", "ephys", "time-series", "mouse", "lightning", "virtual-reality", "play", "crosshair", "prism", "clipboard", "plug", "gear")
+PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Playback", "Calibration", "Optics", "Recordings", "Devices", "Settings")
 TRACE_WINDOW_S = 60.0
 
 
@@ -180,9 +181,9 @@ class MainWindow(BaseWindow):
         opto = self._opto_view()
         self.stim = self.ephys.stim_page({"opto": opto})
         self.stim.parts_made.connect(self.detach.restore)
-        self.auxrec = AuxRecPage(self)
+        self.auxrec, self.behaviour = AuxRecPage(self), BehaviourPage(self)
         self.vr = VRPlace(self)
-        for w in (self.ephys, self.auxrec, self.stim, self.vr, self.playback):
+        for w in (self.ephys, self.auxrec, self.behaviour, self.stim, self.vr, self.playback):
             self.pages.addWidget(w)
         if opto is not None:
             self._build_calibration()

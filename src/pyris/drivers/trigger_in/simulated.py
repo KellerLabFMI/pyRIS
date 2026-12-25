@@ -1,5 +1,6 @@
 """Simulated start signal that comes again and again. It also plays the Main computer: it takes a test number just before the signal
-rises and writes it into its file, so that the recordings get names as on a real setup.
+rises and writes it into its file, so that the recordings get names as on a real setup. In a page of another program, the recordings of that
+program are the start signal (`wire`), and it has the stack ID.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ class SimulatedTriggerIn(TriggerIn):
         super().__init__(cfg)
         self._t0 = None
         self._high = False
+        self.wire = False if cfg.get("_in_a_page") else None
 
     def open(self) -> str:
         return self.label
@@ -26,6 +28,8 @@ class SimulatedTriggerIn(TriggerIn):
         self._t0, self._high = time.perf_counter(), False
 
     def read(self) -> bool:
+        if self.wire is not None:
+            return self.wire
         if self._t0 is None:
             return False
         s = self.cfg["simulation"]

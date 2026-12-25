@@ -327,7 +327,7 @@ class Recorder:
 
 def camera_worker(cfg: dict, commands, messages, new_image) -> None:
     """commands: ("open",), ("listen", folder, cfg["save"], (most pixels, name) of the shared memory), ("save", cfg["save"]), ("stop",),
-              ("by_hand", on), ("exposure", ms), ("quit",)
+              ("by_hand", on), ("exposure", ms), ("signal", on) for a simulated start signal, ("quit",)
     messages: those of Recorder, ("opened", {...}), ("not_opened", [why]), ("exposure", ms), ("closed", problem)"""
     _high_priority()
     camera = trigger = pulses = recorder = frames = None
@@ -396,6 +396,8 @@ def camera_worker(cfg: dict, commands, messages, new_image) -> None:
                 recorder.use(values[0])
             elif command == "by_hand":
                 recorder.by_hand = bool(values[0])
+            elif command == "signal":
+                trigger.wire = bool(values[0])
             elif command == "exposure":
                 send(("exposure", camera.set_exposure(values[0])))
         except Exception as error:

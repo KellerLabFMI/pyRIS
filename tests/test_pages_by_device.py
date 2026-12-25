@@ -143,7 +143,7 @@ def test_electrophysiology_and_recorder_on_the_imaging_computer_record_together(
     (tmp_path / "photometry").mkdir()
     w = start(ephys={"rig2-eeg": "imaging"}, auxrec={"rig1-wf-optostim-photometry": "imaging"})
     eeg, aux = w.guests
-    assert w.ephys.guests == [eeg] and isinstance(aux, PhotometryWindow) and set(w.page_list.locked) == {"VR"}
+    assert w.ephys.guests == [eeg] and isinstance(aux, PhotometryWindow) and set(w.page_list.locked) == {"Behaviour", "VR"}
     w.until(lambda: eeg.engine.listening and aux.engine.listening)
     aux.engine.lights_on()  # else the recorder rightly says after the recording that they were off
     w.until(lambda: aux.engine._lit)

@@ -22,6 +22,7 @@ from ...engine.behaviour.small import part_of
 from ...engine.behaviour.trackers import PUPIL, SHAPE
 from ...engine.files import SPACE, FolderWatch
 from .. import tables, theme
+from ..auxrec.page import as_page
 from ..base_window import BaseWindow
 from ..detach import seen
 from ..image_panel import ImagePanel
@@ -32,18 +33,19 @@ from ..stim_trace import StimStrip, StimSwitch
 from .marks import mark_icon, mark_of, words_of
 from .points import PointsWindow, TrainingState
 
-PAGES = ("Behaviour camera", "Log", "Settings")
+PAGES = ("Behaviour", "Log", "Settings")
 PAGE_ICONS = ("mouse", "log", "gear")
 CHANNEL = "behaviour camera"  # in display.channel_colors
 STIMULATION = "Stimulation"  # section of the settings
 REGIONS = {"save": ("Saved part", "Whole image"), "look": ("Tracked part", "Whole image"), "pad": ("Whisker pad", "Not followed")}  # words, and without a region
 
 
-def sections(cfg: dict) -> list[tuple]:
+def sections(cfg: dict, in_a_page: bool = False) -> list[tuple]:
+    """in_a_page: of another program, which has the stack ID."""
     return [
         ("General", ("file_prefix", "current_stack_id_file", "min_free_disk_gb"), RESTART, [
-            F(("current_stack_id_file",), "File with the stack ID, written by the Main computer",
-              tip=f"The computer that starts the recordings writes it before {START_IN} rises. Usually on the NAS."),
+            *([] if in_a_page else [F(("current_stack_id_file",), "File with the stack ID, written by the Main computer",
+                                      tip=f"The computer that starts the recordings writes it before {START_IN} rises. Usually on the NAS.")]),
             F(("file_prefix",), "File name prefix"),
             F(("min_free_disk_gb",), "Tell when less is free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB")]),
         ("Camera", ("hardware", "camera"), RESTART, [
@@ -159,8 +161,11 @@ class BehaviourWindow(BaseWindow):
     DRAWN_S = 0.05
     TRACES_S = 0.15  # the plots and the numbers beside them
 
-    def __init__(self, engine):
-        super().__init__(engine)
+    host_state = None  # in the top bar of the window that this one is a page of
+
+    def __init__(self, engine, host=None):
+        """host: the window with the page Behaviour camera (page.py) that shows this one."""
+        super().__init__(engine, host)
         self.resize(1600, 1000)
         self._auto = True  # listen as soon as the devices are connected
         self._drawn = self._traced = 0.0
@@ -194,7 +199,7 @@ class BehaviourWindow(BaseWindow):
         right.addWidget(self._build_traces(), 2)
         row.addLayout(right, 1)
         self.log = LogPanel(engine)
-        self.settings = SettingsPage(engine, sections=sections(self.cfg), check=engine.check)
+        self.settings = SettingsPage(engine, sections=sections(self.cfg, host is not None), check=engine.check)
         for w in (page, self.log, self.settings):
             self.pages.addWidget(w)
         self.nav.currentRowChanged.connect(self._page_changed)
@@ -203,6 +208,26 @@ class BehaviourWindow(BaseWindow):
         self._show_method()
         self._show_regions()
         self._start()
+
+    @property
+    def connecting(self) -> bool:
+        """It will listen in a moment. A recording that starts now would begin without it."""
+        return self._auto or self.engine.starting
+
+    def as_page(self) -> None:
+        """Into the page Behaviour camera of another window."""
+        as_page(self)
+
+    def _show_state(self, kind: str, words: str) -> None:
+        super()._show_state(kind, words)
+        if self.host_state is not None:
+            self.host_state.set_status(kind, f"Behaviour: {words[0].lower()}{words[1:]}")
+
+    def _problem(self, message):
+        """Also where the user is, if that is another page of the window around this one."""
+        super()._problem(message)
+        if self.host is not None and not seen(self.record_page):
+            self.host._problem(f"Behaviour camera: {message}")
 
     # ------------------------------------------------------------------ parts of the window
     def _build_toolbar(self):

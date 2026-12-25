@@ -9,7 +9,7 @@ import copy
 import time
 
 import pyqtgraph as pg
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtWidgets
 
 from labstyle import SIZE, icon, plot_pen, set_kind
 
@@ -19,6 +19,7 @@ from ...engine.auxrec.settings import LONGEST_S, START_IN, check, saves
 from ...engine.sampling import SHORT_US, n_channels, what_to_know, whole
 from .. import computers, theme
 from ..base_window import BaseWindow
+from ..behaviour.page import BehaviourPage
 from ..borders import SIDE, Borders
 from ..detach import seen
 from ..limit_tip import LimitTip
@@ -28,10 +29,11 @@ from ..settings_page import RESTART, SettingsPage, _Field as F
 from ..stim_page import StimPage
 from ..vr.page import VRPlace
 from .channels_page import ChannelsPage
+from .page import as_page
 
-PAGES = ("Acquire", "ePhys", "Record", "Stim", "VR", "Channels", "Log", "Settings")
-PAGE_ICONS = ("camera", "ephys", "time-series", "lightning", "virtual-reality", "channels", "log", "gear")
-OF_PROGRAM = ("Acquire", "ePhys", "VR")  # not there when the window is itself a page of an imaging program
+PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Channels", "Log", "Settings")
+PAGE_ICONS = ("camera", "ephys", "time-series", "mouse", "lightning", "virtual-reality", "channels", "log", "gear")
+OF_PROGRAM = ("Acquire", "ePhys", "Behaviour", "VR")  # not there when the window is itself a page of an imaging program
 
 
 RATE = ("analog_in", "sample_rate_hz")
@@ -123,9 +125,10 @@ class AuxRecWindow(BaseWindow):
         for changed in (self.settings.nav.currentRowChanged, self.page_list.opened):
             changed.connect(self.rate_tip.work_out)
         before = (QtWidgets.QWidget(), self.ephys) if host is None else ()  # images: never on this computer, so the page is empty and locked
-        self.vr = VRPlace(self) if host is None else None
-        for w in (*before, page, self.stim, *([self.vr] if self.vr else []), ChannelsPage(engine, self._channels_changed), self.log, self.settings):
-            self.pages.addWidget(w)
+        self.behaviour, self.vr = (BehaviourPage(self), VRPlace(self)) if host is None else (None, None)
+        for w in (*before, page, self.behaviour, self.stim, self.vr, ChannelsPage(engine, self._channels_changed), self.log, self.settings):
+            if w is not None:
+                self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
         self._start()
@@ -139,14 +142,8 @@ class AuxRecWindow(BaseWindow):
         """Nobody knows: a recording lasts as long as the start trigger."""
 
     def as_page(self) -> None:
-        """Into the page Auxiliary recorder of another window, which has the top bar and the list of pages."""
-        from .page import tabs_of
-        self.setWindowFlags(QtCore.Qt.WindowType.Widget)
-        self.resources.hide()
-        self.header.hide()
-        self.page_list.hide()
-        self.body.setContentsMargins(0, 0, 0, SIZE["gap"])
-        self.body.insertWidget(self.body.indexOf(self.toolbar), tabs_of(self))
+        """Into the page Auxiliary recorder of another window."""
+        as_page(self)
 
     def _show_state(self, kind: str, words: str) -> None:
         super()._show_state(kind, words)

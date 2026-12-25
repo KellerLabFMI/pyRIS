@@ -26,7 +26,7 @@ from ...engine.ephys.waiting import Waiting
 
 def called(cfg: dict) -> str:
     """What this ePhys setup records, in a word. Also of the auxiliary recorder."""
-    return {"ephys": "Patch clamp", "auxrec": "Auxiliary recorder"}.get(cfg["rig"].get("engine")) or cfg["file_ending"]
+    return {"ephys": "Patch clamp", "auxrec": "Auxiliary recorder", "behaviour": "Behaviour camera"}.get(cfg["rig"].get("engine")) or cfg["file_ending"]
 
 
 def ask_to_end(parent, what: str, consequence: str = "") -> bool:
