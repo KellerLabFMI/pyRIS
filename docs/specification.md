@@ -1626,6 +1626,8 @@ Shreyas, 2026-12-24: the EEG recorded so far with Open Ephys and HACER-MAN has t
   from the electrodes that differ most from the one with the current. Tried on 16,000 computed networks (4 to 32 electrodes for LFP or EEG, 100 to 3000 Hz, with
   open inputs, wires, tissue and poor grounds): of the shunts with less than 30 % of the electrodes' impedance 99.8 % were found. 0.5 % of the networks had a pair
   that is not connected, all of them an EEG whose ground is worse than its electrodes.
+- **No electrode:** an impedance above that of 30 pF (5.3 MΩ at 1000 Hz, `device.is_open`) is told as "as high as with nothing connected". Then only wires are left at
+  the input, beside the chip's own 12 pF, which are 13 MΩ at 1 kHz (data sheet of the RHD2000).
 - Not run with real boards: `rigs/rig2-wf-1c/eeg/TODO.md`, `rigs/xdaq-lfp/TODO.md`.
 
 ### Stimulation through electrodes

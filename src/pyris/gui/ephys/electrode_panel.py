@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import re
+import textwrap
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import COLOR, SIZE
 
-from ...engine.ephys.device import GROUND
+from ...engine.ephys.device import GROUND, is_open
 from ...engine.ephys.settings import electrodes, reference
 from .. import tables, theme
 from .fields import Fields, Item
@@ -205,7 +206,7 @@ class ElectrodePanel(QtWidgets.QWidget):
 
     def _fill(self) -> None:
         """At the top the electrodes with a shunt, their names are red. Then those that are not below the limit, and last those that are, their names are green.
-        Each group is in the order of the names."""
+        Each group is in the order of the names. The tooltip of a row that is not green says what the issue is."""
         found, limit, shunted = self._shown or {}, 1000 * self.limit.value(), {}
         for a, b, share in self._shunts:
             for one, other in ((a, b), (b, a)):
@@ -214,11 +215,31 @@ class ElectrodePanel(QtWidgets.QWidget):
         for r, c in enumerate(sorted(self.rows, key=lambda c: (group[c["name"]], in_order(c["name"])))):
             size, phase = found.get(c["name"], (None, None))
             others = shunted.get(c["name"], {})
+            tip = "" if group[c["name"]] == 2 else self._issue(size, others)
             for k, text in enumerate((c["name"], c["input"], ohms(size), "–" if phase is None else f"{phase:.0f}°", partners(others))):
                 self.table.item(r, k).setText(text)
+                self.table.item(r, k).setToolTip(tip)
             color = (COLOR["error"], None, COLOR["ok"])[group[c["name"]]]
             self.table.item(r, 0).setData(QtCore.Qt.ItemDataRole.ForegroundRole, color and QtGui.QBrush(QtGui.QColor(color)))
-            self.table.item(r, 4).setToolTip("\n".join(
-                "Less than 100 Ω to the ground or the reference" if other == GROUND else f"{other}: {100 * others[other]:.0f} % of the voltage is at both"
-                for other in sorted(others, key=in_order)))
         self.table.scrollToTop()
+
+    def _issue(self, size: float | None, others: dict) -> str:
+        """Why the name of an electrode is red, or not green. others: with which ones it has a shunt."""
+        lines, near = [], sorted(set(others) - {GROUND}, key=in_order)
+        if GROUND in others:
+            lines.append("Shunted with the ground or the reference: less than 100 Ω to it, so it records next to nothing.")
+        if near:
+            least, most = (f"{100 * pick(others[other] for other in near):.0f}" for pick in (min, max))
+            lines.append(f"Shunted with {', '.join(near)}: {least if least == most else f'{least} to {most}'} % of the voltage is at both, so their signals mix.")
+            look = "look for moisture, solder or wires that touch."
+            # Without a good contact at the ground, all electrodes show the same.
+            lines.append(f"Check the contact of the ground first, then {look}" if 2 * len(near) >= len(self.rows) else look.capitalize())
+        if size is None:
+            lines.append("It could not be measured." if self._shown else "Not measured yet.")
+        else:
+            limit = 1000 * self.limit.value()
+            if too_high := 0 < limit <= size:
+                lines.append(f"Too high: {ohms(size) if size > 1.01 * limit else f'{size / 1e3:.1f} kΩ'}, the upper limit is {self.limit.text()}.")
+            if is_open(size, float(self.cfg["electrodes"]["impedance_hz"])):
+                lines.append(f"{'That' if too_high else ohms(size)} is as high as with nothing connected: look for a broken wire or a loose plug.")
+        return "\n".join(textwrap.fill(line, 100) for line in lines or ["No issue found. With an upper limit you see which impedances are too high."])
