@@ -1,4 +1,5 @@
 """The button of the data viewer that shows a z series deconvolved with the measured PSF (engine/twophoton/deconvolve.py).
+Without a measurement it asks if a PSF that is inferred from the z series itself may be used, and recommends to measure one.
 
 Each frame is shown as the deconvolved mean image of its depth. The recording, its traces and ΔF/F stay as they are.
 """
@@ -11,9 +12,56 @@ from ..engine.twophoton.deconvolve import Deconvolution, Task, with_scale
 from . import theme
 
 WORDS, BACK = "Deconvolve", "Show as recorded"  # the style of the lab does not show that a button is pressed: its words do
-NO_PSF = f"{WORDS}: no PSF recorded"
-NO_PSF_TIP = "Measure the PSF with fluorescent beads on the page PSF. Recordings that were made before can then be deconvolved, too."
+NO_PSF_TIP = "No PSF was measured for this setup. One can be inferred from the z series itself."
+QUESTION = "No PSF found. Do you want to proceed with inferred PSF from the data?"
+ADVICE = ("We recommend measuring the PSF: record fluorescent beads once on the page PSF. Recordings that were made before can then be deconvolved with it, too.\n\n"
+          "The inferred PSF is the blur of the thinnest dendrites and axons in this z series. It includes their thickness and small movements, so it may be wider than the real one.")
+MEASURE = "Measuring the PSF with beads is recommended."
 WAITS_TIP = "Can be used when nothing is recorded any more"
+SIZE_QUESTION = "How large is a pixel of this z series?"
+SIZE_WORDS = "This file does not say the size of a pixel. Enter it here once: it is kept for further files, and can be changed in the window 3D (experimental)."
+NO_SIZE = "This file does not say the size of a pixel or the step in z. Enter them in the window 3D (experimental), then press Deconvolve again."
+
+
+class Question(QtWidgets.QDialog):
+    """infer: there is no PSF, may it be inferred? size: the file does not say the size of a pixel."""
+
+    WIDTH = 460  # of the text
+
+    def __init__(self, parent, infer: bool, size: bool):
+        super().__init__(parent)
+        self.setWindowTitle(WORDS)
+        self.um: list[QtWidgets.QDoubleSpinBox] = []  # x, y
+        lay = QtWidgets.QVBoxLayout(self)
+        self.words = [theme.label(QUESTION, "body", True), theme.label(ADVICE, wrap=True)] if infer else [theme.label(SIZE_QUESTION, "body", True)]
+        self.words += [theme.label(SIZE_WORDS, wrap=True)] if size else []
+        for w in self.words:
+            w.setMinimumWidth(self.WIDTH)
+            lay.addWidget(w)
+        buttons = QtWidgets.QDialogButtonBox()
+        self.go = buttons.addButton("Use inferred PSF" if infer else WORDS, QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
+        self.cancel = buttons.addButton(QtWidgets.QDialogButtonBox.StandardButton.Cancel)
+        self.cancel.setDefault(True)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        if size:
+            for _ in "xy":
+                w = QtWidgets.QDoubleSpinBox()
+                w.setRange(0, 100)
+                w.setDecimals(4)
+                w.setSingleStep(0.01)
+                w.setSuffix(" µm")
+                theme.word_at_lowest(w, "enter it")
+                w.valueChanged.connect(self._entered)
+                self.um.append(w)
+            lay.addLayout(theme.side_by_side(*(theme.form_field(f"Pixel {k}", w) for k, w in zip("xy", self.um))))
+            self._entered()
+        lay.addWidget(buttons)
+
+    def _entered(self, *_) -> None:
+        there = all(w.value() > 0 for w in self.um)
+        self.go.setEnabled(there)
+        self.go.setToolTip("" if there else "Enter the size of a pixel first")
 
 
 class Deconvolve:
@@ -23,6 +71,8 @@ class Deconvolve:
         self.player.beside.append(self)
         self.psf: dict | None = None  # that is used
         self._known = self._drawn = None  # measurements that psf was chosen from; what is on screen
+        self._inferred = False  # the user wants it for this recording
+        self.box: Question | None = None  # the question
         self._remarks: list[str] = []
         self._ends = False  # the program
         self.button = QtWidgets.QPushButton(WORDS)
@@ -41,8 +91,9 @@ class Deconvolve:
     def leave(self) -> None:
         """Another recording is opened."""
         self.button.setChecked(False)
+        self._close_box()
         self._say()
-        self.psf = self._known = None
+        self.psf, self._known, self._inferred = None, None, False
 
     def shutdown(self) -> None:
         """With the program. Called from another thread: nothing of the window is touched."""
@@ -55,10 +106,8 @@ class Deconvolve:
         waits = self._waits()
         if self.button.isChecked():
             words, tip, on = BACK, "End the deconvolution and show the images of the file again", True
-        elif self.psf is None:
-            words, tip, on = NO_PSF, NO_PSF_TIP, False
         else:
-            words, tip, on = (WORDS, WAITS_TIP, False) if waits else (WORDS, self._tip(), True)
+            words, tip, on = (WORDS, WAITS_TIP, False) if waits else (WORDS, self._tip() if self.psf else NO_PSF_TIP, True)
         if (words, tip, on) != (self.button.text(), self.button.toolTip(), self.button.isEnabled()):
             self.button.setText(words)
             self.button.setToolTip(tip)
@@ -81,8 +130,6 @@ class Deconvolve:
             self.psf = next(iter(offered(log, rec)), None)
         else:
             self.psf = None
-        if self.psf is None:
-            self.button.setChecked(False)
 
     def _tip(self) -> str:
         x, y, z = self.psf["fwhm_um"]
@@ -97,7 +144,39 @@ class Deconvolve:
             self._say()
             self._draw()
         elif self.page._rec is not None and self.page._layout is not None:
-            self.tick()
+            self._choose_psf()
+            if self.psf is None and not self._inferred or min(self._layout().um_per_px) <= 0:
+                self.button.setChecked(False)
+                self._ask()
+            else:
+                self.tick()
+
+    def _ask(self) -> None:
+        """Without holding the program: whatever runs goes on, and a recording may start."""
+        self._close_box()
+        self.box = Question(self.page.window(), self.psf is None, min(self._size()) <= 0)
+        self.box.accepted.connect(self._answered)
+        self.box.open()
+
+    def _answered(self) -> None:
+        if self.box.um:  # kept for the next file that does not say it, as in the 3D window
+            self.engine.cfg.setdefault("stack3d", {})["um_per_px"] = [w.value() for w in self.box.um]
+        self._inferred = True
+        self.button.setChecked(True)
+
+    def _close_box(self) -> None:
+        if self.box is not None:
+            self.box.close()
+            self.box.deleteLater()
+            self.box = None
+
+    def _layout(self):
+        return with_scale(self.page._layout, self.engine.cfg.get("stack3d", {}).get("um_per_px", (0.0, 0.0)))
+
+    def _size(self) -> tuple:
+        """Of a voxel in z, y, x. 0: not known."""
+        layout = self._layout()
+        return layout.step_um, *reversed(layout.um_per_px)
 
     def _start(self) -> None:
         """If the stack on screen, its corrections or the PSF are not those that were calculated."""
@@ -106,17 +185,16 @@ class Deconvolve:
         page, check, was = self.page, self.page._job, self.job.task
         if check is None or check.found is None and not check.error or page._play_from is not None and was is not None:
             return  # the check comes first; while it plays, the stack stays that it was
-        layout = with_scale(page._layout, self.engine.cfg.get("stack3d", {}).get("um_per_px", (0.0, 0.0)))
-        psf_um = tuple(reversed(self.psf["fwhm_um"]))
-        task = Task(page._rec, layout, check.stack, check.found, page.corrected.isChecked(), psf_um, self.psf["id"])
+        psf_um = tuple(reversed(self.psf["fwhm_um"])) if self.psf else None
+        task = Task(page._rec, self._layout(), check.stack, check.found, page.corrected.isChecked(), psf_um, self.psf["id"] if self.psf else "inferred")
         if task == was:
             return
-        size = layout.step_um, *reversed(layout.um_per_px)
+        size = self._size()
         if min(size) <= 0:
-            return self._give_up("This file does not say the size of a pixel. Enter it once in the window 3D (experimental), then press Deconvolve again.")
-        if not any(sharpen.axes(size, psf_um)):
+            return self._give_up(NO_SIZE)
+        if psf_um and not any(sharpen.axes(size, psf_um)):
             return self._give_up("The pixels and the steps in z are too large for this PSF: there is nothing to deconvolve.")
-        self._remarks = [*sharpen.too_coarse(size, psf_um), *remarks(self.psf, page._rec)]
+        self._remarks = [*sharpen.too_coarse(size, psf_um), *remarks(self.psf, page._rec)] if psf_um else []
         self.job.start(task)
         self.timer.start(50)
 
@@ -159,6 +237,8 @@ class Deconvolve:
             self._say("active", f"Deconvolving: {100 * job.part:.0f}%. Until then the images are as recorded.")
         elif self.page.show_images.currentData():
             self._say("idle", "ΔF/F is shown of the recorded images. Choose Counts to see the deconvolved ones.")
+        elif job.task.psf_um is None:
+            self._tell_inferred()
         else:
             dim = [m.suffix for k, m in enumerate(job.task.rec.movies) if not job.rounds.get(k)]
             words = [f"Deconvolved with the PSF of {self.psf['measured'][:10]}: the mean image of each depth. The file and the traces are not changed."]
@@ -166,3 +246,20 @@ class Deconvolve:
                 words.append(f"Too dim for it, so shown as the plain mean: {', '.join(dim)}.")
             self._say("warning" if dim or self._remarks else "ok", " ".join([*words, *self._remarks]))
 
+    def _tell_inferred(self) -> None:
+        """Each channel has its own PSF."""
+        from ..engine.twophoton import sharpen
+        job, size, words, used = self.job, self._size(), [], []
+        for k, m in enumerate(job.task.rec.movies):
+            name = f"{m.suffix}: " if len(job.task.rec.movies) > 1 else ""
+            z, side, _ = job.psf_um[k]
+            if job.why[k]:
+                words.append(f"{name}No PSF could be inferred, because {job.why[k]}. The plain mean of each depth is shown.")
+            elif not job.rounds[k]:
+                words.append(f"{name}Too dim to be deconvolved, so shown as the plain mean.")
+            else:
+                used.append(f"{name}{side:.2f} µm sideways, {z:.1f} µm in z")
+                words += [f"{name}{w}" for w in sharpen.too_coarse(size, job.psf_um[k])]
+        if used:
+            words.insert(0, f"Deconvolved with a PSF inferred from this z series ({'; '.join(used)}): the mean image of each depth. The file and the traces are not changed.")
+        self._say("warning", " ".join([*words, MEASURE]))
