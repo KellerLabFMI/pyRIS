@@ -65,7 +65,8 @@ def test_only_this_dendrite_is_shown(tmp_path, images, psf_um, flat):
     source, own = tmp_path / "all", tmp_path / "one"
     source.mkdir(), own.mkdir()
     z = np.arange(len(images)) * SIZE[0]
-    np.savez(source / "images.npz", images=images, z_um=z, size_um=SIZE, left_out=0, shifts=np.zeros((len(z), 2)), corner_um=(0.0, 0.0, 0.0))
+    np.savez(source / "images.npz", images=images, z_um=z, size_um=SIZE, left_out=0, shifts=np.zeros((len(z), 2)), corner_um=(0.0, 0.0, 0.0),
+             edges=(-1000, 1000, -1000, 1000))
     plan = reconstruct.Plan("a.bin", "", zstack.Layout(10, tuple(z)), ways=(tuple(OWN),), around_um=3.0, source=str(source), psf_um=psf_um, flat=flat)
     reconstruct._cut_out(plan, own)
     said = reconstruct._view(plan, own, lambda done, of: None)
@@ -86,7 +87,8 @@ def test_only_this_dendrite_is_shown(tmp_path, images, psf_um, flat):
 
 def test_the_background_is_changed_without_sharpening_again(tmp_path, images):
     z = np.arange(len(images)) * SIZE[0]
-    np.savez(tmp_path / "images.npz", images=images, z_um=z, size_um=SIZE, left_out=0, shifts=np.zeros((len(z), 2)), corner_um=(0.0, 0.0, 0.0))
+    np.savez(tmp_path / "images.npz", images=images, z_um=z, size_um=SIZE, left_out=0, shifts=np.zeros((len(z), 2)), corner_um=(0.0, 0.0, 0.0),
+             edges=(-1000, 1000, -1000, 1000))
     plan = reconstruct.Plan("a.bin", "", zstack.Layout(10, tuple(z)), guess_psf=True, flat=True)
     steps = []
     first = reconstruct._view(plan, tmp_path, lambda done, of: steps.append(done))
