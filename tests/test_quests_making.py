@@ -501,7 +501,7 @@ def test_the_page_never_waits(desk, monkeypatch):
     d = desk()
     start = time.perf_counter()
     d.use("cells", "Anna")
-    assert d.next() is None and d.state() == ("active", "Looking for images") and d.shares() == {} and d.open_for_me() == 0
+    assert d.next() is None and d.state() == ("busy", "Looking for images") and d.shares() == {} and d.open_for_me() == 0
     d.use("pose", "Anna")
     d.use("cells", "Anna")
     assert time.perf_counter() - start < 1

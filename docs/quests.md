@@ -10,13 +10,14 @@ each kind for the whole lab.
 | **Say cheese** | the edge of the pupil, eye, ears, paws, whiskers and other body parts | videos of the behaviour cameras |
 
 *Quests* is in the list of pages of the widefield, the two-photon and the fiber window. It needs no hardware: any computer with pyRIS will do.
+**Train models** in the start window opens it without a setup, together with a page to [train the networks](#train-from-pyris).
 
 **On this page:** [Play](#play) · [Feeling adventurous?](#feeling-adventurous) · [Whose images](#whose-images) · [While something is recorded](#while-something-is-recorded) · [The shared folder](#the-shared-folder) ·
-[The networks learn](#the-networks-learn) · [Who uses the networks](#who-uses-the-networks)
+[Train from pyRIS](#train-from-pyris) · [The networks learn](#the-networks-learn) · [Who uses the networks](#who-uses-the-networks)
 
 ## Play
 
-pyRIS marks what it believes to be a spine, a cell or a body part, and asks about one mark after the other. A round has 10 images.
+pyRIS marks what it believes to be a spine, a cell or a body part, and asks about one mark after the other. A round has 10 images, and ends with confetti.
 
 | Key | Answer |
 |---|---|
@@ -100,21 +101,43 @@ computer. `quest_parts` in the same file are the body parts that *Say cheese* as
 | `<game>/<setup>/<question>.<person>.npz` | what this person has answered |
 | `<game>/networks/` | the networks, with how good each one is (`.json`) |
 | `<game>/training.json` | how far the training is |
+| `settings.json` | how many new images it takes until a network learns |
 
 `<game>` is `spines`, `cells` or `pose`. What is in the files: `src/pyris/engine/quests/files.py`.
 
 If the folder cannot be reached, the page says so and keeps the answers. Those that are left when pyRIS is closed wait on this computer (`data/quest_answers`) and go to the
 folder the next time the page is open.
 
+## Train from pyRIS
+
+Start pyRIS, choose who you are, and press **Train models** in place of *Next*. No setup is needed, and no device is used. The window has two pages: *Quests*, and *Training*.
+Use a computer with a graphics card for the training; to play, any will do.
+
+*Training* shows for each game how many images are answered and by whom, how far a training is, on this or on another computer, and all networks so far with what they
+found in recordings that were kept out of the training.
+
+- **Train now** learns from all answers so far, however few are new. The new network is used only if it is clearly better, as always (see below).
+- **Train by itself after enough new answers:** as long as the window is open, a training begins after 100 new images of a game, later after a quarter more. You can play meanwhile.
+- **New images before a training:** another number in place of these 100. It stands in the shared folder and counts for each game, on all computers of the lab. *Train now* does not wait for them.
+- **Stop** ends a training, and switches *Train by itself* off. Closing the window ends it too, after a question. The networks so far stay as they are.
+- **Choose the first network:** spines and cells need one to begin with (see below).
+
+While this computer records, nothing is trained on it. A training that was ended for that begins anew afterwards.
+
+**The programs for the training** are not part of pyRIS (see [their environment](#the-networks-learn)): about 3 GB to download, 9 GB on the disk, and more for the cache of the installer. The page says if they are missing. *Install* fetches them from
+conda-forge into `pyris_training/programs` in the folder of the user; it needs micromamba, or a conda that is there already. The button beside it copies the command. An
+environment that was made by hand with the name `quests` is found by itself; any other one can be chosen.
+
 ## The networks learn
 
-One program trains all three. It runs on a computer with a graphics card, in a copy of pyRIS, and goes on until Ctrl+C:
+One program trains all three. The page *Training* starts it. It can also be started by hand, on a computer with a graphics card, in a copy of pyRIS, and then goes on until Ctrl+C:
 
 ```
 python tools/quests/trainer.py <shared folder>
 ```
 
-It looks into the folder every minute. It trains a network as soon as 20 images of its game are answered, and again after every 20 more, later after a quarter more.
+It looks into the folder every minute. It trains a network as soon as 100 images of its game are answered, and again after every 100 more, later after a quarter more. The page
+*Training* sets [another number](#train-from-pyris).
 
 - **A new network is used only if it is clearly better.** One of five places in the brain (for the cameras: one of five recordings) is never trained with. The old and the new
   network are compared there. So answers in at least two recordings are needed, and at least 30 spines, cells or points to find in those that are kept apart. A small difference

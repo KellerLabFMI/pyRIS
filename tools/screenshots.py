@@ -327,7 +327,7 @@ def opto_pages(p: Program) -> None:
 def other_pages(p: Program) -> None:
     w = p.w
     p.page("Optics")
-    for i, name in enumerate(("optics", "lightpath", "spectrum_explorer")):
+    for i, name in enumerate(("optics", "lightpath", "ray_diagram", "spectrum_explorer")):
         w.optics.show_view(i)
         p.shot(name)
     fpbase(p)
@@ -715,7 +715,7 @@ def twophoton_images(shots: Path) -> None:
         p.idle()
         w.scan_box.layers.setValue(1)
         p.page("Optics")
-        for i, name in enumerate(("twophoton_optics", None, "twophoton_spectrum_explorer")):
+        for i, name in enumerate(("twophoton_optics", None, "twophoton_ray_diagram", "twophoton_spectrum_explorer")):
             if name:
                 w.optics.show_view(i)
                 p.shot(name)
@@ -731,6 +731,95 @@ def twophoton_images(shots: Path) -> None:
             p.shot(f"twophoton_settings_{i}_" + nav.item(i).text().lower().replace(",", "").replace(" ", "_"))
         if e.log and any(level == "ERROR" for _t, level, _x in e.log):
             raise RuntimeError(e.log)
+    finally:
+        p.close()
+
+
+def hologram_cells(depths: int, shape: tuple, um: float, step: float) -> tuple:
+    """Two made-up channels [depth, line, pixel]: pyramidal cells with their dendrites, and a few round ones between them."""
+    rng = np.random.default_rng(4)
+    size = np.array([depths * step, shape[0] * um, shape[1] * um])
+    green, red = (np.zeros((depths, *shape), np.float32) for _ in range(2))
+
+    def put(volume, at, radius, light, hollow=False):
+        near = 3 * radius + 3
+        first = np.maximum(0, ((at - near) / (step, um, um)).astype(int))
+        last = np.minimum(volume.shape, ((at + near) / (step, um, um)).astype(int) + 1)
+        if (last <= first).any():
+            return
+        z, y, x = np.ogrid[tuple(slice(a, b) for a, b in zip(first, last))]
+        r = np.sqrt((((z + 0.5) * step - at[0]) / 1.4) ** 2 + ((y + 0.5) * um - at[1]) ** 2 + ((x + 0.5) * um - at[2]) ** 2)
+        shape_ = np.exp(-((r - 0.75 * radius) / (0.35 * radius)) ** 2) if hollow else np.exp(-(r / radius) ** 4)
+        part = volume[tuple(slice(a, b) for a, b in zip(first, last))]
+        np.maximum(part, light * shape_, out=part)
+    for _ in range(75):
+        at = rng.uniform((0.45 * size[0], 10, 10), (size[0] - 6, size[1] - 10, size[2] - 10))
+        light = rng.uniform(150, 500)
+        put(green, at, 6.5, light, hollow=True)
+        way, place = np.array([-1.0, rng.normal(0, 0.15), rng.normal(0, 0.15)]), at - (6, 0, 0)
+        while place[0] > 0:  # the apical dendrite, up to the surface
+            put(green, place, 1.2, 0.8 * light)
+            way[1:] += rng.normal(0, 0.05, 2)
+            place = place + way
+        for angle in rng.uniform(0, 2 * np.pi, 4):
+            place = at.copy()
+            for _ in range(30):
+                angle += rng.normal(0, 0.1)
+                place = place + (rng.normal(0.1, 0.3), np.cos(angle), np.sin(angle))
+                put(green, place, 0.9, 0.45 * light)
+    for _ in range(22):
+        put(red, rng.uniform((5, 10, 10), size - (5, 10, 10)), 5.5, rng.uniform(150, 500))
+    return green, red
+
+
+def hologram(shots: Path) -> None:
+    """A made-up z series with two channels as a hologram."""
+    from pyris.engine.twophoton.binfile import BinWriter, write_ini
+    from pyris.gui.playback_page import PlaybackPage  # noqa: F401, loaded before the clock runs
+    depths, frames, shape, um, step = 60, 10, (300, 400), 0.8, 2.0
+    p, rng = TwoPhoton(shots), np.random.default_rng(6)
+    try:
+        folder = WORK / "rig2-2p" / "data"
+        folder.mkdir(exist_ok=True)
+        moves = rng.integers(-2, 3, (depths, 1, 2)) * (rng.random((depths, 1, 1)) < 0.3) + rng.normal(0, 1.5, (depths, frames, 2)).round().astype(int)  # the animal
+        for suffix, volume in zip(("ch525", "ch610"), hologram_cells(depths, shape, um, step)):
+            w = BinWriter(folder / f"S1-T7_{suffix}.bin", shape)
+            for image, ways in zip(volume, moves):
+                for way in ways:
+                    w.write((np.roll(image, way, (0, 1)) + rng.normal(100, 60, shape)).astype(np.int16))
+            w.close()
+            write_ini(folder / f"S1-T7_{suffix}.ini", {
+                "piezo.nbrlayers": 1, "pyris.framerate_per_layer_hz": 30.0, "pyris.flyback_lines": 0, "pyris.first_frame_in_recording": 0,
+                "pyris.roi_x0": 0, "pyris.roi_y0": 0, "pyris.roi_width": shape[1], "pyris.roi_height": shape[0], "pyris.full_width": shape[1],
+                "pyris.full_height": shape[0], "pyris.scan.acquisition": "z", "pyris.scan.z_order": "stacks", "pyris.scan.um_per_px": [um, um],
+                "pyris.scan.z_depths_um": [100.0 + step * k for k in range(depths)], "pyris.scan.z_frames_per_depth": frames, "pyris.scan.z_stacks": 1})
+        page = p.w.playback
+        p.page("Playback")
+        page.open(str(folder / "S1-T7_ch525.bin"))
+        until(lambda: page._rec is not None and page._checked, "the check of the z series")
+        page._go(400)
+        pump(1)
+        p.shot("hologram_button")
+        page.hologram_btn.click()
+        h = page.hologram_window
+        until(lambda: h.view.loading.isVisible() and h._part() > 0.3, "the first progress")
+        h.grab().save(str(shots / "hologram_loading.png"))
+        until(lambda: h.view._image is not None and not h.jobs, "the hologram", 120)
+        for name, way, by_depth, front in (("hologram", 0, False, 0), ("hologram_through", 1, False, 0), ("hologram_solid_cut", 2, False, 45),
+                                           ("hologram_by_depth", 0, True, 0)):
+            h.way.setCurrentIndex(way)
+            h.by_depth.setChecked(by_depth)
+            h.front._box.setValue(front)
+            pump(1)
+            p.shot(name, h)
+        h._uncut()
+        h.by_depth.setChecked(False)
+        h.view.zoom = 2.5
+        for name, k in (("hologram_as_recorded", 1), ("hologram_corrected", 0)):
+            h.movement.setCurrentIndex(k)
+            until(lambda: not h.jobs, "the other images", 120)
+            pump(1)
+            p.shot(name, h)
     finally:
         p.close()
 
@@ -1498,6 +1587,41 @@ def twophoton(shots: Path) -> None:
         p.close()
 
 
+def train_models(shots: Path) -> None:
+    """The page Training of the window that belongs to no setup, with made-up numbers: nothing is trained here."""
+    from pyris.engine.quests import networks, training
+    from pyris.engine.quests.desk import Desk
+    from pyris.gui.quests.window import TrainWindow
+    import numpy as np
+
+    from pyris.engine.quests import files
+    from pyris.engine.quests.play import Play
+    folder = WORK / "training"
+    for game, people in (("spines", {"Anna": 61, "Bruno": 30}), ("cells", {"Anna": 48}), ("pose", {"Anna": 12})):
+        for k, who in enumerate(who for who, n in people.items() for _ in range(n)):
+            q = files.Question(game, "rig2-2p", f"S{k}", np.zeros((3, 9, 9), np.int16), name=files.name_for(f"S{k}", 0), um=(1.0, 1.0))
+            files.write_answer(folder, q, Play(q).answer(who))
+    first = WORK / "first.onnx"
+    first.write_bytes(b"made up")
+    for game, answers, results in (("spines", 84, ((61, 39, 14), (78, 22, 11))), ("cells", 48, ())):
+        networks.put(folder, game, first, {"images": 0})
+        for right, missed, wrong in results:
+            networks.put(folder, game, first, {"answers": answers, "new": {"right": right, "missed": missed, "wrong": wrong}})
+    networks.say(folder, "spines", state="done", better=True, words="It is used from now on", answers=84)
+    networks.say(folder, "cells", state="training", done=0.4, answers=48, before=0, computer="another computer")
+    work = training.Training(folder, kept=WORK / "training.json", python=lambda: None)
+    w = TrainWindow("Anna", Desk(folder, networks_here=WORK / "copies", kept=WORK / "answers"), work)
+    try:
+        w.tabs.setCurrentIndex(1)
+        w.show()
+        until(lambda: work.looked and work.programs[1] == training.NOT_FOUND, "the shared folder")
+        work._line("[14:02:11] Graphics card: made up")
+        pump(1)
+        w.grab().save(str(shots / "quests_training.png"))
+    finally:
+        w.close()
+
+
 def quests(shots: Path) -> None:
     """The games with the images that come with pyRIS and with cells of a recording made here, and the tools for outlines."""
     from pyris.engine.quests import networks, sources
@@ -1591,7 +1715,7 @@ def triggered(rig: dict) -> None:
 PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
             "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
-WINDOWS = {f.__name__: f for f in (auxrec, behaviour, stim, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, playback_camera, four_setups, manipulator, quests, twophoton, twophoton_images,
+WINDOWS = {f.__name__: f for f in (auxrec, behaviour, hologram, stim, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, playback_camera, four_setups, manipulator, quests, train_models, twophoton, twophoton_images,
                                    twophoton_locations, twophoton_power, twophoton_psf, twophoton_scan_head, twophoton_viewer, vr, vrcontrol)}
 PARTS = (*PROGRAMS, *WINDOWS)
 

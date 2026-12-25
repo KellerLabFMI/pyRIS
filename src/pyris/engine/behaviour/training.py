@@ -235,4 +235,4 @@ class Training:
         if time.monotonic() - self._changed > self.SILENT_S:
             return "warning", f"The computer that trains has said nothing for {(time.monotonic() - self._changed) / 60:.0f} min"
         epoch, epochs = status.get("epoch", 0), status.get("epochs", 0)
-        return "active", f"Training with {what}" + (f", {100 * epoch / epochs:.0f} % done" if epochs else "")
+        return "busy", f"Training with {what}" + (f", {100 * epoch / epochs:.0f} % done" if epochs else "")

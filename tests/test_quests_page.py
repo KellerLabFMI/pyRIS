@@ -22,6 +22,7 @@ from pyris.engine.quests.desk import ROUND, Desk
 from pyris.engine.quests.files import NO, UNSURE, YES
 from pyris.engine.twophoton.cells import FOR_THE_EYE
 from pyris.gui import theme
+from pyris.gui.quests import confetti
 from pyris.gui.quests.page import GAMES, QuestsPage
 from pyris.gui.quests.place import Finished, QuestsPlace
 
@@ -96,6 +97,45 @@ def test_a_round_with_the_keyboard(opened):
     QTest.keyClick(page, Key.Key_Return)
     page.wait(lambda: page.play is not None)
     assert page.note.isHidden() and page.count.text() == f"Image 1 of {ROUND}" and page.play.q.name not in expected
+
+
+@pytest.mark.parametrize("game", GAMES)
+def test_a_round_ends_with_confetti(opened, monkeypatch, game):
+    monkeypatch.setattr("pyris.gui.quests.page.ROUND", 1)
+    page, now = opened(game), [0.0]
+    monkeypatch.setattr(page.confetti, "_clock", lambda: now[0])
+    while not page.over:
+        assert page.confetti.isHidden()
+        page.say(UNSURE)
+    assert page.confetti.isVisible() and page.confetti.geometry() == page.rect()
+    assert page.childAt(page.again_btn.mapTo(page, page.again_btn.rect().center())) is page.again_btn  # it can be clicked meanwhile
+    now[0] = 0.5
+    image = page.grab().toImage().convertToFormat(QtGui.QImage.Format.Format_RGB32)
+    pixels = np.frombuffer(image.constBits(), np.uint32).reshape(image.height(), -1) & 0xFFFFFF
+    assert all((pixels == int(c[1:], 16)).any() for c in theme.SET2)
+    now[0] = confetti.LASTS
+    page.wait(lambda: page.confetti.isHidden())
+    assert page.over and page.note.isVisible() and not page.confetti.timer.isActive()
+
+
+@pytest.mark.parametrize("then", ("a recording starts", "another round", "another game", "another page"))
+def test_confetti_is_gone_as_soon_as_something_else_begins(opened, monkeypatch, then):
+    monkeypatch.setattr("pyris.gui.quests.page.ROUND", 1)
+    page = opened("cells", 3)
+    monkeypatch.setattr(page.confetti, "_clock", lambda: 0.0)  # it would never end
+    while not page.over:
+        page.say(UNSURE)
+    assert page.confetti.isVisible()
+    if then == "a recording starts":
+        opened.records[0] = True
+        page.wait(lambda: page.resting)
+    elif then == "another round":
+        QTest.keyClick(page, Key.Key_Return)
+    elif then == "another game":
+        page.tabs.setCurrentIndex(0)
+    else:
+        page.hide()
+    assert page.confetti.isHidden() and not page.confetti.timer.isActive()
 
 
 def test_what_was_said_is_taken_back_with_the_backspace_key(opened):

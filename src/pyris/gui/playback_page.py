@@ -43,6 +43,7 @@ SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
 KINDS = ("mean", "dff")  # the two plots of every channel
 FILTER = "Recordings (*.wid *.h5 *.bin *.tif *.oebin *.dat *.lvd *.avi *.eye *.eyeR);;All files of a recording (*)"
 BELOW = 100  # row under the plots of all channels
+HOLOGRAM_TIP = "Look at this z series in 3D, all channels together: turn it, cut it open, look through it"
 STACK_TIP = "Show this z series in 3D, and find its dendrites and spines"
 
 
@@ -116,7 +117,8 @@ class PlaybackPage(QtWidgets.QWidget):
         self.file_btn.clicked.connect(self._choose_file)
         row.addWidget(self.refresh_btn)
         row.addWidget(self.file_btn)
-        row.addStretch(1)
+        self.far_status = theme.Status(short=True)  # beside the buttons, so that the list stays where it is
+        row.addWidget(self.far_status, 1)
         body.addLayout(row)
         ll.addWidget(p, 3)
         self.files = FilesPanel()
@@ -270,7 +272,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self._checked: dict[int, stackcheck.Found] = {}  # its stacks that were looked at
         self._moved = None  # [frame, (lines, pixels)] by which the images are shown beside their place in the file
         self._stack_said = None
-        self.stack_window = None
+        self.stack_window = self.hologram_window = None
         self.stack_row = QtWidgets.QWidget()
         row = QtWidgets.QHBoxLayout(self.stack_row)
         row.setContentsMargins(0, 0, 0, 0)
@@ -289,10 +291,14 @@ class PlaybackPage(QtWidgets.QWidget):
         self.stack_btn = QtWidgets.QPushButton("3D (experimental)")
         self.stack_btn.setToolTip(STACK_TIP)
         self.stack_btn.clicked.connect(self._show_stack)
+        self.hologram_btn = QtWidgets.QPushButton("Hologram")
+        self.hologram_btn.setToolTip(HOLOGRAM_TIP)
+        self.hologram_btn.clicked.connect(self._show_hologram)
         beside = QtWidgets.QHBoxLayout()  # in line with each other, and at the top beside a text of several lines
         beside.setSpacing(SIZE["gap"])
         beside.addWidget(self.corrected)
         beside.addWidget(self.deconvolve.button)
+        beside.addWidget(self.hologram_btn)
         beside.addWidget(self.stack_btn)
         row.addLayout(beside)
         row.setAlignment(beside, QtCore.Qt.AlignmentFlag.AlignTop)
@@ -327,12 +333,12 @@ class PlaybackPage(QtWidgets.QWidget):
         for p in (*self.panels, *self.cameras.panels):
             p.set_color(theme.channel_color(self.engine.cfg, p.channel))
 
-    def _say(self, kind: str, text: str, base: str = "") -> None:
+    def _say(self, kind: str, text: str, base: str = "", busy: bool = False) -> None:
         """The line above the images. base: the recording it is about, with its stack ID to copy."""
         number = stack_id_of(base)
         self.name.set(base, () if number is None else (number,))
         self.name.setVisible(bool(base))
-        self.status.set(kind, text)
+        self.status.set(kind, text, busy)
 
     @cached_property
     def newest_cells(self):
@@ -438,7 +444,7 @@ class PlaybackPage(QtWidgets.QWidget):
             self.cells_window.leave()
         self._rec = self._stack_said = None
         name = source["base"] if isinstance(source, dict) else Path(source).name
-        self._say("idle", f"Opening {name}")
+        self._say("active", f"Opening {name}", busy=True)
         self._set_enabled()
 
     def _layer_chosen(self, i):
@@ -520,6 +526,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self._job, self._checked, self._moved = None, {}, None
         self.stack_row.setVisible(self._layout is not None)
         self.stack_btn.setVisible("stack3d" in self.engine.cfg)
+        self.hologram_btn.setVisible("hologram" in self.engine.cfg)
         self.cells_btn.setVisible("cells" in self.engine.cfg and _is_series(rec, self._layout))
         self._find_cells(rec if self.cells_btn.isVisibleTo(self.rois) else None)
         self._set_drawing(self._drawing)  # also on new images; a polygon begun on the old ones is dropped
@@ -548,6 +555,14 @@ class PlaybackPage(QtWidgets.QWidget):
                 from .twophoton.stack_window import StackWindow
             self.stack_window = StackWindow(self)
         self.stack_window.open(self._rec)
+
+    def _show_hologram(self):
+        """The same, only to look at."""
+        if self.hologram_window is None:
+            with stackcheck.LOADING:  # as above
+                from .twophoton.hologram_window import HologramWindow
+            self.hologram_window = HologramWindow(self)
+        self.hologram_window.open(self._rec)
 
     def _find_cells(self, rec):
         """Of a time series that is shown now, by itself; None: this is none."""
@@ -608,7 +623,7 @@ class PlaybackPage(QtWidgets.QWidget):
             now = now[0], f"Stack {job.stack + 1} of {self._layout.stacks}: {now[1]}"
         if now != self._stack_said:
             self._stack_said = now
-            self.stack_status.set(*now)
+            self.stack_status.set(*now, busy=now[0] == "active")
 
     def _move_stack(self, *_):
         """The images of the depths in line with each other, or as recorded."""
@@ -987,7 +1002,7 @@ class PlaybackPage(QtWidgets.QWidget):
             total = sum(len(range(0, rec.movies[k].n, self._step)) for k, _i in traces)
             read = sum(np.count_nonzero(t.done[::self._step]) for t in known)
             self.trace_status.set("active", f"Reading the traces: {read:,} of {total:,} "
-                                            "frames. The curves fill in as they are read.")
+                                            "frames. The curves fill in as they are read.", busy=True)
 
     @staticmethod
     def _waiting_text(recording, n_files):
@@ -1039,6 +1054,10 @@ class PlaybackPage(QtWidgets.QWidget):
                 self.trace_status.set("idle", self._waiting_text(recording, n_files))
             if ended or (was and not busy and not recording):
                 self._open_newest()
+        if self.files.words.busy() and self.ephys.look and self.ephys.look.done:
+            self.files.set_files([])  # none were found; if some were, they come with the next look at it
+        if (looking := self._elsewhere.busy) != self.far_status.busy():
+            self.far_status.set("busy" if looking else "", "Looking on other computers" if looking else "")
         if (far := self._elsewhere.take()) is not None and far != self._far:
             self._far = far
             if not recording:
@@ -1050,6 +1069,7 @@ class PlaybackPage(QtWidgets.QWidget):
             self._check_stack()
             self.deconvolve.tick()
             self._offer(self.stack_btn, self.stack_window, STACK_TIP)
+            self._offer(self.hologram_btn, self.hologram_window, HOLOGRAM_TIP)
         if self._rec is not None and self._layout is None:
             self._offer(self.cells_btn, self.cells_window, CELLS_TIP)
             if self._cells_later and self.cells_btn.isEnabled():
