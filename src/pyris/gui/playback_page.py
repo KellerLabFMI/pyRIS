@@ -28,6 +28,7 @@ from labstyle import SIZE, icon, plot_pen
 from . import theme
 from .behaviour.film import CameraImages
 from .borders import SIDE, UP, Borders
+from .deconvolve import Deconvolve
 from .detach import mark, seen
 from .downsample import KEEP_PERCENT
 from .ephys_traces import DEVICES, EphysTraces
@@ -282,7 +283,12 @@ class PlaybackPage(QtWidgets.QWidget):
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(SIZE["gap"])
         self.stack_status = theme.Status()
-        row.addWidget(self.stack_status, 1)
+        self.deconvolve = Deconvolve(self)
+        said = QtWidgets.QVBoxLayout()
+        said.setSpacing(4)
+        said.addWidget(self.stack_status)
+        said.addWidget(self.deconvolve.status)
+        row.addLayout(said, 1)
         self.corrected = QtWidgets.QCheckBox("Depths in line")
         self.corrected.setToolTip("The images and the ROIs of each depth are moved by what the check has found. Off: as recorded. The file is not changed")
         self.corrected.setChecked(True)
@@ -293,6 +299,7 @@ class PlaybackPage(QtWidgets.QWidget):
         beside = QtWidgets.QHBoxLayout()  # in line with each other, and at the top beside a text of several lines
         beside.setSpacing(SIZE["gap"])
         beside.addWidget(self.corrected)
+        beside.addWidget(self.deconvolve.button)
         beside.addWidget(self.stack_btn)
         row.addLayout(beside)
         row.setAlignment(beside, QtCore.Qt.AlignmentFlag.AlignTop)
@@ -418,6 +425,7 @@ class PlaybackPage(QtWidgets.QWidget):
             self._say("idle", str(error))
             return
         self.stack_check.leave()
+        self.deconvolve.leave()
         self.stack_status.clear()
         self._rec = self._stack_said = None
         name = source["base"] if isinstance(source, dict) else Path(source).name
@@ -981,6 +989,7 @@ class PlaybackPage(QtWidgets.QWidget):
             self._opened(rec)
         if self._rec is not None and self._layout is not None:
             self._check_stack()
+            self.deconvolve.tick()
             self._offer(self.stack_btn, self.stack_window, STACK_TIP)
         if self._rec is None or busy:
             return
@@ -1000,8 +1009,11 @@ class PlaybackPage(QtWidgets.QWidget):
                 self._frames[k] = frame
                 skip = len(frame) - m.height  # lines of the flyback, if they are shown
                 y, x = (0, 0) if self._moved is None else self._moved[index]
+                sharp = self.deconvolve.image(k, index, frame)
+                if sharp is not None:  # its depths are in line already
+                    frame, skip, y, x = sharp, 0, 0, 0
                 self.panels[k].show_frame(frame, [x, y - skip, m.width, len(frame)], 1, skip=skip)
-                self._frame_text[k] = f"frame {index + 1}" + self._depth_text(index) + ("  blank" if m.blank[index] else "")
+                self._frame_text[k] = f"frame {index + 1}" + self._depth_text(index) + ("  deconvolved" if sharp is not None else "  blank" if m.blank[index] else "")
         part = self.player.median_progress()
         waiting = "" if part is None else f"  ΔF/F: median image {100 * part:.0f}%"
         for k, text in self._frame_text.items():

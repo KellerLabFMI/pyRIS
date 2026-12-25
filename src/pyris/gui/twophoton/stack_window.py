@@ -7,7 +7,6 @@ while anything is recorded.
 from __future__ import annotations
 
 import threading
-from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -18,7 +17,7 @@ from labstyle import SIZE, SliderWithBox, icon
 from ...engine.config import resolve_path
 from ...engine.files import record_folder
 from ...engine.twophoton import reconstruct, render, sharpen, spines, stackcheck, zlayout
-from ...engine.twophoton.psf import SAME_NM
+from ...engine.twophoton.psf import offered, remarks
 from ...engine.twophoton.settings import channel_words
 from .. import tables, theme
 from ..borders import SIDE, UP, Borders
@@ -494,28 +493,19 @@ class StackWindow(QtWidgets.QWidget):
     # ------------------------------------------------------------------ the PSF
     def _fill_psf(self):
         """The one that the recording names, then those of this setup, the one before the recording first."""
-        meta, log = self._rec.meta, getattr(getattr(self.engine, "psf", None), "log", None)
-        own = meta.get("psf") or None
-        at = str(meta.get("started") or datetime.fromtimestamp(self._rec.movies[0].path.stat().st_mtime))
-        usable = [d for d in log.entries if d["usable"] and d["fwhm_um"]] if log is not None else []
-        usable.sort(key=lambda d: d["measured"] > at)  # the newest first, those after the recording at the end
-        nm = self._recorded_nm()
-        usable.sort(key=lambda d: bool(nm and d["wavelength_nm"]) and abs(d["wavelength_nm"] - nm) > SAME_NM)
+        own = self._rec.meta.get("psf") or None
         self.psf.blockSignals(True)
         self.psf.clear()
         self.psf.addItem("Not sharpened", None)
-        if own and own.get("fwhm_um"):
-            self.psf.addItem(f"Of this recording, {own['measured'][:10]}", own)
-        for d in usable:
-            if not own or d["id"] != own.get("id"):
+        for d in offered(getattr(getattr(self.engine, "psf", None), "log", None), self._rec):
+            if d is own:
+                self.psf.addItem(f"Of this recording, {d['measured'][:10]}", d)
+            else:
                 self.psf.addItem(f"{d['measured'][:16]}, {d['wavelength_nm']:.0f} nm" if d["wavelength_nm"] else d["measured"][:16], d)
         self.psf.addItem("Enter the widths", {})
         self.psf.setCurrentIndex(1 if self.cfg["sharpen"] and self.psf.count() > 2 else 0)
         self.psf.blockSignals(False)
         self._psf_chosen()
-
-    def _recorded_nm(self):
-        return ((self._rec.meta.get("at_start") or {}).get("imaging_laser") or {}).get("wavelength_nm")
 
     def _psf_chosen(self, *_):
         d = self.psf.currentData()
@@ -543,15 +533,9 @@ class StackWindow(QtWidgets.QWidget):
         elif min(widths) <= 0:
             words.append("Enter all three widths.")
         elif min(size) > 0:
-            for name, step, width, use in zip(("z", "y", "x"), size, widths, sharpen.axes(size, widths)):
-                if not use:
-                    words.append(f"Not in {name}: {step:.3g} µm from one {'depth' if name == 'z' else 'pixel'} to the next is too coarse for this PSF.")
+            words += sharpen.too_coarse(size, widths)
         if d:
-            nm = self._recorded_nm()
-            if nm and d["wavelength_nm"] and abs(nm - d["wavelength_nm"]) > SAME_NM:
-                words.append(f"The PSF was measured at {d['wavelength_nm']:.0f} nm, this was recorded at {nm:.0f} nm.")
-            if d.get("simulated"):
-                words.append("This PSF was measured with simulated devices.")
+            words += remarks(d, self._rec)
         self.psf_words.setText("\n".join(w for w in words if w))
         self.psf_words.setVisible(bool(self.psf_words.text()))
 

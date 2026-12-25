@@ -1216,6 +1216,8 @@ that thread for the first z series, and the 3D window when it is first opened: s
   field whose dendrites all run obliquely the same way is made upright: the images alone cannot tell this from a tilted axis. Made-up cell bodies that stood still
   were left alone in all of 28 series (12 depths, 12 frames, a third of the usual light and more), and a jump of 2.5 µm was found to 0.2 µm in all of 12.
 - `Player.set_moved` moves the regions, so that a trace stays on what it was drawn on; the page moves the images. Both leave the files alone.
+- *Deconvolve* (`engine/twophoton/deconvolve.py`, `gui/deconvolve.py`) runs the first two steps of the 3D view (`Plan.scene=False`: no volume) for each channel and
+  puts the result in place of the frames, as whole numbers. Its timer runs also while another page is shown, so that a recording ends the process.
 - The 3D view (`reconstruct.py`, a process of its own) takes over what the check has found, or does it first. The process is ended when a recording begins,
   not only held: some of its steps take seconds and gigabytes. Afterwards it goes on with the step that it was at. Results are not saved meanwhile either.
 
