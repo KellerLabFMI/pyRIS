@@ -633,6 +633,11 @@ after a restart because devices are opened at start.
   that a program writes and the data viewer does not know. A recording without movies has positions at 100 Hz (`RATE_HZ`) from its first to its last signal or pulse.
   A table in which every line has a time of its own is a `Timed`: photometry (`Lights`) and behaviour camera (`Camera` in `engine/behaviour/film.py`). It is in memory,
   and a gap in it is a gap in the trace. Folders of other computers (`ephys_folders`) are listed in a thread too, so that one that does not answer never holds the window.
+- **Filters for the signals of electrodes and of a cell** (`engine/ephys/filters.py`, `gui/signal_filter.py`; issue #345), only for the view: each frequency of the
+  signal is multiplied by 1 / (1 + q⁴), with q = 1 at the limits and the frequencies scaled as in a digital filter. That is `filtfilt(butter(2, ...))`, compared in
+  `tests/test_ephys_filters.py`. What is farther away than `Filter.lead_s` does not count, so `Reader` filters any piece by itself: first those on the screen,
+  and at most `FILTERED` samples (about 0.1 s) before it looks whether a recording has begun or something else is wanted. Of a filtered signal it keeps the
+  lowest and highest value of each 256 samples, too. `Source.signals` says which channels can be filtered; the choice is `display.ephys_traces.filters`.
 - The images of the behaviour camera in the data viewer (`film.py`, `gui/behaviour/film.py`): the last one that was taken until the time of the cursor. While it plays,
   they follow the time and not the frames, so all of them are shown, whatever *Downsample to* leaves out of the others. One thread for each camera reads the newest
   wish; 1 to 3 ms for an image. The file is closed after 2 s without
