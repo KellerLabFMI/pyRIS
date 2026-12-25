@@ -2,6 +2,7 @@
 
 import re
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -41,14 +42,17 @@ def test_steps_of_the_start_also_those_before_there_is_a_log_file(lines):
 
 
 def test_a_window_says_how_well_it_keeps_up(lines, monkeypatch):
+    now = [0.0]  # a clock of its own: a busy computer stands still at other moments, too
+    wait = lambda s: now.__setitem__(0, now[0] + s)  # noqa: E731
+    monkeypatch.setattr(pace, "time", SimpleNamespace(perf_counter=lambda: now[0]))
     monkeypatch.setattr(pace, "STILL_S", 0.1)
     doing = ["live"]
     p = pace.Pace("Window rig1", lambda: (doing[0], 3 if doing[0] == "recording" else 0, "rate 40.0 Hz"))
-    p.tick(lambda: time.sleep(0.2))  # there is no log yet
+    p.tick(lambda: wait(0.2))  # there is no log yet
     lines()
     for _ in range(5):
-        p.tick(lambda: time.sleep(0.002))
-    time.sleep(0.15)
+        p.tick(lambda: wait(0.002))
+    wait(0.15)
     p.tick(lambda: None)
     doing[0] = "recording"
     for _ in range(3):
