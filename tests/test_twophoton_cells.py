@@ -460,6 +460,18 @@ def test_networks_are_compared_by_what_is_found_again(series, tmp_path):
     assert compare.again(labels, np.roll(labels, (5, -9), (0, 1)), (-5, 9)) == 1 and compare.again(labels, 0 * labels, (0, 0)) == 0
 
 
+def test_lines_are_closer_together_if_the_galvo_moved_less(tmp_path):
+    path = tmp_path / "S1-T1_ch525.bin"
+    w = BinWriter(path, (40, 75))
+    w.write(np.zeros((40, 75), np.int16))
+    w.close()
+    for volts, times in ("3.5", 1), ("3.0", 3.5 / 3), ("0", 1), ("?", 1):
+        path.with_suffix(".ini").write_text(f'CRS.FrameGalvoAmp = "{volts}"\n')
+        assert open_movie(path).aspect == pytest.approx(40 / 75 * times)
+    path.with_suffix(".ini").write_text('CRS.FrameGalvoAmp = "3.0"\npyris.full_width = "750"\npyris.full_height = "400"\n')
+    assert open_movie(path).aspect == pytest.approx(400 / 750)  # said by the file
+
+
 def test_where_the_stage_was_says_what_is_the_same_place(series):
     sys.path.insert(0, str(Path(__file__).parents[1] / "tools" / "cellpose"))
     try:
