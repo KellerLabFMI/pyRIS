@@ -50,6 +50,7 @@ class Plan:
     settings: spines.Settings = field(default_factory=spines.Settings)
     found: stackcheck.Found | None = None  # what the check has found; None: it is done first
     samples: int = 0  # frames of each depth that are read; 0: all of them
+    threads: int = 1  # that read and follow the frames
     scene: bool = True  # False: `view` only sharpens (deconvolve.py)
 
     def same_images(self, other) -> bool:
@@ -104,7 +105,7 @@ def _read(plan: Plan, folder: Path, part) -> stackcheck.Found:
     movie = open_movie(plan.movie, plan.layer, plan.records or None)
     found = plan.found or stacklook.look([movie], plan.layout, plan.stack, part("check"))
     shifts = (found.shifts if plan.even_shift else found.without_even()) if plan.depths_in_line and found.moves else None
-    s = zstack.read_stack(movie, plan.layout, plan.stack, plan.region, plan.frames_in_line, shifts, found.elsewhere, found.dark, step=part("read"), samples=plan.samples)
+    s = zstack.read_stack(movie, plan.layout, plan.stack, plan.region, plan.frames_in_line, shifts, found.elsewhere, found.dark, step=part("read"), samples=plan.samples, threads=plan.threads)
     np.savez(folder / "images.npz", images=s.images, z_um=s.z_um, size_um=s.size_um, left_out=s.left_out,
              shifts=s.shifts if s.shifts is not None else np.zeros((len(s.images), 2)))
     return found

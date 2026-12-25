@@ -6,6 +6,7 @@ after the other. The pictures are drawn in a thread. Both wait while anything is
 
 from __future__ import annotations
 
+import os
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -30,6 +31,7 @@ WAYS = {"brightest": ("Brightest points", "Along each line of sight the brightes
         "solid": ("Solid", "The surface of all that is brighter than the limit, in the light of a lamp")}
 SPEED = 24.0  # degrees per second when it turns by itself
 FRAMES = 600  # of all depths and channels together: so many are followed in some seconds
+THREADS = max(1, min(4, (os.cpu_count() or 2) // 2))  # that read and follow the frames
 FEWEST = 8  # of a depth
 WAITS = "Waits: something is being recorded. It goes on by itself afterwards."
 
@@ -334,7 +336,8 @@ class HologramWindow(QtWidgets.QWidget):
         sharp = page.deconvolve.psf if page.deconvolve.button.isChecked() and page._rec is self._rec else None
         cfg, on = self.engine.cfg["stack3d"], self.movement.currentData()
         return reconstruct.Plan(str(m.path), str(m.records or ""), lay, self._rec.layer, int(stack), None, on, on, on and cfg["even_shift"],
-                                tuple(reversed(sharp["fwhm_um"])) if sharp else (0.0, 0.0, 0.0), sharp["id"] if sharp else "", samples=self._samples(lay))
+                                tuple(reversed(sharp["fwhm_um"])) if sharp else (0.0, 0.0, 0.0), sharp["id"] if sharp else "", samples=self._samples(lay),
+                                threads=THREADS)
 
     def _samples(self, lay) -> int:
         """Frames of each depth that are used, 0: all."""

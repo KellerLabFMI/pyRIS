@@ -275,6 +275,20 @@ def test_movement_in_x_and_y_is_shown_corrected_or_as_recorded(tmp_path, viewer)
     assert w.movement.currentData() and w._scenes() is corrected and w._plan in w._kept
 
 
+def test_some_frames_of_each_depth_and_several_depths_at_once(tmp_path):
+    from pyris.engine.playback import open_movie
+    from pyris.engine.twophoton import zlayout, zstack
+    movie = open_movie(recording(tmp_path, frames=12)[0])
+    lay = zlayout.layout_of(movie)
+    late = [(3, 6, 12, 4)]
+    one, more = (zstack.read_stack(movie, lay, samples=6, elsewhere=late, threads=n) for n in (1, 4))
+    assert np.array_equal(one.images, more.images) and one.images.shape == zstack.read_stack(movie, lay).images.shape
+    read = []
+    movie.rows = lambda which, *lines, rows=movie.rows: rows(read.extend(map(int, which)) or which, *lines)
+    zstack.read_stack(movie, lay, samples=6, threads=2)
+    assert len(read) == len(set(read)) == len(one.images) * 6
+
+
 def test_it_is_quick_at_first_and_says_what_it_does(tmp_path, viewer, monkeypatch):
     from pyris.gui.twophoton import hologram_window
     monkeypatch.setattr(hologram_window, "FRAMES", 100)

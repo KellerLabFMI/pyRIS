@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from functools import lru_cache
 
 import numpy as np
 from scipy import fft, ndimage
@@ -267,12 +267,33 @@ def _showing(there: list, layout: Layout, elsewhere) -> dict[int, dict]:
     return out
 
 
+class _Ahead:
+    """What get(d) says of each depth, each is read once: frames show depths near their own. The next ones are prepared by `threads` threads."""
+
+    KEPT = 8
+
+    def __init__(self, get, depths: list, threads: int):
+        self.get, self.depths, self.threads = get, depths, threads
+        self.pool, self.known = ThreadPoolExecutor(threads), {}
+
+    def __call__(self, d: int) -> dict:
+        at = self.depths.index(d)
+        for k in (d, *self.depths[at + 1:at + self.threads]):
+            if k not in self.known:
+                self.known[k] = self.pool.submit(self.get, k)
+        out = self.known[d].result()
+        while len(self.known) > self.KEPT + self.threads:
+            del self.known[next(iter(self.known))]
+        return out
+
+
 def read_stack(movie, layout: Layout, stack: int = 0, region=None, frames_in_line: bool = True, shifts=None, elsewhere=(), without=(),
-               most_um: float = 5.0, step=lambda done, of: None, samples: int = 0) -> Stack:
+               most_um: float = 5.0, step=lambda done, of: None, samples: int = 0, threads: int = 1) -> Stack:
     """region: x0, y0, x1, y1 in pixels. What the check has found (stackcheck.py): shifts, (lines, pixels) by which each depth of the recording is moved, in
     parts of a pixel; elsewhere, frames that show another depth and are used there; without, numbers of depths that are not used. These, and depths that
     hardly any frame shows, get what is between their neighbours. most_um: the animal moves by no more than this. step() is called before every depth, and
-    may wait. samples: so many frames of each depth are read, evenly over its time (0: all of them)."""
+    may wait. samples: so many frames of each depth are read, evenly over its time (0: all of them). threads: so many
+    depths are read and followed at the same time; it changes nothing in the images."""
     x0, y0, x1, y1 = region or (0, 0, movie.width, movie.height)
     x0, y0, x1, y1 = max(0, int(x0)), max(0, int(y0)), min(movie.width, int(x1)), min(movie.height, int(y1))
     if min(x1 - x0, y1 - y0) < 16:
@@ -294,8 +315,7 @@ def read_stack(movie, layout: Layout, stack: int = 0, region=None, frames_in_lin
     lost = sum(bool(movie.blank[i]) for _, frames in there for i in frames)
     showing = _showing([(d, [i for i in frames if not movie.blank[i] and d not in without]) for d, frames in there], layout, elsewhere)
 
-    @lru_cache(8)  # frames show depths near their own: each depth is read once
-    def recorded(d: int) -> dict:
+    def record(d: int) -> dict:
         """{depth that they show: mean of these frames} of what was recorded at a depth. All are followed together, as the check has seen them."""
         good = np.sort(np.concatenate([some[d] for some in showing.values() if d in some]))
         images = [f[:, b0:b1] for f in movie.rows(good, a0, a1)]
@@ -305,6 +325,7 @@ def read_stack(movie, layout: Layout, stack: int = 0, region=None, frames_in_lin
                 at = np.searchsorted(good, some[d])
                 out[depth] = _mean([images[i] for i in at], None if by is None else by[at], um)
         return out
+    recorded = _Ahead(record, [d for d, _ in there if any(d in some for some in showing.values())], max(1, threads))
     images, numbers = [], []
     for k, (depth, some) in enumerate(showing.items()):
         step(k, len(showing))
