@@ -46,7 +46,7 @@ def test_a_place_is_asked_in_mirror_images_and_in_the_depths_around_it(shape):
     images[2, 60, 40], images[3, 60, 40] = 4, 2
     net = Drawing()
     (here, other, on_it, nearby, far), (nothing, *_, away) = secondlook.numbers(net, images, (2.0, UM, UM), [(2, 60, 40), (5, 20, 80)])
-    assert net.asked[0].shape == (12, 128, 128, 1) and len(net.asked) == 2
+    assert net.asked[0].shape == (12, 64, 64, 1) and len(net.asked) == 2
     # two of the four images are mirrored: what the network sees too far right is there once too far left. In none is it where it belongs
     assert special.expit(here) == pytest.approx(0.2, abs=1e-3) and special.expit(other) == pytest.approx(0.1, abs=1e-3)
     assert on_it == 0 and nearby == 1 and far == pytest.approx(11 * UM, abs=1e-6)
@@ -80,9 +80,13 @@ def test_it_lies_in_the_file_of_the_network(tmp_path):
     assert file.read_bytes()[:NETWORK.stat().st_size] == NETWORK.read_bytes()
 
 
-@pytest.mark.parametrize("text", ("no JSON", json.dumps({"numbers": ["other"], "mean": [0], "spread": [1], "weights": [1], "constant": 0}),
-                                  json.dumps({"numbers": secondlook.NUMBERS, "mean": [0] * 5, "spread": [1] * 5, "weights": [1], "constant": 0})))
+def written(**other):
+    return json.dumps({"numbers": secondlook.NUMBERS, "side": secondlook.SIDE, "mean": [0] * 5, "spread": [1] * 5, "weights": [1] * 5, "constant": 0, **other})
+
+
+@pytest.mark.parametrize("text", ("no JSON", written(numbers=["other"] * 5), written(weights=[1]), written(side=128)))
 def test_one_of_another_version_is_not_used(text):
+    assert secondlook.of(SimpleNamespace(about={secondlook.KEY: written()}, path=Path("a.onnx"))).weights == (1,) * 5
     with pytest.raises(ValueError, match="another version"):
         secondlook.of(SimpleNamespace(about={secondlook.KEY: text}, path=Path("a.onnx")))
 

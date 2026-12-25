@@ -21,7 +21,7 @@ from scipy import special
 KEY = "second_look"  # in the metadata of the file
 LOW = 0.3  # from here on, what the network takes for a spine is looked at again
 SPOT, SEEN = 0.4, 2.5  # µm: what counts as the place itself, and what is looked at around it
-SIDE = 128  # pixels of the piece of the image around a mark that the network is asked about: a multiple of 16
+SIDE = 64  # pixels of the piece of the image around a mark that the network is asked about: a multiple of 16. With 128 it tells spines no better, and takes 3 times as long
 MIRRORS = ((), (1,), (2,), (1, 2))  # lines, pixels, both
 NUMBERS = ("spine", "spine in another depth", "dendrite here", "dendrite nearby", "far from the dendrite")
 HOLD = (1.0, 3.0, 10.0, 30.0, 100.0, 300.0, 1000.0)  # how strongly the weights are held near 0; the best one is found among the answers
@@ -101,7 +101,7 @@ def of(network) -> Look | None:
     try:
         known = json.loads(text)
         look = Look(*(tuple(map(float, known[k])) for k in ("mean", "spread", "weights")), float(known["constant"]), int(known.get("answers", 0)))
-        fits = known["numbers"] == list(NUMBERS) and {len(look.mean), len(look.spread), len(look.weights)} == {len(NUMBERS)} and min(look.spread) > 0
+        fits = (known["numbers"], known["side"]) == (list(NUMBERS), SIDE) and {len(look.mean), len(look.spread), len(look.weights)} == {len(NUMBERS)} and min(look.spread) > 0
     except (ValueError, KeyError, TypeError):
         fits = False
     if not fits:
@@ -116,7 +116,7 @@ def put(file, look: Look) -> None:
         while n > 127:
             length, n = length + bytes([n & 127 | 128]), n >> 7
         return bytes([number << 3 | 2]) + length + bytes([n]) + data
-    text = json.dumps({"numbers": NUMBERS, **asdict(look)})
+    text = json.dumps({"numbers": NUMBERS, "side": SIDE, **asdict(look)})
     with open(Path(file), "ab") as f:
         f.write(field(14, field(1, KEY.encode()) + field(2, text.encode())))  # 14: metadata_props, a name and a value
 
