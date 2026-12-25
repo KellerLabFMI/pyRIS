@@ -33,9 +33,9 @@ from pyris.engine.behaviour.small import in_the_small_image, small  # noqa: E402
 
 BATCH = 8  # images in one step
 STEPS = 4000  # after so many a small network does not get better any more, whatever it began with
-EPOCHS = 50, 1000  # at least and at most. In one epoch every image is seen once
+EPOCHS = 50, 1000  # at least and at most. In one epoch every image is seen twice (project)
 LARGEST = 448  # pixels of a side that the network gets at a time in the training
-GRID = 32  # pixels: the size of its cells
+GRID = 32  # pixels: the size of its largest cells, and of the steps in which it gets the images live (divisor in engine/behaviour/model.py)
 VIDEO = "clicked"  # DeepLabCut wants the name of a video for each folder with images
 
 
@@ -69,40 +69,53 @@ def kept_back(images: list) -> list[int]:
     return sorted(out) or [len(images) - 1]
 
 
+def as_live(image: np.ndarray, more: int = 0) -> np.ndarray:
+    """With black pixels at the right and at the bottom up to a multiple of GRID, as model.py gives it to the network, and more of them."""
+    h, w = image.shape
+    return np.pad(image, ((0, -h % GRID + more), (0, -w % GRID + more)))
+
+
 def project(folder: Path, images: list, parts: list[str], back: list[int], network: str) -> Path:
-    """A project of DeepLabCut with these images. Gives the pytorch_config.yaml of its network."""
+    """A project of DeepLabCut with these images. Gives the pytorch_config.yaml of its network.
+
+    Each image is there twice: as the network will get it live, and with a cell more on both sides, out of which DeepLabCut takes a part of the
+    first size at another place each time (how_to_train). So the network learns the body parts as they lie on its grid live, also those at the edge
+    of the image, and all other places within a cell too. With the images alone it would know them only at one place of a cell, and be several
+    pixels off live, where the image lies on the grid in another way."""
     import deeplabcut
     import pandas as pd
 
     here = folder / "labeled-data" / VIDEO
     here.mkdir(parents=True)
-    for file, image, _ in images:
-        (here / file).write_bytes(png(image))
-    table = pd.DataFrame([[v for p in parts for v in points.get(p, (np.nan, np.nan))] for _, _, points in images],
-                         pd.MultiIndex.from_tuples([("labeled-data", VIDEO, file) for file, _, _ in images]),
+    files = []  # in the order of their names, as DeepLabCut counts them
+    for k, (file, image, points) in enumerate(images):
+        for name, more in ((file, 0), (f"{Path(file).stem}_moved.png", GRID)):
+            (here / name).write_bytes(png(as_live(image, more)))
+            files.append((name, k, points))
+    files.sort()
+    table = pd.DataFrame([[v for p in parts for v in points.get(p, (np.nan, np.nan))] for _, _, points in files],
+                         pd.MultiIndex.from_tuples([("labeled-data", VIDEO, name) for name, _, _ in files]),
                          pd.MultiIndex.from_product([[SCORER], parts, ["x", "y"]], names=["scorer", "bodyparts", "coords"]))
     table.to_csv(here / TABLE)
     table.to_hdf(here / Path(TABLE).with_suffix(".h5"), key="df_with_missing", mode="w")
-    seen = [k for k in range(len(images)) if k not in back]
+    seen, test = ([n for n, (_, k, _) in enumerate(files) if (k in back) == kept] for kept in (False, True))
     h, w = images[0][1].shape
     config = folder / "config.yaml"
     config.write_text(yaml.safe_dump({
         "Task": "clicked", "scorer": SCORER, "date": time.strftime("%Y%m%d"), "multianimalproject": False, "identity": None, "engine": "pytorch",
         "project_path": str(folder), "video_sets": {str(folder / "videos" / f"{VIDEO}.avi"): {"crop": f"0, {w}, 0, {h}"}},
         "bodyparts": parts, "start": 0, "stop": 1, "numframes2pick": 20, "skeleton": [], "skeleton_color": "black", "pcutoff": 0.6, "dotsize": 8,
-        "alphavalue": 0.7, "colormap": "rainbow", "TrainingFraction": [round(len(seen) / len(images), 2)], "iteration": 0,
+        "alphavalue": 0.7, "colormap": "rainbow", "TrainingFraction": [round(len(seen) / len(files), 2)], "iteration": 0,
         "default_net_type": network, "default_augmenter": "albumentations", "snapshotindex": -1, "detector_snapshotindex": -1, "batch_size": BATCH,
         "detector_batch_size": 1, "cropping": False, "x1": 0, "x2": w, "y1": 0, "y2": h, "corner2move2": [50, 50], "move2corner": True}, sort_keys=False),
         encoding="utf-8")
-    deeplabcut.create_training_dataset(str(config), Shuffles=[1], trainIndices=[seen], testIndices=[back], net_type=network, userfeedback=False)
+    deeplabcut.create_training_dataset(str(config), Shuffles=[1], trainIndices=[seen], testIndices=[test], net_type=network, userfeedback=False)
     return next(folder.glob("dlc-models-pytorch/iteration-0/*/train/pytorch_config.yaml"))
 
 
 def seen_at_a_time(side: int) -> int:
-    """How much of a side of the images the network gets at a time in the training: a multiple of GRID, and at least a cell less than there is, so that
-    each body part comes at every place within a cell. If the whole image comes, it always lies on the grid in the same way; the network then knows
-    the body parts only at that place of a cell, and is several pixels off live, where the image lies on the grid in another way."""
-    return min(LARGEST, max(2 * GRID, (side - GRID + 1) // GRID * GRID))
+    """How much of a side of the images the network gets at a time in the training: all of it, as live, if it is not too large."""
+    return min(LARGEST, side + -side % GRID)
 
 
 def how_to_train(config: Path, epochs: int, width: int, height: int) -> dict:
@@ -169,7 +182,7 @@ def main():
 
     import deeplabcut
     began, back = time.monotonic(), kept_back(images)
-    epochs = a.epochs or min(max(math.ceil(STEPS / math.ceil((len(images) - len(back)) / BATCH)), EPOCHS[0]), EPOCHS[1])
+    epochs = a.epochs or min(max(math.ceil(STEPS / math.ceil(2 * (len(images) - len(back)) / BATCH)), EPOCHS[0]), EPOCHS[1])
     h, w = images[0][1].shape
     print(f"{len(images)} images of {w} x {h} with {', '.join(parts)}. {len(back)} of them are kept back. {a.network}, {epochs} epochs")
     config = project(folder, images, parts, back, a.network)

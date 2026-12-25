@@ -36,7 +36,7 @@ To play one of your own recordings instead of the simulated camera, enter it in 
 - *Saved part*: draw a rectangle in the image, and only that is saved. *Saved are*: all images, or one every few seconds. The body parts are
   followed in all of them, and saved.
 - The camera is used as it is set in NI MAX: size, kind of image, images per second. Only the exposure time can be changed here.
-- **The images follow the clock of the camera**, as it has no trigger input. Each has the time at which it arrived, counted from the start signal.
+- **The images follow the clock of the camera**, as its trigger input is not used. Each has the time at which it arrived, counted from the start signal.
 - **Contrast, gamma and colour** of the picture are set at its right, with the same histogram as for all other images ([how](window.md#images-and-contrast)).
   They change the picture only, neither the files nor what the tracking gets.
 
@@ -105,22 +105,38 @@ hardly any time: 18 in place of 3 took 4 % longer.
 | Tracked part | draw a rectangle: only there is looked. A smaller part is faster |
 | Pupil | which body parts of the network lie on the edge of the pupil, see [Pupil](#pupil) |
 | Binning | so many pixels in x and y become one for the tracking. Twice the binning is four times fewer pixels |
-| Highest rate | images per second that are followed at most |
-| Cores | how many the network may use at a time. Leave some for the recording |
+| Highest rate | images per second that are followed at most. *No limit*: every image of the camera, if the computer can |
+| Cores | how many the network may use at a time. *All spare*: all but two, as many of them as it needs |
 | Likelihood | less sure points are not drawn. They are saved all the same, with their likelihood |
 
 **Binning and tracked part have to be those of the training**, or the body parts have another size than the network knows.
 
 **For whiskers** take binning 1 and a small tracked part around them. 96 x 96 pixels take a quarter of the time of 256 x 256, or less.
 
-The line below the tick box says how many images per second are followed, and how long after its arrival the points of an image are known. If the
-network is slower than the camera, it leaves images out and always takes the newest one.
+The line below the tick box says how many images per second are followed, and how long after its arrival the points of an image are known. If one
+image takes longer than the time to the next one, the network works on several at the same time, as far as there are cores to spare. If that is not
+enough, it leaves images out and always takes the newest one. How large the marks are in the image is set below the list of the body parts.
 
 To follow all images after a recording, or to compare two networks on the same recording:
 
 ```
 uv run --extra behaviour python -m pyris.engine.behaviour.offline S1-T350000_eye.avi --model face.onnx --binning 2
 ```
+
+## The recording goes first
+
+An image is saved first; only then window and tracking get it, and they get none while others wait to be saved. They are processes of their own, and the
+tracking has a low priority, so other programs get a core at once when they need it.
+
+If images still wait for more than 0.1 s, half a second long, window and tracking do less, one step after the other:
+
+1. The picture is drawn with every second pixel, 5 times per second. The network works on one image at a time.
+2. The picture is drawn with every fourth pixel, once per second. 5 images per second are followed.
+3. Picture and tracking pause.
+
+The panel *Recording* says which step it is, and the log when it changed. After 10 s without a late image it goes one step up again, and later the next time if
+that was too early. Meanwhile the images wait in the memory (up to 1 GB, 90 s at 30 images per second) and are all saved. The images of the camera have 8 bits, so there is no bit
+depth to save on the screen.
 
 ## Click a body part
 
@@ -225,7 +241,12 @@ dlc\Scripts\python tools\deeplabcut\training_computer.py <shared folder>
 It looks for images every few seconds, trains a `cspnext_s` with them, and gives the network back. At its start it says which graphics card it uses.
 With `--once` it ends when nothing is left to do, for example as a job of a cluster. Several computers can look at the same folder.
 
-It keeps every eighth image back from the training, and says how far the network is off in these.
+It keeps every eighth image back from the training, and says how far the network is off in these, for each body part.
+
+**How exact it gets.** Tried with 30 clicked images of three recordings of the side of a mouse (565 x 393 pixels, binning 2). In 331 other images of
+these recordings the snout, the ear and the eye were 0.9, 0.7 and 0.3 pixels of the camera image (median) from where a network trained with far more
+images saw them, and never more than 6. A front paw that was clicked in 8 of the images was not learned: a body part that moves much needs 20 or more
+of its own. The training took 17 minutes without a graphics card, on 2 cores; with one it has not been tried yet.
 
 ### With DeepLabCut
 
@@ -239,9 +260,12 @@ On a computer with a graphics card and DeepLabCut 3 (PyTorch), in its environmen
    **The pupil needs no handwork:** give the project the body parts `pupil_1` to `pupil_8`, and `python label_pupil.py <project>/config.yaml` marks them in images
    of all videos, with the method that needs no network (`--dark` for a dark pupil), or with a network that you have already (`--model`). Look at its labels, and
    add the other body parts in the same images.
-4. **Train** a small network: `cspnext_s`.
+4. **Train** a small network: `cspnext_s`. Before that, set `crop_sampling` in its `pytorch_config.yaml`: `width` and `height` have to be multiples of 32 and at
+   least 32 smaller than those of the images. DeepLabCut's own value, 448, is larger than most small images. Then the network is exact only where an image
+   lies on its grid as in the training, and several pixels off live (up to 13 in our test).
 5. **Export:** `python export_model.py <project>/dlc-models-pytorch/iteration-0/<name>/train/pytorch_config.yaml --out face.onnx`
-   (needs `pip install onnx onnxruntime`). It tells how far the points of the new file are from those of DeepLabCut: 0.000 pixels in our tests.
+   (needs `pip install onnx onnxruntime`). It tells how far the points of the new file are from those of DeepLabCut: 0.000 pixels in our tests. And how far they
+   move if some pixels are cut off at the edge of the image: more than 1 or 2 pixels mean that `crop_sampling` was too large.
    Compare two or three snapshots (`--snapshot`): the one that DeepLabCut calls best had not always the smallest error in pixels.
 6. **Choose** `face.onnx` in the window, and the binning and part of step 2.
 
