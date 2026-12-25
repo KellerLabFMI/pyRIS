@@ -1,7 +1,5 @@
-"""Bright pupil and whisker pad without a network: the tracker of the eye tracker, as it is in pull request 42 (engine/eyetracker/tracker.py,
-commit e7fd567). When that is in master, this copy goes and trackers.py takes it from there. Please change it there, not here.
-
-Where the pupil and the whisker pad are in one image of the eye camera. Only arrays in and numbers out.
+"""Where the pupil and the whisker pad are in one image of the eye camera, without a network. Only arrays in and numbers out.
+Made for the eye tracker of pull request 42, whose place the behaviour camera took. trackers.py uses it, also for a dark pupil and with binning.
 
 The pupil is bright: during two-photon imaging the infrared light of the laser comes out through it. Without that light
 there is no bright pupil, and none is reported.
