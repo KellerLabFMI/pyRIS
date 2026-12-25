@@ -42,7 +42,7 @@ class StageMap:
     locations: list = field(default_factory=list)
     kept_z: float | None = None  # fine + coarse, to come back to
     zero_z: float | None = None  # fine + coarse: where the relative z is 0; has nothing to do with the origin
-    calibration: dict = field(default_factory=dict)  # {"px_per_um": 2 x 2, "rotation", "measured"}, see finder.py
+    calibration: dict = field(default_factory=dict)  # {"px_per_um": 2 x 2, "rotation", "measured"}, see finder.py; "um_per_px" if only the size was measured (pixelsize.py)
 
     @classmethod
     def load(cls, path) -> "StageMap":
@@ -85,6 +85,11 @@ class StageMap:
     def set_calibration(self, px_per_um, rotation: float) -> None:
         self.calibration = {"px_per_um": [[round(float(v), 6) for v in row] for row in px_per_um],
                             "rotation": float(rotation), "measured": time.strftime("%Y-%m-%d %H:%M")}
+        self.save()
+
+    def set_pixel_size(self, um_per_px) -> None:
+        """x, y in µm, measured without knowing which way the stage went: the matrix for Find reference stays as it is."""
+        self.calibration = {**self.calibration, "um_per_px": [round(float(v), 5) for v in um_per_px], "size_measured": time.strftime("%Y-%m-%d %H:%M")}
         self.save()
 
     def set_zero_z(self, z: float) -> None:
