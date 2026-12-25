@@ -421,9 +421,11 @@ Three more views in the Optics tab (gui/lightpath.py, gui/spectrum_view.py):
   mirrors wait for the closing before they move, and several points in one event are refused.
 - Ray diagram (engine/rays.py, gui/ray_view.py): elements in space (x, y the table, z the height), kept per microscope in optics.yaml under
   `rays`; without it the example is shown. `trace()` follows rays in space for the drawing and for the light lost at the edge; `Path` unfolds the
-  axis of each source and calculates planes, magnification, focus and aperture with ray transfer matrices. Ideal thin lenses; the slope at the
+  axis of each source and calculates planes, magnification, focus and aperture with ray transfer matrices. Thin lenses, ideal for `surface: aspherical`; a spherical one
+  bends each ray at both surfaces (Snell's law, N-BK7, no thickness, no dispersion) in `trace()`, while the planes stay those close to the axis. The slope at the
   sample stands for n·sin(angle), so that the pupil of an objective has the radius f·NA. Each source has one wavelength, and a dichroic either
-  reflects or passes it. Image planes are conjugate to the sample, pupil planes to the back focus of the objective. A two-photon focus is
+  reflects or passes it. XY scan head, beam expander and beam condenser are two elements
+  with the same `group` number: they move, turn and are deleted together. Image planes are conjugate to the sample, pupil planes to the back focus of the objective. A two-photon focus is
   given by the formulas of Zipfel et al. 2003, for an evenly filled pupil. It uses no data of the setup except the first LED, the first
   channel, the sensor width and the imaging wavelength, for the example. Calculated only while the view is open, and when something is changed.
 - Spectrum explorer: tick any fluorophore, opsin, LED (bare or as delivered at the sample), filter,

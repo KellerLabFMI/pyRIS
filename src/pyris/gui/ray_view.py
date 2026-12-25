@@ -99,9 +99,12 @@ class RayDiagram(QtWidgets.QWidget):
             if kind == "lens":
                 menu.addSeparator()
             menu.addAction(name).triggered.connect(lambda _=False, k=kind: self.place(k))
+        menu.addSeparator()
+        for what, (name, *_) in rm.ASSEMBLIES.items():
+            menu.addAction(name).triggered.connect(lambda _=False, k=what: self.place(k))
         self.add_button.setMenu(menu)
         self.delete_button = QtWidgets.QPushButton("Delete")
-        self.delete_button.setToolTip("Delete the chosen element")
+        self.delete_button.setToolTip("Delete the chosen element, of a scan head or beam expander both parts")
         self.delete_button.clicked.connect(self._delete)
         self.undo_button = QtWidgets.QPushButton("Undo")
         self.undo_button.clicked.connect(self.undo)
@@ -137,7 +140,7 @@ class RayDiagram(QtWidgets.QWidget):
 
     def _put(self, elements):
         self.elements = elements
-        self.selected = min(self.selected, len(elements) - 1)
+        self.selected = max(min(self.selected, len(elements) - 1), 0)
         self._stale = True
         if self.isVisible():
             self.refresh()
@@ -181,7 +184,7 @@ class RayDiagram(QtWidgets.QWidget):
     def undo(self):
         if self._undo:
             self.elements = self._undo.pop()
-            self.selected = min(self.selected, len(self.elements) - 1)
+            self.selected = max(min(self.selected, len(self.elements) - 1), 0)
             self.refresh()
             self._keep()
 
@@ -191,7 +194,12 @@ class RayDiagram(QtWidgets.QWidget):
 
     def _delete(self):
         if self.elements:
-            self._step(lambda: self.elements.pop(self.selected))
+            self._step(self._take_away)
+
+    def _take_away(self):
+        gone = rm.together(self.elements, self.selected)
+        self.elements[:] = [e for k, e in enumerate(self.elements) if k not in gone]
+        self.selected = max(min(self.selected, len(self.elements) - 1), 0)
 
     # ------------------------------------------------------------------ add and move
     def place(self, kind: str):
@@ -228,6 +236,9 @@ class RayDiagram(QtWidgets.QWidget):
             pos[:] = self.elements[self.selected]["pos"]
         pos[list(axes)] = at
         across, up = np.eye(3)[list(axes)]
+        if kind in rm.ASSEMBLIES:
+            self._add_assembly(kind, pos, axes, across)
+            return
         towards = {"sample": up, "objective": -up}.get(kind, across - up if kind in rm.FOLDS else across)
         e = rm.new(kind, pos, towards, rm.free_name(self.elements, kind))
         self.elements.append(e)
@@ -235,6 +246,19 @@ class RayDiagram(QtWidgets.QWidget):
         self._latches = rm.Latches(self.elements, self.selected)
         self._move_to(at)
         self._latches = None
+
+    def _add_assembly(self, what, pos, axes, across):
+        """Turned to the light that it latches onto."""
+        _name, make, light = rm.ASSEMBLIES[what]
+        light = across if light is None else light
+        probe = rm.new("scanner", pos)  # latches onto axes and planes, as nothing here has one focus
+        latched = rm.Latches([*self.elements, probe], len(self.elements)).at(pos, axes, LATCH_PX * self.drawing.mm_per_px())
+        if latched is not None:
+            pos = latched.pos
+            if latched.axis is not None:
+                light = latched.axis[1] - latched.axis[0]
+        self.elements += make(self.elements, pos, light)
+        self.selected = len(self.elements) - 2
 
     def take(self, i):
         """Called when the user begins to drag an element."""
@@ -264,12 +288,13 @@ class RayDiagram(QtWidgets.QWidget):
         if self._latched is not None:
             pos = self._latched.pos
             if self._latched.towards is not None:
-                e["dir"] = [round(float(v), 6) for v in self._latched.towards]
-        e["pos"] = [round(float(v), 4) for v in pos]
+                rm.turn_to(self.elements, self.selected, pos, self._latched.towards)
+                return
+        rm.move(self.elements, self.selected, pos)
 
     def _words(self):
         if self._placing:
-            text = f"Click where the {rm.KINDS[self._placing][0]} should stand. Esc: do not add it"
+            text = f"Click where the {(rm.ASSEMBLIES | rm.KINDS)[self._placing][0]} should stand. Esc: do not add it"
         elif self._latches is not None:
             text = f"Latched: {self._latched.words}" if self._latched is not None else "Free"
         else:
@@ -310,6 +335,8 @@ class RayDiagram(QtWidgets.QWidget):
         cells = [theme.form_field("Name", name)]
         for key, ((label, unit, lo, hi, decimals), _default) in rm.KINDS[e["kind"]][1].items():
             cells.append(self._number(key, label, unit, lo, hi, decimals, e[key]))
+        for key, (label, choices, tip) in rm.CHOICES.get(e["kind"], {}).items():
+            cells.append(self._choice(key, label, choices, tip, e[key]))
         cells += [self._number(k, AXES[k], "mm", -5000, 5000, 2, e["pos"][k]) for k in self.view[0]]
         angle = self._angle(e)
         if angle is None:
@@ -324,6 +351,17 @@ class RayDiagram(QtWidgets.QWidget):
             lay.setContentsMargins(0, 0, 0, 0)
             row.setLayout(lay)
             self.form.addWidget(row)
+
+    def _choice(self, key, label, choices, tip, value):
+        box = QtWidgets.QComboBox()
+        for v, name in choices.items():
+            box.addItem(name, v)
+        box.setCurrentIndex(box.findData(value))
+        box.setToolTip(tip)
+        box.setAccessibleName(label)
+        box.currentIndexChanged.connect(lambda _i: self._edited(key, box.currentData()))
+        self.fields[key] = box
+        return theme.form_field(label, box)
 
     def _number(self, key, label, unit, lo, hi, decimals, value):
         box = QtWidgets.QDoubleSpinBox()
@@ -353,9 +391,8 @@ class RayDiagram(QtWidgets.QWidget):
         if key == "name":
             e["name"] = value or e["name"]
         elif key == "angle":
-            towards = np.zeros(3)
-            towards[list(self.view[0])] = math.cos(math.radians(value)), math.sin(math.radians(value))
-            e["dir"] = [round(float(v), 6) for v in towards]
+            across, up = np.eye(3)[list(self.view[0])]
+            rm.move(self.elements, self.selected, e["pos"], np.cross(across, up), math.radians(value - self._angle(e)))
         elif isinstance(key, int):
             e["pos"][key] = value
         elif key != "f" or value:  # a lens without a focal length is none
@@ -380,6 +417,8 @@ class RayDiagram(QtWidgets.QWidget):
             rows.append(("", f"<b>{path.source['name']}</b> " + theme.secondary(f"{path.source['nm']:.0f} nm")))
             rows += path.report()
         self.report.set_rows(rows or [("idle", "No light: add an LED, a laser or a sample")])
+        for label in self.report.findChildren(QtWidgets.QLabel):
+            label.setWordWrap(True)  # the column is narrow
 
     def _whole(self):
         """All elements in view."""
@@ -552,12 +591,15 @@ class _Drawing(pg.GraphicsObject):
         depth = 6.0
         if kind == "lens":
             b = min(max(0.2 * r, 3), 10)
-            inner = 1 if e["f"] > 0 else b + 1
+            hollow = e["f"] < 0
+            inner = b + 1 if hollow else 1
+            bulge = -2 * b if hollow else 2 * b
+            flat = e["shape"] == "plano"
             path.moveTo(-inner, -r)
             path.lineTo(inner, -r)
-            path.quadTo(inner + 2 * b if e["f"] > 0 else inner - 2 * b, 0, inner, r)
+            path.quadTo(inner + bulge, 0, inner, r)  # the curved side of a plano lens is where it looks
             path.lineTo(-inner, r)
-            path.quadTo(-inner - 2 * b if e["f"] > 0 else -inner + 2 * b, 0, -inner, -r)
+            path.quadTo(-inner - (0 if flat else bulge), 0, -inner, -r)
             glass = QtGui.QColor(color)
             glass.setAlpha(50)
             p.setBrush(glass)

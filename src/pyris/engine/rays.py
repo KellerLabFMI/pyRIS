@@ -3,7 +3,8 @@
 An element is a dict: kind (see KINDS), name, pos [x, y, z] in mm, dir [x, y, z], and the fields of its kind. x and y are the table, z is the
 height. dir is where a source sends its light, where the front of an objective (the side of the sample) looks, and the normal of all others.
 
-Two kinds of calculation, both with ideal thin lenses:
+Two kinds of calculation, both with thin lenses. They are ideal, except those with spherical surfaces in trace(), which bend each ray at both
+surfaces and so have their aberrations (one kind of glass, the same for all wavelengths):
 
 - trace() follows rays in space from element to element, also where something is tilted or off the axis. It is what the drawing shows.
 - Path unfolds the axis of one light source into a line and calculates along it (ray transfer matrices): planes, magnification, focus, aperture.
@@ -49,6 +50,12 @@ KINDS = {
     "detector": ("Detector", {"size": (_SIZE, 10)}),
 }
 
+GLASS = 1.517  # refractive index of N-BK7
+CHOICES = {"lens": {  # kind: {field: (label, {value: name}, tip)}; the first value is the usual one
+    "shape": ("Shape", {"bi": "Bi", "plano": "Plano"}, "Convex, or concave with a negative focal length. The curved side of a plano lens looks along its angle"),
+    "surface": ("Surface", {"aspherical": "Aspherical", "spherical": "Spherical"},
+                "Aspherical: an ideal lens, as a well corrected achromat nearly is. Spherical: N-BK7 glass with its spherical aberration")}}
+
 
 # ---------------------------------------------------------------------------- elements
 def unit(v) -> np.ndarray:
@@ -59,7 +66,71 @@ def unit(v) -> np.ndarray:
 def new(kind: str, pos=(0, 0, 0), towards=(1, 0, 0), name: str = "", **fields) -> dict:
     title, own = KINDS[kind]
     e = {"kind": kind, "name": name or title, "pos": [round(float(v), 4) for v in pos], "dir": [round(float(v), 6) for v in unit(towards)]}
-    return {**e, **{k: float(fields.get(k, default)) for k, (_, default) in own.items()}}
+    e |= {k: float(fields.get(k, default)) for k, (_, default) in own.items()}
+    for k, (_, names, _) in CHOICES.get(kind, {}).items():
+        e[k] = fields.get(k) if fields.get(k) in names else next(iter(names))
+    return e
+
+
+def scan_head(elements: list[dict], pos, light=(0, 1, 0), apart: float = 12.0) -> list[dict]:
+    """An XY galvo head for light that comes this way: two scan mirrors, one after the other, that belong together (the same `group`). pos: of the
+    first one. The light leaves at a right angle to the way it came and to the way between the mirrors, so that they scan x and y."""
+    light = unit(light)
+    between = np.array((0.0, 0.0, 1.0) if abs(light[2]) < 0.7 else (0.0, 1.0, 0.0))
+    between = unit(between - (between @ light) * light)
+    out = np.cross(light, between)
+    out *= 1 if (out[0], out[1]) > (0, 0) else -1  # to the right, if it can
+    first = new("scanner", pos, between - light, free_name(elements, "scanner", "X galvo"), size=10)
+    second = new("scanner", np.array(pos, float) + apart * between, out - between, free_name(elements, "scanner", "Y galvo"), size=10)
+    return _one_group(elements, first, second)
+
+
+def beam_expander(elements: list[dict], pos, light=(1, 0, 0), condenses: bool = False) -> list[dict]:
+    """A Galilean telescope for a parallel beam: two lenses that belong together, three times wider or narrower. pos: of the first one."""
+    light = unit(light)
+    focal = (75, -25) if condenses else (-25, 75)
+    name = "Condenser" if condenses else "Expander"
+    ends = [new("lens", np.array(pos, float) + way * light, light, free_name(elements, "lens", f"{name} {where}"), f=f, size=12 if f < 0 else 25)
+            for f, way, where in zip(focal, (0, sum(focal)), ("in", "out"))]
+    return _one_group(elements, *ends)
+
+
+ASSEMBLIES = {  # several elements that are added at once and belong together: (name, function, usual direction of the light)
+    "head": ("XY scan head", scan_head, (0, 1, 0)),
+    "expander": ("Beam expander", beam_expander, None),
+    "condenser": ("Beam condenser", lambda *a: beam_expander(*a, condenses=True), None)}
+
+
+def _one_group(elements, *own):
+    group = 1 + max((e.get("group", 0) for e in elements), default=0)
+    return [{**e, "group": group} for e in own]
+
+
+def together(elements: list[dict], i: int) -> list[int]:
+    """The elements that move with this one, itself included: both mirrors of a scan head, both lenses of a beam expander."""
+    group = elements[i].get("group")
+    return [k for k, e in enumerate(elements) if k == i or (group and e.get("group") == group)]
+
+
+def move(elements: list[dict], i: int, pos, about=(0, 0, 1), angle: float = 0.0) -> None:
+    """The element goes to pos and is turned by angle around a direction; what belongs to it moves with it as one piece."""
+    here, about = np.array(elements[i]["pos"], float), unit(about)
+
+    def turned(v):
+        return v * math.cos(angle) + np.cross(about, v) * math.sin(angle) + about * (about @ v) * (1 - math.cos(angle))
+    for k in together(elements, i):
+        e = elements[k]
+        e["pos"] = [round(float(v), 4) for v in np.asarray(pos, float) + turned(np.array(e["pos"]) - here)]
+        e["dir"] = [round(float(v), 6) for v in turned(np.array(e["dir"], float))]
+
+
+def turn_to(elements: list[dict], i: int, pos, towards) -> None:
+    """As move(), so that it looks into a direction."""
+    was, towards = unit(elements[i]["dir"]), unit(towards)
+    about = np.cross(was, towards)
+    if np.linalg.norm(about) < 1e-6:
+        about = across(was)[0]
+    move(elements, i, pos, about, math.acos(float(np.clip(was @ towards, -1, 1))))
 
 
 def read(saved) -> list[dict]:
@@ -74,14 +145,16 @@ def read(saved) -> list[dict]:
             fields = {k: min(max(float(e.get(k, default)), lo), hi) for k, ((_, _, lo, hi, _), default) in own.items()}
             if not np.isfinite(list(fields.values())).all():
                 continue
-            out.append(new(e["kind"], pos, towards, str(e.get("name") or ""), **fields))
+            fields |= {k: e.get(k) for k in CHOICES.get(e["kind"], {})}
+            group = int(e.get("group") or 0)
+            out.append({**new(e["kind"], pos, towards, str(e.get("name") or ""), **fields), **({"group": group} if group > 0 else {})})
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
     return out
 
 
-def free_name(elements: list[dict], kind: str) -> str:
-    title, names = KINDS[kind][0], {e["name"] for e in elements}
+def free_name(elements: list[dict], kind: str, title: str = "") -> str:
+    title, names = title or KINDS[kind][0], {e["name"] for e in elements}
     return next(n for n in (title if i == 1 else f"{title} {i}" for i in range(1, len(names) + 2)) if n not in names)
 
 
@@ -106,11 +179,19 @@ def radii(e: dict) -> tuple[float, float]:
 
 
 def edited(elements: list[dict], i: int, key: str, value) -> None:
-    """One field gets a new value. An objective in focus on a sample stays in focus on it when its focal length changes."""
+    """One field gets a new value. An objective in focus on a sample stays in focus on it when its focal length changes,
+    and the lenses of a beam expander stay as far apart as it takes for a parallel beam."""
     e = elements[i]
     before = focal_length(e)
     e[key] = value
     f = focal_length(e)
+    if e["kind"] == "lens" and f != before:
+        first, *others = (elements[k] for k in together(elements, i))
+        for o in others:  # the first one stays where it is
+            way = np.array(o["pos"], float) - first["pos"]
+            new_way = first["f"] + o["f"]
+            if abs(np.linalg.norm(way) - (new_way + before - f)) < 0.05 and new_way > 0:
+                o["pos"] = [round(float(v), 4) for v in np.array(first["pos"]) + new_way * unit(way)]
     if e["kind"] != "objective" or f == before:
         return
     pos, front = np.array(e["pos"]), np.array(e["dir"])
@@ -154,15 +235,17 @@ class Rays:
     points: np.ndarray  # [corner, ray, xyz]; a ray that has ended stays at its last point
     end: np.ndarray  # element that each ray ended at, -1 if it left
     arrived: np.ndarray  # it ended in a camera, detector or sample, not at a mount or a filter
+    drawn: np.ndarray  # the same with the place where rays enter spherical lenses, which leave them at another height
     hits: list = field(default_factory=list)  # of the first ray: (element, point, direction before, direction after)
 
 
-def trace(elements: list[dict], start, towards, nm: float, tilt=0.0, beyond: float = 100.0, steps: int = 40) -> Rays:
-    """start, towards: [ray, xyz]. tilt: -1 to 1, where in its range each scan mirror stands (one number for each ray)."""
+def trace(elements: list[dict], start, towards, nm: float, tilt=0.0, beyond: float = 100.0, steps: int = 40, only: int | None = None) -> Rays:
+    """start, towards: [ray, xyz]. tilt: -1 to 1, where in their range the scan mirrors stand (one number for each ray). only: the one scan mirror
+    that moves, None: all of them."""
     p, d = np.atleast_2d(np.array(start, float)), np.atleast_2d(np.array(towards, float))
     n_rays = len(p)
     tilt = np.broadcast_to(np.asarray(tilt, float), n_rays)
-    points, hits = [p.copy()], []
+    points, drawn, hits = [p.copy()], [p.copy()], []
     alive, end, arrived = np.ones(n_rays, bool), np.full(n_rays, -1), np.zeros(n_rays, bool)
     here = [(j, e, np.array(e["pos"], float), np.array(e["dir"], float), *radii(e)) for j, e in enumerate(elements) if e["kind"] not in ("led", "laser")]
     for _ in range(steps):
@@ -180,6 +263,7 @@ def trace(elements: list[dict], start, towards, nm: float, tilt=0.0, beyond: flo
         alive &= ~away
         before = d.copy()
         p[alive] += first[alive, None] * d[alive]
+        drawn.append(p.copy())
         for k in np.unique(which[alive]):
             j, e, c, n, clear, _ = here[k]
             m = np.flatnonzero(alive & (which == k))
@@ -197,10 +281,15 @@ def trace(elements: list[dict], start, towards, nm: float, tilt=0.0, beyond: flo
                 if kind == "objective":
                     from_sample = d[m] @ n < 0
                     stopped |= np.linalg.norm(np.where(from_sample[:, None], slope, after), axis=1) > e["na"] * (1 + 1e-9)
+                if e.get("surface") == "spherical":
+                    ends_up, after, fails = _through_glass(p[m] - c, slope, ahead, e, d[m] @ n < 0)
+                    p[m] = np.where(fails[:, None], p[m], c + ends_up)
+                    after = np.where(fails[:, None], 0, after)
+                    stopped |= fails
                 d[m] = ahead + after
             elif kind in ("mirror", "scanner") or (kind == "dichroic" and nm < e["edge"]):
                 turned = d[m] - 2 * (d[m] @ n)[:, None] * n
-                if kind == "scanner":
+                if kind == "scanner" and only in (None, j):
                     turned = _swing(turned, d[m], n, np.radians(e["scan"]) * tilt[m])
                 d[m] = turned
             end[m[stopped]] = j
@@ -208,7 +297,34 @@ def trace(elements: list[dict], start, towards, nm: float, tilt=0.0, beyond: flo
             if m[0] == 0:
                 hits.append((j, p[0].copy(), before[0], d[0].copy()))
         points.append(p.copy())
-    return Rays(np.array(points), end, arrived, hits)
+        if not np.array_equal(p, drawn[-1]):
+            drawn.append(p.copy())
+    return Rays(np.array(points), end, arrived, np.array(drawn), hits)
+
+
+def _through_glass(r, slope, ahead, e, curved_first):
+    """A lens with two spherical surfaces and no thickness in its middle: (point in its plane, slope, no way through) of rays that meet its plane
+    at r. Snell's law at both surfaces, with the way between them."""
+    f, both = e["f"], e["shape"] == "bi"
+    one = 1 / ((GLASS - 1) * f)  # curvature that does it alone
+    c1 = np.where(curved_first, one, 0.0) if not both else np.full(len(r), one / 2)
+    d = (ahead + slope) / np.sqrt(1 + np.sum(slope ** 2, axis=1))[:, None]
+    fails = np.zeros(len(r), bool)
+    for c, n0, n1 in ((c1, 1.0, GLASS), (c1 - one, GLASS, 1.0)):
+        g = np.sum(d * ahead, axis=1) - c * np.sum(d * r, axis=1)
+        inside = g ** 2 - c ** 2 * np.sum(r * r, axis=1)
+        cos0 = np.sqrt(np.maximum(inside, 0))
+        bent = 1 - (n0 / n1) ** 2 * (1 - cos0 ** 2)
+        fails |= (inside <= 0) | (bent <= 0)  # no glass at this height, or total reflection
+        way = c * np.sum(r * r, axis=1) / np.where(fails, 1, g + cos0)
+        point = r + way[:, None] * d
+        normal = ahead - c[:, None] * point
+        d = (n0 / n1) * d + (np.sqrt(np.maximum(bent, 0)) - n0 / n1 * cos0)[:, None] * normal
+        along = np.sum(d * ahead, axis=1)
+        fails |= along < 1e-3
+        along = np.where(fails, 1, along)
+        r = point - (np.sum(point * ahead, axis=1) / along)[:, None] * d  # back to the plane of the lens
+    return r, d / along[:, None] - ahead, fails
 
 
 def _swing(d, incoming, n, angle):
@@ -269,8 +385,9 @@ class Path:
         return a + (s - self.ways[k - 1]) * axis, axis
 
     # ---- one ray along the line: height y and slope u from the plane s0 on
-    def _run(self, s0, y, u, forward=True, scan=False):
-        """[(from, to, height, slope)] with the height at `from`; backwards, from > to."""
+    def _run(self, s0, y, u, forward=True, scan=None):
+        """[(from, to, height, slope)] with the height at `from`; backwards, from > to. scan: the scan mirror that
+        stands at the end of its range."""
         out, here = [], s0
         for s, j, _ in self.stations if forward else reversed(self.stations):
             if (s - s0 if forward else s0 - s) <= TOL:
@@ -280,7 +397,7 @@ class Path:
             e, f = self.elements[j], focal_length(self.elements[j])
             if f:
                 u += (-1 if forward else 1) * y / f
-            if scan and e["kind"] == "scanner":
+            if j == scan:
                 u += (1 if forward else -1) * math.tan(math.radians(e["scan"]))
             here = s
         out.append((here, self.length if forward else 0.0, y, u))
@@ -299,7 +416,7 @@ class Path:
         return out
 
     # ---- aperture
-    def _own(self, y, u, scan=False):
+    def _own(self, y, u, scan=None):
         """Height at each station and slope on the sample's side of each objective, of a ray that starts with y and u at the source."""
         heights = []
         segments = self._run(0.0, y, u, scan=scan)
@@ -310,10 +427,11 @@ class Path:
         return heights, h + slope * (b - a), slope
 
     def _limits(self):
-        """What lets the light from the middle of the source through, and what from its edge (or the edge of the scan)."""
+        """What lets the light from the middle of the source through, and what from its edge."""
         self.half = self.source["size"] / 2
         self.cone = self._own(1.0, 0.0) if self.laser else self._own(0.0, 1.0)
-        self.edge = self._own(0.0, 0.0, scan=True) if self.laser else self._own(self.half, 0.0)
+        self.scanners = [j for _, j, _ in self.stations if self.elements[j]["kind"] == "scanner" and self.elements[j]["scan"] > 0]
+        self.edge = self._own(0.0 if self.laser else self.half, 0.0)
         rows = []
         for (j, a, slope), (_, c, slope_c) in zip(self.cone[0], self.edge[0]):
             e = self.elements[j]
@@ -386,9 +504,14 @@ class Path:
         seen = next((w for w in ways if np.linalg.norm(np.cross(unit(w), seen_from)) > 0.1), towards)
         side, _ = across(seen, seen_from)
         side = unit(side - (side @ towards) * towards) if abs(side @ towards) < 0.9 else across(towards)[0]
+        out = self._fans_across(side, start, towards, rays)
+        if np.linalg.matrix_rank([unit(w) for w in ways], tol=1e-3) > 2:  # it leaves the plane, as in an XY head: the other direction is seen, too
+            out = self._fans_across(np.cross(towards, side), start, towards, rays) + out
+        return out
+
+    def _fans_across(self, side, start, towards, rays):
         out = []
-        moving = any(self.elements[j]["kind"] == "scanner" and self.elements[j]["scan"] > 0 for _, j, _ in self.stations)
-        for part in (-1, 1, 0) if moving or not self.laser else (0,):
+        for part in (-1, 1, 0) if self.scanners or not self.laser else (0,):
             if self.laser:
                 at = np.linspace(-self.half, self.half, rays)
                 r = trace(self.elements, start + at[:, None] * side, np.tile(towards, (rays, 1)), self.source["nm"], part)
@@ -398,7 +521,7 @@ class Path:
                     lo, hi = min(lo, *(part * v for v in self.span)), max(hi, *(part * v for v in self.span))
                 at = np.linspace(lo, hi, rays) * (1 - 1e-6)
                 r = trace(self.elements, np.tile(start + part * self.half * side, (rays, 1)), towards + at[:, None] * side, self.source["nm"])
-            out.append((part, r.points))
+            out.append((part, r.drawn))
         return out
 
     def at_the_edge(self) -> float | None:
@@ -417,11 +540,31 @@ class Path:
             count.append(int((r.arrived & (r.end == self.end)).sum()))
         return min(count[1:]) / count[0] if count[0] else None
 
+    def point_size(self) -> float | None:
+        """How wide a point (or the focus of a laser) becomes at the end in µm, by the aberrations of spherical lenses and by defocus: twice the
+        standard deviation of rays that fill the opening evenly. None without spherical lenses."""
+        if not self.arrived or not any(self.elements[j].get("surface") == "spherical" for _, j, _ in self.stations):
+            return None
+        towards = np.array(self.source["dir"], float)
+        a, b = across(towards)
+        g = np.linspace(-1, 1, 41)
+        u, v = (x.ravel() for x in np.meshgrid(g, g))
+        inside = u ** 2 + v ** 2 <= 1
+        off = self.opening * (u[inside, None] * a + v[inside, None] * b)
+        start = np.tile(np.array(self.source["pos"], float), (len(off), 1))
+        r = trace(self.elements, start + off if self.laser else start, np.tile(towards, (len(off), 1)) + (0 if self.laser else off), self.source["nm"])
+        ends = r.points[-1][r.arrived & (r.end == self.end)]
+        return 2000 * float(np.sqrt(np.mean(np.sum((ends - ends.mean(axis=0)) ** 2, axis=1)))) if len(ends) else None
+
     # ---- in words
     def report(self) -> list[tuple[str, str]]:
         """(status or "", text) for each thing to know about this light."""
         names = [e["name"] for e in self.elements]
         rows = []
+        for _, j, _ in self.stations:
+            e = self.elements[j]
+            if e.get("surface") == "spherical" and (radius := (GLASS - 1) * abs(e["f"]) * (2 if e["shape"] == "bi" else 1)) < e["size"] / 2:
+                rows.append(("warning", f"{names[j]} cannot be {_mm(e['size'])} wide: its surface has a radius of {_mm(radius)}"))
         for (s, j, _), (_, point, *_rest) in zip(self.stations, self.hits):
             off = float(np.linalg.norm(point - np.array(self.elements[j]["pos"])))
             if off > 0.1 and self.elements[j]["kind"] in ("lens", "objective", "iris"):
@@ -458,7 +601,10 @@ class Path:
                 rows.append(("warning", f"No image: the light at {cam['name']} does not come together"))
             else:
                 rows.append(("", f"{mag:.3g}× · {_mm(cam['size'] / mag)} in view · {pixel:.2g} µm per pixel"))
-                if blur <= max(pixel, 2 * resolved):
+                real = self.point_size()
+                if blur <= max(pixel, 2 * resolved) and real is not None and real / mag > max(pixel, 2 * resolved):
+                    rows.append(("warning", f"In focus, but spherical lenses make a point {_um(real / mag)} wide at the sample"))
+                elif blur <= max(pixel, 2 * resolved):
                     rows.append(("ok", "In focus"))
                 else:
                     way = "too close" if image > self.length else "too far"
@@ -490,24 +636,47 @@ class Path:
             e = self.elements[o[1]]
             slope = abs(next(u for j, _, u in self.cone[0] if j == o[1]))
             fill = slope * self.half / e["na"]
-            rows.append(("warning" if fill > 1.05 else "", f"Beam fills {100 * fill:.0f} % of the pupil" + (", the rest is lost" if fill > 1.05 else "")))
+            rows.append(("warning" if fill > 1.05 else "", f"Beam is {_mm(2 * fill * e['na'] * focal_length(e))} wide at the pupil and fills {100 * fill:.0f} % of it" + (", the rest is lost" if fill > 1.05 else "")))
             na = min(slope * self.opening, e["index"] * 0.999)
             if na > 1e-6:
                 wide, deep = two_photon_focus(nm, na, e["index"]) if nm >= 680 else (0.51 * nm / na / 1000, 0.0)
-                if spot <= 2 * wide:
+                real = self.point_size()
+                if spot <= 2 * wide and real is not None and real > 2 * wide:
+                    rows.append(("warning", f"In focus, but spherical lenses make it {_um(real)} wide instead of {wide:.2g} µm"))
+                elif spot <= 2 * wide:
                     rows.append(("ok", f"In focus, about {wide:.2g} µm wide" + (f" and {deep:.2g} µm deep (two-photon)" if deep else "")))
                 else:
                     rows.append(("", f"Not in focus: lights {_um(spot)} of the sample"))
         else:
             rows.append(("", f"Lights {_um(spot)} of the sample"))
-        if self.edge[1]:
-            rows.append(("", f"Scans {_mm(2 * abs(self.edge[1]))} of the sample"))
-            if o is not None:
-                pupil = self.pupil()
-                a, _, h, k = next(seg for seg in reversed(self._run(0.0, 0.0, 0.0, scan=True)) if seg[0] <= pupil or seg[0] == 0)
-                walk, radius = abs(h + k * (pupil - a)), focal_length(self.elements[o[1]]) * self.elements[o[1]]["na"]
-                rows.append(("warning", f"The scan moves the beam by {_mm(walk)} on the pupil: image the scan mirror onto it") if walk > 0.05 * radius
-                            else ("ok", "The beam stays on the pupil while it scans"))
+        return rows + (self._scan(o) if self.scanners else [])
+
+    def _scan(self, o):
+        """How far the scan mirrors move the light on the sample, and on the pupil. In space: two of them may scan across each other."""
+        moves = []
+        for j in self.scanners:
+            r = trace(self.elements, self.source["pos"], self.source["dir"], self.source["nm"], 1.0, only=j)
+            if not r.arrived[0] or r.end[0] != self.end:
+                return [("warning", f"At the end of its range {self.elements[j]['name']} sends the light past the sample")]
+            moves.append(r.points[-1, 0] - self.corners[-1])
+        way = unit(max(moves, key=np.linalg.norm)) if max(map(np.linalg.norm, moves)) > 1e-9 else np.array((1.0, 0, 0))
+        along = 2 * sum(abs(m @ way) for m in moves)
+        beside = 2 * sum(np.linalg.norm(m - (m @ way) * way) for m in moves)
+        rows = [("", f"Scans {_mm(along)} of the sample" if beside < 0.01 * along else f"Scans {along:.3g} × {_mm(beside)} of the sample")]
+        if o is None:
+            return rows
+        pupil, e = self.pupil(), self.elements[o[1]]
+        walks = []
+        for j in self.scanners:
+            a, _, h, k = next(seg for seg in reversed(self._run(0.0, 0.0, 0.0, scan=j)) if seg[0] <= pupil or seg[0] == 0)
+            walks.append((abs(h + k * (pupil - a)), j))
+        walk, j = max(walks)
+        if len(walks) == 2 and self.elements[j].get("group") and walk - min(walks)[0] < 0.2 * walk:
+            rows.append(("", f"Each galvo moves the beam by {_mm(walk)} on the pupil, the least without lenses between the two"))
+        elif walk > 0.05 * focal_length(e) * e["na"]:
+            rows.append(("warning", f"{self.elements[j]['name']} moves the beam by {_mm(walk)} on the pupil: image it onto the pupil"))
+        else:
+            rows.append(("ok", "The beam stays on the pupil while it scans" + (f" (moves {_mm(walk)})" if walk > 1e-3 else "")))
         return rows
 
 
@@ -553,7 +722,8 @@ class Latches:
 
     def __init__(self, elements: list[dict], i: int):
         self.e = copy.deepcopy(elements[i])
-        others = [copy.deepcopy(e) for k, e in enumerate(elements) if k != i]
+        moved = together(elements, i)
+        others = [copy.deepcopy(e) for k, e in enumerate(elements) if k not in moved]
         self.lines = []  # (from, to, name, light goes this way)
         self.spots = []  # (point, axis, words, light goes this way)
         f = focal_length(self.e)

@@ -128,11 +128,14 @@ With a fluorescent slide it finds which galvo volts belong to which camera pixel
 - **Ray diagram:** a small optics simulator to try a layout before building it. It starts with an example, not with the optics of the setup.
   - *Add* an LED, a laser, a sample that fluoresces, lenses, objective, iris, mirror, scan mirror, dichroic, filter, camera or detector, and
     click where it should stand. Drag it to move it.
+  - *XY scan head*, *Beam expander* and *Beam condenser* are two mirrors or lenses that move and turn as one. The two lenses stay at the right
+    distance for a parallel beam when a focal length is changed.
   - *From the side* and *From above* show the same layout. From above, elements stand on the 25 mm grid of the table.
   - Close to an optical axis an element latches onto it and turns along it. It also latches to a focus, an image or pupil plane, and the grid.
   - *Image planes* are conjugate to the sample, *Pupil planes* to the pupil of the objective, each with its size relative to them.
   - On the left: magnification, focus, field of view, NA and what limits it, light lost at the edge, how even the LED light is, how a laser
-    fills the pupil. Lenses are ideal and thin: no aberrations. The diagram is kept per microscope.
+    fills the pupil. Lenses have any focal length and diameter, bi or
+    plano. *Aspherical* ones are ideal, *Spherical* ones (N-BK7) show their aberration. All are thin, and colour errors are left out. The diagram is kept per microscope.
 - **Spectrum explorer:** overlays any dye, LED, filter, camera path or the laser, linear or log. A click on a name in a legend hides or shows
   its curve.
 

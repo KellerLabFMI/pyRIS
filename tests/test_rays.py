@@ -59,6 +59,49 @@ def test_concave_lens_gives_no_image():
     assert "No image" in words(rm.paths(one_lens(f=-100.0))[0])
 
 
+@pytest.mark.parametrize("shape, towards, factor", [("bi", RIGHT, 5 / 3), ("plano", LEFT, 7 / 6), ("plano", RIGHT, 4.5)])
+def test_spherical_aberration_of_a_parallel_beam(monkeypatch, shape, towards, factor):
+    """The rays from the edge of the lens meet closer to it by this factor times h² / f: thin lens of index 1.5, Hecht, Optics, and Jenkins and White.
+    A plano lens does best with its curved side to the parallel light."""
+    monkeypatch.setattr(rm, "GLASS", 1.5)
+    lens = rm.new("lens", (0, 0, 0), towards, f=100, size=20, shape=shape, surface="spherical")
+    h = np.array([1.0, 2.0, 4.0])
+    points = rm.trace([lens], [(-50, 0, v) for v in h], np.tile(RIGHT, (3, 1)), 500).points
+    at, end = points[1], points[-1]
+    meets = at[:, 0] - at[:, 2] * (end - at)[:, 0] / (end - at)[:, 2]
+    assert (100 - meets) / (h ** 2 / 100) == pytest.approx(factor, rel=0.02)
+
+
+def test_spherical_lenses_and_all_directions():
+    """Tilted and seen from the other side it is the same lens, and close to the axis it is the ideal one."""
+    for f in (80, -80):
+        for shape in ("bi", "plano"):
+            bent = []
+            for light in (rm.unit((1, 0, 0)), rm.unit((0, 0, -1)), rm.unit((1, 2, 3))):
+                side, _ = rm.across(light)
+                lens = rm.new("lens", (0, 0, 0), light, f=f, size=30, shape=shape, surface="spherical")
+                for h in (0.01, 8.0):
+                    p = rm.trace([lens], [h * side - 40 * light], [light], 500).points[:, 0]
+                    d = p[-1] - p[1]
+                    bent.append((d @ side) / (d @ light) / h * f)
+            assert bent[0::2] == pytest.approx([-1] * 3, rel=1e-3)
+            assert bent[1::2] == pytest.approx([bent[1]] * 3, rel=1e-3) and abs(bent[1]) > 1.005
+
+
+def test_spherical_aberration_in_words():
+    e = rm.example(two_photon=True)
+    lens = named(e, "Scan lens")
+    assert "In focus, about" in words(path_of(e, "Imaging laser"))
+    lens["surface"] = "spherical"
+    named(e, "Tube lens")["surface"] = "spherical"
+    lens["f"], named(e, "Scan mirror")["pos"][0], named(e, "Imaging laser")["pos"][0], lens["pos"][0] = 10, -235, -235, -225
+    named(e, "Imaging laser")["size"] = 1
+    assert "spherical lenses make it" in words(path_of(e, "Imaging laser"))
+    e = rm.example()
+    named(e, "Collector").update(surface="spherical", shape="plano")  # 20 mm focal length and 25 mm wide
+    assert "Collector cannot be 25 mm wide" in words(path_of(e, "LED"))
+
+
 # ---------------------------------------------------------------------------- the two examples
 def test_widefield_example():
     e = rm.example()
@@ -78,7 +121,7 @@ def test_two_photon_example():
     e = rm.example(two_photon=True)
     p = path_of(e, "Imaging laser")
     text = words(p)
-    assert "fills 80 %" in text and "In focus" in text and "stays on the pupil" in text  # 4 mm, 4 times larger, on 2 x 12.5 x 0.8 mm
+    assert "16 mm wide at the pupil and fills 80 %" in text and "In focus" in text and "stays on the pupil" in text  # 4 mm, 4 times larger, on 2 x 12.5 x 0.8 mm
     assert f"Scans {2 * 12.5 * math.tan(math.radians(5)) / 4:.3g} mm" in text
     # in space: at both ends of the scan the beam goes through the middle of the pupil and comes to a point on the sample
     for part, points in p.fans((0, -1, 0)):
@@ -88,8 +131,67 @@ def test_two_photon_example():
     assert "100 %" in words(path_of(e, "Sample"))
     e2 = rm.example(two_photon=True)
     for name in ("Imaging laser", "Scan mirror"):
-        named(e2, name)["pos"][0] -= 60  # no longer in the focus of the scan lens
-    assert "scan moves the beam" in words(path_of(e2, "Imaging laser"))
+        named(e2, name)["pos"][0] -= 10  # no longer in the focus of the scan lens
+    assert "Scan mirror moves the beam" in words(path_of(e2, "Imaging laser"))
+
+
+def with_scan_head():
+    """The two-photon example with an XY head in place of its one scan mirror; the scan lens looks at the middle between both mirrors."""
+    e = [v for v in rm.example(two_photon=True) if v["name"] not in ("Imaging laser", "Scan mirror")]
+    head = rm.scan_head(e, (-289, 0, 118))
+    return [rm.new("laser", (-289, -80, 118), (0, 1, 0), "Imaging laser", nm=930, size=4), *head, *e]
+
+
+def test_xy_scan_head():
+    e = with_scan_head()
+    p = path_of(e, "Imaging laser")
+    text = words(p)
+    one = 2 * 12.5 * math.tan(math.radians(5)) / 4
+    assert p.length == pytest.approx(80 + 12 + 34 + 200 + 185) and "In focus" in text
+    assert f"Scans {one:.3g} × {one:.3g} mm" in text  # across each other, not one behind the other
+    # 6 mm in front of and behind the focus of the scan lens: 6 mm x tan 5 deg x 4 on the pupil
+    assert f"Each galvo moves the beam by {6 * math.tan(math.radians(5)) * 4:.3g} mm" in text
+    nearer = with_scan_head()
+    for name in ("Imaging laser", "X galvo", "Y galvo"):
+        named(nearer, name)["pos"][0] -= 6  # now the first one is not where it should be
+    assert "X galvo moves the beam" in words(path_of(nearer, "Imaging laser"))
+    a, b = (named(e, n) for n in ("X galvo", "Y galvo"))
+    assert a["group"] == b["group"] and rm.read(copy.deepcopy(e)) == e
+    more = rm.scan_head(e, (0, 0, 0))
+    assert more[0]["group"] != a["group"] and more[0]["name"] == "X galvo 2"
+
+
+@pytest.mark.parametrize("light", [RIGHT, LEFT, UP, DOWN, (0, 1, 0), (0, -1, 0), (1, 1, 0)])
+def test_a_scan_head_takes_light_from_everywhere(light):
+    head = rm.scan_head([], (0, 0, 0), light)
+    p = rm.paths([rm.new("laser", -50 * rm.unit(light), light), *head])[0]
+    assert [j for _, j, _ in p.stations] == [1, 2] and p.scanners == [1, 2]
+    way = p.at(p.length)[1]
+    assert abs(way @ rm.unit(light)) < 1e-6
+    moved = [rm.trace(p.elements, p.source["pos"], p.source["dir"], 488, 1.0, only=j).points[-1, 0] - p.corners[-1] for j in (1, 2)]
+    sideways = [m - (m @ way) * way for m in moved]
+    assert min(np.linalg.norm(m) for m in sideways) > 5 and abs(sideways[0] @ sideways[1]) < 1e-3
+
+
+def test_beam_expander_and_condenser():
+    laser = rm.new("laser", (0, 0, 0), RIGHT, size=3)
+    wide, narrow = (rm.beam_expander([], (50, 0, 0), RIGHT, condenses=c) for c in (False, True))
+    for pair, times in ((wide, 3), (narrow, 1 / 3)):
+        e = [laser, *copy.deepcopy(pair)]
+        for f in (None, 25.0):  # as it is, and with a convex lens in place of the concave one
+            if f:
+                rm.edited(e, next(i for i, v in enumerate(e) if v.get("f", 0) < 0), "f", f)
+                assert abs(e[2]["pos"][0] - e[1]["pos"][0]) == pytest.approx(100)
+            points = rm.paths(e)[0].fans((0, -1, 0))[0][1]
+            assert np.ptp(points[-1][:, 2]) == pytest.approx(3 * times) == pytest.approx(np.ptp(points[-2][:, 2]))  # parallel again
+
+
+def test_an_assembly_turns_as_one():
+    e = rm.beam_expander([], (50, 0, 0), RIGHT)
+    rm.turn_to(e, 0, (10, 0, 0), UP)
+    assert np.allclose(e[1]["pos"], (10, 0, 50)) and np.allclose(e[1]["dir"], UP)
+    rm.move(e, 1, (0, 0, 0), (0, 1, 0), math.pi / 2)  # up becomes right
+    assert np.allclose(e[0]["pos"], (-50, 0, 0), atol=1e-3) and np.allclose(e[0]["dir"], RIGHT, atol=1e-5)
 
 
 def test_known_objectives_and_focus():
@@ -150,6 +252,7 @@ def test_broken_files():
            {"kind": "lens", "pos": [0, 0, float("nan")], "dir": [1, 0, 0]}, {"kind": "iris", "pos": [0, 0, 0], "dir": [1, 0, 0], "size": 1e9}]
     got = rm.read(bad)
     assert got[:-1] == e and got[-1]["size"] == 100
+    assert rm.read([{**rm.new("lens"), "shape": "round", "surface": 3}])[0] == rm.new("lens")
     assert rm.read("nonsense") == [] and rm.paths([]) == []
 
 
@@ -280,6 +383,38 @@ def test_place_from_above(page):
     assert len(page.elements) == n + 1
 
 
+def test_scan_head_moves_as_one(page):
+    page.view_box.setCurrentText("From above")
+    page.pump()
+    n = len(page.elements)
+    page.place("head")
+    mouse(page, (-99, 26))
+    x, y = page.elements[-2:]
+    assert len(page.elements) == n + 2 and x["pos"][:2] == [-100, 25] and page.which.currentText() == "X galvo"
+    apart = np.array(y["pos"]) - x["pos"]
+    page.which.setCurrentIndex(0)
+    mouse(page, (-100, 25), (-80, 10), (-60, -20))
+    x, y = page.elements[-2:]
+    assert abs(x["pos"][0] + 60) < 3 and np.allclose(np.array(y["pos"]) - x["pos"], apart)
+    page._delete()
+    assert len(page.elements) == n
+    page.undo()
+    assert len(page.elements) == n + 2
+
+
+def test_expander_in_the_beam(page):
+    page.show_setup(None, rm.example(two_photon=True))
+    page.pump()
+    page.place("expander")
+    mouse(page, (-293, 183))  # beside the laser, which looks down
+    first, second = page.elements[-2:]
+    assert first["pos"][0] == second["pos"][0] == -295 and second["pos"][2] == pytest.approx(first["pos"][2] - 50)
+    assert "48 mm wide at the pupil" in words(path_of(page.elements, "Imaging laser"))
+    page.fields["angle"].setValue(0)
+    page.pump()
+    assert np.allclose(np.array(page.elements[-1]["pos"]) - page.elements[-2]["pos"], (50, 0, 0))
+
+
 def test_fields(page):
     page.which.setCurrentIndex(page.which.findText("Objective"))
     page.fields["mag"].setValue(20)
@@ -290,6 +425,18 @@ def test_fields(page):
     page.fields["angle"].setValue(45)
     page.pump()
     assert np.allclose(named(page.elements, "Dichroic")["dir"], (math.sqrt(0.5), 0, math.sqrt(0.5)))
+
+
+def test_shape_of_a_lens(page):
+    page.which.setCurrentIndex(page.which.findText("Tube lens"))
+    page.fields["shape"].setCurrentIndex(1)
+    page.pump()
+    page.fields["surface"].setCurrentIndex(1)
+    page.pump()
+    lens = named(page.elements, "Tube lens")
+    assert (lens["shape"], lens["surface"]) == ("plano", "spherical") and page.kept[-1] == page.elements
+    page.fields["f"].setValue(-50)
+    page.pump()
 
 
 def test_an_empty_page(page):
