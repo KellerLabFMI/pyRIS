@@ -21,7 +21,8 @@ THINNEST_UM = 0.18  # radius
 BELOW = 0.03  # the flat picture lies so much of the width of the stack below its last depth
 LIGHT = np.array([-0.40, -0.52, -0.75], np.float32)  # from above on the left, towards the viewer
 CLOSE = 0.25  # of their radius: of balls that are nearer to each other than this one is enough
-MOST = 6_000_000  # points of balls in one picture
+MOST = 18_000_000  # points of balls in one picture
+AT_ONCE = 500_000  # of them
 
 
 @dataclass
@@ -102,9 +103,10 @@ def make(dendrites: np.ndarray, spines: np.ndarray, size_um, flat: np.ndarray, t
 
 
 def draw(solid: Solid, turn: np.ndarray, colors: dict, size: tuple, px_um: float, middle_um=(0.0, 0.0), flat: bool = True, bright: float = 1.0, background=(0, 0, 0),
-         chosen: int = 0, chosen_color=(255, 255, 255)) -> tuple[np.ndarray, np.ndarray]:
+         chosen: int = 0, chosen_color=(255, 255, 255), stop=lambda: False) -> tuple[np.ndarray, np.ndarray] | None:
     """(uint8 [height, width, 3], number at each pixel: of a dendrite, or minus that of a spine, or 0). size: (width, height); px_um: of a pixel; middle_um: what
-    lies in the middle of the picture, in µm to the right and down from the middle of the stack. colors: "dendrites" and "spines", if they are shown."""
+    lies in the middle of the picture, in µm to the right and down from the middle of the stack. colors: "dendrites" and "spines", if they are shown. None if stop()
+    said on the way that the picture is not needed any more."""
     w, h = size
     turn = np.asarray(turn, np.float32)
     out = np.empty((h, w, 3), np.float32)
@@ -124,7 +126,10 @@ def draw(solid: Solid, turn: np.ndarray, colors: dict, size: tuple, px_um: float
     if len(x):
         some = _enough(x, y, z, r, own)
         x, y, z, r, own = x[some], y[some], z[some], r[some], own[some]
-        depth, normal, index = _balls(x, y, z, r, (h, w))
+        depth, index = _balls(x, y, z, r, (h, w), stop)
+        if stop():
+            return None
+        normal = _surface(x, y, z, r, depth, index)
         seen = index >= 0
         number[seen.ravel()] = own[index[seen]]
         _put_shapes(out, depth, normal, number.reshape(h, w), seen, colors, chosen, chosen_color, px_um)
@@ -145,33 +150,35 @@ def _enough(x, y, z, r, own) -> np.ndarray:
         close *= 1.3
 
 
-def _balls(x, y, z, r, shape):
-    """Depth, direction of the surface and which ball is seen, for each pixel."""
+def _balls(x, y, z, r, shape, stop):
+    """Depth and which ball is seen, for each pixel."""
     h, w = shape
     side = np.ceil(r).astype(int) * 2 + 2
-    pixels, depths, which = [], [], []
-    order = np.arange(len(x))
+    index, depth = np.full(h * w, -1, np.int64), np.full(h * w, np.inf, np.float32)
     for n in np.unique(side):
-        k = order[side == n]
+        same = np.flatnonzero(side == n)
         dy, dx = np.divmod(np.arange(n * n), n)
-        px, py = np.floor(x[k] - n / 2 + 0.5).astype(int)[:, None] + dx, np.floor(y[k] - n / 2 + 0.5).astype(int)[:, None] + dy
-        high = r[k, None] ** 2 - (px + 0.5 - x[k, None]) ** 2 - (py + 0.5 - y[k, None]) ** 2
-        good = (high > 0) & (px >= 0) & (px < w) & (py >= 0) & (py < h)
-        pixels.append((py * w + px)[good])
-        depths.append((z[k, None] - np.sqrt(np.maximum(high, 0)))[good])
-        which.append(np.broadcast_to(k[:, None], good.shape)[good])
-    pixels, depths, which = (np.concatenate(a) for a in (pixels, depths, which))
-    order = np.argsort(-depths)  # the farthest first: nearer ones overwrite them
-    index = np.full(h * w, -1, np.int64)
-    index[pixels[order]] = which[order]
-    depth = np.full(h * w, np.inf, np.float32)
-    depth[pixels[order]] = depths[order]
-    index, depth = index.reshape(h, w), depth.reshape(h, w)
+        for k in np.array_split(same, len(same) * n * n // AT_ONCE + 1):
+            if stop():
+                break
+            px, py = np.floor(x[k] - n / 2 + 0.5).astype(int)[:, None] + dx, np.floor(y[k] - n / 2 + 0.5).astype(int)[:, None] + dy
+            high = r[k, None] ** 2 - (px + 0.5 - x[k, None]) ** 2 - (py + 0.5 - y[k, None]) ** 2
+            good = (high > 0) & (px >= 0) & (px < w) & (py >= 0) & (py < h)
+            pixels, which = (py * w + px)[good], np.broadcast_to(k[:, None], good.shape)[good]
+            depths = (z[k, None] - np.sqrt(np.maximum(high, 0)))[good].astype(np.float32)
+            np.minimum.at(depth, pixels, depths)
+            nearest = depths == depth[pixels]
+            index[pixels[nearest]] = which[nearest]
+    return depth.reshape(h, w), index.reshape(h, w)
+
+
+def _surface(x, y, z, r, depth, index):
+    """Its direction at each pixel."""
     yy, xx = np.nonzero(index >= 0)
     k = index[yy, xx]
-    normal = np.zeros((h, w, 3), np.float32)
+    normal = np.zeros((*index.shape, 3), np.float32)
     normal[yy, xx] = np.stack([xx + 0.5 - x[k], yy + 0.5 - y[k], depth[yy, xx] - z[k]], 1) / r[k, None]
-    return depth, normal, index
+    return normal
 
 
 def _put_shapes(out, depth, normal, number, seen, colors, chosen, chosen_color, px_um):

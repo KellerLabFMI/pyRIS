@@ -48,6 +48,7 @@ CLICKS = "Click on a dendrite to choose all of it, or draw over a part of it. Ri
 EDIT = "Drag a point to correct a line, click on a line to add one, right click to remove."
 HIT = 9  # pixels of the screen around a point or a line
 QUIET_S = 0.25  # after this the model is drawn finely; while it is turned, quickly
+SOON_S = 0.5  # a picture that takes longer is told
 ROUGH = 250_000  # pixels of a picture that is drawn quickly
 INFERRED = "inferred"  # the PSF, from the images
 BARS = (0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500)  # µm
@@ -66,6 +67,7 @@ class _Painter:
         self._load = self._want = self._got = None
         self.scene = None  # used by the window only to find places in the picture
         self.error = ""
+        self.since = None  # it draws since then
         self._closing = False
         threading.Thread(target=self._run, name="3D view", daemon=True).start()
 
@@ -78,6 +80,10 @@ class _Painter:
         with self._lock:
             self._want = (turn, how)
         self._wake.set()
+
+    def not_needed(self) -> bool:
+        """Another view was asked for, while this one is still drawn."""
+        return self._want is not None or self._load is not None or self._closing
 
     def take(self):
         with self._lock:
@@ -99,11 +105,14 @@ class _Painter:
                 if load is not None:
                     self.scene = self._loads(*load)
                 if want is not None and self.scene is not None:
+                    self.since = time.monotonic()
                     picture = self._draws(self.scene, want[0], **want[1])
-                    with self._lock:
-                        self._got = (picture, *want, self.scene)
+                    if picture is not None:
+                        with self._lock:
+                            self._got = (picture, *want, self.scene)
             except Exception as error:  # a file that another start has just replaced
                 self.error = str(error)
+            self.since = None
 
 
 def _draw(scene, turn, model, short, **how):
@@ -1145,6 +1154,8 @@ class StackWindow(QtWidgets.QWidget):
                 self._coarse = time.monotonic() - self._turned < QUIET_S
                 rough = max(1.0, np.sqrt(size[0] * size[1] / ROUGH)) if self._coarse else 1.0
                 model = {"size": tuple(max(1, round(v / rough)) for v in size), "px_um": px_um * rough, "middle_um": middle}
+                if not self._coarse:  # it can take seconds: a view that is turned again does not wait for it
+                    model["stop"] = self.painter.not_needed
             self.painter.draw(self.view.turn.copy(), model=model, short=self.short_z.isChecked(), colors=colors, volume=self.show_parts["volume"].isChecked(), high=1 - self.bright.value() / 100,
                               chosen=self._chosen, chosen_color=QtGui.QColor(theme.current().text).getRgb()[:3])
         got = self.painter.take()
@@ -1173,6 +1184,8 @@ class StackWindow(QtWidgets.QWidget):
             self.status.set("error", job.error)
         elif self._note[1]:
             self.status.set(*self._note)
+        elif self.solid and (since := self.painter.since) is not None and time.monotonic() - since > SOON_S:
+            self.status.set("busy", "Drawing the model finely")
         elif self.picking and job.has("shown"):
             if self.ways.error:
                 self.status.set("error", self.ways.error)
