@@ -5,6 +5,8 @@ is done.
 
 **To find out**
 
+- [ ] **Does the auxiliary recorder run on the same computer as rig2-eeg, and is that the imaging computer of rig2-wf-1c or another one?** Told on
+      25 December 2026 as probable, not confirmed. How to check: first point of [rig2-eeg](../rig2-eeg/TODO.md)
 - [ ] Windows name of the PC: `rig.computers` in the lab's private settings
 - [x] Sensor at the ball: a rotary encoder (told on 24 December 2026), although the settings file also has the bytes of an optical mouse
 - [ ] The encoder: is its analog input free? The board samples its analog inputs for only one program at a time, so it must not be the board of
