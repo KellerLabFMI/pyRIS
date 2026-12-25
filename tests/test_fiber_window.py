@@ -145,7 +145,7 @@ def test_opto_is_left_out_on_the_stim_page(window):
     w.pump(0.2)
     assert w.duration.isHidden() and "new protocol" in w.protocol_words.text()
     w.stim.use_btns["opto"].click()
-    w.pump(0.3)
+    w.pump(10, lambda: not w.protocol_page.isEnabled() and not w.duration.isHidden() and "left out" in w.protocol_words.text())
     assert not w.protocol_page.isEnabled() and not w.duration.isHidden() and "left out" in w.protocol_words.text()
     with pytest.raises(RuntimeError, match="Stimulation page"):
         e.start_protocol(w.protocol_page.read())
@@ -155,7 +155,7 @@ def test_opto_is_left_out_on_the_stim_page(window):
     w.pump(20, lambda: e.state == "idle")
     assert not e.last_result["problems"] and not w.stim_strip.rows
     w.stim.use_btns["opto"].click()
-    w.pump(0.3)
+    w.pump(10, lambda: w.protocol_page.isEnabled() and w.duration.isHidden())
     assert w.protocol_page.isEnabled() and w.duration.isHidden()
 
 

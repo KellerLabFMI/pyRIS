@@ -56,6 +56,11 @@ def test_the_live_traces_follow_it_and_keep_every_peak(make, defaults):  # noqa:
     n = len(asked)
     w.until(lambda: len(asked) > n + 2)
     assert few < asked[-1] <= 2 * max(400, w.signals.graphs.width()) and w.cfg["display"][KEY] == 100
-    t, v, _ = latest(1.0, points=few)
-    _, whole, _ = latest(1.0, points=10 ** 9)
-    assert len(t) <= few + 2 and np.allclose(v.max(axis=0), whole.max(axis=0), atol=np.ptp(whole, axis=0) * 0.05)
+
+    def every_peak() -> bool:
+        """New samples can come between the two: then it is asked again."""
+        t, v, _ = latest(1.0, points=few)
+        _, whole, _ = latest(1.0, points=10 ** 9)
+        assert len(t) <= few + 2
+        return np.allclose(v.max(axis=0), whole.max(axis=0), atol=np.ptp(whole, axis=0) * 0.05)
+    w.until(every_peak)
