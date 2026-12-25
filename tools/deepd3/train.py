@@ -1,6 +1,7 @@
 """Trains a DeepD3 network further with the images of simulate.py, so that it learns how the microscope of the lab shows spines.
 
-    python train.py DeepD3_32F.h5 simulated_folder out.onnx [--depths 3] [--minutes 120] [--also other_folder ...] [--judged folder answers.json]
+    python train.py DeepD3_32F.h5 simulated_folder out.onnx [--depths 3] [--minutes 120] [--also other_folder ...] [--try other_folder]
+                    [--judged folder answers.json]
 
 out.onnx is ready for the 3D view of pyRIS (Playback, z series). Beside it: out.pt with the weights, to go on from (in place of the .h5), and
 out.json with the numbers.
@@ -8,6 +9,10 @@ out.json with the numbers.
 --depths 3: the network gets each depth together with the one above and the one below. The first layers are widened so that it answers at first
 exactly as before, from the middle depth alone. The last tenth of the scenes is not trained with: the program says how many of their spines are
 found before and after, at the same share of wrong marks.
+
+--also: more folders of simulate.py, or of implant.py, whose images are real but for the spines. Each has the same share of every batch.
+--try: a folder of implant.py with recordings that are not trained with. The program says how many of the added spines are found before and after, at as
+many marks in the same images without them as the first network sets from 0.6 on.
 
 --judged folder answers.json: a quarter of the examples are places in real recordings of which a person has said if they show a spine (candidates.py). At
 these places the network learns the answer; elsewhere in the same images it has to stay as it was, because nobody has said what is there. Best with a
@@ -156,29 +161,48 @@ def examples(images, scene, depth, depths):
     return np.stack([images[scene, np.clip(depth + d, 0, n - 1)] for d in range(-(depths // 2), depths // 2 + 1)], 1).astype(np.float32)
 
 
-def loss(want, got):
-    got = got.clamp(1e-5, 1 - 1e-5)
-    entropy = -(4 * want * got.log() + (1 - want) * (1 - got).log()).mean((0, 2, 3))
+def loss(marks, got):
+    """marks: 0 no, 1 yes, 2 nobody can tell, which counts neither way."""
+    known, want, got = marks != 2, (marks == 1).float(), got.clamp(1e-5, 1 - 1e-5)
+    entropy = -((4 * want * got.log() + (1 - want) * (1 - got).log()) * known).mean((0, 2, 3))
+    got = got * known
     dice = 1 - (2 * (want * got).sum((0, 2, 3)) + 1) / ((want + got).sum((0, 2, 3)) + 1)
     return (entropy + dice).sum()
 
 
+def tops(p, dz):
+    """The marks in a volume [depth, y, x] of probabilities: how high, and where in µm (z, y, x)."""
+    q = ndimage.gaussian_filter(p, (0, 1, 1))
+    at = np.argwhere((q == ndimage.maximum_filter(q, (3, 5, 5))) & (q > 0.03))
+    return q[tuple(at.T)], (at + 0.5) * [dz, PX, PX]
+
+
+def inside(c, deep, dz):
+    """Not at the edge of the field."""
+    return (c[:, 0] > 0.75 * dz) & (c[:, 0] < deep - 0.75 * dz) & (c[:, 1:3] > 0.8).all(1) & (c[:, 1:3] < SIDE * PX - 0.8).all(1)
+
+
+def away(true, c, dz):
+    """µm sideways from a mark to each spine, and far more if they are more than one depth apart."""
+    return np.hypot(true[:, 1] - c[1], true[:, 2] - c[2]) + 1e3 * (np.abs(true[:, 0] - c[0]) > dz + 0.01)
+
+
+def seen(spines):
+    """1: can be seen, 0.5: nobody can tell, 0: cannot be seen. In older files all count."""
+    return spines[:, 9] if spines.shape[1] > 9 else np.ones(len(spines))
+
+
 def found(p, spines, dz, share=0.7):
     """p [scene, depth, y, x]: probability of spines. The share of the true spines that is found if 0.7 of the marks are right, and the limit for it.
-    A mark is right within 0.5 µm sideways and one depth. Spines at the edge of the field do not count."""
+    A mark is right within 0.5 µm sideways and one depth. Spines at the edge of the field, and those of which nobody can tell, count neither way."""
     marks, hit = [], []
     deep = p.shape[1] * dz
-
-    def inside(c):
-        return (c[:, 0] > 0.75 * dz) & (c[:, 0] < deep - 0.75 * dz) & (c[:, 1:3] > 0.8).all(1) & (c[:, 1:3] < SIDE * PX - 0.8).all(1)
     for k, one in enumerate(p):
-        true = spines[spines[:, 8] == k]
-        q = ndimage.gaussian_filter(one, (0, 1, 1))
-        at = np.argwhere((q == ndimage.maximum_filter(q, (3, 5, 5))) & (q > 0.03))
-        v, c = q[tuple(at.T)], (at + 0.5) * [dz, PX, PX]
-        ok, got = inside(true), np.zeros(len(true))
+        true = spines[(spines[:, 8] == k) & (seen(spines) > 0)]
+        v, c = tops(one, dz)
+        ok, got = inside(true, deep, dz) & (seen(true) == 1), np.zeros(len(true))
         for j in np.argsort(-v):
-            far = np.hypot(true[:, 1] - c[j, 1], true[:, 2] - c[j, 2]) + 1e3 * (np.abs(true[:, 0] - c[j, 0]) > dz + 0.01)
+            far = away(true, c[j], dz)
             near = np.flatnonzero(far < 0.5)
             free = near[got[near] == 0]
             if len(free):
@@ -186,7 +210,7 @@ def found(p, spines, dz, share=0.7):
                 got[i] = v[j]
                 if ok[i]:
                     marks.append((v[j], 1))
-            elif not len(near) and inside(c[j][None])[0]:
+            elif not len(near) and inside(c[j][None], deep, dz)[0]:
                 marks.append((v[j], 0))
         hit.append(got[ok])
     hit, marks = np.concatenate(hit), np.array(sorted(marks, reverse=True)).reshape(-1, 2)
@@ -195,6 +219,21 @@ def found(p, spines, dz, share=0.7):
     limit = float(marks[good[-1], 0]) if len(good) else 1.1
     return {"found": round(float((hit >= limit).mean()), 3), "limit": round(limit, 3), "mean precision": round(float((right * marks[:, 1]).sum() / len(hit)), 3),
             "spines": len(hit)}
+
+
+def added(p, plain, spines, dz):
+    """p, plain [scene, depth, y, x]: probability of spines in images with added spines and in the same without them. Gives how high the mark at each added
+    spine is in both (0: none), and how high all marks in the images without them are."""
+    deep, there, before, others = p.shape[1] * dz, [], [], []
+    for k in range(len(p)):
+        true = spines[(spines[:, 8] == k) & (seen(spines) == 1)]
+        true = true[inside(true, deep, dz)]
+        (v, c), (u, d) = tops(p[k], dz), tops(plain[k], dz)
+        others.append(u[inside(d, deep, dz)])
+        for one in true:
+            there.append(max(v[away(c, one, dz) < 0.5], default=0.0))
+            before.append(max(u[away(d, one, dz) < 0.5], default=0.0))
+    return np.array(there), np.array(before), np.concatenate(others)
 
 
 class Judged:
@@ -237,7 +276,8 @@ def main():
     p.add_argument("network", type=Path, help=".h5 of DeepD3, or .pt of this program")
     p.add_argument("simulated", type=Path)
     p.add_argument("out", type=Path, help="name.onnx")
-    p.add_argument("--also", type=Path, nargs="*", default=[], help="more folders of the same kind")
+    p.add_argument("--also", type=Path, nargs="*", default=[], help="more folders of the same kind, or of implant.py")
+    p.add_argument("--try", type=Path, dest="tried", help="folder of implant.py with recordings that are kept for the test")
     p.add_argument("--depths", type=int, default=3, choices=(1, 3, 5))
     p.add_argument("--minutes", type=float, default=120)
     p.add_argument("--z", type=float, default=2.0, help="µm from one depth to the next in the simulated images")
@@ -269,18 +309,34 @@ def main():
         first, more = copy.deepcopy(net).eval(), BATCH // 3
         print(f"{judged.yes.sum()} judged spines and {(~judged.yes).sum()} places without one, of {len(judged.images)} recordings", flush=True)
 
-    def test():
-        """Also for the mean of what it says to an image and to its mirror images: slower, but less a matter of luck."""
+    @torch.no_grad()
+    def answers(some, scenes):
+        """Spines in scenes: [(as they are, mean of what it says to them and to their mirror images), scene, depth, y, x]. The mean is less a matter of luck."""
         net.eval()
-        part, n, out = np.arange(cut, min(len(images[0]), cut + 200)), images[0].shape[1], []
-        with torch.no_grad():
-            for s in part:
-                x = torch.from_numpy(examples(images[0], np.repeat(s, n), np.arange(n), a.depths) * 2 - 1).to(device)
-                out.append(np.stack([net(x.flip(axes) if axes else x)[:, 1].flip([v - 1 for v in axes]).cpu().numpy() for axes in ([], [2], [3], [2, 3])]))
+        n, out = some.shape[1], []
+        for s in scenes:
+            x = torch.from_numpy(examples(some, np.repeat(s, n), np.arange(n), a.depths) * 2 - 1).to(device)
+            all_four = [net(x.flip(axes) if axes else x)[:, 1].flip([v - 1 for v in axes]).cpu().numpy() for axes in ([], [2], [3], [2, 3])]
+            out.append((all_four[0], np.mean(all_four, 0)))
+        return np.stack(out, 1)
+    kept_marks = {}
+
+    def test():
+        part = np.arange(cut, min(len(images[0]), cut + 200))
         mine = spines[np.isin(spines[:, 8], part)].copy()
         mine[:, 8] -= cut
-        out = np.stack(out, 1)
-        return {**found(out[0], mine, a.z), "with mirror images": found(out.mean(0), mine, a.z)}
+        plain, mean = answers(images[0], part)
+        out = {**found(plain, mine, a.z), "with mirror images": found(mean, mine, a.z)}
+        if a.tried:
+            with_them, without = (np.load(a.tried / f"{n}.npy", mmap_mode="r") for n in ("images", "plain"))
+            scenes, there = np.arange(min(400, len(with_them))), np.load(a.tried / "spines.npy")
+            for how, p, q in zip(("in real images", "in real images, with mirror images"), answers(with_them, scenes), answers(without, scenes)):
+                high, before, others = added(p, q, there, a.z)
+                kept_marks.setdefault(how, max(1, int((others >= 0.6).sum())))  # of the first network
+                limit = float(np.sort(others)[::-1][min(kept_marks[how], len(others)) - 1]) if len(others) else 0.03
+                out[how] = {"added spines found": round(float((high >= limit).mean()), 3), "marks there without them": round(float((before >= limit).mean()), 3),
+                            "limit": round(limit, 3), "spines": len(high), "marks per scene": round(float((others >= limit).sum() / len(scenes)), 2)}
+        return out
     says = {"before": test()}
     print("before:", json.dumps(says["before"]), flush=True)
     rng, start, k, values = np.random.default_rng(a.seed), time.time(), 0, []
@@ -293,10 +349,12 @@ def main():
     while (done := (time.time() - start) / 60 / a.minutes) < 1:
         for g in adam.param_groups:
             g["lr"] = a.rate * min(1, (k + 1) / 200) * (0.5 + 0.5 * np.cos(np.pi * done)) + 1e-6
-        f = int(rng.integers(len(folders)))
-        s, d = np.sort(rng.integers(0, cut if f == 0 else len(images[f]), BATCH)), rng.integers(0, images[f].shape[1], BATCH)
-        x, y = examples(images[f], s, d, a.depths), masks[f][s, d].astype(np.float32)
-        x = np.minimum(x * np.exp(rng.uniform(np.log(0.2), np.log(1.5), (BATCH, 1, 1, 1))), 1).astype(np.float32)  # a dim one beside a bright one, and too bright
+        x, y = [], []
+        for f, many in enumerate(np.bincount((np.arange(BATCH) + k) % len(folders), minlength=len(folders))):  # each folder has its share of the batch
+            s, d = np.sort(rng.integers(0, cut if f == 0 else len(images[f]), many)), rng.integers(0, images[f].shape[1], many)
+            x.append(examples(images[f], s, d, a.depths)), y.append(masks[f][s, d].astype(np.float32))
+        x, y = np.concatenate(x), np.concatenate(y)
+        x = np.minimum(x * np.exp(rng.uniform(np.log(0.1), np.log(1.5), (BATCH, 1, 1, 1))), 1).astype(np.float32)  # a dim one beside a bright one, and too bright
         x, y = torch.from_numpy(x).to(device) * 2 - 1, torch.from_numpy(y).to(device)
         if judged:
             real, far, yes = (torch.from_numpy(v).to(device) for v in judged.some(rng, more, a.depths))
