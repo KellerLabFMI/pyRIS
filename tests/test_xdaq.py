@@ -314,6 +314,6 @@ def test_which_site_gives_current_comes_with_the_samples(make):
     b.open()
     b.load([dataclasses.replace(p, step_ua=1.0) for p in (site("1-7"), site("1-1", "1-3"), site("3-20"))])
     b.start()
-    assert b.read().shape == (150, 2)
+    assert b.sends == 8 and b.read().shape == (152, 2)  # few at once: a train may have to begin right after the start trigger
     assert set(b.current) == {0b110} and set(b.weak) == {0b100}  # the second one by its other electrode
     b.close()

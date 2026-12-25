@@ -28,6 +28,8 @@ Known, from pictures of Open Ephys 0.6.7 and HACER-MAN and from the LabVIEW sett
 
 - [ ] On the imaging computer (rig2-wf-1c): Settings, General, *Folders with the ePhys recordings*, the two folders of this program, as they are seen from there
 - [ ] A light that is seen by the camera and by an input of this board, at the start and at the end of a long recording: are both at the same time in Playback?
+      Once with the imaging that starts, and once with this program (*EEG starts, imaging listens*, on both computers). The cable of the start trigger is needed
+      in both cases
 
 **To check with the real board**
 
@@ -35,6 +37,8 @@ Known, from pictures of Open Ephys 0.6.7 and HACER-MAN and from the LabVIEW sett
 - [ ] The libraries of Open Ephys are found (`%LOCALAPPDATA%\Open Ephys`), otherwise `electrodes.library`
 - [ ] Before any mouse: the same signal of a generator recorded with Open Ephys and then with pyRIS, at an electrode and at ADC1. Same size, same
       sign, same offset
+- [ ] Impedances (panel *Impedances*) of known resistors, or of the same electrodes with Open Ephys and with pyRIS. The signal of the generator is the same
+      before and after
 - [ ] `load_EEG.m` reads the files, and finds the sync pulses in channel 33
 - [ ] An EEG and the auxiliary recorder aligned by the sync pulse: same shift from the first pulse to the last
 - [ ] A recording of an hour: no message about samples that were left out

@@ -3,6 +3,7 @@
 import copy
 import struct
 import sys
+import threading
 import time
 import types
 
@@ -12,7 +13,7 @@ from pyris import drivers
 from pyris.drivers.manipulator import sm5
 from pyris.drivers.manipulator.simulated import SimulatedManipulator
 from pyris.engine.ephys.settings import ELECTRODES, check
-from pyris.engine.manipulator import Manipulator
+from pyris.engine.manipulator import Manipulator, NotDone
 
 
 def until(done, seconds=10):
@@ -26,12 +27,12 @@ def until(done, seconds=10):
 def make():
     made = []
 
-    def of(cfg=None, wait=True, **changes):
+    def of(cfg=None, wait=True, quiet=lambda: False, **changes):
         cfg = copy.deepcopy(cfg or ELECTRODES)
         cfg["hardware"]["manipulator"] = "simulated" if not changes.get("com_port") else "mini-25-sm5"
         cfg["manipulator"].update(changes)
         told = []
-        m = Manipulator(cfg, lambda text, level="INFO": told.append((level, text)))
+        m = Manipulator(cfg, lambda text, level="INFO": told.append((level, text)), quiet)
         m.told = told
         made.append(m)
         if wait:
@@ -247,6 +248,152 @@ def test_a_stop_that_is_not_confirmed_is_an_error(m, monkeypatch):
         m.close()
 
 
+@pytest.fixture
+def slow(monkeypatch):
+    """slow(seconds): the control box takes so long for its next answer."""
+    position, wait = SimulatedManipulator.position, []
+
+    def answers(self, axis):
+        if wait:
+            time.sleep(wait.pop())
+        return position(self, axis)
+    monkeypatch.setattr(SimulatedManipulator, "position", answers)
+
+    def of(seconds):
+        wait.append(seconds)
+        until(lambda: not wait)
+    return of
+
+
+def test_what_waits_when_stop_is_pressed_is_not_done(m, slow):
+    slow(0.6)
+    said = []
+
+    def go():
+        try:
+            m.go_to_depth(300, 30)
+        except RuntimeError as error:
+            said.append(error)
+    thread = threading.Thread(target=go)
+    thread.start()
+    until(lambda: m._jobs.qsize())
+    m.stop()
+    thread.join()
+    assert isinstance(said[0], NotDone)
+    time.sleep(0.2)
+    assert not m.busy and m.depth == 0 and m.taken
+
+
+def test_an_order_that_nobody_waits_for_any_more_is_not_done(m, slow, monkeypatch):
+    monkeypatch.setattr(Manipulator, "ANSWER_S", 0.4)
+    slow(0.8)  # before the order begins
+    with pytest.raises(RuntimeError, match="does not answer"):
+        m.go_to_depth(300, 30)
+    time.sleep(0.6)
+    assert not m.busy and m.depth == 0
+    monkeypatch.setattr(Manipulator, "LOOK_S", 5.0)
+    time.sleep(0.3)
+    read = Manipulator._read
+
+    def slowly(self, axes):  # while it is looked at
+        time.sleep(0.6)
+        return read(self, axes)
+    monkeypatch.setattr(Manipulator, "_read", slowly)
+    with pytest.raises(RuntimeError, match="does not answer"):
+        m.step("x", 5)
+    time.sleep(0.5)
+    assert not m.busy and m._device.targets["x"] == 1240
+
+
+def test_a_wrong_reading_cannot_make_a_step_longer(m, monkeypatch):
+    monkeypatch.setattr(Manipulator, "LOOK_S", 5.0)
+    time.sleep(0.3)  # it does not look now
+    position, wrong = SimulatedManipulator.position, ["x"]
+    monkeypatch.setattr(SimulatedManipulator, "position", lambda self, axis: position(self, "y" if axis in wrong and not wrong.clear() else axis))
+    try:
+        m.step("x", 2)
+    except RuntimeError:
+        pass
+    until(lambda: not m.busy)
+    assert abs(m._device.targets["x"] - 1240) <= 2
+
+
+def test_the_axis_that_moves_is_stopped_first_and_a_stop_can_be_tried_again(m, monkeypatch):
+    stop, stopped, broken = SimulatedManipulator.stop, [], [1]
+
+    def stops(self, axis):
+        stopped.append(axis)
+        if broken:
+            raise RuntimeError("the control box did not answer")
+        stop(self, axis)
+    monkeypatch.setattr(SimulatedManipulator, "stop", stops)
+    m.go_to_depth(300, 30)
+    with pytest.raises(RuntimeError, match="Stop of Approach was not confirmed"):
+        m.stop()
+    assert stopped[0] == "approach" and sorted(stopped) == ["approach", "x", "y", "z"]
+    with pytest.raises(RuntimeError, match="not confirmed"):  # the hand control gets it all the same
+        m.leave()
+    assert not m.taken and m.may_move
+    with pytest.raises(RuntimeError, match="not confirmed"):
+        m.stop()
+    broken.clear()
+    m.stop()
+    assert not m.may_move
+
+
+@pytest.mark.parametrize("off", [None, 7.0])
+def test_both_counters_of_an_axis_set_to_0(m, off):
+    d = m._device
+    for a in d.places:
+        d.zero[a] = off or 0.0  # their difference is the same as after both are at 0, or not
+    m.leave()
+    d.targets["approach"] = d.places["approach"] = 300.0
+    m.take()
+    m.set_surface()
+    m.go_to_depth(200, 50)
+    arrived(m)
+    d.targets["approach"] = d.places["approach"] = d.zero["approach"] = 0.0
+    until(lambda: m.surface is None)  # otherwise "200 µm deep" would be 400 now
+    assert "counts Approach from a new zero" in m.told[-1][1] and m.taken
+    m.set_surface()
+    m.go_to_depth(10, 50)
+    arrived(m)
+    m.go_to_depth(0, 50)  # back to where both are 0: that is no new zero
+    arrived(m)
+    time.sleep(0.5)
+    assert m.surface == 0 and m.depth == pytest.approx(0, abs=0.01)
+
+
+def test_the_surface_is_not_set_while_it_moves(m):
+    m._device.SPEED = 30.0
+    m._device.targets["approach"] += 100
+    m.LOOK_S = 5.0
+    real, m._read = m._read, lambda axes: (real(axes), time.sleep(0.05))[0]
+    with pytest.raises(RuntimeError, match="Wait until it stands still"):
+        m.set_surface()
+
+
+def test_during_a_recording_the_control_box_is_asked_rarely(make, monkeypatch):
+    position, asked, runs = SimulatedManipulator.position, [], []
+    monkeypatch.setattr(SimulatedManipulator, "position", lambda self, axis: (asked.append(axis), position(self, axis))[1])
+    m = make(quiet=lambda: bool(runs))
+    m.take()
+    asked.clear()
+    time.sleep(0.9)
+    assert len(asked) >= 15
+    runs.append(1)
+    time.sleep(0.25)
+    asked.clear()
+    time.sleep(0.9)
+    assert len(asked) <= 5
+    m.move_in(8, 50)  # a way is watched as always
+    arrived(m)
+    until(lambda: m.at["approach"] == 808, 0.5)
+    m.QUIET_S = 0.3
+    by_hand(m, "x", 5)
+    until(lambda: m.at["x"] == 1245, 1)
+
+
 def test_settings():
     cfg = copy.deepcopy(ELECTRODES)
     check(cfg)
@@ -270,6 +417,7 @@ class Box:
     def __init__(self, port, baud, timeout=0, write_timeout=0):
         assert (port, baud) == ("COM9", 38400)
         self.answer, self.seen, self.until, self.closed = b"", [], 0.0, False
+        self.late, self.waits = 0, b""  # so many answers come only after the next message
         self.at, self.goal, self.zero = {u: 100.0 * u for u in range(1, 5)}, {}, dict.fromkeys(range(1, 5), 0.0)
         self.status, self.garble, self.silent, self.since = bytes([0, 1, 0, 0, 0, 0, 0]), 0, False, time.monotonic()
         Box.made.append(self)
@@ -311,7 +459,12 @@ class Box:
         if self.garble:
             self.garble -= 1
             crc = bytes([crc[0] ^ 1, crc[1]])
-        self.answer = b"\x06" + said.to_bytes(2, "big") + bytes([len(out)]) + out + crc
+        answer = b"\x06" + said.to_bytes(2, "big") + bytes([len(out)]) + out + crc
+        self.answer, self.waits = self.waits, b""
+        if self.late:
+            self.late, self.waits = self.late - 1, answer
+        else:
+            self.answer += answer
 
     def read(self, n):
         out, self.answer = self.answer[:n], self.answer[n:]
@@ -365,6 +518,39 @@ def test_sm5_a_garbled_answer_is_asked_for_again(box):
     m.go_to_depth(6, 50)
     arrived(m)
     assert b.at[4] == pytest.approx(394, abs=0.01)
+
+
+@pytest.mark.parametrize("late", [1, 2])
+def test_sm5_late_answers_are_not_taken_for_others(box, late):
+    m, b = box
+    m.take()
+    for _ in range(3):
+        b.late = late
+        until(lambda: not b.late)
+        time.sleep(0.25)
+        assert m.taken and m.at == {"x": 100, "y": 200, "z": 300, "approach": 400}, m.told
+
+
+def test_sm5_after_the_cable_was_out_it_can_be_taken_again(box, monkeypatch):
+    m, b = box
+    m.take()
+    out = [True]
+    write = Box.write
+
+    def writes(self, data):
+        if out or self is b:  # its port does not come back with the cable
+            raise OSError("The device does not recognize the command")
+        write(self, data)
+    monkeypatch.setattr(Box, "write", writes)
+    until(lambda: not m.taken)
+    assert "left to the hand control" in m.told[-1][1]
+    with pytest.raises(RuntimeError, match="does not recognize"):
+        m.take()
+    assert not m.connected and "does not recognize" in m.error and b.closed
+    out.clear()
+    m.connect()
+    m.take()
+    assert m.connected and m.taken and len(Box.made) == 3 and m.at["x"] == 100
 
 
 def test_sm5_silence_ends_the_way(box):

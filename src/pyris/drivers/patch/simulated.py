@@ -12,8 +12,10 @@ import time
 import numpy as np
 
 from ...engine.ephys.device import PatchBoard
-from ...engine.ephys.protocol import command_scale
+from ...engine.ephys.protocol import command_scale, seen
 from ...engine.ephys.settings import MODES
+from ...engine.sampling import InputLimits
+from ...engine.stim.precision import BoardLimits
 from ..simulated_leader import SimulatedLeader
 
 REST_MV, THRESHOLD_MV, R_GOHM, TAU_S = -72.0, -42.0, 0.12, 0.018
@@ -28,7 +30,7 @@ class SimulatedPatch(PatchBoard):
         super().__init__(cfg)
         self.names = [c["name"] for c in cfg["channels"]]
         self.lead = SimulatedLeader(cfg, self.rate)
-        self.held, self._wave = 0.0, None  # (volts, first sample, again)
+        self.held, self._wave = self.rest, None  # (volts, values for each sample, first sample, again)
         self._armed: dict = {}
         self._pulses: dict = {}  # output: (first sample, waveform)
         self._high = False
@@ -58,9 +60,12 @@ class SimulatedPatch(PatchBoard):
     def hold(self, volts) -> None:
         self.held, self._wave = float(volts), None
 
-    def play(self, volts, again=False) -> int:
+    def limits(self) -> tuple[BoardLimits, InputLimits]:
+        return BoardLimits(self.title, analog_hz=1e6, analog_lines=1, inside=True), InputLimits(self.title, 2e6, 1e6)
+
+    def play(self, volts, hz, again=False) -> int:
         at = self.now()
-        self._wave = (np.asarray(volts, dtype=float), at, again)
+        self._wave = (np.asarray(volts, dtype=float), hz / self.rate, at, again)
         return at
 
     def arm(self, output, delay_s, width_s, count, frequency_hz) -> None:
@@ -84,7 +89,7 @@ class SimulatedPatch(PatchBoard):
         self._high = bool(high)
 
     def stop(self) -> None:
-        self.hold(0.0)
+        self.hold(self.rest)
         self.disarm()
         self._high = False
 
@@ -92,10 +97,9 @@ class SimulatedPatch(PatchBoard):
     def _command(self, i: np.ndarray) -> np.ndarray:
         if self._wave is None:
             return np.full(len(i), self.held)
-        volts, first, again = self._wave
-        k = i - first
-        k = k % len(volts) if again else np.minimum(k, len(volts) - 1)
-        return np.where(i < first, self.held, volts[np.maximum(k, 0)])
+        volts, per, first, again = self._wave
+        given = volts[np.maximum(i - first, 0) % len(volts)] if again else seen(volts, per, int(i[0]) - first, len(i))
+        return np.where(i < first, self.held, given)
 
     def _light(self, output: str, i: np.ndarray) -> np.ndarray:
         out = np.zeros(len(i))
@@ -116,7 +120,7 @@ class SimulatedPatch(PatchBoard):
             self.lead.look(self.pos, n)
             high = self.lead.high(i)
         else:
-            high = np.full(n, self._high)
+            high = self.lead.follow(self._high, self.pos, n)
         t = i / self.rate
         perturbed = (t % 8 > 6) & (t % 8 < 7)
         running = np.maximum(0, 1.2 + 0.6 * np.sin(2 * np.pi * t / 11) + 0.15 * np.sin(2 * np.pi * 3.1 * t))

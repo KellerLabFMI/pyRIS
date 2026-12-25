@@ -464,6 +464,7 @@ class FiberWriter:
     def __init__(self, tif, config_h5, aux, config):
         self.config_h5, self.rois = config_h5, list(config["rois"])
         self.problem = ""  # of the _aux.h5: the movie goes on without it
+        self._new = None  # see changed()
         config = {**config, "acquisition_start": config["acquisition_start"] or now_text()}
         write_config_h5(config_h5, **config)
         self._tif = TifWriter(tif, config["fps"], config["acquisition_start"])
@@ -476,6 +477,10 @@ class FiberWriter:
     @property
     def frames(self) -> int:
         return self._tif.n_frames
+
+    def changed(self, config: dict, **_same) -> None:
+        """The movie got longer than planned: the trials and the place in the recording are written anew at its end."""
+        self._new = config["sections"]
 
     def write(self, frame) -> None:
         self._tif.write(frame)
@@ -504,9 +509,21 @@ class FiberWriter:
 
     def finish(self, result: dict) -> None:
         """result: of _Part.check()."""
+        if self._new is not None:
+            replace_in_config_h5(self.config_h5, {k: self._new.get(k) for k in ("protocol", "recording")})
         finish_config_h5(self.config_h5, self.frames, result["lost"])
         if self.problem:
             raise RuntimeError(self.problem)
+
+
+def replace_in_config_h5(path, sections: dict) -> None:
+    """These groups anew; None: there is none any more."""
+    with h5py.File(path, "r+") as f:
+        for name, values in sections.items():
+            if name in f:
+                del f[name]
+            if values:
+                write_values(f, {name: values})
 
 
 def add_to_config_h5(path, values: dict) -> None:

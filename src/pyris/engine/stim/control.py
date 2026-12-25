@@ -49,7 +49,7 @@ def place_of(cfg: dict, key: str) -> str:
 
 
 @commands(but=("keys", "chosen", "uses", "place", "is_here", "lines", "settings", "rate", "cannot", "own_page", "line_problem", "problems", "edges",
-               "state", "plays", "busy", "own_refused", "precision", "look_around"), name="stim")
+               "state", "plays", "busy", "own_refused", "precision", "look_around", "connected"), name="stim")
 class StimControl:
     here = "imaging"
 
@@ -88,8 +88,13 @@ class StimControl:
         entered = self.cfg["stim_lines"].get(key) or {}
         return {s: str(entered[s]).strip() for s in self.modules[key].signals if str(entered.get(s) or "").strip()}
 
+    def connected(self, key: str) -> dict:
+        """What was entered about the devices at its lines. 0: nothing."""
+        entered = self.cfg["stim_lines"].get(key) or {}
+        return {f.key: float(entered.get(f.key) or 0) for f in self.modules[key].device}
+
     def settings(self, key: str) -> dict:
-        return {**self.modules[key].defaults(), **(self.cfg["stim"].get(key) or {})}
+        return {**self.modules[key].defaults(), **(self.cfg["stim"].get(key) or {}), **self.connected(key)}
 
     def look_around(self, at_once: bool = False) -> None:
         """Asked now and then while the page is seen: what other programs say that counts for the settings here."""
@@ -152,19 +157,23 @@ class StimControl:
         if unknown:
             raise ValueError(f"{self.modules[key].name} has no setting {', '.join(unknown)}.")
         self._disarm(key)
-        self.cfg["stim"][key] = {**self.settings(key), **values}
+        self.cfg["stim"][key] = {**{k: v for k, v in self.settings(key).items() if k in known}, **values}
 
     def set_lines(self, key: str, place: str, **lines) -> None:
-        """Where the lines of a module are. Kept for the next start. A line belongs to the board of one computer: with another
-        computer, those that are not given are empty again."""
+        """Where the lines of a module are, and what is connected to them (Module.device). Kept for the next start. A line belongs to the board of one
+        computer: with another computer, those that are not given are empty again."""
         self._free(key)
         if key == "opto" and place != self.place(key):
             raise ValueError("Where the opto line is, is set in Settings, General.")
         if place not in PLACES:
             raise ValueError(f"{place!r} is not one of {', '.join(PLACES)}.")
         module = self.modules[key]
-        old = self.lines(key) if place == self.place(key) else {}
+        old = {**self.lines(key), **self.connected(key)} if place == self.place(key) else {}
         new = {s: str(lines.get(s, old.get(s, "")) or "").strip() for s in module.signals}
+        connected = {f.key: float(lines.get(f.key, old.get(f.key, 0)) or 0) for f in module.device}
+        for f in module.device:
+            if not f.lo <= connected[f.key] <= f.hi:  # also not a number
+                raise ValueError(f"{module.name}, {f.name}: from {f.lo:g} to {f.hi:g}{f.suffix}.")
         if place == self.here:
             taken = {}
             for signal, line in new.items():
@@ -175,7 +184,7 @@ class StimControl:
                         raise ValueError(f"{module.name}, {module.signals[signal]}: {problem}")
                     taken[line.lower()] = signal
         self._disarm(key)
-        entry = {**({} if key == "opto" else {"from": place}), **new}
+        entry = {**({} if key == "opto" else {"from": place}), **new, **connected}
         self.cfg["stim_lines"][key] = entry
         save_overrides(self.cfg, {"stim_lines": copy.deepcopy(self.cfg["stim_lines"])})
 
@@ -255,7 +264,8 @@ class StimControl:
             problem = module.line_problem(line) or self.line_problem(key, signal, line) or self._taken(key, line)
             if problem:
                 out.append(f"{module.signals[signal]}: {problem}")
-        return out + module.problems(self.settings(key), lines, self.rate())
+        s = self.settings(key)
+        return [*out, *module.problems(s, lines, self.rate()), *module.refused(s, lines)]
 
     def edges(self, key: str, rate: float | None = None) -> dict:
         """signal -> (on, off) of its pulses, also of signals without a line. Empty if the settings are impossible."""
@@ -337,7 +347,8 @@ class ImagingStim(StimControl):
         if module.on_events(s):
             return EVENTS_ELSEWHERE
         if {"trigger", *self.lines(key)} & set(module.forms(s)):
-            return "The analog outputs of this board belong to the galvos. Make this output digital, or use the auxiliary computer."
+            return "The analog outputs of this board belong to the galvos. " + (
+                "Make this output digital, or use the auxiliary computer." if key.startswith(PREFIX) else "Put the lines on the auxiliary computer.")
         return "The camera of this setup runs at its own rate, without a common clock with the board. Pulses are not possible yet: " \
                "put the line on the auxiliary computer." if self.e.camera_timed and not self.own_page(key) else ""
 

@@ -35,11 +35,18 @@ It needs an NI board and an amplifier with analog outputs and an input for an ex
 set at the amplifier. A [MultiClamp 700B](#multiclamp-700b) tells them itself.
 
 - **It listens all the time.** As soon as the board is there, the signals run through the window. Nothing is saved until a recording starts.
-- **Holding** is given while the program listens. It is 0 when the program starts and after Stop.
+- **Holding** is given while the program listens. It is 0 when the program starts and after Stop. A new value counts at once, also during a seal
+  test. During a protocol it counts as soon as that is over.
 - **Seal test:** a small pulse again and again. The resistance comes from its end, the series resistance from the peak at its start (voltage
   clamp only).
 - **Protocol:** steps, ramps or trains of pulses, one sweep after the other, at once or some time after the next start trigger. It is set
   on the page [Stimulation](stimulation.md), which draws it beforehand, and started there or on the page Electrophysiology. *Sweeps* lays the answers of the cell over each other.
+  One that starts with a recording also ends with it.
+- **Steps of the command:** one sample of the inputs, 50 µs at 20 kHz, or 10 µs, whatever the recording has: a clock of its own on the same board then gives the
+  command. Choose it in the bar *Timing* of the page Stimulation, which first says what it needs. A pulse of 10 µs is given as it is set, but the recorded command
+  shows it only as well as the inputs are fast; `S1-T350012_patch_estim.csv` has its times, with fractions of a sample.
+- **The start of a protocol** is given by the program. With simulated boards it came 0.4 ms after the start trigger (slowest 0.55 ms), and within 0.15 ms of its time if it
+  begins later. The bar *Timing* shows what your computer reaches, and the details of the recording have the sample at which the protocol really began.
 - **Limits:** a command beyond the limit (Settings, *Amplifier*) is refused, never cut off.
 - **Not known yet:** a sensitivity that is empty is not guessed. A real board is only used once all are entered.
 
@@ -68,12 +75,19 @@ wired to. In the Commander, membrane potential and membrane current have to be a
 | XDAQ of KonteX | `uv sync --extra xdaq`, and the maker's driver |
 | for the lines below: any NI board | NI-DAQmx |
 
-- **Display:** all electrodes under each other, the other inputs below. Beside them the spectrum of one electrode, or the sorted spikes.
+- **Display:** all electrodes under each other, the other inputs below. Beside them the spectrum of one electrode, or the sorted spikes. What is chosen for
+  the display changes nothing in the file, the detectors or the closed loop:
+  - *Signals*: which ones are drawn. A channel keeps its colour.
+  - *Pause* (button at the right): the picture stands still. The wheel of the mouse zooms and dragging moves, up to 57 s back. The recording and everything
+    else go on. The same button goes back to the live view.
+  - *Drawn from*, *to* (panel *Reference and view*): a filter for the electrodes in the picture only. *Negative upwards* turns them over, as is usual for an EEG.
+- **At the end of the range:** the window names each electrode that reached the largest number that the file can hold within the last 2 s. Its signal is cut
+  off there, in the file, too.
 - **Band and offset filter** are set in the headstage, which only knows certain steps. The page shows what it really is.
 - **Reference:** the mean of all or some electrodes can be taken off, for the display and the detectors. **The file always has what the headstage
   gives.**
-- **Impedances:** *Measure* sends a small current through one electrode after the other. Listening stops meanwhile. They are written into the
-  details of the recordings after that.
+- **Impedances:** *Measure* sends a small current through one electrode after the other, some seconds for 32 of them, with both boards. Listening stops
+  meanwhile. They are written into the details of the recordings after that.
 - **Sync pulse:** a line of an NI board goes high and low for random times (0.5 to 1 s each) while the program listens. Recorded by this board
   and by the [auxiliary recorder](auxiliary-and-vr.md#auxiliary-recorder), it tells afterwards which sample of one belongs to which of the other.
 - **Lost samples:** the boards number their samples. If some got lost, their place is filled with the last value and a message says how many, so the
@@ -102,6 +116,7 @@ With an XDAQ and a headstage for stimulation, any electrode can give current whi
    - **Current:** a pulse has two phases of the same length and opposite current, with a gap between them if needed. Either one can be first.
    - **Times:** its own frequency, bursts (pulses in a burst, frequency within the burst, bursts per second), trains (on, off, how many) and
      the first pulse after the start of the recording.
+   - **Starts:** with the recording, or at events. Then a rule of the [closed loop](#current-at-events) starts the pulses that are set here, again and again.
 3. Press *Arm*. Listening stops for a moment. The next recordings give the pulses, until *Disarm*, *Stop* or a new setting.
 
 - **Limits:** the highest current and the highest charge of a phase are entered in Settings, *Stimulator*. Without them a real headstage gives
@@ -109,9 +124,12 @@ With an XDAQ and a headstage for stimulation, any electrode can give current whi
   electrodes of a headstage chip share, and are rounded down by at most 1 %; the page shows what is really given.
 - **Impedances first:** a real headstage gives nothing before *Measure* (panel *Impedances*) was pressed. A current is refused if the electrode would need
   more than the 7 V of the headstage, as far as its impedance at one frequency can tell.
-- **Times:** within a train every pulse is exact to one sample of the recording. The start of a train waits for the program, some milliseconds.
+- **Times:** within a train every pulse is exact to one sample of the recording, 33.3 µs at 30 kHz. This is the shortest step that the headstage has. The start of a
+  train is given by the program: with a simulated board it came 0.4 ms after the start trigger (slowest 0.5 ms), and within 0.1 ms of its time if it begins later. For this
+  the start trigger has to be at an input of the XDAQ, not at an NI board beside it. The bar *Timing* of the page shows what your computer reaches.
 - **What was given** is read back from the stimulator, not taken from the plan: *Given* counts the pulses, and `S1-T350012_LFP_estim.csv` lists them.
-- **It is watched:** a pulse that is missing, too many or at another time ends all current. If the electrode needs more voltage than the headstage has,
+- **It is watched:** a pulse that is missing, too many or at another time ends all current. A train that the headstage plays in one go (up to 256 pulses)
+  begins with the edge of its trigger, so that no second one follows, whatever the program does. If the electrode needs more voltage than the headstage has,
   the current is lower than set, and the recording says in how many pulses.
 - **It ends** with the recording, and with *Stop stimulation*, which leaves the recording running. If the part of the program that reads the board
   dies while something is armed, the board is opened again at once, which ends any current. **If the whole computer hangs or the cable is
@@ -129,8 +147,12 @@ the page *Stimulation*, beside the patch clamp or the stimulation through electr
   moves sideways while the tip is inside. The surface is forgotten when the tip is out, because the next pipette has another length.
 - **One step:** each press of an arrow is one step; further presses are added. Steps, *Go* and *Take out* use the slow speed of the control box, at most the
   speed that is entered.
-- **Stop** comes before everything else. A way also ends when the hand control is used meanwhile, when an axis does not arrive, and when the
-  cable or the program fails: it is gone in small steps, each at most a tenth of a second long.
+- **Stop** comes before everything else, and what was still waiting is not done any more. A way also ends when the hand control is used meanwhile, when an
+  axis does not arrive, and when the cable or the program fails: it is gone in small steps, each at most a tenth of a second long.
+- **The control box does not answer:** the rest of the window goes on, and an order that it answers too late is not done. If it says that a stop was not confirmed, look at
+  the tip and stop it at the control box; *Stop* can be pressed again. After the cable was out: *Take control*, or *Connect* first.
+- **During a recording** the control box is asked for the positions only every 2 s while nothing moves, because its messages might be heard in the signals. *Leave to the
+  hand* ends them altogether.
 - **Limits** (Settings, *Micromanipulator*): how fast, how deep, how far. More is refused.
 - **In the files:** `S1-T350012_patch_ephys.json` has the position and the depth at the start and at the end of the recording.
 
@@ -158,11 +180,31 @@ The choice is beside *Record* in the imaging programs and at the left of the ePh
 - If the two computers do not say the same, the page of the auxiliary computer tells within 2 s that the images record without the board.
 - If the imaging is still busy when the next recording is started at the other computer, it says so: there are no images of that one.
 - For the start from the auxiliary computer, both need the same `current_stack_id_file`, and the ePhys setup the `stack_id_folder`. The imaging begins some
-  tenths of a second after the board, more if *Live* has to stop first. The start trigger in the ePhys file is exact.
+  tenths of a second after the board, more if *Live* has to stop first. **Keep "pyRIS start trigger in" connected in this case, too:** the ePhys files then say
+  at which samples the images begin and end. Without it, images and signals can be lined up only roughly, and *Playback* says so.
 - A program of an ePhys setup of its own has the same choice. When it starts, it also gives "pyRIS start trigger out" on `patch.start_line` or `lines.start_line`.
 
 With electrodes, "pyRIS start trigger in" can come to a digital input of the board (`TTL1`), to a channel, or to a line of an NI board
 (`lines.start_in`). The first two are exact to one sample, the last one to about 5 ms, which the sync pulse makes good.
+
+### Long recordings
+
+A recording that lasts longer than 5 min goes on in another file with the next stack ID, like that of the images. **No sample is missing between two files**, and
+all that runs goes on: stimulation, protocols and the closed loop. Each pulse is listed in the file in which it began, and *At most in a recording* counts over
+all files.
+
+| Who starts | When the next file begins |
+|---|---|
+| **Imaging**, or both with one press | with each file of the imaging |
+| **ePhys, without images** | after the *Longest file* in Settings, *Storage*. An imaging program has one limit for all that it records |
+| **ePhys on the auxiliary computer**, imaging listens | after the *Longest file* that is set there. The images get files of the same length with the same stack IDs. Only a stack of depths stays in one file. With "pyRIS start trigger in" connected, each next file begins with that of the images, however long the recording is |
+
+- *Limit the length of a file* can be switched off. Then a recording is one file, however long it is.
+- The next stack ID is taken a minute before it is needed. If there is none, because the file server is away, the recording goes on in the file that it has
+  until there is one.
+- `recording` in the `_ephys.json` says which file of a long recording it is, and the stack ID of the first one.
+- A protocol is in the `_ephys.json` of each file in which it ran. `at_sample` is negative if it began before that file.
+- If a program was opened while a recording was running already, the file of that moment has no stack ID, but one of the next files gets one again.
 
 ## Events
 
@@ -188,13 +230,27 @@ saved whole, so any other sorting is possible later.
 
 ## Closed loop
 
-A rule says: when this detector finds something, give these pulses, on an output for light or as a command to the cell.
+A rule says: when this detector finds something, give these pulses, on an output for light, as a command to the cell, or as current through an electrode.
 
 - **Only while:** a rule can wait for another channel to be above a value, and for a recording.
 - **Control trials:** with a probability below 1, some events are left out by chance. They are written down as `sham`.
 - **Virtual reality:** with the signals of the [VR controller](auxiliary-and-vr.md#vr-controller) on inputs of the board, a perturbation can
   start the light or a current.
 - It is off whenever the program starts.
+
+### Current at events
+
+An event can start [stimulation through electrodes](#stimulation-through-electrodes), for example DBS at a phase of theta.
+
+1. On the page *Stimulation*, set *Starts* of the electrode to *At events*, and its current and times. Press *Arm*.
+2. In *Closed loop*, add a rule and choose the electrode under *Give pulses at*. The delay from the event is set here. Within the train every pulse is exact to
+   one sample.
+
+- **Only in a recording,** from its start trigger to its end, and only while it is armed. An event at another time gives nothing.
+- **At least between two:** make it longer than the pulses last. An event that comes before they have ended is not answered, and the file says so.
+- **The detector sees the stimulation, too.** Use an electrode away from it, or keep *At least between two* long enough that the pulses do not start the next ones.
+- **Closed loop off:** nothing more begins, also no pulses that wait for their delay. A train that runs goes on to its end; *Stop stimulation* ends it at once.
+- **Limits** are those of the electrode. The rule has *At most in a recording*.
 
 ### How quickly it answers
 
@@ -209,17 +265,22 @@ The pulses run on the clock of the board, but their start waits for the program,
   measured all the time, also without events, and *Start of the output* is the part that the board of the output needs.
 - **Measured** on a cloud computer with 4 processors, simulated boards, two cameras (170 MB/s) and 40 channels of EEG at 30 kHz, all recorded: half of the
   answers within 0.4 ms, 99 of 100 within about 1 ms. Asked for 0.5 ms, that computer said that it does not reach it. **No real board has been measured.**
+  Current through an electrode, 76 events, simulated headstage: half of the first pulses within 0.47 ms of the event, the slowest 1.07 ms. With a delay of 3 ms
+  at the rule they came within 0.2 ms of their time, because the program is then ready before.
   The time that the samples need to come from the board is not in these values. To know it, connect the output to an input of the same board: the recorded
   pulses tell the true delay.
 
-What a short delay needs:
+What a short delay needs. *Requirements…* beside the field shows this list for your setup, with what pyRIS can check itself; it also opens before a delay of 1 ms or less is
+used:
 
-- The board of the output in a slot of the computer. At a USB port each start takes longer.
-- The EEG board at a USB 3 port of the computer itself, not at a hub.
-- A rule in the list before you press *Listen*: boards for electrodes get told then to send few samples at once. If one was added later, the log says so.
-- A detector that does not wait itself. The panel says how long the chosen one waits: *Has to stay so for* comes before the delay, and the unit of a spike is
+- **The NI board** of the output in a slot of the computer. At a USB cable each start takes longer.
+- **The board of the electrodes** at the computer itself, not at a hub: an XDAQ at a Thunderbolt port, the EEG board of Open Ephys at a USB 3 port. For the EEG board
+  Open Ephys [measured](https://open-ephys.github.io/acq-board-docs/Tutorials/Measuring-latency.html) 10 to 20 ms from an input back to an output, with their own program:
+  1 ms is hardly possible with it.
+- **A rule in the list before you press *Listen*:** boards for electrodes get told then to send few samples at once. If one was added later, the log says so.
+- **A detector that does not wait itself.** The panel says how long the chosen one waits: *Has to stay so for* comes before the delay, and the unit of a spike is
   known only 1.5 ms after it. A rule for unit 0, every spike, answers as soon as a spike begins.
-- Nothing else that needs the computer, and in Windows the power plan for high performance.
+- **The computer:** at least 4 processors, in Windows the power plan High performance, and no other program that keeps it busy.
 
 ## Around an event
 
@@ -263,11 +324,12 @@ scale, which the line beside them says, all others each on a scale of its own. *
 
 What lies over a plot has its axis at the right. Drag and turn the wheel to zoom: from the whole recording down to single samples.
 
-**How the times are lined up:** 0 s is the start trigger, which the ePhys board records. The clocks of two boards differ a little, by about 0.1 s after an
-hour, so the end of the trigger is used too: the signals are stretched until both ends fit. Without images the first board is the clock for the others. The line
-beside the signals says so. If the trigger was high
-for another time than the images last, only its start is used, and the line says that. Files that Open Ephys wrote do not say when the start
-trigger came: they are shown from their first sample on, with a red note. In a file of AuxRec the trigger is the channel `shutter`.
+**How the times are lined up:** 0 s is the start trigger of the images, which the ePhys board records, also if the ePhys has started the recording and the
+images came later. The clocks of two boards differ a little, by about 0.1 s after an hour, so the end of the trigger is used too: the signals are stretched
+until both ends fit. Without images the first board is the clock for the others. The line beside the signals says so. If the trigger was high for another time
+than the images last, only its start is used, and the line says that. There is a red note if the ePhys has started a recording and the trigger of the images did
+not come to its board: they then began some tenths of a second after 0 s. Files that Open Ephys wrote do not say when the start trigger came: they are shown from
+their first sample on, with a red note, too. In a file of AuxRec the trigger is the channel `shutter`.
 
 **While anything is recorded** on this computer, Playback reads no signals: the raw data need the disk.
 
@@ -285,11 +347,11 @@ the other setups:
 |---|---|
 | `S1-T350012_patch.dat` | all channels as int16, side by side, little-endian. Times `bit_volts`: the unit of the channel |
 | `S1-T350012_patch.npy` | the time of each sample in s |
-| `S1-T350012_patch.oebin` | sample rate, and name, `bit_volts` and unit of each channel (JSON). Under `start_trigger` the samples at which the start trigger went high and low |
+| `S1-T350012_patch.oebin` | sample rate, and name, `bit_volts` and unit of each channel (JSON). Under `start_trigger` the samples at which the start trigger went high and low. If the ePhys has started the recording, that is its own start, and `start_trigger_of_images` is that of the imaging: `null` if it did not come |
 | `S1-T350012_DIs.npy`, `S1-T350012_DIt.npy` | only with electrodes: which digital input changed (1 on, -1 off) and when, in s. Without `EEG` in the name, as before; for others `S1-T350012_LFP_DIs.npy` |
 | `S1-T350012_patch_events.csv` | every event, spike, pulse and protocol: sample in the file, time, what it was. For a `rule`, `value` is the sample of the event that it answers |
 | `S1-T350012_patch_estim.csv` | every pulse that was given: by which electrode, protocol or rule, its first and last sample from the start trigger on, and its size: `current_ua` in µA, `volts` in voltage clamp, neither for light. Of an electrode it is the first phase. Without the holding value |
-| `S1-T350012_patch_ephys.json` | all settings, the start trigger, the protocols with the sample at which each really began |
+| `S1-T350012_patch_ephys.json` | all settings, the start trigger, the protocols with the sample at which each really began, `step_us` of the command and `samples_per_sweep`, which has a fraction if a sweep is no whole number of samples |
 
 All but the last three have the format of Open Ephys and the names that the lab gives them, so `load_EEG.m` and other readers of that format can
 be used. Before the stack ID is known, they are called `ephys_<date>_<time>_<number>`.
@@ -311,9 +373,10 @@ The raw data come first. Each of these was tried with simulated boards:
 |---|---|
 | The disk is full, or the server cannot be reached | The data wait in memory, up to 1 GB (7 minutes of 32 electrodes at 30 kHz), and are written as soon as it works again. Below 5 GB of free space it warns |
 | The folder for the details cannot be written | The raw data are not touched. Events and pulses go beside them |
-| A detector, the seal test or the sync pulse fails | Only that part ends, with a message |
-| The board of the electrodes stops in the middle | What there is becomes a complete file, and listening begins again by itself, up to three times. A cell is never touched by itself: press Connect and Listen |
-| The part of the program that reads ends | The files are completed and get their stack ID |
+| A detector, the seal test, a protocol or the sync pulse fails | Only that part ends, with a message |
+| The command to a cell cannot be given | The recording goes on, with a message. The command goes to its holding value |
+| The board stops in the middle | What there is becomes a complete file, and listening begins again by itself, up to three times. A cell gets its holding value at once, and nothing else: seal test, protocol and closed loop stay off |
+| The part of the program that reads ends | The files are completed and get their stack ID, and listening begins again. Until then, about 2 s, the command to a cell may keep its last value |
 | The computer went off | The files of that recording are completed at the next Listen |
 | The cable of a headstage is out | The recording goes on, with a message after half a second and in the details |
 | A call to the board does not come back | A message says where the program stands. A command that comes too late is not done any more |
@@ -321,8 +384,19 @@ The raw data come first. Each of these was tried with simulated boards:
 ## What comes from Open Ephys
 
 How to talk to its acquisition board is taken from the plugin of that board (GPL-3.0). With both reading the same imitated board, the samples were identical
-in seven settings (1 to 30 kHz, one or three headstages).
+in seven settings (1 to 30 kHz, one or three headstages). Impedances are computed as the plugin does it: with 28 electrodes made up from resistors and
+capacitors, its own code gave the same numbers.
 
 The detectors, the spike sorting and the file format do the work of its plugins Crossing Detector, Ripple Detector, Phase Detector, Spike
-Detector, Spike Sorter, Online PSTH, Spectrum Viewer, Common Average Reference and Record Node. The code is new. Differences: the phase is computed instead of guessed from peaks, all times are
-counted in samples, and units are found by the program instead of drawn by hand.
+Detector, Spike Sorter, Online PSTH, Spectrum Viewer, LFP Viewer, Common Average Reference, Bandpass Filter and Record Node. The code is new. Differences: the
+phase is computed instead of guessed from peaks, all times are counted in samples, and units are found by the program instead of drawn by hand.
+
+What HACER-MAN did is part of the program: it names the files with the stack ID, starts with the imaging, gives the sync pulse and shows the time.
+
+Left out, because the lab's recordings do not need it:
+
+- the editor for a chain of plugins, and other people's plugins. A new kind of analysis is written into pyRIS
+- several viewers beside each other, and other colours for the signals
+- the accelerometer of the headstage
+- signals, sound and clock at the outputs of the board, and *TTL settle* and *DSP settle*
+- notes that are typed during a recording. Open Ephys can do it, HACER-MAN did not keep them

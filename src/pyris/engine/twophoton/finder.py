@@ -260,7 +260,7 @@ class Finder(StageJob):
                 if not seen[k].clear:
                     self._not_found(seen[k], table)
                     return
-                rough, best = self._wait_for(compare.refine(pictures[k], seen[k])), at[k]
+                rough, best = compare.refine(pictures[k], seen[k]), at[k]  # goes on while the stage moves
                 if k in (0, n - 1):
                     edge = "below" if k else "above"
                 else:
@@ -270,7 +270,7 @@ class Finder(StageJob):
                     for i, z in enumerate(around):
                         self.busy = f"Looking for the depth more closely, {i + 1} of {len(around)}"
                         at.append(self._to({"z_fine": z}, from_side=i == 0)["z_fine"])
-                        jobs.append(compare.likeness(self._grab(few), rough))
+                        jobs.append(compare.likeness(self._grab(few), self._wait_for(rough)))
                     a, b = np.array([self._wait_for(j) for j in jobs]).T
                     best, _ = best_depth(at, (a + b) / 2)
                     z_error = abs(best_depth(at, a)[0] - best_depth(at, b)[0]) / 2
@@ -303,11 +303,12 @@ class Finder(StageJob):
     def _shift(self, compare, m, frames) -> tuple[Match, np.ndarray]:
         """From many frames; the two halves say how sure it is."""
         halves = self._grab(frames)
-        match = self._wait_for(compare.find(self._both(halves)))
+        both = self._both(halves)
+        rough = self._wait_for(compare.coarse(both, ANGLES))
+        match, *parts = [self._wait_for(j) for j in [compare.refine(p, rough) for p in (both, *halves)]]
         if not match.clear:
             return match, np.zeros(2)
-        jobs = [compare.refine(h, match) for h in halves]
-        a, b = (move_for(self._wait_for(j).shift, m) for j in jobs)
+        a, b = (move_for(p.shift, m) for p in parts)
         return match, np.abs(a - b) / 2
 
     def _wait_for(self, job):

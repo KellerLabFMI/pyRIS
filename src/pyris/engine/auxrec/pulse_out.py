@@ -107,9 +107,10 @@ class PulseOut(Driver):
             k = slice(max(a, int(ends[g]) - count), min(b, int(ends[g])))
             on, off = play.on[k] - first, play.off[k] - first
             size = int(off[0] - on[0])  # the pulses of one step are equally long
-            if len(on) == 1:
-                i, j = max(int(on[0]), 0), min(int(off[0]), n)
-                out[i:j] = wave(shape, volts, size, i - int(on[0]), j - int(on[0]))
+            if len(on) == 1 or size > n:  # only the part that is asked for: a block of current may last an hour
+                for begin, end in zip(on.tolist(), off.tolist()):
+                    i, j = max(begin, 0), min(end, n)
+                    out[i:j] = wave(shape, volts, size, i - begin, j - begin)
                 continue
             at = (on[:, None] + np.arange(size)).ravel()
             inside = (at >= 0) & (at < n)
