@@ -324,6 +324,7 @@ class Camera:
 
     def __init__(self, plan, count=60, lose=(), fail=None):
         self.plan, self.count, self.lose, self.fail, self.n = plan, count, set(lose), fail, 0
+        self.wait_before = lambda n: None
 
     def start(self):
         pass
@@ -339,6 +340,7 @@ class Camera:
         if n >= self.count:
             time.sleep(0.02)
             return None
+        self.wait_before(n)
         self.plan.at = n + 0.5
         until(lambda: self.plan.shown >= n + 0.5)
         return np.full((4, 8), n, np.uint8), n, time.perf_counter()
@@ -357,10 +359,14 @@ class Signal:
         return any(a <= plan.shown < b for a, b in plan.high)
 
 
-def record(tmp_path, high, by_hand=(), save=None, stop_at=None, give_every_s=0.0, longest_s=0.0, **camera):
+def record(tmp_path, high, by_hand=(), save=None, stop_at=None, give_every_s=0.0, longest_s=0.0, all_given=False, **camera):
+    """all_given: an image comes only when the one before was given away. Else those are left out for which a slow computer has no time."""
     told, given = queue.Queue(), []
     plan = Plan(high)
-    r = Recorder(Camera(plan, **camera), Signal(plan), told.put, lambda *a: given.append(a[1:]))
+    camera = Camera(plan, **camera)
+    if all_given:
+        camera.wait_before = lambda n: until(lambda: len(given) >= n)
+    r = Recorder(camera, Signal(plan), told.put, lambda *a: given.append(a[1:]))
     r.SILENT_S, r.give_every_s, r.longest_s = 0.1, give_every_s, longest_s
     r.listen(tmp_path, {**SAVE, **(save or {})})
     for a, b in by_hand:
@@ -377,7 +383,7 @@ def record(tmp_path, high, by_hand=(), save=None, stop_at=None, give_every_s=0.0
 
 
 def test_an_image_belongs_to_the_recording_while_the_signal_was_high(tmp_path):
-    began, ended, given, told = record(tmp_path, [(10.5, 30.5), (33.5, 50.5)])
+    began, ended, given, told = record(tmp_path, [(10.5, 30.5), (33.5, 50.5)], all_given=True)
     for b, e, first, last in zip(began, ended, (10, 33), (30, 50)):
         meta, images = read_eye(tmp_path / f"{b['base']}.eye")
         assert list(images[:, 0, 0]) == list(range(first, last)) and e["images"] == e["saved"] == len(images) and not e["lost"]
@@ -385,7 +391,7 @@ def test_an_image_belongs_to_the_recording_while_the_signal_was_high(tmp_path):
     assert len(began) == 2 and began[0]["seen"] and not began[0]["follows"] and began[1]["follows"] and began[0]["base"] != began[1]["base"]
     # what the tracking gets: every image that was saved says where it is in its file
     assert all(saved == index == n - {1: 10, 2: 33}[file] if file else saved == index == -1 for n, _, file, index, saved in given)
-    assert {file for _, _, file, _, _ in given} == {0, 1, 2}
+    assert [n for n, *_ in given] == list(range(60)) and {file for _, _, file, _, _ in given} == {0, 1, 2}
 
 
 def test_lost_images_are_counted_and_the_camera_that_fails_ends_it(tmp_path):
@@ -404,7 +410,7 @@ def test_a_recording_by_hand_ends_when_the_signal_rises(tmp_path):
 
 def test_a_long_recording_by_hand_goes_on_in_a_new_file(tmp_path):
     """No image is lost or twice there. A recording of the signal is not divided here, but by the Main computer."""
-    began, ended, given, _ = record(tmp_path, [(40.5, 59.5)], by_hand=[(5, 60)], longest_s=0.04)
+    began, ended, given, _ = record(tmp_path, [(40.5, 59.5)], by_hand=[(5, 60)], longest_s=0.04, all_given=True)
     *hand, of_signal = began
     assert len(hand) > 1 and all(b["by_hand"] for b in hand) and not of_signal["by_hand"] and not any(e["problems"] for e in ended)
     files = [read_eye(tmp_path / f"{b['base']}.eye") for b in began]
@@ -415,11 +421,12 @@ def test_a_long_recording_by_hand_goes_on_in_a_new_file(tmp_path):
 
 
 def test_only_some_images_and_a_region_are_saved_if_that_is_chosen(tmp_path):
-    began, ended, given, _ = record(tmp_path, [(5.5, 45.5)], save={"images": "some", "some_every_s": 0.05, "region": [2, 1, 4, 2], "ending": "body"})
+    save = {"images": "some", "some_every_s": 0.05, "region": [2, 1, 4, 2], "ending": "body"}
+    began, ended, given, _ = record(tmp_path, [(5.5, 45.5)], save=save, all_given=True)
     meta, images = read_eye(tmp_path / f"{began[0]['base']}.body")
-    assert images.shape[1:] == (2, 4) and ended[0]["images"] == 40 and 1 < len(images) == ended[0]["saved"] < 40
-    assert (np.diff(meta[:, 1]) >= 50).all() and {saved for *_, saved in given if saved >= 0} <= set(range(len(images)))
-    assert 1 < max(index for _, _, _, index, _ in given) <= 39
+    assert images.shape[1:] == (2, 4) and ended[0]["images"] == 40 and 1 < len(images) == ended[0]["saved"] <= 40
+    assert (np.diff(meta[:, 1]) >= 50).all() and [saved for *_, saved in given if saved >= 0] == list(range(len(images)))
+    assert [index for _, _, _, index, _ in given if index >= 0] == list(range(40))
 
 
 def test_a_recording_as_a_video_holds_the_same_images(tmp_path):
@@ -438,11 +445,11 @@ def test_a_disk_that_fails_is_told_and_the_rest_goes_on(tmp_path, monkeypatch):
             raise OSError("no space left")
         write(self, image, *times)
     monkeypatch.setattr(EyeWriter, "write", full)
-    began, ended, given, told = record(tmp_path, [(5.5, 40.5)])
+    began, ended, given, told = record(tmp_path, [(5.5, 40.5)], all_given=True)
     assert ended[0]["unsaved"] == 20 and ended[0]["saved"] == 15 and "no space left" in ended[0]["problems"][0]
     assert sum(m[0] == "error" for m in told if "images are being lost" in str(m[1])) == 1
-    after = [(file, saved) for number, _, file, _, saved in given if number > 20]  # how many depends on the speed of the computer
-    assert set(after) == {(1, -1), (0, -1)}  # in the rest of the recording and after it, and none of them is saved
+    recorded, none = [(1, k) for k in range(15)] + [(1, -1)] * 20, (0, -1)  # -1: not saved
+    assert [(file, saved) for _, _, file, _, saved in given] == [none] * 5 + recorded + [none] * 20
 
 
 def test_a_disk_that_is_too_slow_costs_images_and_not_the_recording(tmp_path, monkeypatch):
@@ -588,13 +595,14 @@ def test_the_recording_goes_on_when_the_tracking_process_dies(make, tmp_path):
 
 
 def test_the_pupil_of_a_network_is_saved_and_its_points_can_be_chosen(make, tmp_path):
-    e = make(tracking={"model": str(pupil_points.FILE), "binning": 1}, first_s=1.0, period_s=60)
+    e = make(tracking={"model": str(pupil_points.FILE), "binning": 1}, period_s=60, listen=False)
     assert e.tracker["parts"][0] == "pupil" and e.tracker["pupil_points"] == pupil_points.EDGE
     process = e._tracking_process
     e.set_tracking(pupil_points=[])
     until(lambda: e.tracker["parts"] == pupil_points.PARTS and not e.tracker["others"])
     e.set_tracking(pupil_points=None, min_likelihood=0.5)
     until(lambda: e.tracker["parts"][0] == "pupil" and e.tracking_status == "ready")
+    e.listen()
     until(lambda: e.state == "recording" and e.latest() is not None and e.latest().file and e.latest().points is not None)
     for change in ({"pupil_points": []}, {"min_likelihood": 0.7}):  # the file has one meaning from its beginning to its end
         with pytest.raises(RuntimeError, match="during a recording"):

@@ -49,6 +49,14 @@ def make(tmp_path):
     app.processEvents()
 
 
+def record_by_hand(w):
+    """One that begins when the test is ready for it. The simulated start signal does not wait for a slow computer."""
+    w.engine.record_by_hand(True)
+    w.until(lambda: w.engine.state == "recording" and w.engine.now["images"] > 5)
+    w.engine.record_by_hand(False)
+    w.until(lambda: w.table.rowCount() == 1)
+
+
 def drawn(line) -> int:
     """Points of a trace: none before its first drawing."""
     return 0 if line.xData is None else len(line.xData)
@@ -214,16 +222,16 @@ def test_a_network_that_comes_with_pyris_is_chosen_by_name(make, tmp_path):
 
 
 def test_a_network_that_cannot_be_used_is_said_and_the_recording_goes_on(make, tmp_path):
-    w = make(first_s=2.0)
+    w = make(first_s=60)
     w.until(lambda: w.engine.tracking_status == "ready")
     w._use_network(str(tmp_path / "none.onnx"))
     w.until(lambda: "There is no file" in w.tracking_state.text() and "There is no file" in w.problem_text())
-    w.until(lambda: w.table.rowCount() == 1)
+    record_by_hand(w)
     assert w.table.text(0, "status") == "Saved"
 
 
 def test_the_format_counts_from_the_next_recording_on(make, tmp_path):
-    w = make(first_s=2.0)
+    w = make(first_s=60)
     w.until(lambda: w.engine.listening)
     assert w.format.currentText().startswith("Motion JPEG") and not w.every_field.isVisibleTo(w)
     w.format.setCurrentIndex(w.format.findData("eye"))
@@ -231,8 +239,10 @@ def test_the_format_counts_from_the_next_recording_on(make, tmp_path):
     w.what.setCurrentIndex(w.what.findData("some"))
     w.what.activated.emit(w.what.currentIndex())
     assert w.cfg["save"]["format"] == "eye" and w.cfg["save"]["images"] == "some" and w.every_field.isVisibleTo(w) and w.few_note.isVisibleTo(w)
-    w.until(lambda: w.table.rowCount() == 1)
-    assert (tmp_path / "data" / "S1-T1.eye").stat().st_size == 72 + 744 * 480
+    w.cfg["save"]["some_every_s"] = 1000.0
+    record_by_hand(w)
+    file, = (tmp_path / "data").glob("*.eye")
+    assert file.stat().st_size == 72 + 744 * 480
 
 
 def test_the_marks_of_many_body_parts_differ():

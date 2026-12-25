@@ -190,27 +190,29 @@ def still(e):
 
 
 def test_what_is_clicked_is_followed_at_once_also_during_a_recording(make, tmp_path):  # noqa: F811
-    e = make(tracking={"model": "", "on": False}, first_s=0.3, high_s=6.0, period_s=60)
+    e = make(tracking={"model": "", "on": False}, first_s=60)
     assert e.tracking_status == "off"
     image = still(e)
+    e.record_by_hand(True)
     e.label("one.png", {"eye corner": CORNER}, image)
     assert e.cfg["tracking"]["on"] and e.cfg["tracking"]["clicked"] == ["eye_corner"]
     until(lambda: e.tracker.get("parts") == ["eye_corner"] and e.latest().points is not None)
     assert np.abs(e.latest().points[0, :2] - CORNER).max() < 1
-    until(lambda: e.state == "recording" and e.now["images"] > 20)
-    added = time.monotonic()
+    until(lambda: e.state == "recording" and e.latest().file and e.latest().index > 20)
     e.label("one.png", {"eye_corner": CORNER, "fur": (150.0, 100.0)})
     until(lambda: e.tracker["parts"] == ["eye_corner", "fur"])
-    before = e.now["images"]
-    until(lambda: e.now["images"] > before + 20)
-    assert e.values(20)[0][0] < added - time.monotonic()  # the course of the first one goes back to before that
+    until(lambda: np.isfinite(e.values(20)[1][-1]).all())
+    (corner, _, _), fur = e.values(20)[1][0]
+    assert abs(corner - CORNER[0]) < 1 and np.isnan(fur[:2]).all()  # the course of the first one goes back to before that
+    e.record_by_hand(False)
     until(lambda: e.recordings)
     assert not e.recordings[0]["problems"] and e.shutdown().failed == []
-    rows, about = lines(tmp_path / "data" / "S1-T1_eye_points.csv"), json.loads((tmp_path / "data" / "S1-T1_eye.json").read_text())
-    assert about["images_lost"] == 0 and about["images"] == len(read_eye(tmp_path / "data" / "S1-T1.eye")[1]) and about["tracking"]["clicked"] == ["eye_corner", "fur"]
+    name = e.recordings[0]["base"]
+    rows, about = lines(tmp_path / "data" / f"{name}_eye_points.csv"), json.loads((tmp_path / "data" / f"{name}_eye.json").read_text())
+    assert about["images_lost"] == 0 and about["images"] == len(read_eye(tmp_path / "data" / f"{name}.eye")[1]) and about["tracking"]["clicked"] == ["eye_corner", "fur"]
     assert rows[0]["fur_x"] == "" and rows[-1]["fur_x"] != "" and all(abs(float(r["eye_corner_x"]) - CORNER[0]) < 1 for r in rows)
     assert abs(float(rows[-1]["fur_x"]) - 150) < 1.5 and abs(float(rows[-1]["fur_y"]) - 100) < 1.5
-    assert sorted(p.name for p in (tmp_path / "data").iterdir()) == ["S1-T1.eye", "S1-T1_eye.json", "S1-T1_eye_points.csv"]
+    assert sorted(p.name for p in (tmp_path / "data").iterdir()) == [f"{name}{end}" for end in (".eye", "_eye.json", "_eye_points.csv")]
 
 
 def test_clicked_body_parts_come_and_go(make):  # noqa: F811
