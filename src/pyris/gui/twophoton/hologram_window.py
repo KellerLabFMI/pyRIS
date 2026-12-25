@@ -188,7 +188,7 @@ class HologramWindow(QtWidgets.QWidget):
             w.setDecimals(4)
             w.setSingleStep(0.01)
             w.setSuffix(" µm")
-            w.setSpecialValueText("enter it")
+            theme.word_at_lowest(w, "enter it")
             w.setKeyboardTracking(False)
             w.setToolTip("Size of a pixel. This file does not say it")
             self.um.append(w)
