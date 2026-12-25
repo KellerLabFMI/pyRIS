@@ -83,6 +83,7 @@ Each imaging setup is followed by its auxiliary computer (`-aux`) and by what el
 | [Fibre photometry with a detector](docs/photometry.md) | lights in turn through one fibre, one trace for each |
 | [ePhys](docs/ephys.md) | patch clamp, EEG and other electrodes, detection of events, spike sorting, closed loop |
 | [Behaviour camera](docs/behaviour-camera.md) | record the mouse and follow body parts live with DeepLabCut |
+| [Quests](docs/quests.md) | labelling spines, cells and body parts as short games, and the networks that learn from the answers |
 | [Files](docs/files.md) | every output file, compression, stack IDs |
 | [Setups and devices](docs/setups-and-devices.md) | hardware of each setup, private settings, how to add or swap a device |
 | [Hardware of the lab](docs/lab-hardware.md) | what the lab has, on which setup, and what pyRIS can use of it |

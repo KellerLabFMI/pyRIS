@@ -21,6 +21,7 @@ from ...engine.behaviour.engine import FREE
 from ...engine.behaviour.settings import FORMATS, LOOKS, METHODS, NETWORKS, format_of
 from ...engine.behaviour.small import part_of
 from ...engine.behaviour.trackers import PUPIL, SHAPE
+from ...engine.behaviour.training import set_name
 from ...engine.files import SPACE, FolderWatch
 from .. import tables, theme
 from ..auxrec.page import as_page
@@ -28,6 +29,7 @@ from ..base_window import BaseWindow
 from ..detach import seen
 from ..image_panel import ImagePanel
 from ..log_panel import LogPanel
+from ..quests.place import Finished
 from ..recording_list import RecordingsPanel
 from ..settings_page import LIVE, RESTART, SettingsPage, _Field as F, file_limit
 from ..stim_trace import StimStrip, StimSwitch
@@ -175,6 +177,7 @@ class BehaviourWindow(BaseWindow):
         self._auto = True  # listen as soon as the devices are connected
         self._drawn = self._imaged = self._traced = 0.0
         self._listed = 0
+        self.finished = Finished(engine, set_name(engine.cfg))
         self._count = -1  # of the image on the screen
         self._drawing = ""  # the region that is being drawn, a key of REGIONS
         self._parts: list[str] = []
@@ -768,6 +771,7 @@ class BehaviourWindow(BaseWindow):
     def _tick(self):
         e, now = self.engine, time.monotonic()
         state = e.state
+        self.finished.look()
         if self._auto and not e.starting:
             self._auto = False
             if e.ready:

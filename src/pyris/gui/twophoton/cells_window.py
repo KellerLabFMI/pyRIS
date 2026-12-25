@@ -1,6 +1,7 @@
 """Finds the cells of a two-photon time series and makes ROIs of them (engine: celljob.py, cells.py). Opened from the data viewer. Experimental.
 
-By itself: as soon as a time series is shown, if a network is chosen; the window does not have to be open for that.
+By itself: as soon as a time series is shown, if there is a network: the one that was chosen, or the newest one that was trained with the answers of the
+page Quests. The window does not have to be open for that.
 
 Everything is calculated in a process of its own, which is ended as soon as anything is recorded and starts again afterwards.
 """
@@ -28,7 +29,7 @@ class CellsWindow(QtWidgets.QWidget):
     def __init__(self, page):
         super().__init__(page, QtCore.Qt.WindowType.Window)
         self.setWindowTitle("Auto ROIs (experimental)")
-        self.page, self.engine, self.player = page, page.engine, page.player
+        self.page, self.engine, self.player, self.newest = page, page.engine, page.player, page.newest_cells
         self.cfg = self.engine.cfg["cells"]
         self.job = celljob.CellJob(lambda: self.player.busy() or self.player.gentle())
         self.player.beside.append(self.job)
@@ -42,7 +43,6 @@ class CellsWindow(QtWidgets.QWidget):
         panel = theme.Panel("Cells")
         form = theme.body_layout(panel, QtWidgets.QFormLayout)
         self.network = theme.PathEdit(self.cfg["network"])
-        self.network.setPlaceholderText("Cellpose network (.onnx). Without one: only cells that are active")
         self.network.textChanged.connect(lambda t: self.cfg.__setitem__("network", t.strip()))
         form.addRow("Network", theme.folder_row(self.network, self._choose_network))
         self.network.browse.setToolTip("Choose the network. tools/cellpose/export_model.py makes the file from a network of Cellpose")
@@ -134,19 +134,25 @@ class CellsWindow(QtWidgets.QWidget):
         self.diameter.setToolTip(("Across, on average." if known else "Across, on average, in pixels along a line, for this file does not say how large they are.") +
                                  " 0: found out by a first look at the image")
         self.diameter.setValue(float(self.cfg[self._key]))
-        if look and self.cfg["auto"] and self.network.text().strip():
+        self.newest.look()
+        self.network.setPlaceholderText("The newest one of Quests" if self.newest.file else "Cellpose network (.onnx). Without one: only cells that are active")
+        if look and self.cfg["auto"] and self._path():
             self._start()
+
+    def _path(self) -> str:
+        """Of the network that was chosen, or of the newest one. Empty: there is none."""
+        return self.network.text().strip() or str(self.newest.file or "")
 
     def _diameter_changed(self, v):
         self.cfg[self._key] = v
 
     def _choose_network(self):
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Choose the network", str(Path(self.network.text()).parent), "Cellpose for pyRIS (*.onnx)")
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Choose the network", str(Path(self._path()).parent), "Cellpose for pyRIS (*.onnx)")
         if path:
             self.network.setText(path)
 
     def _start(self):
-        path = self.network.text().strip()
+        path = self._path()
         if path and (text := cells.missing()):
             self._note = "warning", text
         elif path and not Path(path).is_file():

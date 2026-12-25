@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -286,8 +287,14 @@ def test_the_process_ends_while_something_is_recorded(series):
         records[0] = False
         until(job, lambda: job.about is not None)
         process, records[0] = job._process, True  # a recording begins while the network is asked
+        begins = time.perf_counter()
         job.poll()
-        assert job.state == "waits" and not process.is_alive() and job._process is None
+        assert job.state == "waits" and time.perf_counter() - begins < 0.1  # the thread of the window does not wait for the end of it
+        process.join(timeout=5)
+        assert not process.is_alive()
+        job._process = SimpleNamespace(kill=lambda: None, join=lambda timeout: pytest.fail("The window waits."))  # for a process that a file server may hold
+        job.start(plan)
+        assert job.state == "waits" and job._process is None
         images = (job.folder / "images.npz").stat().st_mtime_ns
         records[0] = False
         until(job, lambda: job.state == "idle")
@@ -333,8 +340,9 @@ def test_quests_and_tools_find_what_the_data_viewer_finds(series):
     assert in_pixels.settings == cells.Settings(diameter=0.0, guess=cells.GUESS_PX) and in_pixels.um_per_px == (1 / 1.6, 1.0) and in_pixels.layer == 2
     assert celljob.plan_for(Iris, str(NETWORK), TWOPHOTON["cells"], um=UM).settings == cells.Settings()
     seen = []
-    images, found, certain = celljob.at_once(plan, lambda name, done, of: seen.append(name))
+    images, found, certain, by = celljob.at_once(plan, lambda name, done, of: seen.append(name))
     assert list(dict.fromkeys(seen)) == list(celljob.STEPS) and found.max() == len(certain) and set(images) == {"mean", "activity", "highest", "shifts"}
+    assert by.shape == (len(certain), 4) and by.any(1).all() and by.all(1).any() and np.allclose(by.mean(1), certain)  # mean, activity, maximum, over time
     assert {images[k].shape for k in ("mean", "activity", "highest")} == {labels.shape} == {found.shape} and not found[:3].any()
     truth = np.roll(labels, tuple(np.round(np.median(images["shifts"] + way, 0)).astype(int)), (0, 1))  # the places are those of the recording
     middles = [np.array(ndimage.center_of_mass(a > 0, a, np.arange(1, a.max() + 1))) for a in (found, truth)]
@@ -473,6 +481,46 @@ def test_the_window_in_the_data_viewer(series, tmp_path):
         page.close()
         e.shutdown()
     assert not folder.exists()
+
+
+def test_the_window_is_not_loaded_while_something_is_recorded(series, tmp_path):
+    """That takes a moment, in which the thread of the program's window would not look after the devices."""
+    pytest.importorskip("onnxruntime")
+    from PySide6 import QtWidgets
+
+    from pyris.engine.twophoton.engine import TwoPhotonEngine
+    from pyris.gui.playback_page import CELLS, PlaybackPage
+    from test_twophoton_engine import make
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    e, records = TwoPhotonEngine(make(tmp_path)), [True]
+    e.cfg["cells"]["network"], e.player.gentle = str(NETWORK), lambda: records[0]
+    page = PlaybackPage(e)
+
+    def pump(done, seconds=30):
+        end = time.time() + seconds
+        while not done():
+            assert time.time() < end, page.cells_btn.text()
+            app.processEvents()
+            time.sleep(0.01)
+    try:
+        page.resize(1200, 800)
+        page.show()
+        page.open(str(series[0]))
+        pump(lambda: page._rec is not None and not page.cells_btn.isEnabled())
+        assert page.cells_window is None and page.cells_btn.text() == "Auto ROIs: waits" and "nothing is recorded" in page.cells_btn.toolTip()
+        page._find_cells(None)  # something else was opened
+        assert not page._cells_later
+        page._find_cells(page._rec)
+        assert page._cells_later
+        records[0] = False  # it goes on by itself
+        pump(lambda: page.cells_window is not None)
+        assert page.cells_btn.isEnabled() and "network" in page.cells_btn.toolTip() and page.cells_window.job.state == "working" and not page._cells_later
+        page.cells_window.job.stop()
+        page.cells_window._say()
+        assert page.cells_btn.text() == CELLS
+    finally:
+        page.close()
+        e.shutdown()
 
 
 def test_networks_are_compared_by_what_is_found_again(series, tmp_path):
@@ -713,6 +761,41 @@ def test_a_network_is_trained_further(training, tmp_path):
     assert training.train(tmp_path / "labels", NETWORK, tmp_path / "none", lambda *a: a[0] < 1, epochs=3) is None and not (tmp_path / "none").exists()
     with pytest.raises(ValueError, match="no labels of r9.* some of r0, r1"):
         training.train(tmp_path / "labels", NETWORK, tmp_path / "none", apart={"r9"})
+
+
+def test_the_newest_network_of_quests_is_used_by_itself(series, tmp_path, own_quests):
+    pytest.importorskip("onnxruntime")
+    from PySide6 import QtWidgets
+
+    from pyris.engine.quests import networks
+    from pyris.engine.twophoton.engine import TwoPhotonEngine
+    from pyris.gui.playback_page import PlaybackPage
+    from test_twophoton_engine import make
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    path, labels, *_ = series
+    e = TwoPhotonEngine(make(tmp_path))
+    assert e.cfg["cells"]["network"] == "" and e.cfg["cells"]["auto"]
+    networks.put(own_quests / "shared", "cells", NETWORK, {})
+    page = PlaybackPage(e)
+
+    def pump(done, seconds=90):
+        end = time.time() + seconds
+        while not done():
+            assert time.time() < end, page.cells_window and page.cells_window.status.text()
+            app.processEvents()
+            time.sleep(0.01)
+    try:
+        page.show()
+        pump(lambda: not page.newest_cells.looks and page.newest_cells.file)
+        assert page.newest_cells.file.parent == own_quests / "copies" / "cells"
+        page.open(str(path))
+        pump(lambda: page._rec is not None and page.cells_window is not None and page.cells_window._told is not None)
+        w = page.cells_window
+        assert not w.isVisible() and w.job.plan.network == str(page.newest_cells.file) and w.network.text() == "" and "newest" in w.network.placeholderText()
+        assert len(page.regions) >= 0.6 * labels.max()
+    finally:
+        page.close()
+        e.shutdown()
 
 
 def test_each_place_is_once_new_to_the_network(training, tmp_path):

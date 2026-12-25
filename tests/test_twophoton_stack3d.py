@@ -817,7 +817,7 @@ def test_the_window_in_playback(tmp_path):
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     path, places = recording(tmp_path / "data")
     e = TwoPhotonEngine(make(tmp_path))
-    e.cfg["stack3d"]["network"] = str(NETWORK)
+    e.cfg["stack3d"].update(network=str(NETWORK), auto=False)
     e.cfg["psf"]["folder"] = str(tmp_path / "psf")
     for day, fwhm, usable in (("20", [0.35, 0.4, 2.0], True), ("21", None, False)):
         name = f"202001{day}_100000"
@@ -881,6 +881,61 @@ def test_the_window_in_playback(tmp_path):
         w.close()
         assert w.job.folder is None and not w.timer.isActive()
     finally:
+        page.close()
+        e.shutdown()
+
+
+def test_spines_are_found_by_themselves_with_the_newest_network(tmp_path, monkeypatch):
+    pytest.importorskip("onnxruntime")
+    from PySide6 import QtWidgets
+
+    from pyris.engine.quests import networks, sources
+    from pyris.engine.twophoton.engine import TwoPhotonEngine
+    from pyris.gui.playback_page import PlaybackPage
+    from test_twophoton_engine import make
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    monkeypatch.setattr(networks, "COPIES", tmp_path / "copies")
+    monkeypatch.setattr(sources, "shared_folder", lambda: (tmp_path / "nas", False))
+    path, places = recording(tmp_path / "data")
+    e = TwoPhotonEngine(make(tmp_path))
+    assert e.cfg["stack3d"]["network"] == "" and e.cfg["stack3d"]["auto"]
+
+    def pump(done, seconds=90):
+        end = time.time() + seconds
+        while not done():
+            assert time.time() < end, (w.job.state, w.job.error, w.status.text()) if w else "nothing opened"
+            app.processEvents()
+            time.sleep(0.01)
+    w, page, free = None, PlaybackPage(e), e.player.busy
+    try:
+        page.show()
+        page.open(str(path))
+        pump(lambda: page._rec is not None)
+        page.stack_btn.click()
+        w = page.stack_window
+        pump(lambda: w.view._image is not None and w.job.state == "idle" and not w.newest.looks)
+        assert w._path() == "" and "zoom" in w.status.text()  # no network yet: only the images
+        there = networks.put(tmp_path / "nas", "spines", NETWORK, {})
+        w.newest._looked = -w.newest.LOOK_S
+        e.player.busy = lambda: True  # something is recorded
+        w.newest.look()
+        assert not w.newest.looks and w.newest.file is None
+        e.player.busy = free
+        w.newest.look()
+        pump(lambda: w.job.state == "idle" and w.job.has("find"))
+        assert len(w.job.result["spines"]) >= 10 and Path(w.job.plan.network) == tmp_path / "copies" / "spines" / there.name
+        assert w.network.text() == "" and "newest" in w.network.placeholderText() and [x.value() for x in w.network_um] == [0.1, 0.1]
+        w.auto.setChecked(False)
+        w.show_btn.click()  # only the images again
+        pump(lambda: w.job.state == "idle")
+        for _ in range(20):
+            app.processEvents()
+            time.sleep(0.01)
+        assert not e.cfg["stack3d"]["auto"] and not w.job.has("find") and w.job.state == "idle"
+        w.auto.setChecked(True)
+        pump(lambda: w.job.state == "idle" and w.job.has("find"))
+    finally:
+        e.player.busy = free
         page.close()
         e.shutdown()
 

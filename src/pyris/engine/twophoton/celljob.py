@@ -96,13 +96,15 @@ def _steps(plan: Plan, steps, folder: Path, step):
     yield "find", _find(plan, folder, part("find"))
 
 
-def at_once(plan: Plan, step=lambda name, done, of: None) -> tuple[dict, np.ndarray, np.ndarray]:
-    """All of it in this process, for programs without a window. (images: mean, activity, highest, shifts; numbers of the cells; how certain each one is)"""
+def at_once(plan: Plan, step=lambda name, done, of: None) -> tuple[dict, np.ndarray, np.ndarray, np.ndarray]:
+    """All of it in this process, for programs without a window. (images: mean, activity, highest, shifts; numbers of the cells; how certain each one is; which
+    searches found it [cell, search]: the network in one image after the other, mean first, and then over time, as far as they were made)"""
     with tempfile.TemporaryDirectory(prefix="pyris_cells_") as folder:
         results = dict(_steps(plan, [k for k in STEPS if plan.needs(k)], Path(folder), step))
         with np.load(Path(folder) / "images.npz") as f:
             images = {k: _whole(f[k], int(f["top"])) if f[k].ndim == 2 and k != "shifts" else f[k] for k in f.files if k != "top"}
-        return images, np.load(Path(folder) / "labels.npy"), np.array(results["find"]["certain"])
+        found = results["find"]
+        return images, np.load(Path(folder) / "labels.npy"), np.array(found["certain"]), np.array(found["by"], bool).reshape(-1, found["searches"])
 
 
 def _work(plan: Plan, steps: tuple, folder: str, say) -> None:
@@ -189,8 +191,8 @@ def _find(plan: Plan, folder: Path, step) -> dict:
     with np.load(folder / "images.npz") as f:
         labels = _whole(out.labels, int(f["top"]), mode="constant")
     np.save(folder / "labels.npy", labels)
-    return {"outlines": [cells.outline(labels == k) for k in range(1, out.count + 1)], "certain": out.certain.tolist(), "searches": len(found), "diameter": s.diameter,
-            "left_out": out.left_out}
+    return {"outlines": [cells.outline(labels == k) for k in range(1, out.count + 1)], "certain": out.certain.tolist(), "searches": len(found), "by": out.by.tolist(),
+            "diameter": s.diameter, "left_out": out.left_out}
 
 
 # ---------------------------------------------------------------------- in the program
@@ -231,17 +233,13 @@ class CellJob:
         self._process.start()
 
     def poll(self) -> None:
-        if self.state == "waits":
-            if not self.waits():
-                self._go_on()
-            return
-        if self._process is None:
-            return
-        if self.waits():
+        waits = self.waits()
+        if self.state == "waits" and not waits:
             self.stop()
-            self.state = "waits"
+            self._go_on()
+        if self.state != "working":
             return
-        gone = not self._process.is_alive()  # asked first: then nothing more can come
+        gone = not waits and not self._process.is_alive()  # asked first: then nothing more can come
         while True:
             try:
                 kind, step, what = self._say.get(timeout=0.2) if gone else self._say.get_nowait()
@@ -257,25 +255,24 @@ class CellJob:
                     self.about = what if step == "read" else self.about
             else:
                 self.error = what or ""
-                self._end()
+                self._leave("idle")
                 return
         if gone:
             self.error = "The calculation ended unexpectedly. The memory of the computer may have been full."
-            self._end()
+        if gone or waits:
+            self._leave("idle" if gone else "waits")
 
-    def _end(self) -> None:
-        self.state = "idle"
-        process, self._process = self._process, None
-        self._say.close()
-        process.join(timeout=0.5)
-        if process.is_alive():
-            process.kill()
+    def _leave(self, state: str) -> None:
+        """Ends the process, but does not wait until it is gone, because this thread looks after the devices; stop() does before another one starts."""
+        self._process.kill()
+        self.state = state
 
     def stop(self) -> None:
         """What is calculated just now is given up; finished steps stay."""
         if self._process is not None:
             self._process.kill()
-            self._process.join(timeout=2)
+            if not self.waits():  # a file server that does not answer can hold its end
+                self._process.join(timeout=2)
             self._process = None
             self._say.close()
         self.state = "idle"
