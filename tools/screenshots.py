@@ -991,15 +991,15 @@ def manipulator(shots: Path) -> None:
 
 
 def ephys_electrodes(shots: Path) -> None:
-    """rig2-eeg: the electrodes during a recording, with their impedances."""
+    """rig2-wf-1c, part eeg: the electrodes during a recording, with their impedances."""
     from pyris.engine.config import load_config
     from pyris.engine.ephys.engine import EphysEngine
     from pyris.gui.ephys.window import EphysWindow
-    cfg = load_config(ROOT / "rigs" / "rig2-eeg" / "rig.yaml")
+    cfg = load_config(ROOT / "rigs" / "rig2-wf-1c" / "eeg" / "rig.yaml")
     cfg.update(_simulate=True, save_folder=str(WORK / "eeg"), records_folder=str(WORK / "eeg_records"),
-               test_stack_id_folder=str(WORK / "eeg_ids"), _path=str(WORK / "rig2-eeg" / "rig.yaml"))
+               test_stack_id_folder=str(WORK / "eeg_ids"), _path=str(WORK / "eeg_rig" / "rig.yaml"))
     cfg["simulation"].update(first_s=4, high_s=30, period_s=40)
-    (WORK / "rig2-eeg").mkdir(parents=True, exist_ok=True)
+    (WORK / "eeg_rig").mkdir(parents=True, exist_ok=True)
     w = EphysWindow(EphysEngine(cfg))
     w.show()
     try:
@@ -1016,7 +1016,7 @@ def ephys_electrodes(shots: Path) -> None:
 
 def ephys_page(shots: Path) -> None:
     """The page ePhys of the widefield program, with names in the list of pages, while both record."""
-    p = Program(WORK / "rig2-wf-1c", shots, lambda rig: rig.update(ephys={"rig2-eeg": "imaging"}))
+    p = Program(WORK / "rig2-wf-1c", shots, lambda rig: rig.update(ephys={"rig2-wf-1c": "imaging"}))
     guest, = p.w.guests
     try:
         p.w.page_list.show_names(True)

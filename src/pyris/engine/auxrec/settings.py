@@ -10,7 +10,7 @@ START_IN = "pyRIS start trigger in"
 
 AUXREC: dict = {
     "save_folder": "data",
-    # Setups for electrophysiology that belong to this one, and whose computer has their board, imaging or aux: {rig2-eeg: aux}. See ephys/host.py
+    # Setups for electrophysiology that belong to this one, and whose computer has their board, imaging or aux: {rig4-ephys: aux}. See ephys/host.py
     "ephys": {},
     "vr": {},  # the same for the virtual reality and the VR controller: {rig4-2p-aux: aux}
     "file_prefix": "S1-T",
