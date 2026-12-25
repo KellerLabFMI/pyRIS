@@ -1,7 +1,7 @@
 """The same place on several days: is a mark of a network there again? What is there on both days is real, noise is not. Nobody has to label anything.
 
     python again.py stacks_folder marks_folder first other [third ...] --networks one.onnx [other.onnx] [--labels]
-                    [--mean other_folder]
+                    [--mean other_folder] [--judged new_folder]
 
 stacks_folder: where `candidates.py read` has put the z series (name.stack). first, other, ...: names of recordings of one place. marks_folder: what the
 networks give for the whole field, name_network.npz with dendrite and spine, [depth, y, x] as 0 to 255 at 0.135 µm; what is missing is made first.
@@ -17,9 +17,12 @@ day. And not all of it has to be a spine: boutons and crossings come back too. T
 is not one of them, its image has to show a dot there. 0: marked here, and nothing on any other day. 2: nobody can tell.
 --mean: for each day a z series as if all days had been recorded on it: the others are bent onto it and added (other_folder/name.stack). It has less
 noise, so the network finds more in it. With --labels, what it marks there from 0.6 on counts as real too, if the image of the day shows a dot.
+--judged: with --labels, the places of state 1 and 0 also as `train.py --judged new_folder new_folder/answers.json` reads them: as if a person had said
+of each if there is a spine. So a network can learn from real images alone.
 """
 
 import argparse
+import json
 import pickle
 from dataclasses import replace
 from itertools import permutations
@@ -278,6 +281,20 @@ def labels(days, ways, me, mean=None, high=0.5, none=0.1):
     return rows
 
 
+def as_judged(folder, days):
+    """days: {name: (its images at PX, its rows of labels())}. Writes them like the places of candidates.py and the answers to them."""
+    folder.mkdir(parents=True, exist_ok=True)
+    places, answers = [], {}
+    for name, (images, rows) in days.items():
+        np.save(folder / f"{name}.npy", images.astype(np.float16) if np.abs(images).max() < 6e4 else images)
+        for k, row in enumerate(rows):
+            if row[3] != 2:
+                places.append({"id": f"{name}-{k}", "recording": name, "test": False, "voxel": [round(float(v), 2) for v in row[:3]]})
+                answers[places[-1]["id"]] = "yes" if row[3] == 1 else "no"
+    (folder / "candidates.json").write_text(json.dumps({"places": places}), encoding="utf-8")
+    (folder / "answers.json").write_text(json.dumps(answers), encoding="utf-8")
+
+
 def said(rows, limit, rng):
     """Number of marks, again, by chance, real with its range (%). rows: one array of back() for each pair of days."""
     some = [r[r[:, 0] >= limit] for r in rows]
@@ -299,8 +316,11 @@ def main():
     p.add_argument("--networks", nargs="+", type=Path, required=True)
     p.add_argument("--labels", action="store_true", help="write name_days.npy into the folder of the marks")
     p.add_argument("--mean", type=Path, help="folder for the days added to each other")
+    p.add_argument("--judged", type=Path, help="new folder for the same places, for train.py --judged")
     a = p.parse_args()
-    lines, found, days, ways, stacks = {}, {}, {}, {}, {}
+    if a.judged and (not a.labels or a.judged.exists()):
+        p.error("--judged needs --labels, and a new folder")
+    lines, found, days, ways, stacks, told = {}, {}, {}, {}, {}, {}
 
     def day(folder, name, stack):
         """What the networks mark in it."""
@@ -338,8 +358,12 @@ def main():
         if a.labels:
             some = labels(days, ways, n, mean)
             np.save(a.marks / f"{n}_days.npy", some)
+            if a.judged:
+                told[n] = spines.resampled(stacks[n].images, stacks[n].size_um, (PX, PX))[0], some
             new = int(((some[:, 3] == 1) & (some[:, 4] < LOW)).sum())
             print(f"{n}: {int((some[:, 3] == 1).sum())} places are there on several days ({new} of them not marked on this one), {int((some[:, 3] == 0).sum())} only here", flush=True)
+    if told:
+        as_judged(a.judged, told)
 
 
 if __name__ == "__main__":

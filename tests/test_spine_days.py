@@ -1,5 +1,6 @@
 """The test of spine marks with the same place on two days (tools/deepd3/again.py)."""
 
+import json
 import sys
 from pathlib import Path
 
@@ -85,3 +86,15 @@ def test_labels_come_from_the_other_days():
     got = {k: rows[np.hypot(*(rows[:, 1:3] - v).T) < 5] for k, v in at.items()}
     assert {k: v[:, 3].tolist() for k, v in got.items()} == {"all": [1], "dot": [1], "gone": [2], "here": [0]}
     assert np.hypot(*(got["dot"][0, 1:3] - at["dot"])) < 2 and got["dot"][0, 4] < 0.1 and got["all"][0, 5] == pytest.approx(0.8, abs=0.02)
+
+
+def test_what_other_days_say_is_written_like_the_answers_of_a_person(tmp_path):
+    rows = np.array([(1, 40, 50, 1, 0.8, 0.9), (2, 60, 70, 0, 0.7, 0.0), (3, 80, 90, 2, 0.4, 0.4)])
+    images = np.random.default_rng(0).normal(500, 30, (5, 100, 120)).astype(np.float32)
+    again.as_judged(tmp_path / "judged", {"one": (images, rows), "two": (1e5 * images, rows[:1])})
+    places = json.loads((tmp_path / "judged" / "candidates.json").read_text(encoding="utf-8"))["places"]
+    answers = json.loads((tmp_path / "judged" / "answers.json").read_text(encoding="utf-8"))
+    assert [(p["recording"], p["voxel"], answers[p["id"]], p["test"]) for p in places] == [("one", [1, 40, 50], "yes", False), ("one", [2, 60, 70], "no", False),
+                                                                                          ("two", [1, 40, 50], "yes", False)]
+    for name, wanted in (("one", images), ("two", 1e5 * images)):  # small files where that is exact enough
+        assert np.load(tmp_path / "judged" / f"{name}.npy") == pytest.approx(wanted, rel=1e-3)

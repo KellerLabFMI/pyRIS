@@ -54,6 +54,10 @@ def test_the_page_says_nothing_about_the_places_and_the_answers_are_counted(tool
     assert re.search(rf"{path.stem}: spines among .*sure 1 \d+ of \d+", said)
     with pytest.raises(SystemExit, match="already has"):
         run(tool, monkeypatch, "choose", out, path, "--networks", NETWORK)
+    run(tool, monkeypatch, "count", out, tmp_path / "answers.json")  # only the networks that made the choice
+    assert re.findall(r"from 0.6: right (\d+) %", capsys.readouterr().out) == [str(first[0])]
+    with pytest.raises(SystemExit, match="needs --stacks"):
+        run(tool, monkeypatch, "count", out, tmp_path / "answers.json", "--networks", NETWORK)
 
 
 def test_recordings_are_kept_for_the_test(tool, tmp_path, monkeypatch):

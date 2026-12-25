@@ -1,7 +1,7 @@
 """Trains a DeepD3 network further with the images of simulate.py, so that it learns how the microscope of the lab shows spines.
 
     python train.py DeepD3_32F.h5 simulated_folder out.onnx [--depths 3] [--minutes 120] [--also other_folder ...] [--try other_folder]
-                    [--judged folder answers.json]
+                    [--judged folder answers.json] [--only-judged]
 
 out.onnx is ready for the 3D view of pyRIS (Playback, z series). Beside it: out.pt with the weights, to go on from (in place of the .h5), and
 out.json with the numbers.
@@ -17,6 +17,9 @@ many marks in the same images without them as the first network sets from 0.6 on
 --judged folder answers.json: a quarter of the examples are places in real recordings of which a person has said if they show a spine (candidates.py). At
 these places the network learns the answer; elsewhere in the same images it has to stay as it was, because nobody has said what is there. Best with a
 trained .pt, --minutes 15 and --rate 1e-4. --leave-out name: recordings that are kept for the test, besides those that candidates.py was told.
+--judged can be given again, for the places that again.py --judged writes: there other days say if they are real. All folders have the same share.
+--only-judged: nothing but these places. So also the public network can learn from real images what it does not see in them yet, and stays as it is
+elsewhere, for example: python train.py DeepD3_32F.h5 simulated_folder out.onnx --depths 1 --only-judged --judged ... --minutes 15 --rate 1e-4
 
 Needs: torch, numpy, scipy, h5py, onnx, onnxruntime (and onnxscript with newer versions of torch), no TensorFlow. For an older graphics card
 (GTX 10..) a version of torch for CUDA 11.8: uv pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cu118
@@ -237,23 +240,30 @@ def added(p, plain, spines, dz):
 
 
 class Judged:
-    """Places in real recordings, and what a person has said about them."""
+    """Places in real recordings, and what a person or other days have said about them. sets: [(folder, answers)]."""
 
-    def __init__(self, folder: Path, answers: Path, leave_out=()):
-        said = {k: v["answer"] if isinstance(v, dict) else v for k, v in json.loads(answers.read_text(encoding="utf-8")).items()}
-        self.places = [p for p in json.loads((folder / "candidates.json").read_text(encoding="utf-8"))["places"]
-                       if said.get(p["id"]) in ("yes", "no") and not p["test"] and not any(name in p["recording"] for name in leave_out)]
-        self.yes = np.array([said[p["id"]] == "yes" for p in self.places], bool)
-        if not 5 <= self.yes.sum() <= len(self.yes) - 5:
-            raise SystemExit("At least 5 spines and 5 places without one have to be judged")
-        self.images = {name: np.load(folder / f"{name}.npy", mmap_mode="r") for name in {p["recording"] for p in self.places}}
+    def __init__(self, sets, leave_out=()):
+        self.places, self.images, yes, self.of = [], {}, [], []
+        for number, (folder, answers) in enumerate(sets):
+            said = {k: v["answer"] if isinstance(v, dict) else v for k, v in json.loads(answers.read_text(encoding="utf-8")).items()}
+            here = [p for p in json.loads((folder / "candidates.json").read_text(encoding="utf-8"))["places"]
+                    if said.get(p["id"]) in ("yes", "no") and not p["test"] and not any(name in p["recording"] for name in leave_out)]
+            some = [said[p["id"]] == "yes" for p in here]
+            if not 5 <= sum(some) <= len(some) - 5:
+                raise SystemExit(f"{folder}: at least 5 spines and 5 places without one have to be judged")
+            self.images |= {(number, name): np.load(folder / f"{name}.npy", mmap_mode="r") for name in {p["recording"] for p in here}}
+            self.places += here
+            yes += some
+            self.of += [number] * len(here)
+        self.yes, self.of = np.array(yes, bool), np.array(self.of)
 
     def some(self, rng, n, depths):
         """Images [n, depths, y, x] from 0 to 1, how far each pixel is from the place [n, y, x], and if it is a spine [n]: as many that are as others."""
         x, far = np.empty((n, depths, SIDE, SIDE), np.float32), np.empty((n, SIDE, SIDE), np.float32)
-        which = [rng.choice(np.flatnonzero(self.yes == bool(k % 2))) for k in range(n)]
+        sets = self.of.max() + 1
+        which = [rng.choice(np.flatnonzero((self.yes == bool(k % 2)) & (self.of == k // 2 % sets))) for k in range(n)]
         for k, i in enumerate(which):
-            a, (z, *at) = self.images[self.places[i]["recording"]], self.places[i]["voxel"]
+            a, (z, *at) = self.images[self.of[i], self.places[i]["recording"]], self.places[i]["voxel"]
             corner = np.clip(np.round(np.array(at) - rng.uniform(20, SIDE - 20, 2)).astype(int), 0, np.array(a.shape[1:]) - SIDE)
             tile = a[:, corner[0]:corner[0] + SIDE, corner[1]:corner[1] + SIDE].astype(np.float32)
             tile = tile[np.clip(int(round(z)) + np.arange(depths) - depths // 2, 0, len(a) - 1)] - tile.min(), max(float(np.ptp(tile)), 1e-6)
@@ -282,12 +292,15 @@ def main():
     p.add_argument("--minutes", type=float, default=120)
     p.add_argument("--z", type=float, default=2.0, help="µm from one depth to the next in the simulated images")
     p.add_argument("--rate", type=float, default=5e-4)
-    p.add_argument("--judged", type=Path, nargs=2, metavar=("folder", "answers"), help="of candidates.py")
+    p.add_argument("--judged", type=Path, nargs=2, action="append", metavar=("folder", "answers"), help="of candidates.py, or of again.py --judged")
+    p.add_argument("--only-judged", action="store_true", help="learn at the judged places alone")
     p.add_argument("--leave-out", nargs="*", default=[], help="parts of names of recordings")
     p.add_argument("--seed", type=int, default=0)
     a = p.parse_args()
     if a.out.suffix != ".onnx" or a.out.exists():
         p.error(f"{a.out} has to be a new file that ends in .onnx")
+    if a.only_judged and not a.judged:
+        p.error("--only-judged needs --judged")
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print("calculated on:", torch.cuda.get_device_name() if device.type == "cuda" else "the processor, this will take long", flush=True)
     torch.manual_seed(a.seed)
@@ -304,9 +317,10 @@ def main():
         net = of_keras(a.network, a.depths)
     net.to(device)
     adam = torch.optim.Adam(net.parameters(), lr=a.rate)
-    judged = Judged(*a.judged, a.leave_out) if a.judged else None
+    judged = Judged(a.judged, a.leave_out) if a.judged else None
+    simulated, more = (0, BATCH) if a.only_judged else (BATCH, BATCH // 3)
     if judged:
-        first, more = copy.deepcopy(net).eval(), BATCH // 3
+        first = copy.deepcopy(net).eval()
         print(f"{judged.yes.sum()} judged spines and {(~judged.yes).sum()} places without one, of {len(judged.images)} recordings", flush=True)
 
     @torch.no_grad()
@@ -350,11 +364,11 @@ def main():
         for g in adam.param_groups:
             g["lr"] = a.rate * min(1, (k + 1) / 200) * (0.5 + 0.5 * np.cos(np.pi * done)) + 1e-6
         x, y = [], []
-        for f, many in enumerate(np.bincount((np.arange(BATCH) + k) % len(folders), minlength=len(folders))):  # each folder has its share of the batch
+        for f, many in enumerate(np.bincount((np.arange(simulated) + k) % len(folders), minlength=len(folders))):  # each folder has its share of the batch
             s, d = np.sort(rng.integers(0, cut if f == 0 else len(images[f]), many)), rng.integers(0, images[f].shape[1], many)
             x.append(examples(images[f], s, d, a.depths)), y.append(masks[f][s, d].astype(np.float32))
         x, y = np.concatenate(x), np.concatenate(y)
-        x = np.minimum(x * np.exp(rng.uniform(np.log(0.1), np.log(1.5), (BATCH, 1, 1, 1))), 1).astype(np.float32)  # a dim one beside a bright one, and too bright
+        x = np.minimum(x * np.exp(rng.uniform(np.log(0.1), np.log(1.5), (simulated, 1, 1, 1))), 1).astype(np.float32)  # a dim one beside a bright one, and too bright
         x, y = torch.from_numpy(x).to(device) * 2 - 1, torch.from_numpy(y).to(device)
         if judged:
             real, far, yes = (torch.from_numpy(v).to(device) for v in judged.some(rng, more, a.depths))
@@ -367,11 +381,11 @@ def main():
             x = x.flip(1)  # from below
         adam.zero_grad(set_to_none=True)
         got = net(x)
-        value = loss(y, got[:BATCH])
+        value = loss(y, got[:simulated]) if simulated else 0
         if judged:
             with torch.no_grad():
-                before = first(x[BATCH:])
-            value = value + judged_loss(got[BATCH:], before, far, yes)
+                before = first(x[simulated:])
+            value = value + judged_loss(got[simulated:], before, far, yes)
         value.backward()
         adam.step()
         values.append(value.detach())

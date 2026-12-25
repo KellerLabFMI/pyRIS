@@ -238,8 +238,11 @@ def ask_more(places, networks, stacks, marks):
 
 def count(a):
     about = json.loads((a.out / "candidates.json").read_text(encoding="utf-8"))
-    ask_more(about["places"], a.networks, a.stacks, a.marks)
-    about["networks"] += [p.name for p in a.networks]
+    if a.networks:
+        if not (a.stacks and a.marks):
+            raise SystemExit("--networks needs --stacks and --marks")
+        ask_more(about["places"], a.networks, a.stacks, a.marks)
+        about["networks"] += [p.name for p in a.networks]
     answers = json.loads(a.answers.read_text(encoding="utf-8"))
     answers = {k: v["answer"] if isinstance(v, dict) else v for k, v in answers.items()}
     twice = [(answers[k[:-6]], v) for k, v in answers.items() if k.endswith("-again") and k[:-6] in answers]
