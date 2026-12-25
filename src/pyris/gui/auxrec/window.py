@@ -32,8 +32,8 @@ from .channels_page import ChannelsPage
 from .page import as_page
 from .training_page import TrainingPage
 
-PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "Training", "VR", "Channels", "Log", "Settings")
-PAGE_ICONS = ("camera", "ephys", "time-series", "mouse", "lightning", "drop", "virtual-reality", "channels", "log", "gear")
+PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Training", "Channels", "Log", "Settings")
+PAGE_ICONS = ("camera", "ephys", "time-series", "mouse", "lightning", "virtual-reality", "drop", "channels", "log", "gear")
 OF_PROGRAM = ("Acquire", "ePhys", "Behaviour", "VR")  # not there when the window is itself a page of an imaging program
 
 
@@ -131,7 +131,7 @@ class AuxRecWindow(BaseWindow):
             changed.connect(self.rate_tip.work_out)
         before = (QtWidgets.QWidget(), self.ephys) if host is None else ()  # images: never on this computer, so the page is empty and locked
         self.behaviour, self.vr = (BehaviourPage(self), VRPlace(self)) if host is None else (None, None)
-        for w in (*before, page, self.behaviour, self.stim, self.training, self.vr, ChannelsPage(engine, self._channels_changed), self.log, self.settings):
+        for w in (*before, page, self.behaviour, self.stim, self.vr, self.training, ChannelsPage(engine, self._channels_changed), self.log, self.settings):
             if w is not None:
                 self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
