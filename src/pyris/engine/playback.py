@@ -16,6 +16,7 @@ only while cameras and disk keep up; gentle() is then True and reading is held t
 Regions are in frame pixels (column x, row y of the frame as stored), the same for every channel.
 The 14 pixels of the pco time stamp (start of the first line) are left out of the means. Frames
 marked 'blank' in the _frames.csv (a trigger without a frame) have no value (NaN) in the traces.
+With set_moved() the regions follow the images of a z series that are shown in line with each other.
 
 A recording can be without movies: ePhys, auxiliary recorder, photometry, behaviour camera or stimulation alone (recorded.py finds what there is).
 It is then played on a clock of its own, RATE_HZ, from the first to the last thing in it. The images of the behaviour camera: behaviour/film.py.
@@ -555,22 +556,33 @@ def median_of_lines(movie: Movie, use: np.ndarray, y0: int, y1: int) -> np.ndarr
     return np.median(stack, axis=0, overwrite_input=True).astype(np.float32)
 
 
-def means_of_regions(movie: Movie, frames: np.ndarray, cuts: list, top: int, bottom: int) -> np.ndarray | None:
-    """[region, frame]; NaN for blank frames. cuts: see mean_in."""
+def means_of_regions(movie: Movie, frames: np.ndarray, cuts: list, top: int, bottom: int, moved: np.ndarray | None = None) -> np.ndarray | None:
+    """[region, frame]; NaN for blank frames. cuts, moved [frame, (lines, pixels)]: see mean_in."""
     out = np.full((len(cuts), len(frames)), np.nan)
     for j, (i, lines) in enumerate(zip(frames, movie.rows(frames, top, bottom))):
         if helpers.stopped():
             return None
         if not movie.blank[i]:
             for k, cut in enumerate(cuts):
-                out[k, j] = mean_in(lines, top, *cut)
+                out[k, j] = mean_in(lines, top, *cut, None if moved is None else moved[j])
     return out
 
 
-def mean_in(lines: np.ndarray, top: int, y0: int, y1: int, x0: int, x1: int, inside: np.ndarray | None) -> float:
-    """lines: those of a frame from `top` on. inside: which pixels of the part y0..y1, x0..x1 count, None: all."""
+def mean_in(lines: np.ndarray, top: int, y0: int, y1: int, x0: int, x1: int, inside: np.ndarray | None, by=None) -> float:
+    """lines: those of a frame from `top` on. inside: which pixels of the part y0..y1, x0..x1 count, None: all. by: (lines, pixels) by which the image
+    is shown beside its place in the file; what then lies outside of it does not count: NaN if that is all."""
+    if by is not None:
+        dy, dx = int(by[0]), int(by[1])
+        a, b = max(y0, top + dy), min(y1, top + dy + len(lines))
+        c, d = max(x0, dx), min(x1, dx + lines.shape[1])
+        if a >= b or c >= d:
+            return np.nan
+        inside = None if inside is None else inside[a - y0:b - y0, c - x0:d - x0]
+        y0, y1, x0, x1 = a - dy, b - dy, c - dx, d - dx
     cut = lines[y0 - top:y1 - top, x0:x1]
-    return cut.mean() if inside is None else cut[inside].mean()
+    if inside is not None:
+        cut = cut[inside]
+    return cut.mean() if cut.size else np.nan
 
 
 @dataclass
@@ -597,7 +609,7 @@ class _Shown:
     frames: dict = field(default_factory=dict)  # channel number -> frame
 
 
-@commands(name="playback", but=("median_progress", "request", "take_frames", "trace", "take_errors"))
+@commands(name="playback", but=("median_progress", "request", "take_frames", "trace", "take_errors", "set_moved"))
 class Player:
     def __init__(self, busy=None, folders=None, gentle=None, records=None):
         """look: set by who shows it, for recordings without movies: see Recording."""
@@ -627,9 +639,11 @@ class Player:
         self._wake_frame = threading.Event()
         self._wake_trace = threading.Event()
         self._new_regions = False
+        self._moved: np.ndarray | None = None  # [frame, (lines, pixels)], see set_moved
         self._closing = False
         self._opening = None
         self._threads: list[threading.Thread] = []
+        self.beside: list = []  # what else has to end with it: each has shutdown()
 
     # ---------------- commands (return at once)
     def open(self, source) -> None:
@@ -694,6 +708,7 @@ class Player:
             self._want = None
             self._shown = None
             self._traces = {}
+            self._moved = None
             self._medians = {}
             self._median_part = 0.0
             self._last_index = 0
@@ -753,6 +768,14 @@ class Player:
             self._new_regions = True
         self._wake_trace.set()
 
+    def set_moved(self, moved: np.ndarray | None) -> None:
+        """[frame, (lines, pixels)] by which each frame is shown beside its place in the file, or None. A region then stays on what it was drawn on."""
+        with self._lock:
+            self._moved = None if moved is None else np.round(moved).astype(int)
+            self._traces = {}
+            self._new_regions = True
+        self._wake_trace.set()
+
     def trace(self, channel: int, region: Region) -> Trace | None:
         with self._lock:
             return self._traces.get((channel, region.key))
@@ -770,6 +793,8 @@ class Player:
         self._wake_median.set()
         for t in self._threads:
             t.join(timeout=5)
+        for other in self.beside:
+            other.shutdown()
 
     # ---------------- threads
     def _start(self):
@@ -947,7 +972,7 @@ class Player:
                 return True
         return False
 
-    def _compute_in_parallel(self, movie: Movie, frames: np.ndarray, jobs: list, top: int, bottom: int) -> None:
+    def _compute_in_parallel(self, movie: Movie, frames: np.ndarray, jobs: list, top: int, bottom: int, moved: np.ndarray | None) -> None:
         cuts = [j[2:] for j in jobs]
 
         def take(part, means):
@@ -957,11 +982,11 @@ class Player:
                 t.values[block[new]] = values[new]
                 t.done[block] = True
                 t.count += int(new.sum())
-        parts = ((movie, block, cuts, top, bottom) for block in np.array_split(frames, max(1, len(frames) // 50)))
+        parts = ((movie, block, cuts, top, bottom, None if moved is None else moved[block]) for block in np.array_split(frames, max(1, len(frames) // 50)))
         self._in_parallel(means_of_regions, parts, take, lambda: not self._changed(jobs))
 
     def _compute(self, movie: Movie, frames: np.ndarray, waiting: list) -> None:
-        jobs = []
+        jobs, moved = [], self._moved
         for key, region, t in waiting:
             y0, y1, mask = region.mask(movie.height, movie.width, movie.stamp)
             t.n_pixels = int(mask.sum())
@@ -974,9 +999,10 @@ class Player:
             jobs.append((key, t, y0, y1, x0, x1, None if inside.all() else inside))
         if not jobs:
             return
-        top, bottom = min(j[2] for j in jobs), max(j[3] for j in jobs)
+        edge = 0 if moved is None else int(np.abs(moved[:, 0]).max())
+        top, bottom = max(0, min(j[2] for j in jobs) - edge), min(movie.height, max(j[3] for j in jobs) + edge)
         if self._may_help(len(frames)):
-            self._compute_in_parallel(movie, frames, jobs, top, bottom)
+            self._compute_in_parallel(movie, frames, jobs, top, bottom, moved)
             return
         for block in np.array_split(frames, max(1, len(frames) // 50)):
             if self._closing or self.busy() or self._changed(jobs):
@@ -991,6 +1017,6 @@ class Player:
                     if t.done[i]:
                         continue
                     if not movie.blank[i]:
-                        t.values[i] = mean_in(lines, top, y0, y1, x0, x1, inside)
+                        t.values[i] = mean_in(lines, top, y0, y1, x0, x1, inside, None if moved is None else moved[i])
                     t.done[i] = True
                     t.count += 1

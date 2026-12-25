@@ -183,6 +183,86 @@ The table under the images has one line for each saved location.
 Each place gets its own stack ID and files. Its `.ini` (and `_acq.json`, if that is switched on) says which location it is and where it
 lies.
 
+## Check of every z series
+
+The data viewer checks each z series as soon as it is opened. It takes some seconds, reads only, and waits while anything is recorded. A line above the images
+says what was found:
+
+- **The image moves with z:** evenly to one side if the axis of the stage is not exactly that of the light, in jumps if the animal or the stage moves.
+  The animal also moves while a depth is recorded. This is **corrected**: all images are shown in line with each other, the ROIs stay on what they were
+  drawn on, and the 3D view uses it too. Untick *Depths in line* to see the images as recorded. The files are never changed.
+- **Some frames show the depth beside their own,** because the stage had not arrived yet, or the brain moved up or down. In 3D they are used at the depth
+  that they show, and are moved onto its other frames, for the brain mostly moves sideways as well. A depth that hardly any frame shows gets what is
+  between its neighbours. If it is more than a tenth of the frames, the line is orange: check how firmly the head and the window are held.
+- **To look at** (orange): depths with hardly any light, depths with nearly the same image as the one before, lost frames, depths whose movement
+  cannot be measured because there is too little to see, or images so dim that a jump of more than 1 µm could be missed.
+
+An even movement is taken out only if all parts of the field show it. What the check cannot know: if most dendrites of a field run obliquely the same
+way, they look like a tilted axis and would be made upright. Compare with other recordings of the setup: a tilted axis is the same in all of them. Shifts
+below about 0.3 µm during a depth or from one depth to the next, or 0.5 µm through the whole stack, are left as they are, and larger ones too if the images
+are so dim that it could be nothing but noise.
+
+Files of Iris do not say the size of a pixel. Until it was entered once in the 3D window, the check counts in pixels.
+
+## z series in 3D (experimental)
+
+The data viewer shows the button **3D (experimental)** above the images when the open recording is a z series. It opens a window of its own.
+
+1. **Images:** the frames of each depth are averaged, after they were moved onto each other in parts of a pixel, and shown in 3D. In dim recordings the
+   way of the animal is found from many frames together. Drag to turn, right button to move, wheel to zoom. This needs nothing else. Files of Iris do
+   not say the size of a pixel: enter it, and check the frames per depth (`FPGA.framesperlayer`) and the step.
+2. **Movement with z:** *Move the depths into line* takes out what the [check](#check-of-every-z-series) has found, in parts of a pixel. Untick *Also an
+   even shift* if most dendrites run obliquely the same way: then only the jumps are taken out. By how much each depth was moved is in `about.json`.
+3. **Region:** to look for spines choose a small region: draw an ROI in the data viewer, then choose it here. A whole field at the fine pixels that the
+   network needs is too much.
+4. **Dendrites and spines:** choose a network that was trained in DeepD3 (see below) and press *Find dendrites and spines*. Click a spine, or its
+   row in the table, to see which one it is. Other probabilities can be tried without waiting for the network again.
+5. **Save results** writes a new folder `<recording>_<channel>_3d` beside the other records of the recording: `stack.tif` (never sharpened),
+   `stack_sharpened.tif` if the PSF was used, the tables `spines.csv` and
+   `dendrites.csv` (spines per µm), and `training_*.tif`: images and masks that can be corrected and used for more training in DeepD3.
+
+Recordings are only read. **While anything is recorded, nothing is calculated or saved**; it goes on by itself afterwards.
+
+### Sharpening with the PSF
+
+If the [PSF](#psf) of the setup was measured, the images are sharpened with it (Richardson-Lucy deconvolution) before they are shown. *PSF* offers the
+measurement that the recording names in its `_acq.json`, then those of this setup, or widths that you enter; *Not sharpened* shows the plain images.
+
+- The fitted widths in x, y and z are used, as a Gaussian. It is repeated until the result, blurred again, fits the images to within their noise: a dim
+  recording is sharpened less.
+- Voxels have to be at most 0.6 times as large as the PSF: for a PSF of 3.5 µm in z, depths at most 2.1 µm apart; for 0.55 µm in the plane, pixels of
+  at most 0.33 µm, so zoomed in. The window says along which axis nothing is done.
+- **The network sees the plain images** unless *Also for the network* is ticked. With made-up dendrites and a small network that was not trained for it,
+  more real spines were found in sharpened images, but also more that were none.
+- Do not measure brightness in sharpened images. That of the spines in the table always comes from the plain ones.
+- In tissue the PSF is wider than that of beads on a slide: then some blur stays. Widths that are too large do harm: they make structures that are not there.
+
+**What to be careful about**
+
+- With stacks of the lab (pixels of 0.27 x 0.54 µm, 2 µm from one depth to the next) the public network `DeepD3_32F` worked best with images brought to
+  0.135 µm: roughly 8 of 10 clear spines on bright dendrites, but few of the dim dendrites, and swellings of axons among the spines. This was counted
+  by eye in two recordings.
+- *Spines from probability* is 0.4 at first. One person judged 147 places in 11 such stacks at which this network sees something: with 0.4, 9 of 10 marks
+  were spines, and 8 of 10 of the spines had a mark. With 0.6 as many marks were right, but only 6 of 10 spines had one.
+- The network decides what a spine is. Check its spines against the images, and compare only recordings that were treated in the same way.
+- The image of a spine is several times longer in z than the spine. Volumes and lengths are those of the image.
+- All sizes depend on the size of a pixel. The value of a setup may be an estimate until it was measured.
+- Spines cannot be found in images whose pixels are much larger than those of the training: finer pixels calculated from them show nothing new.
+
+### The network
+
+pyRIS runs a network of [DeepD3](https://github.com/ankilab/DeepD3) (Fernholz et al., PLoS Comput. Biol. 2024) without TensorFlow, from an `.onnx` file:
+
+1. On the computer with DeepD3, in its environment: `pip install tf2onnx onnx onnxruntime`.
+2. `python tools/deepd3/export_model.py DeepD3_lab.h5 --um-per-px 0.094`, with the size of a pixel of the training (x and y if they
+   differ; 0 if it was trained with several: the size in the window is used then). The tool compares the new file with the network.
+3. On the computer with pyRIS: `uv sync --extra spines` (with the other extras of the setup), then choose the file in the window.
+
+A network that was trained further is exported in the same way and takes the place of the old one.
+
+DeepD3 looks at one plane at a time. pyRIS then joins the planes in 3D: a spine needs a clear peak of probability, two peaks that touch are divided, and
+what has no dendrite within 2 µm or does not stick out of it is left out and counted.
+
 ## Opto stimulation
 
 On the page *Stimulation*, module *Opto*, together with [all other stimulation](stimulation.md). This section is for a laser line on the scanner's

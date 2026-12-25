@@ -76,7 +76,7 @@ def test_pages_and_column(window):
         page(w, name)
     page(w, "Acquire")
     column = w.left_scroll
-    assert column.verticalScrollBar().maximum() == 0
+    w.pump(10, lambda: column.verticalScrollBar().maximum() == 0)  # the top bar gets higher with the first values of CPU and RAM; the column follows
     assert column.widget().minimumSizeHint().width() <= column.viewport().width()
     assert "No stimulation" in w.protocol_words.text()
 

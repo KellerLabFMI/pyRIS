@@ -103,8 +103,8 @@ def test_a_recording_is_known_to_all_programs_of_the_computer(tmp_path, monkeypa
 REGIONS = [Region("a", "circle", 20, 20, radius=6), Region("b", "rect", 30, 12, width=8, height=5)]
 
 
-def _results(entry, regions=REGIONS):
-    """Median images and traces of a new player, and whether other processes were used."""
+def _results(entry, regions=REGIONS, moved=False):
+    """Median images and traces of a new player, and whether other processes were used. moved: each frame is shown beside its place in the file."""
     p, used = Player(), []
     make = p._helpers
     p._helpers = lambda: used.append(True) or make()
@@ -112,6 +112,8 @@ def _results(entry, regions=REGIONS):
         p.open(entry)
         _wait(p.take_frames)
         p.show_dff(True)
+        if moved:
+            p.set_moved(np.random.default_rng(2).integers(-4, 5, (max(len(m.blank) for m in p.recording.movies), 2)))
         p.set_regions(regions)
         n = len(p.recording.movies)
         _wait(lambda: all((t := p.trace(k, r)) is not None and t.complete for k in range(n) for r in regions) and len(p._medians) == n)
@@ -131,15 +133,15 @@ def _make_two_photon(folder, n):
     write_ini(folder / "S7-T1_ch525.ini", {"piezo.nbrlayers": 2, "pyris.flyback_lines": 4, "pyris.framerate_per_layer_hz": 30})
 
 
-@pytest.mark.parametrize("make", [_make, _make_two_photon])
-def test_playback_gives_the_same_on_many_cores(tmp_path, monkeypatch, make):
+@pytest.mark.parametrize("make, moved", [(_make, False), (_make_two_photon, False), (_make_two_photon, True)])
+def test_playback_gives_the_same_on_many_cores(tmp_path, monkeypatch, make, moved):
     make(tmp_path, n=700)
     entry = find_recordings(tmp_path)[0]
-    alone, used = _results(entry)
+    alone, used = _results(entry, moved=moved)
     assert not used
     monkeypatch.setattr(playback, "MANY_FRAMES", 100)
     monkeypatch.setattr(playback, "STRIP_BYTES", 40e3)
-    together, used = _results(entry)
+    together, used = _results(entry, moved=moved)
     assert used and len(alone) == len(together)
     for a, b in zip(alone, together):
         assert a.dtype == b.dtype and np.array_equal(a, b, equal_nan=True)
@@ -167,9 +169,9 @@ def test_playback_gives_the_cores_back_when_a_recording_starts(tmp_path, monkeyp
         p.shutdown()
 
 
-def _slow_means(movie, frames, cuts, top, bottom):
+def _slow_means(*what):
     count_until_stopped(1.0)
-    return playback.means_of_regions(movie, frames, cuts, top, bottom)
+    return playback.means_of_regions(*what)
 
 
 def test_playback_goes_on_if_a_process_is_killed(tmp_path, monkeypatch):

@@ -473,6 +473,9 @@ hardware = [
 photometrics = [
     { name = "pyvcam" },
 ]
+spines = [
+    { name = "onnxruntime" },
+]
 twophoton = [
     { name = "nifpga" },
 ]
@@ -504,6 +507,7 @@ requires-dist = [
     { name = "nifpga", marker = "extra == 'twophoton'" },
     { name = "numpy" },
     { name = "onnxruntime", marker = "extra == 'behaviour'" },
+    { name = "onnxruntime", marker = "extra == 'spines'" },
     { name = "pco", marker = "extra == 'hardware'" },
     { name = "pyqtgraph" },
     { name = "pyserial", specifier = ">=3.5" },
@@ -515,7 +519,7 @@ requires-dist = [
     { name = "scipy" },
     { name = "tifffile", specifier = ">=2026.12.12" },
 ]
-provides-extras = ["hardware", "photometrics", "twophoton", "behaviour", "vrcontrol", "xdaq", "vr"]
+provides-extras = ["hardware", "photometrics", "twophoton", "spines", "behaviour", "vrcontrol", "xdaq", "vr"]
 
 [package.metadata.requires-dev]
 dev = [

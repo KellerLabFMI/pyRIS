@@ -36,6 +36,10 @@ photometrics = [
 twophoton = [
     "nifpga",
 ]
+# For the 3D view of z series (data viewer): runs networks that were trained in DeepD3 on another computer. Without it only the images are shown.
+spines = [
+    "onnxruntime",
+]
 # For the behaviour camera: av writes videos (Motion JPEG), onnxruntime runs networks that were trained in DeepLabCut on another computer.
 # Without them it only records, uncompressed.
 behaviour = [
