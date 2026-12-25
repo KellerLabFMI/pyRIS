@@ -19,17 +19,19 @@ SIDE = 200
 
 
 def recording(seed, dots, others):
-    """[depth, y, x] with a bright dot at each of `dots`, (depth, y, x), noise everywhere, and the rows of again.labels(): dots are there on other days, others not."""
+    """[depth, y, x] with a bright dot at each of `dots`, (depth, y, x), noise everywhere, and the rows of again.labels(): the dots are there on other days, too,
+    of the others nobody knows."""
     rng, (y, x) = np.random.default_rng(seed), np.mgrid[:SIDE, :SIDE]
     images = rng.normal(100, 3, (5, SIDE, SIDE)).astype(np.float32)
     for z, j, i in dots:
         images[z] += 120 * np.exp(-0.5 * ((y - j) ** 2 + (x - i) ** 2) / 6)
-    return images, np.array([(*at, 1, 0.9, 0.9) for at in dots] + [(*at, 0, 0.7, 0.0) for at in others] + [(2, 5, 5, 2, 0.4, 0.4)], float)
+    return images, np.array([(*at, 1, 0.9, 0.9) for at in dots] + [(*at, 2, 0.7, 0.0) for at in others] + [(2, 5, 5, 2, 0.4, 0.4)], float)
 
 
 @pytest.fixture
 def places(tmp_path):
-    """Two folders of places: one of three recordings, one of another. Of these, one place is kept for the test and one was not answered."""
+    """Two folders of places: spines that are there on other days, in three recordings, and what a person has said of another one. There, one place is kept for
+    the test and one was not answered."""
     grid = [(z, 24 + 30 * j, 24 + 30 * i) for z in (1, 3) for j in range(6) for i in range(6)]
     rng = np.random.default_rng(5)
     for folder, names in (("days", ("one", "two", "three")), ("people", ("four",))):
@@ -39,9 +41,12 @@ def places(tmp_path):
             days[name] = recording(k + len(folder), some[:12], some[12:])
         again.as_judged(tmp_path / folder, days)
     about = json.loads((tmp_path / "people" / "candidates.json").read_text(encoding="utf-8"))
+    answers = json.loads((tmp_path / "people" / "answers.json").read_text(encoding="utf-8"))
+    for k, at in enumerate(some[12:]):
+        about["places"].append({"id": f"none-{k}", "recording": "four", "test": False, "voxel": list(at)})
+        answers[f"none-{k}"] = "no"
     about["places"][0]["test"] = True
     (tmp_path / "people" / "candidates.json").write_text(json.dumps(about), encoding="utf-8")
-    answers = json.loads((tmp_path / "people" / "answers.json").read_text(encoding="utf-8"))
     answers[about["places"][1]["id"]] = "unsure"
     (tmp_path / "people" / "answers.json").write_text(json.dumps({k: {"answer": v} for k, v in answers.items()}), encoding="utf-8")
     return [(tmp_path / f, tmp_path / f / "answers.json") for f in ("days", "people")]
@@ -49,8 +54,8 @@ def places(tmp_path):
 
 def test_every_folder_and_both_answers_have_the_same_share(places):
     judged = train.Judged(places)
-    assert (judged.yes.sum(), (~judged.yes).sum()) == (3 * 12 + 10, 4 * 12)  # without the one for the test, and the one that was not answered
-    assert len(train.Judged(places, ["two"]).yes) == len(judged.yes) - 24
+    assert (judged.yes.sum(), (~judged.yes).sum()) == (3 * 12 + 10, 12)  # without the one for the test, and the one that was not answered
+    assert len(train.Judged(places, ["two"]).yes) == len(judged.yes) - 12
     seen = []
     x, far, yes = judged.some(np.random.default_rng(0), 64, 3)
     assert x.shape == (64, 3, train.SIDE, train.SIDE) and x.min() == 0 and x.max() == 1 and yes.sum() == 32
@@ -62,6 +67,8 @@ def test_every_folder_and_both_answers_have_the_same_share(places):
     assert high[yes].min() > high[~yes].max()
     with pytest.raises(SystemExit, match="at least 5"):
         train.Judged(places, ["one", "two", "three"])
+    with pytest.raises(SystemExit, match="At least 5 .* only spines"):
+        train.Judged(places[:1])
 
 
 def test_a_mark_counts_at_the_place_and_elsewhere_nothing_may_change():
@@ -103,7 +110,7 @@ def test_a_network_learns_from_real_images_alone(places, tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["train.py", *map(str, (tmp_path / "start.pt", simulated, out, *judged, "--only-judged", "--minutes", 0.3, "--rate", 0.01))])
     train.main()
     about = json.loads(out.with_suffix(".json").read_text())
-    assert about["judged_places"] == 94 and about["difference of the .onnx"] < 1e-3 and about["steps"] > 5
+    assert about["judged_places"] == 58 and about["difference of the .onnx"] < 1e-3 and about["steps"] > 5
     kept = torch.load(out.with_suffix(".pt"), weights_only=True)
     net.load_state_dict(kept["weights"])
     x, far, yes = train.Judged(places).some(np.random.default_rng(9), 40, 1)

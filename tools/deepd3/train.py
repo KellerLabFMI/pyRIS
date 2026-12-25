@@ -133,19 +133,22 @@ class Judged:
             here = [p for p in json.loads((folder / "candidates.json").read_text(encoding="utf-8"))["places"]
                     if said.get(p["id"]) in ("yes", "no") and not p["test"] and not any(name in p["recording"] for name in leave_out)]
             some = [said[p["id"]] == "yes" for p in here]
-            if not 5 <= sum(some) <= len(some) - 5:
-                raise SystemExit(f"{folder}: at least 5 spines and 5 places without one have to be judged")
+            if len(some) < 5:
+                raise SystemExit(f"{folder}: at least 5 places have to be judged")
             self.images |= {(number, name): np.load(folder / f"{name}.npy", mmap_mode="r") for name in {p["recording"] for p in here}}
             self.places += here
             yes += some
             self.of += [number] * len(here)
+        if not 5 <= sum(yes) <= len(yes) - 5:
+            raise SystemExit("At least 5 spines and at least 5 places without one have to be judged. What is there on other days, too, are only spines.")
         self.yes, self.of = np.array(yes, bool), np.array(self.of)
 
     def some(self, rng, n, depths):
-        """Images [n, depths, y, x] from 0 to 1, how far each pixel is from the place [n, y, x], and if it is a spine [n]: as many that are as others."""
+        """Images [n, depths, y, x] from 0 to 1, how far each pixel is from the place [n, y, x], and if it is a spine [n]: as many that are as others, and
+        as many from each folder that has some."""
         x, far = np.empty((n, depths, SIDE, SIDE), np.float32), np.empty((n, SIDE, SIDE), np.float32)
-        sets = self.of.max() + 1
-        which = [rng.choice(np.flatnonzero((self.yes == bool(k % 2)) & (self.of == k // 2 % sets))) for k in range(n)]
+        some = [[np.flatnonzero((self.yes == yes) & (self.of == number)) for number in np.unique(self.of[self.yes == yes])] for yes in (False, True)]
+        which = [rng.choice(some[k % 2][k // 2 % len(some[k % 2])]) for k in range(n)]
         for k, i in enumerate(which):
             a, (z, *at) = self.images[self.of[i], self.places[i]["recording"]], self.places[i]["voxel"]
             corner = np.clip(np.round(np.array(at) - rng.uniform(20, SIDE - 20, 2)).astype(int), 0, np.array(a.shape[1:]) - SIDE)
