@@ -8,6 +8,8 @@ An image belongs to a recording if it arrived after the signal rose and before i
 signal after the image arrived, so a busy computer changes nothing about that. Each image is saved first and only then given away, and none is
 while others wait. How long images waited is told to the engine, which then lets window and network do less (room.py).
 
+If only the values are saved (save.images: none), the times of the images take the place of their file, and every image is given away.
+
 What happens is told to the engine (engine.py), which knows the stack IDs, saves the points and gives the files their names. If the program with
 the engine and the window crashes, a recording goes on until its signal falls. Then its files keep the names that they have here.
 """
@@ -26,7 +28,7 @@ from pathlib import Path
 from ... import drivers
 from ..workers import _high_priority, _keep_awake, _program_gone
 from . import video
-from .eyefile import EyeWriter, ends
+from .eyefile import EyeWriter, TimesWriter, ends
 from .frames import Frames
 from .settings import pulse_inputs
 
@@ -45,7 +47,7 @@ class _File:
     def __init__(self, number: int, rise: float, level: str, save: dict):
         self.number, self.rise, self.level = number, rise, level
         self.save = save  # cfg["save"] when it began: what is changed later counts from the next one on
-        self.images: EyeWriter | video.AviWriter | None = None
+        self.images: EyeWriter | video.AviWriter | TimesWriter | None = None
         self.count = self.lost = self.unsaved = 0
         self.first_t = self.last_t = self.saved_t = 0.0
         self.problems: list[str] = []
@@ -232,7 +234,8 @@ class Recorder:
                 f = self._file
                 saved = self._save(f, image, t, missing) if f is not None else -1
                 late = max(late, time.perf_counter() - t)
-                if images.empty() and image is not None and t - given >= self.give_every_s:
+                every = f is not None and f.save["images"] == "none"  # nothing else is kept of it
+                if image is not None and (every or images.empty() and t - given >= self.give_every_s):
                     given = t
                     self.give(image, number, t, f.number if f else 0, f.count - 1 if f else -1, saved)
                 times.append(t)
@@ -284,7 +287,9 @@ class Recorder:
             if any(file.exists() for file in files.values()):
                 continue
             try:
-                if f.save["format"] == "avi":
+                if f.save["images"] == "none":
+                    f.images = TimesWriter(files["times"])
+                elif f.save["format"] == "avi":
                     rate = self.fps if f.save["images"] == "all" else 1 / float(f.save["some_every_s"])
                     f.images = video.AviWriter(files["images"], files["times"], rate, f.save["quality"])
                 else:
@@ -346,7 +351,7 @@ class Recorder:
 
 
 def camera_worker(cfg: dict, commands, messages, new_image) -> None:
-    """commands: ("open",), ("listen", folder, cfg["save"], (most pixels, name) of the shared memory), ("save", cfg["save"]), ("stop",),
+    """commands: ("open",), ("listen", folder, cfg["save"], (most pixels, name, places) of the shared memory), ("save", cfg["save"]), ("stop",),
               ("by_hand", on, seconds of the longest file, 0: no limit), ("exposure", ms), ("give", at least so many seconds between two images),
               ("signal", on) for a simulated start signal, ("quit",)
     messages: those of Recorder, ("opened", {...}), ("not_opened", [why]), ("exposure", ms), ("closed", problem)"""

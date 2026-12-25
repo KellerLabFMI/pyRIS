@@ -9,6 +9,9 @@ import numpy as np
 
 from ..device import Driver
 from .glsl import translate
+from .noise import SIDE, pixels
+from .settings import analog_lines, digital_lines, inputs
+from .stimuli import NOISE
 
 
 class Painter:
@@ -24,21 +27,47 @@ void main() {  // one triangle over the whole picture
         text = Path(__file__).with_name("scene.py").read_text(encoding="utf-8")
         self.program = context.program(vertex_shader=self.VERTEX, fragment_shader=translate(text, "scene.py"))
         self.triangle = context.vertex_array(self.program, [])
+        self.textures = self._patterns(context)
+        for unit, (name, texture) in enumerate(self.textures.items()):
+            texture.use(unit)
+            self.program[name].value = unit
+        self._spots: tuple = ()  # what is on the picture of the sparse noise
         self._small: dict = {}  # size: framebuffer of the copies
+
+    @staticmethod
+    def _patterns(context) -> dict:
+        """The pictures on the walls of the 2D tunnel and the LFM tunnel, out of the old programs. patterns.npz, first row at the floor."""
+        with np.load(Path(__file__).with_name("patterns.npz")) as f:
+            blocks = np.repeat(np.unpackbits(f["lfm"], axis=2), 16, axis=1) * np.uint8(255)  # sharp edges also between two rows
+            pictures = {"dots": np.unpackbits(f["dots"], axis=1) * np.uint8(255), "stripes": f["stripes"][None],
+                        "target_dashes": np.unpackbits(f["target"], axis=1) * np.uint8(255)}
+        out = {name: context.texture(p.shape[::-1], 1, p.tobytes(), alignment=1) for name, p in pictures.items()}
+        out["blocks"] = context.texture_array(blocks.shape[::-1], 1, blocks.tobytes(), alignment=1)
+        for t in out.values():
+            t.build_mipmaps()
+            t.filter = context.LINEAR_MIPMAP_LINEAR, context.LINEAR
+        out["noise"] = context.texture((SIDE, SIDE), 1, bytes(SIDE * SIDE), alignment=1)
+        out["noise"].repeat_x = out["noise"].repeat_y = False
+        out["blocks"].repeat_x = out["blocks"].repeat_y = out["dots"].repeat_y = False
+        return out
 
     def draw(self, target, picture: dict) -> None:
         target.use()
         for name, value in picture.items():
-            self.program[name].value = value
+            if name != "spots":
+                self.program[name].value = value
+            elif picture["scene"] == NOISE and value != self._spots:
+                self.textures["noise"].write(pixels(value).tobytes(), alignment=1)
+                self._spots = value
         self.program["size"].value = target.size
         self.triangle.render(vertices=3)
 
     def copy(self, picture: dict, size: tuple) -> np.ndarray:
-        """[height x width], grey values, first row on top. Only for the replica: reading it back takes time."""
+        """[height x width], first row on top: green, which is the grey value of all that has no colour. Only for the replica: reading it back takes time."""
         if size not in self._small:
             self._small[size] = self.context.simple_framebuffer(size, components=3)
         self.draw(self._small[size], picture)
-        return np.frombuffer(self._small[size].read(components=3, alignment=1), np.uint8).reshape(size[1], size[0], 3)[::-1, :, 0]
+        return np.frombuffer(self._small[size].read(components=3, alignment=1), np.uint8).reshape(size[1], size[0], 3)[::-1, :, 1]
 
 
 class Screen(Driver):
@@ -67,9 +96,10 @@ class PositionInput(Driver):
     """The visual flow signal of the VR controller."""
 
     def __init__(self, cfg: dict, lines=None, **_):
-        """lines: [(input, terminal)], when one process reads the inputs of several setups (inputs.py). None: that of the settings."""
+        """lines: [(input, terminal)], when one process reads the inputs of several setups (inputs.py). None: those of the settings."""
         self.cfg = cfg
-        self.lines = lines or [(str(cfg["position"]["input"]), cfg["position"]["terminal"])]
+        self.names = tuple(inputs(cfg))  # what the lines of the settings are for, see settings.inputs
+        self.lines = lines or [(line, cfg["position"]["terminal"]) for line in inputs(cfg).values()]
         self.label = self.title
 
     def open(self) -> str:
@@ -83,25 +113,34 @@ class PositionInput(Driver):
         """Volts of every line, now."""
         return [self.read()] * len(self.lines)
 
+    def read_named(self, falling: bool = False) -> dict:
+        """position, and if they are entered turn and trigger: volts, now. falling: the stimulus takes a falling voltage as forward, which only
+        a simulated mouse has to know."""
+        return dict(zip(self.names, self.read_all()))
+
     def close(self) -> None:
         """Can be called at any time."""
 
 
 class Marker(Driver):
-    """Analog outputs that tell which stimulus is shown."""
+    """Analog outputs that tell what is shown, and digital ones: reward, ready for the next patch."""
 
     def __init__(self, cfg: dict, **_):
         self.cfg = cfg
-        self.lines = [str(x) for x in cfg["marker"]["lines"]]
+        self.lines, self.digital = analog_lines(cfg), digital_lines(cfg)
         self.label = self.title
 
     def open(self) -> str:
-        """All lines to 0 V."""
+        """All lines to 0 V, the digital ones off."""
         raise NotImplementedError
 
     def write(self, volts: list[float]) -> None:
         """One value for each line."""
         raise NotImplementedError
 
+    def switch(self, on: list[bool]) -> None:
+        """One value for each digital line."""
+        raise NotImplementedError
+
     def close(self) -> None:
-        """0 V. Can be called at any time."""
+        """0 V and off. Can be called at any time."""

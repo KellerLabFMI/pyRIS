@@ -363,9 +363,9 @@ error as a band, and how often a detector finds something, for example action po
 - **Two circles** (patch clamp): another signal over the potential of the cell, for example the injected current. In voltage clamp it is drawn over
   the current of the cell.
 
-**On the page Data viewer** of the imaging program, once a recording has ended. What was recorded on this computer is found by itself. For the ePhys, the
-auxiliary recorder, the photometry and the behaviour camera of other computers enter *Folders with ePhys and auxiliary recordings* in Settings, *General*:
-their save folders, and the folder of the ePhys program for events and settings, with `;` between them.
+**On the page Data viewer** of the imaging program, once a recording has ended. What was recorded on this computer and on the
+[linked computers](files.md#recordings-on-the-linked-computers), Main and Listeners, is found by itself. For any other folder with ePhys, auxiliary
+recordings, photometry or images of the behaviour camera enter *Folders with ePhys and auxiliary recordings* in Settings, *General*, with `;` between them.
 
 | Signals | From |
 |---|---|
@@ -411,7 +411,7 @@ than the images last, only its start is used, and the line says that. There is a
 not come to its board: they then began some tenths of a second after 0 s. Files that Open Ephys wrote do not say when the start trigger came: they are shown from
 their first sample on, with a red note, too. In a file of AuxRec the trigger is the channel `shutter`.
 
-**While anything is recorded** on this computer, the data viewer reads no signals: the raw data need the disk.
+**While anything is recorded** on this computer or on a linked one, the data viewer reads no signals: the raw data need the disk.
 
 > On the two-photon setups the shutter line is the start signal. It goes high up to 0.1 s before the first image that is saved. This is not
 > corrected yet.

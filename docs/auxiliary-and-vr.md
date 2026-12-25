@@ -119,15 +119,18 @@ speed the sensor is right at least: a report of the mouse holds no more than 127
 ## Virtual reality
 
 It draws the picture for the projector, which a spherical mirror throws onto the toroidal screen. It takes the place of the Panda3D programs
-`infinite_tunnel.py`, `movgrating_VR.py` and `localGratings_VR.py`.
+`infinite_tunnel.py`, `automated_tunnel_2d.py`, `lfmVR.py`, `movgrating_VR.py`, `localGratings_VR.py`, `movpatch_VR.py` and `noise_VR.py`.
 
     uv run pyris --rig "rig4-2p-aux vr" --simulate
 
 ![Virtual reality](screenshots/vr.png)
 
 - **Tunnel:** has no end. It moves with the visual flow signal of the VR controller.
+- **2D tunnel:** the mouse also turns, and runs to a blue target. There it gets a reward, the screen is grey for a pause, and the next run begins. See below.
+- **LFM tunnel** (local feedback mismatch): a patch of a wall stands still for the mouse while everything else moves with its running. See below.
 - **Gratings all around** and **grating patches:** one of the conditions in the table is shown at a time, with grey or the next grating
   standing still in between. Each condition has a voltage on the marker outputs, so that the recording says what was shown.
+- **Grating patches on the walls** and **sparse noise:** see below.
 - **Own settings:** save them as a profile. That replaces the sections with initials in the settings files of the present programs.
 - **Ring on the projector:** place and size of the ring, changed on the projector at once.
 - **Late pictures** are counted in the footer. More than a few: see `margin_ms` on the Settings page.
@@ -137,6 +140,50 @@ It draws the picture for the projector, which a spherical mirror throws onto the
 - **Projector:** choose the screen of the computer that the picture fills. *Rotate left*, *Rotate right*, *Flip horizontal* and *Flip vertical* change the
   picture on the projector as it is at that moment, also while a stimulus is shown. What the mouse should see stays the same, so the replica of it
   does not turn. With flat displays each display is turned by itself: left stays left.
+
+### 2D tunnel
+
+![2D tunnel](screenshots/vr-tunnel-2d.png)
+
+It needs two inputs from the VR controller on one board: running and turning. Enter the input of the turning, the digital output for the reward and, if the
+recorder should have them, the outputs for the place and the heading on the page Settings, Board.
+
+Each run begins at the start of the tunnel.
+
+- **Length:** from the start to the target. The tunnel becomes longer as the mouse gets better: after every 4 rewards the mean time between them is compared with the
+  wanted one (26 s). If the mouse is faster, the tunnel becomes longer by the same factor, by half at most. It never becomes shorter by itself. The page shows the length
+  of the next run and the mean time between the rewards. **Enter the length for each mouse:** the last one stays there. It counts from the next run on.
+- **`.vrd` file:** each recording of the auxiliary recorder on the same computer gets one, with the length, the time of each run and the mean time between the rewards, as before.
+  The same file has to be entered in both programs: *File with what is shown* here, *File with what the virtual reality shows* there.
+- **Outputs for the recorder:** x, y, heading and perturbation, each on an analog output of its own. The reward is a digital output, which the recorder can have
+  on one of its inputs.
+- **Turn the view once in a run:** a perturbation. The view jumps to the left or right between two places in the tunnel, in as many of the runs as entered.
+- **Give a reward** and **Back to the start** work while the tunnel is shown.
+- The log says when the mouse has reached the target and how long it took.
+
+The reward output is on for one picture, 1/60 s with a projector at 60 Hz. How much the mouse gets depends on what the output switches.
+
+### LFM tunnel
+
+![LFM tunnel](screenshots/vr-lfm.png)
+
+The VR controller asks for a patch with the voltage of a second input, for as long as the voltage stays. The page shows which voltage stands for which patch. When it
+ends, the patch moves on with the wall, and the next one can come when the mouse has passed it. A digital output says when that is. With 1 V nothing is
+changed here: then the VR controller itself stops the visual flow. Other patches and sizes are entered under `lfm`, `conditions` in the settings of the setup.
+
+### Patches on the walls and sparse noise
+
+![Patches on the walls](screenshots/vr-wall-patches.png)
+
+**Patches on the walls:** gratings on one of four places of the walls (left or right, above or below the eye) or on both walls, one at a time in random order, with grey in
+between. The marker output says which. Other places are entered under `wall_patches`, `conditions` in the settings of the setup.
+
+![Sparse noise](screenshots/vr-sparse-noise.png)
+
+**Sparse noise:** a few black and white dots on grey, others every 0.25 s, for 590 s; then the screen is grey. The places of all dots go into the `.vrd` file of the recording, a line for
+each picture, and the marker output has a short pulse when the dots change. Begin the recording before *Show*, so that the first line belongs to the first pulse.
+
+Both tunnels, the patches on the walls and the sparse noise are only for the toroidal screen.
 
 ### Two flat displays instead of the toroidal screen
 

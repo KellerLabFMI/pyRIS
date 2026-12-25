@@ -34,6 +34,7 @@ from ..journal import commands
 from ..licks.control import LickTraining
 from ..shutdown import Checklist, NotUsed
 from ..startup import StartsUp
+from ..vr import runs
 from ..vrcontrol import status
 from .device import input_problem
 from .follower import Follower
@@ -123,6 +124,8 @@ class AuxRecEngine(StartsUp):
         self.training = LickTraining(self)  # the Training page
         vr = str(cfg["vr_controller_file"]).strip()
         self.vr_file = status.file_for(resolve_path(cfg, vr), self.simulated) if vr else None
+        shown = str(cfg["vr_stimulus_file"]).strip()
+        self.vr_shown = status.file_for(resolve_path(cfg, shown), self.simulated) if shown else None
         self._opener = threading.Thread(target=self._open, name="open board", daemon=True)
         self._opener.start()
 
@@ -591,6 +594,18 @@ class AuxRecEngine(StartsUp):
         What is wrong with it goes into f.problems."""
         return {}
 
+    def _write_vrd(self, f, folder: Path) -> None:
+        """What the virtual reality showed during the recording, if it was the 2D tunnel or the sparse noise."""
+        if self.vr_shown is None or f.writer is None:
+            return
+        began = f.started.timestamp()
+        ended = time.time() if f.part.fall is None else began + (f.part.fall - f.part.rise) / f.rate
+        try:
+            for file in runs.save_vrd(self.vr_shown, folder / f.base, began, ended, {"hostname": socket.gethostname().lower(), "file": f"{f.base}.vrd"}):
+                self._msg(f"{file.name}: what the virtual reality showed.")
+        except Exception as error:
+            f.problems.append(f"the .vrd file of the virtual reality could not be written: {error}")
+
     def _complete(self, f):
         vr, vr_start = self._vr_lines(f)
         folder, temporary, samples = self._saves_to, f.base, 0
@@ -617,6 +632,7 @@ class AuxRecEngine(StartsUp):
                 except OSError as error:
                     (folder / f"{name}.ach").unlink(missing_ok=True)
                     f.problems.append(f"could not be renamed to {name}: {error}")
+        self._write_vrd(f, folder)
         trigger, stim = f.trigger, self.stim.of_file(f.part.rise)
         if f.writer is not None and f.training is not None:
             try:
