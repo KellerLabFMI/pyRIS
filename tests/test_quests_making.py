@@ -387,8 +387,8 @@ def test_the_first_images_are_there_while_the_folder_is_away(desk, recorded, tmp
     assert d.state()[0] == "error" and d.state()[1].startswith("The folder for Quests cannot be used") and len(desk.records) == 2  # said once in the log
     assert d._process is None and not d._no_more  # where should they go?
     desk.folder.unlink()
-    until(lambda: d._process, 10)
-    assert not d.error and desk.folder.is_dir()
+    until(lambda: d._process and not d.error, 10)  # it is said a moment later that all is well again
+    assert desk.folder.is_dir()
 
 
 @pytest.mark.parametrize("hangs", (False, True))
