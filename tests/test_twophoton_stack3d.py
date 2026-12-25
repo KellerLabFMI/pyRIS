@@ -933,6 +933,10 @@ def test_spines_are_found_by_themselves_with_the_newest_network(tmp_path, monkey
         for _ in range(3):
             app.processEvents()
         assert w.remarks.height() >= w.remarks.heightForWidth(w.remarks.width())  # no line is cut off
+        limit = w.limits["spine_peak"]  # such a network has a limit of its own
+        assert limit.value() == e.cfg["stack3d"]["spine_likely"] != e.cfg["stack3d"]["spine_peak"]
+        limit.setValue(0.75)
+        assert (e.cfg["stack3d"]["spine_likely"], e.cfg["stack3d"]["spine_peak"]) == (0.75, 0.4)
         w.auto.setChecked(False)
         w.show_btn.click()  # only the images again
         pump(lambda: w.job.state == "idle")
@@ -942,6 +946,12 @@ def test_spines_are_found_by_themselves_with_the_newest_network(tmp_path, monkey
         assert not e.cfg["stack3d"]["auto"] and not w.job.has("find") and w.job.state == "idle"
         w.auto.setChecked(True)
         pump(lambda: w.job.state == "idle" and w.job.has("find"))
+        assert w.job.plan.settings.spine_likely == 0.75
+        for network, value in ((str(NETWORK), 0.4), ("", 0.75)):
+            w.network.setText(network)
+            w.network.editingFinished.emit()
+            pump(lambda: w._opened == w._path())
+            assert limit.value() == value
     finally:
         e.player.busy = free
         page.close()

@@ -38,6 +38,7 @@ class Settings:
 
     dendrite: float = 0.5
     spine_peak: float = 0.4  # at the brightest voxel of a spine
+    spine_likely: float = 0.6  # in its place, if a second look at each mark comes with the network (secondlook.py)
     spine_edge: float = 0.25  # what still belongs to it
     min_dendrite_um3: float = 5.0
     min_spine_um3: float = 0.03
@@ -191,8 +192,8 @@ def _grown(box, by, shape):
 def find(dendrite: np.ndarray, spine: np.ndarray, images: np.ndarray, size_um, z_um, s: Settings = Settings(),
          step=lambda done, of: None, again=None) -> Found:
     """dendrite, spine: probabilities 0 to 255 [depth, line, pixel]; images: the same voxels; z_um: depth of each plane. again: a second look (secondlook.py),
-    which says for a voxel how likely it is a spine. Then `spine_peak` is the limit for that, and the network itself only has to be a little sure."""
-    size, least = np.asarray(size_um, float), min(s.spine_peak, LOW) if again else s.spine_peak
+    which says for a voxel how likely it is a spine. Then the network itself only has to be a little sure."""
+    size, (least, limit) = np.asarray(size_um, float), (LOW, s.spine_likely) if again else (s.spine_peak, s.spine_peak)
     voxel = float(size.prod())
     out = Found()
     # ---- dendrites. A voxel that is rather a spine belongs to the spine
@@ -255,7 +256,7 @@ def find(dendrite: np.ndarray, spine: np.ndarray, images: np.ndarray, size_um, z
             sure = float(weight.max()) / 255
             if again:
                 sure = again(tuple(int(t) + b.start for t, b in zip(np.unravel_index(weight.argmax(), weight.shape), inner)))
-                if sure < s.spine_peak:
+                if sure < limit:
                     _count(out.left_out, "spine not certain enough")
                     continue
             middle = [float((weight.sum(tuple(b for b in range(3) if b != a)) * np.arange(weight.shape[a])).sum() / weight.sum()) + inner[a].start
