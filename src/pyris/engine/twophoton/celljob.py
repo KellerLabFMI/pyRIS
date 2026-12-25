@@ -233,17 +233,13 @@ class CellJob:
         self._process.start()
 
     def poll(self) -> None:
-        if self.state == "waits":
-            if not self.waits():
-                self._go_on()
-            return
-        if self._process is None:
-            return
-        if self.waits():
+        waits = self.waits()
+        if self.state == "waits" and not waits:
             self.stop()
-            self.state = "waits"
+            self._go_on()
+        if self.state != "working":
             return
-        gone = not self._process.is_alive()  # asked first: then nothing more can come
+        gone = not waits and not self._process.is_alive()  # asked first: then nothing more can come
         while True:
             try:
                 kind, step, what = self._say.get(timeout=0.2) if gone else self._say.get_nowait()
@@ -259,19 +255,17 @@ class CellJob:
                     self.about = what if step == "read" else self.about
             else:
                 self.error = what or ""
-                self._end()
+                self._leave("idle")
                 return
         if gone:
             self.error = "The calculation ended unexpectedly. The memory of the computer may have been full."
-            self._end()
+        if gone or waits:
+            self._leave("idle" if gone else "waits")
 
-    def _end(self) -> None:
-        self.state = "idle"
-        process, self._process = self._process, None
-        self._say.close()
-        process.join(timeout=0.5)
-        if process.is_alive():
-            process.kill()
+    def _leave(self, state: str) -> None:
+        """Ends the process, but does not wait until it is gone, because this thread looks after the devices; stop() does before another one starts."""
+        self._process.kill()
+        self.state = state
 
     def stop(self) -> None:
         """What is calculated just now is given up; finished steps stay."""

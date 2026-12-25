@@ -286,8 +286,11 @@ def test_the_process_ends_while_something_is_recorded(series):
         records[0] = False
         until(job, lambda: job.about is not None)
         process, records[0] = job._process, True  # a recording begins while the network is asked
+        begins = time.perf_counter()
         job.poll()
-        assert job.state == "waits" and not process.is_alive() and job._process is None
+        assert job.state == "waits" and time.perf_counter() - begins < 0.1  # the thread of the window does not wait for the end of it
+        process.join(timeout=5)
+        assert not process.is_alive()
         images = (job.folder / "images.npz").stat().st_mtime_ns
         records[0] = False
         until(job, lambda: job.state == "idle")
