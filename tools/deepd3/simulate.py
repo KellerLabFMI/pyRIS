@@ -1,10 +1,11 @@
 """Dendrites with known spines, as a two-photon microscope would record them: images and masks for training, without labelling by hand.
 
-    python simulate.py out_folder --scenes 8000 [--z 2 --y 0.54 --x 0.27] [--photons 300 2000] [--seed 1]
+    python simulate.py out_folder --scenes 8000 [--z 2 --y 0.54 --x 0.27] [--photons 300 2000] [--smooth] [--seed 1]
 
 --z, --y, --x: from one depth, line and pixel to the next, in µm, as the z series are recorded.
 --focus: length and width of the focus in µm (full width at half maximum), lowest and highest of each: 2.8 4.5 0.6 1.05
 --photons: of a pixel in the averaged image if the whole focus is filled with the brightest dye, lowest and highest.
+--smooth: between the lines and pixels that are recorded the image goes on as a smooth curve (a cubic spline), not straight as pyRIS does it now.
 
 A scene is 17 x 17 µm and 7 depths. Its images have square pixels of 0.135 µm, as pyRIS gives them to the network. Everything that is not
 known of the real recordings is drawn anew for each scene: focus, light, background, a rest of movement between the depths.
@@ -123,7 +124,7 @@ def between(a, at, axis):
     return a.take(i, axis) * (1 - f) + a.take(i + 1, axis) * f
 
 
-def scene(seed, step, focus, photons):
+def scene(seed, step, focus, photons, smooth=False):
     rng = np.random.default_rng(seed)
     dz, dy, dx = step
     deep = dz * DEPTHS
@@ -154,7 +155,8 @@ def scene(seed, step, focus, photons):
         a = np.empty((len(lines), len(pixels)), np.float32)
         a[::2], a[1::2] = both
         a = rng.poisson(a * much).astype(np.float32)
-        images[k] = between(between(a, (square - lines[0]) / dy, 0), (square - pixels[0]) / dx, 1)
+        y, x = (square - lines[0]) / dy, (square - pixels[0]) / dx
+        images[k] = ndimage.map_coordinates(a, np.meshgrid(y, x, indexing="ij"), order=3, mode="nearest") if smooth else between(between(a, y, 0), x, 1)
     images -= images.min()
     images /= max(images.max(), 1e-6)
     return images.astype(np.float16), masks(z, dendrites, spines), [(*s, seed) for s in spines]
@@ -188,6 +190,7 @@ def main():
     p.add_argument("--x", type=float, default=0.27)
     p.add_argument("--focus", type=float, nargs=4, default=(2.8, 4.5, 0.6, 1.05))
     p.add_argument("--photons", type=float, nargs=2, default=(300, 2000))
+    p.add_argument("--smooth", action="store_true")
     p.add_argument("--seed", type=int, default=1, help="another number gives other scenes")
     p.add_argument("--processes", type=int, default=max(1, cpu_count() // 2))
     a = p.parse_args()
@@ -196,7 +199,7 @@ def main():
     marks = np.lib.format.open_memmap(a.out / "masks.npy", "w+", bool, (a.scenes, DEPTHS, 2, SIDE, SIDE))
     rows, first = [], a.seed * 10_000_000
     with Pool(a.processes) as pool:
-        made = pool.imap(partial(scene, step=(a.z, a.y, a.x), focus=a.focus, photons=a.photons), range(first, first + a.scenes), chunksize=8)
+        made = pool.imap(partial(scene, step=(a.z, a.y, a.x), focus=a.focus, photons=a.photons, smooth=a.smooth), range(first, first + a.scenes), chunksize=8)
         for k, (im, m, s) in enumerate(made):
             images[k], marks[k] = im, m
             rows += [(*r[:-1], k) for r in s]

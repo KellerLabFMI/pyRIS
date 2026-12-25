@@ -270,15 +270,17 @@ def main():
         print(f"{judged.yes.sum()} judged spines and {(~judged.yes).sum()} places without one, of {len(judged.images)} recordings", flush=True)
 
     def test():
+        """Also for the mean of what it says to an image and to its mirror images: slower, but less a matter of luck."""
         net.eval()
         part, n, out = np.arange(cut, min(len(images[0]), cut + 200)), images[0].shape[1], []
         with torch.no_grad():
             for s in part:
-                x = torch.from_numpy(examples(images[0], np.repeat(s, n), np.arange(n), a.depths) * 2 - 1)
-                out.append(net(x.to(device))[:, 1].cpu().numpy())
+                x = torch.from_numpy(examples(images[0], np.repeat(s, n), np.arange(n), a.depths) * 2 - 1).to(device)
+                out.append(np.stack([net(x.flip(axes) if axes else x)[:, 1].flip([v - 1 for v in axes]).cpu().numpy() for axes in ([], [2], [3], [2, 3])]))
         mine = spines[np.isin(spines[:, 8], part)].copy()
         mine[:, 8] -= cut
-        return found(np.stack(out), mine, a.z)
+        out = np.stack(out, 1)
+        return {**found(out[0], mine, a.z), "with mirror images": found(out.mean(0), mine, a.z)}
     says = {"before": test()}
     print("before:", json.dumps(says["before"]), flush=True)
     rng, start, k, values = np.random.default_rng(a.seed), time.time(), 0, []
