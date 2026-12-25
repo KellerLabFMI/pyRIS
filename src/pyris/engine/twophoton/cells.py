@@ -117,6 +117,11 @@ def _cut(a: np.ndarray) -> np.ndarray:
     return np.clip((a - low) / max(high - low, 1e-9), 0, 1)
 
 
+def in_bytes(picture: np.ndarray) -> np.ndarray:
+    """For the screen: 0 to 255 from black to white."""
+    return np.round(255 * np.clip(picture, 0, 1)).astype(np.uint8)
+
+
 def pictures_of(which: str, activity, highest) -> tuple:
     """The images that are searched one after the other: those of them that there are."""
     return tuple(k for k in SERIES.get(which, (which,)) if {"activity": activity, "max": highest, "sum": highest}.get(k, True) is not None)
