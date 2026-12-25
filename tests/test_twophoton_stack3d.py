@@ -772,8 +772,11 @@ def test_the_window_in_playback(tmp_path):
         QtTest.QTest.mouseRelease(w.view, QtCore.Qt.MouseButton.LeftButton, pos=QtCore.QPoint(180, 140))
         pump(lambda: not np.array_equal(first, w.view._data))
         w.find_btn.click()
+        pump(lambda: w.working.isVisible())
+        assert w.working.text().endswith(" %") and not w.find_btn.isEnabled()
         pump(lambda: w.job.state == "idle" and w.table.rowCount() > 0)
         assert w.table.rowCount() == len(w.job.result["spines"]) >= 10 and "on 1 dendrite." in w.status.text()
+        assert not w.working.isVisible() and w.numbers.text().startswith("Dendrite 1: ")
         w.table.selectRow(2)
         pump(lambda: not w._stale)
         assert w._chosen == 3

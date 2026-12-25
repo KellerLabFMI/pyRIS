@@ -1,0 +1,6 @@
+name: Other camera in NI MAX
+what: Any camera that NI MAX shows (USB3 Vision, GigE Vision, FireWire, DirectShow) with 8-bit grey images, for the eye, the face or the behaviour
+kind: behaviour_camera
+driver: imaqdx
+automatic: false
+settings: {}

@@ -19,7 +19,7 @@ WORDS = {
     "set_cooling": "Camera {camera}: cooling set",
     "connect_devices": "Devices: connecting those that are missing",
     "connect": "Board: connecting",
-    "listen": "Acquisition: listening for the shutter signal",
+    "listen": "Acquisition: listening for the start signal",
     "lights_on": None,  # photometry: it says itself what is lit
     "lights_off": None,
     "record": "Recording: start",
@@ -63,6 +63,11 @@ WORDS = {
     "start_playback": None,
     "load_playback": None,
     "play": None,
+    # behaviour camera
+    "record_by_hand": "Acquisition: recording by hand {on:on|off}",
+    "set_tracking": "Tracking: other settings",
+    "set_saving": "Recording: other settings for the files",
+    "set_exposure": "Camera: exposure time {ms:g} ms",
     # fiber photometry
     "start_full_frame": "Acquisition: live view of the full frame",
     "set_fibers": None,

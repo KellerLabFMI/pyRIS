@@ -40,11 +40,12 @@ ENGINES = {
     "vr": ("pyris.engine.vr.engine:VREngine", "pyris.gui.vr.window:VRWindow"),
     "fiber": ("pyris.engine.fiber.engine:FiberEngine", "pyris.gui.fiber.window:FiberWindow"),
     "photometry": ("pyris.engine.photometry.engine:PhotometryEngine", "pyris.gui.photometry.window:PhotometryWindow"),
+    "behaviour": ("pyris.engine.behaviour.engine:BehaviourEngine", "pyris.gui.behaviour.window:BehaviourWindow"),
 }
 ENGINE_NAMES = {"widefield": "widefield", "twophoton": "two-photon", "auxrec": "auxiliary recorder",
                 "vrcontrol": "VR controller", "vr": "virtual reality", "photometry": "fibre photometry with a detector",
                 "ephys": "patch clamp", "electrodes": "EEG, LFP and other electrodes",
-                "fiber": "fibre photometry"}
+                "fiber": "fibre photometry", "behaviour": "behaviour camera"}
 
 
 @dataclass(frozen=True)

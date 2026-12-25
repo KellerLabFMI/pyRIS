@@ -1,0 +1,99 @@
+"""Simulated behaviour camera: a drawn eye in fur, with a bright pupil that moves and changes its size, a small reflection and
+noise. truth() says what was drawn. With simulation.file it plays the beginning of a real recording (.avi, .eye) instead, over and over.
+"""
+
+from __future__ import annotations
+
+import math
+import time
+
+import numpy as np
+
+from ...engine.behaviour.device import BehaviourCamera
+from ...engine.behaviour.video import read_images
+from ...engine.config import resolve_path
+
+
+class SimulatedBehaviourCamera(BehaviourCamera):
+    driver, title, simulated = "simulated", "Simulated behaviour camera", True
+    MOVIE_BYTES = 4e8  # so much of a recording is played: from the memory, because a camera does not wait for the disk
+
+    def __init__(self, cfg: dict, **_):
+        super().__init__(cfg)
+        self.s = cfg["simulation"]
+        self._movie = None
+        self._n = self._t0 = 0
+        self._exposure = 10.0
+
+    def open(self) -> str:
+        self.width, self.height = int(self.s["width"]), int(self.s["height"])
+        if self.s["file"]:
+            movie = read_images(resolve_path(self.cfg, self.s["file"]))[1]
+            self.height, self.width = movie.shape[1:]
+            self._movie = np.array([movie[k] for k in range(min(len(movie), int(self.MOVIE_BYTES // (self.height * self.width)) or 1))])
+            self.label = f"Playing a recorded file, {self.width} x {self.height}"
+        else:
+            self._scene()
+        return self.label
+
+    def start(self) -> None:
+        self._n, self._t0 = 0, time.perf_counter()
+
+    def read(self, timeout_s: float = 1.0):
+        while self._n in self.s["lose_frames"]:
+            self._n += 1
+        n = self._n
+        self._n += 1
+        image = self.draw(n) if self._movie is None else self._movie[n % len(self._movie)].copy()
+        wait = self._t0 + (n + 1) / float(self.s["fps"]) / float(self.s["speed"]) - time.perf_counter()
+        if wait > 0:
+            time.sleep(wait)
+        return image, n, time.perf_counter()
+
+    def exposure_range(self):
+        return 0.1, 1000 / float(self.s["fps"])
+
+    def set_exposure(self, ms: float) -> float:
+        self._exposure = min(max(ms, 0.1), 1000 / float(self.s["fps"]))
+        return self._exposure
+
+    def stop(self) -> None:
+        pass
+
+    # ------------------------------------------------------------------ the drawing
+    def _scene(self):
+        rng = np.random.default_rng(5)
+        h, w = self.height, self.width
+        y, x = np.mgrid[:h, :w].astype(np.float32)
+        fur = rng.normal(0, 1, (h, w)).astype(np.float32)
+        for axis in (0, 1):  # hairs are a few pixels wide
+            for _ in range(2):
+                fur = (np.roll(fur, 1, axis) + fur + np.roll(fur, -1, axis)) / 3
+        eye = np.clip((0.3 * h - np.hypot(x - 0.5 * w, (y - 0.47 * h) * 1.05)) / 3 + 0.5, 0, 1)
+        self._still = np.clip((45 + 16 * fur / fur.std()) * (1 - eye) + 38 * eye, 0, 230).astype(np.uint8)
+        self._noise = [rng.integers(0, 12, (h, w), dtype=np.uint8) for _ in range(7)]
+
+    def truth(self, n: int) -> dict:
+        """What image n shows, in pixels."""
+        t, h = n / float(self.s["fps"]), self.height
+        jump = [(0, 0), (0.04, -0.012), (-0.03, 0.008), (0.017, 0.02)][int(t / 3.1) % 4]  # saccades
+        return {"x": 0.5 * self.width + h * (jump[0] + 0.008 * math.sin(0.7 * t)),
+                "y": h * (0.47 + jump[1] + 0.004 * math.sin(0.45 * t)),
+                "diameter": h * (0.17 + 0.07 * math.sin(0.55 * t) + 0.02 * math.sin(2.3 * t))}
+
+    def _disc(self, image, x, y, r, value):
+        """A bright disc with a soft edge. Only the pixels around it are touched: the camera has to be fast."""
+        x0, x1 = max(0, int(x - r - 2)), min(self.width, int(x + r + 3))
+        y0, y1 = max(0, int(y - r - 2)), min(self.height, int(y + r + 3))
+        rows, cols = np.ogrid[y0:y1, x0:x1]
+        inside = np.clip(r - np.hypot(cols - x, rows - y) + 0.5, 0, 1)
+        part = image[y0:y1, x0:x1]
+        part[...] = part + (value - part.astype(np.float32)) * inside
+
+    def draw(self, n: int) -> np.ndarray:
+        g, h = self.truth(n), self.height
+        image = self._still.copy()
+        self._disc(image, g["x"], g["y"], g["diameter"] / 2, 165)
+        self._disc(image, 0.5 * self.width + 0.05 * h, 0.42 * h, 0.012 * h, 235)  # the infrared lamp
+        image += self._noise[n % 7]
+        return image

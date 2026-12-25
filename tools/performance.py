@@ -169,6 +169,32 @@ def measure_four_setups():
     _end(engines)
 
 
+def measure_behaviour():
+    """The behaviour camera while it runs: its window, drawing an image with the points in it, and how long after its arrival the points are
+    known. The network is the small example, so that this is what the program itself takes, not a network."""
+    took, app, engines, window = _window("behaviour-camera")
+    engine, window.DRAWN_S = engines[0], 0
+    window.timer.stop()
+    window._tick()  # it begins to listen
+    drawn, seen, end = [], None, time.monotonic() + 60
+    while len(drawn) < 90 and time.monotonic() < end:
+        frame = engine.latest()
+        if frame is None or frame.points is None or frame.count == seen:
+            time.sleep(0.002)
+            continue
+        seen, began = frame.count, time.perf_counter()
+        window._tick()
+        app.processEvents()
+        drawn.append((time.perf_counter() - began) * 1000)
+    if len(drawn) < 90:
+        raise SystemExit(f"The tracking does not follow: {engine.tracking_state()[1]}")
+    delays = sorted(p[1] for p in list(engine._points)[-60:])
+    from pyris.engine.pace import memory_mb
+    print(RESULT + json.dumps({"open behaviour-camera, s": took, "live images behaviour-camera, ms": sorted(drawn[30:])[30],
+                               "points of an image behaviour-camera, ms": delays[len(delays) // 2], "memory behaviour-camera, MB": memory_mb()}), flush=True)
+    _end(engines)
+
+
 def _shortest(f, times: int) -> float:
     out = []
     for _ in range(times):

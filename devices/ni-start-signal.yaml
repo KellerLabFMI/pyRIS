@@ -1,0 +1,6 @@
+name: NI board, one digital input
+what: Reads the signal that starts and stops the recordings of the behaviour camera. The auxiliary recorder can use the same board
+kind: trigger_in
+driver: ni
+automatic: false
+settings: {}

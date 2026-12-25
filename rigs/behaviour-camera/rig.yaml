@@ -1,0 +1,26 @@
+# Setup behaviour-camera: the camera at the eye, the face or the body of the mouse, on the computer it is connected to, most
+# likely that of the auxiliary recorder. It records every image at full size and follows body parts live with a network from DeepLabCut.
+# It runs with simulated devices until TODO.md beside this file is worked through.
+# Every setting with its explanation: src/pyris/engine/behaviour/settings.py; what is not said here has its value there.
+rig:
+  title: Behaviour camera
+  engine: behaviour
+  computers: []  # Windows name of the PC: in the lab's private settings
+  ready: false  # true once everything is checked; until then only simulated devices
+
+hardware:
+  behaviour_camera: camera-ni-max
+  trigger_in: ni-start-signal
+  pulse_in: ni-stimulation-copy  # its lines: Settings, Stimulation
+
+# current_stack_id_file: a path in the lab's network, so it is in the lab's private settings, not here.
+
+camera:
+  name: ""  # in NI MAX, for example cam0
+
+trigger:
+  device: Dev1
+  line: port0/line1
+
+tracking:
+  model: example  # finds the brightest spot. Replace it with a network for your body parts: docs/behaviour-camera.md

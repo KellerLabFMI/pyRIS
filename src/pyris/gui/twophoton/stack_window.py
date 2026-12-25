@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from labstyle import SIZE, icon
+from labstyle import SIZE, SliderWithBox, icon
 
 from ...engine.config import resolve_path
 from ...engine.files import record_folder
@@ -27,7 +27,8 @@ Qt = QtCore.Qt
 COLUMNS = {"No.": "number", "z (µm)": "z_um", "y (µm)": "y_um", "x (µm)": "x_um", "Length (µm)": "length_um", "Volume (µm³)": "volume_um3",
            "Probability": "probability", "Dendrite": "dendrite"}
 # rotations of (x, y, z): the depth goes down on the screen in the two from the edge
-SEEN = {"From above": render.turned(0, 0), "From the front": render.turned(0, -90), "From the side": np.array([[0, 1, 0], [0, 0, 1], [1, 0, 0]], float)}
+SEEN = {"Look from above": render.turned(0, 0), "Look from the front": render.turned(0, -90),
+        "Look from the side": np.array([[0, 1, 0], [0, 0, 1], [1, 0, 0]], float)}
 
 
 def layout_of(movie, cfg) -> zlayout.Layout | None:
@@ -97,6 +98,9 @@ class View(QtWidgets.QWidget):
         self._image = None
         self.um_per_px, self.extent = 1.0, (1.0, 1.0)  # µm of a pixel of the picture; width and height of the stack
         self._press = None
+        self._numbers = theme.label("", "numbers")  # never seen: what is painted here has its font
+        self._numbers.setParent(self)
+        self._numbers.hide()
         self.reset()
 
     def reset(self):
@@ -140,7 +144,10 @@ class View(QtWidgets.QWidget):
         x, y = SIZE["padding"], self.height() - SIZE["padding"]
         p.fillRect(QtCore.QRectF(x, y - 3, bar * px, 3), QtGui.QColor(t.text))
         p.setPen(QtGui.QColor(t.text))
+        self._numbers.ensurePolished()
+        p.setFont(self._numbers.font())
         p.drawText(QtCore.QPointF(x, y - 8), f"{bar:g} µm")
+        p.setFont(self.font())
         axes = QtCore.QPointF(self.width() - 40, self.height() - 40)
         for k, name in enumerate("xyz"):
             way = QtCore.QPointF(float(self.turn[0, k]), float(self.turn[1, k])) * 24
@@ -215,8 +222,9 @@ class StackWindow(QtWidgets.QWidget):
         lay = QtWidgets.QVBoxLayout(right)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SIZE["gap"])
-        self.status = theme.Status()
-        lay.addWidget(self.status)
+        self.status, self.working = theme.Status(), theme.Working()
+        self.working.stopped.connect(self.job_stop)
+        lay.addLayout(self.working.beside(self.status))
         rows = Borders(UP, "rows")
         lay.addWidget(rows, 1)
         self.view = View()
@@ -357,12 +365,15 @@ class StackWindow(QtWidgets.QWidget):
         self.find_btn = QtWidgets.QPushButton("Find dendrites and spines")
         self.find_btn.clicked.connect(lambda: self._start(True))
         form.addRow(self.find_btn)
-        self.numbers = theme.label("", wrap=True)
+        self.numbers = theme.label("", "numbers", wrap=True)  # of the dendrites
+        self.remarks = theme.label("", wrap=True)
         form.addRow(self.numbers)
+        form.addRow(self.remarks)
         return p
 
     def _build_bar(self):
-        row = QtWidgets.QHBoxLayout()
+        rows, row = QtWidgets.QVBoxLayout(), QtWidgets.QHBoxLayout()
+        rows.setSpacing(SIZE["gap"])
         row.setSpacing(SIZE["gap"])
         self.show_parts = {}
         for key, words in (("volume", "Images"), ("dendrites", "Dendrites"), ("spines", "Spines")):
@@ -371,29 +382,30 @@ class StackWindow(QtWidgets.QWidget):
             w.toggled.connect(self._stale_now)
             row.addWidget(w)
         row.addWidget(theme.label("Brightness"))
-        self.bright = QtWidgets.QSlider(Qt.Orientation.Horizontal)
-        self.bright.setRange(5, 100)
-        self.bright.setInvertedAppearance(True)
-        self.bright.setValue(80)
-        self.bright.setMaximumWidth(160)
-        self.bright.setAccessibleName("Brightness")
-        self.bright.valueChanged.connect(self._stale_now)
-        row.addWidget(self.bright)
+        self.bright = SliderWithBox(0, 95, 20, 1, "%")
+        self.bright.setMinimumWidth(190)
+        self.bright.setMaximumWidth(300)
+        self.bright.setToolTip("With 20 %, all that is brighter than 80 % of the brightest place is white")
+        for w in (self.bright, *self.bright.findChildren(QtWidgets.QWidget)):
+            w.setAccessibleName("Brightness")
+        self.bright.value_changed.connect(self._stale_now)
+        row.addWidget(self.bright, 1)
+        row.addStretch(1)
+        rows.addLayout(row)
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(SIZE["gap"])
+        rows.addLayout(row)
         for words, turn in SEEN.items():
             b = QtWidgets.QPushButton(words)
             b.clicked.connect(lambda _on=False, t=turn: self.view.look(t))
             row.addWidget(b)
         row.addStretch(1)
-        self.stop_btn = QtWidgets.QPushButton("Stop")
-        self.stop_btn.setIcon(icon("stop"))
-        self.stop_btn.clicked.connect(self.job_stop)
         self.save_btn = QtWidgets.QPushButton("Save results")
         self.save_btn.setIcon(icon("floppy-disk"))
         self.save_btn.setToolTip("Stack, masks for more training in DeepD3 and tables, in a new folder beside the other records of this recording")
         self.save_btn.clicked.connect(self._save)
-        row.addWidget(self.stop_btn)
         row.addWidget(self.save_btn)
-        return row
+        return rows
 
     # ------------------------------------------------------------------ the recording
     def waits(self) -> bool:
@@ -622,7 +634,7 @@ class StackWindow(QtWidgets.QWidget):
             colors = {k: QtGui.QColor(c).getRgb()[:3] for k, c in zip(render.SURFACES, theme.SET2) if self.show_parts[k].isChecked()}
             own = theme.rgb(theme.channel_color(self.engine.cfg, self.movies[self.channel.currentIndex()].suffix)) or (255, 255, 255)
             colors["volume"] = own if not self.job.has("find") else (255, 255, 255)  # beside the colours of the surfaces: grey
-            self.painter.draw(self.view.turn.copy(), colors=colors, volume=self.show_parts["volume"].isChecked(), high=self.bright.value() / 100,
+            self.painter.draw(self.view.turn.copy(), colors=colors, volume=self.show_parts["volume"].isChecked(), high=1 - self.bright.value() / 100,
                               chosen=self._chosen, chosen_color=QtGui.QColor(theme.current().text).getRgb()[:3])
         got = self.painter.take()
         if got is not None and self.job.has("view"):
@@ -638,7 +650,7 @@ class StackWindow(QtWidgets.QWidget):
         if job.state == "waits":
             self.status.set("idle", "Waits: something is being recorded. It goes on by itself afterwards.")
         elif working:
-            self.status.set("active", f"{reconstruct.WORDS[job.step]}: {100 * job.part:.0f}%")
+            self.status.set("active", reconstruct.WORDS[job.step])
         elif job.error:
             self.status.set("error", job.error)
         elif self._note[1]:
@@ -654,7 +666,7 @@ class StackWindow(QtWidgets.QWidget):
         self.checked.setVisible(job.has("read"))
         for w in (self.show_btn, self.find_btn):
             w.setEnabled(not working)
-        self.stop_btn.setEnabled(working)
+        self.working.set(job.part if working else None)
         self.save_btn.setEnabled(not working and job.has("view") and self._saving is None)
         for k in render.SURFACES:
             self.show_parts[k].setEnabled(job.has("find"))
@@ -672,16 +684,18 @@ class StackWindow(QtWidgets.QWidget):
         self.table.clearSelection()
         self.table.blockSignals(False)
         self.table.setVisible(r is not None)
+        self.numbers.setText("\n".join(f"Dendrite {d.number}: {d.length_um:.0f} µm, {d.spines} spines, {d.spines_per_um:.2f}/µm"
+                                       for d in (r["dendrites"][:5] if r else ())))
         words = []
-        for d in (r["dendrites"][:5] if r else ()):
-            words.append(f"Dendrite {d.number}: {d.length_um:.0f} µm, {d.spines} spines, {d.spines_per_um:.2f} per µm")
         if r and len(r["dendrites"]) > 5:
             words.append(f"and {len(r['dendrites']) - 5} more, in the saved table")
         if r and r["left_out"]:
             words.append("Left out: " + ", ".join(f"{n} x {why}" for why, n in r["left_out"].items()))
         if r:
             words.append("Volumes and lengths are those of the image, which is longer in z than the spine.")
-        self.numbers.setText("\n".join(words))
+        self.remarks.setText("\n".join(words))
+        for w in (self.numbers, self.remarks):
+            w.setVisible(bool(w.text()))
 
     def _row_chosen(self):
         rows = self.table.selectionModel().selectedRows()
