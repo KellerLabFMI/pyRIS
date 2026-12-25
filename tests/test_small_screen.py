@@ -184,32 +184,34 @@ def cut_texts(page) -> list:
     return [x.text() for x in page.findChildren(QtWidgets.QLabel) if x.isVisible() and x.wordWrap() and x.heightForWidth(x.width()) > x.height() + 1]
 
 
+def faults(page, bars, buttons) -> list:
+    """What is wrong with the open page just now. bars: those that must have nothing to scroll. buttons: those that must be in view."""
+    return [f"scrolls by {b.maximum()} px" for b in bars if b.maximum()] + [f"cut off: {text}" for text in cut_texts(page)] + \
+        [f"not in view: {b.text()}" for b in buttons if b.visibleRegion().boundingRect() != b.rect()]
+
+
 @pytest.mark.parametrize("setup", ["rig1-wf-2c", "rig4-2p-aux", "rig4-2p"], indirect=True)
 def test_the_window_of_a_setup_fits(app, setup):
     w, seen = setup, []
-    for name, stacks in places(w):
-        settle(app, 6)
-        for room in map(room_of, stacks):
-            assert room.verticalScrollBar().maximum() == room.horizontalScrollBar().maximum() == 0, name
-        assert not cut_texts(w.pages.currentWidget()), name
-        seen.append(name)
-    assert len(seen) > 8, seen
-    w.resize(*SMALL)
-    higher = []
-    for name, stacks in places(w):
-        settle(app, 6)
-        assert (w.width(), w.height()) == SMALL, name
-        for room in map(room_of, stacks):
-            assert room.horizontalScrollBar().maximum() == 0, name  # up and down is enough
-        assert not cut_texts(w.pages.currentWidget()), name
-        if room_of(w.pages).verticalScrollBar().maximum():
-            higher.append(name)
-        if name.startswith("Settings"):
-            page = w.pages.currentWidget()
-            for button in (page.apply_btn, page.cancel_btn):
-                assert button.visibleRegion().boundingRect() == button.rect(), name
     first = next(p for p in w.PAGES if p not in w.page_list.locked)
-    assert first not in higher and "Playback" not in higher, higher  # where one watches a recording nothing scrolls
+    for size in (LARGE, SMALL):
+        w.resize(*size)
+        for name, stacks in places(w):
+            page, rooms = w.pages.currentWidget(), [room_of(s) for s in stacks]
+            bars = [r.horizontalScrollBar() for r in rooms]
+            if size == LARGE or name in (first, "Playback"):  # also in a small window nothing scrolls where one watches a recording
+                bars += [r.verticalScrollBar() for r in rooms]
+            buttons = [page.apply_btn, page.cancel_btn] if name.startswith("Settings") else []
+            settle(app, 6)
+            # a widget that needs more room tells it to the one around it, and this one to the next only with the next round of events: a text that
+            # gets another line just now is cut off until the outermost one has answered
+            end = time.monotonic() + 10
+            while (wrong := faults(page, bars, buttons)) and time.monotonic() < end:
+                settle(app, 1)
+            assert not wrong, (name, size)
+            assert (w.width(), w.height()) == size, name
+            seen.append(name)
+    assert len(seen) > 16, seen
     w.detach.find()
     panel = next(p for p in w.detach.keys.values() if p.isVisible())
     w.detach.take_out(panel)

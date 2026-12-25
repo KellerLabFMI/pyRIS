@@ -111,19 +111,22 @@ def test_the_size_of_the_marks_can_be_set(opened):
 
 
 def test_images_of_a_recording_with_proposals(opened, tmp_path):
-    w, p = opened(first_s=0.5, high_s=2.0)
-    w.until(lambda: w.engine.state == "recording")
+    w, p = opened()
+    w.engine.record_by_hand(True)
+    w.until(lambda: w.engine.state == "recording" and w.engine.now["images"] > 30)
     p.take_from(w.engine.folder() / f"{w.engine._current.base}_eye.avi")
     assert "not complete yet" in p.note.text() and len(p.stills) == 1  # an open file would not get its name
+    w.engine.record_by_hand(False)
     w.until(lambda: w.engine.recordings)
+    name = w.engine.recordings[0]["base"]
     p.place("eye", *CORNER)
     p.place("ear", *FUR)
     p.from_btn.menu().aboutToShow.emit()
-    assert names(p.from_btn.menu())[0].startswith("S1-T1, 2 s")
+    assert names(p.from_btn.menu())[0].startswith(f"{name}, ")
     p.number.setValue(4)
     p.from_btn.menu().actions()[0].trigger()
     w.until(lambda: len(p.stills) == 5 and p.at == 1)
-    assert w.cfg["training"]["images"] == 4 and all(s.file.startswith("S1-T1_eye_") and not s.saved for s in p.stills[1:])
+    assert w.cfg["training"]["images"] == 4 and all(s.file.startswith(f"{name}_eye_") and not s.saved for s in p.stills[1:])
     w.until(lambda: set(p.still.proposed) == {"eye", "ear"} and set(p._marks) == {"eye", "ear"})
     assert np.abs(np.subtract(p.still.proposed["eye"], CORNER)).max() < 2 and hollow(p, "eye") and "proposals" in p.hint.text()
     p.image.clicked.emit(p.still.proposed["ear"][0] + 0.5, p.still.proposed["ear"][1] + 0.5)

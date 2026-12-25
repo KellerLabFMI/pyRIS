@@ -58,15 +58,15 @@ def test_a_step_up_that_was_too_early_is_tried_later_the_next_time():
 def test_how_long_images_waited_is_told_and_only_a_few_are_given_away(tmp_path, monkeypatch):
     class Slow(EyeWriter):
         def write(self, image, *times):
-            time.sleep(0.15 if image[0, 0] == 30 else 0)
+            time.sleep(0.5 if image[0, 0] == 30 else 0)
             super().write(image, *times)
     monkeypatch.setattr(camera, "EyeWriter", Slow)
     monkeypatch.setattr(camera.Recorder, "TOLD_S", 0.0)
-    _, ended, everything, told = record(tmp_path, [(10.5, 60.5)])
+    _, ended, everything, told = record(tmp_path, [(10.5, 60.5)], all_given=True)
     late = {m[1]["images"]: m[1]["late"] for m in told if m[0] == "now"}
-    assert late[21] >= 0.15 > late[15] and ended[0]["saved"] == 50  # image 30 of the camera is number 21 of the recording
+    assert late[21] >= 0.5 > late[15] and ended[0]["saved"] == 50 and len(everything) == 60  # image 30 of the camera is number 21 of the recording
     _, ended, given, _ = record(tmp_path, [(10.5, 60.5)], give_every_s=math.inf)
-    assert everything and not given and ended[0]["saved"] == 50
+    assert not given and ended[0]["saved"] == 50
 
 
 def test_a_recording_that_does_not_keep_up_has_all_images(make, tmp_path, monkeypatch):  # noqa: F811
