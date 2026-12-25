@@ -70,6 +70,7 @@ def computer(tmp_path, monkeypatch):
     first.with_suffix(".pt").write_text("its weights")
     monkeypatch.setattr(program, "tell", said.append)
     program.begin(look.folder, "spines", first)
+    networks.set_enough(look.folder, 20)
     return look
 
 
@@ -101,6 +102,17 @@ def test_twenty_new_images_begin_a_training_and_a_better_network_is_used(compute
     answer(computer.folder, 20, 39)  # five of them have the answer of a program already
     assert computer() is None
     answer(computer.folder, 39, 40)
+    assert computer() is True
+
+
+def test_without_another_number_a_training_waits_for_a_hundred_images(computer):
+    (computer.folder / networks.SETTINGS).unlink()
+    answer(computer.folder, 0, 99)
+    assert computer() is None
+    answer(computer.folder, 99, 100)
+    assert computer() is True and networks.newest(computer.folder, "spines")[1]["answers"] == 100
+    networks.set_enough(computer.folder, 10)  # it counts at once, also for a program that runs
+    answer(computer.folder, 100, 125)
     assert computer() is True
 
 
@@ -151,7 +163,7 @@ def test_a_training_that_fails_says_why_and_waits_for_more_images(computer, how,
     told = networks.state(computer.folder, "spines")
     assert told["state"] == "failed" and words in told["words"] and words in computer.said[-1]
     assert len(list(computer.work.iterdir())) == 1  # to have a look at it
-    assert computer() is None and networks.in_words(told, 20).endswith("The next network learns after 20 more images")
+    assert computer() is None and networks.in_words(told, 20, networks.enough(computer.folder)).endswith("The next network learns after 20 more images")
 
 
 def test_a_training_ends_at_once_when_this_computer_records(computer):

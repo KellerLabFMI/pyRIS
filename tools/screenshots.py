@@ -327,7 +327,7 @@ def opto_pages(p: Program) -> None:
 def other_pages(p: Program) -> None:
     w = p.w
     p.page("Optics")
-    for i, name in enumerate(("optics", "lightpath", "spectrum_explorer")):
+    for i, name in enumerate(("optics", "lightpath", "ray_diagram", "spectrum_explorer")):
         w.optics.show_view(i)
         p.shot(name)
     fpbase(p)
@@ -716,7 +716,7 @@ def twophoton_images(shots: Path) -> None:
         p.idle()
         w.scan_box.layers.setValue(1)
         p.page("Optics")
-        for i, name in enumerate(("twophoton_optics", None, "twophoton_spectrum_explorer")):
+        for i, name in enumerate(("twophoton_optics", None, "twophoton_ray_diagram", "twophoton_spectrum_explorer")):
             if name:
                 w.optics.show_view(i)
                 p.shot(name)

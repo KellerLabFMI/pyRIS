@@ -15,6 +15,7 @@ from .. import tables, theme
 from .page import ABOUT, GAMES
 
 LOOK_MS = 300
+IMAGES = 10, 10_000  # least and most before a training
 SHOWN = 3  # people named
 
 
@@ -124,7 +125,7 @@ class GamePanel(theme.Panel):
             return "idle", ""
         if self.game != "pose" and not work.known[self.game].networks:
             return "warning", "There is no network yet that the training can begin with."
-        missing = work.known[self.game].missing
+        missing = work.known[self.game].missing(work.enough)
         words = f"The next network is due after {missing} more image{'s' * (missing != 1)}." if missing else "There are enough new images for the next network."
         last = told.get("words", "")
         if told.get("state") == "failed":
@@ -165,7 +166,7 @@ class TrainingPage(QtWidgets.QWidget):
         self.copy_btn = theme.icon_button("copy", "Copy the command that installs them", self._copy)
         self.by_itself = QtWidgets.QCheckBox("Train by itself after enough new answers")
         self.by_itself.setChecked(self.work.by_itself)
-        self.by_itself.setToolTip("While this window is open: after 20 newly answered images of a game, later after a quarter more each time")
+        self.by_itself.setToolTip("While this window is open: as soon as so many new images of a game are answered as stands below")
         self.by_itself.clicked.connect(self.work.set_by_itself)
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
@@ -182,7 +183,18 @@ class TrainingPage(QtWidgets.QWidget):
         folder.setReadOnly(True)
         folder.setToolTip("quest_folder in the lab's private settings")
         self.folder_field = theme.form_field("Shared folder" + (": a stand-in, only on this computer" if self.work.dummy else ""), folder)
-        g.body.addLayout(theme.side_by_side((self.python_field, 1), (self.folder_field, 1)))
+        self.enough = QtWidgets.QSpinBox()
+        self.enough.setRange(*IMAGES)
+        self.enough.setSingleStep(10)
+        self.enough.setKeyboardTracking(False)  # a number that is typed counts when it is complete
+        self.enough.wheelEvent = lambda ev: ev.ignore()  # it counts for the whole lab: never changed in passing
+        self.enough.setValue(self.work.enough)
+        self.enough.setToolTip("So many new images of a game have to be answered before a training begins by itself, the first one too. Later it is a quarter\n"
+                               "more, if that is more. It stands in the shared folder and counts for all games, on all computers of the lab.\n"
+                               "Train now does not wait for them")
+        self.enough.valueChanged.connect(self.work.set_enough)
+        self.enough_field = theme.form_field("New images before a training", self.enough)
+        g.body.addLayout(theme.side_by_side((self.python_field, 2), (self.folder_field, 2), (self.enough_field, 1)))
         return g
 
     def _build_log(self):
@@ -249,6 +261,10 @@ class TrainingPage(QtWidgets.QWidget):
         self.copy_btn.setVisible(lacks)
         self.stop_btn.setEnabled(bool(work.busy) and not work.ending)
         self.by_itself.setChecked(work.by_itself)
+        self.enough.setEnabled(work.folder is not None and not work.error)
+        if self.enough.value() != work.enough:  # it was changed on another computer
+            with QtCore.QSignalBlocker(self.enough):
+                self.enough.setValue(work.enough)
         self.python.setEnabled(not work.busy)
         self.python.browse.setEnabled(not work.busy)
         for p in self.games.values():

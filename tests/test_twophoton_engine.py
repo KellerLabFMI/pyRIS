@@ -550,7 +550,7 @@ def test_window(tmp_path, rig):
         nm = e.wavelength_nm
         until(lambda: w.optics.wavelength() == nm)
         assert w.optics.nm.value() == nm and not w.optics.nm.isEnabled()
-        for view in range(3):
+        for view in range(4):
             w.optics.show_view(view)
             app.processEvents()
         assert not [i for i in w.optics.lightpath.scene().items() if "Cannot draw" in getattr(i, "text", str)()]
