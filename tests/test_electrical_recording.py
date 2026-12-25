@@ -251,6 +251,7 @@ def test_events_start_the_current_and_the_file_tells_how_late(make, tmp_path, st
     assert e.now["loop"]["done"] == e.now["loop"]["failed"] == 0  # nothing is recorded, so there is no current, whatever the rule says
     with pytest.raises(RuntimeError, match="current is given only in a recording"):
         e.give(RULE["name"])
+    until(lambda: e.now.get("pos", 0) > 0.6 * e.rate)  # long enough for the time before the start
     e.record()
     until(lambda: e.stim.given() and e.stim.given()[0][0] >= 40)
     assert "ms (measured, median of the last" in e.stim.precision("dbs").after_event
@@ -265,7 +266,7 @@ def test_events_start_the_current_and_the_file_tells_how_late(make, tmp_path, st
     assert (np.diff(on)[np.arange(len(on) - 1) % 4 != 3] == 150).all()  # exact to the sample within each train
     late = np.array([first - event for first, (_, event, _) in zip(on[::4], begun)]) / 30 - delay_ms
     assert (late >= -0.02).all() and np.median(late) < (0.5 if delay_ms else 3), late
-    assert all(problem.endswith("because the recording ended") for problem in e.recordings[0]["problems"])
+    assert all(problem.endswith("because the recording ended") for problem in e.recordings[0]["problems"]), e.recordings[0]["problems"]
 
 
 def test_what_no_current_is_given_for_is_in_the_file(make, tmp_path):  # noqa: F811

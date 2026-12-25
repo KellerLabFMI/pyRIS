@@ -396,7 +396,7 @@ class EphysEngine(StartsUp):
     # ------------------------------------------------------------------ messages of the core
     def _on_ready(self, label):
         self.label, self.starting = label, False
-        self._msg(f"{label} is connected.")
+        self._msg(f"Connected: {label}.")  # some are named in the plural
         self._ready.set()
 
     def _on_about(self, content):

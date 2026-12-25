@@ -1472,8 +1472,8 @@ def _do(core: Core, name: str, args: tuple, until: float):
     starts = name in LATE and not (name in ("record", "seal", "protocol") and (args[0] is None or args[0] is False))
     if starts and time.monotonic() > until:
         raise RuntimeError("the command came too late, it was not done")
-    if name == "listen" and not gc.isenabled():  # a process of its own: engine.first_of_all()
-        gc.collect()
+    if name == "listen" and not gc.isenabled() and threading.current_thread() is threading.main_thread():  # a process of its own: engine.first_of_all()
+        gc.collect()  # never in a thread of the program with the windows (tests): objects of Qt that are deleted there crash it
         gc.freeze()
     value = getattr(core, name)(*args)
     if starts and time.monotonic() > until:

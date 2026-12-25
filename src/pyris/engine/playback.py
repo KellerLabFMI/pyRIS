@@ -17,8 +17,8 @@ Regions are in frame pixels (column x, row y of the frame as stored), the same f
 The 14 pixels of the pco time stamp (start of the first line) are left out of the means. Frames
 marked 'blank' in the _frames.csv (a trigger without a frame) have no value (NaN) in the traces.
 
-A recording can be without movies: ePhys, auxiliary recorder or stimulation alone (recorded.py finds what there is). It is then played on
-a clock of its own, RATE_HZ, from the first to the last thing in it.
+A recording can be without movies: ePhys, auxiliary recorder, photometry, behaviour camera or stimulation alone (recorded.py finds what there is).
+It is then played on a clock of its own, RATE_HZ, from the first to the last thing in it. The images of the behaviour camera: behaviour/film.py.
 
 Beside the movies there is an _acq.json if that was chosen. _frames.csv and _rois.json are in records_folder, or beside the movie in
 older recordings: see files.py.
@@ -46,7 +46,6 @@ from .widfile import HEADER, WidReader, read_wii
 STAMP_PIXELS = 14
 FIBER_CHANNEL = "fibers"  # a fiber recording has one movie, without a channel in its name, and two files that are no movies
 FIBER_H5 = ("_config.h5", "_aux.h5")
-SIGNALS = {".oebin": None, ".lvd": "Aux"}  # files that make a recording without movies one. None: what it is, is in the name
 FIRST_PASS = 500
 RATE_HZ = 100.0  # positions per second in a recording without movies
 GENTLE_BYTES_S = 80e6
@@ -60,6 +59,21 @@ def _split_name(stem: str) -> tuple[str, str]:
     """('S1-T286672', 'ch525') from 'S1-T286672_ch525'."""
     base, _, suffix = stem.rpartition("_")
     return (base, suffix) if base else (stem, "")
+
+
+def _signals_in(name: str, beside) -> tuple[str, str] | None:
+    """The recording, and what there is of it, of a file that makes a recording without movies one. beside: the names of all files in its folder."""
+    stem, ext = os.path.splitext(name)
+    if ext == ".oebin":
+        return _split_name(stem)
+    if ext == ".lvd":
+        return stem, "Aux"
+    if name.endswith("_photometry.csv"):
+        return stem.removesuffix("_photometry"), "Photometry"
+    if ext in (".eye", ".eyeR") or f"{stem}_{ext[1:]}.json" in beside:  # a behaviour camera with another word, uncompressed
+        return stem, "Camera"
+    base, _ = _split_name(stem.removesuffix("_repaired")) if ext == ".avi" else ("", "")
+    return (base, "Camera") if base else None
 
 
 def _movie_at(path) -> Path | None:
@@ -77,7 +91,7 @@ def find_recordings(folders, limit: int = 100, base: str = "", signals: bool = F
     list in _acq.json (also when the folder settings have changed since), otherwise by name.
     Each: base, folder, modified (s), channels {suffix: movie path}, meta (path of _acq.json or None).
     Two-photon (.bin) and fiber recordings (.tif) are listed in the same way. base: only this one.
-    signals: also those without movies, and signals {EEG, LFP, patch, Aux (auxiliary recorder): file} for each."""
+    signals: also those without movies, and signals {EEG, LFP, patch, Aux (auxiliary recorder), Photometry, Camera (behaviour camera): file} for each."""
     if isinstance(folders, (str, Path)):
         folders = [folders]
     found: dict[str, dict] = {}
@@ -86,16 +100,17 @@ def find_recordings(folders, limit: int = 100, base: str = "", signals: bool = F
             entries = list(os.scandir(folder))
         except OSError:
             continue
+        names = {e.name for e in entries}
         for e in entries:
             stem, ext = os.path.splitext(e.name)
-            beside = signals and ext in SIGNALS
+            beside = signals and _signals_in(e.name, names)
             if ext not in (".wid", ".h5", ".bin", ".tif") and not e.name.endswith("_acq.json") and not beside or e.name.endswith(FIBER_H5):
                 continue
             try:
                 modified = e.stat().st_mtime
             except OSError:  # deleted since: the raw file of one that was compressed
                 continue
-            name, suffix = (stem, FIBER_CHANNEL) if ext == ".tif" else (stem, SIGNALS[ext]) if beside and SIGNALS[ext] else _split_name(stem)
+            name, suffix = beside or ((stem, FIBER_CHANNEL) if ext == ".tif" else _split_name(stem))
             if base and name != base:
                 continue
             r = found.setdefault(name, {"base": name, "folder": str(folder), "modified": 0.0, "channels": {},
