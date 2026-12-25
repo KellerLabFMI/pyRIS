@@ -597,7 +597,7 @@ class BehaviourWindow(BaseWindow):
 
     def _enter_input(self):
         """Where the copy of the stimulation comes in."""
-        self.nav.setCurrentRow(self.PAGES.index("Settings"))
+        self.show_page("Settings")
         self.settings.show_field(("stimulation", "inputs", 0, "line"))
 
     def _show_saving(self):

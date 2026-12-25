@@ -343,7 +343,7 @@ def test_without_an_input_the_button_leads_to_its_setting(window, monkeypatch):
     w.until(lambda: not w.stim_state.isVisibleTo(w))
     assert not w.stim_strip.isVisible() and w.engine.stimulation(20) == []
     w.stim_btn.click()
-    assert w.nav.currentRow() == 2 and w.settings.nav.currentItem().text() == "Stimulation"
+    assert w.PAGES[w.nav.currentRow()] == "Settings" and w.settings.nav.currentItem().text() == "Stimulation"
     line = next(f for f in w.settings.fields["Stimulation"] if f.path == ("stimulation", "inputs", 0, "line"))
     line.widget.setText("port0/line2")
     w.settings.apply()
