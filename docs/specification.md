@@ -1714,8 +1714,12 @@ the one of the lab's protocol (Jordan 2021): Luigs & Neumann Mini 25, SM-5.
 
 In place of the Panda3D programs of the lab (revision 627), 2026-12-24: tunnel, gratings all around, round patches.
 
-- **One shader** (`scene.frag`): for each pixel the place on the ring, the direction seen by the animal, and the grey value there. The old
+- **One shader** (`scene.py`): for each pixel the place on the ring, the direction seen by the animal, and the grey value there. The old
   programs drew 12 views of 256 x 256 pixels, put them on a 3D model of the ring and looked at that with a 13th camera.
+- **The shader is written in Python** and translated once, when the picture begins, into GLSL, the language that graphics cards take (`glsl.py`, which says
+  what the file can contain). For the pixels no Python runs: the card gets the same program as from a shader written in GLSL. The translation is pyRIS's own, without
+  a package: py2glsl needs Python 3.13 and Pillow and takes no values of its own (uniforms), pyglsl has no `and`, `or` and `a if b else c`, metashade
+  writes for Vulkan and has no 2 x 2 matrices for GLSL (looked at 2026-12-25).
 - **Mapping as before**, so that stimuli look the same. There is no model of the mirror in the old programs either: the ring has 12 tiles of
   30°, each a flat view of 30° x 70°, bottom at the inner edge. Inner and outer radius are 0.245 and 0.98 of half the picture's height.
   The edges of the tiles show as slight waves in horizontal lines. `tests/data/vr_present_programs.npz` has pictures of the old programs, and
