@@ -9,6 +9,7 @@ of different merges cannot be compared, because each was measured on another com
 
 | Merged | Pull request | Fixed version | open rig1-wf-2c | live images rig1-wf-2c | memory rig1-wf-2c | open rig2-2p | live images rig2-2p | memory rig2-2p | start to logo | start to choice of user | start to window | open rig1-wf-1c-4x | open behaviour-camera | live images behaviour-camera | points of an image behaviour-camera | memory behaviour-camera | Find reference, one image | write 100 frames .wid | write 200 frames .bin | Playback, 20 frames | Playback, trace of a ROI |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2026-12-25 | #291 | e7ebe2e | +19 % | +6 % | +12 % | +6 % | +2 % | -7 % | -41 % | -10 % | -4 % | +20 % | – | – | – | – | +1 % | +1 % | +1 % | -21 % | -1 % |
 | 2026-12-25 | #296 | e7ebe2e | +17 % | +4 % | +11 % | +6 % | +5 % | -7 % | -43 % | -15 % | -5 % | +19 % | – | – | – | – | +2 % | -2 % | +8 % | +4 % | +14 % |
 | 2026-12-25 | #289 | e7ebe2e | +14 % | +9 % | +12 % | +5 % | +8 % | -7 % | -42 % | -15 % | -6 % | +19 % | – | – | – | – | +1 % | +1 % | +1 % | -8 % | +9 % |
 | 2026-12-25 | #284 | e7ebe2e | +14 % | +3 % | +12 % | +4 % | +8 % | -7 % | -44 % | -13 % | -5 % | +16 % | – | – | – | – | +3 % | +2 % | -1 % | +13 % | +21 % |
