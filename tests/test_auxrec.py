@@ -347,7 +347,7 @@ def test_files_that_are_there_are_never_written_over(run, tmp_path):
 
 
 def test_stop_during_a_recording_keeps_what_there_is(run, tmp_path):
-    e = run()
+    e = run(config(tmp_path, high_s=40.0, period_s=60.0))  # long: on a busy computer a short one has ended before the stop
     until(lambda: e.saved_s > 1.5)
     e.stop()
     until(lambda: e.recordings and e.state == "idle")
