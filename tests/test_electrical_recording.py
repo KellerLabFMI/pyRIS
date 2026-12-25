@@ -172,7 +172,8 @@ def test_the_current_ends_with_the_recording(make, tmp_path):  # noqa: F811
     pulses = np.flatnonzero(r["data"][:, 6] * r["channels"][6]["bit_volts"] < -2500)
     rows, rise = listed(tmp_path, "S1-T2"), json.loads((tmp_path / "records/0/S1-T2_LFP_ephys.json").read_text(encoding="utf-8"))["start_trigger_at_sample"]
     pulses = pulses[pulses >= rise]  # what was before is the end of the first recording
-    assert len(rows) <= len(pulses) / 3 <= len(rows) + 2  # those of the last block may be missing in the list
+    begun = np.count_nonzero(np.diff(pulses, prepend=-1) > 1)  # the recording can end in the middle of the last one
+    assert len(rows) <= begun <= len(rows) + 2  # those of the last block may be missing in the list
     assert len(r["data"]) - pulses[-1] > 0.2 * 30000  # nothing after the end, the file goes on for a quarter of a second
 
 

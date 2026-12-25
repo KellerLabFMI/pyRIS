@@ -283,6 +283,19 @@ def ask(mean: np.ndarray, activity: np.ndarray | None, um_per_px, network: Netwo
     return np.stack(out) if which in SERIES else out[0]
 
 
+def hints(raw: np.ndarray, shape) -> np.ndarray:
+    """[direction to the middle of its cell along lines, along pixels, how likely it belongs to one; line, pixel] of the recording, from what ask() gave: the
+    mean of the images that were searched. Each is 1 at most, or a little more."""
+    raw = raw.reshape(-1, *raw.shape[-3:])
+    out = np.concatenate([raw[:, :2] / FACTOR, special.expit(raw[:, 2:])], 1).mean(0)
+    return out[:, *_nearest(shape, out.shape[1:])]
+
+
+def _nearest(shape, small) -> tuple:
+    """The pixels of a smaller or larger image that lie on those of one with this shape."""
+    return np.ix_(*(np.minimum((np.arange(n) + 0.5) * m / n, m - 1).astype(int) for n, m in zip(shape, small)))
+
+
 def across(labels: np.ndarray, um_per_px, fewest: int = 8) -> float:
     """The diameter of most cells, in the unit of the size of a pixel; 0: there are too few to say it."""
     sizes = np.bincount(labels.ravel())[1:]
@@ -307,7 +320,7 @@ def searched(raw: np.ndarray, shape, um_per_px, s: Settings = Settings(), names=
     if raw.ndim == 4:
         return [replace(searched(one, shape, um_per_px, s)[0], search=str(name)) for one, name in zip(raw, names or [""] * len(raw), strict=True)]
     labels, left = divided(raw, s)
-    at = np.ix_(*(np.minimum((np.arange(n) + 0.5) * m / n, m - 1).astype(int) for n, m in zip(shape, labels.shape)))
+    at = _nearest(shape, labels.shape)
     out, small = tidied(labels[at], smallest_of(um_per_px, s))
     if small:
         left["too small"] = small
