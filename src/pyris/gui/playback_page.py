@@ -72,6 +72,15 @@ class _Elsewhere:
 
 
 CELLS, CELLS_TIP = "Auto ROIs (experimental)", "Let a network look for the cells of this time series and make ROIs of them"
+PICTURE_TIP = "The whole recording in one image in which cells stand out: mean, maximum and activity together, or the frames as they were recorded. Display only."
+
+
+def _switch(off: str, on: str) -> QtWidgets.QPushButton:
+    """A button that says what a click does now."""
+    b = QtWidgets.QPushButton(off)
+    b.setCheckable(True)
+    b.toggled.connect(lambda checked: b.setText(on if checked else off))
+    return b
 
 
 def _was_found(region) -> bool:
@@ -112,7 +121,8 @@ class PlaybackPage(QtWidgets.QWidget):
         self._n_files = 0  # finished files of the running recording
         self._drawn_state = None
         self._plot_t = 0.0
-        self._frames: dict = {}  # on screen
+        self._frames, self._loaded = {}, 0  # channel number -> frame, and which one it is: on screen, or behind the image of the whole recording
+        self._pictures: dict[int, tuple] = {}  # layer -> (channel number, image of the whole recording, what it is made of), once its cells were looked for
         self._shown = None  # ((folder, base), layer) of the ROIs
         self._frame_text: dict[int, str] = {}  # panel number -> what its image is
         gap = SIZE["gap"]
@@ -240,8 +250,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.show_images.setAccessibleName("Images")
         self.show_images.setToolTip("ΔF/F: every pixel divided by its own median over the recording (baseline is 1), "
                                     f"from {MEDIAN_FRAMES} frames spread over it. The files are not changed.")
-        self.show_images.currentIndexChanged.connect(
-            lambda _i: self.player.show_dff(self.show_images.currentData()))
+        self.show_images.currentIndexChanged.connect(self._images_chosen)
         row.addWidget(self.show_images)
         row.addWidget(labels[1])
         self.show_kind = QtWidgets.QComboBox()
@@ -339,9 +348,14 @@ class PlaybackPage(QtWidgets.QWidget):
         row.addWidget(theme.label("ROI"))
         self.shape_btns = shape_buttons(self._set_drawing)
         self.chosen = None  # number of the selected one
+        self.alone, self._was_alone = False, None  # only the trace of the selected one is plotted; which one that was before the last click
         self.delete_btn, self.delete_all_btn = delete_buttons(self._delete_region, self._delete_all)
-        self.hands = RoiHands(self, lambda: self.regions, lambda: self.chosen, self._select, self._change_region, self._delete_region)
-        for w in (*self.shape_btns.values(), self.delete_btn, self.delete_all_btn):
+        self.outlines_btn = _switch("Hide outlines", "Show outlines")
+        self.outlines_btn.setToolTip("The images with or without the ROIs on them. Their traces stay")
+        self.outlines_btn.clicked.connect(self._hide_outlines)
+        self.hands = RoiHands(self, lambda: self.regions, lambda: None if self.outlines_btn.isChecked() else self.chosen, self._clicked, self._change_region,
+                              self._delete_region, self._clicked_twice)
+        for w in (*self.shape_btns.values(), self.delete_btn, self.delete_all_btn, self.outlines_btn):
             row.addWidget(w)
         self.cells_window, self._cells_later = None, False
         self.cells_btn = QtWidgets.QPushButton(CELLS)
@@ -349,6 +363,10 @@ class PlaybackPage(QtWidgets.QWidget):
         self.cells_btn.clicked.connect(self._show_cells)
         self.cells_btn.hide()
         row.addWidget(self.cells_btn)
+        self.picture_btn = _switch("Show ROI image", "Hide ROI image")
+        self.picture_btn.setToolTip(PICTURE_TIP)
+        self.picture_btn.clicked.connect(self._show_picture)
+        row.addWidget(self.picture_btn)
         self.hint = theme.ElidedLabel()
         row.addWidget(self.hint, 1)
         return box
@@ -482,7 +500,7 @@ class PlaybackPage(QtWidgets.QWidget):
             self._other_layers[self._shown[1]] = self.regions
             self.regions = self._other_layers.pop(rec.layer, [])
         elif not same:
-            self._other_layers = {}
+            self._other_layers, self._pictures = {}, {}
             self.regions = [replace(r, layer=rec.layer, moved=None) for r in self.regions]
         self._shown = ((str(rec.folder), rec.base), rec.layer)
         self.layer.blockSignals(True)
@@ -557,6 +575,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self._name_keep()
         self._keep_changed()
         self._frames = {}
+        self._show_picture(False)
         self._index = -1
         self._go(0)
         self.reset.reset()
@@ -620,14 +639,35 @@ class PlaybackPage(QtWidgets.QWidget):
         self.cells_window.open(self._rec)
 
     def _cells_found(self, regions):
-        """In place of those that were found before; drawn ones stay."""
+        """In place of those that were found before; drawn ones stay. The image in which they are seen best comes with them, unless a film is watched."""
+        if (picture := self.cells_window.whole_image()) is not None:
+            self._pictures[self._rec.layer] = picture
+        self.outlines_btn.setChecked(False)
         self.regions = [r for r in self.regions if not _was_found(r)] + regions
         self._regions_changed()
+        if self.picture is not None and self._play_from is None:
+            self._show_picture(True)
 
     def _cells_follow(self, moved):
         """The ROIs that were found follow this movement of the animal (Region.moved), or stay at one place: None. Their traces can be read now."""
         self.regions = [replace(r, moved=moved) if _was_found(r) else r for r in self.regions]
         self._regions_changed(select=self.chosen)
+
+    @property
+    def picture(self) -> tuple | None:
+        """Of the layer on screen, see _pictures."""
+        return None if self._rec is None else self._pictures.get(self._rec.layer)
+
+    def _show_picture(self, on):
+        """The image of the whole recording in place of the frame, in the channel that was searched. Whoever plays, or goes to another frame, sees frames again."""
+        self.picture_btn.setChecked(on)
+        for k in self._frames:
+            self._draw_image(k)
+
+    def _images_chosen(self, *_):
+        """Counts or ΔF/F."""
+        self._show_picture(False)
+        self.player.show_dff(self.show_images.currentData())
 
     def _waits(self, region) -> bool:
         """With its trace, until it is known how the animal has moved."""
@@ -814,6 +854,8 @@ class PlaybackPage(QtWidgets.QWidget):
             self._play_from = (time.perf_counter(), index)
         if index == self._index:
             return
+        if by_hand and self.picture_btn.isChecked():
+            self._show_picture(False)
         self._index = index
         for w, v in ((self.slider, index), (self.frame_box, index + 1)):
             w.blockSignals(True)
@@ -875,6 +917,8 @@ class PlaybackPage(QtWidgets.QWidget):
             return
         if self._rec is None:
             return
+        if self.picture_btn.isChecked():
+            self._show_picture(False)
         if self._index >= self._last():
             self._go(0)
         self._play_from = (time.perf_counter(), self._index)
@@ -895,6 +939,8 @@ class PlaybackPage(QtWidgets.QWidget):
     def _set_drawing(self, shape):
         """Drawing stays on for any number of regions until it is switched off."""
         self._drawing = shape
+        if shape:
+            self.outlines_btn.setChecked(False)
         for s, b in self.shape_btns.items():
             b.setChecked(s == shape)
         for p in self.panels:
@@ -911,13 +957,16 @@ class PlaybackPage(QtWidgets.QWidget):
         elif self._drawing:
             how = "from corner to corner" if self._drawing == "rect" else "from the centre outwards"
             text = f"Drag on an image {how}, as often as you like. Click the button again to stop drawing."
+        elif self.regions and self.outlines_btn.isChecked():
+            text = "The outlines are hidden. The ROIs are still there, with their traces."
         elif self.chosen is not None and self._rec:
             r = self.regions[self.chosen]
-            text = f"{r.name}: {SHAPES[r.shape].lower()}, {self._n_pixels(r):,} pixels. Move it with the mouse or the arrow keys, delete it with Delete."
+            text = (f"{r.name}: {SHAPES[r.shape].lower()}, {self._n_pixels(r):,} pixels. Delete it with Delete, move it with the mouse or the arrow keys. A double click "
+                    + ("brings all traces back." if self.alone else "plots its trace alone."))
             if r.shape == "polygon":
                 text += " Click an edge to add a corner."
         elif self.regions:
-            text = "Click an ROI to select it. ROIs apply to every channel and are not saved."
+            text = "Click an ROI to select it, double click it to plot its trace alone. ROIs apply to every channel and are not saved."
         else:
             text = "Choose a shape and draw one or more ROIs on an image. They apply to every channel and are not saved."
         self.hint.setText(text)
@@ -958,14 +1007,37 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def _select(self, i):
         self.chosen = i if i is not None and i < len(self.regions) else None
+        before, self.alone = self.alone, self.alone and self.chosen is not None
         self._show_hint()
         self._draw_regions()
         self._set_enabled()
-        if len(self.regions) > MANY:
+        if len(self.regions) > MANY or before:
             self._draw_traces()
+
+    def _clicked(self, i):
+        """On this ROI, or beside them: None. While one is plotted alone, that is the next one, or all are again."""
+        if not self.outlines_btn.isChecked():
+            self._was_alone = self.chosen if self.alone else None
+            self._select(i)
+
+    def _clicked_twice(self, i):
+        """Only the trace of this ROI. If it was alone before: all again."""
+        if i is not None and not self.outlines_btn.isChecked():
+            self.alone = i != self._was_alone
+            self._select(i)
+            self._draw_traces()
+
+    def _hide_outlines(self, on):
+        """Only the images, to see what is under the outlines."""
+        self.outlines_btn.setChecked(on)
+        if on and self._drawing:
+            self._set_drawing(None)
+        self._select(self.chosen)
 
     def _with_traces(self) -> list[int]:
         """Of many ROIs: the drawn ones and the selected one, or else the first of those that were found. Nobody can tell 200 curves apart."""
+        if self.alone:
+            return [self.chosen]
         if len(self.regions) <= MANY:
             return list(range(len(self.regions)))
         found = [i for i, r in enumerate(self.regions) if _was_found(r)]
@@ -988,9 +1060,10 @@ class PlaybackPage(QtWidgets.QWidget):
         self._draw_traces()
 
     def _draw_regions(self, *_):
+        regions = [] if self.outlines_btn.isChecked() else self.regions
         for p in self.panels:
             # while drawing, regions stay where they are, so that a new one can start inside another
-            p.set_targets(self.regions, self.chosen, editable=self._drawing is None, on_moved=self._region_moved)
+            p.set_targets(regions, self.chosen, editable=self._drawing is None, on_moved=self._region_moved)
 
     # ------------------------------------------------------------------ traces
     def _draw_traces(self):
@@ -1033,7 +1106,10 @@ class PlaybackPage(QtWidgets.QWidget):
             text = f"Mean raw pixel value (counts) of each ROI, {which}. ΔF/F: that mean divided by its median."
             if blank:
                 text += f" {blank} blank frames (triggers without a frame) are left out."
-            if len(some) < len(self.regions):
+            if self.alone and len(self.regions) > 1:
+                name = self.regions[self.chosen].name
+                text = f"Only {name} is plotted, of {len(self.regions)} ROIs. Click another one to see its trace; a double click on {name} brings all back. {text}"
+            elif len(some) < len(self.regions):
                 text += f" {len(some)} of {len(self.regions)} ROIs are plotted: click one on the image to see its own."
             self.trace_status.set("ok", text)
         else:
@@ -1062,11 +1138,31 @@ class PlaybackPage(QtWidgets.QWidget):
         ready = self._rec is not None and not busy
         for w in (self.layer, self.play_btn, self.slider, self.frame_box, self.speed, self.keep, self.show_images, *self.shape_btns.values()):
             w.setEnabled(ready)
-        self.delete_btn.setEnabled(ready and self.chosen is not None)
-        self.delete_all_btn.setEnabled(ready and bool(self.regions))
+        self.delete_btn.setEnabled(ready and self.chosen is not None and not self.outlines_btn.isChecked())
+        for w in (self.delete_all_btn, self.outlines_btn):
+            w.setEnabled(ready and bool(self.regions))
+        self.picture_btn.setVisible(self.picture is not None)
+        self.picture_btn.setEnabled(ready)
         self.table.setEnabled(not busy)
         for w in (self.file_btn, self.refresh_btn):
             w.setEnabled(not busy and self.engine.state != "recording")
+
+    def _draw_image(self, k):
+        """Of this channel: the frame on screen, or the image of the whole recording. In that one the movement of the animal is corrected."""
+        m, panel, frame, index = self._rec.movies[k], self.panels[k], self._frames[k], self._loaded
+        if self.picture_btn.isChecked() and self.picture[0] == k:
+            _, image, self._frame_text[k] = self.picture
+            panel.show_frame(image, [0, 0, m.width, m.height], 1)
+            panel.follow(None)
+            return
+        skip = len(frame) - m.height  # lines of the flyback, if they are shown
+        y, x = (0, 0) if self._moved is None else self._moved[index]
+        sharp = self.deconvolve.image(k, index, frame)
+        if sharp is not None:  # its depths are in line already
+            frame, skip, y, x = sharp, 0, 0, 0
+        panel.show_frame(frame, [x, y - skip, m.width, len(frame)], 1, skip=skip)
+        panel.follow(index)
+        self._frame_text[k] = f"frame {index + 1}" + self._depth_text(index) + ("  deconvolved" if sharp is not None else "  blank" if m.blank[index] else "")
 
     def _tick(self):
         if not seen(self):  # its last part went back while another page is open
@@ -1124,18 +1220,10 @@ class PlaybackPage(QtWidgets.QWidget):
         self.cameras.tick()
         got = self.player.take_frames()
         if got is not None:
-            index, frames = got
-            for k, frame in frames.items():
-                m = self._rec.movies[k]
-                self._frames[k] = frame
-                skip = len(frame) - m.height  # lines of the flyback, if they are shown
-                y, x = (0, 0) if self._moved is None else self._moved[index]
-                sharp = self.deconvolve.image(k, index, frame)
-                if sharp is not None:  # its depths are in line already
-                    frame, skip, y, x = sharp, 0, 0, 0
-                self.panels[k].show_frame(frame, [x, y - skip, m.width, len(frame)], 1, skip=skip)
-                self.panels[k].follow(index)
-                self._frame_text[k] = f"frame {index + 1}" + self._depth_text(index) + ("  deconvolved" if sharp is not None else "  blank" if m.blank[index] else "")
+            self._loaded, frames = got
+            self._frames.update(frames)
+            for k in frames:
+                self._draw_image(k)
         part = self.player.median_progress()
         waiting = "" if part is None else f"  ΔF/F: median image {100 * part:.0f}%"
         for k, text in self._frame_text.items():

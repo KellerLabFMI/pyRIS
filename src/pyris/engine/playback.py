@@ -496,9 +496,9 @@ class Region:
     def points(self):
         return []
 
-    def beside(self, frame: int) -> tuple[int, int]:
-        """(lines, pixels) from its place to where it is in this frame as recorded."""
-        if self.moved is None:
+    def beside(self, frame: int | None) -> tuple[int, int]:
+        """(lines, pixels) from its place to where it is in this frame as recorded. None: in an image of all frames, in which the movement is corrected."""
+        if self.moved is None or frame is None:
             return 0, 0
         lines, pixels = self.moved[min(max(0, frame), len(self.moved) - 1)]
         return -int(lines), -int(pixels)

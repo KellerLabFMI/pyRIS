@@ -679,6 +679,9 @@ after a restart because devices are opened at start.
 - ROIs are a view for the moment, on Imaging and in the data viewer, and are never saved (`gui/regions.py`). A click selects the ROI under the mouse, the smallest if
   there are several; its line is thicker. The arrow keys move it by a pixel, with Shift by ten, to where they point on the screen, also in a flipped view; Delete
   deletes it. The keys belong to the image that was clicked last, so they do nothing while something is typed. An ROI cannot be moved off the image.
+- In the data viewer, a double click plots the trace of one ROI alone (`PlaybackPage.alone`; pyqtgraph sends a click before it, which selects), and
+  *Hide outlines* takes the ROIs off the images. The search for cells also gives one image of the whole recording (`celljob.py`, `picture.npy`, made in its own
+  process), which is shown in place of the frame of that channel until somebody plays or goes to another frame.
 - The Opto page has a single image and keeps the (grey) thumbnail in its corner; there it hides while something is
   drawn and when the mouse is over it.
 

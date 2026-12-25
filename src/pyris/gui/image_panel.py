@@ -165,6 +165,29 @@ class _RoundRoi(pg.EllipseROI):
         self.addScaleHandle([0.5 * 2 ** -0.5 + 0.5] * 2, [0.5, 0.5], lockAspect=True)
 
 
+class _PolygonRoi(pg.PolyLineROI):
+    """A click on an edge adds a corner, but not the second one of a double click. pyqtgraph also takes clicks inside for one on an edge, which would bend the
+    outline to there."""
+
+    NEAR = 6  # pixels on the screen
+
+    def segmentClicked(self, segment, ev=None, pos=None):
+        if ev.double():
+            return
+        def on_screen(at):
+            at = self.mapToScene(at)
+            return np.array((at.x(), at.y()))
+        pos = segment.mapToParent(ev.pos())
+        here, far = on_screen(pos), []
+        for s in self.segments:
+            a, b = (on_screen(h["item"].pos()) for h in s.handles)
+            along = np.clip(np.dot(here - a, b - a) / max(np.dot(b - a, b - a), 1e-9), 0, 1)
+            far.append(np.hypot(*(a + along * (b - a) - here)))
+        nearest = int(np.argmin(far))
+        if far[nearest] <= self.NEAR:
+            super().segmentClicked(self.segments[nearest], None, pos)
+
+
 class RoiThumbnail(QtWidgets.QWidget):
     """Small map of the whole sensor with the recorded region on it, always in grey: the region is the same
     for every channel. One for all images of a page (feed_from), or in the corner of a single image.
@@ -675,6 +698,7 @@ class ImagePanel(QtWidgets.QWidget):
             self.vb.scene().sigMouseMoved.connect(self._show_corner)
         self.draw_roi = None
         self.overlays, self._following, self.followed = [], [], 0  # set_targets(), follow()
+        self.twice = False  # whether the last click was the second one of a double click
         self.aim = pg.ScatterPlotItem(size=18, pen=pg.mkPen(theme.current().accent, width=2), brush=None,
                                       symbol="o")
         self.vb.addItem(self.aim)
@@ -845,6 +869,7 @@ class ImagePanel(QtWidgets.QWidget):
             return
         p = self.vb.mapSceneToView(ev.scenePos())
         if 0 <= p.x() <= self.sensor_size[0] and 0 <= p.y() <= self.sensor_size[1]:
+            self.twice = ev.double()
             self.clicked.emit(float(p.x()), float(p.y()))
 
     # ------------------------------------------------------------------ contrast
@@ -1138,7 +1163,7 @@ class ImagePanel(QtWidgets.QWidget):
                 item = pg.RectROI([t.x - t.width / 2, t.y - t.height / 2], [t.width, t.height], pen=pen,
                                   movable=editable, resizable=editable)
             elif t.shape == "polygon" and drag:
-                item = pg.PolyLineROI(t.corners, closed=True, pen=pen)
+                item = _PolygonRoi(t.corners, closed=True, pen=pen)
             elif t.shape == "polygon":
                 item = QtWidgets.QGraphicsPolygonItem(QtGui.QPolygonF([QtCore.QPointF(*c) for c in t.corners]))
                 item.setPen(pen)
@@ -1172,8 +1197,9 @@ class ImagePanel(QtWidgets.QWidget):
                 self._following.append((item, t))
         self.follow(self.followed)
 
-    def follow(self, frame: int):
-        """The images are shown as recorded. ROIs that follow the movement of the animal are drawn where they are in this frame (Region.moved)."""
+    def follow(self, frame: int | None):
+        """The images are shown as recorded. ROIs that follow the movement of the animal are drawn where they are in this frame (Region.moved). None: in an
+        image of all frames."""
         self.followed = frame
         for item, t in self._following:
             y, x = t.beside(frame)

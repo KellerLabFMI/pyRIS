@@ -118,6 +118,11 @@ def _cut(a: np.ndarray) -> np.ndarray:
     return np.clip((a - low) / max(high - low, 1e-9), 0, 1)
 
 
+def in_bytes(picture: np.ndarray) -> np.ndarray:
+    """For the screen: 0 to 255 from black to white."""
+    return np.round(255 * np.clip(picture, 0, 1)).astype(np.uint8)
+
+
 def for_the_eye(highest: np.ndarray, mean: np.ndarray, across, wide: float) -> np.ndarray:
     """The brightest moment of each pixel, 0 to 1, in units of how bright it is around there. So a dim cell is easier to see, above all where little light arrives.
     The pixels themselves are not smoothed. across: lines and pixels of a cell. wide: the sigma of the Gaussian that says what is around, in cells."""
