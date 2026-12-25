@@ -8,11 +8,17 @@ from .signals import LIMIT_V
 
 VRCONTROL: dict = {
     "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
-    "hardware": {"ball": "simulated", "analog_out": "simulated"},  # visa_mouse | simulated; ni | simulated
+    "hardware": {"ball": "simulated", "analog_out": "simulated"},  # visa_mouse | rotary_encoder | simulated; ni | simulated
     "ball": {
         "resource": "",  # VISA name of the sensor, USB::...::RAW, as in NI MAX
         "forward_byte": 2,  # which byte of its report has which direction (rms.mouse_x_channel, rms.mouse_y_channel)
         "rotation_byte": 4,
+        "input": "",  # rotary_encoder: analog input with the speed, for example Dev3/ai0
+        "terminal": "RSE",
+        "sample_rate_hz": 1000,
+        "dead_band_v": 0.02,  # rotary_encoder: up to this voltage the ball is at rest. CHECK on the setup
+        "diameter_cm": 20.0,  # of the ball, only for its calibration. 20 cm is that of the lab's papers
+        "calibration_file": "config/ball_calibration.yaml",  # a rig file without this line keeps it in its own folder
     },
     # Lines as NI names them, for example Dev2/ao1. Empty: not wired.
     "outputs": {
@@ -29,6 +35,7 @@ VRCONTROL: dict = {
         "rotation_gain": 3.0,
         "restrict_rotation": False,  # rotation stays 0
         "running_threshold": 1.0,  # mean counts per report above which the window says that the animal runs
+        "running_threshold_cm_s": 1.0,  # the same with a calibrated ball
     },
     "perturbation": {
         "on": False,
@@ -48,7 +55,7 @@ VRCONTROL: dict = {
     },
     "vr_controller_file": "data/vr_controller.json",  # for the auxiliary recorder: see status.py
     "session_info": {},
-    "display": {"page_names": False, "seconds": 10.0},
+    "display": {"page_names": False, "page_order": [], "seconds": 10.0},
     "simulation": {"trigger_after_s": 2.0},
 }
 
@@ -69,6 +76,8 @@ def check(cfg: dict) -> None:
     p, b, o = cfg["perturbation"], cfg["feedback"], cfg["outputs"]
     _number(b["speed_gain"], "The speed gain", 0, 40)
     _number(b["rotation_gain"], "The rotation gain", 0, 40)
+    _number(cfg["ball"]["diameter_cm"], "The diameter of the ball", 0.1, 1000)
+    _number(cfg["ball"]["dead_band_v"], "The dead band of the encoder", 0, LIMIT_V)
     _number(p["mean_interval_s"], "The mean interval", 0, LONGEST_S)
     _number(p["range_s"], "The range of the interval", 0, float(p["mean_interval_s"]))
     _number(p["duration_s"], "The duration of a perturbation", 0.001, LONGEST_S)
@@ -83,3 +92,23 @@ def check(cfg: dict) -> None:
     lines = [str(o[k]).lower() for k in ("running", "visual_flow", "rotation", "perturbation", "running_playback") if o[k]]
     if len(set(lines)) < len(lines):
         raise ValueError("Two signals have the same output.")
+
+
+def shared_by_units(cfgs: dict) -> list[str]:
+    """Why these VR controllers cannot run on one computer at the same time (name of the setup: settings). Two must not have
+    the same board, even with different lines of it: they would stop each other's playback, or not open. Nor may the settings
+    of one go into the recording of another."""
+    from ...drivers import is_simulated
+    used: dict = {}  # (what it is, its name): the setups
+    for name, cfg in cfgs.items():
+        mine = {("file with the settings for the recorder", str(cfg["vr_controller_file"])),
+                ("calibration of the ball", str(cfg["ball"]["calibration_file"]))}
+        lines = [] if is_simulated(cfg, "analog_out") else list(cfg["outputs"].values())
+        if not is_simulated(cfg, "ball"):
+            lines.append(cfg["ball"]["input"])
+            if cfg["ball"]["resource"]:
+                mine.add(("sensor", str(cfg["ball"]["resource"])))
+        mine |= {("board", str(line).strip("/").split("/")[0]) for line in lines if line}
+        for what, which in mine:
+            used.setdefault((what, which.lower()), (which, []))[1].append(name)
+    return [f"{' and '.join(names)} have the same {what} ({which})." for (what, _), (which, names) in sorted(used.items()) if len(names) > 1]

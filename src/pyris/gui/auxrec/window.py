@@ -5,26 +5,54 @@ It listens as soon as the board is there. A recording starts and ends with the s
 
 from __future__ import annotations
 
-import shutil
+import copy
 import time
 
 import pyqtgraph as pg
-from PySide6 import QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE, icon, plot_pen, set_kind
 
+from ...engine.files import SPACE, FolderWatch
 from ...drivers import choices
-from ...engine.auxrec.settings import LONGEST_S, START_IN, check
-from .. import theme
+from ...engine.auxrec.settings import LONGEST_S, START_IN, check, saves
+from ...engine.sampling import SHORT_US, n_channels, what_to_know, whole
+from .. import computers, theme
 from ..base_window import BaseWindow
+from ..borders import SIDE, Borders
 from ..detach import seen
+from ..limit_tip import LimitTip
 from ..log_panel import LogPanel
 from ..recording_list import RecordingsPanel
 from ..settings_page import RESTART, SettingsPage, _Field as F
+from ..stim_page import StimPage
+from ..vr.page import VRPlace
 from .channels_page import ChannelsPage
 
-PAGES = ("Record", "Channels", "Log", "Settings")
-PAGE_ICONS = ("time-series", "channels", "log", "gear")
+PAGES = ("Acquire", "ePhys", "Record", "Stim", "VR", "Channels", "Log", "Settings")
+PAGE_ICONS = ("camera", "ephys", "time-series", "lightning", "virtual-reality", "channels", "log", "gear")
+OF_PROGRAM = ("Acquire", "ePhys", "VR")  # not there when the window is itself a page of an imaging program
+
+
+RATE = ("analog_in", "sample_rate_hz")
+FILES_FOLLOW = ("No limit of its own for the length of a file: a new one begins with each file of the leader. The limit is set there "
+                "(Settings, Storage, Limit the length of a file).")
+
+
+class RateTip(LimitTip):
+    """In the settings of the recorder: the highest rate, in the words above the field of the rate, and below the fields what to know above
+    10,000 Hz. Both are worked out for the connected board and the channels that are read."""
+
+    def __init__(self, engine, field):
+        super().__init__()
+        self.engine, self.field, self.rate = engine, field, field.widget
+        self.rate.valueChanged.connect(self.work_out)
+
+    def work_out(self, *_) -> None:
+        """Again whenever the page is opened: the board may have been connected since."""
+        hz, limits, n = self.rate.value(), self.engine.limits, len(self.engine.cfg["channels"])
+        self.field.say(self.field.label + (f" (up to {whole(limits.fastest(n))} with {n_channels(n)})" if limits else ""))
+        self.set(what_to_know(n, hz, limits) if hz > 1e6 / SHORT_US or self.engine.rate_problem(n, hz) else ())
 
 
 def sections(cfg: dict) -> list[tuple]:
@@ -36,10 +64,19 @@ def sections(cfg: dict) -> list[tuple]:
                tip="The VR controller on this computer writes it. The settings go into the .ach file. Empty: there is none."),
             F(("file_prefix",), "File name prefix"),
             F(("min_free_disk_gb",), "Tell when less is free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB")]),
+        ("Stimulation", ("hardware", "pulse_out", "sound_out"), RESTART, [
+            F(("hardware", "pulse_out"), "Board with the stimulation lines", "choice", choices("pulse_out")),
+            F(("pulse_out", "start_in"), "Input of the start trigger",
+              tip=f"The same signal as {START_IN}, on a PFI input of the board with the stimulation lines, for example /Dev1/PFI0."),
+            F(("hardware", "sound_out"), "Sound card", "choice", choices("sound_out")),
+            F(("sound_out", "start_in"), "Input of the start trigger at the sound card", tip="A PFI input of the sound card, for example /Dev4/PFI0."),
+            F(("sound_out", "highest_v"), "Highest voltage of a sound", "float", lo=0, hi=10, suffix=" V",
+              tip="More is refused. It has to be what the amplifier and the speaker can take."),
+            F(("hardware", "opto"), "The line of the opto laser is on this computer", "bool")]),
         ("Board", ("hardware", "analog_in"), RESTART, [
             F(("hardware", "analog_in"), "Board", "choice", choices("analog_in")),
             F(("analog_in", "device"), "Name in NI MAX"),
-            F(("analog_in", "sample_rate_hz"), "Sampling rate per channel", "float", lo=1, hi=1e6, suffix=" Hz"),
+            F(RATE, "Sampling rate per channel", "float", lo=1, hi=1e6, suffix=" Hz"),
             F(("analog_in", "range_v"), "Input range (plus and minus)", "float", lo=0.1, hi=10, suffix=" V"),
             F(("analog_in", "terminal"), "Wiring of the inputs", "choice",
               [("RSE", "Against ground (RSE)"), ("NRSE", "Against AI SENSE (NRSE)"), ("DIFF", "Differential"),
@@ -48,36 +85,84 @@ def sections(cfg: dict) -> list[tuple]:
 
 
 class AuxRecWindow(BaseWindow):
+    HERE = "aux"
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
+    FIRST_PAGE = "Record"
     DRAWN_S = 0.1
 
-    def __init__(self, engine):
-        super().__init__(engine)
+    host_state = None  # in the top bar of the window that this one is a page of
+
+    def __init__(self, engine, host=None):
+        """host: the window with the page Auxiliary recorder (page.py) that shows this one."""
+        if host is not None:
+            self.PAGES, self.PAGE_ICONS = zip(*((p, i) for p, i in zip(PAGES, PAGE_ICONS) if p not in OF_PROGRAM))
+        super().__init__(engine, host)
         self.resize(1400, 900)
         self._auto = True  # listen as soon as the board is connected
         self._drawn = 0.0
         self._listed = 0
-        self.record_page = page = QtWidgets.QWidget()
-        row = QtWidgets.QHBoxLayout(page)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(SIZE["gap"])
+        self.record_page = page = Borders(SIDE, "columns")
         side = QtWidgets.QWidget()
-        side.setFixedWidth(440)
         self.left = QtWidgets.QVBoxLayout(side)
         self.left.setContentsMargins(0, 0, 0, 0)
         self.left.setSpacing(SIZE["gap"])
         self._build_recording()
         self._build_list()
-        row.addWidget(side)
-        row.addWidget(self._build_signals(), 1)
+        page.add(side, 440)
+        page.add(self._build_signals(), share=1)
         self.log = LogPanel(engine)
-        for w in (page, ChannelsPage(engine), self.log, SettingsPage(engine, sections=sections(self.cfg), check=check)):
+        self.stim = self.ephys.stim_page() if host is None else StimPage(engine)
+        self.stim.parts_made.connect(self.detach.restore)
+        parts = self._sections()
+        self.rate_tip = RateTip(engine, next(f for _, _, _, fields in parts for f in fields if f.path == RATE))
+        below = {"Board": self.rate_tip, "General": theme.Status("idle", FILES_FOLLOW)}
+        if host is None:
+            parts = [*parts, computers.SECTION]
+            below["Computers"] = computers.ComputersPart(self.cfg, self.HERE)
+        self.settings = SettingsPage(engine, sections=parts, check=self._check, parts=below)
+        for changed in (self.settings.nav.currentRowChanged, self.page_list.opened):
+            changed.connect(self.rate_tip.work_out)
+        before = (QtWidgets.QWidget(), self.ephys) if host is None else ()  # images: never on this computer, so the page is empty and locked
+        self.vr = VRPlace(self) if host is None else None
+        for w in (*before, page, self.stim, *([self.vr] if self.vr else []), ChannelsPage(engine, self._channels_changed), self.log, self.settings):
             self.pages.addWidget(w)
-        self.nav.currentRowChanged.connect(self._page_changed)
+        self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
         self._start()
 
+    @property
+    def connecting(self) -> bool:
+        """It will listen in a moment. A recording that starts now would begin without it."""
+        return self._auto or self.engine.starting
+
+    def done_share(self) -> None:
+        """Nobody knows: a recording lasts as long as the start trigger."""
+
+    def as_page(self) -> None:
+        """Into the page Auxiliary recorder of another window, which has the top bar and the list of pages."""
+        from .page import tabs_of
+        self.setWindowFlags(QtCore.Qt.WindowType.Widget)
+        self.resources.hide()
+        self.header.hide()
+        self.page_list.hide()
+        self.body.setContentsMargins(0, 0, 0, SIZE["gap"])
+        self.body.insertWidget(self.body.indexOf(self.toolbar), tabs_of(self))
+
+    def _show_state(self, kind: str, words: str) -> None:
+        super()._show_state(kind, words)
+        if self.host_state is not None:
+            self.host_state.set_status(kind, f"Aux: {words[0].lower()}{words[1:]}")
+
+    def _problem(self, message):
+        """Also where the user is, if that is another page of the window around this one."""
+        super()._problem(message)
+        if self.host is not None and not seen(self.record_page):
+            self.host._problem(f"Auxiliary recorder: {message}")
+
     # ------------------------------------------------------------------ parts of the window
+    def _sections(self) -> list[tuple]:
+        return sections(self.cfg)
+
     def _build_toolbar(self):
         w = QtWidgets.QWidget()
         lay = QtWidgets.QHBoxLayout(w)
@@ -118,6 +203,9 @@ class AuxRecWindow(BaseWindow):
         self.folder_edit = theme.PathEdit(str(self.cfg["save_folder"]))
         self.folder_edit.editingFinished.connect(self._folder_changed)
         g.body.addWidget(theme.form_field("Save folder", theme.folder_row(self.folder_edit, self._choose_folder)))
+        self.folder_watch = FolderWatch()
+        self.folder_free = theme.Status(short=True)
+        g.body.addWidget(self.folder_free)
 
     def _build_list(self):
         g = RecordingsPanel(("name", "started", "duration", "status"), "Made since the program started, newest first",
@@ -140,25 +228,52 @@ class AuxRecWindow(BaseWindow):
         top.addWidget(self.seconds)
         g.body.addLayout(top)
         self.graphs = pg.GraphicsLayoutWidget()
+        self.none_shown = theme.label("No channel is ticked to be shown. Tick Show on the Channels page.")
+        g.body.addWidget(self.none_shown)
+        g.body.addWidget(self.graphs, 1)
+        self._make_plots()
+        return g
+
+    def _make_plots(self):
+        """One for each channel that is ticked to be shown."""
+        self.graphs.clear()
         self.lines = []
-        for k, c in enumerate(self.cfg["channels"]):
-            p = self.graphs.addPlot(row=2 * k + 1, col=0)
+        self.shown = [k for k, c in enumerate(self.cfg["channels"]) if c.get("show", True)]  # the channel of each plot
+        self.none_shown.setVisible(not self.shown)
+        self.graphs.setVisible(bool(self.shown))
+        for row, k in enumerate(self.shown):
+            c = self.cfg["channels"][k]
+            p = self.graphs.addPlot(row=2 * row + 1, col=0)
             words = f"{START_IN} ({c['name']})" if c["name"] == self.cfg["trigger"]["channel"] else c["name"]
-            self.graphs.addLabel(words, row=2 * k, col=0, justify="left")
+            if not saves(self.cfg, c):
+                words += ", not saved"
+            self.graphs.addLabel(words, row=2 * row, col=0, justify="left")
             p.setMouseEnabled(x=False, y=False)
             p.setMenuEnabled(False)
             p.hideButtons()
             p.getAxis("left").setWidth(48)
             p.getAxis("left").setStyle(maxTickLevel=0)
-            if k < len(self.cfg["channels"]) - 1:
+            if k != self.shown[-1]:
                 p.hideAxis("bottom")
             else:
                 p.setLabel("bottom", "Time (s)")
             line = p.plot(pen=plot_pen(k), skipFiniteCheck=True)
             line.setDownsampling(auto=True, method="peak")
             self.lines.append((p, line))
-        g.body.addWidget(self.graphs, 1)
-        return g
+
+    def _check(self, cfg: dict) -> None:
+        """Of the settings, before they are saved. What another board can do is only known once it is connected."""
+        self.engine.check(cfg)
+        same = all(cfg[a].get(b) == self.cfg[a].get(b) for a, b in (("hardware", "analog_in"), ("analog_in", "device")))
+        if same and (problem := self.engine.rate_problem(len(self.cfg["channels"]), float(cfg["analog_in"]["sample_rate_hz"]))):
+            raise ValueError(problem)
+
+    def _channels_changed(self, sections: dict | None):
+        """The engine uses other channels now. sections: what was saved of them, None if that failed."""
+        self._make_plots()
+        if sections and self.cfg.get("_profile"):  # they are in the profile already
+            self._kept.update(copy.deepcopy(sections))
+        self._show_profile()
 
     def _build_footer(self):
         f = QtWidgets.QFrame()
@@ -177,8 +292,13 @@ class AuxRecWindow(BaseWindow):
         """Every input writes its setting at once."""
 
     def _folder_changed(self):
-        self.cfg["save_folder"] = self.folder_edit.text().strip()
+        folder = self.folder_edit.text().strip()
+        if folder == self.cfg["save_folder"]:
+            return
+        self.cfg["save_folder"] = folder
         self._disk_t = 0.0
+        if self.engine.listening:
+            self._flash("The new save folder counts from the next Listen on.")
 
     def _choose_folder(self):
         path = QtWidgets.QFileDialog.getExistingDirectory(self, "Save folder", str(self.engine.folder()))
@@ -245,6 +365,7 @@ class AuxRecWindow(BaseWindow):
         if now - self._drawn > self.DRAWN_S:
             self._drawn = now
             self._draw(busy)
+            self.stim.update_state()
         if now - self._disk_t > 2:
             self._disk_t = now
             self._show_slow()
@@ -260,12 +381,15 @@ class AuxRecWindow(BaseWindow):
         self.trigger_state.set("active" if high else "idle", f"{START_IN}: {'high' if high else 'low'}")
         if not seen(self.record_page):
             return
-        for c, (plot, line) in enumerate(self.lines):
+        for c, (plot, line) in zip(self.shown, self.lines):
             line.setData(t, v[:, c])
-            low, top = float(v[:, c].min()), float(v[:, c].max())
-            room = max(0.05 * (top - low), 0.05)  # noise of a signal that stands still is not blown up
-            plot.setXRange(-self.seconds.value(), 0, padding=0)
-            plot.setYRange(low - room, top + room, padding=0)
+            self._fit(plot, float(v[:, c].min()), float(v[:, c].max()))
+
+    def _fit(self, plot, low: float, top: float, least: float = 0.05):
+        """least: noise of a signal that stands still is not blown up."""
+        room = max(0.05 * (top - low), least)
+        plot.setXRange(-self.seconds.value(), 0, padding=0)
+        plot.setYRange(low - room, top + room, padding=0)
 
     def _show_list(self):
         done = self.engine.recordings
@@ -278,11 +402,10 @@ class AuxRecWindow(BaseWindow):
         self.leader_state.set(*e.leader_state())
         self.f_board.setText(e.label or "–")
         self.f_rate.setText(f"{e.rate:,.0f} Hz")
-        folder = e.folder()
-        while not folder.exists() and folder != folder.parent:
-            folder = folder.parent
-        try:
-            self.f_disk.setText(f"{shutil.disk_usage(folder).free / 1e9:,.0f} GB")
-        except OSError:
-            self.f_disk.setText("–")
+        free = SPACE.of(e.folder())[1]
+        self.f_disk.setText("–" if free is None else f"{free / 1e9:,.0f} GB")
+        if self.cfg["save_folder"]:
+            self.folder_free.set(*self.folder_watch.state(e.folder(), float(self.cfg["min_free_disk_gb"])))
+        else:
+            self.folder_free.set("error", "Enter a save folder.")
         self._show_profile()

@@ -9,7 +9,10 @@ from labstyle import StatusDot, icon, set_kind
 
 from ..drivers import is_simulated, kinds
 from ..engine.board import SINE_MAX_HZ, exposure_inputs
+from ..engine.optics import laser_label
 from . import theme
+from .borders import SIDE, Borders
+from .cooling_panel import CoolingPanel
 from .log_panel import LogPanel
 
 
@@ -191,10 +194,10 @@ class DevicesPage(QtWidgets.QWidget):
         self.cfg = engine.cfg
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
+        columns = Borders(SIDE, "columns")
+        lay.addWidget(columns)
 
         p = theme.Panel("Devices")
-        p.setFixedWidth(440)
         v = theme.body_layout(p)
         v.setSpacing(8)
         sim = [k for k in kinds(self.cfg) if is_simulated(self.cfg, k) and (k != "laser" or engine.has_opto)]
@@ -216,7 +219,7 @@ class DevicesPage(QtWidgets.QWidget):
                  f"{b.get('device', 'Dev1')}/{b.get('galvo_x', 'ao0')}, {b.get('galvo_y', 'ao1')}")
             laser_addr = "simulated" if "laser" in sim else \
                 (self.cfg["laser"].get("com_port") or "port found by itself")
-            card("laser", self.cfg["laser"].get("name", "Laser"), laser_addr)
+            card("laser", laser_label(self.cfg), laser_addr)
         for j, led in enumerate(self.cfg["leds"]):
             card(f"led{j}", led["name"], led.get("do_line", ""))
         for sh in self.cfg.get("shutters") or []:
@@ -237,14 +240,20 @@ class DevicesPage(QtWidgets.QWidget):
             note.setWordWrap(True)
             v.addWidget(note)
         v.addStretch(1)
-        lay.addWidget(p)
+        columns.add(p, 440)
 
         self.tests = TestPanel(engine)
-        self.tests.setFixedWidth(500)
-        lay.addWidget(self.tests)
+        middle = QtWidgets.QWidget()
+        ml = QtWidgets.QVBoxLayout(middle)
+        ml.setContentsMargins(0, 0, 0, 0)
+        ml.setSpacing(8)
+        self.cooling = CoolingPanel(engine)
+        ml.addWidget(self.cooling)
+        ml.addWidget(self.tests, 1)
+        columns.add(middle, 500)
 
         self.log = LogPanel(engine)
-        lay.addWidget(self.log, 1)
+        columns.add(self.log, share=1)
         self.connect_btn.clicked.connect(self._connect_all)
 
     def _connect_all(self):
@@ -283,10 +292,9 @@ class DevicesPage(QtWidgets.QWidget):
             self.cards["board"].set("active" if e.state in ("live", "recording", "calibrating") else "ok",
                                     "Running" if e.state in ("live", "recording", "calibrating") else "Connected",
                                     e.board_label)
-            cal = e.calibration
             if "galvo" in self.cards:
-                self.cards["galvo"].set("ok" if cal else "warning", "Calibrated" if cal else "Not calibrated",
-                                        cal.summary() if cal else "Run Calibration before targeting stimulation.")
+                known, words = e.aim_known()
+                self.cards["galvo"].set("ok" if known else "warning", "Calibrated" if known else "Not calibrated", words)
         else:
             for k in ("board", "galvo"):
                 if k in self.cards:
@@ -313,6 +321,9 @@ class DevicesPage(QtWidgets.QWidget):
             source = e.led_sources.get(j)
             if source is not None and not source.connected and e.state != "starting":
                 c.set("error", "Source not set", "Its current source did not answer. See the log.")
+                continue
+            if source is None and not self.cfg["leds"][j].get("do_line"):
+                c.set("idle", "Not switched", "No line of the board: it is switched by hand")
                 continue
             st = light["leds"][j] if light else {"status": "off", "blocked": False}
             word = {"off": "Off", "on": "On", "pulsed": "Pulsed"}.get(st["status"], st["status"])

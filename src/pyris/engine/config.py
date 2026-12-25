@@ -14,7 +14,9 @@ from pathlib import Path
 
 import yaml
 
+from . import renamed
 from .savefile import write_text
+from .stim.settings import stim_defaults
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_CONFIG_PATH = REPO_ROOT / "rigs" / "rig1-wf-2c" / "rig.yaml"
@@ -30,6 +32,12 @@ DEFAULTS: dict = {
     "current_stack_id_file": "data/current_stackid.json",  # for an auxiliary program that records along
     # Everything about a recording that is not the movie or its .wii / .ini: frame lists, stimulation, ROIs, snapshots (files.py).
     "records_folder": "data/records",
+    # Setups for electrophysiology that belong to this one, and whose computer has their board, imaging or aux: {rig2-eeg: aux}. See ephys/host.py
+    "ephys": {},
+    "auxrec": {},  # the same for the setup of the auxiliary recorder: {rig4-2p-aux: aux}. See streams.py
+    "vr": {},  # and for the virtual reality and the VR controller: {rig4-2p-aux: aux}
+    "started_by": "",  # who starts a recording: empty the imaging, or the name of one of these setups. See gui/ephys/starter.py
+    "ephys_folders": "",  # for Playback: where the ePhys program and the auxiliary recorder of other computers save, with ; between the folders
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost (engine/lostframes.py)
     "file_prefix": "S1-T",
     "min_free_disk_gb": 20,
@@ -42,11 +50,12 @@ DEFAULTS: dict = {
         "usual_camera": "",  # with camera: auto, the file in devices/ that is tried first, and simulated
         "opto": True,  # False: no laser and no galvos on this rig; the board's analog outputs are not used
         # Where the stimulation line of the laser is. imaging: on the board that runs the imaging, played by pyRIS. aux: on the
-        # board of the auxiliary computer; pyRIS then leaves laser and galvos alone and its pages for them are grey.
+        # board of the auxiliary computer; pyRIS then leaves laser and galvos alone, and the Stim page says so.
         "opto_from": "imaging",
     },
     # Two cameras. 'suffix' becomes the file name suffix (S1-T123_ch525.wid).
     # 'led' is the index of the LED that excites the fluorophore this camera records.
+    # 'fan_speed', 'temperature_c': cooling, set on the Devices page as far as the camera has it; empty: left as it is.
     # 'installed': False = this rig does not have the camera; the others keep their numbers.
     "cameras": [
         {"suffix": "ch525", "serial": 0, "interface": "Camera Link ME4", "led": 0, "installed": True},
@@ -123,6 +132,7 @@ DEFAULTS: dict = {
         "settle_us": 300,  # small step settle time; laser is blanked during moves
         "max_step_v": 20.0,
     },
+    **stim_defaults(),  # stim_lines, stim: the modules of the Stim page (engine/stim/settings.py)
     # Optional shutters on board DO lines (high = open). mode auto: open during live view, recording and
     # calibration (the first trigger waits open_ms), closed otherwise; manual: opened and closed by the user,
     # also during a run. covers: what the shutter blocks (led:<index> or laser).
@@ -132,6 +142,9 @@ DEFAULTS: dict = {
         "com_port": "",
         "max_power_mw": 50.0,
         "min_pulse_us": 20,
+        "switched_by": "modulation",  # what its TTL line does: modulation | shutter (in the beam, see engine/laser.py)
+        "shutter_open_ms": 0.0,  # from the edge of the TTL until the light is full; 0: not measured
+        "shutter_close_ms": 0.0,  # until it is gone
     },
     "acquisition": {
         # separate: one channel per camera | single: one camera + one LED |
@@ -159,6 +172,7 @@ DEFAULTS: dict = {
         "codec": "zstd",  # zstd (Blosc2) | gzip (readable by plain MATLAB h5read)
         "level": 1,  # higher levels gained 0-3 % on real recordings and are much slower
         "delete_raw_after_verify": False,
+        "limit_file": True,  # off: a recording is one file, however long it is
         "max_file_min": 5.0,  # longer recordings continue in a new file with a new stack ID, without a gap
         "disk_mb_per_s": 1000,  # what one drive can write for minutes on end; a faster recording is warned about
         "max_lost_percent": 1.0,  # a finished file with more lost frames, or any error, ends the recording
@@ -181,9 +195,15 @@ DEFAULTS: dict = {
         "channel_colors": {"ch525": "green", "ch610": "red"},  # or blue, cyan, magenta, yellow, grey, magma, "#rrggbb"
         "live_during_recording": True,  # update the images while recording (display copies only)
         "playback_after_recording": False,  # show the new recording on the Playback page when it has ended
+        "stim_trace": True,  # the stimulation in line with the traces (gui/stim_trace.py)
+        "event_trace": True,  # Playback: digital inputs, events and spikes in line with the traces
+        "signals_keep_percent": 1,  # Playback: share of the samples of EEG, LFP and so on that is drawn, lowest and highest value of each stretch
+        "ephys_traces": {},  # Playback: which signals are shown, and where (gui/ephys_traces.py)
         "page_names": False,  # page list on the left: names next to the icons, or icons only
+        "page_order": [],  # as the user has put the pages. Empty: the usual order
         "session_details": False,  # the form on the Recordings page and the note of a recording. Off: the user profile is the experimenter
         "windows": [],  # parts in windows of their own, and where (gui/detach.py)
+        "borders": [],  # borders between panels that were dragged (gui/borders.py)
         "live_rate_hz": 10,  # at most, per channel while recording; lowered when the recording is behind
     },
     "simulation": {
@@ -220,6 +240,20 @@ def camera_timed(cfg: dict) -> bool:
     return by == "camera"
 
 
+def stands_in(cfg: dict) -> bool:
+    """A setup from the start window that runs simulated: a line that nobody has entered yet is taken as if it were there. Only while the
+    program runs, never in the settings, so that it cannot get into a rig file or a profile and from there to real hardware."""
+    return bool(cfg.get("_simulate")) and bool((cfg.get("rig") or {}).get("made_in_pyris"))
+
+
+def exposure_inputs(cfg: dict) -> list[str]:
+    """Counter input terminal of each camera's exposure output ('' = not wired)."""
+    ins = list(cfg["board"].get("camera_exposure_in") or [])
+    if stands_in(cfg) and camera_timed(cfg):
+        ins = [ins[i] if i < len(ins) and ins[i] else "a simulated input" for i in range(len(cfg["cameras"]))]
+    return [str(ins[i]).strip() if i < len(ins) and ins[i] else "" for i in range(len(cfg["cameras"]))]
+
+
 def has_opto(cfg: dict) -> bool:
     """Laser and galvos are on this rig, whoever controls them."""
     return bool(cfg["hardware"].get("opto", True))
@@ -252,13 +286,28 @@ def defaults(engine: str) -> dict:
     if engine == "vrcontrol":
         from .vrcontrol.settings import VRCONTROL
         return VRCONTROL
+    if engine == "ephys":
+        from .ephys.settings import EPHYS
+        return EPHYS
+    if engine == "electrodes":
+        from .ephys.settings import ELECTRODES
+        return ELECTRODES
+    if engine == "vr":
+        from .vr.settings import VR
+        return VR
+    if engine == "fiber":
+        from .fiber.settings import FIBER
+        return FIBER
+    if engine == "photometry":
+        from .photometry.settings import PHOTOMETRY
+        return PHOTOMETRY
     return DEFAULTS
 
 
 def complete(cfg: dict) -> dict:
     """Entries of the camera list replace the defaults as a whole: add what an older file does not say."""
     for c in cfg.get("cameras", []):  # a two-photon setup has none
-        for key, value in {"installed": True, "serial": 0, "interface": ""}.items():
+        for key, value in {"installed": True, "serial": 0, "interface": "", "fan_speed": "", "temperature_c": ""}.items():
             c.setdefault(key, value)
     for led in cfg.get("leds", []):
         for key, value in {"driver": "", "driver_serial": "", "current_percent": 80}.items():
@@ -266,29 +315,60 @@ def complete(cfg: dict) -> dict:
     return cfg
 
 
-def whole_setup(path: Path) -> Path | None:
-    """The rig file above this one, if this is one unit of a setup that has several (rigs/<setup>/A/rig.yaml)."""
+PARTS = ("vrcontrol", "vr")  # folders in that of a setup: programs with settings of their own for the same computer (rigs.py)
+
+
+def _above(path: Path) -> Path | None:
     above = path.parent.parent / "rig.yaml"
     return above if path.name == "rig.yaml" and above.exists() else None
+
+
+def whole_setup(path: Path) -> Path | None:
+    """The rig file above this one, if this is one unit of a setup that has several (rigs/<setup>/A/rig.yaml). None for a part: it does not have
+    the settings of the setup that it is in."""
+    return None if path.parent.name in PARTS else _above(path)
+
+
+def around_part(path: Path) -> Path | None:
+    """The rig file of the setup that this part is in (rigs/<setup>/vrcontrol/rig.yaml)."""
+    return _above(path) if path.parent.name in PARTS else None
+
+
+def setup_id(path: Path) -> str:
+    """The name of a setup: that of its folder. "<setup> A" for a unit, "<setup> vrcontrol" for a part."""
+    above = _above(path)
+    return f"{setup_id(above)} {path.parent.name}" if above else path.parent.name
 
 
 LAB_REPO = "lab-config"  # the lab's private repository on GitHub, and the folder of its clone. Also named in README.md
 START_OUT = "pyRIS start trigger out"  # name of board.recording_trigger_line in the window
 
 
+def private_folder() -> Path:
+    return Path(os.environ.get("LAB_CONFIG") or REPO_ROOT.parent / LAB_REPO) / "pyris"
+
+
 def private_file(path: Path) -> Path | None:
     """The private file that belongs to this rig file: pyris/rigs/<setup>/rig.yaml in the clone of LAB_REPO, which is
     beside the pyRIS folder or where LAB_CONFIG says. None for a settings file outside rigs/."""
-    folder = Path(os.environ.get("LAB_CONFIG") or REPO_ROOT.parent / LAB_REPO) / "pyris"
+    folder = private_folder()
     own = path.resolve()
-    return folder / own.relative_to(REPO_ROOT) if own.is_relative_to(REPO_ROOT / "rigs") else None
+    if not own.is_relative_to(REPO_ROOT / "rigs"):
+        return None
+    file = folder / own.relative_to(REPO_ROOT)
+    if not file.is_file() and (old := renamed.old_file(file, folder / "rigs")) is not None and old.is_file():
+        return old
+    return file
 
 
 def private_missing(path: Path) -> str:
     """What to do if the private settings of this setup are not on this computer, or an empty text."""
-    file = private_file(whole_setup(path) or path)
+    whole = whole_setup(path) or path
+    file = private_file(whole)
     if file is None or file.is_file():
         return ""
+    if around_part(whole):  # what is said about the computer holds for all that runs on it
+        return private_missing(around_part(whole))
     return (f"The private settings of this setup are missing: {file}\nClone KellerLabFMI/{LAB_REPO} beside the pyRIS "
             "folder, or name its folder in the environment variable LAB_CONFIG. Without them no hardware is used.")
 
@@ -305,12 +385,16 @@ def apply_lab(cfg: dict, path: Path) -> dict:
     return cfg
 
 
+# safe_load, written in C: ten times faster. The files of all setups are read several times when a window opens.
+YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
 def read_yaml(path: Path | None) -> dict:
     """Empty if there is no such file."""
     if path is None or not path.exists():
         return {}
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        data = yaml.load(path.read_text(encoding="utf-8"), Loader=YAML_LOADER) or {}
     except (UnicodeDecodeError, yaml.YAMLError) as error:
         raise ValueError(f"{path} cannot be read: {error}") from error
     if not isinstance(data, dict):
@@ -326,12 +410,20 @@ def read_rig(path: Path) -> dict:
     for p in (whole_setup(path), path):
         if p is not None:
             data = _merge(_merge(data, read_yaml(p)), read_yaml(private_file(p)))
-    cfg = _merge(defaults((data.get("rig") or {}).get("engine", "widefield")), data)
+    rig = data.get("rig") or {}
+    base = defaults(rig.get("engine", "widefield"))
+    if rig.get("made_in_pyris"):  # newrig.py: a line that nobody has entered is empty, also one that a later version of the program adds
+        from ..drivers.catalogue import blank
+        base = complete(copy.deepcopy(base))
+        blank(base)
+    cfg = _merge(base, data)
     if path.name == "rig.yaml":
         if "optics_file" not in data:
             cfg["optics_file"] = _short(path.with_name("optics.yaml"))
         if "calibration" in cfg and "file" not in (data.get("calibration") or {}):
             cfg["calibration"]["file"] = _short(path.with_name("galvo_calibration.yaml"))
+        if "calibration_file" in cfg.get("ball", {}) and "calibration_file" not in (data.get("ball") or {}):
+            cfg["ball"]["calibration_file"] = _short(path.with_name("ball_calibration.yaml"))
     return cfg
 
 
@@ -341,30 +433,33 @@ def _short(p: Path) -> str:
 
 
 def rig_name(cfg: dict) -> str:
-    """Folder name of the setup ("<setup> A" for a unit), or an empty text for a settings file outside rigs/."""
+    """The name of the setup (setup_id), or an empty text for a settings file outside rigs/."""
     p = Path(cfg.get("_path") or "")
-    if whole_setup(p):
-        return f"{p.parent.parent.name} {p.parent.name}"
-    return p.parent.name if p.name == "rig.yaml" else ""
+    return setup_id(p) if p.name == "rig.yaml" else ""
 
 
-def load_config(path: str | Path | None = None) -> dict:
+def load_config(path: str | Path | None = None, session: bool = True) -> dict:
+    """The settings of a setup. session: with those that were used last without a profile."""
     path = Path(path) if path else DEFAULT_CONFIG_PATH
     cfg = read_rig(path)
     overrides = path.with_name("settings.yaml")  # written by the Settings page
     if overrides.exists():
         with open(overrides, "r", encoding="utf-8") as f:
             cfg = _merge(cfg, yaml.safe_load(f) or {})
-    session = path.with_name("session.yaml")  # last values used in the app (written on close)
-    if session.exists():
-        with open(session, "r", encoding="utf-8") as f:
+    last = path.with_name("session.yaml")  # last values used in the app (written on close)
+    if session and last.exists():
+        with open(last, "r", encoding="utf-8") as f:
             cfg = _merge(cfg, yaml.safe_load(f) or {})
     cfg["_path"] = str(path)
     return complete(apply_lab(cfg, path))
 
 
 SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "storage", "display", "session_info", "psf", "recorder",
-                "feedback", "perturbation", "playback")
+                "feedback", "perturbation", "playback", "stim", "seal", "protocol", "command", "event_detectors", "closed_loop",
+                "fiber", "photometry")
+
+
+SESSION_KEYS += ("save_folders",)  # of the sources with a folder of their own, see files.raw_folder
 
 
 def save_overrides(cfg: dict, sections: dict) -> Path:

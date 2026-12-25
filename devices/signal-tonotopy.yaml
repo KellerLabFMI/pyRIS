@@ -1,0 +1,10 @@
+name: "Tones for tonotopic mapping"
+what: "Loudness and frequency of a tone in one signal"
+kind: signal
+entry:
+  channels:
+    name: "TonotopyID"  # as in the lab's .ach files: the analysis looks for it
+    input: ''
+    values: "[-10:0.1:10]"
+    key: "analog"
+    description: "Subsample representation of tone stimulus, amplitude is SPL in dB divided by 10 (70 dB, is 7.0 V), frequency is in Hz divided by 100 (32 kHz sound is 320 Hz in recording)"

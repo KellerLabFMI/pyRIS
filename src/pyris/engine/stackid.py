@@ -20,8 +20,10 @@ import json
 import os
 import socket
 import threading
+import time
 from pathlib import Path
 
+from .config import resolve_path
 from .savefile import write_text
 
 PER_FOLDER = 1000
@@ -61,8 +63,21 @@ def take(folder, first: int, info: dict | None = None) -> int:
         return number
 
 
-def in_time(do, seconds: float = ANSWER_S, what: str = "The folder with the stack IDs"):
-    """do() in a thread, so that a file server that does not answer cannot stop the program."""
+def take_next(cfg: dict, test: bool, info: dict | None = None) -> int:
+    """The next number for a program with these settings. test: not one of the lab's, for simulated devices."""
+    if test:
+        folder = resolve_path(cfg, cfg["test_stack_id_folder"])
+        folder.mkdir(parents=True, exist_ok=True)
+        return take(folder, 1, info)
+    if not str(cfg["stack_id_folder"]).strip():
+        raise RuntimeError("The folder with the stack IDs is not set.")
+    return take(resolve_path(cfg, cfg["stack_id_folder"]), int(cfg["stack_id_first"]), info)
+
+
+def in_time(do, seconds: float = ANSWER_S, what: str = "The folder with the stack IDs",
+            meanwhile=None):
+    """do() in a thread, so that a file server that does not answer cannot stop the program.
+    meanwhile: called again and again until then, for recordings that run in the same program."""
     out = {}
 
     def run():
@@ -72,7 +87,11 @@ def in_time(do, seconds: float = ANSWER_S, what: str = "The folder with the stac
             out["error"] = error
     t = threading.Thread(target=run, name="file server", daemon=True)
     t.start()
-    t.join(seconds)
+    end = time.monotonic() + seconds
+    while meanwhile is not None and t.is_alive() and time.monotonic() < end:
+        t.join(0.02)
+        meanwhile()
+    t.join(max(0.0, end - time.monotonic()))
     if "error" in out:
         raise out["error"]
     if "value" not in out:

@@ -1,0 +1,64 @@
+# Setup rig4-2p-aux: the auxiliary computer beside the two-photon setup rig4-2p. This file is the auxiliary recorder; the VR controller and the virtual
+# reality on the same computer are in the folders vrcontrol and vr beside it, each with settings of its own.
+# It runs with simulated devices until TODO.md beside this file is worked through.
+# Every setting with its explanation: src/pyris/engine/auxrec/settings.py; what is not said here has its value there.
+# Board, inputs, channels, rate and range are those of the `.ach` files that AuxRec wrote on this setup in December 2026.
+# Only values and key of GratingID differ: AuxRec's ([0:0.5:4]) do not fit the voltages that the grating program puts out.
+rig:
+  title: Auxiliary computer of rig 4 (recorder and VR controller)
+  engine: auxrec
+  computers: []  # Windows name of the PC: in the lab's private settings
+  ready: false  # true once everything is checked; until then only simulated devices
+
+hardware:
+  analog_in: ni
+  pulse_out: ni  # stimulation lines, on the same board; touched only when a module of the Stim page is armed
+  opto: true  # the line of the opto laser of rig4-2p is on this computer
+
+# current_stack_id_file: a path in the lab's network, so it is in the lab's private settings, not here.
+vr_controller_file: data/vr_controller.json  # of the VR controller (vrcontrol/rig.yaml), which runs on this computer from the same folder
+
+analog_in:
+  device: Dev2
+  sample_rate_hz: 1000
+  range_v: 10
+  terminal: RSE
+
+trigger:
+  channel: shutter
+  threshold_v: 2.0  # preset of AuxRec
+
+recorder:
+  pre_s: 1.0
+  post_s: 1.0
+
+channels:
+  - {name: shutter, input: ai0, values: "[0 1]", key: "[closed,open]", description: "Digital shutter signal, triggers 2P and aux recording"}
+  - {name: FrameGalvo, input: ai1, values: "[-10:0.1:10]", key: analog, description: Control signal for the position of the frame galvo}
+  - {name: Perturbation, input: ai2, values: "[0,1]", key: "[off,on]", description: Halts visual flow to induce mismatch}
+  - {name: VisualFlow, input: ai3, values: "[-10:0.1:10]", key: analog, description: Visual flow speed encoded as a virtual position - diff to get speed}
+  - {name: Running, input: ai4, values: "[-10:0.1:10]", key: analog, description: Running speed encoded as a virtual position - diff to get speed}
+  - {name: GratingID, input: ai5, values: "[0,1.5:0.5:5]", key: "[none,180,225,270,315,0,45,90,135]", description: "Drifting sinusoidal grating - direction in key, 0 is up, clockwise"}
+  - {name: Opto, input: ai6, values: "[0 5]", key: "[0 1]", description: Laser analog out control signal}
+  - {name: AirPuff, input: ai8, values: "[0,1]", key: "[off,on]", description: Air puffs to elicit locomotion}
+  - {name: Control LED, input: ai9, values: "[0,1]", key: "[off,on]", description: LED control signal}
+
+# Events that can start the light of photoconversion. gives: position, because the channel wraps around.
+events:
+  running: {channel: Running, gives: position}
+  visual: {channel: ""}  # not chosen yet. GratingID is 0 V only without a grating: TODO.md
+  mismatch: {channel: Perturbation, from_v: 0.5, to_v: 1.5}  # 1 V: the perturbation that halts the visual flow. CHECK
+
+# Stimulation: the modules of the Stim page whose lines are on this computer. It has not been tried on the board: TODO.md.
+# A line that is not here is a placeholder: never driven.
+pulse_out:
+  start_in: /Dev2/PFI0  # rms.trigger_playback of the LabVIEW settings. CHECK that the start trigger arrives there; the VR playback uses it too
+stim_lines:
+  photoconversion: {trigger: Dev2/port0/line7}  # ccls.trigger_line. CHECK which laser is there: TODO.md
+  opto: {trigger: Dev2/ao3}  # rms.AO_opto, 0 or 5 V to the TTL input of the laser. CHECK: the VR controller plays with the same clock
+
+# Setups for electrophysiology that record together with this one: on which computer the board is (imaging or aux). Page ePhys, Boards
+ephys: {rig4-ephys: aux}
+
+# The virtual reality and the VR controller that belong to this setup, and on which computer each is (imaging or aux). Page VR controller
+vr: {rig4-2p-aux: aux}

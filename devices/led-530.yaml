@@ -1,0 +1,6 @@
+# The current is set by hand on its LED driver; the board only switches the TTL input.
+name: LED 530 nm
+what: "Green light, for red sensors; switched by TTL"
+kind: led
+entry:
+  leds: {name: LED 530, do_line: '', suffix: ch610, center_nm: 530, fwhm_nm: 30}

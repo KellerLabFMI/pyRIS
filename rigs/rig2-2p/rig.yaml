@@ -8,6 +8,8 @@ rig:
   computers: []  # Windows name of the setup's PC: in the lab's private settings
   ready: false  # true once everything is checked; until then only simulated devices
 
+mouse_folder: data/mice_dummy_server  # a DUMMY on this PC. The folder on the NAS comes into the lab's private settings: see TODO.md
+
 hardware:  # names of files in devices/, or auto, simulated
   scanner: ni_resonant
   digitizer: ni5772-7965r
@@ -22,6 +24,7 @@ hardware:  # names of files in devices/, or auto, simulated
   opto_scan_head: false  # the opto laser lights the whole field
 
 scan:
+  mirror_types: [resonant_galvo]  # the scan head has a resonant x mirror and a y galvo; other types are switched off
   resonance_hz: 12000  # 60 Hz for 750 x 400 pixels, 15 Hz for each of 4 piezo layers. An 8 kHz scanner: 8000, nothing else
   regions: false  # always the full field; true brings the imaging region and its thumbnail back
 
@@ -77,3 +80,10 @@ stage:
 
 laser:
   com_port: ""  # empty: found by itself
+
+# The Stim page. from: imaging (this computer) or aux; a line that is not here is a placeholder, never driven. To confirm: TODO.md
+stim_lines:
+  opto: {trigger: Dev2/ao0}  # of the auxiliary computer: rms.AO_opto in its LabVIEW settings. Where it is: hardware.opto_from
+
+# The virtual reality and the VR controller that belong to this setup, and on which computer each is (imaging or aux). Page VR controller
+vr: {rig2-2p-aux: aux}

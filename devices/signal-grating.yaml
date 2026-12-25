@@ -1,0 +1,10 @@
+name: "Drifting grating"
+what: "Direction of the grating on the screen"
+kind: signal
+entry:
+  channels:
+    name: "GratingID"  # as in the lab's .ach files: the analysis looks for it
+    input: ''
+    values: "[0:0.5:4]"
+    key: "[0,45,90,135,180,225,270,315]"
+    description: "Drifting sinusoidal grating - direction in key, 0 is up, clockwise"

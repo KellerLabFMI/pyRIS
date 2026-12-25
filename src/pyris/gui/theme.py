@@ -1,6 +1,7 @@
 """Small helpers on top of the lab style (labstyle/, Keller lab GUI guidelines).
 
-There are no colours, fonts or style sheets here: every value comes from labstyle's tokens.
+There are no colours, fonts or style sheets here: every value comes from labstyle's tokens. The theme of a user (themes.yaml) gives
+other values to the colour roles there, for everything that is made afterwards. So never keep a colour in a constant of a module.
 """
 
 from __future__ import annotations
@@ -10,9 +11,10 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
-import pyqtgraph as pg
+import yaml
 from PySide6 import QtCore, QtGui, QtWidgets
 
+import labstyle.apply
 from labstyle import COLOR, SIZE, Panel, StatusDot, icon, set_kind, set_state  # noqa: F401
 from labstyle.tokens import IMAGE_COLORMAP_ALTERNATIVE, IMAGE_COLORMAP_DEFAULT, PLOT_LINES
 
@@ -24,6 +26,55 @@ PSEUDOCOLORS = {"green": ("Green", (0, 255, 0)), "red": ("Red", (255, 0, 0)), "b
                 "yellow": ("Yellow", (255, 255, 0)), IMAGE_COLORMAP_DEFAULT: ("Grey", None),
                 IMAGE_COLORMAP_ALTERNATIVE: ("Magma", None)}
 STATUS_KINDS = ("ok", "warning", "error", "idle", "active")
+
+
+DEFAULT = "graphite"  # for whoever has not chosen another one
+_LAB_COLORS = dict(COLOR)
+THEMES = yaml.safe_load((Path(__file__).parent / "themes.yaml").read_text(encoding="utf-8"))
+_worn = DEFAULT
+
+
+def colors(name: str) -> dict:
+    """All colour roles of a theme."""
+    return {**_LAB_COLORS, **THEMES[name]["colors"]}
+
+
+def known(name: str) -> str:
+    """This theme, or the default if there is none of this name."""
+    return name if name in THEMES else DEFAULT
+
+
+def worn() -> str:
+    return _worn
+
+
+def use(name: str) -> bool:
+    """The colours of this theme from now on. True: they are others than before."""
+    global _worn
+    name = known(name)
+    changed, _worn = name != _worn, name
+    COLOR.update(colors(name))
+    return changed
+
+
+def wear(app, name: str) -> None:
+    """Change the program to this theme. Painted items that are there already keep their colours: open main windows are made anew."""
+    if use(name):
+        labstyle.apply._icon_folder = None  # Qt keeps the pictures of a style sheet by their file name: new files, new colours
+        labstyle.apply_style(app)
+        labstyle.apply_plot_style()
+
+
+def theme_icon(name: str) -> QtGui.QIcon:
+    """A small window in the colours of a theme."""
+    c, pix = colors(name), QtGui.QPixmap(64, 40)
+    p = QtGui.QPainter(pix)
+    for role, x, y, w, h in (("border", 0, 0, 64, 40), ("window", 1, 1, 62, 38), ("panel", 5, 5, 54, 30), ("accent", 10, 22, 22, 8),
+                             ("text", 10, 10, 30, 3), ("text_secondary", 10, 15, 22, 3), ("ok", 37, 23, 5, 5), ("warning", 44, 23, 5, 5),
+                             ("error", 51, 23, 5, 5)):
+        p.fillRect(x, y, w, h, QtGui.QColor(c[role]))
+    p.end()
+    return QtGui.QIcon(pix)
 
 
 def current() -> SimpleNamespace:
@@ -216,28 +267,6 @@ def set_error(widget: QtWidgets.QWidget, on: bool) -> None:
     set_state(widget, "error" if on else "")
 
 
-ON_AUX = "{} is on the auxiliary board: control it from the auxiliary computer. To change this: Settings, General."
-
-
-class _Reason(QtCore.QObject):
-    """Shows one tooltip in place of those of the widgets, which some of them set anew while the program runs."""
-
-    def eventFilter(self, w, ev):
-        if ev.type() != QtCore.QEvent.Type.ToolTip:
-            return False
-        QtWidgets.QToolTip.showText(ev.globalPos(), self.objectName(), w)
-        return True
-
-
-def leave_to_aux(page: QtWidgets.QWidget, what: str) -> None:
-    """Grey, with the reason wherever the mouse rests: this stimulation is not controlled by pyRIS (hardware.<stim>_from: aux)."""
-    page.setEnabled(False)
-    reason = _Reason(page)
-    reason.setObjectName(ON_AUX.format(what))
-    for w in (page, *page.findChildren(QtWidgets.QWidget)):
-        w.installEventFilter(reason)
-
-
 class StatusList(QtWidgets.QWidget):
     """A column of statuses (dot plus words) and plain heading lines."""
 
@@ -300,8 +329,9 @@ def over_colors(name: str) -> tuple[str, str]:
     return name, next((k for k, (_, c) in PSEUDOCOLORS.items() if c == other), QtGui.QColor(*other).name())
 
 
-def colormap(name: str) -> pg.ColorMap:
+def colormap(name: str) -> "pyqtgraph.ColorMap":  # noqa: F821
     """Image colour map: a pseudocolour, an own colour ("#rrggbb"), grey or magma."""
+    import pyqtgraph as pg  # not above: the logo is shown before pyqtgraph is loaded (main.py)
     if name == IMAGE_COLORMAP_ALTERNATIVE:
         return pg.colormap.get("magma")
     if name == IMAGE_COLORMAP_DEFAULT:
@@ -317,7 +347,19 @@ def set_program_icon(app: QtWidgets.QApplication) -> None:
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("KellerLabFMI.pyRIS")
 
 
+def _kept(key: str, make) -> QtGui.QPixmap | None:
+    """make(), or the same picture from before: Qt keeps them. A window needs some of them a dozen times."""
+    pix = QtGui.QPixmapCache.find(key)
+    if pix is None and (pix := make()) is not None:
+        QtGui.QPixmapCache.insert(key, pix)
+    return pix
+
+
 def _own_pixmap(name: str, role: str) -> QtGui.QPixmap | None:
+    return _kept(f"pyris {name} {COLOR[role]}", lambda: _draw_own(name, role))
+
+
+def _draw_own(name: str, role: str) -> QtGui.QPixmap | None:
     own = Path(__file__).parent / "icons" / f"{name}.svg"
     if not own.exists():
         return None
@@ -545,13 +587,34 @@ def add_trace(plot, pen):
     return line
 
 
+def signal_pen(index: int) -> QtGui.QPen:
+    """plot_pen for signals of many thousand points, as those of the electrodes: one pixel wide. Qt has a way of its own for such lines, and draws
+    40 of them in 20 ms instead of 400 ms. The window stood still that long for each picture, and a processor had nothing else to do."""
+    pen = labstyle.apply.plot_pen(index)
+    pen.setWidthF(1.0)
+    return pen
+
+
 def page_icon(name: str) -> QtGui.QIcon:
     """An icon of the page list: from labstyle, or one of gui/icons that labstyle does not have (drawn for
-    this program in the same line style). Secondary colour, normal text colour while its page is open."""
+    this program in the same line style). Secondary colour, normal text colour while its page is open; with a lock while it cannot be opened."""
     out = QtGui.QIcon()
     for mode, role in ((QtGui.QIcon.Mode.Normal, "text_secondary"), (QtGui.QIcon.Mode.Selected, "text")):
         out.addPixmap(_own_pixmap(name, role) or icon(name, role).pixmap(256, 256), mode)
+    out.addPixmap(_kept(f"pyris {name} locked {COLOR['text_secondary']} {COLOR['text']}", lambda: _with_lock(out)), QtGui.QIcon.Mode.Disabled)
     return out
+
+
+def _with_lock(page: QtGui.QIcon) -> QtGui.QPixmap:
+    locked = page.pixmap(256, 256).scaled(256, 256)
+    paint = QtGui.QPainter(locked)
+    paint.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform)
+    paint.setCompositionMode(QtGui.QPainter.CompositionMode.CompositionMode_Clear)
+    paint.fillRect(116, 108, 140, 148, QtCore.Qt.GlobalColor.transparent)
+    paint.setCompositionMode(QtGui.QPainter.CompositionMode.CompositionMode_SourceOver)
+    paint.drawPixmap(QtCore.QRect(108, 100, 156, 156), _own_pixmap("lock", "text"))
+    paint.end()
+    return locked
 
 
 def shape_icon(shape: str) -> QtGui.QIcon:
@@ -563,8 +626,8 @@ def shape_icon(shape: str) -> QtGui.QIcon:
         pix.fill(QtCore.Qt.GlobalColor.transparent)
         paint = QtGui.QPainter(pix)
         paint.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
-        paint.setPen(pg.mkPen(COLOR[role], width=6))
-        paint.setBrush(pg.mkBrush(COLOR[role]) if fill else pg.mkBrush(None))
+        paint.setPen(QtGui.QPen(QtGui.QColor(COLOR[role]), 6))
+        paint.setBrush(QtGui.QColor(COLOR[role]) if fill else QtCore.Qt.BrushStyle.NoBrush)
         if shape == "circle":
             paint.drawEllipse(P(32, 32), 24, 24)
         elif shape == "rect":

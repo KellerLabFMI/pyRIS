@@ -15,7 +15,7 @@ from itertools import zip_longest
 
 import numpy as np
 
-from .config import START_OUT, camera_timed, plays_opto
+from .config import START_OUT, camera_timed, plays_opto, stands_in
 from .opto import PulseTable
 from .timing import Schedule, rest_ticks
 
@@ -71,8 +71,11 @@ class OutputLines:
         return (max(ms) + 5.0) / 1000.0 if ms else 0.0
 
     def check(self) -> None:
-        """Every output needs its own line of the hardware-timed port (two outputs on one line would
-        switch each other, for example an LED and the laser)."""
+        self.used()
+
+    def used(self) -> dict:
+        """bit -> name of its output. Every output needs its own line of the hardware-timed port (two outputs on one line
+        would switch each other, for example an LED and the laser)."""
         used = {}
         named = [(f"camera {i} trigger", b) for i, b in enumerate(self.camera_trigger)]
         named += [(f"LED {j}", b) for j, b in enumerate(self.led)]
@@ -87,12 +90,26 @@ class OutputLines:
             if bit in used:
                 raise ValueError(f"{name} and {used[bit]} are both on port0/line{bit}: give each its own line.")
             used[bit] = name
+        return used
 
     @classmethod
     def from_config(cls, cfg: dict) -> "OutputLines":
         out = cls._from_config(cfg)
         out.check()
+        if stands_in(cfg):
+            out._stand_in(cfg)
         return out
+
+    def _stand_in(self, cfg: dict) -> None:
+        """Camera, LED or laser whose line nobody has entered take a free one, or nothing would be seen (config.stands_in)."""
+        used = {self.laser, self.marker, self.active, self.recording, *self.camera_trigger, *self.led, *(s["bit"] for s in self.shutters.values())}
+        free = (b for b in range(32) if b not in used)
+        if not camera_timed(cfg):
+            self.camera_trigger = [next(free) if b is None and c.get("installed", True) else b
+                                   for b, c in zip(self.camera_trigger, cfg["cameras"])]
+        self.led = [next(free) if b is None else b for b in self.led]
+        if self.laser is None and plays_opto(cfg):
+            self.laser = next(free)
 
     @classmethod
     def _from_config(cls, cfg: dict) -> "OutputLines":
@@ -110,6 +127,16 @@ class OutputLines:
         )
 
 
+def pulses_at(on: np.ndarray, off: np.ndarray, t: np.ndarray) -> np.ndarray:
+    """Is one of these pulses there at the ticks t? on: rising; off: the first tick after each pulse."""
+    high = np.zeros(len(t), dtype=bool)
+    if len(on):
+        idx = np.searchsorted(on, t, side="right") - 1
+        ok = idx >= 0
+        high[ok] = t[ok] < off[idx[ok]]
+    return high
+
+
 class Generator:
     """Produces (digital, analog) samples for any range of ticks.
 
@@ -119,6 +146,7 @@ class Generator:
     """
 
     follows: int | None = None  # number of the camera whose exposures clock the samples (ExposureClocked)
+    stim = ()  # pulses on further lines (stim/control.py): (bit, on, off), in ticks from the first trigger like the laser's
     camera_waits = False  # the camera starts only when this is playing, and not the other way round
 
     def __init__(self, schedule: Schedule, lines: OutputLines, n_cycles: int | None,
@@ -158,6 +186,9 @@ class Generator:
         self.blank = blank_laser_during_led
         self.power_analog = power_analog  # {'v_per_mw': float} or None
         self.laser_static_on = laser_static_on
+        self.laser_blocked = False  # True: no laser light for the rest of this run, whatever the table says
+        self.by_hand = None  # (galvo x, galvo y, laser on) instead of the table, changed while the run plays (fiber aiming)
+        self.buffer_s = None  # how far ahead the samples are written, if not board.buffer_s: a change by hand waits as long
 
     @property
     def n_ao(self) -> int:
@@ -239,20 +270,27 @@ class Generator:
 
         # Laser TTL and galvo from the pulse table (ticks counted from the first trigger).
         laser = np.zeros(n, dtype=bool)
-        tb = self.table
-        if self.laser_static_on:
+        tb, hand = self.table, self.by_hand
+        if self.laser_blocked:
+            pass
+        elif hand is not None:
+            laser[:] = hand[2]
+        elif self.laser_static_on:
             laser[:] = True
         elif len(tb.laser_on):
-            idx = np.searchsorted(tb.laser_on, t, side="right") - 1
-            ok = idx >= 0
-            laser[ok] = t[ok] < tb.laser_off[idx[ok]]
+            laser = pulses_at(tb.laser_on, tb.laser_off, t)
         if self.blank:
             laser &= ~any_led
         if self.lines.laser is not None:
             do |= laser.astype(np.uint32) << np.uint32(self.lines.laser)
 
+        for bit, on, off in self.stim:
+            do |= pulses_at(on, off, t).astype(np.uint32) << np.uint32(bit)
+
         ao = np.empty((self.n_ao, n), dtype=np.float64)
-        if len(tb.galvo_t):
+        if hand is not None:
+            ao[0], ao[1] = hand[0], hand[1]
+        elif len(tb.galvo_t):
             gi = np.searchsorted(tb.galvo_t, t, side="right") - 1
             ao[0] = np.where(gi >= 0, tb.galvo_v[np.clip(gi, 0, None), 0], self.park[0])
             ao[1] = np.where(gi >= 0, tb.galvo_v[np.clip(gi, 0, None), 1], self.park[1])

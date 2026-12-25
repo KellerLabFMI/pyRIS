@@ -44,3 +44,40 @@ def private_settings(tmp_path_factory):
     with pytest.MonkeyPatch.context() as patch:  # not the fixture monkeypatch: it would then be undone after windows_are_freed
         patch.setenv("LAB_CONFIG", str(folder))
         yield folder
+
+
+@pytest.fixture
+def copied_ephys_setups(tmp_path, monkeypatch):
+    """The page ePhys of a window opens copies of the ePhys setups, so that the last settings beside the real ones stay as they are."""
+    import dataclasses
+    import json
+
+    from pyris.engine.ephys import host
+    known = {}
+    for name, rig in host.setups().items():
+        path = tmp_path / "ephys_setups" / name / "rig.yaml"
+        path.parent.mkdir(parents=True)
+        path.write_text(f"{rig.path.read_text(encoding='utf-8')}\nrecords_folder: {json.dumps(str(tmp_path / 'records'))}\n", encoding="utf-8")
+        known[name] = dataclasses.replace(rig, path=path)
+    monkeypatch.setattr(host, "setups", lambda: known)
+
+
+@pytest.fixture(autouse=True)
+def own_users(tmp_path_factory):
+    """No test sees or changes the users of this computer, or copies them to a NAS. Gives the folder used instead."""
+    from pyris.engine import profiles, users
+    folder = tmp_path_factory.mktemp("lab_users")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(users, "LOCAL", folder / "users")
+        patch.setattr(profiles, "REPO_ROOT", folder)  # nor the profiles in rigs/ from before there were users
+        patch.setattr(users, "LAB_FILE", folder / "lab.yaml")
+        yield folder / "users"
+
+
+@pytest.fixture(autouse=True)
+def look_of_the_lab():
+    """The theme of one test must not be that of the next."""
+    yield
+    theme = sys.modules.get("pyris.gui.theme")
+    if theme is not None:
+        theme.use(theme.DEFAULT)

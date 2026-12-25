@@ -15,14 +15,18 @@ from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
 from ..drivers import fixed_settings
-from ..engine import journal, profiles
+from ..engine import journal, profiles, users
 from ..engine.config import rig_name
 from ..engine.files import recording_folders, records_folder, stack_id_of
 from ..engine.pace import Pace
 from ..engine.shutdown import Checklist
+from ..engine.streams import STREAMS, device_words, lock_reasons, this_computer
+from ..engine.stim.control import PLACES
 from .detach import Detacher
 from .devices_page import StopDialog
-from .profile_dialog import ProfileDialog, ask_name
+from .live_view import LiveView
+from .page_list import PageList
+from .profile_dialog import NewUser, ProfileDialog, ask_name
 from .resources_bar import ResourcesBar
 from .session_page import details_on
 from .shutdown_panel import shut_down
@@ -64,80 +68,32 @@ def free_memory_between_events():
     return GarbageCollector()
 
 
-class _Pages(QtWidgets.QListWidget):
-    """A right click is for the menu (detach.py); it does not open the page."""
-
-    def mousePressEvent(self, ev):
-        if ev.button() == QtCore.Qt.MouseButton.RightButton:
-            ev.accept()
-        else:
-            super().mousePressEvent(ev)
-
-
-class PageList(QtWidgets.QFrame):
-    """The list of pages: icons only, or icons with names. The button on top switches between the two."""
-
-    switched = QtCore.Signal(bool)  # names shown
-
-    def __init__(self, pages, icons, names_shown: bool):
-        super().__init__()
-        set_kind(self, "panel")
-        self.pages = pages
-        self.list = _Pages()
-        self.list.setAccessibleName("Pages")
-        set_kind(self.list, "sidelist")
-        self.list.setIconSize(QtCore.QSize(20, 20))
-        self.list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        for name, icon_name in zip(pages, icons):
-            item = QtWidgets.QListWidgetItem(theme.page_icon(icon_name), name)
-            item.setData(QtCore.Qt.ItemDataRole.AccessibleTextRole, name)
-            self.list.addItem(item)
-        self.list.setCurrentRow(0)
-        self.button = QtWidgets.QPushButton()
-        set_kind(self.button, "quiet")
-        self.button.setIcon(theme.page_icon("sidebar"))
-        self.button.setIconSize(QtCore.QSize(20, 20))
-        self.button.setShortcut("Ctrl+B")
-        self.button.clicked.connect(lambda: self._switch(not self.names_shown))
-        lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(0, SIZE["gap"], 0, 0)
-        lay.setSpacing(0)
-        lay.addWidget(self.button, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
-        lay.addWidget(self.list, 1)
-        self.show_names(names_shown)
-
-    def _switch(self, on):
-        self.show_names(on)
-        self.switched.emit(on)
-
-    def show_names(self, on: bool) -> None:
-        self.names_shown = on
-        for i, name in enumerate(self.pages):
-            item = self.list.item(i)
-            item.setText(name if on else "")
-            item.setToolTip("" if on else name)
-        self.setFixedWidth(186 if on else 68)
-        self.button.setFixedWidth(68)  # in line with the icons below
-        text = "Show icons only" if on else "Show the page names"
-        self.button.setToolTip(f"{text} (Ctrl+B)")
-        self.button.setAccessibleName(text)
+def ask_to_stop(window) -> bool:
+    """False: what this window is doing has to go on, so nothing is closed."""
+    question = window.running_words()
+    return not question or QtWidgets.QMessageBox.question(window, *question) == QtWidgets.QMessageBox.StandardButton.Yes
 
 
 class BaseWindow(QtWidgets.QMainWindow):
-    """One engine. A subclass has PAGES, PAGE_ICONS and LIVE_TIP, builds its pages in __init__ (self.pages, in the order of
-    PAGES; self.left for the panels of _group), and ends with _start(). It gives _params(), _record(), _live(), _snapshot(),
-    _tick() and frames_saved()."""
+    """One engine. A subclass has PAGES (their usual order; what they are called on the screen: page_list.py), PAGE_ICONS and LIVE_TIP,
+    builds its pages in __init__ (self.pages, in the order of PAGES; self.left for the panels of _group), and ends with _start(). It
+    gives _params(), _record(), _live(), _snapshot(), _tick() and frames_saved()."""
 
+    HERE = ""  # imaging | aux: the program of that computer, which has the page ePhys (ephys/page.py)
     PAGES: tuple = ()
     PAGE_ICONS: tuple = ()
+    FIRST_PAGE = ""  # that is open at the start, if it is not the first of PAGES
     LIVE_TIP = LOST_TEXT = ""  # LOST_TEXT: in the warning about lost frames
 
     closed = QtCore.Signal()  # the engine has ended
     open_windows = weakref.WeakSet()  # of this program
 
-    def __init__(self, engine):
+    def __init__(self, engine, host: "BaseWindow | None" = None):
+        """host: the window that this one is a page of."""
         super().__init__()
         self.open_windows.add(self)
+        self.host = host
+        self.guests: list[BaseWindow] = []  # windows that are pages of this one, each with its own engine
         self.engine = engine
         self.cfg = engine.cfg
         self.setWindowTitle(f"pyRIS {rig_name(self.cfg)}".strip())
@@ -155,6 +111,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.next_profile = None  # set when the program is to start again with another profile
         self.cfg.setdefault("display", {})
         self.detach = Detacher(self)  # parts in windows of their own
+        self.live_view = LiveView(self)  # what may be drawn while the closed loop needs the computer
 
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
@@ -162,18 +119,22 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.outer.setContentsMargins(0, 0, 0, 0)
         self.outer.setSpacing(0)
         gap = SIZE["gap"]
-        self.outer.addWidget(self._build_header())
+        self.header = self._build_header()
+        self.outer.addWidget(self.header)
         self.pages = QtWidgets.QStackedWidget()
         self.problems = ProblemStrip()  # errors and data problems stay here until acknowledged
-        self.page_list = PageList(self.PAGES, self.PAGE_ICONS, bool(self.cfg["display"].get("page_names", False)))
+        shown = self.cfg["display"]
+        self.page_list = PageList(self.PAGES, self.PAGE_ICONS, bool(shown.get("page_names", False)), shown.get("page_order") or ())
         self.page_list.switched.connect(lambda on: self.cfg["display"].update(page_names=on))
+        self.page_list.ordered.connect(lambda order: self.cfg["display"].update(page_order=order))
         self.nav = self.page_list.list
         body = QtWidgets.QWidget()
-        bl = QtWidgets.QVBoxLayout(body)
+        bl = self.body = QtWidgets.QVBoxLayout(body)
         bl.setContentsMargins(gap, gap, gap, gap)
         bl.setSpacing(gap)
         bl.addWidget(self.problems)
-        bl.addWidget(self._build_toolbar())
+        self.toolbar = self._build_toolbar()
+        bl.addWidget(self.toolbar)
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(gap)
         row.addWidget(self.page_list)
@@ -182,6 +143,24 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.outer.addWidget(body, 1)
         self._flash_timer = QtCore.QTimer(self, singleShot=True)  # goes with the window when a profile is changed
         self._flash_timer.timeout.connect(self.state_label.clear)
+        self.elsewhere: dict[str, str] = {}  # page: why its device is not on this computer (streams.py)
+        self._answered = set()  # pages whose device has answered since the start: they stay open, also if it fails later
+        self._open_anyway = set()  # pages that the user wants to open without the device
+        self._locks_t = 0.0
+        self.starter = None  # of an imaging program: does it start the recordings, or a board of the page ePhys?
+        if self.HERE and host is None:
+            from .ephys.page import EphysPage
+            from .ephys.starter import Starter
+            self.ephys = EphysPage(self)
+            self.elsewhere = lock_reasons(self.cfg, self.HERE)
+            if self.HERE == "imaging":
+                self.starter = Starter(self.ephys)
+                self.toolbar.layout().insertWidget(self.toolbar.layout().indexOf(self.snap_btn) + 1, self.starter)
+
+    @property
+    def windows(self) -> list["BaseWindow"]:
+        """This one and its guests: started, checked and closed together."""
+        return [self, *self.guests]
 
     def _start(self):
         """At the end of the subclass's __init__."""
@@ -192,11 +171,18 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._params()
         self._kept = profiles.comparable(profiles.snapshot(self.cfg))  # to see what was changed since
         self._show_profile()
-        self.detach.place_main()
-        QtCore.QTimer.singleShot(0, self.detach, self.detach.restore)  # once this window is on the screen
+        self._lock_pages()
+        if self.FIRST_PAGE:
+            self.show_page(self.FIRST_PAGE)
+        if self.host is None:  # otherwise its parts are those of the window around it
+            self.detach.place_main()
+            QtCore.QTimer.singleShot(0, self.detach, self.detach.restore)  # once this window is on the screen
 
     def _timed_tick(self):
         self.pace.tick(self._tick)
+        if time.monotonic() - self._locks_t > 0.5:
+            self._locks_t = time.monotonic()
+            self._lock_pages()
 
     def _how_it_goes(self) -> tuple[str, int, str]:
         """For the log file: what the window does, frames that wait to be written, rate and dropped frames as in the footer."""
@@ -205,6 +191,59 @@ class BaseWindow(QtWidgets.QMainWindow):
             return state, 0, ""
         waiting = self.f_queue.text().split()[0].replace(",", "")
         return state, int(waiting) if waiting.isdigit() else 0, f"rate {self.f_rate.text()}, dropped {self.f_dropped.text()}"
+
+    # ------------------------------------------------------------------ pages without their device
+    def _engines(self, page: str) -> list:
+        """That take the data of this page."""
+        s = next(s for s in STREAMS.values() if s.page == page)
+        if not s.missing_locks:
+            return []
+        return [w.engine for w in self.windows if w.cfg.get("rig", {}).get("engine", "widefield") in s.engines]
+
+    def _not_found(self, page: str) -> str:
+        """The page has its device on this computer: does it answer?"""
+        engines = self._engines(page)
+        if page in self._answered or page in self._open_anyway or not engines:
+            return ""
+        why = [(e, e.not_found) for e in engines]
+        if not all(text for _, text in why):
+            if not any(e.state == "starting" for e in engines):
+                self._answered.add(page)
+            return ""
+        device = " and ".join(device_words(e.cfg) for e in engines)
+        return f"Expects {device}, which does not answer. You are on {PLACES[self.HERE]} {this_computer().upper()}. {why[0][1].strip().rstrip('.')}. " \
+               "Right click: look for it again"
+
+    def _lock_pages(self) -> None:
+        """A page whose device is not on this computer, or does not answer, cannot be opened. The mouse finds the reason on it."""
+        for page, why in self.elsewhere.items():
+            self.page_list.lock(page, why or self._not_found(page))
+        if self.page_list.page_of(self.nav.currentItem()) in self.page_list.locked:
+            free = [p for p in (self.FIRST_PAGE, "Devices", *self.PAGES) if p in self.PAGES and p not in self.page_list.locked]
+            self.show_page(free[0])
+
+    def add_to_locked(self, menu, page: str) -> None:
+        """What a right click on a locked page offers."""
+        if self.elsewhere.get(page):
+            menu.addAction("Its device is on another computer").setEnabled(False)
+            return
+        menu.addAction("Look for the device again", lambda: self._look_again(page))
+        menu.addAction("Open without the device", lambda: self._open_without(page))
+
+    def _look_again(self, page: str) -> None:
+        for engine in self._engines(page):
+            try:
+                (engine.connect_devices if hasattr(engine, "connect_devices") else engine.connect)()
+            except RuntimeError as error:
+                self._problem(error)
+
+    def _open_without(self, page: str) -> None:
+        self._open_anyway.add(page)
+        self._lock_pages()
+        self.show_page(page)
+
+    def show_page(self, page: str) -> None:
+        self.page_list.show_page(page)
 
     def _page_changed(self, i):
         self.pages.setCurrentIndex(i)
@@ -215,13 +254,35 @@ class BaseWindow(QtWidgets.QMainWindow):
         """A page came on the screen, here or in its own window: bring it up to date."""
 
     def contextMenuEvent(self, ev):
-        self.detach.context_menu(self, ev)
+        if self.host is None:
+            self.detach.context_menu(self, ev)
+        else:
+            ev.ignore()  # the window around it gets it
+
+    def done_share(self) -> float | None:
+        """How much of the running recording is over, 0 to 1. None: nobody knows."""
+        return self.progress.value() / self.progress.maximum() if self.engine.state == "recording" and self.progress.maximum() > 0 else None
+
+    def planned_s(self) -> float:
+        """Length of a recording as it is set now, for the space that the page ePhys needs meanwhile."""
+        return 0.0
 
     def _profile_optics(self):
         """The light path that is saved in a profile, None where a setup has none."""
         return None
 
+    def starter_changed(self) -> None:
+        """Somebody else is to start the recordings: another word on the Record button."""
+
+    def _look_for_a_start(self) -> None:
+        """Called again and again: the other computer has started a recording, and this one listens."""
+        self.starter.update_state()
+        if (stack := self.starter.started()) is not None:
+            self._record(asked=True, stack=stack)
+
     def _show_state(self, kind: str, words: str) -> None:
+        if self.starter is not None:
+            kind, words = self.starter.state() or (kind, words)
         if (kind, words) != getattr(self, "_state_shown", None):
             self._state_shown = (kind, words)
             self.state_dot.set_status(kind, words)
@@ -254,6 +315,10 @@ class BaseWindow(QtWidgets.QMainWindow):
         lay.addWidget(self.rec_name)
         self.counter = theme.label("", "numbers")
         lay.addWidget(self.counter)
+        self.guest_states = QtWidgets.QHBoxLayout()  # what the page ePhys is doing, seen from every page
+        self.guest_states.setSpacing(SIZE["padding"])
+        self.guest_states.setContentsMargins(SIZE["padding"], 0, 0, 0)
+        lay.addLayout(self.guest_states)
         lay.addStretch(1)
         self.resources = ResourcesBar(lambda: recording_folders(self.cfg) if self.cfg.get("save_folder") else [])
         lay.addWidget(self.resources)
@@ -265,7 +330,12 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.update_action = menu.addAction(icon("floppy-disk"), "", self._update_profile)
         menu.addAction("Save as new profile…", self._save_as_profile)
         menu.addSeparator()
-        self.switch_action = menu.addAction("Open another profile…", self._switch_profile)
+        self.switch_action = menu.addAction("Open another profile or user…", self._switch_profile)
+        self.theme_menu = menu.addMenu("Theme")
+        for name, t in theme.THEMES.items():
+            a = self.theme_menu.addAction(theme.theme_icon(name), t["title"], lambda n=name: self._choose_theme(n))
+            a.setCheckable(True)
+            a.setData(name)
         self.profile_btn.setMenu(menu)
         lay.addWidget(self.profile_btn)
         self.clock = theme.label("00:00:00", "numbers")
@@ -388,6 +458,8 @@ class BaseWindow(QtWidgets.QMainWindow):
         return g
 
     def _stop(self):
+        if self.starter is not None and self.starter.stop():
+            return
         if self.engine.state == "recording" and self.engine.job:
             if StopDialog(self.frames_saved(), self).exec() != QtWidgets.QDialog.DialogCode.Accepted:
                 return
@@ -398,6 +470,8 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._problem(error)
 
     def _profile_changed(self) -> bool:
+        if any(g._profile_changed() for g in self.guests):
+            return True
         self.detach.store()
         # settings that a device brings along (it may have been found after the start) are no change by the user
         fixed = fixed_settings(self.cfg)
@@ -411,10 +485,14 @@ class BaseWindow(QtWidgets.QMainWindow):
 
     def _show_profile(self):
         name = self.cfg.get("_profile")
-        self.profile_btn.setText((name + (" (changed)" if self._profile_changed() else "")) if name else "None")
-        self.update_action.setText(f"Update {name} with the present settings" if name else "Update profile")
+        shown = profiles.title(name or "")
+        self.profile_btn.setText((shown + (" (changed)" if self._profile_changed() else "")) if name else "None")
+        self.update_action.setText(f"Update {shown} with the present settings" if name else "Update profile")
         self.update_action.setEnabled(bool(name))
         self.switch_action.setEnabled(self.engine.state in ("idle", "live"))
+        self.theme_menu.setEnabled(bool(name) and self.engine.state in ("idle", "live"))  # it belongs to a user
+        for a in self.theme_menu.actions():
+            a.setChecked(a.data() == theme.worn())
 
     def _store_profile(self, name) -> bool:
         try:
@@ -422,9 +500,11 @@ class BaseWindow(QtWidgets.QMainWindow):
             self.detach.store()
             profiles.save(name, self.cfg, self._profile_optics())
         except Exception as error:
-            self._problem(f"Profile {name} could not be saved: {error}")
+            self._problem(f"Profile {profiles.title(name)} could not be saved: {error}")
             return False
         self.cfg["_profile"] = name
+        if not all([g._store_profile(name) for g in self.guests]):
+            return False
         if hasattr(self, "session"):
             self.session.use()  # the experimenter is that of the profile
         self._kept = profiles.comparable(profiles.snapshot(self.cfg))
@@ -434,13 +514,19 @@ class BaseWindow(QtWidgets.QMainWindow):
     def _update_profile(self):
         name = self.cfg.get("_profile")
         if name and self._store_profile(name):
-            self._flash(f"Profile {name} updated.")
+            self._flash(f"Profile {profiles.title(name)} updated.")
 
     def _save_as_profile(self):
-        name = ask_name(self, "Save as new profile", self.cfg.get("_path"))
+        """Of the present user, or of a new one if none is chosen."""
+        user, path = profiles.split(self.cfg.get("_profile") or "")[0], self.cfg.get("_path")
+        try:
+            name = ask_name(self, "Save as new profile", path, user) if user else NewUser(self, path, preview=False).ask()
+        except OSError as error:
+            self._problem(f"The user could not be made: {error}")
+            return
         if name and self._store_profile(name):
             profiles.remember(name, self.cfg.get("_path"))
-            self._flash(f"Profile {name} saved. It is open now.")
+            self._flash(f"Profile {profiles.title(name)} saved. It is open now.")
 
     def _switch_profile(self):
         """Devices are opened with the settings of the profile, so the program starts again with it."""
@@ -452,6 +538,33 @@ class BaseWindow(QtWidgets.QMainWindow):
         if not self.close():
             self.next_profile = None
 
+    def _choose_theme(self, name: str) -> None:
+        """It is kept for the user on all setups. Plots and pictures have their colours from when they were made, so the window opens again."""
+        profile, path = self.cfg["_profile"], self.cfg.get("_path")
+        user, root = profiles.split(profile)[0], users.folder(path)
+        self._show_profile()  # the tick stays at the theme that is seen
+        try:
+            if name != theme.known(users.theme(user, root)):
+                users.save(user, name, root)
+        except OSError as error:
+            self._problem(f"The theme could not be saved: {error}")
+            return
+        if name == theme.worn():
+            return
+        words = f"{theme.THEMES[name]['title']} is the theme of {user} now, on every setup."
+        if self.window() is not self:  # one of several setups in one window
+            QtWidgets.QMessageBox.information(self, "Theme", f"{words} It is seen at the next start of pyRIS.")
+            return
+        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, "Theme", words, parent=self)
+        box.setInformativeText("To show it, the window is closed and opened again, with all devices.")
+        now = box.addButton("Open again now", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(box.addButton("At the next start", QtWidgets.QMessageBox.ButtonRole.RejectRole))
+        box.exec()
+        if box.clickedButton() is now:
+            self.next_profile = profile
+            if not self.close():
+                self.next_profile = None
+
     def _keep_changes(self) -> bool:
         """Before closing: ask what to do with settings that are not in the profile. False: stay open."""
         name = self.cfg["_profile"]
@@ -459,7 +572,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         if not self._profile_changed():
             return True
         box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, "Profile",
-                                    f"Settings were changed since the profile {name} was opened.", parent=self)
+                                    f"Settings were changed since the profile {profiles.title(name)} was opened.", parent=self)
         box.setInformativeText("Update the profile with them?")
         update = box.addButton("Update profile", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
         leave = box.addButton("Leave it as it was", QtWidgets.QMessageBox.ButtonRole.DestructiveRole)
@@ -485,12 +598,17 @@ class BaseWindow(QtWidgets.QMainWindow):
     def may_close(self, recording_asked=False) -> bool:
         """Ask what has to be asked before closing. False: stay open."""
         touring = getattr(getattr(self.engine, "tour", None), "busy", "")  # on the way between two recordings
-        if (self.engine.state == "recording" or touring) and not recording_asked:
+        if (any(w.engine.state == "recording" for w in self.windows) or touring) and not recording_asked:
             if QtWidgets.QMessageBox.question(self, "Recording", "A recording is running. Stop it and quit?") != \
                     QtWidgets.QMessageBox.StandardButton.Yes:
                 return False
+        if not recording_asked and not all(ask_to_stop(w) for w in self.windows):
+            return False
         self._may_close = not self.cfg.get("_profile") or self._keep_changes()
         return self._may_close
+
+    def running_words(self) -> tuple[str, str] | None:
+        """(title, question) before closing, if something runs that closing ends. A recording is asked for elsewhere."""
 
     def begin_end(self) -> Checklist:
         """First part of closing, in the thread of the window. The rest is done by the engine with the checklist."""
@@ -503,7 +621,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.detach.end()
         checklist = Checklist(rig_name(self.cfg), restart=self.next_profile is not None)
         name = self.cfg.get("_profile")
-        checklist.work((f"Profile {name}", lambda item: self._profile_told) if name else ("Settings", self._keep_settings))
+        checklist.work((f"Profile {profiles.title(name)}", lambda item: self._profile_told) if name else ("Settings", self._keep_settings))
         return checklist
 
     def _keep_settings(self, item) -> str:
@@ -519,8 +637,9 @@ class BaseWindow(QtWidgets.QMainWindow):
             if self.ending or not (self._may_close or self.may_close()):
                 ev.ignore()
                 return
-            shut_down([self])
+            shut_down(self.windows)
         ev.accept()
+        self.open_windows.difference_update(self.guests)
         if self in self.open_windows:
             self.open_windows.discard(self)
             self.closed.emit()

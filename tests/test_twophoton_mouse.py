@@ -62,19 +62,15 @@ def to(e, **at):
 
 
 def screen(e):
-    """The images of the live view, as the window gives them."""
+    """Images of this place, as the window saves them."""
     if e.state != "live":
         e.start_live()
-    end = time.monotonic() + 0.8  # the running average is of this place
-    until(e, lambda: time.monotonic() > end)
-    out = {}
-    for i, s in enumerate(e.channels):
-        got = None
-        while got is None:
-            e.poll()
-            got = e.latest_frame(i)
-        out[s] = [got[0][e.job["scan"].flyback_lines:].copy()]
-    return out
+        until(e, lambda: e.state == "live")
+    until(e, lambda: not e.on_the_way)
+    e.place_image.take()
+    until(e, lambda: not e.place_image.busy)
+    assert e.place_image.images, e.place_image.error
+    return e.place_image.images
 
 
 def choose(e, mouse=MOUSE, user=USER, keep=False):
@@ -341,7 +337,7 @@ def test_on_another_setup(start, tmp_path):
     assert b.record == {} and b.kept["rig"] == "rig2-2p"  # power and gain are those of the other setup
     to(e, x=395.0, y=95.0, z_fine=140.0)
     show(e, origin)
-    assert e.reference["roi"][2] == pytest.approx(750 * 0.5 / 0.6, abs=2)
+    assert e.reference["roi"][2] == pytest.approx(750 * 0.5 / 0.6, abs=5)  # the size of a pixel is measured in the images, to about 0.5 %
     z = find(e, 12).target["z_fine"]
     assert not e.mouse.hold and z == pytest.approx(142, abs=4)
     assert [b.at["x"], b.at["y"]] == pytest.approx([550, -20], abs=1.0) and depth(b.at) == pytest.approx(z + 15, abs=0.05)
@@ -370,7 +366,13 @@ def test_new_origin_and_another_setup_meanwhile(start, tmp_path):
     first_day(e)
     images = screen(e)
     to(e, x=0.0)
-    e.set_origin(images)
+    for refused in (e.set_origin, lambda im: e.save_location("X", im), e.mouse.start_again):
+        with pytest.raises(RuntimeError, match="has moved"):  # they are of the place before
+            refused(images)
+    with pytest.raises(ValueError, match="not known where"):
+        e.set_origin(dict(images))
+    assert [x.name for x in e.map.locations] == ["Origin", "B"]
+    e.set_origin(screen(e))
     b = e.map.locations[1]
     assert b.at["x"] == pytest.approx(250, abs=0.05) and e.map.relative(b.at)["x"] == pytest.approx(250, abs=0.05)  # it stays where it is
     assert e.mouse.folders.send()
@@ -384,7 +386,7 @@ def test_new_origin_and_another_setup_meanwhile(start, tmp_path):
     # a new origin while nothing was found: the list begins again, the old one stays in its file
     choose(e)
     assert e.mouse.hold and len(e.map.locations) == 2
-    e.mouse.start_again(images)
+    e.mouse.start_again(screen(e))
     assert [x.name for x in e.map.locations] == ["Origin"] and not e.mouse.hold and len(files(tmp_path)) >= 2
     # a damaged file is passed over
     assert e.mouse.folders.send()
@@ -437,6 +439,41 @@ def app():
     return app
 
 
+def test_the_image_of_a_place_is_taken_after_the_stage_came_to_rest(start):
+    """Saved while the stage still moves, and with a long average: the image on screen is of the way there."""
+    e = start("one")
+    e.cfg["acquisition"]["average"] = 60
+    e.finder.calibrate()
+    until(e, lambda: not e.finder.busy)
+    choose(e)
+    to(e, x=0.0, y=0.0, z_fine=150.0)
+    until(e, lambda: e.latest_frame(0) is not None)
+    e.go({"x": 100.0, "y": 50.0})
+    e.place_image.take()  # at once
+    with pytest.raises(RuntimeError, match="wait"):
+        e.step_stage("x", 10)  # nothing moves meanwhile
+    until(e, lambda: not e.place_image.busy)
+    images = e.place_image.images
+    assert images.at["x"] == pytest.approx(100, abs=0.1) and images["ch525"][0].shape == (e.job["scan"].shown[3], e.job["scan"].shown[2])
+    e.set_origin(images)
+    show(e, e.map.locations[0])
+    r = find(e, 0)
+    assert np.hypot(r.move["x"], r.move["y"]) < 0.5 and r.score > 0.8
+    e.go_to({"x": 200.0, "y": 50.0})
+    with pytest.raises(RuntimeError, match="on its way"):
+        e.place_image.take()
+    until(e, lambda: not e.on_the_way)
+    e.links["stage"].do(lambda d: d.release("the box")).result(timeout=5)  # it has the stage: this image can still be taken
+    until(e, lambda: e.stage_released)
+    assert screen(e).at["x"] == pytest.approx(200, abs=0.1)
+    e.place_image.take()
+    e.stop()
+    until(e, lambda: not e.place_image.busy)
+    assert e.place_image.images is None and e.place_image.error == "Stopped."
+    with pytest.raises(RuntimeError, match="Start Live"):
+        e.place_image.take()
+
+
 def test_window(start, app, monkeypatch, tmp_path):
     e = start("one")
     e.cfg["session_info"]["mouse_id"] = "ME_250101_001"  # of the last time: never taken over
@@ -463,6 +500,10 @@ def test_window(start, app, monkeypatch, tmp_path):
             app.processEvents()
             time.sleep(0.005)
 
+    def saved():
+        """With the image that is taken for it."""
+        wait(lambda: w.locations._then is None and not e.place_image.busy)
+
     def enter(mouse):
         w.mouse.id.setText(mouse)
         w.mouse.enter()
@@ -485,6 +526,7 @@ def test_window(start, app, monkeypatch, tmp_path):
         w.live_btn.click()
         wait(lambda: e.state == "live" and all(p.live is not None for p in w.panels))
         w.stage.origin.click()
+        saved()
         assert [x.name for x in e.map.locations] == ["Origin", "L1"] and w.locations.table.item(0, 0).text() == "Origin"
         w.locations.table.selectRow(0)
         w.locations.update_state()
@@ -493,6 +535,7 @@ def test_window(start, app, monkeypatch, tmp_path):
         w.rois._drawn("rect", 210, 110, 230, 130)
         time.sleep(1.1)  # its file name has the time
         w.locations.save.click()
+        saved()
         assert e.map.locations[0].kept["reference"] != before and len(e.map.locations) == 2 and "rois" not in e.map.locations[0].kept
         w.stage._step("x", 1)
         w.stage._step("x", 1)
@@ -500,6 +543,8 @@ def test_window(start, app, monkeypatch, tmp_path):
         w.locations.update_state()
         assert w.locations.save.text() == "Save here"
         w.locations.save.click()
+        assert not w.locations.save.isEnabled() and len(e.map.locations) == 2
+        saved()
         assert w.locations.selected() == 2 and len(e.map.locations) == 3 and w.locations.table.rowCount() == 3
         # opened again: held back until something was found
         enter(MOUSE)

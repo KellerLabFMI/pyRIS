@@ -10,6 +10,7 @@ from ...drivers import is_simulated
 from ...engine.twophoton.engine import NAMES
 from ...engine.twophoton.settings import pmt_name
 from .. import theme
+from ..borders import SIDE, Borders
 from ..devices_page import _Card
 from ..log_panel import LogPanel
 
@@ -20,9 +21,9 @@ class DevicesPage(QtWidgets.QWidget):
         self.engine, cfg = engine, engine.cfg
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
+        columns = Borders(SIDE, "columns")
+        lay.addWidget(columns)
         p = theme.Panel("Devices")
-        p.setFixedWidth(520)
         v = theme.body_layout(p)
         v.setSpacing(8)
         sim = [k for k in engine.kinds if is_simulated(cfg, k)]
@@ -46,9 +47,9 @@ class DevicesPage(QtWidgets.QWidget):
                                     + ("Chosen at the start of the program." if cfg.get("_simulate")
                                        else "Change in Settings, General."), wrap=True))
         v.addStretch(1)
-        lay.addWidget(p)
+        columns.add(p, 520)
         self.log = LogPanel(engine)
-        lay.addWidget(self.log, 1)
+        columns.add(self.log, share=1)
 
     def _connect_all(self):
         try:

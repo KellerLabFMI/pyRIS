@@ -1,6 +1,7 @@
 # Rig 4 with its real scanner, FPGA card and PMTs, and WITHOUT stage, piezo and wave plate: pyRIS cannot move any of them.
-# Copy it as rig.yaml into a folder of its own outside pyRIS, because settings are saved beside it. The name of the folder is shown and saved:
-#   uv run --extra twophoton python -m pyris.main --config C:\Code\rig4\bitfile-v0\rig.yaml --profile=
+# Copy it as rig.yaml into a folder of its own outside pyRIS, because settings are saved beside it, and enter digitizer.bitfile in the copy: the lab's
+# private settings do not reach a file outside pyRIS. The name of the folder is shown and saved:
+#   uv run --extra twophoton python -m pyris.main --config <folder>\bitfile-v0\rig.yaml --profile=
 # tools/new_bitfile.py makes the same file for another bitfile.
 # Without a port the drivers of stage and wave plate refuse before they open one; without scanner.piezo nothing is written to the piezo.
 # tests/test_twophoton_no_stage.py checks it. The laser power is what was set by hand or in Iris: pyRIS neither knows nor changes it.
@@ -26,6 +27,7 @@ hardware:  # names of files in devices/, or auto, simulated
   opto: false
 
 scan:
+  mirror_types: [resonant_galvo]  # the scan head has a resonant x mirror and a y galvo; other types are switched off
   resonance_hz: 12000  # 60 Hz for 750 x 400 pixels, 15 Hz for each of 4 piezo layers. An 8 kHz scanner: 8000, nothing else
   regions: false  # always the full field; true brings the imaging region and its thumbnail back
 
@@ -56,7 +58,7 @@ acquisition:
 
 digitizer:
   resource: PXI1Slot4  # as in the present program (D_FPGA_5772_2ch.vi for the 7975R). CHECK in NI MAX
-  bitfile: C:\Code\IrisOLD\FPGA Bitfiles\Iris-Rig4_FPGATarget_5772DFT2chnew_1bZOHz2KPv0.lvbitx  # path on this PC
+  bitfile: ""  # ENTER IT IN THE COPY, never here: path of Iris-Rig4_FPGATarget_5772DFT2chnew_1bZOHz2KPv0.lvbitx on this PC
   start_delay: 2538
   buffer_s: 13.5  # 1.9 GB, about what Iris asks for
 

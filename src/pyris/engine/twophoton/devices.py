@@ -12,6 +12,7 @@ import time
 import numpy as np
 
 from ..device import Driver
+from .scan import MIRRORS, RESONANT
 
 WORLD = ("x", "y", "z_fine", "z_coarse", "rotation", "power", "gain0", "gain1", "on0", "on1", "shutter", "beam", "nm")
 AXES = ("x", "y", "z_fine", "z_coarse", "rotation")
@@ -21,6 +22,7 @@ class Device(Driver):
     """open() raises with words that say what is wrong. close() leaves the device in a safe state."""
 
     label = ""
+    mirrors = ()  # of scanners and digitizers: the scan.mirrors that they are made for
 
     def __init__(self, cfg: dict, world=None):
         self.cfg = cfg
@@ -43,6 +45,12 @@ class Device(Driver):
             raise RuntimeError(f"no {kind.replace('_', ' ')} (simulated)")
         self.connected = True
 
+    def check_mirrors(self) -> None:
+        wanted = self.cfg["scan"]["mirrors"]
+        if wanted not in self.mirrors:
+            raise RuntimeError(f"it is for {' or '.join(MIRRORS[m].lower() for m in self.mirrors)}, not for "
+                               f"{MIRRORS.get(wanted, wanted).lower()} (scan.mirrors)")
+
     @staticmethod
     def need(section: dict, name: str, *keys) -> None:
         """Refuse to work with a setting that nobody has entered."""
@@ -64,8 +72,9 @@ def do_all(*steps) -> None:
 
 
 class Scanner(Device):
-    """Resonant scanner, y galvo, piezo and laser shutter: what follows the line clock."""
+    """Mirrors, piezo and laser shutter: what follows the clock of the lines."""
 
+    mirrors = (RESONANT,)
     problem = ""  # why it cannot go on; the acquisition then ends
     flicker_problem = ""  # why the monitor flicker stopped; a scan goes on
 
@@ -76,6 +85,10 @@ class Scanner(Device):
 
     def set_shutter(self, is_open: bool) -> None:
         raise NotImplementedError
+
+    def moving(self) -> bool:
+        """Only asked with two galvos, after the digitizer has started: does the beam move, so that the shutter may open?"""
+        return True
 
     def stop(self) -> None:
         """Shutter closed, opto laser dark, galvo parked. The resonance stays on until close(): the animal must not hear when
@@ -96,6 +109,7 @@ class Scanner(Device):
 
 
 class Digitizer(Device):
+    mirrors = (RESONANT,)
     line_offset = 0  # samples, on top of digitizer.start_delay
     pulses = None  # of the opto laser in this run: only the simulated one looks at them
 
@@ -327,6 +341,11 @@ class Stage(Device):
         at = self.read()
         self._mine()
         return at
+
+    @property
+    def arrived(self) -> bool:
+        """Nothing that was ordered from here is still under way. What the control box does is not known."""
+        return self._settling is None and all(low == high for low, high, _ in self._ways.values())
 
     def _rest(self, at) -> None:
         self._ways, self._settling, self._last = {a: (v, v, v) for a, v in at.items()}, None, None

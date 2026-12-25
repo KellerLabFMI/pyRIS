@@ -1,0 +1,10 @@
+name: "Hall sensor at the TMS coil"
+what: "Magnetic field, which shows the true time of a TMS pulse"
+kind: signal
+entry:
+  channels:
+    name: "hallEffect_sensor"  # as in the lab's .ach files: the analysis looks for it
+    input: ''
+    values: "[-5:0.01:5]"
+    key: "analog"
+    description: "Reports the magnetic field strength"

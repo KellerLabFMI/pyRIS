@@ -5,7 +5,7 @@ What the two-photon and the widefield window have in common. The auxiliary recor
 **On this page:** [Parts of the window](#parts-of-the-window) · [Starting and closing](#starting-and-closing) · [Profiles](#profiles) ·
 [Images and contrast](#images-and-contrast) · [Which channels are saved](#which-channels-are-saved) · [Recording](#recording) ·
 [Mouse ID and notes](#mouse-id-and-notes) · [Devices and test outputs](#devices-and-test-outputs) · [Settings](#settings) ·
-[Windows of their own](#windows-of-their-own) · [Look](#look)
+[Borders between panels](#borders-between-panels) · [Windows of their own](#windows-of-their-own) · [Look](#look)
 
 ## Parts of the window
 
@@ -17,7 +17,7 @@ From top to bottom:
 | Top bar, right | how busy the computer is, see below |
 | Problem strip | every error and every data problem, in red, until you press Acknowledge: lost frames, a refused start, a device error, settings that could not be saved |
 | Main buttons | Record (also possible during Live, which it ends first), Live, Stop, Snapshot |
-| Page list, left | the pages as icons. Rest the mouse on one for its name; the button above them or Ctrl+B shows all names |
+| Page list, left | the pages as icons. Rest the mouse on one for its name; the button above them or Ctrl+B shows all names. Drag a page up or down to put it elsewhere (or right click, *Move up*, *Move down*, *Usual order*); the order is kept in your profile |
 | Footer | frames, rate, write queue, dropped frames (counted while recording), free disk |
 
 Red means an error or data at risk, nothing else. A text that ends in "…" is shown in full when the mouse rests on it.
@@ -43,16 +43,31 @@ drive of the save folder, and below it the MB/s that all programs together write
 - Both close by themselves after 2 s if all is well, and stay open if a step failed.
 - The iris of the logo opens at the start and closes at the end, for about a second. A click skips it.
 
-## Profiles
+## Users, profiles and themes
 
-A profile holds all settings: imaging, channels, folders, colours, devices, optics, experimenter, and detached windows. It is one file in
-`profiles/` of the setup.
+Choose the user first, then the setup. That opens the profile this user has on this setup.
 
-- At every start the program asks which profile to open. `uv run pyris --profile NAME` skips the question.
-- The profile button in the top bar updates the profile, saves the present settings under a new name, or changes to another profile. The
-  devices are then opened again.
-- Closing asks when settings were changed.
-- Mouse ID, notes and the stimulation plan are never part of a profile.
+| Belongs to | What |
+|---|---|
+| the user, on every setup | the theme |
+| the user on one setup (the profile) | everything else: imaging, channels, folders, colours, devices, optics, order of the pages, detached windows |
+| the animal or experiment, in no profile | mouse ID, notes, stimulation plan |
+
+- **New user:** enter a name and choose a theme: Graphite (default, the look of the lab), Carbon or Chalk.
+- **A user who is new to a setup** starts there with the settings of the setup. Only the theme comes along.
+- **Several profiles on one setup,** for different uses: *New profile* in the start window, or *Save as new profile* with the profile
+  button in the top bar. The first one is called Standard.
+- **The profile button** also updates the profile, changes to another profile or user, and changes the theme. The window is then opened
+  again, with the devices.
+- **Closing** asks when settings were changed.
+- `uv run pyris --rig SETUP --profile USER` (or `USER/PROFILE`) skips the questions.
+- Profiles from before there were users are carried over at the first start. Each one became a user of that name; "Anna opto" became
+  the profile *opto* of Anna if there is an Anna. The old files in `rigs/<setup>/profiles/` stay as they are.
+
+**On the NAS:** profiles are saved on this computer and copied to the NAS, so a user finds them on every PC. pyRIS opens without the NAS too,
+and copies them later. If a profile was changed on two PCs meanwhile, the one saved last is used; the other one is kept in
+`users/.replaced`, and the start window says so. The folder on the NAS is still a dummy
+([how to enter the real one](setups-and-devices.md#private-settings)).
 
 ## Images and contrast
 
@@ -65,6 +80,9 @@ A profile holds all settings: imaging, channels, folders, colours, devices, opti
 - **Auto contrast** (on at the start): the image follows its brightness all the time. The limits drawn in the histogram move only when they
   are off by more than 8 % of its axis. Dragging a limit switches it off.
 
+- **Back after a zoom:** the mouse wheel zooms an image or graph, dragging moves it. Then a small house appears in its upper left corner;
+  it shows everything again and goes away. It is the same in every image and graph that can be zoomed.
+
 All of this is display only and never changes the files.
 
 ## Which channels are saved
@@ -74,12 +92,22 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 - A channel without its tick stays on screen, with "Not saving" in grey above its image, and gets no file.
 - It shows only what its camera or PMT gives now. Without live view or recording, its image, histogram and trace are empty.
 - The ticks cannot be changed during a recording. All are set again when the program starts.
+- **No tick at all: a recording without images.** *Record without images* gives everything else as usual: the start trigger, the stack ID, the stimulation,
+  and with them the auxiliary recorder and the [ePhys](ephys.md). Use it to record ePhys alone, or to try the other programs.
+  - Widefield: cameras and LEDs run for the live view. Untick *Live view during recording* too, and they stay off.
+  - Two-photon: the scanner runs, because its shutter line is the start trigger. Laser and PMTs are as you set them.
+  - *Recordings* lists it as "No images".
+  - If the [ePhys starts the recordings](ephys.md#who-starts-a-recording), the button says *Record EEG only*: the imaging does nothing then, and *Live* can go on.
 
 ## Recording
 
 - *Stop* during a recording asks first: Keep recording, or Stop recording.
 - **Long recordings** are split into files of 5 min, each with its own stack ID, without a gap between them. If a finished file has an
   error or more than 1 % lost frames, the recording ends.
+- **The limit** is in Settings, Storage, *Limit the length of a file*, for widefield, two-photon and fiber photometry. It is on unless you
+  switch it off, and the page says how long and how large such a file is. Off: a recording is one file. The formats have no largest size, but
+  the lab's MATLAB reader for `.wid` refuses a file that is larger than the memory of the PC less 5 GB, and lost frames are then only judged
+  at the end. The auxiliary recorder has no limit of its own: it begins a new file with each file of the leader.
 - **Playback while recording:** finished files can be played while the next ones are recorded. Playback pauses whenever the recording needs
   the time.
 - **Copy button** beside every stack ID (top bar, overview of several setups, lists of recordings, open recording in Playback): copies the
@@ -87,7 +115,11 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 - **Recordings page:** today's recordings with their status.
 - **Playback page:** plays a finished recording and plots the mean of the ROIs you draw (rectangle, circle, polygon). *Images*, "ΔF/F" shows
   every pixel divided by its median over the recording (baseline 1). Settings, Display can open it whenever a recording has ended (off by
-  default).
+  default). Everything else that was recorded with the same stack ID is shown in line with the images: EEG, LFP, patch clamp, the traces of fibers,
+  the channels of the auxiliary recorder, digital inputs, events, spikes and stimulation. See [In line with the
+  images](ephys.md#in-line-with-the-images). *Files of this recording* lists every file with this stack ID, and what it is.
+- **Playback without images:** a recording of ePhys or auxiliary channels alone is in the list too, with what it has under *Channels*. Its signals
+  then stand under each other on the whole page. One with stimulation alone is in the list until pyRIS is closed, afterwards use *Open file* with any of its files.
 
 ![Recordings](screenshots/recordings.png)
 ![Playback with regions and traces](screenshots/playback.png)
@@ -99,7 +131,7 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 - It is saved under `session` in the `_acq.json` of a recording, if that file is switched on in Settings, *Storage*, with the open user
   profile as experimenter. Two-photon recordings have the mouse in their `_rois.json` too.
 - *Settings, Display, Session details and notes* (off by default) adds a form with experimenter, project, experiment, awake or
-  anesthetized and notes, and a note for every recording on the Acquire page.
+  anesthetized and notes, and a note for every recording on the Imaging page.
 
 ## Devices and test outputs
 
@@ -120,11 +152,18 @@ page or start Live or a recording.
 
 ![Settings](screenshots/settings_1_cameras.png)
 
+## Borders between panels
+
+- Drag the short line between two panels or images; they change their sizes when you let go. A double click on it brings back the usual ones.
+- A column of settings keeps the width it was given when the window gets larger; images and graphs share the rest. A column does not get
+  narrower than what is in it needs.
+- The profile keeps the borders.
+
 ## Windows of their own
 
 - Right click on an image, a plot, a panel, or a page in the list on the left, and choose *Detach*.
 - Any number of them can be out, in any size, maximised or full screen (F11, Esc goes back), on any monitor.
-- The arrow into the frame, or closing the window, returns it to its place.
+- The arrow into the frame, or closing the window, returns it to its place, in its old size.
 - Windows that come close snap to each other or to the main window.
 - The profile keeps which ones are out, where and on which monitor, and opens them there again. If that monitor is missing, they open on
   one that is there.

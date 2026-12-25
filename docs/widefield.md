@@ -10,13 +10,13 @@ What it drives:
 What all windows share (top bar, contrast, profiles, playback, settings) is described in [The window](window.md). The files are
 described in [Files](files.md#widefield).
 
-![Acquire while recording](screenshots/acquire_rec.png)
+![Imaging while recording](screenshots/acquire_rec.png)
 
-**On this page:** [Acquire](#acquire) · [Imaging modes](#imaging-modes) · [Lost frames](#lost-frames) · [Disk speed](#disk-speed) ·
+**On this page:** [Imaging](#imaging) · [Imaging modes](#imaging-modes) · [Lost frames](#lost-frames) · [Disk speed](#disk-speed) ·
 [Opto stimulation](#opto-stimulation) · [Calibration](#calibration) · [Optics](#optics) · [Signals](#signals-for-other-devices) ·
 [Adapting to a rig](#adapting-to-a-rig) · [Several setups in one window](#several-setups-in-one-window)
 
-## Acquire
+## Imaging
 
 The settings are on the left and all in view on a 1080p screen.
 
@@ -29,6 +29,7 @@ The settings are on the left and all in view on a 1080p screen.
 
 - **Live** uses the real timing: triggered by the board, with alternating LEDs.
 - **Traces:** the strip shows the mean intensity of each channel over the last minute. It comes from the preview frames and is display only.
+  During a recording the [stimulation](stimulation.md#beside-the-traces) is shown below it.
 - **Snapshot** saves the frames on screen as 16-bit PNG in `snapshots`, in the folder for the details of recordings.
 - **A channel [without its tick](window.md#which-channels-are-saved)** keeps its camera and LED running, so the frame rate stays the same. For
   more speed choose a single channel under Channels.
@@ -95,13 +96,15 @@ frame counters are checked too.
 | drive D: of the rig1-wf-2c PC, for as long as you like (measured with 20 GB files) | writes 1.0 GB/s |
 
 What the drive cannot take at once waits in memory and is written after the end ("Writing to disk"). That is fine for short recordings. In
-long ones the memory fills up, so Acquire warns. The region above and both alternating modes are well below the limit. Enter the
+long ones the memory fills up, so Imaging warns. The region above and both alternating modes are well below the limit. Enter the
 speed of the drive in Settings, Storage, *Speed of one drive*.
 
 Compressed copies are made in the background and never slow the acquisition. They are off unless chosen in Settings, Storage. To compress
 later, see [Files](files.md#compression).
 
 ## Opto stimulation
+
+On the page *Stimulation*, module *Opto*, together with [all other stimulation](stimulation.md). Leave it out to record without laser pulses.
 
 1. **Targets:** draw points, circles or rectangles on the camera image. The image is a live frame, or a max or mean projection of the
    last seconds; *Hold* keeps it while you place them.
@@ -136,10 +139,13 @@ With a fluorescent slide it finds which galvo volts belong to which camera pixel
 
 All of these need a restart.
 
-- **No opto stimulation:** Settings, General, *Opto stimulation is on this rig*. The pages that need it disappear.
+- **Another camera, light source or laser:** the gear button on the Imaging page names them and opens the choice in Settings. A light source
+  fills in its wavelength, width and name; its line stays. What was entered for the old camera or laser is cleared, and pyRIS says what
+  the new one still needs. It is used after a restart. The choice belongs to your profile: for everybody, change it in the setup.
+- **No opto stimulation:** Settings, General, *Opto stimulation is on this rig*. The module Opto and the Calibration page disappear.
 - **One camera:** Settings, Cameras, *Camera 1 is on this rig*. The choices that need it disappear.
 - **Opto line on the imaging or the auxiliary board:** Settings, General, *The opto stimulation line is on*. On the auxiliary board
-  pyRIS leaves the laser alone, and its opto pages are grey and say so. This is there for all setups with opto stimulation.
+  pyRIS leaves the laser alone, hides its controls, and only the Stimulation page says where it is controlled.
 - **Checking the wiring:** [Test outputs](window.md#devices-and-test-outputs) also moves galvo X and galvo Y on a sine, with the amplitude and
   frequency beside them.
 
@@ -161,7 +167,7 @@ settings, mouse, profile and playback. It can be started and stopped there while
 
 ### Copying settings
 
-*Copy settings* gives the Acquire page of one setup (timing, channels, region, duration) to the other ticked setups. Save folder, mouse ID,
+*Copy settings* gives the Imaging page of one setup (timing, channels, region, duration) to the other ticked setups. Save folder, mouse ID,
 note and the other pages stay as they are. The last copy can be undone.
 
 If a region was copied, a box of its size appears on the image of every ticked setup, and Live shows the whole sensor. Drag each box to its

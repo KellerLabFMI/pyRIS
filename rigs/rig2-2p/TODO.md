@@ -4,6 +4,12 @@ The two-photon engine and its window work with simulated devices. The drivers fo
 lab's present program (Iris) and from manuals; **none of them has run on hardware yet**. What the program does not know it
 refuses to guess: the device then stays "not found", with the missing setting in words.
 
+**Before the first real recording**
+
+- [ ] `mouse_folder`: replace the dummy (`data/mice_dummy_server` in `rig.yaml`, a folder on this PC) by the real folder with the mice on the NAS, in the
+      lab's private settings. It has one folder per user, and in it one per mouse. Until then places, ROIs and reference images are only on this PC,
+      and the window warns of it. First delete the mice that were only made for trying, in `data/mice`: everything in there is copied to the NAS
+
 **To confirm**
 
 - [ ] Resonant scanner: 12 kHz (follows from the 60 Hz frame rate that was given). Compare the rate with the real line trigger
@@ -74,7 +80,6 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Opto pulses with an oscilloscope and a power meter: first pulse at the right line, light only in the turn-round (from
       `digitizer.start_delay` and `scanner.turn_margin_us`), dark after Stop, after an error and when the program is closed; the
       mean power that the page shows
-- [ ] `mouse_folder` (the lab's folder with the mice on the NAS), in the lab's private settings. It has one folder per user, and in it one per mouse
 - [ ] Lists of Iris: do x, y and z count in the same direction in Iris and in pyRIS? Needed only for reading these lists; until it is entered, none is read.
       Nothing under the objective. In Iris, move one axis by a small step; note which way the stage goes and if its number gets larger. Close Iris (one
       program at a time can use the stage), move it the same way in pyRIS, and enter *same* or *opposite* in Settings, *Mouse folder*.
@@ -115,3 +120,27 @@ refuses to guess: the device then stays "not found", with the missing setting in
       simulation: with the real one, find power and time per spot on a fluorescent slide, then *Check aim* at three depths.
       Specification, Two-photon engine, *A scan head for the opto laser*
 - [ ] Imaging regions that are not in the middle of a line (x): the FPGA driver refuses them until the scan direction is checked
+
+**Stimulation (Stim page)**
+
+Where a line should be: on the imaging board only if the pulses have to fall at a known place in a frame. Otherwise an auxiliary computer is
+enough, started by the start trigger of the recording; then the times are exact to a sample of that board.
+
+- [ ] Opto: stays on the auxiliary computer (`Dev2/ao0`, second output `Dev2/ao1`; the settings
+      file of 2024 still says `Dev1/ao3`: confirm). Better on the scanner's board only if single pulses have to begin at a known
+      line of a frame (`hardware.opto_from: imaging`, see above). pyRIS knows one opto line per computer: is the second one used?
+- [ ] ECT: the settings file only names a recorded channel (`ECTstim`), no output. The lab book says that the air puff line was used for it. **Placeholder**:
+      give it a line of its own on the auxiliary computer
+- [ ] TMS: no line, **placeholder**. Recommended: the auxiliary computer. Its pulses were recorded in the channel `ECTstim`: use a channel of its own
+- [ ] DBS and transcranial: no line in any LabVIEW settings file, so both are **placeholders** ("line not set", never driven). Recommended: an auxiliary
+      computer with the start trigger, or the computer of the stimulator. Name the stimulator, its trigger input and a free line
+- [ ] The start trigger is named on `/Dev1/PFI0`, the opto line on Dev2. pyRIS needs both on one board: bring the start trigger to a PFI input of Dev2
+- [ ] The scanner's board cannot play ECT, TMS, DBS or transcranial pulses in pyRIS: these modules are refused if they are set to the imaging
+      computer. To be written only if a setup needs it
+- [ ] The auxiliary computer has no auxiliary recorder in pyRIS yet (like that of `rig4-2p-aux`): it is needed before its Stim page can be used
+- [ ] Sound: on which computer is the sound card (NI PCI-6738, amplifier TDT SA1, speaker TDT MF1)? The LabVIEW programs name `Dev4/ao14`,
+      but no setup. **Placeholder** until then. It needs a start trigger on a PFI input of the card (`sound_out.start_in`)
+- [ ] Sound: volts of each tone at the wanted level. The calibration tables (`FIR_tonotopy.csv`, 2022) have three levels, but do not say which. Calibrate with the
+      microphone (PCB 378C01), and set `sound_out.highest_v` to what amplifier and speaker take
+- [ ] Sound: T junction from the sound output to an input of the auxiliary recorder (which one?). At 1000 samples per second 4, 8, 16 and 32 kHz can look like a flat
+      line there: another rate, for example 1100 Hz, shows when a sound was on

@@ -332,8 +332,9 @@ def example_optics(cfg: dict) -> dict:
     out = copy.deepcopy(DEFAULT_OPTICS)
     m, sample = out["microscopes"][0], out["sample"]
     cams, leds = installed_cameras(cfg), cfg["leds"]
+    m["laser_nm"] = None  # that of its own laser, see laser_nm()
     if not has_opto(cfg):
-        m["laser_nm"] = sample["opsin"] = None
+        sample["opsin"] = None
     filters = {c["name"]: c for c in m["components"]}
 
     def for_led(j, led):
@@ -413,30 +414,29 @@ def led_spectrum(led: dict) -> np.ndarray:
 
 
 def wavelength_color(nm: float) -> str:
-    """Approximate display colour of a wavelength (hex). Outside 380-750 nm: violet or deep red, dimmed."""
-    w = float(nm)
-    if w < 440:
-        r, g, b = -(w - 440) / 60, 0.0, 1.0
-    elif w < 490:
-        r, g, b = 0.0, (w - 440) / 50, 1.0
-    elif w < 510:
-        r, g, b = 0.0, 1.0, -(w - 510) / 20
-    elif w < 580:
-        r, g, b = (w - 510) / 70, 1.0, 0.0
-    elif w < 645:
-        r, g, b = 1.0, -(w - 645) / 65, 0.0
-    else:
-        r, g, b = 1.0, 0.0, 0.0
-    if w < 420:
-        f = 0.35 + 0.65 * max(0.0, (w - 380) / 40)
-    elif w > 700:
-        f = 0.35 + 0.65 * max(0.0, (750 - w) / 50)
-    else:
-        f = 1.0
-    r, g, b = (max(0.0, min(1.0, c)) * f for c in (r, g, b))
-    # lift towards white a little so dark blues stay readable on a dark background
-    r, g, b = (0.25 + 0.75 * c for c in (r, g, b))
-    return "#{:02X}{:02X}{:02X}".format(int(r * 255), int(g * 255), int(b * 255))
+    """The colour that the eye sees at this wavelength, for the screen (hex). The only place in pyRIS where a wavelength gets a
+    colour. Infrared is a dimmed deep red, ultraviolet a dimmed violet."""
+    w = min(max(float(nm), 400.0), 640.0)  # beyond, the hue stays the same
+
+    def lobe(height, middle, below, above):
+        return height * np.exp(-0.5 * ((w - middle) / (below if w < middle else above)) ** 2)
+    # CIE 1931 colour matching functions, fitted by Wyman, Sloan and Shirley (JCGT 2013)
+    xyz = np.array([lobe(1.056, 599.8, 37.9, 31.0) + lobe(0.362, 442.0, 16.0, 26.7) + lobe(-0.065, 501.1, 20.4, 26.2),
+                    lobe(0.821, 568.8, 46.9, 40.5) + lobe(0.286, 530.9, 16.3, 31.1),
+                    lobe(1.217, 437.0, 11.8, 36.0) + lobe(0.681, 459.0, 26.0, 13.8)])
+    rgb = np.clip([[3.2406, -1.5372, -0.4986], [-0.9689, 1.8758, 0.0415], [0.0557, -0.2040, 1.0570]] @ xyz, 0, None)
+    rgb /= rgb.max()  # as bright as the screen can
+    rgb = np.where(rgb <= 0.0031308, 12.92 * rgb, 1.055 * rgb ** (1 / 2.4) - 0.055)
+    dim = np.interp(float(nm), [380, 420, 700, 750], [0.35, 1, 1, 0.35])
+    # lifted towards white a little, so that dark blues stay readable on a dark background
+    return "#{:02X}{:02X}{:02X}".format(*(int(255 * (0.25 + 0.75 * c * dim)) for c in rgb))
+
+
+def curve_color(y: np.ndarray, peak: bool = False) -> str | None:
+    """The colour of a spectrum: of its highest point (peak: a fluorophore), or of the middle of what it lets through.
+    None if that is nothing visible."""
+    nm = float(WL[int(np.argmax(y))]) if peak else band_center(y)
+    return wavelength_color(nm) if nm else None
 
 
 def band_center(t: np.ndarray, lo: float = 380, hi: float = 760) -> float | None:
@@ -456,6 +456,16 @@ def laser_nm(cfg: dict, scope: dict) -> float | None:
         return None
     v = scope.get("laser_nm") or cfg["laser"].get("wavelength_nm") or _nm_from_name(cfg["laser"].get("name", ""))
     return float(v) if v else None
+
+
+def laser_label(cfg: dict) -> str:
+    """The stimulation laser as shown to the user, always with its wavelength: 'Coherent OBIS 473 nm'."""
+    name = str(cfg["laser"].get("name") or "Laser")
+    nm = cfg["laser"].get("wavelength_nm") or _nm_from_name(name)
+    if not nm:
+        return name
+    name = re.sub(rf"\s*\b{nm:.0f}(\s*nm)?\b", "", name).strip()
+    return f"{name} {nm:.0f} nm"
 
 
 @dataclass

@@ -1,0 +1,6 @@
+name: NI board, patch clamp
+what: Any NI board with analog inputs, an analog output and counters, for the signals and the command of a patch clamp amplifier
+kind: patch
+driver: ni
+automatic: false
+settings: {}

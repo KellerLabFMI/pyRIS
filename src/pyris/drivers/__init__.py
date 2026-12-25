@@ -7,18 +7,29 @@
   drivers/scanner/, digitizer/, detector/, imaging_laser/, power/, stage/, power_meter/
                     of the two-photon setups: classes of engine.twophoton.devices
   drivers/analog_in/  of the auxiliary recorder: classes of engine.auxrec.device.AnalogIn
+  drivers/pulse_out/  its stimulation lines: classes of engine.auxrec.pulse_out.PulseOut
+  drivers/sound_out/  its sound card: classes of engine.auxrec.sound_out.SoundOut
   drivers/ball/, analog_out/  of the VR controller: classes of engine.vrcontrol.device
+  drivers/modulation/  of the fibre photometry with a detector: classes of engine.photometry.device.Modulation
+  drivers/patch/, electrodes/, lines/
+                    of the ePhys page: classes of engine.ephys.device
+  drivers/amplifier/  amplifiers for patch clamp that tell their settings: classes of engine.ephys.amplifier.AmplifierDevice
+  drivers/manipulator/  micromanipulators for pipettes and electrodes: classes of engine.manipulator.ManipulatorDevice
+  drivers/vr_screen/, vr_position/, vr_marker/  of the virtual reality: classes of engine.vr.device
 
-A new driver is a new file here, called like the `driver` name of the one class in it. Nothing else has to be changed.
+A new driver is a new file here, called like the `driver` name of the one class in it. Nothing else has to be changed. Its `wiring` lists
+what has to be entered for it at a setup (engine.device.Wire); catalogue.py and the window for a new setup go by that.
 Only the files of the drivers that a setup needs are loaded, and each loads its maker's package when it opens a device.
 
 The hardware of the lab is defined in devices/*.yaml: which driver a device needs and the settings that belong to
-the device itself (sensor, line time, highest power). A rig file says under `hardware` for each kind:
+the device itself (sensor, line time, highest power). What has no program of its own (an LED, a sensor on an analog input) is
+also a file there, with an `entry` that a setup gets in a list of its rig file. A rig file says under `hardware` for each kind:
 
   auto          the first defined device that answers (never a simulated one)
   <device>      this one, by the name of its file in devices/
   <driver>      this driver, with the settings of the rig file
   simulated     no hardware
+  none          this setup has no such device. Only for the kinds in OPTIONAL
 
 `hardware.usual_camera` names the camera that a setup with `camera: auto` normally has: it is tried first, and its
 sensor is the one that is simulated and planned with until a camera has answered.
@@ -31,20 +42,33 @@ from __future__ import annotations
 import copy
 import importlib
 import pkgutil
+import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
 import yaml
 
-from ..engine.config import REPO_ROOT
+from ..engine.config import REPO_ROOT, YAML_LOADER
 
 WIDEFIELD = ("camera", "board", "laser")
 KINDS = ("camera", "board", "laser", "scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "power_meter",
-         "analog_in", "ball", "analog_out")
+         "analog_in", "ball", "analog_out", "modulation", "pulse_out", "sound_out", "patch", "amplifier", "electrodes", "lines", "manipulator",
+         "vr_screen", "vr_position", "vr_marker")
+ENTRY_KINDS = ("led", "signal")  # not under `hardware`: they are an entry in a list of the rig file, led with or without a driver
+KIND_NAMES = {"camera": "Camera", "board": "Board for triggers and lights", "laser": "Opto laser", "scanner": "Scanner",
+              "digitizer": "Digitizer", "detector": "Detectors", "imaging_laser": "Imaging laser", "power": "Laser power control", "stage": "Stage",
+              "power_meter": "Power meter", "analog_in": "Board for the inputs", "ball": "Sensor at the ball",
+              "analog_out": "Board for the outputs", "modulation": "Board for lights in turn", "pulse_out": "Board for the stimulation",
+              "sound_out": "Sound card for the stimulation", "patch": "Board for the patch clamp",
+              "amplifier": "Patch clamp amplifier", "electrodes": "Board for the electrodes", "lines": "Board for the sync pulses",
+              "manipulator": "Micromanipulator", "vr_screen": "Screen of the virtual reality",
+              "vr_position": "Input for the position", "vr_marker": "Marker outputs", "led": "Light source", "signal": "Signal"}
+OPTIONAL = ("pulse_out", "sound_out", "amplifier", "lines", "manipulator")  # a setup is complete without them
 DEVICE_FOLDER = REPO_ROOT / "devices"
 SIMULATED = "simulated"
 AUTO = "auto"
+NONE = "none"
 
 
 @dataclass(frozen=True)
@@ -53,15 +77,18 @@ class Device:
     id: str
     name: str
     kind: str
-    driver: str
+    driver: str = ""  # may be empty for ENTRY_KINDS
     match: str = ""  # the device's own name must contain this
     automatic: bool = True  # False: cannot be recognised, only used when a rig file names it
     settings: dict = field(default_factory=dict)  # section -> values; 'camera' is the entry of this camera
+    what: str = ""  # what it is for, in one sentence
+    tried: bool = False  # has pyRIS been used with a real one?
+    entry: dict = field(default_factory=dict)  # of ENTRY_KINDS: {list of the rig file: the entry for it}
 
 
 def kinds(cfg: dict) -> tuple:
     """The kinds of devices that this setup has."""
-    return tuple(k for k in KINDS if k in cfg["hardware"])
+    return tuple(k for k in KINDS if cfg["hardware"].get(k, NONE) != NONE)
 
 
 @lru_cache
@@ -78,6 +105,14 @@ def load(kind: str, name: str) -> type:
     return next(c for c in vars(module).values() if isinstance(c, type) and c.__dict__.get("driver") == name)
 
 
+@lru_cache
+def title(kind: str, name: str) -> str:
+    """What the driver calls its device, without loading it."""
+    text = (Path(__file__).parent / kind / f"{name}.py").read_text(encoding="utf-8")
+    found = re.search(rf'driver, title(?:, simulated)? = "{re.escape(name)}", "([^"]+)"', text)
+    return found[1] if found else name
+
+
 def devices(kind: str | None = None, folder: Path | None = None) -> dict:
     """Device id -> Device, sorted by id."""
     return {i: d for i, d in _read(Path(folder or DEVICE_FOLDER)).items() if kind in (None, d.kind)}
@@ -88,12 +123,18 @@ def _read(folder: Path) -> dict:
     """The files are read once: the program asks for the devices all the time."""
     out = {}
     for p in sorted(folder.glob("*.yaml")):
-        data = yaml.safe_load(p.read_text(encoding="utf-8"))
+        data = yaml.load(p.read_text(encoding="utf-8"), Loader=YAML_LOADER)
         try:
             d = Device(id=p.stem, **data)
         except TypeError as error:
             raise ValueError(f"devices/{p.name}: {error}") from None
-        if d.kind not in KINDS or d.driver not in drivers(d.kind):
+        if d.kind in ENTRY_KINDS:
+            if len(d.entry) != 1 or d.kind == "signal" and d.driver:
+                raise ValueError(f"devices/{p.name}: a {d.kind} has one entry for a list of the rig file"
+                                 f"{', and no driver' if d.kind == 'signal' else ''}.")
+        elif d.kind not in KINDS:
+            raise ValueError(f"devices/{p.name}: there is no kind of device called {d.kind!r}.")
+        if (d.driver or d.kind in KINDS) and d.driver not in drivers(d.kind):
             raise ValueError(f"devices/{p.name}: there is no {d.kind} driver {d.driver!r}.")
         out[d.id] = d
     return out
@@ -101,13 +142,18 @@ def _read(folder: Path) -> dict:
 
 def choices(kind: str) -> list[tuple[str, str]]:
     """(value, words) for the settings."""
-    out = [(AUTO, "Found automatically"), (SIMULATED, "Simulated")]
+    out = [(NONE, "None") if kind in OPTIONAL else (AUTO, "Found automatically"), (SIMULATED, "Simulated")]
     out += [(d.id, d.name) for d in devices(kind).values()]
     return out + [(n, f"{n} (driver only)") for n in drivers(kind) if n != SIMULATED]
 
 
 def is_simulated(cfg: dict, kind: str) -> bool:
     return bool(cfg.get("_simulate")) or cfg["hardware"][kind] == SIMULATED
+
+
+def named(cfg: dict, kind: str) -> type:
+    """The driver class of the device that the rig file names, also while it is simulated. What it can do is then the same."""
+    return load(kind, _candidates({**cfg, "_simulate": False}, kind)[0][1])
 
 
 def expected(cfg: dict, kind: str) -> str:

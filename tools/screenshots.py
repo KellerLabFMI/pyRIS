@@ -10,6 +10,7 @@ go side by side. QT_SCALE_FACTOR=2 gives pictures with twice as many pixels.
 """
 
 import argparse
+import dataclasses
 import getpass
 import os
 import re
@@ -47,6 +48,19 @@ def until(done, what: str, timeout_s: float = 60) -> None:
         if time.time() > end:
             raise TimeoutError(what)
         pump(0.05)
+
+
+def copy_ephys_setups() -> None:
+    """The page ePhys opens copies of the ePhys setups: the last settings beside the real ones stay as they are."""
+    from pyris.engine.ephys import host
+    known = {}
+    for name, rig in host.setups().items():
+        path = WORK / "ephys_setups" / name / "rig.yaml"
+        if rig.path != path:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(rig.path, path)
+        known[name] = dataclasses.replace(rig, path=path)
+    host.setups = lambda: known
 
 
 class Mouse:
@@ -103,6 +117,7 @@ class Program:
         rig["acquisition"]["roi"] = list(REGION)
         change(rig)
         (work / "rig.yaml").write_text(yaml.safe_dump(rig), encoding="utf-8")
+        copy_ephys_setups()
         cfg = load_config(work / "rig.yaml")
         cfg["_simulate"] = True  # as with the box in the start dialog: no hardware is used
         self.cfg, self.engine = cfg, Engine(cfg)
@@ -284,7 +299,8 @@ def playback(p: Program) -> None:
 
 def opto_pages(p: Program) -> None:
     w = p.w
-    p.page("Opto stimulation")
+    p.page("Stim")
+    p.w.stim.select("opto")
     w.opto.live_btn.click()
     pump(3)
     w._start_placing("circle")
@@ -405,7 +421,8 @@ def files_and_profiles(p: Program) -> None:
     rig_max = p.cfg["led_limits"]["max_rate_hz"]
     p.cfg["led_limits"]["max_rate_hz"] = 500  # differs from the rig, which the dialog says
     w._store_profile("Anna")
-    dialog = ProfileDialog(p.cfg["_path"], "Anna", w)
+    w._store_profile("Anna/opto")
+    dialog = ProfileDialog(p.cfg["_path"], "Anna/opto", w)
     dialog.show()
     p.shot("profile_choose", dialog)
     dialog.close()
@@ -415,7 +432,7 @@ def files_and_profiles(p: Program) -> None:
     w._update_timing()
     w._show_profile()
     p.shot("profile_button")
-    if set(profiles.names(p.cfg["_path"])) != {"Anna", "Bruno"}:
+    if set(profiles.names(p.cfg["_path"])) != {"Anna", "Anna/opto", "Bruno"}:
         raise RuntimeError("the profiles did not go to the temporary folder")
 
 
@@ -425,8 +442,8 @@ def small_rig(p: Program) -> None:
     from pyris import rigs
     from pyris.gui.profile_dialog import ProfileDialog
     known = {n: replace(r, missing="") for n, r in rigs.rigs().items()}  # as on a computer with the lab's private settings
-    start = ProfileDialog(known["rig1-wf-2c"].path, rigs=known.values(), simulate=True)
-    start.list.setCurrentRow(0)
+    start = ProfileDialog(known["rig1-wf-2c"].path, rigs=[r for r in known.values() if not r.is_part], simulate=True)
+    start._next()
     start.show()
     p.shot("start", start)
     start.close()
@@ -640,6 +657,11 @@ class TwoPhoton:
             raise OSError(f"{name}.png was not written")
         print("  ", name, flush=True)
 
+    def save_here(self) -> None:
+        """With its image, which takes a moment."""
+        self.w.locations._save()
+        until(lambda: self.w.locations._then is None, "the image of this place")
+
     def close(self) -> None:
         self.engine.cfg.pop("_profile", None)
         self.w.close()
@@ -718,7 +740,7 @@ def twophoton_locations(shots: Path) -> None:
         p.live(1)  # a place of a mouse is saved with its image
         for x, y, z in ((60, -40, 150), (-50, 45, 185), (0, 0, 150)):
             p.go(x=float(x), y=float(y), z_fine=float(z))
-            w.locations._save()
+            p.save_here()
         w._stop()
         p.idle()
         w.acq.across.click()
@@ -835,7 +857,8 @@ def twophoton_scan_head(shots: Path) -> None:
         p.regions_on_cells(4)
         w._stop()
         p.idle()
-        p.page("Opto stimulation")
+        p.page("Stim")
+        p.w.stim.select("opto")
         o = w.opto
         d = CalibrationDialog(e.cfg, w)
         d.show()
@@ -858,21 +881,324 @@ def twophoton_scan_head(shots: Path) -> None:
 
 
 def auxrec(shots: Path) -> None:
-    """rig4-aux: the auxiliary recorder during its third recording."""
+    """rig4-2p-aux: the auxiliary recorder during its third recording."""
     from pyris.engine.auxrec.engine import AuxRecEngine
     from pyris.engine.config import load_config
     from pyris.gui.auxrec.window import AuxRecWindow
-    cfg = load_config(ROOT / "rigs" / "rig4-aux" / "rig.yaml")
+    cfg = load_config(ROOT / "rigs" / "rig4-2p-aux" / "rig.yaml")
     # not "aux": Windows reserves that name
     cfg.update(_simulate=True, save_folder=str(WORK / "auxrec"), test_stack_id_folder=str(WORK / "aux_ids"))
     cfg["simulation"].update(first_s=2, high_s=5, period_s=8)
     w = AuxRecWindow(AuxRecEngine(cfg))
+    w._auto = False  # its first recording begins when the page ePhys listens too
     w.show()
     try:
+        until(lambda: w.engine.state == "idle" and all(g.engine.state == "live" for g in w.guests if hasattr(g, "connecting")), "the boards", 90)
+        w._listen()
         until(lambda: len(w.engine.recordings) == 2 and w.engine.state == "recording" and w.engine.saved_s > 3, "the recordings")
         w.folder_edit.setText("D:/RawData")  # shown only
         pump(0.3)
         w.grab().save(str(shots / "auxrec_record.png"))
+        w.show_page("Channels")
+        pump(0.5)
+        w.grab().save(str(shots / "auxrec_channels.png"))
+    finally:
+        w._may_close = True
+        for k, one in enumerate((w, *w.guests)):
+            one.cfg["_path"] = str(WORK / f"rig{k}.yaml")  # no setting of this PC is touched
+        w.close()
+        w.deleteLater()
+
+
+def ephys(shots: Path) -> None:
+    """rig4-ephys: a protocol during a recording, with the closed loop on."""
+    from pyris.engine.config import load_config
+    from pyris.engine.ephys.engine import EphysEngine
+    from pyris.gui.ephys.window import EphysWindow
+    cfg = load_config(ROOT / "rigs" / "rig4-ephys" / "rig.yaml")
+    cfg.update(_simulate=True, save_folder=str(WORK / "ephys"), records_folder=str(WORK / "ephys_records"),
+               test_stack_id_folder=str(WORK / "ephys_ids"), _path=str(WORK / "rig4-ephys" / "rig.yaml"))
+    cfg["simulation"].update(first_s=1.5, high_s=30, period_s=40)
+    cfg["protocol"].update(sweeps=6, increment=60.0)
+    w = EphysWindow(EphysEngine(cfg))
+    w.show()
+    try:
+        until(lambda: w.engine.state == "recording", "the recording")
+        w.rules.on_btn.click()
+        w.answers.tabs.setCurrentIndex(1)
+        w.source.run.button.click()
+        until(lambda: len((w.engine.last_protocol() or {"sweeps": ()})["sweeps"]) == 6, "the protocol")
+        w.parts.setCurrentIndex(w.part_names.index("Closed loop"))
+        w.signals.over_btn.click()
+        pump(0.5)
+        w.grab().save(str(shots / "ephys_loop.png"))
+        w.parts.setCurrentIndex(0)
+        pump(0.3)
+        w.grab().save(str(shots / "ephys_cell.png"))
+        w.engine.manipulator.take()
+        w.nav.setCurrentRow(w.PAGES.index("Stim"))
+        pump(0.5)
+        w.grab().save(str(shots / "ephys_stim.png"))
+    finally:
+        w._may_close = True
+        w.close()
+        w.deleteLater()
+
+
+def manipulator(shots: Path) -> None:
+    """The panel of the micromanipulator: left to the hand control, on the way to a depth, and in the brain."""
+    from pyris.engine.config import load_config
+    from pyris.engine.manipulator import Manipulator
+    from pyris.gui.manipulator_panel import ManipulatorPanel
+    made = []
+    box = QtWidgets.QWidget()
+    lay = QtWidgets.QHBoxLayout(box)
+    try:
+        for state in ("by hand", "on the way", "in the brain"):
+            cfg = load_config(ROOT / "rigs" / "xdaq-lfp" / "rig.yaml")
+            cfg["_simulate"] = True
+            m = Manipulator(cfg)
+            made.append(m)
+            m.wait_ready()
+            lay.addWidget(ManipulatorPanel(m, print))
+            if state != "by hand":
+                m.take()
+                m.set_surface()
+                m.go_to_depth(40, 50)
+                until(lambda: not m.busy, "the depth")
+        made[1].go_to_depth(350, 30)
+        until(lambda: made[1].depth > 60, "the way")
+        box.show()
+        pump(0.3)
+        for p in box.findChildren(ManipulatorPanel):
+            p.update_state()
+        pump(0.1)
+        box.grab().save(str(shots / "manipulator.png"))
+    finally:
+        for m in made:
+            m.close()
+        box.close()
+        box.deleteLater()
+
+
+def ephys_electrodes(shots: Path) -> None:
+    """rig2-eeg: the electrodes during a recording, with their impedances."""
+    from pyris.engine.config import load_config
+    from pyris.engine.ephys.engine import EphysEngine
+    from pyris.gui.ephys.window import EphysWindow
+    cfg = load_config(ROOT / "rigs" / "rig2-eeg" / "rig.yaml")
+    cfg.update(_simulate=True, save_folder=str(WORK / "eeg"), records_folder=str(WORK / "eeg_records"),
+               test_stack_id_folder=str(WORK / "eeg_ids"), _path=str(WORK / "rig2-eeg" / "rig.yaml"))
+    cfg["simulation"].update(first_s=4, high_s=30, period_s=40)
+    (WORK / "rig2-eeg").mkdir(parents=True, exist_ok=True)
+    w = EphysWindow(EphysEngine(cfg))
+    w.show()
+    try:
+        until(lambda: w.engine.listening and w.source.measure_btn.isEnabled(), "the electrodes")
+        w.source.measure_btn.click()
+        until(lambda: w.engine.impedances and w.engine.state == "recording", "the recording")
+        pump(5.5)
+        w.grab().save(str(shots / "ephys_electrodes.png"))
+    finally:
+        w._may_close = True
+        w.close()
+        w.deleteLater()
+
+
+def ephys_page(shots: Path) -> None:
+    """The page ePhys of the widefield program, with names in the list of pages, while both record."""
+    p = Program(WORK / "rig2-wf-1c", shots, lambda rig: rig.update(ephys={"rig2-eeg": "imaging"}))
+    guest, = p.w.guests
+    try:
+        p.w.page_list.show_names(True)
+        until(lambda: guest.engine.listening, "the electrodes")
+        p.w.duration.setValue(12)
+        p.w._record(asked=True)
+        until(lambda: guest.engine.state == "recording", "the recording")
+        p.page("ePhys", 5.5)
+        p.shot("ephys_page")
+        p.idle()
+        until(lambda: guest.engine.state == "live", "the end of the recording of the electrodes")
+    finally:
+        p.close()
+
+
+def playback_ephys(shots: Path) -> None:
+    """Playback of made-up images with a made-up cell of the ePhys program: its potential over the image trace, and the injected current over the potential."""
+    from pyris.engine.ephys.oefile import StreamWriter
+    from pyris.engine.playback import Region
+    from pyris.engine.widfile import WidWriter
+    rng, rate, fps, seconds = np.random.default_rng(3), 20000, 20, 30
+    p = Program(WORK / "rig2-wf-1c", shots)
+    page, folder = p.w.playback, WORK / "rig2-wf-1c"
+    try:
+        t = np.arange(seconds * rate) / rate
+        current = np.where((t > 5) & (t < 25) & (t % 5 < 1.5), 60.0 * (1 + t // 5), 0.0)
+        vm = -68 + 0.06 * current + 1.5 * np.convolve(rng.normal(size=len(t)), np.ones(400) / 20, "same") / 4
+        spikes, at = [], 0
+        while at < len(t):
+            at += int(rate / max(0.05, current[at] / 25) * rng.uniform(0.7, 1.3)) if current[at] else 400
+            if at < len(t) and current[at] > 60:
+                spikes.append(at)
+        shape = 95 * np.exp(-np.arange(60) / 9.0) - 12 * np.exp(-np.arange(60) / 40.0)
+        for k in spikes:
+            vm[k:k + 60] += shape[:len(vm) - k]
+        channels = [{"name": "Vm", "units": "mV", "per_bit": 0.01}, {"name": "Im", "units": "pA", "per_bit": 0.05}]
+        w = StreamWriter(folder / "S1-T7", "patch", rate, channels, 0, "made up", "patch", rise=0)
+        w.write(np.stack([vm / 0.01, (current + rng.normal(0, 3, len(t))) / 0.05], axis=1).round().astype(np.int16))
+        w.close(len(t))
+        activity, kernel = np.zeros(seconds * fps), np.exp(-np.arange(2 * fps) / (0.5 * fps))
+        for k in spikes:
+            n = k * fps // rate
+            activity[n:n + len(kernel)] += kernel[:len(activity) - n]
+        y, x = np.mgrid[:200, :200]
+        spot, light = np.exp(-((x - 90) ** 2 + (y - 105) ** 2) / 900.0), 3000 + 1500 * np.exp(-((x - 100) ** 2 + (y - 100) ** 2) / 9000.0)
+        movie = WidWriter(folder / "S1-T7_ch525.wid")
+        for a in activity:
+            movie.write((light * (1 + 0.012 * a * spot) + rng.normal(0, 40, light.shape)).astype(np.uint16))
+        movie.close()
+        (folder / "S1-T7_ch525.wii").write_text(f"FrameRate = {fps}\n")
+        p.page("Playback", 2)
+        until(lambda: page._rec is not None, "the made-up recording")
+        page.keep.setCurrentIndex(0)
+        page.regions[:] = [Region("R1", "circle", 90, 105, radius=22), Region("R2", "circle", 160, 40, radius=18)]
+        page._regions_changed()
+        e = page.ephys
+        for button in (e.over_btn, e.back_btn):
+            if not button.isChecked():
+                button.click()
+        e.other.setCurrentIndex(e.other.findText("Im"))
+        e._chosen("other", "Im")
+        page._go(260)
+        p.auto_contrast(page.panels)
+        pump(2)
+        p.shot("playback_ephys")
+    finally:
+        p.close()
+
+
+def ephys_dbs(shots: Path) -> None:
+    """xdaq-lfp: DBS at two places with frequencies of their own, during a recording."""
+    from pyris.engine.config import load_config
+    from pyris.engine.ephys.engine import EphysEngine
+    from pyris.gui.ephys.window import EphysWindow
+    cfg = load_config(ROOT / "rigs" / "xdaq-lfp" / "rig.yaml")
+    cfg.update(_simulate=True, save_folder=str(WORK / "lfp"), records_folder=str(WORK / "lfp_records"),
+               test_stack_id_folder=str(WORK / "lfp_ids"), _path=str(WORK / "xdaq-lfp" / "rig.yaml"))
+    cfg["simulation"].update(first_s=5, high_s=30, period_s=40)
+    w = EphysWindow(EphysEngine(cfg))
+    w.show()
+    try:
+        until(lambda: w.engine.listening, "the electrodes")
+        s = w.engine.stim
+        s.use("dbs", True)
+        s.change("dbs", sites=[
+            {"electrode": "1-7", "back": "1-8", "current_ua": 80.0, "phase_us": 100.0, "inter_hz": 130.0, "train_on_s": 2.0, "train_off_s": 1.0, "trains": 3},
+            {"electrode": "1-12", "current_ua": 40.0, "phase_us": 200.0, "gap_us": 100.0, "inter_hz": 5.0, "pulses_per_burst": 4, "intra_hz": 100.0,
+             "start_delay_s": 2.0, "train_on_s": 6.0}])
+        s.arm("dbs")
+        w.stim_views["dbs"].fill(0)
+        w.nav.setCurrentRow(w.PAGES.index("Stim"))
+        until(lambda: w.engine.state == "recording", "the recording")
+        pump(4)
+        w.grab().save(str(shots / "ephys_dbs.png"))
+    finally:
+        w._may_close = True
+        w.close()
+        w.deleteLater()
+
+
+def stim(shots: Path) -> None:
+    """The Stim page of the auxiliary recorder: ECT and TMS in one experiment, the opto line not used; photoconversion; sound; then a module with the function generator. The lines are examples."""
+    from pyris.engine.auxrec.engine import AuxRecEngine
+    from pyris.engine.config import load_config
+    from pyris.gui.auxrec.window import PAGES, AuxRecWindow
+    cfg = load_config(ROOT / "rigs" / "rig4-2p-aux" / "rig.yaml")
+    cfg.update(_simulate=True, _path=str(WORK / "stim.yaml"), save_folder=str(WORK / "stim"), test_stack_id_folder=str(WORK / "stim_ids"))
+    cfg["simulation"].update(first_s=60)
+    w = AuxRecWindow(AuxRecEngine(cfg))
+    w.show()
+    try:
+        s = w.engine.stim
+        until(lambda: w.engine.listening and s.high is False, "the recorder")
+        s.set_lines("ect", "aux", trigger="Dev2/port0/line8", eeg_off="Dev2/port0/line9")
+        s.set_lines("tms", "aux", trigger="Dev2/port0/line10")
+        s.use("ect", True)
+        s.use("tms", True)
+        s.change("ect", start_delay_s=2.0, pulse_ms=500.0)
+        s.change("tms", start_delay_s=4.0, pulses_per_burst=3, inter_hz=5.0, train_on_s=2.0, train_off_s=1.0, trains=2)
+        s.arm("ect")
+        s.arm("tms")
+        w.nav.setCurrentRow(PAGES.index("Stim"))
+        w.stim.select("tms")
+        pump(6)  # the top bar has its first numbers after a few seconds
+        w.grab().save(str(shots / "stim.png"))
+        from pyris.gui.stim_timing import Requirements
+        box = Requirements(s, "tms", 10.0, True, w)
+        box.show()
+        pump(0.5)
+        box.grab().save(str(shots / "stim_timing.png"))
+        box.close()
+        for key in ("ect", "tms"):
+            s.use(key, False)
+        s.use("photoconversion", True)
+        s.set_lines("photoconversion", "aux", trigger="Dev2/port0/line7", galvo_x="Dev2/ao0", galvo_y="Dev2/ao1")
+        s.change("photoconversion", when="running", cm_per_v=10.0, x1_v=-0.8, x2_v=0.8)  # the calibration and the places are examples
+        s.arm("photoconversion")
+        w.stim.select("photoconversion")
+        w.stim.refresh()
+        pump(1)
+        w.grab().save(str(shots / "stim_photoconversion.png"))
+        s.use("photoconversion", False)
+        s.set_lines("sound", "aux", trigger="Dev4/ao14")
+        s.use("sound", True)
+        s.change("sound", volts="0.17, 0.45, 0.23, 0.18", level_db=70.0, repeats=3, shuffle=1)  # the level is an example
+        s.arm("sound")
+        w.stim.select("sound")
+        w.stim.refresh()
+        pump(1)
+        w.grab().save(str(shots / "stim_sound.png"))
+        s.change("sound", timed="trains", pulse_ms=50.0, pulses_per_burst=3, intra_hz=10.0, inter_hz=1.0, train_on_s=4.0, train_off_s=2.0, trains=4, shuffle=0)
+        s.arm("sound")
+        w.stim.refresh()
+        pump(1)
+        w.grab().save(str(shots / "stim_sound_trains.png"))
+        s.use("sound", False)
+        w.stim.new_module()
+        key = w.stim.shown
+        s.edit(key, "LED ramp", "analog", 0, 5)
+        s.set_lines(key, "aux", trigger="Dev2/ao2")
+        s.change(key, steps=[{"start_delay_s": 1.0, "shape": "ramp_up", "volts": 4.0, "pulse_ms": 500.0, "inter_hz": 2.0, "train_on_s": 1.5},
+                             {"start_delay_s": 1.0, "shape": "raised_sine", "volts": 3.0, "pulse_ms": 100.0, "inter_hz": 10.0, "train_on_s": 2.0}])
+        s.use(key, True)
+        s.arm(key)
+        w.stim._modules_changed(key)
+        w.stim.generator.table.setCurrentCell(1, 0)
+        pump(1)
+        w.grab().save(str(shots / "stim_generator.png"))
+    finally:
+        w._may_close = True
+        w.close()
+        w.deleteLater()
+
+
+def vr(shots: Path) -> None:
+    """rig4-2p-aux vr: gratings all around."""
+    from pyris.engine.config import load_config
+    from pyris.engine.vr.engine import VREngine
+    from pyris.gui.vr.window import VRWindow
+    cfg = load_config(ROOT / "rigs" / "rig4-2p-aux" / "vr" / "rig.yaml")
+    cfg.update(_simulate=True, stimulus="gratings")
+    cfg["gratings"].update(gap_s=[0.2, 0.2], stimulus_s=[60.0, 60.0])
+    w = VRWindow(VREngine(cfg))
+    w.show()
+    try:
+        until(w.rec_btn.isEnabled, "the devices")
+        w.rec_btn.click()
+        pump(3)
+        w.setFocus()
+        pump(0.2)
+        w.grab().save(str(shots / "vr.png"))
     finally:
         w._may_close = True
         w.cfg["_path"] = str(WORK / "rig.yaml")  # no setting of this PC is touched
@@ -881,11 +1207,11 @@ def auxrec(shots: Path) -> None:
 
 
 def vrcontrol(shots: Path) -> None:
-    """rig4-vrcontrol: feedback with perturbations."""
+    """rig4-2p-aux vrcontrol: feedback with perturbations."""
     from pyris.engine.config import load_config
     from pyris.engine.vrcontrol.engine import VRControlEngine
     from pyris.gui.vrcontrol.window import VRControlWindow
-    cfg = load_config(ROOT / "rigs" / "rig4-vrcontrol" / "rig.yaml")
+    cfg = load_config(ROOT / "rigs" / "rig4-2p-aux" / "vrcontrol" / "rig.yaml")
     cfg.update(_simulate=True, vr_controller_file=str(WORK / "vr_controller.json"))
     cfg["perturbation"].update(on=True, mean_interval_s=2.0, range_s=0.0)
     w = VRControlWindow(VRControlEngine(cfg))
@@ -915,7 +1241,7 @@ def twophoton(shots: Path) -> None:
         for x, y, z in ((60, -40, 150), (-50, 45, 185), (0, 0, 150)):
             p.go(x=float(x), y=float(y), z_fine=float(z))
             if (x, y) != (0, 0):
-                w.locations._save()
+                p.save_here()
         w.stage.zero.click()
         w.acq.duration.setValue(16)
         p.record(13)
@@ -956,7 +1282,8 @@ def twophoton(shots: Path) -> None:
         w.acq.types["time"].click()
         w.acq.duration.setValue(60)
         p.go(z_fine=150.0)
-        p.page("Opto stimulation")
+        p.page("Stim")
+        p.w.stim.select("opto")
         w.opto.live_btn.click()
         e.opto_plan.events = make_sequence([], 0, 1, times=[5, 12.5, 20, 31, 44], pulse_ms=15, freq_hz=20, n_pulses=20,
                                            power_mw=20)
@@ -1005,8 +1332,9 @@ def triggered(rig: dict) -> None:
 PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
             "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
-WINDOWS = {f.__name__: f for f in (auxrec, four_setups, twophoton, twophoton_images, twophoton_locations, twophoton_power, twophoton_psf,
-                                   twophoton_scan_head, vrcontrol)}
+WINDOWS = {f.__name__: f for f in (auxrec, stim, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, four_setups, manipulator, twophoton, twophoton_images, twophoton_locations,
+                                   twophoton_power, twophoton_psf,
+                                   twophoton_scan_head, vr, vrcontrol)}
 PARTS = (*PROGRAMS, *WINDOWS)
 
 
@@ -1032,6 +1360,9 @@ def main() -> None:
     apply_style(app)
     apply_plot_style()
     shutil.rmtree(WORK, ignore_errors=True)  # of a run that was interrupted
+    from pyris.engine.ephys import host
+    own = host.own_settings  # of the ePhys setups that are pages of other programs: their details and settings would go into the folders of this PC
+    host.own_settings = lambda *setup: {**own(*setup), "records_folder": str(WORK / "page_records"), "_path": str(WORK / "page.yaml")}
     try:
         shots = WORK / "shots"
         shots.mkdir(parents=True)
@@ -1047,7 +1378,8 @@ def main() -> None:
             if name in WINDOWS:
                 print(name, flush=True)
                 WINDOWS[name](shots)
-                shutil.rmtree(WORK / "rig2-2p", ignore_errors=True)  # each starts without the files of the one before
+                for of_one in ("rig2-2p", "rig2-wf-1c", "page_records"):
+                    shutil.rmtree(WORK / of_one, ignore_errors=True)  # each starts without the files of the one before
         # only now, when every picture was made
         out.mkdir(parents=True, exist_ok=True)
         new = {f.name for f in shots.glob("*.png")}

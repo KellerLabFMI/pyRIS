@@ -159,10 +159,10 @@ class StagePanel(theme.Panel):
 
     origin_changed = QtCore.Signal()
 
-    def __init__(self, engine, problem, images=None):
-        """images(): those of the running live view, for the origin of a mouse. Without it that origin is not set here."""
+    def __init__(self, engine, problem, with_image=None):
+        """with_image(do): do(images) with an image of this place, for the origin of a mouse. Without it that origin is not set here."""
         super().__init__("Stage")
-        self.engine, self.problem, self.images = engine, problem, images
+        self.engine, self.problem, self.with_image = engine, problem, with_image
         v = self.body
         v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
         self.axes = [a for a in NAMES if a in engine.cfg["stage"]["axes"]]
@@ -281,21 +281,21 @@ class StagePanel(theme.Panel):
             self._try(self._set_mouse_origin)
         else:
             self._try(self.engine.set_origin)
-        self.origin_changed.emit()
+            self.origin_changed.emit()
 
     def _set_mouse_origin(self):
         """Its image is saved with it, and other places are counted from it: never by a wrong click."""
-        m, images = self.engine.mouse, self.images()
+        m = self.engine.mouse
         old, words, options = m.origin, "", []
         if m.hold:
             words = f"The places of {m.mouse} were not found yet since it was mounted. What is here?"
             options = [("The old origin", m.origin_as_before)] if old is not None and not m._convert_first else []
-            options.append(("A new origin", lambda: m.start_again(images)))
+            options.append(("A new origin", m.start_again))
             tip = "The old origin: all places move with it. A new origin: the list starts again, the old one stays in its file."
         elif old is not None:
             words = f"{m.mouse} has an origin, set {old.saved}. Move it here, with a new image?"
-            options, tip = [("Move it here", lambda: self.engine.set_origin(images))], "The other locations stay where they are."
-        do = lambda: self.engine.set_origin(images)  # noqa: E731
+            options, tip = [("Move it here", self.engine.set_origin)], "The other locations stay where they are."
+        do = self.engine.set_origin
         if words:
             box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, "Set origin", words, parent=self)
             box.setInformativeText(tip)
@@ -305,9 +305,16 @@ class StagePanel(theme.Panel):
             do = next((f for b, f in buttons.items() if b is box.clickedButton()), None)
             if do is None:
                 return
-        if not images and do != m.origin_as_before:
+        if do == m.origin_as_before:
+            do()
+            return self.origin_changed.emit()
+        if not self.engine.place_image.possible:
             raise RuntimeError("Start Live first: the origin of a mouse is saved with its image.")
-        do()
+
+        def set_it(images):
+            do(images)
+            self.origin_changed.emit()
+        self.with_image(set_it)
 
     def update_state(self):
         link = self.engine.links["stage"]
@@ -348,7 +355,7 @@ class StagePanel(theme.Panel):
         can_move = free and not released  # the origin and the kept z are only noted: the control box may have moved there
         for b in self.buttons:
             b.setEnabled(can_move)
-        self.origin.setEnabled(free and (not mouse.mouse or self.images is not None))
+        self.origin.setEnabled(free and (not mouse.mouse or self.with_image is not None))
         if "z" in self.values:
             self.keep.setEnabled(free and not mouse.hold)
             self.back.setEnabled(can_move and not mouse.hold and self.engine.map.kept_z is not None)

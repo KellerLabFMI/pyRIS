@@ -3,16 +3,21 @@
 The setup is the one that names this computer in the lab's private settings; otherwise the program asks.
 `--rig NAME` chooses a setup, `--simulate` runs it without hardware. `--config path.yaml` uses a settings file outside
 rigs/. `--profile NAME` opens this user profile without
-asking (`--profile ""`: the rig's own settings). The command line shows in short what is done. With
+asking (the user, or `USER/PROFILE` if it is not the first one; `--profile ""`: the rig's own settings). The command line shows in short what is done. With
 `--debug` it shows all that goes into the log file (logs/): what is pressed, and each command to the engine and the devices.
 """
 
 from __future__ import annotations
 
 import argparse
+import gc
 import multiprocessing as mp
 import sys
 from pathlib import Path
+
+
+WINDOWS = ("pyqtgraph", "pyris.gui.actions", "pyris.gui.base_window", "pyris.gui.profile_dialog", "pyris.gui.startup_panel")
+# ^ what is needed after the logo, before the setup is known
 
 
 def main(argv=None) -> int:
@@ -32,13 +37,15 @@ def main(argv=None) -> int:
     from labstyle import apply_plot_style, apply_style
 
     from . import rigs
-    from .engine import journal, profiles
-    from .engine.config import load_config, private_missing
+    from .engine import journal, newrig, profiles, users
+    from .engine.config import load_config, private_missing, setup_id
 
     try:
         known = {} if a.config else rigs.rigs()
     except ValueError as error:
         p.error(str(error))
+    if a.rig and a.rig not in known:
+        a.rig = rigs.new_name(a.rig)
     if a.rig and a.rig not in known:
         p.error(f"There is no setup {a.rig}. There are: {', '.join(known)}." if known else "--rig or --config, not both.")
     offered, rig, simulate = ([], "", a.simulate) if a.config else rigs.preselect(known)
@@ -53,22 +60,18 @@ def main(argv=None) -> int:
 
     steps("Qt and the setups loaded")
     journal.start(a.debug)
-    from .gui.actions import Actions
-    from .gui.theme import set_program_icon
-    app = QtWidgets.QApplication(sys.argv[:1])
-    set_program_icon(app)
-    apply_style(app)  # the only place where the look is set
-    apply_plot_style()
-    Actions(app)
-    from .gui import iris
-    from .gui.base_window import free_memory_between_events, tell_unexpected_errors
-    from .gui.profile_dialog import ProfileDialog
-    from .gui.startup_panel import opened, start_up
-    steps("modules of the windows loaded")
-    tell_unexpected_errors()
-    memory = free_memory_between_events()  # noqa: F841, has to live as long as the program
-
+    rigs.carry_old_settings()
+    from .gui import iris, theme
+    from .loader import Loader
+    users.start(journal.write)  # looks for newer profiles on the NAS while the logo is shown
     name, path = a.profile, a.config or (known[rig].path if rig else None)
+    root = users.folder(path)
+
+    def theme_of(profile: str) -> str:
+        return users.theme(profiles.split(profile)[0], root)
+    app = QtWidgets.QApplication(sys.argv[:1])
+    theme.set_program_icon(app)
+    theme.use(theme_of(profiles.last_user(path) if name is None else name))
     if name is not None and not path:
         p.error("Say which setup: --rig NAME.")
     if name:
@@ -77,47 +80,82 @@ def main(argv=None) -> int:
         except ValueError as error:
             p.error(str(error))
     steps("ready for the logo")
-    iris.play()
-    steps("logo", own=False)
-    if name is None:
-        dialog = ProfileDialog(path, rigs=offered, simulate=simulate)
-        steps("dialog for the profile made")
+    gc.disable()  # else the loading thread may delete Qt objects of this one; free_memory_between_events takes over below
+    loader = Loader()
+    dialog = None
+
+    def prepare():
+        """What cannot be done in another thread, while the logo stands still."""
+        nonlocal dialog
+        steps("logo opened, modules of the windows loaded meanwhile")
+        from .gui.actions import Actions
+        from .gui.base_window import free_memory_between_events, tell_unexpected_errors
+        apply_style(app)  # the only place where the look is set
+        apply_plot_style()
+        Actions(app)
+        tell_unexpected_errors()
+        app.memory = free_memory_between_events()  # has to live as long as the program
+        if name is None:
+            from .gui.profile_dialog import ProfileDialog
+            users.wait_first(1)
+            dialog = ProfileDialog(path, rigs=offered, simulate=simulate, on_rig=lambda r: loader.load(*rigs.modules(r)))
+        elif rig:
+            loader.load(*rigs.modules(known[rig]))
+        steps("dialog for the profile made" if name is None else "ready for the window")
+    iris.play(load=lambda: loader.load(*WINDOWS).is_set, prepare=prepare)
+    steps("rest of the logo", own=False)
+    from .gui.startup_panel import opened, start_up
+    if dialog is not None:
         if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
+            loader.wait()  # Python must not end in the middle of it
             return 0
         name, path, simulate = dialog.chosen, dialog.cfg_path, dialog.simulate
+        theme.wear(app, theme_of(name))
         if offered:
-            rigs.remember(path.parent.name, simulate)
+            known = rigs.rigs()  # one may have been made or changed there
+            rigs.remember(setup_id(path), simulate)
         steps("choice of the user", own=False)
     if not simulate and private_missing(Path(path)):
         p.error(private_missing(Path(path)))
     journal.write("INFO", f"Setup {path}, profile {name or 'none'}" + (", simulated" if simulate else ""))
-    if known and known[path.parent.name].units:
+    loader.wait()
+    if known and known[setup_id(path)].units:
         from .gui.units_window import start
-        code = start(app, known[path.parent.name], simulate, steps)
+        code = start(app, known[setup_id(path)], simulate, steps, user=name)
+        users.finish()
         if code == 0:
             iris.play(closing=True)
         return code
-    engine_name = known[path.parent.name].engine if known else load_config(path)["rig"].get("engine", "widefield")
+    engine_name = known[setup_id(path)].engine if known else load_config(path)["rig"].get("engine", "widefield")
     Engine, Window = rigs.load_class(engine_name), rigs.load_class(engine_name, window=True)
     steps("modules of the setup loaded")
     while True:
         cfg = profiles.load(name, path) if name else load_config(path)
         cfg["_simulate"] = simulate
+        if newrig.refusal(cfg):
+            journal.write("ERROR", newrig.refusal(cfg))
+            QtWidgets.QMessageBox.critical(None, f"pyRIS {setup_id(Path(path))}", newrig.refusal(cfg))
+            users.finish()
+            return 1
         engine = Engine(cfg)
+        for what in newrig.not_checked(cfg):
+            engine._msg(f"{what}: not the device that was checked at this setup.", "WARN")
         steps("settings read, processes of the devices started")
         profiles.remember(name, path)
         win = Window(engine)
         steps("window made")
         win.show()
-        start_up([win])
+        start_up(win.windows)
         opened(win, steps)
         code = app.exec()
         if win.next_profile is None:
+            users.finish()
             iris.play(closing=True)  # after the shutdown checklist has been closed, so that it hides nothing
             return code
         steps = Steps("Other profile")
-        name = win.next_profile  # another profile was chosen: the engine has closed, start it with that one
+        name = win.next_profile  # another profile (or theme) was chosen: the engine has closed, start it with that one
         win.deleteLater()
+        theme.wear(app, theme_of(name))
 
 
 if __name__ == "__main__":

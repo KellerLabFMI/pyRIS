@@ -9,7 +9,10 @@ from .signals import signed
 
 
 class Ball(Driver):
-    """An optical mouse that looks at the ball."""
+    """What measures how the ball turns: an optical mouse that looks at it, or an encoder at its axis."""
+
+    LARGEST = 127  # the largest value that one report can hold; 0: no limit
+    GLITCHES = True  # sudden values count half, as in VR_controller.vi (signals.Deglitch)
 
     def __init__(self, cfg: dict, **_):
         self.cfg = cfg
@@ -22,7 +25,7 @@ class Ball(Driver):
     def start(self) -> None:
         """Forget what the sensor has reported until now."""
 
-    def read(self, timeout_s: float) -> list[tuple[int, int]]:
+    def read(self, timeout_s: float) -> list[tuple[float, float]]:
         """(forward, rotation) in counts of every report since the last call; waits until there is one or time is up.
         A ball at rest gives no reports."""
         raise NotImplementedError

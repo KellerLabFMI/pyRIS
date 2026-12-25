@@ -1,5 +1,6 @@
 # Opto laser of the two-photon setups: 637 nm (told on 2026-12-23, and in the lab's papers).
 name: Coherent OBIS 637 nm
+what: "Laser for optogenetic stimulation, 637 nm; pyRIS sets its power over USB"
 kind: laser
 driver: obis
 match: '637'  # must be in its answer to *IDN?

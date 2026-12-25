@@ -1,7 +1,7 @@
 # Setups and devices
 
 **On this page:** [The setups](#the-setups) · [Installing and starting](#installing-and-starting) · [Private settings](#private-settings) ·
-[Where the settings are](#where-the-settings-are) · [Swapping a device](#swapping-a-device) · [Adding a device](#adding-a-device) ·
+[Where the settings are](#where-the-settings-are) · [Cooling](#cooling-of-the-cameras) · [Swapping a device](#swapping-a-device) · [Adding a device](#adding-a-device) ·
 [Adding a setup](#adding-a-setup)
 
 ## The setups
@@ -15,9 +15,21 @@
 | rig2-2p | two-photon, resonant scanner, two PMTs, PXIe-7965R, MCM5000 stage | two-photon | simulated only, hardware to be checked | [list](../rigs/rig2-2p/TODO.md) |
 | rig4-2p | two-photon, resonant scanner, two PMTs, PXIe-7975R, MCM5000 stage | two-photon | simulated only, hardware to be checked | [list](../rigs/rig4-2p/TODO.md) |
 | rig8-wf-2c | widefield, two channels on one Photometrics Prime 95B | widefield | planned; simulated only | [list](../rigs/rig8-wf-2c/TODO.md) |
-| rig4-aux | auxiliary inputs beside rig4-2p, NI board | auxiliary recorder | simulated only, inputs known | [list](../rigs/rig4-aux/TODO.md) |
-| rig4-vrcontrol | sensor at the ball and analog outputs beside rig4-2p, on the computer of rig4-aux | VR controller | simulated only, sensor and outputs to be checked | [list](../rigs/rig4-vrcontrol/TODO.md) |
-| rig8-fiber | fibre photometry | not written yet | cannot start | [list](../rigs/rig8-fiber/TODO.md) |
+| rig4-2p-aux | auxiliary inputs beside rig4-2p, NI board | auxiliary recorder | simulated only, inputs known | [list](../rigs/rig4-2p-aux/TODO.md) |
+| rig1-wf-2c-aux | auxiliary inputs beside rig1-wf-2c, NI board, on a computer of its own | auxiliary recorder | simulated only | [list](../rigs/rig1-wf-2c-aux/TODO.md) |
+| rig4-2p-aux, part vrcontrol | sensor at the ball and analog outputs beside rig4-2p | VR controller | simulated only, sensor and outputs to be checked | [list](../rigs/rig4-2p-aux/vrcontrol/TODO.md) |
+| rig4-2p-aux, part vr | projector for the toroidal screen of rig4-2p | virtual reality | simulated only, projector and board to be checked | [list](../rigs/rig4-2p-aux/vr/TODO.md) |
+| rig2-2p-aux | optical mouse at the ball and analog outputs beside rig2-2p, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig2-2p-aux/TODO.md) |
+| rig2-wf-1c-aux | rotary encoder at the ball and analog outputs beside rig2-wf-1c, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig2-wf-1c-aux/TODO.md) |
+| rig1-wf-2c-aux, part vrcontrol | optical mouse at the ball and analog outputs beside rig1-wf-2c, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig1-wf-2c-aux/vrcontrol/TODO.md) |
+| rig1-wf-1c-4x-aux | for each of the setups A to D a rotary encoder at the ball and analog outputs of its own two boards | VR controller, four times | simulated only, sensors and lines to be checked | [list](../rigs/rig1-wf-1c-4x-aux/TODO.md) |
+| rig1-wf-optostim-aux | rotary encoder at the ball and analog outputs beside rig1-wf-optostim, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig1-wf-optostim-aux/TODO.md) |
+| rig1-wf-1c-4x-aux, part vr | for each of the setups A to D two flat LCD displays that meet in a V in front of the mouse | virtual reality, four times | simulated only, displays to be measured | [list](../rigs/rig1-wf-1c-4x-aux/vr/TODO.md) |
+| rig4-ephys | patch clamp beside rig4-2p, NI board of its own | ePhys | simulated only, board not known yet, amplifier to be confirmed | [list](../rigs/rig4-ephys/TODO.md) |
+| rig2-eeg | EEG beside rig2-wf-1c, Open Ephys acquisition board, sync pulse from an NI board | ePhys | simulated only, start trigger to be checked | [list](../rigs/rig2-eeg/TODO.md) |
+| xdaq-lfp | electrodes with an XDAQ, 16-channel headstage, not tied to a rig | ePhys | simulated only, records only so far | [list](../rigs/xdaq-lfp/TODO.md) |
+| rig8-fiber | [fiber photometry](fiber.md), one Photometrics Prime 95B, 595 nm LED, Coherent OBIS 473 nm with Thorlabs galvos | fiber | simulated only, wiring to be entered | [list](../rigs/rig8-fiber/TODO.md) |
+| rig1-wf-optostim-photometry | fibre photometry beside rig1-wf-optostim: OBIS 405 and 561 nm in turn, one detector (Newport 2151) | fibre photometry with a detector | simulated only, inputs and timing not known | [list](../rigs/rig1-wf-optostim-photometry/TODO.md) |
 
 ## Installing and starting
 
@@ -27,6 +39,9 @@
 | pco cameras | `uv sync --extra hardware` | pco.sdk with the Silicon Software (Basler) ME4 Camera Link runtime |
 | Photometrics camera | `uv sync --extra photometrics` | PVCAM runtime |
 | two-photon | `uv sync --extra twophoton` (adds nifpga) | |
+| Open Ephys acquisition board | `uv sync` | the libraries that the Open Ephys program installs |
+| Micromanipulator with the SM-5 | `uv sync` | its control box at a serial port |
+| XDAQ | `uv sync --extra xdaq` | the maker's driver; Thunderbolt 3 or USB4 |
 | every setup | | NI-DAQmx driver, and the [private settings](#private-settings) |
 
 Python packages come from PyPI through uv, not conda.
@@ -42,6 +57,24 @@ On the PC of a setup, the program selects this setup and its hardware. It knows 
 settings. On any other PC it offers all setups, with simulated devices.
 
 ![Start](screenshots/start.png)
+
+### Pages and computers
+
+A setup can be spread over two computers. *Imaging*, *Electrophysiology*, *Auxiliary recorder* and *VR controller* are in the list of pages on both, and each can be
+opened only on the computer that has its device. On a locked page the mouse shows which device it expects, on which computer, and which one this is.
+
+- **The auxiliary computer of a setup** is one setup, named after it with `-aux`: rig4-2p and rig4-2p-aux. Its `rig.yaml` is the auxiliary recorder. The VR controller and
+  the virtual reality on the same computer are its parts, in the folders `vrcontrol` and `vr`, and a page of the recorder. Where the inputs of the recorder are not known yet,
+  the `rig.yaml` is that of the VR controller. A part can be opened alone: `--rig "rig4-2p-aux vrcontrol"`. Settings, profiles and private settings under the names from before
+  24 December 2026 (rig4-aux, rig4-vrcontrol) are still used: `engine/renamed.py`.
+- **Which setups belong together** is in the `rig.yaml` of the imaging setup, or chosen in *Settings, Computers*: `auxrec: {rig4-2p-aux: aux}`,
+  `ephys: {rig4-ephys: aux}`, `vr: {rig4-2p-aux: aux}`. `aux` and `imaging` say which computer has the board. The auxiliary recorder finds its images from there.
+- **If the private settings name the computers** of a setup (`rig.computers`), these names decide.
+- **A board on the imaging computer** makes the auxiliary recorder a page of the imaging program. It has its own settings and save folder, and takes the
+  stack ID of the images.
+- **A device that is on this computer but does not answer** locks its page as well. *Connect all* on the page Devices, or a right click on the page, looks
+  for it again; a right click also opens the page without the device, to change its settings. A device that fails later locks nothing.
+- With simulated devices the names of the computers do not count, so that every setup can be tried anywhere.
 
 ### Log files
 
@@ -62,8 +95,11 @@ It has a `pyris/rigs/<setup>/rig.yaml` for each setup, which is merged over the 
 |---|---|
 | network folders (`stack_id_folder`, `current_stack_id_file`, `mouse_folder`) | devices |
 | Windows names of the PCs (`rig.computers`) | wiring and ports |
-| save folders | limits, `ready` |
+| save folders, other folders and files on a PC (`digitizer.bitfile`) | limits, `ready` |
 
+- **For all setups together** there is `pyris/rigs/lab.yaml`. To do: enter `user_folder` there, the folder on the NAS for the users with their
+  profiles. It must exist and be writable from the PCs of the setups. Until then `rigs/lab.yaml` here names a dummy on the same PC
+  (`data/users_dummy_server`), and the start window warns of it. At the first start with the real folder everything is copied to it.
 - **If the file of a setup is missing,** its hardware is not used, and the start dialog says what to do. `--simulate` works without it, and
   so does `--config`, which reads only the file it names.
 - **The three network folders** cannot be changed on the Settings page, and no profile keeps them, once the private settings have them. So a
@@ -77,10 +113,21 @@ It has a `pyris/rigs/<setup>/rig.yaml` for each setup, which is merged over the 
 | `rigs/<setup>/rig.yaml` | which kinds of devices the setup has, how they are wired, start values | LED 470 is on port0/line2 |
 | `devices/<device>.yaml` | one device of the lab: its driver, how to recognise it, the settings that belong to it | pco.edge 4.2: 2048 x 2048, 9.76 µs per line |
 | `src/pyris/drivers/<kind>/` | how to talk to a kind of hardware, one file each | `pco.py`, `photometrics.py`, `ni.py`, `obis.py` |
-| `src/pyris/rigs.py` | which engine and window a setup type uses | widefield, two-photon |
+| `src/pyris/rigs.py` | which engine and window a setup type uses | widefield, two-photon, fiber |
 
 Settings, profiles, session and galvo calibration made on a setup are kept in its folder and not in git. The filters entered on the Optics page
 are in `optics.yaml` of the setup. This file is made at the first change and can be committed.
+
+## Cooling of the cameras
+
+**Devices**, *Camera cooling*: the fan and the temperature of the sensor, for every camera that can be set. The page offers what the camera itself says it can do.
+
+- *As the camera has it* leaves it alone. This is the start value of all setups.
+- *Set* sends it to the camera and keeps it for the next start (`cameras`: `fan_speed`, `temperature_c`).
+- Only while neither Live nor a recording runs.
+- If a camera refuses it, the page says why; the camera records all the same.
+
+Not tried on a real camera yet.
 
 ## Swapping a device
 
@@ -101,9 +148,38 @@ the devices in `devices/` one after the other at the start, takes the first that
 - **New maker:**
   1. Write one file in `src/pyris/drivers/<kind>/`, with a class that has its own `driver` name and the methods of `engine/camera.py`,
      `engine/board.py` or `engine/laser.py`.
-  2. Add its file in `devices/`. Nothing else has to be changed.
+  2. List in its `wiring` what only the person at the setup can know: lines, ports, serial numbers (`Wire` in `engine/device.py`). A line that
+     nobody has entered is an empty text, and the driver must not use it.
+  3. Add its file in `devices/`. Nothing else has to be changed.
+- **Only a line, without a program of its own** (an LED, a sensor on an analog input): a file in `devices/` with `kind: led` or `kind: signal` and
+  an `entry`, which a setup gets in this list of its `rig.yaml`.
+
+What the lab has, and what of it is in `devices/`: [Hardware of the lab](lab-hardware.md).
+
+**Two-photon scan heads:** the scanner says which mirrors it has (`scan.mirrors` in its file), and the digitizer has to fit it. See
+[Scan mirrors](two-photon.md#scan-mirrors).
+
+In each file, `what` says in one sentence what the device is for, and `tried: true` that pyRIS has been used with a real one.
 
 ## Adding a setup
+
+**In the start window:** choose the user, press Next, then New setup beside the list of setups.
+
+1. Choose what it does (widefield, two-photon, ...), a short name and a title.
+2. Choose its devices from those that pyRIS supports. What you do not know yet can stay open. For an LED that is not in the list, take LED of
+   another wavelength and enter it.
+3. Enter the lines and ports that you know. Look on this computer lists its NI boards and COM ports; it opens and switches nothing.
+4. Save. The setup is in the list at once, with simulated devices.
+
+- **A line that nobody has entered is empty** and pyRIS does not use it. It is never filled with a line of another setup.
+- **The hardware is used** once everything needed is entered and somebody has ticked in Change setup that it was checked at the setup. After a
+  change of a device or line it has to be ticked again.
+- **Saved as** `rigs/<short name>/rig.yaml` and `TODO.md`, on this computer only. Commit the folder and open a pull request to give it to the lab.
+- **The name of the computer** goes into the clone of the [private settings](#private-settings), never into the setup. Commit it there.
+- **User profiles** made before a line was entered take it over, except where the user has set something else.
+- Only setups made in this window can be changed there. pyRIS writes their `rig.yaml` anew, so comments in it are lost.
+
+**By hand:**
 
 - **New setup:** make a folder in `rigs/` with `rig.yaml` and `TODO.md`. With `ready: false` it only runs simulated, so outputs whose wiring
   nobody has entered are never switched.

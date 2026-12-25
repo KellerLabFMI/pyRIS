@@ -112,7 +112,7 @@ def test_rois_on_playback(window, tmp_path):  # noqa: F811
     panel = ImagePanel("", (100, 100))
     page.hands.add(panel)
     page.panels.append(panel)
-    page.images.addWidget(panel, 1)
+    page.images.addWidget(panel)
     movie = SimpleNamespace(width=100, height=100, stamp=0, suffix="ch525", n=1, blank=np.zeros(1, bool))
     page._rec = SimpleNamespace(movies=[movie], fps=1.0, n=1, layer=0)
     page._draw_traces = lambda: None
@@ -151,6 +151,7 @@ def test_locations_without_a_mouse_have_images_too(twophoton_window):  # noqa: F
     wait(lambda: e.state == "live" and all(x.live is not None for x in w.panels))
     p.update_state()
     p.save.click()
+    wait(lambda: p._then is None)
     place = e.map.locations[1]
     data = json.loads(open(place.kept["file"], encoding="utf-8").read())
     assert data["rois"] == [] and p.place() is place and e.reference["place"] is place and set(e.reference["images"]) == {"ch525", "ch610"}

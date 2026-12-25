@@ -6,7 +6,8 @@ also makes the line pulse that clocks the galvo. Its samples are cycles of its 2
 It always sends both channels, also when only one is wanted. Its 32 bit numbers are divided by digitizer.data_scaling, as the present
 software does; without this most of them do not fit into the 16 bit of a pixel.
 
-The bitfile is not part of this repository (its licence has to be cleared); digitizer.bitfile is its path on the PC.
+The bitfile is not part of this repository (its licence has to be cleared); digitizer.bitfile is its path on the PC,
+which is entered in the lab's private settings, not here.
 What the bitfile does not say about itself has to be entered: how two channels share the 32 bit FIFO (digitizer.packing)
 and the coefficients of the filter. They are in devices/, next to the signature of the bitfile that they belong to. Without
 them the driver refuses to open.
@@ -21,11 +22,18 @@ from pathlib import Path, PureWindowsPath
 
 import numpy as np
 
+from ...engine.config import LAB_REPO
+from ...engine.device import Wire
 from ...engine.twophoton.devices import Digitizer, turn_lines
 
 
 class IrisFpga(Digitizer):
     driver, title = "iris_fpga", "NI 5772 with the FPGA program of the lab"
+    wiring = (
+        Wire("digitizer.resource", "Name of the card in NI MAX", "text", hint="For example PXI1Slot4"),
+        Wire("digitizer.bitfile", "FPGA program", "file", hint="The .lvbitx file on this computer that belongs to this card"),
+        Wire("digitizer.start_delay", "Start delay (samples)", "number", start=True, hint="Brings the two scan directions in line"),
+    )
     FIFO = "FIFO 5772"
     CHANNELS = 2  # in the FIFO, whatever is recorded
 
@@ -38,7 +46,12 @@ class IrisFpga(Digitizer):
         self.took = {}  # seconds of the steps of the last start, and from its end to the first frame
 
     def open(self):
-        self.need(self.d, "digitizer", "resource", "bitfile", "signature", "packing", "cosine", "sine", "data_scaling")
+        self.check_mirrors()
+        if not self.d["bitfile"]:
+            raise RuntimeError("digitizer.bitfile is not entered: the path of the FPGA program (.lvbitx) on this computer. Enter it on the "
+                               "Settings page (Digitizer, Bitfile) and restart pyRIS, or for all users in pyris/rigs/<setup>/rig.yaml "
+                               f"of {LAB_REPO}.")
+        self.need(self.d, "digitizer", "resource", "signature", "packing", "cosine", "sine", "data_scaling")
         if self.d["packing"] not in ("interleaved", "two_int16"):
             raise RuntimeError("digitizer.packing has to be interleaved or two_int16.")
         if not self.d["data_scaling"] > 0:

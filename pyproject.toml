@@ -3,8 +3,8 @@ name = "pyris"
 version = "0.1.0"
 description = "pyRIS: acquisition for the lab's widefield, fibre photometry and two-photon setups"
 readme = "README.md"
-license = "MIT"
-license-files = ["LICENSE"]
+license = "GPL-3.0-only"
+license-files = ["LICENSE", "labstyle/fonts/*.md", "labstyle/fonts/*.txt", "labstyle/icons/*.txt", "src/pyris/drivers/*/LICENSE-*"]
 # The official pco package supports Python up to 3.12.
 requires-python = ">=3.12,<3.13"
 dependencies = [
@@ -19,6 +19,7 @@ dependencies = [
     "h5py",
     "hdf5plugin",
     "tifffile>=2026.12.12",
+    "scipy",  # filters of the ePhys engine
 ]
 
 [project.optional-dependencies]
@@ -38,6 +39,16 @@ twophoton = [
 # For the VR controller. Also needs NI-VISA and the driver for the mouse at the ball installed on the computer.
 vrcontrol = [
     "pyvisa",
+]
+# For electrodes with an XDAQ. Also needs the driver of the maker (KonteX) installed on the computer.
+xdaq = [
+    "pyxdaq>=0.8,<0.9",
+]
+
+# For the virtual reality: pyRIS draws the picture for the projector itself.
+vr = [
+    "glfw",
+    "moderngl",
 ]
 
 [project.scripts]

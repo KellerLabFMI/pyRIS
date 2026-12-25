@@ -1,0 +1,7 @@
+name: Two galvos on an NI board
+what: Galvo x and galvo y scanner, shutter and piezo of a two-photon microscope, on one NI board
+kind: scanner
+driver: ni_galvos
+automatic: false
+settings:
+  scan: {mirrors: galvo_galvo}

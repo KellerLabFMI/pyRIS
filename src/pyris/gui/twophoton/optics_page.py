@@ -59,7 +59,7 @@ class OpticsPage(OpticsTab):
     # ---- wavelength
     def _add_laser_rows(self, form):
         self.follow = QtWidgets.QCheckBox("As it is set now")
-        self.follow.setToolTip("Untick to try another wavelength here. The laser itself is set on the Acquire page only.")
+        self.follow.setToolTip("Untick to try another wavelength here. The laser itself is set on the Imaging page only.")
         self.follow.toggled.connect(self._nm_edited)
         self.nm = QtWidgets.QSpinBox()
         self.nm.setRange(600, 1300)
@@ -155,22 +155,23 @@ class OpticsPage(OpticsTab):
     def _draw_curves(self, res):
         wl = om.WL
         chosen = self.optics.get("sample", {}).get("fluorophores") or {}
-        for k, ch in enumerate(self.channels()):
-            color = theme.SET2[k % len(theme.SET2)]
+        for ch in self.channels():
+            det = res["paths"].detection[ch["camera"]]
+            color = om.curve_color(det) or theme.current().text2
             fill = pg.mkColor(color)
             fill.setAlpha(40)
-            self.plot.plot(wl, res["paths"].detection[ch["camera"]], pen=pg.mkPen(color, width=1), fillLevel=0, brush=fill,
+            self.plot.plot(wl, det, pen=pg.mkPen(color, width=1), fillLevel=0, brush=fill,
                            name=f"{ch['name']} detection")
             dye = res["dyes"].get(chosen.get(ch["suffix"]) or "")
             if dye is None:
                 continue
             if dye.ex2p is not None:
-                self.plot.plot(wl, dye.ex2p, pen=pg.mkPen(color, width=1.5, style=QtCore.Qt.PenStyle.DashLine),
+                self.plot.plot(wl, dye.ex2p, pen=pg.mkPen(om.curve_color(dye.ex2p, peak=True), width=1.5, style=QtCore.Qt.PenStyle.DashLine),
                                name=f"{dye.name} two-photon excitation")
             if dye.em is not None:
-                self.plot.plot(wl, dye.em, pen=pg.mkPen(color, width=2.5), name=f"{dye.name} emission")
+                self.plot.plot(wl, dye.em, pen=pg.mkPen(om.curve_color(dye.em, peak=True), width=2.5), name=f"{dye.name} emission")
         if res["nm"]:
-            pen = pg.mkPen(theme.current().text, width=2)
+            pen = pg.mkPen(om.wavelength_color(res["nm"]), width=2)
             line = pg.InfiniteLine(res["nm"], angle=90, pen=pen)
             self.plot.addItem(line)
             self.legend.addItem(pg.PlotDataItem(np.array([0.0]), np.array([0.0]), pen=pen), f"imaging laser {res['nm']:.0f} nm",

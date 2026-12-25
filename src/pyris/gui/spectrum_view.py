@@ -9,9 +9,11 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..engine import optics as om
 from . import theme
+from .reset_view import ResetView
 from .legend import ToggleLegend
 
 FLOOR = 1e-7
+PEAKS = ("ex", "em", "2P", "activation")  # curves of a dye: their colour is that of the highest point
 ROLE = QtCore.Qt.ItemDataRole.UserRole
 
 
@@ -68,6 +70,8 @@ class SpectrumExplorer(QtWidgets.QWidget):
         self.plot.setLabel("bottom", "wavelength (nm)")
         self.plot.setXRange(*self.PLOT_NM)
         self.legend = ToggleLegend(self.plot)
+        self.reset = ResetView(self._whole)
+        self.reset.add(self.plot)
         right.addWidget(self.plot, 1)
         self.readout = QtWidgets.QLabel("Move the cursor over the plot to read values.")
         self.readout.setWordWrap(True)
@@ -130,7 +134,7 @@ class SpectrumExplorer(QtWidgets.QWidget):
         lnm = om.laser_nm(cfg, scope)
         if lnm:
             g = group("Laser")
-            add(g, "laser", f"{cfg['laser'].get('name', 'laser')} {lnm:.0f} nm", [("line", lnm, "line")],
+            add(g, "laser", om.laser_label({'laser': {**cfg['laser'], 'wavelength_nm': lnm}}), [("line", lnm, "line")],
                 color=om.wavelength_color(lnm))
         self.tree.expandAll()
         self.tree.blockSignals(False)
@@ -253,20 +257,17 @@ class SpectrumExplorer(QtWidgets.QWidget):
         self.cursor.setPen(pg.mkPen(t.text2, width=1))
         self.plot.addItem(self.cursor, ignoreBounds=True)
         self._visible = []
-        k = 0
         for key in self._checked_order:
             entry = self._curves.get(key)
             if entry is None:
                 continue
-            color = entry["color"] or theme.SET2[k % len(theme.SET2)]
-            if entry["color"] is None:
-                k += 1
+            colors = [entry["color"] or om.curve_color(y, peak=label in PEAKS) or t.text2 for label, y, _style in entry["curves"]]
             it = self._find(key)
             if it is not None:  # the list doubles as the legend
                 self.tree.blockSignals(True)
-                it.setForeground(0, QtGui.QBrush(QtGui.QColor(color)))
+                it.setForeground(0, QtGui.QBrush(QtGui.QColor(colors[-1 if key.startswith("dye:") else 0])))  # a dye: its emission
                 self.tree.blockSignals(False)
-            for label, y, style in entry["curves"]:
+            for (label, y, style), color in zip(entry["curves"], colors):
                 name = self._name(entry, label, style)
                 if style == "line":
                     line = pg.InfiniteLine(y, angle=90, pen=pg.mkPen(color, width=2))
@@ -288,18 +289,18 @@ class SpectrumExplorer(QtWidgets.QWidget):
                 self.plot.plot(om.WL, yy, pen=pen, name=name, **kw)
                 self._visible.append((name, y, color))
         self.plot.getPlotItem().vb.disableAutoRange()
-        self.plot.setXRange(*self.PLOT_NM, padding=0)
-        if log:
-            self.plot.setYRange(np.log10(FLOOR), 0.05, padding=0)
-        else:
-            self.plot.setYRange(0, 1.05, padding=0)
+        self.reset.reset()
         if not self._checked_order:
             self.readout.setText("Tick spectra on the left to overlay them.")
         else:
-            self.readout.setText("Each ticked name is drawn in its own colour: excitation dashed, "
+            self.readout.setText("Drawn in the colour of its wavelength: excitation dashed, "
                                  "emission solid, opsins dotted, reflection of a dichroic dashed. "
                                  "Click a name in the legend to hide or show its curve. "
                                  "Move the cursor over the plot to read values.")
+
+    def _whole(self):
+        self.plot.setXRange(*self.PLOT_NM, padding=0)
+        self.plot.setYRange(*((np.log10(FLOOR), 0.05) if self.log.isChecked() else (0, 1.05)), padding=0)
 
     def _mouse(self, evt):
         pos = evt[0]

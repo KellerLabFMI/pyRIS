@@ -5,6 +5,12 @@ lab's present program (Iris) and from manuals. **Only the FPGA card and the reso
 2026-12-23, without light. What the program does not know it
 refuses to guess: the device then stays "not found", with the missing setting in words.
 
+**Before the first real recording**
+
+- [ ] `mouse_folder`: replace the dummy (`data/mice_dummy_server` in `rig.yaml`, a folder on this PC) by the real folder with the mice on the NAS, in the
+      lab's private settings. It has one folder per user, and in it one per mouse. Until then places, ROIs and reference images are only on this PC,
+      and the window warns of it. First delete the mice that were only made for trying, in `data/mice`: everything in there is copied to the NAS
+
 **To confirm**
 
 - [x] Resonant scanner: 12 kHz. The card test counted 12018 periods and 24038 lines per second (2026-12-23)
@@ -34,8 +40,10 @@ refuses to guess: the device then stays "not found", with the missing setting in
 
 **To find out or measure**
 
-- [ ] FPGA (PXIe-7975R with NI 5772): whether the licence of the bitfile (CC BY-SA 3.0) and its authors allow its use here. The bitfile is on the PC in
-      `C:\Code\IrisOLD\FPGA Bitfiles`; the one ending in v0 is the one in use (signature in `devices/`)
+- [ ] `digitizer.bitfile` in the lab's private settings (`pyris/rigs/rig4-2p/rig.yaml`): enter the path. Without it the FPGA card is not opened, and
+      the Devices page says so. Copies of `no-stage.yaml` have the path in themselves
+- [ ] FPGA (PXIe-7975R with NI 5772): whether the licence of the bitfile (CC BY-SA 3.0) and its authors allow its use here. The bitfile
+      ending in v0 is the one in use (signature in `devices/`)
 - [ ] FPGA: packing, samples per pixel, start-up delay, filter and `digitizer.data_scaling` (1000) were read from the source of Iris. Compare an
       image, and its brightness, with one of Iris. In the dark they agree: largest value 63 and 264 in pyRIS, 64 and 271 as
       the upper ends of Iris' automatic contrast (channel 1, 2; 2026-12-23)
@@ -91,7 +99,6 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Opto pulses with an oscilloscope and a power meter: first pulse at the right line, light only in the turn-round (from
       `digitizer.start_delay` and `scanner.turn_margin_us`), dark after Stop, after an error and when the program is closed; the
       mean power that the page shows
-- [ ] `mouse_folder` (the lab's folder with the mice on the NAS), in the lab's private settings. It has one folder per user, and in it one per mouse
 - [ ] Lists of Iris: do x, y and z count in the same direction in Iris and in pyRIS? Needed only for reading these lists; until it is entered, none is read.
       Nothing under the objective. In Iris, move one axis by a small step; note which way the stage goes and if its number gets larger. Close Iris (one
       program at a time can use the stage), move it the same way in pyRIS, and enter *same* or *opposite* in Settings, *Mouse folder*.
@@ -136,3 +143,18 @@ refuses to guess: the device then stays "not found", with the missing setting in
       simulation: with the real one, find power and time per spot on a fluorescent slide, then *Check aim* at three depths.
       Specification, Two-photon engine, *A scan head for the opto laser*
 - [ ] Imaging regions that are not in the middle of a line (x): the FPGA driver refuses them until the scan direction is checked
+
+**Stimulation (Stim page)**
+
+Where a line should be: on the imaging board only if the pulses have to fall at a known place in a frame. Otherwise an auxiliary computer is
+enough, started by the start trigger of the recording; then the times are exact to a sample of that board.
+
+- [ ] Photoconversion: `Dev2/port0/line7` of the auxiliary computer (`ccls.trigger_line`), so it is controlled on the Stim page of `rig4-2p-aux`; open points there.
+      Violet light also reaches the detectors: is there a shutter, or are the PMTs off while it is on?
+- [ ] Opto: stays on the auxiliary computer (`rig4-2p-aux`), where it is now controlled on the Stim page. Better on the scanner's board only if single pulses
+      have to begin at a known line of a frame (`hardware.opto_from: imaging`, see above)
+- [ ] ECT and TMS: no line in the LabVIEW settings of this setup, so both are **placeholders** ("line not set", never driven). Recommended: `rig4-2p-aux`
+- [ ] DBS and transcranial: no line in any LabVIEW settings file, so both are **placeholders** ("line not set", never driven). Recommended: an auxiliary
+      computer with the start trigger, or the computer of the stimulator. Name the stimulator, its trigger input and a free line
+- [ ] The scanner's board cannot play ECT, TMS, DBS or transcranial pulses in pyRIS: these modules are refused if they are set to the imaging
+      computer. To be written only if a setup needs it
