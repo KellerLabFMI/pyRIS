@@ -57,8 +57,8 @@ class Module:
         return {f.key: self.start.get(f.key, known[f.key]) for f in self.fields}
 
     def timing(self, s: dict) -> Timing:
-        whole = {f.name for f in fields(Timing) if isinstance(f.default, int)}
-        return Timing(**{k: int(v) if k in whole else float(v) for k, v in {**self.defaults(), **s}.items()})
+        whole = {f.name: isinstance(f.default, int) for f in fields(Timing)}
+        return Timing(**{k: int(v) if whole[k] else float(v) for k, v in {**self.defaults(), **s}.items() if k in whole})
 
     def needs(self, s: dict, lines: dict) -> set:
         """The settings that count now; the page hides the others."""
@@ -66,6 +66,10 @@ class Module:
 
     def on_events(self, s: dict) -> bool:
         """Its pulses are not known before the recording: events in the inputs of the auxiliary recorder start them."""
+        return False
+
+    def draws(self, s: dict) -> bool:
+        """Its pulses are drawn by chance, with the number `drawn_with` that is then in s: another one for each recording."""
         return False
 
     def problems(self, s: dict, lines: dict, rate: float) -> list[str]:

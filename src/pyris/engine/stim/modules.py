@@ -10,15 +10,9 @@ from dataclasses import replace
 
 from .base import PULSES, START, Field, Module  # noqa: F401
 from .current import DirectCurrent, TemporalInterference
+from .opto import Opto
 from .photoconversion import Photoconversion
 from .sound import Sound
-
-
-class Opto(Module):
-    """On the imaging computer it has a page of its own (targets, laser power). On an auxiliary computer it is a line with pulses."""
-    key, name = "opto", "Opto"
-    about = "Pulses for the optogenetic laser. Its power is set at the laser."
-    start = {"pulse_ms": 5.0, "inter_hz": 20.0}
 
 
 class Ect(Module):

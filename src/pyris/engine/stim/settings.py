@@ -11,7 +11,8 @@ STIM_LINES = {
     # trigger). Only the program on that computer drives them and shows the controls. An empty line is a placeholder: never driven.
     # Lines of the widefield board: port0/line8. Of an auxiliary computer with the board: Dev1/port0/line8 or Dev1/ao3 (0 or 5 V).
     # opto: only for the auxiliary computer; where it is, is hardware.opto_from
-    "opto": {"trigger": ""},
+    # trigger: the laser. control: the light in its place in some trials. mismatch: to outputs.start of the VR controller
+    "opto": dict.fromkeys(MODULES["opto"].signals, ""),
     # With them is what is connected there, such as ma_per_v and highest_ma of tDCS. 0: not entered, and then never driven.
     **{k: {"from": "aux", **dict.fromkeys(m.signals, ""), **{f.key: 0.0 for f in m.device}} for k, m in MODULES.items() if k != "opto" and m.everywhere},
     # photoconversion: only on setups that name it here, for example photoconversion: {from: aux, trigger: Dev1/port0/line5}

@@ -1404,6 +1404,15 @@ def stim(shots: Path) -> None:
         box.close()
         for key in ("ect", "tms"):
             s.use(key, False)
+        s.use("opto", True)
+        s.set_lines("opto", "aux", trigger="Dev2/ao3", control="Dev2/port0/line11", mismatch="Dev2/port0/line12")
+        s.change("opto", when="trials", trials=30, durations_s="1, 2", powers="25, 50, 100", share_with=1, share_mismatch=1, seed=1)
+        s.arm("opto")
+        w.stim.select("opto")
+        w.stim.refresh()
+        pump(1)
+        w.grab().save(str(shots / "stim_opto_trials.png"))
+        s.use("opto", False)
         s.use("photoconversion", True)
         s.set_lines("photoconversion", "aux", trigger="Dev2/port0/line7", galvo_x="Dev2/ao0", galvo_y="Dev2/ao1")
         s.change("photoconversion", when="running", cm_per_v=10.0, x1_v=-0.8, x2_v=0.8)  # the calibration and the places are examples

@@ -32,6 +32,9 @@ The pulses are played by Dev2 and started by the start trigger. The driver (`dri
       it only the analog outputs can give pulses
 - [ ] Steps of 10 µs, with an oscilloscope: a pulse of 10 µs, the delay from the start trigger to the first pulse, and a pattern longer than 20 s (it is loaded in pieces): no gap, nothing twice
 - [ ] The same while the recorder saves all channels: neither the recording nor the pulses may suffer
+- [ ] Opto trials by chance: is there a control light, and on which line? Which line of Dev2 goes to the VR controller for mismatches (`stim_lines.opto.control`, `mismatch`)?
+- [ ] Opto power by voltage: does the laser on `Dev2/ao3` have an analog input, and how many volts are its full power? The VR controller sets ao0 to ao2 of the same board by software: does that go on while
+      the pulses play? If not, put the laser on a digital line
 - [ ] Photoconversion: `Dev2/port0/line7` (`ccls.trigger_line` in GK_RIG04.ini). Is it free, and is a laser connected to it?
 - [ ] Photoconversion: which laser is on this line, is it 405 nm, does its TTL input switch it, and how many mW reach the brain? In the lab's paper
       (O'Toole, Oyibo and Keller 2023): 405 nm, 100 mW, spot of 3 mm, 1 s of light. pyRIS does not set the power

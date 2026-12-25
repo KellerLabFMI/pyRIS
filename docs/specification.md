@@ -340,6 +340,10 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
   the lines low and `problem()` becomes an error; the recording goes on.
 - The tip about recording at such steps (`engine/sampling.py`, `gui/limit_tip.py`) is worked out from the board's own limits (`AnalogIn.limits`), the number of channels and the rate.
 - ECT is armed for one recording, has no preset for the duration of the shock, and gives one pulse. Its relay disconnects the EEG 200 ms before and after.
+- Opto on the auxiliary computer (`opto.py`): trains, or trials by chance. The trials are drawn before the recording (`Opto.plan`), so they are ordinary pulses for the board. How many trials have
+  the laser, and how often each kind and value comes, is exact; only the order and the intervals are by chance. So whether the settings can be played does not depend on the draw.
+  `Module.draws`: the auxiliary recorder adds `drawn_with` to the settings, another number after each recording, and it is written into the `.ach` file. Lines: laser (`trigger`), `control`, and
+  `mismatch`, 100 ms to `outputs.start` of the VR controller. Power needs an analog output; a digital one is refused, never rounded.
 - Photoconversion (`photoconversion.py`) is offered only on setups that name it in `stim_lines` (`Module.everywhere`). At fixed times it is played like the others.
   At events (`Module.on_events`) the board has one stimulus loaded, and `fire()` starts it: its length is timed by the board, its beginning by the program,
   one block of the inputs after the event. `events.py` finds them: speed is the way in 100 ms; presets from O'Toole, Oyibo and Keller 2023. Only during a
@@ -1556,6 +1560,12 @@ ported; its sensor is (`drivers/ball/rotary_encoder.py`).
   resolution, distance and angle. The outputs stay in volts as in LabVIEW; new is cm per volt in the `.ach` file (-256 x cm per count / gain). It is kept in
   the setup's folder with the sensor it was made with, and not used with another. A simulated ball has its own file. The speed in the window comes from
   the raw counts of the last half second.
+- **Perturbations started by a signal** (`perturbation.started_by`, from VR_controller_PYS): timer, input or both. The input `outputs.start` is read in each round of the loop; a rising
+  edge starts one, and the random interval begins anew after it. An edge that does nothing (gate closed, one runs) is a warning in the log. High from the beginning is no edge.
+  `flow_left` is what number 1 leaves of visual flow and rotation (0 as before).
+- **Gain of the visual flow** (`flow_gain`, `signals.FlowGain`, from randomGain): a factor for the visual flow alone, in shuffled decks at random intervals, held during a perturbation.
+  `outputs.gain` gives the factor in volts (1 V without a change, 0 V without feedback).
+- **Light in the playback**: a fourth row of the played data. Its channel is read only if `outputs.light_playback` is entered, because older recordings have none.
 - **Perturbations**: the interval is drawn between mean - range and mean + range, from the end of one to the start of the next. If the gate
   is low when one is due, it is left out. They are timed by the computer, to some milliseconds; what counts is the recorded signal.
 - **Playback**: perturbation, visual flow and running of an `.lvd` file from the sample before its shutter opens, clocked by the board and
