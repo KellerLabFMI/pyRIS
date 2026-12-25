@@ -167,7 +167,7 @@ class Play:
 
     def click(self, picture: int, y: float, x: float) -> None:
         """In the image: the right place of a body part, a place on the edge of the pupil, or a spine or cell that is missing."""
-        if self.stage == DONE:
+        if self.stage == DONE or not self.pose and self._is_there(picture, y, x):
             return
         self._step()
         s = self._s
@@ -180,6 +180,14 @@ class Play:
             self._next()
         else:
             s.added.append(((float(picture), float(y), float(x)), self.grown(picture, y, x)))
+
+    def _is_there(self, picture: int, y: float, x: float) -> bool:
+        """At this place is a mark that was confirmed, or one that was added: it is not missing."""
+        q, s = self.q, self._s
+        at = tuple(int(np.clip(round(v), 0, n - 1)) for v, n in zip((picture, y, x), q.image.shape))[q.game != "spines":]
+        number = int(q.marks[at]) - 1
+        return (0 <= number < len(s.said) and s.said[number] == YES and number not in s.shapes
+                or any(s.said[k] == YES and mask[at] for k, mask in s.shapes.items()) or any(mask[at] for _, mask in s.added))
 
     def draw(self, mask: np.ndarray, picture: int = 0) -> None:
         """An outline by hand: of the mark that is asked about, or of one that is missing. mask: [line, pixel]"""

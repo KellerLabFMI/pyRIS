@@ -13,24 +13,31 @@ from .play import MARK, Play
 
 WHITE, TOP = 24000, 32767  # on the common scale. What is brighter than white comes ever closer to TOP: whoever wants to see it raises the white limit
 DARKEST, BRIGHTEST = 1.0, 99.8  # percentiles of a picture
-SPOT = {"spines": 2.0, "cells": 1.2}  # white is so many times as bright as what is asked about: a spine is grey, a cell nearly white
+TIMES = {"spines": 4.0, "cells": 1.6}  # white is so many times as bright as what is asked about, so that a dendrite beside it is no white block
+SHOWN = {"spines": 0.5, "cells": 0.7}  # and with a gamma what is asked about is so bright, from black to white
 LEAST = 0.25  # of the range of the whole picture: or a mark on nothing would show large noise, which looks like something
 LOOK_FOR = 0.7  # gamma while one looks for what is missing: dim ones are seen beside bright ones
-BURNT, UNBURNT = 0.9, 98.0  # a camera image: what is nearly as bright as its brightest place (a lit plate, a reflection) is left out, and this percentile
+BURNT, UNBURNT = 0.9, 99.0  # a camera image: what is nearly as bright as its brightest place (a lit plate, a reflection) is left out, and this percentile
 #                             of the rest is white
 MIDDLE = 0.35  # half of its pixels are at least so bright, from black to white, with a gamma
-GAMMA = 0.5, 1.0  # from here to here
+COUNTS = 20  # it has at least so many grey levels from black to white: or the noise of a dark one would look like snow
+GAMMA = {"spines": 0.5, "cells": 0.5, "pose": 0.4}  # not lower
 
 
 def _bright(play: Play, k: int) -> float:
-    """How bright what is asked about is in picture k."""
+    """How bright what is asked about is in picture k; a spine, in the depth where it is brightest of those that are shown."""
     q, at = play.q, play.at
     if q.game == "spines":
         d, y, x = (int(np.clip(round(float(v)), 0, n - 1)) for v, n in zip(q.places[at], q.image.shape))
-        return float(q.image[d, max(0, y - 1):y + 2, max(0, x - 1):x + 2].mean())
+        return float(q.image[max(0, d - 1):d + 2, max(0, y - 1):y + 2, max(0, x - 1):x + 2].mean((1, 2)).max())
     mask = play.outline_of(at)
     inside = q.image[k][q.marks == at + 1 if mask is None else mask]
     return float(np.percentile(inside, 98)) if len(inside) else -np.inf
+
+
+def _gamma(share: float, wanted: float, game: str) -> float:
+    """With which `share` of the way from black to white is drawn as `wanted`."""
+    return float(np.clip(np.log(wanted) / np.log(np.clip(share, 1e-3, 0.999)), GAMMA[game], 1.0))
 
 
 def limits(play: Play) -> tuple[np.ndarray, float]:
@@ -45,14 +52,15 @@ def limits(play: Play) -> tuple[np.ndarray, float]:
         black, white = ends[0]
         rest = q.image[0][q.image[0] < BURNT * float(q.image[0].max())]
         if len(rest):
-            white = ends[0, 1] = np.clip(np.percentile(rest, UNBURNT), black + 0.02 * (white - black), white)
-        half = np.clip((np.median(q.image[0]) - black) / (white - black), 1e-3, 0.999)
-        return ends, float(np.clip(np.log(MIDDLE) / np.log(half), *GAMMA))
+            white = np.clip(np.percentile(rest, UNBURNT), black, white)
+        white = ends[0, 1] = max(white, black + COUNTS)
+        return ends, _gamma((np.median(q.image[0]) - black) / (white - black), MIDDLE, q.game)
     if play.stage != MARK:
         return ends, LOOK_FOR
-    span = ends[:, 1] - ends[:, 0]
-    wanted = np.array([SPOT[q.game] * (_bright(play, k) - black) for k, black in enumerate(ends[:, 0])])
-    return np.stack([ends[:, 0], ends[:, 0] + np.clip(wanted, LEAST * span, span)], 1), 1.0
+    black, span = ends[:, 0], ends[:, 1] - ends[:, 0]
+    bright = np.array([_bright(play, k) for k in range(len(ends))]) - black
+    white = np.clip(TIMES[q.game] * bright, LEAST * span, span)
+    return np.stack([black, black + white], 1), _gamma(float((bright / white).min()), SHOWN[q.game], q.game)
 
 
 def on_scale(images: np.ndarray, ends: np.ndarray) -> np.ndarray:

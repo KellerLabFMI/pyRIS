@@ -56,8 +56,10 @@ def newest(folder, game: str) -> tuple[Path, dict] | None:
 
 def put(folder, game: str, network: Path, about: dict) -> Path:
     """A new one, with its weights, if they are beside it. Everybody uses it from now on."""
-    network = Path(network)
-    to = Path(folder) / game / FOLDER / f"{time.strftime('%Y-%m-%d_%H%M%S')}.onnx"
+    network, name, last = Path(network), time.strftime("%Y-%m-%d_%H%M%S"), newest(folder, game)
+    if last and last[0].stem >= name:  # of the same second, or of a computer whose clock is ahead: the last name is the newest one
+        name = last[0].stem + "a"
+    to = Path(folder) / game / FOLDER / f"{name}.onnx"
     for end in (*WEIGHTS, ".onnx"):
         if network.with_suffix(end).is_file():
             write_bytes(to.with_suffix(end), network.with_suffix(end).read_bytes())

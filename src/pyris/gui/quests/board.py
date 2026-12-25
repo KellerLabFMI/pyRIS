@@ -281,6 +281,8 @@ class Board(QtWidgets.QWidget):
     def _put_on_scale(self) -> None:
         now = None if self.play.pose else (self.play.stage, self.play.at)
         if self._images is None or now != self._seen:
+            if self.play.stage == p.MISSING:  # all depths with marks are seen then
+                self._depth = len(self.play.q.image) // 2
             self._seen = now
             ends, gamma = look.limits(self.play)
             self._images = look.on_scale(self.play.q.image, ends)

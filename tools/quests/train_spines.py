@@ -93,7 +93,7 @@ def compared(found: list, e: Example) -> dict:
             wrong += what == NO and hit
     for at in left:
         voxel = tuple(int(np.clip(round(v), 0, n - 1)) for v, n in zip(at, e.image.shape))
-        wrong += _inside(at, e.image.shape) and e.kind[voxel] == NO
+        wrong += _inside(at, e.image.shape) and e.kind[voxel] != UNKNOWN  # where there is none, or a second one on the same spine
     return {"right": int(right), "missed": int(missed), "wrong": int(wrong)}
 
 

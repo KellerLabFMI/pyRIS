@@ -30,6 +30,7 @@ LOW = 0.3  # how sure a network has to be of a spine to ask about it: the ones t
 AT_EDGE = 4  # pixels: what is nearer to the edge of an image is not asked about
 BINNING = 2  # body parts: so many pixels of the camera become one, as for the live tracking
 PROPOSED = 0.3  # how sure a network has to be of a body part, so that its place is proposed
+DARK = 12  # grey levels between the darkest and the brightest parts of a camera image: with fewer, there was no light, and nothing can be seen
 SAME_UM = 250.0  # recordings nearer to each other in x and y may show the same cells: more than the zero of the stage moves from day to day
 
 
@@ -226,8 +227,12 @@ def pose(source: Source, networks: tuple, known: set, step, number: int = EACH, 
     images = choose.from_recording(source.path, number, {f"{stem}_{k:06d}.png" for k in known})
     wanted, made = sources.body_parts(), ", ".join(Path(n).name for n in networks) or "without a network"
     finders = None
-    for name, image in images:
-        image, found = np.array(small.small(image, None, binning)), {}
+    images = [(name, np.array(small.small(image, None, binning))) for name, image in images]
+    light = [(name, image) for name, image in images if np.ptp(np.percentile(image, (0.5, 99.5))) >= DARK]
+    if images and not light:
+        raise ValueError("its images are dark")
+    for name, image in light:
+        found = {}
         if finders is None:
             finders = []
             for network in networks:
