@@ -1,4 +1,4 @@
-"""The window of the behaviour camera (experimental): the image with the body parts in it, their course, and whether it is being saved.
+"""The window of the behaviour camera: the image with the body parts in it, their course, and whether it is being saved.
 
 It listens as soon as camera and start signal are there. A recording starts and ends with the start signal, or by hand. What follows the
 body parts can be changed here; that never touches a recording (engine/behaviour/engine.py).
@@ -427,7 +427,7 @@ class BehaviourWindow(BaseWindow):
         self.left.addWidget(g, 1)
 
     def _build_image(self):
-        g = theme.Panel("Behaviour camera (experimental)")
+        g = theme.Panel("Behaviour camera")
         self.image = ImagePanel("Image", (640, 480), vertical_lut=True, kind="bytes")
         self.image.detachable = False  # the whole panel is
         self.image.roi_drawn.connect(self._region_drawn)

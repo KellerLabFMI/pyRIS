@@ -66,7 +66,7 @@ If something goes wrong, send the newest file in `logs/` along.
 | xdaq-lfp | electrodes with an XDAQ, on any rig | [list](rigs/xdaq-lfp/TODO.md) |
 | rig8-fiber | fiber photometry | [list](rigs/rig8-fiber/TODO.md) |
 | rig1-wf-optostim-photometry | fibre photometry with a detector, beside rig1-wf-optostim | [list](rigs/rig1-wf-optostim-photometry/TODO.md) |
-| behaviour-camera | camera at the eye, face or body of the mouse (experimental) | [list](rigs/behaviour-camera/TODO.md) |
+| behaviour-camera | camera at the eye, face or body of the mouse | [list](rigs/behaviour-camera/TODO.md) |
 
 ## Read more
 
@@ -80,7 +80,7 @@ If something goes wrong, send the newest file in `logs/` along.
 | [Auxiliary recorder and VR controller](docs/auxiliary-and-vr.md) | the two programs that run beside the imaging |
 | [Fibre photometry with a detector](docs/photometry.md) | lights in turn through one fibre, one trace for each |
 | [ePhys](docs/ephys.md) | patch clamp, EEG and other electrodes, detection of events, spike sorting, closed loop |
-| [Behaviour camera](docs/behaviour-camera.md) | experimental: record the mouse and follow body parts live with DeepLabCut |
+| [Behaviour camera](docs/behaviour-camera.md) | record the mouse and follow body parts live with DeepLabCut |
 | [Files](docs/files.md) | every output file, compression, stack IDs |
 | [Setups and devices](docs/setups-and-devices.md) | hardware of each setup, private settings, how to add or swap a device |
 | [Hardware of the lab](docs/lab-hardware.md) | what the lab has, on which setup, and what pyRIS can use of it |

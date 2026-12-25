@@ -1,6 +1,6 @@
 # behaviour-camera: to do
 
-The behaviour camera (`engine: behaviour`, experimental) has only run with a simulated camera and with recordings that were played. The LabVIEW
+The behaviour camera (`engine: behaviour`) has only run with a simulated camera and with recordings that were played. The LabVIEW
 program eye_monitor stays in use until this list is done. How it works: `docs/behaviour-camera.md`.
 
 **To find out**

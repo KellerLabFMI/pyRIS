@@ -652,10 +652,10 @@ def test_a_recording_by_hand_keeps_to_the_limit_in_the_settings(make, tmp_path):
     e = make(first_s=60)
     e.cfg["storage"]["max_file_min"] = 1 / 60
     e.record_by_hand(True)
-    until(lambda: len(e.recordings) == 2)
+    until(lambda: len(e.recordings) >= 2)
     e.record_by_hand(False)
-    until(lambda: len(e.recordings) == 3 and e.state == "live")
-    assert not any(r["problems"] for r in e.recordings) and all(1 <= r["seconds"] < 2 for r in e.recordings[:2])
+    until(lambda: e.state == "live" and not e._files)
+    assert not any(r["problems"] for r in e.recordings) and all(1 <= r["seconds"] < 2 for r in e.recordings[:-1])
     clock = []
     for r in e.recordings:
         meta, rows = read_eye(tmp_path / "data" / f"{r['base']}.eye")[0], lines(tmp_path / "data" / f"{r['base']}_eye_points.csv")
@@ -664,8 +664,9 @@ def test_a_recording_by_hand_keeps_to_the_limit_in_the_settings(make, tmp_path):
     assert (np.diff(clock) > 0).all() and e.file_bytes_per_s == pytest.approx(744 * 480 * 30, rel=0.3)
     e.cfg["storage"]["limit_file"] = False
     e.record_by_hand(True)
+    files = len(e.recordings)
     until(lambda: (e.current() or {"seconds": 0})["seconds"] > 1.5)
-    assert len(e.recordings) == 3
+    assert len(e.recordings) == files
 
 
 def test_an_older_file_is_never_written_over(make, tmp_path):

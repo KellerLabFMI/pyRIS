@@ -1,4 +1,4 @@
-# Behaviour camera (experimental)
+# Behaviour camera
 
 One camera at the eye, the face or the body of the mouse. pyRIS records every image, and follows body parts live: those that you
 [click in a still image](#click-a-body-part), or those of a network that was trained in [DeepLabCut](https://www.mackenziemathislab.org/deeplabcut).
@@ -6,6 +6,8 @@ It needs no graphics card, and is meant for the computer that has the camera, mo
 
 It takes the place of the LabVIEW program eye_monitor. **It has not run with a real camera yet**: eye_monitor stays in use until the
 [list](../rigs/behaviour-camera/TODO.md) is done.
+
+![Behaviour camera while recording](screenshots/behaviour_camera.png)
 
 What all windows share (top bar, contrast, profiles, settings) is described in [The window](window.md).
 
@@ -167,6 +169,8 @@ A body part can be followed at once, without a network and without training.
 2. Click the body part in the image and choose its name (snout, whiskers, eye, ears, paws, back, tail, ...), or type one. It is followed from now on.
 3. Do the same in other images, in which the mouse sits differently: *Another from the camera*, or *From a recording*, of which pyRIS takes images that
    differ. It proposes the places. Drag those that are wrong, then *Save, next image*. **Three images are much better than one.**
+
+![The window in which body parts are clicked](screenshots/behaviour_points.png)
 
 The body part is found again by its look around the places that you clicked. Measured in three recordings of the side of a mouse on a wheel (3600 images,
 565 x 393 pixels), against places read by eye:

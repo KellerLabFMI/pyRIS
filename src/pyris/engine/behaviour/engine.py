@@ -1,4 +1,4 @@
-"""The engine of the behaviour camera (experimental): the one object that the GUI (or a script) talks to. No Qt in here.
+"""The engine of the behaviour camera: the one object that the GUI (or a script) talks to. No Qt in here.
 
 The camera runs all the time. While the start signal is high, or by hand, the images are saved at full size. Beside that, body parts are
 followed live in small images, on the processor, as fast as it can. Raw data go first, so there are three processes:
@@ -941,7 +941,7 @@ class BehaviourEngine(StartsUp):
             low, high, most = np.percentile(f.delays, 50), np.percentile(f.delays, 95), max(f.delays)
             tracking.update({**f.tracked, "images_per_s": round(len(f.delays) / span, 2) if span > 0 else 0,
                              "delay_ms": {"median": round(low, 1), "95_percent": round(high, 1), "longest": round(most, 1)}})
-        return {"program": "pyRIS behaviour camera (experimental)", "stack_id": number, "started": f.started.isoformat(timespec="milliseconds"),
+        return {"program": "pyRIS behaviour camera", "stack_id": number, "started": f.started.isoformat(timespec="milliseconds"),
                 "started_by": "hand" if f.by_hand else "signal", "recorded_as": temporary, "computer": socket.gethostname().lower(),
                 "seconds": round(fall - f.rise, 3), "images": images, "images_in_file": told.get("saved", 0), "image_size": told.get("size"),
                 "images_per_s": round((images + told["lost"] - 1) / span, 3) if span > 0 else 0,
