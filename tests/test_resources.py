@@ -202,6 +202,19 @@ def test_each_number_has_its_place_and_its_tooltip(app, monkeypatch):
     bar.deleteLater()
 
 
+def test_nothing_moves_when_the_first_numbers_come(app, monkeypatch):
+    from pyris.gui import resources_bar
+    monkeypatch.setattr(resources_bar.WATCHER, "use", lambda folders=(): None)
+    bar = resources_bar.ResourcesBar(lambda: [])
+    bar._timer.stop()
+    bar.show()
+    assert not any(p.isVisible() for p in bar.parts.values())
+    bar.show_use(USE, ["rec"])
+    assert bar.sizeHint().height() == bar.minimumHeight()  # it had this height before
+    bar.close()
+    bar.deleteLater()
+
+
 def test_what_has_no_room_is_left_out_whole(app, monkeypatch):
     from pyris.gui import resources_bar
     monkeypatch.setattr(resources_bar.WATCHER, "use", lambda folders=(): None)
