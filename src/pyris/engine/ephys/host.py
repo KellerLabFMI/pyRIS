@@ -83,8 +83,8 @@ def source_of(cfg: dict) -> str:
 def called(cfg: dict) -> str:
     """What this ePhys setup records, in a word: EEG, Patch clamp, LFP, Tetrodes, or the ending of its files if that is another one. Also of the
     auxiliary recorder and the behaviour camera."""
-    others = {"auxrec": "Auxiliary recorder", "behaviour": "Behaviour camera"}
-    return others.get(cfg["rig"].get("engine")) or SOURCES.get(source_of(cfg)) or str(cfg["file_ending"])
+    recorder = {"auxrec": "Auxiliary recorder", "behaviour": "Behaviour camera"}.get(cfg["rig"].get("engine"))
+    return recorder or SOURCES.get(source_of(cfg)) or str(cfg["file_ending"])
 
 
 def why_not(rig, simulate: bool) -> str:
