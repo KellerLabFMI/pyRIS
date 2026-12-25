@@ -35,7 +35,7 @@ SERIES = {"each": ("mean", "activity"), "all": ("mean", "activity", "max")}  # o
 FOUND_BY = {"first": "Mean or activity, or two searches", "two": "Two searches", "one": "Any search"}  # which cells count, see together()
 AS_LARGE = 0.7  # of the area of a round cell: what only the activity shows counts from here on. Smaller things there are boutons and pieces of dendrites
 WIDE = 2.0  # cells: the light of the maximum is made even over so far
-AROUND = 1.54, 1.16  # the same for a person: over so many lines and pixels, in cells
+AROUND = 1.0  # the same for a person
 GUESS_PX, FITS = 28.0, (0.87, 1.15)  # the size of a cell, if that of a pixel is not known; a guess that fits so well is kept
 
 
@@ -94,7 +94,7 @@ def for_the_eye(highest: np.ndarray, mean: np.ndarray, across) -> np.ndarray:
     """The brightest moment of each pixel, 0 to 1, in units of how bright it is around there. So a dim cell is easier to see, above all where little light arrives.
     The pixels themselves are not smoothed. across: lines and pixels of a cell."""
     a = np.asarray(highest, np.float32) - np.percentile(mean, 0.5)
-    around = ndimage.gaussian_filter(a, [wide * k for wide, k in zip(AROUND, across)])
+    around = ndimage.gaussian_filter(a, [AROUND * k for k in across])
     a = a / np.maximum(around, max(0.25 * float(np.median(around)), 1e-6))  # where hardly any light is, the noise stays dark
     low, high = np.percentile(a, (1, 99.8))
     return np.clip((a - low) / max(high - low, 1e-6), 0, 1)
