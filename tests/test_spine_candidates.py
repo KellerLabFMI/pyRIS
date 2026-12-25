@@ -15,6 +15,7 @@ pytest.importorskip("onnxruntime")
 from test_twophoton_stack3d import NETWORK, recording
 
 FILE = Path(__file__).parents[1] / "tools" / "deepd3" / "candidates.py"
+sys.path.insert(0, str(FILE.parent))  # it uses again.py beside it
 
 
 @pytest.fixture(scope="module")
@@ -34,7 +35,7 @@ def test_the_page_says_nothing_about_the_places_and_the_answers_are_counted(tool
     path, true = recording(tmp_path / "rec")
     before = path.read_bytes()
     out = tmp_path / "out"
-    run(tool, monkeypatch, "choose", out, path, "--networks", NETWORK, "--count", 14)
+    run(tool, monkeypatch, "choose", out, path, "--networks", NETWORK, "--count", 14, "--stacks", tmp_path / "stacks")
     assert path.read_bytes() == before
     about = json.loads((out / "candidates.json").read_text(encoding="utf-8"))
     page = (out / "page.html").read_text(encoding="utf-8")
@@ -46,9 +47,11 @@ def test_the_page_says_nothing_about_the_places_and_the_answers_are_counted(tool
     answers = {k: {"answer": "yes" if any(np.hypot(p["y_um"] - y, p["x_um"] - x) < 0.6 for _, y, x in true) else "no"} for k, p in places.items()}
     (tmp_path / "answers.json").write_text(json.dumps(answers), encoding="utf-8")
     capsys.readouterr()
-    run(tool, monkeypatch, "count", out, tmp_path / "answers.json")
-    right, finds = map(int, re.search(rf"{NETWORK.name} from 0.6: right (\d+) %.*?finds (\d+) %", capsys.readouterr().out).groups())
-    assert right > 60 and finds > 60, (right, finds)
+    run(tool, monkeypatch, "count", out, tmp_path / "answers.json", "--networks", NETWORK, "--stacks", tmp_path / "stacks", "--marks", tmp_path / "marks")
+    said = capsys.readouterr().out
+    first, later = (tuple(map(int, v)) for v in re.findall(rf"{NETWORK.name} from 0.6: right (\d+) %.*?finds (\d+) %", said))
+    assert min(first) > 60 and first == later, said  # the same network, as if it came later
+    assert re.search(rf"{path.stem}: spines among .*sure 1 \d+ of \d+", said)
     with pytest.raises(SystemExit, match="already has"):
         run(tool, monkeypatch, "choose", out, path, "--networks", NETWORK)
 

@@ -3,7 +3,7 @@
     python candidates.py read stacks_folder recording.bin [more.bin ...] [--um 0.27 0.54] [--processes 4]
     python candidates.py choose out_folder recording.bin [more.bin ...] --networks one.onnx [other.onnx] [--um 0.27 0.54] [--count 150]
                                 [--test name [name ...]] [--squares 3] [--stacks stacks_folder] [--dendrites other.onnx]
-    python candidates.py count out_folder answers.json
+    python candidates.py count out_folder answers.json [--networks more.onnx ... --stacks stacks_folder --marks marks_folder]
 
 choose: reads each z series as the 3D view of pyRIS does (checked and corrected; the recordings are only read), asks the networks, and draws places by
 lot. In every recording they come from several kinds: all networks are sure of a spine, only one of them is, none is sure, and bright dots beside a
@@ -18,7 +18,9 @@ page.html works as a file in a browser, which saves answers.json, and as a priva
 One place in ten comes a second time, as in a mirror: that tells how sure a person is.
 
 count: for each network and several limits, the share of its marks that are right and the share of the spines that it finds, with the range in which nine
-of ten repetitions with other places would lie. Places of which the person cannot tell are left out, and counted.
+of ten repetitions with other places would lie. Places of which the person cannot tell are left out, and counted. --networks: others than those that
+the places were chosen with; what they give for the whole field is kept in marks_folder, as for again.py. Their marks at places that were no
+candidates (beside a dendrite that the first networks do not see) are not judged.
 
 Run it in the environment of pyRIS: uv run --extra spines python tools/deepd3/candidates.py ...
 """
@@ -31,6 +33,7 @@ from concurrent.futures import ProcessPoolExecutor
 from functools import partial
 from pathlib import Path
 
+import again
 import numpy as np
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice
 from PySide6.QtGui import QImage
@@ -220,8 +223,23 @@ def choose(a):
 
 
 # ---------------------------------------------------------------------- answers
+def ask_more(places, networks, stacks, marks):
+    """Adds to each place what these networks say: their highest mark nearby."""
+    for name in sorted({p["recording"] for p in places}):
+        stack = pickle.loads((stacks / f"{name}.stack").read_bytes())
+        images, size = spines.resampled(stack.images, stack.size_um, (PX, PX))
+        for path in networks:
+            found = again.marks(marks, name, path, images, size)
+            for p in places:
+                if p["recording"] == name:
+                    off = np.hypot((found[:, 1] + 0.5) * again.FINE - p["y_um"], (found[:, 2] + 0.5) * again.FINE - p["x_um"])
+                    p["p"].append(float(found[(np.abs(found[:, 0] - p["voxel"][0]) <= 1.5) & (off < NEAR_UM), 3].max(initial=0)))
+
+
 def count(a):
     about = json.loads((a.out / "candidates.json").read_text(encoding="utf-8"))
+    ask_more(about["places"], a.networks, a.stacks, a.marks)
+    about["networks"] += [p.name for p in a.networks]
     answers = json.loads(a.answers.read_text(encoding="utf-8"))
     answers = {k: v["answer"] if isinstance(v, dict) else v for k, v in answers.items()}
     twice = [(answers[k[:-6]], v) for k, v in answers.items() if k.endswith("-again") and k[:-6] in answers]
@@ -232,6 +250,9 @@ def count(a):
     for what in sorted({p["kind"] for p in places}):
         some = [answers[p["id"]] for p in places if p["kind"] == what]
         print(f"  {what}: {some.count('yes')} spines, {some.count('no')} none, {some.count('unsure')} cannot tell")
+    for name in sorted({p["recording"] for p in places}):
+        some = {what: [answers[p["id"]] for p in places if p["recording"] == name and p["kind"] == what] for what in about["kinds"][name]}
+        print(f"  {name}: spines among " + ", ".join(f"{what} {v.count('yes')} of {len(v) - v.count('unsure')}" for what, v in some.items()))
     rng = np.random.default_rng(0)
     for title, part in (("all recordings", places), ("only the recordings for the test", [p for p in places if p["test"]])):
         cells = {}
@@ -281,6 +302,9 @@ def main():
     c = parts.add_parser("count")
     c.add_argument("out", type=Path)
     c.add_argument("answers", type=Path)
+    c.add_argument("--networks", nargs="+", type=Path, default=[])
+    c.add_argument("--stacks", type=Path)
+    c.add_argument("--marks", type=Path)
     c.set_defaults(do=count)
     a = p.parse_args()
     a.do(a)
