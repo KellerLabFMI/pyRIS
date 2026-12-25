@@ -197,7 +197,7 @@ def test_it_goes_on_in_one_file_as_long_as_there_is_no_stack_id(make, tmp_path, 
 
 
 def test_stop_between_two_files(make, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(core, "LOW_S", 1000.0)  # the next file does not begin, however long a busy computer needs to complete the first one
+    monkeypatch.setattr(core, "LOW_S", 1000.0)  # the next file does not begin here, also on a slow computer
     e = make(started_by="here", storage=SECOND, recorder={"post_s": 0.0})
     begin(e)
     until(lambda: e.recordings)
