@@ -43,8 +43,7 @@ SAY_S = 5.0  # between two reports of how far it is
 STOP_S = 0.5  # within this time a training is ended when a recording begins
 BOTH_S = 1.0  # until it is clear which of two computers has a training that both want
 SILENT_S = 1800.0  # a computer that has said nothing for so long has given up
-NEEDED = {"spines": ("torch", "onnx", "onnxruntime", "onnxscript"), "cells": ("torch", "onnx", "onnxruntime", "onnxscript", "cellpose"),
-          "pose": ("torch", "onnx", "onnxruntime", "deeplabcut")}
+NEEDED = {"spines": ("torch", "onnx", "onnxruntime"), "cells": ("torch", "onnx", "onnxruntime", "cellpose"), "pose": ("torch", "onnx", "onnxruntime", "deeplabcut")}
 WHAT = {"spines": "spines", "cells": "cells", "pose": "body parts"}
 
 

@@ -282,7 +282,7 @@ def test_every_camera_is_trained_with(tmp_path):
 # ---------------------------------------------------------------------- with PyTorch, where it is installed
 def test_a_network_for_spines_is_trained_further(tmp_path):
     pytest.importorskip("torch")
-    pytest.importorskip("onnxscript")
+    pytest.importorskip("onnx")
     t = tool("quests", "train_spines")
     network = tool("deepd3", "network")
     net = network.Network(4, 3)

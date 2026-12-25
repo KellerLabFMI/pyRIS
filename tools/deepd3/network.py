@@ -4,7 +4,7 @@
     .pt     the weights, to go on from
     .onnx   for the 3D view of pyRIS
 
-Needs: torch, numpy, h5py (for .h5), onnx, onnxruntime (and onnxscript with newer versions of torch).
+Needs: torch, numpy, h5py (for .h5), onnx, onnxruntime.
 
 The network is that of DeepD3 (github.com/ankilab/DeepD3, deepd3/model/builder.py), Fernholz et al., PLoS Comput. Biol. 2024.
 """
