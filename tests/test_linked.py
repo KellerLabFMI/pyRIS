@@ -193,8 +193,13 @@ def test_the_box_includes_the_other_computer_or_not(window, tmp_path, make):  # 
 
     def together():
         return page._rec is not None and len(page._rec.movies) == 2 and e.data and page.table.rowCount() == 2
+    there, e.linked = e.linked, None  # a window without linked computers has no box
+    shown(w, page)
+    assert not page.linked_box.isVisible()
+    e.linked = there
     assert page.linked_box.isChecked()
     shown(w, page, together)
+    assert page.linked_box.isVisible()
     assert {m.path.parent for m in page._rec.movies} == {tmp_path, far}
     page.linked_box.click()
     until(lambda: page._rec is not None and len(page._rec.movies) == 1 and page.table.rowCount() == 1, pump=w.pump)

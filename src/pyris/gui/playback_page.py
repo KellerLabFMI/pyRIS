@@ -541,6 +541,9 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def _linked_answered(self):
         """Folders of the linked computers can be read since a moment ago, or a recording there has ended: also the recording on screen may have more there."""
+        self.linked_box.setVisible(self.ephys.linked is not None)
+        if self.ephys.linked is None:
+            return
         records, before = self.ephys.others_record(), self._others_recorded
         self._others_recorded = records
         if before and not records and self.engine.state != "recording":
