@@ -25,6 +25,7 @@ from .. import tables, theme
 from ..behaviour.marks import words_of
 from ..detach import on_screen
 from .board import Board
+from .confetti import Confetti
 from .keys import ArrowKeys
 
 Key = QtCore.Qt.Key
@@ -222,6 +223,7 @@ class QuestsPage(QtWidgets.QWidget):
         self.note = self._build_note()
         for w in (self.header, self.bar, self.board, self.note):
             w.setParent(self)
+        self.confetti = Confetti(self)
         self._keys()
         self.timer = QtCore.QTimer(self)
         self.timer.setInterval(100)
@@ -387,6 +389,7 @@ class QuestsPage(QtWidgets.QWidget):
         self.board.setGeometry(x, top, wide, free)
         note = QtCore.QSize(min(480, w), self.note.heightForWidth(min(480, w)) if self.note.hasHeightForWidth() else self.note.sizeHint().height())
         self.note.setGeometry(QtCore.QRect(QtCore.QPoint((w - note.width()) // 2, max(top, (h - note.height()) // 3)), note))
+        self.confetti.setGeometry(self.rect())
 
     # ------------------------------------------------------------------ which game, whose images
     def choose(self, game: str) -> None:
@@ -413,6 +416,7 @@ class QuestsPage(QtWidgets.QWidget):
     def hideEvent(self, ev) -> None:
         super().hideEvent(ev)
         self.timer.stop()
+        self.confetti.stop()
         self.desk.pause()
 
     def end(self) -> None:
@@ -532,6 +536,8 @@ class QuestsPage(QtWidgets.QWidget):
         else:
             self.board.show_marks()
         self._show()
+        if self.over and not self.resting:
+            self.confetti.start(QtCore.QPoint(self.width() // 2, self.note.y()))
 
     # ------------------------------------------------------------------ words
     def _question(self) -> tuple[str, str, str, str, str]:
@@ -567,6 +573,8 @@ class QuestsPage(QtWidgets.QWidget):
     def _show(self) -> None:
         play = self.play
         self.board.setVisible(play is not None and not self.resting)
+        if not self.over or self.resting:
+            self.confetti.stop()
         if play is not None:
             title, helps, *answers = self._question()
             self.title.setText(f"<b>{title}</b>")
