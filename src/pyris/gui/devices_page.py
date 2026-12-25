@@ -67,8 +67,8 @@ class _TestRow:
         self.button.setEnabled(enabled and self.has_line)
         if on != self.on:
             self.on = on
-            words = {"shutter": ("Open", "Closed", "Close", "Open"), "galvo": ("Moving", "Still", "Stop", "Move")
-                     }.get(self.kind, ("On", "Off", "Switch off", "Switch on"))
+            words = {"shutter": ("Open", "Closed", "Close", "Open"), "galvo": ("Moving", "Still", "Stop", "Move"),
+                     "pulse": ("On", "Off", "Give a pulse", "Give a pulse")}.get(self.kind, ("On", "Off", "Switch off", "Switch on"))
             self.dot.set_status("active" if on else "idle", words[0] if on else words[1])
             self.button.setText(words[2] if on else words[3])
 
@@ -79,14 +79,15 @@ class TestPanel(theme.Panel):
 
     __test__ = False  # not a test class for pytest
     HEADINGS = {"light": "Light sources", "shutter": "Shutters", "trigger": "Triggers and markers",
-                "galvo": "Galvos (sine around the calibration centre)"}
+                "galvo": "Galvos (sine around the calibration centre)", "pulse": "Pulse outputs"}
+    WORDS = ("For checking wiring and light sources while nothing runs. An output stays on until you switch it off, leave this page, or start Live or a "
+             "recording.")
 
     def __init__(self, engine):
         super().__init__("Test outputs")
         self.engine = engine
         v = theme.body_layout(self)
-        v.addWidget(theme.label("For checking wiring and light sources while nothing runs. An output stays on until "
-                                "you switch it off, leave this page, or start Live or a recording.", wrap=True))
+        v.addWidget(theme.label(self.WORDS, wrap=True))
         grid = QtWidgets.QGridLayout()
         grid.setHorizontalSpacing(16)
         grid.setVerticalSpacing(6)

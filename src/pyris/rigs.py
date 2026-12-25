@@ -11,7 +11,8 @@ settings, recordings and stack IDs.
 The computer beside an imaging setup is one setup too, <setup>-aux. What its rig.yaml says is the auxiliary recorder; the VR controller and the virtual
 reality, which run on the same computer, are its parts: folders vrcontrol and vr in its folder, each with settings of its own. They open as a page of
 the recorder, or alone (--rig "rig4-2p-aux vrcontrol"), and the start window does not list them. Where the inputs of the recorder are not known yet,
-the rig.yaml of the setup is that of the VR controller."""
+the rig.yaml of the setup is that of the VR controller. The EEG on the computer of an imaging setup is a part of that one: folder eeg, its page
+Electrophysiology."""
 
 from __future__ import annotations
 
@@ -33,17 +34,18 @@ ENGINES = {
     "widefield": ("pyris.engine.engine:Engine", "pyris.gui.main_window:MainWindow"),
     "twophoton": ("pyris.engine.twophoton.engine:TwoPhotonEngine", "pyris.gui.twophoton.window:TwoPhotonWindow"),
     "auxrec": ("pyris.engine.auxrec.engine:AuxRecEngine", "pyris.gui.auxrec.window:AuxRecWindow"),
-    "vrcontrol": ("pyris.engine.vrcontrol.engine:VRControlEngine", "pyris.gui.vrcontrol.window:VRControlWindow"),
+    "vrcontrol": ("pyris.engine.vrcontrol.process:VRControlProcess", "pyris.gui.vrcontrol.window:VRControlWindow"),
     "ephys": ("pyris.engine.ephys.engine:EphysEngine", "pyris.gui.ephys.window:EphysWindow"),  # patch clamp
     "electrodes": ("pyris.engine.ephys.engine:EphysEngine", "pyris.gui.ephys.window:EphysWindow"),  # EEG, LFP: the same, with headstages
     "vr": ("pyris.engine.vr.engine:VREngine", "pyris.gui.vr.window:VRWindow"),
     "fiber": ("pyris.engine.fiber.engine:FiberEngine", "pyris.gui.fiber.window:FiberWindow"),
     "photometry": ("pyris.engine.photometry.engine:PhotometryEngine", "pyris.gui.photometry.window:PhotometryWindow"),
+    "behaviour": ("pyris.engine.behaviour.engine:BehaviourEngine", "pyris.gui.behaviour.window:BehaviourWindow"),
 }
 ENGINE_NAMES = {"widefield": "widefield", "twophoton": "two-photon", "auxrec": "auxiliary recorder",
                 "vrcontrol": "VR controller", "vr": "virtual reality", "photometry": "fibre photometry with a detector",
                 "ephys": "patch clamp", "electrodes": "EEG, LFP and other electrodes",
-                "fiber": "fibre photometry"}
+                "fiber": "fibre photometry", "behaviour": "behaviour camera"}
 
 
 @dataclass(frozen=True)

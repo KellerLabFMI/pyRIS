@@ -1,4 +1,4 @@
-"""Every file of the recording that Playback shows, and what each one is."""
+"""Every file of the recording that the data viewer shows, and what each one is."""
 
 from __future__ import annotations
 
@@ -31,8 +31,9 @@ class FilesPanel(theme.Panel):
         folders = len({p.parent for p in self.paths})
         self.words.setText(words or f"{len(self.paths)} files in {folders} folder{'s' if folders != 1 else ''}. A double click opens the folder.")
         self.table.setRowCount(len(self.paths))
+        names = {p.name for p in self.paths}
         for row, path in enumerate(self.paths):
-            for column, text in enumerate((path.name, what_is(path.name))):
+            for column, text in enumerate((path.name, what_is(path.name, names))):
                 item = QtWidgets.QTableWidgetItem(text)
                 item.setToolTip(f"{text}\n{path.parent}")
                 self.table.setItem(row, column, item)

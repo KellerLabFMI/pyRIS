@@ -145,7 +145,7 @@ display:
     ch525: green
     ch610: red
   live_during_recording: true  # update the images while recording (copies for the display only)
-  playback_after_recording: false  # show the new recording on the Playback page when it has ended
+  playback_after_recording: false  # show the new recording in the data viewer when it has ended
   page_names: false  # page list on the left: names next to the icons, or icons only (button above it)
   live_rate_hz: 10  # at most, while recording; lowered by itself when the recording is behind
 simulation:

@@ -3,8 +3,8 @@
 A chip is only told numbers: which resistors make its band, how it settles, which amplifiers are on. The numbers here are those that Open Ephys
 sends for the same settings (compared for the settings of the lab and others, tests/test_openephys_board.py), so recordings stay as they were.
 
-Follows rhd2000registers.cpp of the Rhythm API of Intan Technologies, as changed in the plugin rhythm-oni-plugin of Open Ephys (GPL-3.0 or later,
-Copyright (C) 2016 Open Ephys). Written new in Python and shortened. The notice of the first one:
+Follows rhd2000registers.cpp of the Rhythm API of Intan Technologies, as changed in the plugin rhythm-oni-plugin of Open Ephys, and for the impedances
+its ImpedanceMeter.cpp (GPL-3.0 or later, Copyright (C) 2016 Open Ephys). Written new in Python and shortened. The notice of the first one:
 
   Copyright (c) 2013-2014 Intan Technologies LLC
   This software is provided 'as-is', without any express or implied warranty. In no event will the authors be held liable for any damages arising
@@ -14,11 +14,17 @@ Copyright (C) 2016 Open Ephys). Written new in Python and shortened. The notice 
 
 from __future__ import annotations
 
+import cmath
 import math
 
 CHIPS = {1: 32, 2: 16, 4: 64}  # chip ID: electrodes. RHD2132, RHD2216, RHD2164
 MISO_A = 53  # register 59 of an RHD2164 in its first stream
 CALIBRATE = 0x5500
+# Impedances: the chip makes a sine, and sends it through one of three small capacitors to the electrode. That is a small current of known size
+SCALES = ((0, 0.1e-12), (1, 1e-12), (3, 10e-12))  # (its number in register 5, farad)
+SINE_V = 128 * 1.225 / 256  # half the height of the sine
+OWN_F = 14e-12  # farad: of the input of the amplifier and its wires in the chip, beside the electrode
+BEST_UV = 250.0  # neither lost in the noise nor too large for the amplifier
 
 
 def convert(channel: int) -> int:
@@ -60,6 +66,7 @@ class Registers:
             (math.inf, 4, 2)) if self.rate < most)
         self.dsp_on, self._dsp = True, 1
         self.fast_settle = False
+        self.test = None  # (number of the scale, electrode from 0): the current for the impedance goes there
         self.set_band(1.0, 10000.0)
 
     def set_band(self, low: float, high: float) -> tuple[float, float]:
@@ -90,15 +97,16 @@ class Registers:
         return can[self._dsp]
 
     def values(self) -> dict[int, int]:
-        """Register: value. All amplifiers on; the three spare inputs of the chip and the parts for impedances off."""
+        """Register: value. All amplifiers on; the three spare inputs of the chip off, and the current for impedances, too, if there is no test."""
+        scale, electrode = self.test or (0, 0)
         return {
             0: 3 << 6 | self.fast_settle << 5 | 1 << 4 | 3 << 2 | 2,
             1: 1 << 6 | self._buffer,
             2: self._mux,
             4: 1 << 7 | self.dsp_on << 4 | self._dsp,
-            5: 1 << 6,
+            5: 1 << 6 | scale << 3 | (self.test is not None),
             6: 128,
-            7: 0,
+            7: electrode,
             8: self._h1a, 9: self._h1b, 10: self._h2a, 11: self._h2b,
             12: self._l1, 13: self._l3 << 6 | self._l2,
             **dict.fromkeys(range(14, 22), 255),
@@ -111,6 +119,11 @@ class Registers:
         return [read(63), read(63), *(write(r, v[r]) for r in (0, 1, 2, 4, 5, *range(7, 18))),
                 *(read(r) for r in (63, 62, 61, 60, 59, *range(48, 56), *range(40, 45), *range(18))),
                 CALIBRATE if calibrate else read(63), *(write(r, v[r]) for r in range(18, 22)), read(63)]
+
+    @staticmethod
+    def sine(period: int) -> list[int]:
+        """One period of the sine for the impedances, so many samples long."""
+        return [write(6, min(255, math.floor(128 * math.sin(2 * math.pi * k / period) + 128.5))) for k in range(period)]
 
     @staticmethod
     def _third(k: int) -> int:
@@ -127,3 +140,17 @@ class Registers:
         last = {3: write(3, self._third(3)), 7: write(3, self._third(7)), 11: convert(49), 15: write(3, self._third(15)), 19: convert(49),
                 23: write(3, self._third(23)), 27: convert(48)}
         return [last.get(k, read(63)) if k % 4 == 3 else convert(32 + k % 4) for k in range(60)]
+
+
+def impedance(seen, period: int, rate: float) -> tuple[float, float]:
+    """(ohm, degrees) of an electrode. seen: for each of the SCALES what was measured there, in uV, as a complex number: of the sine that has its zero at the
+    first sample. period: samples of one sine."""
+    hz = rate / period
+    volts, (_, farad) = min(zip(seen, SCALES), key=lambda x: abs(math.log(max(abs(x[0]), 1e-9) / BEST_UV)))
+    ampere = 2 * math.pi * hz * SINE_V * farad
+    # what was measured is 3 samples old; the size is a little too small if a period has only few samples
+    z = cmath.rect(1e-6 * abs(volts) / ampere * (18 * (hz / rate) ** 2 + 1), cmath.phase(volts) + 2 * math.pi * 3 / period)
+    z = z / (1 - 2j * math.pi * hz * OWN_F * z)  # without what is beside it
+    # found by Intan by trying, for rates below 15 kHz, at which the sine has steps
+    z = complex(z.real / (10 * math.exp(-rate / 2500) * math.cos(2 * math.pi * rate / 15000) + 1), z.imag)
+    return abs(z), math.degrees(cmath.phase(z))

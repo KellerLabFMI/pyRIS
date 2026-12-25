@@ -134,6 +134,8 @@ enough, started by the start trigger of the recording; then the times are exact 
 - [ ] TMS: no line, **placeholder**. Recommended: the auxiliary computer. Its pulses were recorded in the channel `ECTstim`: use a channel of its own
 - [ ] DBS and transcranial: no line in any LabVIEW settings file, so both are **placeholders** ("line not set", never driven). Recommended: an auxiliary
       computer with the start trigger, or the computer of the stimulator. Name the stimulator, its trigger input and a free line
+- [ ] tTIS and tDCS: both are **placeholders** (outputs, mA for one volt and highest current not set, never driven). They come from analog outputs of an auxiliary
+      computer's board. What it needs is in the to-do list of rig4-2p-aux
 - [ ] The start trigger is named on `/Dev1/PFI0`, the opto line on Dev2. pyRIS needs both on one board: bring the start trigger to a PFI input of Dev2
 - [ ] The scanner's board cannot play ECT, TMS, DBS or transcranial pulses in pyRIS: these modules are refused if they are set to the imaging
       computer. To be written only if a setup needs it

@@ -2,6 +2,8 @@
 and the network of the tests (tests/data/deepd3_small.onnx) was trained with such drawings only: it says nothing about real images."""
 
 import os
+import subprocess
+import sys
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,11 +15,18 @@ from scipy import ndimage
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pyris.engine.playback import open_movie
-from pyris.engine.twophoton import reconstruct, render, sharpen, spines, stackcheck, zstack
+from pyris.engine.twophoton import reconstruct, render, sharpen, spines, stackcheck, stacklook, zlayout, zstack
 from pyris.engine.twophoton.binfile import BinWriter, write_ini
 
 SIZE = (1.0, 0.1, 0.1)
 NETWORK = Path(__file__).parent / "data" / "deepd3_small.onnx"
+
+
+def test_the_data_viewer_opens_without_scipy():
+    """It takes a third of a second to load, and 50 MB: only a z series needs it."""
+    code = "import sys, pyris.gui.playback_page; print(*[name for name in sys.modules if name.startswith('scipy')])"
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0 and not done.stdout.strip(), done.stdout + done.stderr
 
 
 def tube(grid, a, b, radius):
@@ -84,9 +93,9 @@ def test_the_frames_of_each_depth():
 
 def test_only_z_series_have_a_layout(tmp_path):
     def of(n=60, **info):
-        return zstack.layout_of(SimpleNamespace(info=info, path=Path("a.bin"), n=n))
+        return zlayout.layout_of(SimpleNamespace(info=info, path=Path("a.bin"), n=n))
     assert of(**{"pyris.scan.acquisition": "time"}) is None and of() is None
-    assert zstack.layout_of(SimpleNamespace(info={}, path=Path("a.wid"), n=9)) is None
+    assert zlayout.layout_of(SimpleNamespace(info={}, path=Path("a.wid"), n=9)) is None
     lay = of(**{"FPGA.framesperzstep": "20", "FPGA.zstep": "5"})  # a file of Iris
     assert not lay.known and lay.z_um == (0.0, 5.0, 10.0) and lay.um_per_px == (0.0, 0.0)
     assert of(**{"FPGA.framesperzstep": "0", "FPGA.zstep": "5"}) is None and of(**{"FPGA.framesperlayer": "20", "FPGA.zstep": "5"}) is None
@@ -99,7 +108,7 @@ def test_the_images_are_in_line_and_go_down(tmp_path, up):
     path, _ = recording(tmp_path, up=up, shake=8)
     before = path.read_bytes()
     movie = open_movie(path)
-    lay = zstack.layout_of(movie)
+    lay = zlayout.layout_of(movie)
     s = zstack.read_stack(movie, lay)
     loose = zstack.read_stack(movie, lay, frames_in_line=False)
     dendrite, heads, _ = neuron()
@@ -117,7 +126,7 @@ def test_lost_frames_are_left_out_and_a_lost_depth_is_filled(tmp_path):
     path, _ = recording(tmp_path, frames=2, shake=0, lost=(4, 10, 11))
     (tmp_path / f"{path.stem}_frames.csv").write_text("frame,status\n" + "".join(f"{k},{'blank' if k in (4, 10, 11) else 'ok'}\n" for k in range(32)))
     movie = open_movie(path)
-    s = zstack.read_stack(movie, zstack.layout_of(movie), frames_in_line=False)
+    s = zstack.read_stack(movie, zlayout.layout_of(movie), frames_in_line=False)
     assert s.left_out == 3 and s.images.shape[0] == 16 and np.allclose(np.diff(s.z_um), 1)
     assert np.allclose(s.images[2], movie.frame(5)) and np.allclose(s.images[5], (s.images[4] + s.images[6]) / 2, atol=0.01)
 
@@ -176,14 +185,28 @@ def tissue(depths=12, shape=(200, 300), seed=1, upright=()):
     return out / np.percentile(out, 99) * 1.3
 
 
+BODY_UM = 1.0, 1.5  # the same in the images of cell bodies
+
+
+def bodies(depths=12, shape=(200, 300), seed=1):
+    """Cell bodies, 10 to 16 µm wide. Of one after the other its light in all depths, 2 µm apart, [depth, line, pixel]."""
+    rng, (y, x) = np.random.default_rng(seed), np.ogrid[:shape[0], :shape[1]]
+    for _ in range(140):
+        r, at = rng.uniform(5, 8), rng.uniform(-10, 10 + np.array([2 * depths, shape[0] * BODY_UM[1], shape[1] * BODY_UM[0]]))
+        disc = np.exp(-(((y * BODY_UM[1] - at[1]) ** 2 + (x * BODY_UM[0] - at[2]) ** 2) / r ** 2) ** 2)
+        yield (0.45 * rng.gamma(4, 0.25) * np.exp(-((2 * np.arange(depths) - at[0]) / r) ** 2)[:, None, None] * disc).astype(np.float32)
+
+
 class Frames:
     """A channel that is made while it is read: photons with their noise, 52 counts each. shifts: (lines, pixels) by which each depth has to be moved back.
-    shows: {(depth, frame of it): depth that it shows}. ways: {the same: (lines, pixels) by which this frame has to be moved back too}."""
+    shows: {(depth, frame of it): depth that it shows}. ways: {the same: (lines, pixels) by which this frame has to be moved back too}.
+    active: [(light of a cell, [depth, line, pixel], the frame in which it lights up, in how many frames it fades)]"""
 
     path, blank = Path("S1-T9_ch525.bin"), None
 
-    def __init__(self, cells, shifts, per_depth=40, late=0, dark=(), stuck=(), light=1.0, seed=0, shows=None, ways=None):
+    def __init__(self, cells, shifts, per_depth=40, late=0, dark=(), stuck=(), light=1.0, seed=0, shows=None, ways=None, active=()):
         self.n, (_, self.height, self.width) = len(cells) * per_depth, cells.shape
+        self.active = [(a * light, *when) for a, *when in active]
         self.per_depth, self.late, self.dark, self.shows, self.ways = per_depth, late, dark, shows or {}, ways or {}
         self.blank = np.zeros(self.n, bool)
         self.rng = np.random.default_rng(seed)
@@ -195,16 +218,17 @@ class Frames:
         for i in indices:
             d, k = divmod(int(i), self.per_depth)
             a = self.seen[self.shows.get((d, k), max(0, d - 1) if k < self.late else d)] * (d not in self.dark)
+            a = a + sum(np.exp((first - i) / fades) * cell[d] for cell, first, fades in self.active if first <= i < first + 4 * fades)
             if (d, k) in self.ways:
                 a = ndimage.shift(a, -np.array(self.ways[d, k], float), order=1, mode="nearest")
             noise = self.rng.standard_normal((self.height, self.width), np.float32)
             yield (np.clip(a + np.sqrt(a) * noise, 0, None) * 52 + 3 * noise[::-1]).astype(np.int16)[y0:y1]
 
 
-def checked(cells, shifts, **how):
+def checked(cells, shifts, um=UM, **how):
     movie = Frames(cells, shifts, **how)
-    lay = zstack.Layout(movie.per_depth, tuple(-2.0 * k for k in range(len(cells))), um_per_px=UM)
-    found = stackcheck.look([movie], lay)
+    lay = zstack.Layout(movie.per_depth, tuple(-2.0 * k for k in range(len(cells))), um_per_px=um)
+    found = stacklook.look([movie], lay)
     return found, *stackcheck.words(found, lay)
 
 
@@ -224,6 +248,33 @@ def test_an_even_shift_and_jumps_are_measured():
         assert 0.8 < found.even[1] < 1.0 and 1.8 < found.jump < 2.4 and "moved by 0.1" in text and "and jumped by up to 2" in text
         left = np.array(found.without_even()) - shifts + k * np.array([0.05, 0.9])
         assert np.hypot(*((left - np.median(left, axis=0)) * UM[::-1]).T).max() < 0.6
+
+
+@pytest.mark.parametrize("light, frames", ((1.0, 40), (0.3, 40), (1.0, 10), (6.0, 1)))
+def test_cell_bodies_are_not_moved_by_their_noise(light, frames):
+    """What is finer in the images than a cell is noise, and must not say where the cells are."""
+    cells, still = sum(bodies()), np.zeros((12, 2))
+    found, kind, text = checked(cells, still, BODY_UM, light=light, per_depth=frames)
+    assert kind == "ok" and text == "z series checked, 12 depths. The depths lie in line." and not found.moves, text
+    jump = still + (np.arange(12) > 5)[:, None] * np.array([1.0, -2.0])  # 1.5 and 2 µm
+    found, kind, text = checked(cells, jump, BODY_UM, light=light, per_depth=frames)
+    off = (np.array(found.shifts) - jump) * BODY_UM[::-1]
+    assert np.hypot(*(off - np.median(off, axis=0)).T).max() < 0.5 and 2.0 < found.jump < 3.0 and kind == "ok" and not found.elsewhere, text
+
+
+def test_what_dim_images_cannot_show_is_said():
+    jump = (np.arange(12) > 5)[:, None] * np.array([0.5, 0.0])  # 0.8 µm
+    found, kind, text = checked(sum(bodies()), jump, BODY_UM, light=0.1)
+    assert not found.moves and 1.5 < found.unseen < 3.5 and kind == "warning"
+    assert text == f"z series checked, 12 depths. Look at it: the images are so dim that a jump of less than {found.unseen:.1f} µm between two depths cannot be seen."
+
+
+def test_active_cells_are_not_taken_for_a_movement():
+    cells, rng = bodies(seed=2), np.random.default_rng(0)
+    some = [next(cells) for _ in range(40)]
+    active = [(3 * some[k], int(rng.integers(0, 480)), 9) for k in rng.integers(0, 40, 80)]
+    found, kind, text = checked(sum(some) + sum(cells), np.zeros((12, 2)), BODY_UM, active=active)
+    assert kind == "ok" and text == "z series checked, 12 depths. The depths lie in line.", text
 
 
 @pytest.mark.parametrize("light", (1.0, 0.15))
@@ -252,7 +303,8 @@ def test_the_frames_of_a_depth_are_followed(light):
     by = zstack.follow(seen, 19, UM[::-1])
     off = ((by - way) * UM[::-1]).std(0)
     assert off.max() < (0.08 if light == 1 else 0.15), (light, off)
-    assert np.allclose(zstack.follow(seen[:2], 19, UM[::-1]).sum(0), 0) and zstack.follow(seen[:1], 19) is None
+    two = zstack.follow(seen[:2], 19, UM[::-1])
+    assert (np.allclose(two.sum(0), 0) if light == 1 else two is None) and zstack.follow(seen[:1], 19) is None  # two dim ones have too little in common
     assert zstack.follow([np.full((90, 120), 7.0)] * 9, 19) is None  # nothing to see
     assert zstack.follow(list(np.random.default_rng(0).poisson(0.1, (40, 200, 300))), 19) is None
 
@@ -291,7 +343,7 @@ def test_frames_of_another_depth_are_put_where_its_own_lie():
     shows = {(3, k): 2 for k in range(24)}  # up and to the side
     movie = Frames(cells, shifts, light=30, shows=shows, ways={at: (1.6, -3.0) for at in shows})
     lay = zstack.Layout(40, tuple(-2.0 * k for k in range(5)), um_per_px=UM)
-    found = stackcheck.look([movie], lay)
+    found = stacklook.look([movie], lay)
     assert [(d, other) for d, _, _, other in found.elsewhere] == [(3, 2)]
     inside = slice(12, -12), slice(12, -12)
 
@@ -309,11 +361,12 @@ def test_dark_and_stuck_depths_are_said():
     found, kind, text = checked(tissue(seed=2), shifts, dark=(6,), stuck=(3,))
     assert found.dark == (6,) and found.same == (3,) and kind == "warning" and found.even_out
     assert "hardly any light at depth 7" in text and "depth 4 shows nearly the same image" in text and not found.elsewhere
+    assert checked(sum(bodies()), np.zeros((12, 2)), BODY_UM, stuck=(5,))[0].same == (5,)  # one after the other they are much more alike than dendrites
     found, _, text = checked(tissue(seed=2), shifts, dark=range(8, 12))
     assert found.dark == (8, 9, 10, 11) and "depths 9 to 12" in text
     movie = Frames(tissue(), shifts)
     movie.blank[[5, 90]] = True
-    assert stackcheck.look([movie], zstack.Layout(40, tuple(range(12)), um_per_px=UM)).lost == 2
+    assert stacklook.look([movie], zstack.Layout(40, tuple(range(12)), um_per_px=UM)).lost == 2
 
 
 def test_nothing_is_made_up_from_noise():
@@ -324,7 +377,7 @@ def test_nothing_is_made_up_from_noise():
 def test_the_channel_with_most_to_see_is_taken():
     cells, shifts = tissue(), np.arange(12)[:, None] * np.array([0.0, 0.9])
     nothing, good = Frames(np.zeros_like(cells), shifts), Frames(cells, shifts)
-    assert stackcheck._clearest([nothing, good], zstack.Layout(40, tuple(range(12))), 0) is good
+    assert stacklook._clearest([nothing, good], zstack.Layout(40, tuple(range(12))), 0) is good
 
 
 def test_every_frame_gets_the_shift_of_its_depth():
@@ -347,7 +400,7 @@ def test_the_check_waits_for_recordings_and_gives_up_what_was_left(tmp_path):
             assert time.time() < end
             time.sleep(0.01)
     try:
-        job = check.look(rec, zstack.layout_of(rec.movies[0]))
+        job = check.look(rec, zlayout.layout_of(rec.movies[0]))
         until_it(lambda: job.waits)
         time.sleep(0.3)
         assert job.found is None and job.part == 0
@@ -355,10 +408,10 @@ def test_the_check_waits_for_recordings_and_gives_up_what_was_left(tmp_path):
         held[0] = False
         time.sleep(0.5)
         assert job.found is None and not job.error  # it was given up
-        job = check.look(rec, zstack.layout_of(rec.movies[0]))
+        job = check.look(rec, zlayout.layout_of(rec.movies[0]))
         until_it(lambda: job.rec is None)
         assert job.found is not None and not job.error
-        again = check.look(rec, zstack.layout_of(rec.movies[0]))
+        again = check.look(rec, zlayout.layout_of(rec.movies[0]))
         until_it(lambda: again.rec is None)
         assert again.found is job.found  # known by now
         bad = check.look(rec, zstack.Layout(1000, (0.0, 1.0), um_per_px=UM))
@@ -453,8 +506,10 @@ def test_playback_checks_and_corrects_every_z_series(tmp_path):
         page.open(str(path))
         pump(lambda: page._rec is not None and "waits until nothing is recorded" in page.stack_status.text())
         assert page.stack_row.isVisible() and page._moved is None
+        assert not page.stack_btn.isEnabled() and page.stack_btn.toolTip() == "Can be opened when nothing is recorded any more"  # loading its window takes a moment
         held[0] = False
         pump(lambda: "z series checked" in page.stack_status.text())
+        assert page.stack_btn.isEnabled() and "in 3D" in page.stack_btn.toolTip()
         assert "Corrected: the image moved by" in page.stack_status.text() and "one side with every µm in z" in page.stack_status.text()
         assert np.abs(page._moved[::16] - shifts).max() < 1.5 and len(page._moved) == 160
         page._go(159)
@@ -512,7 +567,7 @@ def test_what_is_no_spine_is_left_out():
     for y, x in ((8.4, 5), (8.4, 15), (8.4, 15.9), (3.0, 25)):  # one, two that touch, one far from the dendrite
         sure |= tube(grid, (6, y, x), (6, y, x), 0.45)
     faint |= tube(grid, (6, 11.6, 22), (6, 11.6, 22), 0.45)
-    p = np.maximum(probabilities(sure), probabilities(faint, 0.45))
+    p = np.maximum(probabilities(sure), probabilities(faint, 0.35))
     f = spines.find(probabilities(dendrite), p, p.astype(float), SIZE, np.arange(12.0))
     assert len(f.spines) == 3 and matched(f.spines, [(6, 8.4, 5), (6, 8.4, 15), (6, 8.4, 15.9)], -0.5) == 3
     assert f.left_out == {"spine without a dendrite": 1, "spine not certain enough": 1}
@@ -619,7 +674,7 @@ def test_a_network_can_see_the_depths_beside():
 # ---------------------------------------------------------------------- the process
 def plan_for(path, **other):
     movie = open_movie(path)
-    return reconstruct.Plan(str(path), "", zstack.layout_of(movie), network=str(NETWORK), network_um=(0.1, 0.1), **other)
+    return reconstruct.Plan(str(path), "", zlayout.layout_of(movie), network=str(NETWORK), network_um=(0.1, 0.1), **other)
 
 
 def until(job, done, seconds=90):
@@ -705,6 +760,48 @@ def test_the_job_sharpens_and_keeps_the_plain_images(tmp_path):
         job.close()
 
 
+def test_a_recording_ends_the_process_and_what_was_finished_stays(tmp_path):
+    pytest.importorskip("onnxruntime")
+    path, places = recording(tmp_path / "data")
+    records, was = [False], None
+    job = reconstruct.Reconstruction(lambda: records[0])
+    try:
+        for after in ("view", "network"):
+            job.start(plan_for(path, region=(0, 0, 400, 240 if after == "view" else 239)), True)
+            until(job, lambda: job.has(after))
+            process, records[0] = job._process, True
+            begins = time.perf_counter()
+            job.poll()
+            assert time.perf_counter() - begins < 0.1 and job.state == "waits"  # the thread of the window does not wait for the end of it
+            process.join(timeout=5)
+            assert not process.is_alive()
+            files = {p.name: p.stat().st_mtime_ns for p in job.folder.iterdir()}
+            for _ in range(5):
+                job.poll()
+            assert job.state == "waits" and job._process is process and not job.has("find")
+            records[0] = False
+            until(job, lambda: job.state == "idle")
+            assert job.error == "" and job.has("find") and matched(job.result["spines"], places, 100 - 0.5) == len(places)
+            kept = ("images.npz", "scene.npz") + ("network.npz",) * (after == "network")
+            assert {k: (job.folder / k).stat().st_mtime_ns for k in kept} == {k: files[k] for k in kept}
+        records[0], was = True, job.scene_number  # nothing is begun either, and nobody waits for a process that a file server may hold
+        job._process = SimpleNamespace(kill=lambda: None, join=lambda timeout: pytest.fail("The window waits."))
+        job.start(plan_for(path, region=(0, 0, 300, 200)), False)
+        job.poll()
+        assert job.state == "waits" and job._process is None and job.scene_number == was
+    finally:
+        job.close()
+
+
+def test_nothing_is_saved_while_something_is_recorded(tmp_path):
+    import tifffile
+    data, at = np.arange(5 * 16 * 24, dtype=np.float32).reshape(5, 16, 24), []
+    spines.save_tif(tmp_path / "a.tif", data, (1.0, 0.5, 0.25), lambda: at.append((tmp_path / "a.tif").stat().st_size))
+    assert len(at) == 5 and (tifffile.imread(tmp_path / "a.tif") == data).all()
+    tifffile.imwrite(tmp_path / "b.tif", data, imagej=True, resolution=(4, 2), metadata={"axes": "ZYX", "spacing": 1.0, "unit": "um"})
+    assert (tmp_path / "a.tif").read_bytes() == (tmp_path / "b.tif").read_bytes()
+
+
 def test_errors_are_said_and_stop_ends_the_process(tmp_path):
     path, _ = recording(tmp_path, frames=1)
     job = reconstruct.Reconstruction()
@@ -732,7 +829,7 @@ def test_the_window_in_playback(tmp_path):
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     path, places = recording(tmp_path / "data")
     e = TwoPhotonEngine(make(tmp_path))
-    e.cfg["stack3d"]["network"] = str(NETWORK)
+    e.cfg["stack3d"].update(network=str(NETWORK), auto=False)
     e.cfg["psf"]["folder"] = str(tmp_path / "psf")
     for day, fwhm, usable in (("20", [0.35, 0.4, 2.0], True), ("21", None, False)):
         name = f"202001{day}_100000"
@@ -756,11 +853,14 @@ def test_the_window_in_playback(tmp_path):
         assert page.stack_btn.isVisible()
         page.stack_btn.click()
         w = page.stack_window
-        pump(lambda: w.view._image is not None and w.network_um[0].value() > 0)
+        assert w.height() < w.screen().availableGeometry().height()  # with its title bar it fits on the screen
+        pump(lambda: w.view._image is not None and w.network_um[0].value() > 0 and page._checked)
         assert [x.value() for x in w.network_um] == [0.1, 0.1] and not w.frames.isEnabled() and w.frames.value() == 6
         assert not w.show_parts["spines"].isEnabled() and not w.table.isVisible()
         assert w.psf.count() == 3 and [x.value() for x in w.psf_um] == [0.35, 0.4, 2.0] and not w.psf_um[0].isEnabled()
-        assert "z series checked, 16 depths" in w.checked.text() and w.job.plan.found == page._checked[0]
+        own, of_page = w.job.plan.found, page._checked[0]  # calculated twice, in two processes: the last digit may differ (number of threads)
+        assert "z series checked, 16 depths" in w.checked.text() and own.unclear == of_page.unclear and np.allclose(own.shifts, of_page.shifts, atol=0.002)
+        assert all(np.allclose(a, b, atol=0.002) for a, b in zip(own.during, of_page.during, strict=True))
         assert w.job.plan.psf_um == (2.0, 0.4, 0.35) and w.job.plan.psf_name == "20200120_100000" and not w.job.plan.sharp_network
         w.step.setValue(5.0)
         assert "Not in z" in w.psf_words.text() and "simulated" in w.psf_words.text()
@@ -775,8 +875,11 @@ def test_the_window_in_playback(tmp_path):
         QtTest.QTest.mouseRelease(w.view, QtCore.Qt.MouseButton.LeftButton, pos=QtCore.QPoint(180, 140))
         pump(lambda: not np.array_equal(first, w.view._data))
         w.find_btn.click()
+        pump(lambda: w.working.isVisible())
+        assert w.working.text().endswith(" %") and not w.find_btn.isEnabled()
         pump(lambda: w.job.state == "idle" and w.table.rowCount() > 0)
         assert w.table.rowCount() == len(w.job.result["spines"]) >= 10 and "on 1 dendrite." in w.status.text()
+        assert not w.working.isVisible() and w.numbers.text().startswith("Dendrite 1: ")
         w.table.selectRow(2)
         pump(lambda: not w._stale)
         assert w._chosen == 3
@@ -792,3 +895,161 @@ def test_the_window_in_playback(tmp_path):
     finally:
         page.close()
         e.shutdown()
+
+
+def test_spines_are_found_by_themselves_with_the_newest_network(tmp_path, monkeypatch):
+    pytest.importorskip("onnxruntime")
+    from PySide6 import QtWidgets
+
+    from pyris.engine.quests import networks, sources
+    from pyris.engine.twophoton import secondlook
+    from pyris.engine.twophoton.engine import TwoPhotonEngine
+    from pyris.gui.playback_page import PlaybackPage
+    from test_twophoton_engine import make
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    monkeypatch.setattr(networks, "COPIES", tmp_path / "copies")
+    monkeypatch.setattr(sources, "shared_folder", lambda: (tmp_path / "nas", False))
+    path, places = recording(tmp_path / "data")
+    e = TwoPhotonEngine(make(tmp_path))
+    assert e.cfg["stack3d"]["network"] == "" and e.cfg["stack3d"]["auto"]
+
+    def pump(done, seconds=90):
+        end = time.time() + seconds
+        while not done():
+            assert time.time() < end, (w.job.state, w.job.error, w.status.text()) if w else "nothing opened"
+            app.processEvents()
+            time.sleep(0.01)
+    w, page, free = None, PlaybackPage(e), e.player.busy
+    try:
+        page.show()
+        page.open(str(path))
+        pump(lambda: page._rec is not None)
+        page.stack_btn.click()
+        w = page.stack_window
+        pump(lambda: w.view._image is not None and w.job.state == "idle" and not w.newest.looks)
+        assert w._path() == "" and "zoom" in w.status.text()  # no network yet: only the images
+        file = tmp_path / "with a second look.onnx"
+        file.write_bytes(NETWORK.read_bytes())
+        secondlook.put(file, secondlook.Look((0.0,) * 5, (1.0,) * 5, (0.0,) * 5, 2.0, 123))
+        there = networks.put(tmp_path / "nas", "spines", file, {})
+        w.newest._looked = -w.newest.LOOK_S
+        e.player.busy = lambda: True  # something is recorded
+        w.newest.look()
+        assert not w.newest.looks and w.newest.file is None
+        e.player.busy = free
+        w.newest.look()
+        pump(lambda: w.job.state == "idle" and w.job.has("find"))
+        assert len(w.job.result["spines"]) >= 10 and Path(w.job.plan.network) == tmp_path / "copies" / "spines" / there.name
+        assert w.network.text() == "" and "newest" in w.network.placeholderText() and [x.value() for x in w.network_um] == [0.1, 0.1]
+        assert "a second look at each mark, learned from 123 answers" in w.remarks.text()
+        for _ in range(3):
+            app.processEvents()
+        assert w.remarks.height() >= w.remarks.heightForWidth(w.remarks.width())  # no line is cut off
+        w.auto.setChecked(False)
+        w.show_btn.click()  # only the images again
+        pump(lambda: w.job.state == "idle")
+        for _ in range(20):
+            app.processEvents()
+            time.sleep(0.01)
+        assert not e.cfg["stack3d"]["auto"] and not w.job.has("find") and w.job.state == "idle"
+        w.auto.setChecked(True)
+        pump(lambda: w.job.state == "idle" and w.job.has("find"))
+    finally:
+        e.player.busy = free
+        page.close()
+        e.shutdown()
+
+
+def test_the_deconvolve_button_of_the_data_viewer(tmp_path):
+    from PySide6 import QtWidgets
+
+    from pyris.engine.twophoton.engine import TwoPhotonEngine
+    from pyris.engine.twophoton.psf import LOG
+    from pyris.gui.playback_page import PlaybackPage
+    from test_twophoton_engine import make
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    path, _ = recording(tmp_path / "data", frames=12)
+    other, _ = recording(tmp_path / "other", name="S1-T8", extra={
+        "piezo.nbrlayers": 1, "FPGA.framesperzstep": 2, "FPGA.framesperlayer": 6, "FPGA.zstep": 1.0})  # as Iris writes it: no size of a pixel
+    before = {p: p.read_bytes() for p in path.parent.iterdir()}
+    e = TwoPhotonEngine(make(tmp_path))
+    e.cfg["psf"]["folder"] = str(tmp_path / "psf")
+    held = [False]
+    e.player.gentle = lambda: held[0]
+
+    def measured(day, fwhm):
+        name = f"202001{day}_100000"
+        (e.psf.log.folder / name).mkdir(parents=True)
+        e.psf.log.save({**dict.fromkeys(LOG), "id": name, "measured": f"2020-01-{day} 10:00:00", "rig": e.psf.log.rig, "usable": True, "fwhm_um": fwhm,
+                        "wavelength_nm": 920.0, "beads": [], "um_per_px": [0.1, 0.1], "simulated": ["stage"]})
+
+    def pump(done, seconds=90):
+        end = time.time() + seconds
+        while not done():
+            assert time.time() < end, (page.deconvolve.status.text(), page.deconvolve.job.state, page.deconvolve.job.error)
+            app.processEvents()
+            time.sleep(0.01)
+    page = PlaybackPage(e)
+    d = page.deconvolve
+    try:
+        page.resize(1300, 800)
+        page.show()
+        page.open(str(path))
+        pump(lambda: page._checked and page._frames)
+        assert d.button.isVisible() and d.button.text() == "Deconvolve: no PSF recorded" and not d.button.isEnabled() and not d.status.isVisible()
+        measured("20", [0.35, 0.4, 2.0])  # it is found without opening the recording again
+        pump(d.button.isEnabled)
+        assert d.button.text() == "Deconvolve" and "0.35 x 0.40 x 2.00 µm" in d.button.toolTip()
+        page._go(100)  # depth 9
+        pump(lambda: page._frame_text[0].startswith("frame 101"))
+        plain, moved = page._frames[0], page._moved
+        d.button.click()
+        pump(lambda: "deconvolved" in page._frame_text[0])
+        assert d.button.text() == "Show as recorded" and "PSF of 2020-01-20" in d.status.text() and "simulated" in d.status.text() and "file and the traces are not changed" in d.status.text()
+        shown = page.panels[0]._frame
+        assert shown.shape == (240, 400) and shown.dtype == plain.dtype and page._frames[0] is not None and page.panels[0]._rect.topLeft().isNull()
+        light = ndimage.gaussian_filter(neuron()[0] * 400.0 + neuron()[1] * 330.0, (0.6, 1.5, 1.5))
+        bright = [k for k in range(16) if light[k].std() > 15]
+
+        def like(image):
+            return bright[int(np.argmax([np.corrcoef(image.ravel(), light[k].ravel())[0, 1] for k in bright]))]
+        assert len(bright) > 5 and like(shown) == 8 and [like(d.job.image(0, 12 * k + 3)) for k in bright] == bright  # each depth at its own place
+        assert shown.max() > 1.1 * light[8].max() + 100
+        same = page._moved
+        assert (same is None) == (moved is None)  # the traces are read as before
+
+        page._go(103)  # the same depth, another frame
+        pump(lambda: page._frame_text[0].startswith("frame 104"))
+        assert np.array_equal(page.panels[0]._frame, shown)
+        page.show_images.setCurrentIndex(1)
+        pump(lambda: page.panels[0]._frame.dtype.kind == "f" and "ΔF/F is shown of the recorded" in d.status.text())
+        page.show_images.setCurrentIndex(0)
+        pump(lambda: np.array_equal(page.panels[0]._frame, shown))
+        page.corrected.click()  # as recorded: calculated anew
+        pump(lambda: d.job.state == "working")
+        process, held[0] = d.job._job._process, True  # something is recorded: the process is gone, also when nobody looks at this page
+        page.hide()
+        pump(lambda: not process.is_alive() and d.job.state == "waits")
+        page.show()
+        pump(lambda: "waits until nothing is recorded" in d.status.text())
+        held[0] = False
+        pump(lambda: d.job.state == "idle" and d.job.images and "Deconvolved with" in d.status.text())
+        assert not d.job.task.in_line and d.job._job.folder is None and not d.timer.isActive()
+        d.button.click()
+        pump(lambda: "deconvolved" not in page._frame_text[0])
+        pump(lambda: d.button.text() == "Deconvolve")
+        assert not d.status.isVisible() and not d.job.images
+
+        measured("21", [0.1, 0.1, 0.5])
+        pump(lambda: "0.10 x 0.10 x 0.50" in d.button.toolTip())
+        d.button.click()
+        assert not d.button.isChecked() and "too large for this PSF" in d.status.text()
+        page.open(str(other))
+        pump(lambda: page._rec is not None and page._rec.base == "S1-T8" and page._checked)
+        assert not d.status.isVisible()
+        d.button.click()
+        assert not d.button.isChecked() and "does not say the size of a pixel" in d.status.text()
+    finally:
+        page.close()
+        e.shutdown()
+    assert {p: p.read_bytes() for p in path.parent.iterdir()} == before

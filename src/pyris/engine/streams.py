@@ -7,6 +7,7 @@ of each one is:
     ephys: {rig4-ephys: aux}
     auxrec: {rig4-2p-aux: aux}
     vr: {rig4-2p-aux: aux}
+    behaviour: {behaviour-camera: aux}
 
 A setup named there stands for its parts too (rigs.py): the VR controller and the virtual reality of rig4-2p-aux.
 The setup of an auxiliary recorder needs no such line about the images: it is found from the other side, in the rig files. If the private settings name the computers
@@ -37,14 +38,15 @@ STREAMS = {
     "imaging": Stream("Acquire", ("widefield", "twophoton", "fiber"), "images"),
     "ephys": Stream("ePhys", ("ephys", "electrodes"), "electrophysiology"),
     "auxrec": Stream("Record", ("auxrec", "photometry"), "auxiliary inputs"),
+    "behaviour": Stream("Behaviour", ("behaviour",), "the behaviour camera"),
     "vr": Stream("VR", ("vr", "vrcontrol"), "virtual reality", False),
 }
 # engine -> (kind of device that takes the data, section with its name in NI MAX)
 DEVICE = {"widefield": ("camera", ""), "fiber": ("camera", ""), "twophoton": ("scanner", "scanner"), "auxrec": ("analog_in", "analog_in"),
-          "photometry": ("analog_in", "analog_in"),
+          "photometry": ("analog_in", "analog_in"), "behaviour": ("behaviour_camera", ""),
           "ephys": ("patch", "patch"), "electrodes": ("electrodes", ""), "vr": ("vr_screen", ""), "vrcontrol": ("analog_out", "")}
 KIND_WORDS = {"camera": "a camera", "scanner": "a scanner", "analog_in": "a board with analog inputs", "patch": "a board for patch clamp",
-              "electrodes": "a board for electrodes", "vr_screen": "a projector or displays for the mouse", "analog_out": "a board with analog outputs"}
+              "behaviour_camera": "a behaviour camera", "electrodes": "a board for electrodes", "vr_screen": "a projector or displays for the mouse", "analog_out": "a board with analog outputs"}
 
 
 def this_computer() -> str:
@@ -73,6 +75,12 @@ def choices(stream: str) -> dict:
     """name -> Rig of the setups that can be named in the settings: without the parts, they go with their setup."""
     known = rigs.rigs()
     return {name: known[name] for name in dict.fromkeys(r.setup for r in known.values() if r.engine in STREAMS[stream].engines)}
+
+
+def title(stream: str, name: str) -> str:
+    """What a setup named in the settings stands for here, in words: a widefield setup whose part is the EEG is that EEG."""
+    known = rigs.rigs()
+    return known[name].title if known[name].engine in STREAMS[stream].engines else "\n".join(known[n].title for n in members(stream, name, known))
 
 
 def setups(stream: str) -> dict:

@@ -5,7 +5,7 @@ For a fibre with two or more lasers that light it in turn, and one detector that
 
     uv run pyris --rig rig1-wf-optostim-photometry --simulate
 
-It records like the [auxiliary recorder](auxiliary-and-vr.md#auxiliary-recorder): it listens all the time, and saves from 1 s before the start trigger until 1 s after
+It records like the [auxiliary recorder](auxiliary-and-vr.md#auxiliary-recorder): it is a listener, reads all the time, and saves from 1 s before the start trigger until 1 s after
 it. In addition it switches the lights and shows one trace for each.
 
 1. Enter how long each light is on and how long it is dark after each. The window says how many values per second that gives.
@@ -16,6 +16,9 @@ it. In addition it switches the lights and shows one trace for each.
   light, time from the first sample, volts without the dark value, dark value.
 - **ΔF/F is only shown, not saved.** The control is fitted to the trace over the time shown with a straight line, and the trace is divided by the fit. For a paper, do the
   correction in the analysis.
+- **Afterwards** the page [Data viewer](ephys.md#in-line-with-the-images) of an imaging program shows each light, and its ΔF/F with the control fitted over the whole
+  recording, in line with the images of the same stack ID. A recording without images is in its list too. The files alone do not say when the start trigger
+  came: keep the `.csv` beside its `.lvd` and `.ach`.
 - **The copies are needed:** by them the program knows which light was on. If one shows no pulses for 2 s, the lights go off with a message.
   The detector and the copies are always saved. If other channels are chosen on the page Channels, the lights go off and have to be switched on again.
 - **Laser power** is set by hand, or by pyRIS if the light names a laser from `devices/`. A power above the limit is refused.

@@ -102,7 +102,7 @@ however long it was: for that, switch off *Limit the length of a file* in Settin
   one can be in the movie before (`start_frame` is negative then), the end of the last one in the movie after.
 - `computer_time_s` starts at 0 in each file; `camera_frame_number` goes on.
 
-Playback opens these recordings like all others, with the traces that were saved with them.
+The data viewer opens these recordings like all others, with the traces that were saved with them.
 
 ## Who starts the frames
 

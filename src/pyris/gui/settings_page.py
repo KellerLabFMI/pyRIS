@@ -14,12 +14,14 @@ from ..engine import newrig
 from ..engine.config import LAB_REPO, START_OUT, complete, defaults, has_opto, installed_cameras, save_overrides
 from . import tables, theme
 from .ephys_traces import SETTING as EPHYS_FOLDERS
+from .pages import Room
 
 RESTART = "Takes effect after restarting the program (devices are opened at start)."
 LIVE = "Takes effect when applied."
 NO_LIMIT = ("No limit: a recording is one file, however long it is. A file that is larger than the memory of the analysis PC may not open "
             "there: the lab's MATLAB reader for .wid files refuses it. Lost frames are then only judged at the end of the recording. "
             "The free disk space is checked as before.")
+GOES_ON = "A longer recording goes on in a new file with its own stack ID, without a gap."
 NO_LASER = {"name": "", "wavelength_nm": None, "com_port": ""}  # of one laser only
 NO_CAMERA = {"serial": 0, "interface": "", "fan_speed": "", "temperature_c": ""}  # of one camera only
 _FROM_NM = re.compile(r"LED \d+( \d+)?|led\d+(-\d+)?")  # a name that is only the wavelength, with a number if another LED has it too
@@ -146,12 +148,13 @@ class _Field:
         self.box.layout().itemAt(0).widget().setText(label)
 
 
-def file_limit() -> list[_Field]:
-    """The two fields of the longest file, the same for every kind of recording. SettingsPage says below the tick box what they do."""
-    return [_Field(("storage", "limit_file"), "Limit the length of a file", "bool", warning=" ",
-                   tip="On: a long recording is divided into several files. Off: it is one file, however long it is."),
-            _Field(("storage", "max_file_min"), "Longest file", "float", lo=0.1, hi=1440, decimals=1, suffix=" min",
-                   tip="Then the recording goes on in a new file with its own stack ID, without a gap")]
+def file_limit(without: str = NO_LIMIT, longer: str = GOES_ON) -> list[_Field]:
+    """The two fields of the longest file, the same for every kind of recording. SettingsPage says below the tick box what they do. without: what
+    follows if there is no limit. longer: what happens to a recording that is longer."""
+    box = _Field(("storage", "limit_file"), "Limit the length of a file", "bool", warning=" ",
+                 tip="On: a long recording is divided into several files. Off: it is one file, however long it is.")
+    box.without, box.longer = without, longer
+    return [box, _Field(("storage", "max_file_min"), "Longest file", "float", lo=0.1, hi=1440, decimals=1, suffix=" min", tip=longer)]
 
 
 def default_sections(cfg):
@@ -204,13 +207,13 @@ def default_sections(cfg):
             _Field(("stack_id_folder",), "Folder with the lab's stack IDs",
                    tip="On the NAS, the same for all setups. Empty: test numbers of this computer."),
             _Field(("current_stack_id_file",), "File with the running stack ID",
-                   tip="Written before each recording starts, for an auxiliary program that records along."),
+                   tip="Written before each recording starts, for the listeners: programs that record along."),
             _Field(("records_folder",), "Folder for the details of recordings",
                    tip="Frame lists of recordings that lost frames, stimulation, ROIs, snapshots. The save folder gets only the movies with their settings. "
                        "Recordings made before a change are then found only without these."),
             _Field(("ephys_folders",), EPHYS_FOLDERS,
-                   tip="Where the ePhys program and the auxiliary recorder of other computers save: their save folders, and the folder of the ePhys "
-                       "program for events and settings, with ; between them. Playback then shows EEG, LFP, patch clamp and the auxiliary channels in line with the images."),
+                   tip="Where the programs of other computers save: ePhys, auxiliary recorder, photometry, behaviour camera. Their save folders, and the folder of the "
+                       "ePhys program for events and settings, with ; between them. The data viewer then shows all of it in line with the images."),
             _Field(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
             _Field(("hardware", "camera"), "Cameras", "choice", choices("camera")),
             _Field(("hardware", "board"), "Board", "choice", choices("board")),
@@ -288,7 +291,7 @@ def default_sections(cfg):
               tip="Experimenter, project, experiment, state and notes on the Recordings page, and a note for each recording on the "
                   "Imaging page. Off: the user profile is saved as the experimenter. What was entered before is kept.\n"
                   "They are saved in the _acq.json of a recording, which is switched on in Storage."),
-            _Field(("display", "playback_after_recording"), "Show playback when a recording has ended", "bool"),
+            _Field(("display", "playback_after_recording"), "Open the data viewer when a recording has ended", "bool"),
             _Field(("display", "live_during_recording"), "Update the images while recording (display copies only)",
                    "bool"),
             _Field(("display", "live_rate_hz"), "Live images while recording, at most", "int", lo=1, hi=30,
@@ -328,7 +331,7 @@ class SettingsPage(QtWidgets.QWidget):
         self.panel.setFixedWidth(900)
         pv = theme.body_layout(self.panel)
         self.stack = QtWidgets.QStackedWidget()
-        pv.addWidget(self.stack)
+        pv.addWidget(Room(self.stack), 1)  # so that the buttons below stay in view
         self.note = QtWidgets.QLabel("")
         self.note.setProperty("kind", "secondary")
         self.note.setWordWrap(True)
@@ -346,7 +349,8 @@ class SettingsPage(QtWidgets.QWidget):
         col = QtWidgets.QVBoxLayout()
         col.addWidget(self.panel, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
         col.addStretch(1)
-        lay.addLayout(col, 1)
+        lay.addLayout(col)  # not wider than the panel: else Qt takes the lines that the note would have over the whole page
+        lay.addStretch(1)
 
         self.sections = sections or default_sections(self.cfg)
         self.fields, self._loading = {}, True
@@ -402,15 +406,14 @@ class SettingsPage(QtWidgets.QWidget):
         on, minutes = (f.widget for f in self._limit)
         minutes.setEnabled(on.isEnabled() and on.isChecked())
         if not on.isChecked():
-            self._limit[0].status.set("warning", NO_LIMIT)
+            self._limit[0].status.set("warning", self._limit[0].without)
             return
         try:
             size = self.engine.file_bytes_per_s * 60 * minutes.value()
         except (ValueError, ArithmeticError):  # the timing on Acquire cannot be used at the moment
             size = 0
         about = f" With the present settings, a file of {minutes.value():g} min has {size / 1e9:.2g} GB." if size else ""
-        self._limit[0].status.set("idle", f"The limit is {minutes.value():g} min. A longer recording goes on in a new file with its own "
-                                          f"stack ID, without a gap.{about}")
+        self._limit[0].status.set("idle", f"The limit is {minutes.value():g} min. {self._limit[0].longer}{about}")
 
     # ------------------------------------------------------------------ light sources
     def _link_leds(self):

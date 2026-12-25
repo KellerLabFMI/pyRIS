@@ -7,7 +7,7 @@ import time
 import pytest
 
 from pyris import rigs
-from pyris.engine import streams
+from pyris.engine import helpers, streams
 from pyris.engine.config import load_config
 from pyris.engine.vr import host
 
@@ -165,6 +165,7 @@ def test_a_running_stimulus_is_asked_for_before_the_program_closes(app, aux, mon
     app.until(dome.rec_btn.isEnabled)
     dome.rec_btn.click()
     app.until(dome.stop_btn.isEnabled)
+    app.until(helpers.recording)  # nothing else may use all cores while the picture follows the animal
     assert not aux.may_close()
     answers[0] = QtWidgets.QMessageBox.StandardButton.Yes
     assert aux.may_close()

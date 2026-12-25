@@ -16,12 +16,13 @@ TWOPHOTON: dict = {
     "current_stack_id_file": "data/current_stackid.json",
     # Everything about a recording that is not the movie or its .wii / .ini: frame lists, stimulation, ROIs, snapshots (files.py).
     "records_folder": "data/records",
-    # Setups for electrophysiology that belong to this one, and whose computer has their board, imaging or aux: {rig2-eeg: aux}. See ephys/host.py
+    # Setups for electrophysiology that belong to this one, and whose computer has their board, imaging or aux: {rig4-ephys: aux}. See ephys/host.py
     "ephys": {},
     "auxrec": {},  # the same for the setup of the auxiliary recorder: {rig4-2p-aux: aux}. See streams.py
     "vr": {},  # and for the virtual reality and the VR controller: {rig4-2p-aux: aux}
+    "behaviour": {},  # and for the behaviour camera: {behaviour-camera: aux}
     "started_by": "",  # who starts a recording: empty the imaging, or the name of one of these setups. See gui/ephys/starter.py
-    "ephys_folders": "",  # for Playback: where the ePhys program and the auxiliary recorder of other computers save, with ; between the folders
+    "ephys_folders": "",  # for the data viewer: where ePhys, auxiliary recorder, photometry and behaviour camera of other computers save, with ; in between
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost. Deleted at its end if none were
     # Origin, places, ROIs and reference images of every mouse: see mouse.py. A folder with one folder per user, and in it one per
     # mouse; the same for all setups. Empty: they stay on this computer. A relative path, below the folder of pyRIS: a dummy
@@ -256,14 +257,22 @@ TWOPHOTON: dict = {
         "channel": 0,
         "middle": 0.5,  # only beads in this middle part of the lines count: near the ends a resonant scanner is slower
     },
-    "stack3d": {  # Playback, z series in 3D (gui/twophoton/stack_window.py, experimental)
-        "network": "",  # .onnx file of a network that was trained in DeepD3: tools/deepd3/export_model.py
+    "stack3d": {  # data viewer, z series in 3D (gui/twophoton/stack_window.py, experimental)
+        "network": "",  # .onnx file of a network that was trained in DeepD3: tools/deepd3/export_model.py. Empty: the newest of Quests
+        "auto": True,  # dendrites and spines are looked for as soon as a z series is shown in 3D, if there is a network
         "network_um": [0.135, 0.135],  # x, y of the pixels that it gets, if its file does not say it; 0: as recorded
-        "dendrite": 0.5, "spine_peak": 0.6, "max_spine_um3": 40.0,  # see spines.Settings
+        "dendrite": 0.5, "spine_peak": 0.4, "max_spine_um3": 40.0,  # see spines.Settings
         "frames_in_line": True, "depths_in_line": True, "even_shift": True,  # moved onto each other before, by what the check has found (stackcheck.py)
         "um_per_px": [0.0, 0.0],  # x, y as entered last, for files that do not say it (Iris)
         "sharpen": True,  # with the PSF of the recording or of the setup, if one was measured (sharpen.py)
         "sharp_network": False,  # the network sees the sharpened images: only for one that was trained with such
+    },
+    "cells": {  # data viewer, cells of a time series (gui/twophoton/cells_window.py, experimental)
+        "network": "",  # .onnx file of a network of Cellpose: tools/cellpose/export_model.py. Empty: the newest that was trained with the labels
+        "auto": True,  # as soon as a time series is shown in the data viewer, if there is a network
+        "diameter_um": 12.0,  # of a cell
+        "diameter_px": 0.0,  # the same for files that do not say the size of a pixel (Iris). 0: as large as most cells are that a first look finds
+        "likely": 0.5, "misfit": 0.4, "picture": "", "over_time": True, "found_by": "first",  # see cells.Settings
     },
     "storage": {
         "limit_file": True,  # off: a recording is one file, however long it is
@@ -282,9 +291,9 @@ TWOPHOTON: dict = {
         "check_after_go_to": False,  # Saved locations: after a go-to compare the live image with that of the place
         "playback_after_recording": False,
         "stim_trace": True,  # the stimulation in line with the traces
-        "event_trace": True,  # Playback: digital inputs, events and spikes in line with the traces
-        "signals_keep_percent": 1,  # Playback: share of the samples of EEG, LFP and so on that is drawn, lowest and highest value of each stretch
-        "ephys_traces": {},  # Playback: which signals are shown, and where (gui/ephys_traces.py)
+        "event_trace": True,  # data viewer: digital inputs, events and spikes in line with the traces
+        "signals_keep_percent": 1,  # data viewer: share of the samples of EEG, LFP and so on that is drawn, lowest and highest value of each stretch
+        "ephys_traces": {},  # data viewer: which signals are shown, and where (gui/ephys_traces.py)
         "page_names": False,
         "page_order": [],  # as the user has put the pages. Empty: the usual order
         "session_details": False,  # the form on the Recordings page and the note of a recording. Off: the user profile is the experimenter

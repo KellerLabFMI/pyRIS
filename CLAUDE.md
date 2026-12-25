@@ -55,11 +55,11 @@ The open issues and draft pull requests on GitHub are the work plan.
   "Merge when ready" puts the pull request into the merge queue, where it is joined with the newest `master`, tested ("All tests on
   Windows", "All tests on Linux", "Speed against master"), and merged only if all pass. The tests run in parts at the same
   time (`tools/part_of_tests.py`); the check passes only if every part did. Only on the user's word. Nothing is run for the pull request itself, so
-  test it on a Windows PC before (`uv run --locked --extra twophoton pytest`, the whole suite), and mark it ready only when it is meant to be merged.
+  test it on a Windows PC before (`uv run --locked --extra twophoton --extra behaviour pytest`, the whole suite), and mark it ready only when it is meant to be merged.
   A failed, skipped or unfinished run is not a pass: find the cause, or open an issue and ask the user. Never switch a test off to
   get a merge. The pull request says what was run and what was not (hardware, FPGA bitfiles).
 - **Much slower than `master` is not merged without a review by a person.** "Speed against master" (`tools/performance.py`) fails if the start,
-  opening the windows, live view, Find reference, writing files, Playback or memory got worse by more than a quarter. Then tell the user what got
+  opening the windows, live view, Find reference, writing files, the data viewer or memory got worse by more than a quarter. Then tell the user what got
   slower and why, and change it, or have them decide. Only a person sets the label `performance reviewed`, after the last commit; never Claude or another
   agent, not even when asked to get the merge done. What is not seen by these measurements but costs time gets a measurement of its own there.
 - **Small losses that add up:** each merge is also measured against a fixed older version (`SINCE` in `tools/performance.py`). The table is written

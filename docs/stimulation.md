@@ -13,6 +13,8 @@ Like every page it can be [detached](window.md) into a window of its own.
 | TMS | one trigger per pulse, in bursts and trains | everywhere |
 | DBS | the same; or [current through electrodes](ephys.md#stimulation-through-electrodes) | everywhere; the current in the ePhys program with an XDAQ |
 | Transcranial | as DBS | as DBS |
+| [tTIS](#ttis-and-tdcs) | temporal interference: two sines of slightly different frequency for two current stimulators | everywhere, on the auxiliary computer |
+| [tDCS](#ttis-and-tdcs) | a steady voltage with ramps for a current stimulator | everywhere, on the auxiliary computer |
 | [Sound](#sound) | tones or white noise from a sound card | everywhere, on the auxiliary computer with the card |
 | Patch clamp | current or voltage through the pipette, in sweeps | in the [ePhys program](ephys.md#patch-clamp), which has the amplifier |
 | [Your own](#your-own-module) | what you program: square pulses on a digital line, or waves in volts on an analog output | where the line can be driven, see there |
@@ -40,7 +42,7 @@ controlled, and shows no controls.
 | Auxiliary computer | everything else. The start trigger of the recording starts the pulses, which then run on the clock of that board | on the board with the start trigger: `Dev1/port0/line8`, or `Dev1/ao3` for a pulse of 5 V |
 
 On the imaging computer ECT, TMS, DBS and transcranial pulses are possible only on widefield setups whose cameras the board triggers. On the
-two-photon setups, and with a camera that runs at its own rate, use the auxiliary computer.
+two-photon setups, and with a camera that runs at its own rate, use the auxiliary computer. tTIS and tDCS need analog outputs, so they are always there.
 
 ## Giving pulses
 
@@ -50,9 +52,9 @@ two-photon setups, and with a camera that runs at its own rate, use the auxiliar
 3. Press *Arm*. On the auxiliary computer *Listen* has to be on, and the start trigger low.
 4. Start the recording on the imaging computer.
 
-- **Armed until you change something:** a new setting or line, *Disarm*, or a restart disarms the module. TMS, DBS, transcranial and opto stay armed
+- **Armed until you change something:** a new setting or line, *Disarm*, or a restart disarms the module. TMS, DBS, transcranial, tTIS and opto stay armed
   for the next recordings.
-- **ECT is armed for one recording.** It gives one shock. Its duration has no preset: enter it.
+- **ECT is armed for one recording,** and so is tDCS. ECT gives one shock. Its duration has no preset: enter it.
 - **Used but not armed:** the imaging computer refuses to record. The auxiliary computer cannot refuse, so it reports an error.
 - **Recording in several files:** the pulses go through. A new file does not start them again.
 - **To stop:** on the auxiliary computer *Stop stimulation* sets all lines low, and the recording goes on. On the imaging computer the pulses are
@@ -74,11 +76,18 @@ ends, and the **delay** before the first pulse.
 | Auxiliary computer | 10 µs; 0.1 ms can be chosen for a board that cannot | less than one step: the trigger starts the board itself |
 | Imaging computer, widefield and fiber photometry | 10 µs, one sample of its board | none: the pulses are played with the triggers of the cameras |
 | Imaging computer, two-photon (opto) | 42 µs at 12 kHz, one line of the scanner | none: counted in lines of the scanner |
+| [ePhys](ephys.md), patch clamp | 10 µs, or one sample of the inputs (50 µs at 20 kHz) | about 0.4 ms: the program sees the trigger and starts the command |
+| ePhys, DBS and transcranial through electrodes (XDAQ) | 33.3 µs at 30 kHz, one sample of the headstage; shorter is not possible | about 0.4 ms, in the same way |
 
-These are the values by design. They have not been measured on a board.
+In the ePhys program an event can start the pulses, too: patch clamp, light and [current through electrodes](ephys.md#current-at-events), about 0.5 ms after it.
+
+These are the values by design; the delays of the ePhys program were measured with simulated boards. Nothing has been measured on a real board. For the ePhys modules the bar shows the delays
+of your own computer, as they are measured with each start and each answer of the closed loop.
 
 - **Requirements:** *Requirements and limits…* lists what the step needs. pyRIS asks the connected board and marks each point as met, not met, or to be checked by you.
   The list also opens before a shorter step is used.
+- **Current through electrodes in steps of 10 µs:** not with the headstage. Use a stimulator of its own and give its trigger from the auxiliary computer.
+- **What only makes the delay longer is never refused:** a board at a USB cable, a busy computer or a slow detector. The list says it.
 - **What the board cannot do is refused when you arm,** with the reason. For steps of 10 µs on digital lines it needs a clock for them, as NI X Series boards (63xx) have.
   M Series boards (62xx) have none; their analog outputs can be used in place of it.
 - **Pulse width:** a width that is not a whole number of steps is refused, and the two nearest are named. The times between pulses may be anything: each pulse
@@ -147,6 +156,53 @@ The same page with bursts and trains:
 
 Sound that follows the running of the mouse is not part of this.
 
+## tTIS and tDCS
+
+Both send a current through the skull. pyRIS gives the volts on analog outputs of an NI board, and a current stimulator for each pair of electrodes turns them into mA.
+The XDAQ is not used for them.
+
+![Temporal interference on the Stimulation page](screenshots/stim_ttis.png)
+
+**tTIS** (transcranial temporal interference stimulation) uses two currents of a few kHz, which neurons do not follow. Where both fields meet, their sum grows and shrinks with
+the difference of the two frequencies. The preset times and frequencies are those of
+[Grossman et al. 2017](https://doi.org/10.1016/j.cell.2017.05.024) for mouse hippocampus: 2 kHz and 2.01 kHz, ramps of 0.5 s, 10 s on and 10 s off. They used 0.125 mA for each pair.
+**tDCS** (transcranial direct current stimulation) uses one steady current. Its ramps of 10 s are those of
+[Jackson et al. 2017](https://doi.org/10.1016/j.bbi.2017.04.008).
+
+![Direct current on the Stimulation page](screenshots/stim_tdcs.png)
+
+First, in the panel *Lines*, then *Apply*:
+
+1. Enter the analog output, for tTIS one for each pair. Both are on the board with the start trigger, so they share its clock.
+2. Enter the current for 1 V. It is in the manual of the stimulator and depends on the range that is set at it.
+3. Enter the highest current that is allowed for this animal and these electrodes.
+
+None of these has a preset, and neither has the current. As long as one is missing, the module cannot be armed and no output is touched. More than the highest current, or more
+than 10 V at the board, is refused, not cut off.
+
+| Setting | Meaning |
+|---|---|
+| Current | the full current; for tTIS from 0 to the peak of the sine |
+| Frequency, difference (tTIS) | pair 1 gets the frequency, pair 2 the frequency and the difference. With a difference of 0 there is no beat, as a control |
+| Full current for | without the ramps, which are added before and after |
+| Pause, number of blocks (tTIS) | the pause is from the end of one block to the beginning of the next |
+| Electrode on the head (tDCS) | anode or cathode, if it is connected to the + output of the stimulator |
+| Area of this electrode (tDCS) | not needed; with it the page shows the current density |
+
+- **Armed for one recording:** tDCS, so that it does not come again with the next one. tTIS stays armed.
+- **Without a ramp:** *Stop stimulation*, *Stop listening* and the end of the recording set the outputs to 0 V at once. Let the recording last longer than the current.
+- **If pyRIS is ended by force or crashes,** a small process of its own sets the outputs to 0 V. It cannot help if the computer itself stops: the outputs can then keep their last
+  voltage. Somebody has to be beside the animal and able to switch the stimulator off.
+- **Steps:** a sine needs 20 steps for each period: up to 5 kHz with steps of 10 µs, and only 500 Hz with 0.1 ms.
+- **VR controller:** it uses the clock of the analog outputs of its board, and only one program can. Take another board for tTIS and tDCS.
+- **In the plots** a block of tTIS is drawn as the outline of its sines. The files say frequency, length and ramps, for example `sine 2010 Hz 11 s with ramps of 0.5 s`.
+
+> **How much current is safe is not known to pyRIS.** In anesthetized rats, 60 minutes of anodal current damaged the cortex from 0.5 mA through an electrode of 25 mm² on the skull
+> (20 A/m²), and in one rat already at 0.25 mA through 10.6 mm² (Jackson et al. 2017). The current density below the electrode did not predict the damage well, and other electrodes, durations and mice are
+> another matter. This is not a safe limit; your animal licence decides.
+
+These modules have run with simulated boards only.
+
 ## Trains and bursts
 
 | Setting | Meaning |
@@ -196,11 +252,11 @@ user profile. *Delete module…* removes it for good.
 The stimulation is shown in line with the traces of the images, below them, with the same time axis:
 
 - **Imaging:** during a recording, for everything that this computer gives. What the auxiliary computer gives is not known here.
-- **Playback:** what was given, from `_stim.csv` and `_estim.csv` of the recording. Also what the [ePhys program](ephys.md#in-line-with-the-images) gave, if its folder
+- **Data viewer:** what was given, from `_stim.csv` and `_estim.csv` of the recording. Also what the [ePhys program](ephys.md#in-line-with-the-images) gave, if its folder
   is entered.
 - **ePhys window:** the pulses of the last seconds, below the signals.
 
-The perturbations of the VR controller are there too, in Playback, as the auxiliary recorder saw them (`events.mismatch` of its setup). They are
+The perturbations of the VR controller are there too, in the data viewer, as the auxiliary recorder saw them (`events.mismatch` of its setup). They are
 controlled in the VR controller, not on this page.
 
 The button with the lightning shows or hides it. Without stimulation there is nothing below the traces.

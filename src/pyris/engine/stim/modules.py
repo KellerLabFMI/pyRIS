@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from .base import PULSES, START, Field, Module  # noqa: F401
+from .current import DirectCurrent, TemporalInterference
 from .photoconversion import Photoconversion
 from .sound import Sound
 
@@ -25,7 +26,7 @@ class Ect(Module):
     key, name = "ect", "ECT"
     about = "One trigger for the shock generator. Current and shape of the shock are set at the generator."
     signals = {"trigger": "Trigger line", "eeg_off": "EEG relay line"}
-    fields = (replace(START, name="Shock after"), Field("pulse_ms", "Shock duration", " ms", tip="How long the trigger line is high. 0: not entered yet"))
+    fields = (replace(START, name="Shock after"), Field("pulse_ms", "Shock duration", " ms", tip="How long the trigger line is high. 0: not entered yet", empty="Not entered"))
     once = True
     start = {"start_delay_s": 10.0, "pulse_ms": 0.0}
     EEG_OFF_S = 0.2  # before and after the shock, as in the lab's LabVIEW program
@@ -72,4 +73,4 @@ class Patch(Module):
     everywhere = False
 
 
-MODULES = {m.key: m for m in (Opto(), Photoconversion(), Ect(), Tms(), Dbs(), Transcranial(), Sound(), Patch())}
+MODULES = {m.key: m for m in (Opto(), Photoconversion(), Ect(), Tms(), Dbs(), Transcranial(), TemporalInterference(), DirectCurrent(), Sound(), Patch())}

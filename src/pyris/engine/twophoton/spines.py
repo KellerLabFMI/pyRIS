@@ -23,6 +23,8 @@ import numpy as np
 from scipy import ndimage, sparse
 from scipy.sparse import csgraph
 
+from .secondlook import LOW
+
 TILE, STEP = 128, 80  # of a tile, and from one to the next: every pixel is seen away from an edge
 MAX_VOXELS = 300e6  # of the resampled stack
 AROUND = np.ones((3, 3, 3), bool)  # what touches at a corner is connected
@@ -31,10 +33,11 @@ AROUND = np.ones((3, 3, 3), bool)  # what touches at a corner is connected
 @dataclass(frozen=True)
 class Settings:
     """Probabilities from 0 to 1, sizes in µm. DeepD3 itself takes 0.7 and 0.8 for the first two: in stacks of the lab with 2 µm from one depth to
-    the next it then missed more than half of the clear spines."""
+    the next it then missed more than half of the clear spines. spine_peak: a person judged 147 places in 11 such stacks. With 0.4, 91 % of the marks
+    were spines and 81 % of the spines had a mark; with 0.6, 89 and 64 %."""
 
     dendrite: float = 0.5
-    spine_peak: float = 0.6  # at the brightest voxel of a spine
+    spine_peak: float = 0.4  # at the brightest voxel of a spine
     spine_edge: float = 0.25  # what still belongs to it
     min_dendrite_um3: float = 5.0
     min_spine_um3: float = 0.03
@@ -70,22 +73,26 @@ class Network:
         self.input, self.depths = inputs[0].name, inputs[0].shape[3]  # so many at once: the one in question and those beside it
         spine = next((k for k, name in enumerate(outputs) if "spine" in name.lower()), 1)
         self.outputs = [outputs[1 - spine], outputs[spine]]  # dendrites, spines
-        about = self.session.get_modelmeta().custom_metadata_map
+        self.about = self.session.get_modelmeta().custom_metadata_map
 
         def numbers(name):
             try:
-                return [float(v) for v in (about.get(name) or "0").split()]
+                return [float(v) for v in (self.about.get(name) or "0").split()]
             except ValueError:
                 return [0.0]
         um = numbers("um_per_px")
         self.um_per_px = (um[0], um[-1])  # x, y of its training; 0: it does not say, or takes the images as they were recorded
         self.um_per_z = numbers("um_per_z")[0]  # between its depths, if it has several
 
+    def apart(self, um_per_z: float) -> int:
+        """So many depths of a stack are between two of the planes that it gets at once."""
+        return max(1, round(self.um_per_z / um_per_z)) if um_per_z else 1
+
     def planes(self, images: np.ndarray, um_per_z: float = 0.0, step=lambda done, of: None):
         """images [depth, line, pixel], already at the right size of a pixel, um_per_z apart. Gives (dendrite, spine) of each plane as 0 to 255.
         step() is called before every plane, and may wait."""
         n, h, w = images.shape
-        apart = max(1, round(self.um_per_z / um_per_z)) if um_per_z else 1
+        apart = self.apart(um_per_z)
         size = [max(TILE, s) for s in (h, w)]
         rows, cols = ([*range(0, s - TILE, STEP), s - TILE] for s in size)
         ramp = np.minimum(np.arange(TILE) + 1, np.arange(TILE)[::-1] + 1).clip(max=(TILE - STEP) // 2).astype(np.float32)
@@ -153,7 +160,7 @@ class Spine:
     length_um: float  # from the surface of the dendrite to its far end
     gap_um: float  # between the two
     planes: int  # depths in which it is seen
-    probability: float  # highest
+    probability: float  # the highest of the network, or of the second look
     brightness: float  # mean of its voxels less the median of the stack
     dendrite: int
 
@@ -182,9 +189,10 @@ def _grown(box, by, shape):
 
 
 def find(dendrite: np.ndarray, spine: np.ndarray, images: np.ndarray, size_um, z_um, s: Settings = Settings(),
-         step=lambda done, of: None) -> Found:
-    """dendrite, spine: probabilities 0 to 255 [depth, line, pixel]; images: the same voxels; z_um: depth of each plane."""
-    size = np.asarray(size_um, float)
+         step=lambda done, of: None, again=None) -> Found:
+    """dendrite, spine: probabilities 0 to 255 [depth, line, pixel]; images: the same voxels; z_um: depth of each plane. again: a second look (secondlook.py),
+    which says for a voxel how likely it is a spine. Then `spine_peak` is the limit for that, and the network itself only has to be a little sure."""
+    size, least = np.asarray(size_um, float), min(s.spine_peak, LOW) if again else s.spine_peak
     voxel = float(size.prod())
     out = Found()
     # ---- dendrites. A voxel that is rather a spine belongs to the spine
@@ -210,14 +218,14 @@ def find(dendrite: np.ndarray, spine: np.ndarray, images: np.ndarray, size_um, z
     window = [max(3, 2 * int(round(a / d)) + 1) for a, d in zip((2 * s.apart_um, s.apart_um, s.apart_um), size)]  # z: the image is longer there
     boxes = ndimage.find_objects(parts)
     for k, box in enumerate(boxes):
-        if k % 200 == 0:
-            step(1, 3)
+        if again or k % 200 == 0:
+            step(1 + k / len(boxes), 3)
         here = parts[box] == k + 1
         p = np.where(here, spine[box], 0)
-        if p.max() < 255 * s.spine_peak:
+        if p.max() < 255 * least:
             _count(out.left_out, "spine not certain enough")
             continue
-        for piece in _divided(here, p, s, size, window):
+        for piece in _divided(here, p, least, s.apart_um, size, window):
             volume = float(piece.sum()) * voxel
             if volume < s.min_spine_um3 or volume > s.max_spine_um3:
                 _count(out.left_out, "spine too small" if volume < s.min_spine_um3 else "spine too large")
@@ -244,13 +252,19 @@ def find(dendrite: np.ndarray, spine: np.ndarray, images: np.ndarray, size_um, z
                 continue
             nearest = tuple(a[own][i] for a in at)
             weight = np.where(piece, p[where], 0).astype(float)
+            sure = float(weight.max()) / 255
+            if again:
+                sure = again(tuple(int(t) + b.start for t, b in zip(np.unravel_index(weight.argmax(), weight.shape), inner)))
+                if sure < s.spine_peak:
+                    _count(out.left_out, "spine not certain enough")
+                    continue
             middle = [float((weight.sum(tuple(b for b in range(3) if b != a)) * np.arange(weight.shape[a])).sum() / weight.sum()) + inner[a].start
                       for a in range(3)]
             number = len(out.spines) + 1
             result[inner][piece] = number
             out.spines.append(Spine(
                 number, float(np.interp(middle[0], np.arange(len(z_um)), z_um)), float((middle[1] + 0.5) * size[1]), float((middle[2] + 0.5) * size[2]), volume,
-                length, gap, int(piece.any((1, 2)).sum()), float(weight.max()) / 255,
+                length, gap, int(piece.any((1, 2)).sum()), sure,
                 float(images[inner][piece].mean()) - background, int(near[nearest])))
     # ---- lengths
     step(2, 3)
@@ -272,16 +286,16 @@ def _count(d, why):
     d[why] = d.get(why, 0) + 1
 
 
-def _divided(here, p, s, size, window) -> list:
+def _divided(here, p, least, apart_um, size, window) -> list:
     """The parts of a connected piece, one for each peak that is high enough."""
     smooth = ndimage.gaussian_filter(p.astype(np.float32), [min(0.7, 0.15 / d) for d in size], mode="constant")
-    peaks = here & (p >= 255 * s.spine_peak) & (smooth >= ndimage.maximum_filter(smooth, window, mode="constant") - 1e-3)
+    peaks = here & (p >= 255 * least) & (smooth >= ndimage.maximum_filter(smooth, window, mode="constant") - 1e-3)
     seeds, n = ndimage.label(peaks, AROUND)
     if n < 2:
         return [here]
     middles = np.array(ndimage.center_of_mass(peaks, seeds, range(1, n + 1))) * size
     close = np.hypot(*(middles[:, None, a] - middles[None, :, a] for a in (1, 2)))  # peaks at the same place at several depths are one
-    _, group = csgraph.connected_components(sparse.csr_matrix(close < s.apart_um), directed=False)
+    _, group = csgraph.connected_components(sparse.csr_matrix(close < apart_um), directed=False)
     if group.max() == 0:
         return [here]
     at = ndimage.distance_transform_edt(seeds == 0, sampling=size, return_distances=False, return_indices=True)
@@ -299,6 +313,7 @@ def centre_lines(mask: np.ndarray, size_um, grid_um: float = 0.25, shortest_um: 
 
     As in TEASAR (Sato et al. 2000): the way from one end to the other that prefers the middle, then again and again the way to the point
     that is farthest from what is there. Side branches shorter than shortest_um beyond the surface are not counted: they are bumps."""
+    from scipy.spatial import cKDTree
     size = np.asarray(size_um, float)
     extent = mask.shape * size
     grid = max(grid_um, float((mask.sum() * size.prod() / 150e3) ** (1 / 3)))  # at most so many points
@@ -309,31 +324,40 @@ def centre_lines(mask: np.ndarray, size_um, grid_um: float = 0.25, shortest_um: 
     blur = [max(0.0, 0.4 * (grid / d - 1)) for d in size]
     if max(blur) > 0:
         fine = ndimage.gaussian_filter(fine, blur, mode="constant")
-    for axis in range(3):
-        at = np.clip((np.arange(shape[axis]) + 0.5) * extent[axis] / shape[axis] / size[axis] - 0.5, 0, mask.shape[axis] - 1)
-        fine = _linear(fine, at, axis)
-    solid = np.pad(fine > 0.4, 1)
-    pieces, n = ndimage.label(solid, AROUND)
-    if not n:
+    at = [(np.arange(n) + 0.5) * e / n / d - 0.5 for n, e, d in zip(shape, extent, size)]
+    fine = _linear(_linear(fine, at[1], 1), at[2], 2)
+    # Only the voxels inside are kept: a dendrite across the image fills little of its box, which has a hundred million of them
+    places = np.concatenate([np.argwhere(_linear(fine, at[0][k:k + 8], 0) > 0.4) + (k, 0, 0) for k in range(0, shape[0], 8)])
+    if not len(places):
         return []
-    solid = pieces == np.bincount(pieces.ravel())[1:].argmax() + 1
     grid = extent / shape
-    deep = ndimage.distance_transform_edt(solid, sampling=grid)[solid]
-    places = np.argwhere(solid)
-    points = (places - 0.5) * grid
-    number = np.full(solid.shape, -1)
-    number[solid] = np.arange(len(places))
+    step = np.array([(shape[1] + 2) * (shape[2] + 2), shape[2] + 2, 1])  # with room for the neighbours of those at the edge
+
+    def beside(way):
+        """(which one of the voxels lies there, is there one)"""
+        to = rows + way @ step
+        k = np.minimum(np.searchsorted(rows, to), len(rows) - 1)
+        return k, rows[k] == to
+    rows = (places + 1) @ step
     a, b, far = [], [], []
     for way in np.argwhere(AROUND) - 1:
         if tuple(way) > (0, 0, 0):
-            to = number[tuple((places + way).T)]
-            there = to >= 0
+            to, there = beside(way)
             a.append(np.flatnonzero(there))
             b.append(to[there])
             far.append(np.full(int(there.sum()), np.sqrt(((way * grid) ** 2).sum())))
-    if not a or not sum(map(len, a)):
-        return []
     a, b, far = map(np.concatenate, (a, b, far))
+    _, piece = csgraph.connected_components(sparse.csr_matrix((far, (a, b)), (len(places),) * 2), directed=False)
+    own = piece == np.bincount(piece).argmax()  # the largest one
+    new, kept = np.cumsum(own) - 1, own[a]
+    a, b, far, places, rows = new[a[kept]], new[b[kept]], far[kept], places[own], rows[own]
+    if not len(a):
+        return []
+    points = (places + 0.5) * grid
+    ways = np.concatenate([np.eye(3, dtype=int), -np.eye(3, dtype=int)])
+    outside = np.concatenate([(places + way)[~beside(way)[1]] for way in ways])  # those that touch it: the nearest is one of them
+    nearest = outside[cKDTree(outside * grid).query(places * grid)[1]]
+    deep = np.sqrt((((places - nearest) * grid) ** 2).sum(1))
     n = len(places)
     plain = sparse.csr_matrix((far, (a, b)), (n, n))
     cost = far * (deep.max() / np.minimum(deep[a], deep[b])) ** 2  # the middle is the cheapest way
@@ -374,10 +398,16 @@ def save_tables(folder: Path, found: Found, about: dict) -> None:
     (folder / "about.json").write_text(json.dumps(about, indent=1), encoding="utf-8")
 
 
-def save_tif(path, data: np.ndarray, size_um) -> None:
-    """[depth, line, pixel] with its scale, as ImageJ reads it."""
+def save_tif(path, data: np.ndarray, size_um, wait=lambda: None) -> None:
+    """[depth, line, pixel] with its scale, as ImageJ reads it. wait() is called before each depth is written."""
     import tifffile
     dz, dy, dx = size_um
-    tifffile.imwrite(path, data, imagej=True, resolution=(1 / dx, 1 / dy), metadata={"axes": "ZYX", "spacing": dz, "unit": "um"})
+
+    def depths():
+        for image in data:
+            wait()
+            yield image
+    tifffile.imwrite(path, depths(), shape=data.shape, dtype=data.dtype, imagej=True, resolution=(1 / dx, 1 / dy),
+                     metadata={"axes": "ZYX", "spacing": dz, "unit": "um"})
 
 

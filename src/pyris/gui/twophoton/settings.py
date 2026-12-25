@@ -119,13 +119,13 @@ def sections(cfg: dict) -> list[tuple]:
             F(("stack_id_folder",), "Folder with the lab's stack IDs",
               tip="On the NAS, the same for all setups. Empty: test numbers of this computer."),
             F(("current_stack_id_file",), "File with the running stack ID",
-              tip="Written before each recording starts, for an auxiliary program that records along."),
+              tip="Written before each recording starts, for the listeners: programs that record along."),
             F(("records_folder",), "Folder for the details of recordings",
               tip="Frame lists of recordings that lost frames, stimulation, ROIs, snapshots. The save folder gets only the movies with their settings. "
                   "Recordings made before a change are then found only without these."),
             F(("ephys_folders",), EPHYS_FOLDERS,
-              tip="Where the ePhys program and the auxiliary recorder of other computers save: their save folders, and the folder of the ePhys program for "
-                  "events and settings, with ; between them. Playback then shows EEG, LFP, patch clamp and the auxiliary channels in line with the images."),
+              tip="Where the programs of other computers save: ePhys, auxiliary recorder, photometry, behaviour camera. Their save folders, and the folder of the "
+                  "ePhys program for events and settings, with ; between them. The data viewer then shows all of it in line with the images."),
             F(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
             *(F(("hardware", k), NAMES[k], "choice", choices(k), off=_other_heads(cfg, k)) for k in kinds(cfg)),
             F(("hardware", "opto"), "An optogenetic laser is on this setup", "bool"),
@@ -206,7 +206,7 @@ def sections(cfg: dict) -> list[tuple]:
               tip="Experimenter, project, experiment, state and notes on the Recordings page, and a note for each recording on the "
                   "Imaging page. Off: the user profile is saved as the experimenter. What was entered before is kept.\n"
                   "They are saved in the _acq.json of a recording, which is switched on in Storage."),
-            F(("display", "playback_after_recording"), "Show playback when a recording has ended", "bool"),
+            F(("display", "playback_after_recording"), "Open the data viewer when a recording has ended", "bool"),
             F(("display", "live_during_recording"), "Update the images while recording (display copies only)", "bool"),
             F(("display", "live_rate_hz"), "Live images while recording, at most", "int", lo=1, hi=30, suffix=" per second")]),
     ]

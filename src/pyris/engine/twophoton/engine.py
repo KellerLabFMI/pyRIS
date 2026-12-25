@@ -80,6 +80,7 @@ class TwoPhotonEngine(StartsUp):
         self.saved_channels = list(self.channels)  # those ticked on the Acquire page: the next recording has files of these
         self.scan_state: dict[str, dict] = {}  # scanner, digitizer: {"label"} or {"error"}
         self.layer = 0  # on screen
+        self.live_limit: float | None = None  # see limit_live
         self.flicker = {"mode": "off", "times": []}  # of the monitor; off at every start
         self.opto_plan = OptoPlan()  # pulses of the opto laser in the next recording; never kept for the next start
         self.has_opto, self.opto_on_aux = plays_opto(cfg), on_aux(cfg)  # by pyRIS; by the auxiliary computer
@@ -739,12 +740,13 @@ class TwoPhotonEngine(StartsUp):
         top = max(0, y - int(self.cfg["scan"]["flyback_lines"]))
         return list(snap_roi((x, top, w, y + h - top), self.cfg["scan"]))
 
-    def _display(self, **extra) -> dict:
-        d = self.cfg["display"]
-        out = {"on": self.state != "recording" or bool(d["live_during_recording"]),
-               "hz": float(d["live_rate_hz"]) if self.state == "recording" else 20.0,
-               "average": int(self.cfg["acquisition"]["average"]), "layer": self.layer, **extra}
-        return out
+    def _display(self, recording: bool | None = None, **extra) -> dict:
+        """recording: that is about to begin."""
+        d, on, hz = self.cfg["display"], True, 20.0
+        if self.state == "recording" if recording is None else recording:
+            on, hz = bool(d["live_during_recording"]) and self.live_limit != 0, float(d["live_rate_hz"])
+            hz = min(hz, self.live_limit or hz)
+        return {"on": on, "hz": hz, "average": int(self.cfg["acquisition"]["average"]), "layer": self.layer, **extra}
 
     def update_display(self) -> None:
         """After a change of the averaging, the layer on screen, or the live view during recording."""
@@ -755,6 +757,12 @@ class TwoPhotonEngine(StartsUp):
     def set_live_during_recording(self, on: bool) -> None:
         self.cfg["display"]["live_during_recording"] = bool(on)
         self.update_display()
+
+    def limit_live(self, hz: float | None) -> None:
+        """The closed loop needs the computer (gui/live_view.py): at most so many images per second for the screen while recording, 0: none."""
+        self.live_limit = hz
+        if self.state == "recording":
+            self.update_display()
 
     def set_regions(self, regions) -> None:
         """ROIs in pixels of the full field. Their live traces start again."""
@@ -885,6 +893,11 @@ class TwoPhotonEngine(StartsUp):
         settings = settings or self.cfg
         if not saved:  # the scanner runs, because its shutter line is the start signal; nothing is written, so there is no second file
             settings = {**settings, "storage": {**settings["storage"], "max_file_min": 1e6}}
+        led = stackid.Led.of(stack, self.read_leader, self._msg)
+        if led and settings["acquisition"]["type"] != "time":
+            led.shares = False  # a stack of depths stays in one file
+        elif led and saved:
+            settings = {**settings, "storage": {**settings["storage"], "limit_file": True, "max_file_min": led.minutes}}
         scan, plan = self.plan(settings)
         if plan.errors:
             raise ValueError("\n".join(plan.errors))
@@ -906,17 +919,17 @@ class TwoPhotonEngine(StartsUp):
             if plan.pulses is not None:  # first: no stack ID is used up if the laser does not answer
                 self._arm_opto(plan.pulses)
             names = stackid.in_time(lambda: self._new_files(cfg, saved, stack))
-            self._tell_auxiliary(cfg, names["base"], [names["stack"]])
+            if led is None:
+                self._tell_auxiliary(cfg, names["base"], [names["stack"]])
             if place:
                 place = {**place, "first_stack_id": place["first_stack_id"] or names["stack"]}
             job = self._begin(scan, "record", plan=plan, cfg=cfg, channels=saved, notes=notes, parts=[], started=time.time(), changes=[], pulses=plan.pulses,
-                              opto_plan=copy.deepcopy(self.opto_plan), place=place,
+                              opto_plan=copy.deepcopy(self.opto_plan), place=place, led=led, reserve=None, units=0, wanted=None,
                               session=dict(self.session), at_start=self._settings_now(), segments_done=0)
             part = self._add_part(job, names)
-            start = {"run": job["run"], "plan": scan, "pulses": plan.pulses, "rounds": plan.rounds,
+            start = {"run": job["run"], "plan": scan, "pulses": plan.pulses, "rounds": plan.rounds, "sizes": [n * scan.layers for n in plan.files],
                      "line_offset": self.cfg["acquisition"]["line_offset"], "part": self._part_spec(job, part),
-                     "display": {**self._display(**self._traced(scan)),
-                                 "on": bool(self.cfg["display"]["live_during_recording"]), "hz": float(self.cfg["display"]["live_rate_hz"])}}
+                     "display": self._display(True, **self._traced(scan))}
             self.before_start()
         except Exception:
             self.job = None
@@ -1079,9 +1092,10 @@ class TwoPhotonEngine(StartsUp):
 
     def _add_part(self, job, names) -> dict:
         i, files = len(job["parts"]), job["plan"].files
-        part = {"index": i, "names": names, "first": sum(files[:i]), "rounds": files[i], "started": 0.0, "saved": False,
+        part = {"index": i, "unit": job["units"], "names": names, "first": sum(files[:i]), "rounds": files[i], "started": 0.0, "saved": False,
                 "result": None}
         job["parts"].append(part)
+        job["units"] += 1
         return part
 
     def _part_spec(self, job, part) -> dict:
@@ -1119,11 +1133,12 @@ class TwoPhotonEngine(StartsUp):
             gains = now["detector"].get("gain") or []
             values = ini_values(cfg, scan, suffix, started, {**extra, "pmt_gain_percent": gains[k] if k < len(gains) else 0})
             if job["plan"].uses_z:
-                values["FPGA.framesperzstep"] = job["plan"].segments[0].rounds
+                rounds = job["plan"].segments[0].rounds
+                values.update({"FPGA.framesperzstep": rounds, "FPGA.framesperlayer": rounds * scan.layers})
             values.update(block)
             ini.append({"path": str(path), "values": values, "time_now": job["plan"].uses_z})
         a, b, _ = self._reference_of(job["plan"], part)
-        return {"index": part["index"], "frames": part["rounds"] * scan.layers, "mean_of": (a * scan.layers, b * scan.layers), "bin": [str(p) for p in names["bin"]],
+        return {"index": part["index"], "unit": part["unit"], "frames": part["rounds"] * scan.layers, "mean_of": (a * scan.layers, b * scan.layers), "bin": [str(p) for p in names["bin"]],
                 "lost_file": str(self._lost_file(names)), "records": str(names["records"]),
                 "ini": ini, "channels": numbers}
 
@@ -1152,24 +1167,64 @@ class TwoPhotonEngine(StartsUp):
                 found.append((abs(s.z_um - middle), a - part["first"], b - part["first"], s.z_um))
         return min(found)[1:]
 
-    def _reserve_next(self, job) -> None:
-        """The stack ID of the next file, early and in a thread: the file server may be slow."""
+    LATE_S = 1.0  # so long the frames wait in memory for a stack ID; then the recording goes on in the same file
+
+    def _reserve_next(self, job, stayed=False) -> None:
+        """The stack ID of the next file, early and in a thread: the file server may be slow. Called when a file begins, or stayed: when it goes on
+        because there was none."""
+        led, index, r = job["led"], len(job["parts"]), {}
+        job["reserve"] = r
+
+        def over():
+            return job["stop"].is_set() or job["reserve"] is not r
+
         def get():
-            for attempt in range(20):
+            number, attempt = None, 0
+            if led and stayed:
+                led.stayed(index)
+            if led and led.shares:  # that of the main program, which comes later: a minute before the next file, or half a file
+                number = led.number(index, 60 * led.minutes - min(60, 30 * led.minutes) / 2, over)
+            while not over():
                 try:
-                    names = self._new_files(job["cfg"], job["channels"])
-                    break
+                    r["names"] = self._new_files(job["cfg"], job["channels"], None if attempt else number)
+                    return
                 except Exception as error:
                     if attempt == 0:
                         self._msg(f"No stack ID for the next file yet: {error}", "WARN")
-                    if job["stop"].wait(2):
-                        return
-            else:
-                return  # the writer says that it has no file
-            part = self._add_part(job, names)
-            self._tell_auxiliary(job["cfg"], job["parts"][0]["names"]["base"], [p["names"]["stack"] for p in job["parts"]])
-            self.commands.put(("part", self._part_spec(job, part)))
+                    attempt += 1
+                    job["stop"].wait(1)
         threading.Thread(target=get, name="next stack ID", daemon=True).start()
+
+    def _next_file(self, job) -> None:
+        """Tells the writer how it goes on after this file: in the next one, or in the same one if there is no stack ID in time. A recording never ends
+        because of a stack ID."""
+        r = job["reserve"]
+        if r and "names" in r and len(job["parts"]) < len(job["plan"].files):
+            job["reserve"] = job["wanted"] = None
+            part = self._add_part(job, r["names"])
+            self.commands.put(("part", self._part_spec(job, part)))
+            if not job["led"]:
+                numbers = [p["names"]["stack"] for p in job["parts"]]
+                threading.Thread(target=self._tell_auxiliary, args=(job["cfg"], job["parts"][0]["names"]["base"], numbers),
+                                 name="tell the stack IDs", daemon=True).start()
+        elif job["wanted"] and (job["stop"].is_set() or time.monotonic() - job["wanted"] > self.LATE_S):
+            self._stay_in_file(job)
+
+    def _stay_in_file(self, job) -> None:
+        """There is no stack ID for the next file: the present one gets its frames too."""
+        part, files = job["parts"][-1], job["plan"].files
+        i, job["wanted"] = part["index"], None
+        if i + 1 >= len(files):
+            return
+        files[i] += files.pop(i + 1)
+        part["rounds"] = files[i]
+        self.commands.put(("part", {**self._part_spec(job, part), "unit": job["units"], "goes_on": True}))
+        job["units"] += 1
+        if job["stop"].is_set():
+            return
+        self._msg(f"There is no stack ID for the next file. The recording goes on in {part['names']['base']}.", "WARN")
+        if i + 1 < len(files) and (job["led"] or not job["reserve"]):  # what comes now from the main program is the number of a file that runs already
+            self._reserve_next(job, stayed=True)
 
     def _settings_now(self) -> dict:
         out = {k: dict(link.state) for k, link in self.links.items() if link.connected}
@@ -1275,6 +1330,8 @@ class TwoPhotonEngine(StartsUp):
     def poll(self) -> None:
         """To be called regularly (the GUI does it 30 times a second)."""
         self._read_messages()
+        if self.job is not None and self.job["kind"] == "record" and "ended" not in self.job:
+            self._next_file(self.job)
         if self.job is not None and "ended" in self.job:
             leader = self.job.get("leader")
             if leader is None or not leader.is_alive():  # it puts stage, power and gain back first
@@ -1391,6 +1448,17 @@ class TwoPhotonEngine(StartsUp):
                 self._msg(f"Recording goes on in {part['names']['base']} (file {part['index'] + 1} of {len(job['plan'].files)})")
                 if len(job["parts"]) < len(job["plan"].files):
                     self._reserve_next(job)
+        elif kind == "part_wanted" and job is not None:
+            if data["unit"] == job["units"]:
+                job["wanted"] = time.monotonic()
+        elif kind == "part_kept" and job is not None:
+            last = job["parts"][-1]
+            if last["unit"] == data["unit"] and not last["started"]:  # it was announced too late
+                job["parts"].pop()
+                job["units"] -= 1
+                self._msg(f"Stack ID {last['names']['stack']} was taken for a next file that was not needed.")
+            if data["unit"] == job["units"]:
+                self._stay_in_file(job)
         elif kind == "part_done" and job is not None:
             part = job["parts"][data["index"]]
             part["result"] = data
@@ -1558,7 +1626,7 @@ class TwoPhotonEngine(StartsUp):
             steps.append((NAMES["power_meter"], lambda item: self._end_link(self.sample_power.meter, "Connection closed", "")))
         steps += [("Recording", self._end_files), link("stage", "Standing, connection closed", "Check that it stands still."),
                   *([("Mouse folder", lambda item: self.mouse.close())] if self.mouse.mouse or self.mouse.folders.waiting() else []),
-                  ("Scanner and digitizer", self._end_scanner), ("Playback", lambda item: self.player.shutdown() or "Files closed"),
+                  ("Scanner and digitizer", self._end_scanner), ("Data viewer", lambda item: self.player.shutdown() or "Files closed"),
                   ("Processes and memory", self._end_processes)]
         c.work(*steps)
         for item in c.failed:

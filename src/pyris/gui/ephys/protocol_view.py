@@ -7,7 +7,7 @@ from PySide6 import QtWidgets
 
 from labstyle import SIZE, icon, plot_pen
 
-from ...engine.ephys.protocol import about, outline
+from ...engine.ephys.protocol import about, command_hz, outline
 from ...engine.ephys.settings import MODES
 from .. import theme
 from ..reset_view import ResetView
@@ -61,7 +61,7 @@ class ProtocolView(QtWidgets.QWidget):
         self.shape = Fields([Item("shape", "Shape", "choice", options=SHAPES), Item("sweeps", "Sweeps", "whole", 1, 1000),
                              Item("first", "First sweep", low=-10000, high=10000, tip="Added to the holding value"),
                              Item("increment", "From sweep to sweep", low=-10000, high=10000)], 4)
-        self.times = Fields([Item("before_ms", "Before", high=60000, suffix=" ms"), Item("on_ms", "On", low=0.05, high=60000, suffix=" ms", decimals=2),
+        self.times = Fields([Item("before_ms", "Before", high=60000, suffix=" ms"), Item("on_ms", "On", low=0.01, high=60000, suffix=" ms", decimals=2),
                              Item("after_ms", "After", high=60000, suffix=" ms"), Item("repeats", "Repeats of all sweeps", "whole", 1, 1000)], 4)
         self.train = Fields([Item("pulses", "Pulses in a sweep", "whole", 1, 10000),
                              Item("frequency_hz", "Frequency", low=0.01, high=5000, suffix=" Hz")], 4)
@@ -111,7 +111,7 @@ class ProtocolView(QtWidgets.QWidget):
         self.plot.clear()
         self.plot.setLabel("left", f"Command ({units})")
         try:
-            lines, seconds = outline(self.cfg, self.engine.rate)
+            lines, seconds = outline(self.cfg, command_hz(self.cfg, self.engine.rate))
         except ValueError as error:
             self.words.set("error", str(error))
             return

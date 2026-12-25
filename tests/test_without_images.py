@@ -105,7 +105,7 @@ def test_ephys_without_images(tmp_path, monkeypatch, copied_ephys_setups, two_ph
         from pyris.engine.engine import Engine as E
         from pyris.gui.main_window import MainWindow as W
         cfg = _cfg(tmp_path, live_during_recording=False)
-    cfg.update(_simulate=True, ephys={"rig2-eeg": "imaging"})
+    cfg.update(_simulate=True, ephys={"rig2-wf-1c eeg": "imaging"})
     w = W(E(cfg))
     guest, = w.guests
 
@@ -118,6 +118,7 @@ def test_ephys_without_images(tmp_path, monkeypatch, copied_ephys_setups, two_ph
     try:
         w.show()
         until(lambda: w.engine.state == "idle" and guest.engine.listening and w.rec_btn.isEnabled())
+        until(lambda: guest.engine.now.get("pos", 0) > 1.1 * 30000)  # long enough for the time before the start
         assert w.rec_btn.text() == "Record"
         for box in w.save_boxes.values():
             box.setChecked(False)

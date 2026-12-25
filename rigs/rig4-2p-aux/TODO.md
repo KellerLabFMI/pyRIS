@@ -12,15 +12,15 @@ this list is done.
 - [x] GratingID: the voltages in `rig.yaml` are those of `movgrating_VR.py` in `VR_core` (revision 627), the lab's main version: 0° is 3.5 V.
       Only the copy in `VR_EEG`, for the EEG setup, puts out 0.5 V less
 - [ ] Model of the board (its name is Dev2). Is `terminal: RSE` right for all inputs? The `.ach` files do not say it
-- [ ] `current_stack_id_file` in the lab's private settings: the file that the leader writes, in a folder that both computers reach. The same
+- [ ] `current_stack_id_file` in the lab's private settings: the file that the main program writes, in a folder that both computers reach. The same
       path for rig4-2p, which writes it, and for this setup, which reads it
 
 **To check with the real board**
 
 - [ ] The board samples for some hours without an error, also while the window is moved and used
 - [ ] The same shutter signal recorded by AuxRec and by pyRIS: same channels, same values in volts, 1 s before and after
-- [ ] The stack ID is that of the leader, for several recordings in a row, and for one with several files
-- [ ] Leader not reachable (network cable out): the recording is kept as `aux_...`, with a message
+- [ ] The stack ID is that of the main program, for several recordings in a row, and for one with several files
+- [ ] Main program not reachable (network cable out): the recording is kept as `aux_...`, with a message
 - [ ] Channels page: is the highest sampling rate that of the board's data sheet, divided by the number of channels?
 - [ ] callioPY and calliope read the files (`load_lvd`, `parse_ach`, `load_exp`)
 
@@ -49,6 +49,16 @@ The pulses are played by Dev2 and started by the start trigger. The driver (`dri
 - [ ] ECT and TMS: no line in the LabVIEW settings of this setup, so both are **placeholders** ("line not set", never driven). This computer is the
       recommended place for them: choose free lines of port0
 - [ ] DBS and transcranial: **placeholders** as well. A line here, or the computer of the stimulator
+- [ ] tTIS: **placeholder**. Which two current stimulators? They need an analog input, have to follow 2 kHz with the electrodes connected, and have to be isolated from each
+      other and from the board
+- [ ] tDCS: **placeholder**. Which current stimulator? It has to follow a steady voltage for many minutes; one for pulses may not
+- [ ] tTIS and tDCS: outputs. The VR controller plays on ao0 to ao2 of Dev2 with the clock of its analog outputs, and only one program can use that clock. So a second board
+      with at least two analog outputs and the start trigger, or an experiment without the VR controller
+- [ ] tTIS and tDCS: enter on the Stimulation page how many mA each stimulator gives for one volt (in the range set at it), and the highest current that is allowed. Look at the current
+      through a resistor for the entered value, before the first animal
+- [ ] tTIS: in saline, look at both currents and at the beat between the pairs with an oscilloscope
+- [ ] tTIS and tDCS: end pyRIS by force (Task Manager) while the current goes through a resistor. The outputs have to go to 0 V within a few seconds
+- [ ] tTIS and tDCS: record the current on an input of the auxiliary recorder, if the stimulator has an output for it. At 1000 samples per second the 2 kHz cannot be seen, only that something is on
 - [ ] An electrical stimulation output is named in the air puffer's settings (`airpuffer.el_stim_output`, `Dev2/port1/line1`). What is it for? port1 has no clock,
       so pyRIS cannot use it as it is
 - [ ] Own modules on an analog output: look at every shape with an oscilloscope. Do the volts and the limits hold, and is the output at 0 V before, between and

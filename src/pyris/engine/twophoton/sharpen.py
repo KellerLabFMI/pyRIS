@@ -1,4 +1,4 @@
-"""Sharpens a z series with the point spread function (PSF) that was measured on the same setup (Playback, experimental).
+"""Sharpens a z series with the point spread function (PSF) that was measured on the same setup (data viewer, experimental).
 
 Richardson-Lucy deconvolution: the light is looked for that, blurred by the PSF, gives the images. The PSF is the Gaussian that psf.py fits to
 the beads, given by its widths, so that it needs not be on the same grid as the images. Noise gets stronger with every round. So the rounds
@@ -23,6 +23,12 @@ _KERNEL = np.outer((1, -2, 1), (1, -2, 1)) / 6.0  # blind to slopes and curves; 
 def axes(size_um, fwhm_um) -> tuple:
     """For z, y, x: is the PSF wide enough in voxels? Both arguments z, y, x."""
     return tuple(bool(w > 0 and d <= WIDEST * w * 1.001) for d, w in zip(size_um, fwhm_um))
+
+
+def too_coarse(size_um, fwhm_um) -> list[str]:
+    """What is said of the axes along which nothing is done."""
+    return [f"Not in {name}: {d:.3g} µm from one {'depth' if name == 'z' else 'pixel'} to the next is too coarse for this PSF."
+            for name, d, use in zip("zyx", size_um, axes(size_um, fwhm_um)) if not use]
 
 
 def noise_of(images: np.ndarray) -> float:

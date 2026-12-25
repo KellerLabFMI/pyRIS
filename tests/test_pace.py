@@ -2,6 +2,7 @@
 
 import re
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -41,14 +42,17 @@ def test_steps_of_the_start_also_those_before_there_is_a_log_file(lines):
 
 
 def test_a_window_says_how_well_it_keeps_up(lines, monkeypatch):
+    now = [0.0]  # a clock of its own: a busy computer stands still at other moments, too
+    wait = lambda s: now.__setitem__(0, now[0] + s)  # noqa: E731
+    monkeypatch.setattr(pace, "time", SimpleNamespace(perf_counter=lambda: now[0]))
     monkeypatch.setattr(pace, "STILL_S", 0.1)
     doing = ["live"]
     p = pace.Pace("Window rig1", lambda: (doing[0], 3 if doing[0] == "recording" else 0, "rate 40.0 Hz"))
-    p.tick(lambda: time.sleep(0.2))  # there is no log yet
+    p.tick(lambda: wait(0.2))  # there is no log yet
     lines()
     for _ in range(5):
-        p.tick(lambda: time.sleep(0.002))
-    time.sleep(0.15)
+        p.tick(lambda: wait(0.002))
+    wait(0.15)
     p.tick(lambda: None)
     doing[0] = "recording"
     for _ in range(3):
@@ -71,7 +75,7 @@ def test_memory_of_the_program():
     assert 5 < pace.memory_mb() < 5000
 
 
-@pytest.mark.parametrize("rig", ["rig1-wf-2c", "rig2-2p", "rig4-2p-aux vrcontrol", "rig4-2p-aux vr", "rig4-2p-aux", "rig1-wf-optostim-photometry", "rig4-ephys", "rig2-eeg"])
+@pytest.mark.parametrize("rig", ["rig1-wf-2c", "rig2-2p", "rig4-2p-aux vrcontrol", "rig4-2p-aux vr", "rig4-2p-aux", "rig1-wf-optostim-photometry", "rig4-ephys", "rig2-wf-1c eeg"])
 def test_every_kind_of_window_has_the_line(rig, lines, monkeypatch, tmp_path):
     from PySide6 import QtWidgets
     from pyris import rigs

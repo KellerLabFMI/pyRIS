@@ -78,6 +78,7 @@ class Engine(StartsUp):
         self.job: dict | None = None
         self.channels: list[dict] = []  # channels of the last live view or recording (for the display)
         self.unsaved: set[str] = set()  # suffixes of the channels that the next recording shows but does not save
+        self.live_limit: float | None = None  # see limit_live
         self.last_result: dict | None = None
         # reads finished recordings. While one runs only its own finished files, slowly, and only while the
         # cameras and the disk keep up
@@ -320,7 +321,7 @@ class Engine(StartsUp):
                 self.cam_progress[i] = {**data, "time": time.time()}
                 if data.get("peak", 0) > self.READING_MAX_WAITING:
                     self._no_reading_until = self._disk_hold.value = time.time() + self.READING_HOLD_S
-            elif kind in ("part_started", "part_checked", "part_done"):
+            elif kind in ("part_started", "part_checked", "part_done", "part_wanted", "part_kept"):
                 if self.job is not None and self.job["kind"] == "record":
                     getattr(self, "_" + kind)(self.job, i, data)
             elif kind in ("record_done", "calib_done", "live_done"):
@@ -641,10 +642,13 @@ class Engine(StartsUp):
         OutputLines.from_config(self.cfg)  # line assignments are checked before anything is switched
         if not dark:
             self._check_leds(chans)
-        per_file = int(round(file_minutes(self.cfg) * 60 * sched.fps)) if saved else 0
+        led = stackid.Led.of(stack, self.read_leader, self._msg, self.meanwhile)
+        minutes = led.minutes if led else file_minutes(self.cfg)
+        per_file = int(round(minutes * 60 * sched.fps)) if saved else 0
         per_file = min(n_cycles, per_file) if per_file > 0 else n_cycles
         stack, names = stackid.in_time(lambda: self._new_files(self.cfg, chans, stack), meanwhile=self.meanwhile)
-        self._tell_auxiliary(self.cfg, names["base"], [stack], self.meanwhile)
+        if led is None:
+            self._tell_auxiliary(self.cfg, names["base"], [stack], minutes if per_file < n_cycles else 0.0, self.meanwhile)
         gen = self._generator(sched, n_cycles, table, dark=dark,
                               blank_laser_during_led=bool(self.cfg["acquisition"].get("blank_laser_during_led")),
                               power_analog=self._power_analog(), active_signal=True, recording_signal=True,
@@ -667,7 +671,9 @@ class Engine(StartsUp):
                     "frame_bytes": frame_bytes,
                     "session": dict(self.session),
                     "led_sources": {self.cfg["leds"][j]["name"]: s.status() for j, s in self.led_sources.items()},
-                    "per_file": per_file, "n_files": -(-n_cycles // per_file), "parts": [], "reserve": None}
+                    "per_file": per_file, "file_min": minutes, "led": led, "n_files": -(-n_cycles // per_file), "parts": [], "reserve": None,
+                    # n_files gets smaller if a file goes on because there is no stack ID. numbers: the stack ID for each time that the start signal rises
+                    "units": 0, "numbers": [], "wanted": None, "telling": threading.Lock()}
         part = self._add_part(self.job, stack, names)
         self._no_reading_until = 0.0
         self.cam_progress = [{} for _ in range(self.n_cams)]
@@ -678,6 +684,7 @@ class Engine(StartsUp):
             job["preview_names"] = [self.previews[e["slot"]].name for e in es]
             job["preview"] = bool(self.cfg["display"].get("live_during_recording", True))
             job["preview_hz"] = float(np.clip(float(self.cfg["display"].get("live_rate_hz", 10)), 0.5, 30))
+            job["preview_limit"] = self.live_limit
             if c in by_cam:  # otherwise only shown, as in the live view, until the recording ends
                 job["exposure_log"] = bool(wired[c])
                 # ExpTime in the .wii is the LED light every row integrates (the exposure setting)
@@ -776,20 +783,22 @@ class Engine(StartsUp):
             return None  # made with the first recording; on a real setup a missing folder is a file server that cannot be reached
         return stackid.read_current(file)
 
-    def _tell_auxiliary(self, cfg, recording, stack_ids, meanwhile=None) -> None:
+    def _tell_auxiliary(self, cfg, recording, stack_ids, file_min: float, meanwhile=None) -> None:
         file = self._follower_file(cfg)
         try:
-            stackid.in_time(lambda: stackid.write_current(file, recording, rig_name(cfg), stack_ids),
+            stackid.in_time(lambda: stackid.write_current(file, recording, rig_name(cfg), stack_ids, file_min),
                             what=f"The folder {file.parent}", meanwhile=meanwhile)
         except (OSError, RuntimeError) as error:  # the recording does not depend on it
             self._msg(f"The stack ID could not be written for the auxiliary program: {error}", "WARN")
 
     def _add_part(self, job, stack, names) -> dict:
-        i = len(job["parts"])
-        part = {"index": i, "stack": stack, "names": names, "first": i * job["per_file"], "results": {},
-                "frames": min(job["per_file"], job["n_frames"] - i * job["per_file"]), "started": i == 0,
+        i, first = len(job["parts"]), job["units"] * job["per_file"]
+        part = {"index": i, "unit": job["units"], "stack": stack, "names": names, "first": first, "results": {},
+                "frames": min(job["per_file"], job["n_frames"] - first), "started": i == 0,
                 "saved": False}
         job["parts"].append(part)
+        job["units"] += 1
+        job["numbers"].append(stack)
         return part
 
     def _part_specs(self, job, part) -> dict:
@@ -821,41 +830,101 @@ class Engine(StartsUp):
                                  First_StackID=job["parts"][0]["stack"], First_frame_in_recording=part["first"])
                 outputs.append({"wid": str(names[f"wid{k}"]), "wii": str(names[f"wii{k}"]),
                                 "frames_csv": str(names[f"frames{k}"]), "wii_extra": extra})
-            out[c] = {"index": part["index"], "outputs": outputs,
+            out[c] = {"index": part["index"], "unit": part["unit"], "first": part["first"], "outputs": outputs,
                       "lost_file": str(resolve_path(self.cfg, self.cfg["lost_frames_folder"]) / f"{names['base']}_camera{c}.txt")}
         return out
 
-    def _next_file(self, job) -> None:
-        """Get the stack ID of the next file early (60 s, or half a file), in a thread: the file
-        server may be slow. A failure is tried again until the file is needed."""
-        if job.get("stop_requested") or len(job["parts"]) >= job["n_files"]:
-            return
-        r = job["reserve"]
-        if r is None or (r.get("error") and time.time() > r["retry"]):
-            seen = max((self.cam_progress[c].get("received", 0) / len(es)
-                        for c, es in self.channels_by_camera(job["channels"]).items()), default=0)
-            if seen < len(job["parts"]) * job["per_file"] - min(60 * job["schedule"].fps, job["per_file"] / 2):
-                return
-            told = bool(r)
-            r = job["reserve"] = {}
+    LATE_S = 1.0  # so long the frames wait in memory for a stack ID; then the recording goes on in the same file
 
-            def get():
-                try:
-                    files = self._new_files(job["cfg"], job["all_channels"])
-                    self._tell_auxiliary(job["cfg"], job["parts"][0]["names"]["base"],
-                                         [p["stack"] for p in job["parts"]] + [files[0]])
-                    r["files"] = files
-                except Exception as error:
-                    r["retry"] = time.time() + 1
-                    r["error"] = str(error)
-                    if not told:
-                        self._msg(f"No stack ID for the next file yet: {error}", "WARN")
-            threading.Thread(target=get, name="next stack ID", daemon=True).start()
-        elif "files" in r:
-            job["reserve"] = None
+    def _next_file(self, job) -> None:
+        """Get the stack ID of the next file early (60 s, or half a file), in a thread: the file server may be slow.
+        A failure is tried again. If there is none when the file is needed, the recording goes on in the present one
+        until the next change: it never ends because of a stack ID."""
+        at = job["units"] * job["per_file"]  # the frame with which the next file would begin
+        if at >= job["n_frames"]:
+            return
+        r, stopping, wanted = job["reserve"], job.get("stop_requested"), job["wanted"]
+        if r and "files" in r and not stopping:
+            job["reserve"] = job["wanted"] = None
             part = self._add_part(job, *r["files"])
+            self._tell_numbers(job, r["leads"])
             for c, spec in self._part_specs(job, part).items():
                 self.cam_cmd[c].put(("part", spec))
+            return
+        if wanted and (stopping or time.time() - wanted > self.LATE_S):
+            self._stay_in_file(job)
+            return
+        if stopping or r is not None and not (r.get("error") and time.time() > r["retry"]):
+            return
+        seen = max((self.cam_progress[c].get("received", 0) / len(es)
+                    for c, es in self.channels_by_camera(job["all_channels"]).items() if c in job["cams"]), default=0)
+        if r is None and seen < at - min(60 * job["schedule"].fps, job["per_file"] / 2):
+            return
+        told, led = bool(r), job["led"]
+        r = job["reserve"] = {}
+
+        def get():
+            try:
+                number = None
+                if led and not told:  # that of the main program, if it comes in time
+                    number = led.number(len(job["parts"]), min(60, 30 * job["file_min"]) / 2,
+                                        lambda: job.get("stop_requested") or job["reserve"] is not r)
+                files = self._new_files(job["cfg"], job["all_channels"], number)
+                r["leads"] = not led or number is None
+                r["files"] = files
+            except Exception as error:
+                r["retry"] = time.time() + 1
+                r["error"] = str(error)
+                if not told:
+                    self._msg(f"No stack ID for the next file yet: {error}", "WARN")
+        threading.Thread(target=get, name="next stack ID", daemon=True).start()
+
+    def _stay_in_file(self, job) -> None:
+        """There is no stack ID for the next file: the present one gets its frames too."""
+        part, at = job["parts"][-1], job["units"] * job["per_file"]
+        part["frames"] += min(job["per_file"], job["n_frames"] - at)
+        unit, job["wanted"] = job["units"], None
+        job["units"] += 1
+        job["n_files"] -= 1
+        job["numbers"].append(part["stack"])  # the start signal has its short drop all the same
+        for c, spec in self._part_specs(job, part).items():
+            self.cam_cmd[c].put(("part", {"index": part["index"], "unit": unit, "goes_on": True, "outputs": spec["outputs"]}))
+        if job.get("stop_requested"):
+            return
+        self._msg(f"There is no stack ID for the next file. The recording goes on in {part['names']['base']}.", "WARN")
+        led = job["led"]
+        if led:  # what comes now is the number of a file of the main program that runs already
+            job["reserve"] = None
+            threading.Thread(target=led.stayed, args=(len(job["parts"]),), name="stack IDs of the main program", daemon=True).start()
+        else:
+            self._tell_numbers(job)
+
+    def _tell_numbers(self, job, leads=True) -> None:
+        """The stack IDs so far, for those who record along. In a thread: the file server may be slow."""
+        def tell():
+            with job["telling"]:
+                try:
+                    if self.job is job and leads and (job["led"] is None or job["led"].may_tell()):
+                        self._tell_auxiliary(job["cfg"], job["parts"][0]["names"]["base"], list(job["numbers"]), job["file_min"])
+                except (OSError, RuntimeError) as error:
+                    self._msg(f"The stack ID could not be written for the auxiliary program: {error}", "WARN")
+        threading.Thread(target=tell, name="tell the stack IDs", daemon=True).start()
+
+    def _part_wanted(self, job, cam, data) -> None:
+        """A camera waits to hear how it goes on. Not of interest if that was sent meanwhile."""
+        if data["unit"] == job["units"] and not job["wanted"]:
+            job["wanted"] = time.time()
+
+    def _part_kept(self, job, cam, data) -> None:
+        """A camera has heard nothing for too long and goes on in its file."""
+        last = job["parts"][-1]
+        if data["unit"] == job["units"] - 1 and last["unit"] == data["unit"] and not last["started"] and len(job["cams"]) == 1:
+            job["parts"].pop()  # the next file was announced too late
+            job["numbers"].pop()
+            job["units"] -= 1
+            self._msg(f"Stack ID {last['stack']} was taken for a next file that was not needed.")
+        if data["unit"] == job["units"]:
+            self._stay_in_file(job)
 
     def _part_started(self, job, cam, data) -> None:
         part = job["parts"][data["index"]]
@@ -1087,6 +1156,8 @@ class Engine(StartsUp):
         for p in job["parts"]:
             if not p["started"]:
                 self._msg(f"Stack ID {p['stack']} was taken for a next file that was not needed.")
+        if (job["reserve"] or {}).get("files"):
+            self._msg(f"Stack ID {job['reserve']['files'][0]} was taken for a next file that was not needed.")
         # what concerns the whole recording is noted with the last file
         problems, exposures = self._run_problems(job)
         failed = None
@@ -1218,7 +1289,7 @@ class Engine(StartsUp):
                       "acquisition_active_line": cfg["board"].get("acquisition_active_line", ""),
                       "recording_trigger_line": cfg["board"].get("recording_trigger_line", ""),
                       # low this long before the next file of the recording; up with the first trigger of each
-                      "recording_trigger_gap_ticks": gen.file_gap if job["n_files"] > 1 else 0,
+                      "recording_trigger_gap_ticks": gen.file_gap if job["per_file"] < job["n_frames"] else 0,
                       "frames_started_by": cfg["board"].get("frames_started_by", "board"),
                       **self._frame_times(job)},
             "roi_sensor": (params.roi or full_roi(self.sensor)).as_list(), "binning": params.binning,
@@ -1444,9 +1515,17 @@ class Engine(StartsUp):
     def set_live_during_recording(self, on: bool) -> None:
         """Show new images while recording, or not. The files are the same either way."""
         self.cfg["display"]["live_during_recording"] = bool(on)
+        self._tell_cameras("preview", bool(on))
+
+    def limit_live(self, hz: float | None) -> None:
+        """The closed loop needs the computer (gui/live_view.py): at most so many images per second for the screen while recording, 0: none."""
+        self.live_limit = hz
+        self._tell_cameras("preview_limit", hz)
+
+    def _tell_cameras(self, *what) -> None:
         if self.state == "recording" and self.job:
             for c in [*self.job["cams"], *self.job["shown"]]:
-                self.cam_cmd[c].put(("preview", bool(on)))
+                self.cam_cmd[c].put(what)
 
     def aim_known(self) -> tuple[bool, str]:
         """Can the laser be aimed at a place in the image? With words for the Devices page."""
@@ -1696,7 +1775,7 @@ class Engine(StartsUp):
             steps.append(("LED drivers", self._end_leds))
         steps += [(f"Camera {i} ({self.cfg['cameras'][i]['suffix']})", lambda item, i=i: self._end_camera(i))
                   for i in self.installed]
-        steps.append(("Playback", lambda item: self.player.shutdown() or "Files closed"))
+        steps.append(("Data viewer", lambda item: self.player.shutdown() or "Files closed"))
         if self.compressors:
             steps.append(("Compression", lambda item: self._end_compression(item, c.restart)))
         c.work(*steps, ("Processes and memory", self._end_processes))
