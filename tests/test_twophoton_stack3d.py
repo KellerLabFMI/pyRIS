@@ -938,3 +938,98 @@ def test_spines_are_found_by_themselves_with_the_newest_network(tmp_path, monkey
         e.player.busy = free
         page.close()
         e.shutdown()
+
+
+def test_the_deconvolve_button_of_the_data_viewer(tmp_path):
+    from PySide6 import QtWidgets
+
+    from pyris.engine.twophoton.engine import TwoPhotonEngine
+    from pyris.engine.twophoton.psf import LOG
+    from pyris.gui.playback_page import PlaybackPage
+    from test_twophoton_engine import make
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    path, _ = recording(tmp_path / "data", frames=12)
+    other, _ = recording(tmp_path / "other", name="S1-T8", extra={
+        "piezo.nbrlayers": 1, "FPGA.framesperzstep": 2, "FPGA.framesperlayer": 6, "FPGA.zstep": 1.0})  # as Iris writes it: no size of a pixel
+    before = {p: p.read_bytes() for p in path.parent.iterdir()}
+    e = TwoPhotonEngine(make(tmp_path))
+    e.cfg["psf"]["folder"] = str(tmp_path / "psf")
+    held = [False]
+    e.player.gentle = lambda: held[0]
+
+    def measured(day, fwhm):
+        name = f"202001{day}_100000"
+        (e.psf.log.folder / name).mkdir(parents=True)
+        e.psf.log.save({**dict.fromkeys(LOG), "id": name, "measured": f"2020-01-{day} 10:00:00", "rig": e.psf.log.rig, "usable": True, "fwhm_um": fwhm,
+                        "wavelength_nm": 920.0, "beads": [], "um_per_px": [0.1, 0.1], "simulated": ["stage"]})
+
+    def pump(done, seconds=90):
+        end = time.time() + seconds
+        while not done():
+            assert time.time() < end, (page.deconvolve.status.text(), page.deconvolve.job.state, page.deconvolve.job.error)
+            app.processEvents()
+            time.sleep(0.01)
+    page = PlaybackPage(e)
+    d = page.deconvolve
+    try:
+        page.resize(1300, 800)
+        page.show()
+        page.open(str(path))
+        pump(lambda: page._checked and page._frames)
+        assert d.button.isVisible() and d.button.text() == "Deconvolve: no PSF recorded" and not d.button.isEnabled() and not d.status.isVisible()
+        measured("20", [0.35, 0.4, 2.0])  # it is found without opening the recording again
+        pump(d.button.isEnabled)
+        assert d.button.text() == "Deconvolve" and "0.35 x 0.40 x 2.00 µm" in d.button.toolTip()
+        page._go(100)  # depth 9
+        pump(lambda: page._frame_text[0].startswith("frame 101"))
+        plain, moved = page._frames[0], page._moved
+        d.button.click()
+        pump(lambda: "deconvolved" in page._frame_text[0])
+        assert d.button.text() == "Show as recorded" and "PSF of 2020-01-20" in d.status.text() and "simulated" in d.status.text() and "file and the traces are not changed" in d.status.text()
+        shown = page.panels[0]._frame
+        assert shown.shape == (240, 400) and shown.dtype == plain.dtype and page._frames[0] is not None and page.panels[0]._rect.topLeft().isNull()
+        light = ndimage.gaussian_filter(neuron()[0] * 400.0 + neuron()[1] * 330.0, (0.6, 1.5, 1.5))
+        bright = [k for k in range(16) if light[k].std() > 15]
+
+        def like(image):
+            return bright[int(np.argmax([np.corrcoef(image.ravel(), light[k].ravel())[0, 1] for k in bright]))]
+        assert len(bright) > 5 and like(shown) == 8 and [like(d.job.image(0, 12 * k + 3)) for k in bright] == bright  # each depth at its own place
+        assert shown.max() > 1.1 * light[8].max() + 100
+        same = page._moved
+        assert (same is None) == (moved is None)  # the traces are read as before
+
+        page._go(103)  # the same depth, another frame
+        pump(lambda: page._frame_text[0].startswith("frame 104"))
+        assert np.array_equal(page.panels[0]._frame, shown)
+        page.show_images.setCurrentIndex(1)
+        pump(lambda: page.panels[0]._frame.dtype.kind == "f" and "ΔF/F is shown of the recorded" in d.status.text())
+        page.show_images.setCurrentIndex(0)
+        pump(lambda: np.array_equal(page.panels[0]._frame, shown))
+        page.corrected.click()  # as recorded: calculated anew
+        pump(lambda: d.job.state == "working")
+        process, held[0] = d.job._job._process, True  # something is recorded: the process is gone, also when nobody looks at this page
+        page.hide()
+        pump(lambda: not process.is_alive() and d.job.state == "waits")
+        page.show()
+        pump(lambda: "waits until nothing is recorded" in d.status.text())
+        held[0] = False
+        pump(lambda: d.job.state == "idle" and d.job.images and "Deconvolved with" in d.status.text())
+        assert not d.job.task.in_line and d.job._job.folder is None and not d.timer.isActive()
+        d.button.click()
+        pump(lambda: "deconvolved" not in page._frame_text[0])
+        pump(lambda: d.button.text() == "Deconvolve")
+        assert not d.status.isVisible() and not d.job.images
+
+        measured("21", [0.1, 0.1, 0.5])
+        pump(lambda: "0.10 x 0.10 x 0.50" in d.button.toolTip())
+        d.button.click()
+        assert not d.button.isChecked() and "too large for this PSF" in d.status.text()
+        page.open(str(other))
+        pump(lambda: page._rec is not None and page._rec.base == "S1-T8" and page._checked)
+        assert not d.status.isVisible()
+        d.button.click()
+        assert not d.button.isChecked() and "does not say the size of a pixel" in d.status.text()
+    finally:
+        page.close()
+        e.shutdown()
+    assert {p: p.read_bytes() for p in path.parent.iterdir()} == before
