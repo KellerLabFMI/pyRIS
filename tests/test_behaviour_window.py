@@ -145,7 +145,7 @@ def test_the_method_and_its_regions(make):
     assert w.model_field.isVisibleTo(w) and not w.pupil_row.isVisibleTo(w) and not w.pad_field.isVisibleTo(w)
     w.method.setCurrentIndex(w.method.findData("pupil"))
     w.method.activated.emit(w.method.currentIndex())
-    w.until(lambda: [b.text() for b in w.parts_table.boxes] == ["pupil"] and len(w.plots) == 3 and w.pupil.isVisible() and w.plots[0][0] == 0)
+    w.until(lambda: [b.text() for b in w.parts_table.boxes] == ["pupil"] and len(w.plots) == 3 and w.pupil.isVisible() and w.pupil.rect().width() and w.plots[0][0] == 0)
     truth = 0.12 * 480, 0.27 * 480  # of the diameter
     assert truth[0] < w.pupil.rect().width() < truth[1] and not w.model_field.isVisibleTo(w) and w.pad_field.isVisibleTo(w)
     w.regions["pad"][1].click()
@@ -164,7 +164,7 @@ def test_the_method_and_its_regions(make):
 def test_the_pupil_from_the_points_of_a_network(make):
     w = make({"model": str(pupil_points.FILE)}, first_s=60)
     names = lambda: [b.text() for b in w.parts_table.boxes]  # noqa: E731
-    w.until(lambda: names() == ["pupil", "right 1", "bottom 2", "left 3", "top 4", "nose"] and w.pupil.isVisible())
+    w.until(lambda: names() == ["pupil", "right 1", "bottom 2", "left 3", "top 4", "nose"] and w.pupil.isVisible() and w.pupil.rect().width())  # it has no size before the first image
     # its outline shows the points on the edge: they are drawn only if one wants to see them
     assert w.parts_table.shown() == [True, False, False, False, False, True] and [what for what, *_ in w.plots] == [0, "x", "y"]
     assert w.edge_value.text() == "Ellipse through 4 points" and not w.looks.isVisibleTo(w)
