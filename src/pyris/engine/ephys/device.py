@@ -13,6 +13,7 @@ from .settings import input_of
 
 CATCH_UP_S = 0.02  # at most so much is read at once by a program that is late
 SIMULATED_SCALE = {"mV": 100.0, "pA": 1000.0}  # units per V at the inputs
+GROUND = "ground"  # in a shunt, in place of another electrode: the ground of the headstage, or the reference
 
 
 class EphysBoard(Driver):
@@ -160,8 +161,9 @@ class ElectrodeBoard(EphysBoard):
         """What the board has set and found: {"headstages": [words], "low_hz", "high_hz", "dsp_hz"}, for the window and the settings file."""
         raise NotImplementedError
 
-    def impedances(self, hz: float) -> dict:
-        """{input: (ohm, degrees)}. Only while not sampling."""
+    def impedances(self, hz: float) -> tuple[dict, list]:
+        """{input: (ohm, degrees)}, and the shunts: [(input, the other input or GROUND, how much of the voltage of one is also at the other, 0 to 1)].
+        Only while not sampling."""
         raise RuntimeError("This board cannot measure impedances.")
 
     def load(self, programs: list) -> None:
