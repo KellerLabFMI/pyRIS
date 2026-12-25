@@ -13,6 +13,7 @@ AUXREC: dict = {
     # Setups for electrophysiology that belong to this one, and whose computer has their board, imaging or aux: {rig4-ephys: aux}. See ephys/host.py
     "ephys": {},
     "vr": {},  # the same for the virtual reality and the VR controller: {rig4-2p-aux: aux}
+    "behaviour": {},  # and for the behaviour camera: {behaviour-camera: aux}
     "file_prefix": "S1-T",
     "min_free_disk_gb": 5,  # less is an error message; the recording is made all the same
     # Written by the main program (the computer that starts the recordings) before the shutter signal rises: see

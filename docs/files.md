@@ -4,7 +4,7 @@
 [Lost frames](#lost-frames) · [PSF](#psf-measurements) · [Laser power](#laser-power) · [Compression](#compression) · [Stack IDs](#stack-ids)
 
 The files of the auxiliary recorder are described [with that program](auxiliary-and-vr.md#auxiliary-recorder), those of ePhys
-[there](ephys.md#files).
+[there](ephys.md#files), those of the behaviour camera [on its page](behaviour-camera.md#files).
 
 ## Where they are
 

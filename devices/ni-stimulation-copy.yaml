@@ -1,0 +1,6 @@
+name: NI board, copies of the stimulation lines
+what: Shows and saves the pulses of the stimulation beside the body parts of the behaviour camera. They come from the Main computer through a T junction
+kind: pulse_in
+driver: ni
+automatic: false
+settings: {}

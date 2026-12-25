@@ -608,9 +608,9 @@ after a restart because devices are opened at start.
 - `simulation.prerendered: true` lets the simulated cameras keep up with the full data rate for such tests.
 - Images start with Auto contrast on and the histogram over all possible values (ΔF/F images with fixed limits, see below).
   The histogram lies in a 92 px strip under the image; colour, Full range and Auto contrast are stacked to its right in a
-  column of the same height. In the overview of several units it is a vertical column to the
-  right of the image (`ImagePanel(vertical_lut=True)`), so that the low tiles keep their height for the image.
-  The histogram shows all possible values (counts 0 to 65,535, two-photon -4,000 to 32,767, ΔF/F 0 to 3), or with the zoom
+  column of the same height. In the overview of several units and for the behaviour camera it is a vertical column to the
+  right of the image (`ImagePanel(vertical_lut=True)`), so that a low panel keeps its height for the image.
+  The histogram shows all possible values (counts 0 to 65,535, two-photon -4,000 to 32,767, ΔF/F 0 to 3, behaviour camera 0 to 255), or with the zoom
   button the part around the limits. Its bins are fixed, so that the curve does not jump from frame to frame.
 - "Auto contrast": 0.5 and 99.8 percentile of the image, averaged over about 0.5 s; the image always has these limits. Those drawn in the
   histogram stay until they are off by more than 8 % of its present axis, then they glide there (`_Follower` in `gui/image_panel.py`).
@@ -1280,8 +1280,8 @@ main program; files as before (`.lvd`). Song detection, playback, error handling
 
 ### Pages by device (engine/streams.py, engine/auxrec/host.py, gui/base_window.py)
 
-- **Which page is open** is asked per stream of data (`STREAMS`: imaging, ephys, auxrec, vr). A stream is on this computer if the private settings name it
-  for the setup (`rig.computers`), otherwise if the program for this side (`HERE`) is the one entered in `ephys:`, `auxrec:` or `vr:` of the setup.
+- **Which page is open** is asked per stream of data (`STREAMS`: imaging, ephys, auxrec, behaviour, vr). A stream is on this computer if the private settings name it
+  for the setup (`rig.computers`), otherwise if the program for this side (`HERE`) is the one entered in `ephys:`, `auxrec:`, `behaviour:` or `vr:` of the setup.
   Simulated devices ignore the names.
 - **A device that did not answer** (`not_found` of the engine) locks its page too, until it answers or the user opens the page without it. A failure
   after that locks nothing: a running recording keeps its page.
@@ -1296,6 +1296,54 @@ main program; files as before (`.lvd`). Song detection, playback, error handling
 - **Made at the first look, never during a recording:** making the four setups takes about 2 s in the thread that calls `engine.poll()`.
 - **A device that does not answer does not lock it** (`Stream.missing_locks`): its devices are opened with the page, and the projector is chosen there.
 - **Several setups in one window** (rig1-wf-1c-4x) have one page, which goes to the setup that is looked at (`VRPlace.share`), because the four displays are drawn once.
+
+## Behaviour camera (engine/behaviour/, gui/behaviour/, drivers/behaviour_camera/)
+
+Takes the place of eye_monitor (LabVIEW) and follows body parts live. The lab's constraints, 2026-12-24: images in their present
+size; any body part; networks are trained on another computer and run on the processor; no trigger is connected to the camera. The tracker for a bright
+pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way recordings are cut come from pull request 42. How to use it: `behaviour-camera.md`.
+
+- **Three processes** (`engine.py`): the camera process saves each image, then puts it into shared memory (`frames.py`). The tracking process, at low
+  priority, takes the newest one and leaves out what it has no time for. The program has the window, the stack ID and the points. The camera process
+  waits for neither of the others, only for the disk, and its queue holds 1 GB. If the program crashes, the camera process goes on until the signal falls and
+  ends then (`Recorder.goes_on`). A recording by hand ends at once, because nobody could end it any more.
+- **The recording goes first** (`room.py`): the camera process says how long images waited until they were saved. If they are late for half a second, window and
+  tracking go one step down (smaller and rarer picture and one image at a time in the network, 5 images per second, pause), and up again after a quiet time.
+- **Several images at the same time** (`tracking.py`): a method has two halves (`trackers.py`), `look()` for what does not depend on other images, in threads
+  of their own, and `place()` for one image after the other. A network (`model.py`) works on as many images as it may use cores: the first half of them
+  share threads that help, so that one image alone is found soon; the others get one thread each. The network alone with 14 cores: 280 to 290 images per second in
+  place of 180 to 210 with helping threads for all (`cspnext_s`), and 70 to 75 in place of 51 to 55 (`resnet_50` in 8 bit). In the whole program on a PC in use, with 76
+  images per second: 64 and 69 in place of 47 for `resnet_50`, but each point after 170 ms in place of 126 ms; no difference for `cspnext_s`, nor at 30 per second.
+- **Which images belong to a recording**: those that arrived after the signal rose and before it fell. The writer waits until the signal was read
+  after the image arrived. Start signal, names and stack ID as in the auxiliary recorder (`engine/auxrec/follower.py`). The Main computer divides
+  a long recording: its signal drops before each new file. One by hand is divided here, at the first image after `file_minutes()`.
+- **Networks** (`model.py`): one `.onnx` file, run by ONNX Runtime (MIT). It takes one grey image of any size and gives x, y and likelihood of
+  each body part, so what DeepLabCut does before and after the network is inside the file, and pyRIS needs neither DeepLabCut nor PyTorch.
+  `tools/deeplabcut/export_model.py` makes it and compares it with DeepLabCut (3, PyTorch, or 2, TensorFlow). Its weights are saved with 16 bits, which halves the
+  file and moves the points by some thousandths of a pixel. Those that come with pyRIS are in `networks/`, with their names in `settings.NETWORKS`. DeepLabCut-live was not taken: AGPL, and it needs a numpy before 2.
+- **A pupil** (`trackers.py`) is the point `pupil` and the values of its ellipse, with the same names from both methods, so that they can be exchanged. From a
+  network it is the ellipse through its points on the edge: those chosen in the window, else those that the file names, else those with *pupil* in their name. A dark
+  pupil is given to `pupil.py`, which looks for a bright one, as a turned image.
+- **Labels without handwork** (`tools/deeplabcut/label_pupil.py`): the same trackers mark the pupil in images for the training, only where they are sure.
+- **Clicked body parts** (`clicked.py`) need no network: the place that looks most like one of the clicked places (normalized correlation of 25 x 25 pixels of an
+  image of about 350), near the last place, and in turns in the whole image. They are followed beside the chosen method; what its network knows, the network follows.
+  The images lie in `data/behaviour_labels/<setup>_<ending>/`, in the form of DeepLabCut (`labels.py`), so the same clicks serve for a training.
+- **A training on another computer** (`training.py`, `tools/deeplabcut/training_computer.py`): the two computers share only a folder, no connection and no
+  account. Each file has one writer and is written as a whole. What touches the folder runs in a thread of its own, so a server that hangs holds up nothing. The new network
+  is copied to this computer before it is used, so a recording never depends on the server.
+- **The stimulation** (`stimulation.py`, driver kind `pulse_in`) comes as a copy of its lines at digital inputs, because this computer does not give it. The camera
+  process reads the changes in a thread that nobody waits for: if it fails, the recording goes on and says so. The times are those of this computer, to about 2 ms, like those
+  of the images. The strip in the plots is the one of the imaging pages (`gui/stim_trace.py`), and the file has the columns of their `_stim.csv`.
+- **Small images** (`small.py`): the region, then the mean of binning x binning pixels. Points are given in pixels of the camera image.
+- **Motion JPEG** (`video.py`): each image is compressed for itself, so there is no delay, any image can be read alone, and a file that
+  was cut off can be read up to there. H.264 makes smaller files, but needs three to six times longer for an image, and loses the end of a file that was cut off.
+  Lossless formats save only half. The `.csv` with the times is needed because the images follow the clock of the camera.
+- **Uncompressed** (`eyefile.py`): the `.eye` format of eye_monitor, for programs that read only that. `video.py --to-eye` makes it of a video.
+- **A changed setting** of the files counts from the next recording on. Of the tracking only on/off and rate can be changed during one: the likelihood decides
+  which points make the pupil, so it has one value for a whole file.
+- **As a page** (`gui/behaviour/page.py`) of the auxiliary recorder or of an imaging program it is the window and the engine of the program of its own, with a `host`
+  (`engine/ephys/host.py`) that gives the stack ID, and with simulated devices the start signal. With a real camera the start signal comes over its own wire here too.
+- Not run with a real camera: `rigs/behaviour-camera/TODO.md`.
 
 ## Fibre photometry with a point detector (engine/photometry/, gui/photometry/, drivers/modulation/)
 

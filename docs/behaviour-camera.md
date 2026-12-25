@@ -1,0 +1,359 @@
+# Behaviour camera
+
+One camera at the eye, the face or the body of the mouse. pyRIS records every image, and follows body parts live: those that you
+[click in a still image](#click-a-body-part), or those of a network that was trained in [DeepLabCut](https://www.mackenziemathislab.org/deeplabcut).
+It needs no graphics card, and is meant for the computer that has the camera, most likely that of the auxiliary recorder.
+
+It takes the place of the LabVIEW program eye_monitor. **It has not run with a real camera yet**: eye_monitor stays in use until the
+[list](../rigs/behaviour-camera/TODO.md) is done.
+
+![Behaviour camera while recording](screenshots/behaviour_camera.png)
+
+What all windows share (top bar, contrast, profiles, settings) is described in [The window](window.md).
+
+**On this page:** [Try it](#try-it) · [Beside other recordings](#beside-other-recordings) · [Recording](#recording) · [Files](#files) · [Motion JPEG or uncompressed](#motion-jpeg-or-uncompressed) ·
+[Live tracking](#live-tracking) · [The recording goes first](#the-recording-goes-first) · [Click a body part](#click-a-body-part) · [Stimulation](#stimulation) · [Pupil](#pupil) ·
+[Networks that come with pyRIS](#networks-that-come-with-pyris) · [Make a network](#make-a-network) · [How fast is it?](#how-fast-is-it)
+
+## Try it
+
+```
+uv sync --extra behaviour
+uv run pyris --rig behaviour-camera --simulate
+```
+
+The extra adds two libraries: one writes videos, the other runs networks. Without them pyRIS only records, uncompressed.
+
+To play one of your own recordings instead of the simulated camera, enter it in the setup's file: `simulation.file`, an `.avi` or `.eye` file.
+
+## Beside other recordings
+
+The behaviour camera is a page of the auxiliary recorder and of the imaging programs too, below *Auxiliary recorder*. Say which computer has the camera in *Settings*,
+*Computers*: that of the auxiliary recorder, or that of the imaging. There the page is open, and on the other one it is locked and says where the camera is
+([how pages and computers belong together](setups-and-devices.md#pages-and-computers)).
+
+- It listens by itself as soon as the camera is connected, and records along with the start signal, under the stack ID of the images. The signal needs its wire here too.
+- It has its own settings, its own save folder, and its own processes for camera and tracking: neither the images nor the auxiliary inputs wait for it.
+- *Record by hand*, networks and clicked body parts work as in the program of its own.
+
+A computer that has only this camera runs it as a program of its own: `uv run pyris --rig behaviour-camera`.
+
+## Recording
+
+1. Press *Listen*. The camera runs, and the picture shows its newest image.
+2. Start the imaging. While its start signal is high, the images are saved, under its stack ID. Nothing has to be pressed here.
+3. *Record by hand* records without the signal, for example images to train a network on. Such a recording gets no stack ID. If the signal
+   comes meanwhile, the recording by hand ends and that of the signal begins.
+
+A long recording by hand goes on in a new file after 5 minutes, without a gap. *Settings, Storage* has the time, and a tick box to switch it off. The
+files of the start signal are as long as those of the Main computer.
+
+- **Images are saved first.** The camera and the file have a process of their own. What comes after the file (tracking, picture, window) can
+  be slow, stop or crash: no image is lost by that. If the window crashes, the recording goes on until the start signal falls. Its files then keep
+  the names that they have meanwhile (`behaviour_` with date and time), and the camera is free for a new start of pyRIS only after that.
+- *Saved part*: draw a rectangle in the image, and only that is saved. *Saved are*: all images, or one every few seconds. The body parts are
+  followed in all of them, and saved.
+- The camera is used as it is set in NI MAX: size, kind of image, images per second. Only the exposure time can be changed here.
+- **The images follow the clock of the camera**, as its trigger input is not used. Each has the time at which it arrived, counted from the start signal.
+- **Contrast, gamma and colour** of the picture are set at its right, with the same histogram as for all other images ([how](window.md#images-and-contrast)).
+  They change the picture only, neither the files nor what the tracking gets.
+
+## Files
+
+All in the save folder, for the recording with stack ID 350000. `eye` is a setting: `eyeR` for the right eye, as in LabVIEW, or any other word.
+
+| File | Content |
+|---|---|
+| `S1-T350000_eye.avi` | the images at full size, Motion JPEG |
+| `S1-T350000_eye_times.csv` | when each image of the video was taken, in ms since the start signal rose |
+| `S1-T350000_eye_points.csv` | the body parts of every image that was followed: x, y and likelihood of each |
+| `S1-T350000_eye_stim.csv` | the pulses of the [stimulation](#stimulation), if there were any |
+| `S1-T350000_eye.json` | camera, network, settings, lost images |
+| `S1-T350000.eye` | only if *Uncompressed* is chosen: images and times in one file, as from eye_monitor. It takes the place of the video and its times |
+
+- **x and y are pixels of the camera image**, whatever part and binning the tracking used. The center of the first pixel is 0, 0.
+- In the points, `saved` is the number of the image in the video, from 0. Images that the tracking left out have no line.
+- `delay_ms` says how long after its arrival the points of an image were known.
+
+In Python: `pandas.read_csv(...)` for the points, and for the images
+
+```python
+from pyris.engine.behaviour.video import read_images
+times, images = read_images("S1-T350000_eye.avi")   # or an .eye file. images[n] is one image
+```
+
+In MATLAB: `v = VideoReader("S1-T350000_eye.avi"); im = read(v, n);`
+
+## Motion JPEG or uncompressed
+
+Measured with the lab's recordings of the side of a mouse, 565 x 393 pixels, 30 images per second:
+
+| Saved as | Per hour | Followed body parts move by (median, largest) | Faint whisker: error of a network (median) |
+|---|---|---|---|
+| Motion JPEG, finest | 5.5 GB | 0.02 to 0.04, 0.5 pixels | 0.48 pixels |
+| Motion JPEG | 2.5 GB | 0.02 to 0.04, 0.35 pixels | 0.50 pixels |
+| Motion JPEG, coarse | 1.1 GB | 0.07 to 0.09, 1.2 pixels | 0.75 pixels |
+| Uncompressed | 24 GB | | 0.48 pixels |
+
+- For comparison: from one image to the next, with the mouse at rest, the same body parts move by 0.06 to 0.25 pixels.
+- **Faint whiskers.** The one of the table was only 2 to 3 of 255 grey values brighter than the dark background behind it. The network was trained on 284 images
+  of two other recordings, and was within 3 pixels in 95 % of the images. A simple line finder is more sensitive to the compression: it found 99 % of the
+  whiskers again with *finest*, 79 % with Motion JPEG and 16 % with *coarse*. So take *finest* if other programs are to find whiskers in the videos.
+- **A bright pupil**, in three two-photon recordings of an eye (366 x 325 pixels, 6 to 20 times smaller files): its place moves by 0.01 to 0.13 pixels
+  (median, at most 0.4), its diameter by 0.03 to 0.11 of about 60 pixels (at most 0.5). With *coarse*: 0.03 to 0.16 and 0.06 to 0.14.
+- **More light makes the losses smaller.** Whiskers are seen far better in front of a bright background.
+- The live tracking is not touched by this. It gets the images as they come from the camera.
+- calliopy reads only `.eye` files so far. Choose *Uncompressed*, or make one of a video. The losses of the video stay in it:
+
+```
+uv run --extra behaviour python -m pyris.engine.behaviour.video S1-T350000_eye.avi --to-eye
+```
+
+**Save to a disk of this computer.** If a file cannot be written any more, because the disk is full or a network folder is gone, what was saved so
+far stays, the window says in red that images are being lost, and only the next recording starts a new file.
+
+**A video can be as long as you like**: one of 4.8 GB was read to its last image, and any image in it is found at once.
+
+**If the computer was cut off during a recording**, the video can be read up to the last image that was saved. It has no index then, so some players
+do not jump in it. `--repair` in place of `--to-eye` makes a copy with an index.
+
+## Live tracking
+
+[Click body parts](#click-a-body-part), or choose the *Method*, for a network which one ([two come with pyRIS](#networks-that-come-with-pyris)), or both. Then *Listen*. Every body part is a mark in the picture. The plots below the picture show the **diameter
+of the pupil** and the **place of every body part that is ticked** in the list beside them. A network can have up to 64 body parts, and more of them cost
+hardly any time: 18 in place of 3 took 4 % longer.
+
+| Setting | What it does |
+|---|---|
+| Tracked part | draw a rectangle: only there is looked. A smaller part is faster |
+| Pupil | which body parts of the network lie on the edge of the pupil, see [Pupil](#pupil) |
+| Binning | so many pixels in x and y become one for the tracking. Twice the binning is four times fewer pixels |
+| Highest rate | images per second that are followed at most. *No limit*: every image of the camera, if the computer can. With a large network a lower rate makes the points known sooner |
+| Cores | how many the network may use at a time. *All spare*: all but two, as many of them as it needs |
+| Likelihood | less sure points are not drawn. They are saved all the same, with their likelihood |
+
+**Binning and tracked part have to be those of the training**, or the body parts have another size than the network knows.
+
+**For whiskers** take binning 1 and a small tracked part around them. 96 x 96 pixels take a quarter of the time of 256 x 256, or less.
+
+The line below the tick box says how many images per second are followed, and how long after its arrival the points of an image are known. If one
+image takes longer than the time to the next one, the network works on several at the same time, as far as there are cores to spare. If that is not
+enough, it leaves images out and always takes the newest one. How large the marks are in the image is set below the list of the body parts.
+
+To follow all images after a recording, or to compare two networks on the same recording:
+
+```
+uv run --extra behaviour python -m pyris.engine.behaviour.offline S1-T350000_eye.avi --model face.onnx --binning 2
+```
+
+## The recording goes first
+
+An image is saved first; only then window and tracking get it, and they get none while others wait to be saved. They are processes of their own, and the
+tracking has a low priority, so other programs get a core at once when they need it.
+
+If images still wait for more than 0.1 s, half a second long, window and tracking do less, one step after the other:
+
+1. The picture is drawn with every second pixel, 5 times per second. The network works on one image at a time.
+2. The picture is drawn with every fourth pixel, once per second. 5 images per second are followed.
+3. Picture and tracking pause.
+
+The panel *Recording* says which step it is, and the log when it changed. After 10 s without a late image it goes one step up again, and later the next time if
+that was too early. Meanwhile the images wait in the memory (up to 1 GB, 90 s at 30 images per second) and are all saved. The images of the camera have 8 bits, so there is no bit
+depth to save on the screen.
+
+## Click a body part
+
+A body part can be followed at once, without a network and without training.
+
+1. Press **+** above the list of the body parts. A window opens with a still image; the camera and a recording go on.
+2. Click the body part in the image and choose its name (snout, whiskers, eye, ears, paws, back, tail, ...), or type one. It is followed from now on.
+3. Do the same in other images, in which the mouse sits differently: *Another from the camera*, or *From a recording*, of which pyRIS takes images that
+   differ. It proposes the places. Drag those that are wrong, then *Save, next image*. **Three images are much better than one.**
+
+![The window in which body parts are clicked](screenshots/behaviour_points.png)
+
+The body part is found again by its look around the places that you clicked. Measured in three recordings of the side of a mouse on a wheel (3600 images,
+565 x 393 pixels), against places read by eye:
+
+| | Clicked in one image | Clicked in three images |
+|---|---|---|
+| Snout, ear, eye | | within 15 pixels in all images, 1 to 3 in the median |
+| Root of the tail | in 86 % | in all, 6 pixels in the median |
+| Front paw | mostly not | mostly not |
+
+- It works for what looks the same all the time. **For paws, and whatever turns, bends or hides, train a network** with the same clicks.
+- A place in the middle of an even edge (of the back, for example) slides along it. Take a place with a corner or a spot.
+- Five body parts take about 5 ms for an image.
+
+## Stimulation
+
+The pulses of the opto laser, TMS or whatever else is given can be shown in line with the body parts, below the plots (lightning button). They come in at
+digital inputs of this computer: **a copy of the line that the Main computer drives, through a T junction.**
+
+Enter each input with its name in *Settings*, *Stimulation*, and restart pyRIS. With the wavelength in the name (`Opto 473 nm`), its pulses have that colour.
+
+- Take lines of `port0`. Of these the NI board notes every change, so that the shortest pulse is seen. Of other lines, and with boards that
+  cannot do that, pulses shorter than about 2 ms can be missed; the log says so.
+- A digital input needs more than 2.2 V. A wave with a low voltage, as for the current of an LED, is not seen as it is.
+- **The times are good to about 2 ms**, like those of the images. The exact ones are in the files of the Main computer.
+- They are saved with every recording as `S1-T350000_eye_stim.csv`, in s since the start signal rose, with the same columns as the `_stim.csv` of an imaging
+  computer. A pulse that still lasts at the end of a recording ends there.
+- If the inputs cannot be read, the recording goes on, and says that the pulses are missing.
+
+## Pupil
+
+Both methods give place and diameter of the pupil, under the same names in the file: `pupil_x`, `pupil_y`, `pupil_diameter` (of the circle with the same
+area), `pupil_long_axis`, `pupil_short_axis` and `pupil_angle` (of the long axis, in degrees from the right downwards).
+
+- **Without a network** (*Pupil and whisker pad*): it looks for the edge of the pupil along 64 rays, and needs no training. Say what *the pupil is*:
+  bright, as in two-photon imaging, where the light of the laser comes out of it, or dark, if an infrared lamp lights the eye. A dark pupil has less
+  contrast: 5 is a good start. This method also gives the shift of the whisker pad in a rectangle that you draw.
+- **With a network** that has points on the edge of the pupil: an ellipse goes through them. Body parts with *pupil* in their names are taken for such
+  points. If they have other names, tick them under *Pupil*, *Choose*. Points below the chosen likelihood are left out; at least three are
+  needed, and not all on one side.
+
+**Which one is better?** For dark pupils both were compared with 215 images of 15 recordings, in which six points on the edge were marked by hand (pupils of 24 to 116 pixels):
+
+| | Pupil found | Place off by | Diameter off by |
+|---|---|---|---|
+| Without a network | in 77 % | 1.1 pixels | 1.0 pixels |
+| Network (`resnet_50`) that was trained on images of the same recordings | in all | 1.5 pixels | 1.0 pixels |
+| Small network that [comes with pyRIS](#networks-that-come-with-pyris), trained on images of the same recordings that no person had labelled | in all | 1.8 pixels | 1.1 pixels |
+| Small network that has not seen the recording before | in all | 2.3 to 2.8 pixels | 2.5 to 2.7 pixels |
+
+- **Without a network it is as good or better where it finds the pupil**, and it says so where it does not: under a haze or many reflections, or if
+  the contrast is too low. In 2 of the 15 recordings it found none at all, in 11 of them it did in more than 90 % of all images.
+- **For a bright pupil take it in any case.** In three two-photon recordings of an eye, one of them dark, it found the pupil in every image, in 3 ms. In 95 % of
+  them its diameter was within 1.5 pixels of that of the area brighter than half height (pupils of 47 to 81 pixels). A small network, trained on 150 images of
+  the same recordings, was 1.5 to 2 pixels off in place and 0.6 to 1.8 pixels in diameter (median), and took 8 ms. A network that was trained on dark pupils
+  finds no bright ones.
+- **More points on the edge do not make a network more exact**: with twelve in place of six the error was the same, because all points of an image are off in
+  the same way. Images of the own rig, with its light, help far more.
+
+## Networks that come with pyRIS
+
+They are chosen by name in *Network*, and need no training. The folder button beside it takes a file of your own.
+
+| Network | Finds | Learned from |
+|---|---|---|
+| *Pupil, dark or bright* | 12 points on the edge of a dark or bright pupil, and by them its place and diameter | 1180 images of 18 recordings of eyes, labelled by programs. Pupils of 24 to 116 pixels |
+| *Mouse from the side* | snout, left ear, eye, root of the tail, left front paw | 26 images of 3 recordings of a mouse on a wheel (565 x 393 pixels), clicked in pyRIS |
+
+- **Take binning 2**, as in their training, or what makes the eye or the mouse as large in pixels as there.
+- **They know the light and the view of these recordings.** Look at their points in a recording of your own before you rely on them. If they are off, click
+  [your own images](#with-the-images-that-were-clicked) and train one with them: that helps far more than any network of other mice.
+- *Pupil*: [how exact it is](#pupil), against the method that needs no network.
+- *Mouse from the side*: in 331 other images of the same recordings snout, ear and eye were 0.2 to 0.5 pixels (median) from where a network with far more images saw
+  them, and in 4 images kept back the root of the tail was 3 pixels from the click. The paw is mostly not found.
+- Both are a `cspnext_s` that began with nothing, not with weights of others, and have the licence of pyRIS. The files are in `networks/`, in a `rig.yaml` for
+  example `tracking.model: networks/pupil.onnx`.
+
+## Make a network
+
+The training needs a computer with a graphics card, which can be anywhere. The network then runs on the processor of the computer with the camera.
+
+### With the images that were clicked
+
+The two computers share a folder, for example on the NAS. pyRIS puts the images there, the other computer trains and puts the network there.
+
+1. **Click** the body parts in 20 or more images, of several mice and sessions, and of every brightness that will occur, in the window of the **+** button
+   ([how](#click-a-body-part)). The places that are proposed only have to be corrected.
+2. **Enter the shared folder** in the same window, once: *Folder shared with the computer that trains*. It stays in your profile.
+3. ***Send for training.*** The window says how far the other computer is.
+4. ***Use the new network***, when it is there. pyRIS copies it to this computer and sets binning and tracked part to those of the training.
+
+More images can be sent at any time: a new network is trained with all of them.
+
+**On the computer with the graphics card**, once, in a copy of pyRIS:
+
+```
+uv venv --python 3.12 dlc
+uv pip install --python dlc torch torchvision --index-url https://download.pytorch.org/whl/<your CUDA version>
+uv pip install --python dlc deeplabcut onnx onnxruntime
+```
+
+<https://pytorch.org/get-started/locally/> says which CUDA version to take. Cards from before 2018 (GTX 10, for example) need an older PyTorch:
+`torch==2.14.0 torchvision==0.29.0` with `cu126`.
+
+Then this program, which goes on until Ctrl+C:
+
+```
+dlc\Scripts\python tools\deeplabcut\training_computer.py <shared folder>
+```
+
+It looks for images every few seconds, trains a `cspnext_s` with them, and gives the network back. At its start it says which graphics card it uses.
+With `--once` it ends when nothing is left to do, for example as a job of a cluster. Several computers can look at the same folder.
+
+It keeps every eighth image back from the training, and says how far the network is off in these, for each body part.
+
+**How exact it gets.** Tried with 30 clicked images of three recordings of the side of a mouse (565 x 393 pixels, binning 2). In 331 other images of
+these recordings the snout, the ear and the eye were 0.4, 0.5 and 0.2 pixels of the camera image (median) from where a network trained with far more
+images saw them, and never more than 5. A front paw that was clicked in only 8 of the images was mostly not found: a body part that moves much needs 20
+or more of its own. The training took 40 minutes without a graphics card, on 2 cores; with one it has not been tried yet.
+
+### With DeepLabCut
+
+On a computer with a graphics card and DeepLabCut 3 (PyTorch), in its environment. `tools/deeplabcut/` is from a copy of pyRIS.
+
+1. **Record** some minutes of several mice and sessions, by hand or with the imaging. Take images of every brightness that will occur: a network that
+   was trained on bright images only did not find the same eye in a darker recording.
+2. **Make small videos**, with the same binning and part of the image as later live:
+   `python training_video.py S1-T350000_eye.avi --binning 2`
+3. **Label** in DeepLabCut as always, for one animal: any body parts, at places that are easy to find again. 100 to 200 images are a good start.
+   **The pupil needs no handwork:** give the project the body parts `pupil_1` to `pupil_8`, and `python label_pupil.py <project>/config.yaml` marks them in images
+   of all videos, with the method that needs no network (`--dark` for a dark pupil), or with a network that you have already (`--model`). Look at its labels, and
+   add the other body parts in the same images.
+4. **Train** a small network: `cspnext_s`. Before that, set `crop_sampling` in its `pytorch_config.yaml`: `width` and `height` have to be multiples of 32 and at
+   least 32 smaller than those of the images. DeepLabCut's own value, 448, is larger than most small images. Then the network is exact only where an image
+   lies on its grid as in the training, and several pixels off live (up to 13 in our test).
+5. **Export:** `python export_model.py <project>/dlc-models-pytorch/iteration-0/<name>/train/pytorch_config.yaml --out face.onnx`
+   (needs `pip install onnx onnxruntime`). It tells how far the points of the new file are from those of DeepLabCut: 0.000 pixels in our tests. And how far they
+   move if some pixels are cut off at the edge of the image: more than 1 or 2 pixels mean that `crop_sampling` was too large.
+   Compare two or three snapshots (`--snapshot`): the one that DeepLabCut calls best had not always the smallest error in pixels.
+6. **Choose** `face.onnx` in the window, and the binning and part of step 2.
+
+### One that you have already
+
+It only has to be exported (step 5 above). A network of the older DeepLabCut 2 (TensorFlow) is exported in the environment of that DeepLabCut, with the
+package `tf2onnx` added, and with its `train/pose_cfg.yaml` in place of `pytorch_config.yaml`. `--pupil` names the body parts on the edge of the pupil, if they
+do not have *pupil* in their names. Such networks are often a `resnet_50`: exact, but slow. `--int8` makes a second file of the first one that calculates with 8 bit
+numbers, and as exact in our test (its points move by 0.2 pixels in the median, 1.8 at most). On a processor of the last years it is two to three times as
+fast, on one from 2014 hardly faster.
+
+Networks for several animals, and those that look for the animal first (top-down), cannot be used.
+
+> `tracking.model: example` was not trained. It finds the brightest spot, and is there to try the program.
+
+## How fast is it?
+
+Time for one image of 256 x 256 pixels, measured on a lab PC with processors from 2014 (2 x 8 cores, 2.4 GHz):
+
+| Network | 2 cores | 4 cores |
+|---|---|---|
+| `cspnext_s` | 19 ms | 11 ms |
+| `cspnext_m` | 49 ms | 28 ms |
+| `hrnet_w18` | 103 ms | 64 ms |
+| `resnet_50` | 168 ms | 104 ms |
+
+So with `cspnext_s` every image of a camera with 30 images per second is followed. `resnet_50`, which DeepLabCut takes by default, reaches 6 to 10
+per second.
+
+The whole program on the same PC, with recordings in place of the camera, binning 2 and all spare cores (14 of 16), while analyses of other
+people used half to three quarters of it. All images were saved:
+
+| Tracking | Image | Camera | Images followed | Points known after (median, longest) |
+|---|---|---|---|---|
+| `cspnext_s` | 565 x 393 | 30 per second | all | 30 ms, 52 ms |
+| `cspnext_s` | 565 x 393 | 76 per second | 74 per second | 36 ms, 87 ms |
+| `cspnext_s` | 565 x 393 | 100 per second | 94 to 100 per second | 24 ms, 50 to 210 ms |
+| `resnet_50` in 8 bit | 322 x 431 | 30 per second | all | 64 to 72 ms, 119 ms |
+| `resnet_50` in 8 bit | 322 x 431 | 76 per second | 64 to 69 per second | 170 ms, 316 ms |
+| Pupil, without a network | 322 x 431 | 30 per second | all | 8 ms, 51 ms |
+
+If a network can hardly follow the camera, many images are worked on at the same time, each by one core: that gives the most images per second, but
+each point is known later. **If you need the points soon, set a lower *Highest rate***: `resnet_50` was 170 ms behind at 76 images per second, and
+less than half of that at 30.
+
+**The tracking gives way to everything else.** With 16 other programs that kept all 16 cores of this PC busy, every image was saved, also at 200 per second,
+and 69 of 76 images per second were followed, half of them within 53 ms. If far more is to be computed at the same time, the tracking gets no time at all: the
+line below the tick box says so, and the body parts can be found in the saved images afterwards.

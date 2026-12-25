@@ -20,6 +20,7 @@ LIVE = "Takes effect when applied."
 NO_LIMIT = ("No limit: a recording is one file, however long it is. A file that is larger than the memory of the analysis PC may not open "
             "there: the lab's MATLAB reader for .wid files refuses it. Lost frames are then only judged at the end of the recording. "
             "The free disk space is checked as before.")
+GOES_ON = "A longer recording goes on in a new file with its own stack ID, without a gap."
 NO_LASER = {"name": "", "wavelength_nm": None, "com_port": ""}  # of one laser only
 NO_CAMERA = {"serial": 0, "interface": "", "fan_speed": "", "temperature_c": ""}  # of one camera only
 _FROM_NM = re.compile(r"LED \d+( \d+)?|led\d+(-\d+)?")  # a name that is only the wavelength, with a number if another LED has it too
@@ -146,14 +147,13 @@ class _Field:
         self.box.layout().itemAt(0).widget().setText(label)
 
 
-def file_limit(without: str = NO_LIMIT) -> list[_Field]:
+def file_limit(without: str = NO_LIMIT, longer: str = GOES_ON) -> list[_Field]:
     """The two fields of the longest file, the same for every kind of recording. SettingsPage says below the tick box what they do. without: what
-    follows if there is no limit."""
+    follows if there is no limit. longer: what happens to a recording that is longer."""
     box = _Field(("storage", "limit_file"), "Limit the length of a file", "bool", warning=" ",
                  tip="On: a long recording is divided into several files. Off: it is one file, however long it is.")
-    box.without = without
-    return [box, _Field(("storage", "max_file_min"), "Longest file", "float", lo=0.1, hi=1440, decimals=1, suffix=" min",
-                        tip="Then the recording goes on in a new file with its own stack ID, without a gap")]
+    box.without, box.longer = without, longer
+    return [box, _Field(("storage", "max_file_min"), "Longest file", "float", lo=0.1, hi=1440, decimals=1, suffix=" min", tip=longer)]
 
 
 def default_sections(cfg):
@@ -411,8 +411,7 @@ class SettingsPage(QtWidgets.QWidget):
         except (ValueError, ArithmeticError):  # the timing on Acquire cannot be used at the moment
             size = 0
         about = f" With the present settings, a file of {minutes.value():g} min has {size / 1e9:.2g} GB." if size else ""
-        self._limit[0].status.set("idle", f"The limit is {minutes.value():g} min. A longer recording goes on in a new file with its own "
-                                          f"stack ID, without a gap.{about}")
+        self._limit[0].status.set("idle", f"The limit is {minutes.value():g} min. {self._limit[0].longer}{about}")
 
     # ------------------------------------------------------------------ light sources
     def _link_leds(self):

@@ -38,6 +38,8 @@ def here(cfg: dict, computer: str) -> list[str]:
 class Host:
     """What the ePhys engine takes from the program around it."""
 
+    MAX_WAITING = 6  # images: above it the imaging programs pause their own live view (workers.py, twophoton/worker.py)
+
     def __init__(self, engine, here: str):
         """here: imaging | aux, the computer that this program is for."""
         self.engine, self.cfg, self.here = engine, engine.cfg, here
@@ -58,6 +60,11 @@ class Host:
         job = getattr(self.engine, "job", None)
         return self.engine.state == "recording" and not (job and job.get("waiting_board"))
 
+    def behind(self) -> bool:
+        """Images of the running recording wait for the disk."""
+        said = [*getattr(self.engine, "cam_progress", ()), getattr(self.engine, "progress", {})]
+        return self.recording() and any(max(p.get("peak", 0), p.get("queue", 0)) > self.MAX_WAITING for p in said)
+
     def folder(self, source: str) -> str:
         """As entered in the program around it, for this kind of source or for all."""
         return str((self.cfg.get("save_folders") or {}).get(source) or self.cfg["save_folder"])
@@ -75,8 +82,9 @@ def source_of(cfg: dict) -> str:
 
 def called(cfg: dict) -> str:
     """What this ePhys setup records, in a word: EEG, Patch clamp, LFP, Tetrodes, or the ending of its files if that is another one. Also of the
-    auxiliary recorder."""
-    return "Auxiliary recorder" if cfg["rig"].get("engine") == "auxrec" else SOURCES.get(source_of(cfg)) or str(cfg["file_ending"])
+    auxiliary recorder and the behaviour camera."""
+    others = {"auxrec": "Auxiliary recorder", "behaviour": "Behaviour camera"}
+    return others.get(cfg["rig"].get("engine")) or SOURCES.get(source_of(cfg)) or str(cfg["file_ending"])
 
 
 def why_not(rig, simulate: bool) -> str:

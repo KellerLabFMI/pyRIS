@@ -142,6 +142,7 @@ def test_devices(log):
 
 def test_words_belong_to_commands():
     from pyris.engine.auxrec.engine import AuxRecEngine
+    from pyris.engine.behaviour.engine import BehaviourEngine
     from pyris.engine.engine import Engine
     from pyris.engine.ephys.engine import EphysEngine
     from pyris.engine.manipulator import Manipulator
@@ -153,7 +154,7 @@ def test_words_belong_to_commands():
     from pyris.engine.twophoton import finder, head, mouse, powerlog, psf, stage, stagejob, tour
     from pyris.engine.twophoton.engine import TwoPhotonEngine
     from pyris.engine.vrcontrol.engine import VRControlEngine
-    owners = {"": (Engine, FiberEngine, TwoPhotonEngine, AuxRecEngine, VRControlEngine, PhotometryEngine, EphysEngine),
+    owners = {"": (Engine, FiberEngine, TwoPhotonEngine, AuxRecEngine, VRControlEngine, PhotometryEngine, EphysEngine, BehaviourEngine),
               "finder": (finder.Finder,), "psf": (psf.PsfMeasurement,),
               "tour": (tour.Tour,), "sample_power": (powerlog.PowerMeasurement,), "head": (head.HeadCalibration,),
               "map": (stage.StageMap,), "mouse": (mouse.MousePlaces,), "job": (stagejob.StageJob,), "playback": (Player,),

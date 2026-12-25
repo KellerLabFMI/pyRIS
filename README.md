@@ -34,6 +34,7 @@ The program asks which setup to open. To go straight to one: `uv run pyris --rig
    | pco cameras | `uv sync --extra hardware` |
    | Photometrics camera | `uv sync --extra photometrics` |
    | two-photon | `uv sync --extra twophoton` |
+   | behaviour camera | `uv sync --extra behaviour` |
 
 3. Clone the lab's private settings, [lab-config](https://github.com/KellerLabFMI/lab-config), beside the pyRIS folder.
    Without them only simulated devices are used.
@@ -67,6 +68,7 @@ Each imaging setup is followed by its auxiliary computer (`-aux`) and by what el
 | rig8-wf-2c-aux | auxiliary computer beside rig8-wf-2c, with the XDAQ (planned, cannot be opened yet) | [list](rigs/rig8-wf-2c-aux/TODO.md) |
 | xdaq-lfp | electrodes with an XDAQ, on rig8-wf-2c-aux (planned) | [list](rigs/xdaq-lfp/TODO.md) |
 | rig8-fiber | fiber photometry | [list](rigs/rig8-fiber/TODO.md) |
+| behaviour-camera | camera at the eye, face or body of the mouse | [list](rigs/behaviour-camera/TODO.md) |
 
 ## Read more
 
@@ -80,6 +82,7 @@ Each imaging setup is followed by its auxiliary computer (`-aux`) and by what el
 | [Auxiliary recorder and VR controller](docs/auxiliary-and-vr.md) | the two programs that run beside the imaging |
 | [Fibre photometry with a detector](docs/photometry.md) | lights in turn through one fibre, one trace for each |
 | [ePhys](docs/ephys.md) | patch clamp, EEG and other electrodes, detection of events, spike sorting, closed loop |
+| [Behaviour camera](docs/behaviour-camera.md) | record the mouse and follow body parts live with DeepLabCut |
 | [Files](docs/files.md) | every output file, compression, stack IDs |
 | [Setups and devices](docs/setups-and-devices.md) | hardware of each setup, private settings, how to add or swap a device |
 | [Hardware of the lab](docs/lab-hardware.md) | what the lab has, on which setup, and what pyRIS can use of it |
