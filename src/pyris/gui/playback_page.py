@@ -96,6 +96,8 @@ def _is_series(rec, layout) -> bool:
 
 
 class PlaybackPage(QtWidgets.QWidget):
+    COLUMNS, WHICH = ("name", "saved", "channels"), "The last ones in the save folders, newest first"  # of the list
+    LOOKING = "Looking on other computers"
     problem = QtCore.Signal(str)
     color_chosen = QtCore.Signal(str, str)  # channel, colour
     opened = QtCore.Signal()  # a recording is shown; there may be new images and plots
@@ -139,8 +141,7 @@ class PlaybackPage(QtWidgets.QWidget):
         ll.setContentsMargins(0, 0, 0, 0)
         ll.setSpacing(gap)
         columns.add(left, 400)
-        p = RecordingsPanel(("name", "saved", "channels"), "The last ones in the save folders, newest first", kind="Recent recordings",
-                            choose=True)
+        p = RecordingsPanel(self.COLUMNS, self.WHICH, kind="Recent recordings", choose=True)
         body = theme.body_layout(p)
         self.table = p.table
         self.table.itemSelectionChanged.connect(self._row_chosen)
@@ -465,14 +466,17 @@ class PlaybackPage(QtWidgets.QWidget):
         shown = (str(self._rec.folder), self._rec.base) if self._rec else None
         self.table.blockSignals(True)
         self.table.clearSelection()
-        self.table.set_recordings([{"base": e["base"], "stack_id": stack_id_of(e["base"]), "saved": e["modified"],
+        self.table.set_recordings([{"base": e["base"], "stack_id": stack_id_of(e["base"]), "saved": e["modified"], "folder": e.get("where"),
                                     "channels": [*e["channels"], *(DEVICES.get(s, s) for s in e.get("signals", ()))]} for e in self._entries])
         for i, e in enumerate(self._entries):
             if self._entry_key(e) == shown:
                 self.table.selectRow(i)
         self.table.blockSignals(False)
         if not self._entries and self._rec is None and not recording:
-            self._say("idle", f"No recordings in {' or '.join(map(str, folders))}. Use Open file for another folder.")
+            self._say("idle", self._none_in(folders))
+
+    def _none_in(self, folders) -> str:
+        return f"No recordings in {' or '.join(map(str, folders))}. Use Open file for another folder."
 
     def _row_chosen(self):
         rows = self.table.selectionModel().selectedRows()
@@ -530,7 +534,7 @@ class PlaybackPage(QtWidgets.QWidget):
             self.keep.setCurrentIndex(max(fits, default=0))
 
     def _opened(self, rec):
-        self._rec = rec
+        self._rec, self.chosen, self.alone = rec, None, False  # chosen: the number of an ROI on the recording before
         self._show_layer(rec)
         n = len(rec.movies)
         for part in self.of_images:
@@ -594,6 +598,22 @@ class PlaybackPage(QtWidgets.QWidget):
         self._say_what()
         self._regions_changed()
         self.opened.emit()
+
+    def _clear(self):
+        """Nothing is open, because the last one could not be: what is on screen would be taken for it."""
+        for w in (*self.panels, self.thumb, self.stack_row):
+            w.hide()
+        self._frames = {}
+        self.time_label.clear()
+        self.files.set_files([])
+        self.files.words.clear()
+        self.trace_status.set("idle", "No recording is open.")
+        self._find_cells(None)
+        self._select(None)
+        for strip in (*self.stim_strips.values(), *self.event_strips.values()):
+            strip.set_rows([])
+        self.ephys.leave()
+        self._show_plots()
 
     def _offer(self, button, window, tip):
         """The button of a window that is loaded when it is opened for the first time. That takes a moment, in which this thread would not look after the
@@ -1000,7 +1020,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self._show_hint()
 
     def _show_hint(self):
-        if self._rec is not None and not self._rec.movies:
+        if self._rec is None or not self._rec.movies:
             text = ""
         elif self._drawing == "polygon":
             text = ("Click the corners on an image, double click the last one to finish. Right click takes back a "
@@ -1010,7 +1030,7 @@ class PlaybackPage(QtWidgets.QWidget):
             text = f"Drag on an image {how}, as often as you like. Click the button again to stop drawing."
         elif self.regions and self.outlines_btn.isChecked():
             text = "The outlines are hidden. The ROIs are still there, with their traces."
-        elif self.chosen is not None and self._rec:
+        elif self.chosen is not None:
             r = self.regions[self.chosen]
             text = (f"{r.name}: {SHAPES[r.shape].lower()}, {self._n_pixels(r):,} pixels. Delete it with Delete, move it with the mouse or the arrow keys. A double click "
                     + ("brings the other traces back." if self.alone else "plots its trace alone."))
@@ -1229,6 +1249,7 @@ class PlaybackPage(QtWidgets.QWidget):
             self.problem.emit(text)
             if self._rec is None and not self.player.opening:
                 self._say("error", text)
+                self._clear()
         busy = self.player.busy()
         recording = self.engine.state == "recording"
         n_files = len(self.engine.finished_files()) if recording else 0
@@ -1248,7 +1269,7 @@ class PlaybackPage(QtWidgets.QWidget):
         if self.files.words.busy() and self.ephys.look and self.ephys.look.done:
             self.files.set_files([])  # none were found; if some were, they come with the next look at it
         if (looking := self._elsewhere.looking()) != self.far_status.busy():
-            self.far_status.set("busy" if looking else "", "Looking on other computers" if looking else "")
+            self.far_status.set("busy" if looking else "", self.LOOKING if looking else "")
         if (far := self._elsewhere.take()) is not None and far != self._far:
             self._far = far
             if not recording:

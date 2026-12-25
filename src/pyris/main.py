@@ -114,7 +114,9 @@ def main(argv=None) -> int:
             loader.wait()  # Python must not end in the middle of it
             return 0
         if dialog.training:
-            return train_models(app, loader, dialog.chosen, root)
+            return without_setup(app, loader, dialog.chosen, root, "Train models", "pyris.gui.quests.window:TrainWindow")
+        if dialog.viewing:
+            return without_setup(app, loader, dialog.chosen, root, "Data viewer", "pyris.gui.viewer_window:ViewerWindow")
         name, path, simulate = dialog.chosen, dialog.cfg_path, dialog.simulate
         theme.wear(app, theme_of(name))
         if offered:
@@ -172,16 +174,23 @@ def main(argv=None) -> int:
         opening = Opening(setup_id(Path(path)), steps=2)
 
 
-def train_models(app, loader, user: str, root: Path) -> int:
-    """Quests and the training of its networks, in a window without a setup. root: the folder of the users."""
+def without_setup(app, loader, user: str, root: Path, title: str, window: str) -> int:
+    """A window that belongs to no setup and uses no device: Quests with the training of its networks, or the data viewer. root: the folder of the users.
+    window: its class, "module:name", made with the name of the user."""
+    from importlib import import_module
+
     from .engine import journal, users
     from .gui import iris, theme
-    loader.wait()
-    from .gui.quests.window import TrainWindow
+    from .gui.opening import Opening
     theme.wear(app, users.theme(user, root))
-    journal.write("INFO", f"Train models, user {user or 'none'}")
-    win = TrainWindow(user)
+    journal.write("INFO", f"{title}, user {user or 'none'}")
+    module, name = window.split(":")
+    opening = Opening(title, steps=1)
+    opening.wait(loader.load(module).is_set)
+    opening.step("Making the window")
+    win = getattr(import_module(module), name)(user)
     win.show()
+    opening.end()
     code = app.exec()
     users.finish()
     if code == 0:
