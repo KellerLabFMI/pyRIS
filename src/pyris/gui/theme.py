@@ -424,6 +424,15 @@ def icon_button(name: str, words: str, clicked, own: bool = True) -> QtWidgets.Q
     return b
 
 
+def stop_motion_button(words: str, tip: str) -> QtWidgets.QPushButton:
+    """The button that stops a stage or a manipulator: red whenever it can be pressed, the same in every panel, so that it is found at once."""
+    b = QtWidgets.QPushButton(words)
+    b.setIcon(icon("stop", "on_error"))
+    b.setToolTip(tip)
+    set_kind(b, "danger")
+    return b
+
+
 class Fold(QtWidgets.QWidget):
     """A part of a panel that a click on its heading opens and closes. Closed at first. Add its content with body.addWidget(...) or addLayout(...)."""
 
