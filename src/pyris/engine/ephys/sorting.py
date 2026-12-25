@@ -57,6 +57,7 @@ class Sorter:
             self.counts = {}
             self.since = None  # the sample from which on spikes get a unit
             self.means: dict = {}
+            self._variance, self._seen = {}, {}  # of the waveforms of each unit around their mean; how many there were
             self._spots, self._shown, self._n = np.zeros((KEPT, 4)), None, 0  # the newest ones: component 1, component 2, unit, sample; and their waveforms
             self._fitting = False
 
@@ -99,9 +100,12 @@ class Sorter:
             score = np.log(weight) - 0.5 * (d + logdet)
             if d < OUTSIDE and score > best:
                 best, unit = score, k
-        self.counts[unit] = n = self.counts.get(unit, 0) + 1
-        old = self.means.get(unit)
-        self.means[unit] = v if old is None else old + (v - old) / min(n, 200)
+        self.counts[unit] = self.counts.get(unit, 0) + 1
+        self._seen[unit] = n = self._seen.get(unit, 0) + 1
+        old = self.means.get(unit, v)  # mean and variance follow slow changes: they are of about the last 200 spikes
+        self.means[unit] = new = old + (v - old) / min(n, 200)
+        variance = self._variance.get(unit, 0.0)
+        self._variance[unit] = variance + ((v - old) * (v - new) - variance) / min(n, 200)
         if self._shown is None:
             self._shown = np.zeros((KEPT, len(v)), np.float32)
         k, self._n = self._n % KEPT, self._n + 1
@@ -119,10 +123,12 @@ class Sorter:
             self.counts = {}  # from here on
 
     def view(self) -> dict:
-        """For the display. points: of the newest spikes, component 1, component 2, unit and sample. That is below 0 if it came before the last Listen."""
+        """For the display. points: of the newest spikes, component 1, component 2, unit and sample. That is below 0 if it came before the last Listen.
+        spreads: the standard deviation of the waveforms of each unit."""
         with self._lock:
             return {"state": self.state, "units": self.units, "counts": dict(self.counts), "points": self._spots[:self._n].copy(),
-                    "means": {u: m.copy() for u, m in self.means.items()}, "since": self.since, "begun": self.begun}
+                    "means": {u: m.copy() for u, m in self.means.items()},
+                    "spreads": {u: np.sqrt(m) for u, m in self._variance.items()}, "since": self.since, "begun": self.begun}
 
     def wave(self, at: int) -> np.ndarray | None:
         """The waveform of the spike at this sample, if it is one of the newest."""
