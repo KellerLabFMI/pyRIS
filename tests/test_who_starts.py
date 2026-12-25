@@ -126,11 +126,11 @@ def quick(w, seconds):
 
 @pytest.mark.parametrize("kind", ["widefield", "twophoton"])
 def test_the_eeg_starts_and_the_imaging_follows(start, tmp_path, kind):  # noqa: F811
-    w = start(kind, {"rig2-eeg": "imaging"})
+    w = start(kind, {"rig2-wf-1c eeg": "imaging"})
     guest, = w.guests
     assert w.starter.isVisible() and w.starter.currentText() == "Main: Imaging, listener: EEG" and guest.who.currentText() == w.starter.currentText()
-    choose(w, "rig2-eeg")
-    assert w.cfg["started_by"] == "rig2-eeg" and guest.who.currentText() == "Main: EEG, listener: Imaging" and w.rec_btn.text() == "Record"
+    choose(w, "rig2-wf-1c eeg")
+    assert w.cfg["started_by"] == "rig2-wf-1c eeg" and guest.who.currentText() == "Main: EEG, listener: Imaging" and w.rec_btn.text() == "Record"
     quick(w, 1.5)
     w.until(w.rec_btn.isEnabled)
     listened(w)
@@ -151,9 +151,9 @@ def test_the_eeg_starts_and_the_imaging_follows(start, tmp_path, kind):  # noqa:
 @pytest.mark.parametrize("kind", ["widefield", "twophoton"])
 def test_only_the_eeg_while_live_goes_on(start, tmp_path, monkeypatch, kind):  # noqa: F811
     from pyris.gui.ephys import starter
-    w = start(kind, {"rig2-eeg": "imaging"})
+    w = start(kind, {"rig2-wf-1c eeg": "imaging"})
     guest, = w.guests
-    choose(w, "rig2-eeg")
+    choose(w, "rig2-wf-1c eeg")
     for box in w.save_boxes.values():
         box.setChecked(False)
     w.until(lambda: w.rec_btn.isEnabled() and w.rec_btn.text() == "Record EEG only")
@@ -181,10 +181,10 @@ def test_only_the_eeg_while_live_goes_on(start, tmp_path, monkeypatch, kind):  #
 
 @pytest.mark.parametrize("kind", ["widefield", "twophoton"])
 def test_the_eeg_on_the_other_computer_starts(start, tmp_path, kind):  # noqa: F811
-    w = start(kind, {"rig2-eeg": "aux"})
+    w = start(kind, {"rig2-wf-1c eeg": "aux"})
     file = w.engine._follower_file(w.cfg)
-    stackid.write_current(file, "S1-T40", "rig2-eeg", [40])
-    choose(w, "rig2-eeg")
+    stackid.write_current(file, "S1-T40", "rig2-wf-1c eeg", [40])
+    choose(w, "rig2-wf-1c eeg")
     assert w.starter.currentText() == "Main: EEG on the auxiliary computer, listener: Imaging" and w.rec_btn.text() == "Listen"
     quick(w, 1.5)
     w._live()
@@ -194,9 +194,9 @@ def test_the_eeg_on_the_other_computer_starts(start, tmp_path, kind):  # noqa: F
     time.sleep(0.3)
     (tmp_path / "records").mkdir(exist_ok=True)
     (tmp_path / "records" / "S1-T41_EEG_events.csv").write_text("", encoding="utf-8")  # the other program may write into the same folder
-    stackid.write_current(file, "S1-T41", "rig2-eeg", [41])
+    stackid.write_current(file, "S1-T41", "rig2-wf-1c eeg", [41])
     w.until(lambda: w.engine.state == "recording")
-    stackid.write_current(file, "S1-T42", "rig2-eeg", [42])
+    stackid.write_current(file, "S1-T42", "rig2-wf-1c eeg", [42])
     w.until(lambda: "has started S1-T42, but the imaging was busy" in w.problem_text())
     w.until(lambda: w.engine.state == "idle" and w.state_shown() == ("active", "Listener: waits until EEG starts"))
     raw = {p.name.split("_")[0] for p in (tmp_path / "raw").iterdir()}
@@ -207,7 +207,7 @@ def test_the_eeg_on_the_other_computer_starts(start, tmp_path, kind):  # noqa: F
 
 @pytest.mark.parametrize("kind", ["widefield", "twophoton"])
 def test_record_waits_for_a_board_that_is_connecting(start, monkeypatch, kind):  # noqa: F811
-    w = start(kind, {"rig2-eeg": "imaging"})
+    w = start(kind, {"rig2-wf-1c eeg": "imaging"})
     guest, = w.guests
     quick(w, 1.0)
     w.until(w.rec_btn.isEnabled)
@@ -223,18 +223,18 @@ def test_record_waits_for_a_board_that_is_connecting(start, monkeypatch, kind): 
 def test_a_board_that_is_not_open_cannot_start(start, monkeypatch):  # noqa: F811
     from pyris.engine.ephys import host
     monkeypatch.setattr(host, "why_not", lambda *_: "It is not checked with its devices yet.")
-    w = start(ephys={"rig2-eeg": "imaging"})
-    choose(w, "rig2-eeg")
+    w = start(ephys={"rig2-wf-1c eeg": "imaging"})
+    choose(w, "rig2-wf-1c eeg")
     quick(w, 1.0)
     w.until(w.rec_btn.isEnabled)
     w.rec_btn.click()
-    assert w.engine.state == "idle" and "rig2-eeg is not open on this computer" in w.problem_text()
+    assert w.engine.state == "idle" and "rig2-wf-1c eeg is not open on this computer" in w.problem_text()
     w.cfg["started_by"] = "a setup that is gone"
     assert w.starter.name == ""
 
 
 def test_the_choice_on_the_auxiliary_computer(start, tmp_path):  # noqa: F811
-    w = start("auxrec", {"rig2-eeg": "aux"})
+    w = start("auxrec", {"rig2-wf-1c eeg": "aux"})
     guest, = w.guests
     assert w.starter is None and guest.who.currentText() == "Main: Imaging, listener: EEG" and guest.rec_btn.text() == "Record alone"
     guest.who.setCurrentIndex(1)

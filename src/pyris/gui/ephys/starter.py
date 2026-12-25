@@ -22,6 +22,7 @@ from labstyle import set_kind
 
 from ...engine.ephys.host import called
 from ...engine.ephys.waiting import Waiting
+from ...engine.renamed import new_name
 from .. import theme
 
 
@@ -60,6 +61,7 @@ class Starter(theme.ShortCombo):
         self.waiting: Waiting | None = None
         self._second = []  # the same choice on the page ePhys
         self.places = page.places
+        self.cfg["started_by"] = new_name(self.cfg.get("started_by", ""))  # chosen when the ePhys setup had another name
         self._as_choice(self)
         self.setVisible(bool(self.places))
         for g in self.page.guests:

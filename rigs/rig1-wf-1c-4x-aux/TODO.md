@@ -17,6 +17,15 @@ Known, from the settings files of the LabVIEW programs:
 
 **To find out**
 
+- [ ] **Are the boards of the VR controllers in the imaging computer, or in an auxiliary one?** Not confirmed (24 December 2026). The settings files of
+      the LabVIEW programs point to the imaging computer, and pyRIS assumes it (`vr` in `../rig1-wf-1c-4x/rig.yaml`):
+      - This rig has one settings file for everything. Rigs with an auxiliary computer (rig1-wf-2c, rig2-wf-1c) have two, one for each computer
+      - In it, Dev1 (Dev3, Dev5, Dev7) has the LED and the start signal of the imaging and also the encoder and two outputs of the VR controller
+      - The stack ID is read from a local drive. The files of the auxiliary computers read it over the network
+      - The old LabVIEW project has the imaging, the VR controllers and the auxiliary recorders together
+
+      To check: open NI MAX on the imaging computer. If Dev1 to Dev8 are all listed there, tick this. If not, find the computer that lists them and
+      write `aux` instead of `imaging` in `vr`. Then the imaging computer needs its own lines for the LEDs and the start signal
 - [ ] Windows name of the PC: `rig.computers` in the lab's private settings
 - [ ] Do Dev1 and Dev2 belong to A, Dev3 and Dev4 to B, and so on, in NI MAX and at the cables too?
 - [ ] Can these boards give two analog outputs each, while the recorder samples the inputs of the second one? Their exact model is not known
