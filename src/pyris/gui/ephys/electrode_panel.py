@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import COLOR, SIZE
@@ -15,6 +17,11 @@ def ohms(value: float | None) -> str:
     if value is None:
         return "–"
     return f"{value / 1e6:.2f} MΩ" if value >= 1e6 else f"{value / 1e3:.0f} kΩ"
+
+
+def in_order(name: str) -> list:
+    """For sorting: in alphabetical order, and CH2 before CH10."""
+    return [int(part) if n % 2 else part.lower() for n, part in enumerate(re.split(r"(\d+)", name))]
 
 
 class ElectrodePanel(QtWidgets.QWidget):
@@ -90,7 +97,8 @@ class ElectrodePanel(QtWidgets.QWidget):
         theme.word_at_lowest(self.limit, "None")
         self.limit.setStepType(QtWidgets.QAbstractSpinBox.StepType.AdaptiveDecimalStepType)
         self.limit.setKeyboardTracking(False)
-        self.limit.setToolTip("The highest impedance that you want. The names of the electrodes below it are green. 0: no limit")
+        self.limit.setToolTip("The highest impedance that you want. The names of the electrodes below it are green, and the others come first. "
+                              "0: no limit")
         self.limit.setAccessibleName("Upper limit")
         self.limit.setValue(int(self.cfg["display"].get("impedance_limit_kohm") or 0))
         self.limit.valueChanged.connect(self._limit_changed)
@@ -107,9 +115,10 @@ class ElectrodePanel(QtWidgets.QWidget):
         names = electrodes(self.cfg)
         self.rows = [c for c in self.cfg["channels"] if c["name"] in names]
         self.table.setRowCount(len(self.rows))
-        for r, c in enumerate(self.rows):
-            for k, text in enumerate((c["name"], c["input"], "–", "–")):
-                self.table.setItem(r, k, QtWidgets.QTableWidgetItem(text))
+        for r in range(len(self.rows)):
+            for k in range(self.table.columnCount()):
+                self.table.setItem(r, k, QtWidgets.QTableWidgetItem())
+        self._fill()
         p.body.addWidget(self.table, 1)
         return p
 
@@ -134,7 +143,7 @@ class ElectrodePanel(QtWidgets.QWidget):
 
     def _limit_changed(self, value: int) -> None:
         self.cfg["display"]["impedance_limit_kohm"] = value
-        self._mark()
+        self._fill()
 
     def _measure(self) -> None:
         try:
@@ -177,16 +186,16 @@ class ElectrodePanel(QtWidgets.QWidget):
             self.measure_words.set("idle", f"At {float(self.cfg['electrodes']['impedance_hz']):g} Hz" + ", not while recording" * (e.state == "recording"))
         if e.impedances is not self._shown and not e.measuring:
             self._shown = e.impedances
-            for r, c in enumerate(self.rows):
-                size, phase = self._shown.get(c["name"], (None, None))
-                self.table.item(r, 2).setText(ohms(size))
-                self.table.item(r, 3).setText("–" if phase is None else f"{phase:.0f}°")
-            self._mark()
+            self._fill()
 
-    def _mark(self) -> None:
-        """The names of the electrodes below the limit in green."""
-        limit = 1000 * self.limit.value()
-        for r, c in enumerate(self.rows):
-            size, _ = (self._shown or {}).get(c["name"], (None, None))
-            good = size is not None and size < limit
-            self.table.item(r, 0).setData(QtCore.Qt.ItemDataRole.ForegroundRole, QtGui.QBrush(QtGui.QColor(COLOR["ok"])) if good else None)
+    def _fill(self) -> None:
+        """The names of the electrodes below the limit are green. The others come first, both in the order of their names."""
+        found, limit = self._shown or {}, 1000 * self.limit.value()
+        good = {name for name, (size, _) in found.items() if size < limit}
+        for r, c in enumerate(sorted(self.rows, key=lambda c: (c["name"] in good, in_order(c["name"])))):
+            size, phase = found.get(c["name"], (None, None))
+            for k, text in enumerate((c["name"], c["input"], ohms(size), "–" if phase is None else f"{phase:.0f}°")):
+                self.table.item(r, k).setText(text)
+            color = QtGui.QBrush(QtGui.QColor(COLOR["ok"])) if c["name"] in good else None
+            self.table.item(r, 0).setData(QtCore.Qt.ItemDataRole.ForegroundRole, color)
+        self.table.scrollToTop()
