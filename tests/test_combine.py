@@ -3,6 +3,7 @@
 import datetime
 import json
 import os
+from types import SimpleNamespace
 
 import h5py
 import hdf5plugin  # noqa: F401
@@ -443,6 +444,6 @@ def test_it_waits_for_a_recording(recording, monkeypatch):
     folders, *_ = recording
     slept, busy = [], [True, True, False]
     monkeypatch.setattr(combine.helpers, "recording", lambda: busy.pop(0) if busy else False)
-    monkeypatch.setattr(combine.time, "sleep", slept.append)
+    monkeypatch.setattr(combine, "time", SimpleNamespace(sleep=slept.append))  # only here: threads of other tests sleep too
     whole(BASE, folders, say=quiet)
     assert len(slept) == 2
