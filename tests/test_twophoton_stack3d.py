@@ -873,7 +873,10 @@ def test_the_window_in_playback(tmp_path):
         pump(lambda: w.view._image is not None and w.network_um[0].value() > 0 and page._checked)
         assert [x.value() for x in w.network_um] == [0.1, 0.1] and not w.frames.isEnabled() and w.frames.value() == 6
         assert not w.show_parts["spines"].isEnabled() and not w.table.isVisible()
-        assert w.psf.count() == 3 and [x.value() for x in w.psf_um] == [0.35, 0.4, 2.0] and not w.psf_um[0].isEnabled()
+        assert w.psf.count() == 4 and [x.value() for x in w.psf_um] == [0.35, 0.4, 2.0] and not w.psf_um[0].isEnabled()
+        assert w.job.has("shown")  # the plain images, while these are sharpened
+        pump(lambda: w.job.state == "idle" and w.job.has("view") and not w._stale and w._shown == (w.whole, w.whole.scene_number))
+        assert "Sharpened with the PSF, 0.35 µm wide and 2 µm long in z." in w.status.text()
         own, of_page = w.job.plan.found, page._checked[0]  # calculated twice, in two processes: the last digit may differ (number of threads)
         assert "z series checked, 16 depths" in w.checked.text() and own.unclear == of_page.unclear and np.allclose(own.shifts, of_page.shifts, atol=0.002)
         assert all(np.allclose(a, b, atol=0.002) for a, b in zip(own.during, of_page.during, strict=True))
@@ -882,6 +885,8 @@ def test_the_window_in_playback(tmp_path):
         assert "Not in z" in w.psf_words.text() and "simulated" in w.psf_words.text()
         w.step.setValue(1.0)
         w.psf.setCurrentIndex(2)
+        assert w._psf_plan() == ((0.0, 0.0, 0.0), "inferred") and "measure the PSF" in w.psf_words.text() and not w.psf_um[2].isEnabled()
+        w.psf.setCurrentIndex(3)
         assert w.psf_um[2].isEnabled() and w._psf_plan()[1] == "entered"
         w.psf.setCurrentIndex(0)
         assert w._psf_plan() == ((0.0, 0.0, 0.0), "") and not w.sharp_network.isEnabled()
@@ -910,6 +915,58 @@ def test_the_window_in_playback(tmp_path):
         w.save_btn.click()
         pump(lambda: w._saving is None and "Saved" in w.status.text())
         assert list((tmp_path / "records").rglob("spines.csv"))
+        found = w.job.result
+        w.flat.click()  # only the picture is made anew
+        pump(lambda: not w.job.plan.flat and w.job.state == "idle")
+        assert w.job.has("find") and w.job.result is found and w.table.rowCount() == len(found["spines"])
+        w.flat.click()
+        pump(lambda: w.job.plan.flat and w.job.state == "idle")
+
+        # one dendrite, from its left end to its right one
+        def click(y, x):
+            scene = w.painter.scene.seen(w.view.z_drawn != 1)
+            at = render.place_of(scene, 0, y, x)[:2] + w.view._image.width() / 2
+            w.view.clicked.emit(*at)
+        w.only.click()
+        assert w.picking and w.view.still and not w.alone_btn.isEnabled()
+        pump(lambda: np.allclose(w.view._drawn, np.eye(3)) and "Click on the start" in w.status.text())
+        assert w.one_box.isVisible() and not w.another.isVisible() and not w.find_btn.isEnabled() and not any(b.isEnabled() for b in w.from_sides)
+        click(10, 4), click(300, 4), click(20, 25)  # the second lies outside, the third on the branch
+        assert len(w._clicks) == 2
+        pump(lambda: w.take_back.isEnabled())
+        w.take_back.click()
+        click(10, 34)
+        pump(lambda: w.alone_btn.isEnabled())
+        assert "µm of a dendrite" in w.status.text() and len(w.view.line) > 40 and len(w.view.dots) == 2
+        assert np.abs(w._way[:, 1] - 10).max() < 0.8 and 28 < reconstruct.dendrite.length_um(w._way) < 36
+        w.grab()
+        w.alone_btn.click()
+        pump(lambda: w.job.has("view") and w.job.state == "idle" and w._shown == (w.one, w.one.scene_number))
+        assert w.job is w.one and not w.view.still and not len(w.view.dots) and not w.table.isVisible() and w.whole.has("find")
+        w.find_btn.click()
+        pump(lambda: w.job.has("find") and w.job.state == "idle" and w.table.isVisible())
+        here = [p for p in places if 4 < p[2] < 34]
+        assert matched(w.job.result["spines"], here, 100) >= len(here) - 1 and len(w.job.result["dendrites"]) == 1  # at the same places as in everything
+        assert not any(s.y_um > 13 for s in w.job.result["spines"])  # the branch is not there
+        less = w.view.extent[1]
+        w.around.setValue(4.0)  # at once
+        pump(lambda: w.job.plan.around_um == 4 and w.job.has("find") and w.job.state == "idle" and w._shown == (w.one, w.one.scene_number) and not w._stale)
+        pump(lambda: w.view.extent[1] > less)
+        w.around.setValue(3.0)
+        pump(lambda: w.job.plan.around_um == 3 and w.job.has("find") and w.job.state == "idle")
+        w.save_btn.click()
+        pump(lambda: w._saving is None and "Saved" in w.status.text())
+        about = next((tmp_path / "records").rglob("*_3d_dendrite/*.json")).read_text()
+        assert str(w.whole.folder) not in about and '"around_um": 3.0' in about
+        w.everything.click()
+        assert w.job is w.whole and w.table.rowCount() == len(found["spines"])
+        w.only.click()
+        assert w.job is w.one and w.table.rowCount() == len(w.one.result["spines"])
+        w.another.click()
+        assert w.picking and not w._clicks and w.one.folder is None
+        pump(lambda: w.view.still and w._shown[0] is w.whole)
+        w.everything.click()
+        pump(lambda: w.find_btn.isEnabled())
         e.player.busy = lambda: True  # a recording has started
         w.find_btn.click()
         app.processEvents()

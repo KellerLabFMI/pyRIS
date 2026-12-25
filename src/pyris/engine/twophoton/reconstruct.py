@@ -5,9 +5,12 @@ some of its steps take seconds and gigabytes. Afterwards it goes on with the ste
 other thresholds do not need the network again:
 
   read     one image per depth, corrected by what the check of the z series has found (stackcheck.py)
-  view     these, sharpened with the PSF if it is given or can be guessed from them, and the volume for the view
+  view     these, sharpened with the PSF if it is given or can be guessed from them, without the background, and the volume for the view. If this takes
+           long, the plain images are shown before ("shown")
   network  the two probabilities of every voxel
   find     dendrites, spines and their measures, and the surfaces for the view
+
+One dendrite alone (Plan.way) is cut out of what another job has read: a second one, with a folder of its own, that needs no recording.
 
 Recordings are only read. save() copies the results to a folder that the user sees.
 """
@@ -15,18 +18,23 @@ Recordings are only read. save() copies the results to a folder that the user se
 from __future__ import annotations
 
 import multiprocessing as mp
+import os
 import queue
 import shutil
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
 
-from . import psf_guess, render, sharpen, spines, stackcheck, stacklook, zstack
+from . import dendrite, psf_guess, render, sharpen, spines, stackcheck, stacklook, zstack
+from .sideviews import background
 
+THREADS = max(1, min(4, (os.cpu_count() or 2) // 2))  # that take the background away
+MARGIN = 6.0  # µm around one dendrite that are sharpened with it: the light of what is there reaches into it
 STEPS = ("read", "view", "network", "find")
 SCENES = {"scene": 1.0, "scene_short": render.Z_DRAWN}  # files: how z is drawn
 WORDS = {"check": "Checking the z series", "read": "Reading the images", "view": "Preparing the view", "network": "Looking for dendrites and spines", "find": "Putting them together in 3D"}
@@ -54,17 +62,26 @@ class Plan:
     threads: int = 1  # that read and follow the frames
     scene: bool = True  # False: `view` only sharpens (deconvolve.py)
     guess_psf: bool = False  # there is none: it is guessed from the images (psf_guess.py)
+    flat: bool = False  # shown without the background
+    way: tuple = ()  # of one dendrite, z, y, x in µm from the corner of the images: only what is around it
+    around_um: float = 3.0
+    source: str = ""  # with a way: folder of the job that has read the images
+
+    @property
+    def images(self) -> tuple:
+        """All that decides which images they are."""
+        return (self.movie, self.layout, self.layer, self.stack, self.region, self.frames_in_line, self.depths_in_line, self.even_shift, self.samples,
+                self.way, self.around_um, self.source)
 
     def same_images(self, other) -> bool:
-        return other is not None and all(getattr(self, k) == getattr(other, k) for k in (
-            "movie", "layout", "layer", "stack", "region", "frames_in_line", "depths_in_line", "even_shift", "samples"))
+        return other is not None and self.images == other.images
 
     @property
     def sharpened(self) -> bool:
         return self.guess_psf or max(self.psf_um) > 0
 
     def same_view(self, other) -> bool:
-        return self.same_images(other) and (self.psf_um, self.guess_psf) == (other.psf_um, other.guess_psf)
+        return self.same_images(other) and (self.psf_um, self.guess_psf, self.flat) == (other.psf_um, other.guess_psf, other.flat)
 
     def same_network(self, other) -> bool:
         def seen(plan):
@@ -88,10 +105,13 @@ def _work(plan: Plan, steps: tuple, folder: str, say) -> None:
         return lambda done, of: say.put(("step", name, done / max(1, of)))
     try:
         if "read" in steps:
-            say.put(("ready", "read", _read(plan, folder, part)))
+            say.put(("ready", "read", _cut_out(plan, folder) if plan.way else _read(plan, folder, part)))
         if "view" in steps:
-            _view(plan, folder, part("view"))
-            say.put(("ready", "view", None))
+            if plan.scene and not plan.way and plan.sharpened and not (folder / "scene.npz").exists():
+                with np.load(folder / "images.npz") as f:
+                    _scenes(f["images"], f["size_um"], folder)
+                say.put(("ready", "shown", None))
+            say.put(("ready", "view", _view(plan, folder, part("view"))))
         if "network" in steps:
             _ask_network(plan, folder, part("network"))
             say.put(("ready", "network", None))
@@ -109,28 +129,92 @@ def _read(plan: Plan, folder: Path, part) -> stackcheck.Found:
     shifts = (found.shifts if plan.even_shift else found.without_even()) if plan.depths_in_line and found.moves else None
     s = zstack.read_stack(movie, plan.layout, plan.stack, plan.region, plan.frames_in_line, shifts, found.elsewhere, found.dark, step=part("read"), samples=plan.samples, threads=plan.threads)
     np.savez(folder / "images.npz", images=s.images, z_um=s.z_um, size_um=s.size_um, left_out=s.left_out,
-             shifts=s.shifts if s.shifts is not None else np.zeros((len(s.images), 2)))
+             shifts=s.shifts if s.shifts is not None else np.zeros((len(s.images), 2)), corner_um=(0.0, 0.0, 0.0))
+    for name in ("sharp", *SCENES):
+        (folder / f"{name}.npz").unlink(missing_ok=True)
     return found
 
 
-def _view(plan: Plan, folder: Path, step) -> None:
-    with np.load(folder / "images.npz") as f:
-        images, size = f["images"], tuple(f["size_um"])
+def _cut_out(plan: Plan, folder: Path) -> stackcheck.Found | None:
+    with np.load(Path(plan.source) / "images.npz") as f:
+        images, size = f["images"], f["size_um"]
+        box = dendrite.box_around(plan.way, plan.around_um, images.shape, size)
+        np.savez(folder / "images.npz", images=images[box], z_um=f["z_um"][box[0]], size_um=size, left_out=f["left_out"], shifts=f["shifts"][box[0]],
+                 corner_um=[b.start * d for b, d in zip(box, size)])
     (folder / "sharp.npz").unlink(missing_ok=True)
-    if plan.sharpened:
-        psf_um, rounds, why = plan.psf_um, 0, ""
+    return plan.found
+
+
+def _mask(plan: Plan, folder: Path, shape, size) -> np.ndarray:
+    """What belongs to the dendrite that was chosen. shape, size: these voxels fill the images of this folder."""
+    with np.load(folder / "images.npz") as f:
+        return dendrite.near(np.subtract(plan.way, f["corner_um"]), plan.around_um, shape, size)
+
+
+def _asked(plan: Plan) -> list:
+    """Of the sharpening, as it is kept beside its images."""
+    return [*plan.psf_um, float(plan.guess_psf)]
+
+
+def _sharp_there(plan: Plan, folder: Path) -> bool:
+    """Sharpened like this already: only the background was changed, or everything was before one dendrite was chosen."""
+    if not (folder / "sharp.npz").exists():
+        return False
+    with np.load(folder / "sharp.npz") as f:
+        return list(f["asked"]) == _asked(plan)
+
+
+def _view(plan: Plan, folder: Path, step) -> dict:
+    """What it was sharpened with: psf_um, rounds, why (not with a guessed PSF)."""
+    with np.load(folder / "images.npz") as f:
+        images, size, corner = f["images"], tuple(f["size_um"]), f["corner_um"]
+    whole, inner, wide = images, ..., ...
+    if plan.way:  # with some of what is around it
+        with np.load(Path(plan.source) / "images.npz") as f:
+            whole = f["images"]
+        wide = dendrite.box_around(plan.way, plan.around_um + MARGIN, whole.shape, size)
+        starts = [int(round(c / d)) - b.start for c, d, b in zip(corner, size, wide)]
+        images, inner = whole[wide], tuple(slice(k, k + n) for k, n in zip(starts, images.shape))
+    psf_um, rounds, why = plan.psf_um, 0, ""
+    there = Path(plan.source) if plan.way else folder  # one dendrite: its own file has nothing of what is around it
+    if not plan.sharpened:
+        (folder / "sharp.npz").unlink(missing_ok=True)
+    elif _sharp_there(plan, there):
+        with np.load(there / "sharp.npz") as f:
+            images, psf_um, rounds, why = f["images"], f["psf_um"], int(f["rounds"]), str(f["why"])
+        images = images[wide]
+    else:
         if plan.guess_psf:
-            guess = psf_guess.guess(images, size, lambda done, of: step(done, 2 * of))
+            guess = psf_guess.guess(whole, size, lambda done, of: step(done, 2 * of))
             psf_um, why = guess.fwhm_um, guess.why
             if guess and not any(sharpen.axes(size, psf_um)):
                 why = "the pixels and the steps in z are too large for it"
         if not why:
             images, rounds = sharpen.sharpen(images, size, psf_um, step=(lambda done, of: step(of + done, 2 * of)) if plan.guess_psf else step)
-        np.savez(folder / "sharp.npz", images=images, rounds=rounds, psf_um=psf_um, why=why)  # why: not with a guessed PSF
-    if not plan.scene:
-        return
+    if plan.sharpened and not _sharp_there(plan, folder):
+        np.savez(folder / "sharp_new.npz", images=images[inner], rounds=rounds, psf_um=psf_um, why=why, asked=_asked(plan))
+        os.replace(folder / "sharp_new.npz", folder / "sharp.npz")  # this process can be ended at any time
+    if plan.scene:
+        limits = None
+        if plan.flat:
+            images = _flat(images, size)
+            limits = 0.0, max(1e-6, float(np.percentile(images, 99.95)))
+        if plan.way:
+            images = images[inner]
+            images = np.maximum(0, images - (0 if plan.flat else np.percentile(images, 1))) * _mask(plan, folder, images.shape, size)
+            limits = 0.0, float(np.percentile(images[images > 0], 99.9)) if images.any() else 1.0
+        _scenes(images, size, folder, limits)
+    return {"psf_um": tuple(float(v) for v in psf_um), "rounds": rounds, "why": why}
+
+
+def _flat(images: np.ndarray, size) -> np.ndarray:
+    with ThreadPoolExecutor(THREADS) as pool:
+        return np.concatenate(list(pool.map(lambda k: np.maximum(0, images[k:k + 1] - background(images[k:k + 1], size[1:])), range(len(images)))))
+
+
+def _scenes(images: np.ndarray, size, folder: Path, limits=None) -> None:
     for name, z_drawn in SCENES.items():
-        scene = render.make_scene(images, size, z_drawn)
+        scene = render.make_scene(images, size, z_drawn, limits=limits)
         np.savez(folder / f"{name}.npz", cube_um=scene.cube_um, extent_um=scene.extent_um, points=scene.points, values=scene.values, z_drawn=z_drawn)
 
 
@@ -154,10 +238,13 @@ def _ask_network(plan: Plan, folder: Path, step) -> None:
 
 def _find(plan: Plan, folder: Path, step) -> dict:
     with np.load(folder / "network.npz") as f:
-        images, size, dendrite, spine = f["plain"], tuple(f["size_um"]), f["dendrite"], f["spine"]
+        images, size, dendrites, spine = f["plain"], tuple(f["size_um"]), f["dendrite"], f["spine"]
     with np.load(folder / "images.npz") as f:
-        z_um = f["z_um"]
-    found = spines.find(dendrite, spine, images, size, z_um, plan.settings, step)
+        z_um, corner = f["z_um"], f["corner_um"]
+    if plan.way:
+        mask = _mask(plan, folder, images.shape, size)
+        dendrites, spine = ((a * mask).astype(np.uint8) for a in (dendrites, spine))
+    found = spines.find(dendrites, spine, images, size, z_um, plan.settings, step)
     for scene, z_drawn in SCENES.items():
         with np.load(folder / f"{scene}.npz") as f:
             cube = float(f["cube_um"])
@@ -167,6 +254,8 @@ def _find(plan: Plan, folder: Path, step) -> dict:
                 parts[f"{name}_{what}"] = a
         np.savez(folder / f"{scene}_surfaces.npz", **parts)
     np.savez(folder / "labels.npz", dendrites=found.dendrite_labels.astype(np.uint16), spines=found.spine_labels.astype(np.uint16))
+    for s in found.spines:  # from the corner of the region, also if this is only a part of it
+        s.y_um, s.x_um = s.y_um + float(corner[1]), s.x_um + float(corner[2])
     return {"dendrites": found.dendrites, "spines": found.spines, "left_out": found.left_out}
 
 
@@ -179,6 +268,7 @@ class Reconstruction:
         self.state, self.error = "idle", ""  # idle | working | waits
         self.step, self.part = "", 0.0
         self.result: dict | None = None  # of `find`
+        self.sharp: dict = {}  # of `view`
         self.plan: Plan | None = None  # of what is in the folder
         self.scene_number = 0  # goes up when there is another scene to load
         self._has: set = set()
@@ -190,6 +280,7 @@ class Reconstruction:
         return self._folder
 
     def has(self, step: str) -> bool:
+        """One of STEPS, or `shown`: there is something to see, perhaps not sharpened yet."""
         return step in self._has
 
     def start(self, plan: Plan, find: bool) -> None:
@@ -205,10 +296,12 @@ class Reconstruction:
             self._has.discard("view")
         if not plan.same_network(self.plan):
             self._has.discard("network")
+        if not (find and "network" in self._has and plan.settings == self.plan.settings):  # what was found does not depend on how the images are shown
+            self._has.discard("find")
+            self.result = None
         self._wanted = STEPS[:4 if find else 2]
-        self._has.discard("find")
-        self.result, self.error, self.plan = None, "", plan
-        self.scene_number += "view" in self._has
+        self.error, self.plan = "", plan
+        self.scene_number += "shown" in self._has
         self._go_on()
 
     def _go_on(self) -> None:
@@ -239,10 +332,13 @@ class Reconstruction:
             if kind == "step":
                 self.step, self.part = step, what
             elif kind == "ready":
-                self._has.add(step)
+                self._has.update((step, "shown") if step == "view" else (step,))
+                if step == "shown":
+                    self.step, self.part = "view", 0.0
+                self.sharp = what if step == "view" else self.sharp
                 self.result = what if step == "find" else self.result
                 self.plan = replace(self.plan, found=what) if step == "read" else self.plan
-                self.scene_number += step in ("view", "find")
+                self.scene_number += step in ("shown", "view", "find")
             else:
                 self.error = what or ""
                 self._leave("idle")
@@ -319,6 +415,7 @@ def save(folder: Path, to: Path, plan: Plan, result: dict | None, waits=lambda: 
     about = {"made_by": "pyRIS, experimental 3D reconstruction", "recording": Path(plan.movie).name, "z_um": z_um, "moved_y_x_um": shifts, "sharpened_rounds": rounds, **asdict(plan)}
     about["movie"], about["network"] = Path(plan.movie).name, Path(plan.network).name
     about.pop("records")
+    about.pop("source")
     about["check"] = {k: v for k, v in (about.pop("found") or {}).items() if k != "shifts"}  # these are in moved_y_x_um
     if result is not None:
         with np.load(folder / "network.npz") as f, np.load(folder / "labels.npz") as g:

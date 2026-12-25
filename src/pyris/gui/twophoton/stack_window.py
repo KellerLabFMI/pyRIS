@@ -3,6 +3,9 @@
 The pictures are calculated in a thread and the reconstruction in a process, so nothing slow runs in the thread of the window. Both wait
 while anything is recorded.
 
+Everything is shown, or one dendrite: it is chosen by clicks along it in the view from above (engine: dendrite.py) and has a job of its own, which cuts it
+out of the images that are there. So it takes a second or two.
+
 First come the images. Then dendrites and spines are looked for by themselves, if that is ticked and there is a network: the one that was chosen, or
 the newest one that was trained with the answers of the page Quests.
 """
@@ -10,6 +13,7 @@ the newest one that was trained with the answers of the page Quests.
 from __future__ import annotations
 
 import threading
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -20,7 +24,7 @@ from labstyle import SIZE, SliderWithBox, icon
 from ...engine.config import resolve_path
 from ...engine.files import record_folder
 from ...engine.quests.newest import Newest
-from ...engine.twophoton import reconstruct, render, sharpen, spines, stackcheck, zlayout
+from ...engine.twophoton import dendrite, reconstruct, render, sharpen, spines, stackcheck, zlayout
 from ...engine.twophoton.psf import offered, remarks
 from ...engine.twophoton.settings import channel_words
 from .. import tables, theme
@@ -36,6 +40,8 @@ SHORT_Z_TIP = (f"The microscope blurs about ten times more in z than in the plan
 # rotations of (x, y, z): the depth goes down on the screen in the two from the edge
 SEEN = {"Look from above": render.turned(0, 0), "Look from the front": render.turned(0, -90),
         "Look from the side": np.array([[0, 1, 0], [0, 0, 1], [1, 0, 0]], float)}
+CLICKS = "Click on the start of a dendrite, then along it. The line follows what is bright between two clicks. Drag to move, wheel to zoom."
+INFERRED = "inferred"  # the PSF, from the images
 BARS = (0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500)  # µm
 
 
@@ -87,9 +93,57 @@ class _Painter:
                 if want is not None and self.scene is not None:
                     picture = self._draws(self.scene, want[0], **want[1])
                     with self._lock:
-                        self._got = (picture, *want)
+                        self._got = (picture, *want, self.scene)
             except Exception as error:  # a file that another start has just replaced
                 self.error = str(error)
+
+
+class _Ways:
+    """Follows the dendrite between the clicks, in a thread. Only the newest clicks count."""
+
+    def __init__(self):
+        self._wake, self._lock = threading.Event(), threading.Lock()
+        self._want = self._got = self._key = self._finder = None
+        self.error, self._closing = "", False
+        threading.Thread(target=self._run, name="follow dendrite", daemon=True).start()
+
+    def ask(self, folder, images, clicks):
+        """images: which ones lie in this folder (Plan.images). clicks: (y, x) in µm; none: only gets ready."""
+        with self._lock:
+            self._want, self._got = (folder, images, tuple(clicks)), None
+        self._wake.set()
+
+    def take(self):
+        """(clicks, way)"""
+        with self._lock:
+            got, self._got = self._got, None
+        return got
+
+    def close(self):
+        self._closing = True
+        self._wake.set()
+
+    def _run(self):
+        while not self._closing:
+            self._wake.wait()
+            self._wake.clear()
+            with self._lock:
+                want, self._want = self._want, None
+            if want is None:
+                continue
+            folder, images, clicks = want
+            try:
+                if images != self._key:
+                    self._finder = None  # its memory first
+                    with np.load(Path(folder) / "images.npz") as f:
+                        self._finder = dendrite.Finder(f["images"], f["size_um"])
+                    self._key = images
+                way = self._finder.way([self._finder.place(*c) for c in clicks]) if clicks else np.zeros((0, 3))
+                self.error = ""
+                with self._lock:
+                    self._got = clicks, way
+            except Exception as error:
+                self.error = f"The dendrite could not be followed: {error}"
 
 
 class View(QtWidgets.QWidget):
@@ -107,6 +161,8 @@ class View(QtWidgets.QWidget):
         self._image = None
         self.um_per_px, self.extent = 1.0, (1.0, 1.0)  # µm of a pixel of the picture; width and height of the stack
         self.z_drawn = 1.0  # part of its length with which z is drawn
+        self.line, self.dots = np.zeros((0, 3)), np.zeros((0, 3))  # places like this one: a line, and points on it
+        self.still = False  # dragging moves the picture and does not turn it
         self.place = None  # (x, y, z) in cubes from the middle: four lines point at it from every side
         self._press = None
         self._numbers = theme.label("", "numbers")  # never seen: what is painted here has its font
@@ -152,6 +208,8 @@ class View(QtWidgets.QWidget):
         side = self._image.width() * s
         p.drawImage(QtCore.QRectF(self._corner(), QtCore.QSizeF(side, side)), self._image)
         px = s / self.um_per_px  # of the screen, for 1 µm
+        if len(self.dots):
+            self._draw_line(p, s)
         if self.place is not None:
             self._draw_place(p, self._corner() + QtCore.QPointF(*(self._drawn[:2] @ self.place + self._image.width() / 2)) * s, px)
         bar = max((v for v in BARS if v * px <= self.width() / 4), default=BARS[0])
@@ -170,6 +228,20 @@ class View(QtWidgets.QWidget):
             p.drawLine(axes, axes + way)
             if np.hypot(way.x(), way.y()) > 6:
                 p.drawText(axes + way * 1.4 + QtCore.QPointF(-3, 4), name)
+
+    def _draw_line(self, p, s):
+        def seen(places):
+            return [self._corner() + QtCore.QPointF(*(self._drawn[:2] @ at + self._image.width() / 2)) * s for at in places]
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        line, dots = QtGui.QPolygonF(seen(self.line)), seen(self.dots)
+        for color, more in ((theme.current().window, 2), (theme.current().accent, 0)):  # with a dark edge
+            p.setPen(QtGui.QPen(QtGui.QColor(color), 1.5 + more))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPolyline(line)
+            p.setBrush(QtGui.QColor(color))
+            for at in dots:
+                p.drawEllipse(at, 3 + more / 2, 3 + more / 2)
+        p.setBrush(Qt.BrushStyle.NoBrush)
 
     @staticmethod
     def _draw_place(p, at, px):
@@ -199,7 +271,7 @@ class View(QtWidgets.QWidget):
         if self._press is None:
             return
         way, self._press = ev.position() - self._press, ev.position()
-        if ev.buttons() & Qt.MouseButton.LeftButton:
+        if ev.buttons() & Qt.MouseButton.LeftButton and not self.still:
             self.turn = render.turned(-way.x() * 0.4, way.y() * 0.4) @ self.turn
             self.turned.emit()
         else:
@@ -212,7 +284,10 @@ class View(QtWidgets.QWidget):
             self.clicked.emit(at.x(), at.y())
         self._press = None
 
-    def mouseDoubleClickEvent(self, _ev):
+    def mouseDoubleClickEvent(self, ev):
+        if self.still:  # two clicks quickly one after the other
+            self.mousePressEvent(ev)
+            return
         self._press = None
         self.reset()
 
@@ -232,11 +307,15 @@ class StackWindow(QtWidgets.QWidget):
         self.resize(fit(QtCore.QRect(0, 0, 1280, 900), [page.screen().availableGeometry()]).size())  # not larger than the screen
         self.page, self.engine, self.player = page, page.engine, page.player
         self.cfg = self.engine.cfg["stack3d"]
-        self.job = reconstruct.Reconstruction(self.waits)
+        self.whole, self.one = reconstruct.Reconstruction(self.waits), reconstruct.Reconstruction(self.waits)  # everything, one dendrite
+        self._alone = False  # the one dendrite is shown
+        self._clicks, self._way = [], None  # (y, x) in µm along a dendrite; its way through all of them once it was found
+        self.ways = None
+        self._again = False  # it is to be shown in another way
         self.player.beside.append(self)
         self.painter = None
         self.newest = Newest("spines", self.waits)
-        self._rec, self._shown, self._stale = None, 0, False
+        self._rec, self._shown, self._stale = None, None, False
         self._next = False  # dendrites and spines come next, by themselves
         self._chosen, self._rows, self._saving, self._note = 0, [], None, ("", "")
         self._ends = False  # the program
@@ -250,6 +329,7 @@ class StackWindow(QtWidgets.QWidget):
         lay = QtWidgets.QVBoxLayout(left)
         lay.setContentsMargins(0, 0, 4, 0)
         lay.setSpacing(SIZE["gap"])
+        lay.addWidget(self._build_what())
         lay.addWidget(self._build_images())
         lay.addWidget(self._build_psf())
         lay.addWidget(self._build_network())
@@ -310,6 +390,41 @@ class StackWindow(QtWidgets.QWidget):
         w.toggled.connect(lambda on: self.cfg.__setitem__(key, on))
         return w
 
+    def _build_what(self):
+        p = theme.Panel("What to show")
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(2 * SIZE["gap"])
+        self.everything, self.only = QtWidgets.QRadioButton("Everything"), QtWidgets.QRadioButton("One dendrite")
+        self.everything.setChecked(True)
+        self.only.setToolTip("Only this one is sharpened and searched for spines, which is much quicker, and nothing in front of it hides it")
+        for w in (self.everything, self.only):
+            row.addWidget(w)
+        row.addStretch(1)
+        p.body.addLayout(row)
+        self.only.toggled.connect(self._what_changed)
+        self.around = self._spin(1, 20, 1, 0.5, " µm", "What is farther from the middle of the dendrite is not shown. Spines are up to about 2 µm long", unknown="")
+        self.around.setValue(float(self.cfg["around_um"]))
+        self.around.valueChanged.connect(self._around_changed)
+        self.take_back = QtWidgets.QPushButton("Take back")
+        self.take_back.setToolTip("Takes the last click back")
+        self.take_back.clicked.connect(self._take_back)
+        self.alone_btn = QtWidgets.QPushButton("Show this dendrite")
+        self.alone_btn.clicked.connect(self._show_alone)
+        self.another = QtWidgets.QPushButton("Choose another")
+        self.another.clicked.connect(self._choose_another)
+        self.one_box = QtWidgets.QWidget()
+        form = QtWidgets.QFormLayout(self.one_box)
+        form.setContentsMargins(0, 0, 0, 0)
+        form.addRow("To each side", self.around)
+        form.addRow(theme.side_by_side(self.take_back, self.alone_btn, self.another))
+        self.one_box.hide()
+        p.body.addWidget(self.one_box)
+        self.flat = self._tick_box("Background removed", "flat", "Takes away the light between the dendrites, which comes from other depths. Only the picture changes: "
+                                   "dendrites and spines are looked for in the images as they are")
+        self.flat.toggled.connect(lambda _on: setattr(self, "_again", True))
+        p.body.addWidget(self.flat)
+        return p
+
     def _build_images(self):
         p = theme.Panel("Images")
         form = theme.body_layout(p, QtWidgets.QFormLayout)
@@ -356,7 +471,8 @@ class StackWindow(QtWidgets.QWidget):
         p = theme.Panel("Sharpen with the PSF")
         form = theme.body_layout(p, QtWidgets.QFormLayout)
         self.psf = QtWidgets.QComboBox()
-        self.psf.setToolTip("Deconvolution with the point spread function that was measured with beads (page PSF). The recording itself is not changed")
+        self.psf.setToolTip("Deconvolution with the point spread function that was measured with beads (page PSF), or with one that is inferred from the finest "
+                            "structures in the images. The recording itself is not changed")
         self.psf.activated.connect(lambda _k: self.cfg.__setitem__("sharpen", self.psf.currentData() is not None))
         self.psf.currentIndexChanged.connect(self._psf_chosen)
         form.addRow("PSF", self.psf)
@@ -436,8 +552,10 @@ class StackWindow(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
         rows.addLayout(row)
+        self.from_sides = []
         for words, turn in SEEN.items():
             b = QtWidgets.QPushButton(words)
+            self.from_sides.append(b)
             b.clicked.connect(lambda _on=False, t=turn: self.view.look(t))
             row.addWidget(b)
         self.short_z = self._tick_box(SHORT_Z, "short_z", SHORT_Z_TIP + ". Lengths and volumes in the table stay those of the images")
@@ -459,6 +577,7 @@ class StackWindow(QtWidgets.QWidget):
     def open(self, rec):
         """A finished recording, as the data viewer shows it."""
         if self.painter is None:
+            self.ways = _Ways()
             self.painter = _Painter(draws=lambda scene, turn, short, **how: render.draw(scene.seen(short), turn, **how))
         new = self._rec is not rec
         self._rec = rec
@@ -467,7 +586,6 @@ class StackWindow(QtWidgets.QWidget):
         self.activateWindow()
         self.timer.start(33)
         if new:
-            self.job.stop()
             self._forget()
             self.setWindowTitle(f"{rec.base}: z series in 3D (experimental)")
             self.movies = [m for m in rec.movies if layout_of(m, self.engine.cfg) is not None]
@@ -489,11 +607,80 @@ class StackWindow(QtWidgets.QWidget):
                 self._start(False)
 
     def _forget(self):
-        self.job.close()
-        self._shown, self._chosen, self._note = self.job.scene_number, 0, ("", "")
+        self.whole.close()
+        self._forget_one()
+        self.everything.setChecked(True)
+        self._shown, self._chosen, self._note, self._again = None, 0, ("", ""), False
         self.view.clear()
         self.view.reset()
         self._fill_table()
+
+    # ------------------------------------------------------------------ everything, or one dendrite
+    @property
+    def job(self) -> reconstruct.Reconstruction:
+        """Of what is shown."""
+        return self.one if self._alone else self.whole
+
+    @property
+    def picking(self) -> bool:
+        return self.only.isChecked() and not self._alone
+
+    def _forget_one(self):
+        self.one.close()
+        self._alone, self._clicks, self._way = False, [], None
+        self._mark()
+
+    def _what_changed(self, only: bool):
+        self._alone = only and self.one.has("read")  # chosen before
+        self.view.reset()
+        self._chosen, self._note = 0, ("", "")
+        if only:
+            if self.whole.step in ("network", "find") or self._alone:
+                self.whole.stop()  # it goes on when everything is shown again
+            self._ask_way()
+        else:
+            self.one.stop()
+        self._next = self.auto.isChecked() and not self.job.has("find")
+        self._fill_table()
+        self._mark()
+
+    def _ask_way(self):
+        if self.picking and self.whole.has("read") and not self.waits():
+            self.ways.ask(self.whole.folder, self.whole.plan.images, self._clicks)
+
+    def _around_changed(self, um):
+        self.cfg["around_um"] = um
+        self._again = self._again or self._alone
+
+    def _take_back(self):
+        self._clicks, self._way = self._clicks[:-1], None
+        self._ask_way()
+        self._mark()
+
+    def _choose_another(self):
+        self._forget_one()
+        self.view.reset()
+        self._fill_table()
+        self._ask_way()
+
+    def _show_alone(self):
+        self.whole.stop()
+        self._alone = True
+        self.view.reset()
+        self._start(False)
+        self._fill_table()
+        self._mark()
+
+    def _mark(self):
+        """The line along the dendrite that is being chosen, in the view."""
+        view, scene = self.view, self.painter.scene.seen(self.view.z_drawn != 1) if self.painter and self.painter.scene else None
+        view.still = self.picking
+        view.line = view.dots = np.zeros((0, 3))
+        if self.picking and scene is not None and self.whole.has("shown"):
+            view.dots = np.array([render.place_of(scene, 0, *c) for c in self._clicks]).reshape(-1, 3)
+            if self._way is not None:
+                view.line = np.array([render.place_of(scene, *at) for at in self._way[::2]]).reshape(-1, 3)
+        view.update()
 
     def _channel_chosen(self, *_):
         m = self.movies[max(0, self.channel.currentIndex())]
@@ -546,14 +733,15 @@ class StackWindow(QtWidgets.QWidget):
                 self.psf.addItem(f"Of this recording, {d['measured'][:10]}", d)
             else:
                 self.psf.addItem(f"{d['measured'][:16]}, {d['wavelength_nm']:.0f} nm" if d["wavelength_nm"] else d["measured"][:16], d)
+        self.psf.addItem("Inferred from the images", INFERRED)
         self.psf.addItem("Enter the widths", {})
-        self.psf.setCurrentIndex(1 if self.cfg["sharpen"] and self.psf.count() > 2 else 0)
+        self.psf.setCurrentIndex(1 if self.cfg["sharpen"] else 0)
         self.psf.blockSignals(False)
         self._psf_chosen()
 
     def _psf_chosen(self, *_):
         d = self.psf.currentData()
-        for w, v in zip(self.psf_um, (d or {}).get("fwhm_um") or [None] * 3):
+        for w, v in zip(self.psf_um, (d if isinstance(d, dict) else {}).get("fwhm_um") or [None] * 3):
             if v is not None:
                 w.setValue(v)
             w.setEnabled(d == {})
@@ -563,6 +751,8 @@ class StackWindow(QtWidgets.QWidget):
     def _psf_plan(self) -> tuple[tuple, str]:
         """(widths in z, y, x, or zeros; name) for the calculation."""
         d, size = self.psf.currentData(), (self.step.value(), self.um_y.value(), self.um_x.value())
+        if d == INFERRED:
+            return (0.0, 0.0, 0.0), INFERRED
         widths = tuple(w.value() for w in reversed(self.psf_um))
         if d is None or min(size) <= 0 or not any(sharpen.axes(size, widths)):
             return (0.0, 0.0, 0.0), ""
@@ -573,12 +763,14 @@ class StackWindow(QtWidgets.QWidget):
         size = (self.step.value(), self.um_y.value(), self.um_x.value())
         widths = [w.value() for w in reversed(self.psf_um)]
         if d is None:
-            words.append("" if self.psf.count() > 2 else "No PSF was measured on this setup yet.")
+            words.append("" if self.psf.count() > 3 else "No PSF was measured on this setup yet.")
+        elif d == INFERRED:
+            words.append("From the thinnest structures, so it is rather too wide. Better: measure the PSF with beads (page PSF).")
         elif min(widths) <= 0:
             words.append("Enter all three widths.")
         elif min(size) > 0:
             words += sharpen.too_coarse(size, widths)
-        if d:
+        if d and d != INFERRED:
             words += remarks(d, self._rec)
         self.psf_words.setText("\n".join(w for w in words if w))
         self.psf_words.setVisible(bool(self.psf_words.text()))
@@ -636,7 +828,7 @@ class StackWindow(QtWidgets.QWidget):
                 return
         m = self.movies[self.channel.currentIndex()]
         lay = self.layout_.changed(m.n, self.frames.value(), self.step.value(), (self.um_x.value(), self.um_y.value()))
-        psf_um, psf_name = self._psf_plan()
+        (psf_um, psf_name), way = self._psf_plan(), {}
         same = self.page._rec is self._rec and lay == self.page._layout
         plan = reconstruct.Plan(
             str(m.path), str(m.records or ""), lay, self._rec.layer, int(self.stack.currentData()), self.region.currentData(),
@@ -644,13 +836,21 @@ class StackWindow(QtWidgets.QWidget):
             self._path(), tuple(w.value() for w in self.network_um),
             spines.Settings(dendrite=self.limits["dendrite"].value(), spine_peak=self.limits["spine_peak"].value(),
                             max_spine_um3=self.limits["max_spine_um3"].value()),
-            self.page._checked.get(int(self.stack.currentData())) if same else None)
-        self._note, self._chosen, self._next = ("", ""), 0, not find
-        self.job.start(plan, find)
+            self.page._checked.get(int(self.stack.currentData())) if same else None, guess_psf=psf_name == INFERRED, flat=self.flat.isChecked())
+        if self.whole.plan is not None and not plan.same_images(self.whole.plan):  # others than those in which the dendrite was chosen
+            self._forget_one()
+            self.view.reset()
+            self.everything.setChecked(True)
+        self._note, self._next, self._again = ("", ""), not find, False
+        if not find:
+            self._chosen = 0
+        if self._alone:
+            way = {"way": tuple(tuple(float(v) for v in at) for at in self._way), "around_um": self.around.value(), "source": str(self.whole.folder), "found": self.whole.plan.found}
+        self.job.start(replace(plan, **way), find)
 
     def job_stop(self):
         self.job.stop()
-        self._note, self._next = ("idle", "Stopped."), False
+        self._note, self._next, self._again = ("idle", "Stopped."), False, False
 
     def _auto_changed(self, on):
         self._next = on and not self.job.has("find")
@@ -667,20 +867,26 @@ class StackWindow(QtWidgets.QWidget):
         self._stale = True
 
     def _tick(self):
-        self.job.poll()
+        self.whole.poll()
+        self.one.poll()
         if self._answer is not None:
             answer, self._answer = self._answer, None
             self._network_opened(*answer)
         self._fill_regions()
         waits = self.waits()
-        if self.job.scene_number != self._shown and self.job.has("view") and not waits:
-            self._shown = self.job.scene_number
+        if (self.job, self.job.scene_number) != self._shown and self.job.has("shown") and not waits:
+            self._shown = self.job, self.job.scene_number
             self.painter.load(self.job.folder, self.job.has("find"))
             self._stale = True
             self._fill_table()
-        if self._next and self.job.state == "idle" and not waits:
+        if self._again and not waits and self.job.has("read"):
+            self._start(self.job.has("find") or self.job.state != "idle" and not self._next)
+        if self._next and self.job.state == "idle" and not waits and not self.picking:
             self._go_on()
-        if self._stale and not waits and self.job.has("view"):
+        if self.ways is not None and (got := self.ways.take()) is not None and list(got[0]) == self._clicks:
+            self._way = got[1]
+            self._mark()
+        if self._stale and not waits and self.job.has("shown"):
             self._stale = False
             colors = {k: QtGui.QColor(c).getRgb()[:3] for k, c in zip(render.SURFACES, theme.SET2) if self.show_parts[k].isChecked()}
             own = theme.rgb(theme.channel_color(self.engine.cfg, self.movies[self.channel.currentIndex()].suffix)) or (255, 255, 255)
@@ -688,10 +894,11 @@ class StackWindow(QtWidgets.QWidget):
             self.painter.draw(self.view.turn.copy(), short=self.short_z.isChecked(), colors=colors, volume=self.show_parts["volume"].isChecked(), high=1 - self.bright.value() / 100,
                               chosen=self._chosen, chosen_color=QtGui.QColor(theme.current().text).getRgb()[:3])
         got = self.painter.take()
-        if got is not None and self.job.has("view"):
-            scene = self.painter.scene.seen(got[2]["short"])
+        if got is not None and self.job.has("shown"):
+            scene = got[3].seen(got[2]["short"])
             self.view.um_per_px, self.view.extent, self.view.z_drawn = scene.cube_um, (scene.extent_um[2], scene.extent_um[1]), scene.z_drawn
-            self.view.set_picture(got[0])
+            self.view.set_picture(got[0], got[1])
+            self._mark()
         if self._saving is not None and not self._saving.is_alive():
             self._saving = None
         self._say(waits)
@@ -706,21 +913,49 @@ class StackWindow(QtWidgets.QWidget):
             self.status.set("error", job.error)
         elif self._note[1]:
             self.status.set(*self._note)
+        elif self.picking and job.has("shown"):
+            if self.ways.error:
+                self.status.set("error", self.ways.error)
+            elif self._clicks and self._way is None:
+                self.status.set("busy", "Following the dendrite")
+            elif len(self._clicks) > 1:
+                self.status.set("ok", f"{dendrite.length_um(self._way):.0f} µm of a dendrite. Click further along it, or show it.")
+            else:
+                self.status.set("idle", CLICKS)
         elif job.has("find"):
             r = job.result
             self.status.set("ok", f"{len(r['spines'])} spine{'s' * (len(r['spines']) != 1)} on {len(r['dendrites'])} "
                             f"dendrite{'s' * (len(r['dendrites']) != 1)}. Found by a network: check them against the images.")
         elif job.has("view"):
-            self.status.set("ok", f"Drag to turn, wheel to zoom.{' Sharpened with the PSF.' if job.plan.sharpened else ''}")
+            self.status.set("ok", f"Drag to turn, wheel to zoom.{self._sharpened()}")
         if job.has("read"):
             self.checked.set(*stackcheck.words(job.plan.found, job.plan.layout))
         self.checked.setVisible(job.has("read"))
         for w in (self.show_btn, self.find_btn):
             w.setEnabled(not working)
+        self.find_btn.setEnabled(not working and not self.picking)
+        self.only.setEnabled(self.whole.has("shown") or self.only.isChecked())
+        self.one_box.setVisible(self.only.isChecked())
+        self.another.setVisible(self._alone)
+        for w in (self.take_back, self.alone_btn):
+            w.setVisible(not self._alone)
+        self.take_back.setEnabled(bool(self._clicks))
+        self.alone_btn.setEnabled(len(self._clicks) > 1 and self._way is not None and not waits)
+        for w in self.from_sides:
+            w.setEnabled(not self.picking)
         self.working.set(job.part if working else None)
         self.save_btn.setEnabled(not working and job.has("view") and self._saving is None and not waits)
         for k in render.SURFACES:
             self.show_parts[k].setEnabled(job.has("find"))
+
+    def _sharpened(self) -> str:
+        sharp = self.job.sharp
+        if not self.job.plan.sharpened:
+            return ""
+        if sharp["why"]:
+            return f" Not sharpened, because no PSF could be inferred: {sharp['why']}."
+        z, _y, x = sharp["psf_um"]
+        return f" Sharpened with {'an inferred' if self.job.plan.guess_psf else 'the'} PSF, {x:.2g} µm wide and {z:.2g} µm long in z."
 
     # ------------------------------------------------------------------ spines
     def _fill_table(self):
@@ -754,7 +989,14 @@ class StackWindow(QtWidgets.QWidget):
         self._stale = True
 
     def _clicked(self, x, y):
-        if self.job.has("find") and self.painter.scene is not None and self.show_parts["spines"].isChecked():
+        if self.picking and self.view._image is not None and self.whole.has("shown"):
+            middle, scene = self.view._image.width() / 2, self.painter.scene.seen(self.view.z_drawn != 1)
+            at = render.from_above(scene, x - middle, y - middle)
+            if all(0 < v < end for v, end in zip(at, scene.extent_um[1:])) and at not in self._clicks:
+                self._clicks, self._way = [*self._clicks, at], None
+                self._ask_way()
+                self._mark()
+        elif self.job.has("find") and self.painter.scene is not None and self.show_parts["spines"].isChecked():
             number = render.spine_at(self.painter.scene.seen(self.view.z_drawn != 1), self.view.turn, x, y)
             if number:
                 self.table.selectRow(number - 1)
@@ -765,7 +1007,7 @@ class StackWindow(QtWidgets.QWidget):
     def _save(self):
         job, rec = self.job, self._rec
         suffix = Path(job.plan.movie).stem
-        to = record_folder(resolve_path(self.engine.cfg, self.engine.cfg["records_folder"]), rec.base) / f"{suffix}_3d"
+        to = record_folder(resolve_path(self.engine.cfg, self.engine.cfg["records_folder"]), rec.base) / f"{suffix}_3d{'_dendrite' if self._alone else ''}"
         folder, plan, result = job.folder, job.plan, job.result if job.has("find") else None
 
         def run():
@@ -788,6 +1030,8 @@ class StackWindow(QtWidgets.QWidget):
         self._ends = True
         if self._saving is not None:
             self._saving.join(timeout=20)
-        self.job.close()
+        self.whole.close()
+        self.one.close()
         if self.painter is not None:
             self.painter.close()
+            self.ways.close()

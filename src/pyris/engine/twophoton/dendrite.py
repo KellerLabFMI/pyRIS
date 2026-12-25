@@ -25,7 +25,7 @@ SOFT = 0.6  # µm at the edge in which the light goes down
 STEPS = [(z, y, x) for z in (-1, 0, 1) for y in (-1, 0, 1) for x in (-1, 0, 1) if (z, y, x) > (0, 0, 0)]
 
 
-class Follower:
+class Finder:
     """images [depth, line, pixel], averaged or sharpened. Takes a few tenths of a second."""
 
     def __init__(self, images: np.ndarray, size_um):

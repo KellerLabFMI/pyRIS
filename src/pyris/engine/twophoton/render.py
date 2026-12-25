@@ -166,3 +166,8 @@ def spine_at(scene: Scene, turn: np.ndarray, x: float, y: float, near: float = 3
 def place_of(scene: Scene, z_um: float, y_um: float, x_um: float) -> np.ndarray:
     """(x, y, z) in cubes from the middle, for a place in µm from the corner."""
     return (np.array([x_um, y_um, z_um * scene.z_drawn]) - scene.extent_um[::-1] / 2) / scene.cube_um
+
+
+def from_above(scene: Scene, x: float, y: float) -> tuple:
+    """(y, x) in µm from the corner, for a place in cubes from the middle of the view from above."""
+    return y * scene.cube_um + scene.extent_um[1] / 2, x * scene.cube_um + scene.extent_um[2] / 2
