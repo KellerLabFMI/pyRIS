@@ -26,6 +26,7 @@ from .detach import Detacher
 from .devices_page import StopDialog
 from .live_view import LiveView
 from .page_list import PageList
+from .pages import Room
 from .profile_dialog import NewUser, ProfileDialog, ask_name
 from .resources_bar import ResourcesBar
 from .session_page import details_on
@@ -138,7 +139,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(gap)
         row.addWidget(self.page_list)
-        row.addWidget(self.pages, 1)
+        row.addWidget(Room(self.pages), 1)
         bl.addLayout(row, 1)
         self.outer.addWidget(body, 1)
         self._flash_timer = QtCore.QTimer(self, singleShot=True)  # goes with the window when a profile is changed

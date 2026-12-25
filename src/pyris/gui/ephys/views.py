@@ -84,8 +84,7 @@ class Signals(theme.Panel):
         shown = self.cfg["display"]
         top = QtWidgets.QHBoxLayout()
         top.setSpacing(SIZE["gap"])
-        top.addWidget(theme.label("Newest at the right. Dashed: threshold of a detector"))
-        top.addStretch(1)
+        top.addWidget(theme.ElidedLabel("Newest at the right. Dashed: threshold of a detector"), 1)
         top.addWidget(theme.label("Show the last"))
         self.seconds = QtWidgets.QDoubleSpinBox()
         self.seconds.setRange(0.1, 55)

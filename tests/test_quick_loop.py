@@ -1,8 +1,10 @@
 """The closed loop within 1 ms: small blocks, everything else less often, no sample lost by a program that is late, and a live view that gives way."""
 
 import copy
+import gc
 import time
 import types
+import weakref
 
 import numpy as np
 import pytest
@@ -14,7 +16,7 @@ from test_xdaq import make as xdaq  # noqa: F401
 
 from pyris.drivers.counted import CLOCK_S, CountedBoard
 from pyris.engine.ephys import detectors
-from pyris.engine.ephys.core import Core
+from pyris.engine.ephys.core import Core, _do
 from pyris.engine.ephys.device import CATCH_UP_S
 from pyris.engine.ephys.drawing import BAR, FULL, LESS, Drawing
 from pyris.engine.ephys.loop import Loop
@@ -69,6 +71,24 @@ def test_the_loop_is_quick_only_while_it_is_on(make):  # noqa: F811
     assert now["measured"] >= 1 and now["start_ms"] is not None and now["reached_ms"] > now["start_ms"] and 0 < now["delay_ms"] < 20
     e.set_loop(False)
     until(lambda: e.now["loop"]["reached_ms"] is None)
+
+
+def test_only_a_process_of_its_own_clears_up_before_it_listens(make):  # noqa: F811
+    """In a thread of the program with the windows it would delete objects of Qt. Their timers go on, and the next one crashes the program."""
+    class Left:
+        pass
+
+    left = Left()
+    left.me = left  # only Python's search for unused objects finds it, and that is off (conftest.py)
+    there = weakref.ref(left)
+    del left
+    e = make()
+    e.listen()
+    until(lambda: e.now.get("pos", 0) > 3000)
+    assert there() is not None
+    _do(types.SimpleNamespace(listen=lambda: None), "listen", (), float("inf"))  # the first thread of its process
+    gc.unfreeze()
+    assert there() is None
 
 
 class Ramp:

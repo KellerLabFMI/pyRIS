@@ -29,7 +29,7 @@ class DevicesPage(QtWidgets.QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         columns = Borders(SIDE, "columns")
         lay.addWidget(columns)
-        p = theme.Panel("Devices")
+        p = theme.TextPanel("Devices")
         v = theme.body_layout(p)
         v.setSpacing(8)
         kinds = catalogue.present(cfg)

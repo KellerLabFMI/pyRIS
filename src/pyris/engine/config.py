@@ -38,7 +38,7 @@ DEFAULTS: dict = {
     "vr": {},  # and for the virtual reality and the VR controller: {rig4-2p-aux: aux}
     "behaviour": {},  # and for the behaviour camera: {behaviour-camera: aux}
     "started_by": "",  # who starts a recording: empty the imaging, or the name of one of these setups. See gui/ephys/starter.py
-    "ephys_folders": "",  # for the data viewer: where the ePhys program and the auxiliary recorder of other computers save, with ; between the folders
+    "ephys_folders": "",  # for the data viewer: where ePhys, auxiliary recorder, photometry and behaviour camera of other computers save, with ; in between
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost (engine/lostframes.py)
     "file_prefix": "S1-T",
     "min_free_disk_gb": 20,

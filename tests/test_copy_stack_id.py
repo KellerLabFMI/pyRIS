@@ -25,6 +25,7 @@ def button(table, row, column):
 
 def test_the_number_in_a_name():
     assert stack_id_of("S1-T350012") == 350012 and stack_id_of("(not started)") is None and stack_id_of("") is None
+    assert stack_id_of("behaviour_20261225_043100") is stack_id_of("behaviour_20261225_043100_2") is None  # started by hand: a date and a time
 
 
 def test_name_with_button(clipboard):

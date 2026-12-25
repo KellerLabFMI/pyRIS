@@ -545,6 +545,7 @@ class ImagePanel(QtWidgets.QWidget):
         self.flyback_btn.clicked.connect(self.flyback_wanted)
         self.flyback_btn.hide()
         top.addWidget(self.flyback_btn)
+        self.title_row = top  # a page can add buttons to it
         self.channel, self.color = "", ""
         self.color_btn = QtWidgets.QPushButton()
         self.color_btn.setAccessibleName("Image colour")

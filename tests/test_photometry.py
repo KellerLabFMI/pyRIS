@@ -8,6 +8,7 @@ import types
 import numpy as np
 import pytest
 from test_auxrec import ach, read_lvd, until
+from test_recorded import found_of
 
 from pyris import drivers
 from pyris.engine.photometry.demultiplex import Demultiplexer, Pulses, corrected, from_file
@@ -155,6 +156,9 @@ def test_a_recording_has_the_raw_signals_and_one_trace_for_each_light(run, tmp_p
     assert a["pyris.photometry.file"] == '"S1-T1_photometry.csv"' and a["auxrec.channel1"] == '"FiberPhotometry"'
     live = e.traces(3)
     assert all(80 < len(t) <= 100 and t[-1] > -0.2 for t, _ in live)
+    lights, recorder = found_of("S1-T1", folder).sources  # the data viewer knows all of it
+    assert [n for n, _ in lights.channels] == ["561 nm ΔF/F", "405 nm", "561 nm"] and lights.nm == {0: 561, 1: 405, 2: 561} and recorder.known
+    assert lights.high_s == recorder.high_s and lights.span[1] == pytest.approx(recorder.span[1], abs=0.05)
 
 
 def test_lights_go_off_with_the_listening_and_cannot_go_on_without(run):

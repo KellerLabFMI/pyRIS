@@ -43,7 +43,7 @@ Known, from pictures of Open Ephys 0.6.7 and HACER-MAN and from the LabVIEW sett
 - [ ] The libraries of Open Ephys are found (`%LOCALAPPDATA%\Open Ephys`), otherwise `electrodes.library`
 - [ ] Before any mouse: the same signal of a generator recorded with Open Ephys and then with pyRIS, at an electrode and at ADC1. Same size, same
       sign, same offset
-- [ ] Impedances (panel *Impedances*) of known resistors, or of the same electrodes with Open Ephys and with pyRIS. The signal of the generator is the same
+- [ ] Impedances (tab *Impedances*) of known resistors, or of the same electrodes with Open Ephys and with pyRIS. The signal of the generator is the same
       before and after
 - [ ] `load_EEG.m` reads the files, and finds the sync pulses in channel 33
 - [ ] An EEG and the auxiliary recorder aligned by the sync pulse: same shift from the first pulse to the last

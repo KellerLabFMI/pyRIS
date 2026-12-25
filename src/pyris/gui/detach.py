@@ -19,6 +19,7 @@ from . import theme
 from .borders import SIDE, Borders
 from .image_panel import ImagePanel
 from .page_list import page_title
+from .pages import Wheel
 from .snapping import SnapDrag
 
 Qt = QtCore.Qt
@@ -178,6 +179,10 @@ class PartWindow(QtWidgets.QWidget):
         for key, do in (("F11", lambda: self.set_full(not self.isFullScreen())), ("Esc", lambda: self.set_full(False))):
             QtGui.QShortcut(QtGui.QKeySequence(key), self, do)
         self._drag = SnapDrag and SnapDrag(lambda: int(self.winId()), lambda: detacher.handles(self), self.devicePixelRatioF)
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        Wheel.watch(self)
 
     def set_full(self, on):
         if on != self.isFullScreen():
