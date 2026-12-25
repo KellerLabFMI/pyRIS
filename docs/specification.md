@@ -1183,16 +1183,23 @@ that thread for the first z series, and the 3D window when it is first opened: s
 - *Movement with z.* The square root of the mean image of a depth is compared with that of the depth before; if that is not clear, with the two before
   it. The field is divided into 15 parts that overlap and count alike: compared as a whole, one bright dendrite that runs obliquely decides, and gave
   jumps of 4 to 5 µm that were none. The even part is the median of all steps. It is taken out only if the parts agree to 0.03 µm per µm of z, or to a third of it.
+- *Noise is not corrected.* Thin dendrites show their place in fine and coarse waves of an image, cell bodies in the coarse ones only: what is finer is noise, and
+  would move them. So the waves of each length count as much as two halves of the frames have in common there, against what differs (`zstack.Fineness`, a
+  generalised cross-correlation). How far the parts lie from the whole says by how much a step can be wrong (`_wrong`). A step is a jump if it is three times as
+  large; of the smaller ones only that part is taken out by which they are larger, all together, than the error alone would make them (`_kept`). What cannot be
+  seen is said if it is more than 1 µm.
 - *Movement in z during a depth.* In real recordings a depth showed the one before for up to 80 of 200 frames, or changed for some seconds and came
-  back, so it is not only a stage that arrives late. Each of the 16 pieces is compared with the images of the depths up to 3 beside its own, and with
-  what is between two of them. A piece that is clearly nearer to another depth counts there, and the images of the depths are made again from the pieces
-  that show them, until nothing changes. A piece is never part of the image it is compared with: its own noise would decide. The 3D images use the frames where
+  back, so it is not only a stage that arrives late. Each of the 16 pieces is compared with the images of the depths up to 3 beside its own. Which one it is more
+  like is measured against how much the pieces of a depth differ from each other, by noise and because cells are active, and pieces one after the other are
+  judged together (`_path`). Those that clearly show another depth count there, and the images of the depths are made again from the pieces that show them, until
+  nothing changes. A piece is never part of the image it is compared with: its own noise would decide. The 3D images use the frames where
   they belong (`read_stack(elsewhere=...)`), moved sideways like the depth at which they were recorded. With made-up tissue the images of such depths then
   agreed to 0.93 to 0.99 with the true planes, and to 0.88 to 0.94 without this. If nearly all depths move all the time, only a part of it is found: there is
-  nothing that stands still to compare with.
+  nothing that stands still to compare with. Cell bodies look so much alike 2 µm further that it is found only in bright images.
 - *Light* is measured by the noise between frames, for the level alone does not say where zero is.
 - With made-up tissue (20 depths, 2 µm apart, 60 frames, a tenth of the usual light and more) the depths lay within 0.35 µm of the truth. A
-  field whose dendrites all run obliquely the same way is made upright: the images alone cannot tell this from a tilted axis.
+  field whose dendrites all run obliquely the same way is made upright: the images alone cannot tell this from a tilted axis. Made-up cell bodies that stood still
+  were left alone in all of 28 series (12 depths, 12 frames, a third of the usual light and more), and a jump of 2.5 µm was found to 0.2 µm in all of 12.
 - `Player.set_moved` moves the regions, so that a trace stays on what it was drawn on; the page moves the images. Both leave the files alone.
 - The 3D view (`reconstruct.py`, a process of its own) takes over what the check has found, or does it first. The process is ended when a recording begins,
   not only held: some of its steps take seconds and gigabytes. Afterwards it goes on with the step that it was at. Results are not saved meanwhile either.
