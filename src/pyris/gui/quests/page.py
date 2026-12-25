@@ -347,7 +347,7 @@ class QuestsPage(QtWidgets.QWidget):
         for keys, do in (((Key.Key_Return, Key.Key_Enter), lambda: self.another_round() if self.over else self._pressed(YES)),
                          ((Key.Key_Right,), lambda: self._pressed(YES)), ((Key.Key_Left,), lambda: self._pressed(NO)),
                          ((Key.Key_Down,), lambda: self._pressed(UNSURE)), ((Key.Key_Backspace,), self.back), ((Key.Key_S,), self.skip),
-                         ((Key.Key_H,), self.hide_btn.toggle), ((Key.Key_N,), self.board.normalise), ((Key.Key_A,), lambda: self.game != "pose" and self.tools.open(not self.tools.is_open)),
+                         ((Key.Key_H,), self.hide_btn.toggle), ((Key.Key_N,), self.board.turn_middle), ((Key.Key_A,), lambda: self.game != "pose" and self.tools.open(not self.tools.is_open)),
                          *(((key,), lambda b=b: b.isVisible() and b.click()) for key, b in (
                              (Key.Key_D, self.tools.draw_btn), (Key.Key_Minus, self.tools.shrink_btn), (Key.Key_Plus, self.tools.enlarge_btn),
                              (Key.Key_R, self.tools.reset_btn))),
