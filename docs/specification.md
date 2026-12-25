@@ -1241,6 +1241,10 @@ that thread for the first z series, and the 3D window when it is first opened: s
 - `Player.set_moved` moves the regions, so that a trace stays on what it was drawn on; the page moves the images. Both leave the files alone.
 - *Deconvolve* (`engine/twophoton/deconvolve.py`, `gui/deconvolve.py`) runs the first two steps of the 3D view (`Plan.scene=False`: no volume) for each channel and
   puts the result in place of the frames, as whole numbers. Its timer runs also while another page is shown, so that a recording ends the process.
+- Without a measured PSF it asks, and `psf_guess.py` estimates one in the same process from the depths in line: a blurred line is fitted in 3D to up to 600 places on thin
+  processes, with its depth, direction, slope and both widths; until 100 fit well; the median of the thinnest 40 % counts. It is Gaussian, as wide in x as in y, is never stored among the
+  measurements, and gives way to one. Rather too wide than too narrow: 20 % too narrow brought much less in made-up images, 40 % too wide did no harm to them as a whole.
+  On 42 real z series (2 µm steps, no beads to compare with) 35 gave one, 7.1 to 9.4 µm in z and 0.9 to 1.2 µm sideways; the others had 6 to 11 good fits of the 12 that are needed.
 - The 3D view (`reconstruct.py`, a process of its own) takes over what the check has found, or does it first. The process is ended when a recording begins,
   not only held: some of its steps take seconds and gigabytes. Afterwards it goes on with the step that it was at. Results are not saved meanwhile either.
 - *Hologram* (`engine/twophoton/hologram.py`, `gui/twophoton/hologram_window.py`) runs the same first two steps for each channel, one after the other, then draws the

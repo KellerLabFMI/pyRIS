@@ -1675,7 +1675,7 @@ def twophoton_viewer(shots: Path) -> None:
         p.record(1)
         p.idle()
         p.page("Playback")
-        until(lambda: view._rec is not None and view._rec.movies[0].n > 300, "the recording", 20)
+        until(lambda: view._rec is not None and view._rec.movies[0].n > 300 and view.cells_btn.isEnabled(), "the recording", 20)
         view.cells_btn.click()
         view.cells_window.find_btn.click()
         until(lambda: view.cells_window.job.state == "idle", "the cells", 120)
@@ -1693,7 +1693,7 @@ def twophoton_viewer(shots: Path) -> None:
         p.record(1)
         p.idle()
         p.page("Playback")
-        until(lambda: view._rec is not None and view._rec.base != first and view.stack_btn.isVisible(), "the z series", 20)
+        until(lambda: view._rec is not None and view._rec.base != first and view.stack_btn.isVisible() and view.stack_btn.isEnabled(), "the z series", 20)
         view.stack_btn.click()
         window = view.stack_window
         until(lambda: window.view._image is not None and window.job.state == "idle", "the z series in 3D", 120)

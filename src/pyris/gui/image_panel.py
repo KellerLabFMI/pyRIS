@@ -674,7 +674,7 @@ class ImagePanel(QtWidgets.QWidget):
             self.vb.sigResized.connect(self._place_corner)
             self.vb.scene().sigMouseMoved.connect(self._show_corner)
         self.draw_roi = None
-        self.overlays = []
+        self.overlays, self._following, self.followed = [], [], 0  # set_targets(), follow()
         self.aim = pg.ScatterPlotItem(size=18, pen=pg.mkPen(theme.current().accent, width=2), brush=None,
                                       symbol="o")
         self.vb.addItem(self.aim)
@@ -1112,19 +1112,22 @@ class ImagePanel(QtWidgets.QWidget):
 
     def set_targets(self, targets, selected=None, editable=False, on_moved=None):
         """Draw opto targets or playback ROIs. on_moved(index, x, y, size) is called after a drag; for a
-        polygon size is the list of its corners. Of many ROIs, only the selected polygon has corners to drag and a name: an item for
-        each of 200 cells took a minute."""
+        polygon size is the list of its corners. Only the selected polygon has corners to drag: with those of 40 cells the window stood still for
+        2 s at every click. Of many ROIs only the selected one has a name, too."""
         for item in self.overlays:
             self.vb.removeItem(item)
-        self.overlays = []
-        together = [QtGui.QPainterPath() for _ in TARGET_COLORS]
+        self.overlays, self._following = [], []
+        together = {}
         for i, t in enumerate(targets):
             color = TARGET_COLORS[i % len(TARGET_COLORS)]
+            follows = getattr(t, "moved", None) is not None
             if len(targets) > MANY and t.shape == "polygon" and selected != i:
-                together[i % len(TARGET_COLORS)].addPolygon(QtGui.QPolygonF([QtCore.QPointF(*c) for c in (*t.corners, t.corners[0])]))
+                way = id(t.moved) if follows else 0
+                _, _, path = together.setdefault((color, way), (color, t if follows else None, QtGui.QPainterPath()))
+                path.addPolygon(QtGui.QPolygonF([QtCore.QPointF(*c) for c in (*t.corners, t.corners[0])]))
                 continue
             width = 3 if selected == i else 1.5
-            pen = pg.mkPen(color, width=width)
+            pen, drag = pg.mkPen(color, width=width), editable and (selected == i or t.shape != "polygon")
             if t.shape == "circle":
                 r = max(t.radius, 1)
                 k = getattr(t, "aspect", 1.0)
@@ -1134,14 +1137,14 @@ class ImagePanel(QtWidgets.QWidget):
             elif t.shape == "rect":
                 item = pg.RectROI([t.x - t.width / 2, t.y - t.height / 2], [t.width, t.height], pen=pen,
                                   movable=editable, resizable=editable)
-            elif t.shape == "polygon" and editable:
+            elif t.shape == "polygon" and drag:
                 item = pg.PolyLineROI(t.corners, closed=True, pen=pen)
             elif t.shape == "polygon":
                 item = QtWidgets.QGraphicsPolygonItem(QtGui.QPolygonF([QtCore.QPointF(*c) for c in t.corners]))
                 item.setPen(pen)
             else:
                 item = pg.TargetItem(pos=(t.x, t.y), size=14, pen=pen, movable=editable)
-            if editable and on_moved is not None:
+            if drag and on_moved is not None:
                 if isinstance(item, pg.TargetItem):
                     item.sigPositionChangeFinished.connect(
                         lambda it, i=i: on_moved(i, it.pos().x(), it.pos().y(), None))
@@ -1150,20 +1153,34 @@ class ImagePanel(QtWidgets.QWidget):
             self.vb.addItem(item)
             self.overlays.append(item)
             label = pg.TextItem(t.name, color=color, anchor=(0, 1))
-            label.beside = (t.x, t.y, max(t.radius, t.width / 2, 8), max(t.radius * getattr(t, "aspect", 1.0), t.height / 2, 8))
+            label.beside, label.off = (t.x, t.y, max(t.radius, t.width / 2, 8), max(t.radius * getattr(t, "aspect", 1.0), t.height / 2, 8)), (0, 0)
             self.vb.addItem(label)
             self.overlays.append(label)
+            if follows:
+                self._following += [(item, t), (label, t)]
             pts = t.points()
             if len(pts) > 1:
                 sp = pg.ScatterPlotItem([p[0] for p in pts], [p[1] for p in pts], size=3, pen=None, brush=color)
                 self.vb.addItem(sp)
                 self.overlays.append(sp)
-        for color, path in zip(TARGET_COLORS, together):
-            if not path.isEmpty():
-                item = QtWidgets.QGraphicsPathItem(path)
-                item.setPen(pg.mkPen(color, width=1.5))
-                self.vb.addItem(item)
-                self.overlays.append(item)
+        for color, t, path in together.values():
+            item = QtWidgets.QGraphicsPathItem(path)
+            item.setPen(pg.mkPen(color, width=1.5))
+            self.vb.addItem(item)
+            self.overlays.append(item)
+            if t is not None:
+                self._following.append((item, t))
+        self.follow(self.followed)
+
+    def follow(self, frame: int):
+        """The images are shown as recorded. ROIs that follow the movement of the animal are drawn where they are in this frame (Region.moved)."""
+        self.followed = frame
+        for item, t in self._following:
+            y, x = t.beside(frame)
+            if isinstance(item, pg.TextItem):
+                item.off = y, x
+            else:
+                item.setTransform(QtGui.QTransform.fromTranslate(x, y))  # not setPos: by that it is told that it was dragged
         self._place_labels()
 
     def _place_labels(self):
@@ -1171,6 +1188,7 @@ class ImagePanel(QtWidgets.QWidget):
         for item in self.overlays:
             if isinstance(item, pg.TextItem):
                 x, y, right, up = item.beside
+                y, x = y + item.off[0], x + item.off[1]
                 item.setPos(x - right if self.flip[0] else x + right, y + up if self.flip[1] else y - up)
 
     @staticmethod
