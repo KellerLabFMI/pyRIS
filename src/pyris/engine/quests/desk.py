@@ -21,7 +21,6 @@ from . import files, making, networks, sources, turns
 from .files import NOT_ASKED, YES, Entry, Question
 
 START = REPO_ROOT / "quests"  # the first images, which come with pyRIS
-OWN_NETWORKS = REPO_ROOT / "data" / "quest_networks"
 ROUND = 10  # images
 READY = 3  # so many are read ahead
 FEW = 2 * ROUND  # with fewer that nobody has answered, new ones are made
@@ -32,7 +31,7 @@ AT_ONCE = 200  # answers that are read for that between two other things
 
 
 class Desk:
-    def __init__(self, folder=None, start=START, rests=helpers.recording, say=lambda text, level="INFO": None, networks_here=OWN_NETWORKS):
+    def __init__(self, folder=None, start=START, rests=helpers.recording, say=lambda text, level="INFO": None, networks_here=networks.COPIES):
         """folder: that all setups share. rests: this computer has something more important to do. say(text, level): into the log."""
         dummy = False
         if folder is None:

@@ -2,6 +2,7 @@
 recordings. All images are made up."""
 
 import json
+import threading
 import time
 from pathlib import Path
 
@@ -10,6 +11,7 @@ import pytest
 
 from pyris.engine.quests import files, look, networks, sources, turns
 from pyris.engine.quests.files import NO, NOT_ASKED, UNSURE, YES, Answer, Entry, Question
+from pyris.engine.quests.newest import Newest
 from pyris.engine.quests.play import CLICK, DONE, MARK, MISSING, Play, on_ellipse
 from pyris.engine.quests.sources import Source
 
@@ -368,6 +370,45 @@ def test_the_last_network_counts_whatever_the_clock_says(tmp_path, monkeypatch):
         made.write_bytes(b"network %d" % k)
         file = networks.put(tmp_path, "cells", made, {"k": k})
         assert networks.newest(tmp_path, "cells") == (file, {"at": "2026-01-01_120000", "k": k})
+
+
+def test_the_windows_have_the_newest_network_without_waiting(tmp_path):
+    def there(k):
+        made = tmp_path / f"{k}.onnx"
+        made.write_bytes(b"network %d" % k)
+        return networks.put(tmp_path / "nas", "spines", made, {})
+    records, held = [False], threading.Event()
+    n = Newest("spines", lambda: records[0], tmp_path / "nas", tmp_path / "here")
+    n.LOOK_S = 0.0
+
+    def look():
+        n.look()
+        n._thread.join(10)
+        return n.file and n.file.read_bytes()
+    assert n.file is None and look() is None
+    first = there(1)
+    records[0] = True
+    n.look()
+    assert not n.looks  # nothing is read while something is recorded
+    records[0] = False
+    assert look() == b"network 1" and Newest("spines", folder=tmp_path / "nas", here=tmp_path / "here").file == n.file
+    there(2), there(3)
+    assert look() == b"network 3"
+    last = there(4)
+    assert look() == b"network 4" and len(list((tmp_path / "here" / "spines").iterdir())) == 2  # the copies do not pile up
+    last.with_suffix(".json").unlink()  # it was no good, and is taken back
+    assert look() == b"network 3" and networks.here(tmp_path / "here", "spines").read_bytes() == b"network 3"
+    fetch = networks.fetch
+    networks_fetch = lambda *a: held.wait(20) and fetch(*a)  # noqa: E731
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(networks, "fetch", networks_fetch)
+        start = time.monotonic()
+        n.look()
+        assert n.looks and time.monotonic() - start < 1 and n.file.read_bytes() == b"network 3"  # a server that does not answer holds nobody
+        held.set()
+        n._thread.join(10)
+        patch.setattr(networks, "fetch", lambda *a: (_ for _ in ()).throw(OSError("away")))
+        assert look() == b"network 3" and first.is_file()
 
 
 def test_what_the_page_says_about_the_training(tmp_path):

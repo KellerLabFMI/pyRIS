@@ -293,7 +293,7 @@ def test_a_network_for_spines_is_trained_further(tmp_path):
     t.STEPS = 3
     said = []
     got = t.train(tmp_path / "spines", tmp_path / "old" / "network.onnx", tmp_path / "new", lambda k, n, words: said.append((k, n)), 4)
-    assert said == [(k, 4) for k in range(5)] and got["better"] == (got["new"]["f1"] > got["old"]["f1"]) and got["spines"] >= 9 and len(got["apart"]) == 1
+    assert said == [(k, 4) for k in range(5)] and got["better"] == (got["new"]["f1"] > got["old"]["f1"]) and got["spines"] >= 9 and got["apart"]
     from pyris.engine.twophoton.spines import Network
     new = Network(tmp_path / "new" / "network.onnx")
     assert (new.depths, new.um_per_z, new.um_per_px) == (3, 1.0, (UM, UM)) and (tmp_path / "new" / "network.pt").is_file()

@@ -23,7 +23,10 @@ from ..savefile import write_bytes
 FOLDER, STATE = "networks", "training.json"
 MORE = 20  # images that were answered: so many until the first training, and until each further one. Later a quarter of all
 WEIGHTS = (".pt", ".pth")  # of spines and of cells
-OWN = Path(__file__).resolve().parents[4] / "networks"
+ROOT = Path(__file__).resolve().parents[4]
+COPIES = ROOT / "data" / "quest_networks"  # on this computer, of those in the shared folder
+KEPT = 2  # copies of each game: the last but one may still be in use
+OWN = ROOT / "networks"
 WITH_PYRIS = {"pose": (OWN / "pupil.onnx", OWN / "mouse_from_the_side.onnx")}  # used until there is a better one
 
 
@@ -79,6 +82,13 @@ def fetch(folder, game: str, to) -> tuple[Path, dict] | None:
         part = own.with_name(own.name + ".tmp")
         shutil.copyfile(file, part)
         part.replace(own)
+    copies = sorted(own.parent.glob("*.onnx"), key=lambda f: f.name)
+    at = copies.index(own)
+    for other in (*copies[:max(0, at + 1 - KEPT)], *copies[at + 1:]):  # those after it were taken out of the shared folder
+        try:
+            other.unlink()
+        except OSError:  # in use
+            pass
     return own, about
 
 
