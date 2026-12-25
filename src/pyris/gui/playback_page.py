@@ -20,6 +20,7 @@ from PySide6 import QtCore, QtWidgets
 from ..engine.config import resolve_path
 from ..engine.files import recording_folders, stack_id_of
 from ..engine.playback import MEDIAN_FRAMES, Region, divide_by_median, find_recordings
+from ..engine.twophoton import stackcheck
 from ..engine.twophoton.settings import channel_words
 from labstyle import SIZE, icon, plot_pen
 
@@ -34,7 +35,7 @@ from .recording_list import RecordingsPanel
 from .reset_view import ResetView
 from .regions import SHAPES, RoiHands, delete_buttons, dragged, next_name, reshaped, shape_buttons
 from .stim_trace import EventSwitch, StimStrip, StimSwitch
-from .twophoton.stack_window import StackWindow, has_stack
+from .twophoton.stack_window import StackWindow, layout_of
 
 SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
 KINDS = ("mean", "dff")  # the two plots of every channel
@@ -137,12 +138,7 @@ class PlaybackPage(QtWidgets.QWidget):
         row.addWidget(self.name, 0, QtCore.Qt.AlignmentFlag.AlignTop)
         row.addWidget(self.status, 1)
         right.addLayout(row)
-        self.stack_btn = QtWidgets.QPushButton("3D (experimental)")
-        self.stack_btn.setToolTip("Show this z series in 3D, and find its dendrites and spines")
-        self.stack_btn.clicked.connect(self._show_stack)
-        self.stack_btn.hide()
-        self.stack_window = None
-        row.addWidget(self.stack_btn, 0, QtCore.Qt.AlignmentFlag.AlignTop)
+        right.addWidget(self._build_stack())
         self._say("idle", "No recording open. Choose one in the list, or use Open file.")
         self.rows = Borders(UP, "rows")
         right.addWidget(self.rows, 1)
@@ -269,6 +265,33 @@ class PlaybackPage(QtWidgets.QWidget):
         self._keep_changed()
         self._set_enabled()
 
+    def _build_stack(self):
+        """The line of a z series: what its check has found."""
+        self.stack_check = stackcheck.StackCheck(lambda: self.player.busy() or self.player.gentle())
+        self.player.beside.append(self.stack_check)
+        self._layout, self._job = None, None  # of the z series on screen; the check of the stack that is shown
+        self._checked: dict[int, stackcheck.Found] = {}  # its stacks that were looked at
+        self._moved = None  # [frame, (lines, pixels)] by which the images are shown beside their place in the file
+        self._stack_said = None
+        self.stack_window = None
+        self.stack_row = QtWidgets.QWidget()
+        row = QtWidgets.QHBoxLayout(self.stack_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(SIZE["gap"])
+        self.stack_status = theme.Status()
+        row.addWidget(self.stack_status, 1)
+        self.corrected = QtWidgets.QCheckBox("Depths in line")
+        self.corrected.setToolTip("The images and the ROIs of each depth are moved by what the check has found. Off: as recorded. The file is not changed")
+        self.corrected.setChecked(True)
+        self.corrected.toggled.connect(self._move_stack)
+        row.addWidget(self.corrected, 0, QtCore.Qt.AlignmentFlag.AlignTop)
+        self.stack_btn = QtWidgets.QPushButton("3D (experimental)")
+        self.stack_btn.setToolTip("Show this z series in 3D, and find its dendrites and spines")
+        self.stack_btn.clicked.connect(self._show_stack)
+        row.addWidget(self.stack_btn, 0, QtCore.Qt.AlignmentFlag.AlignTop)
+        self.stack_row.hide()
+        return self.stack_row
+
     def _build_rois(self):
         """The row under the images, as on the Acquire page of the two-photon setups."""
         box = mark(QtWidgets.QWidget(), "ROIs")
@@ -387,6 +410,7 @@ class PlaybackPage(QtWidgets.QWidget):
         except RuntimeError as error:
             self._say("idle", str(error))
             return
+        self.stack_check.leave()
         self._rec = None
         name = source["base"] if isinstance(source, dict) else Path(source).name
         self._say("idle", f"Opening {name}")
@@ -466,6 +490,10 @@ class PlaybackPage(QtWidgets.QWidget):
             box.blockSignals(True)
             box.setRange(lo, hi)
             box.blockSignals(False)
+        self._layout = next((lay for m in rec.movies if (lay := layout_of(m, self.engine.cfg)) is not None), None)
+        self._job, self._checked, self._moved = None, {}, None
+        self.stack_row.setVisible(self._layout is not None)
+        self.stack_btn.setVisible("stack3d" in self.engine.cfg)
         self._set_drawing(self._drawing)  # also on new images; a polygon begun on the old ones is dropped
         self._name_keep()
         self._keep_changed()
@@ -475,7 +503,6 @@ class PlaybackPage(QtWidgets.QWidget):
         self.reset.reset()
         self._say_what()
         self._regions_changed()
-        self.stack_btn.setVisible(has_stack(rec))
         self.opened.emit()
 
     def _show_stack(self):
@@ -483,6 +510,45 @@ class PlaybackPage(QtWidgets.QWidget):
         if self.stack_window is None:
             self.stack_window = StackWindow(self)
         self.stack_window.open(self._rec)
+
+    def _check_stack(self):
+        """Every z series is looked at as soon as it is shown. What the check finds is taken out of its images and traces."""
+        stack = int(self._layout.places(max(0, self._index))[0])
+        if self._job is None or self._job.stack != stack and self._play_from is None:
+            if stack in self._layout.stacks_in(self._rec.movies[0].n):
+                self._job = self.stack_check.look(self._rec, self._layout, stack)
+        job = self._job
+        if job is None:
+            now = "idle", "These frames are not part of a whole z series."
+        elif job.error:
+            now = "error", f"The z series could not be checked: {job.error}"
+        elif job.found is not None:
+            now = stackcheck.words(job.found, self._layout, self.corrected.isChecked())
+            if self._checked.get(job.stack) is not job.found:
+                self._checked[job.stack] = job.found
+                self._move_stack()
+        elif job.waits:
+            now = "idle", "The check of the z series waits until nothing is recorded any more."
+        else:
+            now = "active", f"Checking the z series: {100 * job.part:.0f}%"
+        if job is not None and self._layout.stacks > 1:
+            now = now[0], f"Stack {job.stack + 1} of {self._layout.stacks}: {now[1]}"
+        if now != self._stack_said:
+            self._stack_said = now
+            self.stack_status.set(*now)
+
+    def _move_stack(self, *_):
+        """The images of the depths in line with each other, or as recorded."""
+        if self._layout is None:
+            return
+        before = self._moved
+        self._moved = stackcheck.moved(self._layout, self._rec.n, self._checked) if self.corrected.isChecked() and self._checked else None
+        if self._moved is not None and not self._moved.any():
+            self._moved = None
+        if not np.array_equal(*(np.round(0 if m is None else m) for m in (before, self._moved))):
+            self.player.set_moved(self._moved)  # the traces are read again
+            self._drawn_state = None
+        self.player.request(self._index)
 
     def _show_place(self, rec):
         """The thumbnail: where on the sensor the images are."""
@@ -838,6 +904,12 @@ class PlaybackPage(QtWidgets.QWidget):
             return "Playback waits: the recording needs the disk and the computer now."
         return "A recording is running. Its files can be played as soon as each one is finished."
 
+    def _depth_text(self, index: int) -> str:
+        if self._layout is None:
+            return ""
+        stack, depth = self._layout.places(index)
+        return f"  depth {depth + 1} of {len(self._layout.z_um)}" if stack < self._layout.stacks else ""
+
     # ------------------------------------------------------------------ timer
     def _set_enabled(self):
         busy = self.player.busy()
@@ -881,6 +953,8 @@ class PlaybackPage(QtWidgets.QWidget):
         rec = self.player.recording
         if rec is not None and rec is not self._rec:
             self._opened(rec)
+        if self._rec is not None and self._layout is not None:
+            self._check_stack()
         if self._rec is None or busy:
             return
         if self._play_from is not None:
@@ -896,8 +970,9 @@ class PlaybackPage(QtWidgets.QWidget):
                 m = self._rec.movies[k]
                 self._frames[k] = frame
                 skip = len(frame) - m.height  # lines of the flyback, if they are shown
-                self.panels[k].show_frame(frame, [0, -skip, m.width, len(frame)], 1, skip=skip)
-                self._frame_text[k] = f"frame {index + 1}" + ("  blank" if m.blank[index] else "")
+                y, x = (0, 0) if self._moved is None else self._moved[index]
+                self.panels[k].show_frame(frame, [x, y - skip, m.width, len(frame)], 1, skip=skip)
+                self._frame_text[k] = f"frame {index + 1}" + self._depth_text(index) + ("  blank" if m.blank[index] else "")
         part = self.player.median_progress()
         waiting = "" if part is None else f"  ΔF/F: median image {100 * part:.0f}%"
         for k, text in self._frame_text.items():

@@ -17,7 +17,7 @@ from labstyle import SIZE, icon
 
 from ...engine.config import resolve_path
 from ...engine.files import record_folder
-from ...engine.twophoton import reconstruct, render, sharpen, spines, zstack
+from ...engine.twophoton import reconstruct, render, sharpen, spines, stackcheck, zstack
 from ...engine.twophoton.psf import SAME_NM
 from ...engine.twophoton.settings import channel_words
 from .. import tables, theme
@@ -30,8 +30,8 @@ COLUMNS = {"No.": "number", "z (µm)": "z_um", "y (µm)": "y_um", "x (µm)": "x_
 SEEN = {"From above": render.turned(0, 0), "From the front": render.turned(0, -90), "From the side": np.array([[0, 1, 0], [0, 0, 1], [1, 0, 0]], float)}
 
 
-def has_stack(rec) -> bool:
-    return any(zstack.layout_of(m) is not None for m in rec.movies)
+def layout_of(movie, cfg) -> zstack.Layout | None:
+    return zstack.layout_of(movie, (cfg.get("stack3d") or {}).get("um_per_px", (0.0, 0.0)))
 
 
 class _Painter:
@@ -274,6 +274,8 @@ class StackWindow(QtWidgets.QWidget):
         self.um_x, self.um_y = (self._spin(0, 100, 4, 0.01, " µm", um) for _ in range(2))
         for w in (self.step, self.um_x, self.um_y):
             w.valueChanged.connect(lambda _v: self._say_psf())
+        for w in (self.um_x, self.um_y):
+            w.valueChanged.connect(self._keep_um)
         form.addRow("Channel", self.channel)
         form.addRow("Stack", self.stack)
         form.addRow("Region", self.region)
@@ -283,15 +285,19 @@ class StackWindow(QtWidgets.QWidget):
         self.frames_line = self._tick_box("Move the frames of a depth into line", "frames_in_line",
                                           "Takes out the movement of the animal in the plane before the frames are averaged")
         self.depths_line = self._tick_box("Move the depths into line", "depths_in_line",
-                                          "Takes out jumps in x and y from one depth to the next")
+                                          "Takes out what the check of the z series has found: jumps in x and y from one depth to the next")
         self.even_shift = self._tick_box("Also an even shift", "even_shift",
                                          "The image can move a little to one side with every step in z, if the axis of the stage is not exactly that of the "
-                                         "light. This takes it out. If most dendrites run obliquely the same way, untick it: they would be made upright")
+                                         "light. This takes it out, if all parts of the field show it. If most dendrites run obliquely the same way, untick it: "
+                                         "they would be made upright")
         self.depths_line.toggled.connect(self.even_shift.setEnabled)
         self.even_shift.setEnabled(self.depths_line.isChecked())
         form.addRow(self.frames_line)
         form.addRow(self.depths_line)
         form.addRow(self.even_shift)
+        self.checked = theme.Status()  # what the check has found
+        self.checked.hide()
+        form.addRow(self.checked)
         self.show_btn = QtWidgets.QPushButton("Show in 3D")
         self.show_btn.clicked.connect(lambda: self._start(False))
         form.addRow(self.show_btn)
@@ -408,7 +414,7 @@ class StackWindow(QtWidgets.QWidget):
             self.job.stop()
             self._forget()
             self.setWindowTitle(f"{rec.base}: z series in 3D (experimental)")
-            self.movies = [m for m in rec.movies if zstack.layout_of(m) is not None]
+            self.movies = [m for m in rec.movies if layout_of(m, self.engine.cfg) is not None]
             self.channel.blockSignals(True)
             self.channel.clear()
             self.channel.addItems([channel_words(self.engine.cfg, m.suffix) for m in self.movies])
@@ -434,7 +440,7 @@ class StackWindow(QtWidgets.QWidget):
 
     def _channel_chosen(self, *_):
         m = self.movies[max(0, self.channel.currentIndex())]
-        self.layout_ = lay = zstack.layout_of(m)
+        self.layout_ = lay = layout_of(m, self.engine.cfg)
         self.stack.clear()
         for s in lay.stacks_in(m.n):
             self.stack.addItem(f"{s + 1} of {lay.stacks}", s)
@@ -458,6 +464,11 @@ class StackWindow(QtWidgets.QWidget):
             hx, hy = (r.radius, r.radius * r.aspect) if r.shape == "circle" else (r.width / 2, r.height / 2)
             self.region.addItem(f"Around {r.name}", tuple(int(round(v)) for v in (r.x - hx, r.y - hy, r.x + hx, r.y + hy)))
         self.region.setCurrentIndex(max(0, self.region.findText(before)))
+
+    def _keep_um(self, *_):
+        """For the next file that does not say it."""
+        if not self.layout_.known:
+            self.cfg["um_per_px"] = [self.um_x.value(), self.um_y.value()]
 
     def missing(self) -> str:
         if self.stack.count() == 0:
@@ -578,11 +589,13 @@ class StackWindow(QtWidgets.QWidget):
         m = self.movies[self.channel.currentIndex()]
         lay = self.layout_.changed(m.n, self.frames.value(), self.step.value(), (self.um_x.value(), self.um_y.value()))
         psf_um, psf_name = self._psf_plan()
+        same = self.page._rec is self._rec and lay == self.page._layout
         plan = reconstruct.Plan(
             str(m.path), str(m.records or ""), lay, self._rec.layer, int(self.stack.currentData()), self.region.currentData(),
             self.frames_line.isChecked(), self.depths_line.isChecked(), self.even_shift.isChecked(), psf_um, psf_name, self.sharp_network.isChecked(), self.network.text().strip(), tuple(w.value() for w in self.network_um),
             spines.Settings(dendrite=self.limits["dendrite"].value(), spine_peak=self.limits["spine_peak"].value(),
-                            max_spine_um3=self.limits["max_spine_um3"].value()))
+                            max_spine_um3=self.limits["max_spine_um3"].value()),
+            self.page._checked.get(int(self.stack.currentData())) if same else None)
         self._note, self._chosen = ("", ""), 0
         self.job.start(plan, find)
 
@@ -636,6 +649,9 @@ class StackWindow(QtWidgets.QWidget):
                             f"dendrite{'s' * (len(r['dendrites']) != 1)}. Found by a network: check them against the images.")
         elif job.has("view"):
             self.status.set("ok", f"Drag to turn, wheel to zoom.{' Sharpened with the PSF.' if job.plan.sharpened else ''}")
+        self.checked.setVisible(job.has("read"))
+        if job.has("read"):
+            self.checked.set(*stackcheck.words(job.plan.found, job.plan.layout))
         for w in (self.show_btn, self.find_btn):
             w.setEnabled(not working)
         self.stop_btn.setEnabled(working)

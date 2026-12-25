@@ -260,7 +260,8 @@ TWOPHOTON: dict = {
         "network": "",  # .onnx file of a network that was trained in DeepD3: tools/deepd3/export_model.py
         "network_um": [0.135, 0.135],  # x, y of the pixels that it gets, if its file does not say it; 0: as recorded
         "dendrite": 0.5, "spine_peak": 0.6, "max_spine_um3": 40.0,  # see spines.Settings
-        "frames_in_line": True, "depths_in_line": True, "even_shift": True,  # moved onto each other before
+        "frames_in_line": True, "depths_in_line": True, "even_shift": True,  # moved onto each other before, by what the check has found (stackcheck.py)
+        "um_per_px": [0.0, 0.0],  # x, y as entered last, for files that do not say it (Iris)
         "sharpen": True,  # with the PSF of the recording or of the setup, if one was measured (sharpen.py)
         "sharp_network": False,  # the network sees the sharpened images: only for one that was trained with such
     },

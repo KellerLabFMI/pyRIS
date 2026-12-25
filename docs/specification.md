@@ -1157,6 +1157,19 @@ The PSF gets wider with depth in tissue, which beads on a slide do not show.
 Each measurement is a folder with `psf.json`; the log is read from these files, `psf_log.csv` is only written. One that went wrong is marked *Do not use*
 and stays. `_acq.json` names the newest usable one within 20 nm of the wavelength of the recording, else the newest one, with its age in days.
 
+**z series in Playback.** Each is checked as soon as it is opened (`engine/twophoton/stackcheck.py`), in a thread that waits while anything is recorded, and
+in seconds: of every depth it reads the first 24 frames and 24 that are spread over the rest.
+
+- *Movement with z.* The square root of the mean image of a depth is compared with that of the depth before; if that is not clear, with the two before
+  it. The field is divided into 15 parts that overlap and count alike: compared as a whole, one bright dendrite that runs obliquely decides, and gave
+  jumps of 4 to 5 µm that were none. The even part is the median of all steps. It is taken out only if the parts agree to 0.03 µm per µm of z, or to a third of it.
+- *First frames.* How much each shows of what is new at its depth, over all depths together. Frames that show less than 90 % still belong to the depth before.
+- *Light* is measured by the noise between frames, for the level alone does not say where zero is.
+- With made-up tissue (20 depths, 2 µm apart, 60 frames, a tenth of the usual light and more) the depths lay within 0.35 µm of the truth. A
+  field whose dendrites all run obliquely the same way is made upright: the images alone cannot tell this from a tilted axis.
+- `Player.set_moved` moves the regions, so that a trace stays on what it was drawn on; the page moves the images. Both leave the files alone.
+- The 3D view (`reconstruct.py`, a process of its own) takes over what the check has found, or does it first.
+
 **Safety.** On stop, error and close: shutter closed first; the beam moves on until the blade is closed (`scanner.shutter_open_ms`), then
 the y galvo is parked; the resonant scanner goes off only on close. A step that fails does not keep the others from being done (`devices.do_all`). On close also: laser shutter closed, power 0, PMTs off
 with gain 0, opto laser off, stage stopped. PMTs stay off at the start.

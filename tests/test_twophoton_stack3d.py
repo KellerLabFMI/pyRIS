@@ -13,7 +13,7 @@ from scipy import ndimage
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pyris.engine.playback import open_movie
-from pyris.engine.twophoton import reconstruct, render, sharpen, spines, zstack
+from pyris.engine.twophoton import reconstruct, render, sharpen, spines, stackcheck, zstack
 from pyris.engine.twophoton.binfile import BinWriter, write_ini
 
 SIZE = (1.0, 0.1, 0.1)
@@ -122,29 +122,278 @@ def test_lost_frames_are_left_out_and_a_lost_depth_is_filled(tmp_path):
     assert np.allclose(s.images[2], movie.frame(5)) and np.allclose(s.images[5], (s.images[4] + s.images[6]) / 2, atol=0.01)
 
 
-def test_jumps_between_the_depths_are_taken_out_and_an_even_shift_stays(tmp_path):
+def test_the_depths_are_moved_and_what_shows_nothing_is_left_out(tmp_path):
     rng = np.random.default_rng(1)
-    cells = ndimage.gaussian_filter(rng.random((12, 160, 200)), (1.5, 2, 2)) * 5000
-    jumps = np.array([(0, 0), (4, -3), (-3, 5), (2, 2), (-4, -4), (1, 0), (5, 3), (-2, -5), (0, 4), (3, -1), (-5, 2), (0, 0)])
+    cells = ndimage.gaussian_filter(rng.random((6, 160, 200)), (1.5, 2, 2)) * 5000
+    shifts = np.array([(0, 0), (4, -3), (-3, 5), (2.5, 2), (-4, -4), (1, 0)], float)
     w = BinWriter(tmp_path / "S1-T8_ch525.bin", (160, 200))
-    for a, by in zip(cells, jumps):
-        w.write(np.roll(a, tuple(by), (0, 1)).astype(np.int16))
+    for k, (a, by) in enumerate(zip(cells, shifts)):
+        w.write(cells[max(0, k - 1)].astype(np.int16))  # the first frame of a depth still shows the one before
+        w.write((ndimage.shift(a, -by, order=3, mode="wrap") * (k != 2)).astype(np.int16))
     w.close()
-    movie = open_movie(tmp_path / "S1-T8_ch525.bin")
-    s = zstack.read_stack(movie, zstack.Layout(1, tuple(range(12)), um_per_px=(0.5, 0.5)), depths_in_line=True)
-    left = np.array([zstack.Aligner(a, 10)(b) for a, b in zip(cells, s.images)])
-    assert np.abs(np.diff(left, axis=0)).max() <= 1 and np.abs(left).max() <= 3, left
-    assert s.shifts.shape == (12, 2)
+    movie, lay = open_movie(tmp_path / "S1-T8_ch525.bin"), zstack.Layout(2, tuple(range(6)), um_per_px=(0.5, 0.5))
+    s = zstack.read_stack(movie, lay, shifts=shifts, first=1, without=(2,))
+    inside = (slice(None), slice(8, -8), slice(8, -8))
+    want = cells.copy()
+    want[2] = (cells[1] + cells[3]) / 2  # a depth without light: between its neighbours
+    assert np.abs(s.images[inside] - want[inside]).max() < 0.02 * cells.max() and np.array_equal(s.shifts, shifts) and len(s.z_um) == 6
+    part = zstack.read_stack(movie, lay, region=(30, 20, 90, 70), shifts=shifts, first=1, without=(2,))
+    assert np.abs(part.images - want[:, 20:70, 30:90]).max() < 0.02 * cells.max()  # with what was recorded beside the region
+    s = zstack.read_stack(movie, lay, shifts=shifts, first=1, without=(0, 5))
+    assert s.z_um.tolist() == [1, 2, 3, 4]  # nothing is made up at the ends
 
 
-def test_an_even_shift_in_parts_of_a_pixel():
-    rng = np.random.default_rng(2)
-    cells = ndimage.gaussian_filter(rng.random((9, 160, 200)), (1.5, 2, 2)) * 5000
-    step = np.array([0.3, -1.2])
-    seen = np.stack([ndimage.shift(a, step * k, order=3, mode="wrap") for k, a in enumerate(cells)]).astype(np.float32)
-    found = zstack._depth_shifts(seen, 10, True)
-    assert np.abs(found - [-step * (k - 4) for k in range(9)]).max() < 0.4, found  # of 9.6 pixels
-    assert np.abs(zstack._depth_shifts(seen, 10, False)).max() < 0.4
+# ---------------------------------------------------------------------- the check
+UM = 0.27, 0.54  # of a pixel, x and y
+
+
+def tissue(depths=12, shape=(200, 300), seed=1, upright=()):
+    """Dendrites at all angles, [depth, line, pixel] in photons per frame, the depths 2 µm apart. upright: places (line, pixel) of some that go straight down."""
+    rng = np.random.default_rng(seed)
+    size = np.array([2.0, *UM[::-1]])
+    out = np.zeros((depths, *shape), np.float32)
+    for _ in range(50):
+        angle = rng.uniform(0, 2 * np.pi)
+        way = np.array([rng.normal(0, 0.3), np.sin(angle), np.cos(angle)])
+        at = ((rng.uniform(0, 1, 3) * out.shape * size + np.arange(-200, 200, 0.1)[:, None] * way) / size).round().astype(int)
+        at = at[((at >= 0) & (at < out.shape)).all(1)]
+        np.add.at(out, tuple(at.T), 10 ** rng.uniform(-1, 0.3))
+    for line, pixel in upright:
+        out[:, line - 2:line + 3, pixel - 4:pixel + 5] += out.max() / 3
+    out = ndimage.gaussian_filter(out, (0.76, 0.63, 1.26))
+    return out / np.percentile(out, 99) * 1.3
+
+
+class Frames:
+    """A channel that is made while it is read: photons with their noise, 52 counts each. shifts: (lines, pixels) by which each depth has to be moved back."""
+
+    path, blank = Path("S1-T9_ch525.bin"), None
+
+    def __init__(self, cells, shifts, per_depth=40, late=0, dark=(), stuck=(), light=1.0, seed=0):
+        self.n, (_, self.height, self.width) = len(cells) * per_depth, cells.shape
+        self.per_depth, self.late, self.dark = per_depth, late, dark
+        self.blank = np.zeros(self.n, bool)
+        self.rng = np.random.default_rng(seed)
+        self.noise = self.rng.standard_normal((2 * self.height, 2 * self.width), np.float32)
+        self.seen = [np.clip(ndimage.shift(a * light, -np.array(by, float), order=1, mode="nearest"), 0, None) + 0.08 for a, by in zip(cells, shifts)]
+        for d in stuck:
+            self.seen[d] = self.seen[d - 1]
+
+    def rows(self, indices, y0, y1):
+        for i in indices:
+            d, k = divmod(int(i), self.per_depth)
+            a = self.seen[max(0, d - 1) if k < self.late else d] * (d not in self.dark)
+            y, x = self.rng.integers(0, self.height), self.rng.integers(0, self.width)
+            noise = self.noise[y:y + self.height, x:x + self.width]
+            yield (np.clip(a + np.sqrt(a) * noise, 0, None) * 52 + 3 * noise[::-1]).astype(np.int16)[y0:y1]
+
+
+def checked(cells, shifts, **how):
+    movie = Frames(cells, shifts, **how)
+    lay = zstack.Layout(movie.per_depth, tuple(-2.0 * k for k in range(len(cells))), um_per_px=UM)
+    found = stackcheck.look([movie], lay)
+    return found, *stackcheck.words(found, lay)
+
+
+def test_what_is_in_order_is_left_alone():
+    found, kind, text = checked(tissue(), np.zeros((12, 2)))
+    assert not found.moves and not found.even_out and found.first == found.lost == 0 and not found.late and not found.dark + found.same + found.unclear
+    assert kind == "ok" and text == "z series checked, 12 depths. The depths lie in line."
+
+
+def test_an_even_shift_and_jumps_are_measured():
+    k = np.arange(12)[:, None]
+    shifts = k * np.array([0.05, 0.9]) + (k > 4) * np.array([3, -5]) + (k > 8) * np.array([-2, 6])
+    for light in (1.0, 0.15):
+        found, kind, text = checked(tissue(), shifts, light=light)
+        off = np.hypot(*((np.array(found.shifts) - shifts + np.median(shifts, axis=0)) * UM[::-1]).T)
+        assert found.even_out and off.max() < 0.6 and kind == "ok", (light, off.round(2), text)
+        assert 0.8 < found.even[1] < 1.0 and 1.8 < found.jump < 2.4 and "moved by 0.1" in text and "and jumped by up to 2" in text
+        left = np.array(found.without_even()) - shifts + k * np.array([0.05, 0.9])
+        assert np.hypot(*((left - np.median(left, axis=0)) * UM[::-1]).T).max() < 0.6
+
+
+def test_late_dark_and_stuck_depths_are_said():
+    shifts = np.arange(12)[:, None] * np.array([0.0, 0.9])
+    found, kind, text = checked(tissue(seed=2), shifts, late=9)
+    assert 9 <= found.first <= 11 and not found.late and kind == "ok" and "still show the one before and are left out" in text
+    found, kind, text = checked(tissue(seed=2), shifts, late=18)
+    assert found.late and kind == "warning" and "still changes after many frames" in text
+    found, kind, text = checked(tissue(seed=2), shifts, dark=(6,), stuck=(3,))
+    assert found.dark == (6,) and found.same == (3,) and kind == "warning" and found.even_out
+    assert "hardly any light at depth 7" in text and "depth 4 shows the same image" in text
+    found, _, text = checked(tissue(seed=2), shifts, dark=range(8, 12))
+    assert found.dark == (8, 9, 10, 11) and "depths 9 to 12" in text
+    movie = Frames(tissue(), shifts)
+    movie.blank[[5, 90]] = True
+    assert stackcheck.look([movie], zstack.Layout(40, tuple(range(12)), um_per_px=UM)).lost == 2
+
+
+def test_nothing_is_made_up_from_noise():
+    found, kind, text = checked(np.zeros((12, 200, 300), np.float32), np.zeros((12, 2)))
+    assert not found.moves and not found.dark + found.same and kind == "warning" and "cannot be measured" in text
+
+
+def test_the_channel_with_most_to_see_is_taken():
+    cells, shifts = tissue(), np.arange(12)[:, None] * np.array([0.0, 0.9])
+    nothing, good = Frames(np.zeros_like(cells), shifts), Frames(cells, shifts)
+    assert stackcheck._clearest([nothing, good], zstack.Layout(40, tuple(range(12))), 0) is good
+
+
+def test_every_frame_gets_the_shift_of_its_depth():
+    lay = zstack.Layout(2, (0.0, 1.0, 2.0), stacks=2, first=1)
+    found = stackcheck.Found(shifts=((-1, 0), (0, 0), (2, 1)), even=(1.5, 0.5), even_out=True)
+    moved = stackcheck.moved(lay, 13, {1: found})
+    assert moved[:5].tolist() == [[-1.5, -0.5], [0, 0], [0, 0], [1.5, 0.5], [1.5, 0.5]]  # not looked at yet: what is the same in every stack
+    assert moved[5:11].tolist() == [[-1, 0]] * 2 + [[0, 0]] * 2 + [[2, 1]] * 2
+
+
+def test_the_check_waits_for_recordings_and_gives_up_what_was_left(tmp_path):
+    path, _ = recording(tmp_path, frames=8)
+    rec = SimpleNamespace(movies=[open_movie(path)], layer=0)
+    held = [True]
+    check = stackcheck.StackCheck(lambda: held[0])
+
+    def until_it(done, seconds=30):
+        end = time.time() + seconds
+        while not done():
+            assert time.time() < end
+            time.sleep(0.01)
+    try:
+        job = check.look(rec, zstack.layout_of(rec.movies[0]))
+        until_it(lambda: job.waits)
+        time.sleep(0.3)
+        assert job.found is None and job.part == 0
+        check.leave()
+        held[0] = False
+        time.sleep(0.5)
+        assert job.found is None and not job.error  # it was given up
+        job = check.look(rec, zstack.layout_of(rec.movies[0]))
+        until_it(lambda: job.rec is None)
+        assert job.found is not None and not job.error
+        again = check.look(rec, zstack.layout_of(rec.movies[0]))
+        until_it(lambda: again.rec is None)
+        assert again.found is job.found  # known by now
+        bad = check.look(rec, zstack.Layout(1000, (0.0, 1.0), um_per_px=UM))
+        until_it(lambda: bad.rec is None)
+        assert "fewer than two depths" in bad.error
+    finally:
+        check.shutdown()
+    assert not check._thread.is_alive()
+
+
+def z_file(folder, cells, shifts, per_depth=16, name="S1-T9"):
+    """The same as a file of pyRIS."""
+    movie = Frames(cells, shifts, per_depth)
+    folder.mkdir(exist_ok=True)
+    w = BinWriter(folder / f"{name}_ch525.bin", cells.shape[1:])
+    for image in movie.rows(range(movie.n), 0, movie.height):
+        w.write(image)
+    w.close()
+    write_ini(folder / f"{name}_ch525.ini", {
+        "piezo.nbrlayers": 1, "pyris.framerate_per_layer_hz": 30.0, "pyris.scan.acquisition": "z", "pyris.scan.z_order": "stacks", "pyris.scan.z_stacks": 1,
+        "pyris.scan.um_per_px": list(UM), "pyris.scan.z_depths_um": [100 - 2.0 * k for k in range(len(cells))], "pyris.scan.z_frames_per_depth": per_depth})
+    return folder / f"{name}_ch525.bin"
+
+
+def test_regions_stay_on_what_they_were_drawn_on(tmp_path):
+    from pyris.engine.playback import Player, Region
+    cells = np.zeros((5, 60, 80), np.float32)
+    cells[:, 20:30, 40:50] = 10
+    shifts = np.arange(-2, 3)[:, None] * np.array([3, -7])
+    path = z_file(tmp_path, cells, shifts, 4)
+    before = path.read_bytes()
+    player = Player()
+    try:
+        player.open(str(path))
+        end = time.time() + 20
+        while player.recording is None:
+            assert time.time() < end
+            time.sleep(0.01)
+        regions = [Region("1", "rect", 45, 25, width=6, height=6), Region("2", "circle", 45, 25, radius=3), Region("3", "rect", 5, 25, width=6, height=6)]
+        player.set_regions(regions)
+
+        def means(region):
+            while (t := player.trace(0, region)) is None or not t.done.all():
+                assert time.time() < end
+                time.sleep(0.01)
+            return t.values.reshape(5, 4).mean(1) / 52
+        plain = means(regions[0])
+        assert abs(plain[2] - 10) < 1 and plain[[0, 4]].max() < 1
+        player.set_moved(np.repeat(shifts, 4, axis=0) + 0.2)
+        for r in regions[:2]:
+            assert np.abs(means(r) - 10).max() < 1.5, means(r)
+        assert np.isnan(means(regions[2])[0]) and not np.isnan(means(regions[2])[1:]).any()  # beside the image of that depth
+        player.set_moved(None)
+        assert np.allclose(means(regions[0]), plain)
+    finally:
+        player.shutdown()
+    assert path.read_bytes() == before
+
+
+def test_playback_checks_and_corrects_every_z_series(tmp_path):
+    from PySide6 import QtWidgets
+
+    from pyris.engine.playback import Region
+    from pyris.engine.twophoton.engine import TwoPhotonEngine
+    from pyris.gui.playback_page import PlaybackPage
+    from test_twophoton_engine import make
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    shifts = (np.arange(10) - 4.5)[:, None] * np.array([0.0, 3.0])
+    path = z_file(tmp_path / "data", tissue(10, (160, 220), upright=((80, 110),)), shifts)
+    no_z = z_file(tmp_path / "other", np.ones((3, 40, 50), np.float32), np.zeros((3, 2)), 4, "S1-T10")
+    no_z.with_suffix(".ini").unlink()
+    write_ini(no_z.with_suffix(".ini"), {"piezo.nbrlayers": 1, "pyris.framerate_per_layer_hz": 30.0, "pyris.scan.acquisition": "time"})
+    before = {p: p.read_bytes() for p in path.parent.iterdir()}
+    e = TwoPhotonEngine(make(tmp_path))
+    e.player.gentle = lambda: held[0]
+    held = [True]  # something is recorded
+
+    def pump(done, seconds=30):
+        end = time.time() + seconds
+        while not done():
+            assert time.time() < end, page.stack_status.text()
+            app.processEvents()
+            time.sleep(0.01)
+    page = PlaybackPage(e)
+    try:
+        page.resize(1200, 800)
+        page.show()
+        assert not page.stack_row.isVisible()
+        page.open(str(path))
+        pump(lambda: page._rec is not None and "waits until nothing is recorded" in page.stack_status.text())
+        assert page.stack_row.isVisible() and page._moved is None
+        held[0] = False
+        pump(lambda: "z series checked" in page.stack_status.text())
+        assert "Corrected: the image moved by" in page.stack_status.text() and "one side with every µm in z" in page.stack_status.text()
+        assert np.abs(page._moved[::16] - shifts).max() < 1.5 and len(page._moved) == 160
+        page._go(159)
+        pump(lambda: page._frame_text.get(0, "").startswith("frame 160"))
+        assert "depth 10 of 10" in page._frame_text[0] and abs(page.panels[0]._rect.x() - 13.5) < 1.5
+        page.keep.setCurrentIndex(page.keep.findData(1))  # all frames
+        page.regions = [Region("1", "rect", 110, 80, width=5, height=3)]
+        page._regions_changed()
+
+        def trace():
+            pump(lambda: (t := e.player.trace(0, page.regions[0])) is not None and t.done.all())
+            return e.player.trace(0, page.regions[0]).values.reshape(10, 16).mean(1)
+        upright = trace()  # a dendrite that goes straight down stays in its ROI
+        assert upright.min() > 0.5 * upright.max(), upright
+        page.corrected.click()
+        assert page._moved is None
+        slanted = trace()
+        assert slanted[[0, -1]].max() < 0.5 * slanted.max(), slanted
+        pump(lambda: page.panels[0]._rect.x() == 0 and "Not corrected: the image moved" in page.stack_status.text())
+        page.corrected.click()
+        pump(lambda: page.panels[0]._rect.x() > 10)
+        page.open(str(no_z))
+        pump(lambda: page._rec is not None)
+        assert not page.stack_row.isVisible() and page._moved is None
+        pump(lambda: page.panels[0]._rect is not None and page.panels[0]._rect.x() == 0)
+    finally:
+        page.close()
+        e.shutdown()
+    assert {p: p.read_bytes() for p in path.parent.iterdir()} == before
 
 
 # ---------------------------------------------------------------------- dendrites and spines
@@ -408,6 +657,7 @@ def test_the_window_in_playback(tmp_path):
         assert [x.value() for x in w.network_um] == [0.1, 0.1] and not w.frames.isEnabled() and w.frames.value() == 6
         assert not w.show_parts["spines"].isEnabled() and not w.table.isVisible()
         assert w.psf.count() == 3 and [x.value() for x in w.psf_um] == [0.35, 0.4, 2.0] and not w.psf_um[0].isEnabled()
+        assert "z series checked, 16 depths" in w.checked.text() and w.job.plan.found == page._checked[0]
         assert w.job.plan.psf_um == (2.0, 0.4, 0.35) and w.job.plan.psf_name == "20200120_100000" and not w.job.plan.sharp_network
         w.step.setValue(5.0)
         assert "Not in z" in w.psf_words.text() and "simulated" in w.psf_words.text()

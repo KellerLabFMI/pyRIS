@@ -195,15 +195,33 @@ The table under the images has one line for each saved location.
 Each place gets its own stack ID and files. Its `.ini` (and `_acq.json`, if that is switched on) says which location it is and where it
 lies.
 
+## Check of every z series
+
+Playback checks each z series as soon as it is opened. It takes some seconds, reads only, and waits while anything is recorded. A line above the images
+says what was found:
+
+- **The image moves with z:** evenly to one side if the axis of the stage is not exactly that of the light, in jumps if the animal or the stage moves.
+  This is **corrected**: the images of all depths are shown in line with each other, the ROIs stay on what they were drawn on, and the 3D view uses it too.
+  Untick *Depths in line* to see the images as recorded. The files are never changed.
+- **The first frames of a depth still show the one before,** because the stage was not at rest yet: they are left out in 3D. Wait that long after each
+  step in the next recording.
+- **To look at** (orange): depths with hardly any light, depths with the same image as the one before, lost frames, an animal that moves a lot, or
+  depths whose movement cannot be measured because there is too little to see.
+
+An even movement is taken out only if all parts of the field show it. What the check cannot know: if most dendrites of a field run obliquely the same
+way, they look like a tilted axis and would be made upright. Compare with other recordings of the setup: a tilted axis is the same in all of them. Shifts
+below about 0.3 µm from one depth to the next, or 0.5 µm through the whole stack, are left as they are.
+
+Files of Iris do not say the size of a pixel. Until it was entered once in the 3D window, the check counts in pixels.
+
 ## z series in 3D (experimental)
 
 Playback shows the button **3D (experimental)** above the images when the open recording is a z series. It opens a window of its own.
 
 1. **Images:** the frames of each depth are averaged, after they were moved into line with each other, and shown in 3D. Drag to turn, right button to
    move, wheel to zoom. This needs nothing else. Files of Iris do not say the size of a pixel: enter it, and check the frames per depth (`FPGA.framesperlayer`) and the step.
-2. **Movement with z:** *Move the depths into line* takes out jumps in x and y from one depth to the next, in parts of a pixel. *Also an even shift* takes
-   out what goes on steadily to one side: in stacks of the lab the image moved by 0.27 µm with every 2 µm in z. By how much each depth was moved is in
-   `about.json`.
+2. **Movement with z:** *Move the depths into line* takes out what the [check](#check-of-every-z-series) has found, in parts of a pixel. Untick *Also an
+   even shift* if most dendrites run obliquely the same way: then only the jumps are taken out. By how much each depth was moved is in `about.json`.
 3. **Region:** to look for spines choose a small region: draw an ROI in Playback, then choose it here. A whole field at the fine pixels that the
    network needs is too much.
 4. **Dendrites and spines:** choose a network that was trained in DeepD3 (see below) and press *Find dendrites and spines*. Click a spine, or its

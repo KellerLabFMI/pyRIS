@@ -3,7 +3,7 @@
 Everything is calculated in a process at low priority, which holds back while `waits()` is true: as long as anything is recorded, raw data
 come first. The process keeps what it has in a temporary folder, so that other thresholds do not need the network again:
 
-  read     one image per depth
+  read     one image per depth, corrected by what the check of the z series has found (stackcheck.py)
   view     these, sharpened with the PSF if it is given, and the volume for the view
   network  the two probabilities of every voxel
   find     dendrites, spines and their measures, and the surfaces for the view
@@ -23,10 +23,10 @@ from pathlib import Path
 
 import numpy as np
 
-from . import render, sharpen, spines, zstack
+from . import render, sharpen, spines, stackcheck, zstack
 
 STEPS = ("read", "view", "network", "find")
-WORDS = {"read": "Reading the images", "view": "Preparing the view", "network": "Looking for dendrites and spines", "find": "Putting them together in 3D"}
+WORDS = {"check": "Checking the z series", "read": "Reading the images", "view": "Preparing the view", "network": "Looking for dendrites and spines", "find": "Putting them together in 3D"}
 
 
 @dataclass(frozen=True)
@@ -46,6 +46,7 @@ class Plan:
     network: str = ""
     network_um: tuple = (0.0, 0.0)  # x, y of a pixel in its training; 0: the pixels stay as they were recorded
     settings: spines.Settings = field(default_factory=spines.Settings)
+    found: stackcheck.Found | None = None  # what the check has found; None: it is done first
 
     def same_images(self, other) -> bool:
         return other is not None and all(getattr(self, k) == getattr(other, k) for k in (
@@ -90,8 +91,7 @@ def _work(plan: Plan, steps: tuple, folder: str, say, hold) -> None:
         return step
     try:
         if "read" in steps:
-            _read(plan, folder, waiting("read"))
-            say.put(("ready", "read", None))
+            say.put(("ready", "read", _read(plan, folder, waiting)))
         if "view" in steps:
             _view(plan, folder, waiting("view"))
             say.put(("ready", "view", None))
@@ -104,12 +104,15 @@ def _work(plan: Plan, steps: tuple, folder: str, say, hold) -> None:
         say.put(("failed", "", "There is not enough memory. Choose a region." if isinstance(error, MemoryError) else str(error) or repr(error)))
 
 
-def _read(plan: Plan, folder: Path, step) -> None:
+def _read(plan: Plan, folder: Path, waiting) -> stackcheck.Found:
     from ..playback import open_movie
     movie = open_movie(plan.movie, plan.layer, plan.records or None)
-    s = zstack.read_stack(movie, plan.layout, plan.stack, plan.region, plan.frames_in_line, plan.depths_in_line, plan.even_shift, step=step)
+    found = plan.found or stackcheck.look([movie], plan.layout, plan.stack, waiting("check"))
+    shifts = (found.shifts if plan.even_shift else found.without_even()) if plan.depths_in_line and found.moves else None
+    s = zstack.read_stack(movie, plan.layout, plan.stack, plan.region, plan.frames_in_line, shifts, found.first, found.dark, step=waiting("read"))
     np.savez(folder / "images.npz", images=s.images, z_um=s.z_um, size_um=s.size_um, left_out=s.left_out,
              shifts=s.shifts if s.shifts is not None else np.zeros((len(s.images), 2)))
+    return found
 
 
 def _view(plan: Plan, folder: Path, step) -> None:
@@ -187,6 +190,8 @@ class Reconstruction:
             self._folder = Path(tempfile.mkdtemp(prefix="pyris_3d_"))
         if not plan.same_images(self.plan):
             self._has.clear()
+        elif self.plan.found is not None:
+            plan = replace(plan, found=self.plan.found)  # with it the images were read
         if not plan.same_view(self.plan):
             self._has.discard("view")
         if not plan.same_network(self.plan):
@@ -223,6 +228,7 @@ class Reconstruction:
             elif kind == "ready":
                 self._has.add(step)
                 self.result = what if step == "find" else self.result
+                self.plan = replace(self.plan, found=what) if step == "read" else self.plan
                 self.scene_number += step != "read"
             else:
                 self.error = what or ""
@@ -291,6 +297,7 @@ def save(folder: Path, to: Path, plan: Plan, result: dict | None) -> Path:
     about = {"made_by": "pyRIS, experimental 3D reconstruction", "recording": Path(plan.movie).name, "z_um": z_um, "moved_y_x_um": shifts, "sharpened_rounds": rounds, **asdict(plan)}
     about["movie"], about["network"] = Path(plan.movie).name, Path(plan.network).name
     about.pop("records")
+    about["check"] = {k: v for k, v in (about.pop("found") or {}).items() if k != "shifts"}  # these are in moved_y_x_um
     if result is not None:
         with np.load(folder / "network.npz") as f, np.load(folder / "labels.npz") as g:
             size, numbers, dendrites = f["size_um"], g["spines"], g["dendrites"]
