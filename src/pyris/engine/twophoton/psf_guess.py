@@ -16,13 +16,14 @@ from scipy import ndimage, optimize
 
 from .sharpen import FWHM, noise_of
 
-PLACES = 240  # that are looked at
+PLACES, ENOUGH = 600, 100  # that are looked at, until there are so many fits
 LEAST = 12  # fits that are needed
 SURE = 0.12  # error of a width, at most, as a share of it; with 0.2 dim images gave a PSF that is a sixth too small
 ROUGH = 0.3  # what a fit may leave, beside the noise, against the brightness of the process
 THINNEST = 0.4  # share of the fits that counts
 APART_UM = 3.0
-SIDE_UM, DEEP_UM = 1.6, 5.0  # around a place: what a fit sees, to each side and up and down
+SIDE_UM, DEEP_UM = 1.6, 8.0  # around a place: what a fit sees, to each side and up and down
+STEEPEST = 3.0  # µm up or down for each µm sideways
 WIDE_UM, LONG_UM = (0.2, 2.5), (0.5, 12.0)  # beyond these it is no PSF of a two-photon microscope
 SMOOTH_UM, SMOOTH_DEEP_UM = 0.4, 1.0  # sigma, only to find the processes
 
@@ -98,8 +99,8 @@ def fit(images: np.ndarray, size_um, at, noise: float) -> tuple | str:
         return q, (q @ a - v.ravel()) / high
     #        depth, beside, turn, slope, sigma sideways, sigma in z
     start = np.array([0.0, 0.0, turn, 0.0, 0.4, 1.2])
-    least = np.array([-1.5 * size_um[0], -0.8, turn - 1.6, -1.2, WIDE_UM[0] / FWHM, LONG_UM[0] / FWHM])
-    most = np.array([1.5 * size_um[0], 0.8, turn + 1.6, 1.2, WIDE_UM[1] / FWHM, LONG_UM[1] / FWHM])
+    least = np.array([-1.5 * size_um[0], -0.8, turn - 1.6, -STEEPEST, WIDE_UM[0] / FWHM, LONG_UM[0] / FWHM])
+    most = np.array([1.5 * size_um[0], 0.8, turn + 1.6, STEEPEST, WIDE_UM[1] / FWHM, LONG_UM[1] / FWHM])
     got = optimize.least_squares(lambda p: both(p)[1], start, bounds=(least, most), x_scale=(1, 0.3, 0.5, 0.5, 0.3, 1), max_nfev=25, xtol=1e-3, ftol=1e-4)
     (bright, _low, _slope), rest = both(got.x)
     near = np.minimum(got.x - least, most - got.x)[[0, 1, 3, 4, 5]] < 1e-3
@@ -125,7 +126,9 @@ def fits_in(images: np.ndarray, size_um, step=lambda done, of: None, lost: list 
     noise = noise_of(images) if len(some) else 0.0
     fits = []
     for k, at in enumerate(some):
-        step(k, len(some))
+        if len(fits) == ENOUGH:
+            break
+        step(max(k / len(some), len(fits) / ENOUGH), 1)
         one = fit(images, size_um, at, noise)
         if not isinstance(one, str):
             fits.append(one)
@@ -136,7 +139,7 @@ def fits_in(images: np.ndarray, size_um, step=lambda done, of: None, lost: list 
 
 def guess(images: np.ndarray, size_um, step=lambda done, of: None) -> Guess:
     """images [depth, line, pixel], one for each depth, in line with each other; size_um of a voxel in z, y, x."""
-    if len(images) < 5 or size_um[0] * len(images) < DEEP_UM:
+    if len(images) < 5 or size_um[0] * len(images) < LONG_UM[0] * 10:
         return Guess(why="the z series has too few depths")
     fits = fits_in(images, size_um, step)
     if len(fits) < LEAST:
