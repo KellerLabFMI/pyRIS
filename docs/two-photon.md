@@ -302,6 +302,7 @@ pyRIS has no network in it, because those that come with Cellpose were trained w
 `tools/cellpose/training.py` trains a network further with cells that people have marked, and compares the new one with the old one on recordings that it was
 never trained with. Before anybody has marked cells, `tools/cellpose/firstlabels.py` makes labels of those on which at least two searches agree.
 `tools/cellpose/compare.py` compares networks and settings without any marks: by how many cells are found again in another recording of the same place.
+`tools/cellpose/blind.py` shows the cells that only one of two networks finds, mixed, so that somebody can say which are cells without knowing whose they are.
 
 ## Opto stimulation
 

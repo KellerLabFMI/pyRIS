@@ -118,11 +118,15 @@ def picture(path: Path, image: np.ndarray, labels: list[np.ndarray], high: float
         edge[1:] |= l[1:] != l[:-1]
         edge[:, 1:] |= l[:, 1:] != l[:, :-1]
         out[edge] = colour
+    write_png(path, out)
 
+
+def write_png(path: Path, image: np.ndarray) -> None:
+    """[line, pixel, colour] in 8 bit."""
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-    h, w = grey.shape
-    lines = np.concatenate([np.zeros((h, 1), np.uint8), out.reshape(h, -1)], 1).tobytes()
+    h, w, _ = image.shape
+    lines = np.concatenate([np.zeros((h, 1), np.uint8), image.reshape(h, -1)], 1).tobytes()
     path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(lines, 6)) + chunk(b"IEND", b""))
 
 

@@ -11,6 +11,7 @@ old: the .onnx file of the network that is in use, with its .pth beside it (expo
 
 One of five places of each setup is never trained with. On these the old and the new network are compared, by the same code with which pyRIS finds cells.
 It needs Cellpose 3, onnx, onnxruntime and onnxscript; a graphics card is used if there is one. By hand: python training.py LABELS OLD.onnx NEW_FOLDER
+Afterwards blind.py shows where the two networks differ.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ import json
 import os
 import sys
 import tempfile
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -37,6 +39,7 @@ UNKNOWN = 2  # beside 0, no cell, and 1, a cell
 FEWEST = 5  # cells in an image, from which its own size of a cell is taken
 BATCH, EPOCH, CUT = 8, 200, 224  # images, and their size in pixels; at most so many are cut out in an epoch
 PROGRAM = "program"  # instead of the name of a person
+FOUND = "found.npz"  # beside the new network: what both networks find where they are compared (blind.py)
 SEEN = 0.5  # by so many standard deviations of what is around it a cell is brighter
 SAME = 0.5  # two outlines are one cell if they have so much in common, of all that is in either
 
@@ -83,7 +86,7 @@ def read(folder) -> tuple[list[Example], list[float]]:
         marks, whole, left_out = given[-1]
         if marks.shape != pictures["mean"].shape or not (whole or marks.any()):
             continue
-        out.append(Example(path.stem, recording, pictures["mean"], pictures.get("activity"), pictures.get("max"), um, marks, whole, left_out, setup))
+        out.append(Example(path.relative_to(folder).with_suffix("").as_posix(), recording, pictures["mean"], pictures.get("activity"), pictures.get("max"), um, marks, whole, left_out, setup))
     sizes = {id(e): 2 * np.sqrt(np.bincount(e.marks.ravel())[1:] * e.um[0] * e.um[1] / np.pi) for e in out}
     for e in out:
         own = sizes[id(e)][sizes[id(e)] > 0]
@@ -112,12 +115,14 @@ def compared(found: np.ndarray, marks: np.ndarray, left_out: np.ndarray) -> dict
     return {"right": int(right), "missed": missed, "wrong": int(wrong), "f1": 2 * right / (2 * right + missed + wrong) if right + missed + wrong else 1.0}
 
 
-def measured(network: Path, examples: list[Example]) -> dict:
-    """What pyRIS would find with this network, in all images and in those of each setup."""
+def measured(network: Path, examples: list[Example], found: dict | None = None) -> dict:
+    """What pyRIS would find with this network, in all images and in those of each setup. found: gets the outlines, {name: labels}."""
     net, some = cells.Network(network), []
     for e in examples:
-        found = cells.find(e.mean, e.activity, e.um, net, cells.Settings(diameter=e.diameter, picture=net.picture), highest=e.highest)
-        some.append((e.setup, compared(found.labels, e.marks, e.left_out)))
+        labels = cells.find(e.mean, e.activity, e.um, net, cells.Settings(diameter=e.diameter, picture=net.picture), highest=e.highest).labels
+        some.append((e.setup, compared(labels, e.marks, e.left_out)))
+        if found is not None:
+            found[e.name] = labels
 
     def together(those):
         n = {k: sum(one[k] for one in those) for k in ("right", "missed", "wrong")}
@@ -189,6 +194,15 @@ def _varied(images: np.ndarray, rng) -> np.ndarray:
     return out
 
 
+def _shares(whose: list[tuple[str, str]]) -> np.ndarray:
+    """How often each cut-out is taken; whose: its (setup, place). A setup or a place with more images is taken more often, but only by the root of their number:
+    otherwise the network would learn hardly anything but the one that was recorded most often."""
+    setups, places = Counter(setup for setup, _ in whose), Counter(whose)
+    roots = {setup: sum(n ** 0.5 for (one, _), n in places.items() if one == setup) for setup in setups}
+    out = np.array([setups[setup] ** 0.5 / roots[setup] / places[setup, place] ** 0.5 for setup, place in whose])
+    return out / out.sum()
+
+
 def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int = 100, rate: float = 1e-3) -> dict | None:
     """say() is called before each epoch; if it gives False, the training ends there and nothing is written (None)."""
     import torch
@@ -203,20 +217,25 @@ def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int =
         raise ValueError("None of the recordings that are kept apart has an image in which all cells are marked.")
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     net, picture = network_of(old.with_suffix(".pth"), device), cells.Network(old, 1).picture or cells.UNKNOWN_PICTURE
-    data = [one for e in examples if e.recording not in apart for one in _prepared(e, float(net.diam_mean), picture)]
+    data, whose = [], []
+    for e in examples:
+        if e.recording not in apart:
+            data += _prepared(e, float(net.diam_mean), picture)
+            whose += [(e.setup, e.recording)] * (len(data) - len(whose))
     rng = np.random.default_rng(0)
     np.random.seed(0)  # Cellpose turns and flips the images with this one
     weights = [p for name, p in net.named_parameters() if not name.startswith("diam_")]
     optimizer = torch.optim.AdamW(weights, lr=rate, weight_decay=1e-5)
     loss_of, loss = torch.nn.BCEWithLogitsLoss(reduction="none"), float("nan")
     cuts = np.repeat(np.arange(len(data)), [max(1, round(image.size / CUT ** 2)) for image, _ in data])  # large images have more to show
+    shares = _shares([whose[k] for k in cuts])
     for epoch in range(epochs):
         if say(epoch, epochs, f"{len(data)} images, error {loss:.3f}" if epoch else f"{len(data)} images") is False:
             return None
         for group in optimizer.param_groups:
             group["lr"] = rate * min(1.0, (epoch + 1) / 10, max(0.02, (epochs - epoch) / (epochs * 0.4)))
         net.train()
-        order = np.concatenate([rng.permutation(cuts) for _ in range(-(-BATCH // len(cuts)))])[:EPOCH]
+        order = rng.choice(cuts, min(EPOCH, max(BATCH, len(cuts))), p=shares)
         losses = []
         for k in range(0, len(order) - len(order) % BATCH, BATCH):
             some = [[a.astype(np.float32) for a in data[i]] for i in order[k:k + BATCH]]
@@ -243,8 +262,10 @@ def _finished(net, old, new, out, picture, examples, data, test, apart, loss, ag
     worst = export(net.eval(), out, trained_as=f"{old.stem}, trained further", picture=picture, licence=cells.Network(old, 1).licence)
     if worst > 1e-2:
         raise ValueError(f"The new .onnx file differs from the network by {worst:.1e}.")
-    before, after = measured(old, test), measured(out, test)
+    found = {}, {}
+    before, after = measured(old, test, found[0]), measured(out, test, found[1])
     new.mkdir(exist_ok=True)
+    np.savez_compressed(new / FOUND, **{f"{which} {name}": labels.astype(np.uint16) for which, some in zip(("old", "new"), found) for name, labels in some.items()})
     for file in (out.with_suffix(".pth"), out):
         os.replace(file, new / file.name)
     return {"network": out.name, "old": before, "new": after, "better": after["f1"] > before["f1"], "images": len(data), "images_apart": len(test),
@@ -258,9 +279,10 @@ def main() -> int:
     p.add_argument("old", type=Path)
     p.add_argument("new", type=Path)
     p.add_argument("--epochs", type=int, default=100)
+    p.add_argument("--rate", type=float, default=1e-3, help="how fast it learns")
     a = p.parse_args()
     try:
-        result = train(a.labels, a.old, a.new, lambda k, n, words: print(f"{k} of {n}: {words}", flush=True), a.epochs)
+        result = train(a.labels, a.old, a.new, lambda k, n, words: print(f"{k} of {n}: {words}", flush=True), a.epochs, a.rate)
     except ValueError as error:
         p.error(str(error))
     print(json.dumps(result, indent=1))

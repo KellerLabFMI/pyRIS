@@ -1,6 +1,7 @@
 """Cells of a two-photon time series: its images, the way from a network to cells, the process, the window in the data viewer, and training. The recordings are
 made up, and the network of the tests (tests/data/cells_small.onnx) was trained with such drawings only: it says nothing about real images."""
 
+import json
 import os
 import subprocess
 import sys
@@ -464,6 +465,32 @@ def test_the_tools_start(tool):
     assert out.returncode == 0 and "usage" in out.stdout, out.stderr
 
 
+def test_cells_that_only_one_network_finds_are_shown_without_saying_which(tmp_path):
+    folder = Path(__file__).parents[1] / "tools" / "cellpose"
+    sys.path.insert(0, str(folder))
+    try:
+        import blind
+    finally:
+        sys.path.pop(0)
+    questions(tmp_path / "labels" / "rig", many=2)
+    old, new, names = {}, {}, ("rig/q0", "rig/q1")
+    for k, name in enumerate(names):
+        labels = drawn(seed=20 + k)
+        old[name], new[name] = np.where(labels == 3, 0, labels), np.where(labels == 5, 0, labels)
+    (tmp_path / "new").mkdir()
+    np.savez(tmp_path / "new" / blind.FOUND, **{f"old {k}": v for k, v in old.items()}, **{f"new {k}": v for k, v in new.items()})
+    total = blind.sheets(tmp_path / "labels", tmp_path / "new", tmp_path / "sheets", 12)
+    assert [v["alone"] for v in total.values()] == [2, 2]
+    key = json.loads((tmp_path / "sheets" / "key.json").read_text())
+    assert sorted((v["network"], v["image"], v["number"]) for v in key.values()) == [("new", n, 3) for n in names] + [("old", n, 5) for n in names]
+    assert (tmp_path / "sheets" / "sheet1.png").read_bytes().startswith(b"\x89PNG") and not (tmp_path / "sheets" / "sheet2.png").exists()
+    e = blind.read(tmp_path / "labels")[0][0]
+    panels = blind.shown(e, new["rig/q0"], 3)
+    assert panels.shape == (blind.PANEL, 4 * blind.PANEL, 3)
+    middle, side = panels[blind.PANEL // 2 - 5:blind.PANEL // 2 + 5, blind.PANEL // 2 - 5:blind.PANEL // 2 + 5], panels[:10, :10]
+    assert middle.mean() > side.mean() + 50 and (panels[:, 3 * blind.PANEL:] == blind.COLOURS[0]).all(-1).sum() > 50
+
+
 # ---------------------------------------------------------------------- training with labels
 @pytest.fixture
 def training():
@@ -477,6 +504,7 @@ def training():
 
 
 def questions(folder, many=6, whole=True):
+    folder.mkdir(parents=True, exist_ok=True)
     for k in range(many):
         labels = drawn(seed=20 + k)
         rng = np.random.default_rng(k)
@@ -555,6 +583,12 @@ def test_what_searches_agree_on_becomes_a_label(series, tmp_path):
     assert more["a"].sum(1).tolist() == [2, 2, 1, 2, 2, 1, *[4] * 5] and more["b"].sum(1).tolist() == [2]
 
 
+def test_no_setup_and_no_place_is_learned_from_alone(training):
+    whose = [("rig2", "a")] * 81 + [("rig2", "b")] * 9 + [("rig2", "c")] * 10 + [("rig4", "a")] * 4
+    shares = training._shares(whose)
+    assert np.isclose(shares.sum(), 1) and np.isclose(shares[100:].sum(), 2 / 12) and np.isclose(shares[:81].sum() / shares[81:90].sum(), 3)
+
+
 def test_people_know_better_than_the_program(training, tmp_path):
     questions(tmp_path, 2)
     labels = drawn(seed=20)
@@ -573,5 +607,7 @@ def test_a_network_is_trained_further(training, tmp_path):
     assert (tmp_path / "new" / "network.onnx").is_file() and (tmp_path / "new" / "network.pth").is_file() and len(said) == 4
     assert result["images"] == 3 * (6 - result["images_apart"]) and 0 <= result["new"]["f1"] <= 1 and result["old"]["f1"] > 0.7, result  # three images of each
     assert result["new"]["setups"][""]["right"] == result["new"]["right"]
+    with np.load(tmp_path / "new" / training.FOUND) as found:
+        assert len(found.files) == 2 * result["images_apart"]
     cells.Network(tmp_path / "new" / "network.onnx")
     assert training.train(tmp_path / "labels", NETWORK, tmp_path / "none", lambda *a: a[0] < 1, epochs=3) is None and not (tmp_path / "none").exists()
