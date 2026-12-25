@@ -31,10 +31,10 @@ from ..startup import StartsUp
 from . import calibration, status
 from .device import Outputs
 from .settings import check
-from .signals import HALTS, Deglitch, Motion, Perturbations, advance, read_playback
+from .signals import HALTS, TIMER, Deglitch, FlowGain, Motion, Perturbations, advance, read_playback
 
-FEEDBACK = ("running", "visual_flow", "rotation", "perturbation")
-SHOWN = FEEDBACK
+SHOWN = ("running", "visual_flow", "rotation", "perturbation")
+FEEDBACK = (*SHOWN, "gain")
 
 
 @commands(but=("wait_ready", "latest", "rows_since"))
@@ -67,6 +67,7 @@ class VRControlEngine(StartsUp):
         self.mode = ""  # "" | feedback | armed | playback | calibration
         self.number = 0  # of the present perturbation
         self.perturbations = 0  # since the start of feedback
+        self.flow_gain = 1.0  # the present factor of the visual flow
         self.motion = (0.0, 0.0)  # mean counts per report: forward, rotation
         self.speed = (0.0, 0.0)  # with a calibrated ball: cm/s forward, degrees/s
         self.calibration: calibration.BallCalibration | None = None
@@ -159,7 +160,11 @@ class VRControlEngine(StartsUp):
         if not path.is_file():
             raise ValueError(f"There is no file {path}.")
         c = p["channels"]
-        data = read_playback(path, {k: c[k] for k in ("shutter", *Outputs.PLAYED)})
+        played = [k for k in Outputs.PLAYED if k != "light_playback" or self.cfg["outputs"][k]]  # older recordings have no light
+        volts, rate = read_playback(path, {k: c[k] for k in ("shutter", *played)})
+        data = np.zeros((len(Outputs.PLAYED), volts.shape[1])), rate
+        for k, row in zip(played, volts):
+            data[0][Outputs.PLAYED.index(k)] = row
         p["file"] = file
         return data, str(path)
 
@@ -284,7 +289,7 @@ class VRControlEngine(StartsUp):
             except Exception as error:
                 self._not_zero = str(error) or type(error).__name__
                 self._msg(f"The outputs could not be set to 0 V: {error}", "ERROR")
-            self.mode, self.number, self.motion, self.speed = "", 0, (0.0, 0.0), (0.0, 0.0)
+            self.mode, self.number, self.motion, self.speed, self.flow_gain = "", 0, (0.0, 0.0), (0.0, 0.0), 1.0
 
     def _count(self, halt):
         self.ball.start()
@@ -319,7 +324,9 @@ class VRControlEngine(StartsUp):
     def _feedback(self, halt):
         c = self.cfg
         out = dict.fromkeys(FEEDBACK, 0.0)
-        filters, pert = self._filters(), Perturbations()
+        out["gain"] = self.flow_gain = 1.0
+        filters, pert, gain = self._filters(), Perturbations(), FlowGain()
+        high = True  # the signal that starts perturbations: high from the beginning is no edge
         self.perturbations = 0
         self.outputs.begin(FEEDBACK)
         self.outputs.write(out)
@@ -329,20 +336,28 @@ class VRControlEngine(StartsUp):
         while not halt.is_set():
             reports = self._read(*filters)
             now = time.perf_counter()
-            p, b = c["perturbation"], c["feedback"]
-            before = self.number
+            p, b, g = c["perturbation"], c["feedback"], c["flow_gain"]
+            before, before_gain = self.number, self.flow_gain
+            was, high = high, self.outputs.start_level() if p["on"] and p["started_by"] != TIMER else True
             if p["on"]:
-                self.number = pert(now, p, self.outputs.gate() if p["external_gate"] else True)
+                gate = self.outputs.gate() if p["external_gate"] else True
+                self.number = pert(now, p, gate, high and not was)
+                if high and not was and (before or not gate):
+                    self._msg("A signal to start a perturbation did nothing: " + ("the one before still ran." if before else "the gate was closed."), "WARN")
                 self.perturbations += bool(self.number) and not before
             elif before or pert.waiting:
                 pert, self.number = Perturbations(), 0  # switched on again, it begins with a new interval
+            if g["on"]:
+                self.flow_gain = gain(now, g, hold=bool(self.number))
+            elif before_gain != 1:
+                gain, self.flow_gain = FlowGain(), 1.0
+            left = float(p["flow_left"]) if self.number == HALTS else 1.0
             for forward, rotation in reports:
                 out["running"] = advance(out["running"], forward, b["speed_gain"])
-                if self.number != HALTS:
-                    out["visual_flow"] = advance(out["visual_flow"], forward, b["speed_gain"])
-                    out["rotation"] = advance(out["rotation"], rotation, b["rotation_gain"])
-            out["perturbation"] = float(self.number)
-            if reports or self.number != before:
+                out["visual_flow"] = advance(out["visual_flow"], forward, b["speed_gain"] * self.flow_gain * left)
+                out["rotation"] = advance(out["rotation"], rotation, b["rotation_gain"] * left)
+            out["perturbation"], out["gain"] = float(self.number), self.flow_gain
+            if reports or self.number != before or self.flow_gain != before_gain:
                 self.outputs.write(out)
                 self.slowest_ms = max(self.slowest_ms, 1000 * (time.perf_counter() - now))
             self._moves(now, *filters[1:])

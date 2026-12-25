@@ -17,9 +17,9 @@ from labstyle import SIZE, icon, plot_pen, set_kind
 
 from ...drivers import is_simulated
 from ...engine.config import resolve_path
-from ...engine.vrcontrol.engine import SHOWN
-from ...engine.vrcontrol.settings import LONGEST_S, check
-from ...engine.vrcontrol.signals import LIMIT_V
+from ...engine.vrcontrol.engine import FEEDBACK, SHOWN
+from ...engine.vrcontrol.settings import LONGEST_S, MOST_FACTOR, check
+from ...engine.vrcontrol.signals import BOTH, INPUT, LIMIT_V, TIMER
 from .. import theme
 from ..base_window import BaseWindow
 from ..borders import SIDE, Borders
@@ -37,6 +37,7 @@ STATES = {"": ("idle", "Idle, outputs at 0 V"), "feedback": ("active", "Feedback
           "calibration": ("active", "Calibration of the ball, outputs at 0 V")}
 
 
+STARTS = {TIMER: "Random timer", INPUT: "Signal at an input", BOTH: "Both"}
 THRESHOLD = {True: "running_threshold_cm_s", False: "running_threshold"}  # with a calibrated ball, without
 
 
@@ -57,8 +58,9 @@ class NumberList(QtWidgets.QLineEdit):
 
     given = QtCore.Signal(list)
 
-    def __init__(self, values, low, high, unit, tip):
+    def __init__(self, values, low, high, unit, tip, but_zero=False):
         super().__init__(", ".join(f"{v:g}" for v in values))
+        self.but_zero = but_zero
         self.low, self.high, self.tip = low, high, tip
         self.unit = unit
         self.setToolTip(tip)
@@ -67,11 +69,11 @@ class NumberList(QtWidgets.QLineEdit):
     def _edited(self, text):
         try:
             values = [float(x) for x in text.split(",") if x.strip()]
-            ok = bool(values) and all(self.low <= v <= self.high for v in values)
+            ok = bool(values) and all(self.low <= v <= self.high and not (self.but_zero and abs(v) < 0.001) for v in values)
         except ValueError:
             ok = False
         theme.set_error(self, not ok)
-        self.setToolTip(self.tip if ok else f"Not used: give numbers from {self.low:g} to {self.high:g}{self.unit}, with commas "
+        self.setToolTip(self.tip if ok else f"Not used: give numbers from {self.low:g} to {self.high:g}{self.unit}{', not 0' if self.but_zero else ''}, with commas "
                                             "between them.")
         if ok:
             self.given.emit(values)
@@ -121,7 +123,7 @@ class DevicesPage(QtWidgets.QWidget):
         p = theme.Panel("Devices")
         v = theme.body_layout(p)
         o = cfg["outputs"]
-        lines = ", ".join(str(o[k]) for k in (*SHOWN, "running_playback") if o[k])
+        lines = ", ".join(str(o[k]) for k in (*FEEDBACK, "running_playback", "light_playback") if o[k])
         self.cards = {}
         for name, kind, title, address in (("ball", "ball", "Sensor at the ball", cfg["ball"]["resource"] or cfg["ball"]["input"]),
                                            ("outputs", "analog_out", "Board", lines)):
@@ -185,6 +187,7 @@ class VRControlWindow(BaseWindow):
         page.add(left, 440)
         self._build_feedback()
         self._build_perturbation()
+        self._build_flow_gain()
         self._build_playback()
         self.left.addStretch(1)
         self.signals = Signals(engine)
@@ -250,6 +253,19 @@ class VRControlWindow(BaseWindow):
         self.pert_on.setChecked(bool(p["on"]))
         self.pert_on.toggled.connect(lambda on: self._set("perturbation", on=on))
         v.addWidget(self.pert_on)
+        self.started_by = QtWidgets.QComboBox()
+        for value, words in STARTS.items():
+            self.started_by.addItem(words, value)
+        self.started_by.setCurrentIndex(self.started_by.findData(p["started_by"]))
+        self.started_by.activated.connect(lambda _: (self._set("perturbation", started_by=self.started_by.currentData()), self._enable()))
+        start = self.cfg["outputs"]["start"]
+        self.started_by.setToolTip(f"Input: {start}. Its rising edge starts a perturbation, unless one runs. After it the random interval begins anew."
+                                   if start else "This setup has no input for a signal that starts perturbations: see Settings, Board.")
+        self.started_by.setEnabled(bool(start) or p["started_by"] != TIMER)
+        self.flow_left = _spin(0, MOST_FACTOR, float(p["flow_left"]), " ×", 0.1, 2,
+                               "What number 1 leaves of visual flow and rotation. 0 stops them, 0.5 halves them")
+        self.flow_left.valueChanged.connect(lambda x: self._set("perturbation", flow_left=x))
+        v.addLayout(theme.side_by_side(theme.form_field("Started by", self.started_by), theme.form_field("Flow left in number 1", self.flow_left)))
         mean = float(p["mean_interval_s"])
         self.interval = _spin(0, LONGEST_S, mean, " s", 1, 1, "From the end of one to the start of the next, on average")
         self.range = _spin(0, mean, float(p["range_s"]), " s", 1, 1,
@@ -259,9 +275,10 @@ class VRControlWindow(BaseWindow):
         v.addLayout(theme.side_by_side(theme.form_field("Mean interval", self.interval), theme.form_field("Range (±)", self.range)))
         self.duration = _spin(0.001, LONGEST_S, float(p["duration_s"]), " s", 0.1, 3, "How long each perturbation lasts")
         self.duration.valueChanged.connect(lambda x: self._set("perturbation", duration_s=x))
-        self.numbers = NumberList(p["numbers"], 0.001, LIMIT_V, " V",
+        self.numbers = NumberList(p["numbers"], -LIMIT_V, LIMIT_V, " V",
                                   "One of them is drawn each time and given out in volts. 1 stops the visual flow, others do "
-                                  "not: their meaning is up to the program of the virtual reality.")
+                                  "not: their meaning is up to the program of the virtual reality. The recorder marks only "
+                                  "perturbations above 0 V.", but_zero=True)
         self.numbers.given.connect(lambda x: self._set("perturbation", numbers=x))
         v.addLayout(theme.side_by_side(theme.form_field("Duration", self.duration), theme.form_field("Numbers (V)", self.numbers)))
         self.random = QtWidgets.QCheckBox("Draw each duration from this list (s)")
@@ -279,6 +296,27 @@ class VRControlWindow(BaseWindow):
                               else "This setup has no gate input: see Settings, Board.")
         self.gated.setEnabled(bool(gate))
         v.addWidget(self.gated)
+
+    def _build_flow_gain(self):
+        g, v = self.cfg["flow_gain"], self._group("Gain of the visual flow").body
+        self.gain_on = QtWidgets.QCheckBox("Change it during feedback")
+        self.gain_on.setToolTip("Visual flow follows running with a factor that changes at random intervals. Running and rotation keep their gain.")
+        self.gain_on.setChecked(bool(g["on"]))
+        self.gain_on.toggled.connect(lambda on: (self._set("flow_gain", on=on), self._enable()))
+        v.addWidget(self.gain_on)
+        mean = float(g["mean_interval_s"])
+        self.factors = NumberList(g["factors"], 0, MOST_FACTOR, "", "Times the speed gain. In random order, each once before the first comes again. "
+                                  "No change during a perturbation.")
+        self.factors.given.connect(lambda x: self._set("flow_gain", factors=x))
+        self.gain_interval = _spin(0.1, LONGEST_S, mean, " s", 5, 1, "From one change to the next, on average")
+        self.gain_range = _spin(0, mean, float(g["range_s"]), " s", 5, 1, "The time is drawn between the mean minus this and the mean plus this")
+        self.gain_interval.valueChanged.connect(self._gain_interval)
+        self.gain_range.valueChanged.connect(lambda x: self._set("flow_gain", range_s=x))
+        self.gain_fields = QtWidgets.QWidget()  # seen only while they count: the page has to fit on a small screen
+        self.gain_fields.setLayout(theme.side_by_side(theme.form_field("Factors (×)", self.factors), theme.form_field("Mean interval", self.gain_interval),
+                                                      theme.form_field("Range (±)", self.gain_range)))
+        self.gain_fields.layout().setContentsMargins(0, 0, 0, 0)
+        v.addWidget(self.gain_fields)
         self._enable()
 
     def _build_playback(self):
@@ -299,10 +337,17 @@ class VRControlWindow(BaseWindow):
         self.range.setMaximum(mean)  # first: a range above the mean is never in use
         self._set("perturbation", mean_interval_s=mean, range_s=self.range.value())
 
+    def _gain_interval(self, mean):
+        self.gain_range.setMaximum(mean)
+        self._set("flow_gain", mean_interval_s=mean, range_s=self.gain_range.value())
+
     def _enable(self):
+        for w in (self.interval, self.range):
+            w.setEnabled(self.started_by.currentData() != INPUT)
         on = self.random.isChecked()
         self.duration.setEnabled(not on)
-        self.durations.setEnabled(on)
+        self.durations.setVisible(on)
+        self.gain_fields.setVisible(self.gain_on.isChecked())
 
     def _browse(self):
         now = self.file.text()
@@ -380,6 +425,7 @@ class VRControlWindow(BaseWindow):
         self.f = {}
         for name, tip in (("Forward", "Mean over half a second"), ("Rotation", "Mean over half a second"),
                           ("Perturbations", "Since the start of feedback"),
+                          ("Flow gain", "The present factor of the visual flow"),
                           ("Longest delay", "From a report of the sensor until the outputs are set, since the start. The time "
                                             "in the sensor, in Windows' USB driver and at the projector is not in it.")):
             lay.addWidget(theme.label(name))
@@ -430,6 +476,7 @@ class VRControlWindow(BaseWindow):
         self.f["Rotation"].setText("–" if not mode else f"{e.speed[1]:.0f} °/s" if c and c.deg_per_count else
                                    f"{now[1]:.1f} counts per report")
         self.f["Perturbations"].setText(str(e.perturbations))
+        self.f["Flow gain"].setText(f"× {e.flow_gain:g}" if mode == "feedback" else "–")
         self.f["Longest delay"].setText(f"{e.slowest_ms:.1f} ms" if e.slowest_ms else "–")
         at, length = e.progress
         playing = mode in ("armed", "playback")
