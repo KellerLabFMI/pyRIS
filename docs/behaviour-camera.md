@@ -44,7 +44,8 @@ A computer that has only this camera runs it as a program of its own: `uv run py
    comes meanwhile, the recording by hand ends and that of the signal begins.
 
 - **Images are saved first.** The camera and the file have a process of their own. What comes after the file (tracking, picture, window) can
-  be slow, stop or crash: no image is lost by that.
+  be slow, stop or crash: no image is lost by that. If the window crashes, the recording goes on until the start signal falls. Its files then keep
+  the names that they have meanwhile (`behaviour_` with date and time), and the camera is free for a new start of pyRIS only after that.
 - *Saved part*: draw a rectangle in the image, and only that is saved. *Saved are*: all images, or one every few seconds. The body parts are
   followed in all of them, and saved.
 - The camera is used as it is set in NI MAX: size, kind of image, images per second. Only the exposure time can be changed here.

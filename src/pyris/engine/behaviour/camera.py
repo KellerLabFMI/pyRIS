@@ -8,7 +8,8 @@ An image belongs to a recording if it arrived after the signal rose and before i
 signal after the image arrived, so a busy computer changes nothing about that. Each image is saved first and only then given away, and none is
 while others wait. How long images waited is told to the engine, which then lets window and network do less (room.py).
 
-What happens is told to the engine (engine.py), which knows the stack IDs, saves the points and gives the files their names.
+What happens is told to the engine (engine.py), which knows the stack IDs, saves the points and gives the files their names. If the program with
+the engine and the window crashes, a recording goes on until its signal falls. Then its files keep the names that they have here.
 """
 
 from __future__ import annotations
@@ -75,10 +76,18 @@ class Recorder:
         self._pulses: threading.Thread | None = None  # not one of them: nobody waits for it
         self._halt = threading.Event()
         self._numbers = 0
+        self._file: _File | None = None
+        self._fell: float | None = None  # when the signal of the last recording did
 
     @property
     def listening(self) -> bool:
         return any(t.is_alive() for t in self._threads)
+
+    @property
+    def goes_on(self) -> bool:
+        """A recording of the start signal is being saved, or its next file may follow. Not one by hand: only the window can end that."""
+        f, fell = self._file, self._fell
+        return f is not None and f.level == SIGNAL and not f.failed or fell is not None and time.perf_counter() - fell < FOLLOWS_S
 
     def listen(self, folder: Path, save: dict) -> None:
         """save: cfg["save"]"""
@@ -87,8 +96,7 @@ class Recorder:
         self.fps, self.lost, self.high, self.by_hand = 0.0, 0, False, False
         self._changes: collections.deque = collections.deque()  # (time, SIGNAL | HAND | "", was it seen before), oldest first
         self._looked = 0.0  # the signal is known up to this time
-        self._file: _File | None = None
-        self._fell = None
+        self._file = self._fell = None
         self._zero = time.perf_counter()  # of the clock in the files
         self._halt = halt = threading.Event()
         images: queue.Queue = queue.Queue()
@@ -318,9 +326,10 @@ class Recorder:
         return f.images.images - 1
 
     def _end(self, fall):
-        f, self._file = self._file, None
+        f = self._file
         if f.level == SIGNAL:
             self._fell = fall
+        self._file = None
         self.send(("fell", f.number))
         if f.images is not None:
             try:
@@ -338,9 +347,11 @@ def camera_worker(cfg: dict, commands, messages, new_image) -> None:
     messages: those of Recorder, ("opened", {...}), ("not_opened", [why]), ("exposure", ms), ("closed", problem)"""
     _high_priority()
     camera = trigger = pulses = recorder = frames = None
+    alone = False  # the program with the window has gone
 
     def send(message):
-        messages.put(message)
+        if not alone:
+            messages.put(message)
 
     def give(*image):
         frames.put(*image)
@@ -381,8 +392,12 @@ def camera_worker(cfg: dict, commands, messages, new_image) -> None:
         try:
             command, *values = commands.get(timeout=1)
         except queue.Empty:
-            if _program_gone():
-                break
+            if alone := alone or _program_gone():
+                if getattr(trigger, "wire", None):
+                    trigger.wire = False  # simulated: it came from the program
+                if recorder is None or not recorder.goes_on:
+                    break
+                recorder.give_every_s = float("inf")  # nobody looks at the images any more
             continue
         try:
             if command == "quit":

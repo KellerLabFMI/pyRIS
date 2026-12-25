@@ -1269,7 +1269,8 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
 
 - **Three processes** (`engine.py`): the camera process saves each image, then puts it into shared memory (`frames.py`). The tracking process, at low
   priority, takes the newest one and leaves out what it has no time for. The program has the window, the stack ID and the points. The camera process
-  waits for neither of the others, only for the disk, and its queue holds 1 GB.
+  waits for neither of the others, only for the disk, and its queue holds 1 GB. If the program crashes, the camera process goes on until the signal falls and
+  ends then (`Recorder.goes_on`). A recording by hand ends at once, because nobody could end it any more.
 - **The recording goes first** (`room.py`): the camera process says how long images waited until they were saved. If they are late for half a second, window and
   tracking go one step down (smaller and rarer picture and one image at a time in the network, 5 images per second, pause), and up again after a quiet time.
 - **Several images at the same time** (`tracking.py`): a method has two halves (`trackers.py`), `look()` for what does not depend on other images, in threads

@@ -1,6 +1,8 @@
 """The behaviour camera as a page of the auxiliary recorder and of an imaging program, with simulated devices."""
 
 import json
+import subprocess
+import sys
 import time
 
 import pytest
@@ -161,3 +163,33 @@ def test_a_camera_that_does_not_answer_locks_the_page(start, own_folder, monkeyp
     assert "Acquire" not in w.page_list.locked
     why[0] = ""
     w.until(lambda: "Behaviour" not in w.page_list.locked)
+
+
+PROGRAM = """
+import json, sys, time
+from types import SimpleNamespace
+from pyris.engine.behaviour.engine import BehaviourEngine
+e = BehaviourEngine(json.loads(sys.argv[1]), SimpleNamespace(running=lambda: True, recording=lambda: True, behind=lambda: False, leader=lambda: {}))
+e.wait_ready()
+e.listen()
+while (e.current() or {"images": 0})["images"] < 5:
+    time.sleep(0.01)
+print("recording", flush=True)
+time.sleep(600)
+"""
+
+
+def test_with_simulated_devices_the_camera_ends_with_the_program_around_it(tmp_path):
+    """Its start signal is that program: when it has crashed, nobody else would ever end it."""
+    cfg = json.loads(json.dumps(load_config(rigs.rigs()["behaviour-camera"].path)))
+    cfg.update(_simulate=True, save_folder=str(tmp_path / "eye"), min_free_disk_gb=0, _path=str(tmp_path / "rig.yaml"))
+    cfg["save"]["format"], cfg["tracking"]["on"] = "eye", False
+    program = subprocess.Popen([sys.executable, "-c", PROGRAM, json.dumps(cfg)], stdout=subprocess.PIPE, text=True)
+    assert program.stdout.readline() == "recording\n"
+    program.kill()
+    program.wait()
+    file, = (tmp_path / "eye").glob("*.eye")
+    end, size = time.monotonic() + 30, 0
+    while size < (size := file.stat().st_size):
+        assert time.monotonic() < end, "the camera goes on"
+        time.sleep(1)
