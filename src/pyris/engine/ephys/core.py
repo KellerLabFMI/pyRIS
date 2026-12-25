@@ -60,7 +60,7 @@ from .images import Images
 from .loop import Loop, command_volts
 from .oefile import GrowingFile, StreamWriter
 from .protocol import command_hz, holding_volts, samples, seal_result
-from .settings import COMMAND, TTL, block_of, electrodes, input_of, kind, latency_ms, reference, uses_lines
+from .settings import COMMAND, TTL, block_of, electrodes, input_of, kind, late_ms, latency_ms, reference, uses_lines
 from .sync import RandomPulses
 
 FOLLOWS_S = 1.0  # the signal low for less: next file of the same recording, as in the auxiliary recorder
@@ -379,13 +379,14 @@ class Core:
         """What a board for electrodes has found and set."""
         return {} if self.cell else {**self.device.about(), "sample_rate_hz": self.device.rate, "can_measure": self.device.can_measure}
 
-    def impedances(self) -> dict:
-        """{name of the channel: (ohm, degrees)}"""
+    def impedances(self) -> tuple[dict, list]:
+        """{name of the channel: (ohm, degrees)}, and the shunts: [(name, the other name or GROUND, how much of the voltage of one is also at the other)]"""
         if self.listening:
             raise RuntimeError("Not while listening: the board measures with a signal of its own.")
         self._loaded, self._sites = [], []  # it changes the settings of the headstage
-        found = self.device.impedances(float(self.cfg["electrodes"]["impedance_hz"]))
-        return {c["name"]: found[c["input"]] for c in self.cfg["channels"] if c["input"] in found}
+        found, shunts = self.device.impedances(float(self.cfg["electrodes"]["impedance_hz"]))
+        names = {c["input"]: c["name"] for c in self.cfg["channels"]}
+        return {c["name"]: found[c["input"]] for c in self.cfg["channels"] if c["input"] in found}, [(names[a], names.get(b, b), share) for a, b, share in shunts]
 
     def test(self, output: str, on: bool) -> None:
         """An output by hand, to check its wire: START_LINE and SYNC_LINE stay as they are set, a pulse output gives one pulse of TEST_S."""
@@ -551,7 +552,10 @@ class Core:
         if self._starts is not None and now >= self._protocol_due:
             due = self._protocol_due
             try:
-                self._late_ms.append(1000 * (self._begin_protocol() - due) / self.rate)
+                late = 1000 * (self._begin_protocol() - due) / self.rate
+                self._late_ms.append(late)
+                if late > late_ms(self.cfg):
+                    self._trouble(f"the protocol began late, by {late:.1f} ms")
             except Exception as error:
                 self._starts = None
                 self.tell("log", (f"The protocol could not be started: {error}", "ERROR"))
@@ -1385,7 +1389,7 @@ class Core:
             about["stimulation"] = [{**dataclasses.asdict(p), "pulses_given": given, "pulses_planned": planned}
                                     for p, (given, planned, _) in zip(r.programs, r.state())]
             if r.done:
-                about["problems"] += r.problems()
+                about["problems"] += r.problems(late_ms(self.cfg))
         self.writer.put("end", number, about)
 
     def _now(self) -> dict:

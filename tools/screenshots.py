@@ -1024,6 +1024,7 @@ def ephys_electrodes(shots: Path) -> None:
         pump(5.5)
         w.grab().save(str(shots / "ephys_electrodes.png"))
         w.parts.setCurrentIndex(w.part_names.index("Impedances"))
+        w.source.limit.setValue(400)
         pump(0.3)
         w.grab().save(str(shots / "ephys_impedances.png"))
     finally:

@@ -187,19 +187,18 @@ class Manipulator:
         return self.s["goes_in_with"]
 
     @property
-    def busy(self) -> str:
-        """What it is doing, in words, or an empty text."""
+    def doing(self) -> tuple[str, bool]:
+        """What it is doing, in words, or an empty text, and whether it moves by single steps: more of them can be added.
+        Both in one answer, because a way can end between two questions."""
         way = self._way
         if way is None:
-            return ""
+            return "", False
         left = abs(way.target - self.at.get(way.axis, way.target)) / way.speed
-        return way.words + (f", {left:.0f} s left" if left >= 1 else "")
+        return way.words + (f", {left:.0f} s left" if left >= 1 else ""), way.step
 
     @property
-    def stepping(self) -> bool:
-        """It moves by single steps: more of them can be added."""
-        way = self._way
-        return way is not None and way.step
+    def busy(self) -> str:
+        return self.doing[0]
 
     @property
     def ended(self) -> str:
