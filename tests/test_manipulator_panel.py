@@ -113,7 +113,7 @@ def test_the_window_does_not_wait_for_a_silent_control_box(panel, monkeypatch):
     def quickly(button):
         start = time.monotonic()
         button.click()
-        assert time.monotonic() - start < 0.1
+        assert time.monotonic() - start < 0.9 * Manipulator.ANSWER_S  # so long it would take if it waited for the box
     quickly(p.go)
     assert not p.go.isEnabled() and not p.control.isEnabled() and p.stop.isEnabled()
     p.until(lambda: p.state.text() == "Waiting for the control box")

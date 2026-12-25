@@ -37,6 +37,13 @@ def listed(folder, name="S1-T1"):
         return list(csv.DictReader(f))
 
 
+def told_how_late(e, what, samples, within=1e-3) -> bool:
+    """The program begins each train and each protocol, so a slow computer does it late, but never early, and it knows how late: that counts here, not how
+    quick it is. within: samples"""
+    told = e.now[what]
+    return min(samples) >= 0 and told["count"] == len(samples) and abs(told["slowest_ms"] * e.rate / 1000 - max(samples)) <= within
+
+
 @pytest.mark.parametrize("process", [False, True])
 def test_every_site_gets_its_pulses_and_the_others_go_on_recording(make, tmp_path, process):  # noqa: F811
     e = armed(make(process, simulation={"high_s": 2.0}))
@@ -55,8 +62,9 @@ def test_every_site_gets_its_pulses_and_the_others_go_on_recording(make, tmp_pat
     assert (dbs[0]["line"], dbs[0]["current_ua"], dbs[0]["shape"]) == ("A1-7 against ground", "-100.0", "biphasic")
     assert (pair[0]["line"], pair[0]["current_ua"], pair[0]["signal"]) == ("A1-20 against A1-22", "40.0", "A1-20")
     on = np.array([int(r["on_sample"]) for r in dbs])
-    assert set(np.diff(on[:65])) == set(np.diff(on[65:])) == {231} and abs(on[0] - 6000) <= 300 and abs(on[65] - 30000) <= 300
+    assert set(np.diff(on[:65])) == set(np.diff(on[65:])) == {231}
     on_pair = np.array([int(r["on_sample"]) for r in pair])
+    assert told_how_late(e, "starts", [on[0] - 6000, on[65] - 30000, on_pair[0] - 15000])
     assert (on_pair - on_pair[0]).tolist() == [6000 * b + 300 * k for b in range(5) for k in range(3)]
     assert {int(r["off_sample"]) - int(r["on_sample"]) for r in pair} == {15}
     r = oefile.read(tmp_path / "raw" / "S1-T1_LFP")
@@ -264,8 +272,8 @@ def test_events_start_the_current_and_the_file_tells_how_late(make, tmp_path, st
     assert {what for *_, what in begun} == {"started"}  # also nothing in the time that the file goes on after the end
     assert len(on) >= 40 and len(begun) == int(np.ceil(len(on) / 4))
     assert (np.diff(on)[np.arange(len(on) - 1) % 4 != 3] == 150).all()  # exact to the sample within each train
-    late = np.array([first - event for first, (_, event, _) in zip(on[::4], begun)]) / 30 - delay_ms
-    assert (late >= -0.02).all() and np.median(late) < (0.5 if delay_ms else 3), late
+    late = np.array([first - event for first, (_, event, _) in zip(on[::4], begun)]) - 30 * delay_ms
+    assert told_how_late(e, "answers", late), late
     assert all(problem.endswith("because the recording ended") for problem in e.recordings[0]["problems"]), e.recordings[0]["problems"]
 
 
