@@ -6,7 +6,8 @@ labels: the folder <quests>/spines with questions and answers (engine/quests/fil
 new: a folder for network.onnx and network.pt.
 
 What a person has confirmed, clicked or drawn is a spine, what was turned down is none. Where nothing is marked, there is no spine only if the person has
-said that none is missing. What nobody could tell does not count, and no dendrites are judged: these the network has to see as it did before.
+said that none is missing. What nobody has judged, or could tell, the network has to see as it did before: otherwise it forgets there what it knew. So do all
+dendrites.
 
 One of five places in the brain is never trained with. On these the old and the new network are compared, by the same code with which pyRIS finds spines.
 """
@@ -137,12 +138,11 @@ class Batches:
 def error(got, before, kind):
     """got, before: [n, (dendrite, spine), y, x] now and at the start."""
     got = got.clamp(1e-5, 1 - 1e-5)
-    dendrite, spine = got[:, 0], got[:, 1]
-    known, want = (kind != UNKNOWN).float(), (kind == YES).float()
+    spine, known, want = got[:, 1], (kind != UNKNOWN).float(), (kind == YES).float()
     entropy = -((4 * want * spine.log() + (1 - want) * (1 - spine).log()) * known).sum() / known.sum().clamp(min=1)
     dice = 1 - (2 * (want * spine).sum() + 1) / (((want + spine) * known).sum() + 1)
-    stay = -(before[:, 0] * dendrite.log() + (1 - before[:, 0]) * (1 - dendrite).log()).mean()
-    return entropy + dice + stay
+    changed = before * (before.clamp(1e-5, 1 - 1e-5) / got).log() + (1 - before) * ((1 - before).clamp(1e-5, 1 - 1e-5) / (1 - got)).log()  # 0: as before
+    return entropy + dice + changed[:, 0].mean() + (changed[:, 1] * (1 - known)).sum() / (1 - known).sum().clamp(min=1)
 
 
 def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int = EPOCHS) -> dict | None:

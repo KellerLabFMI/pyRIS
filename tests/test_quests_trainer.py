@@ -296,6 +296,22 @@ def test_every_camera_is_trained_with(tmp_path):
 
 
 # ---------------------------------------------------------------------- with PyTorch, where it is installed
+def test_what_nobody_has_judged_stays_as_it_was():
+    torch = pytest.importorskip("torch")
+    t = tool("quests", "train_spines")
+    before = torch.full((1, 2, 8, 8), 0.3)
+    kind = torch.full((1, 8, 8), t.UNKNOWN)
+    none = float(t.error(before.clone(), before, kind))
+    for channel in (0, 1):  # dendrites and spines
+        other = before.clone()
+        other[0, channel, 2, 2] = 0.9
+        assert float(t.error(other, before, kind)) > none + 1e-3
+    kind[0, 2, 2] = t.YES
+    more, fewer = before.clone(), before.clone()
+    more[0, 1, 2, 2], fewer[0, 1, 2, 2] = 0.9, 0.1
+    assert float(t.error(more, before, kind)) < float(t.error(before, before, kind)) < float(t.error(fewer, before, kind))  # what was judged counts, not what was there before
+
+
 def test_a_network_for_spines_is_trained_further(tmp_path):
     pytest.importorskip("torch")
     pytest.importorskip("onnx")
