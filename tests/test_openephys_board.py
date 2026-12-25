@@ -35,6 +35,7 @@ class Board:
     version = 0x0100
     skip: dict = {}  # number of a sample: how many are left out from there on
     electrodes: dict = {}  # (number of the headstage, electrode from 0): ohm, at the frequency of the test
+    between: dict = {}  # (number of the headstage, electrode, another one there): ohm
 
     def __init__(self, library=None):
         self.registers, self.options = {}, []
@@ -75,20 +76,26 @@ class Board:
         return [self.of(first + k) for k in range(self.of(openephys.LENGTH + slot) + 1)]
 
     def _voltages(self, count):
-        """[samples x electrodes x headstages] in steps of 0.195 uV: what the current of the test does at the electrode that it goes to."""
+        """[samples x electrodes x headstages] in steps of 0.195 uV: what the current of the test does at the electrode that it goes to, and at those that are
+        connected with it."""
         out = np.zeros((count, 64, 8))
         for h in self.CHIP:
             now = self.chips[h] = {c >> 8 & 63: c & 255 for c in self._list(2, h) if c >> 14 == 2}
             sine = np.array([(c & 255) - 128 for c in self._list(0, h) if c >> 8 == 0x86])
-            ohm = self.electrodes.get((h, now[7]))
-            if now[5] & 1 and ohm and len(sine):
+            here = [e for chip, e in self.electrodes if chip == h]
+            if now[5] & 1 and now[7] in here and len(sine):
                 turn = 2 * np.pi / len(sine)
-                volts = 2 * np.mean(sine * np.exp(-1j * turn * np.arange(len(sine)))) * SINE_V / 128
                 w = turn * 30000
-                beside = 1 / (1 / ohm + 1j * w * OWN_F)
-                volts *= beside / (beside + 1 / (1j * w * dict(SCALES)[now[5] >> 3 & 3]))
-                t = self.t + np.arange(count)
-                out[:, now[7], h] = np.where(t < 60, 0, (volts * np.exp(1j * turn * (t - 3))).real / 0.195e-6)
+                volts = 2 * np.mean(sine * np.exp(-1j * turn * np.arange(len(sine)))) * SINE_V / 128
+                siemens = np.diag([1 / self.electrodes[h, e] + 1j * w * OWN_F for e in here])
+                for (chip, a, b), ohm in self.between.items():
+                    if chip == h:
+                        siemens[np.ix_([here.index(a), here.index(b)], [here.index(a), here.index(b)])] += np.array([[1, -1], [-1, 1]]) / ohm
+                at, through = here.index(now[7]), 1j * w * dict(SCALES)[now[5] >> 3 & 3]
+                siemens[at, at] += through
+                volts = volts * through * np.linalg.inv(siemens)[:, at]
+                t = (self.t + np.arange(count))[:, None]
+                out[:, here, h] = np.where(t < 60, 0, (volts * np.exp(1j * turn * (t - 3))).real / 0.195e-6)
         return out
 
     def _answer(self, slot, source, t):
@@ -206,8 +213,8 @@ def test_impedances(make):
     b.open()
     before = dict(b.imitation.registers)
     b.imitation.electrodes = {(0, 0): 5e3, (0, 6): 1e5 - 1.6e5j, (4, 6): 4e5 - 3e5j, (4, 39): 2e6 - 1.5e6j, (0, 8): 1e12}
-    got = b.impedances(1000)
-    assert list(got) == ["C1-40", "A1-1", "A1-7", "C1-7", "A1-9"]  # an analog input has none
+    got, shunts = b.impedances(1000)
+    assert set(got) == {"C1-40", "A1-1", "A1-7", "C1-7", "A1-9"} and shunts == []  # an analog input has none
     for name, ohm in (("A1-1", 5e3), ("A1-7", 1e5 - 1.6e5j), ("C1-7", 4e5 - 3e5j), ("C1-40", 2e6 - 1.5e6j)):
         assert got[name] == (pytest.approx(abs(ohm), rel=0.05), pytest.approx(np.degrees(np.angle(ohm)), abs=2)), name
     assert got["A1-9"][0] > 1e8  # no contact
@@ -221,6 +228,18 @@ def test_impedances(make):
     after = {k: v for k, v in b.imitation.registers.items() if k[1] not in lists[0] and k[1] not in lists[1]}
     changed = {k[1] for k in after if after[k] != before.get(k)}
     assert changed <= {openephys.MODE, openephys.MAX_STEP, openephys.BANK + 2}  # those that listening sets
+    b.close()
+
+
+def test_shunts_are_found_with_the_impedances(make):
+    """Also between the two halves of a large chip. Electrodes with the same number in two headstages get their current at the same time and are not mixed up."""
+    b = make(["C1-40", "ADC1", "C1-7", "A1-7", "C1-8", "A1-8", "A1-1"])
+    b.open()
+    b.imitation.electrodes = {(0, 0): 3e5 - 4e5j, (0, 6): 1e5 - 1.6e5j, (0, 7): 3e5 - 3e5j, (4, 6): 4e5 - 3e5j, (4, 7): 2e5 - 3e5j, (4, 39): 2e5 - 4e5j}
+    b.imitation.between = {(4, 6, 39): 2e4, (0, 0, 7): 1e3, (4, 6, 7): 1e6}
+    got, shunts = b.impedances(1000)
+    assert [pair[:2] for pair in shunts] == [("C1-40", "C1-7"), ("A1-8", "A1-1")] and all(0.95 < share <= 1 for *_, share in shunts)
+    assert got["A1-1"][0] == pytest.approx(got["A1-8"][0], rel=0.01) and got["A1-1"][0] < 3e5  # two at once, so half as much
     b.close()
 
 

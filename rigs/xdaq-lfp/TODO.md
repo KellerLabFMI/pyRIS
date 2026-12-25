@@ -48,5 +48,6 @@ two limits are entered, nothing is given.
       Firmware Updater first. The first start in the mode for stimulation can take minutes, because the device loads another program: pyRIS waits 5
 - [ ] A sine from a generator at one electrode: right electrode, right size, at 1, 10, 100, 1000 and 5000 Hz
 - [ ] Impedances of known resistors
+- [ ] Shunts (tab *Impedances*): a wire between two of these resistors. Only these two are red, each with the name of the other one. The wire away: none is red
 - [ ] A recording of an hour: no message about samples that were left out
 - [ ] Stop and Listen again; the program ended in the Task Manager and started again; the cable pulled out while listening

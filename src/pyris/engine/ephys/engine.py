@@ -159,6 +159,7 @@ class EphysEngine(StartsUp):
         self.about: dict = {}  # what a board for electrodes has found and set
         self.limits: tuple = (None, None)  # BoardLimits of the output for the command, InputLimits
         self.impedances: dict = {}  # name of the channel: (ohm, degrees), as measured last
+        self.shunts: list = []  # measured with them: (name, the other name or GROUND, how much of the voltage of one is also at the other, 0 to 1)
         self.measuring = False  # impedances
         self._loading = False  # listening stops for a moment, to get the stimulator ready
         self._tests: dict = {}  # outputs that were switched on by hand: until when (time.monotonic())
@@ -1048,15 +1049,20 @@ class EphysEngine(StartsUp):
         self._ask("give", rule)
 
     def measure_impedances(self) -> dict:
-        """{name of the channel: (ohm, degrees)}, also in `impedances`. Takes some seconds; not while listening."""
+        """{name of the channel: (ohm, degrees)}, also in `impedances`, and the electrodes that are connected with each other in `shunts`. Takes some seconds;
+        not while listening."""
         if self.stim.armed:
             raise RuntimeError(ARMED)
         if self.listening:
             raise RuntimeError("Press Stop first: the board measures with a signal of its own.")
-        self.impedances = {}
-        self.impedances = self._ask("impedances", within=self.IMPEDANCE_S)
-        self._msg(f"Impedances at {float(self.cfg['electrodes']['impedance_hz']):g} Hz of {len(self.impedances)} electrodes measured.")
-        return self.impedances
+        self.impedances, self.shunts = {}, []
+        found, self.shunts = self._ask("impedances", within=self.IMPEDANCE_S)
+        self.impedances = found
+        self._msg(f"Impedances at {float(self.cfg['electrodes']['impedance_hz']):g} Hz of {len(found)} electrodes measured.")
+        if self.shunts:
+            more = len(self.shunts) - 5
+            self._msg("Shunts: " + ", ".join(f"{a} with {b}" for a, b, _ in self.shunts[:5]) + f" and {more} more" * (more > 0) + ".", "WARN")
+        return found
 
     def start_impedances(self) -> None:
         """The same without waiting. `measuring` is True until it is done; a problem goes to the log."""
@@ -1396,6 +1402,7 @@ class EphysEngine(StartsUp):
                  "start_trigger_low_at_sample": None if f["fall"] is None else f["fall"] - f["first"],
                  **({"start_trigger_of_images": images} if s["started_by"] == "here" else {}),  # which followed. None: not known
                  "problems": problems, "protocols": protocols, "stimulation": f["stimulation"], "board": {"name": self.label, **self.about}, "impedances": self.impedances,
+                 "shunts": self.shunts,
                  "manipulator": f["tip"], "amplifier": self._amplifier_of(f),
                  "settings": {k: s[k] for k in ("started_by", "patch", "amplifier", "electrodes", "channels", "trigger", "lines", "sync", "recorder", "storage", "command",
                                                 "pulse_outputs", "reference", "event_detectors", "closed_loop", "seal", "stim", "stimulator",

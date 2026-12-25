@@ -68,7 +68,7 @@ class _Camera(QtWidgets.QWidget):
             w = self.temperature = _Temperature()
             w.setDecimals(0)
             w.setRange(lo - 1, hi)
-            w.setSpecialValueText(AS_IT_IS)
+            theme.word_at_lowest(w, AS_IT_IS)
             w.setSuffix(" °C")
             w.setToolTip(f"{lo:g} to {hi:g} °C, or one step below: the camera is left as it is")
             w.setValue(lo - 1 if wanted in ("", None) else float(wanted))
