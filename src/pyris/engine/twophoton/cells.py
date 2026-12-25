@@ -21,7 +21,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
-from scipy import ndimage, sparse
+from scipy import ndimage, sparse, special
 
 STEPS = 200  # that a pixel goes along the directions
 OVERLAP = 0.1  # of the tiles, at least
@@ -303,7 +303,7 @@ def searched(raw: np.ndarray, shape, um_per_px, s: Settings = Settings()) -> lis
     if small:
         left["too small"] = small
     numbers = np.arange(1, out.max() + 1)
-    certain = np.asarray(ndimage.mean(1 / (1 + np.exp(-raw[2][at])), out, numbers)) if len(numbers) else np.zeros(0)
+    certain = np.asarray(ndimage.mean(special.expit(raw[2][at]), out, numbers)) if len(numbers) else np.zeros(0)
     return [Found(out, certain, left)]
 
 

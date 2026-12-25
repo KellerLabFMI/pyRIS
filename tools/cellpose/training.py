@@ -252,6 +252,8 @@ def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int =
             whose += [(e.setup, e.recording)] * (len(data) - len(whose))
     rng = np.random.default_rng(0)
     np.random.seed(0)  # Cellpose turns and flips the images with this one
+    # The network stays as it is in use (eval). With net.train(), its batch normalization would go by the eight cut-outs of a batch, and the finished network would
+    # give something else for a whole image than what it has learned: on public recordings it became worse than before.
     weights = [p for name, p in net.named_parameters() if not name.startswith("diam_")]
     optimizer = torch.optim.AdamW(weights, lr=rate, weight_decay=1e-5)
     loss_of, loss = torch.nn.BCEWithLogitsLoss(reduction="none"), float("nan")
@@ -262,7 +264,6 @@ def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int =
             return None
         for group in optimizer.param_groups:
             group["lr"] = rate * min(1.0, (epoch + 1) / 10, max(0.02, (epochs - epoch) / (epochs * 0.4)))
-        net.train()
         order = rng.choice(cuts, min(EPOCH, max(BATCH, len(cuts))), p=shares)
         losses = []
         for k in range(0, len(order) - len(order) % BATCH, BATCH):
