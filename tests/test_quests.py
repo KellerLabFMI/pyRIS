@@ -1,0 +1,420 @@
+"""Quests, without its window: the files, whose turn it is, one question while it is answered, how bright it is drawn, the networks and the list of
+recordings. All images are made up."""
+
+import json
+import time
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from pyris.engine.quests import files, look, networks, sources, turns
+from pyris.engine.quests.files import NO, NOT_ASKED, UNSURE, YES, Answer, Entry, Question
+from pyris.engine.quests.play import CLICK, DONE, MARK, MISSING, Play, on_ellipse
+from pyris.engine.quests.sources import Source
+
+UM = 0.135  # of a pixel
+SPOTS = ((2, 30, 40), (2, 60, 90), (3, 95, 30))  # depth, line, pixel of made-up spines
+MISSED = (2, 100, 100)  # one that no network has found
+
+
+def ball(shape, at, across, um=(1.0, UM, UM)):
+    return sum(((g - c) * d) ** 2 for g, c, d in zip(np.ogrid[tuple(slice(0, n) for n in shape)], at, um)) < (across / 2) ** 2
+
+
+def spines(name="S1__000", setup="rig-a", place="place 1") -> Question:
+    """Three spines with a mark and one without, beside a dendrite that is ten times as bright."""
+    shape = (5, 128, 128)
+    image, marks = np.random.default_rng(0).normal(100, 4, shape), np.zeros(shape, np.uint16)
+    image[:, 10:16] += 3000
+    for k, at in enumerate((*SPOTS, MISSED)):
+        here = ball(shape, at, 0.9, (0.4, UM, UM))
+        image[here] += 300
+        if k < len(SPOTS):
+            marks[here] = k + 1
+    return Question("spines", setup, name.partition("__")[0], image.astype(np.int16), um=(UM, UM), z_um=np.arange(5.0), marks=marks,
+                    places=np.array(SPOTS, np.float32), sure=np.array([0.9, 0.5, 0.35], np.float32), place=place, name=name)
+
+
+def cells(name="S2__000", setup="rig-a") -> Question:
+    """Three pictures of the same two cells, one of them hardly brighter than what is around it. The third mark, at the edge, is not asked about."""
+    yy, xx = np.mgrid[:100, :100]
+    marks = np.zeros((100, 100), np.uint16)
+    for k, (y, x) in enumerate(((30, 30), (60, 70), (95, 50))):
+        marks[np.hypot(yy - y, xx - x) < 8] = k + 1
+    light = np.array([0, 2000, 250, 900])[marks]
+    noise = np.random.default_rng(1).normal(0, 5, (3, 100, 100))
+    return Question("cells", setup, name.partition("__")[0], (np.stack([light * 1.5, light, light * 0.1]) + 100 + noise).astype(np.int16), ("max", "mean", "activity"),
+                    (1.0, 1.0), marks=marks, places=np.array([(0, 30, 30), (0, 60, 70)], np.float32), traces=np.zeros((2, 50), np.float32), trace_hz=5.0, name=name)
+
+
+EDGE = tuple(f"pupil_{k}" for k in range(1, 13))
+
+
+def pose(name="S3__000", setup="rig-a-eye", known=True) -> Question:
+    """An eye, and a snout that cannot be seen."""
+    yy, xx = np.mgrid[:200, :300]
+    image = np.where(np.hypot(yy - 90, xx - 160) < 25, 15, 90).astype(np.uint8)
+    edge = on_ellipse(160, 90, 50, 50, 0, 12)[:, ::-1] if known else np.full((12, 2), np.nan)
+    places = np.column_stack([np.zeros(13), np.concatenate([edge, [(np.nan, np.nan)]])])
+    places[np.isnan(places[:, 1])] = np.nan
+    return Question("pose", setup, name.partition("__")[0], image[None], parts=(*EDGE, "snout"), places=places.astype(np.float32), name=name)
+
+
+def answered(play: Play, *said) -> Answer:
+    for what in said:
+        play.say(what)
+    return play.answer("Anna")
+
+
+# ---------------------------------------------------------------------- the files
+@pytest.mark.parametrize("make, said", ((spines, (YES, NO, UNSURE, YES)), (cells, (YES, NO, UNSURE)), (pose, (YES, UNSURE))))
+def test_questions_and_answers_come_back_from_their_files(tmp_path, make, said):
+    q = make()
+    a = answered(Play(q), *said)
+    file = files.write_answer(tmp_path, q, a)
+    assert file.name == f"{q.name}.Anna.npz" and file.parent == tmp_path / q.game / q.setup
+    for before, after in ((q, files.read(file.with_name(q.name + ".npz"))), (a, files.read_answer(file))):
+        for key in before.__dataclass_fields__:
+            one, two = getattr(before, key), getattr(after, key)
+            assert np.array_equal(one, two, equal_nan=True) if isinstance(one, np.ndarray) and one.dtype.kind == "f" else np.array_equal(one, two), key
+    assert not list(tmp_path.rglob("*.tmp"))
+
+
+def test_a_question_never_changes_and_an_answer_is_replaced(tmp_path):
+    q = spines()
+    file = files.write(tmp_path, q)
+    before = file.read_bytes()
+    files.write_answer(tmp_path, q, answered(Play(q), YES, YES, YES, YES))
+    q.image = q.image + 1
+    files.write_answer(tmp_path, q, answered(Play(q), NO, NO, NO, YES))
+    assert file.read_bytes() == before and len(list(file.parent.iterdir())) == 2
+    assert files.read_answer(file.with_name("S1__000.Anna.npz")).said.tolist() == [NO, NO, NO]
+
+
+def test_what_a_program_says_counts_until_a_person_has_answered(tmp_path):
+    q = spines()
+    by_program = answered(Play(q), YES, YES, YES, YES)
+    by_program.by = files.PROGRAM
+    files.write_answer(tmp_path, q, by_program)
+    (entry,) = files.look(tmp_path, "spines").values()
+    assert entry.started and not entry.by  # so it is still asked
+    assert [[a.by for a in answers] for _, answers in files.answered(tmp_path, "spines")] == [["program"]]
+    first, second = answered(Play(q), NO, NO, NO, YES), answered(Play(q), YES, NO, NO, YES)
+    first.at, second.at, second.by = "2026-01-02 10:00:00", "2026-01-01 10:00:00", "Program"  # a person with this name is somebody
+    for a in (first, second):
+        files.write_answer(tmp_path, q, a)
+    (entry,) = files.look(tmp_path, "spines").values()
+    assert entry.by == {"Anna", "somebody"} and entry.recording == "S1"
+    ((_, answers),) = files.answered(tmp_path, "spines")
+    assert [a.at[:10] for a in answers] == ["2026-01-02", "2026-01-01"]
+
+
+def test_a_file_that_was_cut_off_is_said_and_left_out(tmp_path):
+    for k in range(2):
+        files.write_answer(tmp_path, q := spines(f"S1__{k:03d}"), answered(Play(q), YES, YES, YES, YES))
+    file = tmp_path / "spines" / "rig-a" / "S1__000.npz"
+    file.write_bytes(file.read_bytes()[:-400])
+    with pytest.raises(ValueError, match="S1__000.npz cannot be read"):
+        files.read(file)
+    assert [q.name for q, _ in files.answered(tmp_path, "spines")] == ["S1__001"]
+    assert files.look(tmp_path / "nowhere", "spines") == {}
+
+
+def test_names_can_be_names_of_files():
+    assert files.person_name(" Anna / Bea: C ") == "Anna-Bea-C" and files.person_name("??") == "somebody"
+    name = files.name_for("M1 day.2/x", 7)
+    assert name == "M1-day-2-x__007" and files.recording_of(name) == "M1-day-2-x"
+
+
+# ---------------------------------------------------------------------- whose turn it is
+def entries(**many):
+    """{setup: (recordings, images of each)}"""
+    return [Entry(setup, f"{setup}{r}__{k:03d}", "") for setup, (recordings, images) in many.items() for r in range(recordings) for k in range(images)]
+
+
+def test_all_setups_and_recordings_come_in_turn():
+    chosen = turns.choose(entries(a=(5, 40), b=(1, 8), c=(2, 30)), "Anna", 18, seed=1)
+    assert turns.shares(e._replace(by=frozenset({"Anna"})) for e in chosen) == {"a": (6, 6), "b": (6, 6), "c": (6, 6)}
+    assert {sum(e.recording == f"c{r}" for e in chosen) for r in range(2)} == {3}
+    assert max(sum(e.recording == f"a{r}" for e in chosen) for r in range(5)) == 2
+    assert len({(e.setup, e.name) for e in chosen}) == 18
+
+
+def test_every_eighth_image_was_answered_by_others():
+    some = entries(a=(4, 10))
+    some = [e._replace(by=frozenset({"Bea"})) if k % 4 == 0 else e for k, e in enumerate(some)]
+    chosen = turns.choose(some, "Anna", 16, seed=2)
+    assert [bool(e.by) for e in chosen] == ([False] * 7 + [True]) * 2
+    assert not any(e.by for e in turns.choose(some, "Bea", 30))  # nobody gets an image again
+    assert len(turns.choose(some, "Bea", 50)) == 30 and len(turns.choose(some, "Anna", 50)) == 40  # at the end only those of others are left
+    without = {(e.setup, e.name) for e in chosen}
+    assert not without & {(e.setup, e.name) for e in turns.choose(some, "Anna", 50, without=without)}
+
+
+# ---------------------------------------------------------------------- one question
+def test_marks_are_confirmed_turned_down_or_left_out():
+    p = Play(q := spines(), clock=iter((10.0, 17.5)).__next__)
+    assert (p.stage, p.at, p.progress()) == (MARK, 0, (0, 4))
+    for what in (YES, NO, UNSURE):
+        p.say(what)
+    assert (p.stage, p.at, p.progress()) == (MISSING, -1, (3, 4))
+    p.say(NO)  # is no answer to whether one is missing
+    assert p.stage == MISSING
+    p.click(*MISSED)
+    p.say(YES)
+    assert p.stage == DONE and p.progress() == (4, 4)
+    a = p.answer("Anna")
+    assert a.said.tolist() == [YES, NO, UNSURE] and a.whole and a.seconds == 7.5
+    assert np.array_equal(a.marks == 1, q.marks == 1) and not (a.marks[q.marks == 2]).any()
+    assert np.array_equal(a.left_out, q.marks == 3)  # not to be learned
+    assert np.allclose(a.added, [MISSED]) and a.marks[MISSED] == 4
+
+
+def test_what_was_not_asked_about_is_not_learned():
+    q = cells()
+    a = answered(Play(q), YES, YES, UNSURE)
+    assert not a.whole and np.array_equal(a.left_out, q.marks == 3) and np.array_equal(a.marks, np.where(q.marks < 3, q.marks, 0))
+
+
+@pytest.mark.parametrize("make, at, true", ((spines, MISSED, lambda q: ball(q.image.shape, MISSED, 0.9, (0.4, UM, UM))), (cells, (0, 58, 72), lambda q: q.marks == 2)))
+def test_a_click_takes_what_is_bright_and_connected(make, at, true):
+    q = make()
+    found, wanted = Play(q).grown(*at), true(q)
+    assert (found & wanted).sum() / (found | wanted).sum() > 0.5, (found.sum(), wanted.sum())
+
+
+def test_a_click_where_nothing_is_gives_a_round_one():
+    q = cells()
+    q.image = np.full_like(q.image, 100)
+    found = Play(q).grown(1, 50, 50)
+    y, x = np.nonzero(found)
+    assert 20 < found.sum() < 160 and abs(y.mean() - 50) < 1 and abs(x.mean() - 50) < 1
+
+
+def test_an_outline_by_hand_takes_the_place_of_the_mark():
+    p, q = Play(q := cells()), q
+    mask = np.zeros((100, 100), bool)
+    mask[20:40, 20:50] = True
+    p.draw(mask)
+    assert p.said[0] == YES and p.at == 1
+    p.say(NO)
+    p.draw(other := np.roll(mask, 45, 1))
+    p.draw(np.zeros((100, 100), bool))  # nothing was drawn
+    a = answered(p, YES)
+    assert np.array_equal(a.marks == 1, mask) and np.array_equal(a.marks == 3, other) and len(a.added) == 1
+    p = Play(q := spines())
+    p.draw(flat := q.marks[2] == 1, 2)  # in one depth
+    assert np.array_equal(p.answer("Anna").marks[2] == 1, flat) and not (p.answer("Anna").marks[3] == 1).any()
+
+
+def test_everything_can_be_taken_back():
+    p = Play(spines())
+    assert not p.back()
+    first = p.answer("Anna")
+    for what in (YES, NO, YES):
+        p.say(what)
+    p.click(*MISSED)
+    p.say(YES)
+    assert p.stage == DONE
+    for _ in range(5):
+        assert p.back()
+    last = p.answer("Anna")
+    assert (p.stage, p.at) == (MARK, 0) and not p.back()
+    assert first.said.tolist() == last.said.tolist() == [NOT_ASKED] * 3 and np.array_equal(first.marks, last.marks) and not len(last.added)
+
+
+def test_the_edge_of_a_pupil_is_one_question():
+    p = Play(q := pose())
+    assert p.pupil and p.asked == tuple(range(12)) and p.progress() == (0, 2)
+    p.say(YES)
+    assert (p.stage, p.q.parts[p.at]) == (CLICK, "snout")  # no place is proposed for it
+    p.say(YES)  # so there is nothing to confirm
+    assert p.at == 12
+    p.say(UNSURE)
+    a = p.answer("Anna")
+    assert p.stage == DONE and a.said.tolist() == [YES] * 12 + [UNSURE]
+    assert np.allclose(a.places[:12], q.places[:12, 1:]) and np.isnan(a.places[12]).all() and a.parts == q.parts
+
+
+def test_clicks_on_the_edge_of_a_pupil_make_an_ellipse():
+    p = Play(pose())
+    p.say(NO)
+    assert p.stage == CLICK and p.pupil
+    for k, to in enumerate(np.radians((10, 80, 150, 220, 300, 340))):
+        assert (p.ellipse() is None) == (k < 5)
+        if k < 5:
+            p.say(YES)  # too early
+        assert p.pupil
+        p.click(0, 100 + 20 * np.sin(to), 140 + 30 * np.cos(to))
+    x, y, long, short, _ = p.ellipse()
+    assert np.allclose((x, y, long, short), (140, 100, 60, 40), atol=0.5)
+    p.say(YES)
+    p.click(0, 50, 60)  # the snout can be seen after all
+    a = p.answer("Anna")
+    assert np.allclose(a.places[0], (100, 170), atol=0.5) and np.allclose(a.places[3], (120, 140), atol=0.5)  # to the right, then clockwise
+    assert np.allclose(a.places[12], (50, 60)) and a.said.tolist() == [YES] * 13
+
+
+def test_body_parts_that_a_camera_never_shows_are_not_asked_about():
+    p = Play(pose(), without=("snout",))
+    p.say(YES)
+    assert p.stage == DONE and p.answer("Anna").said[12] == NOT_ASKED
+
+
+# ---------------------------------------------------------------------- how bright it is drawn
+def test_a_dim_spine_beside_a_bright_dendrite_is_grey():
+    p = Play(q := spines())
+    for at in SPOTS:
+        ends, gamma = look.limits(p)
+        drawn = look.on_scale(q.image, ends)
+        assert gamma == 1 and 0.3 < drawn[at] / look.WHITE < 0.8, drawn[at]
+        assert drawn[2, 12, 64] >= look.WHITE and abs(np.median(drawn)) < 0.2 * look.WHITE  # the dendrite is white, and what is around it black
+        p.say(YES)
+    ends, gamma = look.limits(p)  # is one missing? The whole image
+    assert gamma < 1 and ends[0, 1] > 2500
+
+
+def test_every_picture_of_a_cell_has_its_own_brightness():
+    p = Play(q := cells())
+    for _ in range(2):  # the second one is dim
+        ends, _ = look.limits(p)
+        drawn = look.on_scale(q.image, ends)
+        here = q.marks == p.at + 1
+        for k in range(3):
+            assert 0.35 < np.median(drawn[k][here]) / look.WHITE < 1.05, (p.at, k)
+        p.say(YES)
+
+
+def test_a_dark_animal_beside_a_lit_plate_can_be_seen():
+    q = pose()
+    q.image = (q.image // 6).astype(np.uint8)
+    q.image[0, 20:60, 200:290] = 250
+    ends, gamma = look.limits(Play(q))
+    drawn = np.clip(look.on_scale(q.image, ends)[0] / look.WHITE, 0, 1) ** gamma
+    assert 0.3 < np.median(drawn) and drawn[90, 160] < 0.5 * np.median(drawn) and drawn[40, 250] == 1
+
+
+def test_what_is_brighter_is_drawn_brighter():
+    ends = np.array([(100.0, 200.0)])
+    drawn = look.on_scale(np.array([[[100.0, 150.0, 200.0, 300.0, 1000.0, 30000.0]]]), ends)[0, 0].astype(int)
+    assert drawn[:3].tolist() == [0, look.WHITE // 2, look.WHITE] and (np.diff(drawn) > 0).all() and drawn[-1] <= look.TOP
+
+
+def test_the_images_of_a_question_stay_as_they_are():
+    for q in (spines(), cells(), pose()):
+        before = q.image.copy()
+        look.on_scale(q.image, look.limits(Play(q))[0])
+        assert np.array_equal(q.image, before)
+
+
+# ---------------------------------------------------------------------- the networks
+def test_the_newest_network_is_copied_to_this_computer(tmp_path, monkeypatch):
+    made = tmp_path / "made" / "network.onnx"
+    made.parent.mkdir()
+    written = time.strftime
+    assert networks.fetch(tmp_path / "nas", "spines", tmp_path / "here") is None and networks.here(tmp_path / "here", "spines") is None
+    for k in range(2):
+        monkeypatch.setattr(networks.time, "strftime", lambda form, k=k: written(form, (2026, 1, 1 + k, 12, 0, 0, 0, 1, 0)))
+        made.write_bytes(b"network %d" % k)
+        made.with_suffix(".pt").write_bytes(b"weights %d" % k)
+        there = networks.put(tmp_path / "nas", "spines", made, {"answers": 20 * k})
+        assert there.with_suffix(".pt").read_bytes() == b"weights %d" % k
+        own, about = networks.fetch(tmp_path / "nas", "spines", tmp_path / "here")
+        assert own.read_bytes() == b"network %d" % k and about["answers"] == 20 * k and own == networks.here(tmp_path / "here", "spines")
+    assert len(networks.all_of(tmp_path / "nas", "spines")) == 2 and networks.newest(tmp_path / "nas", "cells") is None
+    there.with_suffix(".json").unlink()  # without it, it is not whole yet
+    assert networks.newest(tmp_path / "nas", "spines")[1]["answers"] == 0
+
+
+def test_what_the_page_says_about_the_training(tmp_path):
+    def words(answered):
+        return networks.in_words(networks.state(tmp_path, "spines"), answered)
+    assert words(0) == "The next network learns after 20 more images" and words(19) == "The next network learns after 1 more image"
+    assert words(20) == "There are enough images for the next network"
+    networks.say(tmp_path, "spines", state="training", answers=24, before=0, done=0.4)
+    assert words(25) == "A network learns from 24 images now, 40 % done"
+    networks.say(tmp_path, "spines", state="failed", answers=24, words="too few spines")
+    assert words(25) == "The last training failed: too few spines\nThe next network learns after 19 more images"
+    assert networks.next_at(1000) == 1250  # later a quarter of all
+
+
+def test_the_same_places_are_kept_apart_when_others_are_added():
+    names = [f"place {k}" for k in range(60)]
+    apart = networks.kept_apart(names)
+    assert 5 <= len(apart) <= 20 and networks.kept_apart(names[::-1] * 3) == apart
+    before = set()
+    for n in range(12, 61):
+        now = networks.kept_apart(names[:n])
+        assert before <= now or len(before) == 1  # one that was kept apart is never trained with later
+        before = now
+    assert len(networks.kept_apart(names[:2])) == 1
+    with pytest.raises(ValueError, match="at least two recordings"):
+        networks.kept_apart(["one", "one"])
+
+
+# ---------------------------------------------------------------------- the recordings
+def movie(folder, name, **info):
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / name).write_bytes(b"")
+    if info:
+        (folder / name).with_suffix(".ini").write_text("[main]\n" + "".join(f"{k} = {v}\n" for k, v in info.items()))
+
+
+def test_which_recordings_are_good_for_which_game(tmp_path):
+    z, time_series = {"pyris.scan.acquisition": "z"}, {"pyris.scan.acquisition": "time"}
+    movie(tmp_path / "one" / "day 1", "S1-T1_ch525.bin", **z)
+    movie(tmp_path / "two", "S2-T1_ch525.bin", **time_series)
+    movie(tmp_path / "two", "S3-T1_ch525.bin", **{"FPGA.framesperzstep": "2.0E+1"})  # of Iris
+    movie(tmp_path / "two", "S2_eye.avi")
+    movie(tmp_path / "two", "S2.lvd")
+    found = {game: sorted((s.setup, s.base) for s in sources.in_folder(tmp_path, game)) for game in files.GAMES}
+    assert found == {"spines": [("one", "S1-T1_ch525"), ("two", "S3-T1_ch525")], "cells": [("two", "S2-T1_ch525")], "pose": [("two", "S2_eye")]}
+
+
+def test_finished_recordings_come_into_the_shared_list(tmp_path, monkeypatch):
+    monkeypatch.setattr(sources.Entries, "WAIT_S", 0.0)
+    monkeypatch.setattr(sources.Entries, "AGAIN_S", 0.01)
+    records = [True]
+    movie(tmp_path / "data", "S1-T1_ch525.bin", **{"pyris.scan.acquisition": "time", "pyris.stage_x_um": 5.5, "pyris.stage_y_um": -7})
+    movie(tmp_path / "data", "S1-T12_ch525.bin")  # another recording, whose name begins in the same way
+    movie(tmp_path / "data", "S1-T1_eye.avi")
+    entries = sources.Entries(tmp_path / "nas", lambda: records[0])
+    entries.add("rig 1", str(tmp_path / "data"), "S1-T1")
+    time.sleep(0.1)
+    assert not (tmp_path / "nas").exists()  # nothing is written while something is recorded
+    records[0] = False
+    entries._thread.join(10)
+    (cell,), (eye,) = (sources.shared(tmp_path / "nas", game) for game in ("cells", "pose"))
+    assert (cell.setup, cell.base, cell.records) == ("rig-1", "S1-T1_ch525", str(tmp_path / "data")) and eye.path.endswith("S1-T1_eye.avi")
+    assert sources.stage_of(cell) == (5.5, -7.0) and sources.stage_of(eye) == ()
+    Path(cell.path).unlink()  # or a disk of another computer that cannot be reached from here
+    assert sources.shared(tmp_path / "nas", "cells") == []
+
+
+def test_a_shared_folder_that_is_away_is_tried_again(tmp_path, monkeypatch):
+    monkeypatch.setattr(sources.Entries, "WAIT_S", 0.0)
+    monkeypatch.setattr(sources.Entries, "AGAIN_S", 0.01)
+    movie(tmp_path / "data", "S1-T1_eye.avi")
+    write, tries = sources.write_bytes, []
+
+    def away(file, data):
+        tries.append(file)
+        if len(tries) < 3:
+            raise OSError("the server is away")
+        return write(file, data)
+    monkeypatch.setattr(sources, "write_bytes", away)
+    entries = sources.Entries(tmp_path / "nas", lambda: False)
+    entries.add("rig1", str(tmp_path / "data"), "S1-T1")
+    entries._thread.join(10)
+    assert len(tries) == 3 and len(sources.shared(tmp_path / "nas", "pose")) == 1
+
+
+def test_a_file_in_the_list_that_is_no_recording_is_left_out(tmp_path):
+    there = tmp_path / sources.FOLDER / "rig1"
+    movie(tmp_path, "S1_eye.avi")
+    for name, text in (("a.json", "{"), ("b.json", "[1]"), ("c.json", '{"game": "pose"}'),
+                       ("d.json", json.dumps({"game": "pose", "setup": "rig1", "base": "S1_eye", "path": str(tmp_path / "S1_eye.avi"), "um": [0, 0], "new": 1}))):
+        there.mkdir(parents=True, exist_ok=True)
+        (there / name).write_text(text)
+    assert sources.shared(tmp_path, "pose") == [Source("pose", "rig1", "S1_eye", str(tmp_path / "S1_eye.avi"))]
