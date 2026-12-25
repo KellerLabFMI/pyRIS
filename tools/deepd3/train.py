@@ -1,0 +1,274 @@
+"""Trains a DeepD3 network further with the images of simulate.py, so that it learns how the microscope of the lab shows spines.
+
+    python train.py DeepD3_32F.h5 simulated_folder out.onnx [--depths 3] [--minutes 120] [--also other_folder ...]
+
+out.onnx is ready for the 3D view of pyRIS (Playback, z series). Beside it: out.pt with the weights, to go on from (in place of the .h5), and
+out.json with the numbers.
+
+--depths 3: the network gets each depth together with the one above and the one below. The first layers are widened so that it answers at first
+exactly as before, from the middle depth alone. The last tenth of the scenes is not trained with: the program says how many of their spines are
+found before and after, at the same share of wrong marks.
+
+Needs: torch, numpy, scipy, h5py, onnx, onnxruntime (and onnxscript with newer versions of torch), no TensorFlow. For an older graphics card
+(GTX 10..) a version of torch for CUDA 11.8: uv pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cu118
+
+The network is that of DeepD3 (github.com/ankilab/DeepD3, deepd3/model/builder.py), Fernholz et al., PLoS Comput. Biol. 2024.
+"""
+
+import argparse
+import json
+import time
+from pathlib import Path
+
+import h5py
+import numpy as np
+import torch
+from scipy import ndimage
+from torch import nn
+from torch.nn import functional as F
+
+PX, SIDE, BATCH = 0.135, 128, 32
+LEVELS = 4
+
+
+class Layer(nn.Module):
+    """Convolution, normalization, something added, activation."""
+
+    def __init__(self, before: int, after: int):
+        super().__init__()
+        self.conv = nn.Conv2d(before, after, 3, padding=1, bias=False)
+        self.norm = nn.BatchNorm2d(after, eps=1e-3, momentum=0.01)
+
+    def forward(self, x, add=0):
+        return F.silu(self.norm(self.conv(x)) + add)
+
+
+class Network(nn.Module):
+    """[n, depths, y, x], -1 to 1, to the probabilities (dendrites, spines) [n, 2, y, x] of the middle depth. The names are those of DeepD3."""
+
+    def __init__(self, filters: int, depths: int):
+        super().__init__()
+        self.filters, self.depths = filters, depths
+        parts, before = {}, depths
+        for i in range(LEVELS):
+            n = filters * 2 ** i
+            parts[f"enc_layer{i}_identity"] = nn.Conv2d(before, n, 1, bias=False)
+            parts[f"enc_layer{i}_conv1"], parts[f"enc_layer{i}_conv2"] = Layer(before, n), Layer(n, n)
+            before = n
+        parts["latent_conv"] = Layer(before, 2 * before)
+        for what in ("dendrites", "spines"):
+            below = 2 * before
+            for i in range(LEVELS, 0, -1):
+                n = filters * 2 ** (i - 1)
+                parts[f"{what}_dec_layer{i}_conv1"], parts[f"{what}_dec_layer{i}_conv2"] = Layer(below + n, n), Layer(n, n)
+                below = n
+            parts[what] = nn.Conv2d(below, 1, 1)
+        self.parts = nn.ModuleDict(parts)
+
+    def forward(self, x):
+        p, beside, out = self.parts, [], []
+        for i in range(LEVELS):
+            x = p[f"enc_layer{i}_conv2"](p[f"enc_layer{i}_conv1"](x), p[f"enc_layer{i}_identity"](x))
+            beside.append(x)
+            x = F.max_pool2d(x, 2)
+        x = p["latent_conv"](x)
+        for what in ("dendrites", "spines"):
+            y = x
+            for i in range(LEVELS, 0, -1):
+                y = torch.cat([F.interpolate(y, scale_factor=2.0, mode="nearest"), beside[i - 1]], 1)
+                y = p[f"{what}_dec_layer{i}_conv2"](p[f"{what}_dec_layer{i}_conv1"](y))
+            out.append(p[what](y))
+        return torch.sigmoid(torch.cat(out, 1))
+
+
+def of_keras(path: Path, depths: int) -> Network:
+    """A network that was trained in DeepD3 (.h5). Of several depths it uses only the middle one until it has learned more."""
+    found = {}
+    with h5py.File(path, "r") as f:
+        f.get("model_weights", f).visititems(lambda name, x: found.update({tuple(name.split("/")[-2:]): x[()]}) if isinstance(x, h5py.Dataset) else None)
+
+    def take(layer, kind):
+        if (layer, f"{kind}:0") not in found:
+            raise SystemExit(f"{path.name} is not a network of DeepD3 as it is made now: no {layer} {kind}. It has: {', '.join(sorted({a for a, _ in found}))}")
+        return torch.from_numpy(found[layer, f"{kind}:0"].astype(np.float32))
+    net = Network(take("enc_layer0_conv1", "kernel").shape[3], depths)
+
+    def put(conv, layer):
+        kernel = take(layer, "kernel").permute(3, 2, 0, 1)
+        if conv.weight.shape[1] != kernel.shape[1]:  # it sees the image: the depths beside have no weight yet
+            wide = torch.zeros_like(conv.weight)
+            wide[:, depths // 2] = kernel[:, 0]
+            kernel = wide
+        conv.weight.data.copy_(kernel)
+    for name, part in net.parts.items():
+        if isinstance(part, Layer):
+            put(part.conv, name)
+            for mine, kind in ((part.norm.weight, "gamma"), (part.norm.bias, "beta"), (part.norm.running_mean, "moving_mean"), (part.norm.running_var, "moving_variance")):
+                mine.data.copy_(take(name + "_BN", kind))
+        else:
+            put(part, name)
+            if part.bias is not None:
+                part.bias.data.copy_(take(name, "bias"))
+    return net
+
+
+class ForPyris(nn.Module):
+    """With images [n, y, x, depths], and each answer [n, y, x, 1], as in the files that export_model.py makes."""
+
+    def __init__(self, net):
+        super().__init__()
+        self.net = net
+
+    def forward(self, image):
+        both = self.net(image.permute(0, 3, 1, 2))
+        return both[:, 0:1].permute(0, 2, 3, 1), both[:, 1:2].permute(0, 2, 3, 1)
+
+
+def write_onnx(net: Network, path: Path, about: dict) -> float:
+    """Gives how far its probabilities are from those of torch."""
+    import onnx
+    import onnxruntime
+    net = net.cpu().eval()
+    x = torch.rand(2, SIDE, SIDE, net.depths) * 2 - 1
+    any_size = {0: "n", 1: "y", 2: "x"}
+    torch.onnx.export(ForPyris(net).eval(), (x,), str(path), input_names=["image"], output_names=["dendrites", "spines"], opset_version=18,
+                      dynamic_axes={k: any_size for k in ("image", "dendrites", "spines")}, dynamo=False)
+    made = onnx.load(str(path))
+    onnx.helper.set_model_props(made, {k: str(v) for k, v in about.items()})
+    onnx.save(made, str(path))
+    session, worst = onnxruntime.InferenceSession(str(path), providers=["CPUExecutionProvider"]), 0.0
+    for shape in ((2, SIDE, SIDE), (1, 2 * SIDE, SIDE + 32)):
+        x = torch.rand(*shape, net.depths) * 2 - 1
+        with torch.no_grad():
+            want = ForPyris(net)(x)
+        worst = max(worst, *(float(np.abs(a - b.numpy()).max()) for a, b in zip(session.run(["dendrites", "spines"], {"image": x.numpy()}), want)))
+    return worst
+
+
+def examples(images, scene, depth, depths):
+    """[example, depths, y, x], 0 to 1. Beyond the first and the last depth: that depth again, as pyRIS does it."""
+    n = images.shape[1]
+    return np.stack([images[scene, np.clip(depth + d, 0, n - 1)] for d in range(-(depths // 2), depths // 2 + 1)], 1).astype(np.float32)
+
+
+def loss(want, got):
+    got = got.clamp(1e-5, 1 - 1e-5)
+    entropy = -(4 * want * got.log() + (1 - want) * (1 - got).log()).mean((0, 2, 3))
+    dice = 1 - (2 * (want * got).sum((0, 2, 3)) + 1) / ((want + got).sum((0, 2, 3)) + 1)
+    return (entropy + dice).sum()
+
+
+def found(p, spines, dz, share=0.7):
+    """p [scene, depth, y, x]: probability of spines. The share of the true spines that is found if 0.7 of the marks are right, and the limit for it.
+    A mark is right within 0.5 µm sideways and one depth. Spines at the edge of the field do not count."""
+    marks, hit = [], []
+    deep = p.shape[1] * dz
+
+    def inside(c):
+        return (c[:, 0] > 0.75 * dz) & (c[:, 0] < deep - 0.75 * dz) & (c[:, 1:3] > 0.8).all(1) & (c[:, 1:3] < SIDE * PX - 0.8).all(1)
+    for k, one in enumerate(p):
+        true = spines[spines[:, 8] == k]
+        q = ndimage.gaussian_filter(one, (0, 1, 1))
+        at = np.argwhere((q == ndimage.maximum_filter(q, (3, 5, 5))) & (q > 0.03))
+        v, c = q[tuple(at.T)], (at + 0.5) * [dz, PX, PX]
+        ok, got = inside(true), np.zeros(len(true))
+        for j in np.argsort(-v):
+            far = np.hypot(true[:, 1] - c[j, 1], true[:, 2] - c[j, 2]) + 1e3 * (np.abs(true[:, 0] - c[j, 0]) > dz + 0.01)
+            near = np.flatnonzero(far < 0.5)
+            free = near[got[near] == 0]
+            if len(free):
+                i = free[far[free].argmin()]
+                got[i] = v[j]
+                if ok[i]:
+                    marks.append((v[j], 1))
+            elif not len(near) and inside(c[j][None])[0]:
+                marks.append((v[j], 0))
+        hit.append(got[ok])
+    hit, marks = np.concatenate(hit), np.array(sorted(marks, reverse=True)).reshape(-1, 2)
+    right = np.cumsum(marks[:, 1]) / np.arange(1, len(marks) + 1)
+    good = np.flatnonzero(right >= share)
+    limit = float(marks[good[-1], 0]) if len(good) else 1.1
+    return {"found": round(float((hit >= limit).mean()), 3), "limit": round(limit, 3), "mean precision": round(float((right * marks[:, 1]).sum() / len(hit)), 3),
+            "spines": len(hit)}
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("network", type=Path, help=".h5 of DeepD3, or .pt of this program")
+    p.add_argument("simulated", type=Path)
+    p.add_argument("out", type=Path, help="name.onnx")
+    p.add_argument("--also", type=Path, nargs="*", default=[], help="more folders of the same kind")
+    p.add_argument("--depths", type=int, default=3, choices=(1, 3, 5))
+    p.add_argument("--minutes", type=float, default=120)
+    p.add_argument("--z", type=float, default=2.0, help="µm from one depth to the next in the simulated images")
+    p.add_argument("--rate", type=float, default=5e-4)
+    p.add_argument("--seed", type=int, default=0)
+    a = p.parse_args()
+    if a.out.suffix != ".onnx" or a.out.exists():
+        p.error(f"{a.out} has to be a new file that ends in .onnx")
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    print("calculated on:", torch.cuda.get_device_name() if device.type == "cuda" else "the processor, this will take long", flush=True)
+    torch.manual_seed(a.seed)
+    folders = [a.simulated, *a.also]
+    images, masks = ([np.load(f / f"{n}.npy", mmap_mode="r") for f in folders] for n in ("images", "masks"))
+    spines = np.load(a.simulated / "spines.npy")
+    cut = int(0.9 * len(images[0]))
+    if a.network.suffix == ".pt":
+        kept = torch.load(a.network, map_location="cpu", weights_only=True)
+        net = Network(kept["filters"], kept["depths"])
+        net.load_state_dict(kept["weights"])
+        a.depths = net.depths
+    else:
+        net = of_keras(a.network, a.depths)
+    net.to(device)
+    adam = torch.optim.Adam(net.parameters(), lr=a.rate)
+
+    def test():
+        net.eval()
+        part, n, out = np.arange(cut, min(len(images[0]), cut + 200)), images[0].shape[1], []
+        with torch.no_grad():
+            for s in part:
+                x = torch.from_numpy(examples(images[0], np.repeat(s, n), np.arange(n), a.depths) * 2 - 1)
+                out.append(net(x.to(device))[:, 1].cpu().numpy())
+        mine = spines[np.isin(spines[:, 8], part)].copy()
+        mine[:, 8] -= cut
+        return found(np.stack(out), mine, a.z)
+    says = {"before": test()}
+    print("before:", json.dumps(says["before"]), flush=True)
+    rng, start, k, values = np.random.default_rng(a.seed), time.time(), 0, []
+    told = start
+    net.train()
+    while (done := (time.time() - start) / 60 / a.minutes) < 1:
+        for g in adam.param_groups:
+            g["lr"] = a.rate * min(1, (k + 1) / 200) * (0.5 + 0.5 * np.cos(np.pi * done)) + 1e-6
+        f = int(rng.integers(len(folders)))
+        s, d = np.sort(rng.integers(0, cut if f == 0 else len(images[f]), BATCH)), rng.integers(0, images[f].shape[1], BATCH)
+        x, y = examples(images[f], s, d, a.depths), masks[f][s, d].astype(np.float32)
+        x = np.minimum(x * np.exp(rng.uniform(np.log(0.2), np.log(1.5), (BATCH, 1, 1, 1))), 1).astype(np.float32)  # a dim one beside a bright one, and too bright
+        x, y = torch.from_numpy(x).to(device) * 2 - 1, torch.from_numpy(y).to(device)
+        for axis in (2, 3):
+            if rng.random() < 0.5:
+                x, y = x.flip(axis), y.flip(axis)
+        if rng.random() < 0.5:
+            x = x.flip(1)  # from below
+        adam.zero_grad(set_to_none=True)
+        value = loss(y, net(x))
+        value.backward()
+        adam.step()
+        values.append(value.detach())
+        k += 1
+        if time.time() - told > 60:
+            told = time.time()
+            print(f"{(told - start) / 60:.0f} min, {k} steps, loss {float(torch.stack(values[-200:]).mean()):.3f}", flush=True)
+    says["after"] = test()
+    print("after:", json.dumps(says["after"]), flush=True)
+    about = {"made_by": "pyRIS tools/deepd3", "um_per_px": PX, "um_per_z": a.z, "depths": a.depths, "trained_as": a.network.name}
+    a.out.parent.mkdir(parents=True, exist_ok=True)
+    torch.save({"filters": net.filters, "depths": net.depths, "weights": {name: v.cpu() for name, v in net.state_dict().items()}}, a.out.with_suffix(".pt"))
+    off = write_onnx(net, a.out, about)
+    a.out.with_suffix(".json").write_text(json.dumps({**says, **about, "steps": k, "minutes": a.minutes, "difference of the .onnx": off}, indent=1))
+    print(f"{a.out}: at most {off:.1e} from the probabilities of torch")
+
+
+if __name__ == "__main__":
+    main()

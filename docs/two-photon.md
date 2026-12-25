@@ -267,7 +267,12 @@ pyRIS runs a network of [DeepD3](https://github.com/ankilab/DeepD3) (Fernholz et
 
 A network that was trained further is exported in the same way and takes the place of the old one.
 
-DeepD3 looks at one plane at a time. pyRIS then joins the planes in 3D: a spine needs a clear peak of probability, two peaks that touch are divided, and
+**Training with simulated images.** The public network was trained with images of brain slices, which are sharper and brighter than those of a living
+brain. `tools/deepd3/simulate.py` draws dendrites with known spines and records them as the microscope of the lab does (its focus, pixels, steps in z and
+light), so that nothing has to be labelled by hand; `tools/deepd3/train.py` trains a DeepD3 network further with them and writes the `.onnx` file. Such a network can look
+at three depths at once: a spine shows in more than one. How they are used is written at the top of each file.
+
+DeepD3 itself looks at one plane at a time. pyRIS then joins the planes in 3D: a spine needs a clear peak of probability, two peaks that touch are divided, and
 what has no dendrite within 2 µm or does not stick out of it is left out and counted.
 
 ## Opto stimulation

@@ -138,7 +138,7 @@ def _ask_network(plan: Plan, folder: Path, step) -> None:
     plain, size = spines.resampled(plain, size, um)
     images = plain if images is None else images
     out = [np.empty(images.shape, np.uint8) for _ in range(2)]
-    for k, planes in enumerate(network.planes(images, step)):
+    for k, planes in enumerate(network.planes(images, size[0], step)):
         for a, p in zip(out, planes):
             a[k] = p
     np.savez(folder / "network.npz", images=images, plain=plain, size_um=size, dendrite=out[0], spine=out[1])

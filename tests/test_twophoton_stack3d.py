@@ -517,6 +517,18 @@ def test_the_surface_in_front_hides_the_other_and_a_click_finds_the_spine():
     assert render.spine_at(scene, np.eye(3), c, c) == 3 and render.spine_at(scene, np.eye(3), 5, 5) == 0
 
 
+def test_a_network_can_see_the_depths_beside():
+    pytest.importorskip("onnxruntime")
+    network = spines.Network(NETWORK.with_name("depth_above_and_below.onnx"), 1)  # it gives them back
+    assert network.depths == 3 and network.um_per_z == 2
+    images = np.broadcast_to(np.arange(7, dtype=np.float32)[:, None, None], (7, 130, 40)).copy()
+    images[:, 60, 0] = np.arange(7)[::-1]  # every tile has the whole range
+    for dz, apart in ((2.0, 1), (1.0, 2), (5.0, 1)):
+        above, below = (np.array([p[k][100, 20] for p in network.planes(images, dz)]) for k in (0, 1))
+        value = np.round(255 / (1 + np.exp(1 - np.arange(7) / 3)))
+        assert above.tolist() == value[np.clip(np.arange(7) - apart, 0, 6)].tolist() and below.tolist() == value[np.clip(np.arange(7) + apart, 0, 6)].tolist()
+
+
 # ---------------------------------------------------------------------- the process
 def plan_for(path, **other):
     movie = open_movie(path)
