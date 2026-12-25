@@ -639,6 +639,9 @@ after a restart because devices are opened at start.
   a wish, so that it can be deleted or copied. A video without an index (after a crash) stays open instead: to count its images all of it has to be read.
   "Downsample to" sets the share of the frame rate used for the images and the traces (default 1 %, every
   100th frame); the frames in between are skipped, not averaged, so faster signals can alias.
+- "Average" (`engine/runningmean.py`, 1 to 200 frames): the images on screen are the mean of the frames before the wanted one and itself, without blank ones, before they are
+  divided for ΔF/F; the time stamp of the pco stays that of the wanted frame. It is kept as a sum in whole numbers, so that the next frame costs two reads. An average is
+  left when a frame far away is wanted, but not twice in a row, so that something is seen while the slider is drawn. In a z series only frames of one depth.
 - `simulation.lose_frames: [40, 41]` makes the simulated cameras lose these images, to test the counting.
 - `simulation.prerendered: true` lets the simulated cameras keep up with the full data rate for such tests.
 - Images start with Auto contrast on and the histogram over all possible values (ΔF/F images with fixed limits, see below).
@@ -1235,7 +1238,8 @@ that thread for the first z series, and the 3D window when it is first opened: s
   were left alone in all of 28 series (12 depths, 12 frames, a third of the usual light and more), and a jump of 2.5 µm was found to 0.2 µm in all of 12.
 - `Player.set_moved` moves the regions, so that a trace stays on what it was drawn on; the page moves the images. Both leave the files alone.
 - *Deconvolve* (`engine/twophoton/deconvolve.py`, `gui/deconvolve.py`) runs the first two steps of the 3D view (`Plan.scene=False`: no volume) for each channel and
-  puts the result in place of the frames, as whole numbers. Its timer runs also while another page is shown, so that a recording ends the process.
+  puts the result in place of the frames, as whole numbers. "Average each depth" stops after the first step; the page then goes by depths. Its mean images are kept while the
+  deconvolution runs, so that both can be compared at once. Its timer runs also while another page is shown, so that a recording ends the process.
 - Without a measured PSF it asks, and `psf_guess.py` estimates one in the same process from the depths in line: a blurred line is fitted in 3D to up to 600 places on thin
   processes, with its depth, direction, slope and both widths; until 100 fit well; the median of the thinnest 40 % counts. It is Gaussian, as wide in x as in y, is never stored among the
   measurements, and gives way to one. Rather too wide than too narrow: 20 % too narrow brought much less in made-up images, 40 % too wide did no harm to them as a whole.
