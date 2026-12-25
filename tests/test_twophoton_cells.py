@@ -680,7 +680,7 @@ def test_labels_are_read_and_compared(training, tmp_path):
     assert len(pair) == 2 and (pair[0][1][0] == training.UNKNOWN).any() and not (pair[1][1][0] == training.UNKNOWN).any()
     left_out = labels == 2
     assert training.compared(np.where(labels == 1, 0, labels), labels, left_out) == {
-        "right": n - 2, "missed": 1, "wrong": 0, "f1": pytest.approx(2 * (n - 2) / (2 * (n - 2) + 1))}
+        "right": n - 2, "missed": 1, "wrong": 0, "f1": pytest.approx(2 * (n - 2) / (2 * (n - 2) + 1)), "overlap": 1}
     assert training.compared(np.where(labels == 2, 0, labels), labels, left_out)["f1"] == 1
     names = [f"r{k}" for k in range(40)]
     apart = training.kept_apart(names)
@@ -691,6 +691,30 @@ def test_labels_are_read_and_compared(training, tmp_path):
         e.setup = "rig4" if k < 2 else "rig2"
     assert len(training.apart_of(examples) & {"r0", "r1"}) == 1 and training.apart_of(examples) - {"r0", "r1"}
     assert len(training.apart_of([examples[0], examples[2]])) == 1  # one place of each setup
+
+
+def test_outlines_are_learned_as_people_put_them_right_or_as_they_were(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(Path(__file__).parents[1] / "tools" / "cellpose")
+    import training
+
+    from pyris.engine.quests import files
+    from pyris.engine.quests.play import MARK, YES, Play
+    labels = drawn(seed=20)
+    n, image = labels.max(), ndimage.gaussian_filter((labels > 0) * 1.0, 0.7).astype(np.float32)
+    places = [(0, *at) for at in ndimage.center_of_mass(labels > 0, labels, range(1, n))]  # the last one was not proposed
+    q = files.Question("cells", "rig", "r0", np.stack([image] * 3), ("mean", "max", "activity"), UM, UM[1] / UM[0], marks=np.where(labels < n, labels, 0).astype(np.uint16),
+                       places=np.array(places, np.float32), name="r0-0001")
+    play = Play(q)
+    play.shift(2, 1), play.say(YES), play.resize(2)
+    while play.stage == MARK:
+        play.say(YES)
+    play.click(0, *ndimage.center_of_mass(labels == n)), play.say(YES)
+    files.write_answer(tmp_path, q, a := play.answer("someone"))
+    (theirs,), (before,) = training.read(tmp_path)[0], training.read(tmp_path, corrected=False)[0]
+    assert np.array_equal(theirs.marks, a.marks) and a.how.astype(bool).tolist() == [True, True, *[False] * (n - 3), True]
+    assert np.array_equal(before.marks == 1, labels == 1) and np.array_equal(before.marks == 2, labels == 2) and np.array_equal(before.marks == n, a.marks == n)
+    r = training.compared(before.marks, theirs.marks, theirs.left_out)
+    assert r["f1"] == 1 and 0.8 < r["overlap"] < 0.99
 
 
 def test_what_searches_agree_on_becomes_a_label(series, tmp_path):

@@ -56,7 +56,7 @@ class Question:
     sure: np.ndarray = _none(0)  # how sure the network is of each, 0 to 1
     parts: tuple = ()  # pose: the body parts
     # cells: what a network said about each pixel, [direction to the middle of its cell along lines, along pixels, how likely it belongs to one; line, pixel],
-    # 127 is 1. For the outline after a click (fill.py)
+    # 127 is 1. For the outline after a click (outline.py)
     hints: np.ndarray = _none(0, 0, 0, kind=np.int8)
     traces: np.ndarray = _none(0, 0)  # cells: the brightness of each mark over time
     trace_hz: float = 0.0

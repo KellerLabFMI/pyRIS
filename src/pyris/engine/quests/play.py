@@ -23,7 +23,7 @@ from typing import NamedTuple
 import numpy as np
 from scipy import ndimage
 
-from . import fill
+from . import outline
 from .files import CLICKED, DRAWN, MOVED, NO, NOT_ASKED, RESIZED, UNSURE, YES, Answer, Question
 
 MARK, CLICK, MISSING, DONE = "mark", "click", "missing", "done"
@@ -238,8 +238,8 @@ class Play:
 
     # ------------------------------------------------------------------ what can be put right
     def put(self, picture: int, y: float, x: float) -> None:
-        """A click. While a mark is asked about: the cell is filled anew from there, the spine is there. While one looks for what is missing: another one
-        can be corrected from now on, or the same one is filled anew; where none is, one is added."""
+        """A click. While a mark is asked about: its outline is drawn anew from there, the spine is there. While one looks for what is missing: another one
+        can be corrected from now on, or the same one is drawn anew; where none is, one is added."""
         if self.pose or self.stage == MISSING and self.there(picture, y, x) < 0:
             self.click(picture, y, x)
         elif self.stage == MISSING and (number := self.there(picture, y, x)) != self.corrected:
@@ -299,7 +299,7 @@ class Play:
     def _change(self, number: int, at: tuple, mask: np.ndarray, how: int, again: str = "") -> None:
         old = self._s.shapes[number].how if number in self._s.shapes else 0
         self._step(again)
-        self._s.shapes[number] = Shape(tuple(map(float, at)), mask, how if how in (CLICKED, DRAWN) else old | how)  # filled or drawn anew: nothing is left of it
+        self._s.shapes[number] = Shape(tuple(map(float, at)), mask, how if how in (CLICKED, DRAWN) else old | how)  # drawn anew: nothing is left of it
         if self.stage == MISSING:
             self._s.chosen = number
 
@@ -344,9 +344,9 @@ class Play:
         return out
 
     def grown(self, picture: int, y: float, x: float, number: int = -1) -> np.ndarray:
-        """What belongs to a clicked place: a mark there that was not asked about. Or else, for a cell, what is inside of the line around it that fits best
-        (fill.py), without what belongs to others; for a spine, all that is bright and connected with it, not further away than reach(). number: what it is
-        for, if it is not a new one."""
+        """What belongs to a clicked place: a mark there that was not asked about. Or else, for a cell, what is inside of the outline that expands from there
+        (outline.py), without what belongs to others; for a spine, all that is bright and connected with it, not further away than reach(). number: what it
+        is for, if it is not a new one."""
         q = self.q
         at = tuple(int(np.clip(round(v), 0, n - 1)) for v, n in zip((picture, y, x), q.image.shape))[q.game != "spines":]
         if (not_asked := int(q.marks[at])) > len(q.places):
@@ -355,7 +355,7 @@ class Play:
 
     def _cell(self, at: tuple, click: tuple, number: int) -> np.ndarray:
         q = self.q
-        found = fill.cell(q.image, q.hints / np.float32(127) if q.hints.size else None, click, self.across(), 1 / q.aspect)
+        found = outline.around(q.image, q.hints / np.float32(127) if q.hints.size else None, click, self.across(), 1 / q.aspect)
         parts, _ = ndimage.label(found & ~self._others(number))
         left = parts == parts[at]
         return left if parts[at] and left.sum() >= LEAST else found  # a click in another cell: the later one counts there

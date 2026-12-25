@@ -1,12 +1,12 @@
-"""The outline of a cell after one click in it: the closed line around the click that fits best.
+"""The outline of a cell after one click in it. It expands from the click in all directions, until it comes to the edge of the cell.
 
-From the click, rays go out in all directions, and on each one the line lies somewhere. It is the better, the more
+Where that is, four things say together, on rays that go out from the click. The outline is the closed line around it that fits best to all of them:
 
-  - of what is just inside of it belongs to a cell, and points back to its middle, and the less of what is just outside: a network has said this about each
-    pixel when it looked for the cells (`Question.hints`). It knows many cells, and where one ends although nothing can be seen there
-  - brighter the images are inside than outside. That is all there is without a network
-  - its distance is half of the usual diameter of the cells in this image: the less there is to be seen, the more this counts
-  - even it is from one ray to the next.
+  - what is inside belongs to this cell, what is outside does not: a network has said this about each pixel when it looked for the cells
+    (`Question.hints`). It knows many cells, and where one ends although nothing can be seen there
+  - inside, the images are brighter than outside. That is all there is without a network
+  - it is about as large as the other cells in this image: the less there is to be seen, the more this counts
+  - it is even, from one ray to the next.
 
 On public recordings in which people have outlined the cells (Neurofinder), this is closer to their outlines than everything else that was tried, above all
 than all pixels that are brighter than a limit. The numbers below were chosen there; most of them can be half or twice as large without a difference.
@@ -24,8 +24,8 @@ USUAL, SPREAD, BEND = 0.7, 0.28, 0.12  # the usual size, on a scale of the logar
 TURNS = 3  # it is looked for again from the middle of what was found
 
 
-def cell(images: np.ndarray, hints: np.ndarray | None, at, across: float, aspect: float) -> np.ndarray:
-    """[line, pixel] images: [picture, line, pixel]; hints: [direction along lines, along pixels, likelihood; line, pixel], each up to about 1. at: line and
+def around(images: np.ndarray, hints: np.ndarray | None, at, across: float, aspect: float) -> np.ndarray:
+    """What is inside of the outline: [line, pixel]. images: [picture, line, pixel]; hints: [direction along lines, along pixels, likelihood; line, pixel], each up to about 1. at: line and
     pixel of the click. across: the usual diameter, in pixels. aspect: height of a line, in widths of a pixel."""
     turn = np.arange(RAYS) * 2 * np.pi / RAYS
     sin, cos, far = np.sin(turn)[:, None], np.cos(turn)[:, None], np.arange(LONGEST) * STEP * across

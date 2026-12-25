@@ -210,7 +210,7 @@ def test_a_click_where_nothing_is_gives_a_round_one():
 
 def test_the_outline_after_a_click_goes_to_the_edge_of_the_cell():
     """Whether the images show it, or only the network has seen it. Its neighbours stay as they are."""
-    from pyris.engine.quests import fill
+    from pyris.engine.quests.outline import around
     from pyris.engine.twophoton import cells as finder
     yy, xx = np.mgrid[:80, :140]  # a line is twice as high as a pixel is wide
     egg = np.hypot((yy - 40) * 2 / 15, (xx - 70) / 11) < 1
@@ -222,12 +222,12 @@ def test_the_outline_after_a_click_goes_to_the_edge_of_the_cell():
         return (mask & true).sum() / (mask | true).sum()
     for off in ((0, 0), (3, -4), (-3, 3)):
         at = 40 + off[0], 70 + off[1]
-        assert like(fill.cell(images, None, at, 26, 2.0), egg) > 0.8  # only seen
-        assert like(fill.cell(100 + noise, hints, at, 26, 2.0), egg) > 0.8  # only known from the network
-        usual = fill.cell(100 + noise * 0, None, at, 26, 2.0)  # neither: a round one around the click
+        assert like(around(images, None, at, 26, 2.0), egg) > 0.8  # only seen
+        assert like(around(100 + noise, hints, at, 26, 2.0), egg) > 0.8  # only known from the network
+        usual = around(100 + noise * 0, None, at, 26, 2.0)  # neither: a round one around the click
         y, x = np.nonzero(usual)
         assert usual.sum() == pytest.approx(np.pi * 13 ** 2 / 2, rel=0.1) and abs(y.mean() - at[0]) < 1 and abs(x.mean() - at[1]) < 1
-    corner = fill.cell(images, hints, (0, 0), 26, 2.0)
+    corner = around(images, hints, (0, 0), 26, 2.0)
     assert corner[0, 0] and 0 < corner.sum() < egg.sum()
 
 
@@ -272,20 +272,20 @@ def test_an_outline_by_hand_takes_the_place_of_the_mark():
     assert np.array_equal(a.marks[2] == 1, flat) and not (a.marks[3] == 1).any()
 
 
-def test_a_cell_is_filled_moved_and_resized_before_it_is_confirmed():
+def test_an_outline_is_drawn_from_a_click_moved_and_resized_before_it_is_confirmed():
     p = Play(q := cells())
     first = p.outline_of(0).copy()
     p.put(0, 31, 32)
-    filled = p.outline_of(0).copy()
-    assert p.corrected == p.at == 0 and p.is_changed(0) and 0.8 < (filled & first).sum() / (filled | first).sum() < 1
+    clicked = p.outline_of(0).copy()
+    assert p.corrected == p.at == 0 and p.is_changed(0) and 0.8 < (clicked & first).sum() / (clicked | first).sum() < 1
     p.shift(-3, 4)
-    assert np.array_equal(p.outline_of(0), np.roll(filled, (-3, 4), (0, 1))) and p.place_of(0) == (0, 28, 36)
+    assert np.array_equal(p.outline_of(0), np.roll(clicked, (-3, 4), (0, 1))) and p.place_of(0) == (0, 28, 36)
     for by in (1, 1, 1, -1, -1):
         p.resize(by)
     larger = p.outline_of(0).copy()
-    assert filled.sum() < larger.sum() < 1.6 * filled.sum()
+    assert clicked.sum() < larger.sum() < 1.6 * clicked.sum()
     p.resize(-1)
-    assert np.array_equal(p.outline_of(0), np.roll(filled, (-3, 4), (0, 1)))  # larger and smaller again: nothing is lost
+    assert np.array_equal(p.outline_of(0), np.roll(clicked, (-3, 4), (0, 1)))  # larger and smaller again: nothing is lost
     p.resize(-30)
     assert p.outline_of(0).sum() >= 12
     p.say(YES)

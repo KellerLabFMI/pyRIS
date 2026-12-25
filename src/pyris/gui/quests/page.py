@@ -136,7 +136,7 @@ class Options(QtWidgets.QFrame):
 
 class Tools(QtWidgets.QStackedWidget):
     """To put an outline or the place of a spine right: closed one button, open some more in its place, so that nothing else moves. Most of it is done in the
-    pictures (board.py): a click fills, a drag moves, the wheel makes smaller or larger."""
+    pictures (board.py): a click draws an outline from there, a drag moves it, the wheel shrinks and enlarges it."""
 
     opened = QtCore.Signal(bool)
 
@@ -184,7 +184,7 @@ class Tools(QtWidgets.QStackedWidget):
         cells = game == "cells"
         for b in (self.draw_btn, self.shrink_btn, self.enlarge_btn):
             b.setVisible(cells)
-        self.open_btn.setToolTip(("Put outlines right as well: fill, draw, move, shrink, enlarge" if cells else "Put the places of spines right as well") + " (A)")
+        self.open_btn.setToolTip(("Put outlines right as well: draw, move, shrink, enlarge" if cells else "Put the places of spines right as well") + " (A)")
 
     def allow(self, can_resize: bool, can_reset: bool) -> None:
         for b in (self.shrink_btn, self.enlarge_btn):
@@ -540,7 +540,7 @@ class QuestsPage(QtWidgets.QWidget):
         if q.game != "pose":
             one, cells, tools = ONE[q.game], q.game == "cells", self.tools.is_open
             if play.stage == p.MARK:
-                helps = ("Click: fills the cell. Drag: moves the outline. Wheel: shrinks and enlarges it. Then answer as always." if cells and tools else
+                helps = ("Click: draws the outline from there. Drag: moves it. Wheel: shrinks and enlarges it. Then answer as always." if cells and tools else
                          "Its outline is drawn." if cells else
                          "Click where it is, in the depth before or after as well, or drag the four lines there. Then answer as always." if tools else
                          "It is between the four lines. A swelling of a thin process without a dendrite is not a spine.")
