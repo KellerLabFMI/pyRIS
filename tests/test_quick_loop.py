@@ -64,7 +64,7 @@ def test_the_loop_is_quick_only_while_it_is_on(make):  # noqa: F811
     until(lambda: e.now.get("pos", 0) > 3000)
     assert e.now["loop"]["reached_ms"] is None  # nobody asks
     e.set_loop(True)
-    until(lambda: e.now["loop"]["done"] > 5 and e.now["loop"]["reached_ms"] is not None)
+    until(lambda: e.now["loop"]["done"] > 5 and None not in (e.now["loop"]["reached_ms"], e.now["loop"]["start_ms"]))
     now = e.now["loop"]
     assert now["measured"] >= 1 and now["start_ms"] is not None and now["reached_ms"] > now["start_ms"] and 0 < now["delay_ms"] < 20
     e.set_loop(False)
