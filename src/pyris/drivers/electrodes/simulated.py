@@ -12,6 +12,7 @@ import numpy as np
 
 from ...engine.ephys.device import ElectrodeBoard
 from ...engine.ephys.settings import input_of
+from ..simulated_clock import wait_until
 from ..simulated_leader import SimulatedLeader
 from ..stim_sequencer import MANUAL, Sequencer, registers
 
@@ -31,7 +32,8 @@ class SimulatedElectrodes(ElectrodeBoard):
         self.lead = SimulatedLeader(cfg, self.rate)
         self.pos, self._t0 = 0, None
         self._sites: list[tuple] = []  # (Program, [(Sequencer, how much each electrode sees of it)])
-        self._triggers = 0
+        self._triggers = self._were = 0  # as they are now; as they were at the sample that comes next
+        self._turned: list[tuple[int, int]] = []  # (sample, triggers from then on)
 
     def open(self) -> str:
         return self.label
@@ -47,8 +49,8 @@ class SimulatedElectrodes(ElectrodeBoard):
         return BIT[channel["units"]]
 
     def leads(self, sample: int) -> bool:
-        """The start trigger of the simulated leader, for the simulated lines."""
-        return self.cfg["started_by"] == "trigger" and bool(self.lead.high(sample))
+        """The start trigger of the simulated leader, or of an imaging that listens, for the simulated lines."""
+        return bool(self.lead.high(sample)) if self.cfg["started_by"] == "trigger" else self.lead.follows
 
     def start(self) -> None:
         rng = self.rng = np.random.default_rng(int(self.cfg["simulation"]["seed"]))
@@ -78,15 +80,13 @@ class SimulatedElectrodes(ElectrodeBoard):
         while len(self._ahead) < n:
             m, first = round(AHEAD_S * self.rate), self.pos + len(self._ahead)
             self._ahead = np.concatenate([self._ahead, self._brain(np.arange(first, first + m) / self.rate, m)])
-        wait = (self.pos + n) / self.rate / float(self.cfg["simulation"]["speed"]) - (time.perf_counter() - self._t0)
-        if wait > 0:
-            time.sleep(wait)
+        wait_until(self._t0 + (self.pos + n) / self.rate / float(self.cfg["simulation"]["speed"]))
         i = np.arange(self.pos, self.pos + n)
         if self.cfg["started_by"] == "trigger":
             self.lead.look(self.pos, n)
             high = self.lead.high(i)
         else:
-            high = np.full(n, self.lines is not None and self.lines.start_high)
+            high = self.lead.follow(self.lines is not None and self.lines.start_high, self.pos, n)
         out = np.zeros((n, len(self.inputs) + 1))
         if len(self._amp):
             out[:, self._amp] = (self._ahead[:n] + self._stimulate(n)) / BIT["uV"]
@@ -101,7 +101,8 @@ class SimulatedElectrodes(ElectrodeBoard):
 
     # ------------------------------------------------------------------ stimulation
     def load(self, programs) -> None:
-        self._sites, self._triggers = [], 0
+        self._sites = []
+        self.halt()
         amplifiers = [x for x in self.inputs if x[0] == "amp"]
         for k, p in enumerate(programs):
             both = []
@@ -114,9 +115,11 @@ class SimulatedElectrodes(ElectrodeBoard):
 
     def switch(self, site, on) -> None:
         self._triggers = self._triggers | 1 << site if on else self._triggers & ~(1 << site)
+        self._turned.append((self.now(), self._triggers))
 
     def halt(self) -> None:
-        self._triggers = 0
+        self._triggers = self._were = 0
+        self._turned = []
         for _, both in self._sites:
             for q, _ in both:
                 q.stop()
@@ -127,9 +130,16 @@ class SimulatedElectrodes(ElectrodeBoard):
             self.current = self.weak = None
             return 0.0
         self.current, self.weak, seen = np.zeros(n, np.int16), np.zeros(n, np.int16), 0.0  # there is always enough voltage
+        parts, at = [], 0  # (samples, triggers)
+        while self._turned and self._turned[0][0] < self.pos + n:
+            sample, then = self._turned.pop(0)
+            k = max(at, sample - self.pos)
+            parts.append((k - at, self._were))
+            at, self._were = k, then
+        parts.append((n - at, self._were))
         for k, (_, both) in enumerate(self._sites):
             for q, near in both:
-                way = q.run(n, self._triggers << MANUAL)
+                way = np.concatenate([q.run(m, triggers << MANUAL) for m, triggers in parts])
                 if way.any():
                     seen = seen + way[:, None] * near
                     self.current |= (way != 0).astype(np.int16) << k

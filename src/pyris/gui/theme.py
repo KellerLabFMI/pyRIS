@@ -222,6 +222,22 @@ class Form(QtWidgets.QFormLayout):
         return super().addRow(*args)
 
 
+class TextPanel(Panel):
+    """A panel with nothing but texts and fields, so nothing that can give way in a low window. It asks for all the lines that its texts need at
+    its present width. Qt counts one line for a text that wraps, and presses all rows together if there is no room for the others."""
+
+    def minimumSizeHint(self) -> QtCore.QSize:
+        size = super().minimumSizeHint()
+        if self.testAttribute(QtCore.Qt.WidgetAttribute.WA_Resized):  # it has its place, so the width is the right one
+            size = size.expandedTo(QtCore.QSize(0, self.heightForWidth(self.width())))
+        return size
+
+    def resizeEvent(self, ev) -> None:
+        super().resizeEvent(ev)
+        if ev.size().width() != ev.oldSize().width():
+            self.updateGeometry()
+
+
 def body_layout(panel: Panel, kind=QtWidgets.QVBoxLayout):
     """The layout to fill inside a panel: the panel's own column, or a form or row put into it."""
     if kind is QtWidgets.QVBoxLayout:
@@ -347,8 +363,13 @@ def set_program_icon(app: QtWidgets.QApplication) -> None:
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("KellerLabFMI.pyRIS")
 
 
+ICONS_KB = 64 * 1024  # an icon has 256 KB; in the 10 MB that Qt has by itself only 40 have room, and each window drew all of them again
+
+
 def _kept(key: str, make) -> QtGui.QPixmap | None:
     """make(), or the same picture from before: Qt keeps them. A window needs some of them a dozen times."""
+    if QtGui.QPixmapCache.cacheLimit() < ICONS_KB:
+        QtGui.QPixmapCache.setCacheLimit(ICONS_KB)
     pix = QtGui.QPixmapCache.find(key)
     if pix is None and (pix := make()) is not None:
         QtGui.QPixmapCache.insert(key, pix)
@@ -597,10 +618,16 @@ def signal_pen(index: int) -> QtGui.QPen:
 
 def page_icon(name: str) -> QtGui.QIcon:
     """An icon of the page list: from labstyle, or one of gui/icons that labstyle does not have (drawn for
-    this program in the same line style). Secondary colour, normal text colour while its page is open; with a lock while it cannot be opened."""
+    this program in the same line style). Secondary colour, normal text colour while its page is open."""
     out = QtGui.QIcon()
     for mode, role in ((QtGui.QIcon.Mode.Normal, "text_secondary"), (QtGui.QIcon.Mode.Selected, "text")):
-        out.addPixmap(_own_pixmap(name, role) or icon(name, role).pixmap(256, 256), mode)
+        out.addPixmap(_own_pixmap(name, role) or _kept(f"labstyle {name} {COLOR[role]}", lambda: icon(name, role).pixmap(256, 256)), mode)
+    return out
+
+
+def locked_icon(name: str) -> QtGui.QIcon:
+    """page_icon(), with a lock while its entry is disabled. Only for a page that is locked: the lock takes 8 ms on Windows."""
+    out = page_icon(name)
     out.addPixmap(_kept(f"pyris {name} locked {COLOR['text_secondary']} {COLOR['text']}", lambda: _with_lock(out)), QtGui.QIcon.Mode.Disabled)
     return out
 
@@ -647,6 +674,49 @@ def swatch(name: str) -> QtGui.QIcon:
         paint.fillRect(x, 0, 1, 16, QtGui.QColor(*(int(v) for v in c[:3])))
     paint.end()
     return QtGui.QIcon(pix)
+
+
+class Working(QtWidgets.QWidget):
+    """How far something is that takes a while: a bar, the number, and the button that stops it. Seen only while it works."""
+    stopped = QtCore.Signal()
+
+    def __init__(self):
+        super().__init__()
+        self._bar = QtWidgets.QProgressBar()
+        self._bar.setTextVisible(False)
+        self._bar.setFixedWidth(200)
+        self._percent = label("100 %", "numbers")
+        self._percent.ensurePolished()
+        self._percent.setMinimumWidth(self._percent.sizeHint().width())
+        self._percent.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
+        self.stop_btn = QtWidgets.QPushButton("Stop")
+        self.stop_btn.setIcon(icon("stop"))
+        self.stop_btn.clicked.connect(lambda: self.stopped.emit())
+        lay = QtWidgets.QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(SIZE["gap"])
+        for w in (self._bar, self._percent, self.stop_btn):
+            lay.addWidget(w)
+        self.hide()
+
+    def beside(self, status: QtWidgets.QWidget) -> QtWidgets.QHBoxLayout:
+        """A row with the words of what is done. It keeps its height, so that nothing below it moves."""
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(SIZE["gap"])
+        row.addWidget(status, 1)
+        row.addWidget(self)
+        row.addStrut(SIZE["control_height"])
+        return row
+
+    def set(self, part: float | None) -> None:
+        """part: 0 to 1. None: nothing is being done."""
+        self.setVisible(part is not None)
+        if part is not None:
+            self._bar.setValue(round(100 * part))
+            self._percent.setText(f"{100 * part:.0f} %")
+
+    def text(self) -> str:
+        return self._percent.text()
 
 
 class Status(QtWidgets.QWidget):

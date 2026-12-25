@@ -1,4 +1,4 @@
-"""The VR controller in a process of its own, for several setups on one computer (rigs/<setup>/A, B, ...).
+"""The VR controller in a process of its own: as a program, as a page, and for each of several setups on one computer.
 
     window <-> VRControlProcess  ==pipe==  [process: VRControlEngine] -> ball, outputs, file for the recorder
 
@@ -21,6 +21,7 @@ from types import SimpleNamespace
 from .. import journal
 from ..journal import commands
 from ..shutdown import DONE, UNUSED, Checklist, NotUsed, end_process, wait_for
+from ..workers import _high_priority
 from . import calibration
 from .engine import VRControlEngine
 
@@ -107,6 +108,7 @@ def _about(device):
 
 
 def _run(cfg: dict, pipe) -> None:
+    _high_priority()  # the outputs are control signals
     _Server(cfg, pipe).serve()
 
 

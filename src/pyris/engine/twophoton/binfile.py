@@ -124,6 +124,8 @@ def ini_values(cfg: dict, scan, suffix: str, started: float, extra: dict | None 
         "CRS.noScanLines": scan.roi[3],
         "CRS.startdelay": int(cfg["digitizer"]["start_delay"]) + int(cfg["acquisition"]["line_offset"]),
         "FPGA.framesperzstep": int(z["frames"]) if stack else 0,
+        # frames of the file at one depth: calliope takes framesperzstep > 0 as z series and then divides the file by this one, as if it had 1 layer
+        "FPGA.framesperlayer": int(z["frames"]) * scan.layers if stack else 0,
         "FPGA.zstep": float(z["step_um"]) if stack else 0,
         "piezo.nbrlayers": scan.layers,
         "piezo.amplitude": float(cfg["acquisition"]["piezo_amplitude_v"]) if scan.layers > 1 else 0.0,

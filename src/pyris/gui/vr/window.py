@@ -221,7 +221,7 @@ class Picture(pg.GraphicsLayoutWidget):
             self.box.autoRange(padding=0.02)
 
 
-class ScreenPanel(theme.Panel):
+class ScreenPanel(theme.TextPanel):
     """On which screen of the computer the picture is, and how it is turned."""
 
     TURNS = (("Rotate left", "left", "By 90°, counterclockwise"), ("Rotate right", "right", "By 90°, clockwise"),
@@ -674,6 +674,9 @@ class VRWindow(BaseWindow):
             lay.addWidget(self.f[name])
         lay.addStretch(1)
         return f
+
+    def _needs_the_cores(self) -> bool:
+        return bool(self.engine.showing)  # the picture follows the animal
 
     def _tick(self):
         e, showing = self.engine, self.engine.showing

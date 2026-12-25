@@ -15,6 +15,7 @@ from .reset_view import ResetView
 pg.setConfigOptions(imageAxisOrder="row-major", antialias=True)
 
 TARGET_COLORS = theme.SET2
+MANY = 40  # ROIs: from here on only the selected one has an item and a curve of its own
 
 
 FLIP_NOTE = ("Only the view is flipped, with everything that is drawn on it, the map of the locations and the arrows of the stage. "
@@ -544,6 +545,7 @@ class ImagePanel(QtWidgets.QWidget):
         self.flyback_btn.clicked.connect(self.flyback_wanted)
         self.flyback_btn.hide()
         top.addWidget(self.flyback_btn)
+        self.title_row = top  # a page can add buttons to it
         self.channel, self.color = "", ""
         self.color_btn = QtWidgets.QPushButton()
         self.color_btn.setAccessibleName("Image colour")
@@ -617,8 +619,9 @@ class ImagePanel(QtWidgets.QWidget):
         top_count = float(MAX_COUNTS)
         self._scales = {"counts": _Scale((0.0, top_count), (0.0, top_count), 1.0),
                         "int16": _Scale((0.0, 32767.0), (-4000.0, 32767.0), 1.0),  # two-photon: can be below 0
+                        "bytes": _Scale((0.0, 255.0), (0.0, 255.0), 1.0),  # behaviour camera
                         "dff": _Scale((0.9, 1.1), (0.0, 3.0), 0.001)}
-        self._scales["counts"].auto = self._scales["int16"].auto = True  # signals are a small part of the range
+        self._scales["counts"].auto = self._scales["int16"].auto = self._scales["bytes"].auto = True  # signals are a small part of the range
         self.kind = kind
         self._follower = _Follower()
         self._axis = self._axis_aim = None
@@ -846,6 +849,7 @@ class ImagePanel(QtWidgets.QWidget):
         a, b = s.full
         words = f"{a:g} to {b:g} ΔF/F (baseline 1)" if self.kind == "dff" else \
             "0 to 32,767, the largest value of the digitizer" if self.kind == "int16" else \
+            "0 to 255, the largest value of these images" if self.kind == "bytes" else \
             f"0 to {MAX_COUNTS:,} counts, the largest value the camera can report"
         self.full_btn.setText(f"{a:g} to {b:g}" if self.kind == "dff" else "Full range")
         self.full_btn.setToolTip(f"Show {words}")
@@ -994,7 +998,7 @@ class ImagePanel(QtWidgets.QWidget):
 
     def show_frame(self, frame: np.ndarray, roi, binning: int, info: dict | None = None, skip: int = 0):
         """skip: that many lines at the top are drawn, but are not part of the image (flyback): the contrast does not follow them."""
-        kind = {"f": "dff", "i": "int16"}.get(frame.dtype.kind, "counts")
+        kind = {"f": "dff", "i": "int16"}.get(frame.dtype.kind, "bytes" if frame.dtype == np.uint8 else "counts")
         if kind != self.kind:
             self._set_kind(kind)
         if self.auto.isChecked():
@@ -1093,12 +1097,17 @@ class ImagePanel(QtWidgets.QWidget):
 
     def set_targets(self, targets, selected=None, editable=False, on_moved=None):
         """Draw opto targets or playback ROIs. on_moved(index, x, y, size) is called after a drag; for a
-        polygon size is the list of its corners."""
+        polygon size is the list of its corners. Of many ROIs, only the selected polygon has corners to drag and a name: an item for
+        each of 200 cells took a minute."""
         for item in self.overlays:
             self.vb.removeItem(item)
         self.overlays = []
+        together = [QtGui.QPainterPath() for _ in TARGET_COLORS]
         for i, t in enumerate(targets):
             color = TARGET_COLORS[i % len(TARGET_COLORS)]
+            if len(targets) > MANY and t.shape == "polygon" and selected != i:
+                together[i % len(TARGET_COLORS)].addPolygon(QtGui.QPolygonF([QtCore.QPointF(*c) for c in (*t.corners, t.corners[0])]))
+                continue
             width = 3 if selected == i else 1.5
             pen = pg.mkPen(color, width=width)
             if t.shape == "circle":
@@ -1134,6 +1143,12 @@ class ImagePanel(QtWidgets.QWidget):
                 sp = pg.ScatterPlotItem([p[0] for p in pts], [p[1] for p in pts], size=3, pen=None, brush=color)
                 self.vb.addItem(sp)
                 self.overlays.append(sp)
+        for color, path in zip(TARGET_COLORS, together):
+            if not path.isEmpty():
+                item = QtWidgets.QGraphicsPathItem(path)
+                item.setPen(pg.mkPen(color, width=1.5))
+                self.vb.addItem(item)
+                self.overlays.append(item)
         self._place_labels()
 
     def _place_labels(self):

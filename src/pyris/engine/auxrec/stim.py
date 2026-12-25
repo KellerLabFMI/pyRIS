@@ -21,7 +21,7 @@ from ..sampling import SHORT_US, what_to_know
 from ..stim.control import Play, StimControl, write_given
 from ..stim.events import Events
 from ..stim.modules import MODULES
-from ..stim.precision import COARSE_US, FINE_US, STIMULATOR, BoardLimits, Need, Precision, in_words
+from ..stim.precision import COARSE_US, FINE_US, BoardLimits, Need, Precision, in_words
 from ..vrcontrol import status
 from .pulse_out import is_digital, split_line
 from .sound_out import split_output
@@ -102,7 +102,7 @@ class AuxStim(StimControl):
                       start or ("simulated" if self.simulated else "not entered (Settings, Stimulation)."))]
         needs += [self._sound_rate(rate)] if sound else self._board_needs(key, rate)
         if not sound:
-            needs.append(STIMULATOR)
+            needs += module.stimulator(s)
         recorder = float(self.cfg["analog_in"]["sample_rate_hz"])
         needs.append(Need(f"To see each of these steps in the recording, {rate:,.0f} samples per second at its inputs", recorder >= rate or None,
                           f"now {recorder:,.0f}. The pulses do not need this, their times are in _estim.csv."))
@@ -438,6 +438,10 @@ class AuxStim(StimControl):
                     what = "stimulation" if name == "board" else "sound"
                     self.e._msg(f"The {what} was armed, but its board has not seen the start trigger: no pulses were given.", "ERROR")
                     run.plays = [p for p in run.plays if not any(p is q for q in its)]
+            cut = {p.module for p in run.plays if not run.events and self.modules[p.module].device
+                   and bool(((p.on < run.played) & (run.played < p.off)).any())}
+            for k in sorted(cut):
+                self.e._msg(f"{self.modules[k].name}: the recording ended before the current. It went to 0 at once, without its ramp.", "WARN")
             if run.vr and run.vr[-1][1] is None:
                 run.vr[-1][1] = self._pos
             self._end()

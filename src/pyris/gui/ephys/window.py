@@ -1,7 +1,8 @@
 """The window of a setup for electrophysiology: patch clamp, or electrodes (EEG, LFP). Its page ePhys has what is given to the cell or what is at
 the electrodes, and what is looked for, on the left; the signals on the right.
 
-It listens as soon as the board is there. Recordings are started by the start trigger of another program, or with Record, as chosen below the tabs.
+It listens as soon as the board is there. Recordings are started by the start trigger of another program, the main one, or with Record if this is the
+main one, as chosen below the tabs (starter.py).
 """
 
 from __future__ import annotations
@@ -17,44 +18,52 @@ from ...drivers import choices
 from ...engine.auxrec.settings import LONGEST_S, START_IN
 from ...engine.config import START_OUT
 from ...engine.ephys.engine import ARMED
-from ...engine.ephys.settings import LOWEST_MS, check, kind
-from ...engine.files import SPACE, FolderWatch
+from ...engine.ephys.host import called
+from ...engine.ephys.settings import LOWEST_MS, RECORDED, check, kind
+from ...engine.files import SOURCES, SPACE, FolderWatch
 from ...engine.manipulator import INWARD, NAMES
 from .. import theme
 from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
 from ..detach import seen
 from ..live_view import NoView
-from ..log_panel import LogPanel
 from ..manipulator_panel import ManipulatorPanel
 from ..recording_list import RecordingsPanel
-from ..settings_page import RESTART, SettingsPage, _Field as F
+from ..settings_page import RESTART, SettingsPage, _Field as F, file_limit
 from ..stim_page import StimPage
 from .cell_panel import CellPanel
 from .channels_page import ChannelsPage
+from .devices_page import DevicesPage
 from .electrode_panel import ElectrodePanel
 from .fields import Fields, Item
 from .lists import ACCEPTABLE, DetectorList, RuleList
 from .protocol_view import ProtocolView
 from .sites_view import SitesView
-from .starter import ask_to_end, called
+from .starter import MAIN, ask_to_end, roles
 from .traces import Traces
 from .views import CellAnswers, ElectrodeAnswers, Signals
 
-PAGES = {"ePhys": "time-series", "Stim": "lightning", "Channels": "channels", "Log": "log", "Settings": "gear"}  # name: icon
+PAGES = {"ePhys": "ephys", "Stim": "lightning", "Channels": "channels", "Devices": "plug", "Settings": "gear"}  # name: icon
 
 BY_HAND = "From the manual of the amplifier. Not used if the amplifier tells it"
 
 
-def sections(cfg: dict) -> list[tuple]:
+def sections(cfg: dict, imaging: bool = False) -> list[tuple]:
+    """imaging: as a page of an imaging program, whose own page Settings has what counts for all its recordings."""
     return [
         ("General", ("file_prefix", "records_folder", "current_stack_id_file", "stack_id_folder", "min_free_disk_gb"), RESTART, [
             F(("current_stack_id_file",), "File with the stack ID of the running recording",
-              tip="Written by the program that starts the recordings, read by the others. Usually on the NAS"),
-            F(("stack_id_folder",), "Folder with the stack IDs", tip="Only needed if this program starts the recordings"),
+              tip="Written by the main program, the one that starts the recordings, and read by the listeners. Usually on the NAS"),
+            F(("stack_id_folder",), "Folder with the stack IDs", tip="Only needed if this is the main program, the one that starts the recordings"),
             F(("records_folder",), "Folder for events and settings of the recordings", tip="The save folder gets only the raw data"),
             F(("file_prefix",), "File name prefix"),
             F(("min_free_disk_gb",), "Tell when less is free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB")]),
+        ("Storage", (), "The limit for the length of a file is set for all recordings of this program together, on its own page Settings (Storage, Limit the "
+         "length of a file).", []) if imaging else
+        ("Storage", ("storage",), "For recordings that are started here, from the next one on. As a listener, this program begins a new file with each file "
+         "of the main program.",
+         file_limit("No limit: a recording is one file, however long it is. A computer with less memory than that may not be able to open it. "
+                    "The free disk space is checked as before.")),
         *(_patch_sections() if kind(cfg) == "patch" else _electrode_sections(cfg)),
         ("Closed loop", ("closed_loop",), "The same field is on the page Electrophysiology, beside the rules.", [
             F(("closed_loop", "latency_ms"), "Acceptable delay", "float", lo=0.01, hi=1000, decimals=2, suffix=" ms",
@@ -166,6 +175,7 @@ class EphysWindow(BaseWindow):
         self._tried = None  # save folder that was tried last while it listened
         self._alone_since = self._alone_told = None  # the recording of the window around it that this one misses
         self._followed = False  # it has recorded something while the window around it recorded
+        self.ephys_page = None  # that this window is in, see as_page
         self.main_page = page = QtWidgets.QWidget()
         row = QtWidgets.QHBoxLayout(page)
         row.setContentsMargins(0, 0, 0, 0)
@@ -183,11 +193,13 @@ class EphysWindow(BaseWindow):
         lay.addWidget(self.stack, 1)
         self.source = CellPanel(engine, self._change, self._problem) if self.engine.cell else \
             ElectrodePanel(engine, self._change, self._problem, self._listen)
-        self.part_names = ("Cell" if self.engine.cell else "Electrodes", "Events", "Closed loop", "Recordings")
         self.detectors, self.rules = DetectorList(engine, self._change), RuleList(engine, self._change)
         done = RecordingsPanel(("name", "started", "duration", "status"), "Made since the program started, newest first", kind="Recordings since the start")
         self.table = done.table
-        for name, w in zip(self.part_names, (self.source, self.detectors, self.rules, done)):
+        parts = {"Cell": self.source} if self.engine.cell else {"Electrodes": self.source, "Impedances": self.source.impedance_panel}
+        parts.update({"Events": self.detectors, "Closed loop": self.rules, "Recordings": done})
+        self.part_names = tuple(parts)
+        for name, w in parts.items():
             area = QtWidgets.QScrollArea()
             area.setWidgetResizable(True)
             area.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
@@ -207,15 +219,16 @@ class EphysWindow(BaseWindow):
         right.add(self.signals, share=5)
         right.add(self.answers, share=3)
         self.live_view.cover = NoView(page, (self.signals, self.answers))
-        self.log = LogPanel(engine)
+        self.devices = DevicesPage(engine, self._connect_all)
         self.stim_views, self.tip, self.stim = {}, None, None
         if engine.stim.keys():
             self._build_stim_views()
         if "Stim" in self.PAGES:
             self.stim = StimPage(engine, self.stim_views, [(self.tip, tuple(self.stim_views))])
             self.stim.parts_made.connect(self.detach.restore)
-        for w in (page, *([self.stim] if self.stim else []), ChannelsPage(engine), self.log,
-                  SettingsPage(engine, sections=sections(self.cfg), check=check, on_applied=self._applied)):
+        for w in (page, *([self.stim] if self.stim else []), ChannelsPage(engine), self.devices,
+                  SettingsPage(engine, sections=sections(self.cfg, host is not None and engine.host.here == "imaging"), check=check,
+                               on_applied=self._applied)):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
@@ -247,7 +260,7 @@ class EphysWindow(BaseWindow):
         return self.cfg["started_by"] == "here"
 
     def _show_who(self) -> None:
-        """The buttons, for who starts the recordings."""
+        """The buttons, for the main program or for a listener."""
         here = self.here
         self.rec_btn.setIcon(icon("record", "on_accent" if here else "text"))
         self.rec_btn.setToolTip(f"Take a stack ID, give {START_OUT} and save all channels" if here else
@@ -260,7 +273,7 @@ class EphysWindow(BaseWindow):
         self.trigger_state.setVisible(not here)
 
     def _who_changed(self, _) -> None:
-        """Whoever starts, the board has to be opened anew for it."""
+        """The board has to be opened anew for it."""
         by, again = self.who.currentData(), self.engine.listening
         if by == self.cfg["started_by"]:
             return
@@ -279,6 +292,30 @@ class EphysWindow(BaseWindow):
         """It will listen in a moment. A recording that starts now would begin without it."""
         return self._auto or self.engine.starting
 
+    def _who_names(self) -> list[tuple]:
+        kind_ = called(self.cfg)
+        return [(roles("Imaging", [kind_]), "trigger"), (roles(kind_, ["Imaging"]), "here")]
+
+    def _recorder_changed(self, key: str, value) -> None:
+        if key != "file_ending":
+            self._change({"recorder": {**self.cfg["recorder"], key: value}})
+            return
+        others = self.ephys_page.guests if self.ephys_page else ()
+        if same := next((g for g in others if g is not self and g.cfg["file_ending"].lower() == value.lower()), None):
+            self._problem(f"{called(same.cfg)}: another board of this page records that already, and the files of both would have the same names.")
+        elif self._change({"file_ending": value}):
+            self._tried = None  # another kind can have a folder of its own
+            self._show_folder()
+            self._use_folder()
+            if self.ephys_page:
+                self.ephys_page.kind_changed()
+            else:
+                for i, (words, _) in enumerate(self._who_names()):
+                    self.who.setItemText(i, words)
+            self._show_who()
+            self.detectors.show_kind()
+        self.recorder.show_values({"file_ending": self.cfg["file_ending"]})
+
     def show_starter(self, box) -> None:
         """In place of the choice of this window: that of the imaging program around it."""
         self.who.hide()
@@ -289,25 +326,35 @@ class EphysWindow(BaseWindow):
         """Below the tabs, so that the save folder is seen whatever is set above."""
         g = self._group("Recording")
         self.who = QtWidgets.QComboBox()
-        self.who.setAccessibleName("Who starts a recording")
-        self.who.setToolTip("If it is set on two computers, both have to say the same")
-        self.who.addItem(f"Imaging starts, {called(self.cfg)} listens", "trigger")
-        self.who.addItem(f"{called(self.cfg)} starts, imaging listens", "here")
+        self.who.setAccessibleName("Main and listener")
+        self.who.setToolTip(f"{MAIN}\nIf it is set on two computers, both have to say the same.")
+        for words, by in self._who_names():
+            self.who.addItem(words, by)
         self.who.setCurrentIndex(self.who.findData(self.cfg["started_by"]))
         self.who.activated.connect(self._who_changed)
         self.who_place = QtWidgets.QVBoxLayout()
         self.who_place.addWidget(self.who)
         g.body.addLayout(self.who_place)
+        g.body.addWidget(theme.label("Main starts every recording, a listener waits for its start trigger.", wrap=True))
         self.trigger_state = theme.Status("idle", "")
         self.leader_state = theme.Status("idle", "")
         g.body.addWidget(self.trigger_state)
+        self.limit_state = theme.Status()
+        self.limit_state.setToolTip("Seen in the last 2 s. The input cannot measure more: the signal may be larger than the file says")
+        self.limit_state.hide()
+        g.body.addWidget(self.limit_state)
         g.body.addWidget(self.leader_state)
-        r = self.cfg["recorder"]
-        times = Fields([Item("pre_s", "Before the start", high=LONGEST_S, suffix=" s"), Item("post_s", "After the end", high=LONGEST_S, suffix=" s"),
-                        Item("longest_s", "Ends by itself after", high=86400, suffix=" s", tip="If it was started in this window. 0: with End recording only")])
-        times.show_values(r)
-        times.changed.connect(lambda key, value: self._change({"recorder": {**self.cfg["recorder"], key: value}}))
-        g.body.addWidget(times)
+        items = [Item("pre_s", "Before the start", high=LONGEST_S, suffix=" s"), Item("post_s", "After the end", high=LONGEST_S, suffix=" s"),
+                 Item("longest_s", "Ends by itself after", high=86400, suffix=" s", tip="If it was started in this window. 0: with End recording only")]
+        if not self.engine.cell:
+            endings = dict.fromkeys((*RECORDED, self.cfg["file_ending"]))
+            items.append(Item("file_ending", "What is recorded", "choice", options=tuple((e, SOURCES.get(e.lower(), e)) for e in endings),
+                              tip="For the names of the files and their save folder. The samples are the same for all: the whole band of the headstage, so "
+                                  "a recording of tetrodes has the LFP too"))
+        self.recorder = Fields(items)
+        self.recorder.show_values({**self.cfg["recorder"], "file_ending": self.cfg["file_ending"]})
+        self.recorder.changed.connect(self._recorder_changed)
+        g.body.addWidget(self.recorder)
         self.folder_edit = theme.PathEdit(self._folder())
         self.folder_edit.editingFinished.connect(self._folder_changed)
         g.body.addWidget(theme.form_field("Save folder", theme.folder_row(self.folder_edit, self._choose_folder)))
@@ -324,6 +371,7 @@ class EphysWindow(BaseWindow):
     def as_page(self, page) -> None:
         """Into the page ePhys of another window, which has the top bar and the list of pages."""
         from .page import tabs_of
+        self.ephys_page = page
         self.setWindowFlags(QtCore.Qt.WindowType.Widget)
         self.resources.hide()
         self.header.hide()
@@ -351,7 +399,7 @@ class EphysWindow(BaseWindow):
     def _show_state(self, kind: str, words: str) -> None:
         super()._show_state(kind, words)
         if self.host_state is not None:
-            self.host_state.set_status(kind, f"{self.engine.cfg['file_ending']}: {words[0].lower()}{words[1:]}")
+            self.host_state.set_status(kind, f"{called(self.cfg)}: {words[0].lower()}{words[1:]}")
 
     def _problem(self, message):
         """Also where the user is, if that is another page of the window around this one."""
@@ -444,6 +492,13 @@ class EphysWindow(BaseWindow):
             return
         self._do(self.engine.listen)
 
+    def _connect_all(self):
+        """What is not connected is looked for again."""
+        if self.engine.device_error:
+            self._listen()
+        if (m := self.engine.manipulator) and not m.connected and not m.starting:
+            self._do(m.connect)
+
     def _record(self):
         self._do(self.engine.end_recording if self.engine.alone else self.engine.record)
 
@@ -465,6 +520,9 @@ class EphysWindow(BaseWindow):
     def frames_saved(self) -> int:
         return 0
 
+    def _needs_the_cores(self) -> bool:
+        return super()._needs_the_cores() or self.engine.listening and self.engine.cfg["closed_loop"]["on"]  # it answers without a recording too
+
     def _tick(self):
         e, now = self.engine, time.monotonic()
         state = e.state
@@ -481,10 +539,12 @@ class EphysWindow(BaseWindow):
         if self.host is None or self.host.starter is None:
             self.who.setEnabled(state != "recording" and not e.starting and not e.measuring)
         self.stop_btn.setEnabled(busy)
-        for w in (self.folder_edit, self.folder_edit.browse):
+        for w in (self.folder_edit, self.folder_edit.browse, *([self.recorder.inputs["file_ending"]] if not e.cell else [])):
             w.setEnabled(state != "recording")
         if self._new_log_entries():
-            self.log.refresh()
+            self.devices.log.refresh()
+        if e.testing and not seen(self.devices):
+            self._do(e.tests_off)  # nothing stays on behind the user's back
         self._show_list()
         words = {"starting": ("idle", "Connecting"), "live": ("idle", "Listening, not saving"), "recording": ("active", "Recording")}
         if e.measuring:
@@ -493,22 +553,25 @@ class EphysWindow(BaseWindow):
             words["idle"] = ("idle", "Waiting for the amplifier")
         self._show_state(*words.get(state, ("error", "Board not connected") if e.device_error else ("idle", "Not listening")))
         self._watch_host(state, now)
-        last, seconds = e.recordings[-1] if e.recordings else None, e.now.get("seconds", 0.0)
+        last, total = e.recordings[-1] if e.recordings else None, e.now.get("total_s", 0.0)  # of all files of the recording
         if state == "recording":
-            number, name, saved = e.current_stack_id(), e.current_name(), f"{seconds:.1f} s"
+            number, name = e.current_stack_id(), e.current_name()
+            saved = f"{e.now.get('seconds', 0.0):.1f} s" + (f" (file {e.current_file})" if e.current_file > 1 else "")
         elif last:
             number, name, saved = last["stack_id"], f"Last: {last['base']}", f"{last['seconds']:.1f} s"
         else:
             number, name, saved = None, "", ""
         self.rec_name.set(name, () if number is None else (number,))
         self.counter.setText(saved)
-        self._show_clock(seconds if state == "recording" else 0)
+        self._show_clock(total if state == "recording" else 0)
         longest = float(self.cfg["recorder"]["longest_s"]) if e.alone else 0
-        self.live_view.instead(state == "recording", min(1.0, seconds / longest) if longest else self.host.done_share() if self.host else None, saved)
+        self.live_view.instead(state == "recording", min(1.0, total / longest) if longest else self.host.done_share() if self.host else None, saved)
         if now - self._drawn > self.DRAWN_S:
             self._drawn = now
             if self.stim and seen(self.stim):
                 self.stim.update_state()
+            if seen(self.devices):
+                self.devices.update_status()
             for w in (*self.stim_views.values(), *([self.tip] if self.tip else [])):
                 if w.isVisible():
                     w.update_state()
@@ -526,25 +589,30 @@ class EphysWindow(BaseWindow):
             return
         self._alone_since = self._alone_since or now
         if now - self._alone_since > self.ALONE_S:
-            what = self.engine.cfg["file_ending"]
+            what = called(self.cfg)
             self.host_state.set_status("error", f"{what}: not recorded")
             if self._alone_since != self._alone_told:
                 self._alone_told = self._alone_since
-                self.host._problem(f"{what} is not recorded: " + ("it is not listening." if state != "live" else f"it is set to start the recordings, but the "
-                                   "imaging has started." if self.here else f"no start trigger came on {START_IN}."))
+                self.host._problem(f"{what} is not recorded: " + ("it is not listening." if state != "live" else "it is set as main, but the imaging has "
+                                   "started." if self.here else f"no start trigger came on {START_IN}."))
 
     def _draw(self, busy):
         for w in (self.source, self.detectors, self.rules):
             w.update_status()
+        if about := self.engine.about:  # of a board for electrodes
+            self.parts.setTabVisible(self.part_names.index("Impedances"), bool(about["can_measure"]))
         now = self.engine.now
         self.f_behind.setText(f"{max(0.0, now['behind_ms']):.0f} ms" if "behind_ms" in now else "–")
         self.f_queue.setText(f"{now['waiting_mb']:.1f} MB" if "waiting_mb" in now else "–")
+        high = now.get("images" if self.here else "trigger")  # that of the imaging, which starts, or follows. None: it has no wire
+        self.trigger_state.setVisible(not self.here or high is not None)
+        self.trigger_state.set("active" if busy and high else "idle", f"{START_IN}: {'not watched' if not busy else 'high' if high else 'low'}")
+        ends = self.engine.at_the_limit() if busy else []
+        self.limit_state.setVisible(bool(ends))
+        if ends:
+            self.limit_state.set("warning", f"At the end of the range: {', '.join(ends[:6])}{f' and {len(ends) - 6} more' if len(ends) > 6 else ''}")
         if not busy:
-            self.trigger_state.set("idle", f"{START_IN}: not watched")
             return
-        if not self.here:
-            high = bool(self.engine.now.get("trigger"))
-            self.trigger_state.set("active" if high else "idle", f"{START_IN}: {'high' if high else 'low'}")
         if seen(self.main_page) and self.live_view.due("signals"):
             self.signals.draw()
             self.answers.draw()

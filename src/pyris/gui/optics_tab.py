@@ -40,6 +40,7 @@ class OpticsTab(QtWidgets.QWidget):
         self._kept = copy.deepcopy(self.optics)  # as in the file, or the example while there is none
         self._busy = False
         self._not_saved = ""  # why the last change is not in the file
+        self._seen = False  # nothing is drawn before the page is opened: the window is there sooner
 
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -553,6 +554,13 @@ class OpticsTab(QtWidgets.QWidget):
         self._keep_spectrum(name.strip(), kind, dest.name)
 
     # ------------------------------------------------------------------ plot and report
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        if not self._seen:
+            self._seen = True
+            self.refresh()
+            self._apply_live(force=True)
+
     def channels_changed(self):
         """Called by the main window when the channel set-up changes."""
         self._fill_sample()
@@ -593,6 +601,8 @@ class OpticsTab(QtWidgets.QWidget):
                                                   state["state"]])
 
     def _apply_live(self, force=False):
+        if not self._seen:
+            return
         state = self._live_state if self.live_box.isChecked() else None
         key = self._summary(state) if state is not None else "plan"
         for name, b in self._shutter_buttons.items():
@@ -658,6 +668,8 @@ class OpticsTab(QtWidgets.QWidget):
 
     def refresh(self, errors=()):
         """errors: of what was just typed; they are shown above the assessment."""
+        if not self._seen:
+            return
         try:
             res = self._evaluate()
         except Exception as error:

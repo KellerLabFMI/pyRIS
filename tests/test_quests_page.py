@@ -1,0 +1,403 @@
+"""The page Quests, with made-up images: a round of each game, with the keyboard and the mouse."""
+
+import os
+import subprocess
+import sys
+import time
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from test_quests import cells, pose, spines
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6 import QtCore, QtWidgets
+from PySide6.QtTest import QTest
+
+from labstyle import apply_style
+from pyris.engine.quests import files, look, sources
+from pyris.engine.quests.desk import ROUND, Desk
+from pyris.engine.quests.files import NO, UNSURE, YES
+from pyris.gui import theme
+from pyris.gui.quests.page import GAMES, QuestsPage
+from pyris.gui.quests.place import Finished, QuestsPlace
+
+Key = QtCore.Qt.Key
+MAKE = {"spines": spines, "cells": cells, "pose": pose}
+
+
+@pytest.fixture
+def app():
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    apply_style(app)
+    return app
+
+
+@pytest.fixture
+def opened(app, tmp_path):
+    """open(game, images): the page with so many images of the game. records[0]: this computer records."""
+    records, pages = [False], []
+
+    def open_(game="cells", images=2, size=(1500, 900)):
+        for k in range(images):
+            files.write(tmp_path / "nas", MAKE[game](f"S{k}__000", f"rig-{k % 2}"))
+        page = QuestsPage("Anna", Desk(tmp_path / "nas", start=tmp_path / "start", rests=lambda: records[0], networks_here=tmp_path / "networks"))
+        pages.append(page)
+        page.resize(*size)
+        page.show()
+        page.tabs.setCurrentIndex(list(GAMES).index(game))
+        page.wait = lambda done, seconds=20: wait(app, done, seconds)
+        if images:
+            page.wait(lambda: page.play is not None)
+        return page
+    open_.records, open_.folder = records, tmp_path / "nas"
+    yield open_
+    records[0] = False
+    for page in pages:
+        page.close()
+        page.end()
+
+
+def wait(app, done, seconds=20):
+    end = time.monotonic() + seconds
+    while not done():
+        assert time.monotonic() < end, "took too long"
+        app.processEvents()
+        time.sleep(0.005)
+
+
+def answers(folder):
+    return {f.name.split(".")[0]: files.read_answer(f) for f in folder.rglob("*.Anna.npz")}
+
+
+# ---------------------------------------------------------------------- answering
+def test_a_round_with_the_keyboard(opened):
+    page = opened("cells", ROUND + 2)
+    said = [YES, NO, UNSURE]
+    key = {YES: Key.Key_Right, NO: Key.Key_Left, UNSURE: Key.Key_Down}
+    expected = {}
+    for k in range(ROUND):
+        page.wait(lambda: page.play is not None)
+        assert page.count.text() == f"Image {k + 1} of {ROUND}" and page.note.isHidden()
+        name, two = page.play.q.name, [said[k % 3], said[(k + 1) % 3]]
+        for n, what in enumerate(two):
+            assert "Is this a cell?" in page.title.text() and page.which.text() == f"{n + 1} of 2"
+            QTest.keyClick(page, key[what])
+        assert "missing" in page.title.text() and page.which.isHidden()
+        QTest.keyClick(page, key[YES])
+        expected[name] = two
+    assert page.over and page.note.isVisible() and page.board.isHidden() and page.bar.value() == page.bar.maximum()
+    page.wait(lambda: not page.desk.unsaved)
+    assert {name: a.said.tolist() for name, a in answers(opened.folder).items()} == expected and all(a.whole for a in answers(opened.folder).values())
+    assert "cells" in page.result.text() and "Anna" in page.best.text()
+    QTest.keyClick(page, Key.Key_Return)
+    page.wait(lambda: page.play is not None)
+    assert page.note.isHidden() and page.count.text() == f"Image 1 of {ROUND}" and page.play.q.name not in expected
+
+
+def test_what_was_said_is_taken_back_with_the_backspace_key(opened):
+    page = opened("cells")
+    QTest.keyClick(page, Key.Key_Left)
+    assert page.play.at == 1 and page.back_btn.isEnabled()
+    QTest.keyClick(page, Key.Key_Backspace)
+    assert page.play.at == 0 and page.play.said == [files.NOT_ASKED] * 2 and not page.back_btn.isEnabled()
+
+
+def test_the_words_beside_the_keys_are_answers_too(opened):
+    page = opened("spines")
+    for answer in (YES, NO, UNSURE):
+        QTest.mouseClick(page.answers.words[answer], QtCore.Qt.MouseButton.LeftButton)
+    assert page.play.said == [YES, NO, UNSURE]
+    assert [page.answers.text(a) for a in (NO, UNSURE, YES)] == ["", "Not sure", "No, all are marked"] and page.answers.keys[NO].isHidden()
+    QTest.keyClick(page, Key.Key_Left)  # says nothing now
+    assert page.play.stage == "missing"
+
+
+def test_an_image_that_is_left_comes_later(opened):
+    page = opened("cells", 3)
+    first = page.play.q.name
+    QTest.keyClick(page, Key.Key_S)
+    page.wait(lambda: page.play is not None)
+    assert page.play.q.name != first and page.done == 0
+    page.wait(lambda: not page.desk.unsaved)
+    assert not answers(opened.folder)
+
+
+# ---------------------------------------------------------------------- the pictures
+def middle_of(view) -> tuple:
+    return view.rect.center().toTuple()
+
+
+def test_what_the_pictures_show(opened):
+    page = opened("spines")
+    b, q = page.board, page.play.q
+    assert [v.words.text() for v in b.views] == ["One depth before", "This depth", "One depth after", "Around it, this depth"]
+    d, y, x = q.places[0]
+    assert [v.picture for v in b.views] == [d - 1, d, d + 1, d] and middle_of(b.middle) == pytest.approx((x + 0.5, y + 0.5))
+    assert b.middle.rect.width() == pytest.approx(8 / 0.135) and b.around.rect.width() == 128
+    for _ in range(3):
+        page.say(YES)
+    assert b.middle.rect.width() == 128 and b.middle.words.text() == "Depth 3 of 5"
+    b.turn_depth(1)
+    assert b.middle.words.text() == "Depth 4 of 5"
+    page.tabs.setCurrentIndex(1)
+    assert page.play is None  # there are no images of cells
+    page.wait(lambda: page.note.isVisible())
+
+
+def test_the_maximum_projection_is_in_the_middle(opened):
+    page = opened("cells")
+    b, q = page.board, page.play.q
+    assert [q.kinds[v.picture] for v in b.views] == ["mean", "max", "activity", "max"]
+    assert b.middle.words.text() == "Maximum projection of the time series" and page.trace.isVisible()
+    assert middle_of(b.middle) == pytest.approx((30.5, 30.5))
+
+
+def test_one_contrast_for_all_pictures(opened):
+    page = opened("cells")
+    b = page.board
+    assert b.lut.levels() == (0, look.WHITE)
+    b.lut.auto.setChecked(False)
+    b.lut._set_levels(1000.0, 9000.0)
+    for v in b.views:
+        assert tuple(v.img.getLevels()) == (1000, 9000), v.words.text()
+    page.say(YES)
+    assert tuple(b.left.img.getLevels()) == (1000, 9000)  # they stay where the person put them
+
+
+def test_a_gamma_that_was_chosen_stays_for_this_game(opened):
+    page = opened("cells", 3)
+    curve = page.board.lut.curve
+    first = curve.gamma
+    curve.set(gamma=0.33)
+    curve.changed.emit(0.33)  # as the mouse does it
+    for _ in range(3):
+        page.say(YES)
+    page.wait(lambda: page.play is not None)
+    assert curve.gamma == 0.33 != first
+    page.board.lut.auto.click(), page.board.lut.auto.click()  # Auto contrast again
+    page.say(YES)
+    assert curve.gamma != 0.33
+
+
+def test_marks_can_be_hidden(opened):
+    page = opened("cells")
+    many = len(page.board._items)
+    QTest.keyClick(page, Key.Key_H)
+    assert len(page.board._items) < many and page.hide_btn.isChecked()
+    QTest.keyClick(page, Key.Key_H)
+    assert len(page.board._items) == many
+
+
+# ---------------------------------------------------------------------- the mouse
+def at_pixel(view, y, x):
+    """Where this pixel of the image is in the view."""
+    p = view.glw.mapFromScene(view.vb.mapViewToScene(QtCore.QPointF(x + 0.5, y + 0.5)))
+    return QtCore.QPoint(round(p.x()), round(p.y()))
+
+
+def click(app, view, y, x):
+    app.processEvents()
+    at = at_pixel(view, y, x)
+    QTest.mouseMove(view.glw.viewport(), at)
+    QTest.mouseClick(view.glw.viewport(), QtCore.Qt.MouseButton.LeftButton, pos=at)
+
+
+def test_missing_ones_are_clicked(app, opened):
+    page = opened("spines")
+    click(app, page.board.middle, *page.play.q.places[0, 1:])
+    assert not page.play.added  # while it is asked whether a mark is one, a click means nothing
+    for _ in range(3):
+        page.say(YES)
+    click(app, page.board.middle, 100, 100)
+    ((at, mask),) = page.play.added
+    assert np.allclose(at, (2, 100, 100), atol=0.6) and mask[2, 100, 100]
+    page.back()
+    click(app, page.board.around, 95, 30)  # this one has a mark
+    assert not page.play.added
+    click(app, page.board.around, 100, 100)  # all depths in one: the depth in which it is brightest
+    ((at, _),) = page.play.added
+    assert np.allclose(at, (2, 100, 100), atol=1.1)
+    page.say(YES)
+    page.wait(lambda: not page.desk.unsaved)
+    (a,) = answers(opened.folder).values()
+    assert len(a.added) == 1 and a.marks.max() == 4
+
+
+def test_marks_that_were_not_asked_about_are_dashed_and_can_be_clicked(app, opened):
+    page = opened("cells", images=1)
+
+    def drawn():
+        """{colour: corners} of the outlines in one picture."""
+        return {item.opts["pen"].color().name().lower(): len(item.xData) for view, item in page.board._items if view is page.board.left}
+    accent = theme.current().accent.lower()
+    page.say(YES)
+    whole = drawn()[accent]  # of the second mark, which is asked about now
+    assert "dashed" not in page.help.text()
+    page.say(NO)
+    assert 0.2 * whole < drawn()[accent] < 0.7 * whole and len(drawn()) == 3 and "dashed" in page.help.text()  # the third one
+    click(app, page.board.left, 95, 50)
+    page.say(YES)
+    page.wait(lambda: not page.desk.unsaved)
+    (a,) = answers(opened.folder).values()
+    assert np.array_equal(a.marks == 3, cells().marks == 3) and not a.left_out.any()
+    page = opened("spines", images=1)
+    for _ in range(3):
+        page.say(YES)
+    assert "dashed" not in page.help.text()
+
+
+def test_a_better_outline_is_drawn(app, opened):
+    page = opened("cells")
+    QTest.keyClick(page, Key.Key_D)
+    assert page.draw_btn.isChecked() and page.board.drawing
+    QTest.keyClick(page, Key.Key_Escape)
+    assert not page.draw_btn.isChecked() and not page.board.drawing
+    page.draw_btn.click()
+    page.board._polygon([(20, 20), (45, 20), (45, 40), (20, 40)])
+    assert not page.draw_btn.isChecked() and page.play.at == 1 and page.play.said[0] == YES
+    mask = page.play.outline_of(0)
+    assert mask[21:39, 21:44].all() and mask.sum() == pytest.approx(25 * 20, rel=0.1)
+
+
+def test_the_edge_of_the_pupil_is_clicked(app, opened):
+    page = opened("pose")
+    b = page.board
+    assert "edge of the pupil" in page.title.text() and b.left.isHidden() and b.around.isHidden() and page.trace.isHidden()
+    page.say(NO)
+    for to in np.radians((0, 70, 140, 210, 280)):
+        assert not page.answers.keys[YES].isVisible() or not page.answers.keys[YES].isEnabled() or page.play.ellipse() is not None
+        click(app, b.middle, 90 + 24 * np.sin(to), 160 + 24 * np.cos(to))
+    assert page.play.ellipse()[2] == pytest.approx(48, abs=2)
+    page.say(YES)
+    assert "snout" in page.title.text() and page.play.stage == "click"
+    page.say(UNSURE)
+    page.wait(lambda: not page.desk.unsaved)
+    (a,) = answers(opened.folder).values()
+    assert a.said.tolist() == [YES] * 12 + [UNSURE] and np.allclose(a.places[:12].mean(0), (90, 160), atol=1)
+
+
+# ---------------------------------------------------------------------- the window
+def places(page):
+    app = QtWidgets.QApplication.instance()
+    app.processEvents()
+    shown = (*page.board.views[:3], page.board.lut, *page.answers.keys.values(), page.title, page.which, page.back_btn, page.skip_btn)
+    return [QtCore.QRect(w.mapTo(page, QtCore.QPoint(0, 0)), w.size()) for w in shown if w.isVisible()]
+
+
+@pytest.mark.parametrize("size", ((1876, 960), (1228, 688), (760, 520)))
+@pytest.mark.parametrize("game", GAMES)
+def test_everything_has_room_in_large_and_small_windows(opened, game, size):
+    page = opened(game, 1, size)
+    for what in (YES, NO):
+        found = places(page)
+        for r in found:
+            assert page.rect().contains(r), (r, size)
+        for k, r in enumerate(found):
+            assert not any(r.intersects(other) for other in found[k + 1:]), (r, found)
+        assert min(r.width() for r in found[:2]) > 100
+        page.say(what)
+
+
+def test_nothing_moves_while_the_marks_of_an_image_are_asked(opened):
+    page = opened("cells")
+    before = places(page)
+    page.say(YES)
+    assert places(page) == before
+
+
+def test_the_page_says_why_there_is_no_image(opened):
+    page = opened("cells", 0)
+    page.wait(lambda: page.note.isVisible() and page.desk.looked)
+    page._show_state()
+    assert "0 images are waiting for you" in page.state.text() or "no image" in page.why.text().lower(), (page.state.text(), page.why.text())
+
+
+def test_while_something_is_recorded_the_game_rests(opened):
+    page = opened("cells", 4)
+    QTest.keyClick(page, Key.Key_Right)
+    play, at = page.play, page.play.at
+    opened.records[0] = True
+    QTest.keyClick(page, Key.Key_Right)  # before the page has seen it
+    page.wait(lambda: page.note.isVisible())
+    assert "records" in page.why.text() and not page.board.isVisible() and not page.state.isVisible()
+    for key in (Key.Key_Right, Key.Key_Return, Key.Key_S, Key.Key_H):
+        QTest.keyClick(page, key)
+    assert page.play is play and play.at == at and not page.hide_btn.isChecked()
+    page.desk.give(play.q, play.answer("Anna"))  # what was answered just before is saved afterwards
+    page.wait(lambda: page.desk.resting)
+    assert page.desk.unsaved == 1 and not answers(opened.folder)
+    opened.records[0] = False
+    page.wait(lambda: page.board.isVisible() and not page.desk.unsaved)
+    assert page.play is play and not page.note.isVisible() and len(answers(opened.folder)) == 1  # it goes on where it was
+    QTest.keyClick(page, Key.Key_Right)
+    assert play.at != at or play.stage != "mark"
+
+
+def test_behind_another_page_the_game_rests(opened):
+    page = opened("cells", 2)
+    play = page.play
+    page.hide()
+    assert not page.desk._shown and not page.timer.isActive()
+    page.show()
+    assert page.desk._shown and page.timer.isActive() and page.play is play
+
+
+def test_who_plays_and_whose_images(opened, tmp_path):
+    page = opened("cells", 2)
+    page.options.who.setText("Bea B.")
+    page.options.who.editingFinished.emit()
+    page.wait(lambda: page.play is not None and page.desk.me == "Bea-B")
+    for _ in range(3):
+        page.say(YES)
+    page.wait(lambda: not page.desk.unsaved)
+    assert len(list(opened.folder.rglob("*.Bea-B.npz"))) == 1
+    page.wait(lambda: page.desk.shares())
+    page.options.shares.set_shares(page.desk.shares())
+    assert page.options.shares.rowCount() == 2
+    page.options.of_mine.click()
+    page.options.folder.setText(str(tmp_path / "mine"))
+    page.options.changed.emit()
+    assert page.desk.own_folder == str(tmp_path / "mine") and not page.options.folder_field.isHidden()
+
+
+# ---------------------------------------------------------------------- in the windows
+def test_a_window_opens_without_loading_the_page():
+    code = "import sys, pyris.gui.main_window, pyris.gui.twophoton.window; print(*[m for m in sys.modules if m.startswith(('pyris.gui.quests', 'pyris.engine.quests'))])"
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0 and done.stdout.split() == ["pyris.gui.quests", "pyris.gui.quests.place"], done.stdout + done.stderr
+
+
+def test_the_page_is_not_loaded_while_something_is_recorded(app, monkeypatch):
+    """That takes a moment, in which the window would not look after the recording."""
+    records, ended = [True], []
+    monkeypatch.setattr("pyris.gui.quests.place.helpers.recording", lambda: records[0])
+    monkeypatch.setattr(QuestsPlace, "AGAIN_MS", 20)
+    place = QuestsPlace(SimpleNamespace(cfg={}, engine=SimpleNamespace(_msg=lambda *_: None), closed=SimpleNamespace(connect=ended.append)))
+    place.show()
+    wait(app, lambda: place.why is not None)
+    words = [s.text() for s in place.findChildren(theme.Status)]
+    for _ in range(10):
+        app.processEvents()
+        time.sleep(0.01)
+    assert place.page is None and words == ["This computer records: Quests opens when it has ended."]
+    place.hide(), place.show()  # another look at the page changes nothing
+    records[0] = False
+    wait(app, lambda: place.page is not None and place.page.isVisible())
+    assert place.why is None and len(ended) == 1
+    ended[0]()
+    place.close()
+
+
+@pytest.mark.parametrize("camera, listed", (("simulated", 0), ("pco", 1)))
+def test_only_recordings_of_real_devices_come_into_the_list(tmp_path, monkeypatch, camera, listed):
+    added = []
+    monkeypatch.setattr(sources.Entries, "add", lambda self, *a: added.append(a))
+    engine = SimpleNamespace(cfg={"hardware": {"camera": camera}, "_name": "rig-a"}, recordings=[])
+    monkeypatch.setattr("pyris.gui.quests.place.rig_name", lambda cfg: "rig-a")
+    f = Finished(engine)
+    f.look()
+    engine.recordings.append({"folder": str(tmp_path), "base": "S1-T1"})
+    f.look(), f.look()
+    assert added == [("rig-a", str(tmp_path), "S1-T1")] * listed

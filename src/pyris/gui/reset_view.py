@@ -28,8 +28,9 @@ class ResetView(QtCore.QObject):
         self.changed = False
         self._places = []  # (button, view, box)
 
-    def add(self, view: pg.GraphicsView, box: pg.ViewBox | None = None):
-        """view: the widget; box: the image area in it (of a PlotWidget its own)."""
+    def add(self, view: pg.GraphicsView, box: pg.ViewBox | None = None, follow=()):
+        """view: the widget; box: the image area in it (of a PlotWidget its own). follow: more areas of that widget that move together with this one,
+        also when the mouse is over them. They get no button of their own."""
         if box is None:
             box = view.getPlotItem().vb
             view.hideButtons()  # pyqtgraph's own "A" fits the curves, which is not the view it had at first
@@ -42,7 +43,8 @@ class ResetView(QtCore.QObject):
         view.reset_view = self
         place = (button, view, box)
         self._places.append(place)
-        box.sigRangeChangedManually.connect(self._by_hand)
+        for b in (box, *follow):
+            b.sigRangeChangedManually.connect(self._by_hand)
         box.sigResized.connect(lambda *_: self._put(place))
         if box.menu is not None:  # ranges can be typed there, too
             me, seen_in = weakref.ref(self), weakref.ref(box)  # a menu belongs to no window and must not keep one, see Detacher._hook

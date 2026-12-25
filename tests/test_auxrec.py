@@ -63,6 +63,34 @@ def test_a_short_gap_makes_two_complete_recordings_that_overlap(block):
     assert not a.follows and b.follows
 
 
+@pytest.mark.parametrize("block", [1, 7, 13, 500])
+@pytest.mark.parametrize("pre, post", [(0, 0), (3, 0), (0, 4), (6, 7)])
+def test_nothing_is_missing_between_two_files_however_short_the_times_are(block, pre, post):
+    level = np.zeros(1000, bool)
+    level[200:400] = level[410:600] = level[700:800] = True
+    (a, x), (b, y), (c, z) = cut(level, pre, post, block)[0]
+    assert np.array_equal(x, np.arange(200 - pre, 400 + post)) and b.follows and not c.follows
+    assert y[0] == min(410 - pre, 400 + post) and np.array_equal(y, np.arange(y[0], 600 + post))
+    assert np.array_equal(z, np.arange(700 - pre, 800 + post))
+
+
+@pytest.mark.parametrize("block", [1, 7, 50])
+def test_a_recording_that_is_cut_while_the_signal_stays_high(block):
+    data = np.column_stack([np.full(400, 5.0), np.arange(400)])
+    data[:100, 0] = 0
+    s, got = Splitter(0, 2.0, 0, 0, 20), {}
+    for i in range(0, 400, block):
+        if i == 200 // block * block:
+            s.cut()
+            at = i
+        for what, part, *d in s.feed(data[i:i + block]):
+            if what == "data":
+                got.setdefault(part, []).append(d[0][:, 1])
+    a, b = got
+    assert np.array_equal(np.concatenate(got[a]), np.arange(100, at)) and np.array_equal(np.concatenate(got[b]), np.arange(at, 400))
+    assert a.fall == b.rise == at and b.follows
+
+
 def test_a_rise_soon_after_listening_started_and_a_signal_that_was_high_already():
     level = np.zeros(500, bool)
     level[40:200] = True
@@ -81,8 +109,8 @@ class Leader:
         if ids:
             self.write(name or f"S1-T{ids[0]}", *ids)
 
-    def write(self, name, *ids):
-        self.told = {"recording": name, "stack_ids": list(ids)}
+    def write(self, name, *ids, **about):
+        self.told = {"recording": name, "stack_ids": list(ids), **about}
 
 
 def follow(leader, before=True):
@@ -121,6 +149,58 @@ def test_an_old_number_is_never_used_again():
     assert number(f.rise(False)) is None  # 11 is the next file of A, but this is not A any more
     leader.write("B", 20)
     assert number(f.rise(False)) == 20
+
+
+@pytest.mark.parametrize("early", [False, True])
+def test_a_later_file_of_a_recording_that_was_joined_late_has_a_number(early):
+    """early: the number of the second file was there already when listening started."""
+    leader = Leader()
+    leader.write("S1-T10", 10, *([11] if early else []), file_min=5.0)
+    f = follow(leader)
+    look = f.rise(False, whole=False)
+    assert number(look) is None and look.why == "listening started in the middle of this recording, probably S1-T10" + " or S1-T11" * early
+    leader.write("S1-T10", 10, 11, file_min=5.0)
+    second = f.rise(True)
+    assert number(second) == (None if early else 11) and (early or (second.index, second.first) == (1, 10))
+    leader.write("S1-T10", 10, 11, 12, file_min=5.0)
+    third = f.rise(True)
+    assert number(third) == 12 and (third.index, third.first) == (2, 10)
+    leader.write("S1-T10", 10, 11, 12, 13, file_min=5.0)
+    assert number(f.rise(True)) == 13
+    leader.write("S1-T20", 20, file_min=5.0)
+    assert number(f.rise(False)) == 20
+
+
+def test_a_leader_that_does_not_say_how_long_its_files_are_gives_no_number_to_a_late_one():
+    leader = Leader(10)
+    f = follow(leader)
+    assert number(f.rise(False, whole=False)) is None
+    leader.write("S1-T10", 10, 11)  # may be the one after the next
+    assert number(f.rise(True)) is None
+    leader.write("S1-T20", 20)
+    assert number(f.rise(False)) == 20
+
+
+def test_a_number_that_is_looked_for_late_is_not_taken_for_the_new_one():
+    leader = Leader()
+    leader.write("S1-T10", 10, file_min=5.0)
+    f = follow(leader)
+    assert number(f.rise(False, whole=False)) is None
+    look = f.rise(True)
+    look.began -= 10  # the file server was away
+    time.sleep(0.03)
+    leader.write("S1-T10", 10, 11, 12, file_min=5.0)
+    assert number(look) is None
+
+
+def test_a_new_name_while_the_recording_runs_that_was_joined_late():
+    leader = Leader(10)
+    f = follow(leader)
+    look = f.rise(False, whole=False)
+    leader.write("S1-T20", 20, 21, file_min=5.0)  # it could not write before
+    assert number(look) is None and number(f.rise(True)) is None
+    leader.write("S1-T30", 30, file_min=5.0)
+    assert number(f.rise(True)) == 30  # another recording, within a second
 
 
 def test_a_number_that_comes_late_is_found_while_the_signal_is_high():
@@ -235,7 +315,7 @@ def test_recordings_are_the_samples_of_the_board_in_the_lab_format(run, tmp_path
         assert a["auxrec.channel0"] == '"shutter"' and a["auxrec.channel1.physical_channel"] == '"Dev1/ai1"'
         assert a["auxrec.scanrate"] == '"1000"' and a["auxrec.dynamicRange"] == '"10"'
         assert a["auxrec.expid"] == f'"{k + 1}"' and a["pyris.samples_before_trigger"] == '"1000"'
-    assert not list((tmp_path / "data").glob("aux_*"))
+    until(lambda: not list((tmp_path / "data").glob("aux_*")))  # if the stop came late, a third one gets its number now
 
 
 def test_times_before_and_after_can_be_changed_while_listening(run):
@@ -267,7 +347,7 @@ def test_files_that_are_there_are_never_written_over(run, tmp_path):
 
 
 def test_stop_during_a_recording_keeps_what_there_is(run, tmp_path):
-    e = run()
+    e = run(config(tmp_path, high_s=40.0, period_s=60.0))  # long: on a busy computer a short one has ended before the stop
     until(lambda: e.saved_s > 1.5)
     e.stop()
     until(lambda: e.recordings and e.state == "idle")

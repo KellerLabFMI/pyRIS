@@ -106,10 +106,27 @@ def test_closing_waits_for_a_slow_disk(make, tmp_path, taken, monkeypatch):  # n
     assert e.recordings[0]["base"] == "S1-T1" and same(tmp_path, taken) > 30000
 
 
+def test_a_server_that_needs_its_time_for_each_call_keeps_up(make, tmp_path, taken, monkeypatch):  # noqa: F811
+    put, sizes = oefile.GrowingFile._put, []
+
+    def far_away(self, at, data):
+        time.sleep(0.03)
+        sizes.append(len(data))
+        put(self, at, data)
+    monkeypatch.setattr(oefile.GrowingFile, "_put", far_away)
+    e = make(recorder={"pre_s": 1.0})
+    e.listen()
+    waits = []
+    until(lambda: e.now.get("seconds", 0) > 0.5)
+    until(lambda: waits.append(e.now["waiting_mb"]) or e.recordings)
+    assert e.recordings[0]["problems"] == [] and same(tmp_path, taken) > 60000
+    assert max(waits) < 2.5 and max(sizes) <= 2 * core.PART_BYTES, (max(waits), max(sizes))  # 1 s of samples has 2.4 MB
+
+
 def test_several_sources_with_one_stack_id_in_the_same_folders(make, tmp_path):  # noqa: F811
     cell = copy.deepcopy(EPHYS)
     cell["simulation"].update(speed=1.0)
-    both = [make(cfg=c, test_stack_id_folder=str(tmp_path / f"ids{k}")) for k, c in enumerate((load_config(rigs.rigs()["rig2-eeg"].path), cell, None))]
+    both = [make(cfg=c, test_stack_id_folder=str(tmp_path / f"ids{k}")) for k, c in enumerate((load_config(rigs.rigs()["rig2-wf-1c eeg"].path), cell, None))]
     for e in both:
         e.listen()
     until(lambda: all(e.recordings for e in both))
@@ -130,7 +147,7 @@ def test_an_error_in_a_detector_or_a_line_does_not_end_the_recording(make, tmp_p
     feed, sync = detectors.Crossing.feed, SimulatedLines.sync
     monkeypatch.setattr(detectors.Crossing, "feed", lambda self, *a: fails() or feed(self, *a))
     monkeypatch.setattr(SimulatedLines, "sync", lambda self, *a: fails() or sync(self, *a))
-    cfg = load_config(rigs.rigs()["rig2-eeg"].path)
+    cfg = load_config(rigs.rigs()["rig2-wf-1c eeg"].path)
     cfg["event_detectors"] = [{"name": "Big", "kind": "crossing", "channel": "CH1", "on": True, "direction": "rising", "threshold": 100.0,
                                "unit": "signal", "stay_ms": 0.0, "timeout_ms": 1.0}]
     e = make(cfg=cfg)
@@ -144,7 +161,7 @@ def test_an_error_in_a_detector_or_a_line_does_not_end_the_recording(make, tmp_p
 
 
 def test_a_start_trigger_that_cannot_be_read_any_more_does_not_end_the_recording(make, tmp_path, taken, monkeypatch):  # noqa: F811
-    e = make(cfg=load_config(rigs.rigs()["rig2-eeg"].path))
+    e = make(cfg=load_config(rigs.rigs()["rig2-wf-1c eeg"].path))
     e.listen()
     until(lambda: e.now.get("seconds", 0) > 0.5)
 

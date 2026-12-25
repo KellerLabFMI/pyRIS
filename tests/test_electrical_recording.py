@@ -1,5 +1,6 @@
 """Current through electrodes in a recording: arming, the start trigger, the list of the pulses, and all the ways in which it ends."""
 
+import copy
 import csv
 import json
 import os
@@ -14,6 +15,7 @@ from pyris import drivers
 from pyris.drivers.electrodes.simulated import SimulatedElectrodes
 from pyris.engine.ephys import oefile
 from pyris.engine.ephys.core import Core
+from pyris.engine.ephys.detectors import DEFAULTS
 
 DBS = {"electrode": "A1-7", "current_ua": 100.0, "phase_us": 100.0, "inter_hz": 130.0, "train_on_s": 0.5, "train_off_s": 0.3, "trains": 2,
        "start_delay_s": 0.2}
@@ -215,3 +217,109 @@ def test_only_a_headstage_that_can_do_it_has_the_modules(make):  # noqa: F811
     assert not drivers.load("electrodes", "openephys").can_stimulate and drivers.load("electrodes", "xdaq").can_stimulate
     e = make(hardware={"electrodes": "openephys"})
     assert e.stim.keys() == [] and e.stim.not_armed() == []
+
+
+# ------------------------------------------------------------------ started by events
+AT_SYNC = {**DBS, "start": "event", "inter_hz": 200.0, "train_on_s": 0.02, "trains": 1}  # 4 pulses
+RULE = {"name": "At the sync pulse", "on": True, "detector": "Sync", "spike_unit": 0, "output": "DBS A1-7", "delay_ms": 0.0, "width_ms": 1.0, "pulses": 1,
+        "frequency_hz": 20.0, "amplitude": 0.0, "probability": 1.0, "wait_s": 0.0, "most": 0, "gate": "", "gate_above": 0.0, "recording_only": False}
+
+
+def follows(make, started_by="here", **changes):  # noqa: F811
+    """An engine in which the sync pulse, which rises again and again, starts the current."""
+    e = make(started_by=started_by, simulation={"first_s": 1000.0, "follows_s": 0.0}, lines={"sync": "Dev2/port0/line0"}, sync={"shortest_s": 0.05, "longest_s": 0.1},
+             event_detectors=[{**DEFAULTS["crossing"], "name": "Sync", "kind": "crossing", "on": True, "channel": "ADC1", "threshold": 2.5}])
+    e.stim.use("dbs", True)
+    e.stim.change("dbs", sites=[AT_SYNC])
+    e.apply({"closed_loop": {**e.cfg["closed_loop"], "on": True, "rules": [{**RULE, **changes}]}})
+    return e
+
+
+def rules_of(folder, name="S1-T1"):
+    """(sample of the start, sample of the event, what was done), in samples of the file"""
+    with open(folder / "records" / "0" / f"{name}_LFP_events.csv", encoding="utf-8", newline="") as f:
+        return [(int(r["sample"]), int(r["value"]), r["unit"]) for r in csv.DictReader(f) if r["kind"] == "rule"]
+
+
+@pytest.mark.parametrize("started_by, delay_ms", [("here", 0.0), ("here", 7.5), ("trigger", 0.0)])  # the last one is recorded alone
+def test_events_start_the_current_and_the_file_tells_how_late(make, tmp_path, started_by, delay_ms):  # noqa: F811
+    e = follows(make, started_by, delay_ms=delay_ms)
+    assert e.stim.precision("dbs").after_start == "" and "measured with each start" in e.stim.precision("dbs").after_event
+    e.stim.arm("dbs")
+    e.listen()
+    until(lambda: any(d["count"] > 3 for d in e.now.get("detectors", ())))
+    assert e.now["loop"]["done"] == e.now["loop"]["failed"] == 0  # nothing is recorded, so there is no current, whatever the rule says
+    with pytest.raises(RuntimeError, match="current is given only in a recording"):
+        e.give(RULE["name"])
+    until(lambda: e.now.get("pos", 0) > 0.6 * e.rate)  # long enough for the time before the start
+    e.record()
+    until(lambda: e.stim.given() and e.stim.given()[0][0] >= 40)
+    assert "ms (measured, median of the last" in e.stim.precision("dbs").after_event
+    e.end_recording()
+    until(lambda: e.recordings)
+    e.settle()
+    rise = json.loads((tmp_path / "records/0/S1-T1_LFP_ephys.json").read_text(encoding="utf-8"))["start_trigger_at_sample"]
+    on = np.array([int(r["on_sample"]) for r in listed(tmp_path)]) + rise
+    begun = rules_of(tmp_path)
+    assert {what for *_, what in begun} == {"started"}  # also nothing in the time that the file goes on after the end
+    assert len(on) >= 40 and len(begun) == int(np.ceil(len(on) / 4))
+    assert (np.diff(on)[np.arange(len(on) - 1) % 4 != 3] == 150).all()  # exact to the sample within each train
+    late = np.array([first - event for first, (_, event, _) in zip(on[::4], begun)]) / 30 - delay_ms
+    assert (late >= -0.02).all() and np.median(late) < (0.5 if delay_ms else 3), late
+    assert all(problem.endswith("because the recording ended") for problem in e.recordings[0]["problems"]), e.recordings[0]["problems"]
+
+
+def test_what_no_current_is_given_for_is_in_the_file(make, tmp_path):  # noqa: F811
+    e = follows(make)
+    e.stim.use("dbs", False)
+    e.listen()
+    e.record()
+    until(lambda: e.now["loop"]["failed"] > 2)
+    e.end_recording()
+    until(lambda: len(e.recordings) == 1)
+    assert {what for *_, what in rules_of(tmp_path)} == {"failed: DBS A1-7 is not armed"}
+    e.stim.use("dbs", True)
+    e.stim.arm("dbs")
+    e.record()
+    until(lambda: e.stim.given() and e.stim.given()[0][0] >= 8)
+    e.stim.abort()
+    failed = e.now["loop"]["failed"]
+    until(lambda: e.now["loop"]["failed"] > failed + 2)
+    e.end_recording()
+    until(lambda: len(e.recordings) == 2)
+    assert rules_of(tmp_path, "S1-T2")[-1][2] == "failed: DBS A1-7 gives no current any more, because Stop was pressed"
+
+
+def test_nothing_begins_after_the_closed_loop_was_switched_off(make, tmp_path):  # noqa: F811
+    e = follows(make, delay_ms=400.0)
+    e.stim.arm("dbs")
+    e.listen()
+    e.record()
+    until(lambda: e.now["loop"]["done"] == 1)
+    e.apply({"closed_loop": {**e.cfg["closed_loop"], "on": False}})
+    time.sleep(0.6)
+    e.end_recording()
+    until(lambda: e.recordings)
+    assert not [text for *_, text in e.log if "no rule starts it" in text]
+    e.record()  # still off
+    until(lambda: "DBS A1-7: armed, but no rule starts it while the closed loop is off." in [text for *_, text in e.log])
+    assert rules_of(tmp_path)[0][2] == "started" and not (tmp_path / "records/0/S1-T1_LFP_estim.csv").exists() and e.stim.given()[0][:2] == (0, 0)
+
+
+def test_a_rule_goes_on_with_its_electrode_and_what_it_starts_stays(make):  # noqa: F811
+    e = follows(make)
+    s = e.stim
+    s.change("dbs", sites=[{**AT_SYNC, "electrode": "A1-9"}])
+    assert [r["output"] for r in e.cfg["closed_loop"]["rules"]] == ["DBS A1-9"] and s.rule_of("dbs", {"electrode": "A1-9"})["name"] == RULE["name"]
+    s.change("dbs", sites=[{**AT_SYNC, "electrode": "A1-9"}, DBS])
+    before = copy.deepcopy(e.cfg["stim"])
+    for sites in ([DBS], [{**AT_SYNC, "electrode": "A1-9", "start": "recording"}, DBS]):
+        with pytest.raises(ValueError, match="The rule At the sync pulse of the closed loop starts DBS A1-9. Remove the rule first"):
+            s.change("dbs", sites=sites)
+        assert e.cfg["stim"] == before
+    with pytest.raises(ValueError, match="there is no output 'DBS A1-7'"):  # it starts with the recording
+        e.apply({"closed_loop": {**e.cfg["closed_loop"], "rules": [RULE]}})
+    with pytest.raises(ValueError, match="cannot be called DBS A1-9"):
+        e.apply({"pulse_outputs": [{"name": "DBS A1-9", "counter": "ctr0", "terminal": "PFI12"}]})
+    e.apply({"closed_loop": {**e.cfg["closed_loop"], "rules": []}})
+    s.change("dbs", sites=[DBS])

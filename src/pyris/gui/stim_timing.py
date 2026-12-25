@@ -13,49 +13,66 @@ from .limit_tip import LimitTip
 KINDS = {True: "ok", False: "error", None: "idle"}
 
 
-class Requirements(QtWidgets.QDialog):
-    """What steps of this length need: each with a dot, and with what was found. chosen: it is asked before the step is changed."""
+class Needs(QtWidgets.QDialog):
+    """What something needs: each with a dot, and with what was found. use: words of the button, if it is asked before something is changed."""
 
     WIDTH = 640
 
-    def __init__(self, stim, key: str, us: float, chosen: bool, parent=None):
+    def __init__(self, title: str, words: str, use: str = "", parent=None):
         super().__init__(parent)
-        self.stim, self.key, self.us = stim, key, us
-        name = stim.modules[key].name
-        self.setWindowTitle(f"{name}: steps of {in_words(us)}")
+        self.setWindowTitle(title)
         self.setModal(True)
         self.setMinimumWidth(self.WIDTH)
         lay = QtWidgets.QVBoxLayout(self)
         lay.setSpacing(SIZE["gap"])
-        lay.addWidget(theme.label(f"Each pulse of {name} begins and ends on a step of {in_words(us)}. This needs:", "", wrap=True))
+        lay.addWidget(theme.label(words, "", wrap=True))
         self.rows = theme.StatusList()
         lay.addWidget(self.rows)
-        self.note = theme.label("Green: met. Red: not met, and the module cannot be armed. Grey: pyRIS cannot tell, check it yourself.", wrap=True)
+        self.note = theme.label("Green: met. Red: not met, so pyRIS refuses it. Grey: for you to check.", wrap=True)
         lay.addWidget(self.note)
-        self.tip = LimitTip("What to know at the limit, if the auxiliary recorder is to see each step")
+        self.tip = LimitTip("What to know at the limit, if the recording is to show each step")
         lay.addWidget(self.tip)
         self.failed = theme.Status()
         lay.addWidget(self.failed)
-        self.use_btn, self.close_btn = QtWidgets.QPushButton(f"Use steps of {in_words(us)}"), QtWidgets.QPushButton("Cancel" if chosen else "Close")
+        self.use_btn, self.close_btn = QtWidgets.QPushButton(use), QtWidgets.QPushButton("Cancel" if use else "Close")
         set_kind(self.use_btn, "primary")
-        self.use_btn.setVisible(chosen)
+        self.use_btn.setVisible(bool(use))
         self.use_btn.clicked.connect(self.accept)
         self.close_btn.clicked.connect(self.reject)
         lay.addLayout(theme.side_by_side((QtWidgets.QWidget(), 1), (self.close_btn, 0), (self.use_btn, 0)))
+
+    def show_needs(self, needs, tip=(), failed: str = "") -> None:
+        self.failed.set("warning", failed)
+        self.failed.setVisible(bool(failed))
+        self.rows.set_rows([(KINDS[n.met], str(n)) for n in needs])
+        self.tip.set(tip)
+        self.resize(self.WIDTH, self.layout().heightForWidth(self.WIDTH))
+
+    def agreed(self) -> bool:
+        """Ask, and wait for the answer."""
+        yes = self.exec() == QtWidgets.QDialog.DialogCode.Accepted
+        self.deleteLater()
+        return yes
+
+
+class Requirements(Needs):
+    """Of steps of this length. chosen: it is asked before the step is changed."""
+
+    def __init__(self, stim, key: str, us: float, chosen: bool, parent=None):
+        name, step = stim.modules[key].name, in_words(us)
+        super().__init__(f"{name}: steps of {step}", f"Each pulse of {name} begins and ends on a step of {step}. This needs:", f"Use steps of {step}" if chosen else "", parent)
+        self.stim, self.key, self.us = stim, key, us
         self.look()
 
     def look(self) -> None:
         """Ask the board, and show what is met."""
         try:
             self.stim.ask_board(self.key)
-            self.failed.clear()
+            failed = ""
         except Exception as error:
-            self.failed.set("warning", f"The board could not be asked: {error}")
-        self.failed.setVisible(bool(self.failed.text()))
+            failed = f"The board could not be asked: {error}"
         p = self.stim.precision(self.key, self.us)
-        self.rows.set_rows([(KINDS[n.met], str(n)) for n in p.needs])
-        self.tip.set(p.tip)
-        self.resize(self.WIDTH, self.layout().heightForWidth(self.WIDTH))
+        self.show_needs(p.needs, p.tip, failed)
 
 
 class TimingBar(theme.Panel):
@@ -64,7 +81,7 @@ class TimingBar(theme.Panel):
 
     def __init__(self, stim):
         super().__init__("Timing")
-        self.stim, self.key, self._refused = stim, "", ""
+        self.stim, self.key, self._refused, self._shown = stim, "", "", None
         self.step = QtWidgets.QComboBox()
         self.step.activated.connect(lambda _: self._chosen(self.step.currentData()))
         self.only = theme.label("", "")  # in its place where there is no choice
@@ -94,11 +111,14 @@ class TimingBar(theme.Panel):
         self.changed.emit()
 
     def ask(self, us: float, chosen: bool) -> bool:
-        box = Requirements(self.stim, self.key, us, chosen, self)
-        yes = box.exec() == QtWidgets.QDialog.DialogCode.Accepted
-        box.deleteLater()
+        yes = Requirements(self.stim, self.key, us, chosen, self).agreed()
         self.changed.emit()  # the board was asked
         return yes
+
+    def look(self) -> None:
+        """Called again and again: delays that are measured change by themselves, and what is met may change on another page."""
+        if self.stim.is_here(self.key) and not self.step.view().isVisible() and self.stim.precision(self.key) != self._shown:
+            self.refresh(self.key)
 
     def refresh(self, key: str) -> None:
         if key != self.key:
@@ -108,13 +128,15 @@ class TimingBar(theme.Panel):
         if not s.is_here(key):
             return
         p, busy = s.precision(key), s.busy()
+        self._shown = p
         self.step.clear()
         for us in p.choices:
             self.step.addItem(in_words(us), us)
         self.step.setCurrentIndex(self.step.findData(p.step_us))
         self.step.setVisible(bool(p.choices))
         self.step.setEnabled(not busy)
-        self.step.setToolTip("Of all modules of this board. A new step disarms them")
+        self.step.setToolTip("Of the command. The pulses of the closed loop have finer steps anyway" if s.own_page(key) else
+                             "Of all modules of this board. A new step disarms them")
         self.only.setText(in_words(p.step_us))
         self.only.setToolTip(p.limit)
         self.only.setVisible(not p.choices)

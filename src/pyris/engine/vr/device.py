@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from ..device import Driver
+from .glsl import translate
 from .settings import analog_lines, digital_lines, inputs
 
 
@@ -21,8 +22,8 @@ void main() {  // one triangle over the whole picture
 
     def __init__(self, context):
         self.context = context
-        text = Path(__file__).with_name("scene.frag").read_text(encoding="utf-8")
-        self.program = context.program(vertex_shader=self.VERTEX, fragment_shader=text)
+        text = Path(__file__).with_name("scene.py").read_text(encoding="utf-8")
+        self.program = context.program(vertex_shader=self.VERTEX, fragment_shader=translate(text, "scene.py"))
         self.triangle = context.vertex_array(self.program, [])
         self.textures = self._patterns(context)
         for unit, (name, texture) in enumerate(self.textures.items()):

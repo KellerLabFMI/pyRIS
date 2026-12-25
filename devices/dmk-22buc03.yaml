@@ -1,0 +1,7 @@
+name: The Imaging Source DMK 22BUC03
+what: USB camera for the eye, the face or the behaviour of the mouse, 744 x 480 pixels, without a trigger input in use
+kind: behaviour_camera
+driver: imaqdx
+match: DMK 22BUC03
+automatic: false
+settings: {}

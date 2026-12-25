@@ -10,7 +10,8 @@ from labstyle import SIZE, set_kind
 
 from . import theme
 
-TITLES = {"Acquire": "Imaging", "ePhys": "Electrophysiology", "Record": "Auxiliary recorder", "Stim": "Stimulation", "VR": "VR controller"}
+TITLES = {"Acquire": "Imaging", "ePhys": "Electrophysiology", "Record": "Auxiliary recorder", "Behaviour": "Behaviour camera", "Stim": "Stimulation",
+          "VR": "VR controller", "Playback": "Data viewer"}
 
 
 def page_title(page: str) -> str:
@@ -102,10 +103,10 @@ class PageList(QtWidgets.QFrame):
         set_kind(self.list, "sidelist")
         self.list.setIconSize(QtCore.QSize(20, 20))
         self.list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        icons, self.items = dict(zip(self.pages, icons)), {}
+        self.icons, self.items = dict(zip(self.pages, icons)), {}
         self.locked: dict[str, str] = {}  # page: why it cannot be opened
         for page in in_order(self.pages, order):
-            item = self.items[page] = QtWidgets.QListWidgetItem(theme.page_icon(icons[page]), page_title(page))
+            item = self.items[page] = QtWidgets.QListWidgetItem(theme.page_icon(self.icons[page]), page_title(page))
             item.setData(QtCore.Qt.ItemDataRole.UserRole, page)
             item.setData(QtCore.Qt.ItemDataRole.AccessibleTextRole, page_title(page))
             self.list.addItem(item)
@@ -146,6 +147,8 @@ class PageList(QtWidgets.QFrame):
             return
         item = self.items[page]
         if why:
+            if page not in self.locked:
+                item.setIcon(theme.locked_icon(self.icons[page]))
             self.locked[page] = why
             item.setFlags(item.flags() & ~QtCore.Qt.ItemFlag.ItemIsEnabled)
         else:

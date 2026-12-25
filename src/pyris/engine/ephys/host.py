@@ -3,9 +3,9 @@
 The section `ephys` of a setup says which ePhys setups belong to it (a folder of rigs/ with engine: ephys or electrodes), and on which of the two
 computers the board of each one is:
 
-    ephys: {rig2-eeg: aux, rig4-ephys: imaging}
+    ephys: {rig2-wf-1c: imaging, rig4-ephys: aux}
 
-Each program opens those whose board is on its own computer, and says of the others where they are. The ePhys engine stays the one of the
+A setup named there can also stand for its part: rig2-wf-1c for rig2-wf-1c eeg. Each program opens those whose board is on its own computer, and says of the others where they are. The ePhys engine stays the one of the
 separate program, with its own process, settings and profiles; only this is taken from the program around it (Host): the stack ID of the
 running recording, the save folder where the source has none of its own, and the folder for the details.
 """
@@ -38,6 +38,8 @@ def here(cfg: dict, computer: str) -> list[str]:
 class Host:
     """What the ePhys engine takes from the program around it."""
 
+    MAX_WAITING = 6  # images: above it the imaging programs pause their own live view (workers.py, twophoton/worker.py)
+
     def __init__(self, engine, here: str):
         """here: imaging | aux, the computer that this program is for."""
         self.engine, self.cfg, self.here = engine, engine.cfg, here
@@ -58,6 +60,11 @@ class Host:
         job = getattr(self.engine, "job", None)
         return self.engine.state == "recording" and not (job and job.get("waiting_board"))
 
+    def behind(self) -> bool:
+        """Images of the running recording wait for the disk."""
+        said = [*getattr(self.engine, "cam_progress", ()), getattr(self.engine, "progress", {})]
+        return self.recording() and any(max(p.get("peak", 0), p.get("queue", 0)) > self.MAX_WAITING for p in said)
+
     def folder(self, source: str) -> str:
         """As entered in the program around it, for this kind of source or for all."""
         return str((self.cfg.get("save_folders") or {}).get(source) or self.cfg["save_folder"])
@@ -71,6 +78,13 @@ def source_of(cfg: dict) -> str:
     """The source of raw data in files.SOURCES that this ePhys setup is, or an empty text."""
     source = "patch" if cfg["rig"].get("engine") == "ephys" else str(cfg.get("file_ending", "")).lower()
     return source if source in SOURCES else ""
+
+
+def called(cfg: dict) -> str:
+    """What this ePhys setup records, in a word: EEG, Patch clamp, LFP, Tetrodes, or the ending of its files if that is another one. Also of the
+    auxiliary recorder and the behaviour camera."""
+    recorder = {"auxrec": "Auxiliary recorder", "behaviour": "Behaviour camera"}.get(cfg["rig"].get("engine"))
+    return recorder or SOURCES.get(source_of(cfg)) or str(cfg["file_ending"])
 
 
 def why_not(rig, simulate: bool) -> str:

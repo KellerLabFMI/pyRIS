@@ -15,15 +15,15 @@ It is a page beside *Imaging* and *Electrophysiology*, and can be opened only on
 
 ![Auxiliary recorder](screenshots/auxrec_record.png)
 
-It follows a **leader**, the program that starts the recordings: two-photon or widefield imaging, an EEG or an ephys recorder. The leader can
-run on the same computer or on another one.
+It is always a **listener**: it waits for the **main** program, the one that starts the recordings, and records along. That can be two-photon or widefield
+imaging, an EEG or an ephys recorder, on the same computer or on another one.
 
 - **When it records:** it listens to all channels all the time. When "pyRIS start trigger in" rises, it records, from 1 s before that moment
   until 1 s after the signal has fallen. Both times are set in the window.
 - **One file per rise:** each file of a long widefield recording gets its own auxiliary file. The seconds before and after overlap; nothing
-  is missing between them. The leader's limit for the length of a file (Settings, Storage there) therefore holds for these files too.
+  is missing between them, even if both times are 0. The main program's limit for the length of a file (Settings, Storage there) therefore holds for these files too.
 - **Files:** `S1-T<stack ID>.lvd` and `.ach`, as AuxRec wrote them.
-- **Stack ID:** the one of the leader, read from its file (`current_stack_id_file`, see
+- **Stack ID:** the one of the main program, read from its file (`current_stack_id_file`, see
   [Files](files.md#for-an-auxiliary-program)). If there is no new number, the recording is kept as `aux_<date>_<time>`, with a message that
   stays until it is acknowledged.
 - **Channels** are in the table of the Channels page. They count as soon as you press Apply, without a restart; listening is interrupted for
@@ -65,6 +65,7 @@ Do not start the same virtual reality as a program of its own at the same time.
 
 It reads the sensor at the ball and gives running, visual flow and perturbations as voltages to the computer of the virtual reality and to
 the auxiliary recorder. It takes the place of the LabVIEW program VR_controller, and runs on the computer of the auxiliary recorder.
+The signals are made in a process of their own, so that they go on evenly whatever the window does.
 
     uv run pyris --rig "rig4-2p-aux vrcontrol" --simulate
 

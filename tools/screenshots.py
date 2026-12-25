@@ -11,7 +11,9 @@ go side by side. QT_SCALE_FACTOR=2 gives pictures with twice as many pixels.
 
 import argparse
 import dataclasses
+import datetime
 import getpass
+import json
 import os
 import re
 import shutil
@@ -164,12 +166,14 @@ class Program:
     def record(self, duration_s: float, wait: float) -> None:
         self.w.duration.setValue(duration_s)
         self.w._update_timing()
+        until(self.w.rec_btn.isEnabled, "the devices")  # it waits for the ePhys, too
         self.w.rec_btn.click()
         until(lambda: self.engine.state == "recording", "the recording")
         pump(wait)
 
     def recorded(self) -> None:
         self.idle()
+        until(lambda: all(g.engine.state == "live" for g in self.w.guests if hasattr(g, "connecting")), "the end of the recording of the electrodes")
         if self.engine.last_result["problems"]:
             raise RuntimeError(self.engine.last_result["problems"])
 
@@ -915,18 +919,22 @@ def ephys(shots: Path) -> None:
     from pyris.engine.config import load_config
     from pyris.engine.ephys.engine import EphysEngine
     from pyris.gui.ephys.window import EphysWindow
+    from pyris.gui.stim_timing import Requirements
     cfg = load_config(ROOT / "rigs" / "rig4-ephys" / "rig.yaml")
     cfg.update(_simulate=True, save_folder=str(WORK / "ephys"), records_folder=str(WORK / "ephys_records"),
                test_stack_id_folder=str(WORK / "ephys_ids"), _path=str(WORK / "rig4-ephys" / "rig.yaml"))
-    cfg["simulation"].update(first_s=1.5, high_s=30, period_s=40)
-    cfg["protocol"].update(sweeps=6, increment=60.0)
+    cfg["simulation"].update(first_s=4, high_s=30, period_s=40)
+    cfg["protocol"].update(sweeps=6, increment=60.0, start="recording", start_after_s=0.0)
     w = EphysWindow(EphysEngine(cfg))
     w.show()
     try:
-        until(lambda: w.engine.state == "recording", "the recording")
+        until(lambda: w.engine.listening, "the board")
+        pump(0.3)
+        w.engine.stim.set_step("patch", 10.0)
         w.rules.on_btn.click()
         w.answers.tabs.setCurrentIndex(1)
         w.source.run.button.click()
+        until(lambda: w.engine.state == "recording", "the recording")
         until(lambda: len((w.engine.last_protocol() or {"sweeps": ()})["sweeps"]) == 6, "the protocol")
         w.parts.setCurrentIndex(w.part_names.index("Closed loop"))
         w.signals.over_btn.click()
@@ -939,6 +947,11 @@ def ephys(shots: Path) -> None:
         w.nav.setCurrentRow(w.PAGES.index("Stim"))
         pump(0.5)
         w.grab().save(str(shots / "ephys_stim.png"))
+        for box, name in ((Requirements(w.engine.stim, "patch", 10.0, True, w), "ephys_timing"), (w.rules.what_it_needs(1.0), "ephys_loop_needs")):
+            box.show()
+            pump(0.2)
+            box.grab().save(str(shots / f"{name}.png"))
+            box.close()
     finally:
         w._may_close = True
         w.close()
@@ -982,23 +995,37 @@ def manipulator(shots: Path) -> None:
 
 
 def ephys_electrodes(shots: Path) -> None:
-    """rig2-eeg: the electrodes during a recording, with their impedances."""
+    """rig2-wf-1c, part eeg: the electrodes during a recording, their impedances, and the devices."""
     from pyris.engine.config import load_config
     from pyris.engine.ephys.engine import EphysEngine
     from pyris.gui.ephys.window import EphysWindow
-    cfg = load_config(ROOT / "rigs" / "rig2-eeg" / "rig.yaml")
+    cfg = load_config(ROOT / "rigs" / "rig2-wf-1c" / "eeg" / "rig.yaml")
     cfg.update(_simulate=True, save_folder=str(WORK / "eeg"), records_folder=str(WORK / "eeg_records"),
-               test_stack_id_folder=str(WORK / "eeg_ids"), _path=str(WORK / "rig2-eeg" / "rig.yaml"))
+               test_stack_id_folder=str(WORK / "eeg_ids"), _path=str(WORK / "eeg_rig" / "rig.yaml"))
     cfg["simulation"].update(first_s=4, high_s=30, period_s=40)
-    (WORK / "rig2-eeg").mkdir(parents=True, exist_ok=True)
+    (WORK / "eeg_rig").mkdir(parents=True, exist_ok=True)
     w = EphysWindow(EphysEngine(cfg))
     w.show()
     try:
+        until(lambda: w.engine.listening and w.source.measure_btn.isEnabled(), "the electrodes")
+        until(w.stop_btn.isEnabled, "the button Stop")
+        w.stop_btn.click()
+        w.show_page("Devices")
+        sync = next(r for r in w.devices.tests.rows.values() if r.has_line)
+        until(sync.button.isEnabled, "the end of listening")
+        sync.button.click()
+        until(lambda: sync.on, "the output")
+        w.grab().save(str(shots / "ephys_devices.png"))
+        w.show_page("ePhys")
+        w.listen_btn.click()
         until(lambda: w.engine.listening and w.source.measure_btn.isEnabled(), "the electrodes")
         w.source.measure_btn.click()
         until(lambda: w.engine.impedances and w.engine.state == "recording", "the recording")
         pump(5.5)
         w.grab().save(str(shots / "ephys_electrodes.png"))
+        w.parts.setCurrentIndex(w.part_names.index("Impedances"))
+        pump(0.3)
+        w.grab().save(str(shots / "ephys_impedances.png"))
     finally:
         w._may_close = True
         w.close()
@@ -1007,18 +1034,18 @@ def ephys_electrodes(shots: Path) -> None:
 
 def ephys_page(shots: Path) -> None:
     """The page ePhys of the widefield program, with names in the list of pages, while both record."""
-    p = Program(WORK / "rig2-wf-1c", shots, lambda rig: rig.update(ephys={"rig2-eeg": "imaging"}))
-    guest, = p.w.guests
+    p = Program(WORK / "rig2-wf-1c", shots, lambda rig: rig.update(ephys={"rig2-wf-1c": "imaging", "rig4-ephys": "aux", "xdaq-lfp": "imaging"}))
+    guest = p.w.guests[0]
     try:
         p.w.page_list.show_names(True)
-        until(lambda: guest.engine.listening, "the electrodes")
+        until(lambda: all(g.engine.listening for g in p.w.guests), "the electrodes")
         p.w.duration.setValue(12)
         p.w._record(asked=True)
         until(lambda: guest.engine.state == "recording", "the recording")
         p.page("ePhys", 5.5)
         p.shot("ephys_page")
         p.idle()
-        until(lambda: guest.engine.state == "live", "the end of the recording of the electrodes")
+        until(lambda: all(g.engine.state == "live" for g in p.w.guests), "the end of the recording of the electrodes")
     finally:
         p.close()
 
@@ -1077,8 +1104,95 @@ def playback_ephys(shots: Path) -> None:
         p.close()
 
 
+def _eye(folder: Path, base: str, seconds: float, fps: float = 20) -> None:
+    """Files of the behaviour camera, with the drawn eye of the simulated one. The points are where it was drawn."""
+    from pyris.drivers.behaviour_camera.simulated import SimulatedBehaviourCamera
+    from pyris.engine.behaviour import eyefile
+    from pyris.engine.behaviour.settings import BEHAVIOUR
+    camera = SimulatedBehaviourCamera({**BEHAVIOUR, "simulation": {**BEHAVIOUR["simulation"], "width": 480, "height": 360, "fps": fps}})
+    camera.open()
+    rng, parts, others = np.random.default_rng(1), ("pupil", "whisker_pad"), ("pupil_diameter", "pupil_long_axis", "pupil_short_axis", "pupil_angle")
+    images, points = eyefile.EyeWriter(folder / f"{base}.eye"), eyefile.PointsWriter(folder / f"{base}_eye_points.csv", parts, others)
+    pad = np.cumsum(rng.normal(0, 1, (int(seconds * fps), 2)), axis=0) * 0.4
+    for n in range(int(seconds * fps)):
+        ms, eye = 1000 * (n + 0.5) / fps, camera.truth(n)
+        images.write(camera.draw(n), ms, ms)
+        d = eye["diameter"] + rng.normal(0, 0.4)
+        points.write(n, n, ms, ms, 20.0, np.array([(eye["x"], eye["y"], 0.98), (96 + pad[n, 0] % 12, 290 + pad[n, 1] % 9, 0.9)]), (d, d, d, 0))
+    images.close()
+    points.close()
+    pulses = eyefile.PulseWriter(folder / f"{base}_eye_stim.csv")
+    for t in np.arange(4, seconds - 1, 6):
+        pulses.write("Laser 594", t, t + 1)
+    pulses.close()
+    tracking = {"images": int(seconds * fps), "parts": parts, "others": others, "pupil_points": [], "clicked": [], "settings": {"method": "pupil"}}
+    (folder / f"{base}_eye.json").write_text(json.dumps({"program": "pyRIS behaviour camera", "started_by": "signal", "seconds": seconds, "image_size": [480, 360],
+                                                         "saved": {"ending": "eye", "format": "eye", "region": None}, "tracking": tracking, "problems": []}))
+
+
+def _photometry(folder: Path, base: str, seconds: float, rate: int = 1000) -> None:
+    """Files of the auxiliary recorder with the fibre photometry: two lights in turn, and transients that only the second one shows."""
+    from pyris.engine.auxrec.lvdfile import LvdWriter
+    rng, before, names = np.random.default_rng(2), rate, ("405 nm", "561 nm")
+    n = int((seconds + 2) * rate)
+    w = LvdWriter(folder / f"{base}.lvd", rate, 1, datetime.datetime.now(), 10.0)
+    w.write(np.zeros((n, 1)))
+    w.close()
+    about = {"pyris.samples_before_trigger": before, "pyris.samples_trigger_high": int(seconds * rate), "auxrec.channel0": "FiberPhotometry",
+             "pyris.photometry.light0": names[0], "pyris.photometry.light0.control": 1, "pyris.photometry.light0.wavelength_nm": 405,
+             "pyris.photometry.light1": names[1], "pyris.photometry.light1.control": 0, "pyris.photometry.light1.wavelength_nm": 561}
+    (folder / f"{base}.ach").write_text("\n".join(f'{name} = "{value}"' for name, value in about.items()))
+    activity, lines = 0.0, ["light,time_s,volts,dark_volts"]
+    for k, at in enumerate(np.arange(0.005, n / rate - 0.03, 0.030)):
+        activity = 0.985 * activity + (rng.random() < 0.012) * rng.uniform(0.04, 0.12)
+        bleach, moves = np.exp(-at / 300), 1 + 0.02 * np.sin(at)
+        for name, delay, volts in ((names[0], 0, 0.8), (names[1], 0.015, 1.6 * (1 + activity))):
+            lines.append(f"{name},{at + delay:.6f},{volts * bleach * moves + rng.normal(0, 0.003):.6f},0.01")
+    (folder / f"{base}_photometry.csv").write_text("\n".join(lines) + "\n")
+
+
+def playback_camera(shots: Path) -> None:
+    """The data viewer with made-up files of the behaviour camera: beside images of the microscope, and with fibre photometry instead of them."""
+    from pyris.engine.playback import Region
+    from pyris.engine.widfile import WidWriter
+    rng, fps, seconds, folder = np.random.default_rng(3), 20, 24, WORK / "rig2-wf-1c"
+    p = Program(folder, shots)
+    page = p.w.playback
+    try:
+        _eye(folder, "S1-T8", seconds)
+        y, x = np.mgrid[:200, :200]
+        spot, light = np.exp(-((x - 90) ** 2 + (y - 105) ** 2) / 900.0), 3000 + 1500 * np.exp(-((x - 100) ** 2 + (y - 100) ** 2) / 9000.0)
+        movie = WidWriter(folder / "S1-T8_ch525.wid")
+        for t in np.arange(seconds * fps) / fps:
+            movie.write((light * (1 + 0.05 * np.exp(-((t - 4) % 6) / 0.8) * (t > 4) * spot) + rng.normal(0, 40, light.shape)).astype(np.uint16))
+        movie.close()
+        (folder / "S1-T8_ch525.wii").write_text(f"FrameRate = {fps}\n")
+        p.page("Playback", 1)
+        until(lambda: page._rec is not None and page.cameras.cameras, "the made-up recording")
+        page.keep.setCurrentIndex(0)
+        page.regions[:] = [Region("R1", "circle", 90, 105, radius=22)]
+        page._regions_changed()
+        e = page.ephys
+        e.channel.choose(["Camera Pupil diameter", "Camera Pupil x", "Camera Pupil y"])
+        e._chosen("channels", e.channel.chosen)
+        page._go(210)
+        p.auto_contrast(page.panels)
+        pump(2)
+        p.shot("playback_camera")
+        _eye(folder, "S1-T9", seconds)
+        _photometry(folder, "S1-T9", seconds)
+        page.refresh()
+        page.table.selectRow(0)
+        until(lambda: page._rec is not None and page._rec.base == "S1-T9" and page.cameras.cameras, "the recording without images")
+        page._go(1000)
+        pump(2)
+        p.shot("playback_photometry")
+    finally:
+        p.close()
+
+
 def ephys_dbs(shots: Path) -> None:
-    """xdaq-lfp: DBS at two places with frequencies of their own, during a recording."""
+    """xdaq-lfp: DBS at two places with frequencies of their own, and at a third one at the peak of theta, during a recording; then the rule for that."""
     from pyris.engine.config import load_config
     from pyris.engine.ephys.engine import EphysEngine
     from pyris.gui.ephys.window import EphysWindow
@@ -1095,13 +1209,27 @@ def ephys_dbs(shots: Path) -> None:
         s.change("dbs", sites=[
             {"electrode": "1-7", "back": "1-8", "current_ua": 80.0, "phase_us": 100.0, "inter_hz": 130.0, "train_on_s": 2.0, "train_off_s": 1.0, "trains": 3},
             {"electrode": "1-12", "current_ua": 40.0, "phase_us": 200.0, "gap_us": 100.0, "inter_hz": 5.0, "pulses_per_burst": 4, "intra_hz": 100.0,
-             "start_delay_s": 2.0, "train_on_s": 6.0}])
+             "start_delay_s": 2.0, "train_on_s": 6.0},
+            {"electrode": "1-15", "start": "event", "current_ua": 50.0, "inter_hz": 100.0, "train_on_s": 0.05}])
+        w.engine.apply({
+            "event_detectors": [{"name": "Theta peak", "kind": "phase", "channel": cfg["channels"][2]["name"], "on": True, "learn_s": 1.0}],
+            "closed_loop": {**cfg["closed_loop"], "on": True, "latency_ms": 3.0, "rules": [{  # a busy computer keeps its live view, too
+                "name": "At the peak of theta", "on": True, "detector": "Theta peak", "spike_unit": 0, "output": "DBS 1-15", "delay_ms": 0.0, "width_ms": 10.0,
+                "pulses": 1, "frequency_hz": 20.0, "amplitude": 0.0, "probability": 1.0, "wait_s": 0.5, "most": 0, "gate": "", "gate_above": 0.0,
+                "recording_only": True}]}})
         s.arm("dbs")
-        w.stim_views["dbs"].fill(0)
+        w.stim_views["dbs"].fill(2)
+        w.rules.fill(0)
         w.nav.setCurrentRow(w.PAGES.index("Stim"))
         until(lambda: w.engine.state == "recording", "the recording")
         pump(4)
         w.grab().save(str(shots / "ephys_dbs.png"))
+        w.nav.setCurrentRow(0)
+        w.parts.setCurrentIndex(w.part_names.index("Closed loop"))
+        pump(1)
+        w.stack.currentWidget().ensureWidgetVisible(w.rules.form)
+        pump(1)
+        w.grab().save(str(shots / "ephys_dbs_rule.png"))
     finally:
         w._may_close = True
         w.close()
@@ -1109,7 +1237,7 @@ def ephys_dbs(shots: Path) -> None:
 
 
 def stim(shots: Path) -> None:
-    """The Stim page of the auxiliary recorder: ECT and TMS in one experiment, the opto line not used; photoconversion; sound; then a module with the function generator. The lines are examples."""
+    """The Stim page of the auxiliary recorder: ECT and TMS in one experiment, the opto line not used; photoconversion; sound; tTIS and tDCS; then a module with the function generator. The lines are examples."""
     from pyris.engine.auxrec.engine import AuxRecEngine
     from pyris.engine.config import load_config
     from pyris.gui.auxrec.window import PAGES, AuxRecWindow
@@ -1164,6 +1292,25 @@ def stim(shots: Path) -> None:
         pump(1)
         w.grab().save(str(shots / "stim_sound_trains.png"))
         s.use("sound", False)
+        s.set_lines("photoconversion", "aux", galvo_x="", galvo_y="")
+        s.set_lines("ttis", "aux", trigger="Dev2/ao0", pair2="Dev2/ao1", ma_per_v_1=1.0, ma_per_v_2=1.0, highest_ma=0.25)  # the stimulators and the limit are examples
+        s.use("ttis", True)
+        s.change("ttis", ma_1=0.125, ma_2=0.125, blocks=3)
+        s.arm("ttis")
+        w.stim.select("ttis")
+        w.stim.refresh()
+        pump(1)
+        w.grab().save(str(shots / "stim_ttis.png"))
+        s.use("ttis", False)
+        s.set_lines("tdcs", "aux", trigger="Dev2/ao2", ma_per_v=0.1, highest_ma=0.25)
+        s.use("tdcs", True)
+        s.change("tdcs", ma=0.1, on_s=600.0, area_mm2=12.0)
+        w.stim.select("tdcs")
+        w.stim.refresh()
+        pump(1)
+        w.grab().save(str(shots / "stim_tdcs.png"))
+        s.use("tdcs", False)
+        s.set_lines("tdcs", "aux", trigger="")
         w.stim.new_module()
         key = w.stim.shown
         s.edit(key, "LED ramp", "analog", 0, 5)
@@ -1204,6 +1351,37 @@ def vr(shots: Path) -> None:
             w.rec_btn.click()
             pump(3.2)
             w.grab().save(str(shots / f"vr-{kind.replace('_', '-')}.png"))
+    finally:
+        w._may_close = True
+        w.cfg["_path"] = str(WORK / "rig.yaml")  # no setting of this PC is touched
+        w.close()
+        w.deleteLater()
+
+
+def behaviour(shots: Path) -> None:
+    """behaviour-camera: a simulated eye during its second recording, followed without a network. And the window in which body parts are clicked."""
+    from pyris.engine.behaviour.engine import BehaviourEngine
+    from pyris.engine.config import load_config
+    from pyris.gui.behaviour.window import BehaviourWindow
+    cfg = load_config(ROOT / "rigs" / "behaviour-camera" / "rig.yaml")
+    cfg.update(_simulate=True, save_folder=str(WORK / "behaviour"), test_stack_id_folder=str(WORK / "behaviour_ids"))
+    cfg["simulation"].update(first_s=2, high_s=8, period_s=11)
+    cfg["tracking"].update(method="pupil", region=[150, 20, 450, 420])
+    cfg["tracking"]["pupil"]["pad"] = [20, 290, 160, 160]
+    cfg["training"]["labels_folder"] = str(WORK / "behaviour_labels")
+    w = BehaviourWindow(BehaviourEngine(cfg))
+    w.show()
+    try:
+        until(lambda: len(w.engine.recordings) == 1 and w.engine.state == "recording" and w.engine.now["images"] > 200, "the recordings")
+        w.folder_edit.setText("D:/RawData")  # shown only
+        pump(0.3)
+        w.grab().save(str(shots / "behaviour_camera.png"))
+        w.add_btn.click()
+        until(lambda: w.points_window.still is not None and w.points_window.still.image is not None, "a still image")
+        for part, x, y in (("eye corner", 230, 226), ("fur", 150, 100)):
+            w.points_window.place(part, x, y)
+        pump(0.5)
+        w.points_window.grab().save(str(shots / "behaviour_points.png"))
     finally:
         w._may_close = True
         w.cfg["_path"] = str(WORK / "rig.yaml")  # no setting of this PC is touched
@@ -1337,7 +1515,7 @@ def triggered(rig: dict) -> None:
 PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
             "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
-WINDOWS = {f.__name__: f for f in (auxrec, stim, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, four_setups, manipulator, twophoton, twophoton_images, twophoton_locations,
+WINDOWS = {f.__name__: f for f in (auxrec, behaviour, stim, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, playback_camera, four_setups, manipulator, twophoton, twophoton_images, twophoton_locations,
                                    twophoton_power, twophoton_psf,
                                    twophoton_scan_head, vr, vrcontrol)}
 PARTS = (*PROGRAMS, *WINDOWS)

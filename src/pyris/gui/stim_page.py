@@ -55,16 +55,14 @@ class ModuleView(QtWidgets.QWidget):
         self._needs = None
         for f in m.fields:
             box = self._choice(f) if f.choices else self._text(f) if f.text else number_box(f)
-            if f.key == "pulse_ms":
-                box.setSpecialValueText("Not entered")
             if not f.choices and not f.text:
                 box.valueChanged.connect(lambda value, k=f.key: self._changed(k, value))
-            if f.key == "cm_per_v":
-                box.setSpecialValueText("Not entered")
             self.boxes[f.key], self.form[f.key] = box, theme.form_field(f.name, box)
         for c in range(4):
             grid.setColumnStretch(c, 1)
         v.addLayout(grid)
+        self.note = theme.label("", "", wrap=True)
+        v.addWidget(self.note)
         self.arm = ArmRow(stim, self._do)
         self.status, self.arm_btn, self.disarm_btn, self.stop_btn = self.arm.status, self.arm.arm_btn, self.arm.disarm_btn, self.arm.stop_btn
         v.addWidget(self.arm)
@@ -87,9 +85,13 @@ class ModuleView(QtWidgets.QWidget):
         fields.setSpacing(SIZE["gap"])
         for signal, words in m.signals.items():
             e = self.edits[signal] = QtWidgets.QLineEdit()
-            e.setPlaceholderText("not set, for example " + ("port0/line8" if stim.here == "imaging" else "Dev4/ao14" if m.board == "sound_out" else "Dev1/port0/line8 or Dev1/ao3"))
+            e.setPlaceholderText("not set, for example " + (m.example or ("port0/line8" if stim.here == "imaging" else "Dev4/ao14" if m.board == "sound_out" else "Dev1/port0/line8 or Dev1/ao3")))
             e.textEdited.connect(lambda _: self._edited())
             fields.addWidget(theme.form_field(words, e))
+        self.connected = {f.key: number_box(f) for f in m.device}  # what is connected to them
+        for f in m.device:
+            self.connected[f.key].valueChanged.connect(lambda _: self._edited())
+            fields.addWidget(theme.form_field(f.name, self.connected[f.key]))
         b.addWidget(self.line_fields)
         self.wiring_note = theme.Status()
         self.cancel_btn, self.apply_btn = QtWidgets.QPushButton("Cancel"), QtWidgets.QPushButton("Apply")
@@ -135,30 +137,35 @@ class ModuleView(QtWidgets.QWidget):
     def load(self) -> None:
         """As they are set."""
         self.place.setCurrentIndex(self.place.findData(self.stim.place(self.key)))
-        lines = self.stim.lines(self.key)
-        for signal, e in self.edits.items():
-            e.setText(lines.get(signal, ""))
+        self._show_lines(self.stim.lines(self.key), self.stim.connected(self.key))
         self.wiring_note.clear()
         self._edited()
 
     def _moved(self):
         """A line of one computer means nothing on the other one."""
         back = self.place.currentData() == self.stim.place(self.key)
-        lines = self.stim.lines(self.key) if back else {}
-        for signal, e in self.edits.items():
-            e.setText(lines.get(signal, ""))
+        self._show_lines(*(self.stim.lines(self.key), self.stim.connected(self.key)) if back else ({}, {}))
         self._edited()
 
+    def _show_lines(self, lines, connected):
+        for signal, e in self.edits.items():
+            e.setText(lines.get(signal, ""))
+        for k, box in self.connected.items():
+            box.blockSignals(True)
+            box.setValue(connected.get(k, 0.0))
+            box.blockSignals(False)
+
     def _edited(self):
-        place, lines = self.place.currentData(), self.stim.lines(self.key)
-        new = place != self.stim.place(self.key) or any(e.text().strip() != lines.get(s, "") for s, e in self.edits.items())
+        place, lines, connected = self.place.currentData(), self.stim.lines(self.key), self.stim.connected(self.key)
+        new = place != self.stim.place(self.key) or any(e.text().strip() != lines.get(s, "") for s, e in self.edits.items()) or \
+            any(box.value() != connected[k] for k, box in self.connected.items())
         self.line_fields.setVisible(place == self.stim.here)
         for b in (self.cancel_btn, self.apply_btn):
             b.setVisible(new)
 
     def _apply(self):
         try:
-            self.stim.set_lines(self.key, self.place.currentData(), **{s: e.text() for s, e in self.edits.items()})
+            self.stim.set_lines(self.key, self.place.currentData(), **{s: e.text() for s, e in self.edits.items()}, **{k: box.value() for k, box in self.connected.items()})
         except Exception as error:
             self.wiring_note.set("error", str(error))
             return
@@ -192,8 +199,11 @@ class ModuleView(QtWidgets.QWidget):
             self.elsewhere.set("idle", text + (" To change this: Settings, General." if key == "opto" else ""))
         self.wiring.setVisible(here or key != "opto")
         self._show_fields(self.module.needs(s.settings(key), s.lines(key)))
-        for k, value in s.settings(key).items():
-            box = self.boxes[k]
+        settings = s.settings(key)
+        self.note.setText(self.module.note(settings))
+        self.note.setVisible(bool(self.note.text()))
+        for k, box in self.boxes.items():
+            value = settings[k]
             box.blockSignals(True)
             if isinstance(box, QtWidgets.QComboBox):
                 box.setCurrentIndex(box.findData(value))
@@ -206,7 +216,7 @@ class ModuleView(QtWidgets.QWidget):
             box.setEnabled(not armed and not busy)
         if self.apply_btn.isHidden():  # nothing half typed
             self.load()
-        for w in (self.place, *self.edits.values(), self.apply_btn):
+        for w in (self.place, *self.edits.values(), *self.connected.values(), self.apply_btn):
             w.setEnabled(not busy)
         self.arm.refresh(key, self._refused)
 
@@ -402,6 +412,8 @@ class StimPage(QtWidgets.QWidget):
             if now != self._shown:
                 self.refresh()
                 self._shown = now
+            elif self.shown in self.keys:
+                self.timing.look()
 
     def refresh(self) -> None:
         if not self.made:
@@ -432,8 +444,10 @@ class StimPage(QtWidgets.QWidget):
             give = getattr(self.own[key], "pulses", None)
             return [Row(m.name, *give(), nm=source_nm(self.engine.cfg, key, m.name))] if give else []
         rate, lines, forms = self.stim.rate(), self.stim.lines(key), m.forms(self.stim.settings(key))
+        if m.device:  # the volts are not known before the device is; the plot shows the shape in any case
+            forms = {signal: tuple((count, shape, volts or 1.0) for count, shape, volts in form) for signal, form in forms.items()}
         return [Row(line_name(m, signal), on / rate, off / rate, forms.get(signal, ()), source_nm(self.engine.cfg, key, m.name))
-                for signal, (on, off) in self.stim.edges(key).items() if signal == "trigger" or signal in lines]
+                for signal, (on, off) in self.stim.edges(key).items() if signal == "trigger" or signal in lines or m.device]
 
     def _draw(self) -> None:
         keys = self.stim.chosen()

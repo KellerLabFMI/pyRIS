@@ -32,6 +32,26 @@ def test_unused_objects_are_freed_by_the_timer_only():
         memory.timer.stop()
 
 
+def test_a_recording_is_not_held_by_the_search_through_all_objects(monkeypatch):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6 import QtWidgets
+
+    from pyris.engine import helpers
+    from pyris.gui.base_window import free_memory_between_events
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])  # noqa: F841
+    gc.enable()
+    memory, looked = free_memory_between_events(), []
+    memory.timer.stop()
+    monkeypatch.setattr(gc, "get_count", lambda: (10_000, 100, 100))
+    monkeypatch.setattr(gc, "collect", lambda generation: looked.append(generation) or 0)
+    monkeypatch.setattr(helpers, "recording", lambda: True)
+    memory.check()
+    assert looked == [0, 1]
+    monkeypatch.setattr(helpers, "recording", lambda: False)
+    memory.check()
+    assert looked == [0, 1, 0, 1, 2]
+
+
 def test_the_menus_of_the_plots_do_not_keep_a_deleted_window():
     """pyqtgraph's menus belong to no window. With "Detach" in them they kept every window, and the tests took more than twice as long."""
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")

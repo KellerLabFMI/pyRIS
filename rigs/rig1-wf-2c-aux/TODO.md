@@ -44,7 +44,7 @@ ai16 and ai19 as told on 24 December 2026)
 
 - [ ] The board samples for some hours without an error, also while the window is moved and used
 - [ ] The same shutter signal recorded by AuxRec and by pyRIS: same channels, same values in volts
-- [ ] The stack ID is that of the leader, for several recordings in a row, and for one with several files
+- [ ] The stack ID is that of the main program, for several recordings in a row, and for one with several files
 
 **Stimulation (Stim page)**
 

@@ -1,4 +1,4 @@
-"""ROIs drawn on the images to see their activity, the same on the Acquire page of the two-photon setups and on Playback. They are a
+"""ROIs drawn on the images to see their activity, the same on the Acquire page of the two-photon setups and in the data viewer. They are a
 view for the moment and are not saved."""
 
 from __future__ import annotations

@@ -25,7 +25,7 @@ class CalibTab(QtWidgets.QWidget):
         lay.addWidget(columns)
         columns.add(holder, 560, least=440)
 
-        g = theme.Panel("Automatic calibration")
+        g = theme.TextPanel("Automatic calibration")
         f = theme.body_layout(g, QtWidgets.QFormLayout)
         intro = QtWidgets.QLabel(
             "Put a thin fluorescent slide in the imaging plane and focus on it. The galvos step over a grid, the "

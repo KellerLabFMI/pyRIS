@@ -1,5 +1,5 @@
-"""Playback page: play a finished recording and plot the mean activity of drawn regions, in line with everything else that was recorded: electrophysiology,
-auxiliary recorder, fibers, digital inputs, events and stimulation. A recording without images is shown with these alone.
+"""The page Data viewer (Playback in the code): play a finished recording and plot the mean activity of drawn regions, in line with everything else that was recorded: electrophysiology,
+auxiliary recorder, fibers, behaviour camera, digital inputs, events and stimulation. A recording without images is shown with these alone.
 
 All reading is done by engine.player (engine/playback.py) and by engine/recorded.py in background threads; this page asks
 for frames and traces on a timer. While a recording runs, playback waits.
@@ -11,6 +11,7 @@ import datetime
 import threading
 import time
 from dataclasses import replace
+from functools import cached_property
 from pathlib import Path
 
 import numpy as np
@@ -20,16 +21,19 @@ from PySide6 import QtCore, QtWidgets
 from ..engine.config import resolve_path
 from ..engine.files import recording_folders, stack_id_of
 from ..engine.playback import MEDIAN_FRAMES, Region, divide_by_median, find_recordings
+from ..engine.twophoton import stackcheck
 from ..engine.twophoton.settings import channel_words
+from ..engine.twophoton.zlayout import layout_of
 from labstyle import SIZE, icon, plot_pen
 
 from . import theme
+from .behaviour.film import CameraImages
 from .borders import SIDE, UP, Borders
 from .detach import mark, seen
 from .downsample import KEEP_PERCENT
 from .ephys_traces import DEVICES, EphysTraces
 from .files_panel import FilesPanel
-from .image_panel import ImagePanel, RoiThumbnail, view_flip
+from .image_panel import MANY, ImagePanel, RoiThumbnail, view_flip
 from .recording_list import RecordingsPanel
 from .reset_view import ResetView
 from .regions import SHAPES, RoiHands, delete_buttons, dragged, next_name, reshaped, shape_buttons
@@ -37,8 +41,9 @@ from .stim_trace import EventSwitch, StimStrip, StimSwitch
 
 SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
 KINDS = ("mean", "dff")  # the two plots of every channel
-FILTER = "Recordings (*.wid *.h5 *.bin *.tif *.oebin *.dat *.lvd);;All files of a recording (*)"
+FILTER = "Recordings (*.wid *.h5 *.bin *.tif *.oebin *.dat *.lvd *.avi *.eye *.eyeR);;All files of a recording (*)"
 BELOW = 100  # row under the plots of all channels
+STACK_TIP = "Show this z series in 3D, and find its dendrites and spines"
 
 
 class _Elsewhere:
@@ -59,6 +64,19 @@ class _Elsewhere:
         """Once for each time that they were listed."""
         new, self._new = self._new, None
         return new
+
+
+CELLS, CELLS_TIP = "Auto ROIs (experimental)", "Let a network look for the cells of this time series and make ROIs of them"
+
+
+def _was_found(region) -> bool:
+    """By the search for cells (C1, C2, ...), not drawn."""
+    return region.name.startswith("C") and region.name[1:].isdigit()
+
+
+def _is_series(rec, layout) -> bool:
+    """A two-photon recording that is no z series."""
+    return layout is None and bool(rec.movies) and rec.movies[0].path.suffix == ".bin"
 
 
 class PlaybackPage(QtWidgets.QWidget):
@@ -136,6 +154,7 @@ class PlaybackPage(QtWidgets.QWidget):
         row.addWidget(self.name, 0, QtCore.Qt.AlignmentFlag.AlignTop)
         row.addWidget(self.status, 1)
         right.addLayout(row)
+        right.addWidget(self._build_stack())
         self._say("idle", "No recording open. Choose one in the list, or use Open file.")
         self.rows = Borders(UP, "rows")
         right.addWidget(self.rows, 1)
@@ -147,6 +166,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.images = Borders(SIDE, "images")
         right.addWidget(self.images, 1)
         self.panels: list[ImagePanel] = []
+        self.cameras = CameraImages(self)
         self.rois = self._build_rois()
         right.addWidget(self.rois)
 
@@ -262,6 +282,37 @@ class PlaybackPage(QtWidgets.QWidget):
         self._keep_changed()
         self._set_enabled()
 
+    def _build_stack(self):
+        """The line of a z series: what its check has found."""
+        self.stack_check = stackcheck.StackCheck(lambda: self.player.busy() or self.player.gentle())
+        self.player.beside.append(self.stack_check)
+        self._layout, self._job = None, None  # of the z series on screen; the check of the stack that is shown
+        self._checked: dict[int, stackcheck.Found] = {}  # its stacks that were looked at
+        self._moved = None  # [frame, (lines, pixels)] by which the images are shown beside their place in the file
+        self._stack_said = None
+        self.stack_window = None
+        self.stack_row = QtWidgets.QWidget()
+        row = QtWidgets.QHBoxLayout(self.stack_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(SIZE["gap"])
+        self.stack_status = theme.Status()
+        row.addWidget(self.stack_status, 1)
+        self.corrected = QtWidgets.QCheckBox("Depths in line")
+        self.corrected.setToolTip("The images and the ROIs of each depth are moved by what the check has found. Off: as recorded. The file is not changed")
+        self.corrected.setChecked(True)
+        self.corrected.toggled.connect(self._move_stack)
+        self.stack_btn = QtWidgets.QPushButton("3D (experimental)")
+        self.stack_btn.setToolTip(STACK_TIP)
+        self.stack_btn.clicked.connect(self._show_stack)
+        beside = QtWidgets.QHBoxLayout()  # in line with each other, and at the top beside a text of several lines
+        beside.setSpacing(SIZE["gap"])
+        beside.addWidget(self.corrected)
+        beside.addWidget(self.stack_btn)
+        row.addLayout(beside)
+        row.setAlignment(beside, QtCore.Qt.AlignmentFlag.AlignTop)
+        self.stack_row.hide()
+        return self.stack_row
+
     def _build_rois(self):
         """The row under the images, as on the Acquire page of the two-photon setups."""
         box = mark(QtWidgets.QWidget(), "ROIs")
@@ -276,12 +327,18 @@ class PlaybackPage(QtWidgets.QWidget):
         self.hands = RoiHands(self, lambda: self.regions, lambda: self.chosen, self._select, self._change_region, self._delete_region)
         for w in (*self.shape_btns.values(), self.delete_btn, self.delete_all_btn):
             row.addWidget(w)
+        self.cells_window, self._cells_later = None, False
+        self.cells_btn = QtWidgets.QPushButton(CELLS)
+        self.cells_btn.setToolTip(CELLS_TIP)
+        self.cells_btn.clicked.connect(self._show_cells)
+        self.cells_btn.hide()
+        row.addWidget(self.cells_btn)
         self.hint = theme.ElidedLabel()
         row.addWidget(self.hint, 1)
         return box
 
     def update_colors(self):
-        for p in self.panels:
+        for p in (*self.panels, *self.cameras.panels):
             p.set_color(theme.channel_color(self.engine.cfg, p.channel))
 
     def _say(self, kind: str, text: str, base: str = "") -> None:
@@ -290,6 +347,12 @@ class PlaybackPage(QtWidgets.QWidget):
         self.name.set(base, () if number is None else (number,))
         self.name.setVisible(bool(base))
         self.status.set(kind, text)
+
+    @cached_property
+    def newest_cells(self):
+        """The network of the page Quests that finds cells. Loaded only when the page is shown."""
+        from ..engine.quests.newest import Newest
+        return Newest("cells", lambda: self.player.busy() or self.player.gentle())
 
     # ------------------------------------------------------------------ recordings
     def showEvent(self, ev):
@@ -300,6 +363,8 @@ class PlaybackPage(QtWidgets.QWidget):
     def look(self):
         """The page was chosen: the list as it is now, and a new recording."""
         self.refresh()
+        if self.engine.cfg.get("cells", {}).get("auto"):
+            self.newest_cells.look()
         if self.engine.state not in ("recording", "calibrating"):
             self._open_newest()
 
@@ -380,7 +445,11 @@ class PlaybackPage(QtWidgets.QWidget):
         except RuntimeError as error:
             self._say("idle", str(error))
             return
-        self._rec = None
+        self.stack_check.leave()
+        self.stack_status.clear()
+        if self.cells_window is not None:
+            self.cells_window.leave()
+        self._rec = self._stack_said = None
         name = source["base"] if isinstance(source, dict) else Path(source).name
         self._say("idle", f"Opening {name}")
         self._set_enabled()
@@ -391,7 +460,7 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def _show_layer(self, rec):
         """The ROIs of this piezo layer; those of the others wait."""
-        same = self._shown is not None and self._shown[0] == (str(rec.folder), rec.base)
+        same = self._same_file = self._shown is not None and self._shown[0] == (str(rec.folder), rec.base)
         if same and self._shown[1] != rec.layer:
             self._other_layers[self._shown[1]] = self.regions
             self.regions = self._other_layers.pop(rec.layer, [])
@@ -426,7 +495,7 @@ class PlaybackPage(QtWidgets.QWidget):
             panel.flyback_wanted.connect(self._show_flyback)
             self.hands.add(panel)
             self.panels.append(panel)
-            self.images.add(panel, share=1)
+            self.images.add(panel, share=1, at=len(self.panels) - 1)  # the behaviour cameras are on the right
         for k in range(max(1, n)):  # the first ones carry the time axis of all others, also when they are hidden
             for kind in KINDS:
                 if (k, kind) not in self.plots:
@@ -459,6 +528,13 @@ class PlaybackPage(QtWidgets.QWidget):
             box.blockSignals(True)
             box.setRange(lo, hi)
             box.blockSignals(False)
+        um = self.engine.cfg.get("stack3d", {}).get("um_per_px", (0.0, 0.0))  # for files that do not say it
+        self._layout = next((lay for m in rec.movies if (lay := layout_of(m, um)) is not None), None)
+        self._job, self._checked, self._moved = None, {}, None
+        self.stack_row.setVisible(self._layout is not None)
+        self.stack_btn.setVisible("stack3d" in self.engine.cfg)
+        self.cells_btn.setVisible("cells" in self.engine.cfg and _is_series(rec, self._layout))
+        self._find_cells(rec if self.cells_btn.isVisibleTo(self.rois) else None)
         self._set_drawing(self._drawing)  # also on new images; a polygon begun on the old ones is dropped
         self._name_keep()
         self._keep_changed()
@@ -469,6 +545,96 @@ class PlaybackPage(QtWidgets.QWidget):
         self._say_what()
         self._regions_changed()
         self.opened.emit()
+
+    def _offer(self, button, window, tip):
+        """The button of a window that is loaded when it is opened for the first time. That takes a moment, in which this thread would not look after the
+        devices: not while something is recorded."""
+        on = window is not None or not (self.player.busy() or self.player.gentle())
+        if on != button.isEnabled():
+            button.setEnabled(on)
+            button.setToolTip(tip if on else "Can be opened when nothing is recorded any more")
+
+    def _show_stack(self):
+        """The z series on screen in a window of its own, in 3D."""
+        if self.stack_window is None:
+            with stackcheck.LOADING:  # only now: with scipy, which it needs, the program would start more slowly
+                from .twophoton.stack_window import StackWindow
+            self.stack_window = StackWindow(self)
+        self.stack_window.open(self._rec)
+
+    def _find_cells(self, rec):
+        """Of a time series that is shown now, by itself; None: this is none."""
+        self._cells_later, cfg = False, self.engine.cfg.get("cells", {})
+        if cfg.get("auto") and not self._same_file:
+            self.regions = [r for r in self.regions if not _was_found(r)]  # cells of another recording
+        if rec is None:
+            if self.cells_window is not None:
+                self.cells_window.close()
+            return
+        if self.cells_window is None:
+            wanted = cfg["auto"] and bool(cfg["network"] or self.newest_cells.file)
+            self._cells_later = wanted and (self.player.busy() or self.player.gentle())  # as in _offer
+            self.cells_btn.setText("Auto ROIs: waits" if self._cells_later else CELLS)
+            if self._cells_later or not wanted:
+                return
+            self._make_cells_window()
+        self.cells_window.take(rec, look=not any(_was_found(r) for r in self.regions))  # there may be some of when this layer was shown before
+
+    def _make_cells_window(self):
+        with stackcheck.LOADING:  # only now: with scipy, which it needs, the program would start more slowly
+            from .twophoton.cells_window import CellsWindow
+        self.cells_window = CellsWindow(self)
+        self.cells_window.found.connect(self._cells_found)
+        self.cells_window.said.connect(lambda words: self.cells_btn.setText(f"Auto ROIs: {words}" if words else CELLS))
+
+    def _show_cells(self):
+        if self.cells_window is None:
+            self._make_cells_window()
+        self.cells_window.open(self._rec)
+
+    def _cells_found(self, regions):
+        """In place of those that were found before; drawn ones stay."""
+        self.regions = [r for r in self.regions if not _was_found(r)] + regions
+        self._regions_changed()
+
+    def _check_stack(self):
+        """Every z series is looked at as soon as it is shown. What the check finds is taken out of its images and traces."""
+        stack = int(self._layout.places(max(0, self._index))[0])
+        if self._job is None or self._job.stack != stack and self._play_from is None:
+            if stack in self._layout.stacks_in(self._rec.movies[0].n):
+                self._job = self.stack_check.look(self._rec, self._layout, stack)
+        job = self._job
+        if job is None:
+            now = "idle", "These frames are not part of a whole z series."
+        elif job.error:
+            now = "error", f"The z series could not be checked: {job.error}"
+        elif job.found is not None:
+            now = stackcheck.words(job.found, self._layout, self.corrected.isChecked())
+            if self._checked.get(job.stack) is not job.found:
+                self._checked[job.stack] = job.found
+                self._move_stack()
+        elif job.waits:
+            now = "idle", "The check of the z series waits until nothing is recorded any more."
+        else:
+            now = "active", f"Checking the z series: {100 * job.part:.0f}%"
+        if job is not None and self._layout.stacks > 1:
+            now = now[0], f"Stack {job.stack + 1} of {self._layout.stacks}: {now[1]}"
+        if now != self._stack_said:
+            self._stack_said = now
+            self.stack_status.set(*now)
+
+    def _move_stack(self, *_):
+        """The images of the depths in line with each other, or as recorded."""
+        if self._layout is None:
+            return
+        before = self._moved
+        self._moved = stackcheck.moved(self._layout, self._rec.n, self._checked) if self.corrected.isChecked() and self._checked else None
+        if self._moved is not None and not self._moved.any():
+            self._moved = None
+        if not np.array_equal(*(np.round(0 if m is None else m) for m in (before, self._moved))):
+            self.player.set_moved(self._moved)  # the traces are read again
+            self._drawn_state = None
+        self.player.request(self._index)
 
     def _show_place(self, rec):
         """The thumbnail: where on the sensor the images are."""
@@ -494,10 +660,10 @@ class PlaybackPage(QtWidgets.QWidget):
             rate = f"{rec.fps:.5g} Hz" if rec.rate_known else "frame rate unknown, times are frame numbers"
             text = f"{rec.n:,} frames, {rec.n / rec.fps:.1f} s, {rate}, {m.width} x {m.height + m.skip} px"  # as in the files
         else:
-            text = f"No images, {rec.n / rec.fps:.1f} s"
+            text = f"{'Images of the behaviour camera only' if self.cameras.cameras else 'No images'}, {rec.n / rec.fps:.1f} s"
         if rec.mouse:
             text += f", mouse {rec.mouse}"
-        if problems := [*rec.problems, *self.ephys.problems]:
+        if problems := [*rec.problems, *self.ephys.problems, *self.cameras.problems]:
             self._say("error", text + ". Problems in this recording: " + "; ".join(problems), rec.base)
         else:
             self._say("ok", text, rec.base)
@@ -596,7 +762,7 @@ class PlaybackPage(QtWidgets.QWidget):
     def share_room(self, signals: bool, lines: int):
         """Between images, their traces and the other signals. signals: they are shown, as so many lines."""
         n = len(self._rec.movies) if self._rec else 0
-        self.rows.set_share(self.upper, 3 if n or not signals else 0)
+        self.rows.set_share(self.upper, 3 if n or self.cameras.cameras or not signals else 0)
         self.rows.set_share(self.below, (3 if signals else 2) if n or signals else 0)
         for k in {k for k, _ in self.plots}:
             self.plots_box.setRowStretch(k, int(k < n))
@@ -622,6 +788,11 @@ class PlaybackPage(QtWidgets.QWidget):
         for c in self.cursors:
             c.setValue(t)
         self.player.request(index)
+        self.cameras.go(t)
+
+    def now(self) -> float:
+        """The time in view, in s from the start trigger."""
+        return self._rec.time(max(0, self._index)) if self._rec else 0.0
 
     def _snap(self, index: float) -> int:
         """The nearest frame that is kept with the chosen downsampling."""
@@ -674,6 +845,7 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def _pause(self):
         self._play_from = None
+        self.cameras.go(self.now())
         self.play_btn.setText("Play")
         self.play_btn.setIcon(icon("play"))
 
@@ -716,7 +888,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self._add_region(dragged(self._next_name(), shape, x0, y0, x1, y1, self._rec.layer, self._rec.movies[0].aspect))
 
     def _next_name(self):
-        return next_name([*self.regions, *(r for rs in self._other_layers.values() for r in rs)])
+        return next_name([r for rs in (self.regions, *self._other_layers.values()) for r in rs if not _was_found(r)])
 
     def _polygon_drawn(self, corners):
         if len(corners) < 3:
@@ -751,6 +923,16 @@ class PlaybackPage(QtWidgets.QWidget):
         self._show_hint()
         self._draw_regions()
         self._set_enabled()
+        if len(self.regions) > MANY:
+            self._draw_traces()
+
+    def _with_traces(self) -> list[int]:
+        """Of many ROIs: the drawn ones and the selected one, or else the first of those that were found. Nobody can tell 200 curves apart."""
+        if len(self.regions) <= MANY:
+            return list(range(len(self.regions)))
+        found = [i for i, r in enumerate(self.regions) if _was_found(r)]
+        some = found[:MANY // 2] if self.chosen is None else []
+        return [i for i in range(len(self.regions)) if i == self.chosen or i in some or not _was_found(self.regions[i])]
 
     def _delete_region(self):
         if self.chosen is not None:
@@ -778,9 +960,11 @@ class PlaybackPage(QtWidgets.QWidget):
         if rec is None:
             return
         if not rec.movies:
-            self.trace_status.set("idle", "This recording has no images. Everything else of it is below, in line with the start trigger.")
+            first = "Only the behaviour camera has recorded images" if self.cameras.cameras else "This recording has no images"
+            self.trace_status.set("idle", f"{first}. Everything else of it is below, in line with the start trigger.")
             return
-        traces = {(k, i): self.player.trace(k, r) for k in range(len(rec.movies)) for i, r in enumerate(self.regions)}
+        some = self._with_traces()
+        traces = {(k, i): self.player.trace(k, self.regions[i]) for k in range(len(rec.movies)) for i in some}
         state = tuple((key, None if t is None else (t.count, t.error)) for key, t in traces.items())
         if state == self._drawn_state:
             return
@@ -809,6 +993,8 @@ class PlaybackPage(QtWidgets.QWidget):
             text = f"Mean raw pixel value (counts) of each ROI, {which}. ΔF/F: that mean divided by its median."
             if blank:
                 text += f" {blank} blank frames (triggers without a frame) are left out."
+            if len(some) < len(self.regions):
+                text += f" {len(some)} of {len(self.regions)} ROIs are plotted: click one on the image to see its own."
             self.trace_status.set("ok", text)
         else:
             total = sum(len(range(0, rec.movies[k].n, self._step)) for k, _i in traces)
@@ -819,10 +1005,16 @@ class PlaybackPage(QtWidgets.QWidget):
     @staticmethod
     def _waiting_text(recording, n_files):
         if not recording:
-            return "A calibration is running. Playback waits until it has finished."
+            return "A calibration is running. The data viewer waits until it has finished."
         if n_files:
-            return "Playback waits: the recording needs the disk and the computer now."
+            return "The data viewer waits: the recording needs the disk and the computer now."
         return "A recording is running. Its files can be played as soon as each one is finished."
+
+    def _depth_text(self, index: int) -> str:
+        if self._layout is None:
+            return ""
+        stack, depth = self._layout.places(index)
+        return f"  depth {depth + 1} of {len(self._layout.z_um)}" if stack < self._layout.stacks else ""
 
     # ------------------------------------------------------------------ timer
     def _set_enabled(self):
@@ -867,14 +1059,23 @@ class PlaybackPage(QtWidgets.QWidget):
         rec = self.player.recording
         if rec is not None and rec is not self._rec:
             self._opened(rec)
+        if self._rec is not None and self._layout is not None:
+            self._check_stack()
+            self._offer(self.stack_btn, self.stack_window, STACK_TIP)
+        if self._rec is not None and self._layout is None:
+            self._offer(self.cells_btn, self.cells_window, CELLS_TIP)
+            if self._cells_later and self.cells_btn.isEnabled():
+                self._find_cells(self._rec)
         if self._rec is None or busy:
             return
         if self._play_from is not None:
             t0, i0 = self._play_from
-            target = i0 + int((time.perf_counter() - t0) * self._rec.fps * self.speed.currentData())
-            self._go(min(target // self._step * self._step, self._last()))
-            if target >= self._rec.n - 1:
+            at = min(i0 + (time.perf_counter() - t0) * self._rec.fps * self.speed.currentData(), self._rec.n - 1)
+            self._go(min(int(at) // self._step * self._step, self._last()))
+            self.cameras.go(self._rec.time(at))  # all of its images, also between the frames that are left out
+            if at >= self._rec.n - 1:
                 self._pause()
+        self.cameras.tick()
         got = self.player.take_frames()
         if got is not None:
             index, frames = got
@@ -882,8 +1083,9 @@ class PlaybackPage(QtWidgets.QWidget):
                 m = self._rec.movies[k]
                 self._frames[k] = frame
                 skip = len(frame) - m.height  # lines of the flyback, if they are shown
-                self.panels[k].show_frame(frame, [0, -skip, m.width, len(frame)], 1, skip=skip)
-                self._frame_text[k] = f"frame {index + 1}" + ("  blank" if m.blank[index] else "")
+                y, x = (0, 0) if self._moved is None else self._moved[index]
+                self.panels[k].show_frame(frame, [x, y - skip, m.width, len(frame)], 1, skip=skip)
+                self._frame_text[k] = f"frame {index + 1}" + self._depth_text(index) + ("  blank" if m.blank[index] else "")
         part = self.player.median_progress()
         waiting = "" if part is None else f"  ΔF/F: median image {100 * part:.0f}%"
         for k, text in self._frame_text.items():
