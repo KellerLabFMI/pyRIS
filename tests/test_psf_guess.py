@@ -61,6 +61,14 @@ def test_a_long_psf_in_dense_tissue():
     assert got.fwhm_um[0] == pytest.approx(6.5, rel=0.15) and 0.9 < got.fwhm_um[1] < 1.3, got
 
 
+def test_images_with_smaller_pixels_than_recorded():
+    """Between the recorded pixels there is no noise of its own: it seems to be less than it is."""
+    images, size = tissue(2.0, processes=120)
+    fine = np.stack([ndimage.zoom(a, (4, 2), order=1) for a in images])
+    got = psf_guess.guess(fine, (2.0, 0.135, 0.135))
+    assert got.fwhm_um[0] == pytest.approx(PSF[0], rel=0.12) and 0.9 < got.fwhm_um[1] < 1.35, got
+
+
 @pytest.mark.parametrize("processes, cells", ((0, 12), (0, 0)))
 def test_cell_bodies_and_noise_give_none(processes, cells):
     got = psf_guess.guess(*tissue(2.0, processes, cells))

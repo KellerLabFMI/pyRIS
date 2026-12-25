@@ -18,6 +18,8 @@ from .sharpen import FWHM, noise_of
 
 PLACES = 240  # that are looked at
 LEAST = 12  # fits that are needed
+SURE = 0.12  # error of a width, at most, as a share of it; with 0.2 dim images gave a PSF that is a sixth too small
+ROUGH = 0.3  # what a fit may leave, beside the noise, against the brightness of the process
 THINNEST = 0.4  # share of the fits that counts
 APART_UM = 3.0
 SIDE_UM, DEEP_UM = 1.6, 5.0  # around a place: what a fit sees, to each side and up and down
@@ -63,13 +65,13 @@ def places(images: np.ndarray, size_um, count: int = PLACES, seed: int = 0) -> n
     return np.array(chosen, int).reshape(-1, 3)
 
 
-def fit(images: np.ndarray, size_um, at, noise: float) -> tuple | None:
-    """(width, length in z) in µm of the blurred line at a place, or None if there is no clear one."""
+def fit(images: np.ndarray, size_um, at, noise: float) -> tuple | str:
+    """(width, length in z) in µm of the blurred line at a place, or why there is no clear one."""
     n = [int(np.ceil(reach / d)) for reach, d in zip((DEEP_UM, SIDE_UM, SIDE_UM), size_um)]
     cut = tuple(slice(max(0, p - k), p + k + 1) for p, k in zip(at, n))
     part = images[cut].astype(np.float64)
     if len(part) < 4:
-        return None
+        return "too few depths"
     z, y, x = np.meshgrid(*((np.arange(c.start, c.start + m) - p) * d for c, m, p, d in zip(cut, part.shape, at, size_um)), indexing="ij")
     round_ = np.hypot(y[0], x[0]) <= SIDE_UM
     z, y, x, v = (a[:, round_] for a in (z, y, x, part))
@@ -77,7 +79,7 @@ def fit(images: np.ndarray, size_um, at, noise: float) -> tuple | None:
     low = float(np.percentile(flat, 20))
     high = float(flat.max()) - low
     if high <= 0:
-        return None
+        return "dark"
     w = np.maximum(flat - low - 0.3 * high, 0)  # the direction in which it is longest
     y0, x0 = y[0], x[0]
     turn = 0.5 * np.arctan2(2 * (w * y0 * x0).sum(), (w * (x0 ** 2 - y0 ** 2)).sum())
@@ -102,27 +104,33 @@ def fit(images: np.ndarray, size_um, at, noise: float) -> tuple | None:
     (bright, _low, _slope), rest = both(got.x)
     near = np.minimum(got.x - least, most - got.x)[[0, 1, 3, 4, 5]] < 1e-3
     left = float(np.mean(rest ** 2)) * high ** 2
-    if near.any() or bright < 2 * grey or left > 2.5 * noise + (0.08 * bright) ** 2:
-        return None
+    if near.any():
+        return "at a limit: " + ", ".join(name for name, there in zip(("depth", "place", "slope", "width", "length"), near) if there)
+    if bright < 2 * grey:
+        return "dim"
+    if left > 2.5 * noise + (ROUGH * bright) ** 2:
+        return "fits badly"
     try:
         error = np.sqrt(np.diag(np.linalg.inv(got.jac.T @ got.jac)) * np.mean(rest ** 2))
     except np.linalg.LinAlgError:
-        return None
-    if error[4] > 0.12 * got.x[4] or error[5] > 0.12 * got.x[5]:
-        return None
+        return "unsure"
+    if error[4] > SURE * got.x[4] or error[5] > SURE * got.x[5]:
+        return "unsure"
     return got.x[4] * FWHM, got.x[5] * FWHM
 
 
-def fits_in(images: np.ndarray, size_um, step=lambda done, of: None) -> np.ndarray:
-    """Rows (width, length in z) in µm, the thinnest first."""
+def fits_in(images: np.ndarray, size_um, step=lambda done, of: None, lost: list | None = None) -> np.ndarray:
+    """Rows (width, length in z) in µm, the thinnest first. lost: gets for each other place why it was left out."""
     some = places(images, size_um)
     noise = noise_of(images) if len(some) else 0.0
     fits = []
     for k, at in enumerate(some):
         step(k, len(some))
         one = fit(images, size_um, at, noise)
-        if one is not None:
+        if not isinstance(one, str):
             fits.append(one)
+        elif lost is not None:
+            lost.append(one)
     return np.array(sorted(fits)).reshape(-1, 2)
 
 
