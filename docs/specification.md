@@ -1411,7 +1411,8 @@ to use it: `quests.md`.
 - **How clear a mark is:** how likely the network finds its pixels (the mean of the three images that it looks at), added up, of the area of a usual cell or its own, if that is larger.
   Compared on 19 public recordings with outlines of people (Neurofinder, mean over its five sets), where 65 % of all marks are cells: a cell is clearer than a mark that is none in
   81 of 100 pairs, and 73 % of what is asked is a cell. Before, marks came first that were found in the mean or by two searches: 64 of 100 pairs, and 64 %, no better than by chance. How
-  bright a mark is beside what is around it says nothing (52 to 55 of 100). Not yet counted in images of the lab.
+  bright a mark is beside what is around it says nothing (52 to 55 of 100). In ten recordings of the lab, judged by eye, 82 % of what is asked is a cell on rig2-2p (before 80 %) and
+  50 % on rig4-2p (before 47 %), where most of the others are faint rings of which nobody can tell.
 - **The maximum projection for the eye** (`cells.for_the_eye`) is normalised locally: in units of the mean around each pixel, weighted by a Gaussian with a sigma of one cell. So a dim
   cell is easier to see, above all where the field is dark: of the cells that people outlined in the 19 recordings, 29 % are at least a tenth of the range from black to white brighter
   than what is around them, in the plain one 23 %. Between 0.7 and 1.4 cells the size hardly matters (30 to 28 %). Smaller ones put dark rings around bright cells and make them hollow;
