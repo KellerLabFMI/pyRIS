@@ -35,7 +35,6 @@ from .recording_list import RecordingsPanel
 from .reset_view import ResetView
 from .regions import SHAPES, RoiHands, delete_buttons, dragged, next_name, reshaped, shape_buttons
 from .stim_trace import EventSwitch, StimStrip, StimSwitch
-from .twophoton.cells_window import NAME, CellsWindow, is_series
 from .twophoton.stack_window import StackWindow, layout_of
 
 SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
@@ -68,8 +67,13 @@ CELLS = "Auto ROIs (experimental)"
 
 
 def _was_found(region) -> bool:
-    """By the search for cells, not drawn."""
-    return region.name.startswith(NAME) and region.name[len(NAME):].isdigit()
+    """By the search for cells (C1, C2, ...), not drawn."""
+    return region.name.startswith("C") and region.name[1:].isdigit()
+
+
+def _is_series(rec, layout) -> bool:
+    """A two-photon recording that is no z series."""
+    return layout is None and bool(rec.movies) and rec.movies[0].path.suffix == ".bin"
 
 
 class PlaybackPage(QtWidgets.QWidget):
@@ -512,7 +516,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self._job, self._checked, self._moved = None, {}, None
         self.stack_row.setVisible(self._layout is not None)
         self.stack_btn.setVisible("stack3d" in self.engine.cfg)
-        self.cells_btn.setVisible("cells" in self.engine.cfg and is_series(rec, self._layout))
+        self.cells_btn.setVisible("cells" in self.engine.cfg and _is_series(rec, self._layout))
         self._find_cells(rec if self.cells_btn.isVisibleTo(self.rois) else None)
         self._set_drawing(self._drawing)  # also on new images; a polygon begun on the old ones is dropped
         self._name_keep()
@@ -547,6 +551,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.cells_window.take(rec, look=not any(_was_found(r) for r in self.regions))  # there may be some of when this layer was shown before
 
     def _make_cells_window(self):
+        from .twophoton.cells_window import CellsWindow  # only now: scipy, which it needs, would make the start of the program slower
         self.cells_window = CellsWindow(self)
         self.cells_window.found.connect(self._cells_found)
         self.cells_window.said.connect(lambda words: self.cells_btn.setText(f"Auto ROIs: {words}" if words else CELLS))

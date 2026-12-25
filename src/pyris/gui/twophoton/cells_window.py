@@ -18,12 +18,7 @@ from ...engine.twophoton import celljob, cells
 from ...engine.twophoton.settings import channel_words
 from .. import theme
 
-NAME = "C"  # C1, C2, ...: ROIs that were found; drawn ones are R1, R2, ...
-
-
-def is_series(rec, layout) -> bool:
-    """A two-photon recording that is no z series."""
-    return layout is None and bool(rec.movies) and rec.movies[0].path.suffix == ".bin"
+NAME = "C"  # C1, C2, ...: ROIs that were found; drawn ones are R1, R2, ... The data viewer tells them apart by it
 
 
 def scale_of(movie) -> tuple[tuple[float, float], bool]:
