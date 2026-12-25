@@ -248,6 +248,33 @@ def acquire(p: Program) -> None:
     p.recorded()
 
 
+def brain_areas(p: Program) -> None:
+    """The map on the whole sensor. Without the outlines, which are not public."""
+    w = p.w
+    region, w.cfg["acquisition"]["roi"] = w.cfg["acquisition"]["roi"], None
+    w._update_timing()
+    p.live(2)
+    w._show_brain()
+    b = w.brain_window
+    b.map_note.hide()
+    until(lambda: b.shot is not None, "an image")
+    b.sides.setCurrentIndex(b.sides.findData(False))
+    b.mark_btn.click()
+    b._put(1024 + 1620j, 1036 + 800j)
+    b._show()
+    pump(0.3)
+    b.use.click()
+    b.status.set("", "")
+    if not b.image.auto.isChecked():
+        b.image.auto.click()
+    p.shot("brain_areas", b)
+    p.stop_live()
+    b.remove.click()
+    b.close()
+    w.cfg["acquisition"]["roi"] = region
+    w._update_timing()
+
+
 def playback(p: Program) -> None:
     page = p.w.playback
     until(lambda: page._rec is not None and page._rec.movies[0].n > 300, "the 12 s recording", 20)
@@ -1804,7 +1831,7 @@ def triggered(rig: dict) -> None:
     rig["board"].update(frames_started_by="board", camera_exposure_in=["", ""], recording_trigger_line="")  # its line is that of the trigger
 
 
-PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
+PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, brain_areas, playback, other_pages, modes, files_and_profiles)),
             "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
 WINDOWS = {f.__name__: f for f in (any_folder, auxrec, behaviour, hologram, stim, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, playback_camera, playback_responses, four_setups, manipulator, quests, train_models, twophoton,

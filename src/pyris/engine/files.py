@@ -113,6 +113,7 @@ def recording_names(cfg: dict, stack_id: int, suffixes: list[str] | None = None,
     out["stim"] = about / f"{base}_stim.csv"
     out["estim"] = about / f"{base}_estim.csv"
     out["opto"] = about / f"{base}_opto.yaml"
+    out["brain"] = about / f"{base}_brain.json"
     out["calibration"] = about / f"{base}_galvo_calibration.yaml"
     return out
 

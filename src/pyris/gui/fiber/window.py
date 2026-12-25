@@ -79,6 +79,7 @@ class FiberWindow(MainWindow):
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
     LIVE_TIP = "Live view with the timing of a recording; nothing is saved"
     CHOOSE_SAVED = False
+    BRAIN = False
 
     def __init__(self, engine):
         self._after_live = None  # what was pressed during Live and waits until it has stopped

@@ -27,6 +27,7 @@ from . import journal, opto as opto_mod, stackid
 from .board import exposure_inputs, hand_outputs, sine_problem
 from .calibration import GalvoCalibration, calibrate, grid_points
 from .. import drivers
+from .brainmap import BrainMap
 from .config import (START_OUT, camera_timed, check_save_folder, installed_cameras, on_aux, plays_opto, resolve_path, rig_name,
                      save_session, save_overrides)
 from .journal import commands
@@ -89,6 +90,7 @@ class Engine(StartsUp):
         self.before_start = lambda: None  # what has to run before the first image, with the stack ID that read_leader gives
         self.meanwhile = None  # called while a slow file server is asked: looks after the recordings of other engines
         self.opto_plan = opto_mod.OptoPlan()
+        self.brain = BrainMap(self)  # the map of the cortex on the images, saved with each recording
         self.stim = ImagingStim(self)  # the modules of the Stim page; opto_plan is that of the module opto
         self.calibration = GalvoCalibration.load(resolve_path(cfg, cfg["calibration"]["file"])) if self.has_opto \
             else None
@@ -669,7 +671,7 @@ class Engine(StartsUp):
                     "schedule": sched, "params": params, "table": table, "stim": stim, "n_frames": n_cycles, "notes": notes,
                     "duration_s": duration_s, "t_start": time.time(), "waiting_board": True,
                     "frame_bytes": frame_bytes,
-                    "session": dict(self.session),
+                    "session": dict(self.session), "brain": self.brain.record(),
                     "led_sources": {self.cfg["leds"][j]["name"]: s.status() for j, s in self.led_sources.items()},
                     "per_file": per_file, "file_min": minutes, "led": led, "n_files": -(-n_cycles // per_file), "parts": [], "reserve": None,
                     # n_files gets smaller if a file goes on because there is no stack ID. numbers: the stack ID for each time that the start signal rises
@@ -1267,6 +1269,8 @@ class Engine(StartsUp):
         played = (job.get("board_done") or {}).get("ticks") if ended else None  # after Stop not all pulses were given
         given = write_given(names["estim"], job["stim"], rate, start, end if part["index"] < job["n_files"] - 1 else None,
                             None if played is None else played - gen.preroll, gen.frame_at, [e["suffix"] for e in job["all_channels"]])
+        if job.get("brain") and job["channels"]:
+            self.brain.write(names["brain"], job["brain"])
         started = job["t_start"] + start / rate
         meta = {
             "rig": rig_name(cfg), "devices": dict(cfg.get("_devices") or {}),
@@ -1776,6 +1780,8 @@ class Engine(StartsUp):
         steps += [(f"Camera {i} ({self.cfg['cameras'][i]['suffix']})", lambda item, i=i: self._end_camera(i))
                   for i in self.installed]
         steps.append(("Data viewer", lambda item: self.player.shutdown() or "Files closed"))
+        if self.brain.has_folders:
+            steps.append(("Mouse folder", lambda item: self.brain.close()))
         if self.compressors:
             steps.append(("Compression", lambda item: self._end_compression(item, c.restart)))
         c.work(*steps, ("Processes and memory", self._end_processes))

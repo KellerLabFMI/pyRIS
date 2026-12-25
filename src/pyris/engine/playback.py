@@ -450,6 +450,11 @@ class Recording:
         return next((p for f in (self.folder, self.records) if (p := f / f"{self.base}_rois.json").exists()), None)
 
     @property
+    def brain_regions(self) -> Path | None:
+        """The regions on the brain that were saved with it (brainmap.py)."""
+        return next((p for f in (self.folder, self.records) if (p := f / f"{self.base}_brain.json").exists()), None)
+
+    @property
     def mouse(self) -> str:
         return (self.meta.get("session") or {}).get("mouse_id") or ""
 

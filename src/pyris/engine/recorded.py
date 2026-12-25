@@ -35,6 +35,7 @@ WHAT = [(re.compile(ending + "$", re.IGNORECASE), words) for ending, words in (
     (r"(?:_([^_.]+))?_frames\.csv", "Lost and blank images"),
     (r"_ref_([^_.]+)\.png", "Reference image, {0}"),
     (r"_rois\.json", "ROIs, and where the stage was"),
+    (r"_brain\.json", "Regions on the brain, and where it was on the images"),
     (CAMERA + r"_stim\.csv", "Pulses at the inputs of the behaviour camera, {0}"),
     (r"_stim\.csv", "Laser pulses"),
     (r"_opto\.yaml", "Protocol of the laser pulses"),

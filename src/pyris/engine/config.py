@@ -32,6 +32,12 @@ DEFAULTS: dict = {
     "current_stack_id_file": "data/current_stackid.json",  # for an auxiliary program that records along
     # Everything about a recording that is not the movie or its .wii / .ini: frame lists, stimulation, ROIs, snapshots (files.py).
     "records_folder": "data/records",
+    # The first day of every mouse: its image with the points on the brain (brainmap.py). A folder with one folder per user, and in it one per mouse; the same
+    # for all setups. Empty: it stays on this computer. Simulated devices always use the test folder.
+    "mouse_folder": "",
+    "mouse_folder_local": "data/mice",  # written first, then copied to mouse_folder
+    "mouse_folder_keep_days": 30,  # what was not used for so long is deleted here, if it is in mouse_folder
+    "test_mouse_folder": "data/mice_test",
     # Setups for electrophysiology that belong to this one, and whose computer has their board, imaging or aux: {rig4-ephys: aux}. See ephys/host.py
     "ephys": {},
     "auxrec": {},  # the same for the setup of the auxiliary recorder: {rig4-2p-aux: aux}. See streams.py
@@ -192,6 +198,9 @@ DEFAULTS: dict = {
     # Recordings page, if display.session_details is on: saved into every recording's _acq.json
     "session_info": {"mouse_id": "", "experimenter": "", "experimenters": [], "project": "", "experiment": "",
                      "state": "awake", "notes": ""},
+    # The window Brain areas (brainmap.py). second: which point is marked beside lambda, bregma or icv. mirrored: whether the camera sees a mirror image of the
+    # brain; None: nobody has said it yet
+    "brain": {"second": "bregma", "mirrored": None, "regions": "14 regions", "region_mm": 0.2},
     "display": {
         "channel_colors": {"ch525": "green", "ch610": "red"},  # or blue, cyan, magenta, yellow, grey, magma, "#rrggbb"
         "live_during_recording": True,  # update the images while recording (display copies only)
@@ -464,7 +473,7 @@ SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "stor
                 "fiber", "photometry", "tracking", "training", "save", "exposure_ms")
 
 
-SESSION_KEYS += ("save_folders",  # of the sources with a folder of their own, see files.raw_folder
+SESSION_KEYS += ("brain", "save_folders",  # of the sources with a folder of their own, see files.raw_folder
                  "file_ending")  # what a board for electrodes records
 
 
