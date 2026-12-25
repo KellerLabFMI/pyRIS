@@ -128,6 +128,22 @@ Once only one of the two can send, allow it in Settings, Stage, *Move the stage 
 **To put the objective back after adding water:** press *keep this z*, lift the objective with coarse z, add water, lower it roughly
 with coarse z, then *go to* the kept z.
 
+### Measure the size of a pixel
+
+*Size of a pixel* in the Stage panel finds how many µm a pixel is, along x and along y, from moves of the stage. Choose a place with much to see, and enter
+how far the stage goes: a tenth to a third of the image, for example 50 µm.
+
+- **Let pyRIS move:** if pyRIS has control of the stage, it goes along x and back, along y and back, takes an image at each place, and ends where it began.
+- **Move by hand:** you make the same moves, with the control box or the arrows. pyRIS says which one comes next and shows how far the stage has gone. Press
+  *Take image* at each place. The distance need not be exact, because the position of the stage is read. While moving the stage with pyRIS is locked, a real stage
+  gives no position: enter how far you moved it.
+- **Back at the start,** image and stage should agree. If they do not, the stage has play or the tissue moved, and pyRIS says so. Arrive from the same side
+  each time.
+- **z has no pixels:** there the position of the stage is the measure. The move in z shows how far the image goes sideways with depth. It cannot show whether
+  the µm of the stage are right in z.
+- **Use this size:** from then on it is saved with every recording, and used for the map of the locations. Files of Iris at the same zoom get it too
+  (see [Size of a pixel](#size-of-a-pixel)). Recordings that exist are not changed.
+
 ### Mouse ID
 
 Enter the mouse ID in Saved locations and press Enter. The origin, the saved locations and their reference images then come from the
@@ -269,7 +285,7 @@ a pixel* in the 3D window, the hologram and the question of *Deconvolve*. It say
   focus of this length is, and the same dendrites show how many pixels that is. It needs at least 12 thin, bright pieces. How high a pixel is beside its width follows from
   *The scanned field is a square* (on at first; the lines of the flyback count). Turn it off for a field of another shape: then the dendrites have to tell this too, on pieces that run in several
   directions, and the result is right only within about 28 %.
-- **From a known move of the stage:** exact to a few per cent. Record the same place, then again after a move along x, and after one along y. If the stage was moved along one axis only, the shape
+- **From a known move of the stage:** exact to a few per cent. On a setup with pyRIS, [the Stage panel](#measure-the-size-of-a-pixel) does this directly. Else record the same place, then again after a move along x, and after one along y. If the stage was moved along one axis only, the shape
   of a pixel is taken from the estimate, or from what was entered.
 - **Use this size** enters it. It is kept for all files that do not say it, for each zoom of Iris by itself (amplitude of the resonant scanner, that of the y galvo, pixels and lines). For a zoom
   without a size of its own it follows from the last one, because the field is as large as these voltages: check it with a move of the stage. *Spine by me* uses these sizes too.

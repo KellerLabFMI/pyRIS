@@ -646,7 +646,13 @@ after a restart because devices are opened at start.
   signal is multiplied by 1 / (1 + q⁴), with q = 1 at the limits and the frequencies scaled as in a digital filter. That is `filtfilt(butter(2, ...))`, compared in
   `tests/test_ephys_filters.py`. What is farther away than `Filter.lead_s` does not count, so `Reader` filters any piece by itself: first those on the screen,
   and at most `FILTERED` samples (about 0.1 s) before it looks whether a recording has begun or something else is wanted. Of a filtered signal it keeps the
-  lowest and highest value of each 256 samples, too. `Source.signals` says which channels can be filtered; the choice is `display.ephys_traces.filters`.
+  lowest and highest value of each 256 samples, too. `Source.signals` says which channels can be filtered; the choice is `display.ephys_traces.filters`. The reference (issue #372) is a part of the same choice:
+  `Filter.taken` reads the samples less the mean of the channels `less`, for `Reader` and for `responses.py`.
+- **Mean response around each trigger** in the data viewer (`engine/responses.py`, `gui/responses.py`; issue #369): the triggers are the pulses of a `Row` (stimulation, digital
+  inputs, events) that begin at least `interval_s` after the end of the one before. Each trigger has its own baseline: (F - F0) / F0 for light (`Source.light`, and all ROIs), as in
+  `fiber/aligned.py`, else the difference. The traces read the frames around the triggers beside every step-th one (`Player.set_also`). `SignalResponses` reads the samples in a
+  thread, waits like `Reader`, and filters each piece with `Filter.lead_s` around it. No mean of samples has some from before and some from after the trigger. The choices are in
+  `display.responses`.
 - The images of the behaviour camera in the data viewer (`film.py`, `gui/behaviour/film.py`): the last one that was taken until the time of the cursor. While it plays,
   they follow the time and not the frames, so all of them are shown, whatever *Downsample to* leaves out of the others. One thread for each camera reads the newest
   wish; 1 to 3 ms for an image. The file is closed after 2 s without
@@ -1070,6 +1076,14 @@ the physical controller, and the engine and the device refuse too. A real stage 
 then gives no positions. The simulated stage shows them. What moves nothing still works: *Set origin*, the relative z, the reference images, and *Measure shift* in x and y.
 Settings, Stage, *Move the stage with pyRIS* sets `shared_line: false`, after a window that says why it is dangerous, for the next start; taking the tick away
 stops and locks the stage at once. pyRIS never sends home (`Z`, through the whole travel) and never sets a new zero (`z`).
+
+**Size of a pixel, from moves of the stage** (`pixelsize.py`, `gui/twophoton/pixel_size.py`, in the Stage panel). Images at the start, after x, back, after y,
+back, and after z if wanted: by pyRIS (`alone`, only while it may move the stage; fine z goes up) or one by one while the user moves (`begin`, `image`), which moves
+nothing and so also works while the stage is locked. Each move is compared with the middle of the two images at the start around it, so an even drift does not
+count. What is left at the start is shown; an error above 5 % is a warning. With positions the result is the same matrix that *Calibrate* gives, kept with the
+rotation. Without them the user enters the distance, the direction is not known, and only the size is kept (`calibration.um_per_px`): Find reference keeps its
+matrix. The size holds at every rotation. With a real resonant scanner it is also kept for files of Iris at the zoom of pyRIS (`zlayout.keep_for_zoom`): Iris
+writes the volts of the resonant scanner and the whole range of the y galvo.
 
 **Finding a reference again** (`register.py`, `finder.py`).
 
@@ -1604,6 +1618,9 @@ choices made for that.
   needs 28 µs for 8 samples, but only 55 µs for 150. When a file ends, all of them look first, so that what they find is written into the file it belongs to.
 - **Each *Listen* begins the detectors anew** (`Core._build(anew=True)`), because it counts the samples from 0 again. Kept from before, they found nothing for as long
   as the last listening had lasted. Only the units of the spikes stay (`sorter`).
+- **Numbers of the units** (`ephys/units.py`): counted twice from the same spikes, in the main program for the table (`EphysEngine.numbers_of_units`) and by the thread that writes
+  for `_units.csv`, so the process of the board has no more to do than before. They begin at `Sorter.since`, the sample from which on spikes get a unit, and again when units are
+  learned. The sorter keeps the waveforms of its newest 2000 spikes; one is sent only when it is asked for (`look_at_spike`). The signal around it comes from the memory for the display.
 - **Lowest acceptable delay 0.5 ms** (`LOWEST_MS`): its blocks are 0.125 ms long, and with them the process of the board, its simulation included, needs nearly
   a whole processor of the computer that was measured. To be looked at again with the measurement on a real board.
 - **What is left of the delay,** measured with a board that costs nothing and 1 ms asked for: 0.27 ms in which a block fills up, 0.10 ms until the operating system

@@ -191,7 +191,8 @@ RECORD = {  # what is wanted: (words, steps)
         "Record about 200 frames at one depth.",
         "Move the stage by a known distance along x, between a tenth and a third of the width of the image, for example 20 µm. Record 200 frames at the same depth.",
         "Go back, then do the same along y. Always arrive from the same side: then the play of the stage does not count.",
-        "Do this for each zoom that you use.")),
+        "Do this for each zoom that you use.",
+        "On a setup with pyRIS, Size of a pixel in the Stage panel does all this step by step.")),
     "series": ("The focus, and an estimate of the size of a pixel: a z series of thin dendrites", (
         "Choose a place with thin, bright dendrites or axons that run in all directions, away from cell bodies.",
         "Record at least 30 µm in steps of 1 µm or finer, with about 100 frames for each depth.",

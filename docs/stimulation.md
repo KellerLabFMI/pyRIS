@@ -263,6 +263,27 @@ The button with the lightning shows or hides it. Without stimulation there is no
 
 Light is drawn in the colour of its wavelength: photoconversion violet, opto in that of the laser on the *Optics* page, your own module if its name says it, such as *LED 595*.
 
+## Mean response around each trigger
+
+In the *Data viewer*, the button right of the lightning and the wave (a line with a response after it) shows the mean response beside the traces: one plot for the ROIs of each
+channel, and one for the signals of the other devices that are chosen (EEG, LFP, patch clamp, fibers, auxiliary recorder and so on). It is there if the recording
+has stimulation, digital inputs or events.
+
+| Field | What it sets |
+|---|---|
+| Around | which stimulation, digital input or event is the trigger |
+| Baseline | from when to when before each trigger. It is shaded in the plots |
+| Shown | how much before and after the trigger is drawn |
+| Min. interval | a pulse is a trigger only if so much time has passed since the end of the one before it, 2 s at first. TMS that is on for 2 s and off for 8 s counts once for each train, from its first pulse on. With a shorter interval than between two pulses each pulse counts |
+
+- **Each trigger is compared with its own baseline.** ROIs, fibers and the lights of the photometry become ΔF/F = (F − F0) / F0, where F0 is the mean in the baseline: here the
+  baseline is 0, while it is 1 in the traces beside them. From potentials, currents and all other signals the mean in the baseline is subtracted.
+- **The line is the mean over all triggers, the band its standard error.** The line above the plots says how many triggers are in it, how many were left out because the
+  recording does not have all of the time around them, and if pulses of the train before are still in the baseline.
+- **Every frame and every sample around the triggers is used,** whatever *Downsample to* says. A signal that is drawn filtered has a filtered response.
+- The frame in which the trigger comes is at 0 s. The frames of the baseline were taken before it.
+- Only for the view: nothing is saved, and nothing is read while something is recorded.
+
 ## What is saved
 
 The pulses that were given are in `<recording>_estim.csv`, beside the recording of the computer that gave them: module, line, begin and end, shape and volts (`ttl` for a trigger). On
