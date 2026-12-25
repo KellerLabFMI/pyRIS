@@ -164,12 +164,14 @@ class Program:
     def record(self, duration_s: float, wait: float) -> None:
         self.w.duration.setValue(duration_s)
         self.w._update_timing()
+        until(self.w.rec_btn.isEnabled, "the devices")  # it waits for the ePhys, too
         self.w.rec_btn.click()
         until(lambda: self.engine.state == "recording", "the recording")
         pump(wait)
 
     def recorded(self) -> None:
         self.idle()
+        until(lambda: all(g.engine.state == "live" for g in self.w.guests if hasattr(g, "connecting")), "the end of the recording of the electrodes")
         if self.engine.last_result["problems"]:
             raise RuntimeError(self.engine.last_result["problems"])
 
@@ -1004,6 +1006,7 @@ def ephys_electrodes(shots: Path) -> None:
     w.show()
     try:
         until(lambda: w.engine.listening and w.source.measure_btn.isEnabled(), "the electrodes")
+        until(w.stop_btn.isEnabled, "the button Stop")
         w.stop_btn.click()
         w.show_page("Devices")
         sync = next(r for r in w.devices.tests.rows.values() if r.has_line)
