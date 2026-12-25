@@ -1,9 +1,13 @@
 """Dendrites and spines as solid shapes above a grey picture (engine/twophoton/solid.py). The labels are made up."""
 
+import threading
+import time
+
 import numpy as np
 import pytest
 
 from pyris.engine.twophoton import render, solid
+from pyris.gui.twophoton import stack_window
 
 SIZE = (2.0, 0.25, 0.25)
 SHAPE = (20, 160, 240)  # 40 x 40 x 60 µm
@@ -83,6 +87,26 @@ def test_from_near_a_spine_stays_a_spine_without_gaps(model, monkeypatch):
     assert (fewer == -7).sum() == pytest.approx((whole == -7).sum(), rel=0.2) and set(np.unique(fewer)) == set(np.unique(whole))
     columns = (fewer[180:] == 1).sum(0) if (fewer[180:] == 1).any() else (fewer == 1).sum(0)
     assert (columns > 0).all()  # the dendrite goes on through the whole picture
+
+
+def test_a_picture_that_is_not_needed_any_more_is_left(model):
+    asked = iter([False, False, True] + [True] * 9)
+    assert shown(model, ABOVE, stop=lambda: next(asked)) is None
+    drawn = threading.Event()
+
+    def draws(scene, turn, stop=None):
+        while stop is not None and not stop():
+            drawn.set(), time.sleep(0.001)
+        return None if stop is not None else "picture"
+    painter = stack_window._Painter(loads=lambda: "scene", draws=draws)
+    painter.load(), painter.draw(1, stop=painter.not_needed)
+    assert drawn.wait(5) and painter.since is not None and painter.take() is None
+    painter.draw(2)
+    end = time.monotonic() + 5
+    while (got := painter.take()) is None and time.monotonic() < end:
+        time.sleep(0.001)
+    painter.close()
+    assert got[:2] == ("picture", 2)
 
 
 def test_nothing_is_looked_for_at_the_edge_of_what_was_recorded(tmp_path):
