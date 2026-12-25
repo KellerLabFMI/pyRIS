@@ -231,6 +231,7 @@ class Original:
     layout: Layout | None = None
     series: str = ""  # where its numbers are
     keep: str = WHOLE
+    at: str = ""  # the way to it from the .h5, if it stays outside
 
 
 @dataclass
@@ -344,7 +345,7 @@ class _Build:
         for text in filter(None, texts):
             for read in (datetime.datetime.fromisoformat, lambda t: datetime.datetime.strptime(t, "%Y%m%d%H%M%S")):
                 with contextlib.suppress(ValueError, TypeError):
-                    return read(text).astimezone(), True  # without a time zone it is the one of this computer
+                    return read(str(text).strip()).astimezone(), True  # without a time zone it is the one of this computer
         return datetime.datetime.fromtimestamp(min(p.stat().st_mtime for p in self.at.values())).astimezone(), False
 
     def _name(self, words: str) -> str:
@@ -400,6 +401,12 @@ class _Build:
             self._movies[name] = fps, layers, skip, numbers
         return max(lasted, default=None)
 
+    def line_up(self, sources) -> None:
+        """The clock of the auxiliary recorder first: the boards get theirs from it."""
+        fps = next((fps for name, (fps, *_) in self._movies.items() if fps and name.lower().endswith(".wid")), None)
+        lineup.by_exposures(sources, fps, wait)
+        lineup.by_sync(sources, wait)
+
     def movies(self, sources) -> None:
         """The images of the imaging computer. sources: the signals, already lined up."""
         ophys = self.nwb.ophys
@@ -426,7 +433,7 @@ class _Build:
                 where = {"data": self._empty(called, o, True)}
             else:
                 words += f". They are in {o.path.name}, not in this file"
-                where = {"format": "external", "external_file": [f"./{o.path.name}"], "starting_frame": [0], "dimension": list(o.layout.shape),
+                where = {"format": "external", "external_file": [o.at], "starting_frame": [0], "dimension": list(o.layout.shape),
                          **({"num_samples": o.layout.rows} if "rate" in times else {})}
             make = ophys.TwoPhotonSeries if end == ".bin" else ophys.OnePhotonSeries
             self.file.add_acquisition(make(name=called, description=words, imaging_plane=plane, unit="counts", **where, **times))
@@ -453,7 +460,7 @@ class _Build:
             words += f". The scanner has made {more} more than there are in the file, and they are taken to be the last ones"
             if more > MORE:
                 self.files.problems.append(f"{o.path.name} has {more} images fewer than the scanner has made. If they are not missing at its end, the times are wrong")
-        own = (recorder.rate / float(np.median(np.diff(starts)))) if len(starts) > 1 else 0.0
+        own = recorder.rate * (len(starts) - 1) / float(starts[-1] - starts[0]) if len(starts) > 1 else 0.0
         return {"timestamps": self._small(t)}, {**clock, "words": words, "own_rate_hz": own, "stretch": float(recorder.stretch), "lined_up": more <= MORE}
 
     def _clock(self, name: str, s) -> None:
@@ -588,10 +595,10 @@ def combine(base: str, folders, out=None, noted=(), codec: str = "gzip", level: 
             except (ValueError, OSError) as error:
                 files.problems.append(f"{name} is kept only as it is: {error}")
             if not images and o.path.suffix.lower() in IMAGES:
-                o.keep = LEFT
+                o.keep, o.at = LEFT, _way(folder, o.path, Path(temp))
         b = _Build(files, codec, level, images)
         seconds = b.look()
-        found = everything(base, list(dict.fromkeys(o.path.parent for o in files.originals.values())), seconds=seconds, line_up=lambda s: lineup.by_sync(s, wait))
+        found = everything(base, list(dict.fromkeys(o.path.parent for o in files.originals.values())), seconds=seconds, line_up=b.line_up)
         files.problems += found.problems
         b.movies(found.sources)
         b.sources(found)
@@ -616,6 +623,17 @@ def combine(base: str, folders, out=None, noted=(), codec: str = "gzip", level: 
     for text in files.problems:
         say(f"Note: {text}")
     return final
+
+
+def _way(folder: Path, to: Path, temp: Path) -> str:
+    """Where a file is that stays outside, as seen from the .h5, so that both can be moved together. On another drive: its full path."""
+    if to.is_relative_to(temp):  # it was unpacked only for this
+        return f"./{to.name}"
+    try:
+        way = Path(os.path.relpath(to.resolve(), folder.resolve())).as_posix()
+    except ValueError:
+        return to.resolve().as_posix()
+    return way if way.startswith("..") else f"./{way}"
 
 
 def _head_of(video: Path) -> tuple[float, int]:
@@ -676,6 +694,7 @@ def _fill(f, files: Files, b: _Build, say) -> None:
                 g.create_dataset("offsets", data=lay.offsets, compression="gzip", shuffle=True)
         elif o.keep in (BESIDE, LEFT):
             g = kept.create_group(name)
+            g.attrs["at"] = o.at or f"./{name}"
         else:
             g = _bytes(kept, name, o.path.read_bytes())
         g.attrs.update(kept=o.keep, bytes=o.bytes, blake2b=o.blake2b, recorded_by=o.source, modified=o.path.stat().st_mtime)
@@ -724,6 +743,8 @@ def check(file, videos: bool = True) -> dict[str, bool]:
         for name, g in _originals(f).items():
             if (keep := g.attrs["kept"]) in (BESIDE, LEFT):
                 path = Path(file).with_name(name)
+                if keep == LEFT and not path.is_file():
+                    path = Path(file).parent / g.attrs.get("at", name)
                 if videos and (keep == BESIDE or path.is_file()):  # the images may be deleted by now
                     out[name] = path.is_file() and notes.checksum(path, wait) == g.attrs["blake2b"]
                 continue

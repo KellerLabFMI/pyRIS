@@ -262,8 +262,9 @@ against the `.wid` before the raw file may be deleted (off by default).
 - A listener signs in as soon as it knows the stack ID. A recording without one has no notes.
 - `combine` reads each large file once as numbers and "the rest" (`Layout`: what is before, between and after the numbers), so an original is the two put together again. A file that
   does not fit, because it is damaged or of an unknown kind, is kept as bytes.
-- `.wid` and `.bin` are left out by default (`LEFT`, wish of the lab): only their name, checksum and times are in it.
-- The times come from `recorded.everything`, as in the data viewer. A recorded exposure signal for every frame is not used yet.
+- `.wid` and `.bin` are left out by default (`LEFT`, wish of the lab): only their name, checksum, times and the way to them from the `.h5` are in it.
+- The times come from `recorded.everything`, as in the data viewer. If the auxiliary recorder has the exposures of the camera (`CamExp`), their distance gives its clock, not
+  the length of the start trigger, which is right only to one image (`lineup.by_exposures`). The time of every single exposure is not used.
 - Files of the older programs say less, and `engine/lineup.py` finds it: the times of the images of Iris in the galvo signal of the auxiliary recorder (read as calliope's
   `get_frame_times` does it), the start of an EEG of Open Ephys by the pattern of the sync pulses (`ADC1` and `EEGsync`), and lost widefield images by the counter in the pco
   time stamp. What does not fit is not used, and `clocks/<name>` says so.

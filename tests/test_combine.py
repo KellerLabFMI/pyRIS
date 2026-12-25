@@ -138,6 +138,20 @@ def test_the_images_stay_files_of_their_own(recording, tmp_path, two_photon):
     assert not validate(path=str(made))
 
 
+def test_the_way_to_images_in_another_folder(recording, tmp_path):
+    folders, movies, *_ = recording
+    out = tmp_path / "out"
+    out.mkdir()
+    made = combine.combine(BASE, folders, out, say=quiet)
+    with NWBHDF5IO(str(made), "r") as io:
+        way = io.read().acquisition["widefield_ch525"].external_file[0]
+    assert way == f"../imaging/{BASE}_ch525.wid" and (out / way).samefile(folders[0] / f"{BASE}_ch525.wid")
+    assert {f"{BASE}_{channel}.wid" for channel in movies} <= combine.check(made).keys() and all(combine.check(made).values())
+    with open(folders[0] / f"{BASE}_ch525.wid", "ab") as f:
+        f.write(b"x")
+    assert [n for n, right in combine.check(made).items() if not right] == [f"{BASE}_ch525.wid"]
+
+
 def test_zstd_and_plain_gzip(recording):
     folders, movies, *_ = recording
     with h5py.File(whole(BASE, folders, codec="zstd", say=quiet)) as f:
@@ -229,7 +243,7 @@ def iris(folder, images):
     for k in range(images):
         w.write(np.full((16, 20), k, np.int16))
     w.close()
-    (folder / f"{BASE}_ch525.ini").write_text('[main]\ntime = "2026-12-25 11:59:58.250"\npiezo.nbrlayers = "1"\n')
+    (folder / f"{BASE}_ch525.ini").write_text('[main]\ntime = "2026-12-25 11:59:58.25 "\npiezo.nbrlayers = "1"\n')
 
 
 @pytest.mark.parametrize("more, right", [(0, True), (2, True), (50, False), (-3, None)])
@@ -249,7 +263,7 @@ def test_two_photon_images_get_their_times_from_the_galvo(tmp_path, more, right)
         assert f.session_start_time.replace(tzinfo=None).year == 2026 and not any("when the recording was made" in text for text in said)
     with h5py.File(made) as f:
         clock = f["general/pyris/clocks/twophoton_ch525"].attrs
-        assert bool(clock["lined_up"]) is bool(right) and (right is None or abs(clock["own_rate_hz"] * period - 1) < 0.05)
+        assert bool(clock["lined_up"]) is bool(right) and (right is None or abs(clock["own_rate_hz"] * period - 1) < 0.002)
     assert any("images fewer" in text for text in said) == (right is False)
 
 
@@ -288,6 +302,22 @@ def test_an_eeg_that_does_not_know_the_start_trigger(tmp_path, fits):
 def test_sync_pulses_at_even_distances_say_nothing():
     even = np.arange(100) * 1.0
     assert lineup._match(even, even + 3) is None
+
+
+@pytest.mark.parametrize("seen, high", [(True, 60), (True, 59.98), (False, 59.98)])
+def test_the_exposures_give_the_clock(tmp_path, seen, high):
+    """Two channels take turns. The trigger ends one image early, and the auxiliary recorder runs too fast by 2e-5."""
+    for channel in ("ch525", "ch610"):
+        w = WidWriter(tmp_path / f"{BASE}_{channel}.wid")
+        for k in range(1500):
+            w.write(np.full((4, 20), k, np.uint16))
+        w.close()
+        write_wii(tmp_path / f"{BASE}_{channel}.wii", 25, 10, [0, 0, 20, 4], (4, 20))
+    old_auxiliary(tmp_path, high, 1000 * (1 + 2e-5), CamExp=lambda t: np.where((t >= 0.004) & (t < 60) & (((t - 0.004) % 0.02 < 0.01) | (not seen)), 3.3, 0))
+    with h5py.File(combine.combine(BASE, [tmp_path], say=quiet)) as f:
+        clock = f["general/pyris/clocks/auxiliary"].attrs
+        assert clock["lined_up"] and ("exposures" in clock["words"]) is seen
+        assert bool(abs(clock["stretch"] - 1) < 5e-5) is seen
 
 
 @pytest.mark.parametrize("step", [1, 2])

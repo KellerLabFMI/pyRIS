@@ -2,6 +2,7 @@
 
   image_starts(recorder)          two-photon: when each image began, from the signal of the frame galvo in the file of the auxiliary recorder
   by_sync(sources)                EEG: lined up by the sync pulses, which its board and the auxiliary recorder have both recorded
+  by_exposures(sources, fps)      widefield: the clock of the auxiliary recorder, from the exposures of the camera that it has recorded
   image_numbers(path, ...)        widefield: which images are missing, from the image counter that a pco camera writes into every image
 
 The galvo signal is read as the lab's analysis does it (get_frame_times of calliope and callioPY), so both find the same times. The sync pulses are found
@@ -12,9 +13,10 @@ from __future__ import annotations
 
 import numpy as np
 
-GALVO, SYNC, SYNC_AT_BOARD = "framegalvo", "eegsync", "adc1"  # names of the channels, in small letters
+GALVO, SYNC, SYNC_AT_BOARD, EXPOSURE = "framegalvo", "eegsync", "adc1", "camexp"  # names of the channels, in small letters
 AT_ONCE = 32 * 1024 * 1024  # bytes
 FIT_S = 0.003  # the same pulse in two files, or two gaps between pulses, differ by less
+CLOCKS = 1e-3  # two clocks differ by less than this share
 LATER = 20  # pulses that only one of the two has at the beginning
 STAMP = 14  # pixels
 
@@ -101,7 +103,7 @@ def by_sync(sources, wait=lambda: None) -> None:
         at, there = same[0], recorder.time(same[1] * recorder.rate)
         slope, begin = np.polyfit(at - at[0], there, 1)
         off = np.abs(begin + slope * (at - at[0]) - there)
-        if abs(slope - 1) > 1e-3 or off.max() > 2 * FIT_S:
+        if abs(slope - 1) > CLOCKS or off.max() > 2 * FIT_S:
             s.words += ". The sync pulses in its file and in that of the auxiliary recorder do not fit together"
             continue
         s.start, s.stretch, s.known, s.exact = round((at[0] - begin / slope) * s.rate), float(slope), True, True
@@ -110,6 +112,31 @@ def by_sync(sources, wait=lambda: None) -> None:
 
 
 # ------------------------------------------------------------------ widefield
+def by_exposures(sources, fps: float, wait=lambda: None) -> None:
+    """The length of the start trigger gives the clock of the auxiliary recorder only to one image, because the camera may take one more or one less while it
+    is high. The distance of the exposures gives it to a sample. fps: images of one channel per second, by the clock of the imaging computer."""
+    recorder = next((s for s in sources if s.kind == "Aux" and s.known), None)
+    channel = _channel(recorder, EXPOSURE) if recorder else None
+    if channel is None or not fps:
+        return
+    at = _edges(recorder, channel, wait)
+    at = at[(at >= recorder.start) & (at < (recorder.stop or recorder.samples))]
+    if len(at) < 100:
+        return
+    steps = np.diff(at)
+    usual = float(np.median(steps))
+    if steps.max() > 1.5 * usual or steps.min() < 0.5 * usual:  # some were not seen
+        return
+    seconds = (at[-1] - at[0]) / recorder.rate / len(steps)
+    channels = max(1, round(1 / fps / seconds))  # they take turns
+    stretch = 1 / fps / channels / seconds
+    if abs(stretch - 1) > CLOCKS:
+        return
+    recorder.stretch, recorder.exact = float(stretch), True
+    recorder.words = (f"Lined up by the start trigger, and by {len(at)} exposures of the camera. The first began "
+                      f"{1000 * recorder.time(int(at[0])):.0f} ms after the trigger")
+
+
 def image_numbers(path, layout, wait=lambda: None) -> np.ndarray | None:
     """The number of each image, counted from the first one: 0, 1, 2, 5 if two are missing after the third. None: the camera did not write its counter into
     the images, or it does not go up evenly. layout: of the .wid file, see combine.py."""
