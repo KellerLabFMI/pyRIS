@@ -26,7 +26,6 @@ buffer: it is not late at all as long as "late" is shorter than this buffer. The
 from __future__ import annotations
 
 import argparse
-import faulthandler
 import json
 import os
 import shutil
@@ -35,6 +34,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 from pathlib import Path
 
 import numpy as np
@@ -219,15 +219,29 @@ def run(app, step) -> None:
     app.exec()
 
 
+def note_pauses(looks: list, at: dict, held: list) -> None:
+    """A thread: whenever the window has not looked after its devices for HELD_S during a recording, what it is at, and in one line each what the other threads
+    are at. Not with faulthandler, which reads the threads while they go on running: on Windows that ended the program now and then."""
+    told, window = 0.0, threading.main_thread().ident
+    while "end" not in at:
+        time.sleep(HELD_S / 4)
+        if "runs" not in at or looks[-1] == told or time.perf_counter() - looks[-1] < HELD_S:
+            continue
+        told, frames, names = looks[-1], sys._current_frames(), {t.ident: t.name for t in threading.enumerate()}
+        held.append(f"{told - at['record']:.2f} s after Record\n{''.join(traceback.format_stack(frames.pop(window))[-12:])}")
+        for who, frame in frames.items():
+            if who != threading.get_ident():
+                last = traceback.extract_stack(frame)[-1]
+                held.append(f"  {names.get(who, who)}: {last.filename}:{last.lineno} {last.name}")
+
+
 def record(setup: str, way: str, seconds: float, folder: Path, shared: Path, large: bool) -> None:
     app, engine, window = open_window(setup, folder, seconds, large)
     looks, waiting, look, handle, now = [], [0], engine.poll, engine._handle, time.perf_counter
-    held = open(folder / "held.txt", "w+", encoding="utf-8", errors="replace")
+    held: list[str] = []
 
     def poll():
         looks.append(now())
-        if "runs" in at and "end" not in at:
-            faulthandler.dump_traceback_later(HELD_S, file=held)  # unless this comes again before
         return look()
 
     def heard(*what):
@@ -264,15 +278,14 @@ def record(setup: str, way: str, seconds: float, folder: Path, shared: Path, lar
             return False
         if engine.recordings and engine.state == "idle":
             at["end"] = now()
-            faulthandler.cancel_dump_traceback_later()
         return False
+    threading.Thread(target=note_pauses, args=(looks, at, held), daemon=True).start()
     run(app, step)
-    held.seek(0)
     r = engine.recordings[-1]
     during = np.array([t for t in looks if at["record"] <= t <= at["end"]])
     signals = [np.load(f) for f in sorted(folder.glob("board_*.npy")) + sorted(folder.glob("card_*.npy"))]
     out = {"setup": setup, "way": way, "planned": r["frames_planned"], "saved": r["frames"], "problems": r["problems"], "missing": missing(r),
-           "waiting": max(waiting), "unseen_ms": 1000 * float(np.diff(during).max()), "from": at["record"], "to": at["end"], "held": held.read()}
+           "waiting": max(waiting), "unseen_ms": 1000 * float(np.diff(during).max()), "from": at["record"], "to": at["end"], "held": "\n".join(held)}
     if signals:
         when, planned = max(signals, key=len).T
         late = when - planned
