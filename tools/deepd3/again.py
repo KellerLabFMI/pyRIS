@@ -28,7 +28,6 @@ from pyris.engine.twophoton import spines
 
 PX, LOW = 0.135, 0.3
 FINE = 0.54  # µm: pixels for laying the days onto each other
-FAR_UM = 30.0
 NEAR_UM, NEAR_Z = 0.8, 1.5
 
 
@@ -54,21 +53,40 @@ def likeness(part, window, field):
     return slid(part * window, field) / total / np.sqrt((part ** 2 * window).sum() / total * power)
 
 
+def turned(places, angle, middle):
+    """[line, pixel] turned around the middle of the field."""
+    c, s = np.cos(np.radians(angle)), np.sin(np.radians(angle))
+    return (places - middle) @ np.array([[c, s], [-s, c]]) + middle
+
+
 def whole(a, b):
-    """(depths, lines, pixels) from a place in a to the same in b."""
-    most = int(FAR_UM / FINE)
-    inner = a[:, most:-most, most:-most]
-    window = np.ones(inner.shape[1:], np.float32)
-    c = {(i, j): likeness(inner[i], window, b[j]) for i in range(1, len(a), 2) for j in range(len(b))}
-    best = {}
-    for d in range(-len(a) + 4, len(b) - 3):
-        some = [v for (i, j), v in c.items() if j - i == d]
-        if len(some) >= 4:
-            v = np.mean(some, 0)
-            at = np.unravel_index(v.argmax(), v.shape)
-            best[d] = v[at], at
-    d = max(best, key=lambda k: best[k][0])
-    return np.array([d, *(np.array(best[d][1]) - most)], float), float(best[d][0])
+    """How a field goes onto another as a whole: likeness, angle, (depths, lines, pixels) after it. At least a third of the fields has to overlap."""
+    a, b = (v[:, :v.shape[1] // 2 * 2, :v.shape[2] // 2 * 2].reshape(len(v), v.shape[1] // 2, 2, v.shape[2] // 2, 2).mean((2, 4)) for v in (a, b))
+    size = [fft.next_fast_len(m + n, real=True) for m, n in zip(a.shape[1:], b.shape[1:])]
+    all_a, all_b = (fft.rfft2(np.ones(v.shape[1:], np.float32), size) for v in (a, b))
+
+    def slid(p, q):
+        """For each shift the sum of a at a place times b at the shifted place."""
+        return fft.irfft2(p.conj() * q, size)
+    overlap = slid(all_a, all_b) > a[0].size / 3
+    waves_b, power_b = fft.rfft2(b, size), [np.maximum(slid(all_a, q), 1e-3) for q in fft.rfft2(b ** 2, size)]
+    grid = np.stack(np.mgrid[:a.shape[1], :a.shape[2]], -1).astype(float)
+
+    def at_angle(angle):
+        back = np.moveaxis(turned(grid, -angle, np.array(a.shape[1:]) / 2 - 0.5), -1, 0)
+        t = a if not angle else np.stack([ndimage.map_coordinates(v, back, order=1) for v in a])
+        waves_a, power_a = fft.rfft2(t, size), [np.maximum(slid(q, all_b), 1e-3) for q in fft.rfft2(t ** 2, size)]
+        best = (-1.0,)
+        for d in range(-len(a) + 4, len(b) - 3):
+            some = [i for i in range(0, len(a), 2) if 0 <= i + d < len(b)]
+            if len(some) >= 3:
+                c = np.mean([slid(waves_a[i], waves_b[i + d]) / np.sqrt(power_a[i] * power_b[i + d]) for i in some], 0) * overlap
+                at = np.unravel_index(c.argmax(), c.shape)
+                best = max(best, (float(c[at]), angle, d, *(2 * (v if v < n / 2 else v - n) for v, n in zip(at, size))))
+        return best
+    best = max(at_angle(v) for v in (0, -1.5, 1.5, -3, 3, -5, 5))
+    best = max(best, *(at_angle(best[1] + v) for v in (-0.7, 0.7)))
+    return best[0], best[1], np.array(best[2:], float)
 
 
 def terms(at, shape):
@@ -118,11 +136,11 @@ def evenly(shape, at, by, value, side_um, say):
 
 def onto(a, b, say=print):
     """A function that gives for places [depth, line, pixel] in a those in b, in pixels of FINE."""
-    first, much = whole(a, b)
-    say(f"  as a whole: {first[0]:+.0f} depths, {first[1] * FINE:+.1f} and {first[2] * FINE:+.1f} µm, likeness {much:.2f}")
+    much, angle, first = whole(a, b)
+    say(f"  as a whole: {first[0]:+.0f} depths, {first[1] * FINE:+.1f} and {first[2] * FINE:+.1f} µm, {angle:+.1f}°, likeness {much:.2f}")
 
     def way(places):
-        return places + first
+        return np.column_stack([places[:, 0], turned(places[:, 1:], angle, np.array(a.shape[1:]) / 2 - 0.5)]) + first
     for side_um, more_um, deep in ((48.0, 8.0, 3), (24.0, 2.7, 1)):
         way = evenly(a.shape, *in_parts(a, b, way, side_um, more_um, deep), side_um, say)
     half, room = int(6 / FINE), int(1.6 / FINE)

@@ -16,21 +16,23 @@ SIZE = np.array([2.0, 0.54, 0.27])
 
 @pytest.fixture(scope="module")
 def days():
-    """Two recordings of one piece of tissue: the second is moved, tilted and bent. Images, and the place in the tissue (µm) of each voxel."""
+    """Two recordings of one piece of tissue: the second is moved, turned by 2°, tilted and bent. Images, and the place in the tissue (µm) of each voxel."""
     cells = np.maximum(tissue(depths=20, shape=(300, 560), seed=11), tissue(depths=20, shape=(300, 560), seed=12))
 
-    def day(tilt, by, wave, seed):
+    def day(tilt, by, wave, turn, seed):
         k, i, j = np.meshgrid(np.arange(14) + 3, np.arange(240) + 30, np.arange(460) + 50, indexing="ij")
         y, x = (i - 150) * SIZE[1], (j - 280) * SIZE[2]
-        at = np.stack([k * SIZE[0] + tilt * y + by[0], i * SIZE[1] + by[1] + wave * np.sin(x / 13), j * SIZE[2] + by[2] + wave * np.cos(y / 14)])
+        at = np.stack([k * SIZE[0] + tilt * y + by[0], i * SIZE[1] + by[1] + wave * np.sin(x / 13) + turn * x, j * SIZE[2] + by[2] + wave * np.cos(y / 14) - turn * y])
         light = ndimage.map_coordinates(cells, at / SIZE[:, None, None, None], order=1, mode="nearest")
         return (np.random.default_rng(seed).poisson((np.clip(light, 0, None) * 0.3 + 0.05) * 200) / 200).astype(np.float32), at
-    return day(0, (0, 0, 0), 0, 1), day(0.03, (2.5, 5.0, -4.0), 0.7, 2)
+    return day(0, (0, 0, 0), 0, 0, 1), day(0.03, (2.5, 5.0, -4.0), 0.7, np.radians(2), 2)
 
 
 def test_two_days_are_laid_onto_each_other(days):
     (a, at_a), (b, at_b) = days
-    there = again.onto(again.structures(a, SIZE), again.structures(b, SIZE), say=lambda text: None)
+    said = []
+    there = again.onto(again.structures(a, SIZE), again.structures(b, SIZE), say=said.append)
+    assert 1 < abs(float(said[0].split("µm, ")[1].split("°")[0])) < 3
     bright = np.argwhere(ndimage.gaussian_filter(a, (0, 1, 2))[2:12, 30:210, 60:400] > np.percentile(a, 97)) + (2, 30, 60)
     p = bright[np.random.default_rng(0).permutation(len(bright))[:200]]
     q = there(np.stack([p[:, 0], (p[:, 1] + 0.5) * SIZE[1] / again.FINE - 0.5, (p[:, 2] + 0.5) * SIZE[2] / again.FINE - 0.5], 1))
