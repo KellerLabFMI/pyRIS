@@ -708,9 +708,13 @@ def test_a_recording_by_hand_keeps_to_the_limit_in_the_settings(make, tmp_path):
     assert not any(r["problems"] for r in e.recordings) and all(1 <= r["seconds"] < 2 for r in e.recordings[:-1])
     clock = []
     for r in e.recordings:
-        meta, rows = read_eye(tmp_path / "data" / f"{r['base']}.eye")[0], lines(tmp_path / "data" / f"{r['base']}_eye_points.csv")
-        assert len(meta) == r["images"] and rows and all(float(p["clock_ms"]) == pytest.approx(meta[int(p["saved"]), 1], abs=0.001) for p in rows)
+        meta, points = read_eye(tmp_path / "data" / f"{r['base']}.eye")[0], tmp_path / "data" / f"{r['base']}_eye_points.csv"
+        rows = lines(points) if points.exists() else []  # none: a very short last file, or a busy computer. It is told, and the images are saved
+        assert len(meta) == r["images"] and len(rows) == r["followed"] and points.exists() == (r["followed"] > 0)
+        assert r["followed"] or any(r["base"] in t and "too busy to follow" in t for *_, t in e.log)
+        assert all(float(p["clock_ms"]) == pytest.approx(meta[int(p["saved"]), 1], abs=0.001) for p in rows)
         clock += list(meta[:, 1])
+    assert any(r["followed"] for r in e.recordings)
     assert (np.diff(clock) > 0).all() and e.file_bytes_per_s == pytest.approx(744 * 480 * 30, rel=0.3)
     e.cfg["storage"]["limit_file"] = False
     e.record_by_hand(True)
