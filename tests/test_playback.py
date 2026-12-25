@@ -374,3 +374,67 @@ def test_no_median_image_is_read_while_a_recording_needs_the_disk(tmp_path):
         _wait(lambda: p.median_progress() is None)
     finally:
         p.shutdown()
+
+
+@pytest.mark.parametrize("h5", (False, True))
+def test_the_average_of_frames_on_screen(tmp_path, player, h5):
+    raw = _make(tmp_path, n=61, blank=(3,))
+    if h5:
+        from pyris.engine.compression import compress_wid
+        for s in raw:
+            compress_wid(tmp_path / f"S1-T1_{s}.wid")
+            (tmp_path / f"S1-T1_{s}.wid").unlink()
+    region = Region("R1", "rect", x=20, y=15, width=10, height=6)
+    player.open(find_recordings(tmp_path)[0])
+    player.set_regions([region])
+    _wait(lambda: player.recording and (t := player.trace(0, region)) is not None and t.complete)
+    trace = player.trace(0, region).values.copy()
+
+    def shown(index, want):
+        """want: numbers of the frames that are averaged"""
+        player.request(index)
+        got = []
+        _wait(lambda: got.append(player.take_frames()) or (got[-1] and got[-1][0] == index))
+        assert len(got[-1][1]) == 2
+        for k, s in enumerate(raw):
+            mean = np.round(raw[s][want].mean(0, dtype=np.float64))
+            mean[0, :STAMP_PIXELS] = raw[s][index][0, :STAMP_PIXELS]  # the number of the frame stays readable
+            image = got[-1][1][k]
+            assert image.dtype == np.uint16 and np.abs(image - mean).max() <= 1  # half a count is rounded up or down
+    player.set_average(10)
+    for index in (20, 21, 22, 30, 29, 55, 0, 60):  # step by step, back, far away, at both ends
+        shown(index, range(max(0, index - 9), index + 1))
+    shown(8, [0, 1, 2, 4, 5, 6, 7, 8])  # not the blank one
+    player.set_average(200)
+    shown(60, [i for i in range(61) if i != 3])
+    player.set_average(1)
+    shown(3, [3])
+    player.set_average(2)
+    shown(4, [4])
+    player.set_average(10, (12, 6))  # a z series with 12 frames per depth, whose first six are in the file before
+    shown(8, [6, 7, 8])
+    shown(17, range(8, 18))
+    shown(18, [18])
+    assert np.array_equal(player.trace(0, region).values, trace, equal_nan=True) and player.average_progress() is None
+
+
+def test_the_running_mean_reads_only_what_is_new():
+    from pyris.engine.runningmean import RunningMean
+
+    class Movie:
+        skip, height, n, blank, read = 0, 4, 1000, np.zeros(1000, bool), []
+
+        def rows(self, frames, y0, y1):
+            for i in frames:
+                self.read.append(i)
+                yield np.full((4, 5), i, np.int16)
+    movie = Movie()
+    mean = RunningMean(movie, False)
+    assert mean.of(0, 199).max() == 99.5 and len(movie.read) == 200
+    movie.read.clear()
+    assert mean.of(1, 200).min() == 100.5 and sorted(movie.read) == [0, 200]
+    movie.read.clear()
+    assert mean.of(500, 520, lambda n, part: part < 0.5) is None and not mean.blank  # something else came first
+    assert mean.of(500, 520).max() == 510
+    movie.blank = movie.blank | True
+    assert mean.of(700, 710) is None and mean.blank

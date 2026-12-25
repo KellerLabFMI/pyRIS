@@ -109,11 +109,10 @@ class StimStrip(pg.PlotWidget):
     pulses come and go. The mouse wheel goes through its lines if there are more than MOST."""
 
     def __init__(self, plot, switch: StimSwitch, always: bool = False):
-        super().__init__()
+        super().__init__(enableMenu=False)
         self.switch, self.always, self.rows, self._allowed, self._first = switch, always, [], True, 0
         self.hideAxis("bottom")
         self.setMouseEnabled(x=False, y=False)
-        self.setMenuEnabled(False)
         self.hideButtons()
         self.getAxis("left").setStyle(tickLength=0)
         self.put_below(plot)
