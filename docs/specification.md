@@ -1438,13 +1438,11 @@ to use it: `quests.md`.
   81 of 100 pairs, and 73 % of what is asked is a cell. Before, marks came first that were found in the mean or by two searches: 64 of 100 pairs, and 64 %, no better than by chance. How
   bright a mark is beside what is around it says nothing (52 to 55 of 100). In ten recordings of the lab, judged by eye, 82 % of what is asked is a cell on rig2-2p (before 80 %) and
   50 % on rig4-2p (before 47 %), where most of the others are faint rings of which nobody can tell.
-- **The maximum projection for the eye** (`cells.for_the_eye`) can be normalised locally: in units of the mean around each pixel, weighted by a Gaussian. So a dim cell is easier to
-  see, above all where the field is dark: of the cells that people outlined in the 19 recordings, 28 % are at least a tenth of the range from black to white brighter than what is
-  around them, in the plain one 23 %. The person chooses, in the line below the picture (`gui/quests/board.py::Normalised`): a sigma of 1.5 cells, which is shown first; of 0.5 cell,
-  which shows edges more clearly, but puts dark rings around bright cells and makes them hollow; or none. Compared were sizes from a third of a cell to 8 cells: from 0.5 to 2 cells the
-  size hardly matters for this share (27 to 30 %), and from about 3 cells on, dark parts of the field stay dark. A question keeps all three pictures (`cells.FOR_THE_EYE`), because what
-  is around its edge and how dark the field was is only known when it is made. The training reads the plain one. The pixels are not smoothed: with a blur of 0.115 of a cell, as in the
-  lab's recipe for figures, the picture looks washed out, and the lab prefers it sharp. Noise stays noise: where few photons are counted, the mean image shows more.
+- **All three images of the cells in one** (`cells.picture`, "sum") stand in the middle: the one that the network of the data viewer sees too, no second function for the eye. What it does,
+  and what it is worth for a network, stands with the search for cells. The line below the picture also offers the plain maximum projection (`gui/quests/board.py::Middle`), which is shown
+  nowhere else. Before, it was the maximum projection alone, normalised locally with a sigma of 0.5 or 1.5 cells: a silent cell could not be seen in it. It is made of the whole field
+  and kept in the question, because what is around the edge of a question is only known then. The pixels are not smoothed: the lab prefers it sharp. Training takes the three
+  images as they are.
 - **Outlines are put right only by who wants to** ("Feeling adventurous?", `gui/quests/page.py::Tools`): yes, no and cannot tell stay the whole game for everybody else, because many
   simple answers are worth more than a few perfect ones. What a person has done to an outline is saved with it (`Answer.how`, `clicks`), and the question still has the one that was
   proposed. So a training can use either, and other ways to find an outline can be tried with the same clicks.
