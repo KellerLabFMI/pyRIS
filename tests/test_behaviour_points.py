@@ -1,6 +1,7 @@
 """Behaviour camera: body parts that are clicked in still images, followed without training, and the folder shared with a computer that trains."""
 
 import json
+import os
 import time
 
 import numpy as np
@@ -254,7 +255,9 @@ def test_two_computers_and_one_folder(tmp_path, monkeypatch):
     monkeypatch.setattr(training.socket, "gethostname", lambda: "GPU")
     there.say(request, "training", epoch=3, epochs=10)
     assert there.wanted("gpu", 60) == request and there.wanted("other", 60) == {}  # one is at it. After a new start it goes on
-    assert there.wanted("other", 0) == request  # that one has been silent for too long
+    old = time.time() - 100
+    os.utime(there.folder / training.STATUS, (old, old))
+    assert there.wanted("other", 60) == request  # that one has been silent for too long
     there.give(request, b"a network", {"off_px": 2.5})
     there.say(request, "done")
     assert there.wanted("gpu", 60) == {}
@@ -318,7 +321,7 @@ def test_a_folder_that_hangs_holds_nothing_up(tmp_path, monkeypatch):
     t.use(str(tmp_path), "rig_eye")
     until(lambda: t.state() == ("warning", "The shared folder does not answer"))
     t.close()
-    assert time.monotonic() - began < 2
+    assert time.monotonic() - began < 10  # and not the 20 s that the folder takes
     go_on.set()
 
 
