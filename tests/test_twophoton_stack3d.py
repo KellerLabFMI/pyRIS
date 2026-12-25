@@ -258,12 +258,32 @@ def test_the_frames_of_a_depth_are_followed(light):
 
 
 def test_the_movement_during_a_depth_is_measured_and_taken_out():
-    cells, ways = tissue(depths=6), {(d, k): by for d in range(6) for k, by in enumerate(walk(40, d, 0.6))}
-    true = float(np.percentile([np.hypot(*(np.array(by) * UM[::-1])) for by in ways.values()], 90))
+    cells, way = tissue(depths=6), np.stack([walk(40, d, 0.6) for d in range(6)])
+    ways = {(d, k): by for d in range(6) for k, by in enumerate(way[d])}
+    lay = zstack.Layout(40, tuple(-2.0 * k for k in range(6)), um_per_px=UM)
     for light in (1.0, 0.15):
         found, kind, text = checked(cells, np.zeros((6, 2)), light=light, ways=ways)
-        assert abs(found.within - true) < 0.25 and f"moves by up to {found.within:.1f} µm during a depth" in text and kind == "warning", (light, found.within, true)
-    assert checked(cells, np.zeros((6, 2)), light=0.15)[0].within < 0.25
+        assert abs(found.within - np.percentile(np.hypot(*(way * UM[::-1]).reshape(-1, 2).T), 90)) < 0.25, (light, found.within)
+        assert kind == "ok" and f"moved during the depths, mostly by less than {found.within:.1f} µm." in text, text
+        left = stackcheck.moved(lay, 240, {0: found}).reshape(6, 40, 2) - way
+        assert ((left - left.mean(1, keepdims=True)) * UM[::-1]).std((0, 1)).max() < 0.2, light  # it was 0.6 µm
+    found, _, text = checked(cells, np.zeros((6, 2)), light=0.15, ways={at: by for at, by in ways.items() if at[0] == 2})
+    assert "Corrected: the image moved during depth 3." in text and [bool(w) for w in found.during] == [d == 2 for d in range(6)], text
+    found = checked(cells, np.zeros((6, 2)), light=0.15)[0]
+    assert found.within < 0.25 and not found.during
+
+
+def test_frames_are_put_to_parts_of_a_pixel():
+    cells, way, inside = tissue(depths=1)[0], walk(60, 1, 0.5), (slice(12, -12), slice(12, -12))
+    seen = [zstack.placed(cells, -by) for by in way]
+    exact, whole, still = (float((zstack._mean(seen, by, np.array(UM[::-1])) - cells)[inside].std()) for by in (way, np.round(way), None))
+    assert exact < 0.25 * whole and whole < 0.25 * still, (exact, whole, still)
+    noise = np.random.default_rng(0).standard_normal((60, 200, 300), np.float32)
+    mean = zstack._mean(list(noise), way, np.array(UM[::-1]))[inside]  # it stays as fine as it was: the sharpening takes it from the images
+    assert abs(sharpen.noise_of(mean[None]) * 60 - 1) < 0.05 and abs(mean.var() * 60 - 1) < 0.05
+    aside = zstack.placed(cells, (3.0, -7.0), beside=-1.0)
+    assert np.array_equal(aside[3:, :-7], cells[:-3, 7:]) and (aside[:3] == -1).all() and (aside[:, -7:] == -1).all()
+    assert zstack.placed(cells, (0.5, -0.25)).shape == cells.shape
 
 
 def test_frames_of_another_depth_are_put_where_its_own_lie():
@@ -309,10 +329,10 @@ def test_the_channel_with_most_to_see_is_taken():
 
 def test_every_frame_gets_the_shift_of_its_depth():
     lay = zstack.Layout(2, (0.0, 1.0, 2.0), stacks=2, first=1)
-    found = stackcheck.Found(shifts=((-1, 0), (0, 0), (2, 1)), even=(1.5, 0.5), even_out=True)
+    found = stackcheck.Found(shifts=((-1, 0), (0, 0), (2, 1)), even=(1.5, 0.5), even_out=True, during=((), ((0, 0, -1), (1, 1, 1)), ()))
     moved = stackcheck.moved(lay, 13, {1: found})
     assert moved[:5].tolist() == [[-1.5, -0.5], [0, 0], [0, 0], [1.5, 0.5], [1.5, 0.5]]  # not looked at yet: what is the same in every stack
-    assert moved[5:11].tolist() == [[-1, 0]] * 2 + [[0, 0]] * 2 + [[2, 1]] * 2
+    assert moved[5:11].tolist() == [[-1, 0]] * 2 + [[0, -1], [1, 1]] + [[2, 1]] * 2
 
 
 def test_the_check_waits_for_recordings_and_gives_up_what_was_left(tmp_path):
