@@ -141,7 +141,7 @@ def test_click_on_the_legend_hides_and_shows_a_curve(tab):
     assert not line.isVisible()
 
     x = t.explorer
-    t.show_view(2)
+    t.show_view(3)
     key = "dye:EGFP"
     x.show_key(key)
     _click(x.plot, x.legend, "EGFP ex", app)

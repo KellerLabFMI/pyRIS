@@ -426,6 +426,9 @@ two-photon spectra, a light path with what is lit now, and an assessment of
 
 The filters shown at first are an example and are marked as such.
 
+*Ray diagram* is a small optics simulator, here with laser, scan mirror, scan and tube lens, and a PMT as its example: see
+[Optics](widefield.md#optics) of the widefield page.
+
 ## Safety
 
 The shutter closes and the scanner parks
