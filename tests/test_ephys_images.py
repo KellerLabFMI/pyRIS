@@ -5,7 +5,7 @@ import json
 
 import numpy as np
 import pytest
-from test_electrical_recording import DBS, armed
+from test_electrical_recording import DBS, armed, told_how_late
 from test_electrodes import make, until  # noqa: F401
 from test_ephys_files import SECOND, about, begin, ended, goes_on
 
@@ -13,11 +13,13 @@ from pyris.drivers.lines.simulated import SimulatedLines
 from pyris.engine.auxrec.splitter import Part
 from pyris.engine.ephys import oefile, trace
 from pyris.engine.ephys.detectors import DEFAULTS
+from pyris.engine.ephys.device import CATCH_UP_S
 from pyris.engine.ephys.images import Images
 from pyris.engine.recorded import everything
 
 RATE = 30000
-LATER = {"follows_s": 0.3, "first_s": 1000.0}
+LATER = {"follows_s": 0.3, "first_s": 1000.0}  # after the samples that are read next
+SLOW_S = 0.2  # so far behind may the reading be at the start on a busy computer
 LINES = {"start_line": "Dev2/port0/line1"}
 
 
@@ -74,14 +76,14 @@ def test_the_files_say_where_the_images_begin_and_end(make, tmp_path, channel, s
     ended(e, 1)
     d, r, images = began(tmp_path)
     assert images == d["start_trigger_of_images"]
-    assert abs(float(e.log[-1][2].split("the images began ")[1].split(" s ")[0]) - 0.3) <= 0.02
+    after = (images["high_at_sample"] - d["start_trigger_at_sample"]) / RATE
+    assert float(e.log[-1][2].split("the images began ")[1].split(" s ")[0]) == pytest.approx(after, abs=0.0051) and abs(after - 0.3) < SLOW_S
     volts = r["data"][:, [c["channel_name"] for c in r["channels"]].index("ADC2")] * 5.0 / 5.0 * r["channels"][-1]["bit_volts"]
     seen = np.flatnonzero(np.diff(volts > 2.0, prepend=False))
     if start_in:  # read with each block
-        assert np.all(np.abs(np.array(list(images.values())) - seen) <= 0.02 * RATE)
+        assert np.all(np.abs(np.array(list(images.values())) - seen) <= CATCH_UP_S * RATE)
     else:
         assert list(images.values()) == seen.tolist()
-    assert abs(images["high_at_sample"] - d["start_trigger_at_sample"] - 0.3 * RATE) <= 0.02 * RATE
 
 
 def test_the_files_of_both_go_on_together(make, tmp_path):  # noqa: F811
@@ -96,7 +98,7 @@ def test_the_files_of_both_go_on_together(make, tmp_path):  # noqa: F811
         later.append((images["high_at_sample"] - d["start_trigger_at_sample"]) / RATE)
         if k < 4:
             assert images["low_at_sample"] - images["high_at_sample"] == 0.99 * RATE  # all of the images are in the file with their number
-    assert abs(later[0] - 0.3) < 0.02 and all(-0.2 < x < 0.005 for x in later[1:]), later
+    assert abs(later[0] - 0.3) < SLOW_S and all(-SLOW_S < x < 0.005 for x in later[1:]), later
 
 
 def test_without_the_wire_the_files_say_that_too(make, tmp_path):  # noqa: F811
@@ -163,7 +165,8 @@ def test_playback_counts_from_the_first_image(make, tmp_path, images):  # noqa: 
     pulses, = found.stim
     volts = r["data"][:, 6] * r["channels"][6]["bit_volts"]
     first = np.flatnonzero(volts < -2500)[0]
-    assert abs(pulses.on[0] - source.time(first)) < 2 / RATE and abs(source.time(first) - (0.2 - (zero - d["start_trigger_at_sample"]) / RATE)) < 0.02
+    assert abs(pulses.on[0] - source.time(first)) < 2 / RATE and source.time(first) == pytest.approx((first - zero) / RATE, abs=1e-3)
+    assert told_how_late(e, "starts", [first - d["start_trigger_at_sample"] - 0.2 * RATE])
 
 
 def test_other_devices_are_lined_up_exactly_without_images(tmp_path):

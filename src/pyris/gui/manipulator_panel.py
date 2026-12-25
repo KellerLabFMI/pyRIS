@@ -202,7 +202,7 @@ class ManipulatorPanel(theme.Panel):
         waits, steps = self.waiting, all(step for _, step in tuple(self._orders))
         while self._refused:
             self.problem(self._refused.pop(0))
-        at, depth, busy = m.at, m.depth, m.busy
+        at, depth, (busy, stepping) = m.at, m.depth, m.doing
         for a, w in self.values.items():
             text = number(at.get(a))
             if w.text() != text:
@@ -230,7 +230,7 @@ class ManipulatorPanel(theme.Panel):
         theme.lock([*self.keys.values(), self.surface, self.go, self.out], "" if m.taken else NOT_TAKEN)
         if m.taken:
             for (axis, _), b in self.keys.items():
-                b.setEnabled((free or steps and (m.stepping or not busy)) and (not inside or axis == m.axis))
+                b.setEnabled((free or steps and (stepping or not busy)) and (not inside or axis == m.axis))
             self.surface.setEnabled(free and m.deeper(m.axis) is not None)
             self.go.setEnabled(free and m.deeper(m.axis) is not None)
             self.out.setEnabled(free and known)
