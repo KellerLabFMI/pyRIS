@@ -1588,6 +1588,41 @@ def twophoton(shots: Path) -> None:
         p.close()
 
 
+def train_models(shots: Path) -> None:
+    """The page Training of the window that belongs to no setup, with made-up numbers: nothing is trained here."""
+    from pyris.engine.quests import networks, training
+    from pyris.engine.quests.desk import Desk
+    from pyris.gui.quests.window import TrainWindow
+    import numpy as np
+
+    from pyris.engine.quests import files
+    from pyris.engine.quests.play import Play
+    folder = WORK / "training"
+    for game, people in (("spines", {"Anna": 61, "Bruno": 30}), ("cells", {"Anna": 48}), ("pose", {"Anna": 12})):
+        for k, who in enumerate(who for who, n in people.items() for _ in range(n)):
+            q = files.Question(game, "rig2-2p", f"S{k}", np.zeros((3, 9, 9), np.int16), name=files.name_for(f"S{k}", 0), um=(1.0, 1.0))
+            files.write_answer(folder, q, Play(q).answer(who))
+    first = WORK / "first.onnx"
+    first.write_bytes(b"made up")
+    for game, answers, results in (("spines", 84, ((61, 39, 14), (78, 22, 11))), ("cells", 48, ())):
+        networks.put(folder, game, first, {"images": 0})
+        for right, missed, wrong in results:
+            networks.put(folder, game, first, {"answers": answers, "new": {"right": right, "missed": missed, "wrong": wrong}})
+    networks.say(folder, "spines", state="done", better=True, words="It is used from now on", answers=84)
+    networks.say(folder, "cells", state="training", done=0.4, answers=48, before=0, computer="another computer")
+    work = training.Training(folder, kept=WORK / "training.json", python=lambda: None)
+    w = TrainWindow("Anna", Desk(folder, networks_here=WORK / "copies", kept=WORK / "answers"), work)
+    try:
+        w.tabs.setCurrentIndex(1)
+        w.show()
+        until(lambda: work.looked and work.programs[1] == training.NOT_FOUND, "the shared folder")
+        work._line("[14:02:11] Graphics card: made up")
+        pump(1)
+        w.grab().save(str(shots / "quests_training.png"))
+    finally:
+        w.close()
+
+
 def quests(shots: Path) -> None:
     """The games with the images that come with pyRIS and with cells of a recording made here, and the tools for outlines."""
     from pyris.engine.quests import networks, sources
@@ -1681,7 +1716,7 @@ def triggered(rig: dict) -> None:
 PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
             "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
-WINDOWS = {f.__name__: f for f in (auxrec, behaviour, hologram, stim, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, playback_camera, four_setups, manipulator, quests, twophoton, twophoton_images,
+WINDOWS = {f.__name__: f for f in (auxrec, behaviour, hologram, stim, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, playback_camera, four_setups, manipulator, quests, train_models, twophoton, twophoton_images,
                                    twophoton_locations, twophoton_power, twophoton_psf, twophoton_scan_head, twophoton_viewer, vr, vrcontrol)}
 PARTS = (*PROGRAMS, *WINDOWS)
 
