@@ -84,7 +84,7 @@ class Labels:
     def read(self) -> dict[str, Points]:
         """{image file: {body part: (x, y)}}, in the order in which they were clicked."""
         try:
-            text = (self.folder / TABLE).read_text(encoding="utf-8")
+            text = savefile.read_bytes(self.folder / TABLE).decode()
         except FileNotFoundError:
             return {}
         lines = list(csv.reader(io.StringIO(text)))

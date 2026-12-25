@@ -30,9 +30,9 @@ IMAGES, REQUEST, STATUS, NETWORKS = "images", "request.json", "status.json", "ne
 
 
 def _read(file: Path) -> dict:
-    """An empty dict if there is none, or if it is being written now."""
+    """An empty dict if there is none, or if it is not complete yet."""
     try:
-        got = json.loads(file.read_text(encoding="utf-8"))
+        got = json.loads(savefile.read_bytes(file))
         return got if isinstance(got, dict) else {}
     except (FileNotFoundError, ValueError):
         return {}

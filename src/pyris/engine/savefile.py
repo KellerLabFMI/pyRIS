@@ -1,7 +1,8 @@
 """Files that are written anew: as a whole or not at all.
 
 Written beside the old one first, which then takes its place. On Windows that is refused while another program (a virus
-scanner, a synchronisation, a viewer) has the old one open, mostly for a moment only, so it is tried for half a second.
+scanner, a synchronisation, a viewer) has the old one open, and at that moment nobody can open the file. Both last for a
+moment only, so it is tried for half a second.
 """
 
 from __future__ import annotations
@@ -12,16 +13,24 @@ import time
 from pathlib import Path
 
 
-def replace(new, file) -> None:
-    """new takes the place of file."""
+def _insist(do):
     for last in (False,) * 24 + (True,):
         try:
-            os.replace(new, file)
-            return
+            return do()
         except PermissionError:
             if last:
                 raise
             time.sleep(0.02)
+
+
+def replace(new, file) -> None:
+    """new takes the place of file."""
+    _insist(lambda: os.replace(new, file))
+
+
+def read_bytes(file) -> bytes:
+    """Of a file that another program or thread may be writing anew."""
+    return _insist(Path(file).read_bytes)
 
 
 def write_text(file, text: str, safe: bool = True, newline: str | None = None) -> Path:
