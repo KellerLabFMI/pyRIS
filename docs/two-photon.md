@@ -313,9 +313,9 @@ their traces.
 All frames are used for these images, up to 15 GB of a file; of a larger one, as many as that, evenly spread. With fewer frames, cells are missed.
 
 The movement of the animal is corrected for the search and for the traces of the cells that were found, never in the images on screen: the data viewer shows
-the recording as it is. How far each frame lies beside the mean image is found out from the frames themselves (about 70 ms of them at a time, in whole
-pixels, for all channels alike), and the pixels of a cell are taken from where it was in that frame. On the images, the outlines of these ROIs go with the
-animal, so you can see whether they stay on their cells. Drawn ROIs stay where they were drawn. The cells are shown as soon as they are found, and their
+the recording as it is. How far each frame lies beside the mean image is found out from the frames themselves (one at a time if there is enough light,
+otherwise up to 1/8 s of them together; in whole pixels, for all channels alike), and the pixels of a cell are taken from where it was in that frame. On the
+images, the outlines of these ROIs go with the animal, so you can see whether they stay on their cells. Drawn ROIs stay where they were drawn. The cells are shown as soon as they are found, and their
 traces a little later, when the movement is known. With *Downsample to* 100 % that takes longest, because every frame is read for it.
 The first lines of a file of Iris, in which the y galvo is on its way back, are not searched.
 
