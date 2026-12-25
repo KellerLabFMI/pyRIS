@@ -391,11 +391,12 @@ def moved(layout: Layout, n: int, found: dict) -> np.ndarray:
     if even is not None:
         out = (depths - (len(layout.z_um) - 1) / 2)[:, None] * even
     for stack, f in found.items():
-        out[stacks == stack] = np.array(f.shifts)[depths[stacks == stack]]
+        here = np.flatnonzero(stacks == stack)
+        out[here] = np.array(f.shifts)[depths[here]]
         for d, way in enumerate(f.during):
             if way:
                 time, *by = np.transpose(way)
-                frames = np.flatnonzero((stacks == stack) & (depths == d))
+                frames = here[depths[here] == d]
                 out[frames] += np.transpose([np.interp((frames + layout.first) % layout.frames, time, v) for v in by])
     return out
 
