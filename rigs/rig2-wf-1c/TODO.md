@@ -41,8 +41,8 @@ Other lines of the auxiliary computer's board Dev1, which stay as they are:
 
 To do:
 
-- [ ] **One computer or two?** Told on 25 December 2026, to be confirmed: rig2-eeg is on the same machine as this setup, and the auxiliary recorder probably
-      too. The settings files above speak of two computers, with the EEG on the auxiliary one. How to check, and what to change:
+- [ ] **One computer or two?** Told on 25 December 2026, to be confirmed: this setup is on the same machine as rig2-eeg. The EEG and the auxiliary
+      recorder are on one computer; the settings files above have another one for the imaging. How to check, and what to change:
       first point of [rig2-eeg](../rig2-eeg/TODO.md)
 - [ ] **The camera runs without a trigger input** (told on 24 December 2026), so it runs at its own rate and its exposure output switches the
       LEDs (`board.frames_started_by: camera`). For this the exposure output must be on a PFI input of the board that has the LEDs.

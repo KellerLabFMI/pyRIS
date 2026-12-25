@@ -14,11 +14,12 @@ Known, from pictures of Open Ephys 0.6.7 and HACER-MAN and from the LabVIEW sett
 
 **To find out**
 
-- [ ] **On which computer are the imaging, the EEG and the auxiliary recorder?** Told on 25 December 2026, to be confirmed: the EEG is on the same machine as rig2-wf-1c, and the auxiliary recorder of
-      rig2-wf-1c probably too. The old settings files put the EEG lines on the boards of the auxiliary computer (GK_RIG02_WFX.ini), which has a file of its
-      own beside that of the imaging computer (GK_RIG02_WFI.ini). So pyRIS says `ephys: {rig2-eeg: aux}` in `../rig2-wf-1c/rig.yaml`.
-      To check: on which computer is the USB cable of the Open Ephys board, and which one lists Dev1 and Dev2 in NI MAX? If it is the imaging computer,
-      write `imaging` there instead of `aux`
+- [ ] **Is the camera of rig2-wf-1c on the same computer as this EEG?** Told on 25 December 2026, to be confirmed: yes. The EEG and the auxiliary recorder
+      are on one computer: the files of both in a recording of 8 December 2026 name the same one, the auxiliary computer of the old settings files
+      (GK_RIG02_WFX.ini). These files have another one for the imaging (GK_RIG02_WFI.ini), so pyRIS says `ephys: {rig2-eeg: aux}` in
+      `../rig2-wf-1c/rig.yaml`.
+      To check: does the PC with the camera's cables also have the USB cable of the Open Ephys board, and list Dev1, Dev2 and Dev3 in NI MAX? If so,
+      write `imaging` there instead of `aux`, for `ephys` and for `vr`
 - [ ] Windows name of the PC: `rig.computers` in the lab's private settings
 - [ ] The cable for the start trigger: best to the first digital input of the board (then `trigger.channel: TTL1`), because it is read there on the clock of
       the samples. Entered now is the line `eeg.trigger_line` of the LabVIEW settings (Dev2/port0/line1); they also have `eeg.trigger` (Dev1/port0/line10)
