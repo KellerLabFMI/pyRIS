@@ -12,6 +12,7 @@ pytest.importorskip("h5py")
 pytest.importorskip("onnxscript")
 sys.path.insert(0, str(Path(__file__).parents[1] / "tools" / "deepd3"))
 import again
+import network
 import train
 
 SIDE = 200
@@ -82,7 +83,7 @@ def test_a_mark_counts_at_the_place_and_elsewhere_nothing_may_change():
 def test_a_network_learns_from_real_images_alone(places, tmp_path, monkeypatch):
     """--only-judged, from a small network that knows nothing but how bright the images are."""
     torch.manual_seed(1)
-    net = train.Network(4, 1)
+    net = network.Network(4, 1)
     for part in net.modules():
         if isinstance(part, torch.nn.BatchNorm2d):
             part.momentum = 0.3

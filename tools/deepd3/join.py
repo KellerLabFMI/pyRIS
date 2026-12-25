@@ -2,28 +2,19 @@
 
     python join.py spines.h5 dendrites.pt out.onnx
 
-Each is a .h5 of DeepD3 or a .pt of train.py. pyRIS looks for spines only near a dendrite, so a network that follows dim dendrites better brings more
-spines of the other one to light. How good the two are together: again.py and candidates.py count. Needs what train.py needs.
+Each is a .h5 of DeepD3 or a .pt of network.py. pyRIS looks for spines only near a dendrite, so a network that follows dim dendrites better brings more
+spines of the other one to light. How good the two are together: again.py and candidates.py count. Needs what network.py needs.
 """
 
 import argparse
 from pathlib import Path
 
 import torch
-from train import PX, Network, of_keras, write_onnx
-
-
-def read(path: Path, depths: int = 3) -> Network:
-    if path.suffix != ".pt":
-        return of_keras(path, depths)
-    kept = torch.load(path, map_location="cpu", weights_only=True)
-    net = Network(kept["filters"], kept["depths"])
-    net.load_state_dict(kept["weights"])
-    return net
+from network import PX, Network, load, write_onnx
 
 
 class Joined(torch.nn.Module):
-    """As train.Network: [n, depths, y, x] to (dendrites, spines)."""
+    """As network.Network: [n, depths, y, x] to (dendrites, spines)."""
 
     def __init__(self, spines: Network, dendrites: Network):
         super().__init__()
@@ -44,7 +35,7 @@ def main():
     a = p.parse_args()
     if a.out.suffix != ".onnx" or a.out.exists():
         p.error(f"{a.out} has to be a new file that ends in .onnx")
-    net = Joined(read(a.spines, 1), read(a.dendrites))
+    net = Joined(load(a.spines), load(a.dendrites))
     if net.spines.depths > net.depths:
         p.error("the network for the dendrites has to look at as many depths as the other one")
     off = write_onnx(net, a.out, {"made_by": "pyRIS tools/deepd3", "um_per_px": PX, "um_per_z": a.z, "depths": net.depths, "trained_as": f"{a.spines.name}, dendrites also {a.dendrites.name}"})

@@ -21,10 +21,10 @@ trained .pt, --minutes 15 and --rate 1e-4. --leave-out name: recordings that are
 --only-judged: nothing but these places. So also the public network can learn from real images what it does not see in them yet, and stays as it is
 elsewhere, for example: python train.py DeepD3_32F.h5 simulated_folder out.onnx --depths 1 --only-judged --judged ... --minutes 15 --rate 1e-4
 
-Needs: torch, numpy, scipy, h5py, onnx, onnxruntime (and onnxscript with newer versions of torch), no TensorFlow. For an older graphics card
+Needs: torch, numpy, scipy, h5py, onnx, onnxruntime, no TensorFlow. For an older graphics card
 (GTX 10..) a version of torch for CUDA 11.8: uv pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cu118
 
-The network is that of DeepD3 (github.com/ankilab/DeepD3, deepd3/model/builder.py), Fernholz et al., PLoS Comput. Biol. 2024.
+The network itself is in network.py.
 """
 
 import argparse
@@ -33,129 +33,13 @@ import json
 import time
 from pathlib import Path
 
-import h5py
 import numpy as np
 import torch
+from network import PX, SIDE, load, of_keras, save
 from scipy import ndimage
 from torch import nn
-from torch.nn import functional as F
 
-PX, SIDE, BATCH = 0.135, 128, 32
-LEVELS = 4
-
-
-class Layer(nn.Module):
-    """Convolution, normalization, something added, activation."""
-
-    def __init__(self, before: int, after: int):
-        super().__init__()
-        self.conv = nn.Conv2d(before, after, 3, padding=1, bias=False)
-        self.norm = nn.BatchNorm2d(after, eps=1e-3, momentum=0.01)
-
-    def forward(self, x, add=0):
-        return F.silu(self.norm(self.conv(x)) + add)
-
-
-class Network(nn.Module):
-    """[n, depths, y, x], -1 to 1, to the probabilities (dendrites, spines) [n, 2, y, x] of the middle depth. The names are those of DeepD3."""
-
-    def __init__(self, filters: int, depths: int):
-        super().__init__()
-        self.filters, self.depths = filters, depths
-        parts, before = {}, depths
-        for i in range(LEVELS):
-            n = filters * 2 ** i
-            parts[f"enc_layer{i}_identity"] = nn.Conv2d(before, n, 1, bias=False)
-            parts[f"enc_layer{i}_conv1"], parts[f"enc_layer{i}_conv2"] = Layer(before, n), Layer(n, n)
-            before = n
-        parts["latent_conv"] = Layer(before, 2 * before)
-        for what in ("dendrites", "spines"):
-            below = 2 * before
-            for i in range(LEVELS, 0, -1):
-                n = filters * 2 ** (i - 1)
-                parts[f"{what}_dec_layer{i}_conv1"], parts[f"{what}_dec_layer{i}_conv2"] = Layer(below + n, n), Layer(n, n)
-                below = n
-            parts[what] = nn.Conv2d(below, 1, 1)
-        self.parts = nn.ModuleDict(parts)
-
-    def forward(self, x):
-        p, beside, out = self.parts, [], []
-        for i in range(LEVELS):
-            x = p[f"enc_layer{i}_conv2"](p[f"enc_layer{i}_conv1"](x), p[f"enc_layer{i}_identity"](x))
-            beside.append(x)
-            x = F.max_pool2d(x, 2)
-        x = p["latent_conv"](x)
-        for what in ("dendrites", "spines"):
-            y = x
-            for i in range(LEVELS, 0, -1):
-                y = torch.cat([F.interpolate(y, scale_factor=2.0, mode="nearest"), beside[i - 1]], 1)
-                y = p[f"{what}_dec_layer{i}_conv2"](p[f"{what}_dec_layer{i}_conv1"](y))
-            out.append(p[what](y))
-        return torch.sigmoid(torch.cat(out, 1))
-
-
-def of_keras(path: Path, depths: int) -> Network:
-    """A network that was trained in DeepD3 (.h5). Of several depths it uses only the middle one until it has learned more."""
-    found = {}
-    with h5py.File(path, "r") as f:
-        f.get("model_weights", f).visititems(lambda name, x: found.update({tuple(name.split("/")[-2:]): x[()]}) if isinstance(x, h5py.Dataset) else None)
-
-    def take(layer, kind):
-        if (layer, f"{kind}:0") not in found:
-            raise SystemExit(f"{path.name} is not a network of DeepD3 as it is made now: no {layer} {kind}. It has: {', '.join(sorted({a for a, _ in found}))}")
-        return torch.from_numpy(found[layer, f"{kind}:0"].astype(np.float32))
-    net = Network(take("enc_layer0_conv1", "kernel").shape[3], depths)
-
-    def put(conv, layer):
-        kernel = take(layer, "kernel").permute(3, 2, 0, 1)
-        if conv.weight.shape[1] != kernel.shape[1]:  # it sees the image: the depths beside have no weight yet
-            wide = torch.zeros_like(conv.weight)
-            wide[:, depths // 2] = kernel[:, 0]
-            kernel = wide
-        conv.weight.data.copy_(kernel)
-    for name, part in net.parts.items():
-        if isinstance(part, Layer):
-            put(part.conv, name)
-            for mine, kind in ((part.norm.weight, "gamma"), (part.norm.bias, "beta"), (part.norm.running_mean, "moving_mean"), (part.norm.running_var, "moving_variance")):
-                mine.data.copy_(take(name + "_BN", kind))
-        else:
-            put(part, name)
-            if part.bias is not None:
-                part.bias.data.copy_(take(name, "bias"))
-    return net
-
-
-class ForPyris(nn.Module):
-    """With images [n, y, x, depths], and each answer [n, y, x, 1], as in the files that export_model.py makes."""
-
-    def __init__(self, net):
-        super().__init__()
-        self.net = net
-
-    def forward(self, image):
-        both = self.net(image.permute(0, 3, 1, 2))
-        return both[:, 0:1].permute(0, 2, 3, 1), both[:, 1:2].permute(0, 2, 3, 1)
-
-
-def write_onnx(net: Network, path: Path, about: dict) -> float:
-    """Gives how far its probabilities are from those of torch."""
-    import onnx
-    import onnxruntime
-    net = net.cpu().eval()
-    x = torch.rand(2, SIDE, SIDE, net.depths) * 2 - 1
-    any_size = {0: "n", 1: "y", 2: "x"}
-    torch.onnx.export(ForPyris(net).eval(), (x,), str(path), input_names=["image"], output_names=["dendrites", "spines"], opset_version=18,
-                      dynamic_axes={k: any_size for k in ("image", "dendrites", "spines")}, dynamo=False)
-    made = onnx.load(str(path))
-    onnx.helper.set_model_props(made, {k: str(v) for k, v in about.items()})
-    onnx.save(made, str(path))
-    session, worst = onnxruntime.InferenceSession(str(path), providers=["CPUExecutionProvider"]), 0.0
-    for shape in ((2, SIDE, SIDE), (1, 2 * SIDE, SIDE + 32)):
-        x = torch.rand(*shape, net.depths) * 2 - 1
-        with torch.no_grad():
-            want = ForPyris(net)(x)
-        worst = max(worst, *(float(np.abs(a - b.numpy()).max()) for a, b in zip(session.run(["dendrites", "spines"], {"image": x.numpy()}), want)))
-    return worst
+BATCH = 32
 
 
 def examples(images, scene, depth, depths):
@@ -308,13 +192,8 @@ def main():
     images, masks = ([np.load(f / f"{n}.npy", mmap_mode="r") for f in folders] for n in ("images", "masks"))
     spines = np.load(a.simulated / "spines.npy")
     cut = int(0.9 * len(images[0]))
-    if a.network.suffix == ".pt":
-        kept = torch.load(a.network, map_location="cpu", weights_only=True)
-        net = Network(kept["filters"], kept["depths"])
-        net.load_state_dict(kept["weights"])
-        a.depths = net.depths
-    else:
-        net = of_keras(a.network, a.depths)
+    net = load(a.network) if a.network.suffix == ".pt" else of_keras(a.network, a.depths)
+    a.depths = net.depths
     net.to(device)
     adam = torch.optim.Adam(net.parameters(), lr=a.rate)
     judged = Judged(a.judged, a.leave_out) if a.judged else None
@@ -398,9 +277,7 @@ def main():
     about = {"made_by": "pyRIS tools/deepd3", "um_per_px": PX, "um_per_z": a.z, "depths": a.depths, "trained_as": a.network.name}
     if judged:
         about["judged_places"] = len(judged.yes)
-    a.out.parent.mkdir(parents=True, exist_ok=True)
-    torch.save({"filters": net.filters, "depths": net.depths, "weights": {name: v.cpu() for name, v in net.state_dict().items()}}, a.out.with_suffix(".pt"))
-    off = write_onnx(net, a.out, about)
+    off = save(net, a.out, about)
     a.out.with_suffix(".json").write_text(json.dumps({**says, **about, "steps": k, "minutes": a.minutes, "difference of the .onnx": off}, indent=1))
     print(f"{a.out}: at most {off:.1e} from the probabilities of torch")
 
