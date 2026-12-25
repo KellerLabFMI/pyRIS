@@ -41,6 +41,7 @@ WIDE = 2.0  # cells: the light of the maximum is made even over so far
 AROUND = 1.54, 1.16  # cells: for the sum, each image is made even over so many lines and pixels
 CUT = 1, 99.8  # of 100 pixels: those that are darker or brighter weigh no more in the sum
 BESIDE = 0.08, 0.75  # cells: from where to where what is around a cell is looked at, see dark()
+FOR_THE_EYE = {"even_0.5": 0.5, "even_1.5": 1.5}  # cells: a person chooses between these, and the brightest moment as it is
 GUESS_PX, FITS = 28.0, (0.87, 1.15)  # the size of a cell, if that of a pixel is not known; a guess that fits so well is kept
 
 
@@ -111,6 +112,14 @@ def _cut(a: np.ndarray) -> np.ndarray:
     a = np.asarray(a, np.float32)
     low, high = np.percentile(a, CUT)
     return np.clip((a - low) / max(high - low, 1e-9), 0, 1)
+
+
+def for_the_eye(highest: np.ndarray, mean: np.ndarray, across, wide: float) -> np.ndarray:
+    """The brightest moment of each pixel, 0 to 1, in units of how bright it is around there. So a dim cell is easier to see, above all where little light arrives.
+    The pixels themselves are not smoothed. across: lines and pixels of a cell. wide: the sigma of the Gaussian that says what is around, in cells."""
+    a = np.asarray(highest, np.float32) - np.percentile(mean, 0.5)
+    around = ndimage.gaussian_filter(a, [wide * k for k in across])
+    return _cut(a / np.maximum(around, max(0.25 * float(np.median(around)), 1e-6)))  # where hardly any light is, the noise stays dark
 
 
 def pictures_of(which: str, activity, highest) -> tuple:
