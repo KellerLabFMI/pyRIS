@@ -71,5 +71,5 @@ def test_a_message_of_the_graphics_driver_names_the_line_of_python(painter):  # 
 def test_the_scene_takes_what_the_program_sets_and_is_ordinary_python():
     from pyris.engine.vr import scene  # what it imports is there
     given = {name for name in scene.__annotations__ if name.islower()}
-    pictures = {"dots", "stripes", "target_dashes", "blocks"}  # on the walls, set once by the Painter
-    assert given == {*NUMBERS, "size", "view", "looks", *pictures}
+    pictures = {"dots", "stripes", "target_dashes", "blocks", "noise"}  # made by the Painter, the last from spots
+    assert given == {*(set(NUMBERS) - {"spots"}), "size", "view", "looks", *pictures}

@@ -6,11 +6,12 @@ import math
 
 from ...drivers import is_simulated
 
-STIMULI = ("tunnel", "tunnel_2d", "lfm", "gratings", "patches", "stripes", "screen_gratings")
+STIMULI = ("tunnel", "tunnel_2d", "lfm", "gratings", "patches", "wall_patches", "sparse_noise", "stripes", "screen_gratings")
 FOLLOWS = ("tunnel", "tunnel_2d", "lfm", "stripes")  # they move with the visual flow; the others come one after the other, with a marker
-ON_RING = ("tunnel_2d", "lfm")  # only for the toroidal screen
+ON_RING = ("tunnel_2d", "lfm", "wall_patches", "sparse_noise")  # only for the toroidal screen
 ON_DISPLAYS = ("stripes", "screen_gratings")  # drawn on the glass of two flat displays, whatever the place of the eye
 LONGEST_S = 3600.0
+LEAST, MOST = 5, 60  # size of a dot of the sparse noise
 
 
 def _directions() -> list[dict]:
@@ -54,11 +55,17 @@ VR: dict = {
         "keep_small_changes": True,  # they count once they have added up to it, so that slow running is seen. False: they are dropped
     },
     "marker": {"lines": []},  # analog outputs that tell the auxiliary recorder which stimulus is shown, for example [Dev1/ao0]
-    "stimulus": "tunnel",  # tunnel | tunnel_2d | lfm | gratings | patches, and for two flat displays also stripes | screen_gratings
+    "stimulus": "tunnel",  # tunnel | tunnel_2d | lfm | gratings | patches | wall_patches | sparse_noise, and for two flat displays also stripes | screen_gratings
+    # For the auxiliary recorder on this computer, which makes the .vrd file beside a recording from it: see runs.py
+    "stimulus_file": "data/vr_stimulus.json",
     "tunnel": {"half_width": 6.0, "height": 12.0, "period": 5.0},
     # The tunnel with an end, in which the mouse also turns: automated_tunnel_2d.py. 8 units wide; the mouse can go 2 to each side of the middle
     "tunnel_2d": {
-        "length": 20.0,  # from the start to the target, at least 3. The old program read it from the .vrd file before each run
+        "length": 20.0,  # from the start to the target, at least 3. While the tunnel is on the screen the value follows `training`
+        # The tunnel becomes longer when the mouse gets its rewards faster than this, as RewardController.vi made it: see tunnels.Training
+        "training": {"on": True, "interval_s": 26.0,  # from one reward to the next, wanted
+                     "every": 4,  # rewards; their mean interval counts
+                     "longest": 100.0},
         "units_per_volt": -0.2,  # of the visual flow: here the old program has the other sign than in the endless tunnel
         "right_deg_per_volt": 0.1,  # of the turning; negative: to the left
         "turn_input": "",  # turning from the VR controller, for example Dev1/ai1; on the board of position.input
@@ -68,8 +75,8 @@ VR: dict = {
         "perturbation": {"on": False, "degrees": 30.0, "from": 0.2, "to": 0.8,  # where: parts of the length
                          "probability": 1.0},  # in how many of the runs. The old settings say 0.8, but it came in every run
         # Analog outputs for the auxiliary recorder, all 0 to 5 V, or empty. heading: 2.5 V is straight ahead, 5 V 180 degrees to the left. along: 5 V at the target.
-        # across: 2.5 V in the middle, 1.25 V per unit to the right. perturbation: 2.5 V, for one picture 0 V when turned to the left, 5 V to the right
-        "outputs": {"heading": "", "along": "", "across": "", "perturbation": ""},
+        # across: 2.5 V in the middle, 1.25 V per unit to the right. reward: 5 V for one picture. perturbation: 2.5 V, for one picture 0 V when turned to the left, 5 V to the right
+        "outputs": {"heading": "", "along": "", "across": "", "reward": "", "perturbation": ""},
     },
     # Local feedback mismatch: lfmVR.py. Walls 6 units apart and 4 high with a random pattern. A voltage makes a patch of a wall stand still for the mouse
     "lfm": {
@@ -110,6 +117,30 @@ VR: dict = {
         "order": "blocks",
         "conditions": [{"direction_deg": d, "volts": v} for d, v in ((0, 1.0), (90, 2.0), (180, 3.0), (270, 4.0))],
     },
+    # Gratings on the walls beside the animal, 3.5 units away: movpatch_VR.py. The places of the patches are grey between two, all else is black.
+    # near, far: ahead of the animal; low, high: above the floor, the eye is at 2. Any of them can be different in a condition. wall: left | right | both
+    "wall_patches": {
+        "near": -1.0, "far": 14.0, "low": 0.0, "high": 4.0,
+        "spatial_frequency": 8.904,  # stripes over the length of a patch
+        "over_height": -0.4365,  # and over its height: they lean a little
+        "temporal_frequency_hz": 1.273,  # towards the animal
+        "blank": 157,
+        "standing_between": False,
+        "stimulus_s": [5.0, 7.0],
+        "gap_s": [3.0, 5.0],
+        "order": "random",
+        "conditions": [{"volts": 1.0, "wall": "both", "near": -2.0, "far": 28.0},
+                       {"volts": 2.0, "wall": "right", "low": 2.0}, {"volts": 3.0, "wall": "right", "high": 2.0},
+                       {"volts": 4.0, "wall": "left", "low": 2.0}, {"volts": 5.0, "wall": "left", "high": 2.0}],
+    },
+    # Black and white dots on grey, all around: noise_VR.py. The marker outputs have 2 V for the first picture of each frame, + 1 V if the first dot of its
+    # line in the .vrd file is white, + 0.5 V if the second is
+    "sparse_noise": {
+        "frame_s": 0.25,  # then come other dots
+        "total_s": 590.0,  # then the screen is grey
+        "size": 10,  # of a dot: 256 is the whole wall around the animal (270 degrees)
+        "blank": 128,
+    },
     # Two stimuli on the glass of flat displays, as VR_HAS draws them on rig1-wf-1c-4x: evenly spaced for a ruler, not for the eye. The values are
     # those of VR_HAS, measured on the pictures that it draws.
     # stripes: upright, over the whole height; they move away from the edge where the displays meet when the animal runs forward
@@ -138,7 +169,8 @@ VR: dict = {
 
 IN_CONDITION = {"gratings": ("direction_deg", "volts", "spatial_frequency", "temporal_frequency_hz"),
                 "screen_gratings": ("direction_deg", "volts", "spatial_frequency", "temporal_frequency_hz"),
-                "patches": ("direction_deg", "volts", "spatial_frequency", "temporal_frequency_hz", "right_deg", "up_deg", "radius")}
+                "patches": ("direction_deg", "volts", "spatial_frequency", "temporal_frequency_hz", "right_deg", "up_deg", "radius"),
+                "wall_patches": ("wall", "volts", "near", "far", "low", "high", "spatial_frequency", "over_height", "temporal_frequency_hz")}
 
 
 def volts_of(condition: dict, lines: int) -> list[float]:
@@ -264,7 +296,7 @@ def check(cfg: dict) -> None:
     lines = cfg["marker"]["lines"]
     if not isinstance(lines, list) or len({str(x).lower() for x in lines}) < len(lines):
         raise ValueError("The marker lines have to be a list, each line once.")
-    for kind, words in (("gratings", "Gratings"), ("patches", "Patches"), ("screen_gratings", "Gratings on the displays")):
+    for kind, words in (("gratings", "Gratings"), ("patches", "Patches"), ("wall_patches", "Patches on the walls"), ("screen_gratings", "Gratings on the displays")):
         g = cfg[kind]
         _grating(g, words)
         _number(g["blank"], f"{words}: the grey between two", 0, 255)
@@ -281,7 +313,10 @@ def check(cfg: dict) -> None:
             unknown = set(c) - set(IN_CONDITION[kind])
             if unknown:
                 raise ValueError(f"{words}, condition {n}: {', '.join(sorted(unknown))} is not known.")
-            _number(c.get("direction_deg"), f"{words}, condition {n}: the direction", -360, 360)
+            if kind == "wall_patches":
+                _wall_patch({**g, **c}, f"{words}, condition {n}")
+            else:
+                _number(c.get("direction_deg"), f"{words}, condition {n}: the direction", -360, 360)
             _grating({**g, **c}, f"{words}, condition {n}")
             volts = volts_of(c, len(lines))
             if lines and len(volts) != len(lines):
@@ -290,7 +325,26 @@ def check(cfg: dict) -> None:
                 _number(v, f"{words}, condition {n}: the voltage", 0, 5)
 
 
+def _wall_patch(c: dict, words: str) -> None:
+    if c.get("wall") not in ("left", "right", "both"):
+        raise ValueError(f"{words}: the wall is left, right or both.")
+    _number(c["near"], f"{words}: its near end", -100, 1000)
+    _number(c["far"], f"{words}: its far end", float(c["near"]) + 0.01, 1000)
+    _number(c["low"], f"{words}: its lower edge", -20, 20)
+    _number(c["high"], f"{words}: its upper edge", float(c["low"]) + 0.01, 20)
+    _number(c["over_height"], f"{words}: the stripes over its height", -200, 200)
+
+
 def _check_tunnels(cfg: dict) -> None:
+    n, r = cfg["sparse_noise"], cfg["tunnel_2d"]["training"]
+    for value, words, low, high in (
+            (n["frame_s"], "Sparse noise: the time of one picture", 0.05, LONGEST_S), (n["total_s"], "Sparse noise: the duration", n["frame_s"], 24 * LONGEST_S),
+            (n["size"], "Sparse noise: the size of a dot", LEAST, MOST), (n["blank"], "Sparse noise: the grey", 0, 255),
+            (r["interval_s"], "2D tunnel: the time between two rewards", 0.1, LONGEST_S), (r["every"], "2D tunnel: the rewards until the next change", 1, 1000),
+            (r["longest"], "2D tunnel: the greatest length", 3, 1000)):
+        _number(value, words, low, high)
+    if int(n["size"]) != n["size"] or int(r["every"]) != r["every"]:
+        raise ValueError("The size of a dot and the number of rewards have to be whole numbers.")
     t, p, m = cfg["tunnel_2d"], cfg["tunnel_2d"]["perturbation"], cfg["lfm"]
     for value, words, low, high in (
             (t["length"], "2D tunnel: the length", 3, 1000), (t["units_per_volt"], "2D tunnel: the distance per volt", -1000, 1000),

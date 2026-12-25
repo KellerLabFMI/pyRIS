@@ -8,9 +8,10 @@ from ..settings_page import LIVE, RESTART, _Field as F
 
 TUNNEL_LINES = [(("tunnel_2d", "turn_input"), "2D tunnel: input of the turning", "From the VR controller, for example Dev1/ai1"),
                 (("tunnel_2d", "reward_line"), "2D tunnel: reward", "Digital output, on for one picture at the target. For example Dev1/port0/line0"),
-                (("tunnel_2d", "outputs", "along"), "2D tunnel: output of the way", "0 V at the start, 5 V at the target"),
-                (("tunnel_2d", "outputs", "across"), "2D tunnel: output of the place across", "2.5 V in the middle, more to the right"),
+                (("tunnel_2d", "outputs", "along"), "2D tunnel: output of y, the way", "0 V at the start, 5 V at the target"),
+                (("tunnel_2d", "outputs", "across"), "2D tunnel: output of x, the place across", "2.5 V in the middle, more to the right"),
                 (("tunnel_2d", "outputs", "heading"), "2D tunnel: output of the heading", "2.5 V straight ahead, more to the left"),
+                (("tunnel_2d", "outputs", "reward"), "2D tunnel: output of the reward", "Analog, 5 V for one picture. Beside the digital one, for the recorder"),
                 (("tunnel_2d", "outputs", "perturbation"), "2D tunnel: output of the perturbation", "2.5 V; for one picture 0 V: turned to the left, 5 V: to the right"),
                 (("lfm", "trigger_input"), "LFM tunnel: input that asks for a patch", "From the VR controller, for example Dev1/ai2"),
                 (("lfm", "ready_line"), "LFM tunnel: ready for the next patch", "Digital output, on while the next patch can come")]
@@ -23,10 +24,12 @@ def sections(cfg: dict) -> list[tuple]:
          ("right_monitor", "Of the right one (0: both are one wide screen)")) if flat else
         (("monitor", "Number of its screen (0: not entered)"),))]
     return [
-        ("General", ("hardware",), RESTART, [
+        ("General", ("hardware", "stimulus_file"), RESTART, [
             F(("hardware", "vr_screen"), "Displays" if flat else "Projector", "choice", choices("vr_screen")),
             F(("hardware", "vr_position"), "Input for the position", "choice", choices("vr_position")),
-            F(("hardware", "vr_marker"), "Marker outputs", "choice", choices("vr_marker"))]),
+            F(("hardware", "vr_marker"), "Marker outputs", "choice", choices("vr_marker")),
+            F(("stimulus_file",), "File with what is shown", tip="For the auxiliary recorder on this computer, which makes the .vrd files of the 2D tunnel and of the\n"
+              "sparse noise from it. It has to be the one that is entered there. Empty: none is written.")]),
         ("Displays" if flat else "Projector", ("screen",), RESTART, [
             *numbers,
             F(("screen", "margin_ms"), "Position is read before the next picture", "float", lo=1, hi=50, decimals=1, suffix=" ms",

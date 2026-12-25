@@ -13,7 +13,7 @@ import numpy as np
 from .settings import FLAT, flat_of, radians, volts_of
 
 RANGE_V = 20.0  # the voltage is a position that goes from +10 V on to -10 V
-GREY, TUNNEL, GRATINGS, PATCH, STRIPES, SCREEN_GRATINGS, TUNNEL_2D, LFM_TUNNEL = range(8)  # scene of the shader
+GREY, TUNNEL, GRATINGS, PATCH, STRIPES, SCREEN_GRATINGS, TUNNEL_2D, LFM_TUNNEL, WALL_PATCHES, NOISE = range(10)  # scene of the shader
 
 
 class Position:
@@ -49,7 +49,7 @@ class Position:
 
 
 class Sequence:
-    """Gratings or patches, one after the other, with a gap before each. Call it with the time of every picture.
+    """Gratings, patches or patches on the walls, one after the other, with a gap before each. Call it with the time of every picture.
 
     common: (seed, time of its start), the same for several setups. Then it depends on the clock only, not on the pictures, so that all of them
     show the same at the same time, also one that begins later. The clock is time.perf_counter, one for all processes of the computer."""
@@ -63,6 +63,7 @@ class Sequence:
         self._left: list[int] = []
         self._ends = None
         self.index = self._next()
+        self._last: int | None = None  # what was shown before the gap
 
     def _next(self) -> int:
         n = len(self.cfg["conditions"])
@@ -94,7 +95,7 @@ class Sequence:
 
     def _step(self, at):
         if self.on:
-            self.index = self._next()
+            self._last, self.index = self.index, self._next()
         else:
             self.shown += 1
         self.on = not self.on
@@ -109,6 +110,8 @@ class Sequence:
 
     def picture(self, now: float) -> dict:
         c = self.condition
+        if self.kind == "wall_patches":
+            return self._on_walls(c, now)
         if not self.on and not c["standing_between"]:
             return {"scene": GREY, "blank": float(c["blank"]) / 255}
         phase = 2 * math.pi * float(c["temporal_frequency_hz"]) * (now - self.since) if self.on else 0.0
@@ -118,6 +121,21 @@ class Sequence:
         if self.kind == "screen_gratings":
             return {"scene": SCREEN_GRATINGS, "same_over_height": bool(c["same_over_height"]), **out}
         return {"scene": PATCH, **out, "patch_at": (radians(c["right_deg"]), radians(c["up_deg"]), float(c["radius"]))}
+
+
+    def _on_walls(self, c: dict, now: float) -> dict:
+        """Between two, the places of the patches are grey: those of both walls together after a patch on both, otherwise all the others."""
+        grating = self.on or c["standing_between"]
+        at = self.condition if grating or self._last is None else {**self.cfg, **self.cfg["conditions"][self._last]}
+        everywhere = at["wall"] == "both" and (grating or self._last is not None)
+        places = [{**self.cfg, **x} for x in self.cfg["conditions"]]
+        places = [x for x in places if (x["wall"] == "both") == everywhere] or places
+        phase = 2 * math.pi * float(c["temporal_frequency_hz"]) * (now - self.since) if self.on else 0.0
+        return {"scene": WALL_PATCHES, "blank": float(c["blank"]) / 255, "tunnel": (3.5, 4.0, 1.0, 2.0),
+                "course": tuple(f(float(x[key]) for x in places) for key, f in (("near", min), ("far", max), ("low", min), ("high", max))),
+                "patch_wall": ({"left": -1.0, "right": 1.0, "both": 2.0}[c["wall"]] if grating else 0.0, float(c["low"]), float(c["high"]), 0.0),
+                "patch_along": (float(c["near"]), float(c["far"]), 0.0),
+                "grating": (float(c["over_height"]), float(c["spatial_frequency"]), phase % (2 * math.pi), 1.0)}
 
 
 def tunnel_picture(cfg: dict, position: float) -> dict:

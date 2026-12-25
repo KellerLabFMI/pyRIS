@@ -9,7 +9,9 @@ import numpy as np
 
 from ..device import Driver
 from .glsl import translate
+from .noise import SIDE, pixels
 from .settings import analog_lines, digital_lines, inputs
+from .stimuli import NOISE
 
 
 class Painter:
@@ -29,6 +31,7 @@ void main() {  // one triangle over the whole picture
         for unit, (name, texture) in enumerate(self.textures.items()):
             texture.use(unit)
             self.program[name].value = unit
+        self._spots: tuple = ()  # what is on the picture of the sparse noise
         self._small: dict = {}  # size: framebuffer of the copies
 
     @staticmethod
@@ -43,13 +46,19 @@ void main() {  // one triangle over the whole picture
         for t in out.values():
             t.build_mipmaps()
             t.filter = context.LINEAR_MIPMAP_LINEAR, context.LINEAR
+        out["noise"] = context.texture((SIDE, SIDE), 1, bytes(SIDE * SIDE), alignment=1)
+        out["noise"].repeat_x = out["noise"].repeat_y = False
         out["blocks"].repeat_x = out["blocks"].repeat_y = out["dots"].repeat_y = False
         return out
 
     def draw(self, target, picture: dict) -> None:
         target.use()
         for name, value in picture.items():
-            self.program[name].value = value
+            if name != "spots":
+                self.program[name].value = value
+            elif picture["scene"] == NOISE and value != self._spots:
+                self.textures["noise"].write(pixels(value).tobytes(), alignment=1)
+                self._spots = value
         self.program["size"].value = target.size
         self.triangle.render(vertices=3)
 

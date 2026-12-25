@@ -14,7 +14,8 @@ The virtual reality (`engine: vr`) has only run with simulated devices. The pres
 - [ ] Does the ring fill the projector's picture as with the present programs (their window may not be over the whole screen)?
       Otherwise `screen.inner_radius`, `outer_radius`, `centre_x`, `centre_y`
 
-- [ ] 2D tunnel: which of heading, along, across and perturbation does the recorder need, and on which analog outputs?
+- [ ] 2D tunnel: the recorder needs x, y, heading and reward (decided 2026-12-25). Are **four analog outputs** free on this computer? Enter them in `tunnel_2d.outputs` (across, along,
+      heading, reward), and the inputs of the recorder that they are connected to in ../rig.yaml. The marker of the gratings can share one of them
 - [ ] LFM tunnel: where does the VR controller take the signal that the next patch can come? Perhaps at its input for the perturbations, Dev1/port0/line0. Then it
       needs an output of its own, connected to that input. It is on most of the time, so **never on the line of a reward valve**
 - [ ] Which line opens the reward valve? The LabVIEW settings say Dev2/port0/line1 (`airpuffer.liquid_reward_line`), but the same line is there the start signal of
@@ -27,6 +28,7 @@ The virtual reality (`engine: vr`) has only run with simulated devices. The pres
 - [ ] 2D tunnel: running forward goes to the target (the present program has the opposite sign of the endless tunnel, `tunnel_2d.units_per_volt`), and turning
       the ball to one side turns the view to the right side
 - [ ] 2D tunnel: the reward of one picture opens the valve as with the present program
+- [ ] 2D tunnel: a recording has its `.vrd` file, and the runs in it are those of the recorded reward signal
 - [ ] LFM tunnel: the patch is on the wall that the VR controller means, seen on the toroidal screen
 - [ ] Noise of the visual flow input: show the tunnel, hold the ball still, wait 5 s, note "varied by" in the footer. `position.dead_band_v`
       has to be above it. Then turn the ball very slowly: the tunnel has to move, and stand still when the ball does

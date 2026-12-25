@@ -8,10 +8,49 @@ Lengths are in the units of the old programs. The size of the walls belongs to t
 from __future__ import annotations
 
 import math
+from collections import deque
 
 import numpy as np
 
 from .stimuli import GREY, LFM_TUNNEL, TUNNEL_2D, Position
+
+
+class Training:
+    """How long the 2D tunnel is: longer when the mouse gets its rewards faster than it should. The rule of RewardController.vi (aux-code).
+
+    After every few rewards the mean time between them is compared with the one that is wanted. If it is shorter, the tunnel becomes longer by the
+    same factor, by half at most, and then up to the next multiple of 4. It never becomes shorter by itself."""
+
+    FASTEST, STEP = 1.5, 4
+
+    def __init__(self, cfg: dict):
+        """cfg: settings `tunnel_2d`."""
+        self.cfg = cfg["training"]
+        self.rewards = 0
+        self._last: float | None = None  # time of the last reward, or of the start
+        self.start(cfg["length"])
+
+    def start(self, length) -> None:
+        """With this length, and from here on not shorter."""
+        self.length = self.initial = float(length)
+        self.interval_s = 0.0  # mean of the last rewards; 0: there is none yet
+        self._intervals: deque = deque(maxlen=int(self.cfg["every"]))
+
+    def begin(self, now: float) -> None:
+        self._last = now
+
+    def rewarded(self, now: float) -> bool:
+        """True: the tunnel has another length from the next run on."""
+        self._intervals.append(max(now - self._last, 1e-3))
+        self._last = now
+        self.rewards += 1
+        self.interval_s = sum(self._intervals) / len(self._intervals)
+        most, before = float(self.cfg["longest"]), self.length
+        if not self.cfg["on"] or self.rewards % int(self.cfg["every"]) or before >= most:
+            return False
+        faster = min(max(float(self.cfg["interval_s"]) / self.interval_s, 1.0), self.FASTEST)
+        self.length = max(min(math.ceil(round(faster * before) / self.STEP) * self.STEP, most), self.initial)
+        return self.length != before
 
 
 class Tunnel2D:
@@ -26,21 +65,24 @@ class Tunnel2D:
         """cfg: settings `tunnel_2d`; noise: settings `position`."""
         self.cfg, self.noise = cfg, noise
         self.rng = rng or np.random.default_rng()
+        self.training = Training(cfg)
         self._along, self._turned = Position(), Position()
         self.runs = 0  # completed
         self.heading = 0.0  # degrees to the left, -180 to 180
         self.reward = False  # its output is on during this picture
         self.perturbed = 0  # in this picture: degrees by which the mouse was turned
         self.said: list[str] = []  # for the log
+        self.told: list[dict] = []  # for the .vrd file (runs.py): each reward and each new length
         self._reward_asked = False
         self._begin(None)
 
     def _begin(self, now) -> None:
-        self.x = self.y = 0.0
+        self.x = self.y = 0.0  # the start, in the middle between the walls
+        self.length = self.training.length  # of this run
         self._since, self._pause_ends = now, None
         p, self._turn_at = self.cfg["perturbation"], None
         if p["on"] and self.rng.random() < float(p["probability"]):
-            self._turn_at = float(self.rng.uniform(float(p["from"]), float(p["to"]))) * float(self.cfg["length"])
+            self._turn_at = float(self.rng.uniform(float(p["from"]), float(p["to"]))) * self.length
 
     def begin_again(self, now) -> None:
         """At the start and straight ahead, without a reward."""
@@ -51,6 +93,21 @@ class Tunnel2D:
         """With the next picture."""
         self._reward_asked = True
 
+    def set_length(self, length) -> None:
+        """From the next run on."""
+        self.training.start(length)
+        self._tell()
+
+    def _tell(self, run: int = 0, took_s: float = 0.0) -> None:
+        t = self.training
+        self.told.append({"run": run, "took_s": took_s, "ran": self.length, "length": t.length, "initial": t.initial, "rewards": t.rewards, "interval_s": t.interval_s})
+
+    def _rewarded(self, now, run: int = 0) -> None:
+        self.reward = True
+        if self.training.rewarded(now):
+            self.said.append(f"The tunnel is {self.training.length:g} long from the next run on: a reward every {self.training.interval_s:.1f} s")
+        self._tell(run, now - self._since if run else 0.0)
+
     def _step(self, position: Position, volts: float, gain) -> float:
         before = position.units
         return position(volts, {**self.noise, "units_per_volt": gain}) - before
@@ -58,9 +115,13 @@ class Tunnel2D:
     def __call__(self, now: float, volts: float, turn_volts: float) -> None:
         if self._since is None:
             self._since = now
+            self.training.begin(now)
         way = self._step(self._along, volts, self.cfg["units_per_volt"])
         turn = -self._step(self._turned, turn_volts, self.cfg["right_deg_per_volt"])
-        self.reward, self._reward_asked = self._reward_asked, False
+        self.reward = False
+        if self._reward_asked:
+            self._reward_asked = False
+            self._rewarded(now)
         self.perturbed = 0
         if self._pause_ends is not None:
             if now < self._pause_ends:
@@ -75,11 +136,11 @@ class Tunnel2D:
             self.perturbed = float(self.cfg["perturbation"]["degrees"]) * (1 if self.rng.integers(2) else -1)
             self.said.append(f"Turned by {abs(self.perturbed):g}° to the {'left' if self.perturbed > 0 else 'right'} at {self.y:.1f}")
         self.heading = (self.heading + turn + self.perturbed + 180) % 360 - 180
-        if self.y > float(self.cfg["length"]) - self.NEAR:
+        if self.y > self.length - self.NEAR:
             self.runs += 1
-            self.reward = True
             self._pause_ends = now + float(self.cfg["pause_s"])
             self.said.append(f"Run {self.runs}: target reached after {now - self._since:.1f} s")
+            self._rewarded(now, self.runs)
 
     @property
     def pausing(self) -> bool:
@@ -87,14 +148,14 @@ class Tunnel2D:
 
     def volts(self) -> dict:
         """name of the output: voltage."""
-        along = 1.0 if self.pausing else self.y / float(self.cfg["length"])
+        along = 1.0 if self.pausing else self.y / self.length
         return {"heading": 2.5 + self.heading / 180 * 2.5, "along": 5 * min(along, 1.0), "across": 2.5 + self.x / self.HALF_WIDTH * 5,
-                "perturbation": 2.5 - 2.5 * float(np.sign(self.perturbed))}
+                "reward": 5.0 if self.reward else 0.0, "perturbation": 2.5 - 2.5 * float(np.sign(self.perturbed))}
 
     def picture(self, background: float) -> dict:
         if self.pausing:
             return {"scene": GREY, "blank": background}
-        length = float(self.cfg["length"])
+        length = self.length
         return {"scene": TUNNEL_2D, "position": self.y, "pose": (self.x, math.radians(self.heading)),
                 "tunnel": (self.HALF_WIDTH, self.HEIGHT, self.PIECE, self.EYE),
                 # dots over about the first half, stripes far beyond the target
@@ -160,4 +221,5 @@ class LFMTunnel:
 def words(condition: dict) -> str:
     if condition["wall"] == "none":
         return "everywhere (made by the VR controller)"
-    return f"{condition['wall']} wall, {condition['low']:g} to {condition['high']:g} above the floor"
+    wall = "both walls" if condition["wall"] == "both" else f"{condition['wall']} wall"
+    return f"{wall}, {condition['low']:g} to {condition['high']:g} above the floor"

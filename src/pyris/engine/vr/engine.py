@@ -2,7 +2,7 @@
 
     VR controller -> voltage -> [process that draws: display.py] -> projector, and marker outputs -> auxiliary recorder
 
-Nothing is saved here. The auxiliary recorder records the visual flow signal and the marker outputs.
+Nothing is recorded here. The auxiliary recorder records the visual flow signal and the marker outputs, and writes the .vrd file from what runs.py keeps.
 
 Script use:
     eng = VREngine(load_config("rigs/rig4-2p-aux/vr/rig.yaml")); eng.wait_ready()
@@ -19,17 +19,20 @@ import time
 
 from ...drivers import is_simulated
 from .. import journal
-from ..config import save_session
+from ..config import resolve_path, save_session
 from ..journal import commands
 from ..shutdown import Checklist, NotUsed, end_process, wait_for
 from ..startup import StartsUp
+from ..vrcontrol.status import file_for
 from .display import KINDS, Shared, run
 from .replica import Replica
+from .runs import Runs
 from .settings import FOLLOWS, ON_RING, analog_lines, check, digital_lines, turned
 
 WORDS = {"vr_screen": "The projector", "vr_position": "The input for the position", "vr_marker": "The marker outputs"}
-SENT = ("screen", "position", "stimulus", "tunnel", "tunnel_2d", "lfm", "gratings", "patches", "stripes", "screen_gratings", "marker")
-SAID = {"tunnel_2d": "2D tunnel", "lfm": "LFM tunnel", "screen_gratings": "gratings on the displays", "stripes": "stripes on the displays"}
+SENT = ("screen", "position", "stimulus", "tunnel", "tunnel_2d", "lfm", "gratings", "patches", "wall_patches", "sparse_noise", "stripes", "screen_gratings",
+        "marker")
+SAID = {"wall_patches": "patches on the walls", "sparse_noise": "sparse noise", "tunnel_2d": "2D tunnel", "lfm": "LFM tunnel", "screen_gratings": "gratings on the displays", "stripes": "stripes on the displays"}
 
 
 @commands(but=("wait_ready", "numbers", "picture", "screens"))
@@ -48,6 +51,10 @@ class VREngine(StartsUp):
         self._closing = False
         self._late_told = 0.0
         self.common = lambda kind: None  # several setups in one window: (seed, start) of the sequence that all show, or RuntimeError
+        file = str(cfg["stimulus_file"]).strip()
+        # that of a simulation is another one, so that no real recording gets it
+        self.runs = Runs(file_for(resolve_path(cfg, file), any(is_simulated(cfg, k) for k in KINDS))) if file else None
+        self._runs_told = ""
         ctx = mp.get_context("spawn")
         self._commands, self._events = ctx.Queue(), ctx.Queue()
         self._shared = Shared(ctx)
@@ -109,6 +116,10 @@ class VREngine(StartsUp):
             if needed in self.errors:
                 raise RuntimeError(f"{self.words[needed]} cannot be used: {self.errors[needed]}")
         common = None if kind in FOLLOWS else self.common(kind)
+        if self.runs:
+            self.runs.end()
+            if kind in ("tunnel_2d", "sparse_noise"):
+                self.runs.begin(kind, self.cfg[kind])
         self._commands.put(("show", copy.deepcopy({k: self.cfg[k] for k in SENT}), common))
         self.showing = kind
         self._msg(f"On the screen: {SAID.get(kind, kind)}.")
@@ -127,6 +138,13 @@ class VREngine(StartsUp):
         self._in_2d("again")
         self._msg("Back at the start of the tunnel.")
 
+    def set_length(self, length: float) -> None:
+        """Of the 2D tunnel; from the next run on if it is on the screen."""
+        self.cfg["tunnel_2d"]["length"] = float(length)
+        if self.showing == "tunnel_2d":
+            self._commands.put(("length", float(length)))
+            self._msg(f"Length of the tunnel from the next run on: {length:g}.")
+
     def _in_2d(self, command: str) -> None:
         if self.showing != "tunnel_2d":
             raise RuntimeError("The 2D tunnel is not on the screen.")
@@ -135,6 +153,8 @@ class VREngine(StartsUp):
     def stop(self) -> None:
         """Grey on the screen, marker outputs at 0 V."""
         self._commands.put(("blank",))
+        if self.runs:
+            self.runs.end()
         if self.showing:
             self.showing = ""
             self._msg("Stopped, the screen is grey.")
@@ -179,6 +199,7 @@ class VREngine(StartsUp):
     # ------------------------------------------------------------------ events of the process
     def _listen(self):
         while True:
+            self._save_runs()
             try:
                 name, *args = self._events.get(timeout=0.5)
             except queue.Empty:
@@ -193,7 +214,20 @@ class VREngine(StartsUp):
                 self._msg(*args)
             elif name == "late":
                 self._late()
+            elif name == "run":
+                self.cfg["tunnel_2d"]["length"] = args[0]["length"]  # the next Show begins with it
+                if self.runs:
+                    self.runs.add(args[0])
+            elif name == "noise":
+                self._noise(args[0])
+            elif name == "finished":
+                self.showing = ""
+                if self.runs:
+                    self.runs.end()
+                self._msg("The sparse noise is over, the screen is grey.")
             elif name == "stopped":
+                if self.runs:
+                    self.runs.end()
                 self.showing = ""
                 self._msg(f"The stimulus has stopped: {args[0]}", "ERROR")
             elif name == "ended":
@@ -201,6 +235,24 @@ class VREngine(StartsUp):
                 if not self._closing:
                     self._msg(f"The process that draws has ended: {args[0] or 'without a reason'}. Restart the program.", "ERROR")
                 return
+
+    def _noise(self, dots) -> None:
+        try:
+            if self.runs:
+                self.runs.frame(dots)
+        except OSError as error:
+            self._not_kept(str(error))
+
+    def _save_runs(self) -> None:
+        if self.runs:
+            self.runs.save()
+            self._not_kept(self.runs.problem)
+
+    def _not_kept(self, why: str) -> None:
+        """Once for each reason: without it the recordings have no .vrd file."""
+        if why and why != self._runs_told:
+            self._msg(f"What is shown cannot be kept for the .vrd files of the recordings: {why}", "ERROR")
+        self._runs_told = why or self._runs_told
 
     def _late(self):
         """At most one line in 10 s; the number is in the footer."""
@@ -249,6 +301,8 @@ class VREngine(StartsUp):
         self._commands.put(("end",))
         by_itself = end_process(self.process, 20)
         self._listener.join(timeout=5)
+        if self.runs:
+            self.runs.close()
         if not by_itself:
             raise RuntimeError("The process had to be ended. Check that the marker outputs are at 0 V.")
         if self._problem:

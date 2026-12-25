@@ -1420,12 +1420,12 @@ def stim(shots: Path) -> None:
 
 
 def vr(shots: Path) -> None:
-    """rig4-2p-aux vr: gratings all around, the 2D tunnel and the LFM tunnel."""
+    """rig4-2p-aux vr: gratings all around, both tunnels, patches on the walls and sparse noise."""
     from pyris.engine.config import load_config
     from pyris.engine.vr.engine import VREngine
     from pyris.gui.vr.window import VRWindow
     cfg = load_config(ROOT / "rigs" / "rig4-2p-aux" / "vr" / "rig.yaml")
-    cfg.update(_simulate=True, stimulus="gratings")
+    cfg.update(_simulate=True, stimulus="gratings", stimulus_file=str(WORK / "vr_stimulus.json"))
     cfg["gratings"].update(gap_s=[0.2, 0.2], stimulus_s=[60.0, 60.0])
     w = VRWindow(VREngine(cfg))
     w.show()
@@ -1436,7 +1436,8 @@ def vr(shots: Path) -> None:
         w.setFocus()
         pump(0.2)
         w.grab().save(str(shots / "vr.png"))
-        for kind in ("tunnel_2d", "lfm"):
+        cfg["wall_patches"].update(gap_s=[0.2, 0.2], stimulus_s=[60.0, 60.0])
+        for kind in ("tunnel_2d", "lfm", "wall_patches", "sparse_noise"):
             w.kind.setCurrentIndex(w.kind.findData(kind))
             w.rec_btn.click()
             pump(3.2)

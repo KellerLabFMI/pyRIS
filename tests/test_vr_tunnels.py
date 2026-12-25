@@ -21,6 +21,7 @@ NOISE = VR["position"]
 
 def tunnel(**changes):
     cfg = copy.deepcopy(VR["tunnel_2d"])
+    cfg["training"]["on"] = False  # test_vr_runs.py
     cfg["perturbation"].update(changes.pop("perturbation", {}))
     cfg.update(changes)
     return Tunnel2D(cfg, NOISE, np.random.default_rng(1))
@@ -117,7 +118,7 @@ def test_no_perturbation_when_it_is_off_or_improbable():
 def test_voltages_are_those_of_the_present_program():
     t = tunnel()
     t.x, t.y, t.heading = 1.0, 5.0, 90.0
-    assert t.volts() == {"heading": 3.75, "along": 1.25, "across": 3.75, "perturbation": 2.5}
+    assert t.volts() == {"heading": 3.75, "along": 1.25, "across": 3.75, "reward": 0.0, "perturbation": 2.5}
     t.x, t.heading = -2.0, -180.0
     assert t.volts()["across"] == 0 and t.volts()["heading"] == 0
 
@@ -228,14 +229,14 @@ def wired(**hardware):
     cfg = copy.deepcopy(VR)
     cfg["hardware"].update(hardware)
     cfg["position"]["input"], cfg["marker"]["lines"] = "Dev1/ai0", ["Dev1/ao0"]
-    cfg["tunnel_2d"].update(turn_input="Dev1/ai1", reward_line="Dev1/port0/line0", outputs={"heading": "/dev1/ao0", "along": "Dev1/ao1", "across": "", "perturbation": ""})
+    cfg["tunnel_2d"].update(turn_input="Dev1/ai1", reward_line="Dev1/port0/line0", outputs={"heading": "/dev1/ao0", "along": "Dev1/ao1", "across": "", "reward": "Dev1/ao2", "perturbation": ""})
     cfg["lfm"].update(trigger_input="Dev1/ai2", ready_line="Dev1/port0/line0")
     return cfg
 
 
 def test_lines_are_shared_between_stimuli():
     cfg = wired(vr_position="ni")
-    assert analog_lines(cfg) == ["Dev1/ao0", "Dev1/ao1"] and digital_lines(cfg) == ["Dev1/port0/line0"]
+    assert analog_lines(cfg) == ["Dev1/ao0", "Dev1/ao1", "Dev1/ao2"] and digital_lines(cfg) == ["Dev1/port0/line0"]
     for stimulus in ("tunnel_2d", "lfm"):
         cfg["stimulus"] = stimulus
         check(cfg)
@@ -271,24 +272,24 @@ def display(stimulus):
 def test_outputs_of_the_2d_tunnel():
     d, volts, board = display("tunnel_2d")
     d._mark(*d._what(0.0)[1])
-    assert board.volts == [2.5, 0.0] and board.on == [False]
+    assert board.volts == [2.5, 0.0, 0.0] and board.on == [False]
     d.tunnel.y = 17.99
     volts["position"] = -1.0
     d._mark(*d._what(0.1)[1])
-    assert board.on == [True] and board.volts[1] == 5.0
+    assert board.on == [True] and board.volts[1:] == [5.0, 5.0]
     d._mark(*d._what(0.2)[1])
-    assert board.on == [False]
+    assert board.on == [False] and board.volts[2] == 0.0
     d._command("reward")
     d._mark(*d._what(0.3)[1])
     assert board.on == [True]
     d._command("blank")
-    assert board.on == [False] and board.volts == [0.0, 0.0]
+    assert board.on == [False] and board.volts == [0.0] * 3
 
 
 def test_ready_output_of_the_lfm_tunnel():
     d, volts, board = display("lfm")
     d._mark(*d._what(0.0)[1])
-    assert board.on == [True] and board.volts == [0.0, 0.0]
+    assert board.on == [True] and board.volts == [0.0] * 3
     volts["trigger"] = 3.0
     d._mark(*d._what(0.1)[1])
     assert board.on == [False] and d.tunnel.on
@@ -313,9 +314,9 @@ def test_ni_board_switches_the_reward_off_when_it_closes(ni, monkeypatch):  # no
     m = NiMarker(wired())
     assert "Dev1/port0/line0" in m.open()
     m.switch([True])
-    m.write([1.0, 2.0])
+    m.write([1.0, 2.0, 0.0])
     m.close()
-    assert [t.written for t in Task.made[1:]] == [[0.0, 1.0, 0.0], [0.0, 2.0, 0.0], [False, True, False]] and all(t.closed for t in Task.made[1:])
+    assert [t.written for t in Task.made[1:]] == [[0.0, 1.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 0.0], [False, True, False]] and all(t.closed for t in Task.made[1:])
 
 
 def test_engine_and_window(monkeypatch, tmp_path):
@@ -326,6 +327,7 @@ def test_engine_and_window(monkeypatch, tmp_path):
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     cfg = wired()
     cfg["_path"] = str(tmp_path / "rig.yaml")
+    cfg["stimulus_file"] = str(tmp_path / "vr.json")
     e = VREngine(cfg)
     e.wait_ready()
     w = VRWindow(e)
@@ -336,10 +338,15 @@ def test_engine_and_window(monkeypatch, tmp_path):
         w._tick()
         assert not w.reward_btn.isEnabled()
         w.length.setValue(4)
+        cfg["tunnel_2d"]["training"].update(every=1, interval_s=600.0)
         w.rec_btn.click()
         until(lambda: e.numbers()["shown"] >= 1, meanwhile=app.processEvents)  # the simulated mouse reaches the target
         w._tick()
         assert w.state_shown() == ("active", "2D tunnel, not saving") and "°" in w.f["Position"].text() and w.problem_text() == ""
+        until(lambda: cfg["tunnel_2d"]["length"] > 4 and w.length.value() == cfg["tunnel_2d"]["length"], meanwhile=lambda: (app.processEvents(), w._tick()))
+        assert "a reward every" in w.length_now.text()
+        w.length.setValue(50)
+        until(lambda: e.numbers()["length"] == 50)
         w.reward_btn.click()
         w.again_btn.click()
         assert any("Reward given by hand" in text for _, _, text in e.log)
