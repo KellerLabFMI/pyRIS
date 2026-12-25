@@ -6,7 +6,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 20
     strategy: { matrix: { rig: [rig1-wf-1c-4x, rig1-wf-2c] } }
-    env: { QT_QPA_PLATFORM: offscreen }
+    env: { QT_QPA_PLATFORM: offscreen, QT_QPA_FONTDIR: 'C:/Windows/Fonts', PYTHONUTF8: '1' }
     defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v7
