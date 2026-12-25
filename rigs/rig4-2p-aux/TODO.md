@@ -10,15 +10,15 @@ this list is done.
       that order. The physical inputs are in any newer `.ach` file of this setup (`auxrec.channel0.physical_channel`, ...)
 - [ ] Channels 8 to 12 of the settings file (AirPuff, Control LED, Opto ON, LED ON, OPTO PB): are they wired, and to which inputs?
 - [ ] Name of the board (Dev2 in the settings file) and its model. Is `terminal: RSE` right for all inputs?
-- [ ] `current_stack_id_file` in the lab's private settings: the file that the leader writes, in a folder that both computers reach. The same
+- [ ] `current_stack_id_file` in the lab's private settings: the file that the main program writes, in a folder that both computers reach. The same
       path for rig4-2p, which writes it, and for this setup, which reads it
 
 **To check with the real board**
 
 - [ ] The board samples for some hours without an error, also while the window is moved and used
 - [ ] The same shutter signal recorded by AuxRec and by pyRIS: same channels, same values in volts, 1 s before and after
-- [ ] The stack ID is that of the leader, for several recordings in a row, and for one with several files
-- [ ] Leader not reachable (network cable out): the recording is kept as `aux_...`, with a message
+- [ ] The stack ID is that of the main program, for several recordings in a row, and for one with several files
+- [ ] Main program not reachable (network cable out): the recording is kept as `aux_...`, with a message
 - [ ] Channels page: is the highest sampling rate that of the board's data sheet, divided by the number of channels?
 - [ ] callioPY and calliope read the files (`load_lvd`, `parse_ach`, `load_exp`)
 

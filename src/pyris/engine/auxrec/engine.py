@@ -84,7 +84,7 @@ class AuxRecEngine(StartsUp):
     QUEUE_S = 30.0  # blocks that may wait for the disk; the driver holds analog_in.buffer_s more
     # what closing in the middle of a recording, or a start shortly before, does to a file
     NO_FAULT = ("listening was stopped", "listening started", "listening had only just started")
-    LOOK_S = 5.0  # try again to read the leader's file
+    LOOK_S = 5.0  # try again to read the main program's file
     check = staticmethod(check)  # what makes settings unusable
 
     def __init__(self, cfg: dict, host=None):
@@ -167,9 +167,9 @@ class AuxRecEngine(StartsUp):
     def _incomplete(self) -> bool:
         return self.device is None
 
-    # ------------------------------------------------------------------ the leader
+    # ------------------------------------------------------------------ the main program
     def read_leader(self) -> dict | None:
-        """The stack ID that the leader tells, also for the page ePhys of this program."""
+        """The stack ID that the main program tells, also for the page ePhys of this program."""
         if self.host is not None:
             return self.host.leader()
         if self.simulated:
@@ -181,21 +181,21 @@ class AuxRecEngine(StartsUp):
     def leader_state(self) -> tuple[str, str]:
         """(status kind, words) for the window."""
         if self.host is not None:
-            return ("error", f"The stack ID cannot be read: {self.follower.error}") if self.follower.error else ("ok", "Takes the stack ID of this program")
+            return ("error", f"The stack ID cannot be read: {self.follower.error}") if self.follower.error else ("ok", "Listener: has the stack ID of this program's recordings")
         if self.simulated:
-            return "ok", "Simulated leader, test stack IDs"
+            return "ok", "Listener: simulated main program, test stack IDs"
         if self.leader_file is None:
             return "warning", "No file with the stack ID is set"
         if self.follower.error:
-            return "error", f"Stack ID of the leader cannot be read: {self.follower.error}"
-        return ("ok", "Follows the leader's stack ID") if self.follower.known else ("idle", "Not read yet")
+            return "error", f"Stack ID of the main program cannot be read: {self.follower.error}"
+        return ("ok", "Listener: has the stack ID of the main program") if self.follower.known else ("idle", "Not read yet")
 
     def _look_before(self, halt):
         told = False
         while not self.follower.look_before():
             if not told and (self.leader_file is not None or self.host is not None):
                 told = True
-                self._msg(f"The stack ID of the leader cannot be read: {self.follower.error}", "ERROR")
+                self._msg(f"The stack ID of the main program cannot be read: {self.follower.error}", "ERROR")
             if self.leader_file is None and not self.simulated and self.host is None or halt.wait(self.LOOK_S):
                 return
 
@@ -587,7 +587,7 @@ class AuxRecEngine(StartsUp):
         f.look.done.wait(2 * self.follower.READ_S + 1)
         number = f.look.number
         if number is None:
-            f.problems.append(f"no stack ID: {f.look.why or 'the leader did not answer in time'}")
+            f.problems.append(f"no stack ID: {f.look.why or 'the main program did not answer in time'}")
         elif f.writer is not None:
             name = f"{self.cfg['file_prefix']}{number}"
             if (folder / f"{name}.lvd").exists() or not _claim(folder / f"{name}.ach"):

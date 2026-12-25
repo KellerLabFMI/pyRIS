@@ -188,6 +188,36 @@ def test_preview_never_disturbs_the_reader():
     f.close()
 
 
+def test_images_that_are_not_drawn_are_not_copied_but_the_last_one_is():
+    from pyris.engine.workers import PreviewFeeder
+
+    class Keep(list):
+        def put(self, *a):
+            self.append(a[2])
+
+    shown = Keep()
+    f = PreviewFeeder([shown], max_rate_hz=1000)
+    f.offer(0, None, 1, 1)
+    _wait(lambda: shown == [1])
+    f.limit(0)
+    for n in range(2, 6):
+        f.offer(0, None, n, n)
+        time.sleep(0.005)
+    assert shown == [1] and f.rate_now() == 1000  # it is not the recording that needs the time
+    f.limit(5)
+    t, n = time.time(), 6
+    while time.time() - t < 0.5:
+        f.offer(0, None, n, n)
+        n += 1
+        time.sleep(0.005)
+    assert 2 <= len(shown) - 1 <= 4
+    f.limit(0)
+    f.offer(0, None, 1000, 1000)
+    f.offer(0, None, 1001, 1001)
+    f.close()
+    assert shown[-1] == 1001 and 1000 not in shown
+
+
 def test_each_camera_can_have_its_own_folder(tmp_path):
     from pyris.engine.files import check_disks, recording_folders, recording_names
     cfg = {"save_folder": str(tmp_path / "main"), "file_prefix": "S1-T", "camera_folders": ["", str(tmp_path / "b")], "records_folder": str(tmp_path / "records"),

@@ -98,3 +98,14 @@ def test_delete_all_rois_in_playback(window):  # noqa: F811
     assert [r.name for r in page.regions] == ["R2"] and page.chosen is None
     page._delete_all()
     assert page.regions == [] and not page.delete_btn.isEnabled() and not page.delete_all_btn.isEnabled()
+
+
+def test_a_page_has_the_same_icon_in_every_window():
+    from pyris.gui import main_window
+    from pyris.gui.auxrec import window as auxrec
+    from pyris.gui.ephys import window as ephys
+    from pyris.gui.fiber import window as fiber
+    from pyris.gui.twophoton import window as twophoton
+    icons = {**ephys.PAGES}
+    for w in (main_window, auxrec, fiber, twophoton):
+        assert [(page, icon) for page, icon in zip(w.PAGES, w.PAGE_ICONS, strict=True) if icons.setdefault(page, icon) != icon] == []

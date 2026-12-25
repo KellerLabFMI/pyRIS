@@ -1,4 +1,4 @@
-"""Every file of a finished recording, and what Playback shows beside its images: signals, stimulation, digital inputs, events. Read only, no Qt.
+"""Every file of a finished recording, and what the data viewer shows beside its images: signals, stimulation, digital inputs, events. Read only, no Qt.
 
     look = Look("S1-T350012", folders, modules, cfg)      # returns at once, reads in a thread
     look.take()                                           # Found, once for each thing that was found, else None

@@ -16,6 +16,7 @@ from ...engine.ephys.protocol import command_scale, seen
 from ...engine.ephys.settings import MODES
 from ...engine.sampling import InputLimits
 from ...engine.stim.precision import BoardLimits
+from ..simulated_clock import wait_until
 from ..simulated_leader import SimulatedLeader
 
 REST_MV, THRESHOLD_MV, R_GOHM, TAU_S = -72.0, -42.0, 0.12, 0.018
@@ -112,9 +113,7 @@ class SimulatedPatch(PatchBoard):
 
     def read(self) -> np.ndarray:
         n = self.due(self.now() - self.pos)
-        wait = (self.pos + n) / self.rate / float(self.cfg["simulation"]["speed"]) - (time.perf_counter() - self._t0)
-        if wait > 0:
-            time.sleep(wait)
+        wait_until(self._t0 + (self.pos + n) / self.rate / float(self.cfg["simulation"]["speed"]))
         i = np.arange(self.pos, self.pos + n)
         if self.cfg["started_by"] == "trigger":
             self.lead.look(self.pos, n)

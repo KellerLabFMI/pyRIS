@@ -5,14 +5,14 @@ package pyxdaq against an imitation of the device.
 
 **To find out**
 
-- [ ] On which rig it is used first, and its PC: it needs Thunderbolt 3 or USB4, Windows, and the maker's driver. Its Windows name goes into
-      `rig.computers` in the lab's private settings
+- [ ] The PC: planned is the auxiliary computer of rig8-wf-2c, [rig8-wf-2c-aux](../rig8-wf-2c-aux/TODO.md) (told on 25 December 2026). It needs
+      Thunderbolt 3 or USB4, Windows, and the maker's driver. Its Windows name goes into `rig.computers` in the lab's private settings
 - [ ] The headstage goes to HDMI port 1: an XDAQ CORE2 stimulates only there (`channels`: 1-7 is electrode 7 at port 1). Only the HDMI cables of KonteX
 - [ ] A CORE2 with 16 channels for stimulation (R512-SR16) serves one headstage of 16 electrodes. While it can stimulate it has no other headstages
 - [ ] Which electrode of the array is at which input of the headstage: names and order of `channels`
 - [ ] Where the ground and the reference of the headstage go
 - [ ] Digital input for "pyRIS start trigger in" (`trigger.channel`): voltage that it takes. The maker lists 1 and 3 to 8 as inputs, so not 2.
-      It is needed also if this program starts the recordings: it then says where the images begin
+      It is needed also if this program is main: it then says where the images begin
 - [ ] `current_stack_id_file` in the lab's private settings: the same path as for the other programs of the rig
 
 - [ ] The micromanipulator of the electrodes: is it a Luigs & Neumann with SM-5, as in the lab's protocol for patch clamp? Then as in

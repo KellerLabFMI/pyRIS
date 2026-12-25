@@ -1,5 +1,5 @@
 """Main window, laid out as the Keller lab GUI guidelines ask: top bar with the state in words,
-problem strip, main buttons, then the pages (Acquire, Playback, Opto stimulation, Calibration, Optics,
+problem strip, main buttons, then the pages (Imaging, Data viewer, Stimulation, Calibration, Optics,
 Session, Devices, Settings) chosen in a side list, and a status footer.
 
 The look comes from labstyle (see theme.py); this file has no colours, fonts or style sheets.
@@ -1055,6 +1055,7 @@ class MainWindow(BaseWindow):
             self._trace_kind = state
             self._stim_rows_changed()
         self._trace_running = running
+        self.live_view.limit_images()
         for i, p in enumerate(self.panels):
             if state == "recording" and not self.live_view.due(i):
                 continue

@@ -6,8 +6,8 @@ found to be needed is kept for the next recordings, until the closed loop is swi
 can be drawn would cost late answers.
 
 Measured with two simulated cameras (170 MB/s) and 40 channels at 30 kHz on 4 processors: 99 of 100 answers within 1 ms with the full view as well as
-with none, because the board is read by a process of its own. So the full view is the rule from 1 ms on, and only a computer with less to spare
-goes down.
+with none, because the board is read by a process of its own. So the full view is the rule from 1 ms on. With 419 MB/s, the full size of both cameras,
+it is 1.45 ms with the full view, 1.1 ms with less of it and 0.8 ms with the progress bar: there, or with a computer that has less to spare, it goes down.
 
 Without the closed loop nothing depends on the time at which a sample is seen, so everything is drawn.
 """
