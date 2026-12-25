@@ -575,6 +575,21 @@ def test_what_is_no_spine_is_left_out():
     assert not none.spines and not none.dendrites and not none.lines
 
 
+@pytest.mark.parametrize("step_um, spines_there", ((2.0, 4), (0.5, 3)))
+def test_a_spine_at_several_depths_is_marked_once(step_um, spines_there):
+    """The network looks at each depth by itself, and may see nothing at one between two others."""
+    dendrite, p = np.zeros((2, 12, 120, 400), np.uint8)
+    dendrite[1:11, 50:62] = 255
+    for depths, x, aside in (((4, 6), 60, 3), ((2, 7), 160, 0), ((4, 5), 260, 14)):  # one depth missing; 10 or 2.5 µm apart; one beside the other
+        for k, right in zip(depths, (0, aside)):
+            p[k, 40:46, x + right:x + right + 6] = 200
+    f = spines.find(dendrite, p, p.astype(float), (step_um, 0.1, 0.1), np.arange(12) * step_um, spines.Settings(min_spine_um3=0.01))
+    assert len(f.spines) == spines_there + 1 and f.dendrites[0].spines == spines_there + 1
+    first = min(f.spines, key=lambda s: s.x_um)
+    assert first.planes == 2 and abs(first.z_um - 5 * step_um) < 1e-6 and np.isclose(first.volume_um3, 72 * step_um / 100)
+    assert set(np.unique(f.spine_labels[(4, 6), 40:46, 60:69])) == {0, first.number}
+
+
 def test_pixels_of_another_size():
     rng = np.random.default_rng(0)
     a = ndimage.gaussian_filter(rng.random((2, 80, 120)), (0, 4, 4)).astype(np.float32)

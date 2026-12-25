@@ -4,7 +4,8 @@
      dendrite and spine. The planes are brought to the pixels with which it was trained (or left as they are), and given to it in tiles of 128 pixels
      whose darkest and brightest value become -1 and 1, as DeepD3 does it.
   2. `find`: everything in three dimensions and in µm. Dendrites are what is connected and large enough. A spine is a part of the spine
-     probability with a peak; two peaks that touch are two spines, divided halfway. Spines without a dendrite nearby are left out.
+     probability with a peak; two peaks that touch are two spines, divided halfway. Peaks above each other are one spine, also if the network, which
+     looks at each depth by itself, saw nothing at a depth between them. Spines without a dendrite nearby are left out.
   3. `centre_lines`: the length of a dendrite with its branches, for the number of spines per µm.
 
 The two-photon image of a spine is several times longer in z than the spine itself, so volumes and lengths are those of the image. They can be
@@ -22,12 +23,14 @@ from pathlib import Path
 import numpy as np
 from scipy import ndimage, sparse
 from scipy.sparse import csgraph
+from scipy.spatial import cKDTree
 
 from .secondlook import LOW
 
 TILE, STEP = 128, 80  # of a tile, and from one to the next: every pixel is seen away from an edge
 MAX_VOXELS = 300e6  # of the resampled stack
 AROUND = np.ones((3, 3, 3), bool)  # what touches at a corner is connected
+LONG_UM = 4.5  # so far apart in z are two peaks of one spine at most: its image is about 4 µm long in the lab's stacks
 
 
 @dataclass(frozen=True)
@@ -45,7 +48,7 @@ class Settings:
     max_spine_um3: float = 40.0  # of its image, which is several times longer in z
     max_gap_um: float = 2.0  # from the dendrite to the spine: the neck is often too thin to be seen
     min_length_um: float = 0.4  # from the surface of the dendrite: less is the edge of the dendrite itself
-    apart_um: float = 0.7  # two peaks nearer than this in the plane are one spine
+    apart_um: float = 0.7  # two peaks nearer than this in the plane are one spine, if they touch or are within LONG_UM in z
 
 
 # ---------------------------------------------------------------------- the network
@@ -217,15 +220,22 @@ def find(dendrite: np.ndarray, spine: np.ndarray, images: np.ndarray, size_um, z
     background = float(np.median(images[:, ::4, ::4]))
     pad = np.ceil((s.max_gap_um + size) / size).astype(int)
     window = [max(3, 2 * int(round(a / d)) + 1) for a, d in zip((2 * s.apart_um, s.apart_um, s.apart_um), size)]  # z: the image is longer there
-    boxes = ndimage.find_objects(parts)
+    boxes, tops = ndimage.find_objects(parts), []
     for k, box in enumerate(boxes):
-        if again or k % 200 == 0:
-            step(1 + k / len(boxes), 3)
-        here = parts[box] == k + 1
-        p = np.where(here, spine[box], 0)
+        if k % 200 == 0:
+            step(1, 3)
+        p = np.where(parts[box] == k + 1, spine[box], 0)
         if p.max() < 255 * least:
             _count(out.left_out, "spine not certain enough")
-            continue
+        else:
+            tops.append([k, *(int(i) + b.start for i, b in zip(np.unravel_index(p.argmax(), p.shape), box))])
+    groups = _above_each_other(np.array(tops, int).reshape(-1, 4), s.apart_um, size)
+    for n, group in enumerate(groups):
+        if again or n % 200 == 0:
+            step(1 + n / len(groups), 3)
+        box = tuple(slice(min(boxes[k][a].start for k in group), max(boxes[k][a].stop for k in group)) for a in range(3))
+        here = np.isin(parts[box], group + 1)
+        p = np.where(here, spine[box], 0)
         for piece in _divided(here, p, least, s.apart_um, size, window):
             volume = float(piece.sum()) * voxel
             if volume < s.min_spine_um3 or volume > s.max_spine_um3:
@@ -285,6 +295,17 @@ def find(dendrite: np.ndarray, spine: np.ndarray, images: np.ndarray, size_um, z
 
 def _count(d, why):
     d[why] = d.get(why, 0) + 1
+
+
+def _above_each_other(tops, apart_um, size) -> list:
+    """tops: [number of a part, depth, line, pixel of its peak]. The numbers in groups: parts whose peaks are above each other show one spine."""
+    if not len(tops):
+        return []
+    at = tops[:, 1:] * size
+    pairs = cKDTree(at[:, 1:]).query_pairs(apart_um, output_type="ndarray")
+    pairs = pairs[np.abs(at[pairs[:, 0], 0] - at[pairs[:, 1], 0]) <= LONG_UM]
+    count, group = csgraph.connected_components(sparse.coo_matrix((np.ones(len(pairs)), pairs.T), (len(at), len(at))), directed=False)
+    return np.split(tops[np.argsort(group, kind="stable"), 0], np.cumsum(np.bincount(group, minlength=count))[:-1])
 
 
 def _divided(here, p, least, apart_um, size, window) -> list:
