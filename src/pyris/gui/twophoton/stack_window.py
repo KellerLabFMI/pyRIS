@@ -336,7 +336,7 @@ class StackWindow(QtWidgets.QWidget):
                                             "that was trained with such images; others can take the changed noise for spines")
         form.addRow(self.sharp_network)
         self.psf_words = theme.label("", wrap=True)
-        form.addRow(self.psf_words)
+        p.body.addWidget(self.psf_words)
         return p
 
     def _build_network(self):
@@ -357,7 +357,8 @@ class StackWindow(QtWidgets.QWidget):
         form.addRow(theme.side_by_side(*(theme.form_field(f"Pixel {k} for it", w) for k, w in zip("xy", self.network_um))))
         self.limits = {}
         for key, words, tip in (("dendrite", "Dendrites from probability", "Lower: more and thicker dendrites"),
-                                ("spine_peak", "Spines from probability", "Of the brightest point of a spine. Lower: more spines, and more that are none")):
+                                ("spine_peak", "Spines from probability", "Of the brightest point of a spine, or of the second look at each mark if it comes with "
+                                 "the network. Lower: more spines, and more that are none")):
             w = self.limits[key] = self._spin(0.05, 0.99, 2, 0.05, "", tip)
             w.setSpecialValueText("")
             w.setValue(float(self.cfg[key]))
@@ -377,8 +378,8 @@ class StackWindow(QtWidgets.QWidget):
         form.addRow(self.find_btn)
         self.numbers = theme.label("", "numbers", wrap=True)  # of the dendrites
         self.remarks = theme.label("", wrap=True)
-        form.addRow(self.numbers)
-        form.addRow(self.remarks)
+        for w in (self.numbers, self.remarks):  # not in the form: there a text that wraps gets too few lines (Qt), and is cut off
+            p.body.addWidget(w)
         return p
 
     def _build_bar(self):
@@ -706,6 +707,8 @@ class StackWindow(QtWidgets.QWidget):
         words = []
         if r and len(r["dendrites"]) > 5:
             words.append(f"and {len(r['dendrites']) - 5} more, in the saved table")
+        if r and r["answers"]:
+            words.append(f"The probability of a spine is that of a second look at each mark, learned from {r['answers']:,} answers of people.")
         if r and r["left_out"]:
             words.append("Left out: " + ", ".join(f"{n} x {why}" for why, n in r["left_out"].items()))
         if r:

@@ -890,6 +890,7 @@ def test_spines_are_found_by_themselves_with_the_newest_network(tmp_path, monkey
     from PySide6 import QtWidgets
 
     from pyris.engine.quests import networks, sources
+    from pyris.engine.twophoton import secondlook
     from pyris.engine.twophoton.engine import TwoPhotonEngine
     from pyris.gui.playback_page import PlaybackPage
     from test_twophoton_engine import make
@@ -915,7 +916,10 @@ def test_spines_are_found_by_themselves_with_the_newest_network(tmp_path, monkey
         w = page.stack_window
         pump(lambda: w.view._image is not None and w.job.state == "idle" and not w.newest.looks)
         assert w._path() == "" and "zoom" in w.status.text()  # no network yet: only the images
-        there = networks.put(tmp_path / "nas", "spines", NETWORK, {})
+        file = tmp_path / "with a second look.onnx"
+        file.write_bytes(NETWORK.read_bytes())
+        secondlook.put(file, secondlook.Look((0.0,) * 5, (1.0,) * 5, (0.0,) * 5, 2.0, 123))
+        there = networks.put(tmp_path / "nas", "spines", file, {})
         w.newest._looked = -w.newest.LOOK_S
         e.player.busy = lambda: True  # something is recorded
         w.newest.look()
@@ -925,6 +929,10 @@ def test_spines_are_found_by_themselves_with_the_newest_network(tmp_path, monkey
         pump(lambda: w.job.state == "idle" and w.job.has("find"))
         assert len(w.job.result["spines"]) >= 10 and Path(w.job.plan.network) == tmp_path / "copies" / "spines" / there.name
         assert w.network.text() == "" and "newest" in w.network.placeholderText() and [x.value() for x in w.network_um] == [0.1, 0.1]
+        assert "a second look at each mark, learned from 123 answers" in w.remarks.text()
+        for _ in range(3):
+            app.processEvents()
+        assert w.remarks.height() >= w.remarks.heightForWidth(w.remarks.width())  # no line is cut off
         w.auto.setChecked(False)
         w.show_btn.click()  # only the images again
         pump(lambda: w.job.state == "idle")
