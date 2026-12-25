@@ -263,6 +263,55 @@ A network that was trained further is exported in the same way and takes the pla
 DeepD3 looks at one plane at a time. pyRIS then joins the planes in 3D: a spine needs a clear peak of probability, two peaks that touch are divided, and
 what has no dendrite within 2 µm or does not stick out of it is left out and counted.
 
+## ROIs of cells, found by themselves (experimental)
+
+When a time series is open in the data viewer, pyRIS looks for its cells, and they become ROIs named C1, C2, ... with traces like all others. This happens
+by itself as soon as the recording is shown, once a network was chosen; the button **Auto ROIs (experimental)** beside the ROI tools says how far it is,
+and opens the window with the settings.
+
+Several searches follow each other, because no single one finds all cells:
+
+- A network of [Cellpose](https://github.com/MouseLand/cellpose) (Stringer et al., Nat. Methods 2021) looks at the mean image, where silent cells are seen
+  too; then at the image of the activity, in which each pixel shows how much it goes up and down together with those around it; then at the brightest moment
+  of each pixel. Cells that are dim at rest are in these two only.
+- Without a network, pixels that become bright together over the recording are put together, as in [Suite2p](https://github.com/MouseLand/suite2p).
+
+The settings:
+
+- **Network:** the `.onnx` file, see below. Without one, only active cells are found, with *Find cells*.
+- **Image:** what the network looks at: all three, one after the other, unless its file says something else (`--picture` below).
+- **Diameter of a cell:** in µm, or in pixels along a line if the file does not say how large they are (Iris). *Automatic*: as large as most cells that a
+  first look finds.
+- **From probability:** lower gives more and larger cells, and more that are none.
+- **Also look for pixels that are active together** can be switched off.
+- **Found by:** which finds count. What the network sees in the mean image needs no other search, nor does what it sees in that of the activity, if it is as
+  large as a cell. All else that only one search shows is mostly something else (a bouton, a piece of a dendrite, noise), so a second one has to find it
+  too. *Two searches*: fewer, but more of them are right. *Any search*: all that was found.
+- **By itself, when a time series is opened** can be switched off; then *Find cells* starts it.
+
+A search replaces the ROIs of the one before (C...); those that were drawn (R...) stay. The movement of the animal is corrected in the images for the
+search, not in the recording or the traces: the ROIs stay at one place. Not every ROI is a cell: check them against the images before you use their traces.
+The first lines of a file of Iris, in which the y galvo is on its way back, are not searched.
+
+Recording comes first: the search runs at low priority in a process of its own, which is ended as soon as anything is recorded and starts again afterwards.
+Recordings are only read.
+
+### The network for cells
+
+pyRIS has no network in it, because those that come with Cellpose were trained with images under CC-BY-NC. On a computer with Cellpose 3, in its environment:
+
+1. `pip install onnx onnxruntime onnxscript`
+2. `python tools/cellpose/export_model.py cyto3 --out cyto3.onnx`, or with the file of a network that was trained further. The tool compares the new file
+   with the network, and puts a `.pth` beside it, with which it can be trained further.
+3. On the computer with pyRIS: `uv sync --extra spines` (with the other extras of the setup), then choose the file in the window.
+
+Before anybody has marked cells, `tools/cellpose/firstlabels.py` makes labels of those on which several searches agree, and `tools/cellpose/review.py` shows
+the doubtful ones on sheets, to say by eye which are cells. `tools/cellpose/training.py` trains a network further with these labels and with those of people,
+and compares the new one with the old one at places that it was never trained with; with `--turns 4` each place is once kept apart, and the network that stays
+learns from all of them. `tools/cellpose/blind.py` then shows the cells that only one of the two finds, mixed, so that somebody can say which are cells
+without knowing whose they are. `tools/cellpose/compare.py` compares networks and settings without any marks: by how many cells are found again in another
+recording of the same place.
+
 ## Opto stimulation
 
 On the page *Stimulation*, module *Opto*, together with [all other stimulation](stimulation.md). This section is for a laser line on the scanner's
