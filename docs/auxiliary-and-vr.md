@@ -26,7 +26,7 @@ imaging, an EEG or an ephys recorder, on the same computer or on another one.
 - **Stack ID:** the one of the main program, read from its file (`current_stack_id_file`, see
   [Files](files.md#for-an-auxiliary-program)). If there is no new number, the recording is kept as `aux_<date>_<time>`, with a message that
   stays until it is acknowledged.
-- **Backup page:** the [backup](files.md#backup) of all computers of the setup can be started here too.
+- **Recordings page:** its recordings, and the [backup](files.md#backup) of all computers of the setup which can be started here too.
 - **Channels** are in the table of the Channels page. They count as soon as you press Apply, without a restart; listening is interrupted for
   a moment. During a recording only *Show* can be changed.
   - The pencil beside input, values, key and description opens a field to type in. An input that the connected board does not have, with the

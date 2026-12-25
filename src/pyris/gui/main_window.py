@@ -22,7 +22,7 @@ from ..engine.files import drive_use, file_minutes, recording_folders
 from ..engine.optics import wavelength_color
 from ..engine.stim.rows import rows_of_run
 from ..engine.timing import MODES, Roi, diagram, full_roi
-from . import computers
+from . import computers, page_lists
 from .auxrec.page import AuxRecPage
 from .behaviour.page import BehaviourPage
 from .base_window import BaseWindow
@@ -50,8 +50,8 @@ CHANNEL_LABELS = {"separate": "Separate cameras (one channel per camera)", "sing
 MODE_LABELS = {"simultaneous": "Simultaneous",
                "minimal_crosstalk": "Minimal crosstalk (alternating + guard)",
                "sequential": "Sequential (LED from before the first row to after the last)"}
-PAGE_ICONS = ("camera", "ephys", "time-series", "mouse", "lightning", "virtual-reality", "play", "quests", "crosshair", "prism", "clipboard", "plug", "gear")
-PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Calibration", "Optics", "Recordings", "Devices", "Settings")
+PAGES = page_lists.MAIN["widefield"]
+PAGE_ICONS = page_lists.icons(PAGES)
 TRACE_WINDOW_S = 60.0
 
 

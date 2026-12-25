@@ -142,7 +142,7 @@ A program that records along, a [listener](ephys.md#main-and-listener), finds th
 
 ## Backup
 
-Two buttons on the Recordings page (page *Backup* in the windows of the auxiliary recorder, the behaviour camera and the electrophysiology), after `primary_backup` and `check_backup` of the lab's MATLAB code. Choose the recordings first: made today, the last
+Two buttons on the Recordings page, which the windows of the Listeners have too, after `primary_backup` and `check_backup` of the lab's MATLAB code. Choose the recordings first: made today, the last
 7 days, all in the save folders, or by stack ID (`350012, 350020-350031`).
 
 - **Primary backup** copies all files of these recordings on this computer, details included, to every backup folder, as `<user>/<mouse>/S1-T350012_ch525.wid`.

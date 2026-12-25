@@ -23,22 +23,22 @@ from ...engine.behaviour.small import part_of
 from ...engine.behaviour.trackers import PUPIL, SHAPE
 from ...engine.behaviour.training import set_name
 from ...engine.files import SPACE, FolderWatch
-from .. import tables, theme
+from .. import page_lists, tables, theme
 from ..auxrec.page import as_page
-from ..backup_panel import BackupPanel
 from ..base_window import BaseWindow
 from ..detach import seen
 from ..image_panel import ImagePanel
+from ..listener_page import ListenerRecordings
 from ..log_panel import LogPanel
-from ..quests.place import Finished
+from ..quests.place import Finished, QuestsPlace
 from ..recording_list import RecordingsPanel
 from ..settings_page import LIVE, RESTART, SettingsPage, _Field as F, file_limit
 from ..stim_trace import StimStrip, StimSwitch
 from .marks import Marks, mark_icon, words_of
 from .points import PointsWindow, TrainingState
 
-PAGES = ("Behaviour", "Backup", "Log", "Settings")
-PAGE_ICONS = ("mouse", "floppy-disk", "log", "gear")
+PAGES = ("Behaviour", "Quests", "Recordings", "Log", "Settings")  # with those of the imaging program: page_lists.py
+PAGE_ICONS = page_lists.icons(PAGES)
 CHANNEL = "behaviour camera"  # in display.channel_colors
 STIMULATION = "Stimulation"  # section of the settings
 WITH_SIGNAL = "With the start signal, the files are as long as those of the Main computer."
@@ -173,9 +173,13 @@ class BehaviourWindow(BaseWindow):
 
     def __init__(self, engine, host=None):
         """host: the window with the page Behaviour camera (page.py) that shows this one."""
-        if host is not None:  # which has the buttons for the backup
-            self.PAGES, self.PAGE_ICONS = zip(*((p, i) for p, i in zip(PAGES, PAGE_ICONS) if p != "Backup"))
+        if host is not None:  # which has the others
+            self.PAGES, live = ("Behaviour", "Log", "Settings"), {}
+        else:
+            self.PAGES, live = page_lists.listener(engine.cfg, PAGES)
+        self.PAGE_ICONS = page_lists.icons(self.PAGES)
         super().__init__(engine, host)
+        self.elsewhere.update(live)
         self.resize(1600, 1000)
         self._auto = True  # listen as soon as the devices are connected
         self._drawn = self._imaged = self._traced = 0.0
@@ -211,10 +215,10 @@ class BehaviourWindow(BaseWindow):
         row.addLayout(right, 1)
         self.log = LogPanel(engine)
         self.settings = SettingsPage(engine, sections=sections(self.cfg, host is not None), check=engine.check)
-        self.backup = BackupPanel(self.all_settings) if host is None else None
-        for w in (page, self.backup, self.log, self.settings):
-            if w is not None:
-                self.pages.addWidget(w)
+        self.recordings = ListenerRecordings(self.all_settings) if host is None else None
+        parts = {"Behaviour": page, "Quests": QuestsPlace(self) if host is None else None, "Recordings": self.recordings, "Log": self.log, "Settings": self.settings}
+        for name in self.PAGES:  # one that lives in another program is empty and locked
+            self.pages.addWidget(parts[name] if name in parts else QtWidgets.QWidget())
         self.nav.currentRowChanged.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
         self._show_saving()
@@ -908,7 +912,8 @@ class BehaviourWindow(BaseWindow):
         done = self.engine.recordings
         if len(done) != self._listed:
             self._listed = len(done)
-            self.table.set_recordings([{**r, "duration_s": r["seconds"]} for r in reversed(done)])
+            for table in (self.table, *([self.recordings.table] if self.recordings else [])):
+                table.set_recordings([{**r, "duration_s": r["seconds"]} for r in reversed(done)])
 
     def _show_slow(self):
         e = self.engine

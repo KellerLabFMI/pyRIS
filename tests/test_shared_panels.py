@@ -101,11 +101,11 @@ def test_delete_all_rois_in_playback(window):  # noqa: F811
 
 
 def test_a_page_has_the_same_icon_in_every_window():
-    from pyris.gui import main_window
+    from pyris.gui import main_window, page_lists
     from pyris.gui.auxrec import window as auxrec
     from pyris.gui.ephys import window as ephys
     from pyris.gui.fiber import window as fiber
     from pyris.gui.twophoton import window as twophoton
-    icons = {**ephys.PAGES}
+    icons = dict(zip(ephys.PAGES, page_lists.icons(ephys.PAGES), strict=True))
     for w in (main_window, auxrec, fiber, twophoton):
         assert [(page, icon) for page, icon in zip(w.PAGES, w.PAGE_ICONS, strict=True) if icons.setdefault(page, icon) != icon] == []

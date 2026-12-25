@@ -64,7 +64,12 @@ settings. On any other PC it offers all setups, with simulated devices.
 ### Pages and computers
 
 A setup can be spread over two computers. *Imaging*, *Electrophysiology*, *Auxiliary recorder*, *Behaviour camera* and *VR controller* are in the list of pages on both, and
-each can be opened only on the computer that has its device. On a locked page the mouse shows which device it expects, on which computer, and which one this is.
+each can be opened only on the computer that has its device. On a locked page the mouse shows whether it lives on the **Main** or a **Listener** device, which device it
+expects, on which computer, and which one this is.
+
+- **The same list of pages everywhere:** the program of a Listener (auxiliary recorder, behaviour camera or electrophysiology on their own) has the pages of the imaging
+  program that it belongs to, in the same order (`gui/page_lists.py`). What needs the images, such as Optics and the Data viewer, is locked there. *Recordings* and
+  *Quests* open on every computer. What only the Listener has, such as *Channels* and *Log*, stands before Settings.
 
 - **The auxiliary computer of a setup** is one setup, named after it with `-aux`: rig4-2p and rig4-2p-aux. Its `rig.yaml` is the auxiliary recorder. The VR controller and
   the virtual reality on the same computer are its parts, in the folders `vrcontrol` and `vr`, and a page of the recorder. Where the inputs of the recorder are not known yet,

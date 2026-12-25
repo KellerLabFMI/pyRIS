@@ -114,17 +114,22 @@ def _computer(place: str, names=()) -> str:
     return PLACES[place] + (f" {' or '.join(n.upper() for n in names)}" if names else "")
 
 
-def elsewhere(rig, place: str, here: str) -> str:
-    """What the locked page says: which device it expects, and where the user is."""
+def _role(rig, main: str) -> str:
+    """main: the setup that starts the recordings."""
+    return "Main" if main in (rig.id, rig.setup) else "Listener"
+
+
+def elsewhere(rig, place: str, here: str, main: str = "") -> str:
+    """What the locked page says: on which device it lives (Main or Listener), what it expects there, and where the user is."""
     try:
         device = device_words(load_config(rig.path))
     except (OSError, ValueError, KeyError):  # a page must not fail because the file of another setup is wrong
         device = "the device"
-    if place == here:  # the names of the computers say something else than the place
-        there = f"the computer {' or '.join(n.upper() for n in rig.computers)}"
+    if place == here:  # the names of the computers say something else than the place, or another program on this computer has it
+        there = f"the computer {' or '.join(n.upper() for n in rig.computers)}" if rig.computers else f"this computer, in the program of {rig.id}"
     else:
         there = _computer(place, rig.computers)
-    return f"Expects {device} of {rig.setup}, on {there}. You are on {_computer(here, (this_computer(),))}."
+    return f"Lives on the {_role(rig, main)} device. Expects {device} of {rig.setup}, on {there}. You are on {_computer(here, (this_computer(),))}."
 
 
 def lock_reasons(cfg: dict, here: str) -> dict:
@@ -145,7 +150,7 @@ def _lock_reason(cfg: dict, stream: str, here: str, known: dict) -> str:
             return f"Expects a camera or a scanner. No imaging setup names {own} as its auxiliary recorder (auxrec in its rig.yaml). {you}"
         if "imaging" in found.values():
             return f"The images are recorded by the program of {', '.join(found)}, on this computer too. Open that setup: this recorder is a page there."
-        return " ".join(elsewhere(known[name], "imaging", here) for name in found)
+        return " ".join(elsewhere(known[name], "imaging", here, name) for name in found)
     try:
         wanted = places(cfg, stream)
     except ValueError as error:
@@ -157,7 +162,30 @@ def _lock_reason(cfg: dict, stream: str, here: str, known: dict) -> str:
     simulate = bool(cfg.get("_simulate"))
     if any(is_here(known[name], place, here, simulate) for name, place in wanted.items()):
         return ""
-    return " ".join(elsewhere(known[name], place, here) for name, place in wanted.items())
+    return " ".join(elsewhere(known[name], place, here, cfg.get("started_by") or own) for name, place in wanted.items())
+
+
+def main_of(cfg: dict):
+    """The Rig of the imaging setup that these settings of another program belong to, or None."""
+    known, own = rigs.rigs(), setup_of(cfg)
+    return next((known[n] for n in _together(cfg) if n != own and n in known and known[n].engine in STREAMS["imaging"].engines), None) if own else None
+
+
+def live_on(cfg: dict, main, pages) -> dict:
+    """page -> where it lives, for those pages of the imaging setup main that the program with these settings does not have."""
+    known, names, out = rigs.rigs(), {rig_name(cfg), setup_of(cfg)}, {}
+    links = load_config(main.path, session=False)
+    here = next((place for stream in rigs.LINKS for name, place in (links.get(stream) or {}).items() if place and names & {name, *members(stream, name, known)}), "aux")
+    you = f"You are on {_computer(here, (this_computer(),))}."
+    for page in pages:
+        stream = next((key for key, s in STREAMS.items() if s.page == page and key != "imaging"), "")
+        if not stream:  # the images, and all that is done with them
+            out[page] = f"Lives on the Main device: {_computer('imaging', main.computers)}, in the program of {main.id}. {you}"
+            continue
+        found = {n: place for n, place in places(links, stream).items() if n in known}
+        out[page] = " ".join(elsewhere(known[n], place, here, main.id) for n, place in found.items()) or \
+            f"No setup for {STREAMS[stream].words} belongs to {main.id} yet. {you}"
+    return out
 
 
 # ------------------------------------------------------------------ all setups that record together
