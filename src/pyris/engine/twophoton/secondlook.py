@@ -21,6 +21,7 @@ from scipy import special
 KEY = "second_look"  # in the metadata of the file
 LOW = 0.3  # from here on, what the network takes for a spine is looked at again
 SPOT, SEEN = 0.4, 2.5  # µm: what counts as the place itself, and what is looked at around it
+SIDE = 128  # pixels of the piece of the image around a mark that the network is asked about: a multiple of 16
 MIRRORS = ((), (1,), (2,), (1, 2))  # lines, pixels, both
 NUMBERS = ("spine", "spine in another depth", "dendrite here", "dendrite nearby", "far from the dendrite")
 HOLD = (1.0, 3.0, 10.0, 30.0, 100.0, 300.0, 1000.0)  # how strongly the weights are held near 0; the best one is found among the answers
@@ -39,13 +40,15 @@ def numbers(network, images: np.ndarray, size_um, places) -> np.ndarray:
     for row, (z, *at) in zip(out, places):
         corner = np.clip(np.round(np.array(at) - TILE / 2).astype(int), 0, np.array(images.shape[1:]) - TILE)
         tile = images[:, corner[0]:corner[0] + TILE, corner[1]:corner[1] + TILE]
-        low, high = float(tile.min()), float(tile.max())  # of all depths, as Network.planes does it
+        low, high = float(tile.min()), float(tile.max())  # of all depths and of a whole tile, as Network.planes does it
+        corner = np.clip(np.round(np.array(at) - SIDE / 2).astype(int), corner, corner + TILE - SIDE)
+        tile = images[:, corner[0]:corner[0] + SIDE, corner[1]:corner[1] + SIDE]
         three = int(np.clip(round(z), 0, n - 1)) + np.array([0, -1, 1])
         planes = np.stack([tile[np.clip(k + beside, 0, n - 1)] for k in three]).transpose(0, 2, 3, 1).astype(np.float32)
         planes = (planes - low) / max(high - low, 1e-6) * 2 - 1
         got = network.session.run(network.outputs, {network.input: np.concatenate([np.flip(planes, way) for way in MIRRORS])})
         dendrite, spine = (np.mean([np.flip(p[3 * k:3 * k + 3, ..., 0], way) for k, way in enumerate(MIRRORS)], axis=0) for p in got)
-        y, x = np.ogrid[:TILE, :TILE]
+        y, x = np.ogrid[:SIDE, :SIDE]
         far = np.hypot((y + corner[0] - at[0]) * size[1], (x + corner[1] - at[1]) * size[2])
         spot = far <= max(SPOT, size[1:].max())
         most = dendrite.max(0)
