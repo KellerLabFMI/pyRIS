@@ -1,4 +1,4 @@
-"""Every window fits on a screen of 1536 x 864 pixels, as Windows gives them at 125 % on a 1080p screen, and at full size nothing scrolls."""
+"""Every window fits on a screen of 1536 x 864 pixels, as Windows gives them at 125 % on a 1080p screen, and at full size no page scrolls."""
 
 import time
 
@@ -178,6 +178,12 @@ def room_of(pages):
     return w
 
 
+def cut_texts(page) -> list:
+    """Texts that have no room for all their lines."""
+    from PySide6 import QtWidgets
+    return [x.text() for x in page.findChildren(QtWidgets.QLabel) if x.isVisible() and x.wordWrap() and x.heightForWidth(x.width()) > x.height() + 1]
+
+
 @pytest.mark.parametrize("setup", ["rig1-wf-2c", "rig4-2p-aux", "rig4-2p"], indirect=True)
 def test_the_window_of_a_setup_fits(app, setup):
     w, seen = setup, []
@@ -185,6 +191,7 @@ def test_the_window_of_a_setup_fits(app, setup):
         settle(app, 6)
         for room in map(room_of, stacks):
             assert room.verticalScrollBar().maximum() == room.horizontalScrollBar().maximum() == 0, name
+        assert not cut_texts(w.pages.currentWidget()), name
         seen.append(name)
     assert len(seen) > 8, seen
     w.resize(*SMALL)
@@ -194,6 +201,7 @@ def test_the_window_of_a_setup_fits(app, setup):
         assert (w.width(), w.height()) == SMALL, name
         for room in map(room_of, stacks):
             assert room.horizontalScrollBar().maximum() == 0, name  # up and down is enough
+        assert not cut_texts(w.pages.currentWidget()), name
         if room_of(w.pages).verticalScrollBar().maximum():
             higher.append(name)
         if name.startswith("Settings"):

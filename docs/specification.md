@@ -473,6 +473,18 @@ do not apply to the mode are hidden. Long texts end in an ellipsis with the whol
 The timing diagram gives way first when height is short (`_SettingsColumn`, 130 down to 72 px) and is
 hidden while the schedule is refused. Below about 940 px window height the column can still scroll.
 
+**Every window fits on a small screen** (gui/pages.py; `tests/test_small_screen.py` checks 1536 x 864 px, which is a 1080p screen at 125 %).
+
+- Qt never makes a window smaller than the largest of its pages needs, also of those that are not open. So the pages are in a `Room`, a scroll
+  area that asks for nothing: only the open page gets scroll bars, and only if it needs more than there is. Top bar, buttons, list of pages
+  and footer stay in view. The sections of Settings have a `Room` of their own above their buttons.
+- At full size on a 1080p screen (1920 x 1010 px) no page of the setups scrolls. Keep it so: a new page or panel should need no more than that.
+- A panel with nothing but texts and fields is a `theme.TextPanel`: it asks for all the lines that its texts need. Qt counts one for a text that
+  wraps, and cuts the others off in a low window.
+- `Wheel`, for all fields in the pages and in windows of their own: Qt alone changes the value of any field that comes under the mouse while
+  somebody scrolls, also the power of a laser or a holding current. So wherever something can be scrolled, only the field that was clicked last
+  takes the wheel, and not within the same turn of the wheel (pauses below 0.5 s). Where nothing can be scrolled every field takes it, as before.
+
 Panels that several windows have are one class with one title: the list of recordings (gui/recording_list.py: Recordings page, data viewer,
 auxiliary recorder; each shows the columns it knows, and `part_kind` keeps the names under which profiles store detached windows), the log
 (gui/log_panel.py) and the row for a folder (`theme.folder_row`). The data viewer shows when a file was written ("Saved"), not when the recording
