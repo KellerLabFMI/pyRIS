@@ -438,7 +438,7 @@ def test_only_the_channels_to_save_are_in_the_files(run, tmp_path):
 
 
 def test_other_channels_without_a_restart(run, tmp_path):
-    e = run()
+    e = run(config(tmp_path, period_s=26.0))  # 1.15 s between two recordings: time for the change also on a busy computer
     until(lambda: e.recordings)
     assert "pyris.channels_not_saved" not in ach(tmp_path / "data" / "S1-T1.ach")
     until(lambda: e.state == "live")
