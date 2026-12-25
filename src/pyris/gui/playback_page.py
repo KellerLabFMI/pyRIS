@@ -761,13 +761,12 @@ class PlaybackPage(QtWidgets.QWidget):
         self._say_what()
 
     def _add_plot(self, k, kind):
-        plot = pg.PlotWidget()
+        plot = pg.PlotWidget(enableMenu=False)
         plot.setMinimumHeight(90)
         plot.setLabel("bottom", "Time (s)")
         plot.getPlotItem().getAxis("left").setWidth(70)
         plot.setClipToView(True)
         plot.setDownsampling(auto=True, mode="peak")
-        plot.setMenuEnabled(False)
         plot.setMouseEnabled(x=True, y=False)
         cursor = pg.InfiniteLine(0, angle=90, movable=True, pen=pg.mkPen(theme.current().text2, width=1))
         cursor.sigDragged.connect(lambda line: self._go_time(line.value()))
