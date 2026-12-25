@@ -18,12 +18,7 @@ from ...engine.twophoton import celljob, cells
 from ...engine.twophoton.settings import channel_words
 from .. import theme
 
-NAME = "C"  # C1, C2, ...: ROIs that were found; drawn ones are R1, R2, ...
-
-
-def is_series(rec, layout) -> bool:
-    """A two-photon recording that is no z series."""
-    return layout is None and bool(rec.movies) and rec.movies[0].path.suffix == ".bin"
+NAME = "C"  # C1, C2, ...: ROIs that were found; drawn ones are R1, R2, ... The data viewer tells them apart by it
 
 
 def scale_of(movie) -> tuple[tuple[float, float], bool]:
@@ -64,7 +59,7 @@ class CellsWindow(QtWidgets.QWidget):
         self.network.browse.setAccessibleName("Choose the network")
         self.channel, self.picture = QtWidgets.QComboBox(), QtWidgets.QComboBox()
         form.addRow("Channel", self.channel)
-        for key, words in cells.PICTURES.items():
+        for key, words in {"": "As the network was trained", **cells.PICTURES}.items():
             self.picture.addItem(words, key)
         self.picture.setCurrentIndex(max(0, self.picture.findData(self.cfg["picture"])))
         self.picture.setToolTip("What the network sees. Cells that are silent are in the mean image only, cells that are dim at rest in that of the activity")

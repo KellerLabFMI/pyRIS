@@ -15,7 +15,7 @@ licence); the code was written anew, without PyTorch. The networks that come wit
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -24,7 +24,9 @@ from scipy import ndimage, sparse
 STEPS = 200  # that a pixel goes along the directions
 OVERLAP = 0.1  # of the tiles, at least
 FACTOR = 5.0  # by which the directions of a network are longer than 1
-PICTURES = {"both": "Mean and activity", "mean": "Mean", "activity": "Activity"}
+UNKNOWN_PICTURE = "both"  # for a network that does not say with what it was trained
+JOINED = 0.3  # share of a cell of the activity that may lie on one of the mean: from here on it is the same cell
+PICTURES = {"both": "Mean and activity in one", "each": "Mean, then activity", "mean": "Mean", "activity": "Activity"}
 
 
 @dataclass(frozen=True)
@@ -33,7 +35,7 @@ class Settings:
     likely: float = 0.5  # 0 to 1: a pixel from here on belongs to a cell
     misfit: float = 0.4  # the most by which the directions may differ from those of the shape. 0: not looked at
     smallest: float = 0.2  # of the area of a round cell of that diameter
-    picture: str = "both"  # what the network sees, see PICTURES
+    picture: str = ""  # what the network sees, see PICTURES. Empty: what is written in its file, or else UNKNOWN_PICTURE
 
 
 @dataclass
@@ -88,7 +90,7 @@ class Network:
         self.channels, self.tile = shape[1], shape[2]
         self.half = inputs[0].type == "tensor(float16)"
         self.diameter = float(about.get("diameter") or 30)  # of a cell in pixels, as it knows them
-        self.picture = about.get("picture") or ""  # with which it was trained further, see PICTURES
+        self.picture = about.get("picture") or ""  # with which it was trained, or is best with, see PICTURES
         self.licence = about.get("licence") or ""
 
     def __call__(self, image: np.ndarray, step=lambda done, of: None) -> np.ndarray:
@@ -238,11 +240,17 @@ def scale(network: Network, um_per_px, s: Settings) -> tuple:
 
 def ask(mean: np.ndarray, activity: np.ndarray | None, um_per_px, network: Network, s: Settings = Settings(), step=lambda done, of: None) -> np.ndarray:
     """What the network gives for these images, at its own size of a pixel: the slow part."""
-    return network(_scaled(picture(mean, activity, s.picture), scale(network, um_per_px, s)), step)
+    which = s.picture or network.picture or UNKNOWN_PICTURE
+    if which != "each":
+        return network(_scaled(picture(mean, activity, which), scale(network, um_per_px, s)), step)
+    some = ["mean", *(["activity"] if activity is not None else [])]
+    return np.stack([ask(mean, activity, um_per_px, network, replace(s, picture=one), lambda k, n, i=i: step(i * n + k, len(some) * n)) for i, one in enumerate(some)])
 
 
 def cells_in(raw: np.ndarray, shape, um_per_px, s: Settings = Settings()) -> Found:
     """The cells, in the pixels of the recording, from what ask() gave."""
+    if raw.ndim == 4:
+        return joined([cells_in(one, shape, um_per_px, s) for one in raw], s.smallest * np.pi / 4 * s.diameter ** 2 / (um_per_px[0] * um_per_px[1]))
     labels, left = divided(raw, s)
     at = np.ix_(*(np.minimum((np.arange(n) + 0.5) * m / n, m - 1).astype(int) for n, m in zip(shape, labels.shape)))
     area = np.pi / 4 * s.diameter ** 2 / (um_per_px[0] * um_per_px[1])
@@ -252,6 +260,26 @@ def cells_in(raw: np.ndarray, shape, um_per_px, s: Settings = Settings()) -> Fou
     numbers = np.arange(1, out.max() + 1)
     certain = np.asarray(ndimage.mean(1 / (1 + np.exp(-raw[2][at])), out, numbers)) if len(numbers) else np.zeros(0)
     return Found(out, certain, left)
+
+
+def joined(found: list[Found], smallest: float = 0) -> Found:
+    """The cells of the first image, and those of the others that are not among them yet."""
+    out, certain, left = found[0].labels.copy(), list(found[0].certain), dict(found[0].left_out)
+    for other in found[1:]:
+        for why, n in other.left_out.items():
+            left[why] = left.get(why, 0) + n
+        for k, box in enumerate(ndimage.find_objects(other.labels), 1):
+            cell = other.labels[box] == k
+            free = cell & (out[box] == 0)
+            if free.sum() <= (1 - JOINED) * cell.sum():
+                continue
+            parts, many = ndimage.label(free)
+            if many > 1:
+                free = parts == np.bincount(parts.ravel())[1:].argmax() + 1
+            if free.sum() >= smallest:
+                certain.append(other.certain[k - 1])
+                out[box][free] = len(certain)
+    return Found(out, np.array(certain), left)
 
 
 def find(mean: np.ndarray, activity: np.ndarray | None, um_per_px, network: Network, s: Settings = Settings(), step=lambda done, of: None) -> Found:

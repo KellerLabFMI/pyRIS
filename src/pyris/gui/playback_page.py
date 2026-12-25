@@ -31,12 +31,11 @@ from .detach import mark, seen
 from .downsample import KEEP_PERCENT
 from .ephys_traces import DEVICES, EphysTraces
 from .files_panel import FilesPanel
-from .image_panel import ImagePanel, RoiThumbnail, view_flip
+from .image_panel import MANY, ImagePanel, RoiThumbnail, view_flip
 from .recording_list import RecordingsPanel
 from .reset_view import ResetView
 from .regions import SHAPES, RoiHands, delete_buttons, dragged, next_name, reshaped, shape_buttons
 from .stim_trace import EventSwitch, StimStrip, StimSwitch
-from .twophoton.cells_window import NAME, CellsWindow, is_series
 
 SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
 KINDS = ("mean", "dff")  # the two plots of every channel
@@ -68,8 +67,13 @@ CELLS = "Auto ROIs (experimental)"
 
 
 def _was_found(region) -> bool:
-    """By the search for cells, not drawn."""
-    return region.name.startswith(NAME) and region.name[len(NAME):].isdigit()
+    """By the search for cells (C1, C2, ...), not drawn."""
+    return region.name.startswith("C") and region.name[1:].isdigit()
+
+
+def _is_series(rec, layout) -> bool:
+    """A two-photon recording that is no z series."""
+    return layout is None and bool(rec.movies) and rec.movies[0].path.suffix == ".bin"
 
 
 class PlaybackPage(QtWidgets.QWidget):
@@ -513,7 +517,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self._job, self._checked, self._moved = None, {}, None
         self.stack_row.setVisible(self._layout is not None)
         self.stack_btn.setVisible("stack3d" in self.engine.cfg)
-        self.cells_btn.setVisible("cells" in self.engine.cfg and is_series(rec, self._layout))
+        self.cells_btn.setVisible("cells" in self.engine.cfg and _is_series(rec, self._layout))
         self._find_cells(rec if self.cells_btn.isVisibleTo(self.rois) else None)
         self._set_drawing(self._drawing)  # also on new images; a polygon begun on the old ones is dropped
         self._name_keep()
@@ -550,6 +554,8 @@ class PlaybackPage(QtWidgets.QWidget):
         self.cells_window.take(rec, look=not any(_was_found(r) for r in self.regions))  # there may be some of when this layer was shown before
 
     def _make_cells_window(self):
+        with stackcheck.LOADING:  # only now: with scipy, which it needs, the program would start more slowly
+            from .twophoton.cells_window import CellsWindow
         self.cells_window = CellsWindow(self)
         self.cells_window.found.connect(self._cells_found)
         self.cells_window.said.connect(lambda words: self.cells_btn.setText(f"Auto ROIs: {words}" if words else CELLS))
@@ -884,6 +890,16 @@ class PlaybackPage(QtWidgets.QWidget):
         self._show_hint()
         self._draw_regions()
         self._set_enabled()
+        if len(self.regions) > MANY:
+            self._draw_traces()
+
+    def _with_traces(self) -> list[int]:
+        """Of many ROIs: the drawn ones and the selected one, or else the first of those that were found. Nobody can tell 200 curves apart."""
+        if len(self.regions) <= MANY:
+            return list(range(len(self.regions)))
+        found = [i for i, r in enumerate(self.regions) if _was_found(r)]
+        some = found[:MANY // 2] if self.chosen is None else []
+        return [i for i in range(len(self.regions)) if i == self.chosen or i in some or not _was_found(self.regions[i])]
 
     def _delete_region(self):
         if self.chosen is not None:
@@ -913,7 +929,8 @@ class PlaybackPage(QtWidgets.QWidget):
         if not rec.movies:
             self.trace_status.set("idle", "This recording has no images. Everything else of it is below, in line with the start trigger.")
             return
-        traces = {(k, i): self.player.trace(k, r) for k in range(len(rec.movies)) for i, r in enumerate(self.regions)}
+        some = self._with_traces()
+        traces = {(k, i): self.player.trace(k, self.regions[i]) for k in range(len(rec.movies)) for i in some}
         state = tuple((key, None if t is None else (t.count, t.error)) for key, t in traces.items())
         if state == self._drawn_state:
             return
@@ -942,6 +959,8 @@ class PlaybackPage(QtWidgets.QWidget):
             text = f"Mean raw pixel value (counts) of each ROI, {which}. ΔF/F: that mean divided by its median."
             if blank:
                 text += f" {blank} blank frames (triggers without a frame) are left out."
+            if len(some) < len(self.regions):
+                text += f" {len(some)} of {len(self.regions)} ROIs are plotted: click one on the image to see its own."
             self.trace_status.set("ok", text)
         else:
             total = sum(len(range(0, rec.movies[k].n, self._step)) for k, _i in traces)

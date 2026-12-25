@@ -163,7 +163,7 @@ def game_of(movie: Path) -> str:
 
 
 def is_z_series(info: dict) -> bool:
-    """As twophoton/zstack.layout_of decides it."""
+    """As twophoton/zlayout.layout_of decides it."""
     kind = info.get("pyris.scan.acquisition")
     try:
         return kind != "time" if kind else float(info.get("FPGA.framesperzstep") or 0) > 0

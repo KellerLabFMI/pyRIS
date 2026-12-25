@@ -166,8 +166,17 @@ def test_a_network_finds_cells_in_pixels_that_are_not_square(series):
     for picture in cells.PICTURES:
         found = cells.find(images.mean, images.activity, UM, cells.Network(NETWORK, 1), cells.Settings(picture=picture))
         right[picture], wrong = score(found.labels, truth)
-        assert wrong <= 1 or picture == "activity"
+        assert wrong <= 1 or picture in ("activity", "each")
     assert right["both"] >= 0.75 * labels.max() and right["both"] >= right["activity"], right
+
+
+def test_cells_of_two_images_are_joined():
+    labels = drawn((200, 300), (0.4, 0.4), seed=5)
+    n = labels.max()
+    one, two = np.where(labels > n // 2, 0, labels), np.roll(np.where(labels == 1, 0, labels), 3, 1)  # most of the first are in the second too
+    raw = np.stack([given(np.unique(a, return_inverse=True)[1].reshape(a.shape).astype(np.int32)) for a in (one, two)])
+    found = cells.cells_in(raw, labels.shape, (0.4, 0.4))
+    assert score(found.labels, labels) == (n, 0) and len(found.certain) == n and np.array_equal(np.unique(found.labels), np.arange(n + 1))
 
 
 def test_another_network_is_refused():
@@ -284,6 +293,18 @@ def test_the_window_in_the_data_viewer(series, tmp_path):
         pump(lambda: len(page.regions) > 1)
         assert len(page.regions) == n + 1 and not w.isVisible() and not w.timer.isActive() and "(experimental)" in page.cells_btn.text()
         assert w.job.plan.movie == str(path)
+        # of many ROIs only the selected one has an item and curves of its own
+        many = [Region.polygon(f"C{k + 1}", [(5 + k % 19 * 10, 5 + k // 19 * 10), (12 + k % 19 * 10, 5 + k // 19 * 10), (5 + k % 19 * 10, 12 + k // 19 * 10)])
+                for k in range(190)]
+        start = time.perf_counter()
+        page._cells_found(many)
+        assert time.perf_counter() - start < 10 and len(page.regions) == 191 and len(page.panels[0].overlays) < 20  # 0.2 s; an item for each took a minute
+        assert page._with_traces() == list(range(21)) and {k[1] for k in page.curves} == set(range(21))
+        page._select(100)
+        assert page._with_traces() == [0, 100] and {k[1] for k in page.curves} == {0, 100}
+        pump(lambda: "2 of 191 ROIs" in page.trace_status.text())
+        page._cells_found(many[:n])
+        page._select(None)
         w.auto.setChecked(False)
         page.open(str(plain))
         pump(lambda: page._rec is not None)
@@ -293,6 +314,24 @@ def test_the_window_in_the_data_viewer(series, tmp_path):
         page.close()
         e.shutdown()
     assert not folder.exists()
+
+
+def test_networks_are_compared_by_what_is_found_again(series, tmp_path):
+    pytest.importorskip("onnxruntime")
+    sys.path.insert(0, str(Path(__file__).parents[1] / "tools" / "cellpose"))
+    try:
+        import compare
+    finally:
+        sys.path.pop(0)
+    path, labels, *_ = series
+    other, *_ = recording(tmp_path / "other", frames=60, name="S1-T8", seed=9)
+    compare.images(tmp_path / "out", [path, other])
+    with np.load(tmp_path / "out" / f"{path.stem}_layer0.npz") as f:  # the same place in another recording, which is moved a little
+        same = {k: np.roll(f[k], (5, -9), (0, 1)) if f[k].ndim == 2 else f[k] for k in f if k != "shifts"}
+    np.savez(tmp_path / "out" / "S1-T3_layer0.npz", **same)
+    row, = compare.networks(tmp_path / "out", [NETWORK], [24.0], ["both"], ["round"], 0.5, "")
+    assert row["again"] > 0.7 and row["cells_per_layer"] > 5
+    assert compare.again(labels, np.roll(labels, (5, -9), (0, 1)), (-5, 9)) == 1 and compare.again(labels, 0 * labels, (0, 0)) == 0
 
 
 # ---------------------------------------------------------------------- training with labels
@@ -327,6 +366,11 @@ def test_labels_are_read_and_compared(training, tmp_path):
     assert len(examples) == 6 and len(agree) == 1 and 0.9 < agree[0] < 1 and 1 not in examples[0].marks
     assert all(10.5 < e.diameter < 13.5 for e in examples)
     n = labels.max()
+    e = examples[1]
+    e.mean[e.marks == 1] = e.mean[e.marks == 0].mean()  # one that only the activity shows
+    pair = training._prepared_all(e, 30.0, "each")
+    assert np.array_equal(np.unique(e.marks[training._hidden(e, "mean")]), [1]) and not training._hidden(e, "activity").any()
+    assert len(pair) == 2 and (pair[0][1][0] == training.UNKNOWN).any() and not (pair[1][1][0] == training.UNKNOWN).any()
     left_out = labels == 2
     assert training.compared(np.where(labels == 1, 0, labels), labels, left_out) == {
         "right": n - 2, "missed": 1, "wrong": 0, "f1": pytest.approx(2 * (n - 2) / (2 * (n - 2) + 1))}

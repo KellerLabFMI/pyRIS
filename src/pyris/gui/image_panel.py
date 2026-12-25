@@ -15,6 +15,7 @@ from .reset_view import ResetView
 pg.setConfigOptions(imageAxisOrder="row-major", antialias=True)
 
 TARGET_COLORS = theme.SET2
+MANY = 40  # ROIs: from here on only the selected one has an item and a curve of its own
 
 
 FLIP_NOTE = ("Only the view is flipped, with everything that is drawn on it, the map of the locations and the arrows of the stage. "
@@ -1095,12 +1096,17 @@ class ImagePanel(QtWidgets.QWidget):
 
     def set_targets(self, targets, selected=None, editable=False, on_moved=None):
         """Draw opto targets or playback ROIs. on_moved(index, x, y, size) is called after a drag; for a
-        polygon size is the list of its corners."""
+        polygon size is the list of its corners. Of many ROIs, only the selected polygon has corners to drag and a name: an item for
+        each of 200 cells took a minute."""
         for item in self.overlays:
             self.vb.removeItem(item)
         self.overlays = []
+        together = [QtGui.QPainterPath() for _ in TARGET_COLORS]
         for i, t in enumerate(targets):
             color = TARGET_COLORS[i % len(TARGET_COLORS)]
+            if len(targets) > MANY and t.shape == "polygon" and selected != i:
+                together[i % len(TARGET_COLORS)].addPolygon(QtGui.QPolygonF([QtCore.QPointF(*c) for c in (*t.corners, t.corners[0])]))
+                continue
             width = 3 if selected == i else 1.5
             pen = pg.mkPen(color, width=width)
             if t.shape == "circle":
@@ -1136,6 +1142,12 @@ class ImagePanel(QtWidgets.QWidget):
                 sp = pg.ScatterPlotItem([p[0] for p in pts], [p[1] for p in pts], size=3, pen=None, brush=color)
                 self.vb.addItem(sp)
                 self.overlays.append(sp)
+        for color, path in zip(TARGET_COLORS, together):
+            if not path.isEmpty():
+                item = QtWidgets.QGraphicsPathItem(path)
+                item.setPen(pg.mkPen(color, width=1.5))
+                self.vb.addItem(item)
+                self.overlays.append(item)
         self._place_labels()
 
     def _place_labels(self):

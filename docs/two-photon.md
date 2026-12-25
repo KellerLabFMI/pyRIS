@@ -269,7 +269,8 @@ its cells, and they become ROIs named C1, C2, ... with traces like all others. T
 chosen; the button **Auto ROIs (experimental)** beside the ROI tools says how far it is, and opens the window with the settings:
 
 - **Network:** the `.onnx` file, see below. **By itself, when a time series is opened** can be switched off; then *Find cells* starts it.
-- **Image:** the network sees the mean of the recording and an image of its activity in one. Cells that are silent are in the mean only, cells that are dim
+- **Image:** what the network sees: the one with which it was trained, if its file says so (`--picture` below), otherwise the mean of the recording and an
+  image of its activity in one. Cells that are silent are in the mean only, cells that are dim
   at rest in the activity only. The activity of a pixel is how much it goes up and down together with the pixels around it.
 - **Diameter of a cell:** in µm, or in pixels along a line if the file does not say how large they are (Iris).
 - **From probability:** lower gives more and larger cells, and more that are none.

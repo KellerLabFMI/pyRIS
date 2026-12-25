@@ -40,9 +40,9 @@ def _chance(source: Source) -> np.random.Generator:
 def spines(source: Source, network: str, known: set, step):
     from ..playback import open_movie
     from ..twophoton import spines as s3
-    from ..twophoton import stackcheck, zstack
+    from ..twophoton import stackcheck, zlayout, zstack
     movie = open_movie(source.path, 0, source.records or None)
-    layout = zstack.layout_of(movie, source.um[::-1])
+    layout = zlayout.layout_of(movie, source.um[::-1])
     if layout is None:
         raise ValueError("it is no z series")
     if min(layout.um_per_px) <= 0:
