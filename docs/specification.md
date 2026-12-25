@@ -1358,10 +1358,10 @@ to use it: `quests.md`.
 - **Record says it first** (`BaseWindow._recording_begins`), before the recording is prepared: the window wakes the thread that ends the process (`helpers.when_one_begins`).
   Another pyRIS on this computer sees it within a tenth of a second. A recording at several locations counts as one, also while the stage moves.
 - **Measured, not only said:** `tools/quests/beside_recordings.py` records with simulated devices with and without somebody who plays, here or in a second pyRIS, and
-  compares missing frames, frames that waited, and how late the control signals came. On 2026-12-25, on Linux with 4 cores: 68 recordings of 8 s, widefield,
-  two-photon and fiber, 28,480 frames, none missing. The signals came 0.1 to 0.8 ms after their time (median), 99.9 % of them within 4 to 16 ms, with somebody who plays as without.
-  The process was gone 0.01 to 0.09 s after Record. One two-photon recording beside a second pyRIS stood still for 0.24 s, long after the game had paused; 10 more did not
-  show that again, and the cause is not known. Not measured yet on Windows or with real devices.
+  compares missing frames, frames that waited, and how late the control signals came. On 2026-12-25, on Linux with 4 cores: 74 recordings of 8 s, widefield,
+  two-photon and fiber, 30,640 frames, none missing. The signals came 0.1 to 0.8 ms after their time (median), 99.9 % of them within 3 to 16 ms, with somebody who plays as without.
+  The process was gone 0.01 to 0.02 s after Record in the same window, and at most 0.09 s after it if somebody played in another pyRIS. One two-photon recording beside a second
+  pyRIS stood still for 0.24 s, long after the game had paused; 10 more did not show that again, and the cause is not known. Not measured yet on Windows or with real devices.
 - **Files, no server program** (`files.py`): one file for a question, one for the answers of each person to it. Each file has one writer and is written as a whole, so nobody has
   to lock anything, and the names alone say which setup, which recording and who. The programs that train read the same files, so only numpy is needed for them.
 - **No answer is lost** if the shared folder is away: it is tried again, and what is left at the end of the program is written on this computer (`sources.KEPT`). The desk hands
