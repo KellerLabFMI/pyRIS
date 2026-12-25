@@ -636,6 +636,13 @@ after a restart because devices are opened at start.
   that a program writes and the data viewer does not know. A recording without movies has positions at 100 Hz (`RATE_HZ`) from its first to its last signal or pulse.
   A table in which every line has a time of its own is a `Timed`: photometry (`Lights`) and behaviour camera (`Camera` in `engine/behaviour/film.py`). It is in memory,
   and a gap in it is a gap in the trace. Folders of other computers (`ephys_folders`) are listed in a thread too, so that one that does not answer never holds the window.
+- **Recordings on the linked computers** (`engine/linked.py`; issue #383): each window (`BaseWindow._say_where`) writes where it saves into a small file beside
+  `current_stack_id_file`, which Main and Listeners share anyway, so nothing else has to be entered or linked. The path for the others comes from the shared folders
+  in the registry of Windows, or from the network folder behind a drive letter. pyRIS shares no folder and opens no port. The data viewer takes only folders that
+  have answered, each tried in a thread of its own. The same file says that the computer records, at once when Record is pressed (`helpers.when_one_begins`)
+  and then every 2 s: `EphysTraces.waits` and `Player.hold` are true then, and nothing is read from any linked computer. No news for 10 s counts as recording.
+  Only a recording that was clicked is read (`PlaybackPage._open_newest`, `_by_itself`).
+  The viewer looks every 0.2 s, so a read that is under way ends within a few tenths of a second. Programs with simulated devices take no part.
 - **Without a setup** (`engine/viewer.py`, `gui/viewer_window.py`; issue #386): `ViewerWindow` has one page, `FolderPage`, a `PlaybackPage` with another list. What
   the page asks of an engine (`cfg`, `player`, `state`, `sensor`, `stim`, `recordings`, `finished_files`) `Viewer` gives, without devices: what is added to the page
   and needs more of the engine has to be added there, too. `Listing` looks through the folder in a thread and tells what it has after 1, 3, 7, ... s. `add`
@@ -1283,8 +1290,10 @@ that thread for the first z series, and the 3D window when it is first opened: s
   judged together (`_path`). Those that clearly show another depth count there, and the images of the depths are made again from the pieces that show them, until
   nothing changes. A piece is never part of the image it is compared with: its own noise would decide. The 3D images use the frames where
   they belong (`read_stack(elsewhere=...)`), moved sideways like the depth at which they were recorded. With made-up tissue the images of such depths then
-  agreed to 0.93 to 0.99 with the true planes, and to 0.88 to 0.94 without this. If nearly all depths move all the time, only a part of it is found: there is
-  nothing that stands still to compare with. Cell bodies look so much alike 2 µm further that it is found only in bright images.
+  agreed to 0.93 to 0.99 with the true planes, and to 0.88 to 0.94 without this. At the end, pieces one after the other stay where they were recorded unless they
+  look, all together, more like the other depth than like their own and than like the one on the other side of it (`_really`): beside a dim depth, frames
+  that show both would else be put there, and in real recordings four of six runs of pieces were. If nearly all depths move all the time, only a part of it is
+  found: there is nothing that stands still to compare with. Cell bodies look so much alike 2 µm further that it is found only in bright images.
 - *Light* is measured by the noise between frames, for the level alone does not say where zero is.
 - With made-up tissue (20 depths, 2 µm apart, 60 frames, a tenth of the usual light and more) the depths lay within 0.35 µm of the truth. A
   field whose dendrites all run obliquely the same way is made upright: the images alone cannot tell this from a tilted axis. Made-up cell bodies that stood still
@@ -1472,6 +1481,9 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
   (`gui/behaviour/marks.py: Marks`). Any word can be in the names of its files, so a camera is known by its `.json`, `.avi` or `_points.csv`.
 - **As a page** (`gui/behaviour/page.py`) of the auxiliary recorder or of an imaging program it is the window and the engine of the program of its own, with a `host`
   (`engine/ephys/host.py`) that gives the stack ID, and with simulated devices the start signal. With a real camera the start signal comes over its own wire here too.
+- **Only the values** (`save.images: none`): the points are the raw data then. The camera process writes the time of each image (`eyefile.TimesWriter`) and gives every one of them away;
+  the tracking takes one after the other (`Frames.next`, `frames.MANY` places) and is not slowed down (`room.VALUES_STEPS`). Images without points are counted and are a problem of
+  the recording. While the tracking is not ready, the camera process is told to save the images (`BehaviourEngine._save_what`).
 - Not run with a real camera: `rigs/behaviour-camera/TODO.md`.
 
 ## Quests (engine/quests/, gui/quests/, tools/quests/)
@@ -1525,6 +1537,13 @@ to use it: `quests.md`.
   questions ahead, and the networks do not see them.
 - **The same in 3D** (`gui/quests/round.py`): the view of the 3D window, with the volume within 9 µm of the mark and 12 µm above and below, drawn in a thread of its own. It has the
   contrast strip of the page, so all pictures are read the same way. The four lines lie in the plane of the screen and not along x, y and z: along the line of sight one would cover the mark.
+- **The shape of a spine** (`engine/quests/shapes.py`, `gui/quests/shapes.py`) is said together with the yes, in one step: Q, W, E and R lie side by side under one hand, with F (none) and D
+  (cannot tell) below them. It stands in the answer beside the yes (`Answer.spine_shapes`), not as other answers than yes: the trainings, the second look and older answers stay as they are.
+  The places in the list `SPINE_SHAPES` are what is saved: new ones only at its end. The sizes below the drawings are measured in open electron microscopy of the cortex
+  (`tools/quests/cortex_spines.py`), because no table of sizes for each shape in the cortex was found that could be read. No published model was
+  taken over: those for shapes in 3D (SpineTool, NeuronStudio) are made for confocal images of 0.1 µm or finer in z. The answers are to show whether the lab's own images tell the shapes apart.
+- **The picture of the keyboard** (`gui/quests/keyboard.py`) stands above the contrast, takes no clicks, and names what each key does now. Nothing moves when it is hidden. Whether a user has
+  hidden it is kept on this computer (`users.last`).
 - **Outlines are put right only by who wants to** ("Feeling adventurous?", `gui/quests/page.py::Tools`): yes, no and cannot tell stay the whole game for everybody else, because many
   simple answers are worth more than a few perfect ones. What a person has done to an outline is saved with it (`Answer.how`, `clicks`), and the question still has the one that was
   proposed. So a training can use either, and other ways to find an outline can be tried with the same clicks.
@@ -1844,7 +1863,8 @@ the one of the lab's protocol (Jordan 2021): Luigs & Neumann Mini 25, SM-5.
 
 ## Virtual reality (engine/vr/, gui/vr/, drivers/vr_screen/, vr_position/, vr_marker/)
 
-In place of the Panda3D programs of the lab (revision 627), 2026-12-24: tunnel, gratings all around, round patches.
+In place of the Panda3D programs of the lab (revision 627), 2026-12-24: tunnel, gratings all around, round patches; 2026-12-25: 2D tunnel, LFM tunnel, patches on the walls and
+sparse noise.
 
 - **One shader** (`scene.py`): for each pixel the place on the ring, the direction seen by the animal, and the grey value there. The old
   programs drew 12 views of 256 x 256 pixels, put them on a 3D model of the ring and looked at that with a 13th camera.
@@ -1859,6 +1879,32 @@ In place of the Panda3D programs of the lab (revision 627), 2026-12-24: tunnel, 
 - **Different on purpose**: the tunnel has no end, where the old one had a grey opening behind the animal that came back every 320 units.
   A slow change of the voltage adds up, where the old program dropped changes below 0.05 V per picture. Stripes finer than a pixel fade to their
   mean. Not taken over because no settings use them: standing gratings mixed in at random, and grey mixed with standing gratings between two.
+- **2D tunnel** (`tunnels.Tunnel2D`, in place of `automated_tunnel_2d.py`) and **LFM tunnel** (`tunnels.LFMTunnel`, in place of `lfmVR.py`), only for the
+  ring. The pictures on their walls are those of the old programs (`patterns.npz`: dots, stripes, the dashes on the target, 90 pieces of random blocks),
+  and a test compares both with pictures of the old programs (`tests/data/vr_present_tunnels.npz`).
+  Different on purpose in the 2D tunnel: each run begins at the start of the tunnel as before, but in the middle between the walls, where the old program put the
+  mouse at one of them; it keeps its heading, as before. The old settings asked for a
+  perturbation in 80 % of the runs, but the program drew again with each picture until it came, so it came in all; `probability` is now per run and 1.
+  The program does not end itself after an hour (`AUTO_DISABLE`, which was off).
+  Different in the LFM tunnel: a movement below 0.5 V adds up and is not held back until it is 0.5 V, which made steps of 0.2 units; a patch does not
+  vanish while the mouse still sees it, also when it lasted long. The old program called the walls of the voltages 2 and 3 right and those of 4 and 5 left on the
+  command line, but drew them the other way round; here they are called as they are drawn.
+- **Length of the 2D tunnel** (`tunnels.Training`): the rule of `RewardController.vi` (aux-code, revision 687), which wrote the length into the `.vrd` file from which
+  the old program took it. After every 4 rewards, also those given by hand: factor = wanted interval (26 s) / mean of the last 4 intervals, not below 1 and not above 1.5;
+  the length times that, to a whole number and up to the next multiple of 4, 100 at most. So the tunnel never becomes shorter by itself. It counts from the next run on and
+  stays from recording to recording and after Stop; for another mouse the length is entered. Different: the old program counted the rewards from the opening of the
+  shutter, this one from Show, since it does not know the shutter. Which way the old one made whole numbers is not certain from the block diagram; here to the nearest.
+- **`.vrd` file** (`runs.py`): the virtual reality writes what it shows with the time into `stimulus_file`, by the process of the window, never by the one that draws. The auxiliary
+  recorder on the same computer (`vr_stimulus_file`) takes from it what falls into a recording and writes `S1-T<stack ID>.vrd` beside the `.lvd` file when that is
+  closed. Sections and names are the old ones: `Current_Length`, `Initial_Length`, `Target_IRI`, `n_Rewards`, `Curr_IRI`, `read(n)`, `traversal_time_in_s(n)`; callioPY's `parse_vrd`
+  reads it. A section begins with the recording and with each new length. A run stands in the section of the length that it had; `read(n)` has the date too.
+- **Outputs of the 2D tunnel**, as in the old program: x, y, heading and perturbation are analog, 0 to 5 V, each on a line of its own; the reward is a digital line.
+- **Patches on the walls** (`wall_patches`, in place of `movpatch_VR.py`): walls 3.5 from the animal, places and voltages as there: 1 V both walls, 2 and 3 V above and below on the
+  right, 4 and 5 V on the left. The old program showed its ring smaller by 23/25 than all others (its camera was farther away); here it is the ring of the setup.
+- **Sparse noise** (`noise.py`, in place of `noise_VR.py`): the same rule for the places, the same marker (for one picture 2 V + colour of the first dot + half the colour of
+  the second), and the same `.vrd` file with the places of all dots of the whole presentation, a line for each picture. The first line belongs to the first marker.
+  `tests/data/vr_present_patches.npz` has pictures of both old programs.
+- **Reward and ready** are digital outputs of the marker board, the reward for one picture. Both, and all analog outputs, go off with Stop, an error and the end.
 - **Units**: as in the old programs. Tunnel 12 wide, 12 high, eye at 4. Gratings on a cylinder of radius 20 over 270°, open behind the
   animal. The old speed in radians per second is now a frequency (14 rad/s are 2.23 Hz). In `patches` the radius is the old `diskScale`.
 - **Own process for drawing** (`display.py`): wait until `margin_ms` before the projector takes the next picture, read the position, draw,
@@ -1872,7 +1918,7 @@ In place of the Panda3D programs of the lab (revision 627), 2026-12-24: tunnel, 
   display. The page changes the screen of the computer only while nothing is shown, and refuses the one on which its own window is.
 - **Markers**: voltage of the condition while it is shown, 0 V otherwise. Set by software just after the first picture was taken.
 - **Closing** ends the process, which sets the marker outputs to 0 V; it says so if that failed.
-- Not run with a real projector or board: `rigs/rig4-2p-aux/vr/TODO.md`. Not there yet: patches on the walls, sparse noise, other tunnels.
+- Not run with a real projector or board: `rigs/rig4-2p-aux/vr/TODO.md`. Not there yet: patches that the VR controller asks for (`lfmSensoryMap.py`).
 - **Two flat displays in a V** (`screen.shape: flat`, `drivers/vr_screen/displays.py`, setup `rig1-wf-1c-4x-aux vr`): the shader takes the place of each pixel in
   cm and from it the direction from the eye; everything after that is the same as for the ring. One picture over both displays, so that they change
   together. The place of the displays is measured and entered (`screen.flat`); without it only the grey is shown. Simulated displays have a place of their own.

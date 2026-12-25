@@ -145,7 +145,7 @@ def test_the_method_and_its_regions(make):
     assert w.model_field.isVisibleTo(w) and not w.pupil_row.isVisibleTo(w) and not w.pad_field.isVisibleTo(w)
     w.method.setCurrentIndex(w.method.findData("pupil"))
     w.method.activated.emit(w.method.currentIndex())
-    w.until(lambda: [b.text() for b in w.parts_table.boxes] == ["pupil"] and len(w.plots) == 3 and w.pupil.isVisible() and w.plots[0][0] == 0)
+    w.until(lambda: [b.text() for b in w.parts_table.boxes] == ["pupil"] and len(w.plots) == 3 and w.pupil.isVisible() and w.pupil.rect().width() and w.plots[0][0] == 0)
     truth = 0.12 * 480, 0.27 * 480  # of the diameter
     assert truth[0] < w.pupil.rect().width() < truth[1] and not w.model_field.isVisibleTo(w) and w.pad_field.isVisibleTo(w)
     w.regions["pad"][1].click()
@@ -164,7 +164,7 @@ def test_the_method_and_its_regions(make):
 def test_the_pupil_from_the_points_of_a_network(make):
     w = make({"model": str(pupil_points.FILE)}, first_s=60)
     names = lambda: [b.text() for b in w.parts_table.boxes]  # noqa: E731
-    w.until(lambda: names() == ["pupil", "right 1", "bottom 2", "left 3", "top 4", "nose"] and w.pupil.isVisible())
+    w.until(lambda: names() == ["pupil", "right 1", "bottom 2", "left 3", "top 4", "nose"] and w.pupil.isVisible() and w.pupil.rect().width())  # it has no size before the first image
     # its outline shows the points on the edge: they are drawn only if one wants to see them
     assert w.parts_table.shown() == [True, False, False, False, False, True] and [what for what, *_ in w.plots] == [0, "x", "y"]
     assert w.edge_value.text() == "Ellipse through 4 points" and not w.looks.isVisibleTo(w)
@@ -243,6 +243,21 @@ def test_the_format_counts_from_the_next_recording_on(make, tmp_path):
     record_by_hand(w)
     file, = (tmp_path / "data").glob("*.eye")
     assert file.stat().st_size == 72 + 744 * 480
+
+
+def test_only_the_values_can_be_chosen_and_the_window_says_so(make, tmp_path):
+    w = make(first_s=60)
+    w.until(lambda: w.engine.listening and w.engine.tracking_status == "ready")
+    w.what.setCurrentIndex(w.what.findData("none"))
+    w.what.activated.emit(w.what.currentIndex())
+    assert w.few_note.isVisibleTo(w) and "No images are saved" in w.few_note.text() and not w.every_field.isVisibleTo(w)
+    w.follow.click()  # nothing would be left
+    assert w.follow.isChecked() and w.cfg["tracking"]["on"] and "Without images" in w.state_label.text()
+    w.engine.record_by_hand(True)
+    w.until(lambda: "only values" in w.counter.text())
+    w.engine.record_by_hand(False)
+    w.until(lambda: w.engine.recordings)
+    assert not list((tmp_path / "data").glob("*.avi")) and list((tmp_path / "data").glob("*_eye_points.csv"))
 
 
 def test_the_marks_of_many_body_parts_differ():

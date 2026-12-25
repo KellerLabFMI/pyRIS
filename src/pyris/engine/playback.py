@@ -55,7 +55,8 @@ GENTLE_BYTES_S = 80e6
 MANY_FRAMES = 1000  # from here on the traces are read by several processes: for fewer it is not worth to start them
 STRIP_BYTES = 32e6  # of the movie, for the median images
 MEDIAN_FRAMES = 101  # enough for the median of a pixel, and read in seconds from a long recording
-FULL_FIELD_V = 3.5  # of Iris: usual amplitude of the y galvo, on both setups
+FULL_FIELD_V = {4.5: 3.5, 3.5: 2.0}  # of Iris: amplitude of the resonant scanner, and that of the y galvo with which the field has the usual shape. The second
+#                                    pair is for z series: they are zoomed in both directions. In their images a pixel is 1.9 to 2 times as high as wide
 
 
 # ------------------------------------------------------------------ files
@@ -305,14 +306,14 @@ class BinMovie(Movie):
     @property
     def aspect(self) -> float:
         """As ScanPlan.aspect: the scanned field, with the flyback, is a square. A file that does not say its field (Iris) counts as the
-        whole of it; if the y galvo moved less than usual, the lines are closer together."""
+        whole of it; if the y galvo moved less than usual beside the resonant scanner, the lines are closer together."""
         if field_ := self.full_field():
             return field_[1] / field_[0]
         try:
-            volts = float(self.info.get("CRS.FrameGalvoAmp", 0))
+            along, across = (float(self.info.get(f"CRS.{k}", 0)) for k in ("amplitude", "FrameGalvoAmp"))
         except ValueError:
-            volts = 0.0
-        return (self.height + self.skip) / self.width * (FULL_FIELD_V / volts if volts > 0 else 1.0)
+            along = across = 0.0
+        return (self.height + self.skip) / self.width * (FULL_FIELD_V.get(along, across) / across if across > 0 else 1.0)
 
     def frame(self, i: int, whole: bool = False) -> np.ndarray:
         return self._bin.frame(i)[0 if whole else self.skip:]
@@ -647,6 +648,7 @@ class Player:
         """look: set by who shows it, for recordings without movies: see Recording."""
         self.look = None
         self.busy = busy or (lambda: False)
+        self.hold = lambda: False  # set by who shows it: what is opened or on screen must not be read now, another recording can be opened
         own = gentle or (lambda: False)
         self.gentle = lambda: own() or helpers.recording()  # here, or in another window or program
         self._pool: helpers.Pool | None = None
@@ -694,6 +696,9 @@ class Player:
         self._start()
         self._wake_frame.set()
 
+    def _waits(self) -> bool:
+        return self.busy() or self.hold()
+
     def _helpers(self) -> helpers.Pool:
         with self._pool_lock:
             if self._pool is None:
@@ -721,7 +726,7 @@ class Player:
                 if not waiting:
                     return True
                 done, _ = wait(waiting, 0.02, FIRST_COMPLETED)
-                if self._closing or self.busy() or self.gentle() or not still():
+                if self._closing or self._waits() or self.gentle() or not still():
                     return False
                 for future in done:
                     take(waiting.pop(future), future.result())
@@ -803,7 +808,7 @@ class Player:
             if far and not self._left:
                 self._left = True
                 return False
-            return not (self._closing or self.busy() or gen != self._generation)
+            return not (self._closing or self._waits() or gen != self._generation)
         try:
             image = known.of(first, index, go_on)
         finally:
@@ -919,7 +924,7 @@ class Player:
         while not self._closing:
             self._wake_frame.wait(0.5)
             self._wake_frame.clear()
-            if self._closing or self.busy():
+            if self._closing or self._waits():
                 continue
             with self._lock:
                 source, gen = self._opening, self._generation
@@ -969,7 +974,7 @@ class Player:
                 rec, gen = self.recording, self._generation
                 todo = [] if rec is None or not self._dff else [k for k in range(len(rec.movies))
                                                                 if k not in self._medians]
-            if not todo or self.busy():
+            if not todo or self._waits():
                 self._wake_median.wait(0.5)
                 self._wake_median.clear()
                 continue
@@ -1012,7 +1017,7 @@ class Player:
         for y0, y1 in strips:
             stack = np.empty((len(use), y1 - y0, movie.width), dtype=movie.dtype)
             for j, part in enumerate(movie.rows(use, y0, y1)):
-                if self._closing or self.busy() or gen != self._generation or not self._dff:
+                if self._closing or self._waits() or gen != self._generation or not self._dff:
                     return None
                 stack[j] = part
                 self._pace(part.nbytes)
@@ -1052,9 +1057,9 @@ class Player:
 
     def _trace_loop(self):
         while not self._closing:
-            if self._pool is not None and (self.busy() or self.gentle()):
+            if self._pool is not None and (self._waits() or self.gentle()):
                 self._without_helpers()  # they also need memory
-            job = None if self.busy() else self._next_traces()
+            job = None if self._waits() else self._next_traces()
             if job is None:
                 self._wake_trace.wait(0.5)
                 self._wake_trace.clear()
@@ -1113,13 +1118,13 @@ class Player:
             self._compute_in_parallel(movie, frames, jobs, top, bottom, ways)
             return
         for block in np.array_split(frames, max(1, len(frames) // 50)):
-            if self._closing or self.busy() or self._changed(jobs):
+            if self._closing or self._waits() or self._changed(jobs):
                 return
             for i, lines in zip(block, movie.rows(block, top, bottom)):
                 if self.gentle():
                     # the compressed copy is read in whole frames
                     self._pace(lines.nbytes if movie.path.suffix != ".h5" else 2 * movie.width * movie.height)
-                    if self.busy():
+                    if self._waits():
                         return
                 for _, t, y0, y1, x0, x1, inside, way in jobs:
                     if t.done[i]:

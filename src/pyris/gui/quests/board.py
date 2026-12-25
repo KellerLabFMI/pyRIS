@@ -30,6 +30,7 @@ from ...engine.twophoton.render import Z_DRAWN
 from .. import theme
 from ..behaviour.marks import mark_of, words_of
 from ..image_panel import ImagePanel, _DrawBox
+from .keyboard import KeyboardPicture
 
 WORDS = 22  # pixels: the line below a picture
 LOW = 0.75  # height of what is below the pictures, in heights of a picture
@@ -351,8 +352,9 @@ class Board(QtWidgets.QWidget):
         self._held: int | None = None  # number of the mark that the mouse holds; -1: it began where none is
         self._off = (0, 0)  # lines and pixels by which it was dragged so far
         self.lut, self.ask, self.trace = Contrast(), ask, trace
+        self.keyboard, self.with_keyboard = KeyboardPicture(), True  # above the contrast, if somebody wants it and there is room
         self.left, self.middle, self.right, self.around = self.views = View(), View(self.lut), View(), View()
-        for w in (*self.views, self.lut, ask, trace):
+        for w in (*self.views, self.lut, ask, trace, self.keyboard):
             w.setParent(self)
         for v in self.views:
             v.clicked.connect(lambda x, y, v=v: self._clicked(v, x, y))
@@ -374,6 +376,7 @@ class Board(QtWidgets.QWidget):
         self.turn: sideviews.Turn | None = None  # of the views from the side; None: they are not shown
         self._three = None  # these views, on one scale
         self._items: list = []
+        self.ask_width = ASK
         self.apart = 2 * SIZE["padding"]  # pixels between two pictures
         self._images = self._seen = None  # of this question, on one scale; for which mark
         self._depth = 0  # spines: the one in the middle
@@ -417,14 +420,21 @@ class Board(QtWidgets.QWidget):
                 self._lay_out_views(2 * column + apart, high + WORDS)
         top = high + WORDS + apart
         low = max(need, min(column, h - top - WORDS, round(LOW * high)))
-        small = min(column, low)
+        small = min(column, low, column - max(0, ASK - column + 1) // 2)  # beside the question, whichever it is
         (self.around if self.turn is None else self.switches).setGeometry(0, top, small, small + WORDS)
-        more = max(0, ASK - column + 1) // 2  # in a small window: beside the small picture there is room, and the contrast gives some
-        self.ask.setGeometry(column + apart - more, top, column + 2 * more, low)
+        more = max(0, self.ask_width - column + 1) // 2  # in a small window: beside the small picture there is room, and the contrast gives some
         lut = self.lut.sizeHint().height()
         x = 2 * (column + apart) + max(0, more - apart)
+        beside = small + apart
+        alone = self.ask_width > ASK and (column + apart - more < beside or w - x < self.lut.minimumSizeHint().width())  # a narrow window
+        self.lut.setVisible(not alone)  # the contrast stays as it is
+        self.ask.setGeometry(*(beside, top, w - beside, low) if alone else (column + apart - more, top, column + 2 * more, low))
         self.lut.setGeometry(x, top + low - lut, w - x, lut)
         self.trace.setGeometry(x, top, w - x, min(low - lut - apart, round(TRACE * column)))
+        size = self.keyboard.size_in(w - x, low - lut - apart) if self.with_keyboard and self.lut.isVisibleTo(self) else None
+        self.keyboard.setVisible(size is not None and self.play is not None and self.play.q.game == "spines")  # cells have their trace there
+        if size is not None:
+            self.keyboard.setGeometry(QtCore.QRect(QtCore.QPoint(x + (w - x - size.width()) // 2, top + low - lut - apart - size.height()), size))
         if self.which.isVisible():
             self.middle.words.setText(self.which.words(column))
 

@@ -19,13 +19,15 @@ import numpy as np
 from ..compression import _set_low_priority
 from ..shutdown import end_process
 from .device import Painter
+from .noise import DOTS
 
 EVERY_S = 0.04
 LOOKED_S = 1.0  # so long after the last look it rests
 SCREENS_S = 1.0  # from one look at the screens of the computer to the next
 TEXT = 8000
 NUMBERS = {"shape": 1, "oriented": 4, "centre": 2, "ring": 2, "turn": 1, "display": 4, "vee": 2, "background": 1, "scene": 1, "blank": 1, "position": 1,
-           "tunnel": 4, "grating": 4, "same_over_height": 1, "patch_at": 3}  # of the shader: how many numbers each has
+           "tunnel": 4, "grating": 4, "same_over_height": 1, "patch_at": 3, "pose": 2, "course": 4, "patch_wall": 4, "patch_along": 3,  # of the shader: how many numbers each has
+           "spots": 3 + 3 * DOTS}  # of the sparse noise, for the Painter (noise.packed)
 WHOLE = ("shape", "scene", "same_over_height")
 VIEWS = ("projector", "animal")
 SIZES = {"ring": {"projector": (320, 240), "animal": (600, 180)}, "flat": {"projector": (640, 200), "animal": (480, 200)}}  # width, height
