@@ -18,11 +18,11 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 
 import numpy as np
-from scipy import ndimage
+from scipy import fft, ndimage
 
-from .zstack import Aligner, Layout
+from .zstack import PIECES, Aligner, Layout, follow
 
-PIECES, EACH = 16, 3  # the frames of a depth are looked at in so many pieces, one after the other, with so many frames from the middle of each
+EACH = 3  # frames that are looked at, from the middle of each piece of a depth
 MOST_UM, MOST_PX = 5.0, 20  # from one depth to the next; pixels if their size is not known
 PARTS, PART = (3, 5), (2, 3)  # so many of them along lines and pixels, each a half and a third of the field: they overlap
 LIKELY = 3.0, 10.0  # µm, pixels: a movement by so much from one depth to the next needs twice the evidence of a small one
@@ -123,8 +123,14 @@ def look(movies, layout: Layout, stack: int = 0, step=lambda done, of: None) -> 
         piece = (np.array(good) + layout.first) % layout.frames * pieces // layout.frames
         chosen = np.concatenate([_middle(np.flatnonzero(piece == p), PIECES * EACH // pieces) for p in range(pieces)])
         images = list(movie.rows([good[i] for i in chosen], 0, movie.height))
-        if len(images) >= 8:
-            images, within[d] = _steady(images, most, um, small[1])
+        numbers, piece = np.unique(piece[chosen] if pieces >= 4 else chosen, return_inverse=True)
+        means = [np.mean([images[i] for i in np.flatnonzero(piece == p)], axis=0, dtype=np.float32) for p in range(len(numbers))]
+        ways = follow(means, most, um if known else None)
+        if ways is None:  # they show too little
+            ways = np.zeros((len(numbers), 2))
+        else:
+            within[d] = np.hypot(*((ways - np.median(ways, axis=0)) * um).T)
+            images = [np.roll(a, np.round(ways[p]).astype(int), (0, 1)) for a, p in zip(images, piece)]
         halves = [np.mean(images[i::2] or images, axis=0, dtype=np.float32) for i in (0, 1)]  # with a noise of their own
         mean = (halves[0] + halves[1]) / 2
         # its square root: the noise is the same everywhere, and bright dendrites do not outweigh the dim ones
@@ -138,7 +144,7 @@ def look(movies, layout: Layout, stack: int = 0, step=lambda done, of: None) -> 
                 at[d], so_far = (other.number, got[0]), other.so_far + got[0]
                 break
         this.so_far = so_far
-        shown.add(d, images, piece[chosen], so_far)
+        shown.add(d, dict(zip(numbers, zip(means, ways + so_far))))
         if last and last[-1].number == d - 1:
             before = last[-1]
             if at.get(d, (None,))[0] == d - 1:
@@ -167,31 +173,16 @@ def look(movies, layout: Layout, stack: int = 0, step=lambda done, of: None) -> 
     if not steps or np.hypot(*(place * um).T).max() < small[0] and jumps.max(initial=0) < small[1]:
         place, even_out = np.zeros((depths, 2)), False
     elsewhere = shown.elsewhere(layout)
-    moved = np.concatenate([w for w in within.values() if w is not None] or [[]])
+    moved = np.concatenate([*within.values()] or [[]])
     return Found(shifts=tuple(tuple(round(float(v), 3) for v in by) for by in place), even=tuple(round(float(v), 4) for v in even), even_out=bool(even_out),
                  jump=round(float(jumps.max(initial=0)), 3), unclear=tuple(d for d in unclear if d not in dark and d - 1 not in dark),
-                 within=round(float(np.percentile(moved, 90)), 3) if sum(w is not None for w in within.values()) > len(there) / 2 else None,
+                 within=round(float(np.percentile(moved, 90)), 3) if len(within) > len(there) / 2 else None,
                  elsewhere=elsewhere, dark=dark, same=tuple(d for d in _same(seen) if d not in {e[0] for e in elsewhere}), lost=lost)
 
 
 def _middle(numbers: np.ndarray, n: int) -> np.ndarray:
     """So many of them, evenly spread."""
     return numbers[((np.arange(min(n, len(numbers))) + 0.5) * len(numbers) / max(1, min(n, len(numbers)))).astype(int)]
-
-
-def _steady(images: list, most: int, um: np.ndarray, small: float) -> tuple[list, np.ndarray | None]:
-    """(the frames of a depth, in line if the animal moves; how far some of them are from their middle, or None if they show too little)."""
-    target = Aligner(np.mean(images, axis=0, dtype=np.float32), most)
-
-    def place(image):
-        return target.find(target.waves(image.astype(np.float32)))
-    some = np.array([by for by in map(place, images[::max(1, len(images) // 6)]) if by is not None])
-    if len(some) < 4:
-        return images, None
-    off = np.hypot(*((some - np.median(some, axis=0)) * um).T)
-    if np.percentile(off, 75) > small:
-        images = [np.roll(a, place(a) or (0, 0), (0, 1)) for a in images]
-    return images, off
 
 
 class _Shown:
@@ -205,26 +196,29 @@ class _Shown:
         self.like = np.zeros((depths, pieces, depths, pieces), np.float32)  # products of the images of all pieces that are near each other
         self._last: dict[int, np.ndarray] = {}
 
-    def add(self, d: int, images: list, piece: np.ndarray, moved: np.ndarray) -> None:
-        """piece: of each image. moved: by how much they have to be moved to lie on those of the first depth."""
+    def add(self, d: int, means: dict) -> None:
+        """means: {number of a piece: (the mean of its frames, (lines, pixels) by which it has to be moved to lie on the first depth)}"""
         if self.pieces < 4:
             return
         self._last = {e: a for e, a in self._last.items() if d - e <= FAR}
-        seen = [self._structures([image for image, k in zip(images, piece) if k == p], moved) for p in range(self.pieces)]
-        size = next(a.size for a in seen if a is not None)
-        self._last[d] = seen = np.stack([np.zeros(size, np.float32) if a is None else a for a in seen])
+        some = {p: self._structures(*what) for p, what in means.items()}
+        self._last[d] = seen = np.zeros((self.pieces, next(iter(some.values())).size), np.float32)
+        for p, a in some.items():
+            seen[p] = a
         for e, other in self._last.items():
             self.like[d, :, e] = seen @ other.T
             self.like[e, :, d] = self.like[d, :, e].T
 
-    def _structures(self, images: list, moved: np.ndarray) -> np.ndarray | None:
-        """What sticks out of its surroundings, from the square root of the light: as in the comparison of the depths."""
-        if not images:
-            return None
-        image = np.roll(np.mean(images, axis=0, dtype=np.float32), np.round(moved).astype(int), (0, 1))
+    def _structures(self, image: np.ndarray, way: np.ndarray) -> np.ndarray:
+        """What sticks out of its surroundings, from the square root of the light: as in the comparison of the depths. Moved exactly: half a pixel aside, thin
+        structures look less like themselves than like those of the next depth."""
+        whole = np.round(way).astype(int)
+        image, rest = np.roll(image, whole, (0, 1)), way - whole
         by = [-(-n // self.SIZE) for n in image.shape]
         h, w = (n // b for n, b in zip(image.shape, by))
-        image = ndimage.gaussian_filter(image[:h * by[0], :w * by[1]].reshape(h, by[0], w, by[1]).mean((1, 3)), 0.7)
+        y, x = fft.fftfreq(h)[:, None], fft.rfftfreq(w)  # a Gaussian of 0.7, and the rest of the way
+        turn = np.exp(-2 * (np.pi * 0.7) ** 2 * (y ** 2 + x ** 2) - 2j * np.pi * (y * rest[0] / by[0] + x * rest[1] / by[1])).astype(np.complex64)
+        image = fft.irfft2(fft.rfft2(image[:h * by[0], :w * by[1]].reshape(h, by[0], w, by[1]).mean((1, 3))) * turn, (h, w))
         image = np.sqrt(np.clip(image - np.percentile(image, 1), 0, None))
         return (image - ndimage.uniform_filter(image, 9)).ravel()
 

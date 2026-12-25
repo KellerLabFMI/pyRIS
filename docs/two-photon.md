@@ -192,8 +192,8 @@ says what was found:
   This is **corrected**: the images of all depths are shown in line with each other, the ROIs stay on what they were drawn on, and the 3D view uses it too.
   Untick *Depths in line* to see the images as recorded. The files are never changed.
 - **Some frames show the depth beside their own,** because the stage had not arrived yet, or the brain moved up or down. In 3D they are used at the depth
-  that they show, and a depth that hardly any frame shows gets what is between its neighbours. If it is more than a tenth of the frames, the line is
-  orange: check how firmly the head and the window are held.
+  that they show, and are moved onto its other frames, for the brain mostly moves sideways as well. A depth that hardly any frame shows gets what is
+  between its neighbours. If it is more than a tenth of the frames, the line is orange: check how firmly the head and the window are held.
 - **To look at** (orange): depths with hardly any light, depths with nearly the same image as the one before, lost frames, an animal that moves a lot,
   or depths whose movement cannot be measured because there is too little to see.
 
@@ -207,8 +207,9 @@ Files of Iris do not say the size of a pixel. Until it was entered once in the 3
 
 Playback shows the button **3D (experimental)** above the images when the open recording is a z series. It opens a window of its own.
 
-1. **Images:** the frames of each depth are averaged, after they were moved into line with each other, and shown in 3D. Drag to turn, right button to
-   move, wheel to zoom. This needs nothing else. Files of Iris do not say the size of a pixel: enter it, and check the frames per depth (`FPGA.framesperlayer`) and the step.
+1. **Images:** the frames of each depth are averaged, after they were moved onto each other, and shown in 3D. In dim recordings the way of the animal
+   is found from many frames together. Drag to turn, right button to move, wheel to zoom. This needs nothing else. Files of Iris do not say the size of
+   a pixel: enter it, and check the frames per depth (`FPGA.framesperlayer`) and the step.
 2. **Movement with z:** *Move the depths into line* takes out what the [check](#check-of-every-z-series) has found, in parts of a pixel. Untick *Also an
    even shift* if most dendrites run obliquely the same way: then only the jumps are taken out. By how much each depth was moved is in `about.json`.
 3. **Region:** to look for spines choose a small region: draw an ROI in Playback, then choose it here. A whole field at the fine pixels that the

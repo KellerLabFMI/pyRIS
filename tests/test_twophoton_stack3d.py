@@ -177,16 +177,16 @@ def tissue(depths=12, shape=(200, 300), seed=1, upright=()):
 
 
 class Frames:
-    """A channel that is made while it is read: photons with their noise, 52 counts each. shifts: (lines, pixels) by which each depth has to be moved back."""
+    """A channel that is made while it is read: photons with their noise, 52 counts each. shifts: (lines, pixels) by which each depth has to be moved back.
+    shows: {(depth, frame of it): depth that it shows}. ways: {the same: (lines, pixels) by which this frame has to be moved back too}."""
 
     path, blank = Path("S1-T9_ch525.bin"), None
 
-    def __init__(self, cells, shifts, per_depth=40, late=0, dark=(), stuck=(), light=1.0, seed=0, shows=None):
+    def __init__(self, cells, shifts, per_depth=40, late=0, dark=(), stuck=(), light=1.0, seed=0, shows=None, ways=None):
         self.n, (_, self.height, self.width) = len(cells) * per_depth, cells.shape
-        self.per_depth, self.late, self.dark, self.shows = per_depth, late, dark, shows or {}  # {(depth, frame of it): depth that it shows}
+        self.per_depth, self.late, self.dark, self.shows, self.ways = per_depth, late, dark, shows or {}, ways or {}
         self.blank = np.zeros(self.n, bool)
         self.rng = np.random.default_rng(seed)
-        self.noise = self.rng.standard_normal((2 * self.height, 2 * self.width), np.float32)
         self.seen = [np.clip(ndimage.shift(a * light, -np.array(by, float), order=1, mode="nearest"), 0, None) + 0.08 for a, by in zip(cells, shifts)]
         for d in stuck:
             self.seen[d] = self.seen[d - 1]
@@ -195,8 +195,9 @@ class Frames:
         for i in indices:
             d, k = divmod(int(i), self.per_depth)
             a = self.seen[self.shows.get((d, k), max(0, d - 1) if k < self.late else d)] * (d not in self.dark)
-            y, x = self.rng.integers(0, self.height), self.rng.integers(0, self.width)
-            noise = self.noise[y:y + self.height, x:x + self.width]
+            if (d, k) in self.ways:
+                a = ndimage.shift(a, -np.array(self.ways[d, k], float), order=1, mode="nearest")
+            noise = self.rng.standard_normal((self.height, self.width), np.float32)
             yield (np.clip(a + np.sqrt(a) * noise, 0, None) * 52 + 3 * noise[::-1]).astype(np.int16)[y0:y1]
 
 
@@ -235,6 +236,52 @@ def test_frames_that_show_another_depth_are_found(light):
     found, kind, text = checked(tissue(seed=3), shifts, shows=shows, light=light)
     assert [(d, other) for d, _, _, other in found.elsewhere] == [(3, 2), (7, 8)] and "from depths 4 and 8," in text and kind == "ok" and not found.same
     assert max(abs(v - w) for (_, *a, _), b in zip(found.elsewhere, ((0, 24), (10, 22))) for v, w in zip(a, b)) <= 3
+
+
+def walk(n, seed, sd=0.35):
+    """An animal that wanders about: (lines, pixels) of each frame, 0 on average."""
+    way = ndimage.gaussian_filter1d(np.random.default_rng(seed).standard_normal((n, 2)), 8, axis=0, mode="nearest")
+    way = (way - way.mean(0)) / way.std(0) * sd / UM[::-1]
+    return way
+
+
+@pytest.mark.parametrize("light", (1.0, 0.1))
+def test_the_frames_of_a_depth_are_followed(light):
+    cells, way = tissue(depths=1), walk(120, 4)
+    seen = list(Frames(cells, [(0, 0)], per_depth=120, light=light, ways={(0, k): by for k, by in enumerate(way)}).rows(range(120), 0, 200))
+    by = zstack.follow(seen, 19, UM[::-1])
+    off = ((by - way) * UM[::-1]).std(0)
+    assert off.max() < (0.08 if light == 1 else 0.15), (light, off)
+    assert np.allclose(zstack.follow(seen[:2], 19, UM[::-1]).sum(0), 0) and zstack.follow(seen[:1], 19) is None
+    assert zstack.follow([np.full((90, 120), 7.0)] * 9, 19) is None  # nothing to see
+    assert zstack.follow(list(np.random.default_rng(0).poisson(0.1, (40, 200, 300))), 19) is None
+
+
+def test_the_movement_during_a_depth_is_measured_and_taken_out():
+    cells, ways = tissue(depths=6), {(d, k): by for d in range(6) for k, by in enumerate(walk(40, d, 0.6))}
+    true = float(np.percentile([np.hypot(*(np.array(by) * UM[::-1])) for by in ways.values()], 90))
+    for light in (1.0, 0.15):
+        found, kind, text = checked(cells, np.zeros((6, 2)), light=light, ways=ways)
+        assert abs(found.within - true) < 0.25 and f"moves by up to {found.within:.1f} µm during a depth" in text and kind == "warning", (light, found.within, true)
+    assert checked(cells, np.zeros((6, 2)), light=0.15)[0].within < 0.25
+
+
+def test_frames_of_another_depth_are_put_where_its_own_lie():
+    cells, shifts = tissue(depths=5, seed=3), np.arange(5)[:, None] * np.array([0.0, 0.9])
+    shows = {(3, k): 2 for k in range(24)}  # up and to the side
+    movie = Frames(cells, shifts, light=30, shows=shows, ways={at: (1.6, -3.0) for at in shows})
+    lay = zstack.Layout(40, tuple(-2.0 * k for k in range(5)), um_per_px=UM)
+    found = stackcheck.look([movie], lay)
+    assert [(d, other) for d, _, _, other in found.elsewhere] == [(3, 2)]
+    inside = slice(12, -12), slice(12, -12)
+
+    def like(elsewhere, depth, **how):
+        s = zstack.read_stack(movie, lay, shifts=found.shifts, elsewhere=elsewhere, **how)
+        by = zstack.Aligner(cells[depth], 9)(s.images[::-1][depth], fine=True)  # the stack goes up here, and 0 is its middle
+        return np.corrcoef(ndimage.shift(s.images[::-1][depth], by, order=3)[inside].ravel(), cells[depth][inside].ravel())[0, 1]
+    for how in ({}, {"frames_in_line": False}):
+        assert like(found.elsewhere, 2, **how) > 0.98 and like(found.elsewhere, 3, **how) > 0.98, how
+    assert like((), 3) < 0.95  # where they were recorded
 
 
 def test_dark_and_stuck_depths_are_said():
