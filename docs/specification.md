@@ -1226,6 +1226,7 @@ that thread for the first z series, and the 3D window when it is first opened: s
   the mark that is none in 86 of 100 pairs (77 to 94 in nine of ten repetitions with other places), the network alone in 72. That was the public network for the spines, and for the
   dendrites also one trained with z series of the lab. A second look is learned for one network and lies in its .onnx file (`metadata_props`), so it is copied, used and taken back
   with it. The network still decides where a spine may be: only marks of at least 0.3 are looked at again, once each, and only those with the size of a spine and a dendrite beside them.
+  It is asked about a piece of 64 × 64 pixels around the mark. Pieces of 128 × 128 told spines no better (82 against 81 of 100 pairs, 312 marks) and took 3.4 times as long.
 - The 3D view (`reconstruct.py`, a process of its own) takes over what the check has found, or does it first. The process is ended when a recording begins,
   not only held: some of its steps take seconds and gigabytes. Afterwards it goes on with the step that it was at. Results are not saved meanwhile either.
 
