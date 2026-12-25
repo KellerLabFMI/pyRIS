@@ -1,0 +1,21 @@
+name: Open window (throwaway)
+on: { push: { branches: [open-window-try] } }
+permissions: { contents: read }
+jobs:
+  look:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    strategy: { matrix: { rig: [rig1-wf-1c-4x, rig1-wf-2c] } }
+    env: { QT_QPA_PLATFORM: offscreen }
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - run: pipx install uv && uv sync --locked --extra twophoton
+      - run: |
+          git worktree add ../old 372044f; git worktree add ../new HEAD
+          PY=$(pwd)/.venv/Scripts/python; T=$(pwd)/tryit
+          one() { (cd ../$1 && PYTHONPATH="$(pwd -W)/src" "$PY" "$T/one.py" ${{ matrix.rig }} "$T/$1$3.pkl" $2); }
+          for i in 1 2 3 4 5; do one old t; one new t; done
+          for i in 1 2; do one old p $i; one new p $i; done
+          "$PY" "$T/diff.py" "$T/old2.pkl" "$T/new2.pkl"
