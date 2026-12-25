@@ -114,6 +114,9 @@ nothing but frames while it runs (its readout time, asked then, ends the run); a
   where they are.
 - The last line of a tile is the footer of the unit in short: progress bar, frames written, dropped, queue.
 - Contrast (limits, gamma, auto) is handed over between the overview and the page of a unit when the tab changes.
+- Optics and Settings are built when they are opened for the first time (`Later` in `gui/later.py`, the same in a window with one setup): every unit has
+  them, and most are never looked at. `window.optics` and `window.settings` build them too, so code that runs while the window opens asks
+  `optics_place.made` first. New pages that show nothing by themselves should be added in the same way.
 - With hardware, the program does not start if two units have the same camera serial number (or none) or the same board.
 
 ## 3. Timing (engine/timing.py)
