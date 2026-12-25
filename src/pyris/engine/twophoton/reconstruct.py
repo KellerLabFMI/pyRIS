@@ -49,6 +49,7 @@ class Plan:
     network_um: tuple = (0.0, 0.0)  # x, y of a pixel in its training; 0: the pixels stay as they were recorded
     settings: spines.Settings = field(default_factory=spines.Settings)
     found: stackcheck.Found | None = None  # what the check has found; None: it is done first
+    scene: bool = True  # False: `view` only sharpens (deconvolve.py)
 
     def same_images(self, other) -> bool:
         return other is not None and all(getattr(self, k) == getattr(other, k) for k in (
@@ -115,6 +116,8 @@ def _view(plan: Plan, folder: Path, step) -> None:
     if plan.sharpened:
         images, rounds = sharpen.sharpen(images, size, plan.psf_um, step=step)
         np.savez(folder / "sharp.npz", images=images, rounds=rounds)
+    if not plan.scene:
+        return
     scene = render.make_scene(images, size)
     np.savez(folder / "scene.npz", cube_um=scene.cube_um, extent_um=scene.extent_um, points=scene.points, values=scene.values)
 

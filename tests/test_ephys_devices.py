@@ -90,7 +90,7 @@ def test_the_page_shows_the_devices_and_tries_the_wires(make):  # noqa: F811
              pulse_outputs=LASER)
     w.show_page("Devices")
     page, line = w.devices, w.engine._core
-    w.until(lambda: "Running" in words(page.cards["electrodes"]) and "Moved by the hand control" in words(page.cards["manipulator"]))
+    w.until(lambda: "Running" in words(page.cards["electrodes"]) and "Moved by the hand control" in words(page.cards["manipulator"]) and w.stop_btn.isEnabled())
     assert "Simulated electrodes, Simulated lines, 30,000 Hz" in words(page.cards["electrodes"])[-2] and not page.connect_btn.isEnabled()
     assert any("Listening." in text for text in page.log.view.toPlainText().splitlines())
     sync = page.tests.rows["line:sync"]
@@ -104,6 +104,13 @@ def test_the_page_shows_the_devices_and_tries_the_wires(make):  # noqa: F811
     w.show_page("Devices")
     w.until(lambda: sync.button.text() == "Switch on")
     assert line.is_alive() and w.problem_text() == ""
+
+
+def test_the_page_is_up_to_date_as_soon_as_it_is_opened(make):  # noqa: F811
+    w = make(ELECTRODES, started_by="here", hardware=TWO, lines=LINES)
+    w.until(lambda: w.engine.listening)
+    w.show_page("Devices")
+    assert "Running" in words(w.devices.cards["electrodes"]) and "Running" in words(w.devices.cards["lines"])
 
 
 @pytest.mark.parametrize("setup, wires", [

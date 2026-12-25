@@ -492,6 +492,10 @@ class EphysWindow(BaseWindow):
             return
         self._do(self.engine.listen)
 
+    def page_opened(self, i):
+        if self.PAGES[i] == "Devices":
+            self.devices.update_status()  # not a moment later: until then each device would be "Not connected", and then its lines need more room
+
     def _connect_all(self):
         """What is not connected is looked for again."""
         if self.engine.device_error:
