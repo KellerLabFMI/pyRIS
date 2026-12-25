@@ -503,13 +503,13 @@ def training():
     sys.path.pop(0)
 
 
-def questions(folder, many=6, whole=True):
+def questions(folder, many=6, whole=True, setup=""):
     folder.mkdir(parents=True, exist_ok=True)
     for k in range(many):
         labels = drawn(seed=20 + k)
         rng = np.random.default_rng(k)
         mean, activity = (ndimage.gaussian_filter((labels > 0) * a + 0.3, 0.7) + rng.normal(0, 0.05, labels.shape) for a in (0.7, 0.4))
-        np.savez(folder / f"q{k}.npz", image=np.stack([mean, mean, activity]).astype(np.float32), kinds=["mean", "max", "activity"], um=UM, recording=f"r{k}")
+        np.savez(folder / f"q{k}.npz", image=np.stack([mean, mean, activity]).astype(np.float32), kinds=["mean", "max", "activity"], um=UM, recording=f"r{k}", setup=setup)
         np.savez(folder / f"q{k}.someone.npz", marks=labels, whole=whole, left_out=np.zeros(labels.shape, bool))
 
 
@@ -564,6 +564,9 @@ def test_what_searches_agree_on_becomes_a_label(series, tmp_path):
         assert q["image"].shape == (3, *labels.shape) and list(q["kinds"]) == ["max", "mean", "activity"] and str(q["place"]) == path.stem
         assert a["marks"].max() == n >= 8 and (a["said"] == 1).sum() == n and len(a["said"]) == len(q["places"]) == len(q["sure"]) == q["marks"].max()
         assert a["whole"] and not (a["left_out"] & (a["marks"] > 0)).any() and (q["sure"][:n] >= 0.5).all()
+    firstlabels.write(tmp_path / "found", tmp_path / "animals", "rig0-2p", {path.stem: "mouse 7", "of another folder": "mouse 8"})
+    with np.load(tmp_path / "animals" / "rig0-2p" / question.name) as q:
+        assert str(q["place"]) == "mouse 7" and str(q["recording"]) == path.stem
     # one network in the two images of what is active is one vote; what is small and only there is a bouton
     searches = ["by_a_mean", "by_a_activity", "by_a_max", "by_b_c_mean", "by_time"]
     by = np.array([[1, 1, 0, 0, 0], [0, 1, 1, 0, 0], [0, 1, 1, 0, 0], [0, 1, 0, 0, 1], [1, 0, 0, 1, 0], [0, 0, 0, 0, 1], *[[1, 1, 1, 1, 1]] * 5], bool)
@@ -611,3 +614,15 @@ def test_a_network_is_trained_further(training, tmp_path):
         assert len(found.files) == 2 * result["images_apart"]
     cells.Network(tmp_path / "new" / "network.onnx")
     assert training.train(tmp_path / "labels", NETWORK, tmp_path / "none", lambda *a: a[0] < 1, epochs=3) is None and not (tmp_path / "none").exists()
+
+
+def test_each_place_is_once_new_to_the_network(training, tmp_path):
+    questions(tmp_path / "labels" / "rig", many=3, setup="rig")
+    result = training.in_turn(tmp_path / "labels", NETWORK, tmp_path / "new", 2, epochs=1)
+    apart = [set(turn["recordings_apart"]) for turn in result["turns"]]
+    assert sorted(len(a) for a in apart) == [1, 2] and set.union(*apart) == {"rig/r0", "rig/r1", "rig/r2"} and result["recordings_apart"] == []
+    assert result["images"] == 9 and result["images_apart"] == 3 and result["old"]["f1"] > 0.7 and (tmp_path / "new" / "network.pth").is_file()
+    assert result["old"]["right"] == sum(turn["old"]["right"] for turn in result["turns"])
+    with np.load(tmp_path / "new" / training.FOUND) as found:
+        assert sorted(found.files) == sorted(f"{which} rig/q{k}" for which in ("old", "new") for k in range(3))
+    assert [p.name for p in tmp_path.iterdir() if p.name[0] == "."] == []

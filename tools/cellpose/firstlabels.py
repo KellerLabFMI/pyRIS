@@ -112,9 +112,9 @@ def judged(d: dict, got: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return (many >= AGREE) & ~small, small & ~d["by"][:, others].any(1)
 
 
-def write(folder: Path, labels: Path, setup: str) -> None:
+def write(folder: Path, labels: Path, setup: str, animals: dict | None = None) -> None:
     """A question with an answer for each layer, as the page Quests writes them. Recordings of one place get the same place, so that a network is never compared
-    with cells from which it has learned."""
+    with cells from which it has learned. animals: {recording: animal}, then this is the place: images of two places in one animal can overlap."""
     data = {}
     for p in sorted(folder.glob("*_layer*.npz")):
         with np.load(p) as f:
@@ -124,6 +124,7 @@ def write(folder: Path, labels: Path, setup: str) -> None:
     for a, b, _, _ in pairs(data):
         one, two = sorted((place[data[a]["recording"]], place[data[b]["recording"]]))
         place = {k: one if v == two else v for k, v in place.items()}
+    place |= {k: v for k, v in (animals or {}).items() if k in place}
     out, sure, none, unsure, got = labels / setup, 0, 0, 0, elsewhere(data)
     out.mkdir(parents=True, exist_ok=True)
     for layer, d in data.items():
@@ -161,12 +162,13 @@ def main() -> int:
     a.add_argument("folder", type=Path)
     a.add_argument("labels", type=Path)
     a.add_argument("--setup", required=True)
+    a.add_argument("--animals", type=Path, help='a .json file, {"recording": "animal"}, if images of two places in one animal could overlap: then a whole animal is one place')
     a = p.parse_args()
     _set_low_priority()
     if a.what == "search":
         search(a.folder, a.recordings, [(Path(f), float(d or a.diameter)) for f, _, d in (n.partition("=") for n in a.networks)], a.diameter, a.likely)
     else:
-        write(a.folder, a.labels, a.setup)
+        write(a.folder, a.labels, a.setup, json.loads(a.animals.read_text(encoding="utf-8")) if a.animals else None)
     return 0
 
 

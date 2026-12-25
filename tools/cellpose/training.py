@@ -10,8 +10,12 @@ labels: a folder with questions, <question>.npz, and answers, <question>.<person
 old: the .onnx file of the network that is in use, with its .pth beside it (export_model.py); new: folder for the new one, network.onnx and network.pth
 
 One of five places of each setup is never trained with. On these the old and the new network are compared, by the same code with which pyRIS finds cells.
-It needs Cellpose 3, onnx, onnxruntime and onnxscript; a graphics card is used if there is one. By hand: python training.py LABELS OLD.onnx NEW_FOLDER
-Afterwards blind.py shows where the two networks differ.
+It needs Cellpose 3, onnx, onnxruntime and onnxscript; a graphics card is used if there is one. By hand:
+
+    python training.py LABELS OLD.onnx NEW_FOLDER [--turns 4]
+
+With --turns, each place is once kept apart, in so many trainings, and the network that stays then learns from all of them. Afterwards blind.py shows where the
+old and the new network differ.
 """
 
 from __future__ import annotations
@@ -40,7 +44,7 @@ FEWEST = 5  # cells in an image, from which its own size of a cell is taken
 BATCH, EPOCH, CUT = 8, 200, 224  # images, and their size in pixels; at most so many are cut out in an epoch
 PROGRAM = "program"  # instead of the name of a person
 FOUND = "found.npz"  # beside the new network: what both networks find where they are compared (blind.py)
-SEEN = 0.5  # by so many standard deviations of what is around it a cell is brighter
+SEEN = {"mean": 0.0, "activity": 0.8, "max": 0.6}  # by so many standard deviations of what is around it a cell is brighter that can be seen in this image
 SAME = 0.5  # two outlines are one cell if they have so much in common, of all that is in either
 
 
@@ -74,6 +78,7 @@ def read(folder) -> tuple[list[Example], list[float]]:
             um, recording = tuple(float(v) for v in q["um"]), next((str(q[k]) for k in ("place", "recording") if k in q and str(q[k])), path.stem)
             um = um if min(um) > 0 else (1 / float(q["aspect"]) if "aspect" in q else 1.0, 1.0)
             setup = str(q["setup"]) if "setup" in q else ""
+            recording = f"{setup}/{recording}" if setup else recording  # two setups may have the same names
         if "mean" not in pictures:
             continue
         given = []
@@ -123,7 +128,11 @@ def measured(network: Path, examples: list[Example], found: dict | None = None) 
         some.append((e.setup, compared(labels, e.marks, e.left_out)))
         if found is not None:
             found[e.name] = labels
+    return _summed(some)
 
+
+def _summed(some: list[tuple[str, dict]]) -> dict:
+    """some: (setup, result of compared()) of each image."""
     def together(those):
         n = {k: sum(one[k] for one in those) for k in ("right", "missed", "wrong")}
         many = 2 * n["right"] + n["missed"] + n["wrong"]
@@ -131,19 +140,28 @@ def measured(network: Path, examples: list[Example], found: dict | None = None) 
     return {**together([one for _, one in some]), "setups": {setup: together([one for s, one in some if s == setup]) for setup in sorted({s for s, _ in some})}}
 
 
+def _number(name: str) -> int:
+    """By chance, but always the same."""
+    return int(hashlib.md5(name.encode()).hexdigest(), 16)
+
+
 def kept_apart(names) -> set:
     """Recordings that are never trained with: always the same ones, also when others are added."""
-    names = sorted(set(names), key=lambda n: hashlib.md5(n.encode()).hexdigest())
+    names = sorted(set(names), key=_number)
     if len(names) < 2:
         raise ValueError("Labels of at least two recordings are needed: one of them is kept apart for the comparison.")
-    return {n for n in names if int(hashlib.md5(n.encode()).hexdigest(), 16) % 5 == 0 and n != names[-1]} or {names[0]}
+    return {n for n in names if _number(n) % 5 == 0 and n != names[-1]} or {names[0]}
+
+
+def _places(examples: list[Example]) -> list[set]:
+    """Those of each setup."""
+    return [{e.recording for e in examples if e.setup == setup} for setup in sorted({e.setup for e in examples})]
 
 
 def apart_of(examples: list[Example]) -> set:
     """Of each setup, so that the comparison says something about all of them."""
-    places = {setup: {e.recording for e in examples if e.setup == setup} for setup in {e.setup for e in examples}}
-    some = [kept_apart(names) for names in places.values() if len(names) > 1]
-    return set().union(*some) if some else kept_apart(set().union(*places.values()))
+    some = [kept_apart(names) for names in _places(examples) if len(names) > 1]
+    return set().union(*some) if some else kept_apart({e.recording for e in examples})
 
 
 def _picture(e: Example, picture: str) -> np.ndarray:
@@ -151,7 +169,9 @@ def _picture(e: Example, picture: str) -> np.ndarray:
 
 
 def _hidden(e: Example, picture: str) -> np.ndarray:
-    """Pixels of the cells that this image alone hardly shows: the network must not learn to find what cannot be seen."""
+    """Pixels of the cells that this image alone hardly shows: the network must not learn to find what cannot be seen. The brightest quarter counts, because the
+    nucleus is dark in the mean. On public recordings one of 10 cells that cyto3 finds in an image is taken for hidden there, and most of those that it misses in
+    the activity."""
     image, out = _picture(e, picture), np.zeros(e.marks.shape, bool)
     wide = [max(1, round(e.diameter / 2 / d)) for d in e.um]
     for k, box in enumerate(ndimage.find_objects(e.marks), 1):
@@ -159,7 +179,7 @@ def _hidden(e: Example, picture: str) -> np.ndarray:
             continue
         near = tuple(slice(max(0, s.start - w), s.stop + w) for s, w in zip(box, wide))
         cell, around = e.marks[near] == k, e.marks[near] == 0
-        if around.any() and image[near][cell].mean() - image[near][around].mean() < SEEN * image[near][around].std():
+        if around.any() and np.subtract(*(np.percentile(image[near][which], 75) for which in (cell, around))) < SEEN.get(picture, 0.0) * image[near][around].std():
             out[near] |= cell
     return out
 
@@ -203,17 +223,18 @@ def _shares(whose: list[tuple[str, str]]) -> np.ndarray:
     return out / out.sum()
 
 
-def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int = 100, rate: float = 1e-3) -> dict | None:
-    """say() is called before each epoch; if it gives False, the training ends there and nothing is written (None)."""
+def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int = 100, rate: float = 1e-3, apart: set | None = None) -> dict | None:
+    """say() is called before each epoch; if it gives False, the training ends there and nothing is written (None). apart: other places than apart_of() says.
+    None at all, set(): it learns from everything, and nobody can say how good it has become."""
     import torch
     from cellpose.transforms import random_rotate_and_resize
     old, new = Path(old), Path(new)
     if not old.with_suffix(".pth").is_file():
         raise ValueError(f"{old.with_suffix('.pth').name} is missing beside {old.name}: without it the network cannot be trained further.")
     examples, agree = read(labels)
-    apart = apart_of(examples)
+    apart = apart_of(examples) if apart is None else set(apart)
     test = [e for e in examples if e.recording in apart and e.whole]  # otherwise nobody knows what is wrong
-    if not test:
+    if apart and not test:
         raise ValueError("None of the recordings that are kept apart has an image in which all cells are marked.")
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     net, picture = network_of(old.with_suffix(".pth"), device), cells.Network(old, 1).picture or cells.UNKNOWN_PICTURE
@@ -262,15 +283,47 @@ def _finished(net, old, new, out, picture, examples, data, test, apart, loss, ag
     worst = export(net.eval(), out, trained_as=f"{old.stem}, trained further", picture=picture, licence=cells.Network(old, 1).licence)
     if worst > 1e-2:
         raise ValueError(f"The new .onnx file differs from the network by {worst:.1e}.")
-    found = {}, {}
-    before, after = measured(old, test, found[0]), measured(out, test, found[1])
+    about = {"network": out.name, "images": len(data), "images_apart": len(test), "cells": int(sum(len(np.unique(e.marks)) - 1 for e in examples)),
+             "recordings_apart": sorted(apart), "error": round(loss, 4), "people_agree": round(float(np.mean(agree)), 4) if agree else None}
+    found = {"old": {}, "new": {}}
+    if test:
+        before, after = measured(old, test, found["old"]), measured(out, test, found["new"])
+        about.update(old=before, new=after, better=after["f1"] > before["f1"])
     new.mkdir(exist_ok=True)
-    np.savez_compressed(new / FOUND, **{f"{which} {name}": labels.astype(np.uint16) for which, some in zip(("old", "new"), found) for name, labels in some.items()})
+    np.savez_compressed(new / FOUND, **{f"{which} {name}": labels.astype(np.uint16) for which, some in found.items() for name, labels in some.items()})
     for file in (out.with_suffix(".pth"), out):
         os.replace(file, new / file.name)
-    return {"network": out.name, "old": before, "new": after, "better": after["f1"] > before["f1"], "images": len(data), "images_apart": len(test),
-            "cells": int(sum(len(np.unique(e.marks)) - 1 for e in examples)), "recordings_apart": sorted(apart), "error": round(loss, 4),
-            "people_agree": round(float(np.mean(agree)), 4) if agree else None}
+    return about
+
+
+def in_turn(labels, old, new, times: int, say=lambda epoch, epochs, words: None, **how) -> dict | None:
+    """How good a network becomes that learns from these labels, and then this network, which has learned from all of them: before, so many are trained as well, each
+    one without some of the places, which it is tested with. So each place is once new to the network."""
+    examples, new = read(labels)[0], Path(new)
+    groups = [set() for _ in range(times)]
+    for names in _places(examples):
+        for k, name in enumerate(sorted(names, key=_number)):
+            groups[k % times].add(name)
+    groups, results, found = [g for g in groups if g], [], {}
+    if len(groups) < 2:
+        raise ValueError("Labels of at least two places are needed.")
+    new.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".turns_", dir=new.parent, ignore_cleanup_errors=True) as part:
+        for k, some in enumerate(groups):
+            result = train(labels, old, Path(part) / str(k), lambda a, b, words, k=k: say(a, b, f"turn {k + 1} of {len(groups)}, {words}"), apart=some, **how)
+            if result is None:
+                return None
+            results.append(result)
+            with np.load(Path(part) / str(k) / FOUND) as f:
+                found |= {name: f[name] for name in f.files}
+    about = train(labels, old, new, lambda a, b, words: say(a, b, f"with all places, {words}"), apart=set(), **how)
+    if about is None:
+        return None
+    np.savez_compressed(new / FOUND, **found)
+    for which in ("old", "new"):
+        some = [e for e in examples if f"{which} {e.name}" in found]
+        about[which] = _summed([(e.setup, compared(found[f"{which} {e.name}"], e.marks, e.left_out)) for e in some])
+    return {**about, "better": about["new"]["f1"] > about["old"]["f1"], "images_apart": len(some), "turns": [{k: r[k] for k in ("recordings_apart", "old", "new", "error")} for r in results]}
 
 
 def main() -> int:
@@ -280,11 +333,14 @@ def main() -> int:
     p.add_argument("new", type=Path)
     p.add_argument("--epochs", type=int, default=100)
     p.add_argument("--rate", type=float, default=1e-3, help="how fast it learns")
+    p.add_argument("--turns", type=int, default=0, help="so many networks are trained, each without some of the places, to see how good they are there, and then one with all")
     a = p.parse_args()
+    how = {"say": lambda k, n, words: print(f"{k} of {n}: {words}", flush=True), "epochs": a.epochs, "rate": a.rate}
     try:
-        result = train(a.labels, a.old, a.new, lambda k, n, words: print(f"{k} of {n}: {words}", flush=True), a.epochs, a.rate)
+        result = in_turn(a.labels, a.old, a.new, a.turns, **how) if a.turns else train(a.labels, a.old, a.new, **how)
     except ValueError as error:
         p.error(str(error))
+    (a.new / "result.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
     print(json.dumps(result, indent=1))
     return 0
 
