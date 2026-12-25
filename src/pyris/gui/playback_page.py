@@ -411,7 +411,8 @@ class PlaybackPage(QtWidgets.QWidget):
             self._say("idle", str(error))
             return
         self.stack_check.leave()
-        self._rec = None
+        self.stack_status.clear()
+        self._rec = self._stack_said = None
         name = source["base"] if isinstance(source, dict) else Path(source).name
         self._say("idle", f"Opening {name}")
         self._set_enabled()
