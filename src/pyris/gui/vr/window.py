@@ -218,7 +218,7 @@ class Picture(pg.GraphicsLayoutWidget):
             self.box.autoRange(padding=0.02)
 
 
-class ScreenPanel(theme.Panel):
+class ScreenPanel(theme.TextPanel):
     """On which screen of the computer the picture is, and how it is turned."""
 
     TURNS = (("Rotate left", "left", "By 90°, counterclockwise"), ("Rotate right", "right", "By 90°, clockwise"),

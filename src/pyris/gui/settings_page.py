@@ -14,6 +14,7 @@ from ..engine import newrig
 from ..engine.config import LAB_REPO, START_OUT, complete, defaults, has_opto, installed_cameras, save_overrides
 from . import tables, theme
 from .ephys_traces import SETTING as EPHYS_FOLDERS
+from .pages import Room
 
 RESTART = "Takes effect after restarting the program (devices are opened at start)."
 LIVE = "Takes effect when applied."
@@ -330,7 +331,7 @@ class SettingsPage(QtWidgets.QWidget):
         self.panel.setFixedWidth(900)
         pv = theme.body_layout(self.panel)
         self.stack = QtWidgets.QStackedWidget()
-        pv.addWidget(self.stack)
+        pv.addWidget(Room(self.stack), 1)  # so that the buttons below stay in view
         self.note = QtWidgets.QLabel("")
         self.note.setProperty("kind", "secondary")
         self.note.setWordWrap(True)
@@ -348,7 +349,8 @@ class SettingsPage(QtWidgets.QWidget):
         col = QtWidgets.QVBoxLayout()
         col.addWidget(self.panel, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
         col.addStretch(1)
-        lay.addLayout(col, 1)
+        lay.addLayout(col)  # not wider than the panel: else Qt takes the lines that the note would have over the whole page
+        lay.addStretch(1)
 
         self.sections = sections or default_sections(self.cfg)
         self.fields, self._loading = {}, True

@@ -222,6 +222,22 @@ class Form(QtWidgets.QFormLayout):
         return super().addRow(*args)
 
 
+class TextPanel(Panel):
+    """A panel with nothing but texts and fields, so nothing that can give way in a low window. It asks for all the lines that its texts need at
+    its present width. Qt counts one line for a text that wraps, and presses all rows together if there is no room for the others."""
+
+    def minimumSizeHint(self) -> QtCore.QSize:
+        size = super().minimumSizeHint()
+        if self.testAttribute(QtCore.Qt.WidgetAttribute.WA_Resized):  # it has its place, so the width is the right one
+            size = size.expandedTo(QtCore.QSize(0, self.heightForWidth(self.width())))
+        return size
+
+    def resizeEvent(self, ev) -> None:
+        super().resizeEvent(ev)
+        if ev.size().width() != ev.oldSize().width():
+            self.updateGeometry()
+
+
 def body_layout(panel: Panel, kind=QtWidgets.QVBoxLayout):
     """The layout to fill inside a panel: the panel's own column, or a form or row put into it."""
     if kind is QtWidgets.QVBoxLayout:

@@ -22,6 +22,10 @@ From top to bottom:
 
 Red means an error or data at risk, nothing else. A text that ends in "…" is shown in full when the mouse rests on it.
 
+**On a small screen,** or where Windows shows everything larger (1920 x 1080 at 125 %), a page that needs more room than there is gets scroll
+bars. Everything around it stays in view. Where something can be scrolled, the mouse wheel scrolls and leaves the fields as they are, also a laser
+power or a holding current that comes under the mouse. Click a field first to change it with the wheel.
+
 ![A problem stays until acknowledged](screenshots/problem.png)
 
 **How busy the computer is.** CPU and RAM in %, each for pyRIS and in brackets for the whole computer. Beside them the space left on the
