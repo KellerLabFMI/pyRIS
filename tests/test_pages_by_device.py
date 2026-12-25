@@ -143,7 +143,7 @@ def test_electrophysiology_and_recorder_on_the_imaging_computer_record_together(
     (tmp_path / "photometry").mkdir()
     w = start(ephys={"rig2-wf-1c eeg": "imaging"}, auxrec={"rig1-wf-optostim-photometry": "imaging"})
     eeg, aux = w.guests
-    assert w.ephys.guests == [eeg] and isinstance(aux, PhotometryWindow) and set(w.page_list.locked) == {"VR"}
+    assert w.ephys.guests == [eeg] and isinstance(aux, PhotometryWindow) and set(w.page_list.locked) == {"Behaviour", "VR"}
     w.until(lambda: eeg.engine.listening and aux.engine.listening)
     aux.engine.lights_on()  # else the recorder rightly says after the recording that they were off
     w.until(lambda: aux.engine._lit)
@@ -202,7 +202,7 @@ def test_the_recorder_of_rig4_opens_with_the_electrophysiology_of_its_computer(t
     cfg.update(_simulate=True, _path=str(tmp_path / "rig4-2p-aux" / "rig.yaml"), save_folder=str(tmp_path / "aux_data"), test_stack_id_folder=str(tmp_path / "ids"))
     w = AuxRecWindow(AuxRecEngine(cfg))
     try:
-        assert set(w.page_list.locked) == {"Acquire"} and w.ephys.names == ["rig4-ephys"]
+        assert set(w.page_list.locked) == {"Acquire", "Behaviour"} and w.ephys.names == ["rig4-ephys"]
         assert "rig4-2p" in w.page_list.item("Acquire").toolTip()
         end = time.monotonic() + 30
         while not (w.engine.state == "recording" and w.guests[0].engine.state == "recording"):
