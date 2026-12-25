@@ -31,6 +31,7 @@
 | rig8-wf-2c-aux | auxiliary computer beside rig8-wf-2c, with the XDAQ of xdaq-lfp | none yet | planned; cannot be opened yet | [list](../rigs/rig8-wf-2c-aux/TODO.md) |
 | xdaq-lfp | electrodes with an XDAQ, 16-channel headstage, on rig8-wf-2c-aux | ePhys | planned; simulated only, records only so far | [list](../rigs/xdaq-lfp/TODO.md) |
 | rig8-fiber | [fiber photometry](fiber.md), one Photometrics Prime 95B, 595 nm LED, Coherent OBIS 473 nm with Thorlabs galvos | fiber | simulated only, wiring to be entered | [list](../rigs/rig8-fiber/TODO.md) |
+| behaviour-camera | the [behaviour camera](behaviour-camera.md): a USB camera on the auxiliary computer of an imaging setup | behaviour camera | simulated only, computer, camera and lines to be entered | [list](../rigs/behaviour-camera/TODO.md) |
 
 ## Installing and starting
 
@@ -43,6 +44,7 @@
 | Open Ephys acquisition board | `uv sync` | the libraries that the Open Ephys program installs |
 | Micromanipulator with the SM-5 | `uv sync` | its control box at a serial port |
 | XDAQ | `uv sync --extra xdaq` | the maker's driver; Thunderbolt 3 or USB4 |
+| behaviour camera | `uv sync --extra behaviour` (adds PyAV and ONNX Runtime) | NI-IMAQdx (NI Vision Acquisition Software) |
 | every setup | | NI-DAQmx driver, and the [private settings](#private-settings) |
 
 Python packages come from PyPI through uv, not conda.
@@ -61,15 +63,16 @@ settings. On any other PC it offers all setups, with simulated devices.
 
 ### Pages and computers
 
-A setup can be spread over two computers. *Imaging*, *Electrophysiology*, *Auxiliary recorder* and *VR controller* are in the list of pages on both, and each can be
-opened only on the computer that has its device. On a locked page the mouse shows which device it expects, on which computer, and which one this is.
+A setup can be spread over two computers. *Imaging*, *Electrophysiology*, *Auxiliary recorder*, *Behaviour camera* and *VR controller* are in the list of pages on both, and
+each can be opened only on the computer that has its device. On a locked page the mouse shows which device it expects, on which computer, and which one this is.
 
 - **The auxiliary computer of a setup** is one setup, named after it with `-aux`: rig4-2p and rig4-2p-aux. Its `rig.yaml` is the auxiliary recorder. The VR controller and
   the virtual reality on the same computer are its parts, in the folders `vrcontrol` and `vr`, and a page of the recorder. Where the inputs of the recorder are not known yet,
   the `rig.yaml` is that of the VR controller. A part can be opened alone: `--rig "rig4-2p-aux vrcontrol"`. Settings, profiles and private settings under the names from before
   24 December 2026 (rig4-aux, rig4-vrcontrol) are still used: `engine/renamed.py`.
 - **Which setups belong together** is in the `rig.yaml` of the imaging setup, or chosen in *Settings, Computers*: `auxrec: {rig4-2p-aux: aux}`,
-  `ephys: {rig4-ephys: aux}`, `vr: {rig4-2p-aux: aux}`. `aux` and `imaging` say which computer has the board. The auxiliary recorder finds its images from there.
+  `ephys: {rig4-ephys: aux}`, `behaviour: {behaviour-camera: aux}`, `vr: {rig4-2p-aux: aux}`. `aux` and `imaging` say which computer has the device. The auxiliary recorder
+  finds its images from there.
 - **If the private settings name the computers** of a setup (`rig.computers`), these names decide.
 - **A board on the imaging computer** makes the auxiliary recorder a page of the imaging program. It has its own settings and save folder, and takes the
   stack ID of the images.

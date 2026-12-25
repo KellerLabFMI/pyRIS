@@ -32,6 +32,7 @@ class _Recording:
         self.name = None  # as in the main program's file, once it was read
         self.rises = 0
         self.blind = blind  # why it is not known which of its numbers is next
+        self.unsure = ""  # why a rise may have been missed: then only its first number is certain
         self.there: int | None = None  # so many numbers the main program's file had just after the last rise
 
 
@@ -87,6 +88,12 @@ class Follower:
         self._newest.start()
         return self._newest
 
+    def may_have_missed(self, why: str) -> None:
+        """The signal may have fallen and risen again without being seen: the count of the rises is not certain any more."""
+        with self._lock:
+            if self._now is not None:
+                self._now.unsure = why
+
     def _number(self, look: "Lookup", told: dict | None) -> tuple[int | None, str]:
         """(number, or why there is none)"""
         if not told:
@@ -115,12 +122,12 @@ class Follower:
                 self._seen.add(name)
             if look is self._newest and r.there is None:
                 r.there = len(ids)
-            if r.blind:
+            if unknown := r.blind or look.index and r.unsure:
                 new = look.before is not None and len(ids) > look.before and float(told.get("file_min") or 0) >= SHORTEST_MIN
                 if late or not new:
                     prefix = name.removesuffix(str(ids[0])) if ids else ""
-                    return None, r.blind + (f", probably {' or '.join(f'{prefix}{n}' for n in ids[-2:])}" if ids else "")
-                r.blind, r.rises, look.index = "", len(ids), len(ids) - 1  # from here on they are known
+                    return None, unknown + (f", probably {' or '.join(f'{prefix}{n}' for n in ids[-2:])}" if ids else "")
+                r.blind, r.unsure, r.rises, look.index = "", "", len(ids), len(ids) - 1  # from here on they are known
             if look.index >= len(ids):
                 return None, "the main program has not written the stack ID of this file"
             look.first = int(ids[0])

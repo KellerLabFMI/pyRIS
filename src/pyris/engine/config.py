@@ -36,6 +36,7 @@ DEFAULTS: dict = {
     "ephys": {},
     "auxrec": {},  # the same for the setup of the auxiliary recorder: {rig4-2p-aux: aux}. See streams.py
     "vr": {},  # and for the virtual reality and the VR controller: {rig4-2p-aux: aux}
+    "behaviour": {},  # and for the behaviour camera: {behaviour-camera: aux}
     "started_by": "",  # who starts a recording: empty the imaging, or the name of one of these setups. See gui/ephys/starter.py
     "ephys_folders": "",  # for the data viewer: where the ePhys program and the auxiliary recorder of other computers save, with ; between the folders
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost (engine/lostframes.py)
@@ -301,6 +302,9 @@ def defaults(engine: str) -> dict:
     if engine == "photometry":
         from .photometry.settings import PHOTOMETRY
         return PHOTOMETRY
+    if engine == "behaviour":
+        from .behaviour.settings import BEHAVIOUR
+        return BEHAVIOUR
     return DEFAULTS
 
 
@@ -456,7 +460,7 @@ def load_config(path: str | Path | None = None, session: bool = True) -> dict:
 
 SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "storage", "display", "session_info", "psf", "recorder",
                 "feedback", "perturbation", "playback", "stim", "seal", "protocol", "command", "event_detectors", "closed_loop",
-                "fiber", "photometry")
+                "fiber", "photometry", "tracking", "training", "save", "exposure_ms")
 
 
 SESSION_KEYS += ("save_folders",  # of the sources with a folder of their own, see files.raw_folder
