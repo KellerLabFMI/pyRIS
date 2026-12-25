@@ -1300,7 +1300,8 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
   a long recording: its signal drops before each new file. One by hand is divided here, at the first image after `file_minutes()`.
 - **Networks** (`model.py`): one `.onnx` file, run by ONNX Runtime (MIT). It takes one grey image of any size and gives x, y and likelihood of
   each body part, so what DeepLabCut does before and after the network is inside the file, and pyRIS needs neither DeepLabCut nor PyTorch.
-  `tools/deeplabcut/export_model.py` makes it and compares it with DeepLabCut (3, PyTorch, or 2, TensorFlow). DeepLabCut-live was not taken: AGPL, and it needs a numpy before 2.
+  `tools/deeplabcut/export_model.py` makes it and compares it with DeepLabCut (3, PyTorch, or 2, TensorFlow). Its weights are saved with 16 bits, which halves the
+  file and moves the points by some thousandths of a pixel. Those that come with pyRIS are in `networks/`, with their names in `settings.NETWORKS`. DeepLabCut-live was not taken: AGPL, and it needs a numpy before 2.
 - **A pupil** (`trackers.py`) is the point `pupil` and the values of its ellipse, with the same names from both methods, so that they can be exchanged. From a
   network it is the ellipse through its points on the edge: those chosen in the window, else those that the file names, else those with *pupil* in their name. A dark
   pupil is given to `pupil.py`, which looks for a bright one, as a turned image.

@@ -44,7 +44,7 @@ BEHAVIOUR: dict = {
     "tracking": {
         "on": True,
         "method": "network",  # network: trained in DeepLabCut on another computer | pupil: pupil and whisker pad, needs no training
-        "model": "",  # the .onnx file made by tools/deeplabcut/export_model.py. Empty: there is none
+        "model": "",  # one of NETWORKS, or the .onnx file made by tools/deeplabcut/export_model.py. Empty: there is none
         "region": None,  # [x, y, width, height] in pixels of the camera image: where to look. None: the whole image
         "binning": 2,  # so many pixels in x and y become one for the tracking. The images are saved at full size all the same
         "max_rate_hz": 0.0,  # images per second that are followed at most. 0: as many as it can
@@ -83,6 +83,8 @@ FORMATS = {"avi 1": "Motion JPEG (.avi), finest, about 4 times smaller", "avi 2"
 SMALLER = {"avi 1": 4, "avi 2": 10, "avi 5": 20, "eye": 1}  # so many times, about
 METHODS = {"network": "Network from DeepLabCut", "pupil": "Pupil and whisker pad, without a network"}
 LOOKS = {"bright": "Bright (two-photon laser)", "dark": "Dark (infrared lamp)"}  # of a pupil
+# As tracking.model: those that come with pyRIS. What they find, from what they learned it and how exact they are: docs/behaviour-camera.md
+NETWORKS = {"networks/pupil.onnx": "Pupil, dark or bright", "networks/mouse_from_the_side.onnx": "Mouse from the side: snout, ear, eye, tail, paw"}
 SMALLEST = 32  # pixels of a region, after binning
 
 

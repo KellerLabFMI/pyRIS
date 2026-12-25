@@ -23,8 +23,10 @@ from pyris.engine.behaviour.camera import Recorder
 from pyris.engine.behaviour.engine import BehaviourEngine
 from pyris.engine.behaviour.eyefile import EyeWriter, PointsWriter, read_eye
 from pyris.engine.behaviour.frames import PLACES, Frames
-from pyris.engine.behaviour.settings import BEHAVIOUR, check
+from pyris.engine.behaviour.model import PoseModel
+from pyris.engine.behaviour.settings import BEHAVIOUR, NETWORKS, check
 from pyris.engine.behaviour.small import in_the_image, part_of, small
+from pyris.engine.config import REPO_ROOT
 
 for library in ("av", "onnxruntime"):
     pytest.importorskip(library, reason="uv sync --extra behaviour")
@@ -173,6 +175,29 @@ def test_what_cannot_be_used_is_said(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="uv sync --extra behaviour"):
         trackers.load(settings()["tracking"], 300, 200)
     assert trackers.load(settings(on=False)["tracking"], 300, 200) is None
+
+
+# ------------------------------------------------------------------ networks that come with pyRIS
+def test_every_network_that_comes_with_pyris_is_offered_and_can_be_used():
+    assert set(NETWORKS) == {f.relative_to(REPO_ROOT).as_posix() for f in (REPO_ROOT / "networks").iterdir()}
+    for file in NETWORKS:
+        net = PoseModel(file, 1)
+        width, height = net.trained_on
+        points = net.find(np.full((height - 5, width - 9), 60, np.uint8))
+        assert points.shape == (len(net.parts), 3) and np.isfinite(points).all() and (points[:, 2] < 0.6).all(), file  # nothing is there
+
+
+@pytest.mark.parametrize("x, y, diameter", [(150, 210, 60), (155, 200, 90)])
+def test_the_pupil_network_finds_the_pupil_in_a_drawn_eye(x, y, diameter):
+    yy, xx = np.mgrid[:431, :322].astype(float)
+    image = np.full(xx.shape, 110.0)
+    for (cx, cy, a, b, soft), grey in (((161, 215, 95, 125, 0.03), 50), ((x, y, diameter / 2, diameter / 2, 3 / diameter), 15)):  # the eye, the pupil
+        inside = np.clip((1 - np.hypot((xx - cx) / a, (yy - cy) / b)) / (2 * soft) + 0.5, 0, 1)
+        image += (grey - image) * inside
+    image += np.random.default_rng(0).normal(0, 2, image.shape)
+    tracker = trackers.load(settings(model="networks/pupil.onnx", binning=2, cores=1)["tracking"], 322, 431)
+    points, others = tracker.find(image.round().astype(np.uint8))
+    assert tracker.parts[0] == "pupil" and np.abs(points[0, :2] - (x, y)).max() < 7 and others[0] == pytest.approx(diameter, rel=0.12)
 
 
 # ------------------------------------------------------------------ files and shared memory

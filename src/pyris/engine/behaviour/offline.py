@@ -58,6 +58,8 @@ def main(arguments=None):
     p.add_argument("--cores", type=int, default=2, help="of the processor, that a network may use")
     p.add_argument("--out", type=Path)
     a = p.parse_args(arguments)
+    if Path(a.model).is_file():  # from the folder in which this is run
+        a.model = str(Path(a.model).resolve())
     cfg = copy.deepcopy(BEHAVIOUR)
     cfg["tracking"].update(method="pupil" if a.pupil else "network", model=a.model, region=a.region, binning=a.binning, cores=a.cores,
                            pupil_points=a.pupil_points)
