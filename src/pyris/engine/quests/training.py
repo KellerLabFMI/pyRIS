@@ -54,10 +54,9 @@ class Known:
     networks: list = field(default_factory=list)  # [(file, about)], the newest last
     since: float = 0.0  # when `told` was new
 
-    @property
-    def missing(self) -> int:
-        """Images until the next training that begins by itself."""
-        return max(0, networks.next_at(networks.learned_from(self.told)) - self.answered)
+    def missing(self, images: int) -> int:
+        """Until the next training that begins by itself. images: networks.enough()."""
+        return max(0, networks.next_at(networks.learned_from(self.told), images) - self.answered)
 
 
 def python_in(folder) -> Path | None:
@@ -168,6 +167,8 @@ class Training:
         self.card = ("", "")  # (its name, why there is none)
         self.programs = ("busy", CHECKING)  # (status kind, words)
         self.known = {game: Known() for game in files.GAMES}
+        self.enough = networks.MORE  # images before a training, for the whole lab
+        self._wanted = 0  # another number that was entered here, and does not stand in the shared folder yet
         self.looked = False
         self.error = ""  # why the shared folder cannot be used
         self.busy = ""  # game that is trained from here, "install", or a game whose first network is put in place ("begin")
@@ -197,6 +198,11 @@ class Training:
     def set_by_itself(self, on: bool) -> None:
         self._tried.clear()
         self._keep(by_itself=bool(on))
+
+    def set_enough(self, images: int) -> None:
+        """Another number of images before a training, for all computers of the lab."""
+        self.enough = self._wanted = int(images)
+        self._tasks.put(("enough",))
 
     def train(self, game: str) -> None:
         self._tasks.put(("train", game))
@@ -302,7 +308,7 @@ class Training:
                         return
                     continue
                 if self.resting:
-                    if task and task[0] in ("check", "begin", "install"):  # afterwards
+                    if task and task[0] in ("check", "begin", "install", "enough"):  # afterwards
                         self._again.append(task)
                     continue
                 self._look()
@@ -318,6 +324,11 @@ class Training:
                 self.say(f"Training: {error}", "WARN")
 
     def _do(self, what: str, game: str = "", *more) -> None:
+        if what == "enough":
+            wanted, self._wanted, self._looked = self._wanted, 0, -1e9
+            if wanted:
+                networks.set_enough(self.folder, wanted)
+            return
         if self._program is not None:  # one thing at a time; the page offers nothing else
             return
         self._task = (what, game, *more)
@@ -422,6 +433,9 @@ class Training:
         self._state_at = now
         try:
             self.folder.mkdir(parents=True, exist_ok=True)
+            if everything:
+                images = networks.enough(self.folder)
+                self.enough = self._wanted or images
             for game, known in self.known.items():
                 told = networks.state(self.folder, game)
                 if told != known.told:
@@ -442,7 +456,7 @@ class Training:
 
     def _begin_by_itself(self) -> None:
         for game, known in self.known.items():
-            if not known.missing and not self.why_not(game) and self._tried.get(game) != known.answered:
+            if not known.missing(self.enough) and not self.why_not(game) and self._tried.get(game) != known.answered:
                 self._tried[game] = known.answered
                 self._do("train", game)
                 return
