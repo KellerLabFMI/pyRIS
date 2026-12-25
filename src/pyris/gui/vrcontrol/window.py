@@ -148,7 +148,7 @@ class DevicesPage(QtWidgets.QWidget):
             if getattr(e, name) is not None:
                 c.set("ok", "Connected", getattr(e, f"{name}_label"))
             elif e.starting:
-                c.set("idle", "Starting")
+                c.set("busy", "Starting")
             else:
                 c.set("error", "Not found")
         self.connect_btn.setEnabled(bool(e.device_error) and not e.starting)
@@ -406,7 +406,7 @@ class VRControlWindow(BaseWindow):
         e, mode = self.engine, self.engine.mode
         reading = self._loaded is not None
         ready = e.state != "starting" and not e.device_error
-        self._show_state(*(("idle", "Starting") if e.state == "starting" else
+        self._show_state(*(("busy", "Starting") if e.state == "starting" else
                            ("error", "Devices missing") if not ready else STATES[mode]))
         self.rec_btn.setEnabled(ready and mode != "feedback")
         self.live_btn.setEnabled(ready and mode in ("", "feedback") and not reading)
@@ -435,6 +435,6 @@ class VRControlWindow(BaseWindow):
         playing = mode in ("armed", "playback")
         self.progress.setValue(round(1000 * at / length) if playing and length else 0)
         self.f["Playback"].setText(f"{at:.0f} of {length:.0f} s" if playing else "–")
-        self.play_words.setText("Reading the recording" if reading else "Waits for the trigger" if mode == "armed" else
+        self.play_words.set("busy" if reading else "", "Reading the recording" if reading else "Waits for the trigger" if mode == "armed" else
                                 "Is played. Feedback follows." if mode == "playback" else "")
         self._show_profile()

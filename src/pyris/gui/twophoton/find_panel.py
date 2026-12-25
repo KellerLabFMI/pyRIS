@@ -71,7 +71,7 @@ class CalibrationPart(QtWidgets.QWidget):
         theme.lock([self.button], LOCKED if e.stage_locked else "")
         c = e.map.calibration
         if self._asked and (f.busy or f.error):
-            self.status.set("active" if f.busy else "error", f.busy or f.error)
+            self.status.set("busy" if f.busy else "error", f.busy or f.error)
         elif not c:
             self.status.set("warning", "Not yet measured how the image moves with the stage. Find reference needs it")
         elif f.px_per_um is None:
@@ -194,7 +194,7 @@ class FindPanel(theme.Fold):
             self.values[a].setText(f"{signed(to_go[a])} µm" if known else "–")
             self.values[a].setToolTip(f"± {r.error[a]:.2f} µm between two halves of the images" if known else "")
         if f.busy:
-            self.status.set("active", f.busy)
+            self.status.set("busy", f.busy)
         elif f.error:
             self.status.set("warning" if f.error == "Stopped." else "error", f.error)
         elif r is not None and not r.clear:

@@ -11,7 +11,7 @@ import math
 
 from PySide6 import QtCore, QtWidgets
 
-from labstyle import SIZE, ProblemStrip, StatusDot, icon, set_kind
+from labstyle import SIZE, ProblemStrip, icon, set_kind
 
 from . import theme
 from .units_window import UnitsWindow
@@ -34,7 +34,7 @@ class Tile(QtWidgets.QFrame):
         self.box = QtWidgets.QCheckBox(f"Setup {name}")
         self.box.setChecked(True)
         self.box.setToolTip("Included when a button above is pressed")
-        self.dot = StatusDot("idle", "Starting")
+        self.dot = theme.StateDot("busy", "Starting")
         self.head.addWidget(self.box)
         self.head.addWidget(self.dot)
         self.head.addStretch(1)
