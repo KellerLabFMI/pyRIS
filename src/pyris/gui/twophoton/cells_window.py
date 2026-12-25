@@ -21,17 +21,6 @@ from .. import theme
 NAME = "C"  # C1, C2, ...: ROIs that were found; drawn ones are R1, R2, ... The data viewer tells them apart by it
 
 
-def scale_of(movie) -> tuple[tuple[float, float], bool]:
-    """((y, x) of a pixel, whether that is in µm). A file that does not say it: 1 for x, and for y how much higher than wide a pixel is shown."""
-    try:
-        x, y = (float(v) for v in str(movie.info.get("pyris.scan.um_per_px", "")).split())
-        if min(x, y) > 0:
-            return (y, x), True
-    except ValueError:
-        pass
-    return (1 / movie.aspect, 1.0), False
-
-
 class CellsWindow(QtWidgets.QWidget):
     found = QtCore.Signal(list)  # the ROIs
     said = QtCore.Signal(str)  # how far it is, or an empty text
@@ -141,7 +130,7 @@ class CellsWindow(QtWidgets.QWidget):
         self._rec = rec
         self.channel.clear()
         self.channel.addItems([channel_words(self.engine.cfg, m.suffix) for m in rec.movies])
-        known = scale_of(rec.movies[0])[1]
+        known = celljob.scale_of(rec.movies[0])[1]
         self._key = "diameter_um" if known else "diameter_px"
         self.diameter.setSuffix(" µm" if known else " pixels")
         self.diameter.setToolTip(("Across, on average." if known else "Across, on average, in pixels along a line, for this file does not say how large they are.") +
@@ -165,12 +154,8 @@ class CellsWindow(QtWidgets.QWidget):
         elif path and not Path(path).is_file():
             self._note = "error", "The file of the network was not found."
         else:
-            m = self._rec.movies[self.channel.currentIndex()]
-            size, known = scale_of(m)
             self._note, self._told = ("", ""), None
-            self.job.start(celljob.Plan(str(m.path), str(m.records or ""), path, size, self._rec.layer, cells.Settings(
-                diameter=self.diameter.value(), guess=cells.Settings.guess if known else cells.GUESS_PX, likely=self.likely.value(), misfit=float(self.cfg["misfit"]), picture=self.picture.currentData(),
-                over_time=self.over_time.isChecked(), agree=self.agree.value())))
+            self.job.start(celljob.plan_for(self._rec.movies[self.channel.currentIndex()], path, self.cfg, self._rec.layer))
             self.timer.start(50)
         self._tick()
 

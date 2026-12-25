@@ -16,6 +16,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from pyris.engine.playback import Region, open_movie
 from pyris.engine.twophoton import cellactivity, cellimages, celljob, cells
 from pyris.engine.twophoton.binfile import BinWriter, write_ini
+from pyris.engine.twophoton.settings import TWOPHOTON
 
 NETWORK = Path(__file__).parent / "data" / "cells_small.onnx"
 UM = (0.8, 0.5)  # y, x
@@ -296,6 +297,30 @@ def test_the_process_ends_while_something_is_recorded(series):
     finally:
         job.close()
     assert not folder.exists() and {p.name: p.stat().st_mtime_ns for p in path.parent.iterdir()} == before
+
+
+def test_quests_and_tools_find_what_the_data_viewer_finds(series):
+    pytest.importorskip("onnxruntime")
+    path, labels, *_ = series
+    movie = open_movie(path)
+    plan = celljob.plan_for(movie, str(NETWORK), TWOPHOTON["cells"])
+    assert plan.settings == cells.Settings() and plan.um_per_px == UM
+
+    class Iris:  # a file that does not say how large a pixel is
+        path, records, aspect, info = movie.path, None, 1.6, {}
+    in_pixels = celljob.plan_for(Iris, str(NETWORK), TWOPHOTON["cells"], 2)
+    assert in_pixels.settings == cells.Settings(diameter=0.0, guess=cells.GUESS_PX) and in_pixels.um_per_px == (1 / 1.6, 1.0) and in_pixels.layer == 2
+    assert celljob.plan_for(Iris, str(NETWORK), TWOPHOTON["cells"], um=UM).settings == cells.Settings()
+    seen = []
+    images, found, certain = celljob.at_once(plan, lambda name, done, of: seen.append(name))
+    assert list(dict.fromkeys(seen)) == list(celljob.STEPS) and found.max() == len(certain) and set(images) == {"mean", "activity", "highest", "shifts"}
+    job = celljob.CellJob()
+    try:
+        job.start(plan)
+        until(job, lambda: job.result is not None)
+        assert np.array_equal(np.load(job.folder / "labels.npy"), found) and job.result["certain"] == certain.tolist()
+    finally:
+        job.close()
 
 
 # ---------------------------------------------------------------------- the window
