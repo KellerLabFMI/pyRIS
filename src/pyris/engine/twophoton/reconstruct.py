@@ -167,7 +167,7 @@ def _sharp_there(plan: Plan, folder: Path) -> bool:
 def _view(plan: Plan, folder: Path, step) -> dict:
     """What it was sharpened with: psf_um, rounds, why (not with a guessed PSF)."""
     with np.load(folder / "images.npz") as f:
-        images, size, corner = f["images"], tuple(f["size_um"]), f["corner_um"]
+        images, size, corner = f["images"], tuple(f["size_um"]), f["corner_um"] if plan.ways else None
     whole, inner, wide = images, ..., ...
     if plan.ways:  # with some of what is around them
         with np.load(Path(plan.source) / "images.npz") as f:

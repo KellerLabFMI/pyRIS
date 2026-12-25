@@ -749,6 +749,7 @@ class StackWindow(QtWidgets.QWidget):
 
     def _clicks_changed(self):
         self._found = None
+        self.alone_btn.setEnabled(False)  # until their ways were found
         self._ask_way()
         self._mark()
 
