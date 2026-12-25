@@ -1,0 +1,54 @@
+# Setup rig1-wf-2c-aux: the auxiliary computer beside the widefield setup rig1-wf-2c. This file is the auxiliary recorder; the VR controller on the
+# same computer is in the folder vrcontrol beside it, with settings of its own.
+# It runs with simulated devices until TODO.md beside this file is worked through.
+# Every setting with its explanation: src/pyris/engine/auxrec/settings.py; what is not said here has its value there.
+# Board, inputs, names and rate are those that AuxRec wrote into the .ach file of a recording of this setup in autumn 2026; the lines of the
+# stimulation are from the settings file of the LabVIEW programs (GK_RIG01_2CX.ini, revision 687). Not checked with pyRIS on the setup.
+rig:
+  title: Auxiliary computer of rig 1, two cameras (recorder and VR controller)
+  engine: auxrec
+  computers: []  # Windows name of the PC: in the lab's private settings
+  ready: false  # true once everything is checked; until then only simulated devices
+
+hardware:
+  analog_in: ni
+  pulse_out: ni  # stimulation lines, on the same board; touched only when a module of the Stimulation page is armed
+  opto: false  # rig1-wf-2c has no opto laser for now
+
+# current_stack_id_file: a path in the lab's network, so it is in the lab's private settings, not here.
+
+analog_in:
+  device: Dev1
+  sample_rate_hz: 10000  # per channel, as AuxRec here
+  range_v: 10
+  terminal: RSE  # CHECK: not in the .ach file
+
+trigger:
+  channel: Shutter
+  threshold_v: 2.0  # preset of AuxRec
+
+channels:  # ECT_stim is missing, its input is not known: TODO.md
+  - {name: Shutter, input: ai0, values: "[0 1]", key: "[closed,open]", description: "Digital shutter signal, triggers 2P and aux recording"}
+  - {name: CamExp, input: ai1, values: "[0 5]", key: "[off, on]", description: Output from pco4.2 edge camera reporting the exposure of a single image frame}
+  - {name: PerturbationLFM, input: ai2, values: "[0:1:5]", key: "[off, full field, top right, bottom right, top left, bottom left]", description: "Halts visual flow to induce mismatch either locally in four quarters of the visual field, or full field"}
+  - {name: VisualFlow, input: ai3, values: "[-10:0.1:10]", key: analog, description: Visual flow speed encoded as a virtual position - diff to get speed}
+  - {name: Running, input: ai4, values: "[-10:0.1:10]", key: analog, description: Running speed encoded as a virtual position - diff to get speed}
+  - {name: AirPuff, input: ai5, values: "[0 5]", key: "[off,on]", description: Reports air puffs to encourage running}
+  - {name: StimulusID, input: ai6, values: "[0:0.5:4]", key: "[0,45,90,135,180,225,270,315]", description: "Drifting sinusoidal grating - direction in key, 0 is up, clockwise"}
+  - {name: ScreenPhotodiode, input: ai7, values: "[0:0.01:5]", key: analog, description: Reports ambient and VR intensity from a photodiode placed at the VR dome}
+  - {name: 470_LED, input: ai8, values: "[0 5]", key: "[off, on]", description: Reports the timing at which the 470 nm LED was switched on for widefield imaging}
+  # AuxRec's description names the 561 nm laser, whose place the LED takes (rigs/rig1-wf-2c/TODO.md)
+  - {name: 565_LED, input: ai9, values: "[0 5]", key: "[off, on]", description: Reports the timing at which the 565 nm LED was switched on for widefield imaging}
+  - {name: Sync_LED, input: ai13, values: "[0 5]", key: "[off, on]", description: Reports the timing of a IR LED that will be used to sync webcams to general DAQ}
+  # these two were not in that file; their inputs are as told on 24 December 2026
+  - {name: rTMS_stim, input: ai16, values: "[0 5]", key: "[off, on]", description: Reports the rTMS stimulus}
+  - {name: hallEffect_sensor, input: ai19, values: "[-5:0.01:5]", key: analog, description: Reports the magnetic field strength}
+
+# Stimulation: the modules of the Stimulation page whose lines are on this computer. A line that is not here is a placeholder: never driven.
+pulse_out:
+  start_in: /Dev1/PFI0  # rms.trigger_playback of the LabVIEW settings. CHECK that the start trigger arrives there; the VR playback uses it too
+stim_lines:
+  ect: {trigger: Dev1/port0/line7}  # ECT_trig.DOout; no line for the EEG relay is named
+
+# The virtual reality and the VR controller that belong to this setup, and on which computer each is (imaging or aux). Page VR controller
+vr: {rig1-wf-2c-aux: aux}

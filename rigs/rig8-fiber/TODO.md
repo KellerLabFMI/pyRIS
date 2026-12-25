@@ -31,5 +31,17 @@ To try, laser off or with a power meter first:
       set Medium and 0 °C. On the Devices page
 - [ ] Dark frame: what the camera adds to every pixel (`cameras: offset_counts`, 100 from the manual; only for ΔF/F on the screen)
 
+**Stimulation (Stim page)**
+
+Where a line should be: on the imaging board only if the pulses have to fall at a known place in a frame. Otherwise an auxiliary computer is
+enough, started by the start trigger of the recording; then the times are exact to a sample of that board.
+
+- [ ] Opto: the 473 nm laser with its protocols. It has to be on the imaging board, because each pulse falls into the dark gap between two frames.
+      Its line and the mirrors are under *Wiring*
+- [ ] ECT and TMS: no line in the LabVIEW settings of this setup, so both are **placeholders** ("line not set", never driven). They can be brought here:
+      ECT to an auxiliary computer with the start trigger; TMS as well, or to the imaging board if its pulses have to fall between frames
+- [ ] DBS and transcranial: no line in any LabVIEW settings file, so both are **placeholders** ("line not set", never driven). Recommended: an auxiliary
+      computer with the start trigger, or the computer of the stimulator. Name the stimulator, its trigger input and a free line
+
 Later: the auxiliary signals of the animal (running, visual flow). FiberQuest did not record them either; the auxiliary recorder of
 pyRIS can.

@@ -1,0 +1,6 @@
+name: NI board, marker outputs
+what: Any NI board with a free analog output, which tells the recorder the stimulus that is shown
+kind: vr_marker
+driver: ni
+automatic: false
+settings: {}

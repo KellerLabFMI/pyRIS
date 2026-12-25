@@ -7,6 +7,7 @@ last ones of one recording are then also the first ones of the next.
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -33,16 +34,19 @@ class Splitter:
         self._fall = None
         self.open: list[Part] = []
         self._high = None
-        self._last: np.ndarray | None = None
+        self._kept: deque = deque()  # (number of its first sample, block): the newest ones, at least `pre` samples
+        self._told: list[tuple] = []  # by cut()
 
-    def feed(self, block: np.ndarray) -> list[tuple]:
-        """("start", part), ("fall", part), ("data", part, samples) and ("end", part), in the order in which to do them."""
-        out = []
-        level = block[:, self.trigger] > self.threshold
+    def feed(self, block: np.ndarray, level: np.ndarray | None = None) -> list[tuple]:
+        """("start", part), ("fall", part), ("data", part, samples) and ("end", part), in the order in which to do them.
+        level: whether the trigger is high at each sample, if that is not to be read from the trigger channel."""
+        out, self._told = self._told, []
+        if level is None:
+            level = block[:, self.trigger] > self.threshold
         if not len(level):
             return out
-        have = block if self._last is None else np.concatenate([self._last, block])
-        first = self.pos + len(block) - len(have)  # sample number of have[0]
+        first = self._kept[0][0] if self._kept else self.pos
+        self._kept.append((self.pos, block.copy()))
         if self._high is None:
             self._high = bool(level[0])
             if self._high:
@@ -62,13 +66,30 @@ class Splitter:
         for part in list(self.open):
             end = self.pos if part.end is None else min(part.end, self.pos)
             if end > part.next:
-                out.append(("data", part, have[part.next - first:end - first]))
+                out.append(("data", part, self._samples(part.next, end)))
                 part.next = end
             if part.end is not None and self.pos >= part.end:
                 self.open.remove(part)
                 out.append(("end", part))
-        self._last = have[max(0, len(have) - self.pre):].copy()
+        while self._kept and self._kept[0][0] + len(self._kept[0][1]) <= self.pos - self.pre:
+            self._kept.popleft()
         return out
+
+    def _samples(self, first: int, end: int) -> np.ndarray:
+        found = [b[max(0, first - at):end - at] for at, b in self._kept if at < end and at + len(b) > first]
+        return found[0] if len(found) == 1 else np.concatenate(found)
+
+    def cut(self) -> None:
+        """What is open ends with the next sample, although the signal stays high: that is the rise of another recording."""
+        for part in self.open:
+            if part.fall is None:
+                part.fall, part.end = self.pos, self.pos + self.post
+                self._told.append(("fall", part))
+        self._high, self._fall = False, self.pos
+
+    def convert(self, how) -> None:
+        """how(samples): the scale of the samples that come from now on is another one. Not while a recording is open."""
+        self._kept = deque((at, how(b)) for at, b in self._kept)
 
     def _start(self, out, at, first, whole=True):
         begin = max(first, at - self.pre)

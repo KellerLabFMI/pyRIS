@@ -533,7 +533,7 @@ def test_the_laser_is_shown_with_its_wavelength(laser, label):
     assert laser_label({"laser": laser}) == label
 
 
-def test_the_closing_time_of_a_shutter_stays_free():
+def test_the_times_of_a_shutter_are_kept():
     from types import SimpleNamespace
 
     from pyris.engine.fiber import stimulation
@@ -541,9 +541,13 @@ def test_the_closing_time_of_a_shutter_stays_free():
     cfg = {"fiber": {"margin_ms": 0.5, "pulse_ms": 5.0}, "laser": {"min_pulse_us": 20}}
     start, pulse, spare = stimulation.gap(sched, cfg)
     assert (start, pulse, spare) == (1454, 500, 521) and not stimulation.problems(sched, cfg)
-    cfg["laser"].update(switched_by="shutter", shutter_close_ms=0)
-    assert "not known" in stimulation.problems(sched, cfg)[0]
-    cfg["laser"]["shutter_close_ms"] = 4.0
+    for times in ({}, {"shutter_open_ms": 3.0}, {"shutter_open_ms": 0, "shutter_close_ms": 4.0}):  # not all measured
+        problem, = stimulation.problems(sched, {**cfg, "laser": {"min_pulse_us": 20, "switched_by": "shutter", **times}})
+        assert "measure and enter" in problem
+    cfg["laser"].update(switched_by="shutter", shutter_open_ms=3.0, shutter_close_ms=4.0)
     assert stimulation.gap(sched, cfg) == (start, pulse, spare - 400) and not stimulation.problems(sched, cfg)
-    cfg["laser"]["shutter_close_ms"] = 6.0
+    cfg["laser"]["shutter_open_ms"] = 6.0  # longer than the pulse: it would never be fully open
+    problem, = stimulation.problems(sched, cfg)
+    assert "(6 ms)" in problem and "open fully" in problem
+    cfg["laser"].update(shutter_open_ms=3.0, shutter_close_ms=6.0)
     assert "shutter closing 6 ms" in stimulation.problems(sched, cfg)[0]

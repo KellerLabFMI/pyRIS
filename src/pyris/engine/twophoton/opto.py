@@ -24,6 +24,7 @@ import numpy as np
 from ..calibration import GalvoCalibration
 from ..laser import shortest_pulse_us, shutter_ms
 from ..opto import OptoPlan, expand
+from .scan import GALVOS, turn_pixels
 
 MIN_TURN_US = 1.0  # less light per line than this is no stimulation
 
@@ -78,7 +79,10 @@ def turn_round(cfg: dict, line_rate_hz: float) -> tuple[float, float]:
     d = cfg["digitizer"]
     line, per_us, margin = 1e6 / line_rate_hz, float(d["sample_rate_mhz"]), float(cfg["scanner"]["turn_margin_us"])
     first = (float(d["start_delay"]) + float(cfg["acquisition"]["line_offset"])) / per_us
-    image = int(cfg["scan"]["pixels"]) * int(d["samples_per_pixel"]) / per_us
+    if cfg["scan"]["mirrors"] == GALVOS:  # here a narrower region has shorter lines
+        image = line - turn_pixels(cfg) * float(cfg["scan"]["pixel_us"])
+    else:
+        image = int(cfg["scan"]["pixels"]) * int(d["samples_per_pixel"]) / per_us
     length = line - image - 2 * margin
     if length < MIN_TURN_US:
         raise ValueError(f"The image takes {image:.1f} of the {line:.1f} µs of a line: no time is left for light in the turn-round.")

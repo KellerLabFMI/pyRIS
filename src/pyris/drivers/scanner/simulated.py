@@ -2,15 +2,18 @@
 
 from ...engine.twophoton.devices import Scanner
 from ...engine.twophoton.flicker import is_timed, problem
-from ...engine.twophoton.scan import waveforms
+from ...engine.twophoton.scan import GALVOS, RESONANT, waveforms
 
 
 class SimulatedScanner(Scanner):
     driver, title, simulated = "simulated", "Simulated scanner", True
 
+    mirrors = (RESONANT, GALVOS)
+
     def open(self):
+        self.check_mirrors()
         self._sim_open("scanner")
-        self.label = "simulated resonant scanner"
+        self.label = "simulated resonant scanner" if self.cfg["scan"]["mirrors"] == RESONANT else "simulated galvos"
         self._tell(shutter=0)
 
     def start(self, plan, pulses=None):

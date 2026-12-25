@@ -267,28 +267,6 @@ def set_error(widget: QtWidgets.QWidget, on: bool) -> None:
     set_state(widget, "error" if on else "")
 
 
-ON_AUX = "{} is on the auxiliary board: control it from the auxiliary computer. To change this: Settings, General."
-
-
-class _Reason(QtCore.QObject):
-    """Shows one tooltip in place of those of the widgets, which some of them set anew while the program runs."""
-
-    def eventFilter(self, w, ev):
-        if ev.type() != QtCore.QEvent.Type.ToolTip:
-            return False
-        QtWidgets.QToolTip.showText(ev.globalPos(), self.objectName(), w)
-        return True
-
-
-def leave_to_aux(page: QtWidgets.QWidget, what: str) -> None:
-    """Grey, with the reason wherever the mouse rests: this stimulation is not controlled by pyRIS (hardware.<stim>_from: aux)."""
-    page.setEnabled(False)
-    reason = _Reason(page)
-    reason.setObjectName(ON_AUX.format(what))
-    for w in (page, *page.findChildren(QtWidgets.QWidget)):
-        w.installEventFilter(reason)
-
-
 class StatusList(QtWidgets.QWidget):
     """A column of statuses (dot plus words) and plain heading lines."""
 
@@ -369,7 +347,19 @@ def set_program_icon(app: QtWidgets.QApplication) -> None:
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("KellerLabFMI.pyRIS")
 
 
+def _kept(key: str, make) -> QtGui.QPixmap | None:
+    """make(), or the same picture from before: Qt keeps them. A window needs some of them a dozen times."""
+    pix = QtGui.QPixmapCache.find(key)
+    if pix is None and (pix := make()) is not None:
+        QtGui.QPixmapCache.insert(key, pix)
+    return pix
+
+
 def _own_pixmap(name: str, role: str) -> QtGui.QPixmap | None:
+    return _kept(f"pyris {name} {COLOR[role]}", lambda: _draw_own(name, role))
+
+
+def _draw_own(name: str, role: str) -> QtGui.QPixmap | None:
     own = Path(__file__).parent / "icons" / f"{name}.svg"
     if not own.exists():
         return None
@@ -597,13 +587,34 @@ def add_trace(plot, pen):
     return line
 
 
+def signal_pen(index: int) -> QtGui.QPen:
+    """plot_pen for signals of many thousand points, as those of the electrodes: one pixel wide. Qt has a way of its own for such lines, and draws
+    40 of them in 20 ms instead of 400 ms. The window stood still that long for each picture, and a processor had nothing else to do."""
+    pen = labstyle.apply.plot_pen(index)
+    pen.setWidthF(1.0)
+    return pen
+
+
 def page_icon(name: str) -> QtGui.QIcon:
     """An icon of the page list: from labstyle, or one of gui/icons that labstyle does not have (drawn for
-    this program in the same line style). Secondary colour, normal text colour while its page is open."""
+    this program in the same line style). Secondary colour, normal text colour while its page is open; with a lock while it cannot be opened."""
     out = QtGui.QIcon()
     for mode, role in ((QtGui.QIcon.Mode.Normal, "text_secondary"), (QtGui.QIcon.Mode.Selected, "text")):
         out.addPixmap(_own_pixmap(name, role) or icon(name, role).pixmap(256, 256), mode)
+    out.addPixmap(_kept(f"pyris {name} locked {COLOR['text_secondary']} {COLOR['text']}", lambda: _with_lock(out)), QtGui.QIcon.Mode.Disabled)
     return out
+
+
+def _with_lock(page: QtGui.QIcon) -> QtGui.QPixmap:
+    locked = page.pixmap(256, 256).scaled(256, 256)
+    paint = QtGui.QPainter(locked)
+    paint.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform)
+    paint.setCompositionMode(QtGui.QPainter.CompositionMode.CompositionMode_Clear)
+    paint.fillRect(116, 108, 140, 148, QtCore.Qt.GlobalColor.transparent)
+    paint.setCompositionMode(QtGui.QPainter.CompositionMode.CompositionMode_SourceOver)
+    paint.drawPixmap(QtCore.QRect(108, 100, 156, 156), _own_pixmap("lock", "text"))
+    paint.end()
+    return locked
 
 
 def shape_icon(shape: str) -> QtGui.QIcon:

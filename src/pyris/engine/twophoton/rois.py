@@ -67,7 +67,7 @@ def load_rois(path, images: bool = True) -> dict:
     try:
         d = json.loads(path.read_text(encoding="utf-8"))
         if "places" in d:
-            raise ValueError(f"it holds all places of mouse {d.get('mouse')}. Enter the mouse ID on the Acquire page instead")
+            raise ValueError(f"it holds all places of mouse {d.get('mouse')}. Enter the mouse ID on the Imaging page instead")
         roi, full = tuple(d["imaged_region"]), tuple(d["full_field"])
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise ValueError(f"{path.name} is not the _rois.json file of a recording: {error}") from None

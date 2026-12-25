@@ -38,12 +38,14 @@ def main(argv=None) -> int:
 
     from . import rigs
     from .engine import journal, newrig, profiles, users
-    from .engine.config import load_config, private_missing
+    from .engine.config import load_config, private_missing, setup_id
 
     try:
         known = {} if a.config else rigs.rigs()
     except ValueError as error:
         p.error(str(error))
+    if a.rig and a.rig not in known:
+        a.rig = rigs.new_name(a.rig)
     if a.rig and a.rig not in known:
         p.error(f"There is no setup {a.rig}. There are: {', '.join(known)}." if known else "--rig or --config, not both.")
     offered, rig, simulate = ([], "", a.simulate) if a.config else rigs.preselect(known)
@@ -58,6 +60,7 @@ def main(argv=None) -> int:
 
     steps("Qt and the setups loaded")
     journal.start(a.debug)
+    rigs.carry_old_settings()
     from .gui import iris, theme
     from .loader import Loader
     users.start(journal.write)  # looks for newer profiles on the NAS while the logo is shown
@@ -110,20 +113,20 @@ def main(argv=None) -> int:
         theme.wear(app, theme_of(name))
         if offered:
             known = rigs.rigs()  # one may have been made or changed there
-            rigs.remember(path.parent.name, simulate)
+            rigs.remember(setup_id(path), simulate)
         steps("choice of the user", own=False)
     if not simulate and private_missing(Path(path)):
         p.error(private_missing(Path(path)))
     journal.write("INFO", f"Setup {path}, profile {name or 'none'}" + (", simulated" if simulate else ""))
     loader.wait()
-    if known and known[path.parent.name].units:
+    if known and known[setup_id(path)].units:
         from .gui.units_window import start
-        code = start(app, known[path.parent.name], simulate, steps, user=name)
+        code = start(app, known[setup_id(path)], simulate, steps, user=name)
         users.finish()
         if code == 0:
             iris.play(closing=True)
         return code
-    engine_name = known[path.parent.name].engine if known else load_config(path)["rig"].get("engine", "widefield")
+    engine_name = known[setup_id(path)].engine if known else load_config(path)["rig"].get("engine", "widefield")
     Engine, Window = rigs.load_class(engine_name), rigs.load_class(engine_name, window=True)
     steps("modules of the setup loaded")
     while True:
@@ -131,7 +134,7 @@ def main(argv=None) -> int:
         cfg["_simulate"] = simulate
         if newrig.refusal(cfg):
             journal.write("ERROR", newrig.refusal(cfg))
-            QtWidgets.QMessageBox.critical(None, f"pyRIS {Path(path).parent.name}", newrig.refusal(cfg))
+            QtWidgets.QMessageBox.critical(None, f"pyRIS {setup_id(Path(path))}", newrig.refusal(cfg))
             users.finish()
             return 1
         engine = Engine(cfg)
@@ -142,7 +145,7 @@ def main(argv=None) -> int:
         win = Window(engine)
         steps("window made")
         win.show()
-        start_up([win])
+        start_up(win.windows)
         opened(win, steps)
         code = app.exec()
         if win.next_profile is None:

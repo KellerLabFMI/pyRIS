@@ -28,12 +28,12 @@ Cameras, boards, scanners, PMTs, stage, power control and the other lasers and L
 
 | Setup | Sensor | VR controller in pyRIS |
 |---|---|---|
-| rig4-2p | optical mouse | [rig4-vrcontrol](../rigs/rig4-vrcontrol/TODO.md) |
-| rig2-2p | optical mouse | [rig2-2p-vrcontrol](../rigs/rig2-2p-vrcontrol/TODO.md) |
-| rig2-wf-1c | rotary encoder | [rig2-wf-1c-vrcontrol](../rigs/rig2-wf-1c-vrcontrol/TODO.md) |
-| rig1-wf-2c | optical mouse | [rig1-wf-2c-vrcontrol](../rigs/rig1-wf-2c-vrcontrol/TODO.md) |
-| rig1-wf-optostim | rotary encoder | [rig1-wf-optostim-vrcontrol](../rigs/rig1-wf-optostim-vrcontrol/TODO.md) |
-| rig1-wf-1c-4x | four rotary encoders | [rig1-wf-1c-4x-vrcontrol](../rigs/rig1-wf-1c-4x-vrcontrol/TODO.md), four independent ones |
+| rig4-2p | optical mouse | [the VR controller of rig4-2p-aux](../rigs/rig4-2p-aux/vrcontrol/TODO.md) |
+| rig2-2p | optical mouse | [rig2-2p-aux](../rigs/rig2-2p-aux/TODO.md) |
+| rig2-wf-1c | rotary encoder | [rig2-wf-1c-aux](../rigs/rig2-wf-1c-aux/TODO.md) |
+| rig1-wf-2c | optical mouse | [the VR controller of rig1-wf-2c-aux](../rigs/rig1-wf-2c-aux/vrcontrol/TODO.md) |
+| rig1-wf-optostim | rotary encoder | [rig1-wf-optostim-aux](../rigs/rig1-wf-optostim-aux/TODO.md) |
+| rig1-wf-1c-4x | four rotary encoders | [rig1-wf-1c-4x-aux](../rigs/rig1-wf-1c-4x-aux/TODO.md), four independent ones |
 
 ## Not in pyRIS
 

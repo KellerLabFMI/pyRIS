@@ -14,7 +14,7 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE, Panel, set_kind
 
 from .. import rigs as rigs_mod
-from ..drivers import SIMULATED, catalogue, devices, found
+from ..drivers import NONE, OPTIONAL, SIMULATED, catalogue, devices, found
 from ..engine import newrig
 from ..engine.config import installed_cameras
 from . import theme
@@ -224,7 +224,7 @@ class RigDialog(QtWidgets.QDialog):
         box = QtWidgets.QComboBox()
         box.setObjectName(f"device {kind}")
         opto = kind == "laser" and "opto" in self.cfg["hardware"]
-        box.addItem(NOT_CHOSEN, "")
+        box.addItem("None" if kind in OPTIONAL else NOT_CHOSEN, "")
         if opto:
             box.addItem("None: no opto stimulation", None)
         for d in known:
@@ -232,7 +232,7 @@ class RigDialog(QtWidgets.QDialog):
         now = self.cfg["hardware"][kind]
         if opto and not self.cfg["hardware"]["opto"]:
             box.setCurrentIndex(1)
-        elif now != SIMULATED:
+        elif now not in (SIMULATED, NONE):
             if box.findData(now) < 0:  # chosen in the settings: found automatically, or a driver alone
                 box.addItem(now, now)
             box.setCurrentIndex(box.findData(now))

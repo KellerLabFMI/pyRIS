@@ -18,7 +18,7 @@ from pathlib import Path
 
 import yaml
 
-from ..drivers import SIMULATED, catalogue
+from ..drivers import NONE, SIMULATED, catalogue
 from . import profiles, users
 from .config import LAB_KEYS, LAB_REPO, _merge, camera_timed, complete, defaults, installed_cameras, load_config, private_file, read_rig, read_yaml
 from .savefile import write_text
@@ -58,7 +58,7 @@ def empty(engine: str) -> dict:
     catalogue.blank(cfg)
     cfg["rig"] = {"title": "", "engine": engine, "computers": [], "ready": False, "made_in_pyris": True}
     for kind in catalogue.engine_kinds(engine):
-        cfg["hardware"][kind] = SIMULATED
+        cfg["hardware"][kind] = not_chosen(engine, kind)
     if "opto" in cfg["hardware"]:
         cfg["hardware"]["opto"] = False
     if "leds" in cfg:
@@ -93,9 +93,14 @@ def _put(cfg: dict, path: tuple, value) -> None:
     at[path[-1]] = value
 
 
+def not_chosen(engine: str, kind: str) -> str:
+    """For what a setup of this kind usually does not have: none. A simulated one beside real devices would tell what is not true."""
+    return NONE if defaults(engine)["hardware"][kind] == NONE else SIMULATED
+
+
 def choose(cfg: dict, kind: str, device_id: str) -> None:
     """A device for this kind; empty: not chosen yet."""
-    cfg["hardware"][kind] = device_id or SIMULATED
+    cfg["hardware"][kind] = device_id or not_chosen(cfg["rig"]["engine"], kind)
     if kind == "camera" and "usual_camera" in cfg["hardware"]:
         cfg["hardware"]["usual_camera"] = device_id
 

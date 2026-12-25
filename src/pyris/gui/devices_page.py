@@ -11,6 +11,7 @@ from ..drivers import is_simulated, kinds
 from ..engine.board import SINE_MAX_HZ, exposure_inputs
 from ..engine.optics import laser_label
 from . import theme
+from .borders import SIDE, Borders
 from .cooling_panel import CoolingPanel
 from .log_panel import LogPanel
 
@@ -193,10 +194,10 @@ class DevicesPage(QtWidgets.QWidget):
         self.cfg = engine.cfg
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
+        columns = Borders(SIDE, "columns")
+        lay.addWidget(columns)
 
         p = theme.Panel("Devices")
-        p.setFixedWidth(440)
         v = theme.body_layout(p)
         v.setSpacing(8)
         sim = [k for k in kinds(self.cfg) if is_simulated(self.cfg, k) and (k != "laser" or engine.has_opto)]
@@ -239,21 +240,20 @@ class DevicesPage(QtWidgets.QWidget):
             note.setWordWrap(True)
             v.addWidget(note)
         v.addStretch(1)
-        lay.addWidget(p)
+        columns.add(p, 440)
 
         self.tests = TestPanel(engine)
         middle = QtWidgets.QWidget()
-        middle.setFixedWidth(500)
         ml = QtWidgets.QVBoxLayout(middle)
         ml.setContentsMargins(0, 0, 0, 0)
         ml.setSpacing(8)
         self.cooling = CoolingPanel(engine)
         ml.addWidget(self.cooling)
         ml.addWidget(self.tests, 1)
-        lay.addWidget(middle)
+        columns.add(middle, 500)
 
         self.log = LogPanel(engine)
-        lay.addWidget(self.log, 1)
+        columns.add(self.log, share=1)
         self.connect_btn.clicked.connect(self._connect_all)
 
     def _connect_all(self):

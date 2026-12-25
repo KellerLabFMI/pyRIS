@@ -22,11 +22,11 @@ Serial numbers and names of computers do not belong here: this repository is pub
 - [ ] **Dev1**, model not known. Start signal, LEDs and camera triggers. At least 8 lines on port0, played from a hardware clock
 - [ ] **Dev2**, model not known. Only its PFI1 is named, as the source of a trigger. Is it still in use?
 
-**rig1-wf-2c, auxiliary computer** ([VR controller](../rigs/rig1-wf-2c-vrcontrol/TODO.md))
+**rig1-wf-2c, auxiliary computer** ([VR controller](../rigs/rig1-wf-2c-aux/vrcontrol/TODO.md))
 
 - [ ] **Dev1**, model not known. Auxiliary recorder, outputs of the VR controller, ECT trigger. At least 4 analog outputs and 16 lines on port0
 
-**rig1-wf-1c-4x**, two cards for each setup, those of the cameras on USB ([cameras](../rigs/rig1-wf-1c-4x/TODO.md), [VR controllers](../rigs/rig1-wf-1c-4x-vrcontrol/TODO.md)).
+**rig1-wf-1c-4x**, two cards for each setup, those of the cameras on USB ([cameras](../rigs/rig1-wf-1c-4x/TODO.md), [VR controllers](../rigs/rig1-wf-1c-4x-aux/TODO.md)).
 Dev1, 3, 5, 7: LED, start signal, rotary encoder, perturbation and visual flow; at least 1 analog input and 2 analog outputs, port0 from a hardware clock. Dev2, 4, 6, 8: running, and the
 inputs of the recorder; at least 7 analog inputs and 2 analog outputs.
 
@@ -39,7 +39,7 @@ inputs of the recorder; at least 7 analog inputs and 2 analog outputs.
 - [ ] **Dev7** (D), model not known
 - [ ] **Dev8** (D), model not known
 
-**rig1-wf-optostim** ([imaging](../rigs/rig1-wf-optostim/TODO.md), [photometry](../rigs/rig1-wf-optostim-photometry/TODO.md), [VR controller](../rigs/rig1-wf-optostim-vrcontrol/TODO.md))
+**rig1-wf-optostim** ([imaging](../rigs/rig1-wf-optostim/TODO.md), [photometry](../rigs/rig1-wf-optostim-photometry/TODO.md), [VR controller](../rigs/rig1-wf-optostim-aux/TODO.md))
 
 - [ ] **Dev2**, model not known. Galvos, rotary encoder. At least 2 analog outputs and 1 analog input
 - [ ] **Dev3**, model not known. Power and trigger of the opto laser. At least 2 analog outputs and 1 analog input
@@ -54,7 +54,7 @@ inputs of the recorder; at least 7 analog inputs and 2 analog outputs.
 - [ ] **Dev2**, model not known. y galvo, resonant scanner, piezo, shutter, monitor flicker. At least 4 analog outputs, 17 lines on port0 and 3 counters
 - [ ] **Dev3**, model not known. Gain and power of the PMTs. At least 2 analog outputs and 2 digital lines; set by software
 
-**rig2-2p, auxiliary computer** ([VR controller](../rigs/rig2-2p-vrcontrol/TODO.md))
+**rig2-2p, auxiliary computer** ([VR controller](../rigs/rig2-2p-aux/TODO.md))
 
 - [ ] **Dev1**, model not known. Outputs of the VR controller, air puff, reward, eye cameras. At least 4 analog outputs and 17 lines on port0
 - [ ] **Dev2**, model not known. Opto lasers and rotation. At least 4 analog outputs
@@ -65,7 +65,7 @@ inputs of the recorder; at least 7 analog inputs and 2 analog outputs.
 
 - [ ] **Dev3**, model not known. LEDs, start signal, exposure of the camera. At least 4 lines on port0, played from a hardware clock
 
-**rig2-wf-1c, auxiliary computer** ([VR controller](../rigs/rig2-wf-1c-vrcontrol/TODO.md))
+**rig2-wf-1c, auxiliary computer** ([VR controller](../rigs/rig2-wf-1c-aux/TODO.md))
 
 - [ ] **Dev1**, model not known. Outputs of the VR controller, ECT, start signal, air puff, reward. At least 4 analog outputs, 16 lines on port0 and 2 counters
 - [ ] **Dev2**, model not known. Two digital lines for the EEG: sync and start
@@ -78,7 +78,7 @@ inputs of the recorder; at least 7 analog inputs and 2 analog outputs.
 - [x] **Dev2: PXIe-6363**, read on the computer on 23 December 2026. y galvo, resonant scanner, piezo, shutter, monitor flicker
 - [x] **PMTCrtl: USB-6001**, read on the computer on 23 December 2026. Gain and power of the PMTs
 
-**Auxiliary computer** ([recorder](../rigs/rig4-aux/TODO.md), [VR controller](../rigs/rig4-vrcontrol/TODO.md))
+**Auxiliary computer** ([recorder](../rigs/rig4-2p-aux/TODO.md), [VR controller](../rigs/rig4-2p-aux/vrcontrol/TODO.md))
 
 - [ ] **Dev1**, model not known. Outputs for place and direction in the virtual reality, gate of the perturbations. At least 4 analog outputs and 4 lines on port0
 - [ ] **Dev2**, model not known. Auxiliary recorder, outputs of the VR controller, opto laser. At least 4 analog outputs, 10 lines on port0 and 2 counters
