@@ -40,7 +40,7 @@ from PySide6.QtGui import QImage
 from scipy import ndimage
 
 from pyris.engine.playback import open_movie
-from pyris.engine.twophoton import spines, stackcheck, zstack
+from pyris.engine.twophoton import spines, stackcheck, stacklook, zlayout, zstack
 
 PX = 0.135  # µm, of the images that the networks get
 LOW = 0.3  # less certain marks of a network are not looked at
@@ -57,12 +57,10 @@ def read(path, um, folder=None):
     if kept and kept.exists():
         return pickle.loads(kept.read_bytes())
     movie = open_movie(path)
-    layout = zstack.layout_of(movie)
+    layout = zlayout.layout_of(movie, um)
     if layout is None:
         raise SystemExit(f"{Path(path).name} is not a z series")
-    if min(layout.um_per_px) <= 0:
-        layout = layout.changed(movie.n, layout.frames, layout.step_um, um)
-    found = stackcheck.look([movie], layout)
+    found = stacklook.look([movie], layout)
     print(f"{Path(path).name}: {stackcheck.words(found, layout)[1]}", flush=True)
     stack = zstack.read_stack(movie, layout, shifts=found.shifts if found.moves else None, elsewhere=found.elsewhere, without=found.dark)
     if kept:
@@ -233,6 +231,20 @@ def counts_for(some, told):
 
 
 # ---------------------------------------------------------------------- answers
+def by_limit(name, p, yes, weight):
+    """Prints from several limits on how many of the marks are right, and how many of the spines are found. p: how sure of each place."""
+    chance = np.vstack([np.ones(len(p)), np.random.default_rng(0).exponential(size=(2000, len(p)))]) * weight  # the first row: as they are
+    for limit in np.arange(LOW, 0.95, 0.1):
+        mine = p >= limit
+        if mine.sum() < 5:
+            break
+        with np.errstate(divide="ignore", invalid="ignore"):
+            right, finds = ((chance * (mine & yes)).sum(1) / (chance * m).sum(1) for m in (mine, yes))
+        print(f"  {name} from {limit:.1f}: " + ", ".join(
+            f"{word} {100 * v[0]:.0f} % ({100 * np.nanpercentile(v, 5):.0f} to {100 * np.nanpercentile(v, 95):.0f})" for word, v in (("right", right), ("finds", finds)))
+            + f", {mine.sum()} places judged")
+
+
 def ask_more(places, networks, stacks, marks):
     """Adds to each place what these networks say: their highest mark nearby."""
     for name in sorted({p["recording"] for p in places}):
@@ -266,7 +278,6 @@ def count(a):
     for name in sorted({p["recording"] for p in places}):
         some = {what: [answers[p["id"]] for p in places if p["recording"] == name and p["kind"] == what] for what in about["kinds"][name]}
         print(f"  {name}: spines among " + ", ".join(f"{what} {v.count('yes')} of {len(v) - v.count('unsure')}" for what, v in some.items()))
-    rng = np.random.default_rng(0)
     for title, part in (("all recordings", places), ("only the recordings for the test", [p for p in places if p["test"]])):
         cells = {}
         for p in part:
@@ -275,19 +286,9 @@ def count(a):
         if len(told) < 10:
             continue
         yes, weight = np.array([answers[p["id"]] == "yes" for p, _ in told]), np.array([w for _, w in told])
-        chance = np.vstack([np.ones(len(told)), rng.exponential(size=(2000, len(told)))]) * weight  # the first row: as they are
         print(f"\n{title}, {len(told)} places")
         for i, name in enumerate(about["networks"]):
-            p = np.array([q["p"][i] for q, _ in told])
-            for limit in np.arange(LOW, 0.95, 0.1):
-                mine = p >= limit
-                if mine.sum() < 5:
-                    break
-                with np.errstate(divide="ignore", invalid="ignore"):
-                    right, finds = ((chance * (mine & yes)).sum(1) / (chance * m).sum(1) for m in (mine, yes))
-                print(f"  {name} from {limit:.1f}: " + ", ".join(
-                    f"{word} {100 * v[0]:.0f} % ({100 * np.nanpercentile(v, 5):.0f} to {100 * np.nanpercentile(v, 95):.0f})" for word, v in (("right", right), ("finds", finds)))
-                    + f", {mine.sum()} places judged")
+            by_limit(name, np.array([q["p"][i] for q, _ in told]), yes, weight)
 
 
 def main():

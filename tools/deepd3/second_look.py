@@ -1,12 +1,13 @@
 """A second look at what a network marks as spines: learns from the answers of a person which of the proposed places are spines.
 
     python second_look.py --judged folder answers.json [--judged folder answers.json ...] --networks one.onnx [other.onnx]
-                          [--same 287937 288069 288255] [--same ...] [--try folder answers.json] [--out look.json]
+                          [--same 1001 1004 1009] [--same ...] [--try folder answers.json] [--into new.onnx] [--numbers numbers.npz] [--processes 4]
 
-folder: of candidates.py, with candidates.json and the images (name.npy). A few numbers are read from the images at each judged place: how much brighter it
-is than what is beside it, how round and how wide, if it stands apart from the dendrite, if the depths above and below show it too; and what the networks
-say there, as a mean over the image and its mirror images. A logistic regression learns what these numbers are worth together. That is little enough for
-a few hundred answers. Where the person could not tell, nothing is learned and nothing counted.
+folder: of candidates.py, with candidates.json and the images (name.npy). For each judged place there are a few numbers: what a network says there, in the mirror
+images and in the depths above and below too (pyRIS uses the same: engine/twophoton/secondlook.py), and some that are read from the images: how much
+brighter it is than what is beside it, how round and how wide, if it stands apart from the dendrite, if the depths above and below show it too. A logistic
+regression learns what these numbers are worth together. That is little enough for a few hundred answers. Where the person could not tell, nothing is learned
+and nothing counted. --numbers: they are kept there, and not read again the next time.
 
 It is tested only where it has learned nothing: all recordings of one place of the tissue are left out together (--same: parts of their names; any other
 recording is a place of its own), each place in turn. --try: judged places that are kept for the test, too.
@@ -14,28 +15,32 @@ Printed for each way to sort the marks of the networks, from surely a spine to s
   pairs: of 100 pairs of a spine and a mark that is none, so many in which the spine comes first (50: by chance)
   right: if one goes on until three of four spines are among the marks, so many of 100 marks are spines
 each with the range in which nine of ten repetitions with other places would lie, and with the difference to the first way in the same repetitions. As in
-candidates.py, a place counts for all places of its kind that were not shown.
+candidates.py, a place counts for all places of its kind that were not shown. For the first network then what the 3D view marks from several limits on, with
+the second look and without.
 
---out: what was learned from all places, for use with others. Needs no graphics card, and some minutes. Run it in the environment of pyRIS:
+--into: a copy of the first network, with what was learned from its own numbers at all places: the 3D view of pyRIS then takes a second look at each mark.
+
+Needs no graphics card: about 5 s for each place and network on one core. Run it in the environment of pyRIS:
 uv run --extra spines python tools/deepd3/second_look.py ...
 """
 
 import argparse
 import json
+import os
+import shutil
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import candidates
 import numpy as np
-from scipy import ndimage, optimize, special
+from scipy import ndimage, special
 
-from pyris.engine.twophoton import spines
+from pyris.engine.twophoton import secondlook, spines
 
 PX, SIDE = 0.135, spines.TILE  # µm and pixels of what a network gets
-SPOT, SEEN = 0.4, 2.5  # µm: what counts as the place itself, and what is looked at around it
-HOLD = (1.0, 3.0, 10.0, 30.0, 100.0)  # how strongly the weights are held near 0; the best one is found among the places that are learned from
+SPOT, SEEN = secondlook.SPOT, secondlook.SEEN
 KEPT = 0.75  # of the spines, for `right`
 OF_IMAGE = ("brighter than beside it", "bright for the dendrite", "stands apart", "round", "wide", "too wide or too narrow", "in one more depth", "in both other depths")
-OF_NETWORK = ("spine", "spine in another depth", "dendrite here", "dendrite nearby", "far from the dendrite")
 
 
 # ---------------------------------------------------------------------- places
@@ -90,80 +95,44 @@ def of_image(tile, k, at):
             others[1], others[0]]
 
 
-def of_network(network, tile, k, at):
-    """OF_NETWORK for the same place."""
-    n, half = len(tile), network.depths // 2
-    images = (tile - tile.min()) / max(float(np.ptp(tile)), 1e-6) * 2 - 1  # as pyRIS does it: the darkest and the brightest of all depths
-    images = np.stack([np.stack([images[min(max(k + d + e, 0), n - 1)] for e in range(-half, half + 1)], -1) for d in (0, -1, 1)]).astype(np.float32)
-    total = 0
-    for axes in ((), (1,), (2,), (1, 2)):
-        got = network.session.run(network.outputs, {network.input: np.ascontiguousarray(np.flip(images, axes))})
-        total = total + np.flip(np.stack(got)[..., 0], [a + 1 for a in axes])
-    dendrite, spine = total / 4
-    y, x = np.ogrid[:SIDE, :SIDE]
-    far = np.hypot(y - at[0], x - at[1]) * PX
-    odds = [float(special.logit(np.clip(v, 1e-3, 1 - 1e-3))) for v in (spine[0][far <= SPOT].max(), spine[1:][:, far <= SPOT].max())]
-    near = far[(dendrite.max(0) > 0.5)]
-    return [*odds, float(dendrite[0][far <= SPOT].mean()), float(dendrite.max(0)[far <= SEEN].max()), min(float(near.min(initial=SEEN)), SEEN)]
-
-
-def numbers(places, networks):
-    """[place, number]: OF_IMAGE, then OF_NETWORK for each network."""
-    out, images = [], {}
-    for n, p in enumerate(places):
+def read(places, networks, threads):
+    """[place, number]: OF_IMAGE, then the NUMBERS of the engine for each network."""
+    out, images, networks = [], {}, [spines.Network(path, threads) for path in networks]
+    for p in places:
         key = p["folder"], p["recording"]
         if key not in images:
             images[key] = np.load(p["folder"] / f"{p['recording']}.npy", mmap_mode="r")
         a, (z, *at) = images[key], p["voxel"]
         corner = np.clip(np.round(np.array(at) - SIDE / 2).astype(int), 0, np.array(a.shape[1:]) - SIDE)
         tile = np.asarray(a[:, corner[0]:corner[0] + SIDE, corner[1]:corner[1] + SIDE], np.float32)
-        k, at = int(np.clip(round(z), 0, len(a) - 1)), np.array(at) - corner
-        out.append([*of_image(tile, k, at), *(v for network in networks for v in of_network(network, tile, k, at))])
-        if n % 50 == 49:
-            print(f"{n + 1} of {len(places)} places read", flush=True)
+        out.append([*of_image(tile, int(np.clip(round(z), 0, len(a) - 1)), np.array(at) - corner),
+                    *(v for network in networks for v in secondlook.numbers(network, a, (0, PX, PX), [p["voxel"]])[0])])  # 0: planes side by side
     return np.array(out, float)
 
 
-# ---------------------------------------------------------------------- learning
-def fit(x, yes, hold):
-    """(mean, spread, weights with the constant last) of a logistic regression."""
-    mean, spread = x.mean(0), x.std(0) + 1e-9
-    a, sign = np.c_[(x - mean) / spread, np.ones(len(x))], np.where(yes, 1.0, -1.0)
-
-    def loss(w):
-        m = sign * (a @ w)
-        return np.logaddexp(0, -m).sum() + hold / 2 * (w[:-1] ** 2).sum(), -a.T @ (sign * special.expit(-m)) + hold * np.r_[w[:-1], 0]
-    return mean, spread, optimize.minimize(loss, np.zeros(a.shape[1]), jac=True, method="L-BFGS-B").x
-
-
-def odds(model, x):
-    mean, spread, w = model
-    return (x - mean) / spread @ w[:-1] + w[-1]
-
-
-def in_turn(x, yes, tissue, hold):
-    """The odds of each place, by what was learned from the other places of the tissue."""
-    out = np.zeros(len(x))
-    for one in np.unique(tissue):
-        mine = tissue == one
-        out[mine] = odds(fit(x[~mine], yes[~mine], hold), x[mine])
-    return out
-
-
-def learned(x, yes, tissue):
-    """Learns from all of them, held as strongly as is best for places that it has not seen."""
-    if len(np.unique(tissue)) < 3:
-        return fit(x, yes, 10.0)
-    off = [np.logaddexp(0, -np.where(yes, 1, -1) * in_turn(x, yes, tissue, h)).mean() for h in HOLD]
-    return fit(x, yes, HOLD[int(np.argmin(off))])
+def numbers(places, networks, file=None, processes=4):
+    """As read(), by several processes. What the file has is not read again; it grows with every part."""
+    kept = dict(np.load(file)) if file and file.exists() else {}
+    names = [f"{p['folder'].name}/{p['recording']}/{p['id']}/{' '.join(n.name for n in networks)}" for p in places]
+    new = [k for k, name in enumerate(names) if name not in kept]
+    if new:
+        parts, threads = np.array_split(new, -(-len(new) // 20)), max(1, (os.cpu_count() or 2) // 2 // processes)
+        with ProcessPoolExecutor(processes) as pool:
+            for part, got in zip(parts, pool.map(read, [[places[k] for k in part] for part in parts], [networks] * len(parts), [threads] * len(parts))):
+                kept |= {names[k]: row for k, row in zip(part, got)}
+                if file:
+                    np.savez(file.with_suffix(".part.npz"), **kept)
+                    file.with_suffix(".part.npz").replace(file)
+                print(f"{sum(name in kept for name in names)} of {len(places)} places read", flush=True)
+    return np.array([kept[name] for name in names])
 
 
 def tested(x, yes, tissue):
-    """As in_turn(), and how strongly it is held is found without the place that is tested, too."""
+    """How likely each place is a spine, by what was learned from the other places of the tissue."""
     out = np.zeros(len(x))
     for one in np.unique(tissue):
         mine = tissue == one
-        out[mine] = odds(learned(x[~mine], yes[~mine], tissue[~mine]), x[mine])
+        out[mine] = secondlook.learned(x[~mine], yes[~mine], tissue[~mine]).likely(x[mine])
     return out
 
 
@@ -210,29 +179,35 @@ def main():
     p.add_argument("--try", type=Path, nargs=2, action="append", default=[], dest="tried", metavar=("folder", "answers"), help="nothing is learned from these")
     p.add_argument("--networks", type=Path, nargs="+", required=True)
     p.add_argument("--same", nargs="+", action="append", default=[], help="parts of the names of recordings of one place")
-    p.add_argument("--out", type=Path, help="name.json")
+    p.add_argument("--into", type=Path, help="new.onnx")
+    p.add_argument("--numbers", type=Path, help="name.npz")
+    p.add_argument("--processes", type=int, default=4)
     a = p.parse_args()
-    if a.out and (a.out.suffix != ".json" or a.out.exists()):
-        p.error(f"{a.out} has to be a new file that ends in .json")
-    networks = [spines.Network(path) for path in a.networks]
-    names = [*OF_IMAGE, *(f"{what} ({path.stem})" for path in a.networks for what in OF_NETWORK)]
+    if a.into and (a.into.suffix != ".onnx" or a.into.exists()):
+        p.error(f"{a.into} has to be a new file that ends in .onnx")
+    names = [*OF_IMAGE, *(f"{what} ({path.stem})" for path in a.networks for what in secondlook.NUMBERS)]
     places, more = judged(a.judged, a.same), judged(a.tried, a.same)
-    x = numbers(places + more, networks)
-    every = {"image and networks": np.arange(len(names)), "networks": np.arange(len(OF_IMAGE), len(names)), "image": np.arange(len(OF_IMAGE))}
+    x = numbers(places + more, a.networks, a.numbers, a.processes)
+    own = len(OF_IMAGE) + np.arange(len(secondlook.NUMBERS))  # of the first network
+    every = {"image and networks": np.arange(len(names)), "networks": np.arange(len(OF_IMAGE), len(names)), f"{a.networks[0].name} alone": own}
 
     def columns(some):
         return tuple(np.array([q[k] for q in some]) for k in ("yes", "tissue", "weight"))
     yes, tissue, weight = columns(places)
 
     def told_of(title, some, x, by):
-        """by: {name: odds}, learned without them."""
+        """by: {name: how likely each place is a spine}, learned without them."""
         ways = {f"{name}, as it marks now": [q["says"][name] for q in some] for name in some[0]["says"] if all(name in q["says"] for q in some)}
-        ways |= {f"{path.name}, with mirror images": x[:, len(OF_IMAGE) + k * len(OF_NETWORK)] for k, path in enumerate(a.networks)}
+        ways |= {f"{path.name}, with mirror images": x[:, own[0] + k * len(own)] for k, path in enumerate(a.networks)}
         ways |= {f"learned from {name}": v for name, v in by.items()}
         yes, _, weight = columns(some)
         marked = np.array([max(q["p"]) > 0 for q in some])
         for what, part in ((f"{title}, marks of the networks", marked), (f"{title}, also dots that none of them marks", np.ones(len(some), bool))):
             told(what, {name: np.asarray(v)[part] for name, v in ways.items()}, yes[part], weight[part])
+        print(f"\n{title}, what the 3D view marks")
+        sure = special.expit(x[:, own[0]])
+        candidates.by_limit(a.networks[0].name, sure, yes, weight)
+        candidates.by_limit("  with the second look", np.where(sure >= secondlook.LOW, list(by.values())[-1], 0), yes, weight)
     first = x[:len(places)]
     by = {name: tested(first[:, c], yes, tissue) for name, c in every.items()}
     print(f"\nleft out in turn: {', '.join(sorted(set(tissue)))}")
@@ -243,16 +218,15 @@ def main():
             told_of(folder.name, [q for q, m in zip(places, mine) if m], first[mine], {name: v[mine] for name, v in by.items()})
     if more:
         apart, new = ~np.isin(tissue, [q["tissue"] for q in more]), x[len(places):]
-        told_of("kept for the test", more, new, {name: odds(learned(first[apart][:, c], yes[apart], tissue[apart]), new[:, c]) for name, c in every.items()})
-    model = learned(first, yes, tissue)
+        told_of("kept for the test", more, new, {name: secondlook.learned(first[apart][:, c], yes[apart], tissue[apart]).likely(new[:, c]) for name, c in every.items()})
     print("\nwhat the numbers are worth (positive: rather a spine)")
-    for k in np.argsort(-np.abs(model[2][:-1])):
-        print(f"  {model[2][k]:+.2f}  {names[k]}")
-    if a.out:
-        mean, spread, w = model
-        a.out.write_text(json.dumps({"made_by": "pyRIS tools/deepd3/second_look.py", "networks": [n.name for n in a.networks], "judged": len(places), "numbers": names,
-                                     "mean": mean.tolist(), "spread": spread.tolist(), "weights": w[:-1].tolist(), "constant": float(w[-1])}, indent=1), encoding="utf-8")
-        print(a.out)
+    model = secondlook.learned(first, yes, tissue)
+    for k in np.argsort(-np.abs(model.weights)):
+        print(f"  {model.weights[k]:+.2f}  {names[k]}")
+    if a.into:
+        shutil.copyfile(a.networks[0], a.into)
+        secondlook.put(a.into, secondlook.learned(first[:, own], yes, tissue))
+        print(f"\n{a.into}: {a.networks[0].name} with a second look that was learned from {len(places)} answers")
 
 
 if __name__ == "__main__":

@@ -285,7 +285,8 @@ at three depths at once: a spine shows in more than one. How they are used is wr
 what they are not sure of, and dots beside dendrites that they do not mark. It writes a page on which a person says for each place *spine*, *not a
 spine* or *cannot tell*, without seeing what the networks think. `candidates.py count` then gives for each network how many of its marks are right and how many of
 the spines it finds, each with its uncertainty: with 150 places about 5 to 10 %. `second_look.py` learns from the answers which marks of the networks are
-spines, and `pick.py` picks for the next page the places where an answer teaches it most.
+spines, and writes a copy of the network with it (`--into`), which then takes a second look at each of its marks, as said below. `pick.py` picks for the next page the
+places where an answer teaches it most.
 
 DeepD3 itself looks at one plane at a time. pyRIS then joins the planes in 3D: a spine needs a clear peak of probability, two peaks that touch are divided, and
 what has no dendrite within 2 µm or does not stick out of it is left out and counted.

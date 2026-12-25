@@ -1,7 +1,7 @@
 """Picks out of many places those that teach most if a person judges them, for one more page.
 
     python pick.py out_folder many_folder --judged folder answers.json [--judged folder answers.json ...] --networks one.onnx [other.onnx]
-                   [--count 380] [--twice 20] [--letter r] [--same 287937 288069 288255] [--same ...] [--numbers numbers.npz] [--processes 4]
+                   [--count 380] [--twice 20] [--letter r] [--same 1001 1004 1009] [--same ...] [--numbers numbers.npz] [--processes 4]
 
 many_folder: of candidates.py choose --count 1600: many more places than a person would look at, by lot. No recording is read again.
 
@@ -19,43 +19,22 @@ import argparse
 import json
 import os
 import shutil
-from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import candidates
 import numpy as np
 import second_look
-from scipy import special
 
-from pyris.engine.twophoton import spines
+from pyris.engine.twophoton import secondlook
 
 LEAST = 0.1  # of how often the most useful place could be picked: so often the least useful one is
-
-
-def read(places, networks):
-    return second_look.numbers(places, [spines.Network(path) for path in networks])
-
-
-def numbers(places, networks, file, processes):
-    """[place, number] as in second_look.py. What the file has is not read again."""
-    kept = dict(np.load(file)) if file and file.exists() else {}
-    names = [f"{p['folder'].name}/{p['recording']}/{p['id']}/{' '.join(n.name for n in networks)}" for p in places]
-    new = [k for k, name in enumerate(names) if name not in kept]
-    if new:
-        parts = [part for part in np.array_split(new, 4 * processes) if len(part)]
-        with ProcessPoolExecutor(processes) as pool:
-            for part, got in zip(parts, pool.map(read, [[places[k] for k in part] for part in parts], [networks] * len(parts))):
-                kept |= {names[k]: row for k, row in zip(part, got)}
-        if file:
-            np.savez(file, **kept)
-    return np.array([kept[name] for name in names])
 
 
 def useful(x, seen, some):
     """[place] from 0 to 1: how much an answer there would teach. x: numbers of the places; seen: those of the judged places `some`."""
     yes, told, tissue = (np.array([p[k] for p in some]) for k in ("yes", "told", "tissue"))
-    spine = special.expit(second_look.odds(second_look.learned(seen[told], yes[told], tissue[told]), x))
-    can_tell = special.expit(second_look.odds(second_look.learned(seen, told, tissue), x)) if not told.all() else 1.0
+    spine = secondlook.learned(seen[told], yes[told], tissue[told]).likely(x)
+    can_tell = secondlook.learned(seen, told, tissue).likely(x) if not told.all() else 1.0
     return 4 * spine * (1 - spine) * can_tell
 
 
@@ -92,7 +71,7 @@ def main():
         raise SystemExit(f"{a.out} already has candidates.json: take another folder, the answers belong to it")
     about = json.loads((a.many / "candidates.json").read_text(encoding="utf-8"))
     places, some = [{**q, "folder": a.many} for q in about.pop("places")], second_look.judged(a.judged, a.same, every=True)
-    x, rng = numbers(some + places, a.networks, a.numbers, a.processes), np.random.default_rng(a.seed)
+    x, rng = second_look.numbers(some + places, a.networks, a.numbers, a.processes), np.random.default_rng(a.seed)
     worth = np.where([q["test"] for q in places], 1.0, LEAST + (1 - LEAST) * useful(x[len(some):], x[:len(some)], some))
     names = np.array([q["recording"] for q in places])
     a.out.mkdir(parents=True, exist_ok=True)

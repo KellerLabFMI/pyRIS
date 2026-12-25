@@ -58,8 +58,9 @@ def folders(tmp_path_factory):
 
 def test_it_learns_what_a_spine_looks_like_at_places_that_it_did_not_see(folders, tmp_path, monkeypatch, capsys):
     one, two = folders
-    out = tmp_path / "look.json"
-    monkeypatch.setattr(sys, "argv", ["second_look.py", *map(str, ("--judged", *one, "--try", *two, "--networks", NETWORK, "--same", "T5", "T6", "--out", out))])
+    out = tmp_path / "new.onnx"
+    words = "--judged", *one, "--try", *two, "--networks", NETWORK, "--same", "T5", "T6", "--into", out, "--processes", 1
+    monkeypatch.setattr(sys, "argv", ["second_look.py", *map(str, words)])
     look.main()
     said = capsys.readouterr().out
     assert "left out in turn: S2-T7, T5" in said  # two days of one place are not told apart
@@ -67,9 +68,14 @@ def test_it_learns_what_a_spine_looks_like_at_places_that_it_did_not_see(folders
     for part in ("all, marks", "kept for the test, marks"):
         lines = said.split(part)[1].split("\n\n")[0]
         got = {name: int(v) for name, v in re.findall(r"  (.+?): pairs +(\d+)", lines)}
-        assert got["learned from image"] > 85 and got["learned from image and networks"] > 85, said
-    kept = json.loads(out.read_text(encoding="utf-8"))
-    assert kept["judged"] == 71 and len(kept["numbers"]) == len(kept["weights"]) == len(kept["mean"]) == len(look.OF_IMAGE) + len(look.OF_NETWORK)
+        assert got["learned from image and networks"] > 85, said
+    network = look.spines.Network(out, 1)
+    kept = look.secondlook.of(network)
+    assert kept.answers == 71 and out.stat().st_size > NETWORK.stat().st_size
+    # what the 3D view then marks: surer than the limit, and the network alone takes it for a spine, too
+    folder, places = one[0], json.loads((one[0] / "candidates.json").read_text(encoding="utf-8"))["places"]
+    likely = kept.likely(look.secondlook.numbers(network, np.load(folder / "S1-T5.npy"), (1, look.PX, look.PX), [p["voxel"] for p in places[:24]]))
+    assert likely.shape == (24,) and "what the 3D view marks" in said and re.search(r"with the second look from 0\.\d: right \d+ %", said)
     with pytest.raises(SystemExit):
         look.main()  # the file is there
 
@@ -96,7 +102,7 @@ def test_the_places_that_teach_most_are_picked_for_the_next_page(folders, tmp_pa
     page = (tmp_path / "out" / "page.html").read_text(encoding="utf-8")
     assert page.count("data:image/jpeg") == 24 and len(re.findall(r"r\d+-again", page)) == 3
     assert (np.load(tmp_path / "out" / "S5-T1.npy") == np.load(many / "S5-T1.npy")).all()
-    monkeypatch.setattr(look, "numbers", None)  # all is in the file now
+    monkeypatch.setattr(look, "read", None)  # all is in the file now
     with pytest.raises(SystemExit, match="already has"):
         pick.main()
     monkeypatch.setattr(sys, "argv", [str(tmp_path / "again") if k == 1 else str(w) for k, w in enumerate(words)])
@@ -138,7 +144,7 @@ def test_what_is_only_true_of_one_place_is_not_taken_for_learned():
     yes = np.repeat(np.arange(8) % 2 == 0, 30) ^ (rng.random(240) < 0.1)
     x = np.repeat(rng.normal(size=(8, 6)), 30, 0) + rng.normal(0, 0.05, (240, 6))
     weight = np.ones((1, 240))
-    known, new = (look.worth(v, yes, weight)[0][0] for v in (look.odds(look.fit(x, yes, 1.0), x), look.tested(x, yes, tissue)))
+    known, new = (look.worth(v, yes, weight)[0][0] for v in (look.secondlook._fit(x, yes, 1.0).likely(x), look.tested(x, yes, tissue)))
     assert known > 80 and new < 65
 
 
