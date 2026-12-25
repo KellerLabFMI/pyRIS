@@ -11,8 +11,8 @@
   older one. It never stands for the files that it was made of. Such files are not in use yet: COMBINED_IN_USE.
 
 The MATLAB code looked up user and animal in the experiment database. Here the file of the stack ID says them, which all computers can read
-(stackid.py), else the files of the recording. What is not in that database for pyRIS is not checked: whether data should have been deleted, and
-the sizes of .bin and .lvd that belong together.
+(stackid.py), else the files of the recording. Whether data should have been deleted is not checked: only that database knows it.
+The files that other computers have of the same recordings: backup_links.py.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import helpers, journal, users
+from . import helpers, journal, streams, users
 from .config import REPO_ROOT, private_file, read_yaml, resolve_path
 from .files import SOURCES, raw_folder, records_folder, recording_folders
 from .savefile import replace
@@ -39,6 +39,7 @@ NO_USER, NO_MOUSE = "no_user", "no_mouse_ID"
 UNFINISHED = (".part", ".partial", ".tmp")
 CHUNK = 4 << 20
 SAMPLE = 64 << 10  # of the beginning, the middle and the end
+BIN_PER_LVD = 5  # an .lvd file is much smaller than the images of the same recording. In the MATLAB code too
 SAME_TIME_S = 2.0  # some file servers keep the time of a file only to 2 s
 
 
@@ -125,6 +126,12 @@ def _who(r: Found, id_folders) -> None:
     r.mouse = next((str(s["mouse"]) for s in said if s.get("mouse")), "")
 
 
+def _reachable(folder: Path) -> Path:
+    if not folder.is_dir():
+        raise RuntimeError(f"The folder with the stack IDs cannot be reached, which says of which user and mouse a recording is: {folder}")
+    return folder
+
+
 def find(cfgs, choice: Choice, look=lambda: None) -> list[Found]:
     """The chosen recordings in the save folders of these programs, by stack ID. look() is called in between."""
     out: dict[str, Found] = {}
@@ -138,9 +145,9 @@ def find(cfgs, choice: Choice, look=lambda: None) -> list[Found]:
         for key in ("stack_id_folder", "test_stack_id_folder"):
             if str(cfg.get(key) or "").strip():
                 folder = resolve_path(cfg, cfg[key])
-                if key == "stack_id_folder" and not folder.is_dir():
-                    raise RuntimeError(f"The folder with the stack IDs cannot be reached, which says of which user and mouse a recording is: {folder}")
-                ids.append(folder)
+                ids.append(_reachable(folder) if key == "stack_id_folder" else folder)
+        if not str(cfg.get("stack_id_folder") or "").strip():  # another program gives the numbers
+            ids += [_reachable(folder) if real else folder for folder, real in streams.id_folders(cfg)]
         if "records_folder" not in cfg:  # the auxiliary recorder and the behaviour camera have all of it in their save folder
             continue
         about = records_folder(cfg)
@@ -190,13 +197,16 @@ def _count(n: int, word: str) -> str:
 # ------------------------------------------------------------------ the work
 class Job:
     """what: backup or check. whole: compare all of each file, by its checksum (BLAKE2b, as in compression.py); else size, and for a check
-    also the time and a sample. cfgs: settings of the programs in the window. combined: also the combined .h5 files."""
+    also the time and a sample. cfgs: settings of the programs in the window. combined: also the combined .h5 files.
+    linked: other computers have files of these recordings too."""
 
-    def __init__(self, what: str, cfgs, choice: Choice, whole: bool = True, combined: bool = False):
+    def __init__(self, what: str, cfgs, choice: Choice, whole: bool = True, combined: bool = False, linked: bool = False):
         if combined and not COMBINED_IN_USE:
             raise ValueError("Combined .h5 files are not in use yet.")
         self.what, self.cfgs, self.choice, self.whole, self.combined = what, list(cfgs), choice, whole, combined
-        self.lines: list[tuple[str, str, str]] = []  # time, INFO WARN or ERROR, words
+        self.linked = linked
+        self.lines: list[tuple[str, str, str]] = []  # time, INFO, OK, WARN or ERROR, words
+        self.problems: list[tuple[str, str, str]] = []  # those with an error, without the sums at the end
         self.now = ""  # what it does
         self.waiting = False  # for the end of a recording
         self.over = False
@@ -222,13 +232,17 @@ class Job:
             self._say("Stopped. What was copied completely stays; the next backup goes on from there." if self.what == "backup" else "Stopped.", "WARN")
             self.result = "warning", "Stopped before the end"
         except Exception as error:
-            self._say(str(error) or type(error).__name__, "ERROR")
+            self._problem(str(error) or type(error).__name__)
             self.result = "error", str(error) or type(error).__name__
         self.now, self.over = "", True
 
     def _say(self, text: str, level: str = "INFO") -> None:
         self.lines.append((time.strftime("%H:%M:%S"), level, text))
-        journal.write(level, f"{self.what.capitalize()}: {text}")
+        journal.write("INFO" if level == "OK" else level, f"{self.what.capitalize()}: {text}")
+
+    def _problem(self, text: str) -> None:
+        self._say(text, "ERROR")
+        self.problems.append(self.lines[-1])
 
     def _wait(self) -> None:
         """Called before each piece that is read or written. A recording comes first."""
@@ -334,7 +348,7 @@ class Job:
                     except OSError as error:
                         if not in_time(root.is_dir, what=f"The backup folder {root}"):
                             raise RuntimeError(f"The backup folder cannot be reached any more: {root}") from error
-                        self._say(f"{file.name}: not copied. {error}", "ERROR")
+                        self._problem(f"{file.name}: not copied. {error}")
                         done = 2
                     counts[done] += 1
                     moved += stat.st_size if done == 0 else 0
@@ -342,9 +356,9 @@ class Job:
             table.append((r, counts))
         self._say("Summary: recording, user/mouse, files copied, there already, with a problem")
         for r, (a, b, c) in table:
-            self._say(f"{r.base}   {r.place.as_posix()}   {a}   {b}   {c}", "ERROR" if c else "INFO")
+            self._say(f"{r.base}   {r.place.as_posix()}   {a}   {b}   {c}", "ERROR" if c else "OK")
         words = f"{_count(copied, 'file')} copied ({size_words(moved)}), {there:,} there already"
-        self._say(words + (f", {bad:,} with a problem" if bad else ""), "ERROR" if bad else "INFO")
+        self._say(words + (f", {bad:,} with a problem" if bad else ""), "ERROR" if bad else "OK")
         return ("error", f"{_count(bad, 'file')} not backed up, see the log. {words}") if bad else ("ok", words)
 
     def _bring(self, file: Path, stat, to: Path, combined: bool) -> int:
@@ -356,7 +370,7 @@ class Job:
             if old.st_size == stat.st_size and same_time or not (why := self._unlike(file, stat, to, old, whole=False)):
                 return 1
             if not combined or stat.st_mtime <= old.st_mtime:
-                self._say(f"{file.name}: the backup has a file of this name with {why}. It was not replaced: {to}", "ERROR")
+                self._problem(f"{file.name}: the backup has a file of this name with {why}. It was not replaced: {to}")
                 return 2
         to.parent.mkdir(parents=True, exist_ok=True)
         new = to.with_name(f"{to.name}.{socket.gethostname()}.part")
@@ -378,16 +392,16 @@ class Job:
             took = time.monotonic() - began
             now = os.stat(file)
             if (now.st_size, now.st_mtime_ns) != (stat.st_size, stat.st_mtime_ns):
-                self._say(f"{file.name}: it was written to meanwhile. Back it up again when that has ended.", "ERROR")
+                self._problem(f"{file.name}: it was written to meanwhile. Back it up again when that has ended.")
                 return 2
             if new.stat().st_size != stat.st_size or self.whole and self._checksum(new) != h.hexdigest():
-                self._say(f"{file.name}: the copy is not the same as the original and was deleted. Try again.", "ERROR")
+                self._problem(f"{file.name}: the copy is not the same as the original and was deleted. Try again.")
                 return 2
             os.utime(new, ns=(stat.st_atime_ns, stat.st_mtime_ns))
             if old is not None:
                 replace(new, to)
             elif to.exists():  # another computer was faster
-                self._say(f"{file.name}: another computer has written it meanwhile. Run the backup again to compare them.", "ERROR")
+                self._problem(f"{file.name}: another computer has written it meanwhile. Run the backup again to compare them.")
                 return 2
             else:
                 os.rename(new, to)
@@ -398,7 +412,7 @@ class Job:
                 pass  # the server is away. The next backup writes over it
             self._done = before + stat.st_size * (2 if self.whole else 1)
         self._say(f"{file.name}   {to.parent.name}   {size_words(stat.st_size)}, {stat.st_size / 1e6 / max(took, 1e-3):,.0f} MB/s"
-                  + (", compared" if self.whole else "") + (", in place of an older one" if old is not None else ""))
+                  + (", compared" if self.whole else "") + (", in place of an older one" if old is not None else ""), "OK")
         return 0
 
     # -------------------------------------------------------------- check
@@ -427,15 +441,19 @@ class Job:
                     before = self._done
                     for problem in self._problems(r, root, file, stat, backup[root].get(file.name, (r.base, []))[1]):
                         wrong += 1
-                        self._say(f"{r.base}   {'combined file ' if combined else ''}{file.name}: {problem}", "ERROR")
+                        self._problem(f"{r.base}   {'combined file ' if combined else ''}{file.name}: {problem}")
                     if self.whole:
                         self._done = before + 2 * stat.st_size
             good += not wrong
             if not wrong:
-                self._say(f"{r.base}   {r.place.as_posix()}   {_count(len(here[r.base]), 'file')}, all in the backup")
+                self._say(f"{r.base}   {r.place.as_posix()}   {_count(len(here[r.base]), 'file')}, all in the backup", "OK")
+        small = self._too_small(backup, names)
         once = 0
         for base, files in sorted(only_there.items()):
             lone = [n for n, where in files.items() if len(where) < 2]
+            if self.linked:
+                self._say(f"{base}   {_count(len(files), 'file')} in the backup from another computer of this setup, or no longer on this one")
+                continue
             once += bool(lone)
             self._say(f"{base}   {_count(len(files), 'file')} no longer on this computer"
                       + (f", {len(lone):,} of them with a single copy left" if lone else ", with a copy in each of several backup folders"),
@@ -444,8 +462,12 @@ class Job:
         words = f"{good:,} of {_count(len(found), 'recording')} completely in the backup" if found else "None of them is on this computer"
         if once:
             words += f". {_count(once, 'recording')} with files that have a single copy left"
-        self._say(words, "ERROR" if bad else "WARN" if once else "INFO")
-        return ("error", f"{_count(bad, 'recording')} with problems, see the log. {words}") if bad else ("warning" if once else "ok", words)
+        self._say(words, "ERROR" if bad or small else "WARN" if once else "OK")
+        if small:
+            words = f"{_count(small, 'recording')} with too few images for their length, see the log. {words}"
+        if bad:
+            words = f"{_count(bad, 'recording')} with problems, see the log. {words}"
+        return ("error", words) if bad or small else ("warning" if once else "ok", words)
 
     def _problems(self, r: Found, root: Path, file: Path, stat, copies: list):
         if not copies:
@@ -465,6 +487,37 @@ class Job:
                 why = "another time of the last change, but the same content" + ("" if self.whole else " in the parts that were compared")
             if why:
                 yield f"{why}: {path}"
+
+    def _too_small(self, backup: dict, names) -> int:
+        """R of the MATLAB code: images that ended too early. The .bin of a recording is compared with its .lvd, which ran along on the auxiliary
+        computer, so this looks into the backup, where both are. Told only if other recordings of the same mouse and day are as they should be."""
+        # TODO: of the same experiment, as in the MATLAB code, once the ExpLog says that (issue 354)
+        told = set()
+        for files in backup.values():
+            for folder in sorted({path.parent for _, copies in files.values() for path, _ in copies}):
+                self._wait()
+                mine = {base for base, copies in files.values() if any(path.parent == folder for path, _ in copies)}
+                sizes: dict[str, dict[str, os.stat_result]] = {}  # recording: .bin and .lvd, of several channels the first
+                for e in sorted(_entries(folder), key=lambda e: e.name):
+                    m, end = next((m for n in names if (m := n.match(e.name))), None), os.path.splitext(e.name)[1]
+                    if m and end in (".bin", ".lvd"):
+                        try:
+                            sizes.setdefault(m[1], {}).setdefault(end, os.stat(e.path))
+                        except OSError:
+                            pass
+                days: dict = {}
+                for base, s in sizes.items():
+                    if len(s) == 2 and s[".lvd"].st_size:
+                        days.setdefault(time.strftime("%Y-%m-%d", time.localtime(s[".lvd"].st_mtime)), {})[base] = s[".bin"].st_size / s[".lvd"].st_size
+                for ratios in days.values():
+                    if max(ratios.values()) <= BIN_PER_LVD:
+                        continue  # all alike: so it was meant, for example a very small field
+                    for base, ratio in ratios.items():
+                        if ratio <= BIN_PER_LVD and base in mine and base not in told:
+                            told.add(base)
+                            self._problem(f"{base}   its .bin is only {ratio:.1f} times as large as its .lvd, in other recordings of this mouse and day up to "
+                                          f"{max(ratios.values()):,.0f} times. Were the images recorded to the end?")
+        return len(told)
 
     def _look_through(self, root: Path, names, wanted) -> dict[str, tuple[str, list]]:
         """{file name: (recording, [(path, stat)])} of the recordings that are looked for, in the folders of all users and mice."""

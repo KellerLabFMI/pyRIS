@@ -25,6 +25,7 @@ from ...engine.behaviour.training import set_name
 from ...engine.files import SPACE, FolderWatch
 from .. import tables, theme
 from ..auxrec.page import as_page
+from ..backup_panel import BackupPanel
 from ..base_window import BaseWindow
 from ..detach import seen
 from ..image_panel import ImagePanel
@@ -36,8 +37,8 @@ from ..stim_trace import StimStrip, StimSwitch
 from .marks import Marks, mark_icon, words_of
 from .points import PointsWindow, TrainingState
 
-PAGES = ("Behaviour", "Log", "Settings")
-PAGE_ICONS = ("mouse", "log", "gear")
+PAGES = ("Behaviour", "Backup", "Log", "Settings")
+PAGE_ICONS = ("mouse", "floppy-disk", "log", "gear")
 CHANNEL = "behaviour camera"  # in display.channel_colors
 STIMULATION = "Stimulation"  # section of the settings
 WITH_SIGNAL = "With the start signal, the files are as long as those of the Main computer."
@@ -172,6 +173,8 @@ class BehaviourWindow(BaseWindow):
 
     def __init__(self, engine, host=None):
         """host: the window with the page Behaviour camera (page.py) that shows this one."""
+        if host is not None:  # which has the buttons for the backup
+            self.PAGES, self.PAGE_ICONS = zip(*((p, i) for p, i in zip(PAGES, PAGE_ICONS) if p != "Backup"))
         super().__init__(engine, host)
         self.resize(1600, 1000)
         self._auto = True  # listen as soon as the devices are connected
@@ -208,8 +211,10 @@ class BehaviourWindow(BaseWindow):
         row.addLayout(right, 1)
         self.log = LogPanel(engine)
         self.settings = SettingsPage(engine, sections=sections(self.cfg, host is not None), check=engine.check)
-        for w in (page, self.log, self.settings):
-            self.pages.addWidget(w)
+        self.backup = BackupPanel(self.all_settings) if host is None else None
+        for w in (page, self.backup, self.log, self.settings):
+            if w is not None:
+                self.pages.addWidget(w)
         self.nav.currentRowChanged.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
         self._show_saving()
@@ -588,7 +593,7 @@ class BehaviourWindow(BaseWindow):
 
     def _enter_input(self):
         """Where the copy of the stimulation comes in."""
-        self.nav.setCurrentRow(PAGES.index("Settings"))
+        self.nav.setCurrentRow(self.PAGES.index("Settings"))
         self.settings.show_field(("stimulation", "inputs", 0, "line"))
 
     def _show_saving(self):

@@ -246,14 +246,17 @@ to arrival order and says so.
 - Simulated devices never touch the lab's folder or the file for the auxiliary program.
 - Left for later: spare numbers on the computer for when the NAS is down.
 
-## 4b. Backup (engine/backup.py, gui/backup_panel.py)
+## 4b. Backup (engine/backup.py, engine/backup_links.py, gui/backup_panel.py)
 
 - After `primary_backup` and `check_backup` of the lab's MATLAB code. The experiment database that they ask for user and animal is replaced by the file of the
   stack ID (`experimenter`, `mouse`): all computers read the same, so their files come into one folder. If that folder cannot be reached, nothing is copied.
 - One thread for each job. `Job._wait` is called before every piece of 4 MB: it waits while `helpers.recording()`, and ends the job after *Stop*.
 - Copied as `<name>.<computer>.part`, compared by BLAKE2b, then renamed. Never written over, except a combined `.h5` by a newer one.
 - Left out of the MATLAB code: the confirmation of the folders in a dialog, emails, data that should have been deleted, folders that are not in the
-  database, the archive, and the comparison of the sizes of `.bin` and `.lvd`. "Three copies" is only told if they are in the same backup folder.
+  database, and the archive. The sizes of `.bin` and `.lvd` are compared within a mouse and day, not an experiment. "Three copies" is only told if they are in the same backup folder.
+- Other computers of the setup (`streams.linked`: what the rig files name, from any side) are asked by a file in `.pyris_backup` of the first backup folder and answer
+  there with their log. Nothing is read from another computer, because it may be recording. While a computer records it neither looks for requests nor answers, except once
+  that it waits. The window looks every 5 s, in a thread.
 - `COMBINED_IN_USE` unlocks the combined files (`S1-T<number>.h5`). They are copied beside the original files, never in their place.
 
 ## 5. Compression

@@ -23,6 +23,7 @@ from ...engine.ephys.settings import LOWEST_MS, RECORDED, check, kind
 from ...engine.files import SOURCES, SPACE, FolderWatch
 from ...engine.manipulator import INWARD, NAMES
 from .. import theme
+from ..backup_panel import BackupPanel
 from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
 from ..detach import seen
@@ -43,7 +44,7 @@ from .starter import MAIN, ask_to_end, roles
 from .traces import Traces
 from .views import CellAnswers, ElectrodeAnswers, Signals
 
-PAGES = {"ePhys": "ephys", "Stim": "lightning", "Channels": "channels", "Devices": "plug", "Settings": "gear"}  # name: icon
+PAGES = {"ePhys": "ephys", "Stim": "lightning", "Channels": "channels", "Devices": "plug", "Backup": "floppy-disk", "Settings": "gear"}  # name: icon
 
 BY_HAND = "From the manual of the amplifier. Not used if the amplifier tells it"
 
@@ -163,7 +164,7 @@ class EphysWindow(BaseWindow):
 
     def __init__(self, engine, host=None):
         """host: the window with the page ePhys (page.py) that shows this one. Its page Stim has the stimulation then."""
-        self.PAGES = tuple(p for p in PAGES if p != "Stim" or engine.stim.keys() and host is None)
+        self.PAGES = tuple(p for p in PAGES if p not in ("Stim", "Backup") or host is None and (p == "Backup" or engine.stim.keys()))
         self.PAGE_ICONS = tuple(PAGES[p] for p in self.PAGES)
         super().__init__(engine, host)
         self.resize(1700, 1050)
@@ -226,7 +227,8 @@ class EphysWindow(BaseWindow):
         if "Stim" in self.PAGES:
             self.stim = StimPage(engine, self.stim_views, [(self.tip, tuple(self.stim_views))])
             self.stim.parts_made.connect(self.detach.restore)
-        for w in (page, *([self.stim] if self.stim else []), ChannelsPage(engine), self.devices,
+        self.backup = BackupPanel(self.all_settings) if host is None else None  # else the window around it has the buttons
+        for w in (page, *([self.stim] if self.stim else []), ChannelsPage(engine), self.devices, *([self.backup] if self.backup else []),
                   SettingsPage(engine, sections=sections(self.cfg, host is not None and engine.host.here == "imaging"), check=check,
                                on_applied=self._applied)):
             self.pages.addWidget(w)

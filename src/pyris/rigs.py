@@ -48,6 +48,9 @@ ENGINE_NAMES = {"widefield": "widefield", "twophoton": "two-photon", "auxrec": "
                 "fiber": "fibre photometry", "behaviour": "behaviour camera"}
 
 
+LINKS = ("ephys", "auxrec", "vr", "behaviour")  # sections of a rig file that name other setups: engine/streams.py
+
+
 @dataclass(frozen=True)
 class Rig:
     id: str
@@ -58,6 +61,7 @@ class Rig:
     ready: bool  # False: its wiring is not entered yet, so it only runs with simulated devices
     auxrec: tuple = ()  # the auxiliary recorders that belong to it, (setup, imaging | aux): engine/streams.py
     vr: tuple = ()  # and the virtual reality and VR controller, the same way
+    linked: tuple = ()  # all setups that its file names, for electrophysiology and the behaviour camera too
     made: bool = False  # in the start window, where it can be changed (engine/newrig.py)
     missing: str = ""  # its private settings are not on this computer: what to do about it. Then no hardware either
 
@@ -98,6 +102,7 @@ def read(path: Path) -> Rig:
     return Rig(id=setup_id(path), path=path, title=data.get("title", ""), engine=engine,
                computers=tuple(str(c).lower() for c in data.get("computers") or ()), made=made,
                auxrec=tuple((whole.get("auxrec") or {}).items()), vr=tuple((whole.get("vr") or {}).items()),
+               linked=tuple(name for key in LINKS for name, place in (whole.get(key) or {}).items() if place),
                ready=bool(data.get("ready")) and not (made and _incomplete(path)), missing=private_missing(path))
 
 

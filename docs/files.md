@@ -142,7 +142,7 @@ A program that records along, a [listener](ephys.md#main-and-listener), finds th
 
 ## Backup
 
-Two buttons on the Recordings page, after `primary_backup` and `check_backup` of the lab's MATLAB code. Choose the recordings first: made today, the last
+Two buttons on the Recordings page (page *Backup* in the windows of the auxiliary recorder, the behaviour camera and the electrophysiology), after `primary_backup` and `check_backup` of the lab's MATLAB code. Choose the recordings first: made today, the last
 7 days, all in the save folders, or by stack ID (`350012, 350020-350031`).
 
 - **Primary backup** copies all files of these recordings on this computer, details included, to every backup folder, as `<user>/<mouse>/S1-T350012_ch525.wid`.
@@ -155,8 +155,18 @@ Two buttons on the Recordings page, after `primary_backup` and `check_backup` of
 - **A recording comes first:** while pyRIS records anything on this computer, both wait.
 - **User and mouse** come from the file of the [stack ID](#stack-ids), which has had the mouse ID since these buttons exist, else from `_acq.json` or `_rois.json`.
   Without them the folder is `no_user` or `no_mouse_ID`, and the log warns. If the ePhys is main, the file of the stack ID does not have them.
-- **Each computer backs up its own files.** Those of the auxiliary computer come to the same folder if you press the button there; the window of the
-  auxiliary recorder alone has no such page yet. Recordings that were started by hand and have no stack ID are not included.
+- **The log** has a dot after each line that says how something went: green is done, yellow a warning, red an error. All errors are written once more at the end.
+- **All computers of a setup, from any of them:** the button also asks the other computers that belong to the setup (Main and Listeners, see
+  [Pages and computers](setups-and-devices.md#pages-and-computers)) to do the same with their files, and its log shows what they do. Everything with the same stack
+  ID comes to the same folder.
+  - Each computer copies its own files, when it does not record. pyRIS has to be open there. If it is not, the log says so, and that
+    part is done when it is opened within 7 days.
+  - They reach each other by small files in `.pyris_backup` in the first backup folder. Until a real backup folder is entered, and for simulated setups, only
+    the computer with the button does something.
+- **Images that ended too early:** Check backup compares the size of `.bin` and `.lvd` of each recording in the backup. If the `.bin` is at most 5 times as large,
+  but not in all recordings of the same mouse and day, it is an error. The MATLAB code compared the recordings of one experiment, which pyRIS does not know yet
+  ([issue 354](https://github.com/KellerLabFMI/pyRIS/issues/354)).
+- Recordings that were started by hand and have no stack ID are not included.
 - **The backup folders** are `backup_folders` in the lab's private `pyris/rigs/lab.yaml`, one or several. Until they are entered there, a dummy on the same computer
   (`data/backup_dummy_server`) is used, which is no backup; the log warns.
 - **Combined .h5 files** (`S1-T350012.h5`, everything with one stack ID) are prepared, but locked until that format is in use.

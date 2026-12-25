@@ -141,10 +141,10 @@ class SessionPage(QtWidgets.QWidget):
         self.refresh()
 
     def _all_settings(self) -> list[dict]:
-        """Of the program and of those that are pages of its window: each has its own save folder."""
+        """BaseWindow.all_settings of the window that this page belongs to."""
         from .base_window import BaseWindow  # it needs this file first
         mine = next((w for w in BaseWindow.open_windows if getattr(w, "session", None) is self), None)  # not self.window(): this page can be in its own
-        return [w.cfg for w in mine.windows] if mine is not None else [self.cfg]
+        return mine.all_settings() if mine is not None else [self.cfg]
 
     # ------------------------------------------------------------------ form
     def _form(self) -> dict:

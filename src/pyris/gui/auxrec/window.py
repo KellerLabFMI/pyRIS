@@ -18,6 +18,7 @@ from ...drivers import choices
 from ...engine.auxrec.settings import LONGEST_S, START_IN, check, saves
 from ...engine.sampling import SHORT_US, n_channels, what_to_know, whole
 from .. import computers, theme
+from ..backup_panel import BackupPanel
 from ..base_window import BaseWindow
 from ..behaviour.page import BehaviourPage
 from ..borders import SIDE, Borders
@@ -31,9 +32,9 @@ from ..vr.page import VRPlace
 from .channels_page import ChannelsPage
 from .page import as_page
 
-PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Channels", "Log", "Settings")
-PAGE_ICONS = ("camera", "ephys", "time-series", "mouse", "lightning", "virtual-reality", "channels", "log", "gear")
-OF_PROGRAM = ("Acquire", "ePhys", "Behaviour", "VR")  # not there when the window is itself a page of an imaging program
+PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Channels", "Backup", "Log", "Settings")
+PAGE_ICONS = ("camera", "ephys", "time-series", "mouse", "lightning", "virtual-reality", "channels", "floppy-disk", "log", "gear")
+OF_PROGRAM = ("Acquire", "ePhys", "Behaviour", "VR", "Backup")  # not there when the window is itself a page of an imaging program
 
 
 RATE = ("analog_in", "sample_rate_hz")
@@ -126,7 +127,8 @@ class AuxRecWindow(BaseWindow):
             changed.connect(self.rate_tip.work_out)
         before = (QtWidgets.QWidget(), self.ephys) if host is None else ()  # images: never on this computer, so the page is empty and locked
         self.behaviour, self.vr = (BehaviourPage(self), VRPlace(self)) if host is None else (None, None)
-        for w in (*before, page, self.behaviour, self.stim, self.vr, ChannelsPage(engine, self._channels_changed), self.log, self.settings):
+        self.backup = BackupPanel(self.all_settings) if host is None else None
+        for w in (*before, page, self.behaviour, self.stim, self.vr, ChannelsPage(engine, self._channels_changed), self.backup, self.log, self.settings):
             if w is not None:
                 self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)

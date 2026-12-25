@@ -18,10 +18,11 @@ from __future__ import annotations
 
 import socket
 from dataclasses import dataclass
+from pathlib import Path
 
 from .. import drivers, rigs
 from . import renamed
-from .config import load_config, rig_name
+from .config import around_part, load_config, resolve_path, rig_name, setup_id, whole_setup
 from .stim.control import PLACES
 
 
@@ -157,3 +158,45 @@ def _lock_reason(cfg: dict, stream: str, here: str, known: dict) -> str:
     if any(is_here(known[name], place, here, simulate) for name, place in wanted.items()):
         return ""
     return " ".join(elsewhere(known[name], place, here) for name, place in wanted.items())
+
+
+# ------------------------------------------------------------------ all setups that record together
+SAVE_NOTHING = ("vr", "vrcontrol")  # engines
+
+
+def setup_of(cfg: dict) -> str:
+    """The setup of these settings, for a unit or a part the one that it is in. Empty for a settings file outside rigs/."""
+    path = Path(cfg.get("_path") or "")
+    return setup_id(whole_setup(path) or around_part(path) or path) if rig_name(cfg) else ""
+
+
+def _together(cfg: dict) -> dict:
+    """main setup -> all that record with it, itself included, for those that the setup of these settings belongs to. What a named setup names
+    itself counts too: the behaviour camera at the auxiliary computer."""
+    known, own = rigs.rigs(), setup_of(cfg)
+    names = {}
+    for r in known.values():
+        names.setdefault(r.setup, set()).update(r.linked)
+    if own:
+        names[own] = {name for stream in STREAMS for name, place in (cfg.get(stream) or {}).items() if place and stream in rigs.LINKS}
+    names = {n: {known[m].setup if m in known else m for m in map(renamed.new_name, linked)} for n, linked in names.items()}
+    out = {n: {n, *linked, *(m for one in linked for m in names.get(one, ()))} for n, linked in names.items()}
+    return {n: all_of_it for n, all_of_it in out.items() if own in all_of_it}
+
+
+def linked(cfgs) -> list[str]:
+    """The other setups that save files of the same recordings. cfgs: of the program in a window first, then of those that are pages of it."""
+    cfgs = list(cfgs)
+    save = {r.setup for r in rigs.rigs().values() if r.engine not in SAVE_NOTHING}
+    return sorted((set().union(*_together(cfgs[0]).values()) & save) - {setup_of(c) for c in cfgs}) if cfgs else []
+
+
+def id_folders(cfg: dict) -> list[tuple[Path, bool]]:
+    """(folder with the stack IDs, whether it is the real one and not that for tests) of the main setups that this one records with, for a program that
+    takes no numbers itself."""
+    known, out = rigs.rigs(), []
+    for name in _together(cfg):
+        if name in known and name != setup_of(cfg) and known[name].engine in STREAMS["imaging"].engines:
+            main = load_config(known[name].path, session=False)
+            out += [(resolve_path(main, main[key]), key == "stack_id_folder") for key in ("stack_id_folder", "test_stack_id_folder") if str(main.get(key) or "").strip()]
+    return list(dict.fromkeys(out))
