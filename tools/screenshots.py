@@ -993,7 +993,7 @@ def manipulator(shots: Path) -> None:
 
 
 def ephys_electrodes(shots: Path) -> None:
-    """rig2-wf-1c, part eeg: the electrodes during a recording, with their impedances."""
+    """rig2-wf-1c, part eeg: the electrodes during a recording, their impedances, and the devices."""
     from pyris.engine.config import load_config
     from pyris.engine.ephys.engine import EphysEngine
     from pyris.gui.ephys.window import EphysWindow
@@ -1021,6 +1021,9 @@ def ephys_electrodes(shots: Path) -> None:
         until(lambda: w.engine.impedances and w.engine.state == "recording", "the recording")
         pump(5.5)
         w.grab().save(str(shots / "ephys_electrodes.png"))
+        w.parts.setCurrentIndex(w.part_names.index("Impedances"))
+        pump(0.3)
+        w.grab().save(str(shots / "ephys_impedances.png"))
     finally:
         w._may_close = True
         w.close()

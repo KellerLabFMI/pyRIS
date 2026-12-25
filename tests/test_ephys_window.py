@@ -234,11 +234,12 @@ def test_what_comes_around_an_event(make):
 # ------------------------------------------------------------------ electrodes
 def test_electrodes_are_listened_to_and_recorded(make):
     w = make(ELECTRODES, hardware={**ELECTRODES["hardware"], "lines": "simulated"}, lines={**ELECTRODES["lines"], "sync": "Dev2/port0/line0"})
-    assert [w.parts.tabText(k) for k in range(4)] == ["Electrodes", "Events", "Closed loop", "Recordings"]
+    assert [w.parts.tabText(k) for k in range(w.parts.count())] == ["Electrodes", "Impedances", "Events", "Closed loop", "Recordings"]
     w.until(lambda: w.source.found.text() == "A1: 32 electrodes" and w.source.sync.text() == "Sync pulse on Dev2/port0/line0")
     assert w.source.values["high_hz"].text() == "7,500 Hz"
     w.until(lambda: w.state_shown() == ("active", "Recording") and w.rec_name.text() == "S1-T1")
     w.until(lambda: not w.source.measure_btn.isEnabled() and w.trigger_state.text() == "pyRIS start trigger in: high")
+    assert w.source.measure_words.text() == "At 1000 Hz, not during a recording"
     w.until(lambda: w.answers.words.text().startswith("Of the last"))
     assert [len(s.rows) for s in w.signals.stacks.values()] == [32, 8]
     x, y = w.signals.stacks["uV"].curves[1].getData()  # CH2, CH7, CH12 and so on
@@ -264,6 +265,12 @@ def test_reference_and_impedances(make):
     w.until(lambda: w.source.measure_btn.isEnabled())
     w.source.measure_btn.click()
     w.until(lambda: w.source.table.item(5, 2).text() == "6.00 MΩ" and w.engine.listening)  # and it listens again
+    tab = w.part_names.index("Impedances")
+    w.parts.setCurrentIndex(tab)
+    assert w.source.table.isVisible() and not w.source.isVisible()
+    w.engine.about = {**w.engine.about, "can_measure": False}  # a board that cannot measure them
+    w.until(lambda: not w.parts.isTabVisible(tab))
+    assert not w.source.table.isVisible() and "Connected: Simulated electrodes." in [text for *_, text in w.engine.log]
 
 
 def test_without_an_output_there_are_no_rules(make):
