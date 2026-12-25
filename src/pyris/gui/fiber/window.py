@@ -15,7 +15,7 @@ from ...engine.fiber import stimulation
 from ...engine.timing import full_roi
 from labstyle import SIZE
 
-from .. import theme
+from .. import page_lists, theme
 from ..detach import seen
 from ..main_window import MainWindow, _MsAxis, _SettingsColumn
 from ..regions import go_on
@@ -28,8 +28,8 @@ from .scan_page import ScanPage
 from .traces_page import TracesPage
 
 UNITS = (("ms", 1e-3), ("s", 1.0), ("min", 60.0))
-PAGES = ("Acquire", "Traces", "ePhys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Fiber scan", "Optics", "Recordings", "Devices", "Settings")
-PAGE_ICONS = ("camera", "pulse", "ephys", "time-series", "mouse", "lightning", "virtual-reality", "play", "quests", "crosshair", "prism", "clipboard", "plug", "gear")
+PAGES = page_lists.MAIN["fiber"]
+PAGE_ICONS = page_lists.icons(PAGES)
 
 
 class DurationField(QtWidgets.QWidget):

@@ -174,6 +174,10 @@ class BaseWindow(QtWidgets.QMainWindow):
         """This one and its guests: started, checked and closed together."""
         return [self, *self.guests]
 
+    def all_settings(self) -> list[dict]:
+        """Of this program and of those that are pages of it: each has its own save folder."""
+        return [w.cfg for w in self.windows]
+
     def _start(self):
         """At the end of the subclass's __init__."""
         self.timer = QtCore.QTimer(self)

@@ -190,7 +190,7 @@ def test_the_gain_is_kept_for_the_next_start(make, tmp_path):
 
 def test_channels_page(make, tmp_path):
     w = make(started_by="here")
-    page = w.pages.widget(2)
+    page = w.pages.widget(w.PAGES.index("Channels"))
     page.table.item(0, 3).setText("abc")
     page.apply()
     assert "abc is not a number" in page.msg.text()
@@ -395,7 +395,7 @@ def test_channels_page_of_electrodes(make):
 
 def test_the_stim_page_has_the_protocol_and_the_micromanipulator(make):
     w = make(started_by="here", hardware={"patch": "simulated", "manipulator": "simulated"})
-    assert w.PAGES == ("ePhys", "Stim", "Channels", "Devices", "Settings")
+    assert w.PAGES == ("ePhys", "Stim", "Quests", "Recordings", "Channels", "Devices", "Settings")
     w.nav.setCurrentRow(1)
     view = w.stim_views["patch"]
     w.until(lambda: view.run.button.isEnabled() and w.tip.state.text() == "Moved by the hand control")

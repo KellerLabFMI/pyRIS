@@ -18,7 +18,7 @@ from ...engine.config import resolve_path
 from ...engine.files import SPACE, FolderWatch
 from ...engine.twophoton.devices import locked
 from ...engine.twophoton.settings import check_channels, pmt_name
-from .. import computers, theme
+from .. import computers, page_lists, theme
 from ..auxrec.page import AuxRecPage
 from ..behaviour.page import BehaviourPage
 from ..base_window import BaseWindow
@@ -47,8 +47,8 @@ from .settings import sections
 from .stage_panel import StagePanel
 from .tour_panel import TourPanel
 
-PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
-PAGE_ICONS = ("camera", "ephys", "time-series", "mouse", "lightning", "virtual-reality", "play", "quests", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
+PAGES = page_lists.MAIN["twophoton"]
+PAGE_ICONS = page_lists.icons(PAGES)
 
 
 class ScanPanel(ImagePanel):

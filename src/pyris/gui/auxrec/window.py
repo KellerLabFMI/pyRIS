@@ -17,13 +17,15 @@ from ...engine.files import SPACE, FolderWatch
 from ...drivers import choices
 from ...engine.auxrec.settings import LONGEST_S, START_IN, check, saves
 from ...engine.sampling import SHORT_US, n_channels, what_to_know, whole
-from .. import computers, theme
+from .. import computers, page_lists, theme
 from ..base_window import BaseWindow
 from ..behaviour.page import BehaviourPage
 from ..borders import SIDE, Borders
 from ..detach import seen
 from ..limit_tip import LimitTip
+from ..listener_page import ListenerRecordings
 from ..log_panel import LogPanel
+from ..quests.place import QuestsPlace
 from ..recording_list import RecordingsPanel
 from ..settings_page import RESTART, SettingsPage, _Field as F
 from ..stim_page import StimPage
@@ -31,9 +33,9 @@ from ..vr.page import VRPlace
 from .channels_page import ChannelsPage
 from .page import as_page
 
-PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Channels", "Log", "Settings")
-PAGE_ICONS = ("camera", "ephys", "time-series", "mouse", "lightning", "virtual-reality", "channels", "log", "gear")
-OF_PROGRAM = ("Acquire", "ePhys", "Behaviour", "VR")  # not there when the window is itself a page of an imaging program
+PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Quests", "Recordings", "Channels", "Log", "Settings")  # with those of the imaging program: page_lists.py
+PAGE_ICONS = page_lists.icons(PAGES)
+OF_PROGRAM = ("Acquire", "ePhys", "Behaviour", "VR", "Quests", "Recordings")  # not there when the window is itself a page of an imaging program
 
 
 RATE = ("analog_in", "sample_rate_hz")
@@ -97,8 +99,12 @@ class AuxRecWindow(BaseWindow):
     def __init__(self, engine, host=None):
         """host: the window with the page Auxiliary recorder (page.py) that shows this one."""
         if host is not None:
-            self.PAGES, self.PAGE_ICONS = zip(*((p, i) for p, i in zip(PAGES, PAGE_ICONS) if p not in OF_PROGRAM))
+            self.PAGES, live = tuple(p for p in PAGES if p not in OF_PROGRAM), {}
+        else:
+            self.PAGES, live = page_lists.listener(engine.cfg, PAGES)
+        self.PAGE_ICONS = page_lists.icons(self.PAGES)
         super().__init__(engine, host)
+        self.elsewhere.update(live)
         self.resize(1400, 900)
         self._auto = True  # listen as soon as the board is connected
         self._drawn = 0.0
@@ -124,11 +130,12 @@ class AuxRecWindow(BaseWindow):
         self.settings = SettingsPage(engine, sections=parts, check=self._check, parts=below)
         for changed in (self.settings.nav.currentRowChanged, self.page_list.opened):
             changed.connect(self.rate_tip.work_out)
-        before = (QtWidgets.QWidget(), self.ephys) if host is None else ()  # images: never on this computer, so the page is empty and locked
-        self.behaviour, self.vr = (BehaviourPage(self), VRPlace(self)) if host is None else (None, None)
-        for w in (*before, page, self.behaviour, self.stim, self.vr, ChannelsPage(engine, self._channels_changed), self.log, self.settings):
-            if w is not None:
-                self.pages.addWidget(w)
+        self.behaviour, self.vr, self.quests = (BehaviourPage(self), VRPlace(self), QuestsPlace(self)) if host is None else (None, None, None)
+        self.recordings = ListenerRecordings(self.all_settings) if host is None else None
+        parts = {"ePhys": self.ephys if host is None else None, "Record": page, "Behaviour": self.behaviour, "Stim": self.stim, "VR": self.vr, "Quests": self.quests,
+                 "Recordings": self.recordings, "Channels": ChannelsPage(engine, self._channels_changed), "Log": self.log, "Settings": self.settings}
+        for name in self.PAGES:  # one that lives in another program is empty and locked, as the images
+            self.pages.addWidget(parts[name] if name in parts else QtWidgets.QWidget())
         self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
         self._start()
@@ -392,7 +399,8 @@ class AuxRecWindow(BaseWindow):
         done = self.engine.recordings
         if len(done) != self._listed:
             self._listed = len(done)
-            self.table.set_recordings([{**r, "duration_s": r["seconds"]} for r in reversed(done)])
+            for table in (self.table, *([self.recordings.table] if self.recordings else [])):
+                table.set_recordings([{**r, "duration_s": r["seconds"]} for r in reversed(done)])
 
     def _show_slow(self):
         e = self.engine

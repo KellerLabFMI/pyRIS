@@ -64,7 +64,12 @@ settings. On any other PC it offers all setups, with simulated devices.
 ### Pages and computers
 
 A setup can be spread over two computers. *Imaging*, *Electrophysiology*, *Auxiliary recorder*, *Behaviour camera* and *VR controller* are in the list of pages on both, and
-each can be opened only on the computer that has its device. On a locked page the mouse shows which device it expects, on which computer, and which one this is.
+each can be opened only on the computer that has its device. On a locked page the mouse shows whether it lives on the **Main** or a **Listener** device, which device it
+expects, on which computer, and which one this is.
+
+- **The same list of pages everywhere:** the program of a Listener (auxiliary recorder, behaviour camera or electrophysiology on their own) has the pages of the imaging
+  program that it belongs to, in the same order (`gui/page_lists.py`). What needs the images, such as Optics and the Data viewer, is locked there. *Recordings* and
+  *Quests* open on every computer. What only the Listener has, such as *Channels* and *Log*, stands before Settings.
 
 - **The auxiliary computer of a setup** is one setup, named after it with `-aux`: rig4-2p and rig4-2p-aux. Its `rig.yaml` is the auxiliary recorder. The VR controller and
   the virtual reality on the same computer are its parts, in the folders `vrcontrol` and `vr`, and a page of the recorder. Where the inputs of the recorder are not known yet,
@@ -104,6 +109,7 @@ It has a `pyris/rigs/<setup>/rig.yaml` for each setup, which is merged over the 
 - **For all setups together** there is `pyris/rigs/lab.yaml`. To do: enter `user_folder` there, the folder on the NAS for the users with their
   profiles. It must exist and be writable from the PCs of the setups. Until then `rigs/lab.yaml` here names a dummy on the same PC
   (`data/users_dummy_server`), and the start window warns of it. At the first start with the real folder everything is copied to it.
+  Also to do there: `backup_folders`, for the [backup](files.md#backup).
 - **If the file of a setup is missing,** its hardware is not used, and the start dialog says what to do. `--simulate` works without it, and
   so does `--config`, which reads only the file it names.
 - **The three network folders** cannot be changed on the Settings page, and no profile keeps them, once the private settings have them. So a
