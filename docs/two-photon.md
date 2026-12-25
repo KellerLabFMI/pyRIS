@@ -288,8 +288,8 @@ page [Quests](quests.md). The button **Auto ROIs (experimental)** beside the ROI
 Several searches follow each other, because no single one finds all cells:
 
 - A network of [Cellpose](https://github.com/MouseLand/cellpose) (Stringer et al., Nat. Methods 2021) looks at the mean image, where silent cells are seen
-  too; then at the image of the activity, in which each pixel shows how much it goes up and down together with those around it; then at the brightest moment
-  of each pixel. Cells that are dim at rest are in these two only.
+  too; then at the image of the activity, in which each pixel shows how much it goes up and down together with those around it; then at one image made of these
+  two and of the brightest moment of each pixel. In that one each pixel is compared with its surroundings, so that dim cells stand out as much as bright ones.
 - Without a network, pixels that become bright together over the recording are put together, as in [Suite2p](https://github.com/MouseLand/suite2p).
 
 The settings:
@@ -301,7 +301,7 @@ The settings:
   first look finds.
 - **From probability:** lower gives more and larger cells, and more that are none.
 - **Also look for pixels that are active together** can be switched off.
-- **Found by:** which finds count. What the network sees in the mean image needs no other search, nor does what it sees in that of the activity, if it is as
+- **Found by:** which finds count. What the network sees in the mean image needs no other search, nor does what it sees in the other two, if it is as
   large as a cell. All else that only one search shows is mostly something else (a bouton, a piece of a dendrite, noise), so a second one has to find it
   too. *Two searches*: fewer, but more of them are right. *Any search*: all that was found.
 - **ROIs follow the movement of the animal:** see below. Switched off, they stay at one place, like drawn ones.
@@ -309,6 +309,8 @@ The settings:
 
 A search replaces the ROIs of the one before (C...); those that were drawn (R...) stay. Not every ROI is a cell: check them against the images before you use
 their traces.
+
+All frames are used for these images, up to 15 GB of a file; of a larger one, as many as that, evenly spread. With fewer frames, cells are missed.
 
 The movement of the animal is corrected for the search and for the traces of the cells that were found, never in the images on screen: the data viewer shows
 the recording as it is. How far each frame lies beside the mean image is found out from the frames themselves (about 70 ms of them at a time, in whole

@@ -1,7 +1,8 @@
 """Images of a two-photon time series in which its cells can be seen: the mean, the brightest moment of each pixel, and the activity. The file is only read.
 
-Not every frame is needed: pieces of a second, evenly spread over the recording, are averaged and moved onto each other, for the animal moves. The activity
-of a pixel is how much its brightness goes up and down together with that of the pixels around it: that is a cell, not noise, which every pixel has for itself.
+The frames of each second are averaged, and these pieces are moved onto each other, for the animal moves. The activity of a pixel is how much its brightness
+goes up and down together with that of the pixels around it: that is a cell, not noise, which every pixel has for itself. Every frame counts, unless the
+recording is very large: with 10 of the 60 frames of each second, 1 of 10 cells of the lab's recordings was not found any more.
 """
 
 from __future__ import annotations
@@ -17,9 +18,10 @@ from scipy import ndimage
 from ..helpers import cores
 from .zstack import Aligner
 
-PIECES, FRAMES, PIECE_S = 400, 10, 1.0  # at most so many pieces, of at most so many frames spread over so long
-FEWEST = 20  # pieces, below which nothing can be said of the activity
-MOST_BYTES = 1.2e9  # of all pieces in the memory
+PIECE_S, PIECES = 1.0, 300  # a piece is so long, but shorter, if there were fewer than so many of them
+FRAMES, FEWEST = 10, 20  # at least so many in a piece; pieces, below which nothing can be said of the activity
+MOST_BYTES, MOST_READ = 1.2e9, 15e9  # of all pieces in the memory: then there are gaps between them; of the file: then frames in between are left out
+RATE = 60.0  # frames per second of all layers together, if the file does not say it (Iris)
 SLOW = 41  # pieces: what changes more slowly is bleaching, or the brain that sinks
 BESIDE = 3  # pixels around one, with which it is compared
 STRIP = 64  # lines at a time: less memory
@@ -49,13 +51,19 @@ def first_line(movie) -> int:
     return 0 if movie.skip or "pyris.flyback_lines" in movie.info else round(FLYBACK * movie.height)
 
 
+def _rate(movie) -> float:
+    """Frames per second of this layer."""
+    return movie.fps or RATE / getattr(movie, "layers", 1)
+
+
 def pieces_of(movie) -> list[np.ndarray]:
     """Numbers of the frames of each piece. Blank ones are left out."""
-    long = max(1, round((movie.fps or 40.0) * PIECE_S))
-    long = min(long, max(1, min(FRAMES, movie.n // FEWEST), movie.n // PIECES))  # a short recording: more pieces, that are shorter
-    many = max(1, min(PIECES, movie.n // long, int(MOST_BYTES / (4 * movie.height * movie.width))))
+    size = movie.height * movie.width
+    long = max(1, round(_rate(movie) * PIECE_S))
+    long = min(long, max(1, min(FRAMES, movie.n // FEWEST), movie.n // PIECES))
+    many = max(1, min(movie.n // long, int(MOST_BYTES / (4 * size))))
     starts = np.linspace(0, movie.n - long, many).astype(int) if many > 1 else [0]
-    inside = np.unique(np.linspace(0, long - 1, min(long, FRAMES)).round().astype(int))
+    inside = np.unique(np.linspace(0, long - 1, max(1, min(long, int(MOST_READ / (2 * size * many))))).round().astype(int))
     frames = [a + inside for a in starts]
     return [f[~movie.blank[f]] for f in frames if not movie.blank[f].all()]
 
@@ -73,7 +81,8 @@ def _most(h: int, w: int) -> int:
 def _onto(pieces: np.ndarray, target: np.ndarray, most: int) -> tuple[np.ndarray, np.ndarray]:
     """([piece, (lines, pixels)] by which each has to be moved to lie on the target, which of them are clear)."""
     aligner = Aligner(_even(target), most)
-    found = [aligner.find(aligner.waves(_even(p))) for p in pieces]
+    with ThreadPoolExecutor(cores()) as pool:
+        found = list(pool.map(lambda p: aligner.find(aligner.waves(_even(p))), pieces))
     clear = np.array([f is not None for f in found])
     by = np.array([f or (0, 0) for f in found], float)
     if clear.any():  # the others: as those before and after them
@@ -110,7 +119,7 @@ def follow(movie, mean: np.ndarray, shifts: np.ndarray, top: int = 0, every: int
 def _long(movie, mean: np.ndarray, shifts: np.ndarray, top: int, step) -> int:
     """So many frames have to be looked at together to say where the animal is; one is the best, if there is enough light. Three groups in a row tell it: what
     is left of their places when an even movement is taken out is noise."""
-    most, long = max(1, min(round((movie.fps or 40.0) * FOLLOW_S), movie.n // 3)), 1
+    most, long = max(1, min(round(_rate(movie) * FOLLOW_S), movie.n // 3)), 1
     while long < most:
         starts = np.unique(np.linspace(0, movie.n - 3 * long, TRIED).astype(int))
         one, two, three = (_places(movie, starts + k * long, long, mean, shifts, top, lambda _: step())[0] for k in range(3))
@@ -164,7 +173,7 @@ def read(movie, step=lambda done, of: None, keep: bool = False) -> Images:
     pieces = np.empty((len(some), h, w), np.float32)
     for k, frames in enumerate(some):
         step(k, len(some) * 1.25)
-        total = np.zeros((h, w), np.int64)
+        total = np.zeros((h, w), np.int64 if len(frames) > 2 ** 15 else np.int32)
         for image in movie.rows(frames, top, movie.height):
             total += image
         pieces[k] = total / len(frames)
@@ -214,9 +223,7 @@ def together(pieces: np.ndarray, step=lambda k: None) -> np.ndarray:
     n, h, w = pieces.shape
     level = pieces.mean((1, 2), dtype=np.float64)
     light = (level.mean() / np.where(level > 0, level, level.mean() or 1)).astype(np.float32)[:, None, None]  # of the whole field
-    around = np.outer(*[np.exp(-np.arange(-BESIDE, BESIDE + 1) ** 2 / 4.0)] * 2)
-    around[BESIDE, BESIDE] = 0  # not the pixel itself: its own noise would be in both
-    around = (around / around.sum()).astype(np.float32)
+    near = np.exp(-np.arange(-BESIDE, BESIDE + 1) ** 2 / 4.0)
     out = np.zeros((h, w), np.float32)
     for first in range(0, h, STRIP):
         step(n * first / h)
@@ -226,7 +233,7 @@ def together(pieces: np.ndarray, step=lambda k: None) -> np.ndarray:
         part -= ndimage.uniform_filter1d(part, min(SLOW, n // 2 * 2 - 1), axis=0, mode="nearest")
         own, others, both = (np.zeros(part.shape[1:]) for _ in range(3))
         for p in part:
-            beside = ndimage.convolve(p, around, mode="nearest")
+            beside = ndimage.correlate1d(ndimage.correlate1d(p, near, 0, mode="nearest"), near, 1, mode="nearest") - p  # not the pixel itself: its own noise would be in both
             own += p * p
             others += beside * beside
             both += p * beside

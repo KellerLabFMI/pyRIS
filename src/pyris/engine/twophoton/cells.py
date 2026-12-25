@@ -1,8 +1,8 @@
 """The cells in the images of a two-photon time series, with a network that was trained in Cellpose (Stringer et al., Nat. Methods 2021).
 
-  1. `picture`: the mean of the recording, the image of its activity, and the brightest moment of each pixel (cellimages.py), one after the other. On
-     recordings whose cells were marked by people this finds more of them than any mixture of these in one image. A network that
-     was trained to see all three at once, each in a channel of its own, missed a third of the cells on two setups of the lab.
+  1. `picture`: the mean of the recording, the image of its activity, and the sum of these two and the brightest moment of each pixel (cellimages.py), one
+     after the other. In the sum each is in units of how bright and how varied it is around there: so a dim cell stands out as much as a bright one. A network
+     that was trained to see all three at once, each in a channel of its own, missed a third of the cells on two setups of the lab.
   2. `Network`: a Cellpose network in an .onnx file (made by tools/cellpose/export_model.py). For each pixel it gives a direction, which leads to the middle
      of the cell, and how likely it is that the pixel belongs to a cell. The image is brought to the size at which the network knows cells (30 pixels
      across, mostly), and given to it in tiles.
@@ -30,11 +30,14 @@ FACTOR = 5.0  # by which the directions of a network are longer than 1
 UNKNOWN_PICTURE = "all"  # for a network that does not say with what it was trained
 ALIKE = 0.4  # two searches found the same cell if their outlines have so much in common, of all that is in either
 ON_IT = 0.5  # share of the smaller of two outlines that lies on the other one: from here on only one of them is a cell
-PICTURES = {"both": "Mean and activity in one", "all": "Mean, then activity, then maximum", "each": "Mean, then activity", "mean": "Mean", "activity": "Activity", "max": "Maximum"}
-SERIES = {"each": ("mean", "activity"), "all": ("mean", "activity", "max")}  # one image after the other
-FOUND_BY = {"first": "Mean or activity, or two searches", "two": "Two searches", "one": "Any search"}  # which cells count, see together()
-AS_LARGE = 0.7  # of the area of a round cell: what only the activity shows counts from here on. Smaller things there are boutons and pieces of dendrites
+PICTURES = {"both": "Mean and activity in one", "all": "Mean, then activity, then all in one", "each": "Mean, then activity", "mean": "Mean", "activity": "Activity", "max": "Maximum",
+            "sum": "Mean, activity and maximum in one"}
+SERIES = {"each": ("mean", "activity"), "all": ("mean", "activity", "sum")}  # one image after the other
+FOUND_BY = {"first": "One of the images, or two searches", "two": "Two searches", "one": "Any search"}  # which cells count, see together()
+AS_LARGE = 0.7  # of the area of a round cell: what the mean does not show counts from here on. Smaller things are boutons and pieces of dendrites
 WIDE = 2.0  # cells: the light of the maximum is made even over so far
+AROUND = 1.54, 1.16  # cells: for the sum, each image is made even over so many lines and pixels
+CUT = 1, 99.8  # of 100 pixels: those that are darker or brighter weigh no more in the sum
 GUESS_PX, FITS = 28.0, (0.87, 1.15)  # the size of a cell, if that of a pixel is not known; a guess that fits so well is kept
 
 
@@ -76,6 +79,9 @@ def picture(mean: np.ndarray, activity: np.ndarray | None = None, which: str = "
     brightest moment of each pixel. across: lines and pixels of a cell."""
     if which == "max" and highest is not None:
         return normalised(evened(highest, across))
+    if which == "sum" and highest is not None:
+        some = [lifted(mean, across), lifted(highest, across), *([] if activity is None else [activity])]
+        return normalised(_cut(sum(map(_cut, some))))
     if which in ("mean", "max") or activity is None:
         return normalised(mean)
     return normalised(activity) if which == "activity" else normalised(normalised(mean) + normalised(activity))
@@ -89,9 +95,24 @@ def evened(a: np.ndarray, across: tuple) -> np.ndarray:
     return a / np.maximum(around, 1e-3 * around.max() + 1e-6)
 
 
+def lifted(a: np.ndarray, across: tuple) -> np.ndarray:
+    """How far each pixel is above the mean brightness around it, in units of how much the brightness varies there."""
+    a, wide = np.asarray(a, np.float64), [w * k for w, k in zip(AROUND, across)]
+    middle = ndimage.gaussian_filter(a, wide)
+    spread = np.sqrt(np.maximum(ndimage.gaussian_filter(a * a, wide) - middle ** 2, 0))
+    return ((a - middle) / np.maximum(spread, 1e-3 * np.median(spread) + 1e-9)).astype(np.float32)
+
+
+def _cut(a: np.ndarray) -> np.ndarray:
+    """0 to 1."""
+    a = np.asarray(a, np.float32)
+    low, high = np.percentile(a, CUT)
+    return np.clip((a - low) / max(high - low, 1e-9), 0, 1)
+
+
 def pictures_of(which: str, activity, highest) -> tuple:
     """The images that are searched one after the other: those of them that there are."""
-    return tuple(k for k in SERIES.get(which, (which,)) if {"activity": activity, "max": highest}.get(k, True) is not None)
+    return tuple(k for k in SERIES.get(which, (which,)) if {"activity": activity, "max": highest, "sum": highest}.get(k, True) is not None)
 
 
 def _scaled(a: np.ndarray, by: tuple) -> np.ndarray:
@@ -333,7 +354,8 @@ def together(found: list[Found], um_per_px, s: Settings) -> Found:
     recordings marked by people, small things that only the activity shows are none."""
     alone = {}
     if s.found_by == "first":
-        alone = {k: smallest_of(um_per_px, replace(s, smallest=AS_LARGE)) if k else 0 for k, f in enumerate(found) if k == 0 or f.search == "activity"}
+        large = smallest_of(um_per_px, replace(s, smallest=AS_LARGE))
+        alone = {k: large if k else 0 for k, f in enumerate(found) if k == 0 or f.search in ("activity", "sum")}
     return agreed(found, smallest_of(um_per_px, s), 1 if s.found_by == "one" else 2, alone)
 
 
