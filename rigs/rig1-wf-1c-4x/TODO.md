@@ -60,6 +60,8 @@ enough, started by the start trigger of the recording; then the times are exact 
       ECT to an auxiliary computer with the start trigger; TMS as well, or to the imaging board if its pulses have to fall between frames
 - [ ] DBS and transcranial: no line in any LabVIEW settings file, so both are **placeholders** ("line not set", never driven). Recommended: an auxiliary
       computer with the start trigger, or the computer of the stimulator. Name the stimulator, its trigger input and a free line
+- [ ] tTIS and tDCS: both are **placeholders** (outputs, mA for one volt and highest current not set, never driven). They come from analog outputs of an auxiliary
+      computer's board. What it needs is in the to-do list of rig4-2p-aux
 - [ ] On the imaging board these modules are not possible yet, because the camera runs at its own rate (issue #52). Until then: auxiliary computer
 - [ ] The four setups start one by one or together: an auxiliary computer that stimulates needs the start trigger of the setup with that animal
       (line0 of Dev1, Dev3, Dev5 or Dev7) on a PFI input of its board, or one board for each

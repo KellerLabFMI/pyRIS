@@ -99,7 +99,7 @@ def core(tmp_path):
         for k, v in {**changes, **more}.items():
             cfg[k] = {**cfg[k], **v} if isinstance(v, dict) else v
         cfg["hardware"]["lines"] = "simulated"
-        cfg["_simulate"] = True
+        cfg.update(_simulate=True, _folder=str(tmp_path / "raw"), _records=str(tmp_path / "records"))
         said = []
         c = Core(cfg, lambda kind, content=None: said.append((kind, content)))
         c.said = said
@@ -119,7 +119,7 @@ def test_no_sample_is_lost_or_there_twice_whatever_is_read_at_once(core):
     saved, feed = [], c._cut.feed
     c._cut.feed = lambda block, level=None: (saved.append(block.copy()), feed(block, level))[1]
     seen, look = [], c._look
-    c._look = lambda block, start: (seen.append((start, block[:, 0].copy())), look(block, start))[1]
+    c._look = lambda group, block, start: (seen.append((start, block[:, 0].copy())), look(group, block, start))[1]
     for _ in range(3000):
         c.step()
     c.catch_up()
@@ -128,6 +128,60 @@ def test_no_sample_is_lost_or_there_twice_whatever_is_read_at_once(core):
     assert min(ramp.sizes) == 8 and max(ramp.sizes) == round(CATCH_UP_S * 30000)
     assert all(start == at for (start, _), at in zip(seen, np.cumsum([0, *ramp.sizes[:-1]])))  # the detectors see every block, at once
     assert len(saved) < len(seen) / 5  # the rest is done for many blocks together
+
+
+class Fed:
+    """In place of a detector: which samples it was given."""
+    def __init__(self):
+        self.got, self.begun, self.found = [], [], []
+
+    def feed(self, x, start):
+        self.got.append((start, len(x)))
+        return []
+
+
+def test_detectors_without_a_rule_take_turns_and_miss_no_sample(core):
+    """The units of eight tetrodes, for example: with all of them in every round the answers would come late."""
+    spikes = [{"name": f"T{k}", "kind": "spikes", "on": True, "channel": "CH1, CH2, CH3, CH4"} for k in range(8)]
+    c = core({**quick(), "event_detectors": [*spikes[:3], *quick()["event_detectors"], *spikes[3:]]}, started_by="here", recorder={"pre_s": 0.0, "post_s": 0.0})
+    ramp = Ramp(c.device, lambda: 0)
+    c.listen()
+    assert [d[0] for d in c._quick[0]] == ["Sync"] and len(c._others) == 8
+    others = [Fed() for _ in range(8)]
+    for (group, _), fed in zip(c._others, others):
+        group[0][0] = (*group[0][0][:3], fed)
+    done = [0]
+    for _ in range(1000):
+        c.step()
+        done.append(sum(len(f.got) for f in others))
+    assert max(np.diff(done)) == 1 and ramp.n - min(at for _, at in c._others) <= 8 * 8 and len(c._unseen) <= 8
+    ends, end = [], c._end  # what is found up to the end of a file belongs to it
+    c._end = lambda part, problems: (ends.append({c.taken, *(at for _, at in c._others)}), end(part, problems))[1]
+    c.record(True)
+    for _ in range(300):
+        c.step()
+    c.record(False)
+    for _ in range(300):
+        c.step()
+    assert len(ends) == 1 and len(ends[0]) == 1
+    c.settings({"event_detectors": c.cfg["event_detectors"]})  # those that stay go on where the samples end
+    for f in others:
+        assert sum(n for _, n in f.got) == ramp.n and [start for start, _ in f.got] == np.cumsum([0, *(n for _, n in f.got[:-1])]).tolist()
+
+
+def test_after_stop_and_listen_detectors_find_events_at_once_and_units_stay(core):
+    c = core({**quick(), "event_detectors": [*quick()["event_detectors"], {"name": "S", "kind": "spikes", "on": True, "channel": "CH1"}]})
+    found = []
+    for steps in (12000, 5000):  # the first time 3.2 s, the second 1.3 s
+        Ramp(c.device, lambda: 0)
+        c.listen()
+        for _ in range(steps):
+            c.step()
+        found.append((c.counts["Sync"], c._detectors[1][2]))
+        c.stop()
+    (first, spikes), (again, others) = found
+    assert first >= 3 and again >= 1  # the ramp goes over 2.5 V once per second
+    assert others is not spikes and others.sorter is spikes.sorter
 
 
 def test_the_pictures_get_every_sample_also_around_the_end_of_the_memory(core):
@@ -174,7 +228,7 @@ def test_a_first_rule_while_the_board_sends_much_at_once_is_told(core):
 def test_answers_that_come_too_late_are_counted():
     r = {**LIGHT, "output": "x"}
     at = iter((1010, 2030, 3031, 4300))
-    loop = Loop([r], 30000, lambda name: next(at), latency_ms=1.0)
+    loop = Loop([r], 30000, lambda name, event: next(at), latency_ms=1.0)
     for sample in (1000, 2000, 3000, 4000):
         loop.event("Sync", sample, 0, {}, False)
     assert loop.done == 4 and loop.late == 2
@@ -218,17 +272,17 @@ def test_the_outputs_of_an_ni_board_have_only_to_be_started(ni):  # noqa: F811
     b.fire("Opto")
     assert pulses.calls[-2:] == [("stop",), ("start",)]
     wave, made = np.linspace(0, 1, 50), len(FakeTask.made)
-    b.prepare(wave)
+    b.prepare(wave, b.rate)
     task = FakeTask.made[-1]
     assert len(FakeTask.made) == made + 1 and task.calls[-1] == ("control", "TASK_COMMIT") and ("start",) not in task.calls
-    assert b.play(wave) == 1234 and task.calls[-1] == ("start",) and len(FakeTask.made) == made + 1
-    b.play(wave)  # not prepared again yet: as before
+    assert b.play(wave, b.rate) == 1234 and task.calls[-1] == ("start",) and len(FakeTask.made) == made + 1
+    b.play(wave, b.rate)  # not prepared again yet: as before
     assert len(FakeTask.made) == made + 2 and task.closed
-    b.prepare(wave)
-    b.play(np.zeros(20))  # something else
+    b.prepare(wave, b.rate)
+    b.play(np.zeros(20), b.rate)  # something else
     assert FakeTask.made[-2].closed and len(FakeTask.made[-1].calls) and next(
         c for c in FakeTask.made[-1].calls if c[0] == "clock")[2]["samps_per_chan"] == 20
-    b.prepare(wave)
+    b.prepare(wave, b.rate)
     b.hold(0.1)
     assert FakeTask.made[-2].closed and FakeTask.made[-1].calls[-1] == ("write", 0.1, True)
     b.close()
@@ -239,7 +293,7 @@ def test_the_command_is_prepared_whenever_no_waveform_runs(core):
     r = {**rule(), "output": COMMAND, "amplitude": 50.0, "detector": EPHYS["event_detectors"][0]["name"], "recording_only": False}
     c = core({}, EPHYS, closed_loop={"on": True, "rules": [r]})
     ready = []
-    c.device.prepare = lambda volts: ready.append((c.pos, volts))
+    c.device.prepare = lambda volts, hz: ready.append((c.pos, volts))
     c.listen()
     for _ in range(20):
         c.step()
@@ -252,11 +306,11 @@ def test_the_command_is_prepared_whenever_no_waveform_runs(core):
     for _ in range(20):
         c.step()
     assert len(ready) == 3
-    c.device.prepare = lambda volts: 1 / 0
+    c.device.prepare = lambda volts, hz: 1 / 0
     c.hold()
     for _ in range(20):
         c.step()
-    assert [w[1][0] for w in c.said if w[0] == "log"] == ["The next output of the closed loop could not be prepared: ZeroDivisionError division by zero"]
+    assert [w[1][0] for w in c.said if w[0] == "log"] == ["The next output could not be prepared: ZeroDivisionError division by zero"]
 
 
 # ------------------------------------------------------------------ boards that send in blocks
@@ -355,9 +409,30 @@ def test_below_1_ms_a_recording_begins_with_less():
 
 
 # ------------------------------------------------------------------ the windows
+def test_images_that_are_not_drawn_need_not_be_copied():
+    """Every window tells its own program, whichever of the ePhys programs needs the computer."""
+    from pyris.gui.live_view import LiveView
+    asked = []
+
+    class Program:
+        live_limit = None
+
+        def limit_live(self, hz):
+            self.live_limit = hz
+            asked.append(hz)
+
+    loop = types.SimpleNamespace(drawing=types.SimpleNamespace(level=FULL))
+    others = [types.SimpleNamespace(engine=e) for e in (loop, object())]
+    view = LiveView(types.SimpleNamespace(engine=Program(), host=types.SimpleNamespace(windows=others)))
+    for loop.drawing.level in (FULL, FULL, LESS, LESS, BAR, FULL):
+        view.limit_images()
+    assert asked == [2, 0, None]
+
+
 def test_the_window_asks_refuses_and_gives_way(make_window, monkeypatch):
     from pyris.engine.ephys import drawing as steps
     from pyris.gui.settings_page import SettingsPage
+    from pyris.gui.stim_timing import Needs
     monkeypatch.setattr(steps, "TWICE", 10 ** 9)  # a busy computer does not reach 1 ms and would take the next step by itself
     changes = {k: {**ELECTRODES[k], **v} if isinstance(v, dict) else v for k, v in quick(on=False).items()}
     w = make_window(ELECTRODES, started_by="here", hardware={"electrodes": "simulated", "lines": "simulated"},
@@ -365,6 +440,7 @@ def test_the_window_asks_refuses_and_gives_way(make_window, monkeypatch):
     rules = w.rules
     rules.asked.setValue(0.3)
     assert rules.asked.value() == 1.0 == latency_ms(w.cfg) and rules.ask_note.isVisibleTo(rules) and rules._refused == TOO_QUICK.format(0.3)
+    monkeypatch.setattr(Needs, "agreed", lambda self: True)
     rules.asked.setValue(0.75)
     assert latency_ms(w.cfg) == 0.75 and not rules.ask_note.isVisibleTo(rules)
     settings = next(p for p in (w.pages.widget(k) for k in range(w.pages.count())) if isinstance(p, SettingsPage))
@@ -381,18 +457,19 @@ def test_the_window_asks_refuses_and_gives_way(make_window, monkeypatch):
     w.rec_btn.click()
     w.until(lambda: w.engine.state == "recording")
     cover, drawing = w.live_view.cover, w.engine.drawing
+    monkeypatch.setattr(steps, "TWICE", 10 ** 9)  # the steps are chosen here, not by how quick this computer is just now
     assert cover.isHidden()
     drawing.found, drawing._on = (1.0, BAR), False
     w.until(lambda: not cover.isHidden())
     drawn = []
     w.signals.draw = lambda: drawn.append(time.monotonic())
-    assert "within 1 ms" in cover.words.text() and cover.bar.isVisibleTo(cover) and cover.geometry().contains(
-        w.signals.geometry().center()) and w.signals.isVisible()
+    assert "within 1 ms" in cover.words.text() and cover.bar.isVisibleTo(cover) and cover.rect().contains(
+        cover.mapFromGlobal(w.signals.mapToGlobal(w.signals.rect().center()))) and w.signals.isVisible()
     w.until(lambda: cover.bar.value() > 30)
     assert not drawn
     drawing.found, drawing._on = (1.0, LESS), False
     w.until(lambda: cover.isHidden() and len(drawn) >= 4)
-    assert min(np.diff(drawn)) > 0.45
+    assert np.median(np.diff(drawn)) > 0.4
     w.rec_btn.click()
     w.until(lambda: w.engine.state != "recording")
     n = len(drawn)

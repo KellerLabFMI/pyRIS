@@ -1,4 +1,4 @@
-"""A z series in 3D, with its dendrites and spines (engine: reconstruct.py, render.py). Opened from Playback. Experimental.
+"""A z series in 3D, with its dendrites and spines (engine: reconstruct.py, render.py). Opened from the data viewer. Experimental.
 
 The pictures are calculated in a thread and the reconstruction in a process, so nothing slow runs in the thread of the window. Both wait
 while anything is recorded.
@@ -265,7 +265,7 @@ class StackWindow(QtWidgets.QWidget):
         p = theme.Panel("Images")
         form = theme.body_layout(p, QtWidgets.QFormLayout)
         self.channel, self.stack, self.region = (QtWidgets.QComboBox() for _ in range(3))
-        self.region.setToolTip("A small region is quicker and is shown finer. Draw an ROI in Playback to get it in this list; its surrounding "
+        self.region.setToolTip("A small region is quicker and is shown finer. Draw an ROI in the data viewer to get it in this list; its surrounding "
                                "rectangle is used.")
         self.channel.currentIndexChanged.connect(self._channel_chosen)
         self.frames = self._spin(1, 100000, 0, 1, "", "Frames that were recorded at each depth and layer")
@@ -401,7 +401,7 @@ class StackWindow(QtWidgets.QWidget):
         return self.player.busy() or self.player.gentle()
 
     def open(self, rec):
-        """A finished recording, as Playback shows it."""
+        """A finished recording, as the data viewer shows it."""
         if self.painter is None:
             self.painter = _Painter()
         new = self._rec is not rec
@@ -452,7 +452,7 @@ class StackWindow(QtWidgets.QWidget):
         self._say_psf()
 
     def _fill_regions(self):
-        """The ROIs that are drawn in Playback just now, as long as it shows the same recording."""
+        """The ROIs that are drawn in the data viewer just now, as long as it shows the same recording."""
         drawn = [(r.name, r.key) for r in self.page.regions]
         if drawn == self._drawn or self.page._rec is not self._rec or self.region.view().isVisible():
             return

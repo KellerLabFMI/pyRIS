@@ -1,4 +1,4 @@
-"""The signals of the other devices with the same stack ID on the Playback page: EEG, LFP, patch clamp, injected current, the traces of fibers and the
+"""The signals of the other devices with the same stack ID on the page Data viewer: EEG, LFP, patch clamp, injected current, the traces of fibers and the
 channels of the auxiliary recorder.
 
 The chosen signals are drawn below the image traces: one alone with its axis, several under each other. The first of them can also go over the image
@@ -292,7 +292,7 @@ class EphysTraces(QtCore.QObject):
             for k in used:
                 said.setdefault(self.sources[k].words, []).append(DEVICES.get(self.sources[k].kind, self.sources[k].kind))
             words = [w if len(said) == 1 else f"{', '.join(of)}: {w[0].lower()}{w[1:]}" for w, of in said.items()]
-            self.status.set("ok" if all(self.sources[k].known for k in used) else "error", ". ".join([*words, *self._scale_words()]) + ".")
+            self.status.set("ok" if all(self.sources[k].exact for k in used) else "error", ". ".join([*words, *self._scale_words()]) + ".")
 
     def _scale_words(self) -> list[str]:
         """What the distance of two signals under each other is."""

@@ -1,4 +1,4 @@
-"""Makes the .onnx file for the 3D view of pyRIS (Playback, z series) out of a network that was trained in DeepD3 (Keras, .h5).
+"""Makes the .onnx file for the 3D view of pyRIS (data viewer, z series) out of a network that was trained in DeepD3 (Keras, .h5).
 
 On the computer with DeepD3, in its environment, with the packages tf2onnx, onnx and onnxruntime added:
 

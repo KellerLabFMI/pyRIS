@@ -72,7 +72,7 @@ and copies them later. If a profile was changed on two PCs meanwhile, the one sa
 ## Images and contrast
 
 - **Colours:** images are shown in the colour of their channel (ch525 green, ch610 red). Change it with the colour button beside the
-  histogram. It is the same in live view, recording, playback and opto stimulation.
+  histogram. It is the same in live view, recording, data viewer and opto stimulation.
 - **Limits:** drag the two edges on the histogram for black and white. Drag the handle on the curve between them for the gamma: up
   brightens dark parts, a double click gives a straight curve.
 - **Zoom:** the histogram shows all possible values. The magnifier beside "Full range" zooms it to the limits, which also makes room for
@@ -97,33 +97,35 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
   - Widefield: cameras and LEDs run for the live view. Untick *Live view during recording* too, and they stay off.
   - Two-photon: the scanner runs, because its shutter line is the start trigger. Laser and PMTs are as you set them.
   - *Recordings* lists it as "No images".
-  - If the [ePhys starts the recordings](ephys.md#who-starts-a-recording), the button says *Record EEG only*: the imaging does nothing then, and *Live* can go on.
+  - If the [ePhys is main](ephys.md#main-and-listener), the button says *Record EEG only*: the imaging does nothing then, and *Live* can go on.
 
 ## Recording
 
 - *Stop* during a recording asks first: Keep recording, or Stop recording.
 - **Long recordings** are split into files of 5 min, each with its own stack ID, without a gap between them. If a finished file has an
   error or more than 1 % lost frames, the recording ends.
+- **No stack ID for the next file**, because the file server is away: the recording goes on in the same file, with a message in the log, and
+  changes the file next time. No frame is lost.
 - **The limit** is in Settings, Storage, *Limit the length of a file*, for widefield, two-photon and fiber photometry. It is on unless you
   switch it off, and the page says how long and how large such a file is. Off: a recording is one file. The formats have no largest size, but
   the lab's MATLAB reader for `.wid` refuses a file that is larger than the memory of the PC less 5 GB, and lost frames are then only judged
-  at the end. The auxiliary recorder has no limit of its own: it begins a new file with each file of the leader.
-- **Playback while recording:** finished files can be played while the next ones are recorded. Playback pauses whenever the recording needs
+  at the end. The auxiliary recorder has no limit of its own: it begins a new file with each file of the main program.
+- **Data viewer while recording:** finished files can be played while the next ones are recorded. It pauses whenever the recording needs
   the time.
-- **Copy button** beside every stack ID (top bar, overview of several setups, lists of recordings, open recording in Playback): copies the
+- **Copy button** beside every stack ID (top bar, overview of several setups, lists of recordings, open recording in the data viewer): copies the
   number alone, for your notes. For a recording in several files the top bar copies all of them, "350012, 350013".
 - **Recordings page:** today's recordings with their status.
-- **Playback page:** plays a finished recording and plots the mean of the ROIs you draw (rectangle, circle, polygon). *Images*, "ΔF/F" shows
+- **Data viewer:** plays a finished recording and plots the mean of the ROIs you draw (rectangle, circle, polygon). *Images*, "ΔF/F" shows
   every pixel divided by its median over the recording (baseline 1). Settings, Display can open it whenever a recording has ended (off by
   default). Everything else that was recorded with the same stack ID is shown in line with the images: EEG, LFP, patch clamp, the traces of fibers,
   the channels of the auxiliary recorder, digital inputs, events, spikes and stimulation. See [In line with the
   images](ephys.md#in-line-with-the-images). *Files of this recording* lists every file with this stack ID, and what it is.
-- **Playback without images:** a recording of ePhys or auxiliary channels alone is in the list too, with what it has under *Channels*. Its signals
+- **Data viewer without images:** a recording of ePhys or auxiliary channels alone is in the list too, with what it has under *Channels*. Its signals
   then stand under each other on the whole page. One with stimulation alone is in the list until pyRIS is closed, afterwards use *Open file* with any of its files.
 
 ![Recordings](screenshots/recordings.png)
-![Playback with regions and traces](screenshots/playback.png)
-![Playback as ΔF/F images](screenshots/playback_dff.png)
+![Data viewer with regions and traces](screenshots/playback.png)
+![Data viewer with ΔF/F images](screenshots/playback_dff.png)
 
 ## Mouse ID and notes
 

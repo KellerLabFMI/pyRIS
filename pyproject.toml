@@ -36,7 +36,7 @@ photometrics = [
 twophoton = [
     "nifpga",
 ]
-# For the 3D view of z series (Playback): runs networks that were trained in DeepD3 on another computer. Without it only the images are shown.
+# For the 3D view of z series (data viewer): runs networks that were trained in DeepD3 on another computer. Without it only the images are shown.
 spines = [
     "onnxruntime",
 ]
@@ -64,6 +64,15 @@ dev = [
     "packaging",
     "pytest",
 ]
+
+# Pillow is left out because of CVE-2026-137940: up to 13.0.0, a crafted picture can crash a program that calculates with ImageMath, and no
+# release has the fix yet. It came only with pyxdaq, which asks for matplotlib (and that for Pillow) but uses neither in its code. So this is
+# pyxdaq's own list of packages without matplotlib. It holds for 0.8.0 only: for another version, look at its code again
+# (tests/test_no_pillow.py).
+[[tool.uv.dependency-metadata]]
+name = "pyxdaq"
+version = "0.8.0"
+requires-dist = ["dataclass-wizard>=0.36.0", "pylibxdaq==0.9.*", "numpy", "rich", "tqdm"]
 
 [build-system]
 requires = ["hatchling"]

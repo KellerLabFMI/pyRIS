@@ -1,4 +1,4 @@
-"""Playback page: play a finished recording and plot the mean activity of drawn regions, in line with everything else that was recorded: electrophysiology,
+"""The page Data viewer (Playback in the code): play a finished recording and plot the mean activity of drawn regions, in line with everything else that was recorded: electrophysiology,
 auxiliary recorder, fibers, digital inputs, events and stimulation. A recording without images is shown with these alone.
 
 All reading is done by engine.player (engine/playback.py) and by engine/recorded.py in background threads; this page asks
@@ -900,9 +900,9 @@ class PlaybackPage(QtWidgets.QWidget):
     @staticmethod
     def _waiting_text(recording, n_files):
         if not recording:
-            return "A calibration is running. Playback waits until it has finished."
+            return "A calibration is running. The data viewer waits until it has finished."
         if n_files:
-            return "Playback waits: the recording needs the disk and the computer now."
+            return "The data viewer waits: the recording needs the disk and the computer now."
         return "A recording is running. Its files can be played as soon as each one is finished."
 
     def _depth_text(self, index: int) -> str:

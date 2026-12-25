@@ -164,12 +164,14 @@ class Program:
     def record(self, duration_s: float, wait: float) -> None:
         self.w.duration.setValue(duration_s)
         self.w._update_timing()
+        until(self.w.rec_btn.isEnabled, "the devices")  # it waits for the ePhys, too
         self.w.rec_btn.click()
         until(lambda: self.engine.state == "recording", "the recording")
         pump(wait)
 
     def recorded(self) -> None:
         self.idle()
+        until(lambda: all(g.engine.state == "live" for g in self.w.guests if hasattr(g, "connecting")), "the end of the recording of the electrodes")
         if self.engine.last_result["problems"]:
             raise RuntimeError(self.engine.last_result["problems"])
 
@@ -915,18 +917,22 @@ def ephys(shots: Path) -> None:
     from pyris.engine.config import load_config
     from pyris.engine.ephys.engine import EphysEngine
     from pyris.gui.ephys.window import EphysWindow
+    from pyris.gui.stim_timing import Requirements
     cfg = load_config(ROOT / "rigs" / "rig4-ephys" / "rig.yaml")
     cfg.update(_simulate=True, save_folder=str(WORK / "ephys"), records_folder=str(WORK / "ephys_records"),
                test_stack_id_folder=str(WORK / "ephys_ids"), _path=str(WORK / "rig4-ephys" / "rig.yaml"))
-    cfg["simulation"].update(first_s=1.5, high_s=30, period_s=40)
-    cfg["protocol"].update(sweeps=6, increment=60.0)
+    cfg["simulation"].update(first_s=4, high_s=30, period_s=40)
+    cfg["protocol"].update(sweeps=6, increment=60.0, start="recording", start_after_s=0.0)
     w = EphysWindow(EphysEngine(cfg))
     w.show()
     try:
-        until(lambda: w.engine.state == "recording", "the recording")
+        until(lambda: w.engine.listening, "the board")
+        pump(0.3)
+        w.engine.stim.set_step("patch", 10.0)
         w.rules.on_btn.click()
         w.answers.tabs.setCurrentIndex(1)
         w.source.run.button.click()
+        until(lambda: w.engine.state == "recording", "the recording")
         until(lambda: len((w.engine.last_protocol() or {"sweeps": ()})["sweeps"]) == 6, "the protocol")
         w.parts.setCurrentIndex(w.part_names.index("Closed loop"))
         w.signals.over_btn.click()
@@ -939,6 +945,11 @@ def ephys(shots: Path) -> None:
         w.nav.setCurrentRow(w.PAGES.index("Stim"))
         pump(0.5)
         w.grab().save(str(shots / "ephys_stim.png"))
+        for box, name in ((Requirements(w.engine.stim, "patch", 10.0, True, w), "ephys_timing"), (w.rules.what_it_needs(1.0), "ephys_loop_needs")):
+            box.show()
+            pump(0.2)
+            box.grab().save(str(shots / f"{name}.png"))
+            box.close()
     finally:
         w._may_close = True
         w.close()
@@ -982,18 +993,29 @@ def manipulator(shots: Path) -> None:
 
 
 def ephys_electrodes(shots: Path) -> None:
-    """rig2-eeg: the electrodes during a recording, with their impedances."""
+    """rig2-wf-1c, part eeg: the electrodes during a recording, with their impedances."""
     from pyris.engine.config import load_config
     from pyris.engine.ephys.engine import EphysEngine
     from pyris.gui.ephys.window import EphysWindow
-    cfg = load_config(ROOT / "rigs" / "rig2-eeg" / "rig.yaml")
+    cfg = load_config(ROOT / "rigs" / "rig2-wf-1c" / "eeg" / "rig.yaml")
     cfg.update(_simulate=True, save_folder=str(WORK / "eeg"), records_folder=str(WORK / "eeg_records"),
-               test_stack_id_folder=str(WORK / "eeg_ids"), _path=str(WORK / "rig2-eeg" / "rig.yaml"))
+               test_stack_id_folder=str(WORK / "eeg_ids"), _path=str(WORK / "eeg_rig" / "rig.yaml"))
     cfg["simulation"].update(first_s=4, high_s=30, period_s=40)
-    (WORK / "rig2-eeg").mkdir(parents=True, exist_ok=True)
+    (WORK / "eeg_rig").mkdir(parents=True, exist_ok=True)
     w = EphysWindow(EphysEngine(cfg))
     w.show()
     try:
+        until(lambda: w.engine.listening and w.source.measure_btn.isEnabled(), "the electrodes")
+        until(w.stop_btn.isEnabled, "the button Stop")
+        w.stop_btn.click()
+        w.show_page("Devices")
+        sync = next(r for r in w.devices.tests.rows.values() if r.has_line)
+        until(sync.button.isEnabled, "the end of listening")
+        sync.button.click()
+        until(lambda: sync.on, "the output")
+        w.grab().save(str(shots / "ephys_devices.png"))
+        w.show_page("ePhys")
+        w.listen_btn.click()
         until(lambda: w.engine.listening and w.source.measure_btn.isEnabled(), "the electrodes")
         w.source.measure_btn.click()
         until(lambda: w.engine.impedances and w.engine.state == "recording", "the recording")
@@ -1007,18 +1029,18 @@ def ephys_electrodes(shots: Path) -> None:
 
 def ephys_page(shots: Path) -> None:
     """The page ePhys of the widefield program, with names in the list of pages, while both record."""
-    p = Program(WORK / "rig2-wf-1c", shots, lambda rig: rig.update(ephys={"rig2-eeg": "imaging"}))
-    guest, = p.w.guests
+    p = Program(WORK / "rig2-wf-1c", shots, lambda rig: rig.update(ephys={"rig2-wf-1c": "imaging", "rig4-ephys": "aux", "xdaq-lfp": "imaging"}))
+    guest = p.w.guests[0]
     try:
         p.w.page_list.show_names(True)
-        until(lambda: guest.engine.listening, "the electrodes")
+        until(lambda: all(g.engine.listening for g in p.w.guests), "the electrodes")
         p.w.duration.setValue(12)
         p.w._record(asked=True)
         until(lambda: guest.engine.state == "recording", "the recording")
         p.page("ePhys", 5.5)
         p.shot("ephys_page")
         p.idle()
-        until(lambda: guest.engine.state == "live", "the end of the recording of the electrodes")
+        until(lambda: all(g.engine.state == "live" for g in p.w.guests), "the end of the recording of the electrodes")
     finally:
         p.close()
 
@@ -1078,7 +1100,7 @@ def playback_ephys(shots: Path) -> None:
 
 
 def ephys_dbs(shots: Path) -> None:
-    """xdaq-lfp: DBS at two places with frequencies of their own, during a recording."""
+    """xdaq-lfp: DBS at two places with frequencies of their own, and at a third one at the peak of theta, during a recording; then the rule for that."""
     from pyris.engine.config import load_config
     from pyris.engine.ephys.engine import EphysEngine
     from pyris.gui.ephys.window import EphysWindow
@@ -1095,13 +1117,27 @@ def ephys_dbs(shots: Path) -> None:
         s.change("dbs", sites=[
             {"electrode": "1-7", "back": "1-8", "current_ua": 80.0, "phase_us": 100.0, "inter_hz": 130.0, "train_on_s": 2.0, "train_off_s": 1.0, "trains": 3},
             {"electrode": "1-12", "current_ua": 40.0, "phase_us": 200.0, "gap_us": 100.0, "inter_hz": 5.0, "pulses_per_burst": 4, "intra_hz": 100.0,
-             "start_delay_s": 2.0, "train_on_s": 6.0}])
+             "start_delay_s": 2.0, "train_on_s": 6.0},
+            {"electrode": "1-15", "start": "event", "current_ua": 50.0, "inter_hz": 100.0, "train_on_s": 0.05}])
+        w.engine.apply({
+            "event_detectors": [{"name": "Theta peak", "kind": "phase", "channel": cfg["channels"][2]["name"], "on": True, "learn_s": 1.0}],
+            "closed_loop": {**cfg["closed_loop"], "on": True, "latency_ms": 3.0, "rules": [{  # a busy computer keeps its live view, too
+                "name": "At the peak of theta", "on": True, "detector": "Theta peak", "spike_unit": 0, "output": "DBS 1-15", "delay_ms": 0.0, "width_ms": 10.0,
+                "pulses": 1, "frequency_hz": 20.0, "amplitude": 0.0, "probability": 1.0, "wait_s": 0.5, "most": 0, "gate": "", "gate_above": 0.0,
+                "recording_only": True}]}})
         s.arm("dbs")
-        w.stim_views["dbs"].fill(0)
+        w.stim_views["dbs"].fill(2)
+        w.rules.fill(0)
         w.nav.setCurrentRow(w.PAGES.index("Stim"))
         until(lambda: w.engine.state == "recording", "the recording")
         pump(4)
         w.grab().save(str(shots / "ephys_dbs.png"))
+        w.nav.setCurrentRow(0)
+        w.parts.setCurrentIndex(w.part_names.index("Closed loop"))
+        pump(1)
+        w.stack.currentWidget().ensureWidgetVisible(w.rules.form)
+        pump(1)
+        w.grab().save(str(shots / "ephys_dbs_rule.png"))
     finally:
         w._may_close = True
         w.close()
@@ -1109,7 +1145,7 @@ def ephys_dbs(shots: Path) -> None:
 
 
 def stim(shots: Path) -> None:
-    """The Stim page of the auxiliary recorder: ECT and TMS in one experiment, the opto line not used; photoconversion; sound; then a module with the function generator. The lines are examples."""
+    """The Stim page of the auxiliary recorder: ECT and TMS in one experiment, the opto line not used; photoconversion; sound; tTIS and tDCS; then a module with the function generator. The lines are examples."""
     from pyris.engine.auxrec.engine import AuxRecEngine
     from pyris.engine.config import load_config
     from pyris.gui.auxrec.window import PAGES, AuxRecWindow
@@ -1164,6 +1200,25 @@ def stim(shots: Path) -> None:
         pump(1)
         w.grab().save(str(shots / "stim_sound_trains.png"))
         s.use("sound", False)
+        s.set_lines("photoconversion", "aux", galvo_x="", galvo_y="")
+        s.set_lines("ttis", "aux", trigger="Dev2/ao0", pair2="Dev2/ao1", ma_per_v_1=1.0, ma_per_v_2=1.0, highest_ma=0.25)  # the stimulators and the limit are examples
+        s.use("ttis", True)
+        s.change("ttis", ma_1=0.125, ma_2=0.125, blocks=3)
+        s.arm("ttis")
+        w.stim.select("ttis")
+        w.stim.refresh()
+        pump(1)
+        w.grab().save(str(shots / "stim_ttis.png"))
+        s.use("ttis", False)
+        s.set_lines("tdcs", "aux", trigger="Dev2/ao2", ma_per_v=0.1, highest_ma=0.25)
+        s.use("tdcs", True)
+        s.change("tdcs", ma=0.1, on_s=600.0, area_mm2=12.0)
+        w.stim.select("tdcs")
+        w.stim.refresh()
+        pump(1)
+        w.grab().save(str(shots / "stim_tdcs.png"))
+        s.use("tdcs", False)
+        s.set_lines("tdcs", "aux", trigger="")
         w.stim.new_module()
         key = w.stim.shown
         s.edit(key, "LED ramp", "analog", 0, 5)

@@ -19,6 +19,7 @@ from .. import theme
 from ..downsample import Downsample
 from ..overlay import Overlay, reserve
 from ..stim_trace import ROW_PX, StimSwitch, draw
+from .pause import Pause
 
 
 NAMES_PX = 112  # room for the names of the signals
@@ -67,13 +68,13 @@ class StimRows:
         self.plot.getAxis("left").setTicks([[(-k - 0.6, short(n, QtCore.Qt.TextElideMode.ElideRight, self.left - 6)) for k, n in enumerate(names)]])
         self.plot.setToolTip("\n".join(["Stimulation", *names]))
 
-    def draw(self, end: int, seconds: float) -> None:
-        """end: number of the newest sample that is drawn."""
-        rows = self.engine.stim_rows(end, seconds) if self.switch.on else []
+    def draw(self, end: int, first: float, last: float = 0.0) -> None:
+        """Between these seconds. 0 is the sample with the number `end`."""
+        rows = self.engine.stim_rows(end, -first) if self.switch.on else []
         self._room([r.name for r in rows])
         if rows:
-            draw(self.plot, rows, -seconds, 0.0)
-            self.plot.setXRange(-seconds, 0, padding=0)
+            draw(self.plot, rows, first, last)
+            self.plot.setXRange(first, last, padding=0)
 
 
 class Signals(theme.Panel):
@@ -137,7 +138,11 @@ class Signals(theme.Panel):
         self.overlays = {}  # number of the plot: Overlay
         self.graphs.ci.layout.setHorizontalSpacing(4)
         self.stim = StimRows(engine, self.graphs, len(channels), 2, NAMES_PX + 4 + 56)
+        self.pause = Pause(engine, self.graphs, self.seconds.value)
+        self.pause.use([p for p, *_ in self.lines])
+        self.seconds.valueChanged.connect(lambda _v: self.pause.home())
         top.addWidget(self.stim.switch.button())
+        top.addWidget(self.pause.button)
         self.graphs.ci.layout.setVerticalSpacing(4)
         self.graphs.ci.layout.setColumnFixedWidth(0, NAMES_PX)
         self.body.addWidget(self.graphs, 1)
@@ -182,19 +187,28 @@ class Signals(theme.Panel):
 
     def draw(self) -> np.ndarray:
         """Returns what was drawn."""
-        seconds = self.seconds.value()
+        seconds, over = self.seconds.value(), self.over_btn.isChecked()
         self.keep.name(self.engine.rate)
-        t, v, end = self.engine.latest(seconds, points=self.keep.points(seconds * self.engine.rate, self.graphs.width()))
+        if self.pause.held:
+            if not self.pause.new(over, self.over.currentText(), self.stim.switch.on, [[m.value() for m in marks] for *_, marks in self.lines]):
+                return np.zeros((0, len(self.lines)))
+            t, v, end, (first, last) = self.pause.picture()
+        else:
+            first, last = -seconds, 0.0
+            t, v, end = self.engine.latest(seconds, points=self.keep.points(seconds * self.engine.rate, self.graphs.width()))
         if not len(t):
             return v
-        self.stim.draw(end, seconds)
-        if self.over_btn.isChecked():
+        self.stim.draw(end, first, last)
+        if over:
             self._draw_over(t, v)
+        there = v[(t >= first) & (t <= last)] if self.pause.held else v  # what is beside it does not count for the height
         for k, (plot, line, marks) in enumerate(self.lines):
             line.setData(t, v[:, k])
-            low, top = (float(f([f(v[:, k]), *(m.value() for m in marks)])) for f in (np.min, np.max))
+            y = there[:, k] if len(there) else v[:, k]
+            low, top = (float(f([f(y), *(m.value() for m in marks)])) for f in (np.min, np.max))
             room = max(0.05 * (top - low), 0.05)  # noise of a signal that stands still is not blown up
-            plot.setXRange(-seconds, 0, padding=0)
+            if not self.pause.held:
+                plot.setXRange(first, last, padding=0)
             plot.setYRange(low - room, top + room, padding=0)
             if plot.vb.height() < 60:  # no room for more than the ends
                 ends = (low, top) if top - low > 2 * room else ((low + top) / 2,)

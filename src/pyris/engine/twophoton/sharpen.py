@@ -1,4 +1,4 @@
-"""Sharpens a z series with the point spread function (PSF) that was measured on the same setup (Playback, experimental).
+"""Sharpens a z series with the point spread function (PSF) that was measured on the same setup (data viewer, experimental).
 
 Richardson-Lucy deconvolution: the light is looked for that, blurred by the PSF, gives the images. The PSF is the Gaussian that psf.py fits to
 the beads, given by its widths, so that it needs not be on the same grid as the images. Noise gets stronger with every round. So the rounds

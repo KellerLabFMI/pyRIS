@@ -1,4 +1,4 @@
-"""The 3D reconstruction of a z series as a job of its own (Playback, experimental).
+"""The 3D reconstruction of a z series as a job of its own (data viewer, experimental).
 
 Everything is calculated in a process at low priority, which holds back while `waits()` is true: as long as anything is recorded, raw data
 come first. The process keeps what it has in a temporary folder, so that other thresholds do not need the network again:

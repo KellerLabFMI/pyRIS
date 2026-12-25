@@ -146,12 +146,14 @@ class _Field:
         self.box.layout().itemAt(0).widget().setText(label)
 
 
-def file_limit() -> list[_Field]:
-    """The two fields of the longest file, the same for every kind of recording. SettingsPage says below the tick box what they do."""
-    return [_Field(("storage", "limit_file"), "Limit the length of a file", "bool", warning=" ",
-                   tip="On: a long recording is divided into several files. Off: it is one file, however long it is."),
-            _Field(("storage", "max_file_min"), "Longest file", "float", lo=0.1, hi=1440, decimals=1, suffix=" min",
-                   tip="Then the recording goes on in a new file with its own stack ID, without a gap")]
+def file_limit(without: str = NO_LIMIT) -> list[_Field]:
+    """The two fields of the longest file, the same for every kind of recording. SettingsPage says below the tick box what they do. without: what
+    follows if there is no limit."""
+    box = _Field(("storage", "limit_file"), "Limit the length of a file", "bool", warning=" ",
+                 tip="On: a long recording is divided into several files. Off: it is one file, however long it is.")
+    box.without = without
+    return [box, _Field(("storage", "max_file_min"), "Longest file", "float", lo=0.1, hi=1440, decimals=1, suffix=" min",
+                        tip="Then the recording goes on in a new file with its own stack ID, without a gap")]
 
 
 def default_sections(cfg):
@@ -204,13 +206,13 @@ def default_sections(cfg):
             _Field(("stack_id_folder",), "Folder with the lab's stack IDs",
                    tip="On the NAS, the same for all setups. Empty: test numbers of this computer."),
             _Field(("current_stack_id_file",), "File with the running stack ID",
-                   tip="Written before each recording starts, for an auxiliary program that records along."),
+                   tip="Written before each recording starts, for the listeners: programs that record along."),
             _Field(("records_folder",), "Folder for the details of recordings",
                    tip="Frame lists of recordings that lost frames, stimulation, ROIs, snapshots. The save folder gets only the movies with their settings. "
                        "Recordings made before a change are then found only without these."),
             _Field(("ephys_folders",), EPHYS_FOLDERS,
                    tip="Where the ePhys program and the auxiliary recorder of other computers save: their save folders, and the folder of the ePhys "
-                       "program for events and settings, with ; between them. Playback then shows EEG, LFP, patch clamp and the auxiliary channels in line with the images."),
+                       "program for events and settings, with ; between them. The data viewer then shows EEG, LFP, patch clamp and the auxiliary channels in line with the images."),
             _Field(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
             _Field(("hardware", "camera"), "Cameras", "choice", choices("camera")),
             _Field(("hardware", "board"), "Board", "choice", choices("board")),
@@ -288,7 +290,7 @@ def default_sections(cfg):
               tip="Experimenter, project, experiment, state and notes on the Recordings page, and a note for each recording on the "
                   "Imaging page. Off: the user profile is saved as the experimenter. What was entered before is kept.\n"
                   "They are saved in the _acq.json of a recording, which is switched on in Storage."),
-            _Field(("display", "playback_after_recording"), "Show playback when a recording has ended", "bool"),
+            _Field(("display", "playback_after_recording"), "Open the data viewer when a recording has ended", "bool"),
             _Field(("display", "live_during_recording"), "Update the images while recording (display copies only)",
                    "bool"),
             _Field(("display", "live_rate_hz"), "Live images while recording, at most", "int", lo=1, hi=30,
@@ -402,7 +404,7 @@ class SettingsPage(QtWidgets.QWidget):
         on, minutes = (f.widget for f in self._limit)
         minutes.setEnabled(on.isEnabled() and on.isChecked())
         if not on.isChecked():
-            self._limit[0].status.set("warning", NO_LIMIT)
+            self._limit[0].status.set("warning", self._limit[0].without)
             return
         try:
             size = self.engine.file_bytes_per_s * 60 * minutes.value()

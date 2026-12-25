@@ -1,5 +1,5 @@
-# Setup xdaq-lfp: recording from electrodes with an XDAQ and a headstage for stimulation and recording with 16 electrodes. It is not tied to a rig: the
-# XDAQ can be moved. It runs with simulated devices until TODO.md beside this file is worked through.
+# Setup xdaq-lfp: recording from electrodes with an XDAQ and a headstage for stimulation and recording with 16 electrodes. Planned for
+# the auxiliary computer of rig8-wf-2c (rig8-wf-2c-aux). It runs with simulated devices until TODO.md beside this file is worked through.
 # Every setting with its explanation: src/pyris/engine/ephys/settings.py; what is not said here has its value there.
 rig:
   title: Electrodes with the XDAQ

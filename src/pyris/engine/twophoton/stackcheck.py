@@ -1,4 +1,4 @@
-"""Is a z series in order? Playback asks this whenever one is opened, and the 3D reconstruction before it reads the images. Only some frames of every
+"""Is a z series in order? The data viewer asks this whenever one is opened, and the 3D reconstruction before it reads the images. Only some frames of every
 depth are looked at, so that it takes seconds; the files are only read.
 
   movement   the image goes to one side with z if the axis of the stage is not exactly that of the light, and jumps if the animal or the stage moves;
@@ -381,7 +381,7 @@ def words(found: Found, layout: Layout, corrected: bool = True) -> tuple[str, st
     return "warning" if wrong or part > 0.1 else "ok", " ".join(text)
 
 
-# ---------------------------------------------------------------------- for Playback
+# ---------------------------------------------------------------------- for the data viewer
 def moved(layout: Layout, n: int, found: dict) -> np.ndarray:
     """[frame, (lines, pixels)]: by how much each of the n frames of a file is moved. found: of the stacks that were looked at; of the others only what goes
     on evenly is known, for that is the microscope."""

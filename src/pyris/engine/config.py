@@ -32,12 +32,12 @@ DEFAULTS: dict = {
     "current_stack_id_file": "data/current_stackid.json",  # for an auxiliary program that records along
     # Everything about a recording that is not the movie or its .wii / .ini: frame lists, stimulation, ROIs, snapshots (files.py).
     "records_folder": "data/records",
-    # Setups for electrophysiology that belong to this one, and whose computer has their board, imaging or aux: {rig2-eeg: aux}. See ephys/host.py
+    # Setups for electrophysiology that belong to this one, and whose computer has their board, imaging or aux: {rig4-ephys: aux}. See ephys/host.py
     "ephys": {},
     "auxrec": {},  # the same for the setup of the auxiliary recorder: {rig4-2p-aux: aux}. See streams.py
     "vr": {},  # and for the virtual reality and the VR controller: {rig4-2p-aux: aux}
     "started_by": "",  # who starts a recording: empty the imaging, or the name of one of these setups. See gui/ephys/starter.py
-    "ephys_folders": "",  # for Playback: where the ePhys program and the auxiliary recorder of other computers save, with ; between the folders
+    "ephys_folders": "",  # for the data viewer: where the ePhys program and the auxiliary recorder of other computers save, with ; between the folders
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost (engine/lostframes.py)
     "file_prefix": "S1-T",
     "min_free_disk_gb": 20,
@@ -194,11 +194,11 @@ DEFAULTS: dict = {
     "display": {
         "channel_colors": {"ch525": "green", "ch610": "red"},  # or blue, cyan, magenta, yellow, grey, magma, "#rrggbb"
         "live_during_recording": True,  # update the images while recording (display copies only)
-        "playback_after_recording": False,  # show the new recording on the Playback page when it has ended
+        "playback_after_recording": False,  # show the new recording in the data viewer when it has ended
         "stim_trace": True,  # the stimulation in line with the traces (gui/stim_trace.py)
-        "event_trace": True,  # Playback: digital inputs, events and spikes in line with the traces
-        "signals_keep_percent": 1,  # Playback: share of the samples of EEG, LFP and so on that is drawn, lowest and highest value of each stretch
-        "ephys_traces": {},  # Playback: which signals are shown, and where (gui/ephys_traces.py)
+        "event_trace": True,  # data viewer: digital inputs, events and spikes in line with the traces
+        "signals_keep_percent": 1,  # data viewer: share of the samples of EEG, LFP and so on that is drawn, lowest and highest value of each stretch
+        "ephys_traces": {},  # data viewer: which signals are shown, and where (gui/ephys_traces.py)
         "page_names": False,  # page list on the left: names next to the icons, or icons only
         "page_order": [],  # as the user has put the pages. Empty: the usual order
         "session_details": False,  # the form on the Recordings page and the note of a recording. Off: the user profile is the experimenter
@@ -315,7 +315,7 @@ def complete(cfg: dict) -> dict:
     return cfg
 
 
-PARTS = ("vrcontrol", "vr")  # folders in that of a setup: programs with settings of their own for the same computer (rigs.py)
+PARTS = ("vrcontrol", "vr", "eeg")  # folders in that of a setup: programs with settings of their own that belong to it (rigs.py)
 
 
 def _above(path: Path) -> Path | None:
@@ -459,7 +459,8 @@ SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "stor
                 "fiber", "photometry")
 
 
-SESSION_KEYS += ("save_folders",)  # of the sources with a folder of their own, see files.raw_folder
+SESSION_KEYS += ("save_folders",  # of the sources with a folder of their own, see files.raw_folder
+                 "file_ending")  # what a board for electrodes records
 
 
 def save_overrides(cfg: dict, sections: dict) -> Path:

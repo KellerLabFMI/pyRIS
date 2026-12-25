@@ -610,6 +610,9 @@ class VRWindow(BaseWindow):
         lay.addStretch(1)
         return f
 
+    def _needs_the_cores(self) -> bool:
+        return bool(self.engine.showing)  # the picture follows the animal
+
     def _tick(self):
         e, showing = self.engine, self.engine.showing
         ready = not e.starting and not e.ended and "vr_screen" in e.labels
