@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
 
-from labstyle import SIZE, StatusDot
+from labstyle import SIZE
 
 from ...engine import streams
 from ...engine.config import whole_setup
@@ -180,7 +180,7 @@ class VRPage(QtWidgets.QWidget):
         for w in windows:
             _as_page(w)
         if hasattr(self.win, "guest_states") and not rig.units:
-            whole.host_state = StatusDot("idle", "")
+            whole.host_state = theme.StateDot("idle", "")
             self.win.guest_states.addWidget(whole.host_state)
         part.show_setup(name, whole, windows)
         if hasattr(self.win, "detach"):

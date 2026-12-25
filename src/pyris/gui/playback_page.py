@@ -55,9 +55,12 @@ class _Elsewhere:
         self._thread, self._new = None, None
 
     def look(self, folders) -> None:
-        if folders and (self._thread is None or not self._thread.is_alive()):
+        if folders and not self.looking():
             self._thread = threading.Thread(target=self._run, args=(folders,), name="list recordings", daemon=True)
             self._thread.start()
+
+    def looking(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
 
     def _run(self, folders) -> None:
         self._new = find_recordings(folders, signals=True)
@@ -138,7 +141,8 @@ class PlaybackPage(QtWidgets.QWidget):
         self.file_btn.clicked.connect(self._choose_file)
         row.addWidget(self.refresh_btn)
         row.addWidget(self.file_btn)
-        row.addStretch(1)
+        self.far_status = theme.Status(short=True)  # beside the buttons, so that the list stays where it is
+        row.addWidget(self.far_status, 1)
         body.addLayout(row)
         ll.addWidget(p, 3)
         self.files = FilesPanel()
@@ -1088,6 +1092,10 @@ class PlaybackPage(QtWidgets.QWidget):
                 self.trace_status.set("idle", self._waiting_text(recording, n_files))
             if ended or (was and not busy and not recording):
                 self._open_newest()
+        if self.files.words.busy() and self.ephys.look and self.ephys.look.done:
+            self.files.set_files([])  # none were found; if some were, they come with the next look at it
+        if (looking := self._elsewhere.looking()) != self.far_status.busy():
+            self.far_status.set("busy" if looking else "", "Looking on other computers" if looking else "")
         if (far := self._elsewhere.take()) is not None and far != self._far:
             self._far = far
             if not recording:

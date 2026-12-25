@@ -437,7 +437,7 @@ class PointsWindow(QtWidgets.QDialog):
             else:
                 self.note.set("ok", f"{len(images)} images of {Path(path).name}")
             self.go(first)
-        self.note.set("active", f"Looking for {n} images that differ in {Path(path).name}")
+        self.note.set("busy", f"Looking for {n} images that differ in {Path(path).name}")
         self._choose.ask(lambda halt: choose.from_recording(path, n, known, halt), there)
 
     # ------------------------------------------------------------------ marks

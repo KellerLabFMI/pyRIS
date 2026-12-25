@@ -225,7 +225,7 @@ class CellsWindow(QtWidgets.QWidget):
         if job.state == "waits":
             self.status.set("idle", "Waits: something is being recorded. It goes on by itself afterwards.")
         elif working:
-            self.status.set("active", celljob.WORDS[job.step])
+            self.status.set("busy", celljob.WORDS[job.step])
         elif job.error:
             self.status.set("error", job.error)
         elif self._note[1]:

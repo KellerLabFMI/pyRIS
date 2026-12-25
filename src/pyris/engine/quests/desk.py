@@ -169,9 +169,9 @@ class Desk:
         if self.error:
             return "error", self.error
         if self.making:
-            return "active", self.making
+            return "busy", self.making
         if not self.looked:
-            return "active", "Looking for images"
+            return "busy", "Looking for images"
         n = self.open_for_me()
         return "ok", f"{n} image{'s are' if n != 1 else ' is'} waiting for you"
 
