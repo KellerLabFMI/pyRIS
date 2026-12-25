@@ -1,4 +1,4 @@
-"""Ray diagram on the Optics page: a small optics simulator. Elements stand in space and are seen at an angle, from the side or from above; they
+"""Ray diagram on the Optics page: a small optics simulator. Elements stand in space and are seen laid out flat, from the side or from above; they
 are dragged, and latch onto an optical axis, a focus or the table grid when they come close. All numbers come from engine/rays.py; no hardware is touched.
 
 Rays have the colour of their wavelength (guidelines: data, not style). Everything else is painted with the colours of labstyle."""
@@ -19,9 +19,9 @@ from ..engine.optics import wavelength_color
 from . import theme
 from .reset_view import ResetView
 
-SLANT = 0.4  # at an angle: what is 1 mm farther away is drawn this much to the right and up
 VIEWS = {  # name: (coordinates across and up, from where it is seen, name of the vertical axis, matrix from space to the drawing)
-    "At an angle": ((0, 2), (0, -1, 0), "height", np.array([(1, SLANT, 0), (0, SLANT, 1)])),  # as from the side, but with the depth in sight
+    # as from the side, with the depth laid out to the right: every turn of the light by 90° is seen as one
+    "Laid out flat": ((0, 2), (0, -1, 0), "height", np.array([(1, 1, 0), (0, 0, 1)])),
     "From the side": ((0, 2), (0, -1, 0), "height", np.eye(3)[[0, 2]]),
     "From above": ((0, 1), (0, 0, 1), "y", np.eye(3)[[0, 1]]),
 }
@@ -57,8 +57,8 @@ class RayDiagram(QtWidgets.QWidget):
         self.view_box = QtWidgets.QComboBox()
         self.view_box.addItems(list(VIEWS))
         self.view_box.setAccessibleName("View")
-        self.view_box.setToolTip("The same microscope from the side (x and height), from above, as it stands on the table (x and y), or at an angle: "
-                                 "from the side, with what stands farther away drawn to the upper right")
+        self.view_box.setToolTip("The same microscope from the side (x and height), from above, as it stands on the table (x and y), or laid out "
+                                 "flat: from the side, with light that goes away from you drawn to the right, so that its turns by 90° stay 90°")
         self.view_box.currentIndexChanged.connect(self._view_changed)
         row.addWidget(self.view_box)
         self.show_planes = {}
@@ -387,8 +387,15 @@ class RayDiagram(QtWidgets.QWidget):
         self.fields[key] = box
         return theme.form_field(label, box)
 
+    def _across(self, e) -> np.ndarray:
+        """The direction in space that is to the right for this element. Laid out flat it is x or y."""
+        k = self.view[0][0]
+        if self.view[3][0, 1] and k == 0 and abs(e["dir"][1]) > abs(e["dir"][0]):
+            k = 1
+        return np.eye(3)[k]
+
     def _angle(self, e):
-        across, up = (e["dir"][k] for k in self.view[0])
+        across, up = self._across(e) @ e["dir"], e["dir"][self.view[0][1]]
         return None if math.hypot(across, up) < 1e-3 else round(math.degrees(math.atan2(up, across)), 1)
 
     def _edited(self, key, value):
@@ -402,7 +409,7 @@ class RayDiagram(QtWidgets.QWidget):
         if key == "name":
             e["name"] = value or e["name"]
         elif key == "angle":
-            across, up = np.eye(3)[list(self.view[0])]
+            across, up = self._across(e), np.eye(3)[self.view[0][1]]
             rm.move(self.elements, self.selected, e["pos"], np.cross(across, up), math.radians(value - self._angle(e)))
         elif isinstance(key, int):
             e["pos"][key] = value
@@ -413,6 +420,7 @@ class RayDiagram(QtWidgets.QWidget):
     def _draw(self, *_):
         _axes, seen_from, name, look = self.view
         self.plot.setLabel("left", f"{name} (mm)")
+        self.plot.setLabel("bottom", "x + y (mm)" if look[0, 1] else "x (mm)")
         self.paths = rm.paths(self.elements)
         fans = []
         for path in self.paths:
@@ -462,8 +470,7 @@ class _Drawing(pg.GraphicsObject):
 
     def _edge_on(self, e) -> bool:
         """It looks along the drawing, so that a symbol shows it from its edge."""
-        away = int(np.argmax(np.abs(self.seen_from)))
-        return abs(e["dir"][away]) < 0.05
+        return float(np.linalg.norm(self._flat(e["dir"]))) > 0.998
 
     def boundingRect(self):
         box = self.getViewBox()
@@ -484,6 +491,7 @@ class _Drawing(pg.GraphicsObject):
         for i, e in enumerate(self.elements):
             off = np.array([pos.x(), pos.y()]) - self._flat(e["pos"])
             towards = self._flat(e["dir"])
+            towards = towards / max(float(np.linalg.norm(towards)), 1)
             r = max(rm.radii(e)[0], 8 * mm)
             if e["kind"] in BODY and (size := float(towards @ towards)) > 0.01:  # the body behind it counts, too
                 off = off - towards * float(np.clip(off @ towards / size, -BODY[e["kind"]] * mm, 0))

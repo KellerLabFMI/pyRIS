@@ -1,6 +1,7 @@
 """The ray diagram of the Optics page: the optics against what a textbook says, and the page with a mouse."""
 
 import copy
+import itertools
 import math
 import os
 import time
@@ -415,25 +416,28 @@ def test_expander_in_the_beam(page):
     assert np.allclose(np.array(page.elements[-1]["pos"]) - page.elements[-2]["pos"], (50, 0, 0))
 
 
-def test_at_an_angle(page):
-    """The first view: what lies in the depth is seen apart, and is dragged at its own depth or along its axis."""
-    assert page.view_box.currentText() == "At an angle"
+def test_laid_out_flat(page):
+    """The first view: what lies in the depth is seen apart, light turns by 90 degrees, and an element is dragged at its own depth or along its axis."""
+    assert page.view_box.currentText() == "Laid out flat"
     page.show_setup(with_scan_head(), rm.example(two_photon=True))
     page.pump()
     look = page.view[3]
     laser, galvo = named(page.elements, "Imaging laser"), named(page.elements, "X galvo")
     assert np.linalg.norm(look @ laser["pos"] - look @ galvo["pos"]) > 40
-    assert {0, 1, 2} <= set(page.fields)
+    corners = path_of(page.elements, "Imaging laser").corners @ look.T
+    legs = [rm.unit(b - a) for a, b in itertools.pairwise(corners[:4])]
+    assert np.allclose(legs, [(1, 0), (0, 1), (1, 0)], atol=1e-6)
+    assert {0, 1, 2} <= set(page.fields) and page.fields["angle"].value() == 0
     lens = named(page.elements, "Tube lens")
     lens["pos"][1] = 50.0
     page.refresh()
     page.pump()
     start = look @ lens["pos"]
-    mouse(page, start, start + (2, -30))
+    mouse(page, start, start + (-28, -30))
     lens = named(page.elements, "Tube lens")
     assert lens["pos"][1] == pytest.approx(50) and lens["pos"][2] == pytest.approx(100, abs=2)  # the grid
     start = look @ named(page.elements, "Imaging laser")["pos"]
-    mouse(page, start, start + (12, 12))
+    mouse(page, start, start + (30, 2))
     laser = named(page.elements, "Imaging laser")
     assert np.allclose(laser["pos"], (-289, -50, 118), atol=1) and laser["dir"] == [0, 1, 0]  # along its own beam
 

@@ -130,8 +130,8 @@ With a fluorescent slide it finds which galvo volts belong to which camera pixel
     click where it should stand. Drag it to move it.
   - *XY scan head*, *Beam expander* and *Beam condenser* are two mirrors or lenses that move and turn as one. The two lenses stay at the right
     distance for a parallel beam when a focal length is changed.
-  - *At an angle*, *From the side* and *From above* show the same layout. *At an angle* is the view from the side, in which what stands farther
-    away is drawn to the upper right, so that light sources and mirrors behind each other can be told apart. From above, elements stand on the 25 mm grid of the table.
+  - *Laid out flat*, *From the side* and *From above* show the same layout. *Laid out flat* is the view from the side, in which light that goes away
+    from you is drawn to the right: each turn by 90° looks like one, and a laser is not hidden behind the mirrors of a scan head. From above, elements stand on the 25 mm grid of the table.
   - Close to an optical axis an element latches onto it and turns along it. It also latches to a focus, an image or pupil plane, and the grid.
   - *Image planes* are conjugate to the sample, *Pupil planes* to the pupil of the objective, each with its size relative to them.
   - On the left: magnification, focus, field of view, NA and what limits it, light lost at the edge, how even the LED light is, how a laser
