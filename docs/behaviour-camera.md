@@ -249,9 +249,9 @@ With `--once` it ends when nothing is left to do, for example as a job of a clus
 It keeps every eighth image back from the training, and says how far the network is off in these, for each body part.
 
 **How exact it gets.** Tried with 30 clicked images of three recordings of the side of a mouse (565 x 393 pixels, binning 2). In 331 other images of
-these recordings the snout, the ear and the eye were 0.9, 0.7 and 0.3 pixels of the camera image (median) from where a network trained with far more
-images saw them, and never more than 6. A front paw that was clicked in 8 of the images was not learned: a body part that moves much needs 20 or more
-of its own. The training took 17 minutes without a graphics card, on 2 cores; with one it has not been tried yet.
+these recordings the snout, the ear and the eye were 0.4, 0.5 and 0.2 pixels of the camera image (median) from where a network trained with far more
+images saw them, and never more than 5. A front paw that was clicked in only 8 of the images was mostly not found: a body part that moves much needs 20
+or more of its own. The training took 40 minutes without a graphics card, on 2 cores; with one it has not been tried yet.
 
 ### With DeepLabCut
 
