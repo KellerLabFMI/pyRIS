@@ -1252,6 +1252,9 @@ that thread for the first z series, and the 3D window when it is first opened: s
   times the light so far; 3 µm are tried before it ends. A point is kept every 12 µm. The way between two points is the cheapest one through all depths, where a µm in the dark costs 20 times as much as one in the light of the dimmer end; a µm in z costs
   0.3, because the focus is long. They are sharpened with 6 µm of what is around them, whose light reaches into them. The mask (3 µm to the sides, 4 µm more in z) is laid over the picture and
   over the probabilities of the network, never over the saved images.
+- **Lines for training** (`engine/twophoton/corrected.py`): with *Show them* a thread writes the chosen lines, each with the click or stroke that began it and the way that was
+  proposed from it, and once the images (16 bit, about 10 MB for 25 depths of 400 x 750 pixels). It holds between two depths while anything is recorded. Without the shared folder the files wait
+  in `data/quest_answers`.
 - **Model** (`engine/twophoton/solid.py`): the middle of each run of voxels along z gives the depth, the distance to the edge within the plane the thickness; balls along these
   middles, smoothed over 0.8 µm, are drawn for the place, zoom and size of the window in the thread that draws the pictures (`View.asked`). While the view turns, with a quarter
   of a million pixels at most, 0.25 s after it stood still with all. The balls are made in the process that finds the spines, and nothing of them is saved.

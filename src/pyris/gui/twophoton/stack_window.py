@@ -22,10 +22,11 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import SIZE, SliderWithBox, icon
 
-from ...engine.config import resolve_path
+from ...engine import profiles
+from ...engine.config import resolve_path, rig_name
 from ...engine.files import record_folder
 from ...engine.quests.newest import Newest
-from ...engine.twophoton import dendrite, reconstruct, render, sharpen, solid, spines, stackcheck, zlayout
+from ...engine.twophoton import corrected, dendrite, reconstruct, render, sharpen, solid, spines, stackcheck, zlayout
 from ...engine.twophoton.psf import offered, remarks
 from ...engine.twophoton.settings import channel_words
 from .. import tables, theme
@@ -386,6 +387,7 @@ class StackWindow(QtWidgets.QWidget):
         self._alone = False  # these are shown
         self._picked, self._way, self._before = [], {}, []  # chosen dendrites, see _Ways; the way of each; what was chosen before each change
         self._follows = False  # their ways are being looked for
+        self._begun = {}  # points of a dendrite: how it was chosen, what was proposed, see corrected.lines_of
         self.ways = None
         self._seen = None  # scene of the picture that is seen
         self._there = None  # what is seen at each pixel of a picture of the model
@@ -394,6 +396,7 @@ class StackWindow(QtWidgets.QWidget):
         self.player.beside.append(self)
         self.painter = None
         self.newest = Newest("spines", self.waits)
+        self.keeper = corrected.Keeper(self.waits, self.engine._msg)
         self._rec, self._shown, self._stale = None, None, False
         self._next = False  # dendrites and spines come next, by themselves
         self._chosen, self._rows, self._saving, self._note = 0, [], None, ("", "")
@@ -514,6 +517,7 @@ class StackWindow(QtWidgets.QWidget):
         self.clear_btn.setToolTip("Takes all dendrites away again")
         self.clear_btn.clicked.connect(self._clear)
         self.alone_btn = QtWidgets.QPushButton("Show them")
+        self.alone_btn.setToolTip("Shows only these dendrites. Their lines, with your corrections, are kept in the folder of Quests, so that a network can learn from them")
         self.alone_btn.clicked.connect(self._show_alone)
         self.change = QtWidgets.QPushButton("Change the choice")
         self.change.setToolTip("Back to everything seen from above, to add dendrites or to take them away")
@@ -734,7 +738,7 @@ class StackWindow(QtWidgets.QWidget):
 
     def _forget_one(self):
         self.one.close()
-        self._alone, self._picked, self._way, self._before, self._follows = False, [], {}, [], False
+        self._alone, self._picked, self._way, self._before, self._follows, self._begun = False, [], {}, [], False, {}
         self._mark()
 
     def _what_changed(self, only: bool):
@@ -792,9 +796,11 @@ class StackWindow(QtWidgets.QWidget):
         self._ask_way()
         self._mark()
 
-    def _followed(self, picked, ways):
+    def _followed(self, asked, picked, ways):
         """The ways were found. A click on nothing that could be followed is forgotten."""
         self._follows = False
+        for (how, places), (_, points), way in zip(asked, picked, ways):
+            self._begun[points] = self._begun[places] if how == "points" else (how, places, points, way)
         self._way = {one: way for one, way in zip(picked, ways) if len(way) > 1}
         self._picked = list(self._way)
         if len(self._way) < len(picked):
@@ -828,7 +834,9 @@ class StackWindow(QtWidgets.QWidget):
 
     def _with(self, n, points) -> list:
         """What was chosen, with other points of dendrite n; with fewer than two it is gone."""
-        return [*self._picked[:n], *([("points", tuple(points))] if len(points) > 1 else []), *self._picked[n + 1:]]
+        points = tuple(points)
+        self._begun.setdefault(points, self._begun.get(self._picked[n][1]))
+        return [*self._picked[:n], *([("points", points)] if len(points) > 1 else []), *self._picked[n + 1:]]
 
     def _can_pick(self) -> bool:
         return self.picking and self._seen is not None and self._seen.folder == self.whole.folder
@@ -880,6 +888,8 @@ class StackWindow(QtWidgets.QWidget):
 
     def _show_alone(self):
         self.whole.stop()
+        self.keeper.add(self._rec.meta.get("setup") or rig_name(self.engine.cfg), profiles.split(self.engine.cfg.get("_profile") or "")[0], self.whole.plan, self.whole.folder,
+                        corrected.lines_of({points: self._way["points", points] for _, points in self._picked}, self._begun))
         self._alone = True
         self.view.reset()
         self._start(False)
@@ -1099,7 +1109,7 @@ class StackWindow(QtWidgets.QWidget):
         if self._next and self.job.state == "idle" and not waits and not self.picking:
             self._go_on()
         if self.ways is not None and (got := self.ways.take()) is not None and got[0] == tuple(self._picked):
-            self._followed(*got[1:])
+            self._followed(*got)
         if self._coarse and time.monotonic() - self._turned > QUIET_S:
             self._stale, self._coarse = True, False
         if self._stale and not waits and self.job.has("shown"):
@@ -1258,6 +1268,7 @@ class StackWindow(QtWidgets.QWidget):
     def shutdown(self):
         """With the program: no process and no folder is left behind. Called from another thread: nothing of the window is touched."""
         self._ends = True
+        self.keeper.close()
         if self._saving is not None:
             self._saving.join(timeout=20)
         self.whole.close()

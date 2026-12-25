@@ -131,6 +131,7 @@ computer. `quest_parts` in the same file are the body parts that *Say cheese* as
 | `<game>/<setup>/<question>.<person>.npz` | what this person has answered |
 | `<game>/networks/` | the networks, with how good each one is (`.json`) |
 | `<game>/training.json` | how far the training is |
+| `dendrites/<setup>/` | dendrites that were chosen and corrected in the 3D window: images (`.npz`) and the lines of each person (`.json`), see `src/pyris/engine/twophoton/corrected.py` |
 | `settings.json` | how many new images it takes until a network learns |
 
 `<game>` is `spines`, `cells` or `pose`. What is in the files: `src/pyris/engine/quests/files.py`.

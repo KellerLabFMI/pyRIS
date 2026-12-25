@@ -15,7 +15,7 @@ from scipy import ndimage
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pyris.engine.playback import open_movie
-from pyris.engine.twophoton import reconstruct, render, sharpen, spines, stackcheck, stacklook, zlayout, zstack
+from pyris.engine.twophoton import corrected, reconstruct, render, sharpen, spines, stackcheck, stacklook, zlayout, zstack
 from pyris.engine.twophoton.binfile import BinWriter, write_ini
 
 SIZE = (1.0, 0.1, 0.1)
@@ -936,6 +936,7 @@ def test_the_window_in_playback(tmp_path):
 
         def followed(n):
             pump(lambda: not w._follows and w.alone_btn.isEnabled() == (n > 0) and len(w._found) == n)
+        w.keeper.folder = tmp_path / "shared"
         w.only.click()
         assert w.picking and w.view.still and not w.alone_btn.isEnabled()
         pump(lambda: np.allclose(w.view._drawn, np.eye(3)) and "Click on a dendrite" in w.status.text())
@@ -997,6 +998,10 @@ def test_the_window_in_playback(tmp_path):
         w.alone_btn.click()
         pump(lambda: w.job is w.one and w.job.has("view") and w.job.state == "idle" and w._shown == (w.one, w.one.scene_number))
         assert len(w.job.plan.ways) == 2 and w.view.extent[1] > 14
+        pump(lambda: not w.keeper.busy)
+        (images, size, lines, person), = corrected.read(w.keeper.folder)  # kept for a network
+        assert len(images) == 16 and len(size) == 3
+        assert [line["begun"] for line in lines] == ["whole", "along"] and person == "somebody"
         w.find_btn.click()
         pump(lambda: w.job.has("find") and w.job.state == "idle")
         w.everything.click()
