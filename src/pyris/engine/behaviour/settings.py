@@ -94,6 +94,12 @@ def format_of(save: dict) -> str:
     return f"avi {save['quality']}" if save["format"] == "avi" else save["format"]
 
 
+def least_likelihood(tracking: dict, part: str, clicked=()) -> float:
+    """Of cfg["tracking"]: from which likelihood on a body part counts as found. clicked: those that are followed by their look. The method without
+    a network says itself what it has not found."""
+    return float(tracking["min_likelihood"]) if tracking["method"] == "network" or part in clicked else 0.0
+
+
 def pulse_inputs(cfg: dict, simulated: bool = False) -> list[dict]:
     """name and line of the inputs for the stimulation that are used. A simulated setup without any has one, to show it."""
     lines = [(str(i.get("line") or "").strip(), str(i.get("name") or "").strip()) for i in cfg["stimulation"]["inputs"]]

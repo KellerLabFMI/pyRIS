@@ -252,6 +252,31 @@ def test_a_video_gives_back_every_image_and_its_time(tmp_path, size):
     assert not (tmp_path / "other.avi").exists()
 
 
+@pytest.mark.parametrize("method", ["pupil", "network"])
+def test_an_eye_file_made_of_a_video_has_the_places_of_pupil_and_whisker_pad(tmp_path, method):
+    """In front of each image, where calliopy looks for them."""
+    w = video.AviWriter(tmp_path / "S1-T5_eye.avi", tmp_path / "S1-T5_eye_times.csv", 30, 5)
+    for n in range(4):
+        w.write(film(n), 10 * n, 1000 + 10 * n, 2 * n)
+    w.close()
+    p, nan = PointsWriter(tmp_path / "S1-T5_eye_points.csv", ("nose", "pupil", "whisker_pad"), ("pupil_diameter",)), np.nan
+    p.write(0, 0, 0, 1000, 5, [(1, 2, 1), (150.5, 90.25, 0.9), (30, 40.5, 0.95)], (44,))
+    p.write(1, -1, 5, 1005, 5, [(1, 2, 1), (3, 4, 1), (5, 6, 1)], (7,))  # an image that was followed and not saved
+    p.write(4, 2, 20, 1020, 5, [(1, 2, 1), (nan, nan, 0), (31, 41.5, 0.3)], (nan,))  # a blink. Is the pad there? A network says no with 0.3
+    p.write(6, 3, 30, 1030, 5, [(1, 2, 1), (151, 91, 0.8), (nan, nan, 0)], (nan,))
+    p.close()
+    about = {"image_size": [160, 120], "saved": {"region": [100, 50, 160, 120]},
+             "tracking": {"settings": {**BEHAVIOUR["tracking"], "method": method, "min_likelihood": 0.6}, "clicked": []}}
+    none = [-1, -1, -1]
+
+    def heads(name):
+        return read_eye(video.to_eye(tmp_path / "S1-T5_eye.avi", tmp_path / name))[0][:, [2, 3, 6, 7, 8]].tolist()
+    assert heads("before.eye") == [[-1, -1, *none]] * 4  # without the .json nobody knows which part of the image was saved
+    (tmp_path / "S1-T5_eye.json").write_text(json.dumps(about))
+    # the pad in the image of the camera, the pupil in the saved part, and its radius. The second image was not followed
+    assert heads("a.eye") == [[30, 40.5, 50.5, 40.25, 22], [-1, -1, *none], [31, 41.5, *none] if method == "pupil" else [-1, -1, *none], [-1, -1, 51, 41, -1]]
+
+
 @pytest.mark.parametrize("less, left", [(0, 30), (500, 29)])
 def test_a_video_that_was_cut_off_can_be_read_and_gets_its_index(tmp_path, less, left):
     """As when the computer fails: the file as it was on the disk in the middle of the recording. less: bytes of the last image are missing."""
@@ -525,6 +550,29 @@ def test_the_files_of_a_recording_as_a_video(make, tmp_path):
     again = offline.track(tmp_path / "data" / "S1-T1_eye.avi", settings()["tracking"])["points"]
     apart = [np.abs(again[int(r["saved"]), 0, :2] - [float(r["brightest_spot_x"]), float(r["brightest_spot_y"])]).max() for r in rows]
     assert len(apart) > 5 and max(apart) < 0.3
+
+
+def test_in_how_many_images_the_pupil_was_found(make, tmp_path):
+    e = make(save={"format": "avi"}, period_s=60)
+    until(lambda: e.recordings)
+    assert e.recordings[0]["pupil"] is None  # not looked for
+    e.shutdown()
+    eye = EyeWriter(tmp_path / "blinks.eye")
+    for n in range(40):
+        eye.write(spot(150, 100, 24 if n % 4 else 2), n, n)
+    eye.close()
+    e = make(tracking={"method": "pupil", "binning": 1}, save={"format": "avi"}, period_s=60, file=str(tmp_path / "blinks.eye"))
+    until(lambda: (e.current() or {}).get("pupil") not in (None, 0, 100))
+    until(lambda: e.recordings)
+    e.shutdown()
+    r = e.recordings[0]
+    rows, about = lines(tmp_path / "data" / f"{r['base']}_eye_points.csv"), json.loads((tmp_path / "data" / f"{r['base']}_eye.json").read_text())
+    found = sum(bool(row["pupil_x"]) for row in rows)
+    assert 0 < found < len(rows) and about["tracking"]["images_with_pupil"] == found and r["pupil"] == 100 * found // len(rows)
+    assert any(f"pupil found in {r['pupil']} % of these" in text for _, _, text in e.log)
+    # and all of them are in an .eye file that is made of the video
+    heads = read_eye(video.to_eye(tmp_path / "data" / f"{r['base']}_eye.avi"))[0]
+    assert (heads[:, 8] > 0).sum() == found and np.abs(heads[heads[:, 8] > 0][:, 6:] - (150, 100, 12)).max() < 1
 
 
 def test_without_the_library_for_videos_it_says_so_before_the_recording(make, monkeypatch):

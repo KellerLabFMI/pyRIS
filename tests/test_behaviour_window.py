@@ -70,6 +70,7 @@ def test_it_listens_by_itself_records_with_the_signal_and_shows_the_points(make)
     w.until(lambda: "GB per hour" in w.f_size.text())
     w.until(lambda: len(w.plots) == 2 and drawn(w.plots[0][2][0]) > 10)
     assert "images per second" in w.tracking_state.text() and "372 x 240" in w.sees.text()
+    assert re.fullmatch(r"\d+ images", w.counter.text())  # no pupil was looked for
 
 
 def test_a_body_part_can_be_hidden(make):
@@ -102,11 +103,48 @@ def test_by_hand(make):
     assert w.table.text(0, "name").startswith("behaviour_") and w.hand_btn.text() == "Record by hand"
 
 
+def test_the_pupil_in_numbers(make):
+    w = make({"method": "pupil"}, first_s=60)
+    w.until(lambda: w.diameter is not None and re.fullmatch(r"Pupil diameter: \d+\.\d px", w.diameter.text))
+    assert 0.07 * 480 < float(w.diameter.text.split()[2]) < 0.27 * 480
+    w.engine.record_by_hand(True)
+    w.until(lambda: re.fullmatch(r"[1-9]\d* images, pupil in 100 %", w.counter.text()))
+    w.engine.record_by_hand(False)
+    w.until(lambda: w.rec_name.text().startswith("Last: ") and w.counter.text().endswith(" images, pupil in 100 %"))
+
+
+def test_the_right_eye_is_a_view_of_its_own(make, tmp_path):
+    w = make(first_s=60)
+    w.until(lambda: w.engine.listening and w.engine.latest() is not None)
+    w.engine.label("a.png", {"nose": (300, 200)}, np.zeros((480, 744), np.uint8))
+    assert w.cfg["tracking"]["clicked"] == ["nose"]
+    w._click_parts()
+    w.settings.show_field(("save", "ending"))
+    ending = next(f.widget for f in w.settings.fields["Storage"] if f.path == ("save", "ending"))
+    assert ending.text() == "eye"
+    ending.setText("right eye")
+    w.settings.apply()
+    assert "letters and digits" in w.settings.msg.text() and w.cfg["save"]["ending"] == "eye" and w.points_window.isVisible()
+    ending.setText("eyeR")
+    w.settings.apply()
+    assert "Applied" in w.settings.msg.text() and w.cfg["save"]["ending"] == "eyeR" and not w.points_window.isVisible()
+    assert w.engine.labels.folder.name.endswith("_eyeR") and w.cfg["tracking"]["clicked"] == []
+    w.engine.record_by_hand(True)
+    w.until(lambda: (w.engine.current() or {}).get("images", 0) > 5)
+    w.engine.record_by_hand(False)
+    w.until(lambda: w.engine.recordings)
+    base = w.engine.recordings[0]["base"]
+    assert {f.name for f in (tmp_path / "data").iterdir()} >= {f"{base}_eyeR.avi", f"{base}_eyeR_times.csv", f"{base}_eyeR.json"}
+    ending.setText("eye")
+    w.settings.apply()
+    assert w.engine.labels.parts() == ["nose"] and w.problem_text() == ""
+
+
 def test_settings_say_what_happens_to_a_long_recording(make):
     w = make(first_s=60)
     w.until(lambda: w.engine.now["fps"] > 0)
     w.settings.show_field(("storage", "limit_file"))
-    box, minutes = w.settings.fields["Storage"]
+    box, minutes, _ending = w.settings.fields["Storage"]
     words = box.status.text()
     assert words.startswith("The limit is 5 min. A longer recording by hand goes on in a new file, without a gap. With the start signal") and "stack ID" not in words
     assert re.search(r"a file of 5 min has 0\.\d+ GB\.$", words)

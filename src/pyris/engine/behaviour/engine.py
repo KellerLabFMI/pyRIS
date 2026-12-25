@@ -49,8 +49,9 @@ from .eyefile import PointsWriter, PulseWriter, ends, join_points
 from .frames import Frame, Frames
 from .labels import Labels, Points, part_name
 from .room import Room
-from .settings import EXAMPLE, SMALLER, SMALLEST, check, format_of, pulse_inputs
+from .settings import EXAMPLE, SMALLER, SMALLEST, check, format_of, least_likelihood, pulse_inputs
 from .stimulation import Pulses
+from .trackers import PUPIL
 from .tracking import tracking_worker
 from .training import Training, set_name
 
@@ -78,8 +79,15 @@ class _File:
         self.closed = False  # points and pulses that come now are too late
         self.newest_t = 0.0  # of the images with points, also those after this recording
         self.delays: list[float] = []
+        self.pupils = 0, 0  # images in which the pupil was found, and those in which it was looked for
         self.follow = False  # body parts should have been followed from the beginning
         self.problems: list[str] = []
+
+    @property
+    def pupil(self) -> int | None:
+        """In so many percent of the images that were followed the pupil was found. 100: in every one. None: it was not looked for."""
+        found, of = self.pupils
+        return 100 * found // of if of else None
 
 
 @commands(but=("wait_ready", "stack_id_state", "stimulation_state", "stimulation", "tracking_state", "folder", "networks_folder", "new_network", "latest", "values", "current", "check_region",
@@ -123,7 +131,8 @@ class BehaviourEngine(StartsUp):
         self._ending = False
         self._labelled = self._known = 0  # how often the images with clicked body parts have changed; and when the tracking was last told
         self.training = Training(self._msg)
-        self.training.use(self._shared_folder(), set_name(cfg))
+        self._view = set_name(cfg)  # what the camera sees: each has images with clicked body parts and a network of its own
+        self.training.use(self._shared_folder(), self._view)
         self._lock = threading.Lock()  # of the points and the files
         self._files: dict[int, _File] = {}  # not yet complete
         self._current: _File | None = None
@@ -473,6 +482,10 @@ class BehaviourEngine(StartsUp):
                     f.points = PointsWriter(f.pieces[-1], *columns)
                 f.points.write(index, saved, 1000 * (t - f.rise), 1000 * (t - f.zero), delay, points, others)
                 f.delays.append(delay)
+                if PUPIL in columns[0]:
+                    x, _, sure = points[columns[0].index(PUPIL)]
+                    found = math.isfinite(x) and sure >= least_likelihood(self.cfg["tracking"], PUPIL, self.tracker["clicked"])
+                    f.pupils = f.pupils[0] + int(found), f.pupils[1] + 1
             except OSError as error:
                 f.closed = True
                 f.problems.append(f"the points could not be written: {error}")
@@ -694,18 +707,19 @@ class BehaviourEngine(StartsUp):
         self.training.fetched = None
 
     def set_saving(self, **settings) -> None:
-        """Change settings in cfg["save"]. They count from the next recording on. ValueError or RuntimeError, and everything stays as it
-        was, if they cannot be used."""
+        """Change settings in cfg["save"], or take over those that somebody has changed there. They count from the next recording on. ValueError or
+        RuntimeError, and everything stays as it was, if they cannot be used."""
         if "region" in settings:
             settings["region"] = self._cut(settings["region"])
         new = {**self.cfg["save"], **settings}
         self.check({**self.cfg, "save": new})
         if new["format"] == "avi":
             video.library()
-        other, self.cfg["save"] = new["ending"] != self.cfg["save"]["ending"], new
+        self.cfg["save"] = new
         if self.listening:
             self._commands.put(("save", copy.deepcopy(new)))
-        if other:  # another view, with images and a network of its own
+        if self._view != (view := set_name(self.cfg)):
+            self._view = view
             self.set_training()
             self._follow_clicked(self.cfg["tracking"]["clicked"])
 
@@ -854,13 +868,14 @@ class BehaviourEngine(StartsUp):
                 np.array([p[4] for p in points], float).reshape(len(points), others))
 
     def current(self) -> dict | None:
-        """Of the running recording: name, stack_id, images, bytes, seconds, by_hand."""
+        """Of the running recording: name, stack_id, images, bytes, seconds, by_hand, and pupil: in so many percent of the images that were followed it
+        was found, None if it is not looked for."""
         f = self._current
         if f is None:
             return None
         number = f.look.number if f.look is not None else None
         return {"name": f.base if number is None else f"{self.cfg['file_prefix']}{number}", "stack_id": number, "images": self.now["images"], "bytes": self.now["bytes"],
-                "seconds": time.perf_counter() - f.rise, "by_hand": f.by_hand}
+                "seconds": time.perf_counter() - f.rise, "by_hand": f.by_hand, "pupil": f.pupil}
 
     # ------------------------------------------------------------------ finishing
     def _finish_loop(self):
@@ -923,10 +938,11 @@ class BehaviourEngine(StartsUp):
         except OSError:
             size = 0
         self.recordings.append({"base": f.base, "started": f.started.strftime("%Y-%m-%d %H:%M:%S"), "seconds": about["seconds"],
-                                "images": about["images"], "bytes": size, "followed": tracking.get("images", 0), "stack_id": number,
+                                "images": about["images"], "bytes": size, "followed": tracking.get("images", 0), "pupil": f.pupil, "stack_id": number,
                                 "status": "Problem" if f.problems else "Saved", "problems": list(f.problems), "folder": str(f.folder)})
         self._msg(f"{f.base}: {about['images']} images in {about['seconds']:.1f} s" +
                   (f", body parts followed in {tracking['images']}" if tracking.get("images") else "") +
+                  (f", pupil found in {f.pupil} % of these" if f.pupil is not None else "") +
                   "".join(f"; {p}" for p in f.problems) + ".", "ERROR" if f.problems else "INFO")
         if f.follow and self.tracking_status == "ready" and about["images"] and not tracking["images"]:
             self._msg(f"{f.base}: this computer was too busy to follow the body parts. The images are saved, and the body parts can be found in them "
@@ -940,7 +956,8 @@ class BehaviourEngine(StartsUp):
         tracking: dict = {"images": len(f.delays)}
         if f.delays:
             low, high, most = np.percentile(f.delays, 50), np.percentile(f.delays, 95), max(f.delays)
-            tracking.update({**f.tracked, "images_per_s": round(len(f.delays) / span, 2) if span > 0 else 0,
+            tracking.update({**({"images_with_pupil": f.pupils[0]} if f.pupil is not None else {}), **f.tracked,
+                             "images_per_s": round(len(f.delays) / span, 2) if span > 0 else 0,
                              "delay_ms": {"median": round(low, 1), "95_percent": round(high, 1), "longest": round(most, 1)}})
         return {"program": "pyRIS behaviour camera", "stack_id": number, "started": f.started.isoformat(timespec="milliseconds"),
                 "started_by": "hand" if f.by_hand else "signal", "recorded_as": temporary, "computer": socket.gethostname().lower(),

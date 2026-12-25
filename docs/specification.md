@@ -1329,7 +1329,11 @@ this took. How to use it: `behaviour-camera.md`.
 - **Motion JPEG** (`video.py`): each image is compressed for itself, so there is no delay, any image can be read alone, and a file that
   was cut off can be read up to there. H.264 makes smaller files, but needs three to six times longer for an image, and loses the end of a file that was cut off.
   Lossless formats save only half. The `.csv` with the times is needed because the images follow the clock of the camera.
-- **Uncompressed** (`eyefile.py`): the `.eye` format of eye_monitor, for programs that read only that. `video.py --to-eye` makes it of a video.
+- **Uncompressed** (`eyefile.py`): the `.eye` format of eye_monitor, for programs that read only that. `video.py --to-eye` makes it of a video, with the places of pupil and
+  whisker pad from the points in front of each image, as eye_monitor and the eye tracker of 42 wrote them. In a file as it is recorded they are -1: the image is saved first.
+- **What the camera sees** is the word at the end of the names of its files (`save.ending`: eye, eyeR, or any other). The clicked images and the networks of a
+  training belong to it.
+- **When a body part counts as found** is one rule for window, share of images with a pupil and `.eye` files: `settings.least_likelihood()`.
 - **A changed setting** of the files counts from the next recording on. Of the tracking only on/off and rate can be changed during one: the likelihood decides
   which points make the pupil, so it has one value for a whole file.
 - **As a page** (`gui/behaviour/page.py`) of the auxiliary recorder or of an imaging program it is the window and the engine of the program of its own, with a `host`

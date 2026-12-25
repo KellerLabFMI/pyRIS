@@ -18,7 +18,7 @@ from labstyle import SIZE, icon, plot_pen, set_kind
 from ...drivers import choices
 from ...engine.auxrec.settings import START_IN
 from ...engine.behaviour.engine import FREE
-from ...engine.behaviour.settings import FORMATS, LOOKS, METHODS, NETWORKS, format_of
+from ...engine.behaviour.settings import FORMATS, LOOKS, METHODS, NETWORKS, format_of, least_likelihood
 from ...engine.behaviour.small import part_of
 from ...engine.behaviour.trackers import PUPIL, SHAPE
 from ...engine.files import SPACE, FolderWatch
@@ -50,9 +50,12 @@ def sections(cfg: dict, in_a_page: bool = False) -> list[tuple]:
                                       tip=f"The computer that starts the recordings writes it before {START_IN} rises. Usually on the NAS.")]),
             F(("file_prefix",), "File name prefix"),
             F(("min_free_disk_gb",), "Tell when less is free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB")]),
-        ("Storage", ("storage",), LIVE,
-         file_limit(f"No limit: a recording by hand is one file, however long it is. {WITH_SIGNAL}",
-                    f"A longer recording by hand goes on in a new file, without a gap. {WITH_SIGNAL}")),
+        ("Storage", ("storage", "save"), LIVE, [
+            *file_limit(f"No limit: a recording by hand is one file, however long it is. {WITH_SIGNAL}",
+                        f"A longer recording by hand goes on in a new file, without a gap. {WITH_SIGNAL}"),
+            F(("save", "ending"), "What the camera sees, in the names of the files",
+              tip="eye: the left eye, eyeR: the right eye, as in LabVIEW. Or any other word, for example face or body.\n"
+                  "Each of them has clicked body parts and a trained network of its own.")]),
         ("Camera", ("hardware", "camera"), RESTART, [
             F(("hardware", "behaviour_camera"), "Camera", "choice", choices("behaviour_camera")),
             F(("camera", "name"), "Name in NI MAX"),
@@ -204,7 +207,7 @@ class BehaviourWindow(BaseWindow):
         right.addWidget(self._build_traces(), 2)
         row.addLayout(right, 1)
         self.log = LogPanel(engine)
-        self.settings = SettingsPage(engine, sections=sections(self.cfg, host is not None), check=engine.check)
+        self.settings = SettingsPage(engine, sections=sections(self.cfg, host is not None), check=engine.check, on_applied=self._applied)
         for w in (page, self.log, self.settings):
             self.pages.addWidget(w)
         self.nav.currentRowChanged.connect(self._page_changed)
@@ -507,11 +510,13 @@ class BehaviourWindow(BaseWindow):
         ticks, edge = self.cfg["display"]["parts"], self.engine.tracker.get("pupil_points", ())
         self.parts_table.set_parts(parts, [ticks.get(name, name not in edge) for name in parts])
         self.graphs.clear()
-        self.plots = []
+        self.plots, self.diameter = [], None  # diameter: the title of its plot, which has the newest value
         rows = [*((0, "Pupil diameter (px)") for name in others if name == SHAPE[0]), ("x", "To the right (px)"), ("y", "Down (px)")]
         names = max([48, *(min(100, self.fontMetrics().horizontalAdvance(name) + 10) for name in self.engine.pulses.names)])  # those of the strip below
         for n, (what, title) in enumerate(rows):
-            self.graphs.addLabel(title, row=2 * n, col=0, justify="left")
+            words = self.graphs.addLabel(title, row=2 * n, col=0, justify="left")
+            if not what:
+                self.diameter = words
             p = self.graphs.addPlot(row=2 * n + 1, col=0, axisItems={"left": LowAxis("left")})
             p.setMouseEnabled(x=False, y=False)
             p.setMenuEnabled(False)
@@ -586,6 +591,13 @@ class BehaviourWindow(BaseWindow):
         self._try(self.engine.set_saving, **settings)
         self._show_saving()
 
+    def _applied(self, changed: set) -> None:
+        """On the page Settings, for something that needs no restart."""
+        if "save" in changed:
+            if self.points_window is not None:
+                self.points_window.close()  # its images may be those of another view
+            self._saving()
+
     def _enter_input(self):
         """Where the copy of the stimulation comes in."""
         self.nav.setCurrentRow(PAGES.index("Settings"))
@@ -630,10 +642,8 @@ class BehaviourWindow(BaseWindow):
         self.points_window.open_new()
 
     def _least(self) -> np.ndarray:
-        """Of each body part the likelihood from which on it is shown. The method without a network says itself what it has not found."""
-        least = float(self.cfg["tracking"]["min_likelihood"])
-        clicked = self.engine.tracker.get("clicked", ())
-        return np.array([least if self.cfg["tracking"]["method"] == "network" or p in clicked else 0.0 for p in self._parts])
+        """Of each body part the likelihood from which on it is shown."""
+        return np.array([least_likelihood(self.cfg["tracking"], p, self.engine.tracker.get("clicked", ())) for p in self._parts])
 
     def _show_edge(self):
         """Which body parts of the network give the pupil."""
@@ -793,10 +803,9 @@ class BehaviourWindow(BaseWindow):
                  "recording": ("active", "Recording by hand" if by_hand else "Recording")}
         self._show_state(*words.get(state, ("idle", "Not listening") if e.ready else ("error", "Camera or start signal not connected")))
         last = e.recordings[-1] if e.recordings else None
-        if current:
-            number, name, saved = current["stack_id"], current["name"], f"{current['images']:,} images"
-        elif last:
-            number, name, saved = last["stack_id"], f"Last: {last['base']}", f"{last['images']:,} images"
+        if shown := current or last:
+            number, name = shown["stack_id"], current["name"] if current else f"Last: {last['base']}"
+            saved = f"{shown['images']:,} images" + (f", pupil in {shown['pupil']} %" if shown["pupil"] is not None else "")
         else:
             number, name, saved = None, "", ""
         self.rec_name.set(name, () if number is None else (number,))
@@ -891,6 +900,9 @@ class BehaviourWindow(BaseWindow):
     def _draw_traces(self, t, points, others):
         if len(t) and points.shape[1] != len(self._parts):
             return  # of another network, a moment ago
+        if self.diameter is not None:
+            newest = others[-1, 0] if len(t) else np.nan
+            self.diameter.setText(f"Pupil diameter: {newest:.1f} px" if np.isfinite(newest) else "Pupil diameter (px)")
         least = self._least()
         for what, plot, lines in self.plots:
             y = points[:, :, "xy".index(what)] if what else others[:, :1]

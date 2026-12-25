@@ -25,6 +25,7 @@ from pathlib import Path
 import numpy as np
 
 from .eyefile import EyeWriter, _File, read_eye
+from .settings import least_likelihood
 
 MISSING = "The library for videos is not installed. In the folder of pyRIS: uv sync --extra behaviour. Or save the images uncompressed (.eye)."
 RATE = 30.0  # said in a video whose camera has only just started. The times are in the .csv
@@ -178,29 +179,57 @@ def read_images(path) -> tuple[np.ndarray, np.ndarray]:
     with open(times_of(path), newline="", encoding="utf-8") as f:
         times = np.array([(float(line["ms"]), float(line["clock_ms"])) for line in csv.DictReader(f) if line["clock_ms"]]).reshape(-1, 2)
     n = min(len(times), len(images))  # not the same if the program ended between the two
-    images.shape = n, *(_size_in(path.with_name(f"{path.stem}.json")) or images.shape[1:])
+    w, h = _about(path).get("image_size") or images.shape[:0:-1]  # those of a video are always even
+    images.shape = n, int(h), int(w)
     return times[:n], images
 
 
-def _size_in(about: Path):
-    """(rows, columns) of the images as the .json of the recording says it: those of a video are always even."""
+def _about(path: Path) -> dict:
+    """The .json of the recording that a video belongs to. Empty if there is none."""
     try:
-        w, h = json.loads(about.read_text(encoding="utf-8"))["image_size"]
-        return int(h), int(w)
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
+        about = json.loads(path.with_name(f"{path.stem}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return about if isinstance(about, dict) else {}
+
+
+def _places(path: Path, images: int) -> np.ndarray:
+    """[images x (x, y of the whisker pad, x, y, radius of the pupil)] as in an .eye file (eyefile.py), from the points that were saved with a video.
+    -1: not found, or not followed."""
+    places, points, about = np.full((images, 5), -1.0), path.with_name(f"{path.stem}_points.csv"), _about(path)
+    tracking = about.get("tracking") or {}
+    if not tracking.get("settings") or not points.is_file():
+        return places
+    x0, y0 = (about["saved"]["region"] or (0, 0))[:2]
+    least = {part: least_likelihood(tracking["settings"], part, tracking.get("clicked", ())) for part in ("pupil", "whisker_pad")}
+
+    def place(line, part):
+        x, y, sure = (float(line.get(f"{part}_{what}") or "nan") for what in ("x", "y", "likelihood"))
+        return (x, y) if x == x and sure >= least[part] else None
+    with open(points, newline="", encoding="utf-8") as f:
+        for line in csv.DictReader(f):
+            if not line["saved"] or int(line["saved"]) >= images:
+                continue
+            at = places[int(line["saved"])]
+            if pad := place(line, "whisker_pad"):
+                at[:2] = pad
+            if pupil := place(line, "pupil"):
+                at[2:] = pupil[0] - x0, pupil[1] - y0, float(line.get("pupil_diameter") or -2) / 2
+    return places
 
 
 def to_eye(path, out=None) -> Path:
-    """The images of a video as an .eye file, as they are in the video: the losses stay."""
+    """The images of a video as an .eye file, as they are in the video: the losses stay. With the places of pupil and whisker pad, for programs that take
+    them from there."""
     path = Path(path)
     name = re.fullmatch(r"(.+)_([A-Za-z0-9]+)", path.stem)
     out = Path(out) if out else path.with_name(f"{name[1]}.{name[2]}" if name else f"{path.stem}.eye")
     times, images = read_images(path)
+    places = _places(path, len(images))
     writer = EyeWriter(out)
     try:
-        for n in range(len(images)):
-            writer.write(images[n], *times[n])
+        for n, at in enumerate(places):
+            writer.write(images[n], *times[n], pad=at[:2], pupil=at[2:])
     finally:
         writer.close()
         images.close()

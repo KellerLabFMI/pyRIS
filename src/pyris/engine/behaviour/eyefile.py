@@ -4,9 +4,11 @@
     image, little-endian: nine doubles, then the pixels as uint8, row after row.
       0  ms since the start signal rose
       1  ms on the clock of this program; the analysis takes the times of the images from it
-      2, 3  position of the whisker pad, 6, 7  position of the pupil, 8  its radius: not measured here, so -1, as eye_monitor
-            wrote it where it found none
+      2, 3  x and y of the whisker pad, in pixels of the camera image
       4, 5  width and height of the image
+      6, 7  x and y of the pupil, in pixels of this image, 8  its radius
+    -1 is a value that is not known, as eye_monitor wrote it where it found no pupil. In a recording they all are: an image is saved before
+    anything is looked for in it. An .eye file that is made of a video has them, see video.py, to_eye.
 
     Another ending than eye (save.ending) has the same format; eyeR is the right eye.
 
@@ -70,12 +72,12 @@ class EyeWriter(_File):
     def bytes(self) -> int:
         return self._file.tell()
 
-    def write(self, image: np.ndarray, ms: float, clock_ms: float, index: int = -1) -> None:
-        """index: which image of the recording. There is no place for it in this file."""
+    def write(self, image: np.ndarray, ms: float, clock_ms: float, index: int = -1, pad=(-1, -1), pupil=(-1, -1, -1)) -> None:
+        """index: which image of the recording. There is no place for it in this file. pad: x, y. pupil: x, y, radius."""
         if image.dtype != np.uint8 or image.ndim != 2:
             raise ValueError(f"{image.dtype} {image.shape} is not an image of the behaviour camera")
         h, w = image.shape
-        self._put(np.array([ms, clock_ms, -1, -1, w, h, -1, -1, -1], "<f8"), np.ascontiguousarray(image))
+        self._put(np.array([ms, clock_ms, *pad, w, h, *pupil], "<f8"), np.ascontiguousarray(image))
         self.images += 1
 
 
