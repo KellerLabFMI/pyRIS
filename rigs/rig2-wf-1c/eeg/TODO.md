@@ -45,6 +45,7 @@ Known, from pictures of Open Ephys 0.6.7 and HACER-MAN and from the LabVIEW sett
       sign, same offset
 - [ ] Impedances (tab *Impedances*) of known resistors, or of the same electrodes with Open Ephys and with pyRIS. The signal of the generator is the same
       before and after
+- [ ] Shunts (tab *Impedances*): a wire between two of these resistors. Only these two are red, each with the name of the other one. The wire away: none is red
 - [ ] `load_EEG.m` reads the files, and finds the sync pulses in channel 33
 - [ ] An EEG and the auxiliary recorder aligned by the sync pulse: same shift from the first pulse to the last
 - [ ] A recording of an hour: no message about samples that were left out
