@@ -483,6 +483,46 @@ def test_the_window_in_the_data_viewer(series, tmp_path):
     assert not folder.exists()
 
 
+def test_the_window_is_not_loaded_while_something_is_recorded(series, tmp_path):
+    """That takes a moment, in which the thread of the program's window would not look after the devices."""
+    pytest.importorskip("onnxruntime")
+    from PySide6 import QtWidgets
+
+    from pyris.engine.twophoton.engine import TwoPhotonEngine
+    from pyris.gui.playback_page import CELLS, PlaybackPage
+    from test_twophoton_engine import make
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    e, records = TwoPhotonEngine(make(tmp_path)), [True]
+    e.cfg["cells"]["network"], e.player.gentle = str(NETWORK), lambda: records[0]
+    page = PlaybackPage(e)
+
+    def pump(done, seconds=30):
+        end = time.time() + seconds
+        while not done():
+            assert time.time() < end, page.cells_btn.text()
+            app.processEvents()
+            time.sleep(0.01)
+    try:
+        page.resize(1200, 800)
+        page.show()
+        page.open(str(series[0]))
+        pump(lambda: page._rec is not None and not page.cells_btn.isEnabled())
+        assert page.cells_window is None and page.cells_btn.text() == "Auto ROIs: waits" and "nothing is recorded" in page.cells_btn.toolTip()
+        page._find_cells(None)  # something else was opened
+        assert not page._cells_later
+        page._find_cells(page._rec)
+        assert page._cells_later
+        records[0] = False  # it goes on by itself
+        pump(lambda: page.cells_window is not None)
+        assert page.cells_btn.isEnabled() and "network" in page.cells_btn.toolTip() and page.cells_window.job.state == "working" and not page._cells_later
+        page.cells_window.job.stop()
+        page.cells_window._say()
+        assert page.cells_btn.text() == CELLS
+    finally:
+        page.close()
+        e.shutdown()
+
+
 def test_networks_are_compared_by_what_is_found_again(series, tmp_path):
     pytest.importorskip("onnxruntime")
     sys.path.insert(0, str(Path(__file__).parents[1] / "tools" / "cellpose"))
