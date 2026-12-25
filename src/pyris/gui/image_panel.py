@@ -15,6 +15,7 @@ from .reset_view import ResetView
 pg.setConfigOptions(imageAxisOrder="row-major", antialias=True)
 
 TARGET_COLORS = theme.SET2
+MANY = 40  # ROIs: from here on only the selected one has an item and a curve of its own
 
 
 FLIP_NOTE = ("Only the view is flipped, with everything that is drawn on it, the map of the locations and the arrows of the stage. "
@@ -30,7 +31,7 @@ def view_flip(cfg) -> tuple[bool, bool]:
 class _DrawBox(pg.ViewBox):
     """The image area. While a shape is chosen, a left drag draws it instead of moving the view.
     A polygon is clicked corner by corner: double click finishes it, right click takes the last corner
-    back; dragging moves the view as usual."""
+    back; dragging moves the view as usual. An "outline" is the same, or it is drawn in one stroke."""
 
     drawn = QtCore.Signal(str, float, float, float, float)  # shape, start x, y, end x, y
     polygon_drawn = QtCore.Signal(object)  # [(x, y), ...]
@@ -40,6 +41,7 @@ class _DrawBox(pg.ViewBox):
     def __init__(self):
         super().__init__()
         self.shape_to_draw = None
+        self.on_drag = None  # (start, now, whether it has ended) of a left drag, both as QPointF: instead of moving the view
         self._outline = None
         self._corners: list[tuple] = []
 
@@ -57,20 +59,23 @@ class _DrawBox(pg.ViewBox):
     def mouseClickEvent(self, ev):
         left = ev.button() == QtCore.Qt.MouseButton.LeftButton
         right = ev.button() == QtCore.Qt.MouseButton.RightButton
-        if self.shape_to_draw != "polygon" or not (left or right and self._corners):
+        if self.shape_to_draw not in ("polygon", "outline") or not (left or right and self._corners):
             return super().mouseClickEvent(ev)
         ev.accept()
         p = self.mapToView(ev.pos())
         if right:
             self._corners.pop()
         elif ev.double():  # its first click has already set the last corner
-            corners, self._corners = self._corners, []
-            self._clear()
-            self.polygon_drawn.emit(corners)
+            self._finish_polygon()
             return
         else:
             self._corners.append((p.x(), p.y()))
         self._draw_polygon(p)
+
+    def _finish_polygon(self):
+        corners, self._corners = self._corners, []
+        self._clear()
+        self.polygon_drawn.emit(corners)
 
     def mouse_moved(self, scene_pos):
         if self._corners:
@@ -90,10 +95,21 @@ class _DrawBox(pg.ViewBox):
         self.addItem(self._outline, ignoreBounds=True)
 
     def mouseDragEvent(self, ev, axis=None):
-        if self.shape_to_draw in (None, "polygon") or ev.button() != QtCore.Qt.MouseButton.LeftButton:
+        drags = self.on_drag is not None and self.shape_to_draw is None
+        if self.shape_to_draw in (None, "polygon") and not drags or ev.button() != QtCore.Qt.MouseButton.LeftButton:
             return super().mouseDragEvent(ev, axis)
         ev.accept()
         a, b = self.mapToView(ev.buttonDownPos()), self.mapToView(ev.pos())
+        if drags:
+            self.on_drag(a, b, ev.isFinish())
+            return
+        if self.shape_to_draw == "outline":
+            self._corners += [(a.x(), a.y())] * ev.isStart() + [(b.x(), b.y())]
+            if ev.isFinish():
+                self._finish_polygon()
+            else:
+                self._draw_polygon(b)
+            return
         self._clear()
         if ev.isFinish():
             self.drawn.emit(self.shape_to_draw, a.x(), a.y(), b.x(), b.y())
@@ -544,6 +560,7 @@ class ImagePanel(QtWidgets.QWidget):
         self.flyback_btn.clicked.connect(self.flyback_wanted)
         self.flyback_btn.hide()
         top.addWidget(self.flyback_btn)
+        self.title_row = top  # a page can add buttons to it
         self.channel, self.color = "", ""
         self.color_btn = QtWidgets.QPushButton()
         self.color_btn.setAccessibleName("Image colour")
@@ -617,8 +634,9 @@ class ImagePanel(QtWidgets.QWidget):
         top_count = float(MAX_COUNTS)
         self._scales = {"counts": _Scale((0.0, top_count), (0.0, top_count), 1.0),
                         "int16": _Scale((0.0, 32767.0), (-4000.0, 32767.0), 1.0),  # two-photon: can be below 0
+                        "bytes": _Scale((0.0, 255.0), (0.0, 255.0), 1.0),  # behaviour camera
                         "dff": _Scale((0.9, 1.1), (0.0, 3.0), 0.001)}
-        self._scales["counts"].auto = self._scales["int16"].auto = True  # signals are a small part of the range
+        self._scales["counts"].auto = self._scales["int16"].auto = self._scales["bytes"].auto = True  # signals are a small part of the range
         self.kind = kind
         self._follower = _Follower()
         self._axis = self._axis_aim = None
@@ -656,7 +674,7 @@ class ImagePanel(QtWidgets.QWidget):
             self.vb.sigResized.connect(self._place_corner)
             self.vb.scene().sigMouseMoved.connect(self._show_corner)
         self.draw_roi = None
-        self.overlays = []
+        self.overlays, self._following, self.followed = [], [], 0  # set_targets(), follow()
         self.aim = pg.ScatterPlotItem(size=18, pen=pg.mkPen(theme.current().accent, width=2), brush=None,
                                       symbol="o")
         self.vb.addItem(self.aim)
@@ -846,6 +864,7 @@ class ImagePanel(QtWidgets.QWidget):
         a, b = s.full
         words = f"{a:g} to {b:g} ΔF/F (baseline 1)" if self.kind == "dff" else \
             "0 to 32,767, the largest value of the digitizer" if self.kind == "int16" else \
+            "0 to 255, the largest value of these images" if self.kind == "bytes" else \
             f"0 to {MAX_COUNTS:,} counts, the largest value the camera can report"
         self.full_btn.setText(f"{a:g} to {b:g}" if self.kind == "dff" else "Full range")
         self.full_btn.setToolTip(f"Show {words}")
@@ -994,7 +1013,7 @@ class ImagePanel(QtWidgets.QWidget):
 
     def show_frame(self, frame: np.ndarray, roi, binning: int, info: dict | None = None, skip: int = 0):
         """skip: that many lines at the top are drawn, but are not part of the image (flyback): the contrast does not follow them."""
-        kind = {"f": "dff", "i": "int16"}.get(frame.dtype.kind, "counts")
+        kind = {"f": "dff", "i": "int16"}.get(frame.dtype.kind, "bytes" if frame.dtype == np.uint8 else "counts")
         if kind != self.kind:
             self._set_kind(kind)
         if self.auto.isChecked():
@@ -1093,14 +1112,22 @@ class ImagePanel(QtWidgets.QWidget):
 
     def set_targets(self, targets, selected=None, editable=False, on_moved=None):
         """Draw opto targets or playback ROIs. on_moved(index, x, y, size) is called after a drag; for a
-        polygon size is the list of its corners."""
+        polygon size is the list of its corners. Only the selected polygon has corners to drag: with those of 40 cells the window stood still for
+        2 s at every click. Of many ROIs only the selected one has a name, too."""
         for item in self.overlays:
             self.vb.removeItem(item)
-        self.overlays = []
+        self.overlays, self._following = [], []
+        together = {}
         for i, t in enumerate(targets):
             color = TARGET_COLORS[i % len(TARGET_COLORS)]
+            follows = getattr(t, "moved", None) is not None
+            if len(targets) > MANY and t.shape == "polygon" and selected != i:
+                way = id(t.moved) if follows else 0
+                _, _, path = together.setdefault((color, way), (color, t if follows else None, QtGui.QPainterPath()))
+                path.addPolygon(QtGui.QPolygonF([QtCore.QPointF(*c) for c in (*t.corners, t.corners[0])]))
+                continue
             width = 3 if selected == i else 1.5
-            pen = pg.mkPen(color, width=width)
+            pen, drag = pg.mkPen(color, width=width), editable and (selected == i or t.shape != "polygon")
             if t.shape == "circle":
                 r = max(t.radius, 1)
                 k = getattr(t, "aspect", 1.0)
@@ -1110,14 +1137,14 @@ class ImagePanel(QtWidgets.QWidget):
             elif t.shape == "rect":
                 item = pg.RectROI([t.x - t.width / 2, t.y - t.height / 2], [t.width, t.height], pen=pen,
                                   movable=editable, resizable=editable)
-            elif t.shape == "polygon" and editable:
+            elif t.shape == "polygon" and drag:
                 item = pg.PolyLineROI(t.corners, closed=True, pen=pen)
             elif t.shape == "polygon":
                 item = QtWidgets.QGraphicsPolygonItem(QtGui.QPolygonF([QtCore.QPointF(*c) for c in t.corners]))
                 item.setPen(pen)
             else:
                 item = pg.TargetItem(pos=(t.x, t.y), size=14, pen=pen, movable=editable)
-            if editable and on_moved is not None:
+            if drag and on_moved is not None:
                 if isinstance(item, pg.TargetItem):
                     item.sigPositionChangeFinished.connect(
                         lambda it, i=i: on_moved(i, it.pos().x(), it.pos().y(), None))
@@ -1126,14 +1153,34 @@ class ImagePanel(QtWidgets.QWidget):
             self.vb.addItem(item)
             self.overlays.append(item)
             label = pg.TextItem(t.name, color=color, anchor=(0, 1))
-            label.beside = (t.x, t.y, max(t.radius, t.width / 2, 8), max(t.radius * getattr(t, "aspect", 1.0), t.height / 2, 8))
+            label.beside, label.off = (t.x, t.y, max(t.radius, t.width / 2, 8), max(t.radius * getattr(t, "aspect", 1.0), t.height / 2, 8)), (0, 0)
             self.vb.addItem(label)
             self.overlays.append(label)
+            if follows:
+                self._following += [(item, t), (label, t)]
             pts = t.points()
             if len(pts) > 1:
                 sp = pg.ScatterPlotItem([p[0] for p in pts], [p[1] for p in pts], size=3, pen=None, brush=color)
                 self.vb.addItem(sp)
                 self.overlays.append(sp)
+        for color, t, path in together.values():
+            item = QtWidgets.QGraphicsPathItem(path)
+            item.setPen(pg.mkPen(color, width=1.5))
+            self.vb.addItem(item)
+            self.overlays.append(item)
+            if t is not None:
+                self._following.append((item, t))
+        self.follow(self.followed)
+
+    def follow(self, frame: int):
+        """The images are shown as recorded. ROIs that follow the movement of the animal are drawn where they are in this frame (Region.moved)."""
+        self.followed = frame
+        for item, t in self._following:
+            y, x = t.beside(frame)
+            if isinstance(item, pg.TextItem):
+                item.off = y, x
+            else:
+                item.setTransform(QtGui.QTransform.fromTranslate(x, y))  # not setPos: by that it is told that it was dragged
         self._place_labels()
 
     def _place_labels(self):
@@ -1141,6 +1188,7 @@ class ImagePanel(QtWidgets.QWidget):
         for item in self.overlays:
             if isinstance(item, pg.TextItem):
                 x, y, right, up = item.beside
+                y, x = y + item.off[0], x + item.off[1]
                 item.setPos(x - right if self.flip[0] else x + right, y + up if self.flip[1] else y - up)
 
     @staticmethod

@@ -1,7 +1,8 @@
 """The page ePhys of an imaging program and of the auxiliary recorder.
 
-It holds the window of each ePhys setup whose board is on this computer (window.py), with its own engine and its own process, and a list that
-says where the boards are (engine/ephys/host.py). A board on the other computer has no controls here, only the words where it is controlled.
+It holds the window of each ePhys setup whose board is on this computer (window.py), with its own engine and its own process, so several boards can
+record at the same time. The user picks one by what it records: EEG, patch clamp, LFP, tetrodes (Kinds). A list says where the boards are
+(engine/ephys/host.py). A board on the other computer has no controls here, only the words where it is controlled.
 """
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE, StatusDot, set_kind
 
-from ...engine.config import save_overrides
+from ...engine.config import load_config, save_overrides
 from ...engine.ephys import host
 from ...engine.stim.control import PLACES
 from ...engine.stim.joined import JoinedStim
@@ -36,6 +37,7 @@ class Boards(QtWidgets.QWidget):
         grid.setVerticalSpacing(SIZE["gap"])
         grid.setColumnStretch(1, 1)
         self.known, self.boxes, self.states = host.setups(), {}, {}
+        kinds = page.kinds(self.known)
         for row, (name, rig) in enumerate(self.known.items()):
             box = self.boxes[name] = QtWidgets.QComboBox()
             box.setAccessibleName(f"Board of {name}")
@@ -44,8 +46,8 @@ class Boards(QtWidgets.QWidget):
                 box.addItem(words[4].upper() + words[5:] + (" (this one)" if place == self.here else ""), place)
             box.activated.connect(lambda _: self._edited())
             self.states[name] = theme.Status()
-            grid.addWidget(QtWidgets.QLabel(name), 2 * row, 0)
-            grid.addWidget(theme.label(rig.title), 2 * row, 1)
+            grid.addWidget(QtWidgets.QLabel(kinds[name]), 2 * row, 0)
+            grid.addWidget(theme.label(f"{rig.title}, {name}"), 2 * row, 1)
             grid.addWidget(box, 2 * row, 2)
             grid.addWidget(self.states[name], 2 * row + 1, 0, 1, 3)
         g.body.addLayout(grid)
@@ -66,15 +68,7 @@ class Boards(QtWidgets.QWidget):
         self.set = host.places(self.cfg)
         for name, box in self.boxes.items():
             box.setCurrentIndex(max(0, box.findData(self.set.get(name))))
-            place, open_ = self.set.get(name), name in self.page.names
-            if name in self.page.refused:
-                self.states[name].set("error", self.page.refused[name])
-            elif place is None:
-                self.states[name].clear()
-            elif place != self.here:
-                self.states[name].set("idle", f"On {PLACES[place]}: control it there. Playback shows its recordings here too.")
-            else:
-                self.states[name].set(*(("ok", "On this page") if open_ else ("warning", "On this page when pyRIS is started again")))
+            self.states[name].set(*self.page.state_of(name, self.set.get(name)))
             self.states[name].setVisible(bool(self.states[name].text()))
         self.note.clear()
         self._edited()
@@ -100,6 +94,37 @@ class Boards(QtWidgets.QWidget):
             self.page.start_again()
 
 
+class Kinds(QtWidgets.QWidget):
+    """A button for each board that belongs to this setup, with what it records. The one whose window is shown stands out. A board without a window
+    here, because it is on the other computer or could not be opened, is locked and says why."""
+
+    def __init__(self, page, window):
+        super().__init__()
+        self.page, self.window_ = page, window
+        self.lay = QtWidgets.QHBoxLayout(self)
+        self.lay.setContentsMargins(0, 0, 0, 0)
+        self.lay.setSpacing(0)
+        self.buttons: dict[str, QtWidgets.QPushButton] = {}
+        for name, place in page.places.items():
+            b = self.buttons[name] = QtWidgets.QPushButton()
+            here = name in page.names
+            set_kind(b, "" if here and page.guests[page.names.index(name)] is window else "quiet")
+            if here:
+                b.clicked.connect(lambda _, i=page.names.index(name): page.show_guest(i))
+            else:
+                b.setIcon(theme.own_icon("lock"))
+                b.setEnabled(False)
+            self.lay.addWidget(b)
+        self.show_names()
+
+    def show_names(self) -> None:
+        for name, b in self.buttons.items():
+            words = self.page.called[name]
+            b.setText(words)
+            b.setToolTip(f"{words}, from the board of {name}. All boards of this page listen and record at the same time, whichever is shown"
+                         if b.isEnabled() else f"{words}, from the board of {name}. {self.page.state_of(name, self.page.places[name])[1]}")
+
+
 class EphysPage(QtWidgets.QWidget):
     def __init__(self, win):
         """win: the BaseWindow that this is a page of."""
@@ -108,6 +133,9 @@ class EphysPage(QtWidgets.QWidget):
         self.names: list[str] = []  # of the setups that are open here
         self.guests: list[EphysWindow] = []  # their windows
         self.refused: dict[str, str] = {}  # and of those that could not be opened, why
+        self.places: dict[str, str] = {}  # all that belong to this setup, open here or not: on which computer
+        self.called: dict[str, str] = {}  # and what each of them records
+        self.rows: list[Kinds] = []  # one in each window
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         self.stack = QtWidgets.QStackedWidget()
@@ -123,15 +151,17 @@ class EphysPage(QtWidgets.QWidget):
             self.show_boards()
 
     def _open(self) -> None:
-        win = self.win
+        win, known = self.win, host.setups()
         try:
             chosen = host.here(win.cfg, win.HERE)
+            self.places = {name: place for name, place in host.places(win.cfg).items() if name in known}
         except ValueError as error:
             win._problem(error)
             return
+        self.called = self.kinds(self.places)
         if not chosen:
             return
-        known, around = host.setups(), host.Host(win.engine, win.HERE)
+        around = host.Host(win.engine, win.HERE)
         for name in chosen:
             simulate = bool(win.cfg.get("_simulate"))
             why = quiet = host.why_not(known[name], simulate) if name in known else f"There is no setup {name} for electrophysiology."
@@ -148,15 +178,40 @@ class EphysPage(QtWidgets.QWidget):
                 continue
             self.names.append(name)
             guest = EphysWindow(engine, win)
-            guest.host_state = StatusDot("idle", "")
+            guest.host_state = theme.StateDot("idle", "")
             win.guest_states.addWidget(guest.host_state)
             self.guests.append(guest)
             win.guests.append(guest)
         if self.guests and hasattr(win.engine, "other_needs"):  # the space for both is looked for before a recording starts
             before = win.engine.other_needs
             win.engine.other_needs = lambda: [*before(), *self._needs()]
+        self.called = self.kinds(self.places)  # as the user has set it in the windows
         for g in self.guests:
             g.as_page(self)
+
+    def kinds(self, names) -> dict[str, str]:
+        """What each of these ePhys setups records. With its name if another one records the same."""
+        known, open_ = host.setups(), dict(zip(self.names, self.guests))
+        out = {n: host.called(open_[n].cfg if n in open_ else load_config(known[n].path)) for n in names}
+        return {n: f"{words} ({n})" if list(out.values()).count(words) > 1 else words for n, words in out.items()}
+
+    def state_of(self, name: str, place: str | None) -> tuple[str, str]:
+        """Of the board of this ePhys setup, if it is at this place: kind and words of a status, no words if it does not belong to this setup."""
+        if name in self.refused:
+            return "error", self.refused[name]
+        if place is None:
+            return "idle", ""
+        if place != self.win.HERE:
+            return "idle", f"On {PLACES[place]}: control it there. The data viewer shows its recordings here too."
+        return ("ok", "On this page") if name in self.names else ("warning", "On this page when pyRIS is started again")
+
+    def kind_changed(self) -> None:
+        """A board records something else from now on."""
+        self.called = self.kinds(self.places)
+        for row in self.rows:
+            row.show_names()
+        if self.win.starter is not None:
+            self.win.starter.show_names()
 
     def _needs(self) -> list[tuple]:
         """The program around this page is about to record: what the boards will write meanwhile, and into the folders that are entered now."""
@@ -205,14 +260,8 @@ def tabs_of(window, page: EphysPage) -> QtWidgets.QWidget:
     lay = QtWidgets.QHBoxLayout(w)
     lay.setContentsMargins(0, 0, 0, 0)
     lay.setSpacing(SIZE["gap"])
-    if len(page.guests) > 1:
-        which = QtWidgets.QComboBox()
-        which.setAccessibleName("Setup")
-        which.addItems(page.names)
-        at = page.guests.index(window)
-        which.setCurrentIndex(at)
-        which.activated.connect(lambda i: (page.show_guest(i), which.setCurrentIndex(at)))
-        lay.addWidget(which)
+    page.rows.append(Kinds(page, window))
+    lay.addWidget(page.rows[-1])
     tabs = window.tabs = QtWidgets.QTabBar()
     tabs.setDrawBase(False)
     tabs.setExpanding(False)

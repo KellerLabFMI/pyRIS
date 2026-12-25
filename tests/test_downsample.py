@@ -49,13 +49,16 @@ def test_the_points_of_a_trace(box):
 def test_the_live_traces_follow_it_and_keep_every_peak(make, defaults):  # noqa: F811
     w = make(defaults, started_by="here")
     asked, latest = [], w.engine.latest
-    w.engine.latest = lambda seconds, points: (asked.append(points), latest(seconds, points=points))[1]
+    w.engine.latest = lambda seconds, points, *more: (asked.append(points), latest(seconds, points, *more))[1]
     w.until(lambda: len(asked) > 2 and w.engine.now.get("pos", 0) > 2 * w.engine.rate)
     few = asked[-1]
     choose(w.signals.keep, 100)
     n = len(asked)
     w.until(lambda: len(asked) > n + 2)
     assert few < asked[-1] <= 2 * max(400, w.signals.graphs.width()) and w.cfg["display"][KEY] == 100
-    t, v, _ = latest(1.0, points=few)
-    _, whole, _ = latest(1.0, points=10 ** 9)
-    assert len(t) <= few + 2 and np.allclose(v.max(axis=0), whole.max(axis=0), atol=np.ptp(whole, axis=0) * 0.05)
+    t, v, end = latest(1.0, points=few)
+    span = len(t) // 2 * round((t[2] - t[0]) * w.engine.rate)
+    w.engine._newest = lambda seconds: (end, span)  # the same samples: the board goes on, and the next ones can have other peaks
+    _, whole, _ = latest(1.0)
+    assert len(t) <= few + 2 and len(whole) == span and np.allclose(v.max(axis=0), whole.max(axis=0))
+    assert np.allclose(v.min(axis=0), whole.min(axis=0))

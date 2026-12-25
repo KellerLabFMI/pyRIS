@@ -1,4 +1,4 @@
-"""Who starts a recording: the imaging, a board for electrophysiology on the same computer, or one on the other computer; and a board that records alone."""
+"""Main and listener: the imaging starts a recording, a board for electrophysiology on the same computer, or one on the other computer; and a board that records alone."""
 
 import csv
 import json
@@ -57,6 +57,7 @@ def test_a_recording_that_begins_before_the_start_trigger_belongs_to_it(make, tm
     until(lambda: e.state == "recording")
     assert not e.alone and not any(running for _, _, running in e.stim.given())  # the stimulation waits for the start trigger
     until(lambda: e.recordings)
+    told = e.now["starts"]
     e.stop()
     e.settle()
     assert [r["base"] for r in e.recordings] == ["S1-T1"] and e.recordings[0]["problems"] == []
@@ -67,7 +68,8 @@ def test_a_recording_that_begins_before_the_start_trigger_belongs_to_it(make, tm
     assert trigger == {"high_at_sample": high, "low_at_sample": high + 2 * RATE}
     with open(next((tmp_path / "records").rglob("S1-T1_LFP_estim.csv")), encoding="utf-8", newline="") as f:
         on = np.array([int(row["on_sample"]) for row in csv.DictReader(f)])
-    assert len(on) and abs(on[0] - 6000) <= 300  # as set: from the start trigger on
+    late = on[[0, 65]] - [6000, 30000]  # its two trains count from the start trigger. How late the program began them depends on the computer, and is told
+    assert len(on) == 130 and late.min() >= 0 and told["slowest_ms"] == pytest.approx(late.max() / 30)
     assert (r["data"][high + on, 6] * r["channels"][0]["bit_volts"] < -2500).all()
 
 
@@ -126,11 +128,11 @@ def quick(w, seconds):
 
 @pytest.mark.parametrize("kind", ["widefield", "twophoton"])
 def test_the_eeg_starts_and_the_imaging_follows(start, tmp_path, kind):  # noqa: F811
-    w = start(kind, {"rig2-eeg": "imaging"})
+    w = start(kind, {"rig2-wf-1c eeg": "imaging"})
     guest, = w.guests
-    assert w.starter.isVisible() and w.starter.currentText() == "Imaging starts, EEG listens" and guest.who.currentText() == w.starter.currentText()
-    choose(w, "rig2-eeg")
-    assert w.cfg["started_by"] == "rig2-eeg" and guest.who.currentText() == "EEG starts, imaging listens" and w.rec_btn.text() == "Record"
+    assert w.starter.isVisible() and w.starter.currentText() == "Main: Imaging, listener: EEG" and guest.who.currentText() == w.starter.currentText()
+    choose(w, "rig2-wf-1c eeg")
+    assert w.cfg["started_by"] == "rig2-wf-1c eeg" and guest.who.currentText() == "Main: EEG, listener: Imaging" and w.rec_btn.text() == "Record"
     quick(w, 1.5)
     w.until(w.rec_btn.isEnabled)
     listened(w)
@@ -151,9 +153,9 @@ def test_the_eeg_starts_and_the_imaging_follows(start, tmp_path, kind):  # noqa:
 @pytest.mark.parametrize("kind", ["widefield", "twophoton"])
 def test_only_the_eeg_while_live_goes_on(start, tmp_path, monkeypatch, kind):  # noqa: F811
     from pyris.gui.ephys import starter
-    w = start(kind, {"rig2-eeg": "imaging"})
+    w = start(kind, {"rig2-wf-1c eeg": "imaging"})
     guest, = w.guests
-    choose(w, "rig2-eeg")
+    choose(w, "rig2-wf-1c eeg")
     for box in w.save_boxes.values():
         box.setChecked(False)
     w.until(lambda: w.rec_btn.isEnabled() and w.rec_btn.text() == "Record EEG only")
@@ -181,24 +183,24 @@ def test_only_the_eeg_while_live_goes_on(start, tmp_path, monkeypatch, kind):  #
 
 @pytest.mark.parametrize("kind", ["widefield", "twophoton"])
 def test_the_eeg_on_the_other_computer_starts(start, tmp_path, kind):  # noqa: F811
-    w = start(kind, {"rig2-eeg": "aux"})
+    w = start(kind, {"rig2-wf-1c eeg": "aux"})
     file = w.engine._follower_file(w.cfg)
-    stackid.write_current(file, "S1-T40", "rig2-eeg", [40])
-    choose(w, "rig2-eeg")
-    assert w.starter.currentText() == "EEG on the auxiliary computer starts, imaging listens" and w.rec_btn.text() == "Listen"
+    stackid.write_current(file, "S1-T40", "rig2-wf-1c eeg", [40])
+    choose(w, "rig2-wf-1c eeg")
+    assert w.starter.currentText() == "Main: EEG on the auxiliary computer, listener: Imaging" and w.rec_btn.text() == "Listen"
     quick(w, 1.5)
     w._live()
     w.until(lambda: w.engine.state == "live" and w.rec_btn.isEnabled())
     w.rec_btn.click()
-    w.until(lambda: w.state_shown() == ("active", "Waits until EEG starts") and not w.rec_btn.isEnabled())
+    w.until(lambda: w.state_shown() == ("active", "Listener: waits until EEG starts") and not w.rec_btn.isEnabled())
     time.sleep(0.3)
     (tmp_path / "records").mkdir(exist_ok=True)
     (tmp_path / "records" / "S1-T41_EEG_events.csv").write_text("", encoding="utf-8")  # the other program may write into the same folder
-    stackid.write_current(file, "S1-T41", "rig2-eeg", [41])
+    stackid.write_current(file, "S1-T41", "rig2-wf-1c eeg", [41])
     w.until(lambda: w.engine.state == "recording")
-    stackid.write_current(file, "S1-T42", "rig2-eeg", [42])
+    stackid.write_current(file, "S1-T42", "rig2-wf-1c eeg", [42])
     w.until(lambda: "has started S1-T42, but the imaging was busy" in w.problem_text())
-    w.until(lambda: w.engine.state == "idle" and w.state_shown() == ("active", "Waits until EEG starts"))
+    w.until(lambda: w.engine.state == "idle" and w.state_shown() == ("active", "Listener: waits until EEG starts"))
     raw = {p.name.split("_")[0] for p in (tmp_path / "raw").iterdir()}
     assert raw == {"S1-T41"}
     w.stop_btn.click()
@@ -207,7 +209,7 @@ def test_the_eeg_on_the_other_computer_starts(start, tmp_path, kind):  # noqa: F
 
 @pytest.mark.parametrize("kind", ["widefield", "twophoton"])
 def test_record_waits_for_a_board_that_is_connecting(start, monkeypatch, kind):  # noqa: F811
-    w = start(kind, {"rig2-eeg": "imaging"})
+    w = start(kind, {"rig2-wf-1c eeg": "imaging"})
     guest, = w.guests
     quick(w, 1.0)
     w.until(w.rec_btn.isEnabled)
@@ -223,25 +225,25 @@ def test_record_waits_for_a_board_that_is_connecting(start, monkeypatch, kind): 
 def test_a_board_that_is_not_open_cannot_start(start, monkeypatch):  # noqa: F811
     from pyris.engine.ephys import host
     monkeypatch.setattr(host, "why_not", lambda *_: "It is not checked with its devices yet.")
-    w = start(ephys={"rig2-eeg": "imaging"})
-    choose(w, "rig2-eeg")
+    w = start(ephys={"rig2-wf-1c eeg": "imaging"})
+    choose(w, "rig2-wf-1c eeg")
     quick(w, 1.0)
     w.until(w.rec_btn.isEnabled)
     w.rec_btn.click()
-    assert w.engine.state == "idle" and "rig2-eeg is not open on this computer" in w.problem_text()
+    assert w.engine.state == "idle" and "rig2-wf-1c eeg is not open on this computer" in w.problem_text()
     w.cfg["started_by"] = "a setup that is gone"
     assert w.starter.name == ""
 
 
 def test_the_choice_on_the_auxiliary_computer(start, tmp_path):  # noqa: F811
-    w = start("auxrec", {"rig2-eeg": "aux"})
+    w = start("auxrec", {"rig2-wf-1c eeg": "aux"})
     guest, = w.guests
-    assert w.starter is None and guest.who.currentText() == "Imaging starts, EEG listens" and guest.rec_btn.text() == "Record alone"
+    assert w.starter is None and guest.who.currentText() == "Main: Imaging, listener: EEG" and guest.rec_btn.text() == "Record alone"
     guest.who.setCurrentIndex(1)
     guest.who.activated.emit(1)
     assert guest.cfg["started_by"] == "here"
     w.until(lambda: guest.engine.listening and guest.rec_btn.isEnabled() and guest.rec_btn.text() == "Record")
-    assert guest.trigger_state.isHidden()
+    w.until(lambda: not guest.trigger_state.isHidden() and guest.trigger_state.text() == "pyRIS start trigger in: low")  # of images that follow
     guest.rec_btn.click()
     w.until(lambda: guest.engine.now.get("seconds", 0) > 0.3 and guest.rec_btn.text() == "End recording")
     guest.rec_btn.click()

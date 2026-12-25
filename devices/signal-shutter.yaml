@@ -1,5 +1,5 @@
 name: "Start signal of the recording"
-what: "High during a recording of the leader; the auxiliary recorder follows it"
+what: "High during a recording of the main program; the auxiliary recorder records along"
 kind: signal
 entry:
   channels:

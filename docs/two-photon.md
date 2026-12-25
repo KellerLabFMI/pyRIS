@@ -9,7 +9,7 @@ a 637 nm opto laser. It records 750 x 400 pixels in 2 channels at 60 Hz (this ne
 > tested against stand-ins. Both setups have `ready: false`, so they run simulated until the points in the to-do lists of
 > [rig2-2p](../rigs/rig2-2p/TODO.md) and [rig4-2p](../rigs/rig4-2p/TODO.md) are checked.
 
-What all windows share (top bar, contrast, profiles, playback, settings) is described in [The window](window.md). The files are
+What all windows share (top bar, contrast, profiles, data viewer, settings) is described in [The window](window.md). The files are
 described in [Files](files.md#two-photon).
 
 ![Recording a time series](screenshots/twophoton_acquire.png)
@@ -86,16 +86,16 @@ for each PMT. The FPGA card of the present setups cannot read such a scan, and p
 - **Overlay** (above the images) lays both channels on top of each other in one image, each with its own colour and contrast, in live
   view and while recording. Press it again for side by side. It is off while fewer than two channels are ticked.
 - **Flip** (Settings, *Image view*) mirrors the images of both PMTs, left to right or top to bottom. **Only the view changes, never the
-  saved files.** ROIs, thumbnail, playback, the map of the locations and the arrows of the stage follow the view, and "View flipped"
+  saved files.** ROIs, thumbnail, data viewer, the map of the locations and the arrows of the stage follow the view, and "View flipped"
   stands above each image.
 - **Proportions:** the scanned field is shown as a square, less the lines of the flyback, so the image is 3.5 % lower than wide.
   The files keep their pixels.
 - **Flyback:** the lines in which the galvo flies back to the top (now 14 of 400) are in the `.bin` files, not in the reference images. The
-  small button at the upper right of an image (Imaging and Playback) shows them above the image; it is off at every start. Display only.
+  small button at the upper right of an image (Imaging and Data viewer) shows them above the image; it is off at every start. Display only.
   `pyris.flyback_lines` in the `.ini` says how many to leave out in an analysis.
-- **Size:** the size above the images and in Playback is that of the raw frames as acquired, with the lines of the flyback, for example
+- **Size:** the size above the images and in the data viewer is that of the raw frames as acquired, with the lines of the flyback, for example
   750 x 400 px.
-- **ROIs** drawn on the images (Imaging and Playback) show the activity of cells. They are not saved. Click one to select it, move it
+- **ROIs** drawn on the images (Imaging and Data viewer) show the activity of cells. They are not saved. Click one to select it, move it
   with the mouse or the arrow keys (Shift: by 10 pixels), and delete it with the button or the Delete key.
 
 ## Stage and saved locations
@@ -183,6 +183,186 @@ The table under the images has one line for each saved location.
 Each place gets its own stack ID and files. Its `.ini` (and `_acq.json`, if that is switched on) says which location it is and where it
 lies.
 
+## Check of every z series
+
+The data viewer checks each z series as soon as it is opened. It takes some seconds, reads only, and waits while anything is recorded. A line above the images
+says what was found:
+
+- **The image moves with z:** evenly to one side if the axis of the stage is not exactly that of the light, in jumps if the animal or the stage moves.
+  The animal also moves while a depth is recorded. This is **corrected**: all images are shown in line with each other, the ROIs stay on what they were
+  drawn on, and the 3D view uses it too. Untick *Depths in line* to see the images as recorded. The files are never changed.
+- **Some frames show the depth beside their own,** because the stage had not arrived yet, or the brain moved up or down. In 3D they are used at the depth
+  that they show, and are moved onto its other frames, for the brain mostly moves sideways as well. A depth that hardly any frame shows gets what is
+  between its neighbours. If it is more than a tenth of the frames, the line is orange: check how firmly the head and the window are held.
+- **To look at** (orange): depths with hardly any light, depths with nearly the same image as the one before, lost frames, depths whose movement
+  cannot be measured because there is too little to see, or images so dim that a jump of more than 1 µm could be missed.
+
+An even movement is taken out only if all parts of the field show it. What the check cannot know: if most dendrites of a field run obliquely the same
+way, they look like a tilted axis and would be made upright. Compare with other recordings of the setup: a tilted axis is the same in all of them. Shifts
+below about 0.3 µm during a depth or from one depth to the next, or 0.5 µm through the whole stack, are left as they are, and larger ones too if the images
+are so dim that it could be nothing but noise.
+
+Files of Iris do not say the size of a pixel. Until it was entered once in the 3D window, the check counts in pixels.
+
+## Deconvolving a z series
+
+Press **Deconvolve** above the images in the data viewer to see a z series sharpened with the measured [PSF](#psf). Each frame is then shown as the deconvolved mean image
+of its depth, in all channels; *Show as recorded*, the same button, goes back. **The file, the traces and ΔF/F do not change.**
+
+- Without a measurement the button says *no PSF recorded*. Measure the PSF once with beads: z series that were recorded before can then be deconvolved, too.
+- It takes the PSF that the recording names, else the newest one of this setup from before the recording at about its wavelength, else a later one. The tooltip says which.
+  To choose another one or to enter the widths, use the 3D window.
+- Most of the time goes into reading and lining up all frames: 37 s for 30 depths of 200 frames (750 x 400 pixels) on a computer with 4 cores, of which 2 s for the deconvolution.
+- Files of Iris do not say the size of a pixel: enter it once in the 3D window.
+- Nothing is calculated while anything is recorded; it goes on by itself afterwards.
+
+What it can and cannot do is the same as in [the 3D window](#sharpening-with-the-psf).
+
+## Hologram of a z series
+
+Press **Hologram** above the images in the data viewer to look at any z series in 3D, with all its channels in their colours. It opens in a window of its own and needs
+no network and no graphics card. To look for spines use [3D (experimental)](#z-series-in-3d-experimental).
+
+- **Turn it:** drag. Right button: move. Wheel: zoom. Double click: back to the first view. *Turn by itself* turns it slowly.
+- **Movement in x and y:** *Corrected* takes out the movement of the animal during each depth, and what the [check](#check-of-every-z-series) has found from one depth to
+  the next. *As recorded* shows the plain mean of the frames of each depth. If the check still runs, this one is there first.
+  Once both were calculated you can switch at once, from the same side: a structure that is
+  straight in one and jagged or blurred in the other shows what the movement does. The text at the lower left says how much was found.
+- **Downsampled, for a quick view** is on at first: only some frames of each depth are used (600 in all, at least 8 of each depth), evenly over its time. Untick it to use
+  all of them, which gives less noise. The present picture stays until then. With 30 depths of 200 frames (750 x 400 pixels) and 4 cores, the first picture came after 2 s, the
+  corrected one after 15 s (8 s of it for the check), and that of all frames took 43 s.
+- **Show:** *Brightest points* (thin and dim structures), *See-through* (everything along a line of sight adds up) or *Solid* (surfaces under a lamp; the front hides what
+  is behind it). What is farther away is darker.
+- **Colour by depth** gives each depth its colour, in place of those of the channels. **For red-cyan glasses** makes one picture for each eye.
+- **Cut into it:** *From the front*, or Shift and wheel, takes away what is nearest to you. *Keep the cut where it is*, then turn the stack to look at the cut from the
+  side. *From depth* and *To depth* show only a part of the depths.
+- Along z everything looks longer than it is, because the microscope blurs more in z than in the plane: thin structures are sharpest from above. In densely labelled tissue
+  *Solid* shows little more than a crust; use *Brightest points* there, or raise *Leave out below*.
+- **Click a place** to see where it is; the data viewer goes to its depth.
+- **Save picture** writes what you see as a `.png` file.
+
+It shows the mean image of each depth, deconvolved if *Deconvolve* is on in the data viewer. After a change there press *Hologram* again. Each channel is brightened by itself: do not compare the brightness of two channels, or measure any, in it. The scale bar holds for the middle of the stack:
+what is nearer looks larger. Files of Iris do not say the size of a pixel: enter it on the left. Recordings are only read, and while anything is recorded nothing is
+calculated or drawn.
+
+## z series in 3D (experimental)
+
+The data viewer shows the button **3D (experimental)** above the images when the open recording is a z series. It opens a window of its own.
+
+1. **Images:** the frames of each depth are averaged, after they were moved onto each other in parts of a pixel, and shown in 3D. In dim recordings the
+   way of the animal is found from many frames together. Drag to turn, right button to move, wheel to zoom. This needs nothing else. Files of Iris do
+   not say the size of a pixel: enter it, and check the frames per depth (`FPGA.framesperlayer`) and the step.
+2. **Movement with z:** *Move the depths into line* takes out what the [check](#check-of-every-z-series) has found, in parts of a pixel. Untick *Also an
+   even shift* if most dendrites run obliquely the same way: then only the jumps are taken out. By how much each depth was moved is in `about.json`.
+3. **Region:** to look for spines choose a small region: draw an ROI in the data viewer, then choose it here. A whole field at the fine pixels that the
+   network needs is too much.
+4. **Dendrites and spines** are looked for by themselves as soon as the images are there, if there is a network: the one that you choose, or, while the
+   field is empty, the newest one that was trained with the answers of the page [Quests](quests.md). Untick *By itself, when a z series is shown* if
+   you do not want that; then *Find dendrites and spines* starts it. Click a spine, or its
+   row in the table, to see which one it is. Other probabilities can be tried without waiting for the network again.
+5. **Save results** writes a new folder `<recording>_<channel>_3d` beside the other records of the recording: `stack.tif` (never sharpened),
+   `stack_sharpened.tif` if the PSF was used, the tables `spines.csv` and
+   `dendrites.csv` (spines per µm), and `training_*.tif`: images and masks that can be corrected and used for more training in DeepD3.
+
+Recordings are only read. **While anything is recorded, nothing is calculated or saved**; it goes on by itself afterwards.
+
+### Sharpening with the PSF
+
+If the [PSF](#psf) of the setup was measured, the images are sharpened with it (Richardson-Lucy deconvolution) before they are shown. *PSF* offers the
+measurement that the recording names in its `_acq.json`, then those of this setup, or widths that you enter; *Not sharpened* shows the plain images.
+
+- The fitted widths in x, y and z are used, as a Gaussian. It is repeated until the result, blurred again, fits the images to within their noise: a dim
+  recording is sharpened less.
+- Voxels have to be at most 0.6 times as large as the PSF: for a PSF of 3.5 µm in z, depths at most 2.1 µm apart; for 0.55 µm in the plane, pixels of
+  at most 0.33 µm, so zoomed in. The window says along which axis nothing is done.
+- **The network sees the plain images** unless *Also for the network* is ticked. With made-up dendrites and a small network that was not trained for it,
+  more real spines were found in sharpened images, but also more that were none.
+- Do not measure brightness in sharpened images. That of the spines in the table always comes from the plain ones.
+- In tissue the PSF is wider than that of beads on a slide: then some blur stays. Widths that are too large do harm: they make structures that are not there.
+
+**What to be careful about**
+
+- With stacks of the lab (pixels of 0.27 x 0.54 µm, 2 µm from one depth to the next) the public network `DeepD3_32F` worked best with images brought to
+  0.135 µm: roughly 8 of 10 clear spines on bright dendrites, but few of the dim dendrites, and swellings of axons among the spines. This was counted
+  by eye in two recordings.
+- *Spines from probability* is 0.4 at first. One person judged 147 places in 11 such stacks at which this network sees something: with 0.4, 9 of 10 marks
+  were spines, and 8 of 10 of the spines had a mark. With 0.6 as many marks were right, but only 6 of 10 spines had one.
+- The network decides what a spine is. Check its spines against the images, and compare only recordings that were treated in the same way.
+- The image of a spine is several times longer in z than the spine. Volumes and lengths are those of the image.
+- All sizes depend on the size of a pixel. The value of a setup may be an estimate until it was measured.
+- Spines cannot be found in images whose pixels are much larger than those of the training: finer pixels calculated from them show nothing new.
+
+### The network
+
+pyRIS runs a network of [DeepD3](https://github.com/ankilab/DeepD3) (Fernholz et al., PLoS Comput. Biol. 2024) without TensorFlow, from an `.onnx` file:
+
+1. On the computer with DeepD3, in its environment: `pip install tf2onnx onnx onnxruntime`.
+2. `python tools/deepd3/export_model.py DeepD3_lab.h5 --um-per-px 0.094`, with the size of a pixel of the training (x and y if they
+   differ; 0 if it was trained with several: the size in the window is used then). The tool compares the new file with the network.
+3. On the computer with pyRIS: `uv sync --extra spines` (with the other extras of the setup), then choose the file in the window.
+
+A network that was trained further is exported in the same way and takes the place of the old one.
+
+DeepD3 looks at one plane at a time. pyRIS then joins the planes in 3D: a spine needs a clear peak of probability, two peaks that touch are divided, and
+what has no dendrite within 2 µm or does not stick out of it is left out and counted.
+
+## ROIs of cells, found by themselves (experimental)
+
+The data viewer can look for the cells of a time series. They become ROIs named C1, C2, ... with traces like all others. Press **Auto ROIs (experimental)**
+beside the ROI tools, then *Find cells*. Until then only the recording is shown, as it is. The search uses the network that you choose, or the newest one that
+was trained with the answers of the page [Quests](quests.md). You can close the window meanwhile: the button says how far it is.
+
+Several searches follow each other, because no single one finds all cells:
+
+- A network of [Cellpose](https://github.com/MouseLand/cellpose) (Stringer et al., Nat. Methods 2021) looks at the mean image, where silent cells are seen
+  too; then at the image of the activity, in which each pixel shows how much it goes up and down together with those around it; then at the brightest moment
+  of each pixel. Cells that are dim at rest are in these two only.
+- Without a network, pixels that become bright together over the recording are put together, as in [Suite2p](https://github.com/MouseLand/suite2p).
+
+The settings:
+
+- **Network:** the `.onnx` file, see below. While the field is empty, the newest one of Quests is used. If there is none either, only active cells are found.
+- **Image:** what the network looks at: all three, one after the other, unless its file says something else (`--picture` below).
+- **Diameter of a cell:** in µm, or in pixels along a line if the file does not say how large they are (Iris). *Automatic*: as large as most cells that a
+  first look finds.
+- **From probability:** lower gives more and larger cells, and more that are none.
+- **Also look for pixels that are active together** can be switched off.
+- **Found by:** which finds count. What the network sees in the mean image needs no other search, nor does what it sees in that of the activity, if it is as
+  large as a cell. All else that only one search shows is mostly something else (a bouton, a piece of a dendrite, noise), so a second one has to find it
+  too. *Two searches*: fewer, but more of them are right. *Any search*: all that was found.
+- **ROIs follow the movement of the animal:** see below. Switched off, they stay at one place, like drawn ones.
+- **By itself, when a time series is opened:** once this is ticked, the search starts as soon as a recording is shown, if there is a network.
+
+A search replaces the ROIs of the one before (C...); those that were drawn (R...) stay. Not every ROI is a cell: check them against the images before you use
+their traces. Click one to select it: then its corners can be dragged, and Delete removes it.
+
+The movement of the animal is corrected for the search and for the traces of the cells that were found, never in the images on screen: the data viewer
+shows the recording as it is. How far each frame lies beside the mean image is found out from the frames themselves (one at a time if there is enough
+light, otherwise up to 1/8 s of them together; in whole pixels, for all channels alike), and the pixels of a cell are taken from where it was in that
+frame. On the images, the outlines of these ROIs go with the animal, so you can see whether they stay on their cells. Drawn ROIs stay where they were
+drawn. The cells are shown as soon as they are found, and their traces a little later, when the movement is known. With *Downsample to* 100 % that takes
+longest, because every frame is read for it.
+The first lines of a file of Iris, in which the y galvo is on its way back, are not searched.
+
+Recording comes first: the search runs at low priority in a process of its own, which is ended as soon as anything is recorded and starts again afterwards.
+Recordings are only read.
+
+### The network for cells
+
+pyRIS has no network in it, because those that come with Cellpose were trained with images under CC-BY-NC. On a computer with Cellpose 3, in its environment:
+
+1. `pip install onnx onnxruntime onnxscript`
+2. `python tools/cellpose/export_model.py cyto3 --out cyto3.onnx`, or with the file of a network that was trained further. The tool compares the new file
+   with the network, and puts a `.pth` beside it, with which it can be trained further.
+3. On the computer with pyRIS: `uv sync --extra spines` (with the other extras of the setup), then choose the file in the window.
+
+Before anybody has marked cells, `tools/cellpose/firstlabels.py` makes labels of those on which several searches agree, and `tools/cellpose/review.py` shows
+the doubtful ones on sheets, to say by eye which are cells. `tools/cellpose/training.py` trains a network further with these labels and with those of people,
+and compares the new one with the old one at places that it was never trained with; with `--turns 4` each place is once kept apart, and the network that stays
+learns from all of them. `tools/cellpose/blind.py` then shows the cells that only one of the two finds, mixed, so that somebody can say which are cells
+without knowing whose they are. `tools/cellpose/compare.py` compares networks and settings without any marks: by how many cells are found again in another
+recording of the same place.
+
 ## Opto stimulation
 
 On the page *Stimulation*, module *Opto*, together with [all other stimulation](stimulation.md). This section is for a laser line on the scanner's
@@ -246,6 +426,9 @@ two-photon spectra, a light path with what is lit now, and an assessment of
 - how much of the imaging and the opto laser reaches the PMTs
 
 The filters shown at first are an example and are marked as such.
+
+*Ray diagram* is a small optics simulator, here with laser, scan mirror, scan and tube lens, and a PMT as its example: see
+[Optics](widefield.md#optics) of the widefield page.
 
 ## Safety
 

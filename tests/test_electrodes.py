@@ -36,7 +36,7 @@ def make(tmp_path, monkeypatch):
                    min_free_disk_gb=0, _path=str(tmp_path / "rig.yaml"), _simulate=True)
         cfg["hardware"]["lines"] = "simulated"
         cfg["simulation"].update(first_s=1.0, high_s=3.0, period_s=50.0)
-        cfg["recorder"].update(pre_s=0.5, post_s=0.25)
+        cfg["recorder"].update(pre_s=0.5, post_s=0.25, late_ms=1e9)  # a slow computer is no fault here, see test_ephys_timing.py
         for k, v in changes.items():
             cfg[k] = {**cfg[k], **v} if isinstance(v, dict) else v
         e = EphysEngine(cfg)
@@ -93,8 +93,9 @@ def rises(x, level):
 
 @pytest.mark.parametrize("process", [False, True])
 def test_an_eeg_recording_as_it_was_with_open_ephys(make, tmp_path, process):
-    e = make(process, load_config(rigs.rigs()["rig2-eeg"].path))
+    e = make(process, load_config(rigs.rigs()["rig2-wf-1c eeg"].path))
     assert e.label == "Simulated electrodes, Simulated lines" and not e.cell
+    e.measure_impedances()
     e.listen()
     until(lambda: e.state == "recording" and e.current_name() == "S1-T1")
     until(lambda: e.recordings)
@@ -118,6 +119,7 @@ def test_an_eeg_recording_as_it_was_with_open_ephys(make, tmp_path, process):
     about = json.loads((tmp_path / "records/0/S1-T1_EEG_ephys.json").read_text(encoding="utf-8"))
     assert about["stack_id"] == 1 and about["problems"] == [] and about["board"]["headstages"] == ["A1: 32 electrodes"]
     assert about["settings"]["sync"] == {"shortest_s": 0.5, "longest_s": 1.0}
+    assert len(about["impedances"]) == 32 and about["shunts"] == [["CH9", "CH10", 0.994]]
     assert e.shutdown().failed == []
 
 
@@ -140,7 +142,7 @@ def test_started_here_with_pulses_for_the_events(make, tmp_path):
             "frequency_hz": 20.0, "amplitude": 0.0, "probability": 1.0, "wait_s": 0.5, "most": 0, "gate": "", "gate_above": 0.0, "recording_only": True}
     e = make(started_by="here", pulse_outputs=outputs, lines={"start_line": "Dev2/port0/line1", "device": "Dev2"},
              event_detectors=[{"name": "Ripples", "kind": "band", "channel": "CH20", "on": True, "learn_s": 1.0}],
-             closed_loop={"on": False, "rules": [rule]})
+             closed_loop={"on": False, "rules": [rule]}, simulation={"follows_s": 0.0})
     e.listen()
     until(lambda: e.now.get("detectors") and e.now["detectors"][0]["ready"])
     e.set_loop(True)
@@ -151,7 +153,7 @@ def test_started_here_with_pulses_for_the_events(make, tmp_path):
     until(lambda: e.recordings)
     assert e.recordings[0]["status"] == "Saved"
     r = oefile.read(tmp_path / "raw" / "S1-T1_LFP")
-    assert (r["data"][:, 33] * r["channels"][33]["bit_volts"] > 2).any()  # "pyRIS start trigger out" is wired to ADC2 here
+    assert (r["data"][:, 33] * r["channels"][33]["bit_volts"] > 2).any()  # "pyRIS start trigger out" is wired to "in" here
     with pytest.raises(RuntimeError, match="Stop first"):
         e.start_impedances()
 
@@ -181,7 +183,7 @@ def test_a_picture_is_the_same_whether_or_not_parts_of_it_were_drawn_before(make
             e._at[0] = end
             for seconds in (3.0, 3.3):
                 got = e.latest(seconds, points=500)
-                e._drawn = None
+                e._screen._kept = None
                 fresh = e.latest(seconds, points=500)
                 assert all(np.array_equal(a, b) for a, b in zip(got, fresh))
                 assert len(got[0]) <= 502 and got[0][-1] < 0
@@ -191,7 +193,8 @@ def test_impedances(make):
     e = make()
     e.start_impedances()
     until(lambda: not e.measuring)
-    assert len(e.impedances) == 32 and 1e5 < e.impedances["CH1"][0] < 1e6 and "Impedances at 1000 Hz of 32 electrodes" in e.log[-1][2]
+    assert len(e.impedances) == 32 and 1e5 < e.impedances["CH1"][0] < 1e6 and "Impedances at 1000 Hz of 32 electrodes" in e.log[-2][2]
+    assert e.shunts == [("CH9", "CH10", 0.994)] and e.log[-1][1:] == ("WARN", "Shunts: CH9 with CH10.")  # the simulated ones have one
     e._ask = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no headstage"))
     e.start_impedances()
     until(lambda: not e.measuring)

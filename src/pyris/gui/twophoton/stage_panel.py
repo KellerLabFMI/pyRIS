@@ -10,7 +10,7 @@ import math
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from labstyle import SIZE, icon
+from labstyle import SIZE
 
 from ...engine.twophoton.devices import LOCKED
 from ...engine.twophoton.stage import ABOVE, BELOW, StageMap, depth
@@ -183,7 +183,13 @@ class StagePanel(theme.Panel):
             grid.setColumnStretch(c, 1)
         v.addLayout(grid)
         self.depth = theme.ElidedLabel()  # how far the kept z is from here; or that there is no stage
-        grid.addWidget(self.depth, 2, 2 if at_z else 1)
+        self.connecting = theme.Spinner(12)
+        self.connecting.hide()
+        beside = QtWidgets.QHBoxLayout()
+        beside.setSpacing(SIZE["gap"])
+        beside.addWidget(self.connecting)
+        beside.addWidget(self.depth, 1)
+        grid.addLayout(beside, 2, 2 if at_z else 1)
         if at_z:
             self.relative = theme.label("-999.9 µm", "numbers")
             self.relative.setMinimumWidth(self.relative.sizeHint().width())  # so the button close to it rarely moves
@@ -249,9 +255,7 @@ class StagePanel(theme.Panel):
         self.turn.setValue(float(engine.cfg["stage"]["turn_deg"]))
         self.turn.setSuffix(" °")
         self.turn.setAccessibleName("Turn by")
-        self.stop = QtWidgets.QPushButton("Stop stage")
-        self.stop.setIcon(icon("stop"))
-        self.stop.setToolTip("Stop every axis of the stage now")
+        self.stop = theme.stop_motion_button("Stop stage", "Stop every axis of the stage now")
         self.stop.clicked.connect(lambda: self._try(engine.stop_stage))
         self.fold.body.addLayout(theme.side_by_side(theme.form_field("Step", self.step), theme.form_field("Turn by", self.turn)))
         self.control = QtWidgets.QPushButton("Take control")
@@ -330,6 +334,7 @@ class StagePanel(theme.Panel):
             if self.relative.text() != text:
                 self.relative.setText(text)
             self.zero.setEnabled(link.connected)
+        self.connecting.setVisible(not shown and not link.answered)
         if shown:
             kept = self.engine.map.kept_z
             by = 0.0 if kept is None else kept - depth(self.engine.position())

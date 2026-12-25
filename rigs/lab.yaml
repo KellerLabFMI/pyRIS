@@ -4,3 +4,12 @@
 # The users with their profiles and themes, on the NAS: see src/pyris/engine/users.py. Empty: they stay on this computer.
 # TODO: this is a DUMMY, a folder of pyRIS on this computer. Enter the real folder in lab-config; it must exist and be writable.
 user_folder: data/users_dummy_server
+
+# The page Quests: the list of recordings of all setups, the images that are labelled, the answers and the networks that learn from them, a folder for
+# each game. See src/pyris/engine/quests/. Empty: nothing is shared, and nothing can be answered.
+# TODO: this is a DUMMY, a folder of pyRIS on this computer. Enter the real folder in lab-config; it must exist and be writable.
+quest_folder: data/quests_dummy_server
+
+# Body parts that the game "Say cheese" asks about, beside those that its network finds already (pupil, snout, eye, left_ear, left_front_paw, tail_base).
+# The same for all setups, because one network learns from all of them. A part that was never seen in the images of a setup is hardly asked there any more.
+quest_parts: [whiskers, right_ear, right_front_paw]

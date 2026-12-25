@@ -76,7 +76,7 @@ def test_pages_and_column(window):
         page(w, name)
     page(w, "Acquire")
     column = w.left_scroll
-    assert column.verticalScrollBar().maximum() == 0
+    w.pump(10, lambda: column.verticalScrollBar().maximum() == 0)  # the top bar gets higher with the first values of CPU and RAM; the column follows
     assert column.widget().minimumSizeHint().width() <= column.viewport().width()
     assert "No stimulation" in w.protocol_words.text()
 
@@ -145,7 +145,7 @@ def test_opto_is_left_out_on_the_stim_page(window):
     w.pump(0.2)
     assert w.duration.isHidden() and "new protocol" in w.protocol_words.text()
     w.stim.use_btns["opto"].click()
-    w.pump(0.3)
+    w.pump(10, lambda: not w.protocol_page.isEnabled() and not w.duration.isHidden() and "left out" in w.protocol_words.text())
     assert not w.protocol_page.isEnabled() and not w.duration.isHidden() and "left out" in w.protocol_words.text()
     with pytest.raises(RuntimeError, match="Stimulation page"):
         e.start_protocol(w.protocol_page.read())
@@ -154,9 +154,10 @@ def test_opto_is_left_out_on_the_stim_page(window):
     w.pump(10, lambda: e.state == "recording")
     w.pump(20, lambda: e.state == "idle")
     assert not e.last_result["problems"] and not w.stim_strip.rows
+    w.pump(10, w.stim.use_btns["opto"].isEnabled)  # the window sees the end of the recording a moment later
     w.stim.use_btns["opto"].click()
-    w.pump(0.3)
-    assert w.protocol_page.isEnabled() and w.duration.isHidden()
+    w.pump(10, w.duration.isHidden)
+    assert w.protocol_page.isEnabled()
 
 
 def test_whole_sensor(window):

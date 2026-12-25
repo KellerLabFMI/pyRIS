@@ -7,6 +7,7 @@ the files are written by engine/newrig.py. No device is opened here.
 from __future__ import annotations
 
 import copy
+import threading
 from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
@@ -127,7 +128,7 @@ class RigDialog(QtWidgets.QDialog):
         self.look_btn = QtWidgets.QPushButton("Look on this computer")
         self.look_btn.setToolTip("Lists the NI boards and COM ports of this computer as choices. Nothing is opened or switched")
         self.look_btn.clicked.connect(self._look)
-        self.found = theme.label("")
+        self.found = theme.Status()
         row.addWidget(self.look_btn)
         row.addWidget(self.found, 1)
         lay.addLayout(row)
@@ -287,7 +288,7 @@ class RigDialog(QtWidgets.QDialog):
         nm.setObjectName("wavelength")
         nm.setRange(300, 1100)
         nm.setSuffix(" nm")
-        nm.setSpecialValueText("Wavelength")  # at the lowest value: nothing was entered
+        theme.word_at_lowest(nm, "Wavelength")  # nothing was entered
         nm.setAccessibleName("Wavelength")
         box.currentIndexChanged.connect(lambda _i: nm.setVisible(newrig.asks_wavelength(devices()[box.currentData()])))
         button.clicked.connect(lambda _=False: self._add(box.currentData(), nm.value() if nm.value() > nm.minimum() else None))
@@ -429,7 +430,25 @@ class RigDialog(QtWidgets.QDialog):
             status.set("ok", "Entered")
 
     def _look(self):
-        self.on_computer = found.here()
+        """In a thread: the drivers may take some seconds to answer."""
+        self.look_btn.setEnabled(False)
+        self.found.set("busy", "Looking for NI boards and COM ports")
+        here: dict = {}
+        thread = threading.Thread(target=lambda: here.update(found.here()), name="look on this computer", daemon=True)
+        thread.start()
+        timer = QtCore.QTimer(self)
+
+        def look():
+            if not thread.is_alive():
+                timer.stop()
+                timer.deleteLater()
+                self._looked(here)
+        timer.timeout.connect(look)
+        timer.start(50)
+
+    def _looked(self, here):
+        self.look_btn.setEnabled(True)
+        self.on_computer = here or {"board": [], "com": []}
         boards, ports = self.on_computer["board"], self.on_computer["com"]
         self.found.setText(f"NI boards: {', '.join(boards) or 'none'}. COM ports: {', '.join(ports) or 'none'}.")
         for p, edit, _ in self.fields.values():

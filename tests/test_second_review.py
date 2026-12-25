@@ -218,6 +218,8 @@ def test_what_is_wrong_in_the_filter_table_stays_on_screen(window):  # noqa: F81
     from labstyle import StatusDot
     from pyris.gui.theme import Status
     o = window.optics
+    window.nav.setCurrentRow(window.PAGES.index("Optics"))
+    window.pump()
 
     def words():
         return [s.text() if hasattr(s, "text") else "" for s in o.report.findChildren(Status)] + [

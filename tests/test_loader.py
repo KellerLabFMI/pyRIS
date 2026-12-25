@@ -75,3 +75,18 @@ assert all(m in sys.modules for m in WINDOWS) and "pyris.gui.main_window" in sys
 print([type(o).__name__ for o in gc.get_objects()
        if isinstance(o, QtCore.QObject) and shiboken6.isValid(o) and o.thread() != app.thread()])
 """) == "[]"
+
+
+def test_matrix_products_take_one_thread_in_all_processes(monkeypatch):
+    """Several threads wait for each other by counting: with a busy processor that takes a hundred times as long, and takes it from those that record."""
+    monkeypatch.delenv("OPENBLAS_NUM_THREADS")
+    assert _run("""
+import os, sys
+from pyris import main
+early = [m for m in ("numpy", "scipy") if m in sys.modules]  # they look at it only once, when they are loaded
+try:
+    main.main(["--rig", "there is none"])
+except SystemExit:
+    pass
+print(early, os.environ["OPENBLAS_NUM_THREADS"])
+""") == "[] 1"

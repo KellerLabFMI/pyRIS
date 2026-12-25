@@ -13,12 +13,13 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 from shiboken6 import isValid
 
-from labstyle import SIZE, Panel, StatusDot, set_kind
+from labstyle import SIZE, Panel, set_kind
 
 from . import theme
 from .borders import SIDE, Borders
 from .image_panel import ImagePanel
 from .page_list import page_title
+from .pages import Wheel
 from .snapping import SnapDrag
 
 Qt = QtCore.Qt
@@ -160,7 +161,7 @@ class PartWindow(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout(bar)
         row.setContentsMargins(SIZE["gap"], 4, SIZE["gap"], 4)
         row.setSpacing(SIZE["gap"])
-        self.dot = StatusDot("idle", "")
+        self.dot = theme.StateDot("idle", "")
         self.problem = theme.Status(short=True)
         self.problem.hide()
         self.full = theme.icon_button("full-screen", "Full screen. F11", lambda: self.set_full(not self.isFullScreen()))
@@ -178,6 +179,10 @@ class PartWindow(QtWidgets.QWidget):
         for key, do in (("F11", lambda: self.set_full(not self.isFullScreen())), ("Esc", lambda: self.set_full(False))):
             QtGui.QShortcut(QtGui.QKeySequence(key), self, do)
         self._drag = SnapDrag and SnapDrag(lambda: int(self.winId()), lambda: detacher.handles(self), self.devicePixelRatioF)
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        Wheel.watch(self)
 
     def set_full(self, on):
         if on != self.isFullScreen():

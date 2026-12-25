@@ -1,7 +1,7 @@
 """The two tunnels in which more than the way along it counts, in place of automated_tunnel_2d.py and lfmVR.py (VR_core).
 
 Tunnel2D: the mouse also turns, runs to a target and gets a reward there. LFM: patches of the walls stand still for the mouse for a moment while
-everything else goes on moving with its running (local feedback mismatch). Everything here is computed, nothing is drawn (scene.frag).
+everything else goes on moving with its running (local feedback mismatch). Everything here is computed, nothing is drawn (scene.py).
 Lengths are in the units of the old programs. The size of the walls belongs to the pictures on them (patterns.npz), so it is no setting.
 """
 

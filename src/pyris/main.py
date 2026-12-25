@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import gc
 import multiprocessing as mp
+import os
 import sys
 from pathlib import Path
 
@@ -22,6 +23,9 @@ WINDOWS = ("pyqtgraph", "pyris.gui.actions", "pyris.gui.base_window", "pyris.gui
 
 def main(argv=None) -> int:
     mp.freeze_support()
+    # Before numpy is loaded, for this process and all that it starts: matrix products in one thread. With more, the threads wait for each other by counting.
+    # As soon as other programs calculate, a small product then takes 30 times as long (300 x 300: 8 in place of 0.25 ms), and the processor from those that record.
+    os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
     p = argparse.ArgumentParser(description="pyRIS, the acquisition program of the lab's setups")
     p.add_argument("--rig", default=None, help="setup: a folder in rigs/ (default: the one of this computer)")
     p.add_argument("--simulate", action="store_true", help="no hardware: every device is simulated")
@@ -109,6 +113,8 @@ def main(argv=None) -> int:
         if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
             loader.wait()  # Python must not end in the middle of it
             return 0
+        if dialog.training:
+            return train_models(app, loader, dialog.chosen, root)
         name, path, simulate = dialog.chosen, dialog.cfg_path, dialog.simulate
         theme.wear(app, theme_of(name))
         if offered:
@@ -118,10 +124,13 @@ def main(argv=None) -> int:
     if not simulate and private_missing(Path(path)):
         p.error(private_missing(Path(path)))
     journal.write("INFO", f"Setup {path}, profile {name or 'none'}" + (", simulated" if simulate else ""))
-    loader.wait()
-    if known and known[setup_id(path)].units:
+    from .gui.opening import Opening
+    units = known[setup_id(path)].units if known else {}
+    opening = Opening(setup_id(Path(path)), steps=len(units) or 2)
+    opening.wait(loader.load().is_set)
+    if units:
         from .gui.units_window import start
-        code = start(app, known[setup_id(path)], simulate, steps, user=name)
+        code = start(app, known[setup_id(path)], simulate, steps, user=name, opening=opening)
         users.finish()
         if code == 0:
             iris.play(closing=True)
@@ -134,19 +143,23 @@ def main(argv=None) -> int:
         cfg["_simulate"] = simulate
         if newrig.refusal(cfg):
             journal.write("ERROR", newrig.refusal(cfg))
+            opening.hide()
             QtWidgets.QMessageBox.critical(None, f"pyRIS {setup_id(Path(path))}", newrig.refusal(cfg))
             users.finish()
             return 1
+        opening.step("Starting the devices")
         engine = Engine(cfg)
         for what in newrig.not_checked(cfg):
             engine._msg(f"{what}: not the device that was checked at this setup.", "WARN")
         steps("settings read, processes of the devices started")
         profiles.remember(name, path)
+        opening.step("Making the window")
         win = Window(engine)
         steps("window made")
         win.show()
         start_up(win.windows)
         opened(win, steps)
+        opening.end()
         code = app.exec()
         if win.next_profile is None:
             users.finish()
@@ -156,6 +169,24 @@ def main(argv=None) -> int:
         name = win.next_profile  # another profile (or theme) was chosen: the engine has closed, start it with that one
         win.deleteLater()
         theme.wear(app, theme_of(name))
+        opening = Opening(setup_id(Path(path)), steps=2)
+
+
+def train_models(app, loader, user: str, root: Path) -> int:
+    """Quests and the training of its networks, in a window without a setup. root: the folder of the users."""
+    from .engine import journal, users
+    from .gui import iris, theme
+    loader.wait()
+    from .gui.quests.window import TrainWindow
+    theme.wear(app, users.theme(user, root))
+    journal.write("INFO", f"Train models, user {user or 'none'}")
+    win = TrainWindow(user)
+    win.show()
+    code = app.exec()
+    users.finish()
+    if code == 0:
+        iris.play(closing=True)
+    return code
 
 
 if __name__ == "__main__":

@@ -11,19 +11,25 @@ from labstyle import SIZE, icon
 
 from ...engine.ephys.detectors import DEFAULTS, KINDS, channels_of, waits_ms
 from ...engine.ephys.drawing import FULL_MS, WORDS
-from ...engine.ephys.settings import COMMAND, LOWEST_MS, MODES, TOO_QUICK, kind, latency_ms
+from ...engine.ephys.electrical import at_events
+from ...engine.ephys.host import source_of
+from ...engine.ephys.settings import COMMAND, LOWEST_MS, MODES, TOO_QUICK, electrodes, kind, latency_ms
+from ...engine.ephys.timing import QUICK_MS, of_loop
 from .. import tables, theme
+from ..stim_timing import Needs
 from .fields import Fields, Item
 
 ACCEPTABLE = ("Longest delay from an event to the start of the pulses that your experiment accepts. The shorter, the fewer samples are read at once. "
               f"From {FULL_MS:g} ms on a recording has the full live view, below it is drawn twice per second. If the computer does not reach the "
               "delay, less and less is drawn, down to a progress bar. All raw data are saved in any case")
 REFUSED_S = 20.0  # so long the window says why it has not taken a value
+CURRENT = "The current and the times of its pulses are set on the page Stimulation. It is given only in recordings, and only if it is armed there."
 MS = {"suffix": " ms", "high": 60000.0}
 TIMEOUT = Item("timeout_ms", "Then not again for", **MS)
 STAYS = Item("stay_ms", "Has to stay so for", tip="0: at once. The event comes later by this time", **MS)
 LOW, HIGH = (Item(k, words, low=0.1, high=20000, suffix=" Hz") for k, words in (("low_hz", "Band from"), ("high_hz", "to")))
 LEARN = Item("learn_s", "Learns for", low=0.1, high=600, suffix=" s", tip="What is usual in this signal, from the start of listening on")
+OTHERS = "others"  # in the place of channels: the user types them
 INPUTS = {
     "crossing": (Item("direction", "Direction", "choice", options=(("rising", "Upwards"), ("falling", "Downwards"), ("both", "Both"))),
                  Item("threshold", "Threshold", low=-1e5, high=1e5, decimals=3),
@@ -43,6 +49,7 @@ class _List(QtWidgets.QWidget):
     """rows of cfg, a table of them and the inputs of the chosen one. A subclass knows what a row is."""
 
     HEAD: tuple = ()
+    WIDTHS: tuple = ()  # of the columns but the last one, which gets the rest
     TITLE = ADD = CHOSEN = ""
 
     def __init__(self, engine, change):
@@ -57,11 +64,11 @@ class _List(QtWidgets.QWidget):
         tables.set_up(self.table, self.HEAD, numbers=("Found",), read_only=True)
         self.table.setMinimumHeight(170)
         self.table.horizontalHeader().setStretchLastSection(True)
-        for c, width in enumerate((180, 100, 70)):
+        for c, width in enumerate(self.WIDTHS):
             self.table.setColumnWidth(c, width)
         self.table.itemSelectionChanged.connect(self._chosen)
         p.body.addWidget(self.table)
-        row = QtWidgets.QHBoxLayout()
+        row = self.buttons = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
         self.add_btn, self.remove_btn = QtWidgets.QPushButton(self.ADD), QtWidgets.QPushButton("Remove")
         self.add_btn.clicked.connect(self._add)
@@ -157,8 +164,21 @@ class _List(QtWidgets.QWidget):
 
 
 class DetectorList(_List):
-    HEAD = ("Name", "Channel", "Found", "State")
+    HEAD, WIDTHS = ("Name", "Channel", "Found", "State"), (120, 100, 60)
     TITLE, ADD, CHOSEN = "What is looked for", "Add detector", "The chosen detector"
+
+    def __init__(self, engine, change):
+        super().__init__(engine, change)
+        self.tetrodes_btn = QtWidgets.QPushButton("Add one for each tetrode")
+        self.tetrodes_btn.setToolTip("A detector for the spikes of electrodes 1 to 4, one for 5 to 8, and so on, in the order of the page Channels. Other "
+                                     "electrodes can be chosen for each of them")
+        self.tetrodes_btn.clicked.connect(self._add_tetrodes)
+        self.buttons.insertWidget(1, self.tetrodes_btn)
+        self.show_kind()
+
+    def show_kind(self) -> None:
+        """For what the board records now."""
+        self.tetrodes_btn.setVisible(source_of(self.cfg) == "tetrode")
 
     def rows(self):
         return self.cfg["event_detectors"]
@@ -167,27 +187,63 @@ class DetectorList(_List):
         return self.change({"event_detectors": rows})
 
     def words(self, row):
-        return row["name"], row["channel"], "", "" if row["on"] else "Off"
+        return row["name"], self._short(channels_of(row)), "", "" if row["on"] else "Off"
+
+    def _tetrodes(self) -> list[list[str]]:
+        """Four electrodes each, in the order of the channels."""
+        names = electrodes(self.cfg)
+        return [names[i:i + 4] for i in range(0, len(names) - 3, 4)]
+
+    def _short(self, channels: list[str]) -> str:
+        return f"{channels[0]} to {channels[-1]}" if channels in self._tetrodes() else ", ".join(channels)
+
+    def _add_tetrodes(self) -> None:
+        rows = copy.deepcopy(self.rows())
+        have = [channels_of(r) for r in rows if r["kind"] == "spikes"]
+        for four in self._tetrodes():
+            if four not in have:
+                names = [r["name"] for r in rows]
+                name = next(n for k in range(1, 1000) if (n := f"Tetrode {k}") not in names)
+                rows.append({"name": name, "kind": "spikes", "channel": ", ".join(four), "on": True, **DEFAULTS["spikes"]})
+        if self.store(rows):
+            self.fill(len(rows) - 1)
+
+    def _channel_item(self, row) -> Item:
+        names, own = [c["name"] for c in self.cfg["channels"]], channels_of(row)
+        options = [(n, n) for n in names]
+        if row["kind"] != "spikes" or not electrodes(self.cfg):
+            return Item("channel", "Channel", "choice", options=tuple(options))
+        options += [(", ".join(four), f"{self._short(four)} (tetrode)") for four in self._tetrodes()]
+        if len(own) > 1 and own not in self._tetrodes():
+            options.append((", ".join(own), ", ".join(own)))
+        return Item("channel", "Electrodes", "choice", options=(*options, (OTHERS, "Others…")),
+                    tip="Of several electrodes that see the same cells the spikes are sorted together. A tetrode has four")
 
     def new(self):
         first = self.cfg["patch"]["vm"] if kind(self.cfg) == "patch" else self.cfg["channels"][0]["name"]
         return {"name": self._free("Detector"), "kind": "crossing", "channel": first, "on": True, **DEFAULTS["crossing"]}
 
     def whole(self, row):
-        return {**DEFAULTS[row["kind"]], **row}
+        return {**DEFAULTS[row["kind"]], **row, "channel": ", ".join(channels_of(row))}
 
     def make_fields(self, row):
-        names = [c["name"] for c in self.cfg["channels"]]
-        several = len(channels_of(row)) > 1
         return Fields([Item("name", "Name", "text"), Item("on", "On", "tick"), Item("kind", "Looks for", "choice", options=tuple(KINDS.items())),
-                       Item("channel", "Channels", "text") if row["kind"] == "spikes" and several else
-                       Item("channel", "Channel", "choice", options=tuple((n, n) for n in names)), *INPUTS[row["kind"]]])
+                       self._channel_item(row), *INPUTS[row["kind"]]])
+
+    def _typed(self, row) -> str:
+        text, _ = QtWidgets.QInputDialog.getText(self, "Electrodes", "Electrodes whose spikes are sorted together, with a comma between them:",
+                                                 text=", ".join(channels_of(row)))
+        return text
 
     def edit(self, row, key, value):
         if key == "kind" and value != row["kind"]:
             keep = {k: row[k] for k in ("name", "channel", "on")}
+            if value != "spikes":  # these look at one channel
+                keep["channel"] = channels_of(row)[0]
             row.clear()
             row.update(keep, kind=value, **DEFAULTS[value])
+        elif key == "channel" and value == OTHERS:
+            row[key] = ", ".join(channels_of({key: self._typed(row)})) or row[key]
         else:
             if key == "name":  # the rules name it
                 self._renamed = row[key], value
@@ -213,7 +269,7 @@ class DetectorList(_List):
         for r, row in enumerate(self.rows()):
             v = views.get(row["name"])
             texts = ("", "" if row["on"] else "Off") if v is None else (
-                f"{v['count']:,}", "Learning" if not v["ready"] else v["sorting"]["state"].capitalize() if "sorting" in v else "On")
+                f"{v['count']:,}", "Learning" if not v["ready"] else v["sorting"]["state"].removesuffix(" spikes").capitalize() if "sorting" in v else "On")
             for c, text in zip((2, 3), texts):
                 item = self.table.item(r, c)
                 if item is not None and item.text() != text:
@@ -221,7 +277,7 @@ class DetectorList(_List):
 
 
 class RuleList(_List):
-    HEAD = ("Name", "Output", "State")
+    HEAD, WIDTHS = ("Name", "Output", "State"), (180, 100)
     TITLE, ADD, CHOSEN = "What is done", "Add rule", "The chosen rule"
 
     def above(self):
@@ -232,8 +288,12 @@ class RuleList(_List):
         self.state = theme.Status()
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
+        self.needs_btn = QtWidgets.QPushButton("Requirements…")
+        self.needs_btn.setToolTip("What the computer, the board and the detectors need for answers within 1 ms")
+        self.needs_btn.clicked.connect(lambda: self.what_it_needs(latency_ms(self.cfg)).agreed())
         row.addWidget(self.on_btn)
         row.addWidget(self.state, 1)
+        row.addWidget(self.needs_btn)
         p.body.addLayout(row)
         ask = QtWidgets.QHBoxLayout()
         ask.setSpacing(SIZE["gap"])
@@ -273,19 +333,31 @@ class RuleList(_List):
             cells.addWidget(cell, n // 4, n % 4)
         p.body.addLayout(cells)
         self.lay.addWidget(p)
-        self.outputs = tuple((o["name"], o["name"]) for o in self.cfg["pulse_outputs"])
-        if kind(self.cfg) == "patch":
-            self.outputs += ((COMMAND, "Command of the amplifier"),)
+        self._were = self.outputs
+
+    @property
+    def outputs(self) -> tuple:
+        """(name, words) of what a rule can start. The electrodes among them are chosen on the page Stimulation."""
+        return (*((o["name"], o["name"]) for o in self.cfg["pulse_outputs"]),
+                *(((COMMAND, "Command of the amplifier"),) if kind(self.cfg) == "patch" else ((n, f"{n} (current)") for n in at_events(self.cfg))))
+
+    def what_it_needs(self, ms: float, use: str = "") -> Needs:
+        box = Needs(f"Closed loop: answers within {ms:g} ms", f"To answer an event within {ms:g} ms, the closed loop needs:", use, self)
+        box.show_needs(of_loop(self.engine))
+        return box
 
     def _ask(self, ms: float) -> None:
-        """Another acceptable delay. What is not possible is refused, and the field shows again what counts."""
+        """Another acceptable delay. What is not possible is refused, and the field shows again what counts. Before it gets 1 ms or shorter, it is
+        said what that needs."""
         if ms < LOWEST_MS:
             self._refused, self._until = TOO_QUICK.format(ms), time.monotonic() + REFUSED_S
             self._show_asked()
             self.show_acceptable()
             return
         self._refused = ""
-        self.change({"closed_loop": {**self.cfg["closed_loop"], "latency_ms": ms}})
+        if ms > QUICK_MS or ms >= latency_ms(self.cfg) or self.what_it_needs(ms, f"Use {ms:g} ms").agreed():
+            self.change({"closed_loop": {**self.cfg["closed_loop"], "latency_ms": ms}})
+        self.show_acceptable()
         self._show_asked()
 
     def show_acceptable(self) -> None:
@@ -330,15 +402,17 @@ class RuleList(_List):
         if row["output"] == COMMAND:
             items.append(Item("amplitude", "Height", low=-1e4, high=1e4, suffix=f" {MODES[self.cfg['command']['mode']][0]}",
                               tip="Added to the holding value"))
+        current = row["output"] in at_events(self.cfg)
         items += [Item("delay_ms", "Delay", high=60000, decimals=2, suffix=" ms"),
-                  Item("width_ms", "Length of a pulse", low=0.01, high=60000, decimals=2, suffix=" ms"),
-                  Item("pulses", "Pulses", "whole", 1, 10000), Item("frequency_hz", "Frequency", low=0.01, high=10000, suffix=" Hz"),
+                  *([] if current else [
+                      Item("width_ms", "Length of a pulse", low=0.01, high=60000, decimals=2, suffix=" ms"),
+                      Item("pulses", "Pulses", "whole", 1, 10000), Item("frequency_hz", "Frequency", low=0.01, high=10000, suffix=" Hz")]),
                   Item("probability", "Probability", high=1, decimals=2, tip="Below 1, some events are left out by chance: control trials"),
                   Item("wait_s", "At least between two", high=3600, suffix=" s"),
                   Item("most", "At most in a recording", "whole", 0, 100000, tip="0: no limit"),
                   Item("gate", "Only while", "choice", options=(("", "Always"), *((c["name"], c["name"]) for c in self.cfg["channels"]))),
                   *([Item("gate_above", "is above", low=-1e5, high=1e5, decimals=3)] if row["gate"] else []),
-                  Item("recording_only", "Only during recordings", "tick")]
+                  *([] if current else [Item("recording_only", "Only during recordings", "tick")])]
         return Fields(items)
 
     def _chosen(self):
@@ -351,8 +425,11 @@ class RuleList(_List):
             b.clicked.connect(lambda: self.give(name))
             b.setEnabled(on)
             self.fields.layout().addWidget(b, self.fields.layout().rowCount(), 0)
-            if words := self.waiting(self.rows()[self.at]):
+            for words in filter(None, (self.current(self.rows()[self.at]), self.waiting(self.rows()[self.at]))):
                 self.fields.layout().addWidget(theme.label(words, wrap=True), self.fields.layout().rowCount(), 0, 1, -1)
+
+    def current(self, rule: dict) -> str:
+        return CURRENT if rule["output"] in at_events(self.cfg) else ""
 
     def waiting(self, rule: dict) -> str:
         """What takes time before an answer can begin, besides the computer."""
@@ -370,11 +447,16 @@ class RuleList(_List):
             self.state.set("error", str(error))
 
     def update_status(self) -> None:
+        if self._were != self.outputs:  # an electrode was chosen on the page Stimulation
+            self._were = self.outputs
+            self.state.set("", "")
+            self.fill(max(0, self.at))
         on, now = self.cfg["closed_loop"]["on"], self.engine.now.get("loop", {})
         self.on_btn.setEnabled(self.engine.listening)
         self.add_btn.setEnabled(bool(self.outputs))
         if not self.outputs:
-            self.state.set("idle", "This setup has no output for pulses")
+            self.state.set("idle", "No output yet. An electrode is one if its pulses start at events (page Stimulation)" if self.engine.stim.electrical else
+                           "This setup has no output for pulses")
         self.on_btn.set_lit(on)
         self.on_btn.setText(f"Closed loop {'on' if on else 'off'}")
         for key, v in self.values.items():

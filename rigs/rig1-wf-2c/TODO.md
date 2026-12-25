@@ -76,6 +76,8 @@ enough, started by the start trigger of the recording; then the times are exact 
       is enough, unless the pulses have to fall between frames: then a free line of the imaging board (port0 from line6 on), chosen on the Stim page
 - [ ] DBS and transcranial: no line in any LabVIEW settings file, so both are **placeholders** ("line not set", never driven). Recommended: an auxiliary
       computer with the start trigger, or the computer of the stimulator. Name the stimulator, its trigger input and a free line
+- [ ] tTIS and tDCS: both are **placeholders** (outputs, mA for one volt and highest current not set, never driven). They come from analog outputs of an auxiliary
+      computer's board. What it needs is in the to-do list of rig4-2p-aux
 - [ ] Opto is switched off on this setup (`hardware.opto`). If it comes back, it should be on the imaging board, with the galvos
 - [ ] Is the start trigger of the recording on `/Dev1/PFI0` of the auxiliary computer's board (`rms.trigger_playback` in its LabVIEW settings)? Its edge starts
       the pulses there (`pulse_out.start_in`)

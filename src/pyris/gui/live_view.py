@@ -7,7 +7,7 @@ import time
 
 from PySide6 import QtCore, QtWidgets
 
-from ..engine.ephys.drawing import BAR, FULL, LESS_S
+from ..engine.ephys.drawing import BAR, FULL, LESS, LESS_S
 from ..engine.ephys.settings import latency_ms
 from . import theme
 
@@ -49,6 +49,8 @@ class NoView(theme.Panel):
 
 
 class LiveView:
+    IMAGES_HZ = {FULL: None, LESS: 1 / LESS_S, BAR: 0}  # that the program copies for the screen, None: as many as it does by itself
+
     def __init__(self, win):
         self.win, self.cover, self._drawn = win, None, {}
 
@@ -61,6 +63,12 @@ class LiveView:
     @property
     def level(self) -> int:
         return self._loop.drawing.level if self._loop else FULL
+
+    def limit_images(self) -> None:
+        """Called again and again: what is not drawn need not be copied. With large images the copies hold up the closed loop more than drawing them."""
+        hz = self.IMAGES_HZ[self.level]
+        if hz != self.win.engine.live_limit:
+            self.win.engine.limit_live(hz)
 
     def due(self, what) -> bool:
         """May this part be drawn now? what: any name for it."""

@@ -5,15 +5,16 @@ import time
 
 import numpy as np
 import pytest
+from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
+from pyris.engine import helpers
+from pyris.engine.ephys.detectors import DEFAULTS
 from pyris.engine.ephys.engine import EphysEngine
 from pyris.engine.ephys.settings import ELECTRODES, EPHYS
 
 
 @pytest.fixture
 def make(tmp_path, monkeypatch):
-    from PySide6 import QtWidgets
-
     from pyris.gui.ephys.window import EphysWindow
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     monkeypatch.setattr(EphysEngine, "PROCESS", False)
@@ -51,9 +52,26 @@ def choose(fields, key, value):
     box.activated.emit(box.currentIndex())
 
 
+def typed(box, text):
+    """One click into a field, behind its text, and then the keys."""
+    edit = box.lineEdit()
+    QtTest.QTest.mouseClick(edit, QtCore.Qt.MouseButton.LeftButton, pos=QtCore.QPoint(edit.width() - 2, edit.height() // 2))
+    QtTest.QTest.keyClicks(box, text)
+    QtTest.QTest.keyClick(box, QtCore.Qt.Key.Key_Return)
+
+
 def choose_text(box, text):
     box.setCurrentIndex(box.findText(text))
     box.activated.emit(box.currentIndex())
+
+
+def test_a_closed_loop_keeps_the_cores_for_itself(make):
+    """It answers without a recording too: the data viewer and the search for a reference image, in any program, then do not use all cores."""
+    w = make()
+    w.engine.set_loop(True)
+    w.until(helpers.recording)
+    w.engine.set_loop(False)
+    w.until(lambda: not helpers.recording())
 
 
 def test_an_amplifier_that_tells_its_settings(make):
@@ -224,13 +242,14 @@ def test_what_comes_around_an_event(make):
 # ------------------------------------------------------------------ electrodes
 def test_electrodes_are_listened_to_and_recorded(make):
     w = make(ELECTRODES, hardware={**ELECTRODES["hardware"], "lines": "simulated"}, lines={**ELECTRODES["lines"], "sync": "Dev2/port0/line0"})
-    assert [w.parts.tabText(k) for k in range(4)] == ["Electrodes", "Events", "Closed loop", "Recordings"]
+    assert [w.parts.tabText(k) for k in range(w.parts.count())] == ["Electrodes", "Impedances", "Events", "Closed loop", "Recordings"]
     w.until(lambda: w.source.found.text() == "A1: 32 electrodes" and w.source.sync.text() == "Sync pulse on Dev2/port0/line0")
     assert w.source.values["high_hz"].text() == "7,500 Hz"
     w.until(lambda: w.state_shown() == ("active", "Recording") and w.rec_name.text() == "S1-T1")
     w.until(lambda: not w.source.measure_btn.isEnabled() and w.trigger_state.text() == "pyRIS start trigger in: high")
+    assert w.source.measure_words.text() == "At 1000 Hz, not while recording"
     w.until(lambda: w.answers.words.text().startswith("Of the last"))
-    assert [len(s.columns) for s in w.signals.stacks.values()] == [32, 8]
+    assert [len(s.rows) for s in w.signals.stacks.values()] == [32, 8]
     x, y = w.signals.stacks["uV"].curves[1].getData()  # CH2, CH7, CH12 and so on
     assert len(x) % 7 == 0 and np.median(y[:len(x) // 7]) == pytest.approx(-400, abs=200)
     w.until(lambda: w.table.rowCount() == 1)
@@ -250,16 +269,112 @@ def test_reference_and_impedances(make):
     names.setText("CH99")
     names.editingFinished.emit()
     assert "CH99 is not one of the electrodes" in w.problem_text() and w.cfg["reference"] == names.text() == "CH3, CH4"
-    w.until(lambda: "Less the reference" in w.signals.words.text())
+    w.until(lambda: w.signals.words.text() == "Electrodes less the reference")
     w.until(lambda: w.source.measure_btn.isEnabled())
     w.source.measure_btn.click()
-    w.until(lambda: w.source.table.item(5, 2).text() == "6.00 MΩ" and w.engine.listening)  # and it listens again
+    w.until(lambda: w.source.table.item(7, 2).text() == "6.00 MΩ" and w.engine.listening)  # and it listens again
+    assert [w.source.table.item(r, 0).text() for r in (0, 1, 2, 7)] == ["CH9", "CH10", "CH1", "CH6"]  # the simulated board has a shunt
+    tab = w.part_names.index("Impedances")
+    w.parts.setCurrentIndex(tab)
+    assert w.source.table.isVisible() and not w.source.isVisible()
+    w.engine.about = {**w.engine.about, "can_measure": False}  # a board that cannot measure them
+    w.until(lambda: not w.parts.isTabVisible(tab))
+    assert not w.source.table.isVisible() and "Connected: Simulated electrodes." in [text for *_, text in w.engine.log]
+
+
+def test_table_of_the_impedances(make):
+    """The names of electrodes with a shunt are red and at the top, those below the limit are green and come last."""
+    w = make(ELECTRODES, started_by="here")
+    p = w.source
+    w.parts.setCurrentIndex(w.part_names.index("Impedances"))
+    in_file = [c["name"] for c in w.cfg["channels"]]
+
+    def green(column=0, sign=1) -> list[str]:
+        """What is painted in green, not only what was asked for: a style sheet or a chosen row could hide it."""
+        bar, out = p.table.verticalScrollBar(), []
+        before = bar.value()
+        for r in range(p.table.rowCount()):
+            item = p.table.item(r, column)
+            p.table.scrollToItem(item)
+            picture = p.table.viewport().grab(p.table.visualItemRect(item)).toImage().convertToFormat(QtGui.QImage.Format.Format_RGB888)
+            rgb = np.array(picture.constBits(), np.uint8).reshape(picture.height(), -1)[:, :3 * picture.width()].reshape(-1, 3).astype(int)
+            ink = rgb[abs(rgb.mean(axis=1) - rgb[0].mean()) > 30]  # the letters: their edges can be coloured, the mean is not
+            if len(ink) and sign * (ink[:, 1] - ink[:, 0]).mean() > 20:
+                out.append(p.table.item(r, 0).text())
+        bar.setValue(before)
+        return out
+
+    def red(column=0) -> list[str]:
+        return green(column, sign=-1)
+
+    def table() -> dict:
+        """{electrode: its row}, in the order of the table."""
+        return {p.table.item(r, 0).text(): [p.table.item(r, k).text() for k in (1, 2, 3, 4)] for r in range(p.table.rowCount())}
+
+    def issue(name: str, column=0) -> str:
+        return p.table.item(list(table()).index(name), column).toolTip()
+
+    def measured(*kohm, shunts=()) -> None:
+        w.engine.shunts, w.engine.impedances = list(shunts), {c["name"]: (1000.0 * k, -60.0) for c, k in zip(p.rows, kohm)}
+        now = w.engine.impedances
+        w.until(lambda: p._shown is now)
+    electrodes = [f"CH{n}" for n in range(1, 33)]  # CH2 before CH10
+    assert p.limit.text() == "None" and list(table()) == electrodes and issue("CH1") == "Not measured yet."
+    measured(405, 258, 399.9, 400, 6000, 0.5)
+    assert green() == [] and list(table()) == electrodes
+    assert issue("CH1") == "No issue found. With an upper limit you see which impedances are too high." and issue("CH7") == "It could not be measured."
+    assert issue("CH5") == "6.00 MΩ is as high as with nothing connected: look for a broken wire or a loose plug."
+    typed(p.limit, "400")
+    assert p.limit.text() == "400 kΩ" and green() == ["CH2", "CH3", "CH6"] and green(1) == green(2) == green(3) == []  # below it, and only the name
+    # The others come first, also those that were not measured, and all the words of a row go with it.
+    assert list(table()) == [name for name in electrodes if name not in green()] + green()
+    assert table()["CH5"] == ["A1-5", "6.00 MΩ", "-60°", ""] and table()["CH6"] == ["A1-6", "0 kΩ", "-60°", ""] and table()["CH7"] == ["A1-7", "–", "–", ""]
+    assert p.measure_words.text() == "At 1000 Hz, no shunts" and red() == []
+    assert issue("CH1") == issue("CH1", 3) == "Too high: 405 kΩ, the upper limit is 400 kΩ." and issue("CH4").startswith("Too high: 400.0 kΩ")
+    assert issue("CH5") == "Too high: 6.00 MΩ, the upper limit is 400 kΩ.\nThat is as high as with nothing connected: look for a broken wire or a loose plug."
+    assert issue("CH2") == issue("CH2", 3) == ""  # a green one has no issue
+    assert [c["name"] for c in w.cfg["channels"]] == in_file  # only in this table
+    p.table.selectRow(1)
+    assert green() == ["CH2", "CH3", "CH6"]
+    p.limit.setValue(300)
+    assert green() == ["CH2", "CH6"]
+    p.table.scrollToBottom()
+    measured(100, 500, 100)
+    assert green() == ["CH1", "CH3"] and w.cfg["display"]["impedance_limit_kohm"] == 300
+    assert list(table())[0] == "CH2" and p.table.rowAt(0) == 0  # and they are in sight
+    # Shunts: red and above all others, never green, whatever the impedance is.
+    many = [("CH20", name, 0.7) for name in ("CH21", "CH22", "CH23")] + [("CH20", "CH3", 0.56)]
+    measured(100, 500, 100, *[200] * 29, shunts=[("CH11", "CH2", 0.987), ("CH10", "ground", 1.0), *many])
+    assert red() == ["CH2", "CH3", "CH10", "CH11", "CH20", "CH21", "CH22", "CH23"] == list(table())[:8] and red(1) == red(4) == []
+    assert green() == [name for name in electrodes if name not in red()] == list(table())[8:]
+    assert table()["CH2"] == ["A1-2", "500 kΩ", "-60°", "CH11"] and [table()[f"CH{n}"][3] for n in (3, 10, 11, 20)] == ["CH20", "Ground", "CH2", "CH3, CH21 and 2 more"]
+    why = "Look for moisture, solder or wires that touch."
+    item = p.table.item(0, 0)  # the mouse rests on the first name
+    at = p.table.visualItemRect(item).center()
+    QtWidgets.QApplication.sendEvent(p.table.viewport(), QtGui.QHelpEvent(QtCore.QEvent.Type.ToolTip, at, p.table.viewport().mapToGlobal(at)))
+    assert item.text() == "CH2" and QtWidgets.QToolTip.isVisible() and QtWidgets.QToolTip.text() == issue("CH2")
+    assert issue("CH11") == issue("CH11", 4) == f"Shunted with CH2: 99 % of the voltage is at both, so their signals mix.\n{why}"
+    assert issue("CH2") == f"Shunted with CH11: 99 % of the voltage is at both, so their signals mix.\n{why}\nToo high: 500 kΩ, the upper limit is 300 kΩ."
+    assert issue("CH20") == f"Shunted with CH3, CH21, CH22, CH23: 56 to 70 % of the voltage is at both, so their signals mix.\n{why}"
+    assert issue("CH10") == "Shunted with the ground or the reference: less than 100 Ω to it, so it records next to nothing." and issue("CH1") == ""
+    assert p.measure_words.text() == "At 1000 Hz, 8 shunted"
+    p.limit.setValue(0)
+    assert green() == [] and list(table()) == red() + [name for name in electrodes if name not in red()]
+    measured(*[100] * 32, shunts=[("CH1", name, 0.99) for name in electrodes[1:]])
+    lines = issue("CH1").splitlines()
+    assert len(lines) == 4 and max(map(len, lines)) <= 100 and lines[-1] == f"Check the contact of the ground first, then l{why[1:]}"
+    measured(100, 500)
+    assert red() == [] and list(table()) == electrodes and table()["CH2"][3] == "" and issue("CH2").startswith("No issue found.")
+    again = make(ELECTRODES, started_by="here", display={**ELECTRODES["display"], "impedance_limit_kohm": 300})  # as the settings keep it
+    assert again.source.limit.text() == "300 kΩ"
 
 
 def test_without_an_output_there_are_no_rules(make):
     w = make(ELECTRODES, started_by="here")
-    w.until(lambda: w.rules.state.text() == "This setup has no output for pulses")
+    w.until(lambda: w.rules.state.text().startswith("No output yet. An electrode is one if"))
     assert not w.rules.add_btn.isEnabled()
+    w.engine.stim.electrical = False  # as with the Open Ephys board
+    w.until(lambda: w.rules.state.text() == "This setup has no output for pulses")
     w.detectors.add_btn.click()
     assert w.cfg["event_detectors"][0]["channel"] == "CH1"
 
@@ -280,7 +395,7 @@ def test_channels_page_of_electrodes(make):
 
 def test_the_stim_page_has_the_protocol_and_the_micromanipulator(make):
     w = make(started_by="here", hardware={"patch": "simulated", "manipulator": "simulated"})
-    assert w.PAGES == ("ePhys", "Stim", "Channels", "Log", "Settings")
+    assert w.PAGES == ("ePhys", "Stim", "Channels", "Devices", "Settings")
     w.nav.setCurrentRow(1)
     view = w.stim_views["patch"]
     w.until(lambda: view.run.button.isEnabled() and w.tip.state.text() == "Moved by the hand control")
@@ -307,8 +422,8 @@ def test_the_stim_page_has_dbs_and_transcranial_for_electrodes(make):
     view.add_btn.click()
     w.until(lambda: view.table.rowCount() == 1 and view.words.text() == "Enter the current.")
     view.numbers.inputs["current_ua"].setValue(100)
-    w.until(lambda: "10 nC in each phase" in view.words.text())
-    assert view.words.text().startswith("130 pulses, 129.9 Hz. 100 µA") and len(view.shape.getPlotItem().listDataItems()) == 1
+    w.until(lambda: "10 nC in each phase" in view.words.text() and len(view.shape.getPlotItem().listDataItems()) == 1)
+    assert view.words.text().startswith("130 pulses, 129.9 Hz. 100 µA")
     view.add_btn.click()  # with the numbers of the one before
     w.until(lambda: view.table.rowCount() == 2 and view.at == 1)
     choose(view.where, "back", "A1-3")
@@ -336,3 +451,71 @@ def test_the_stim_page_has_dbs_and_transcranial_for_electrodes(make):
     view.remove_btn.click()
     w.until(lambda: view.table.rowCount() == 1)
     assert not s.armed and w.problem_text() == ""  # a new list has to be armed again
+
+
+def test_a_long_recording_in_several_files(make):
+    from pyris.gui.settings_page import SettingsPage
+    w = make(ELECTRODES, started_by="here", storage={"limit_file": True, "max_file_min": 1 / 60})
+    e, page = w.engine, w.findChild(SettingsPage)
+    page.nav.setCurrentRow([page.nav.item(i).text() for i in range(page.nav.count())].index("Storage"))
+    limit, longest = page.fields["Storage"]
+    assert "A longer recording goes on in a new file with its own stack ID, without a gap." in limit.status.text()
+    w.until(lambda: e.now.get("pos", 0) > 1.1 * e.rate)
+    w.rec_btn.click()
+    w.until(lambda: e.current_name() == "S1-T2" and "(file 2)" in w.counter.text())
+    assert w.rec_btn.text() == "End recording"
+    w.until(lambda: w.clock.text() == "00:00:02")  # of the whole recording
+    limit.widget.setChecked(False)
+    assert "No limit: a recording is one file" in limit.status.text() and "memory" in limit.status.text() and not longest.widget.isEnabled()
+    page.apply()
+    assert e.cfg["storage"]["limit_file"] is False and e.state == "recording"  # for the next one
+    w.rec_btn.click()
+    w.until(lambda: e.state == "live" and len(e.recordings) >= 3)
+    w.until(lambda: w.table.rowCount() == len(e.recordings))
+
+
+def test_an_electrode_that_starts_at_events_is_an_output_of_the_rules(make):
+    crossing = {**DEFAULTS["crossing"], "name": "Sync", "kind": "crossing", "on": True, "channel": "ADC1", "threshold": 2.5}
+    w = make(ELECTRODES, started_by="here", hardware={"electrodes": "simulated", "lines": "simulated", "manipulator": "none"}, event_detectors=[crossing],
+             lines={**ELECTRODES["lines"], "sync": "Dev2/port0/line0"}, sync={"shortest_s": 0.05, "longest_s": 0.1})
+    s, view, r = w.engine.stim, w.stim_views["dbs"], w.rules
+    assert not r.add_btn.isEnabled() and "No output yet" in r.state.text()
+    w.nav.setCurrentRow(w.PAGES.index("Stim"))
+    w.stim.use_btns["dbs"].click()
+    view.add_btn.click()
+    w.until(lambda: view.table.rowCount() == 1)
+    view.numbers.inputs["current_ua"].setValue(100)
+    view.numbers.inputs["train_on_s"].setValue(0.02)
+    w.until(lambda: "after the start trigger" in view.words.text())
+    choose(view.where, "start", "event")
+    w.until(lambda: "No rule starts it yet" in view.words.text() and not view.numbers.inputs["start_delay_s"].isEnabled())
+    assert "after the first one begins" in view.words.text()
+    assert [row.name for row in view.rows] == ["DBS A1-1, event"]
+    w.nav.setCurrentRow(0)
+    w.until(r.add_btn.isEnabled)
+    assert r.state.text() == ""
+    r.add_btn.click()
+    w.until(lambda: r.table.rowCount() == 1)
+    assert r.table.item(0, 1).text() == "DBS A1-1" and not {"width_ms", "pulses", "frequency_hz", "recording_only"} & {*r.fields.inputs}
+    assert any("set on the page Stimulation" in x.text() for x in r.fields.findChildren(QtWidgets.QLabel))
+    r.fields.inputs["wait_s"].setValue(0)
+    w.until(lambda: w.cfg["closed_loop"]["rules"][0]["wait_s"] == 0)
+    w.nav.setCurrentRow(w.PAGES.index("Stim"))
+    w.until(lambda: "The rule Rule starts it. The rule is off now" in view.words.text())
+    s.e.apply({"closed_loop": {**w.cfg["closed_loop"], "rules": [{**w.cfg["closed_loop"]["rules"][0], "on": True}]}})
+    w.until(lambda: "The closed loop is off now" in view.words.text())
+    r.on_btn.click()
+    w.until(lambda: view.words.text().endswith("The rule Rule starts it."))
+    choose(view.where, "electrode", "A1-3")  # the rule goes on with it
+    w.until(lambda: r.table.item(0, 1).text() == "DBS A1-3")
+    view.arm.arm_btn.click()
+    w.until(lambda: view.arm.status.text() == "Armed" and w.engine.listening)
+    w.engine.record()
+    w.until(lambda: int((view.table.item(0, 4).text() or "0").split(" of ")[0]) >= 12)  # four events
+    w.until(lambda: "the delay of its rule, and" in w.stim.timing.delay.text() and "(measured" in w.stim.timing.delay.text())
+    w.engine.end_recording()
+    w.until(lambda: w.table.rowCount() == 1)
+    w.until(view.remove_btn.isEnabled)
+    view.remove_btn.click()
+    w.until(lambda: "The rule Rule of the closed loop starts DBS A1-3. Remove the rule first" in view.arm.status.text())
+    assert view.table.rowCount() == 1

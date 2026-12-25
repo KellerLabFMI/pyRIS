@@ -1,7 +1,7 @@
-"""The stimulation in line with the traces of a recording: below the images, in Playback and in the ephys window.
+"""The stimulation in line with the traces of a recording: below the images, in the data viewer and in the ephys window.
 
 A strip below a plot whose x axis is s from the start of the recording, with one line for each line of the stimulation. It follows the x axis of
-that plot. One switch per window shows or hides all of its strips; it is kept in display.stim_trace.
+that plot, a PlotWidget or a PlotItem. One switch per window shows or hides all of its strips; it is kept in display.stim_trace.
 
     switch = StimSwitch(cfg)
     layout.addWidget(switch.button())
@@ -105,24 +105,29 @@ class EventSwitch(StimSwitch):
 
 
 class StimStrip(pg.PlotWidget):
-    """The stimulation below a plot, or whatever its switch is for. It takes no room while there is none. The mouse wheel goes through its lines if there
-    are more than MOST."""
+    """The stimulation below a plot, or whatever its switch is for. It takes no room while there is none; always: it keeps its lines, for a plot in which
+    pulses come and go. The mouse wheel goes through its lines if there are more than MOST."""
 
-    def __init__(self, plot, switch: StimSwitch):
+    def __init__(self, plot, switch: StimSwitch, always: bool = False):
         super().__init__()
-        self.above, self.switch, self.rows, self._allowed, self._first = plot, switch, [], True, 0
+        self.switch, self.always, self.rows, self._allowed, self._first = switch, always, [], True, 0
         self.hideAxis("bottom")
         self.setMouseEnabled(x=False, y=False)
         self.setMenuEnabled(False)
         self.hideButtons()
         self.getAxis("left").setStyle(tickLength=0)
-        plot.getPlotItem().getViewBox().sigXRangeChanged.connect(self._follow)
+        self.put_below(plot)
         switch.changed.connect(self._show)
         self._show()
 
+    def put_below(self, plot) -> None:
+        """The plot whose x axis it follows from now on."""
+        self.above = plot if isinstance(plot, pg.PlotItem) else plot.getPlotItem()
+        self.above.getViewBox().sigXRangeChanged.connect(self._follow)
+
     def set_rows(self, rows) -> None:
-        """Rows without a pulse are left out."""
-        self.rows, self._first = [r for r in rows if len(r.on)], 0
+        """Rows without a pulse are left out, unless they are always there."""
+        self.rows, self._first = [r for r in rows if self.always or len(r.on)], 0
         self._names()
         self._show()
 
@@ -139,7 +144,7 @@ class StimStrip(pg.PlotWidget):
         ev.accept()
 
     def _names(self) -> None:
-        axis, above = self.getAxis("left"), self.above.getPlotItem().getAxis("left")
+        axis, above = self.getAxis("left"), self.above.getAxis("left")
         width = int(above.fixedWidth or above.width())
         axis.setWidth(width)
         short = self.fontMetrics().elidedText
@@ -159,6 +164,6 @@ class StimStrip(pg.PlotWidget):
 
     def _follow(self, *_) -> None:
         if self.rows and self.switch.on and self._allowed:
-            first, last = self.above.getPlotItem().getViewBox().viewRange()[0]
+            first, last = self.above.getViewBox().viewRange()[0]
             self.setXRange(first, last, padding=0)
             draw(self, self.seen, first, last)

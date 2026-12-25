@@ -1,7 +1,7 @@
 """The window of a two-photon setup, laid out like the one of the widefield setups (base_window.py).
 
 Acquire: laser, detectors, acquisition, region and recording on the left; images, ROIs and traces in the middle; stage and
-saved locations on the right. Then Playback, Stim, Optics, PSF, Recordings, Devices and Settings.
+saved locations on the right. Then data viewer, stimulation, Optics, PSF, Recordings, Devices and Settings.
 """
 
 from __future__ import annotations
@@ -20,12 +20,14 @@ from ...engine.twophoton.devices import locked
 from ...engine.twophoton.settings import check_channels, pmt_name
 from .. import computers, theme
 from ..auxrec.page import AuxRecPage
+from ..behaviour.page import BehaviourPage
 from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
 from ..detach import mark, seen
 from ..image_panel import ImagePanel, RoiThumbnail, view_flip
 from ..live_view import NoView
 from ..playback_page import PlaybackPage
+from ..quests.place import Finished, QuestsPlace
 from ..session_page import SessionPage, details_on
 from ..settings_page import SettingsPage
 from ..vr.page import VRPlace
@@ -45,8 +47,8 @@ from .settings import sections
 from .stage_panel import StagePanel
 from .tour_panel import TourPanel
 
-PAGES = ("Acquire", "ePhys", "Record", "Stim", "VR", "Playback", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
-PAGE_ICONS = ("camera", "ephys", "time-series", "lightning", "virtual-reality", "play", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
+PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
+PAGE_ICONS = ("camera", "ephys", "time-series", "mouse", "lightning", "virtual-reality", "play", "quests", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
 
 
 class ScanPanel(ImagePanel):
@@ -174,7 +176,7 @@ class TwoPhotonWindow(BaseWindow):
         self.panels = []
         self.over_box = QtWidgets.QVBoxLayout()  # the image of all channels on top of each other, see _apply_show
         middle.addLayout(self.over_box)
-        images = Borders(SIDE, "images")  # side by side as in Playback: images as high as wide are largest so
+        images = Borders(SIDE, "images")  # side by side as in the data viewer: images as high as wide are largest so
         middle.addWidget(images, 1)
         self.middle, self.image_box = middle, images
         for k, suffix in enumerate(engine.channels):
@@ -277,9 +279,10 @@ class TwoPhotonWindow(BaseWindow):
         self.settings = SettingsPage(engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
                                      sections=[*sections(self.cfg), computers.SECTION], check=check_channels, before_save=self._stage_control,
                                      parts={"Stage": self.calibration, "Computers": computers.ComputersPart(self.cfg, self.HERE)})
-        self.auxrec = AuxRecPage(self)
-        self.vr = VRPlace(self)
-        for w in (self.ephys, self.auxrec, self.stim, self.vr, self.playback, self.optics, self.sample_power, self.psf, self.session, self.devices, self.settings):
+        self.auxrec, self.behaviour = AuxRecPage(self), BehaviourPage(self)
+        self.vr, self.quests, self.finished = VRPlace(self), QuestsPlace(self), Finished(engine)
+        for w in (self.ephys, self.auxrec, self.behaviour, self.stim, self.vr, self.playback, self.quests, self.optics, self.sample_power, self.psf,
+                  self.session, self.devices, self.settings):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
@@ -636,13 +639,16 @@ class TwoPhotonWindow(BaseWindow):
         except Exception as error:
             self._error(error)
 
+    def _needs_the_cores(self) -> bool:
+        return super()._needs_the_cores() or bool(self.engine.tour.busy)  # on the way to a location the next recording is about to begin
+
     def _record(self, _checked=False, *, asked=False, stack=None):
         """asked: for a recording without a mouse. stack: the ePhys on the other computer has started with this stack ID."""
         try:
             self._params()
             if stack is None:
                 if self.starter.elsewhere and self.acq.across.isChecked():
-                    raise ValueError("Several locations cannot be recorded while the ePhys on the auxiliary computer starts: each of its recordings "
+                    raise ValueError("Several locations cannot be recorded while the ePhys on the auxiliary computer is main: each of its recordings "
                                      "has one stack ID. Let the imaging start, or switch the locations off.")
                 if self.starter.record(bool(self.engine.saved_channels)):
                     return
@@ -660,6 +666,7 @@ class TwoPhotonWindow(BaseWindow):
                 if box.clickedButton() is not go:
                     self.mouse.id.setFocus()
                     return
+            self._recording_begins()
             if self.acq.across.isChecked():
                 self.engine.tour.start(self.tour.chosen(), self.tour.rounds.value(), self.note())  # _tick sees each recording begin
                 self._final = None
@@ -696,6 +703,8 @@ class TwoPhotonWindow(BaseWindow):
         self.engine.poll()
         state, now = self.engine.state, time.time()
         running = (self.engine.job or {}).get("scan")
+        self.live_view.limit_images()
+        self.finished.look()
         for i, p in enumerate(self.panels):
             if state == "recording" and not self.live_view.due(i):
                 continue
@@ -807,15 +816,15 @@ class TwoPhotonWindow(BaseWindow):
             self.show_page("Playback")
 
     def _update_header(self, state):
-        kinds = {"recording": ("active", "Recording"), "live": ("idle", "Live, not saving"), "starting": ("idle", "Starting"),
+        kinds = {"recording": ("active", "Recording"), "live": ("idle", "Live, not saving"), "starting": ("busy", "Starting"),
                  "idle": self._final or ("idle", "Idle")}
         if self.engine.tour.busy:
-            kinds["idle"] = ("active", self.engine.tour.busy)
+            kinds["idle"] = ("busy", self.engine.tour.busy)
             kinds["recording"] = ("active", self.engine.tour.busy)
         if self.engine.psf.busy:
-            kinds["live"] = ("active", "Measuring the PSF")
+            kinds["live"] = ("busy", "Measuring the PSF")
         if self.engine.sample_power.busy:
-            kinds["live"] = kinds["idle"] = ("active", "Measuring the laser power")
+            kinds["live"] = kinds["idle"] = ("busy", "Measuring the laser power")
         if state == "recording" and self.engine.job["plan"].uses_z and not self.engine.progress.get("saving"):
             kinds["recording"] = ("active", f"{kinds['recording'][1]}, moving to the next depth")
         self._show_state(*kinds[state])

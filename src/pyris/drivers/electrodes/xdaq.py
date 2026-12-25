@@ -23,7 +23,9 @@ Written for pyxdaq 0.8 (MIT), whose own code was run with this driver against an
   - the cable pulled out while listening: an error, not a program that stands still
   - how late a block arrives, with block_ms 1, 2 and 5
   - the current into a resistor of 10 kOhm on an oscilloscope: size, direction, times, both electrodes of a pair, before an animal is connected
+  - a train of one run starts at the rising edge of its trigger, once: 10 pulses, then none (ON_EDGE; the examples of pyxdaq use only the level)
   - the message about the voltage with a resistor of 1 MOhm at 20 uA, and no message with 10 kOhm
+  - impedances of known resistors, and a resistor of 10 kOhm between two electrodes: only these two are named as shunted
   - Stop during a pulse, the program ended in the Task Manager during a train, the cable pulled out during a train: when does the current end
 """
 
@@ -36,6 +38,7 @@ import numpy as np
 
 from ...engine.ephys.settings import at_once, input_of
 from ..counted import CountedBoard
+from ..rhd2000 import shunts
 from ..stim_sequencer import OFF, registers
 
 CHIP = 16  # electrodes
@@ -143,14 +146,25 @@ class Xdaq(CountedBoard):
             raise RuntimeError(f"Channel {channel['name']}: the units of {channel['input']} are {UNITS[kind]}.")
         return BIT[kind]
 
-    def impedances(self, hz: float) -> dict:
-        from pyxdaq.impedance import Frequency
+    def impedances(self, hz: float) -> tuple[dict, list]:
+        """As XDAQ.measure_impedance() of pyxdaq, which only looks at the electrode with the current. The others tell the shunts."""
+        from pyxdaq.impedance import Frequency, calculate_impedance
+        test, rate = Frequency(float(hz)), self.rate
         try:
-            size, phase = self.xdaq.measure_impedance(Frequency(float(hz)), progress=False)
+            seen = self.xdaq.send_ztest_signals(test, progress=False)  # [scale, electrode with the current, chip, electrode, sample]
         finally:
             self._filters()  # it sets its own
-        return {c["input"]: (float(size[at]), float(phase[at]))
-                for c, (kind, _, _), at in zip(self.cfg["channels"], self.inputs, self._columns) if kind == "amp" and np.isfinite(size[at])}
+        hz, n, last = test.get_actual(rate), seen.shape[1], seen.shape[-1]
+        own = np.stack([seen[:, e, :, e] for e in range(n)], axis=2)  # [scale, chip, electrode, sample]
+        size, phase = (x.reshape(-1, n) for x in calculate_impedance(own.reshape(len(own), -1, last), rate, rhs=True, frequency=hz))
+        volts = (seen.astype(float) - 32768) @ (np.exp(-2j * np.pi * hz / rate * np.arange(last)) * 2 / last * BIT["amp"])
+        found, chips = {}, {}  # column of the chip: {electrode there: its input}
+        for c, (kind, _, _), at in zip(self.cfg["channels"], self.inputs, self._columns):
+            if kind == "amp" and np.isfinite(size[at]):
+                found[c["input"]] = float(size[at]), float(phase[at])
+                chips.setdefault(at[0], {})[at[1]] = c["input"]
+        return found, [pair for chip, here in chips.items()
+                       for pair in shunts(volts[:, list(here), chip][:, :, list(here)].transpose(0, 2, 1), hz, list(here.values()))]
 
     # ------------------------------------------------------------------ samples
     def start(self) -> None:
@@ -158,7 +172,7 @@ class Xdaq(CountedBoard):
         self._wrong = None
         self._triggers_off()
         self.xdaq.flush()
-        self.sends = at_once(self.cfg, self.rate)
+        self.sends = at_once(self.cfg, self.rate, bool(self._sites))
         size = self.sends * self.xdaq.sample_size_in_bytes()
         receiving = self.xdaq.start_receiving_samples([lambda s: blocks.put(s)], on_error=blocks.put, chunk_size=size)
         receiving.__enter__()

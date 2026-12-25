@@ -17,7 +17,7 @@ from ..engine.engine import Engine
 from ..engine.files import camera_folder, check_disks, recording_folders, records_folder, shared_drives
 from ..engine.timing import move_roi
 from ..rigs import unit_problems
-from labstyle import SIZE, ProblemStrip, StatusDot, icon, set_kind
+from labstyle import SIZE, ProblemStrip, icon, set_kind
 
 from . import theme
 from .devices_page import StopDialog
@@ -43,7 +43,7 @@ class _Tile(QtWidgets.QFrame):
         self.box = QtWidgets.QCheckBox(f"Setup {name}")
         self.box.setChecked(True)
         self.box.setToolTip("Included when Record, Live or Stop is pressed here")
-        self.dot = StatusDot("idle", "Starting")
+        self.dot = theme.StateDot("busy", "Starting")
         self.name_label = theme.RecordingName()
         self.facts = theme.ElidedLabel(kind="secondary")
         self.facts.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
@@ -161,8 +161,8 @@ class UnitsWindow(QtWidgets.QMainWindow):
 
     TILE = _Tile
 
-    def __init__(self, rig, simulate: bool, user: str | None = None):
-        """user: each setup opens with the profile of this user ("": of no user); None: with what it had last."""
+    def __init__(self, rig, simulate: bool, user: str | None = None, step=lambda words: None):
+        """step: told what begins. user: each setup opens with the profile of this user ("": of no user); None: with what it had last."""
         super().__init__()
         self.rig, self.simulate = rig, simulate
         self.setWindowTitle(f"pyRIS {rig.id}")
@@ -199,6 +199,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
         self.tabs.addTab("All setups")
         for name in rig.units:
             self.tabs.addTab(f"Setup {name}")
+            step(f"Setup {name}")
             self._open_or_plain(name, self._profile_of(user, rig.units[name]))
         self.tabs.currentChanged.connect(self._tab_changed)
         self.timer = QtCore.QTimer(self)
@@ -276,7 +277,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
         cfg["_simulate"] = self.simulate
         profiles.remember(profile, path)
         win = self.new_page(name, cfg)
-        win.setWindowFlags(QtCore.Qt.WindowType.Widget)
+        win.setParent(self.pages, QtCore.Qt.WindowType.Widget)  # both at once: Qt works out the style of the whole page each time
         win.resources.hide()  # it is above the pages, for all setups
         at = 1 + list(self.rig.units).index(name)
         self.wins[name] = win
@@ -630,18 +631,22 @@ def window_class(engine: str):
     return UnitsWindow
 
 
-def start(app, rig, simulate: bool, steps, user: str | None = None) -> int:
-    """Check that the setups do not share a device, open them, and run until the window is closed."""
+def start(app, rig, simulate: bool, steps, user: str | None = None, opening=None) -> int:
+    """Check that the setups do not share a device, open them, and run until the window is closed. opening: what is seen until then (opening.py)."""
     if not simulate:
         problems = unit_problems({n: load_config(p) for n, p in rig.units.items()})
         if problems:
+            if opening is not None:
+                opening.hide()
             QtWidgets.QMessageBox.critical(None, f"pyRIS {rig.id}", "\n".join(problems)
                                            + f"\nEnter it in {rig.folder}/<setup>/rig.yaml.")
             return 1
     steps("modules of the setups loaded")
-    win = window_class(rig.engine)(rig, simulate, user)
+    win = window_class(rig.engine)(rig, simulate, user, opening.step if opening is not None else lambda words: None)
     steps("windows made, processes of the devices started")
     win.show()
     start_up([x for w in win.wins.values() for x in w.windows], win)
     opened(win, steps)
+    if opening is not None:
+        opening.end()
     return app.exec()

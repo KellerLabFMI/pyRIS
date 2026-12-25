@@ -6,18 +6,19 @@ The virtual reality (`engine: vr`) has only run with simulated devices. The pres
 
 - [ ] Windows name of the PC: `rig.computers` in the lab's private settings
 - [ ] Number of the projector among the screens of the PC into `screen.monitor`, and its resolution and rate in Windows
-- [ ] Are the lines still those in `rig.yaml`? The present programs name `Dev1`, the VR controller gives the visual flow on `Dev2`
+- [ ] **Which lines do the present VR programs use on this computer?** The only settings file in the repository of the VR programs (revision 627) is that of a
+      computer of its own that is no longer used, so none of its lines is taken over. The programs read a file in their folder `Variables` that has the name of
+      the PC: the one on this computer has the answer, for the visual flow, the grating's marker, the turning, the reward and the two signals of the LFM tunnel
+- [ ] The lines must be free: the LabVIEW settings of this setup (GK_RIG04.ini, revision 687) use Dev1/ao0 to ao3 and Dev2/ao0 to ao3 for outputs of the VR controller,
+      and Dev1/port0/line0 as its **input** that allows perturbations while it is high (`rms.DI_MMenable`, `gate` in ../vrcontrol/rig.yaml)
 - [ ] Does the ring fill the projector's picture as with the present programs (their window may not be over the whole screen)?
       Otherwise `screen.inner_radius`, `outer_radius`, `centre_x`, `centre_y`
 
-- [ ] 2D tunnel: which of heading, along, across and perturbation does the recorder need? The present settings have two lines for the four, so only the
-      last one written was seen. The board has two analog outputs
-- [ ] What hangs on Dev1/port0/line0? The 2D tunnel gives the reward on it, the LFM tunnel says on it that the next patch can come, which is on most of the time.
-      The LabVIEW settings of this setup (GK_RIG04.ini, revision 687) name the same line as an **input** of the VR controller, which allows perturbations while it is
-      high (`rms.DI_MMenable`, `gate` in ../vrcontrol/rig.yaml). That fits the LFM tunnel, not a valve. Not known: whether Dev1 is the same board in both files
-- [ ] If it is the same board: can the virtual reality drive the line while the VR controller reads it?
+- [ ] 2D tunnel: which of heading, along, across and perturbation does the recorder need, and on which analog outputs?
+- [ ] LFM tunnel: where does the VR controller take the signal that the next patch can come? Perhaps at its input for the perturbations, Dev1/port0/line0. Then it
+      needs an output of its own, connected to that input. It is on most of the time, so **never on the line of a reward valve**
 - [ ] Which line opens the reward valve? The LabVIEW settings say Dev2/port0/line1 (`airpuffer.liquid_reward_line`), but the same line is there the start signal of
-      a recording (`loSt.trigger_line`). `tunnel_2d.reward_line` stays as in the present VR settings until this is clear
+      a recording (`loSt.trigger_line`)
 
 **To check with the real devices**
 

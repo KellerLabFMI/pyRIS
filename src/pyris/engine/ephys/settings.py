@@ -12,6 +12,7 @@ from ..auxrec.settings import LONGEST_S
 from .around import AROUND
 
 LATENCY_MS, LOWEST_MS = 1.0, 0.5  # acceptable delay of the closed loop: usual, lowest
+LATE_MS = 10.0  # no board needs so long to begin: something else kept the computer busy
 BLOCKS = 4  # so many blocks fit into it
 TOO_QUICK = ("An acceptable delay of {:g} ms is not possible. pyRIS does not support less than " + f"{LOWEST_MS:g} ms, because every sample "
              "goes through the computer first. A quicker answer has to come from the board itself, without the computer.")
@@ -65,10 +66,16 @@ EPHYS: dict = {
         "pre_s": 1.0,  # recorded before the signal rises
         "post_s": 1.0,  # recorded after it has fallen
         "longest_s": 0.0,  # started_by: here: ends by itself after this. 0: with Stop only
+        "late_ms": LATE_MS,  # a protocol or a train of current that begins later than this after its time is told with the recording
     },
+    # A recording that is started here goes on in a new file with a new stack ID, without a gap. If another program starts, its files decide
+    "storage": {"limit_file": True, "max_file_min": 5.0},
     # The input of the amplifier for an external command. per_volt null: not known yet, no command is given.
     "command": {
         "output": "ao0",
+        # Steps of a waveform in us. null: one for each sample of the inputs. Shorter, for example 10.0: from a clock of its own on the same board, and
+        # the inputs need not be faster for it
+        "step_us": None,
         "mode": "current",  # as set at the amplifier: current clamp (command in pA) or voltage clamp (in mV)
         "pa_per_v": 400.0,
         "mv_per_v": 20.0,
@@ -124,7 +131,8 @@ EPHYS: dict = {
                 "stim_trace": True,  # the pulses below the signals
                 "over_on": False, "over_signal": "",  # another signal, for example the injected current, over the potential of the cell
                 "around": AROUND},  # mean of a signal around an event
-    "simulation": {"first_s": 3.0, "high_s": 20.0, "period_s": 30.0, "speed": 1.0, "seed": 1},
+    "simulation": {"first_s": 3.0, "high_s": 20.0, "period_s": 30.0, "speed": 1.0, "seed": 1,
+                   "follows_s": None},  # started_by here: an imaging that listens begins so much later. null: none does
 }
 
 
@@ -138,15 +146,19 @@ def _electrode_channels(headstage: str, count: int) -> list[dict]:
 
 ANALOG_INPUTS = [{"name": f"ADC{k}", "input": f"ADC{k}", "units": UNITS["adc"]} for k in range(1, 9)]
 SAME = ("save_folder", "save_folders", "file_prefix", "records_folder", "min_free_disk_gb", "started_by", "stack_id_folder", "test_stack_id_folder",
-        "stack_id_first", "current_stack_id_file", "rig", "recorder", "manipulator", "session_info", "simulation")
+        "stack_id_first", "current_stack_id_file", "rig", "recorder", "storage", "manipulator", "session_info", "simulation")
 
 ELECTRODES: dict = {
     **{k: copy.deepcopy(EPHYS[k]) for k in SAME},
-    "display": {**EPHYS["display"], "windows": [], "spacing_uv": 400.0, "spectrum_hz": 100.0},
+    "display": {**EPHYS["display"], "windows": [], "spacing_uv": 400.0, "spectrum_hz": 100.0,
+                "hidden": [],  # names of the channels that are not drawn. They are in the file all the same
+                "band_hz": [0.0, 0.0],  # the electrodes are drawn from and to this frequency. 0: no limit
+                "impedance_limit_kohm": 0,  # the names of the electrodes with a lower impedance are green in the table of the impedances. 0: no limit
+                "negative_up": False},
     "hardware": {"electrodes": "simulated",  # openephys | xdaq | simulated
                  "lines": "none",  # none | ni | simulated; only opened if one of the lines below is entered
                  "manipulator": "none"},
-    "file_ending": "LFP",  # S1-T350012_LFP.dat
+    "file_ending": "LFP",  # S1-T350012_LFP.dat, see RECORDED
     "electrodes": {
         "sample_rate_hz": 30000.0,
         "block_ms": 5.0,  # read at once. While the closed loop is on: less, see closed_loop.latency_ms
@@ -186,6 +198,8 @@ ELECTRODES: dict = {
     "event_detectors": [],
     "closed_loop": {"on": False, "latency_ms": LATENCY_MS, "rules": []},
 }
+
+RECORDED = ("EEG", "LFP", "tetrode")  # file_ending of electrodes, as the window offers it. Only names and folders differ, never the samples
 
 INPUT = re.compile(r"(?:(?P<headstage>[A-Za-z]?\d+)-(?P<number>\d+)(?P<dc>dc)?|ADC(?P<adc>[1-8]))", re.IGNORECASE)
 TTL = re.compile(r"TTL([1-9]|1[0-6])")
@@ -242,6 +256,10 @@ def latency_ms(cfg: dict) -> float:
     return float(cfg["closed_loop"].get("latency_ms", LATENCY_MS))
 
 
+def late_ms(cfg: dict) -> float:
+    return float(cfg["recorder"].get("late_ms", LATE_MS))
+
+
 def block_of(cfg: dict, rate: float, quick: bool = False) -> int:
     """How many samples are read at once. quick: as the closed loop needs it. An event waits for the end of its block, then come the detectors and
     the start of the answer; both have to fit several times into the acceptable delay, because now and then something else holds them up."""
@@ -249,9 +267,10 @@ def block_of(cfg: dict, rate: float, quick: bool = False) -> int:
     return max(1, round(rate * min(ms, latency_ms(cfg) / BLOCKS) / 1000 if quick else rate * ms / 1000))
 
 
-def at_once(cfg: dict, rate: float) -> int:
-    """How many samples a board is to send at once, where that has to be set before it starts: few if there is a rule, which may be switched on."""
-    return block_of(cfg, rate, bool(cfg["closed_loop"]["rules"]))
+def at_once(cfg: dict, rate: float, waits: bool = False) -> int:
+    """How many samples a board is to send at once, where that has to be set before it starts: few if there is a rule, which may be switched on, or if
+    something waits for the start trigger."""
+    return block_of(cfg, rate, waits or bool(cfg["closed_loop"]["rules"]))
 
 
 def number(value, what: str, low: float = -math.inf, high: float = math.inf, above: bool = False) -> float:
@@ -281,7 +300,9 @@ def _names(entries: list, what: str) -> list[str]:
 def check(cfg: dict) -> None:
     """ValueError with the reason when these settings cannot be used."""
     from .detectors import check_detector
+    from .electrical import at_events
     from .loop import check_rule, command_volts
+    from .protocol import command_hz
     p, r, cell = board(cfg), cfg["recorder"], kind(cfg) == "patch"
     if cfg["started_by"] not in STARTED_BY:
         raise ValueError(f"started_by is {' or '.join(STARTED_BY)}, not {cfg['started_by']}.")
@@ -309,6 +330,8 @@ def check(cfg: dict) -> None:
     for key, words in (("pre_s", "before"), ("post_s", "after")):
         number(r[key], f"The time {words} the signal in s", 0, LONGEST_S)
     number(r["longest_s"], "The longest recording in s", 0)
+    number(r.get("late_ms", LATE_MS), "The time in ms after which a start is late", 0)
+    number(cfg["storage"]["max_file_min"], "The longest file in min", 0)
     if not re.fullmatch(r"\w+", str(cfg["file_ending"])):
         raise ValueError("The ending of the files can only have letters and digits.")
     number(p["sample_rate_hz"], "The sampling rate in Hz", 100, 500000)
@@ -316,8 +339,9 @@ def check(cfg: dict) -> None:
     (_check_command if cell else _check_electrodes)(cfg, names)
     manipulator.check(cfg)
     outputs = _names(cfg["pulse_outputs"], "A pulse output")
-    if COMMAND in outputs:
-        raise ValueError(f"A pulse output cannot be called {COMMAND}.")
+    others = [COMMAND] if cell else at_events(cfg)
+    if taken := {*others} & {*outputs}:
+        raise ValueError(f"A pulse output cannot be called {min(taken)}.")
     detectors = _names(cfg["event_detectors"], "A detector")
     for d in cfg["event_detectors"]:
         check_detector(d, names, float(p["sample_rate_hz"]))
@@ -326,20 +350,22 @@ def check(cfg: dict) -> None:
     _names(cfg["closed_loop"]["rules"], "A rule")
     used = {}
     for rule in cfg["closed_loop"]["rules"]:
-        check_rule(rule, detectors, [*outputs, COMMAND] if cell else outputs, names)
+        check_rule(rule, detectors, [*outputs, *others], names)
         if rule["on"]:
             other = used.setdefault(rule["output"], rule["name"])
             if other != rule["name"]:  # what it does is prepared beforehand
                 raise ValueError(f"The rules {other} and {rule['name']} both use the output {rule['output']}. Only one of them can be on.")
             c = cfg["command"] if cell else {}
             if rule["output"] == COMMAND and c[f"{MODES[c['mode']][1]}_per_v"] != 0:  # 0: off at the amplifier for now
-                command_volts(cfg, rule, float(p["sample_rate_hz"]))
+                command_volts(cfg, rule, command_hz(cfg, float(p["sample_rate_hz"])))
 
 
 def _check_command(cfg: dict, names: list[str]) -> None:
     c = cfg["command"]
     amplifier.check(cfg)
     number(cfg["patch"]["buffer_s"], "The memory of the driver in s", 1, 600)
+    if c.get("step_us") is not None:
+        number(c["step_us"], "The steps of the command in \u00b5s", 1, 10000)
     if c["mode"] not in MODES:
         raise ValueError(f"The mode of the amplifier is {' or '.join(MODES)}, not {c['mode']}.")
     for units, end in MODES.values():

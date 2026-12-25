@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -222,6 +223,22 @@ class Form(QtWidgets.QFormLayout):
         return super().addRow(*args)
 
 
+class TextPanel(Panel):
+    """A panel with nothing but texts and fields, so nothing that can give way in a low window. It asks for all the lines that its texts need at
+    its present width. Qt counts one line for a text that wraps, and presses all rows together if there is no room for the others."""
+
+    def minimumSizeHint(self) -> QtCore.QSize:
+        size = super().minimumSizeHint()
+        if self.testAttribute(QtCore.Qt.WidgetAttribute.WA_Resized):  # it has its place, so the width is the right one
+            size = size.expandedTo(QtCore.QSize(0, self.heightForWidth(self.width())))
+        return size
+
+    def resizeEvent(self, ev) -> None:
+        super().resizeEvent(ev)
+        if ev.size().width() != ev.oldSize().width():
+            self.updateGeometry()
+
+
 def body_layout(panel: Panel, kind=QtWidgets.QVBoxLayout):
     """The layout to fill inside a panel: the panel's own column, or a form or row put into it."""
     if kind is QtWidgets.QVBoxLayout:
@@ -261,6 +278,21 @@ def folder_row(edit: QtWidgets.QLineEdit, choose) -> QtWidgets.QHBoxLayout:
     """The input for a folder with the button that opens the dialog to choose it (edit.browse)."""
     edit.browse = icon_button("folder-open", "Choose the folder", choose, own=False)
     return side_by_side((edit, 1), (edit.browse, 0))
+
+
+class _Word(QtCore.QObject):
+    def eventFilter(self, box, ev) -> bool:
+        if ev.type() == QtCore.QEvent.Type.KeyPress and ev.text().strip() and box.text() == box.specialValueText():
+            box.selectAll()
+        return False
+
+
+def word_at_lowest(box: QtWidgets.QAbstractSpinBox, words: str) -> None:
+    """The field shows these words at its lowest value, and a number that is typed takes their place. Qt alone takes no digit after a click into them.
+    Without words it shows the number, as always."""
+    box.setSpecialValueText(words)
+    if words and box.findChild(_Word) is None:
+        box.installEventFilter(_Word(box))
 
 
 def set_error(widget: QtWidgets.QWidget, on: bool) -> None:
@@ -347,8 +379,13 @@ def set_program_icon(app: QtWidgets.QApplication) -> None:
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("KellerLabFMI.pyRIS")
 
 
+ICONS_KB = 64 * 1024  # an icon has 256 KB; in the 10 MB that Qt has by itself only 40 have room, and each window drew all of them again
+
+
 def _kept(key: str, make) -> QtGui.QPixmap | None:
     """make(), or the same picture from before: Qt keeps them. A window needs some of them a dozen times."""
+    if QtGui.QPixmapCache.cacheLimit() < ICONS_KB:
+        QtGui.QPixmapCache.setCacheLimit(ICONS_KB)
     pix = QtGui.QPixmapCache.find(key)
     if pix is None and (pix := make()) is not None:
         QtGui.QPixmapCache.insert(key, pix)
@@ -385,6 +422,15 @@ def icon_button(name: str, words: str, clicked, own: bool = True) -> QtWidgets.Q
     b.setAccessibleName(words.split(".")[0])
     b.setFixedWidth(40)
     b.clicked.connect(lambda _checked=False: clicked())
+    return b
+
+
+def stop_motion_button(words: str, tip: str) -> QtWidgets.QPushButton:
+    """The button that stops a stage or a manipulator: red whenever it can be pressed, the same in every panel, so that it is found at once."""
+    b = QtWidgets.QPushButton(words)
+    b.setIcon(icon("stop", "on_error"))
+    b.setToolTip(tip)
+    set_kind(b, "danger")
     return b
 
 
@@ -597,10 +643,16 @@ def signal_pen(index: int) -> QtGui.QPen:
 
 def page_icon(name: str) -> QtGui.QIcon:
     """An icon of the page list: from labstyle, or one of gui/icons that labstyle does not have (drawn for
-    this program in the same line style). Secondary colour, normal text colour while its page is open; with a lock while it cannot be opened."""
+    this program in the same line style). Secondary colour, normal text colour while its page is open."""
     out = QtGui.QIcon()
     for mode, role in ((QtGui.QIcon.Mode.Normal, "text_secondary"), (QtGui.QIcon.Mode.Selected, "text")):
-        out.addPixmap(_own_pixmap(name, role) or icon(name, role).pixmap(256, 256), mode)
+        out.addPixmap(_own_pixmap(name, role) or _kept(f"labstyle {name} {COLOR[role]}", lambda: icon(name, role).pixmap(256, 256)), mode)
+    return out
+
+
+def locked_icon(name: str) -> QtGui.QIcon:
+    """page_icon(), with a lock while its entry is disabled. Only for a page that is locked: the lock takes 8 ms on Windows."""
+    out = page_icon(name)
     out.addPixmap(_kept(f"pyris {name} locked {COLOR['text_secondary']} {COLOR['text']}", lambda: _with_lock(out)), QtGui.QIcon.Mode.Disabled)
     return out
 
@@ -649,11 +701,101 @@ def swatch(name: str) -> QtGui.QIcon:
     return QtGui.QIcon(pix)
 
 
+class Spinner(QtWidgets.QWidget):
+    """The loading symbol: an arc that turns as long as it is seen. It says that something goes on, also where nobody knows how long it takes."""
+
+    def __init__(self, side: int = 16, gap: int = 0):
+        """gap: that is left free beside it."""
+        super().__init__()
+        self._side = side
+        self.setFixedSize(side + gap, side)
+        self.setAccessibleName("Loading")
+        self._timer = QtCore.QTimer(self)
+        self._timer.timeout.connect(self.update)
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        self._timer.start(50)
+
+    def hideEvent(self, ev):
+        super().hideEvent(ev)
+        self._timer.stop()
+
+    def paintEvent(self, _ev):
+        p, thick = QtGui.QPainter(self), max(2.0, self._side / 9)
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        at = QtCore.QRectF(0, 0, self._side, self._side).adjusted(thick, thick, -thick, -thick)
+        for color, first, long in ((COLOR["border"], 0, 360), (COLOR["accent"], -int(time.monotonic() * 360) % 360, 100)):
+            p.setPen(QtGui.QPen(QtGui.QColor(color), thick, QtCore.Qt.PenStyle.SolidLine, QtCore.Qt.PenCapStyle.RoundCap))
+            p.drawArc(at, first * 16, long * 16)
+
+
+class StateDot(StatusDot):
+    """The lab StatusDot with one kind more: "busy", for whatever makes the user wait. The loading symbol then turns in place of the dot."""
+    _spinner = None  # few of them ever need one
+
+    def set_status(self, status: str, text: str) -> None:
+        busy = status == "busy"
+        super().set_status("active" if busy else status, text)
+        if busy and self._spinner is None:
+            self._spinner = Spinner(12)
+            self.layout().insertWidget(0, self._spinner)
+        if self._spinner is not None:
+            self._spinner.setVisible(busy)
+        self._dot.setVisible(not busy)
+
+    def busy(self) -> bool:
+        return self._spinner is not None and self._spinner.isVisibleTo(self)
+
+
+class Working(QtWidgets.QWidget):
+    """How far something is that takes a while: a bar, the number, and the button that stops it. Seen only while it works."""
+    stopped = QtCore.Signal()
+
+    def __init__(self):
+        super().__init__()
+        self._bar = QtWidgets.QProgressBar()
+        self._bar.setTextVisible(False)
+        self._bar.setFixedWidth(200)
+        self._percent = label("100 %", "numbers")
+        self._percent.ensurePolished()
+        self._percent.setMinimumWidth(self._percent.sizeHint().width())
+        self._percent.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
+        self.stop_btn = QtWidgets.QPushButton("Stop")
+        self.stop_btn.setIcon(icon("stop"))
+        self.stop_btn.clicked.connect(lambda: self.stopped.emit())
+        lay = QtWidgets.QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(SIZE["gap"])
+        for w in (self._bar, self._percent, self.stop_btn):
+            lay.addWidget(w)
+        self.hide()
+
+    def beside(self, status: QtWidgets.QWidget) -> QtWidgets.QHBoxLayout:
+        """A row with the words of what is done. It keeps its height, so that nothing below it moves."""
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(SIZE["gap"])
+        row.addWidget(status, 1)
+        row.addWidget(self)
+        row.addStrut(SIZE["control_height"])
+        return row
+
+    def set(self, part: float | None) -> None:
+        """part: 0 to 1. None: nothing is being done."""
+        self.setVisible(part is not None)
+        if part is not None:
+            self._bar.setValue(round(100 * part))
+            self._percent.setText(f"{100 * part:.0f} %")
+
+    def text(self) -> str:
+        return self._percent.text()
+
+
 class Status(QtWidgets.QWidget):
     """A status or message line that wraps: the lab StatusDot plus words.
 
     set(kind, text) with kind ok, warning, error, idle or active shows the dot; setText(text) shows
-    a plain note without a dot. With short=True it is one line that ends in an ellipsis (whole text as
+    a plain note without a dot. kind "busy", or busy=True: in place of the dot a symbol turns, for whatever makes the user wait. With short=True it is one line that ends in an ellipsis (whole text as
     tooltip); an error is always shown in full.
     """
 
@@ -668,11 +810,19 @@ class Status(QtWidgets.QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
         lay.addWidget(self._dot)
+        self._spinner = None  # few of them ever need one
         lay.addWidget(self._label, 1)
         self.set(kind, text)
 
-    def set(self, kind: str, text: str) -> None:
-        self._dot.setVisible(kind in STATUS_KINDS)
+    def set(self, kind: str, text: str, busy: bool = False) -> None:
+        if kind == "busy":
+            kind, busy = "active", True
+        if busy and self._spinner is None:
+            self._spinner = Spinner(gap=8)
+            self.layout().insertWidget(1, self._spinner)
+        if self._spinner is not None:
+            self._spinner.setVisible(busy)
+        self._dot.setVisible(kind in STATUS_KINDS and not busy)
         if kind in STATUS_KINDS:
             self._dot.set_status(kind, "")
         set_kind(self._label, "" if kind in STATUS_KINDS else "secondary")
@@ -685,6 +835,9 @@ class Status(QtWidgets.QWidget):
 
     def text(self) -> str:
         return self._label.text()
+
+    def busy(self) -> bool:
+        return self._spinner is not None and self._spinner.isVisibleTo(self)
 
     def clear(self) -> None:
         self.set("", "")

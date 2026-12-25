@@ -11,7 +11,9 @@ go side by side. QT_SCALE_FACTOR=2 gives pictures with twice as many pixels.
 
 import argparse
 import dataclasses
+import datetime
 import getpass
+import json
 import os
 import re
 import shutil
@@ -164,12 +166,14 @@ class Program:
     def record(self, duration_s: float, wait: float) -> None:
         self.w.duration.setValue(duration_s)
         self.w._update_timing()
+        until(self.w.rec_btn.isEnabled, "the devices")  # it waits for the ePhys, too
         self.w.rec_btn.click()
         until(lambda: self.engine.state == "recording", "the recording")
         pump(wait)
 
     def recorded(self) -> None:
         self.idle()
+        until(lambda: all(g.engine.state == "live" for g in self.w.guests if hasattr(g, "connecting")), "the end of the recording of the electrodes")
         if self.engine.last_result["problems"]:
             raise RuntimeError(self.engine.last_result["problems"])
 
@@ -323,7 +327,7 @@ def opto_pages(p: Program) -> None:
 def other_pages(p: Program) -> None:
     w = p.w
     p.page("Optics")
-    for i, name in enumerate(("optics", "lightpath", "spectrum_explorer")):
+    for i, name in enumerate(("optics", "lightpath", "ray_diagram", "spectrum_explorer")):
         w.optics.show_view(i)
         p.shot(name)
     fpbase(p)
@@ -712,7 +716,7 @@ def twophoton_images(shots: Path) -> None:
         p.idle()
         w.scan_box.layers.setValue(1)
         p.page("Optics")
-        for i, name in enumerate(("twophoton_optics", None, "twophoton_spectrum_explorer")):
+        for i, name in enumerate(("twophoton_optics", None, "twophoton_ray_diagram", "twophoton_spectrum_explorer")):
             if name:
                 w.optics.show_view(i)
                 p.shot(name)
@@ -728,6 +732,95 @@ def twophoton_images(shots: Path) -> None:
             p.shot(f"twophoton_settings_{i}_" + nav.item(i).text().lower().replace(",", "").replace(" ", "_"))
         if e.log and any(level == "ERROR" for _t, level, _x in e.log):
             raise RuntimeError(e.log)
+    finally:
+        p.close()
+
+
+def hologram_cells(depths: int, shape: tuple, um: float, step: float) -> tuple:
+    """Two made-up channels [depth, line, pixel]: pyramidal cells with their dendrites, and a few round ones between them."""
+    rng = np.random.default_rng(4)
+    size = np.array([depths * step, shape[0] * um, shape[1] * um])
+    green, red = (np.zeros((depths, *shape), np.float32) for _ in range(2))
+
+    def put(volume, at, radius, light, hollow=False):
+        near = 3 * radius + 3
+        first = np.maximum(0, ((at - near) / (step, um, um)).astype(int))
+        last = np.minimum(volume.shape, ((at + near) / (step, um, um)).astype(int) + 1)
+        if (last <= first).any():
+            return
+        z, y, x = np.ogrid[tuple(slice(a, b) for a, b in zip(first, last))]
+        r = np.sqrt((((z + 0.5) * step - at[0]) / 1.4) ** 2 + ((y + 0.5) * um - at[1]) ** 2 + ((x + 0.5) * um - at[2]) ** 2)
+        shape_ = np.exp(-((r - 0.75 * radius) / (0.35 * radius)) ** 2) if hollow else np.exp(-(r / radius) ** 4)
+        part = volume[tuple(slice(a, b) for a, b in zip(first, last))]
+        np.maximum(part, light * shape_, out=part)
+    for _ in range(75):
+        at = rng.uniform((0.45 * size[0], 10, 10), (size[0] - 6, size[1] - 10, size[2] - 10))
+        light = rng.uniform(150, 500)
+        put(green, at, 6.5, light, hollow=True)
+        way, place = np.array([-1.0, rng.normal(0, 0.15), rng.normal(0, 0.15)]), at - (6, 0, 0)
+        while place[0] > 0:  # the apical dendrite, up to the surface
+            put(green, place, 1.2, 0.8 * light)
+            way[1:] += rng.normal(0, 0.05, 2)
+            place = place + way
+        for angle in rng.uniform(0, 2 * np.pi, 4):
+            place = at.copy()
+            for _ in range(30):
+                angle += rng.normal(0, 0.1)
+                place = place + (rng.normal(0.1, 0.3), np.cos(angle), np.sin(angle))
+                put(green, place, 0.9, 0.45 * light)
+    for _ in range(22):
+        put(red, rng.uniform((5, 10, 10), size - (5, 10, 10)), 5.5, rng.uniform(150, 500))
+    return green, red
+
+
+def hologram(shots: Path) -> None:
+    """A made-up z series with two channels as a hologram."""
+    from pyris.engine.twophoton.binfile import BinWriter, write_ini
+    from pyris.gui.playback_page import PlaybackPage  # noqa: F401, loaded before the clock runs
+    depths, frames, shape, um, step = 60, 10, (300, 400), 0.8, 2.0
+    p, rng = TwoPhoton(shots), np.random.default_rng(6)
+    try:
+        folder = WORK / "rig2-2p" / "data"
+        folder.mkdir(exist_ok=True)
+        moves = rng.integers(-2, 3, (depths, 1, 2)) * (rng.random((depths, 1, 1)) < 0.3) + rng.normal(0, 1.5, (depths, frames, 2)).round().astype(int)  # the animal
+        for suffix, volume in zip(("ch525", "ch610"), hologram_cells(depths, shape, um, step)):
+            w = BinWriter(folder / f"S1-T7_{suffix}.bin", shape)
+            for image, ways in zip(volume, moves):
+                for way in ways:
+                    w.write((np.roll(image, way, (0, 1)) + rng.normal(100, 60, shape)).astype(np.int16))
+            w.close()
+            write_ini(folder / f"S1-T7_{suffix}.ini", {
+                "piezo.nbrlayers": 1, "pyris.framerate_per_layer_hz": 30.0, "pyris.flyback_lines": 0, "pyris.first_frame_in_recording": 0,
+                "pyris.roi_x0": 0, "pyris.roi_y0": 0, "pyris.roi_width": shape[1], "pyris.roi_height": shape[0], "pyris.full_width": shape[1],
+                "pyris.full_height": shape[0], "pyris.scan.acquisition": "z", "pyris.scan.z_order": "stacks", "pyris.scan.um_per_px": [um, um],
+                "pyris.scan.z_depths_um": [100.0 + step * k for k in range(depths)], "pyris.scan.z_frames_per_depth": frames, "pyris.scan.z_stacks": 1})
+        page = p.w.playback
+        p.page("Playback")
+        page.open(str(folder / "S1-T7_ch525.bin"))
+        until(lambda: page._rec is not None and page._checked, "the check of the z series")
+        page._go(400)
+        pump(1)
+        p.shot("hologram_button")
+        page.hologram_btn.click()
+        h = page.hologram_window
+        until(lambda: h.view.loading.isVisible() and h._part() > 0.3, "the first progress")
+        h.grab().save(str(shots / "hologram_loading.png"))
+        until(lambda: h.view._image is not None and not h.jobs, "the hologram", 120)
+        for name, way, by_depth, front in (("hologram", 0, False, 0), ("hologram_through", 1, False, 0), ("hologram_solid_cut", 2, False, 45),
+                                           ("hologram_by_depth", 0, True, 0)):
+            h.way.setCurrentIndex(way)
+            h.by_depth.setChecked(by_depth)
+            h.front._box.setValue(front)
+            pump(1)
+            p.shot(name, h)
+        h._uncut()
+        h.by_depth.setChecked(False)
+        h.view.zoom = 2.5
+        for name, k in (("hologram_as_recorded", 1), ("hologram_corrected", 0)):
+            h.movement.setCurrentIndex(k)
+            until(lambda: not h.jobs, "the other images", 120)
+            pump(1)
+            p.shot(name, h)
     finally:
         p.close()
 
@@ -915,18 +1008,22 @@ def ephys(shots: Path) -> None:
     from pyris.engine.config import load_config
     from pyris.engine.ephys.engine import EphysEngine
     from pyris.gui.ephys.window import EphysWindow
+    from pyris.gui.stim_timing import Requirements
     cfg = load_config(ROOT / "rigs" / "rig4-ephys" / "rig.yaml")
     cfg.update(_simulate=True, save_folder=str(WORK / "ephys"), records_folder=str(WORK / "ephys_records"),
                test_stack_id_folder=str(WORK / "ephys_ids"), _path=str(WORK / "rig4-ephys" / "rig.yaml"))
-    cfg["simulation"].update(first_s=1.5, high_s=30, period_s=40)
-    cfg["protocol"].update(sweeps=6, increment=60.0)
+    cfg["simulation"].update(first_s=4, high_s=30, period_s=40)
+    cfg["protocol"].update(sweeps=6, increment=60.0, start="recording", start_after_s=0.0)
     w = EphysWindow(EphysEngine(cfg))
     w.show()
     try:
-        until(lambda: w.engine.state == "recording", "the recording")
+        until(lambda: w.engine.listening, "the board")
+        pump(0.3)
+        w.engine.stim.set_step("patch", 10.0)
         w.rules.on_btn.click()
         w.answers.tabs.setCurrentIndex(1)
         w.source.run.button.click()
+        until(lambda: w.engine.state == "recording", "the recording")
         until(lambda: len((w.engine.last_protocol() or {"sweeps": ()})["sweeps"]) == 6, "the protocol")
         w.parts.setCurrentIndex(w.part_names.index("Closed loop"))
         w.signals.over_btn.click()
@@ -939,6 +1036,11 @@ def ephys(shots: Path) -> None:
         w.nav.setCurrentRow(w.PAGES.index("Stim"))
         pump(0.5)
         w.grab().save(str(shots / "ephys_stim.png"))
+        for box, name in ((Requirements(w.engine.stim, "patch", 10.0, True, w), "ephys_timing"), (w.rules.what_it_needs(1.0), "ephys_loop_needs")):
+            box.show()
+            pump(0.2)
+            box.grab().save(str(shots / f"{name}.png"))
+            box.close()
     finally:
         w._may_close = True
         w.close()
@@ -982,23 +1084,38 @@ def manipulator(shots: Path) -> None:
 
 
 def ephys_electrodes(shots: Path) -> None:
-    """rig2-eeg: the electrodes during a recording, with their impedances."""
+    """rig2-wf-1c, part eeg: the electrodes during a recording, their impedances, and the devices."""
     from pyris.engine.config import load_config
     from pyris.engine.ephys.engine import EphysEngine
     from pyris.gui.ephys.window import EphysWindow
-    cfg = load_config(ROOT / "rigs" / "rig2-eeg" / "rig.yaml")
+    cfg = load_config(ROOT / "rigs" / "rig2-wf-1c" / "eeg" / "rig.yaml")
     cfg.update(_simulate=True, save_folder=str(WORK / "eeg"), records_folder=str(WORK / "eeg_records"),
-               test_stack_id_folder=str(WORK / "eeg_ids"), _path=str(WORK / "rig2-eeg" / "rig.yaml"))
+               test_stack_id_folder=str(WORK / "eeg_ids"), _path=str(WORK / "eeg_rig" / "rig.yaml"))
     cfg["simulation"].update(first_s=4, high_s=30, period_s=40)
-    (WORK / "rig2-eeg").mkdir(parents=True, exist_ok=True)
+    (WORK / "eeg_rig").mkdir(parents=True, exist_ok=True)
     w = EphysWindow(EphysEngine(cfg))
     w.show()
     try:
+        until(lambda: w.engine.listening and w.source.measure_btn.isEnabled(), "the electrodes")
+        until(w.stop_btn.isEnabled, "the button Stop")
+        w.stop_btn.click()
+        w.show_page("Devices")
+        sync = next(r for r in w.devices.tests.rows.values() if r.has_line)
+        until(sync.button.isEnabled, "the end of listening")
+        sync.button.click()
+        until(lambda: sync.on, "the output")
+        w.grab().save(str(shots / "ephys_devices.png"))
+        w.show_page("ePhys")
+        w.listen_btn.click()
         until(lambda: w.engine.listening and w.source.measure_btn.isEnabled(), "the electrodes")
         w.source.measure_btn.click()
         until(lambda: w.engine.impedances and w.engine.state == "recording", "the recording")
         pump(5.5)
         w.grab().save(str(shots / "ephys_electrodes.png"))
+        w.parts.setCurrentIndex(w.part_names.index("Impedances"))
+        w.source.limit.setValue(400)
+        pump(0.3)
+        w.grab().save(str(shots / "ephys_impedances.png"))
     finally:
         w._may_close = True
         w.close()
@@ -1007,18 +1124,18 @@ def ephys_electrodes(shots: Path) -> None:
 
 def ephys_page(shots: Path) -> None:
     """The page ePhys of the widefield program, with names in the list of pages, while both record."""
-    p = Program(WORK / "rig2-wf-1c", shots, lambda rig: rig.update(ephys={"rig2-eeg": "imaging"}))
-    guest, = p.w.guests
+    p = Program(WORK / "rig2-wf-1c", shots, lambda rig: rig.update(ephys={"rig2-wf-1c": "imaging", "rig4-ephys": "aux", "xdaq-lfp": "imaging"}))
+    guest = p.w.guests[0]
     try:
         p.w.page_list.show_names(True)
-        until(lambda: guest.engine.listening, "the electrodes")
+        until(lambda: all(g.engine.listening for g in p.w.guests), "the electrodes")
         p.w.duration.setValue(12)
         p.w._record(asked=True)
         until(lambda: guest.engine.state == "recording", "the recording")
         p.page("ePhys", 5.5)
         p.shot("ephys_page")
         p.idle()
-        until(lambda: guest.engine.state == "live", "the end of the recording of the electrodes")
+        until(lambda: all(g.engine.state == "live" for g in p.w.guests), "the end of the recording of the electrodes")
     finally:
         p.close()
 
@@ -1077,8 +1194,95 @@ def playback_ephys(shots: Path) -> None:
         p.close()
 
 
+def _eye(folder: Path, base: str, seconds: float, fps: float = 20) -> None:
+    """Files of the behaviour camera, with the drawn eye of the simulated one. The points are where it was drawn."""
+    from pyris.drivers.behaviour_camera.simulated import SimulatedBehaviourCamera
+    from pyris.engine.behaviour import eyefile
+    from pyris.engine.behaviour.settings import BEHAVIOUR
+    camera = SimulatedBehaviourCamera({**BEHAVIOUR, "simulation": {**BEHAVIOUR["simulation"], "width": 480, "height": 360, "fps": fps}})
+    camera.open()
+    rng, parts, others = np.random.default_rng(1), ("pupil", "whisker_pad"), ("pupil_diameter", "pupil_long_axis", "pupil_short_axis", "pupil_angle")
+    images, points = eyefile.EyeWriter(folder / f"{base}.eye"), eyefile.PointsWriter(folder / f"{base}_eye_points.csv", parts, others)
+    pad = np.cumsum(rng.normal(0, 1, (int(seconds * fps), 2)), axis=0) * 0.4
+    for n in range(int(seconds * fps)):
+        ms, eye = 1000 * (n + 0.5) / fps, camera.truth(n)
+        images.write(camera.draw(n), ms, ms)
+        d = eye["diameter"] + rng.normal(0, 0.4)
+        points.write(n, n, ms, ms, 20.0, np.array([(eye["x"], eye["y"], 0.98), (96 + pad[n, 0] % 12, 290 + pad[n, 1] % 9, 0.9)]), (d, d, d, 0))
+    images.close()
+    points.close()
+    pulses = eyefile.PulseWriter(folder / f"{base}_eye_stim.csv")
+    for t in np.arange(4, seconds - 1, 6):
+        pulses.write("Laser 594", t, t + 1)
+    pulses.close()
+    tracking = {"images": int(seconds * fps), "parts": parts, "others": others, "pupil_points": [], "clicked": [], "settings": {"method": "pupil"}}
+    (folder / f"{base}_eye.json").write_text(json.dumps({"program": "pyRIS behaviour camera", "started_by": "signal", "seconds": seconds, "image_size": [480, 360],
+                                                         "saved": {"ending": "eye", "format": "eye", "region": None}, "tracking": tracking, "problems": []}))
+
+
+def _photometry(folder: Path, base: str, seconds: float, rate: int = 1000) -> None:
+    """Files of the auxiliary recorder with the fibre photometry: two lights in turn, and transients that only the second one shows."""
+    from pyris.engine.auxrec.lvdfile import LvdWriter
+    rng, before, names = np.random.default_rng(2), rate, ("405 nm", "561 nm")
+    n = int((seconds + 2) * rate)
+    w = LvdWriter(folder / f"{base}.lvd", rate, 1, datetime.datetime.now(), 10.0)
+    w.write(np.zeros((n, 1)))
+    w.close()
+    about = {"pyris.samples_before_trigger": before, "pyris.samples_trigger_high": int(seconds * rate), "auxrec.channel0": "FiberPhotometry",
+             "pyris.photometry.light0": names[0], "pyris.photometry.light0.control": 1, "pyris.photometry.light0.wavelength_nm": 405,
+             "pyris.photometry.light1": names[1], "pyris.photometry.light1.control": 0, "pyris.photometry.light1.wavelength_nm": 561}
+    (folder / f"{base}.ach").write_text("\n".join(f'{name} = "{value}"' for name, value in about.items()))
+    activity, lines = 0.0, ["light,time_s,volts,dark_volts"]
+    for k, at in enumerate(np.arange(0.005, n / rate - 0.03, 0.030)):
+        activity = 0.985 * activity + (rng.random() < 0.012) * rng.uniform(0.04, 0.12)
+        bleach, moves = np.exp(-at / 300), 1 + 0.02 * np.sin(at)
+        for name, delay, volts in ((names[0], 0, 0.8), (names[1], 0.015, 1.6 * (1 + activity))):
+            lines.append(f"{name},{at + delay:.6f},{volts * bleach * moves + rng.normal(0, 0.003):.6f},0.01")
+    (folder / f"{base}_photometry.csv").write_text("\n".join(lines) + "\n")
+
+
+def playback_camera(shots: Path) -> None:
+    """The data viewer with made-up files of the behaviour camera: beside images of the microscope, and with fibre photometry instead of them."""
+    from pyris.engine.playback import Region
+    from pyris.engine.widfile import WidWriter
+    rng, fps, seconds, folder = np.random.default_rng(3), 20, 24, WORK / "rig2-wf-1c"
+    p = Program(folder, shots)
+    page = p.w.playback
+    try:
+        _eye(folder, "S1-T8", seconds)
+        y, x = np.mgrid[:200, :200]
+        spot, light = np.exp(-((x - 90) ** 2 + (y - 105) ** 2) / 900.0), 3000 + 1500 * np.exp(-((x - 100) ** 2 + (y - 100) ** 2) / 9000.0)
+        movie = WidWriter(folder / "S1-T8_ch525.wid")
+        for t in np.arange(seconds * fps) / fps:
+            movie.write((light * (1 + 0.05 * np.exp(-((t - 4) % 6) / 0.8) * (t > 4) * spot) + rng.normal(0, 40, light.shape)).astype(np.uint16))
+        movie.close()
+        (folder / "S1-T8_ch525.wii").write_text(f"FrameRate = {fps}\n")
+        p.page("Playback", 1)
+        until(lambda: page._rec is not None and page.cameras.cameras, "the made-up recording")
+        page.keep.setCurrentIndex(0)
+        page.regions[:] = [Region("R1", "circle", 90, 105, radius=22)]
+        page._regions_changed()
+        e = page.ephys
+        e.channel.choose(["Camera Pupil diameter", "Camera Pupil x", "Camera Pupil y"])
+        e._chosen("channels", e.channel.chosen)
+        page._go(210)
+        p.auto_contrast(page.panels)
+        pump(2)
+        p.shot("playback_camera")
+        _eye(folder, "S1-T9", seconds)
+        _photometry(folder, "S1-T9", seconds)
+        page.refresh()
+        page.table.selectRow(0)
+        until(lambda: page._rec is not None and page._rec.base == "S1-T9" and page.cameras.cameras, "the recording without images")
+        page._go(1000)
+        pump(2)
+        p.shot("playback_photometry")
+    finally:
+        p.close()
+
+
 def ephys_dbs(shots: Path) -> None:
-    """xdaq-lfp: DBS at two places with frequencies of their own, during a recording."""
+    """xdaq-lfp: DBS at two places with frequencies of their own, and at a third one at the peak of theta, during a recording; then the rule for that."""
     from pyris.engine.config import load_config
     from pyris.engine.ephys.engine import EphysEngine
     from pyris.gui.ephys.window import EphysWindow
@@ -1095,13 +1299,27 @@ def ephys_dbs(shots: Path) -> None:
         s.change("dbs", sites=[
             {"electrode": "1-7", "back": "1-8", "current_ua": 80.0, "phase_us": 100.0, "inter_hz": 130.0, "train_on_s": 2.0, "train_off_s": 1.0, "trains": 3},
             {"electrode": "1-12", "current_ua": 40.0, "phase_us": 200.0, "gap_us": 100.0, "inter_hz": 5.0, "pulses_per_burst": 4, "intra_hz": 100.0,
-             "start_delay_s": 2.0, "train_on_s": 6.0}])
+             "start_delay_s": 2.0, "train_on_s": 6.0},
+            {"electrode": "1-15", "start": "event", "current_ua": 50.0, "inter_hz": 100.0, "train_on_s": 0.05}])
+        w.engine.apply({
+            "event_detectors": [{"name": "Theta peak", "kind": "phase", "channel": cfg["channels"][2]["name"], "on": True, "learn_s": 1.0}],
+            "closed_loop": {**cfg["closed_loop"], "on": True, "latency_ms": 3.0, "rules": [{  # a busy computer keeps its live view, too
+                "name": "At the peak of theta", "on": True, "detector": "Theta peak", "spike_unit": 0, "output": "DBS 1-15", "delay_ms": 0.0, "width_ms": 10.0,
+                "pulses": 1, "frequency_hz": 20.0, "amplitude": 0.0, "probability": 1.0, "wait_s": 0.5, "most": 0, "gate": "", "gate_above": 0.0,
+                "recording_only": True}]}})
         s.arm("dbs")
-        w.stim_views["dbs"].fill(0)
+        w.stim_views["dbs"].fill(2)
+        w.rules.fill(0)
         w.nav.setCurrentRow(w.PAGES.index("Stim"))
         until(lambda: w.engine.state == "recording", "the recording")
         pump(4)
         w.grab().save(str(shots / "ephys_dbs.png"))
+        w.nav.setCurrentRow(0)
+        w.parts.setCurrentIndex(w.part_names.index("Closed loop"))
+        pump(1)
+        w.stack.currentWidget().ensureWidgetVisible(w.rules.form)
+        pump(1)
+        w.grab().save(str(shots / "ephys_dbs_rule.png"))
     finally:
         w._may_close = True
         w.close()
@@ -1109,7 +1327,7 @@ def ephys_dbs(shots: Path) -> None:
 
 
 def stim(shots: Path) -> None:
-    """The Stim page of the auxiliary recorder: ECT and TMS in one experiment, the opto line not used; photoconversion; sound; then a module with the function generator. The lines are examples."""
+    """The Stim page of the auxiliary recorder: ECT and TMS in one experiment, the opto line not used; photoconversion; sound; tTIS and tDCS; then a module with the function generator. The lines are examples."""
     from pyris.engine.auxrec.engine import AuxRecEngine
     from pyris.engine.config import load_config
     from pyris.gui.auxrec.window import PAGES, AuxRecWindow
@@ -1164,6 +1382,25 @@ def stim(shots: Path) -> None:
         pump(1)
         w.grab().save(str(shots / "stim_sound_trains.png"))
         s.use("sound", False)
+        s.set_lines("photoconversion", "aux", galvo_x="", galvo_y="")
+        s.set_lines("ttis", "aux", trigger="Dev2/ao0", pair2="Dev2/ao1", ma_per_v_1=1.0, ma_per_v_2=1.0, highest_ma=0.25)  # the stimulators and the limit are examples
+        s.use("ttis", True)
+        s.change("ttis", ma_1=0.125, ma_2=0.125, blocks=3)
+        s.arm("ttis")
+        w.stim.select("ttis")
+        w.stim.refresh()
+        pump(1)
+        w.grab().save(str(shots / "stim_ttis.png"))
+        s.use("ttis", False)
+        s.set_lines("tdcs", "aux", trigger="Dev2/ao2", ma_per_v=0.1, highest_ma=0.25)
+        s.use("tdcs", True)
+        s.change("tdcs", ma=0.1, on_s=600.0, area_mm2=12.0)
+        w.stim.select("tdcs")
+        w.stim.refresh()
+        pump(1)
+        w.grab().save(str(shots / "stim_tdcs.png"))
+        s.use("tdcs", False)
+        s.set_lines("tdcs", "aux", trigger="")
         w.stim.new_module()
         key = w.stim.shown
         s.edit(key, "LED ramp", "analog", 0, 5)
@@ -1204,6 +1441,37 @@ def vr(shots: Path) -> None:
             w.rec_btn.click()
             pump(3.2)
             w.grab().save(str(shots / f"vr-{kind.replace('_', '-')}.png"))
+    finally:
+        w._may_close = True
+        w.cfg["_path"] = str(WORK / "rig.yaml")  # no setting of this PC is touched
+        w.close()
+        w.deleteLater()
+
+
+def behaviour(shots: Path) -> None:
+    """behaviour-camera: a simulated eye during its second recording, followed without a network. And the window in which body parts are clicked."""
+    from pyris.engine.behaviour.engine import BehaviourEngine
+    from pyris.engine.config import load_config
+    from pyris.gui.behaviour.window import BehaviourWindow
+    cfg = load_config(ROOT / "rigs" / "behaviour-camera" / "rig.yaml")
+    cfg.update(_simulate=True, save_folder=str(WORK / "behaviour"), test_stack_id_folder=str(WORK / "behaviour_ids"))
+    cfg["simulation"].update(first_s=2, high_s=8, period_s=11)
+    cfg["tracking"].update(method="pupil", region=[150, 20, 450, 420])
+    cfg["tracking"]["pupil"]["pad"] = [20, 290, 160, 160]
+    cfg["training"]["labels_folder"] = str(WORK / "behaviour_labels")
+    w = BehaviourWindow(BehaviourEngine(cfg))
+    w.show()
+    try:
+        until(lambda: len(w.engine.recordings) == 1 and w.engine.state == "recording" and w.engine.now["images"] > 200, "the recordings")
+        w.folder_edit.setText("D:/RawData")  # shown only
+        pump(0.3)
+        w.grab().save(str(shots / "behaviour_camera.png"))
+        w.add_btn.click()
+        until(lambda: w.points_window.still is not None and w.points_window.still.image is not None, "a still image")
+        for part, x, y in (("eye corner", 230, 226), ("fur", 150, 100)):
+            w.points_window.place(part, x, y)
+        pump(0.5)
+        w.points_window.grab().save(str(shots / "behaviour_points.png"))
     finally:
         w._may_close = True
         w.cfg["_path"] = str(WORK / "rig.yaml")  # no setting of this PC is touched
@@ -1325,6 +1593,122 @@ def twophoton(shots: Path) -> None:
         p.close()
 
 
+def train_models(shots: Path) -> None:
+    """The page Training of the window that belongs to no setup, with made-up numbers: nothing is trained here."""
+    from pyris.engine.quests import networks, training
+    from pyris.engine.quests.desk import Desk
+    from pyris.gui.quests.window import TrainWindow
+    import numpy as np
+
+    from pyris.engine.quests import files
+    from pyris.engine.quests.play import Play
+    folder = WORK / "training"
+    for game, people in (("spines", {"Anna": 61, "Bruno": 30}), ("cells", {"Anna": 48}), ("pose", {"Anna": 12})):
+        for k, who in enumerate(who for who, n in people.items() for _ in range(n)):
+            q = files.Question(game, "rig2-2p", f"S{k}", np.zeros((3, 9, 9), np.int16), name=files.name_for(f"S{k}", 0), um=(1.0, 1.0))
+            files.write_answer(folder, q, Play(q).answer(who))
+    first = WORK / "first.onnx"
+    first.write_bytes(b"made up")
+    for game, answers, results in (("spines", 84, ((61, 39, 14), (78, 22, 11))), ("cells", 48, ())):
+        networks.put(folder, game, first, {"images": 0})
+        for right, missed, wrong in results:
+            networks.put(folder, game, first, {"answers": answers, "new": {"right": right, "missed": missed, "wrong": wrong}})
+    networks.say(folder, "spines", state="done", better=True, words="It is used from now on", answers=84)
+    networks.say(folder, "cells", state="training", done=0.4, answers=48, before=0, computer="another computer")
+    work = training.Training(folder, kept=WORK / "training.json", python=lambda: None)
+    w = TrainWindow("Anna", Desk(folder, networks_here=WORK / "copies", kept=WORK / "answers"), work)
+    try:
+        w.tabs.setCurrentIndex(1)
+        w.show()
+        until(lambda: work.looked and work.programs[1] == training.NOT_FOUND, "the shared folder")
+        work._line("[14:02:11] Graphics card: made up")
+        pump(1)
+        w.grab().save(str(shots / "quests_training.png"))
+    finally:
+        w.close()
+
+
+def quests(shots: Path) -> None:
+    """The games with the images that come with pyRIS and with cells of a recording made here, and the tools for outlines."""
+    from pyris.engine.quests import networks, sources
+    real = sources.shared_folder, sources.KEPT, networks.COPIES
+    sources.shared_folder, sources.KEPT, networks.COPIES = lambda: (WORK / "quests", False), WORK / "quest_answers", WORK / "quest_networks"
+    p = TwoPhoton(shots)
+    try:
+        w = p.w
+        p.live(1)
+        w.save_boxes["ch610"].click()  # the cells are active in the other one, and without a network only such cells are found
+        w.acq.duration.setValue(20)
+        p.record(1)
+        p.idle()
+        p.page("Quests")
+        until(lambda: w.quests.page is not None, "the page")
+        page = w.quests.page
+
+        def shot(name):  # it is not there while another program on this computer records, which may be a second run of this one
+            until(lambda: page.play is not None and page.board.isVisible(), f"an image for {page.game}", 180)
+            p.shot(f"quests_{name}")
+        for k, name in enumerate(("spines", "cells", "body_parts")):
+            page.options.folder.setText(str(WORK / "rig2-2p" / "data"))
+            (page.options.of_mine if name == "cells" else page.options.of_all).setChecked(True)
+            page.tabs.setCurrentIndex(k)
+            shot(name)
+            if name != "body_parts":
+                page.tools.open_btn.click()
+                shot(f"{name}_tools")
+                page.tools.close_btn.click()
+                while page.play.stage == "mark":
+                    page.say(1)
+                shot(f"{name}_end")
+        page.options_btn.click()
+        pump(0.5)
+        p.shot("quests_options", page.options)
+        page.options.hide()
+    finally:
+        p.close()
+        sources.shared_folder, sources.KEPT, networks.COPIES = real
+
+
+def twophoton_viewer(shots: Path) -> None:
+    """What the data viewer opens for a two-photon recording: its cells as ROIs, and a z series in 3D. Without networks: none comes with pyRIS."""
+    p = TwoPhoton(shots)
+    try:
+        w = p.w
+        view = w.playback
+        p.live(1)
+        w.acq.duration.setValue(20)
+        p.record(1)
+        p.idle()
+        p.page("Playback")
+        until(lambda: view._rec is not None and view._rec.movies[0].n > 300 and view.cells_btn.isEnabled(), "the recording", 20)
+        view.cells_btn.click()
+        view.cells_window.find_btn.click()
+        until(lambda: view.cells_window.job.state == "idle", "the cells", 120)
+        p.shot("twophoton_cells_window", view.cells_window)
+        view.cells_window.close()
+        p.shot("twophoton_cells_found")
+        first = view._rec.base
+        p.page("Acquire")
+        w.acq.types["z"].click()
+        w.acq._set_here("start")
+        p.go(z_fine=p.engine.position()["z_fine"] + 40)
+        w.acq._set_here("stop")
+        w.acq.step.setValue(2)
+        w.acq.frames.setValue(8)
+        p.record(1)
+        p.idle()
+        p.page("Playback")
+        until(lambda: view._rec is not None and view._rec.base != first and view.stack_btn.isVisible() and view.stack_btn.isEnabled(), "the z series", 20)
+        view.stack_btn.click()
+        window = view.stack_window
+        until(lambda: window.view._image is not None and window.job.state == "idle", "the z series in 3D", 120)
+        pump(1)
+        p.shot("twophoton_3d", window)
+        window.close()
+    finally:
+        p.close()
+
+
 def shutter(rig: dict) -> None:
     rig["shutters"] = [{"name": "LED shutter", "line": "port0/line7", "mode": "auto", "covers": ["led:0", "led:1"]}]
 
@@ -1337,9 +1721,8 @@ def triggered(rig: dict) -> None:
 PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
             "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
-WINDOWS = {f.__name__: f for f in (auxrec, stim, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, four_setups, manipulator, twophoton, twophoton_images, twophoton_locations,
-                                   twophoton_power, twophoton_psf,
-                                   twophoton_scan_head, vr, vrcontrol)}
+WINDOWS = {f.__name__: f for f in (auxrec, behaviour, hologram, stim, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, playback_camera, four_setups, manipulator, quests, train_models, twophoton, twophoton_images,
+                                   twophoton_locations, twophoton_power, twophoton_psf, twophoton_scan_head, twophoton_viewer, vr, vrcontrol)}
 PARTS = (*PROGRAMS, *WINDOWS)
 
 

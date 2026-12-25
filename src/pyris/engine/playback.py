@@ -1,4 +1,4 @@
-"""Playback of finished recordings and mean activity traces of drawn regions.
+"""Playback of finished recordings (the page Data viewer) and mean activity traces of drawn regions.
 
 Files are opened read-only and never changed. A Player reads in two background threads, so nothing
 slow runs in the GUI thread:
@@ -8,15 +8,19 @@ slow runs in the GUI thread:
           With step > 1 only every step-th frame is read (kept as recorded, not averaged)
   median  with show_dff(True): the median image of every channel, once per recording, from MEDIAN_FRAMES
           frames spread over it; the frames are then given as ΔF/F (float32): divided by it, baseline 1
+The rest of the traces and the median images are computed on all cores, by processes with a low priority (helpers.py), but only while
+nothing is recorded on this computer.
 All stop while busy() is True. During a recording the engine lets them read only its finished files and
 only while cameras and disk keep up; gentle() is then True and reading is held to GENTLE_BYTES_S.
 
 Regions are in frame pixels (column x, row y of the frame as stored), the same for every channel.
 The 14 pixels of the pco time stamp (start of the first line) are left out of the means. Frames
 marked 'blank' in the _frames.csv (a trigger without a frame) have no value (NaN) in the traces.
+With set_moved() the regions follow the images of a z series that are shown in line with each other. A region can also follow the movement of the animal by
+itself (Region.moved): then the images are shown as recorded, and its pixels are taken from where the animal has moved them to.
 
-A recording can be without movies: ePhys, auxiliary recorder or stimulation alone (recorded.py finds what there is). It is then played on
-a clock of its own, RATE_HZ, from the first to the last thing in it.
+A recording can be without movies: ePhys, auxiliary recorder, photometry, behaviour camera or stimulation alone (recorded.py finds what there is).
+It is then played on a clock of its own, RATE_HZ, from the first to the last thing in it. The images of the behaviour camera: behaviour/film.py.
 
 Beside the movies there is an _acq.json if that was chosen. _frames.csv and _rois.json are in records_folder, or beside the movie in
 older recordings: see files.py.
@@ -29,11 +33,13 @@ import json
 import os
 import threading
 import time
+from concurrent.futures import FIRST_COMPLETED, BrokenExecutor, CancelledError, wait
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
+from . import helpers
 from .files import record_folder
 from .journal import commands
 from .recorded import base_of
@@ -42,11 +48,13 @@ from .widfile import HEADER, WidReader, read_wii
 STAMP_PIXELS = 14
 FIBER_CHANNEL = "fibers"  # a fiber recording has one movie, without a channel in its name, and two files that are no movies
 FIBER_H5 = ("_config.h5", "_aux.h5")
-SIGNALS = {".oebin": None, ".lvd": "Aux"}  # files that make a recording without movies one. None: what it is, is in the name
 FIRST_PASS = 500
 RATE_HZ = 100.0  # positions per second in a recording without movies
 GENTLE_BYTES_S = 80e6
+MANY_FRAMES = 1000  # from here on the traces are read by several processes: for fewer it is not worth to start them
+STRIP_BYTES = 32e6  # of the movie, for the median images
 MEDIAN_FRAMES = 101  # enough for the median of a pixel, and read in seconds from a long recording
+FULL_FIELD_V = 3.5  # of Iris: usual amplitude of the y galvo, on both setups
 
 
 # ------------------------------------------------------------------ files
@@ -54,6 +62,21 @@ def _split_name(stem: str) -> tuple[str, str]:
     """('S1-T286672', 'ch525') from 'S1-T286672_ch525'."""
     base, _, suffix = stem.rpartition("_")
     return (base, suffix) if base else (stem, "")
+
+
+def _signals_in(name: str, beside) -> tuple[str, str] | None:
+    """The recording, and what there is of it, of a file that makes a recording without movies one. beside: the names of all files in its folder."""
+    stem, ext = os.path.splitext(name)
+    if ext == ".oebin":
+        return _split_name(stem)
+    if ext == ".lvd":
+        return stem, "Aux"
+    if name.endswith("_photometry.csv"):
+        return stem.removesuffix("_photometry"), "Photometry"
+    if ext in (".eye", ".eyeR") or f"{stem}_{ext[1:]}.json" in beside:  # a behaviour camera with another word, uncompressed
+        return stem, "Camera"
+    base, _ = _split_name(stem.removesuffix("_repaired")) if ext == ".avi" else ("", "")
+    return (base, "Camera") if base else None
 
 
 def _movie_at(path) -> Path | None:
@@ -71,7 +94,7 @@ def find_recordings(folders, limit: int = 100, base: str = "", signals: bool = F
     list in _acq.json (also when the folder settings have changed since), otherwise by name.
     Each: base, folder, modified (s), channels {suffix: movie path}, meta (path of _acq.json or None).
     Two-photon (.bin) and fiber recordings (.tif) are listed in the same way. base: only this one.
-    signals: also those without movies, and signals {EEG, LFP, patch, Aux (auxiliary recorder): file} for each."""
+    signals: also those without movies, and signals {EEG, LFP, patch, Aux (auxiliary recorder), Photometry, Camera (behaviour camera): file} for each."""
     if isinstance(folders, (str, Path)):
         folders = [folders]
     found: dict[str, dict] = {}
@@ -80,16 +103,17 @@ def find_recordings(folders, limit: int = 100, base: str = "", signals: bool = F
             entries = list(os.scandir(folder))
         except OSError:
             continue
+        names = {e.name for e in entries}
         for e in entries:
             stem, ext = os.path.splitext(e.name)
-            beside = signals and ext in SIGNALS
+            beside = signals and _signals_in(e.name, names)
             if ext not in (".wid", ".h5", ".bin", ".tif") and not e.name.endswith("_acq.json") and not beside or e.name.endswith(FIBER_H5):
                 continue
             try:
                 modified = e.stat().st_mtime
             except OSError:  # deleted since: the raw file of one that was compressed
                 continue
-            name, suffix = (stem, FIBER_CHANNEL) if ext == ".tif" else (stem, SIGNALS[ext]) if beside and SIGNALS[ext] else _split_name(stem)
+            name, suffix = beside or ((stem, FIBER_CHANNEL) if ext == ".tif" else _split_name(stem))
             if base and name != base:
                 continue
             r = found.setdefault(name, {"base": name, "folder": str(folder), "modified": 0.0, "channels": {},
@@ -276,10 +300,15 @@ class BinMovie(Movie):
 
     @property
     def aspect(self) -> float:
-        """As ScanPlan.aspect: the scanned field, with the flyback, is a square. A file that does not say its field counts as the
-        whole of it."""
-        w, h = self.full_field() or (self.width, self.height + self.skip)
-        return h / w
+        """As ScanPlan.aspect: the scanned field, with the flyback, is a square. A file that does not say its field (Iris) counts as the
+        whole of it; if the y galvo moved less than usual, the lines are closer together."""
+        if field_ := self.full_field():
+            return field_[1] / field_[0]
+        try:
+            volts = float(self.info.get("CRS.FrameGalvoAmp", 0))
+        except ValueError:
+            volts = 0.0
+        return (self.height + self.skip) / self.width * (FULL_FIELD_V / volts if volts > 0 else 1.0)
 
     def frame(self, i: int, whole: bool = False) -> np.ndarray:
         return self._bin.frame(i)[0 if whole else self.skip:]
@@ -451,6 +480,9 @@ class Region:
     corners: tuple = ()  # polygon: (x, y) of each corner; x, y, width and height are its bounding box
     layer: int = 0  # piezo layer it was drawn on (two-photon)
     aspect: float = 1.0  # circle: half its height / radius in pixels. It is round where a pixel is shown this much wider than high
+    # [frame, (lines, pixels)], whole numbers, by which each frame of this recording has to be moved so that the region lies on what it is meant for. None: it
+    # stays at its place in the images as they are shown
+    moved: np.ndarray | None = field(default=None, repr=False, compare=False)
 
     @classmethod
     def polygon(cls, name: str, corners, layer: int = 0) -> "Region":
@@ -464,11 +496,18 @@ class Region:
     def points(self):
         return []
 
+    def beside(self, frame: int) -> tuple[int, int]:
+        """(lines, pixels) from its place to where it is in this frame as recorded."""
+        if self.moved is None:
+            return 0, 0
+        lines, pixels = self.moved[min(max(0, frame), len(self.moved) - 1)]
+        return -int(lines), -int(pixels)
+
     @property
     def key(self) -> tuple:
         return (self.shape, round(self.x, 2), round(self.y, 2), round(self.radius, 2), round(self.width, 2),
                 round(self.height, 2), tuple((round(x, 2), round(y, 2)) for x, y in self.corners),
-                round(self.aspect, 4))
+                round(self.aspect, 4), 0 if self.moved is None else id(self.moved))
 
     def mask(self, height: int, width: int, stamp: int = STAMP_PIXELS) -> tuple[int, int, np.ndarray]:
         """(first line, last line + 1, mask of those lines): pixels whose centre is inside. stamp: pixels of the time
@@ -523,6 +562,47 @@ def dff_image(frame: np.ndarray, median: np.ndarray, stamp: int = STAMP_PIXELS) 
     return out
 
 
+# ------------------------------------------------------------------ in processes of their own (helpers.py)
+def median_of_lines(movie: Movie, use: np.ndarray, y0: int, y1: int) -> np.ndarray | None:
+    """Of each pixel of these lines over the given frames."""
+    stack = np.empty((len(use), y1 - y0, movie.width), dtype=movie.dtype)
+    for j, part in enumerate(movie.rows(use, y0, y1)):
+        if helpers.stopped():
+            return None
+        stack[j] = part
+    return np.median(stack, axis=0, overwrite_input=True).astype(np.float32)
+
+
+def means_of_regions(movie: Movie, frames: np.ndarray, cuts: list, top: int, bottom: int, ways: list) -> np.ndarray | None:
+    """[region, frame]; NaN for blank frames. cuts: for each region what mean_in wants, and which of the ways it goes; ways: [one of these frames, (lines,
+    pixels)], or None for the regions that stay."""
+    out = np.full((len(cuts), len(frames)), np.nan)
+    for j, (i, lines) in enumerate(zip(frames, movie.rows(frames, top, bottom))):
+        if helpers.stopped():
+            return None
+        if not movie.blank[i]:
+            for k, (*cut, way) in enumerate(cuts):
+                out[k, j] = mean_in(lines, top, *cut, None if ways[way] is None else ways[way][j])
+    return out
+
+
+def mean_in(lines: np.ndarray, top: int, y0: int, y1: int, x0: int, x1: int, inside: np.ndarray | None, by=None) -> float:
+    """lines: those of a frame from `top` on. inside: which pixels of the part y0..y1, x0..x1 count, None: all. by: (lines, pixels) by which the image
+    has to be moved first; what then lies outside of it does not count: NaN if that is all."""
+    if by is not None:
+        dy, dx = int(by[0]), int(by[1])
+        a, b = max(y0, top + dy), min(y1, top + dy + len(lines))
+        c, d = max(x0, dx), min(x1, dx + lines.shape[1])
+        if a >= b or c >= d:
+            return np.nan
+        inside = None if inside is None else inside[a - y0:b - y0, c - x0:d - x0]
+        y0, y1, x0, x1 = a - dy, b - dy, c - dx, d - dx
+    cut = lines[y0 - top:y1 - top, x0:x1]
+    if inside is not None:
+        cut = cut[inside]
+    return cut.mean() if cut.size else np.nan
+
+
 @dataclass
 class Trace:
     values: np.ndarray  # NaN: not computed yet, or a blank frame
@@ -547,13 +627,17 @@ class _Shown:
     frames: dict = field(default_factory=dict)  # channel number -> frame
 
 
-@commands(name="playback", but=("median_progress", "request", "take_frames", "trace", "take_errors"))
+@commands(name="playback", but=("median_progress", "request", "take_frames", "trace", "take_errors", "set_moved"))
 class Player:
     def __init__(self, busy=None, folders=None, gentle=None, records=None):
         """look: set by who shows it, for recordings without movies: see Recording."""
         self.look = None
         self.busy = busy or (lambda: False)
-        self.gentle = gentle or (lambda: False)  # something is recorded, here or by another program that the window has as a page
+        own = gentle or (lambda: False)
+        self.gentle = lambda: own() or helpers.recording()  # here, or in another window or program
+        self._pool: helpers.Pool | None = None
+        self._pool_lock = threading.Lock()
+        self._alone = False  # its processes do not work: everything is computed here
         self.folders = folders or (lambda: [])  # where the other channels of a chosen file may be
         self.records = records or (lambda: None)  # the records_folder
         self.recording: Recording | None = None
@@ -573,23 +657,68 @@ class Player:
         self._wake_frame = threading.Event()
         self._wake_trace = threading.Event()
         self._new_regions = False
+        self._moved: np.ndarray | None = None  # [frame, (lines, pixels)], see set_moved
         self._closing = False
         self._opening = None
         self._threads: list[threading.Thread] = []
+        self.beside: list = []  # what else has to end with it: each has shutdown()
 
     # ---------------- commands (return at once)
     def open(self, source) -> None:
         """source: an entry of find_recordings(), or the path of a .wid or .h5 file. The result
         arrives in .recording (or in take_errors())."""
         if self.busy():
-            raise RuntimeError("Playback waits until the recording has finished.")
+            raise RuntimeError("The data viewer waits until the recording has finished.")
         self.close_recording()
         with self._lock:
             self._opening = source
         self._start()
         self._wake_frame.set()
 
+    def _helpers(self) -> helpers.Pool:
+        with self._pool_lock:
+            if self._pool is None:
+                self._pool = helpers.Pool()
+            return self._pool
+
+    def _may_help(self, frames: int) -> bool:
+        return not self._alone and not self.gentle() and frames >= (MANY_FRAMES if self._pool is None else FIRST_PASS // 2)
+
+    def _without_helpers(self) -> None:
+        with self._pool_lock:
+            pool, self._pool = self._pool, None
+        if pool is not None:
+            pool.close()
+
+    def _in_parallel(self, f, parts, take, still) -> bool:
+        """f(*part) for each part, in other processes; take(part, result) here, in any order. Stops at once when still() is False or
+        something is recorded, and gives False then."""
+        pool = self._helpers()
+        job, waiting, parts = pool.job(), {}, iter(parts)
+        try:
+            while True:
+                while len(waiting) < 2 * pool.size and (part := next(parts, None)) is not None:
+                    waiting[job.submit(f, *part)] = part
+                if not waiting:
+                    return True
+                done, _ = wait(waiting, 0.02, FIRST_COMPLETED)
+                if self._closing or self.busy() or self.gentle() or not still():
+                    return False
+                for future in done:
+                    take(waiting.pop(future), future.result())
+        except BrokenExecutor as error:
+            self._alone = True
+            self._error(f"The data viewer computes slowly now, without its helper processes: {error}")
+            return False
+        except (CancelledError, RuntimeError):
+            if self._pool is pool:
+                raise
+            return False  # the recording was closed meanwhile
+        finally:
+            job.cancel()
+
     def close_recording(self) -> None:
+        self._without_helpers()
         with self._lock:
             self._generation += 1
             self.recording = None
@@ -597,6 +726,7 @@ class Player:
             self._want = None
             self._shown = None
             self._traces = {}
+            self._moved = None
             self._medians = {}
             self._median_part = 0.0
             self._last_index = 0
@@ -656,6 +786,14 @@ class Player:
             self._new_regions = True
         self._wake_trace.set()
 
+    def set_moved(self, moved: np.ndarray | None) -> None:
+        """[frame, (lines, pixels)] by which each frame is shown beside its place in the file, or None. A region then stays on what it was drawn on."""
+        with self._lock:
+            self._moved = None if moved is None else np.round(moved).astype(int)
+            self._traces = {}
+            self._new_regions = True
+        self._wake_trace.set()
+
     def trace(self, channel: int, region: Region) -> Trace | None:
         with self._lock:
             return self._traces.get((channel, region.key))
@@ -667,11 +805,14 @@ class Player:
 
     def shutdown(self) -> None:
         self._closing = True
+        self._without_helpers()
         self._wake_frame.set()
         self._wake_trace.set()
         self._wake_median.set()
         for t in self._threads:
             t.join(timeout=5)
+        for other in self.beside:
+            other.shutdown()
 
     # ---------------- threads
     def _start(self):
@@ -770,10 +911,20 @@ class Player:
         # only be read in whole frames
         skip = movie.skip
         lines = movie.height if movie.path.suffix == ".h5" else \
-            int(np.clip(64e6 // (2 * movie.width * len(use)), 1, movie.height))
+            int(np.clip(STRIP_BYTES // (2 * movie.width * len(use)), 1, skip + movie.height))
         out = np.empty((skip + movie.height, movie.width), dtype=np.float32)
-        for y0 in range(-skip, movie.height, lines):  # lines before 0: flyback
-            y1 = min(movie.height, y0 + lines)
+        strips = [(y0, min(movie.height, y0 + lines)) for y0 in range(-skip, movie.height, lines)]  # lines before 0: flyback
+        if len(strips) > 1 and self._may_help(MANY_FRAMES):
+            ready = [0]
+
+            def take(part, image):
+                _, _, y0, y1 = part
+                out[y0 + skip:y1 + skip] = image
+                ready[0] += y1 - y0
+                self._median_part = done + share * ready[0] / len(out)
+            whole = self._in_parallel(median_of_lines, [(movie, use, *s) for s in strips], take, lambda: gen == self._generation and self._dff)
+            return out if whole else None
+        for y0, y1 in strips:
             stack = np.empty((len(use), y1 - y0, movie.width), dtype=movie.dtype)
             for j, part in enumerate(movie.rows(use, y0, y1)):
                 if self._closing or self.busy() or gen != self._generation or not self._dff:
@@ -816,6 +967,8 @@ class Player:
 
     def _trace_loop(self):
         while not self._closing:
+            if self._pool is not None and (self.busy() or self.gentle()):
+                self._without_helpers()  # they also need memory
             job = None if self.busy() else self._next_traces()
             if job is None:
                 self._wake_trace.wait(0.5)
@@ -829,8 +982,30 @@ class Player:
                     t.error = str(error)
                 self._error(f"Traces of {movie.suffix}: {error}")
 
+    def _changed(self, jobs) -> bool:
+        """The regions or the step: the loop then continues with the frames that are still missing."""
+        with self._lock:
+            if any(self._traces.get(j[0]) is not j[1] for j in jobs) or self._new_regions:
+                self._new_regions = False
+                return True
+        return False
+
+    def _compute_in_parallel(self, movie: Movie, frames: np.ndarray, jobs: list, top: int, bottom: int, ways: list) -> None:
+        cuts = [j[2:] for j in jobs]
+
+        def take(part, means):
+            block = part[1]
+            for (_, t, *_), values in zip(jobs, means):
+                new = ~t.done[block]
+                t.values[block[new]] = values[new]
+                t.done[block] = True
+                t.count += int(new.sum())
+        parts = ((movie, block, cuts, top, bottom, [None if way is None else way[block] for way in ways])
+                 for block in np.array_split(frames, max(1, len(frames) // 50)))
+        self._in_parallel(means_of_regions, parts, take, lambda: not self._changed(jobs))
+
     def _compute(self, movie: Movie, frames: np.ndarray, waiting: list) -> None:
-        jobs = []
+        jobs, ways, shown = [], [], self._moved
         for key, region, t in waiting:
             y0, y1, mask = region.mask(movie.height, movie.width, movie.stamp)
             t.n_pixels = int(mask.sum())
@@ -840,30 +1015,31 @@ class Player:
             cols = np.flatnonzero(mask.any(axis=0))
             x0, x1 = int(cols[0]), int(cols[-1]) + 1
             inside = mask[:, x0:x1]
-            jobs.append((key, t, y0, y1, x0, x1, None if inside.all() else inside))
+            moved = shown if region.moved is None else region.moved
+            way = next((k for k, w in enumerate(ways) if w is moved), len(ways))
+            if way == len(ways):
+                ways.append(moved)
+            jobs.append((key, t, y0, y1, x0, x1, None if inside.all() else inside, way))
         if not jobs:
             return
-        top, bottom = min(j[2] for j in jobs), max(j[3] for j in jobs)
+        edge = max(0 if way is None else int(np.abs(way[:, 0]).max()) for way in ways)
+        top, bottom = max(0, min(j[2] for j in jobs) - edge), min(movie.height, max(j[3] for j in jobs) + edge)
+        if self._may_help(len(frames)):
+            self._compute_in_parallel(movie, frames, jobs, top, bottom, ways)
+            return
         for block in np.array_split(frames, max(1, len(frames) // 50)):
-            # stop when a recording starts, or when the regions or the step changed (the loop then continues with
-            # the frames that are still missing)
-            if self._closing or self.busy():
+            if self._closing or self.busy() or self._changed(jobs):
                 return
-            with self._lock:
-                if any(self._traces.get(j[0]) is not j[1] for j in jobs) or self._new_regions:
-                    self._new_regions = False
-                    return
             for i, lines in zip(block, movie.rows(block, top, bottom)):
                 if self.gentle():
                     # the compressed copy is read in whole frames
                     self._pace(lines.nbytes if movie.path.suffix != ".h5" else 2 * movie.width * movie.height)
                     if self.busy():
                         return
-                for _, t, y0, y1, x0, x1, inside in jobs:
+                for _, t, y0, y1, x0, x1, inside, way in jobs:
                     if t.done[i]:
                         continue
                     if not movie.blank[i]:
-                        cut = lines[y0 - top:y1 - top, x0:x1]
-                        t.values[i] = cut.mean() if inside is None else cut[inside].mean()
+                        t.values[i] = mean_in(lines, top, y0, y1, x0, x1, inside, None if ways[way] is None else ways[way][i])
                     t.done[i] = True
                     t.count += 1

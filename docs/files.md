@@ -4,7 +4,7 @@
 [Lost frames](#lost-frames) · [PSF](#psf-measurements) · [Laser power](#laser-power) · [Compression](#compression) · [Stack IDs](#stack-ids)
 
 The files of the auxiliary recorder are described [with that program](auxiliary-and-vr.md#auxiliary-recorder), those of ePhys
-[there](ephys.md#files).
+[there](ephys.md#files), those of the behaviour camera [on its page](behaviour-camera.md#files).
 
 ## Where they are
 
@@ -22,7 +22,7 @@ All files of one recording share the name `S1-T<stackID>`.
 - Several programs may save to one folder: their files differ in the ending, and none writes over a file that is there.
 - The folder for the details is `data/records` in the pyRIS folder unless you change it. **It is on this computer only: include it in the
   backup**, or enter one on the file server.
-- Playback finds the details from the name of the recording, and lists all of its files, also those in the folders of other computers.
+- The data viewer finds the details from the name of the recording, and lists all of its files, also those in the folders of other computers.
 - Older recordings have these files beside the movies and are read as they are.
 
 ## Widefield
@@ -35,7 +35,7 @@ All files of one recording share the name `S1-T<stackID>`.
 | `.h5` | optional: a lossless compressed copy beside the `.wid`, verified against it. The Imaging page says when it is on |
 | `_chXXX_frames.csv` | only when frames were lost. Per frame: camera counter (gaps are lost frames), arrival time, and whether it is a blank one in the place of a lost frame |
 | `_stim.csv` | every laser pulse: time, target, galvo volts, power, and the frame of each camera |
-| `_estim.csv` | pulses of ECT, TMS, DBS, transcranial stimulation and your own modules: module, line, begin and end, shape, volts (µA through an electrode), frame. See [Stimulation](stimulation.md#what-is-saved) |
+| `_estim.csv` | pulses of ECT, TMS, DBS, transcranial, tTIS and tDCS stimulation and your own modules: module, line, begin and end, shape, volts (µA through an electrode), frame. See [Stimulation](stimulation.md#what-is-saved) |
 | `_opto.yaml`, `_galvo_calibration.yaml` | the stimulation plan and the calibration used |
 
 ## Two-photon
@@ -60,6 +60,11 @@ One pair of `.bin` and `.ini` per channel, in the format of the present program.
   and gain at each
 
 In MATLAB: `ini = readini(file); ini.pyris.scan`
+
+**z series in calliope.** With `FPGA.framesperzstep` above 0 calliope takes a file as a z series and divides it into depths of
+`FPGA.framesperlayer` frames. With piezo layers that number includes the frames of all layers, because calliope then reads the file as if it
+had one layer: its mean images mix the layers. It needs at least 5 depths. Files of pyRIS from before this key was added need the line `FPGA.framesperlayer="..."` with the
+number of `FPGA.framesperzstep` (times `piezo.nbrlayers`) in a copy of their `.ini`.
 
 ## Lost frames
 
@@ -121,14 +126,16 @@ Every setup takes its numbers from one folder on the NAS, `stack_id_folder` in t
 
 ### For an auxiliary program
 
-A program that records along finds the stack IDs of the running recording in `current_stack_id_file` (by default
+A program that records along, a [listener](ephys.md#main-and-listener), finds the stack IDs of the running recording in `current_stack_id_file` (by default
 `data/current_stackid.json`, one per setup), one for each file so far:
 
 ```
-{"stack_ids": [350000, 350001], "recording": "S1-T350000", "setup": "rig1-wf-2c", "written": "2026-12-22T22:31:04.512+01:00"}
+{"stack_ids": [350000, 350001], "recording": "S1-T350000", "setup": "rig1-wf-2c", "file_min": 5.0, "written": "2026-12-22T22:31:04.512+01:00"}
 ```
 
 - The first number is there before the start trigger rises for the first time, each next one before it rises again. So the n-th rise
   belongs to the n-th number.
 - `written` tells a new file from that of an earlier recording.
+- `file_min` is the length of a file in minutes, 0 if the recording stays in one file. The next number is written a minute before it is needed, or half a file.
+  The two-photon programs do not have it: they write the next number when a file begins.
 - Open the file only briefly. If pyRIS cannot write it, the recording goes on with a warning.

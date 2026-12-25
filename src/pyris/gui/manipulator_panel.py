@@ -5,11 +5,14 @@ A panel of its own, for the page of the stimulation: Panel(engine.manipulator, p
 
 from __future__ import annotations
 
+import threading
+import time
+
 from PySide6 import QtCore, QtWidgets
 
-from labstyle import SIZE, icon, set_kind
+from labstyle import SIZE
 
-from ..engine.manipulator import NAMES
+from ..engine.manipulator import NAMES, NotDone
 from . import theme
 
 NOT_TAKEN = "The hand control has the manipulator. Press Take control first"
@@ -20,15 +23,19 @@ def number(v: float | None) -> str:
 
 
 class ManipulatorPanel(theme.Panel):
-    """problem(text) is called with what was refused."""
+    """problem(text) is called with what was refused. What the buttons ask for is done in a thread, one after the other: the control box may take
+    seconds to answer, and the window has other things to stop meanwhile."""
 
     WIDTH = 300
+    PATIENCE_S = 0.5  # an order that takes longer is seen
 
     def __init__(self, manipulator, problem):
         super().__init__("Micromanipulator")
         self.m, self.problem = manipulator, problem
         self.setMinimumWidth(self.WIDTH)
-        self._stop_kind = ""
+        self._orders: list = []  # (function, is it one step), the first one is being done
+        self._refused: list[str] = []
+        self._since, self._lock = 0.0, threading.Lock()
         m, v, s = self.m, self.body, manipulator.s
         v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
         self.axes = [a for a in NAMES if a in m.used_axes()]
@@ -117,14 +124,12 @@ class ManipulatorPanel(theme.Panel):
         self.go.clicked.connect(self._go)
         self.out = QtWidgets.QPushButton("Take out")
         self.out.setToolTip(f"Back along the same way until the tip is {float(s['out_um']):g} µm above the brain, at the speed above")
-        self.out.clicked.connect(lambda: self._try(lambda: m.take_out(self.speed.value())))
+        self.out.clicked.connect(lambda: self._way(m.take_out))
         v.addLayout(theme.side_by_side(self.go, self.out))
 
         # ---- always in view
-        self.stop = QtWidgets.QPushButton("Stop")
-        self.stop.setIcon(icon("stop"))
-        self.stop.setToolTip("Stop every axis now")
-        self.stop.clicked.connect(lambda: self._try(m.stop))
+        self.stop = theme.stop_motion_button("Stop", "Stop every axis now")
+        self.stop.clicked.connect(self._stop)
         self.control = QtWidgets.QPushButton("Take control")
         self.control.clicked.connect(self._change_control)
         v.addLayout(theme.side_by_side(self.stop, self.control))
@@ -132,44 +137,80 @@ class ManipulatorPanel(theme.Panel):
         self.update_state()
 
     # ------------------------------------------------------------------ what the user does
-    def _try(self, do):
-        try:
-            do()
-        except Exception as error:
-            self.problem(str(error))
+    @property
+    def waiting(self) -> bool:
+        """Something that was pressed is not answered yet."""
+        return bool(self._orders)
+
+    def _try(self, do, step: bool = False):
+        with self._lock:
+            self._orders.append((do, step))
+            if len(self._orders) == 1:
+                self._since = time.monotonic()
+                threading.Thread(target=self._work, name="manipulator", daemon=True).start()
         self.update_state()
 
+    def _work(self):
+        while True:
+            try:
+                self._orders[0][0]()
+            except NotDone:
+                pass
+            except Exception as error:
+                self._refused.append(str(error))
+            with self._lock:
+                self._orders.pop(0)
+                self._since = time.monotonic()
+                if not self._orders:
+                    return
+
+    def _stop(self):
+        self.m.halt()  # now: it does not wait for its turn. Then whether it stands still
+        self._try(self.m.stop)
+
     def _step(self, do, axis, sign):
-        self._try(lambda: do(axis, sign * self.step.currentData()))
+        um = sign * self.step.currentData()
+        self._try(lambda: do(axis, um), step=True)
 
     def _deeper(self, axis, um):
         self.m.step_in(um, axis)
 
     def _go(self):
-        do = self.m.move_in if self.m.surface is None else self.m.go_to_depth
-        self._try(lambda: do(self.to.value(), self.speed.value()))
+        do, um, speed = self.m.move_in if self.m.surface is None else self.m.go_to_depth, self.to.value(), self.speed.value()
+        self._try(lambda: do(um, speed))
+
+    def _way(self, do):
+        speed = self.speed.value()
+        self._try(lambda: do(speed))
 
     def _change_axis(self):
-        self._try(lambda: self.m.set_axis(self.into.currentData()))
-        self.into.setCurrentIndex(self.into.findData(self.m.axis))
+        axis = self.into.currentData()
+        self._try(lambda: self.m.set_axis(axis))
 
     def _change_control(self):
         m = self.m
+        if m.taken:
+            m.halt()
         self._try(m.leave if m.taken else m.take if m.connected else m.connect)
 
     # ------------------------------------------------------------------ display
     def update_state(self) -> None:
         m = self.m
-        at, depth, busy = m.at, m.depth, m.busy
+        waits, steps = self.waiting, all(step for _, step in tuple(self._orders))
+        while self._refused:
+            self.problem(self._refused.pop(0))
+        at, depth, (busy, stepping) = m.at, m.depth, m.doing
         for a, w in self.values.items():
             text = number(at.get(a))
             if w.text() != text:
                 w.setText(text)
         self.depth.setText(number(depth))
         if not m.connected:
-            self.state.set(*(("idle", "Connecting") if m.starting else ("error", f"Not connected: {m.error}")))
+            self.state.set(*(("busy", "Connecting") if m.starting else ("error", f"Not connected: {m.error}")))
+        elif waits and time.monotonic() - self._since > self.PATIENCE_S:
+            self.state.set("busy", "Waiting for the control box")
         elif busy:
-            self.state.set("active", busy)
+            self.state.set("busy", busy)
         elif m.ended and m.ended != "Stopped.":
             self.state.set("error", m.ended)
         elif m.taken:
@@ -182,20 +223,19 @@ class ManipulatorPanel(theme.Panel):
         self.go.setText("Go to depth" if known else "Go in")
         self.go.setToolTip("To this depth below the surface of the brain, deeper or back" if known else
                            "So far inwards from here. For the way down to the brain, with the finger on Stop")
-        free = m.taken and not busy
+        free = m.taken and not busy and not waits
         theme.lock([*self.keys.values(), self.surface, self.go, self.out], "" if m.taken else NOT_TAKEN)
         if m.taken:
             for (axis, _), b in self.keys.items():
-                b.setEnabled((free or m.stepping) and (not inside or axis == m.axis))
+                b.setEnabled((free or steps and (stepping or not busy)) and (not inside or axis == m.axis))
             self.surface.setEnabled(free and m.deeper(m.axis) is not None)
             self.go.setEnabled(free and m.deeper(m.axis) is not None)
             self.out.setEnabled(free and known)
-        self.into.setEnabled(not busy and not inside)
-        self.stop.setEnabled(m.taken)
-        if (kind := "danger" if busy else "") != self._stop_kind:
-            self._stop_kind = kind
-            set_kind(self.stop, kind)
+        self.into.setEnabled(not busy and not inside and not waits)
+        if not waits and self.into.currentData() != m.axis:  # it was refused
+            self.into.setCurrentIndex(self.into.findData(m.axis))
+        self.stop.setEnabled(m.may_move or waits)
         self.control.setText("Leave to the hand" if m.taken else "Take control" if m.connected else "Connect")
         self.control.setToolTip("Stop, and leave it to the hand control: pyRIS moves nothing until you take control again" if m.taken else
                                 "Let pyRIS move it. Look at the tip first" if m.connected else "Look for the control box again")
-        self.control.setEnabled(not m.starting)
+        self.control.setEnabled(not m.starting and (not waits or steps))

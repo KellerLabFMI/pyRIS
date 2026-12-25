@@ -6,19 +6,21 @@ this list is done.
 **To find out**
 
 - [ ] Windows name of the PC: `rig.computers` in the lab's private settings
-- [ ] Which input has which signal. The names are in the order of AuxRec's settings file; the inputs ai0 to ai6 are a guess from
-      that order. The physical inputs are in any newer `.ach` file of this setup (`auxrec.channel0.physical_channel`, ...)
-- [ ] Channels 8 to 12 of the settings file (AirPuff, Control LED, Opto ON, LED ON, OPTO PB): are they wired, and to which inputs?
-- [ ] Name of the board (Dev2 in the settings file) and its model. Is `terminal: RSE` right for all inputs?
-- [ ] `current_stack_id_file` in the lab's private settings: the file that the leader writes, in a folder that both computers reach. The same
+- [x] Which input has which signal: from two `.ach` files that AuxRec wrote on this setup in December 2026. They have the nine channels of
+      `rig.yaml`, on Dev2 at 1000 Hz and 10 V. The other three of AuxRec's settings file (Opto ON, LED ON, OPTO PB) are not recorded
+- [ ] Opto (ai6) and Control LED (ai9) had no signal in these two recordings: see each of them once with the light on
+- [x] GratingID: the voltages in `rig.yaml` are those of `movgrating_VR.py` in `VR_core` (revision 627), the lab's main version: 0° is 3.5 V.
+      Only the copy in `VR_EEG`, for the EEG setup, puts out 0.5 V less
+- [ ] Model of the board (its name is Dev2). Is `terminal: RSE` right for all inputs? The `.ach` files do not say it
+- [ ] `current_stack_id_file` in the lab's private settings: the file that the main program writes, in a folder that both computers reach. The same
       path for rig4-2p, which writes it, and for this setup, which reads it
 
 **To check with the real board**
 
 - [ ] The board samples for some hours without an error, also while the window is moved and used
 - [ ] The same shutter signal recorded by AuxRec and by pyRIS: same channels, same values in volts, 1 s before and after
-- [ ] The stack ID is that of the leader, for several recordings in a row, and for one with several files
-- [ ] Leader not reachable (network cable out): the recording is kept as `aux_...`, with a message
+- [ ] The stack ID is that of the main program, for several recordings in a row, and for one with several files
+- [ ] Main program not reachable (network cable out): the recording is kept as `aux_...`, with a message
 - [ ] Channels page: is the highest sampling rate that of the board's data sheet, divided by the number of channels?
 - [ ] callioPY and calliope read the files (`load_lvd`, `parse_ach`, `load_exp`)
 
@@ -33,8 +35,8 @@ The pulses are played by Dev2 and started by the start trigger. The driver (`dri
 - [ ] Photoconversion: `Dev2/port0/line7` (`ccls.trigger_line` in GK_RIG04.ini). Is it free, and is a laser connected to it?
 - [ ] Photoconversion: which laser is on this line, is it 405 nm, does its TTL input switch it, and how many mW reach the brain? In the lab's paper
       (O'Toole, Oyibo and Keller 2023): 405 nm, 100 mW, spot of 3 mm, 1 s of light. pyRIS does not set the power
-- [ ] Photoconversion at a visual onset: which input shows it? `GratingID` is 0 V for the direction 0 as well as without a grating, so
-      `events.visual.channel` is empty and this choice is refused
+- [ ] Photoconversion at a visual onset: which input shows it? `GratingID` is 0 V without a grating and 1.5 V or more with one, so
+      it can be used. Until somebody has chosen it, `events.visual.channel` is empty and this choice is refused
 - [ ] Photoconversion at mismatch: is `Perturbation` 1 V while the visual flow is halted (`events.mismatch`)?
 - [ ] Photoconversion at events needs the running signal in cm per volt: calibrate the ball, then enter it on the Stim page
 - [ ] Photoconversion at events: record the laser trigger on an input and measure how long after the event the light comes (expected: up to 0.1 s)
@@ -47,6 +49,16 @@ The pulses are played by Dev2 and started by the start trigger. The driver (`dri
 - [ ] ECT and TMS: no line in the LabVIEW settings of this setup, so both are **placeholders** ("line not set", never driven). This computer is the
       recommended place for them: choose free lines of port0
 - [ ] DBS and transcranial: **placeholders** as well. A line here, or the computer of the stimulator
+- [ ] tTIS: **placeholder**. Which two current stimulators? They need an analog input, have to follow 2 kHz with the electrodes connected, and have to be isolated from each
+      other and from the board
+- [ ] tDCS: **placeholder**. Which current stimulator? It has to follow a steady voltage for many minutes; one for pulses may not
+- [ ] tTIS and tDCS: outputs. The VR controller plays on ao0 to ao2 of Dev2 with the clock of its analog outputs, and only one program can use that clock. So a second board
+      with at least two analog outputs and the start trigger, or an experiment without the VR controller
+- [ ] tTIS and tDCS: enter on the Stimulation page how many mA each stimulator gives for one volt (in the range set at it), and the highest current that is allowed. Look at the current
+      through a resistor for the entered value, before the first animal
+- [ ] tTIS: in saline, look at both currents and at the beat between the pairs with an oscilloscope
+- [ ] tTIS and tDCS: end pyRIS by force (Task Manager) while the current goes through a resistor. The outputs have to go to 0 V within a few seconds
+- [ ] tTIS and tDCS: record the current on an input of the auxiliary recorder, if the stimulator has an output for it. At 1000 samples per second the 2 kHz cannot be seen, only that something is on
 - [ ] An electrical stimulation output is named in the air puffer's settings (`airpuffer.el_stim_output`, `Dev2/port1/line1`). What is it for? port1 has no clock,
       so pyRIS cannot use it as it is
 - [ ] Own modules on an analog output: look at every shape with an oscilloscope. Do the volts and the limits hold, and is the output at 0 V before, between and

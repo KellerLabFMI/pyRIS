@@ -283,6 +283,7 @@ def test_ini_has_the_keys_of_the_present_program(cfg, tmp_path):
     assert 'piezo.nbrlayers="4"' in lines and all(line.count("=") == 1 for line in lines)
     ini = read_ini(tmp_path / "a.ini")
     assert ini["CRS.noScanLines"] == "400" and ini["name"] == "525" and float(ini["pyris.framerate_per_layer_hz"]) == 10
+    assert ini["FPGA.framesperzstep"] == ini["FPGA.framesperlayer"] == "0"  # no z series
 
 
 def test_bin_recording_is_found_and_played_by_layer(cfg, tmp_path):

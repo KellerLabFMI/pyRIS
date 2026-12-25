@@ -34,6 +34,7 @@ The program asks which setup to open. To go straight to one: `uv run pyris --rig
    | pco cameras | `uv sync --extra hardware` |
    | Photometrics camera | `uv sync --extra photometrics` |
    | two-photon | `uv sync --extra twophoton` |
+   | behaviour camera | `uv sync --extra behaviour` |
 
 3. Clone the lab's private settings, [lab-config](https://github.com/KellerLabFMI/lab-config), beside the pyRIS folder.
    Without them only simulated devices are used.
@@ -45,39 +46,44 @@ If something goes wrong, send the newest file in `logs/` along.
 
 ## Setups
 
+Each imaging setup is followed by its auxiliary computer (`-aux`) and by what else belongs to it.
+
 | Setup | What it is | To do |
 |---|---|---|
 | rig1-wf-2c | widefield, two cameras | [list](rigs/rig1-wf-2c/TODO.md) |
+| rig1-wf-2c-aux | auxiliary computer beside rig1-wf-2c: auxiliary recorder, VR controller | [recorder](rigs/rig1-wf-2c-aux/TODO.md), [VR controller](rigs/rig1-wf-2c-aux/vrcontrol/TODO.md) |
 | rig1-wf-optostim | widefield with opto stimulation | [list](rigs/rig1-wf-optostim/TODO.md) |
+| rig1-wf-optostim-aux | auxiliary computer beside rig1-wf-optostim: VR controller | [list](rigs/rig1-wf-optostim-aux/TODO.md) |
+| rig1-wf-optostim-photometry | fibre photometry with a detector, beside rig1-wf-optostim | [list](rigs/rig1-wf-optostim-photometry/TODO.md) |
 | rig1-wf-1c-4x | four widefield setups on one PC | [list](rigs/rig1-wf-1c-4x/TODO.md) |
-| rig2-wf-1c | widefield, one camera | [list](rigs/rig2-wf-1c/TODO.md) |
-| rig8-wf-2c | widefield, two channels on one camera (planned) | [list](rigs/rig8-wf-2c/TODO.md) |
+| rig1-wf-1c-4x-aux | auxiliary computer beside rig1-wf-1c-4x: four VR controllers and the displays, one for each setup | [VR controllers](rigs/rig1-wf-1c-4x-aux/TODO.md), [displays](rigs/rig1-wf-1c-4x-aux/vr/TODO.md) |
+| rig2-wf-1c | widefield, one camera, with EEG | [imaging](rigs/rig2-wf-1c/TODO.md), [EEG](rigs/rig2-wf-1c/eeg/TODO.md) |
+| rig2-wf-1c-aux | auxiliary computer beside rig2-wf-1c: VR controller | [list](rigs/rig2-wf-1c-aux/TODO.md) |
 | rig2-2p | two-photon | [list](rigs/rig2-2p/TODO.md) |
+| rig2-2p-aux | auxiliary computer beside rig2-2p: VR controller | [list](rigs/rig2-2p-aux/TODO.md) |
 | rig4-2p | two-photon | [list](rigs/rig4-2p/TODO.md) |
 | rig4-2p-aux | auxiliary computer beside rig4-2p: auxiliary recorder, VR controller, dome display | [recorder](rigs/rig4-2p-aux/TODO.md), [VR controller](rigs/rig4-2p-aux/vrcontrol/TODO.md), [display](rigs/rig4-2p-aux/vr/TODO.md) |
-| rig1-wf-2c-aux | auxiliary computer beside rig1-wf-2c: auxiliary recorder, VR controller | [recorder](rigs/rig1-wf-2c-aux/TODO.md), [VR controller](rigs/rig1-wf-2c-aux/vrcontrol/TODO.md) |
-| rig2-2p-aux | auxiliary computer beside rig2-2p: VR controller | [list](rigs/rig2-2p-aux/TODO.md) |
-| rig2-wf-1c-aux | auxiliary computer beside rig2-wf-1c: VR controller | [list](rigs/rig2-wf-1c-aux/TODO.md) |
-| rig1-wf-1c-4x-aux | auxiliary computer beside rig1-wf-1c-4x: four VR controllers and the displays, one for each setup | [VR controllers](rigs/rig1-wf-1c-4x-aux/TODO.md), [displays](rigs/rig1-wf-1c-4x-aux/vr/TODO.md) |
-| rig1-wf-optostim-aux | auxiliary computer beside rig1-wf-optostim: VR controller | [list](rigs/rig1-wf-optostim-aux/TODO.md) |
 | rig4-ephys | patch clamp with closed loop beside rig4-2p | [list](rigs/rig4-ephys/TODO.md) |
-| rig2-eeg | EEG beside rig2-wf-1c | [list](rigs/rig2-eeg/TODO.md) |
-| xdaq-lfp | electrodes with an XDAQ, on any rig | [list](rigs/xdaq-lfp/TODO.md) |
+| rig8-wf-2c | widefield, two channels on one camera (planned) | [list](rigs/rig8-wf-2c/TODO.md) |
+| rig8-wf-2c-aux | auxiliary computer beside rig8-wf-2c, with the XDAQ (planned, cannot be opened yet) | [list](rigs/rig8-wf-2c-aux/TODO.md) |
+| xdaq-lfp | electrodes with an XDAQ, on rig8-wf-2c-aux (planned) | [list](rigs/xdaq-lfp/TODO.md) |
 | rig8-fiber | fiber photometry | [list](rigs/rig8-fiber/TODO.md) |
-| rig1-wf-optostim-photometry | fibre photometry with a detector, beside rig1-wf-optostim | [list](rigs/rig1-wf-optostim-photometry/TODO.md) |
+| behaviour-camera | camera at the eye, face or body of the mouse | [list](rigs/behaviour-camera/TODO.md) |
 
 ## Read more
 
 | Page | What is in it |
 |---|---|
 | [Two-photon](docs/two-photon.md) | the two-photon window: scanning, stage, saved locations, opto stimulation, laser power, PSF |
-| [Stimulation](docs/stimulation.md) | the Stimulation page: opto, ECT, TMS, DBS and transcranial stimulation, and which computer gives the pulses |
+| [Stimulation](docs/stimulation.md) | the Stimulation page: opto, ECT, TMS, DBS, transcranial, tTIS and tDCS stimulation, and which computer gives the pulses |
 | [Widefield](docs/widefield.md) | the widefield window: imaging modes, opto stimulation, optics, several setups in one window |
 | [Fiber photometry](docs/fiber.md) | the fiber window: fibers, fiber scan, stimulation protocols |
-| [The window](docs/window.md) | what all share: contrast, profiles, playback, settings, detached windows |
+| [The window](docs/window.md) | what all share: contrast, profiles, data viewer, settings, detached windows |
 | [Auxiliary recorder and VR controller](docs/auxiliary-and-vr.md) | the two programs that run beside the imaging |
 | [Fibre photometry with a detector](docs/photometry.md) | lights in turn through one fibre, one trace for each |
 | [ePhys](docs/ephys.md) | patch clamp, EEG and other electrodes, detection of events, spike sorting, closed loop |
+| [Behaviour camera](docs/behaviour-camera.md) | record the mouse and follow body parts live with DeepLabCut |
+| [Quests](docs/quests.md) | labelling spines, cells and body parts as short games, and the networks that learn from the answers |
 | [Files](docs/files.md) | every output file, compression, stack IDs |
 | [Setups and devices](docs/setups-and-devices.md) | hardware of each setup, private settings, how to add or swap a device |
 | [Hardware of the lab](docs/lab-hardware.md) | what the lab has, on which setup, and what pyRIS can use of it |

@@ -173,7 +173,7 @@ class PsfPage(QtWidgets.QWidget):
         v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
         self.bead = self._spin("bead_um", 0, 10, 3, 0.05, " µm", "Diameter as given by the maker. It is taken out of the measured widths. Beads of "
                                "0.1 to 0.2 µm are smaller than the PSF, so their exact size matters little.")
-        self.bead.setSpecialValueText("enter it")
+        theme.word_at_lowest(self.bead, "enter it")
         self.bead_name = self._text("bead_name", "maker, colour, lot")
         self.objective = self._text("objective", "e.g. 16x 0.8 W")
         self.note = QtWidgets.QLineEdit()
@@ -365,7 +365,7 @@ class PsfPage(QtWidgets.QWidget):
         self.bar.setMaximum(max(1, of))
         self.bar.setValue(done)
         if psf.busy:
-            shown = ("active", psf.busy)
+            shown = ("busy", psf.busy)
         elif psf.error:
             shown = ("warning" if psf.error == "Stopped." else "error", psf.error)
         elif e.state == "live":

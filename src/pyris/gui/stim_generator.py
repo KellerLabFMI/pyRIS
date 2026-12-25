@@ -13,6 +13,7 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE, set_kind
 
 from ..engine.optics import wavelength_color
+from ..engine.stim.current import block_of
 from ..engine.stim.own import BOARD_V, BOTH_SIDES, FIELDS, OUTPUTS, SHAPES, STEP, wave
 from ..engine.stim.rows import source_nm
 from . import tables, theme
@@ -37,12 +38,17 @@ def number_box(f):
     box.setRange(int(f.lo) if f.decimals == 0 else f.lo, int(f.hi) if f.decimals == 0 else f.hi)
     box.setSuffix(f.suffix)
     box.setToolTip(f.tip)
+    theme.word_at_lowest(box, f.empty)
     box.setKeyboardTracking(False)
     return box
 
 
 def outline(shape: str, volts: float) -> tuple[np.ndarray, np.ndarray]:
-    """One pulse for a plot: (0 to 1 of its length, volts), with the edges."""
+    """One pulse for a plot: (0 to 1 of its length, volts), with the edges. Of a block of current what encloses its wave."""
+    if (block := block_of(shape)) is not None:
+        ramp = block.ramp_s / block.seconds
+        x, y = np.array([0, ramp, 1 - ramp, 1]), np.array([0, volts, volts, 0.0])
+        return (x, y) if block.hz is None else (np.concatenate([x, x[::-1], [0, 1]]), np.concatenate([y, -y[::-1], [0, 0]]))
     if shape == "square" or shape not in SHAPES:  # a sound: as its height
         return np.array([0.0, 0, 1, 1]), np.array([0, volts, volts, 0.0])
     if shape == "biphasic":

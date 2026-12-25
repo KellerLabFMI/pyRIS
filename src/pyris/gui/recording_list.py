@@ -1,4 +1,4 @@
-"""The list of recordings, the same in every window: Recordings page, Playback and auxiliary recorder.
+"""The list of recordings, the same in every window: Recordings page, data viewer and auxiliary recorder.
 
 Newest first, the same columns in the same order, one format for times and lengths, the same status words. A window leaves out the
 columns whose values it does not know. The line above the list says which recordings it shows.
@@ -14,7 +14,7 @@ from labstyle import SIZE, StatusDot
 
 from . import tables, theme
 
-# key: (header, is it a number). Playback only knows when a file was written last, which is not when the recording started.
+# key: (header, is it a number). The data viewer only knows when a file was written last, which is not when the recording started.
 COLUMNS = {"name": ("Recording", False), "started": ("Started", True), "saved": ("Saved", True), "duration": ("Duration", True),
            "mouse": ("Mouse ID", False), "channels": ("Channels", False), "frames": ("Frames", True), "status": ("Status", False)}
 STATUS = {"Saved": "ok", "No images": "idle", "Problem": "error", "Failed": "error", "Recording": "active"}

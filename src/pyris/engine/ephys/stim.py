@@ -10,13 +10,16 @@ from ... import drivers
 from ..journal import commands
 from ..stim.control import StimControl
 from ..stim.modules import MODULES
-from .electrical import MOST_V, Electrical, volts, with_steps
+from ..stim.precision import in_words
+from .electrical import KEYS as ELECTRICAL
+from .electrical import MOST_V, Electrical, name_of, volts, with_steps
+from .timing import of_command, of_electrodes
 
-ELECTRICAL = ("dbs", "transcranial")
 NO_LIMITS = "Enter the highest current and the highest charge that these electrodes may get (Settings, Stimulator)."
 
 
-@commands(but=("keys", "place", "own_page", "lines", "rate", "own_refused", "problems", "programs", "not_armed", "given", "state"), name="stim")
+@commands(but=("keys", "place", "own_page", "lines", "rate", "own_refused", "problems", "programs", "not_armed", "given", "state", "precision", "ask_board",
+               "rule_of"), name="stim")
 class EphysStim(StimControl):
     here = "aux"
 
@@ -48,8 +51,51 @@ class EphysStim(StimControl):
             raise RuntimeError("Stop the protocol first.")
         super().use(key, on)
 
+    def change(self, key, **values):
+        """A rule of the closed loop goes on with its site if that gets another electrode. What a rule starts cannot be taken away from it."""
+        def names(sites):
+            return [name_of(key, s["electrode"]) if s.get("start") == "event" else "" for s in sites]
+
+        rules, old, new = self.cfg["closed_loop"]["rules"], names(self.settings(key).get("sites", [])), names(values.get("sites", []))
+        moved = dict(zip(old, new)) if len(old) == len(new) else {}
+        used = {r["output"]: r["name"] for r in rules if r["output"] in old and r["output"] not in new}
+        for output, rule in used.items():
+            if not moved.get(output):
+                raise ValueError(f"The rule {rule} of the closed loop starts {output}. Remove the rule first, or give it another output.")
+        super().change(key, **values)
+        if used:
+            self.e.apply({"closed_loop": {**self.cfg["closed_loop"], "rules": [
+                {**r, "output": moved[r["output"]] if r["output"] in used else r["output"]} for r in rules]}})
+
+    def rule_of(self, key, site) -> dict | None:
+        """The rule of the closed loop that starts this site: the one that is on, otherwise the first one."""
+        rules = [r for r in self.cfg["closed_loop"]["rules"] if r["output"] == name_of(key, site["electrode"])]
+        return next((r for r in rules if r["on"]), next(iter(rules), None))
+
     def set_lines(self, key, place, **lines):
         raise RuntimeError(f"{MODULES[key].name} has no line here.")
+
+    # ------------------------------------------------------------------ steps and delays
+    def precision(self, key, us=None):
+        return of_command(self.e, us) if key == "patch" else of_electrodes(self.e, self.settings(key)["sites"], key)
+
+    def ask_board(self, key):
+        """It was asked when it was connected."""
+        if self.e.device_error:
+            raise RuntimeError(self.e.device_error)
+
+    def set_step(self, key, us):
+        """Of the command. Kept with the other settings of the command."""
+        p = self.precision(key, us)
+        if us not in p.choices:
+            raise ValueError(f"Steps of {in_words(us)} cannot be chosen.")
+        if why := p.refused():
+            raise RuntimeError(" ".join(why))
+        if self._protocol():
+            raise RuntimeError("Stop the protocol first.")
+        # None: one sample of the inputs, whatever their rate is
+        self.e.apply({"command": {**self.cfg["command"], "step_us": us if us < 0.999e6 / self.rate() else None}})
+        self.e._msg(f"The command is given in steps of {in_words(us)}.")
 
     def own_refused(self):
         return "The boards of this program have no line for modules of your own: make them on the auxiliary computer."

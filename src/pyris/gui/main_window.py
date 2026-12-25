@@ -1,5 +1,5 @@
 """Main window, laid out as the Keller lab GUI guidelines ask: top bar with the state in words,
-problem strip, main buttons, then the pages (Acquire, Playback, Opto stimulation, Calibration, Optics,
+problem strip, main buttons, then the pages (Imaging, Data viewer, Stimulation, Calibration, Optics,
 Session, Devices, Settings) chosen in a side list, and a status footer.
 
 The look comes from labstyle (see theme.py); this file has no colours, fonts or style sheets.
@@ -24,6 +24,7 @@ from ..engine.stim.rows import rows_of_run
 from ..engine.timing import MODES, Roi, diagram, full_roi
 from . import computers
 from .auxrec.page import AuxRecPage
+from .behaviour.page import BehaviourPage
 from .base_window import BaseWindow
 from .borders import SIDE, UP, Borders
 from .detach import mark, seen
@@ -36,6 +37,7 @@ from .playback_page import PlaybackPage
 from .session_page import MouseField, SessionPage, details_on
 from .device_menu import DeviceMenu
 from .settings_page import SettingsPage, default_sections
+from .quests.place import QuestsPlace
 from .vr.page import VRPlace
 from .stim_trace import StimStrip, StimSwitch
 from labstyle import SIZE, plot_pen
@@ -48,8 +50,8 @@ CHANNEL_LABELS = {"separate": "Separate cameras (one channel per camera)", "sing
 MODE_LABELS = {"simultaneous": "Simultaneous",
                "minimal_crosstalk": "Minimal crosstalk (alternating + guard)",
                "sequential": "Sequential (LED from before the first row to after the last)"}
-PAGE_ICONS = ("camera", "ephys", "time-series", "lightning", "virtual-reality", "play", "crosshair", "prism", "clipboard", "plug", "gear")
-PAGES = ("Acquire", "ePhys", "Record", "Stim", "VR", "Playback", "Calibration", "Optics", "Recordings", "Devices", "Settings")
+PAGE_ICONS = ("camera", "ephys", "time-series", "mouse", "lightning", "virtual-reality", "play", "quests", "crosshair", "prism", "clipboard", "plug", "gear")
+PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Calibration", "Optics", "Recordings", "Devices", "Settings")
 TRACE_WINDOW_S = 60.0
 
 
@@ -180,9 +182,9 @@ class MainWindow(BaseWindow):
         opto = self._opto_view()
         self.stim = self.ephys.stim_page({"opto": opto})
         self.stim.parts_made.connect(self.detach.restore)
-        self.auxrec = AuxRecPage(self)
-        self.vr = VRPlace(self)
-        for w in (self.ephys, self.auxrec, self.stim, self.vr, self.playback):
+        self.auxrec, self.behaviour = AuxRecPage(self), BehaviourPage(self)
+        self.vr, self.quests = VRPlace(self), QuestsPlace(self)
+        for w in (self.ephys, self.auxrec, self.behaviour, self.stim, self.vr, self.playback, self.quests):
             self.pages.addWidget(w)
         if opto is not None:
             self._build_calibration()
@@ -981,6 +983,7 @@ class MainWindow(BaseWindow):
                     self.show_page("Acquire")
                     self.mouse.id.setFocus()
                     return
+            self._recording_begins()
             info = self._start_recording(stack)
             self._final = None
             self._files_done = 0
@@ -1055,6 +1058,7 @@ class MainWindow(BaseWindow):
             self._trace_kind = state
             self._stim_rows_changed()
         self._trace_running = running
+        self.live_view.limit_images()
         for i, p in enumerate(self.panels):
             if state == "recording" and not self.live_view.due(i):
                 continue
@@ -1209,12 +1213,12 @@ class MainWindow(BaseWindow):
     def _update_header(self, state):
         # the state in words (guidelines 4.3): the user can always see whether data is being saved
         kinds = {"recording": ("active", "Recording"), "live": ("idle", "Live, not saving"),
-                 "calibrating": ("active", "Calibrating, not saving"),
-                 "testing": ("active", "Test pulse, not saving"), "starting": ("idle", "Starting"),
+                 "calibrating": ("busy", "Calibrating, not saving"),
+                 "testing": ("active", "Test pulse, not saving"), "starting": ("busy", "Starting"),
                  "idle": self._final or ("idle", "Idle")}
         job = self.engine.job or {}
         if state == "recording" and job.get("board_done"):  # may take a while after a fast recording
-            kinds["recording"] = ("active", "Writing to disk")
+            kinds["recording"] = ("busy", "Writing to disk")
         self._show_state(*kinds.get(state, ("idle", state.capitalize())))
         self._show_clock(time.time() - self._rec_t0 if (self._rec_t0 and state == "recording") else 0)
         if self._sched is not None:

@@ -31,7 +31,7 @@ class ComputersPart(QtWidgets.QWidget):
         for stream in self.streams:
             grid.addWidget(theme.label(f"Setups for {streams.STREAMS[stream].words}"), row, 0, 1, 3)
             row += 1
-            for name, rig in streams.choices(stream).items():
+            for name in streams.choices(stream):
                 box = self.boxes[stream, name] = QtWidgets.QComboBox()
                 box.setAccessibleName(f"Computer of {name}")
                 box.addItem("Not used with this setup", None)
@@ -39,7 +39,7 @@ class ComputersPart(QtWidgets.QWidget):
                     box.addItem(words[4].upper() + words[5:] + (" (this one)" if place == here else ""), place)
                 box.activated.connect(lambda _=0, s=stream: self._chosen(s))
                 grid.addWidget(QtWidgets.QLabel(name), row, 0)
-                grid.addWidget(theme.label(rig.title), row, 1)
+                grid.addWidget(theme.label(streams.title(stream, name)), row, 1)
                 grid.addWidget(box, row, 2)
                 row += 1
         self.note = theme.Status()

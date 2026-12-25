@@ -14,6 +14,7 @@ import pytest
 
 from pyris import rigs
 from pyris.engine.config import load_config
+from pyris.engine.savefile import read_bytes
 from pyris.engine.vrcontrol import status
 from pyris.engine.vrcontrol.calibration import FORWARD, measure
 from pyris.engine.vrcontrol.process import CRASHED, VRControlProcess
@@ -109,6 +110,22 @@ def test_a_crash_or_a_stop_of_one_leaves_the_other_alone(make, tmp_path):
     assert a.mode == "feedback" and b.mode == ""
 
 
+def test_the_outputs_go_on_while_the_program_with_the_window_is_busy(make):
+    """Each setup is opened with this engine, also one that is alone on its computer."""
+    assert rigs.load_class("vrcontrol") is VRControlProcess
+    e = make()
+    e.wait_ready()
+    e.start()
+    until(lambda: len(e.latest(5)[0]) > 5)
+    began = time.perf_counter()
+    while (busy := time.perf_counter() - began) < 0.6:
+        sum(range(30_000_000))  # nothing else runs in this process meanwhile
+    ended = time.perf_counter()
+    until(lambda: e.latest(5)[0][-1] > -0.1)
+    t = e.latest(ended - began + 1)[0]
+    assert busy >= 0.6 and np.diff(t).max() < 0.3
+
+
 def test_without_the_window_the_process_ends_with_outputs_at_0(tmp_path):
     file = tmp_path / "vr.json"
     program = tmp_path / "program.py"  # it starts feedback and is gone without a word
@@ -127,7 +144,7 @@ if __name__ == "__main__":
 """, encoding="utf-8")
     subprocess.run([sys.executable, str(program)], check=True, timeout=60)
     file = status.file_for(file, True)
-    until(lambda: not json.loads(file.read_text(encoding="utf-8"))["running"])  # written after the outputs were set to 0 V
+    until(lambda: not json.loads(read_bytes(file))["running"])  # written after the outputs were set to 0 V; it may just be written anew
 
 
 def test_closing_tells_each_step(make):

@@ -221,7 +221,7 @@ class Picture(pg.GraphicsLayoutWidget):
             self.box.autoRange(padding=0.02)
 
 
-class ScreenPanel(theme.Panel):
+class ScreenPanel(theme.TextPanel):
     """On which screen of the computer the picture is, and how it is turned."""
 
     TURNS = (("Rotate left", "left", "By 90°, counterclockwise"), ("Rotate right", "right", "By 90°, clockwise"),
@@ -346,7 +346,7 @@ class DevicesPage(QtWidgets.QWidget):
             elif kind in e.labels:
                 c.set("ok", "Connected", e.labels[kind])
             elif e.starting:
-                c.set("idle", "Starting")
+                c.set("busy", "Starting")
             else:
                 c.set("error", "Not found", e.errors.get(kind, ""))
         self.connect_btn.setEnabled(bool(e.errors) and not e.starting and not e.ended)
@@ -560,7 +560,7 @@ class VRWindow(BaseWindow):
                 low, high = FLAT[key][1:]
                 step = 1.0 if key == "angle_deg" else 0.5
                 w = self.place[key] = _spin(low - step, high, low - step if s[key] is None else s[key], "°" if key == "angle_deg" else " cm", step, 1, tips[key])
-                w.setSpecialValueText("not entered")
+                theme.word_at_lowest(w, "not entered")
                 w.valueChanged.connect(lambda x, key=key, low=low: self._flat_changed(key, None if x < low else x))
                 cells.append(theme.form_field(words, w))
             v.addLayout(theme.side_by_side(*cells))
@@ -675,10 +675,13 @@ class VRWindow(BaseWindow):
         lay.addStretch(1)
         return f
 
+    def _needs_the_cores(self) -> bool:
+        return bool(self.engine.showing)  # the picture follows the animal
+
     def _tick(self):
         e, showing = self.engine, self.engine.showing
         ready = not e.starting and not e.ended and "vr_screen" in e.labels
-        self._show_state(*(("idle", "Starting") if e.starting else ("error", "Stopped working") if e.ended else
+        self._show_state(*(("busy", "Starting") if e.starting else ("error", "Stopped working") if e.ended else
                            ("error", "Devices missing") if not ready else STATES[showing]))
         self.rec_btn.setText("Show again" if showing else "Show")
         self.rec_btn.setEnabled(ready)
