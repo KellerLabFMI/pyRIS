@@ -35,11 +35,12 @@ class OpticsTab(QtWidgets.QWidget):
     PLOT_NM = (380, 720)  # shown by the channels plot
     LIVE_TIP = "On: show what is lit and acquiring right now. Off: show what the planned channels would use."
 
-    def __init__(self, engine, parent=None):
+    def __init__(self, engine, parent=None, optics: dict | None = None):
+        """optics: what om.load_optics gave earlier."""
         super().__init__(parent)
         self.engine = engine
         self.cfg = engine.cfg
-        self.optics = om.load_optics(self.cfg)
+        self.optics = om.load_optics(self.cfg) if optics is None else optics
         self._kept = copy.deepcopy(self.optics)  # as in the file, or the example while there is none
         self._busy = False
         self._not_saved = ""  # why the last change is not in the file
