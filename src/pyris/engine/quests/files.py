@@ -28,6 +28,7 @@ from ..savefile import write_bytes
 
 GAMES = ("spines", "cells", "pose")
 YES, NO, UNSURE, NOT_ASKED = 1, 0, -1, -2
+CLICKED, DRAWN, MOVED, RESIZED = 1, 2, 4, 8  # how an outline came about (Answer.how), added up. 0: as it was proposed
 END = ".npz"
 PROGRAM = "program"  # as the one who answers: no person
 
@@ -54,6 +55,9 @@ class Question:
     places: np.ndarray = _none(0, 3)  # of each mark, or of each body part: picture, line, pixel. NaN: nothing is proposed
     sure: np.ndarray = _none(0)  # how sure the network is of each, 0 to 1
     parts: tuple = ()  # pose: the body parts
+    # cells: what a network said about each pixel, [direction to the middle of its cell along lines, along pixels, how likely it belongs to one; line, pixel],
+    # 127 is 1. For the outline after a click (outline.py)
+    hints: np.ndarray = _none(0, 0, 0, kind=np.int8)
     traces: np.ndarray = _none(0, 0)  # cells: the brightness of each mark over time
     trace_hz: float = 0.0
     made: str = ""  # with what the proposals were made
@@ -86,6 +90,10 @@ class Answer:
     left_out: np.ndarray = _none(0, 0, kind=bool)  # where the person could not tell: not to be learned
     whole: bool = False  # nothing is missing: where no mark is, there is nothing
     added: np.ndarray = _none(0, 3)  # places that were clicked: picture, line, pixel
+    # Of each number in `marks`: what a person did to its outline, and the last click inside of it (picture, line, pixel; NaN: none). The question still has
+    # what was proposed. So one can see whether outlines by people make a network better, and try other ways to find an outline after a click
+    how: np.ndarray = _none(0, kind=np.int8)
+    clicks: np.ndarray = _none(0, 3)
     places: np.ndarray = _none(0, 2)  # pose: line and pixel of each body part. NaN: it cannot be seen
     parts: tuple = ()
     by: str = ""
