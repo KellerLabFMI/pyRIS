@@ -8,11 +8,13 @@ the user completes it (Layout).
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from functools import lru_cache
 
 import numpy as np
 from scipy import fft, ndimage
 
 CLEAR = 10.0  # a shift counts if its peak is so many times the spread of all others
+PIECES = 16  # that the frames of a depth are looked at in, one after the other
 FEW = 0.1  # of the frames of a depth: if no more show it, its image is taken from its neighbours
 MAX_VOXELS = 400e6  # of one stack: more does not fit into the memory of an ordinary PC beside everything else
 
@@ -150,24 +152,120 @@ def moved(image: np.ndarray, by: tuple[int, int]) -> np.ndarray:
     return out
 
 
-def _mean(images: list, still: bool, most: int) -> np.ndarray:
-    """Of the frames of a depth. still: moved onto each other before, first onto the frame in the middle, then onto that mean."""
-    first = np.mean(images, axis=0, dtype=np.float32)
-    if not still or len(images) < 2:
-        return first
-    target = np.mean(images[len(images) // 2 - 1:len(images) // 2 + 2], axis=0, dtype=np.float32)
-    for _ in range(2):
-        find = Aligner(target, most)
-        by = np.array([find(image) for image in images])
-        by -= np.round(by.mean(0)).astype(int)  # to the middle of the movement, which is the same place at every depth
-        total, count = np.zeros(first.shape, np.float32), np.zeros(first.shape, np.float32)
-        for image, way in zip(images, by):
-            m = moved(image, tuple(way))
-            there = np.isfinite(m)
-            total[there] += m[there]
-            count += there
-        target = np.where(count > 0, total / np.maximum(count, 1), first)
-    return target
+def follow(images: list, most: int, um=None, start: np.ndarray | None = None) -> np.ndarray | None:
+    """By how much each frame has to be moved to lie on the others, [frame, (lines, pixels)] in parts of a pixel, 0 on average. None if they show too little.
+
+    A frame has so few photons that its own best place is often wrong by a pixel. But the animal goes on from where it was: how well each frame fits at every
+    place is put together forth and back in time, with as much movement from one to the next as the frames themselves show (a hidden Markov model, as in
+    Dombeck et al. 2007). A frame is compared with the mean of all others: its own noise in that mean would hold it where it is.
+    images: one after the other, at even distances in time. most: pixels each way, the smaller ones if they are not square. um: size of a pixel (y, x).
+    start: what is known already. Many frames are first followed in PIECES."""
+    n = len(images)
+    if n < 2:
+        return None
+    if start is None and n >= 2 * PIECES:
+        at = np.linspace(0, n, PIECES + 1).astype(int)
+        start = follow([np.mean(images[a:b], axis=0, dtype=np.float32) for a, b in zip(at[:-1], at[1:])], most, um)
+        if start is None:
+            return None
+        start = np.stack([np.interp(np.arange(n), (at[:-1] + at[1:] - 1) / 2, by) for by in start.T], axis=1)
+    fit = _Fit(images, most, np.array(um if um is not None and min(um) > 0 else (0.3, 0.3), float))
+    found = map(fit.better, [start] if start is not None else [np.zeros((n, 2)), fit.one_by_one()])
+    return max((by for by in found if by is not None), key=fit.together, default=None)
+
+
+class _Fit:
+    """How well frames lie on each other, at many places at once."""
+
+    def __init__(self, images: list, most: int, um: np.ndarray):
+        n, shape = len(images), images[0].shape
+        size = [fft.next_fast_len(k, real=True) for k in shape]
+        # waves shorter than 1.4 µm say little of the place. And no more of them than fit into 0.1 GB
+        cut = min(0.7, (12e6 / n / (2 * np.prod(size * um))) ** 0.5)
+        fy, fx = fft.fftfreq(size[0]), fft.rfftfreq(size[1])
+        kept = np.ix_(np.abs(fy) <= cut * um[0], fx <= cut * um[1])
+        self.fy, self.fx = fy[kept[0].ravel()].astype(np.float32), fx[kept[1].ravel()].astype(np.float32)
+        edges = (np.minimum(1, (np.minimum(np.arange(k), np.arange(k)[::-1]) + 0.5) / (0.12 * k)) for k in shape)
+        window = np.outer(*(np.sin(np.pi / 2 * e) ** 2 for e in edges)).astype(np.float32)
+        self.um, self.waves = um, np.empty((n, len(self.fy), len(self.fx)), np.complex64)
+        for k, a in enumerate(images):
+            self.waves[k] = fft.rfft2((a - a.mean(dtype=np.float32)) * window, size)[kept]
+        self.soft = np.exp(-2 * (np.pi * 0.5) ** 2 * ((self.fy[:, None] / um[0]) ** 2 + (self.fx / um[1]) ** 2)).astype(np.float32)
+        self.step = np.minimum(1.0, 0.135 / um)  # of the places that are tried, pixels
+        self.ys, self.xs = (np.arange(-m, m + 1) * d for m, d in zip(np.minimum(most * um.min() / um, np.array(shape) / 2) // self.step, self.step))
+        self.to_y = np.exp(2j * np.pi * np.outer(self.ys, self.fy)).astype(np.complex64)
+        self.to_x = (np.exp(2j * np.pi * np.outer(self.fx, self.xs)) * np.where(self.fx > 0, 2, 1)[:, None]).astype(np.complex64)
+
+    def moved(self, k: int, by) -> np.ndarray:
+        return self.waves[k] * np.outer(np.exp(-2j * np.pi * self.fy * by[0]), np.exp(-2j * np.pi * self.fx * by[1])).astype(np.complex64)
+
+    def on(self, k: int, target: np.ndarray) -> np.ndarray:
+        """[line, pixel]: how well a frame fits there."""
+        cross = target * self.waves[k].conj()
+        return np.real(self.to_y @ (self.soft * cross / (np.sqrt(np.abs(cross)) + 1e-6)) @ self.to_x)
+
+    def together(self, by: np.ndarray) -> float:
+        """The more, the better all of them lie on each other."""
+        return (self.soft * np.abs(sum(self.moved(k, b) for k, b in enumerate(by))) ** 2).sum()
+
+    def one_by_one(self) -> np.ndarray:
+        """Each on those before it. If the animal was at two places, the mean of all shows both, and every frame would fit where it is."""
+        by, total = [np.zeros(2)], self.waves[0].copy()
+        for k in range(1, len(self.waves)):
+            near = 1 / (1 + ((self.ys - by[-1][0])[:, None] * self.um[0]) ** 2 + ((self.xs - by[-1][1]) * self.um[1]) ** 2)
+            i, j = np.unravel_index((self.on(k, total) * near).argmax(), near.shape)
+            by.append(np.array((self.ys[i], self.xs[j])))
+            total += self.moved(k, by[-1])
+        return np.array(by) - np.mean(by, axis=0)
+
+    def better(self, by: np.ndarray) -> np.ndarray | None:
+        n, walk = len(by), 0.15  # µm from one frame to the next
+        for again in range(2):
+            total = sum(self.moved(k, b) for k, b in enumerate(by))
+            fits = np.stack([self.on(k, total - self.moved(k, by[k])) for k in range(n)]).astype(np.float32)
+            fits -= fits.mean((1, 2), keepdims=True)
+            noise = float(np.sqrt(np.median((fits[1:] - fits[:-1]) ** 2) / 0.91)) + 1e-9 * float(fits.max())
+            # how high it is at the right place. Nothing but noise gives 3 to 4 for one frame, less for the mean of some
+            high = max(float(np.median(ndimage.gaussian_filter1d(fits, 4, axis=0).max((1, 2)))), float(np.median(fits.max((1, 2)))) - 4 * noise)
+            if not high >= max(2, 7 / n ** 0.5) * noise > 0:
+                return None
+            by = _way(fits * (high / noise ** 2), self.ys, self.xs, walk / self.um / self.step)
+            by -= by.mean(0)
+            walk = float(np.clip(1.3 * np.sqrt(((np.diff(by, axis=0) * self.um) ** 2).sum(1).mean() / 2), 0.03, 0.5))
+        return by
+
+
+def _way(likely: np.ndarray, ys: np.ndarray, xs: np.ndarray, walk: np.ndarray) -> np.ndarray:
+    """The mean place of each frame, from the logarithm of how likely it is at each of them, and from all frames before and after it. walk: from one frame to
+    the next, in steps of the places."""
+    likely = np.exp(likely - likely.max((1, 2), keepdims=True))
+
+    def on(p):
+        p = ndimage.gaussian_filter(p, walk, mode="nearest", truncate=3)
+        return p / p.sum() + 1e-9  # it can also jump
+    before, p = [], np.ones(likely.shape[1:], np.float32)
+    for here in likely:
+        before.append(p := on(p) * here)
+    after, out = np.ones_like(p), []
+    for p, here in zip(before[::-1], likely[::-1]):
+        p = p / p.max() * after
+        out.append((p.sum(1) @ ys / p.sum(), p.sum(0) @ xs / p.sum()))
+        after = on(after * here)
+    return np.array(out[::-1])
+
+
+def _mean(images: list, by: np.ndarray | None = None) -> np.ndarray:
+    """Of frames, each moved by (lines, pixels) before: by whole ones, so that no value is changed."""
+    mean = np.mean(images, axis=0, dtype=np.float32)
+    if by is None:
+        return mean
+    total, count = np.zeros_like(mean), np.zeros_like(mean)
+    for image, way in zip(images, np.round(by).astype(int)):
+        m = moved(image, tuple(way))
+        there = np.isfinite(m)
+        total[there] += m[there]
+        count += there
+    return np.where(count > 0, total / np.maximum(count, 1), mean)
 
 
 @dataclass
@@ -181,17 +279,18 @@ class Stack:
     shifts: np.ndarray | None = None  # [depth, (lines, pixels)] by which the depths were moved
 
 
-def _showing(there: list, layout: Layout, elsewhere) -> dict[int, list]:
-    """{number of the depth: [(depth at which they were recorded, frames that show it)]}, each frame of the file once."""
-    out = {d: [] for d, _ in there}
+def _showing(there: list, layout: Layout, elsewhere) -> dict[int, dict]:
+    """{number of the depth: {depth at which they were recorded: frames that show it}}, each frame of the file once."""
+    out = {d: {} for d, _ in there}
     for d, frames in there:
         shown = np.full(layout.frames, d)
         for depth, a, b, other in elsewhere:
             if depth == d and other in out:
                 shown[a:b] = other
-        shown = shown[(np.array(frames) + layout.first) % layout.frames]
+        frames = np.array(frames, int)
+        shown = shown[(frames + layout.first) % layout.frames]
         for k in np.unique(shown):
-            out[int(k)].append((d, np.array(frames)[shown == k]))
+            out[int(k)][d] = frames[shown == k]
     return out
 
 
@@ -212,24 +311,41 @@ def read_stack(movie, layout: Layout, stack: int = 0, region=None, frames_in_lin
         raise ValueError("This file has fewer than two depths of the stack.")
     if len(there) * (y1 - y0) * (x1 - x0) > MAX_VOXELS:
         raise ValueError("The stack is too large. Choose a region.")
-    most = max(2, int(round(most_um / min(layout.um_per_px))))
+    um = layout.um_per_px[::-1]
+    most = max(2, int(round(most_um / min(um))))
     ways = np.zeros((len(layout.z_um), 2)) if shifts is None else np.array(shifts, float)
     edge = [int(np.ceil(v)) + 2 if v else 0 for v in np.abs(ways).max(0)]  # what lies beside the region is read too: it can move in
     a0, a1, b0, b1 = max(0, y0 - edge[0]), min(movie.height, y1 + edge[0]), max(0, x0 - edge[1]), min(movie.width, x1 + edge[1])
-    images, numbers = [], []
     lost = sum(bool(movie.blank[i]) for _, frames in there for i in frames)
-    for k, (depth, frames) in enumerate(_showing(there, layout, [e for e in elsewhere if e[0] not in without]).items()):
-        step(k, len(there))
-        frames = [(d, good) for d, some in frames if d not in without and len(good := [i for i in some if not movie.blank[i]])]
-        many = sum(len(good) for _, good in frames)
+    showing = _showing([(d, [i for i in frames if not movie.blank[i] and d not in without]) for d, frames in there], layout, elsewhere)
+
+    @lru_cache(8)  # frames show depths near their own: each depth is read once
+    def recorded(d: int) -> dict:
+        """{depth that they show: mean of these frames} of what was recorded at a depth. All are followed together, as the check has seen them."""
+        good = np.sort(np.concatenate([some[d] for some in showing.values() if d in some]))
+        images = [f[:, b0:b1] for f in movie.rows(good, a0, a1)]
+        by, out = follow(images, most, um) if frames_in_line else None, {}
+        for depth, some in showing.items():
+            if d in some:
+                at = np.searchsorted(good, some[d])
+                out[depth] = _mean([images[i] for i in at], None if by is None else by[at])
+        return out
+    images, numbers = [], []
+    for k, (depth, some) in enumerate(showing.items()):
+        step(k, len(showing))
+        many = sum(map(len, some.values()))
         if not many or many < layout.frames * FEW and elsewhere:
             continue
-        total = 0.0
-        for d, good in frames:
-            image = _mean([f[:, b0:b1].astype(np.float32) for f in movie.rows(good, a0, a1)], frames_in_line, most)
-            if np.abs(ways[d]).max() > 0.02:
-                image = ndimage.shift(image, ways[d], order=3, mode="constant", cval=float(np.median(image)))
-            total = total + image[y0 - a0:y1 - a0, x0 - b0:x1 - b0] * (len(good) / many)
+        total, order = 0.0, sorted(some, key=lambda d: (d != depth or len(some[d]) < many * FEW, -len(some[d])))  # its own first, if there are enough
+        for d in order:
+            image, by = recorded(d)[depth], ways[d]
+            if d == order[0]:
+                onto = Aligner(image, most) if len(order) > 1 else None
+            elif (more := onto.find(onto.waves(image), fine=True)) is not None:  # what moved up or down has mostly moved sideways too
+                by = ways[order[0]] + more
+            if np.abs(by).max() > 0.02:
+                image = ndimage.shift(image, by, order=3, mode="constant", cval=float(np.median(image)))
+            total = total + image[y0 - a0:y1 - a0, x0 - b0:x1 - b0] * (len(some[d]) / many)
         images.append(total)
         numbers.append(depth)
     if len(images) < 2:
