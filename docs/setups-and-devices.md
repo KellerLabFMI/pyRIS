@@ -15,7 +15,7 @@
 | rig2-2p | two-photon, resonant scanner, two PMTs, PXIe-7965R, MCM5000 stage | two-photon | simulated only, hardware to be checked | [list](../rigs/rig2-2p/TODO.md) |
 | rig4-2p | two-photon, resonant scanner, two PMTs, PXIe-7975R, MCM5000 stage | two-photon | simulated only, hardware to be checked | [list](../rigs/rig4-2p/TODO.md) |
 | rig8-wf-2c | widefield, two channels on one Photometrics Prime 95B | widefield | planned; simulated only | [list](../rigs/rig8-wf-2c/TODO.md) |
-| rig4-2p-aux | auxiliary inputs beside rig4-2p, NI board | auxiliary recorder | simulated only, inputs to be checked | [list](../rigs/rig4-2p-aux/TODO.md) |
+| rig4-2p-aux | auxiliary inputs beside rig4-2p, NI board | auxiliary recorder | simulated only, inputs known | [list](../rigs/rig4-2p-aux/TODO.md) |
 | rig1-wf-2c-aux | auxiliary inputs beside rig1-wf-2c, NI board, on a computer of its own | auxiliary recorder | simulated only | [list](../rigs/rig1-wf-2c-aux/TODO.md) |
 | rig4-2p-aux, part vrcontrol | sensor at the ball and analog outputs beside rig4-2p | VR controller | simulated only, sensor and outputs to be checked | [list](../rigs/rig4-2p-aux/vrcontrol/TODO.md) |
 | rig4-2p-aux, part vr | projector for the toroidal screen of rig4-2p | virtual reality | simulated only, projector and board to be checked | [list](../rigs/rig4-2p-aux/vr/TODO.md) |
