@@ -219,7 +219,7 @@ of its depth, in all channels; *Show as recorded*, the same button, goes back. *
 - It takes the PSF that the recording names, else the newest one of this setup from before the recording at about its wavelength, else a later one. The tooltip says which.
   To choose another one or to enter the widths, use the 3D window.
 - Most of the time goes into reading and lining up all frames: 37 s for 30 depths of 200 frames (750 x 400 pixels) on a computer with 4 cores, of which 2 s for the deconvolution.
-- Files of Iris do not say the size of a pixel: enter it once in the 3D window.
+- Files of Iris do not say the size of a pixel: the button asks for it once. It can be changed in the 3D window.
 - Nothing is calculated while anything is recorded; it goes on by itself afterwards.
 
 What it can and cannot do is the same as in [the 3D window](#sharpening-with-the-psf).

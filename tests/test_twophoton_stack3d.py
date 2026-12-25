@@ -979,12 +979,13 @@ def test_the_deconvolve_button_of_the_data_viewer(tmp_path):
         pump(d.button.isEnabled)
         assert d.button.isVisible() and d.button.text() == "Deconvolve" and "No PSF was measured" in d.button.toolTip() and not d.status.isVisible()
         d.button.click()  # it asks first
-        assert d.box.isVisible() and d.box.text() == "No PSF found. Do you want to proceed with inferred PSF from the data?" and "recommend measuring the PSF" in d.box.informativeText()
+        assert d.box.isVisible() and d.box.words[0].text() == "No PSF found. Do you want to proceed with inferred PSF from the data?" and "recommend measuring the PSF" in d.box.words[1].text()
+        assert not d.box.um  # the file says it
         assert not d.button.isChecked() and d.job.task is None
-        d.box.button(QtWidgets.QMessageBox.StandardButton.Cancel).click()
+        d.box.cancel.click()
         assert not d.box.isVisible() and not d.button.isChecked() and d.job.task is None
         d.button.click()
-        next(b for b in d.box.buttons() if b.text() == "Use inferred PSF").click()
+        d.box.go.click()
         assert d.button.isChecked()
         pump(lambda: d.job.state == "idle" and d.job.images)
         pump(lambda: "Measuring the PSF with beads is recommended" in d.status.text())
@@ -1042,7 +1043,20 @@ def test_the_deconvolve_button_of_the_data_viewer(tmp_path):
         pump(lambda: page._rec is not None and page._rec.base == "S1-T8" and page._checked)
         assert not d.status.isVisible()
         d.button.click()
-        assert not d.button.isChecked() and "does not say the size of a pixel" in d.status.text()
+        assert not d.button.isChecked() and d.job.task is None and "How large is a pixel" in d.box.words[0].text() and not d.box.go.isEnabled()
+        d.box.um[0].setValue(0.1)
+        assert not d.box.go.isEnabled()
+        d.box.um[1].setValue(0.2)
+        d.box.go.click()  # it is asked right there, and goes on
+        assert e.cfg["stack3d"]["um_per_px"] == [0.1, 0.2] and d._size() == (1.0, 0.2, 0.1)
+        pump(lambda: "too large for this PSF" in d.status.text())
+        d.button.click()  # it is not asked again
+        assert not d.box.isVisible()
+        d.leave()
+        d._known, d.psf, e.psf.log.entries[:] = None, None, []  # neither a PSF nor a size: both in one question
+        e.cfg["stack3d"]["um_per_px"] = [0.0, 0.0]
+        d.button.click()
+        assert "No PSF found" in d.box.words[0].text() and "does not say the size" in d.box.words[2].text() and len(d.box.um) == 2 and not d.box.go.isEnabled()
     finally:
         page.close()
         e.shutdown()

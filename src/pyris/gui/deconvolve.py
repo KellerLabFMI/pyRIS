@@ -18,7 +18,50 @@ ADVICE = ("We recommend measuring the PSF: record fluorescent beads once on the 
           "The inferred PSF is the blur of the thinnest dendrites and axons in this z series. It includes their thickness and small movements, so it may be wider than the real one.")
 MEASURE = "Measuring the PSF with beads is recommended."
 WAITS_TIP = "Can be used when nothing is recorded any more"
-NO_SIZE = "This file does not say the size of a pixel. Enter it once in the window 3D (experimental), then press Deconvolve again."
+SIZE_QUESTION = "How large is a pixel of this z series?"
+SIZE_WORDS = "This file does not say the size of a pixel. Enter it here once: it is kept for further files, and can be changed in the window 3D (experimental)."
+NO_SIZE = "This file does not say the size of a pixel or the step in z. Enter them in the window 3D (experimental), then press Deconvolve again."
+
+
+class Question(QtWidgets.QDialog):
+    """infer: there is no PSF, may it be inferred? size: the file does not say the size of a pixel."""
+
+    WIDTH = 460  # of the text
+
+    def __init__(self, parent, infer: bool, size: bool):
+        super().__init__(parent)
+        self.setWindowTitle(WORDS)
+        self.um: list[QtWidgets.QDoubleSpinBox] = []  # x, y
+        lay = QtWidgets.QVBoxLayout(self)
+        self.words = [theme.label(QUESTION, "body", True), theme.label(ADVICE, wrap=True)] if infer else [theme.label(SIZE_QUESTION, "body", True)]
+        self.words += [theme.label(SIZE_WORDS, wrap=True)] if size else []
+        for w in self.words:
+            w.setMinimumWidth(self.WIDTH)
+            lay.addWidget(w)
+        buttons = QtWidgets.QDialogButtonBox()
+        self.go = buttons.addButton("Use inferred PSF" if infer else WORDS, QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
+        self.cancel = buttons.addButton(QtWidgets.QDialogButtonBox.StandardButton.Cancel)
+        self.cancel.setDefault(True)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        if size:
+            for _ in "xy":
+                w = QtWidgets.QDoubleSpinBox()
+                w.setRange(0, 100)
+                w.setDecimals(4)
+                w.setSingleStep(0.01)
+                w.setSuffix(" µm")
+                theme.word_at_lowest(w, "enter it")
+                w.valueChanged.connect(self._entered)
+                self.um.append(w)
+            lay.addLayout(theme.side_by_side(*(theme.form_field(f"Pixel {k}", w) for k, w in zip("xy", self.um))))
+            self._entered()
+        lay.addWidget(buttons)
+
+    def _entered(self, *_) -> None:
+        there = all(w.value() > 0 for w in self.um)
+        self.go.setEnabled(there)
+        self.go.setToolTip("" if there else "Enter the size of a pixel first")
 
 
 class Deconvolve:
@@ -29,7 +72,7 @@ class Deconvolve:
         self.psf: dict | None = None  # that is used
         self._known = self._drawn = None  # measurements that psf was chosen from; what is on screen
         self._inferred = False  # the user wants it for this recording
-        self.box: QtWidgets.QMessageBox | None = None  # the question
+        self.box: Question | None = None  # the question
         self._remarks: list[str] = []
         self._ends = False  # the program
         self.button = QtWidgets.QPushButton(WORDS)
@@ -102,26 +145,22 @@ class Deconvolve:
             self._draw()
         elif self.page._rec is not None and self.page._layout is not None:
             self._choose_psf()
-            if self.psf is None and not self._inferred:
+            if self.psf is None and not self._inferred or min(self._layout().um_per_px) <= 0:
                 self.button.setChecked(False)
-                if min(self._size()) <= 0:
-                    self._give_up(NO_SIZE)
-                else:
-                    self._ask()
+                self._ask()
             else:
                 self.tick()
 
     def _ask(self) -> None:
         """Without holding the program: whatever runs goes on, and a recording may start."""
         self._close_box()
-        self.box = box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, WORDS, QUESTION, parent=self.page.window())
-        box.setInformativeText(ADVICE)
-        use = box.addButton("Use inferred PSF", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
-        box.setDefaultButton(box.addButton(QtWidgets.QMessageBox.StandardButton.Cancel))
-        use.clicked.connect(self._infer)
-        box.open()
+        self.box = Question(self.page.window(), self.psf is None, min(self._size()) <= 0)
+        self.box.accepted.connect(self._answered)
+        self.box.open()
 
-    def _infer(self) -> None:
+    def _answered(self) -> None:
+        if self.box.um:  # kept for the next file that does not say it, as in the 3D window
+            self.engine.cfg.setdefault("stack3d", {})["um_per_px"] = [w.value() for w in self.box.um]
         self._inferred = True
         self.button.setChecked(True)
 
