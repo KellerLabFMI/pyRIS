@@ -107,6 +107,7 @@ class View(QtWidgets.QWidget):
         self._image = None
         self.um_per_px, self.extent = 1.0, (1.0, 1.0)  # µm of a pixel of the picture; width and height of the stack
         self.z_drawn = 1.0  # part of its length with which z is drawn
+        self.place = None  # (x, y, z) in cubes from the middle: four lines point at it from every side
         self._press = None
         self._numbers = theme.label("", "numbers")  # never seen: what is painted here has its font
         self._numbers.setParent(self)
@@ -122,8 +123,9 @@ class View(QtWidgets.QWidget):
         self.turn = turn
         self.turned.emit()
 
-    def set_picture(self, rgb):
+    def set_picture(self, rgb, turn=None):
         self._data = np.ascontiguousarray(rgb)  # QImage does not keep it
+        self._drawn = self.turn if turn is None else turn  # this picture, while the next one is on its way
         h, w = rgb.shape[:2]
         self._image = QtGui.QImage(self._data.data, w, h, 3 * w, QtGui.QImage.Format.Format_RGB888)
         self.update()
@@ -150,6 +152,8 @@ class View(QtWidgets.QWidget):
         side = self._image.width() * s
         p.drawImage(QtCore.QRectF(self._corner(), QtCore.QSizeF(side, side)), self._image)
         px = s / self.um_per_px  # of the screen, for 1 µm
+        if self.place is not None:
+            self._draw_place(p, self._corner() + QtCore.QPointF(*(self._drawn[:2] @ self.place + self._image.width() / 2)) * s, px)
         bar = max((v for v in BARS if v * px <= self.width() / 4), default=BARS[0])
         x, y = SIZE["padding"], self.height() - SIZE["padding"]
         p.fillRect(QtCore.QRectF(x, y - 3, bar * px, 3), QtGui.QColor(t.text))
@@ -166,6 +170,14 @@ class View(QtWidgets.QWidget):
             p.drawLine(axes, axes + way)
             if np.hypot(way.x(), way.y()) > 6:
                 p.drawText(axes + way * 1.4 + QtCore.QPointF(-3, 4), name)
+
+    @staticmethod
+    def _draw_place(p, at, px):
+        inner, outer = max(8.0, 0.9 * px), max(16.0, 1.6 * px)  # µm, but never so short that they are not seen
+        for color, width in ((theme.current().window, 4), (theme.current().accent, 2)):  # with a dark edge
+            p.setPen(QtGui.QPen(QtGui.QColor(color), width))
+            for way in (QtCore.QPointF(1, 0), QtCore.QPointF(-1, 0), QtCore.QPointF(0, 1), QtCore.QPointF(0, -1)):
+                p.drawLine(at + way * inner, at + way * outer)
 
     def _draw_z(self, p, at, px):
         """That it is drawn shorter, and a bar in real µm along it if it is seen from the side."""

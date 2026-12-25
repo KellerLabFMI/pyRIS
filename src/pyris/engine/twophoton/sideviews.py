@@ -19,7 +19,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy import ndimage
 
-from .render import Z_DRAWN
+from .render import Z_DRAWN, Scene, make_scene
 from .spines import _linear
 
 GRID = 0.15  # µm: a pixel of the views
@@ -29,6 +29,7 @@ WIDE, FINE = 5.0, 0.4  # sigma in µm: of the background, and to find the bright
 BRIGHT = 2.5  # so many times the spread of what lies between them, a structure is brighter than that
 EDGE = 0.6  # µm around a structure that are left out with it
 ROUNDS = 4  # to find them
+ROUND, CUBE = (12.0, 9.0), (0.1, 0.15)  # in 3D: µm from the place that are seen, in z and to the sides; and of a cube, with z drawn short, and as it is
 COARSE = 0.6  # µm: a pixel in which the background is found
 NEAR_Z = 4.0  # µm above and below the place in which the dendrite is looked for
 REACH, STEEP = 2.5, 0.5  # µm to the side, in which it is; and how far to the side it may go for each µm along
@@ -144,6 +145,17 @@ class Sides:
         strip = np.where(np.abs(side[:, None] - turn.line) <= BAND, a, np.nan)
         middle, slab = turn.half[0], round(SLAB / GRID)
         return Three(_most(a, 0), self._in_z(_most(strip, 1)), self._in_z(_most(a[:, :, middle - slab:middle + slab + 1], 2)).T)
+
+    def scene(self, at_um, name: str, flat: bool, short: bool, limits: tuple) -> tuple[Scene, np.ndarray]:
+        """What is around a place in 3D, and z, y, x in µm of the corner of that from the corner of the images. limits: brightness that is black, and the highest."""
+        light, size = self.light(name, flat), np.array(self.size_um)
+        reach = np.array((ROUND[0], ROUND[1], ROUND[1]))
+        low = np.clip(((at_um - reach) / size).astype(int), 0, np.array(light.shape) - 2)
+        high = np.clip(np.ceil((at_um + reach) / size).astype(int), low + 2, light.shape)
+        box = light[tuple(slice(a, b) for a, b in zip(low, high))]
+        y, x = ((np.arange(a, b) + 0.5) * d - v for a, b, d, v in zip(low[1:], high[1:], size[1:], at_um[1:]))
+        box = limits[0] + np.clip((ROUND[1] - np.hypot(y[:, None], x)) / 1.0, 0, 1) * (box - limits[0])  # round, and darker towards its edge
+        return make_scene(box, self.size_um, Z_DRAWN if short else 1.0, CUBE[0 if short else 1], limits), low * size
 
     def _in_z(self, a: np.ndarray) -> np.ndarray:
         """Rows are depths: as many as are drawn."""

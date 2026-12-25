@@ -1465,6 +1465,8 @@ to use it: `quests.md`.
   never along x or y of the image: the one along follows the dendrite and is 6 µm wide, about 4 times a dendrite; the one across is 2 µm thick. All views have one scale; z is drawn at `render.Z_DRAWN`, as in the 3D window with *Control the z-spread*.
   The background of a depth is measured between its bright structures: a plain blur would also take away light of the dendrite itself. The views are cut in the thread that reads the
   questions ahead, and the networks do not see them.
+- **The same in 3D** (`gui/quests/round.py`): the view of the 3D window, with the volume within 9 µm of the mark and 12 µm above and below, drawn in a thread of its own. It has the
+  contrast strip of the page, so all pictures are read the same way. The four lines lie in the plane of the screen and not along x, y and z: along the line of sight one would cover the mark.
 - **Outlines are put right only by who wants to** ("Feeling adventurous?", `gui/quests/page.py::Tools`): yes, no and cannot tell stay the whole game for everybody else, because many
   simple answers are worth more than a few perfect ones. What a person has done to an outline is saved with it (`Answer.how`, `clicks`), and the question still has the one that was
   proposed. So a training can use either, and other ways to find an outline can be tried with the same clicks.
