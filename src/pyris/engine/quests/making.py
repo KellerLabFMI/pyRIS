@@ -123,7 +123,7 @@ def _whole_numbers(images: np.ndarray) -> np.ndarray:
     middle = images[len(images) // 2]
     noise = float(np.median(np.abs(np.diff(middle, 2, axis=-1)))) or float(np.std(middle)) / 50 or 1.0
     low, high = np.percentile(images[:, ::4, ::4], (0.1, 100))
-    return np.clip(np.rint((images - low) * min(6 / noise, 30000 / max(high - low, 1e-9))), -32000, 32000).astype(np.int16)
+    return np.clip(np.rint((images - low) * min(3 / noise, 30000 / max(high - low, 1e-9))), -32000, 32000).astype(np.int16)
 
 
 def _renumbered(labels: np.ndarray, asked) -> np.ndarray:
@@ -136,14 +136,15 @@ def _renumbered(labels: np.ndarray, asked) -> np.ndarray:
 
 
 # ------------------------------------------------------------------ cells
-def cells(source: Source, network: str, known: set, step):
+def cells(source: Source, network: str, known: set, step, layer: int | None = None):
     """Of one layer: the one with the fewest questions so far. The numbers of its questions begin with 100 times that of the layer."""
     from ..playback import open_movie
     from ..twophoton import cellimages, spines
     from ..twophoton import cells as finder
     from ..twophoton.settings import TWOPHOTON
     movie = open_movie(source.path, 0, source.records or None)
-    layer = min(range(movie.layers), key=lambda k: (sum(n // 100 == k for n in known), k))
+    if layer is None:
+        layer = min(range(movie.layers), key=lambda k: (sum(n // 100 == k for n in known), k))
     movie = open_movie(source.path, layer, source.records or None)
 
     def part(words):
@@ -212,21 +213,22 @@ def _over_time(movie, labels, shifts, step) -> tuple[np.ndarray, float]:
 
 
 # ------------------------------------------------------------------ body parts
-def pose(source: Source, network: str, known: set, step):
+def pose(source: Source, network: str, known: set, step, number: int = EACH, binning: int = 1):
+    """binning: so many pixels of the camera become one, for smaller files."""
     import copy
 
-    from ..behaviour import choose, trackers
+    from ..behaviour import choose, small, trackers
     from ..behaviour.settings import BEHAVIOUR
     step("Looking for images that differ")
     stem = Path(source.path).stem
-    images = choose.from_recording(source.path, EACH, {f"{stem}_{k:06d}.png" for k in known})
+    images = choose.from_recording(source.path, number, {f"{stem}_{k:06d}.png" for k in known})
     tracker = None
     for name, image in images:
-        found = {}
+        found, image = {}, np.array(small.small(image, None, binning))
         if network:
             if tracker is None:
                 settings = copy.deepcopy(BEHAVIOUR["tracking"])
-                settings.update(method="network", model=str(Path(network).resolve()), cores=1)
+                settings.update(method="network", model=str(Path(network).resolve()), cores=1, binning=max(1, settings["binning"] // binning))
                 tracker = trackers.load(settings, *image.shape[::-1])
             found = tracker.find_still(image)
         parts = [p for p in found if p != trackers.PUPIL]
@@ -296,11 +298,13 @@ def main(arguments=None):
     p.add_argument("--number", type=int, default=EACH)
     p.add_argument("--first", type=int, default=0, help="number of the first one, with --called")
     p.add_argument("--network", default="")
-    p.add_argument("--um", type=float, nargs=2, default=(0.0, 0.0), metavar=("Y", "X"))
+    p.add_argument("--um", type=float, nargs=2, default=(0.0, 0.0), metavar=("Y", "X"), help="size of a pixel, for files that do not say it")
+    p.add_argument("--binning", type=int, default=1, help="body parts: so many pixels of the camera become one")
+    p.add_argument("--layer", type=int, default=0, help="cells: of a recording with several, the first is 0")
     a = p.parse_args(arguments)
     source = Source(a.game, a.setup, a.recording.stem, str(a.recording), str(a.recording.parent), tuple(a.um))
-    n = 0
-    for q in MAKE[a.game](source, a.network, set(), lambda words: print(f"\r{words}   ", end="", flush=True)):
+    n, more = 0, {"pose": {"number": a.number, "binning": a.binning}, "cells": {"layer": a.layer}}.get(a.game, {})
+    for q in MAKE[a.game](source, a.network, set(), lambda words: print(f"\r{words}   ", end="", flush=True), **more):
         q.place = a.place or a.called or files.recording_of(q.name)
         if a.called:
             q.recording, q.name = a.called, files.name_for(a.called, a.first + n)
