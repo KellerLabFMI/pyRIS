@@ -429,7 +429,8 @@ def test_started_here_with_everything_going_on(make, tmp_path):
     steps = steps[steps > about["start_trigger_at_sample"]]  # before it there is the end of the seal test
     assert steps.tolist() == [p["at_sample"] + s for s in (2000, 6000, 10000, 14000, 18000, 22000)]
     assert abs(command[about["start_trigger_at_sample"]]) < 0.02  # the file may begin while the last pulse of the seal test is on
-    assert 0 <= p["at_sample"] - about["start_trigger_at_sample"] - 8000 < 0.03 * RATE
+    late = p["at_sample"] - about["start_trigger_at_sample"] - 8000
+    assert late >= 0 and e.now["starts"]["slowest_ms"] == pytest.approx(1000 * late / RATE, abs=0.051)  # a slow computer begins it late, and knows how late
     rows = list(csv.DictReader((tmp_path / "records/0/S1-T1_patch_events.csv").open(encoding="utf-8")))
     event = next(r for r in rows if r["name"] == "Perturbation starts")
     answer = next(r for r in rows if r["kind"] == "rule")

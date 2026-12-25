@@ -37,10 +37,11 @@ def listed(folder, name="S1-T1"):
         return list(csv.DictReader(f))
 
 
-def told_how_late(e, what, samples) -> bool:
-    """The program begins each train, so a slow computer does it late, but never early, and it knows how late: that counts here, not how quick it is."""
+def told_how_late(e, what, samples, within=1e-3) -> bool:
+    """The program begins each train and each protocol, so a slow computer does it late, but never early, and it knows how late: that counts here, not how
+    quick it is. within: samples"""
     told = e.now[what]
-    return min(samples) >= 0 and told["count"] == len(samples) and told["slowest_ms"] == pytest.approx(max(samples) / 30)
+    return min(samples) >= 0 and told["count"] == len(samples) and abs(told["slowest_ms"] * e.rate / 1000 - max(samples)) <= within
 
 
 @pytest.mark.parametrize("process", [False, True])
