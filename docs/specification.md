@@ -1420,6 +1420,9 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
   (`gui/behaviour/marks.py: Marks`). Any word can be in the names of its files, so a camera is known by its `.json`, `.avi` or `_points.csv`.
 - **As a page** (`gui/behaviour/page.py`) of the auxiliary recorder or of an imaging program it is the window and the engine of the program of its own, with a `host`
   (`engine/ephys/host.py`) that gives the stack ID, and with simulated devices the start signal. With a real camera the start signal comes over its own wire here too.
+- **Only the values** (`save.images: none`): the points are the raw data then. The camera process writes the time of each image (`eyefile.TimesWriter`) and gives every one of them away;
+  the tracking takes one after the other (`Frames.next`, `frames.MANY` places) and is not slowed down (`room.VALUES_STEPS`). Images without points are counted and are a problem of
+  the recording. While the tracking is not ready, the camera process is told to save the images (`BehaviourEngine._save_what`).
 - Not run with a real camera: `rigs/behaviour-camera/TODO.md`.
 
 ## Quests (engine/quests/, gui/quests/, tools/quests/)
