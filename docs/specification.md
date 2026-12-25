@@ -342,6 +342,11 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
   one block of the inputs after the event. `events.py` finds them: speed is the way in 100 ms; presets from O'Toole, Oyibo and Keller 2023. Only during a
   recording, never more than the set number, and no other module on the board at the same time. Unknown inputs (`events`) or an unknown
   calibration (`cm_per_v`) are refused.
+- Currents (`current.py`: tTIS, tDCS): one block of current is one pulse whose shape is a text (`Block`: sine or steady, length, ramps), so that a block of an hour is computed a piece at a
+  time and the files say what it was. What is connected to the lines (`Module.device`: mA for 1 V, highest current) is kept in `stim_lines`, with the setup and not with the experiment or the
+  user, and is a part of `settings(key)`. `Module.refused` holds back the arming while something is not entered or too much; the plot shows the module nevertheless. tDCS is armed for one recording.
+- `auxrec/last_resort.py`: an NI output keeps its last level when its program ends. A process of its own, started when lines are armed, waits for the end of its input and then sets them low, for all modules of the
+  NI board. On a normal close the program does it itself and says so to that process.
 - Sound (`sound.py`, `auxrec/sound_out.py`, `drivers/sound_out/`): a second device of the auxiliary recorder with its own clock (200 kHz) and start trigger; `Module.board` says which
   device plays a module. Its times are in samples of `pulse_out`, so all modules have the same time axis. The samples are computed while it plays,
   0.5 s at a time into a buffer of 4 s that is never played twice; if it runs empty, the board stops and that is an error.
@@ -616,9 +621,14 @@ after a restart because devices are opened at start.
 - Data viewer, Images "ΔF/F" (off by default): every pixel divided by its own median over the recording, baseline 1. The
   median image comes from 101 frames spread evenly over the recording (blank ones left out), whatever the downsampling;
   the traces use all shown frames, so the two baselines can differ slightly. It is computed once per recording in its
-  own thread, in strips of lines (11 s for two channels of 20,000 frames, 1200 x 1107), and waits during a recording like
-  all reading. Until then the images stay in counts. The time stamp pixels are shown as baseline. Limits start at 0.9 to
+  own thread, in strips of lines, on all cores (see below), and waits during a recording like all reading. Until then the images stay in counts. The time stamp pixels are shown as baseline. Limits start at 0.9 to
   1.1 and are kept apart from those of the counts.
+- **All cores, but never during a recording** (`engine/helpers.py`): the median images, the traces beyond the first about 500 frames, and the search
+  for a reference image are computed by processes of their own with a low priority, one per core. While this program or another pyRIS on the
+  same computer records, shows a virtual reality or has a closed loop switched on, the data viewer ends these processes and reads with one thread, at most 80 MB/s; the search tries one angle
+  after the other. Every window says what it does (`helpers.tell`), other programs see a file in the folder for temporary files that has to be new.
+  Results are the same, bit by bit, with and without these processes (tested). Lossless copies (.h5) can only be read in whole frames: their
+  median images are computed by one thread.
 - Gamma: the curve over the histogram is the brightness between black and white, `((v - lo) / (hi - lo)) ^ gamma`; its
   handle sets 0.1 to 5, a double click goes back to 1. Display only: files, snapshots and traces keep the counts.
 - `camera_folders` gives each camera its own folder for movies and .wii ("" = the save folder); `_acq.json` lists every movie's path.
@@ -766,8 +776,12 @@ after a restart because devices are opened at start.
   thread of each camera changes files, at the same frame number in every channel (`engine/recorder.py`), so no
   frame, LED pulse or laser pulse is touched. A second thread flushes and describes the old file meanwhile.
 - The engine takes the next stack ID 60 s (or half a file) before it is needed, in a thread, because the file
-  server can be slow. If there is none after 10 s of waiting at the change (or once the write
-  queue is half full), the recording ends with an error. An ID taken
+  server can be slow, and tries again every second. If there is none at the change, the frames wait for 1 s in memory,
+  and then the recording goes on in the same file until the next change (`_stay_in_file`): it never ends because of a stack ID.
+  The engine decides this for all cameras; the writer asks for it, and goes on in its file if it hears nothing. .wii, .ini,
+  `_config.h5` and `_acq.json` have the true number of frames then. Files that were closed before still say how many files were
+  planned. The start signal has its short drop at each change all the same, so the auxiliary programs are told the number of the
+  running file once more. Two auxiliary files cannot have one name: the second keeps its temporary one, with the stack ID inside. An ID taken
   for a file that was not needed (stop just before the change) stays unused; the log says so. IDs whose files
   already exist are passed over.
 - A recording that is started by an ePhys setup is divided by it (`engine/ephys/series.py`), see "Files of a long recording" in the section ePhys.
@@ -977,7 +991,7 @@ every PMT its own (`settings.check_channels`), or two files would have the same 
 **Files** (`binfile.py`). `.bin`: two int16 (lines, pixels), then the frames as int16, little endian, line by line; one file per
 channel, piezo layers in turn. `.ini`: the keys of the present program, plus `pyris.*`, then the
 settings of the scan as a block `pyris.scan.*` (`binfile.scan_block`). It has no `[section]` line, because `readini.m` stops at a line without `=`;
-what was there before is unchanged. A lost frame is written as a blank one, noted at once in a temporary file in `lost_frames_folder`, and
+what was there before is unchanged. A z series has `FPGA.framesperzstep` and `FPGA.framesperlayer`: calliope needs both (`docs/files.md`). A lost frame is written as a blank one, noted at once in a temporary file in `lost_frames_folder`, and
 listed in `_frames.csv` when the file is complete; then the temporary file is deleted, also if there was none. If the acquisition process ends
 unexpectedly, the engine makes `_frames.csv` from it. After a recording with lost frames a window warns of it, without holding up the next one. `_acq.json` has all settings, which frames were recorded at which depth, and every change of power
 or gain. `_rois.json` has the position of the stage and its saved locations (its `rois` are empty since the drawn ones are only for the screen; those in older files are passed over); `_ref_*.png` are
@@ -1309,14 +1323,16 @@ ported; its sensor is (`drivers/ball/rotary_encoder.py`).
 - **Closing** works through the checklist (`engine/shutdown.py`): outputs, settings for the recorder, sensor, board. It says so if the outputs
   could not be set to 0 V.
 - **One board, two programs**: each has its own tasks and closes only those. The device is never reset.
-- **Delay**: one thread reads the sensor and sets the outputs, in the program of the window. Measured on a cloud computer with a simulated
-  sensor at 1 kHz: with the window open 99 % of the rounds took less than 5 ms, single ones 12 to 29 ms. If this shows on the setup, the
-  loop needs a process of its own, which `process.py` gives.
-- **Several setups on one computer** (`rig1-wf-1c-4x-aux`, `gui/vrcontrol/units_window.py`): each engine runs in a process of its own
-  (`process.py`), and the window has a stand-in for it with the same commands and values. Commands and changed settings go through a pipe, the
+- **A process of its own** (`process.py`), at high priority on Windows: one thread there reads the sensor and sets the outputs, and shares
+  Python with nothing that the window does. The window has a stand-in for the engine with the same commands and values. This holds for the program, for the page
+  *VR controller* and for each of several setups on one computer (`rig1-wf-1c-4x-aux`, `gui/vrcontrol/units_window.py`). Commands and changed settings go through a pipe, the
   values for the display come back 30 times a second. A process that has ended is told with an error on its page and is started again with
   Connect all; the others do not notice. If the program of the window is gone, each process sets its outputs to 0 V and ends.
   `settings.shared_by_units` refuses two setups with the same board, sensor or file.
+- **Delay**, from the moment a report of the sensor is due until the outputs are set. Measured on a cloud computer (Linux, simulated sensor at 1 kHz,
+  window open, partly moved and used, 4 times 25 s each): later than 5 ms were 0.21 % of the reports with the engine in the program of the window and
+  0.02 % in its own process; 99.9 % were faster than 4.2 to 9.5 ms before and 2.5 to 3.6 ms now. A bare loop has 2.5 ms on that computer. Single
+  delays of up to 33 ms remain there (97 ms before). Not measured on Windows or with a real sensor.
 - Not run with a real sensor or board: `rigs/rig4-2p-aux/vrcontrol/TODO.md`.
 
 ## ePhys (engine/ephys/, gui/ephys/, drivers/patch/, drivers/electrodes/, drivers/lines/)

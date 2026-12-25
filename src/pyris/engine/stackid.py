@@ -120,6 +120,7 @@ class Led:
         """read: as read_current, for the file of the main program. first: the stack ID with which the recording began. Raises if that file cannot be read."""
         self._read, self.first = read, first
         self.minutes = float((self._told() or {}).get("file_min") or 0)  # length of its files. 0: it does not divide its recording
+        self._left_out = 0  # numbers of files of the main program during which this program stayed in its own file
         self.shares = True  # the files here are as long as its files, so they have the same stack IDs
 
     @classmethod
@@ -148,14 +149,24 @@ class Led:
                 told = self._told()
                 if told is None:
                     return None
-                if len(told["stack_ids"]) > index:
-                    return told["stack_ids"][index]
+                if len(told["stack_ids"]) > index + self._left_out:
+                    return told["stack_ids"][index + self._left_out]
             except (OSError, RuntimeError):  # the file server may come back
                 pass
             if time.monotonic() > end:
                 return None
             time.sleep(0.2)
         return None
+
+    def stayed(self, files: int) -> None:
+        """This program had no number for its next file and goes on in its file number `files`. If the main program has changed its file, the numbers that are
+        there now belong to files that have begun, so they are left out here. If the main program stays in its file too, nothing is left out."""
+        try:
+            told = self._told()
+        except (OSError, RuntimeError):
+            return
+        if told:
+            self._left_out = max(self._left_out, len(told["stack_ids"]) - files)
 
     def may_tell(self) -> bool:
         """The numbers of this program may go into the file of the main program: it writes none any more, and its next recording is not there yet."""

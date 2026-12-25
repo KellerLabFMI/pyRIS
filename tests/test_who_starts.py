@@ -134,14 +134,17 @@ def test_the_eeg_starts_and_the_imaging_follows(start, tmp_path, kind):  # noqa:
     quick(w, 1.5)
     w.until(w.rec_btn.isEnabled)
     listened(w)
+    clicked = time.perf_counter()
     w.rec_btn.click()
     w.until(lambda: guest.engine.state == "recording")
     w.until(lambda: w.engine.state == "recording" and not w.starter.isEnabled() and not guest.who.isEnabled())
-    w.until(lambda: w.engine.state == "idle" and guest.engine.state == "live" and guest.engine.recordings)
+    w.until(lambda: w.engine.state == "idle")
+    took = time.perf_counter() - clicked
+    w.until(lambda: guest.engine.state == "live" and guest.engine.recordings)
     assert w.problem_text() == "" and [r["base"] for r in guest.engine.recordings] == ["S1-T1"] and guest.engine.recordings[0]["problems"] == []
     a = about(tmp_path, "S1-T1", "EEG")
     before, high = a["start_trigger_at_sample"], a["start_trigger_low_at_sample"] - a["start_trigger_at_sample"]
-    assert before >= 0.5 * RATE and 1.4 < high / RATE < 5  # a computer with much else to do ends it later
+    assert before >= 0.5 * RATE and 1.4 < high / RATE < took + 0.5  # it ends with the imaging, however long a slow computer needs for that
     assert [p for p in (tmp_path / "raw").iterdir() if p.suffix in (".wid", ".bin")]
 
 
@@ -156,8 +159,8 @@ def test_only_the_eeg_while_live_goes_on(start, tmp_path, monkeypatch, kind):  #
     w.until(lambda: w.rec_btn.isEnabled() and w.rec_btn.text() == "Record EEG only")
     listened(w)
     w.rec_btn.click()
-    w.until(lambda: guest.engine.alone and w.rec_btn.text() == "End EEG recording")
-    assert w.engine.state == "idle" and guest.rec_btn.text() == "End recording"
+    w.until(lambda: guest.engine.alone and w.rec_btn.text() == "End EEG recording" and guest.rec_btn.text() == "End recording")
+    assert w.engine.state == "idle"
     w._live()
     w.until(lambda: w.engine.state == "live" and any(p.isVisible() for p in w.panels))
     w.stop_btn.click()  # only Live

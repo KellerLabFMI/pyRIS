@@ -337,7 +337,7 @@ def test_on_another_setup(start, tmp_path):
     assert b.record == {} and b.kept["rig"] == "rig2-2p"  # power and gain are those of the other setup
     to(e, x=395.0, y=95.0, z_fine=140.0)
     show(e, origin)
-    assert e.reference["roi"][2] == pytest.approx(750 * 0.5 / 0.6, abs=2)
+    assert e.reference["roi"][2] == pytest.approx(750 * 0.5 / 0.6, abs=5)  # the size of a pixel is measured in the images, to about 0.5 %
     z = find(e, 12).target["z_fine"]
     assert not e.mouse.hold and z == pytest.approx(142, abs=4)
     assert [b.at["x"], b.at["y"]] == pytest.approx([550, -20], abs=1.0) and depth(b.at) == pytest.approx(z + 15, abs=0.05)

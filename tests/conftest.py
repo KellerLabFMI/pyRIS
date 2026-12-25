@@ -46,6 +46,16 @@ def private_settings(tmp_path_factory):
         yield folder
 
 
+@pytest.fixture(autouse=True)
+def last_settings_stay():
+    """A window that a test opens from rigs/ does not write its last settings there: they may be those of the setup of this computer."""
+    from pyris.engine import config
+    write, real = config.write_text, config.REPO_ROOT / "rigs"
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(config, "write_text", lambda path, text: None if path.is_relative_to(real) else write(path, text))
+        yield
+
+
 @pytest.fixture
 def copied_ephys_setups(tmp_path, monkeypatch):
     """The page ePhys of a window opens copies of the ePhys setups, so that the last settings beside the real ones stay as they are."""
@@ -72,6 +82,18 @@ def own_users(tmp_path_factory):
         patch.setattr(profiles, "REPO_ROOT", folder)  # nor the profiles in rigs/ from before there were users
         patch.setattr(users, "LAB_FILE", folder / "lab.yaml")
         yield folder / "users"
+
+
+@pytest.fixture(autouse=True)
+def no_other_recording(tmp_path_factory):
+    """Neither the recording of a test before, nor one of other tests or of pyRIS on the same computer, makes the data viewer wait here."""
+    from pyris.engine import helpers
+    folder = tmp_path_factory.mktemp("recording")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(helpers, "_marks", lambda: folder)
+        patch.setattr(helpers, "_here", {})
+        patch.setattr(helpers, "_elsewhere", False)
+        yield
 
 
 @pytest.fixture(autouse=True)
