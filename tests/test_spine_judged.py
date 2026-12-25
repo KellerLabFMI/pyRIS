@@ -1,6 +1,7 @@
 """Learning at places in real recordings of which a person or other days have said if they show a spine (tools/deepd3/train.py --judged). Needs torch."""
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -87,8 +88,9 @@ def test_a_mark_counts_at_the_place_and_elsewhere_nothing_may_change():
     assert value(True, mark(20, 100, 0.95)) > value(True)  # nobody has said that something is there
 
 
-def test_a_network_learns_from_real_images_alone(places, tmp_path, monkeypatch):
-    """--only-judged, from a small network that knows nothing but how bright the images are."""
+def test_a_network_learns_from_real_images_alone(places, tmp_path):
+    """--only-judged, from a small network that knows nothing but how bright the images are. In a process of its own, as it is used: on Windows without a
+    graphics card, torch crashed in a training after another test had made an .onnx file in the same process."""
     torch.manual_seed(1)
     net = network.Network(4, 1)
     for part in net.modules():
@@ -107,8 +109,9 @@ def test_a_network_learns_from_real_images_alone(places, tmp_path, monkeypatch):
     np.save(simulated / "spines.npy", np.array([(6.0, 8.0, 8.0, 0, 0, 0, 0, 0, k, 1) for k in range(10)]))
     judged = [w for f in places for w in ("--judged", *f)]
     out = tmp_path / "out" / "new.onnx"
-    monkeypatch.setattr(sys, "argv", ["train.py", *map(str, (tmp_path / "start.pt", simulated, out, *judged, "--only-judged", "--steps", 100, "--rate", 0.02))])
-    train.main()
+    words = map(str, (train.__file__, tmp_path / "start.pt", simulated, out, *judged, "--only-judged", "--steps", 100, "--rate", 0.02))
+    said = subprocess.run([sys.executable, *words], capture_output=True, text=True, timeout=600)
+    assert said.returncode == 0, said.stderr[-3000:]
     about = json.loads(out.with_suffix(".json").read_text())
     assert about["judged_places"] == 58 and about["difference of the .onnx"] < 1e-3 and about["steps"] == 100
     kept = torch.load(out.with_suffix(".pt"), weights_only=True)
