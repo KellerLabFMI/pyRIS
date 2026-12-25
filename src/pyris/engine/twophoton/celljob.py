@@ -29,6 +29,7 @@ from . import cellactivity, cellimages, cells
 
 STEPS = ("read", "size", "network", "time", "find")
 WEAKEST = 0.2  # how clear a cell has to be over time to be kept for other limits
+WITH_ANOTHER = 0.25  # and to count if another search has to find it too. On public recordings marked by people this is better than the limit for a cell alone
 MANY = 400  # things that are looked at over time, mostly: for how far it is
 WORDS = {"read": "Reading the images", "size": "Finding out how large the cells are", "time": "Looking for what is active together", "network": "Looking for cells in the images", "find": "Dividing them"}
 
@@ -175,7 +176,7 @@ def _find(plan: Plan, folder: Path, step) -> dict:
     found = cells.searched(np.load(folder / "network.npy"), shape, um, s) if plan.needs("network") else []
     if plan.needs("time"):
         with np.load(folder / "time.npz") as f:
-            found.append(cells.clearer(cells.Found(f["labels"], f["certain"]), s.likely))
+            found.append(cells.clearer(cells.Found(f["labels"], f["certain"]), min(s.likely, WITH_ANOTHER) if found and s.agree > 1 else s.likely))
     out = cells.agreed(found, cells.smallest_of(um, s), s.agree)
     np.save(folder / "labels.npy", out.labels)
     return {"outlines": [cells.outline(out.labels == k) for k in range(1, out.count + 1)], "certain": out.certain.tolist(), "searches": len(found), "diameter": s.diameter,

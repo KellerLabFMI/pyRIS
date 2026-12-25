@@ -54,6 +54,7 @@ GENTLE_BYTES_S = 80e6
 MANY_FRAMES = 1000  # from here on the traces are read by several processes: for fewer it is not worth to start them
 STRIP_BYTES = 32e6  # of the movie, for the median images
 MEDIAN_FRAMES = 101  # enough for the median of a pixel, and read in seconds from a long recording
+FULL_FIELD_V = 3.5  # of Iris: usual amplitude of the y galvo, on both setups
 
 
 # ------------------------------------------------------------------ files
@@ -283,10 +284,15 @@ class BinMovie(Movie):
 
     @property
     def aspect(self) -> float:
-        """As ScanPlan.aspect: the scanned field, with the flyback, is a square. A file that does not say its field counts as the
-        whole of it."""
-        w, h = self.full_field() or (self.width, self.height + self.skip)
-        return h / w
+        """As ScanPlan.aspect: the scanned field, with the flyback, is a square. A file that does not say its field (Iris) counts as the
+        whole of it; if the y galvo moved less than usual, the lines are closer together."""
+        if field_ := self.full_field():
+            return field_[1] / field_[0]
+        try:
+            volts = float(self.info.get("CRS.FrameGalvoAmp", 0))
+        except ValueError:
+            volts = 0.0
+        return (self.height + self.skip) / self.width * (FULL_FIELD_V / volts if volts > 0 else 1.0)
 
     def frame(self, i: int, whole: bool = False) -> np.ndarray:
         return self._bin.frame(i)[0 if whole else self.skip:]

@@ -344,6 +344,19 @@ def test_quests_and_tools_find_what_the_data_viewer_finds(series):
         job.close()
 
 
+def test_a_cell_that_is_hardly_active_counts_if_another_search_finds_it_too(tmp_path):
+    labels = drawn((200, 300), (0.4, 0.4), seed=5)
+    n = labels.max()
+    np.savez(tmp_path / "images.npz", mean=np.zeros(labels.shape), highest=np.zeros(labels.shape))
+    np.save(tmp_path / "network.npy", given(np.where(labels == n, 0, labels)))  # the last one is not in the image
+    np.savez(tmp_path / "time.npz", labels=labels, certain=np.where(np.arange(1, n + 1) == 1, 0.1, 0.3))
+    many = {}
+    for agree in (1, 2):
+        plan = celljob.Plan("", "", "network", (0.4, 0.4), settings=cells.Settings(agree=agree))
+        many[agree] = len(celljob._find(plan, tmp_path, lambda *a: None)["outlines"])
+    assert many == {1: n - 1, 2: n - 2}  # 2: neither the one that only time shows nor the one that hardly is there over time
+
+
 # ---------------------------------------------------------------------- the window
 def test_the_window_in_the_data_viewer(series, tmp_path):
     pytest.importorskip("onnxruntime")
@@ -459,6 +472,18 @@ def test_networks_are_compared_by_what_is_found_again(series, tmp_path):
     assert row["again"] > 0.7 and row["cells_per_layer"] > 5
     assert row["chance"] < 0.2
     assert compare.again(labels, np.roll(labels, (5, -9), (0, 1)), (-5, 9)) == 1 and compare.again(labels, 0 * labels, (0, 0)) == 0
+
+
+def test_lines_are_closer_together_if_the_galvo_moved_less(tmp_path):
+    path = tmp_path / "S1-T1_ch525.bin"
+    w = BinWriter(path, (40, 75))
+    w.write(np.zeros((40, 75), np.int16))
+    w.close()
+    for volts, times in ("3.5", 1), ("3.0", 3.5 / 3), ("0", 1), ("?", 1):
+        path.with_suffix(".ini").write_text(f'CRS.FrameGalvoAmp = "{volts}"\n')
+        assert open_movie(path).aspect == pytest.approx(40 / 75 * times)
+    path.with_suffix(".ini").write_text('CRS.FrameGalvoAmp = "3.0"\npyris.full_width = "750"\npyris.full_height = "400"\n')
+    assert open_movie(path).aspect == pytest.approx(400 / 750)  # said by the file
 
 
 def test_where_the_stage_was_says_what_is_the_same_place(series):

@@ -1,7 +1,8 @@
 """The cells in the images of a two-photon time series, with a network that was trained in Cellpose (Stringer et al., Nat. Methods 2021).
 
   1. `picture`: the mean of the recording, the image of its activity, and the brightest moment of each pixel (cellimages.py), one after the other. On
-     recordings whose cells were marked by people this finds more of them than any mixture of these in one image.
+     recordings whose cells were marked by people this finds more of them than any mixture of these in one image. A network can also be trained to see all
+     three at once, each in a channel of its own (tools/cellpose/training.py --at-once): one search instead of three.
   2. `Network`: a Cellpose network in an .onnx file (made by tools/cellpose/export_model.py). For each pixel it gives a direction, which leads to the middle
      of the cell, and how likely it is that the pixel belongs to a cell. The image is brought to the size at which the network knows cells (30 pixels
      across, mostly), and given to it in tiles.
