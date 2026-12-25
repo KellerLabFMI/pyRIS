@@ -962,7 +962,7 @@ class PlaybackPage(QtWidgets.QWidget):
         elif self.chosen is not None and self._rec:
             r = self.regions[self.chosen]
             text = (f"{r.name}: {SHAPES[r.shape].lower()}, {self._n_pixels(r):,} pixels. Delete it with Delete, move it with the mouse or the arrow keys. A double click "
-                    + ("brings all traces back." if self.alone else "plots its trace alone."))
+                    + ("brings the other traces back." if self.alone else "plots its trace alone."))
             if r.shape == "polygon":
                 text += " Click an edge to add a corner."
         elif self.regions:
@@ -1024,7 +1024,7 @@ class PlaybackPage(QtWidgets.QWidget):
         """Only the trace of this ROI. If it was alone before: all again."""
         if i is not None and not self.outlines_btn.isChecked():
             self.alone = i != self._was_alone
-            self._select(i)
+            self._select(i if self.alone else None)
             self._draw_traces()
 
     def _hide_outlines(self, on):
@@ -1076,7 +1076,7 @@ class PlaybackPage(QtWidgets.QWidget):
             return
         some = self._with_traces()
         traces = {(k, i): self.player.trace(k, self.regions[i]) for k in range(len(rec.movies)) for i in some}
-        state = tuple((key, None if t is None else (t.count, t.error)) for key, t in traces.items())
+        state = self.alone, *((key, None if t is None else (t.count, t.error)) for key, t in traces.items())
         if state == self._drawn_state:
             return
         self._drawn_state = state
@@ -1108,7 +1108,7 @@ class PlaybackPage(QtWidgets.QWidget):
                 text += f" {blank} blank frames (triggers without a frame) are left out."
             if self.alone and len(self.regions) > 1:
                 name = self.regions[self.chosen].name
-                text = f"Only {name} is plotted, of {len(self.regions)} ROIs. Click another one to see its trace; a double click on {name} brings all back. {text}"
+                text = f"Only {name} is plotted, of {len(self.regions)} ROIs. Click another one to see its trace; a double click on {name} brings the others back. {text}"
             elif len(some) < len(self.regions):
                 text += f" {len(some)} of {len(self.regions)} ROIs are plotted: click one on the image to see its own."
             self.trace_status.set("ok", text)

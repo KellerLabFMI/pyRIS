@@ -707,6 +707,13 @@ def test_the_window_in_the_data_viewer(series, tmp_path):
         page._select(100)
         assert page._with_traces() == [0, 100] and {k[1] for k in page.curves} == {0, 100}
         pump(lambda: "2 of 191 ROIs" in page.trace_status.text())
+        page._clicked(50)
+        page._clicked_twice(50)
+        assert page._with_traces() == [50]
+        pump(lambda: "Only C50 is plotted, of 191 ROIs" in page.trace_status.text())
+        page._clicked(50)
+        page._clicked_twice(50)
+        assert page.chosen is None and {k[1] for k in page.curves} == set(range(21))
         page._cells_found(many[:n])
         page._select(None)
         w.auto.setChecked(False)
@@ -876,7 +883,7 @@ def test_one_image_shows_all_cells_and_a_double_click_plots_one_alone(series, tm
         assert plotted() == {1}
         corners = page.regions[1].corners
         mouse(twice, b.x, b.y, 1)
-        assert plotted() == set(range(n)) and page.chosen == 1 and page.regions[1].corners == corners
+        assert plotted() == set(range(n)) and page.chosen is None and page.regions[1].corners == corners
         mouse(twice, a.x, a.y, 1)
         assert plotted() == {0}
         page.outlines_btn.click()

@@ -170,6 +170,11 @@ class _PolygonRoi(pg.PolyLineROI):
     outline to there."""
 
     NEAR = 6  # pixels on the screen
+    MANY, SMALL = 12, 2  # with more corners than that, those of a cell, they are smaller: they would hide the cell
+
+    def setPoints(self, points, closed=None):
+        self.handleSize = self.SMALL if len(points) > self.MANY else self.handleSize
+        super().setPoints(points, closed)
 
     def segmentClicked(self, segment, ev=None, pos=None):
         if ev.double():
