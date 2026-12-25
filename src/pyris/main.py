@@ -124,10 +124,13 @@ def main(argv=None) -> int:
     if not simulate and private_missing(Path(path)):
         p.error(private_missing(Path(path)))
     journal.write("INFO", f"Setup {path}, profile {name or 'none'}" + (", simulated" if simulate else ""))
-    loader.wait()
-    if known and known[setup_id(path)].units:
+    from .gui.opening import Opening
+    units = known[setup_id(path)].units if known else {}
+    opening = Opening(setup_id(Path(path)), steps=len(units) or 2)
+    opening.wait(loader.load().is_set)
+    if units:
         from .gui.units_window import start
-        code = start(app, known[setup_id(path)], simulate, steps, user=name)
+        code = start(app, known[setup_id(path)], simulate, steps, user=name, opening=opening)
         users.finish()
         if code == 0:
             iris.play(closing=True)
@@ -140,19 +143,23 @@ def main(argv=None) -> int:
         cfg["_simulate"] = simulate
         if newrig.refusal(cfg):
             journal.write("ERROR", newrig.refusal(cfg))
+            opening.hide()
             QtWidgets.QMessageBox.critical(None, f"pyRIS {setup_id(Path(path))}", newrig.refusal(cfg))
             users.finish()
             return 1
+        opening.step("Starting the devices")
         engine = Engine(cfg)
         for what in newrig.not_checked(cfg):
             engine._msg(f"{what}: not the device that was checked at this setup.", "WARN")
         steps("settings read, processes of the devices started")
         profiles.remember(name, path)
+        opening.step("Making the window")
         win = Window(engine)
         steps("window made")
         win.show()
         start_up(win.windows)
         opened(win, steps)
+        opening.end()
         code = app.exec()
         if win.next_profile is None:
             users.finish()
@@ -162,6 +169,7 @@ def main(argv=None) -> int:
         name = win.next_profile  # another profile (or theme) was chosen: the engine has closed, start it with that one
         win.deleteLater()
         theme.wear(app, theme_of(name))
+        opening = Opening(setup_id(Path(path)), steps=2)
 
 
 def train_models(app, loader, user: str, root: Path) -> int:
