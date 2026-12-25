@@ -6,10 +6,12 @@ this list is done.
 **To find out**
 
 - [ ] Windows name of the PC: `rig.computers` in the lab's private settings
-- [ ] Which input has which signal. The names are in the order of AuxRec's settings file; the inputs ai0 to ai6 are a guess from
-      that order. The physical inputs are in any newer `.ach` file of this setup (`auxrec.channel0.physical_channel`, ...)
-- [ ] Channels 8 to 12 of the settings file (AirPuff, Control LED, Opto ON, LED ON, OPTO PB): are they wired, and to which inputs?
-- [ ] Name of the board (Dev2 in the settings file) and its model. Is `terminal: RSE` right for all inputs?
+- [x] Which input has which signal: from two `.ach` files that AuxRec wrote on this setup in December 2026. They have the nine channels of
+      `rig.yaml`, on Dev2 at 1000 Hz and 10 V. The other three of AuxRec's settings file (Opto ON, LED ON, OPTO PB) are not recorded
+- [ ] Opto (ai6) and Control LED (ai9) had no signal in these two recordings: see each of them once with the light on
+- [x] GratingID: the voltages in `rig.yaml` are those of `movgrating_VR.py` in `VR_core` (revision 627), the lab's main version: 0° is 3.5 V.
+      Only the copy in `VR_EEG`, for the EEG setup, puts out 0.5 V less
+- [ ] Model of the board (its name is Dev2). Is `terminal: RSE` right for all inputs? The `.ach` files do not say it
 - [ ] `current_stack_id_file` in the lab's private settings: the file that the main program writes, in a folder that both computers reach. The same
       path for rig4-2p, which writes it, and for this setup, which reads it
 
@@ -33,8 +35,8 @@ The pulses are played by Dev2 and started by the start trigger. The driver (`dri
 - [ ] Photoconversion: `Dev2/port0/line7` (`ccls.trigger_line` in GK_RIG04.ini). Is it free, and is a laser connected to it?
 - [ ] Photoconversion: which laser is on this line, is it 405 nm, does its TTL input switch it, and how many mW reach the brain? In the lab's paper
       (O'Toole, Oyibo and Keller 2023): 405 nm, 100 mW, spot of 3 mm, 1 s of light. pyRIS does not set the power
-- [ ] Photoconversion at a visual onset: which input shows it? `GratingID` is 0 V for the direction 0 as well as without a grating, so
-      `events.visual.channel` is empty and this choice is refused
+- [ ] Photoconversion at a visual onset: which input shows it? `GratingID` is 0 V without a grating and 1.5 V or more with one, so
+      it can be used. Until somebody has chosen it, `events.visual.channel` is empty and this choice is refused
 - [ ] Photoconversion at mismatch: is `Perturbation` 1 V while the visual flow is halted (`events.mismatch`)?
 - [ ] Photoconversion at events needs the running signal in cm per volt: calibrate the ball, then enter it on the Stim page
 - [ ] Photoconversion at events: record the laser trigger on an input and measure how long after the event the light comes (expected: up to 0.1 s)
