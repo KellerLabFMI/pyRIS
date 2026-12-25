@@ -453,9 +453,13 @@ def test_where_the_stage_was_says_what_is_the_same_place(series):
     assert compare.stage_of(Movie) == {"x": 120.5, "y": -3.0, "z": 120.0}
     path, *_ = series
     mean = cellimages.read(open_movie(path)).mean
-    here = {"mean": mean, "layer": 0}
-    data = {"a": {**here, "stage": {"x": 0.0, "z": 5.0}}, "b": {**here, "stage": {"x": 4.0, "z": 9.0}}, "c": {**here, "stage": {"x": 0.0, "z": 30.0}}, "d": {**here, "stage": {}}}
-    assert [(a, b) for a, b, *_ in compare.pairs(data)] == [("a", "b"), ("a", "d"), ("b", "d"), ("c", "d")]  # not known: alike
+    here, noise = {"mean": mean, "layer": 0}, np.random.default_rng(1).normal(0, 0.5 * mean.std(), mean.shape)
+    other = {"mean": mean[::-1, ::-1], "layer": 0}
+    data = {"a": {**here, "stage": {"x": 0.0, "z": 5.0}}, "b": {**here, "mean": mean + noise, "stage": {"x": 400.0, "z": 9.0}}, "c": {**here, "stage": {}},
+            "d": {**other, "stage": {"x": 0.0, "z": 30.0}}, "e": {**other, "layer": 1, "stage": {"x": 0.0, "z": 30.0}}}
+    assert [(a, b) for a, b, *_ in compare.pairs(data)] == [("a", "b"), ("a", "c"), ("b", "c")]  # alike, also after the animal was put back
+    dim = {k: {"mean": np.random.default_rng(k).normal(0, 1, mean.shape) + 0.4 * (mean - mean.mean()) / mean.std(), "layer": 0, "stage": {"x": x}} for k, x in ((1, 0.0), (2, 5.0), (3, 50.0))}
+    assert [(a, b) for a, b, *_ in compare.pairs(dim)] == [(1, 2)]  # hardly alike, but the stage was there
 
 
 @pytest.mark.parametrize("tool", sorted(p.name for p in (Path(__file__).parents[1] / "tools" / "cellpose").glob("*.py")))
@@ -602,7 +606,9 @@ def test_what_searches_agree_on_becomes_a_label(series, tmp_path):
         marks[2:12, 15 * k:15 * k + (3 if k == 2 else 10)] = k + 1
     one = {"by": by, "searches": searches, "labels": marks}
     cell, nothing = firstlabels.judged(one, firstlabels.votes(by, searches))
-    assert cell.tolist() == [True, False, False, True, True, False, *[True] * 5] and nothing.tolist() == [k == 2 for k in range(11)]
+    assert cell.tolist() == [k >= 6 or k == 4 for k in range(11)] and nothing.tolist() == [k == 2 for k in range(11)]  # 4: both networks in the mean
+    alone = {**one, "by": by[:, [0, 1, 2, 4]], "searches": ["by_a_mean", "by_a_activity", "by_a_max", "by_time"]}  # with a single network two votes do
+    assert firstlabels.judged(alone, firstlabels.votes(alone["by"], alone["searches"]))[0].tolist() == [k >= 6 or k in (0, 3) for k in range(11)]
     # in another recording of the same place, the mean shows the second one too
     other = {"by": by[:1] & [[1, 0, 0, 0, 0]], "searches": searches, "labels": np.where(marks == 2, 1, 0)}
     assert firstlabels.same_cells(marks, np.roll(other["labels"], 5, 1), (0, -5)) == [(2, 1)]
