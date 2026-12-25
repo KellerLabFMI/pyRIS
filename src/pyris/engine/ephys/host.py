@@ -3,9 +3,9 @@
 The section `ephys` of a setup says which ePhys setups belong to it (a folder of rigs/ with engine: ephys or electrodes), and on which of the two
 computers the board of each one is:
 
-    ephys: {rig2-eeg: aux, rig4-ephys: imaging}
+    ephys: {rig2-wf-1c: imaging, rig4-ephys: aux}
 
-Each program opens those whose board is on its own computer, and says of the others where they are. The ePhys engine stays the one of the
+A setup named there can also stand for its part: rig2-wf-1c for rig2-wf-1c eeg. Each program opens those whose board is on its own computer, and says of the others where they are. The ePhys engine stays the one of the
 separate program, with its own process, settings and profiles; only this is taken from the program around it (Host): the stack ID of the
 running recording, the save folder where the source has none of its own, and the folder for the details.
 """

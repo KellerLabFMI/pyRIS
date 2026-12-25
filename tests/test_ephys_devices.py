@@ -107,7 +107,7 @@ def test_the_page_shows_the_devices_and_tries_the_wires(make):  # noqa: F811
 
 
 @pytest.mark.parametrize("setup, wires", [
-    ("rig2-eeg", ["Sync pulse", "Dev2/port0/line0", "pyRIS start trigger in", "Dev2/port0/line1"]),
+    ("rig2-wf-1c/eeg", ["Sync pulse", "Dev2/port0/line0", "pyRIS start trigger in", "Dev2/port0/line1"]),
     ("rig4-ephys", ["Output for the command", "not entered", "COM port", "Input that gets its primary output"])])
 def test_the_wires_are_those_of_the_setup_also_while_it_is_simulated(make, setup, wires):  # noqa: F811
     cfg = load_config(RIGS / setup / "rig.yaml")

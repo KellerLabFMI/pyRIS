@@ -22,6 +22,7 @@ from labstyle import set_kind
 from ...engine.config import load_config
 from ...engine.ephys import host
 from ...engine.ephys.waiting import Waiting
+from ...engine.renamed import new_name
 
 
 def called(cfg: dict) -> str:
@@ -62,6 +63,7 @@ class Starter(QtWidgets.QComboBox):
         for name, place in self.places.items():
             where = "" if place == self.win.HERE else " on the auxiliary computer"
             self.addItem(f"{self.called[name]}{where} starts, {'imaging listens' if one else 'the others listen'}", name)
+        self.cfg["started_by"] = new_name(self.cfg.get("started_by", ""))  # chosen when the ePhys setup had another name
         self._as_choice(self)
         self.setVisible(bool(self.places))
         for g in self.page.guests:
