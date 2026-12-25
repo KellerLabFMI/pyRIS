@@ -222,7 +222,9 @@ class StackWindow(QtWidgets.QWidget):
         lay = QtWidgets.QVBoxLayout(right)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SIZE["gap"])
-        lay.addLayout(self._build_status())
+        self.status, self.working = theme.Status(), theme.Working()
+        self.working.stopped.connect(self.job_stop)
+        lay.addLayout(self.working.beside(self.status))
         rows = Borders(UP, "rows")
         lay.addWidget(rows, 1)
         self.view = View()
@@ -368,27 +370,6 @@ class StackWindow(QtWidgets.QWidget):
         form.addRow(self.numbers)
         form.addRow(self.remarks)
         return p
-
-    def _build_status(self):
-        """What it does, and while it works how far it is."""
-        row = QtWidgets.QHBoxLayout()
-        row.setSpacing(SIZE["gap"])
-        self.status = theme.Status()
-        self.progress = QtWidgets.QProgressBar()
-        self.progress.setTextVisible(False)
-        self.progress.setFixedWidth(200)
-        self.percent = theme.label("100 %", "numbers")
-        self.percent.ensurePolished()
-        self.percent.setMinimumWidth(self.percent.sizeHint().width())
-        self.percent.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self.stop_btn = QtWidgets.QPushButton("Stop")
-        self.stop_btn.setIcon(icon("stop"))
-        self.stop_btn.clicked.connect(self.job_stop)
-        row.addWidget(self.status, 1)
-        for w in (self.progress, self.percent, self.stop_btn):
-            row.addWidget(w)
-        row.addStrut(SIZE["control_height"])  # the picture stays where it is when they come and go
-        return row
 
     def _build_bar(self):
         rows, row = QtWidgets.QVBoxLayout(), QtWidgets.QHBoxLayout()
@@ -685,10 +666,7 @@ class StackWindow(QtWidgets.QWidget):
         self.checked.setVisible(job.has("read"))
         for w in (self.show_btn, self.find_btn):
             w.setEnabled(not working)
-        self.progress.setValue(round(100 * job.part))
-        self.percent.setText(f"{100 * job.part:.0f} %")
-        for w in (self.progress, self.percent, self.stop_btn):
-            w.setVisible(working)
+        self.working.set(job.part if working else None)
         self.save_btn.setEnabled(not working and job.has("view") and self._saving is None)
         for k in render.SURFACES:
             self.show_parts[k].setEnabled(job.has("find"))

@@ -660,6 +660,49 @@ def swatch(name: str) -> QtGui.QIcon:
     return QtGui.QIcon(pix)
 
 
+class Working(QtWidgets.QWidget):
+    """How far something is that takes a while: a bar, the number, and the button that stops it. Seen only while it works."""
+    stopped = QtCore.Signal()
+
+    def __init__(self):
+        super().__init__()
+        self._bar = QtWidgets.QProgressBar()
+        self._bar.setTextVisible(False)
+        self._bar.setFixedWidth(200)
+        self._percent = label("100 %", "numbers")
+        self._percent.ensurePolished()
+        self._percent.setMinimumWidth(self._percent.sizeHint().width())
+        self._percent.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
+        self.stop_btn = QtWidgets.QPushButton("Stop")
+        self.stop_btn.setIcon(icon("stop"))
+        self.stop_btn.clicked.connect(lambda: self.stopped.emit())
+        lay = QtWidgets.QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(SIZE["gap"])
+        for w in (self._bar, self._percent, self.stop_btn):
+            lay.addWidget(w)
+        self.hide()
+
+    def beside(self, status: QtWidgets.QWidget) -> QtWidgets.QHBoxLayout:
+        """A row with the words of what is done. It keeps its height, so that nothing below it moves."""
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(SIZE["gap"])
+        row.addWidget(status, 1)
+        row.addWidget(self)
+        row.addStrut(SIZE["control_height"])
+        return row
+
+    def set(self, part: float | None) -> None:
+        """part: 0 to 1. None: nothing is being done."""
+        self.setVisible(part is not None)
+        if part is not None:
+            self._bar.setValue(round(100 * part))
+            self._percent.setText(f"{100 * part:.0f} %")
+
+    def text(self) -> str:
+        return self._percent.text()
+
+
 class Status(QtWidgets.QWidget):
     """A status or message line that wraps: the lab StatusDot plus words.
 
