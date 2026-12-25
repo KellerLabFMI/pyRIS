@@ -162,7 +162,7 @@ def choose(a):
         print("  places of each kind:", kinds, flush=True)
         for p in drawn(inside, int(round(n)), rng):
             chosen.append({"recording": name, "test": is_test, "kind": p["kind"], "stands_for": p["stands_for"], "p": [round(float(v), 3) for v in p["p"]],
-                           "depth": int(round(p["at"][0])), "z_um": float(stack.z_um[int(round(p["at"][0]))]), "y_um": round((p["at"][1] + 0.5) * size[1], 2),
+                           "voxel": [round(float(v), 2) for v in p["at"]], "z_um": float(stack.z_um[int(round(p["at"][0]))]), "y_um": round((p["at"][1] + 0.5) * size[1], 2),
                            "x_um": round((p["at"][2] + 0.5) * size[2], 2), "picture": picture(images, p["at"])})
         np.save(a.out / f"{name}.npy", images.astype(np.float16) if np.abs(images).max() < 6e4 else images)  # for training at these places
     order = rng.permutation(len(chosen))

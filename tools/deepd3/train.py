@@ -1,6 +1,6 @@
 """Trains a DeepD3 network further with the images of simulate.py, so that it learns how the microscope of the lab shows spines.
 
-    python train.py DeepD3_32F.h5 simulated_folder out.onnx [--depths 3] [--minutes 120] [--also other_folder ...]
+    python train.py DeepD3_32F.h5 simulated_folder out.onnx [--depths 3] [--minutes 120] [--also other_folder ...] [--judged folder answers.json]
 
 out.onnx is ready for the 3D view of pyRIS (Playback, z series). Beside it: out.pt with the weights, to go on from (in place of the .h5), and
 out.json with the numbers.
@@ -9,6 +9,10 @@ out.json with the numbers.
 exactly as before, from the middle depth alone. The last tenth of the scenes is not trained with: the program says how many of their spines are
 found before and after, at the same share of wrong marks.
 
+--judged folder answers.json: a quarter of the examples are places in real recordings of which a person has said if they show a spine (candidates.py). At
+these places the network learns the answer; elsewhere in the same images it has to stay as it was, because nobody has said what is there. Best with a
+trained .pt, --minutes 15 and --rate 1e-4. --leave-out name: recordings that are kept for the test, besides the one that candidates.py was told.
+
 Needs: torch, numpy, scipy, h5py, onnx, onnxruntime (and onnxscript with newer versions of torch), no TensorFlow. For an older graphics card
 (GTX 10..) a version of torch for CUDA 11.8: uv pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cu118
 
@@ -16,6 +20,7 @@ The network is that of DeepD3 (github.com/ankilab/DeepD3, deepd3/model/builder.p
 """
 
 import argparse
+import copy
 import json
 import time
 from pathlib import Path
@@ -192,6 +197,41 @@ def found(p, spines, dz, share=0.7):
             "spines": len(hit)}
 
 
+class Judged:
+    """Places in real recordings, and what a person has said about them."""
+
+    def __init__(self, folder: Path, answers: Path, leave_out=()):
+        said = {k: v["answer"] if isinstance(v, dict) else v for k, v in json.loads(answers.read_text(encoding="utf-8")).items()}
+        self.places = [p for p in json.loads((folder / "candidates.json").read_text(encoding="utf-8"))["places"]
+                       if said.get(p["id"]) in ("yes", "no") and not p["test"] and not any(name in p["recording"] for name in leave_out)]
+        self.yes = np.array([said[p["id"]] == "yes" for p in self.places], bool)
+        if not 5 <= self.yes.sum() <= len(self.yes) - 5:
+            raise SystemExit("At least 5 spines and 5 places without one have to be judged")
+        self.images = {name: np.load(folder / f"{name}.npy", mmap_mode="r") for name in {p["recording"] for p in self.places}}
+
+    def some(self, rng, n, depths):
+        """Images [n, depths, y, x] from 0 to 1, how far each pixel is from the place [n, y, x], and if it is a spine [n]: as many that are as others."""
+        x, far = np.empty((n, depths, SIDE, SIDE), np.float32), np.empty((n, SIDE, SIDE), np.float32)
+        which = [rng.choice(np.flatnonzero(self.yes == bool(k % 2))) for k in range(n)]
+        for k, i in enumerate(which):
+            a, (z, *at) = self.images[self.places[i]["recording"]], self.places[i]["voxel"]
+            corner = np.clip(np.round(np.array(at) - rng.uniform(20, SIDE - 20, 2)).astype(int), 0, np.array(a.shape[1:]) - SIDE)
+            tile = a[:, corner[0]:corner[0] + SIDE, corner[1]:corner[1] + SIDE].astype(np.float32)
+            tile = tile[np.clip(int(round(z)) + np.arange(depths) - depths // 2, 0, len(a) - 1)] - tile.min(), max(float(np.ptp(tile)), 1e-6)
+            x[k] = tile[0] / tile[1]  # darkest and brightest of all depths, as pyRIS does it
+            far[k] = np.hypot(*(np.arange(SIDE)[s] - v for s, v in zip(((slice(None), None), (None, slice(None))), np.array(at) - corner)))
+        return x, far, self.yes[which]
+
+
+def judged_loss(got, before, far, yes):
+    """got, before: [n, (dendrite, spine), y, x] now and at the start. A spine has to be marked within 0.35 µm; where there is none, nothing there may be."""
+    got, here = got.clamp(1e-5, 1 - 1e-5), far <= 0.35 / PX
+    spine = -(got[:, 1] * here).amax((1, 2)).clamp(min=1e-5).log()
+    none = -((1 - got[:, 1]).log() * here).sum((1, 2)) / here.sum((1, 2))
+    stay = -(before * got.log() + (1 - before) * (1 - got).log())
+    return torch.where(yes, spine, none).mean() + (stay * (far > 0.9 / PX)[:, None]).mean((0, 2, 3)).sum()
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("network", type=Path, help=".h5 of DeepD3, or .pt of this program")
@@ -202,6 +242,8 @@ def main():
     p.add_argument("--minutes", type=float, default=120)
     p.add_argument("--z", type=float, default=2.0, help="µm from one depth to the next in the simulated images")
     p.add_argument("--rate", type=float, default=5e-4)
+    p.add_argument("--judged", type=Path, nargs=2, metavar=("folder", "answers"), help="of candidates.py")
+    p.add_argument("--leave-out", nargs="*", default=[], help="parts of names of recordings")
     p.add_argument("--seed", type=int, default=0)
     a = p.parse_args()
     if a.out.suffix != ".onnx" or a.out.exists():
@@ -222,6 +264,10 @@ def main():
         net = of_keras(a.network, a.depths)
     net.to(device)
     adam = torch.optim.Adam(net.parameters(), lr=a.rate)
+    judged = Judged(*a.judged, a.leave_out) if a.judged else None
+    if judged:
+        first, more = copy.deepcopy(net).eval(), BATCH // 3
+        print(f"{judged.yes.sum()} judged spines and {(~judged.yes).sum()} places without one, of {len(judged.images)} recordings", flush=True)
 
     def test():
         net.eval()
@@ -238,6 +284,10 @@ def main():
     rng, start, k, values = np.random.default_rng(a.seed), time.time(), 0, []
     told = start
     net.train()
+    if judged:  # few examples, and two kinds of images in a batch: the usual brightness of the layers stays as it was learned
+        for part in net.modules():
+            if isinstance(part, nn.BatchNorm2d):
+                part.eval()
     while (done := (time.time() - start) / 60 / a.minutes) < 1:
         for g in adam.param_groups:
             g["lr"] = a.rate * min(1, (k + 1) / 200) * (0.5 + 0.5 * np.cos(np.pi * done)) + 1e-6
@@ -246,13 +296,22 @@ def main():
         x, y = examples(images[f], s, d, a.depths), masks[f][s, d].astype(np.float32)
         x = np.minimum(x * np.exp(rng.uniform(np.log(0.2), np.log(1.5), (BATCH, 1, 1, 1))), 1).astype(np.float32)  # a dim one beside a bright one, and too bright
         x, y = torch.from_numpy(x).to(device) * 2 - 1, torch.from_numpy(y).to(device)
+        if judged:
+            real, far, yes = (torch.from_numpy(v).to(device) for v in judged.some(rng, more, a.depths))
+            x = torch.cat([x, real * 2 - 1])
         for axis in (2, 3):
             if rng.random() < 0.5:
                 x, y = x.flip(axis), y.flip(axis)
+                far = far.flip(axis - 1) if judged else None
         if rng.random() < 0.5:
             x = x.flip(1)  # from below
         adam.zero_grad(set_to_none=True)
-        value = loss(y, net(x))
+        got = net(x)
+        value = loss(y, got[:BATCH])
+        if judged:
+            with torch.no_grad():
+                before = first(x[BATCH:])
+            value = value + judged_loss(got[BATCH:], before, far, yes)
         value.backward()
         adam.step()
         values.append(value.detach())
@@ -263,6 +322,8 @@ def main():
     says["after"] = test()
     print("after:", json.dumps(says["after"]), flush=True)
     about = {"made_by": "pyRIS tools/deepd3", "um_per_px": PX, "um_per_z": a.z, "depths": a.depths, "trained_as": a.network.name}
+    if judged:
+        about["judged_places"] = len(judged.yes)
     a.out.parent.mkdir(parents=True, exist_ok=True)
     torch.save({"filters": net.filters, "depths": net.depths, "weights": {name: v.cpu() for name, v in net.state_dict().items()}}, a.out.with_suffix(".pt"))
     off = write_onnx(net, a.out, about)
