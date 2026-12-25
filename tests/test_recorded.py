@@ -27,7 +27,7 @@ def comes_back(base, folders):
     """All files of the recording go into one .h5 (combine.py), and out of it again as they were."""
     from pyris.engine import combine
     with tempfile.TemporaryDirectory() as out:
-        made = combine.combine(base, folders, out, say=lambda text: None)
+        made = combine.combine(base, folders, out, say=lambda text: None, images=True)
         back = {p.name: p.read_bytes() for p in combine.restore(made, Path(out) / "back", say=lambda text: None)}
         originals = {p.name: p.read_bytes() for f in folders for p in recorded.files_of(base, [f])}
         videos = {n for n in originals if n.endswith(".avi")}

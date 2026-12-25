@@ -166,7 +166,9 @@ uv run pyris-combine --check S1-T350012.h5                 # can every original 
 uv run pyris-combine --restore S1-T350012.h5 --out <folder>
 ```
 
-- **Nothing is lost:** every original comes out of the file again, byte for byte. This is tried before the file gets its name; until then it ends in `.h5.partial`.
+- **The images of the microscope** (`.wid`, `.bin`) stay files of their own, to be deleted as before once their Adata file is made and checked. The `.h5` has their name,
+  checksum and the time of every image, also when they are gone. With `--images` they are put into it, losslessly compressed.
+- **Nothing is lost:** every other original comes out of the file again, byte for byte. This is tried before the file gets its name; until then it ends in `.h5.partial`.
 - **One clock:** time 0 is the start trigger, by the clock of the images. Nothing is resampled: every signal keeps its samples, and gets a start and a rate in the time of
   the images, as in the data viewer. How it was found is in `general/pyris/clocks`.
 - **Where things are:** images, signals and digital inputs in `acquisition`, pulses in `stimulus`, the originals and all that NWB has no place for in `general/pyris`
@@ -174,5 +176,7 @@ uv run pyris-combine --restore S1-T350012.h5 --out <folder>
 - **Videos** (`.avi`) are compressed already. They stay a file of their own beside the `.h5`, which has their name, checksum and the time of every image.
 - **Something is missing:** it says so, also in the file (`general/pyris/about`). With `--again` the file is made anew, but never if it holds a file that is not in the folders any more.
 - **Two different files with one name,** or raw data that have changed since their program closed them: it stops.
-- **MATLAB** needs the folder of `pyris-compress --plugin-path` for the images (zstd). With `--codec gzip` it needs nothing. Signals are always gzip.
+- **Recordings of the older programs:** images of Iris get their times from the galvo signal in the `.lvd`, an EEG of Open Ephys from the sync pulses, and images that a pco
+  camera has lost are found by its counter. What could not be found out is said at the end, and in the file.
+- **MATLAB** reads the signals without anything. With `--images` it needs the folder of `pyris-compress --plugin-path` for the images (zstd), or `--codec gzip`.
 - The data viewer does not open this file yet.

@@ -1,8 +1,12 @@
 """All files of one recording, from all computers, in one .h5 file with the layout of NWB (Neurodata Without Borders). Started by hand:
 
     pyris-combine S1-T350012 <folder> <folder> ...    makes S1-T350012.h5 in the first of these folders
+    pyris-combine --images S1-T350012 <folder> ...    the .wid and .bin files are put into it too
     pyris-combine --check S1-T350012.h5               every original can still be made of it, byte for byte
     pyris-combine --restore S1-T350012.h5 --out <folder>
+
+The images of the microscope (.wid, .bin) stay the files that they are, unless --images is given: they are deleted once the activity of the ROIs was taken
+from them and checked (Adata). The .h5 has their name, checksum, size and the time of every image, and keeps that when they are gone.
 
 The recording is still made in the formats of each program, and the originals stay as they are: nothing here writes into them or deletes them.
 
@@ -19,7 +23,8 @@ What is in the file
     about             JSON: when it was combined, what is missing, problems
 
 Time 0 is the start trigger, by the clock of the images. What was recorded before it has times below 0. Nothing is resampled: each signal keeps its
-samples, and its rate says what the clock of the images found. See ephys/trace.py.
+samples, and its rate says what the clock of the images found. See ephys/trace.py. Files of older programs say less: see lineup.py. Images whose times
+are not even (the camera has lost some, or only the galvo signal says when they came) have `timestamps` instead of a rate.
 
 The file is made under the name .h5.partial, read again and compared with the originals, and only then gets its name.
 """
@@ -45,7 +50,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import helpers, notes
+from . import helpers, lineup, notes
 from .auxrec.lvdfile import HEAD, read_head
 from .behaviour.eyefile import META, open_eye
 from .behaviour.film import Camera, Video
@@ -56,6 +61,7 @@ from .playback import FIBER_H5, open_movie
 from .recorded import base_of, everything, files_of
 from .savefile import replace
 from .twophoton.binfile import HEADER as BIN_HEADER
+from .twophoton.binfile import read_ini
 from .widfile import HEADER as WID_HEADER
 
 MISSING = "The library for NWB files is not installed. In the folder of pyRIS: uv sync --extra combine"
@@ -63,7 +69,9 @@ AT_ONCE = 32 * 1024 * 1024  # bytes that are read and compressed at once
 RAW = re.compile(r"\.(wid|bin|tif|lvd|dat|eye\w*|avi)$|_aux\.h5$", re.IGNORECASE)  # data that nobody changes after the recording
 OURS = "general/pyris"
 SI = {"V": (1.0, "volts"), "mV": (1e-3, "volts"), "uV": (1e-6, "volts"), "µV": (1e-6, "volts"), "pA": (1e-12, "amperes"), "nA": (1e-9, "amperes")}
-WHOLE, ARRAY, BESIDE = "whole", "array", "beside"  # how an original is kept
+MORE = 5  # images that the two-photon scanner makes at the end without saving them, at most
+WHOLE, ARRAY, BESIDE, LEFT = "whole", "array", "beside", "left where it is"  # how an original is kept
+IMAGES = (".wid", ".bin")  # left where they are, if nobody wants them in it
 
 
 class CombineError(Exception):
@@ -293,8 +301,9 @@ def _missing(files: Files, told) -> list[str]:
 class _Build:
     """Everything that is known about the recording, put into an NWBFile. The numbers of the large files are filled in later."""
 
-    def __init__(self, files: Files, codec: str, level: int):
+    def __init__(self, files: Files, codec: str, level: int, images: bool):
         import pynwb
+        self.with_images = images
         self.nwb, self.files, self.base = pynwb, files, files.base
         self.images = _filter_kwargs(codec, level)
         self.signals = {"compression": "gzip", "compression_opts": 4, "shuffle": True}  # any program can read these
@@ -313,6 +322,8 @@ class _Build:
                                   session_id=str(stack_id_of(self.base) or self.base), experimenter=[person] if person else None,
                                   subject=pynwb.file.Subject(subject_id=mouse) if mouse else None)
         self._devices: dict = {}
+        self._movies: dict[str, tuple] = {}  # images per second, layers, first lines that are no image, numbers of the images
+        self._shown: set[str] = set()  # videos that are in the file
 
     # ---------------- what the files say
     def _json(self, ending: str) -> dict:
@@ -329,6 +340,7 @@ class _Build:
         if (lvd := self.at.get(f"{self.base}.lvd")) and lvd.stat().st_size >= HEAD:
             texts.append(f"{np.fromfile(lvd, '>f8', 4)[2]:.0f}")
         texts += [self._json(name[len(self.base):]).get("started") for name in self.at if name.endswith(".json")]
+        texts += [read_ini(path).get("time") for name, path in self.at.items() if name.endswith(".ini")]
         for text in filter(None, texts):
             for read in (datetime.datetime.fromisoformat, lambda t: datetime.datetime.strptime(t, "%Y%m%d%H%M%S")):
                 with contextlib.suppress(ValueError, TypeError):
@@ -364,24 +376,38 @@ class _Build:
         values = np.asarray(values)
         return H5DataIO(values, compression="gzip", shuffle=True) if values.size else values
 
-    def movies(self) -> float | None:
-        """The images of the imaging computer. Returns how long they lasted."""
-        ophys, lasted = self.nwb.ophys, []
-        channels = {c.get("suffix"): c for c in self.meta.get("channels") or () if isinstance(c, dict)}
+    def look(self) -> float | None:
+        """Into the movies of the imaging computer. Returns how long the images lasted, None: there are none, or their files do not say it."""
+        lasted = []
         for name, o in self.files.originals.items():
-            end = o.path.suffix.lower()
-            if end not in (".wid", ".bin", ".tif") or o.layout is None:
+            if o.path.suffix.lower() not in (".wid", ".bin", ".tif") or o.layout is None:
                 continue
-            suffix = name[len(self.base):-len(end)].strip("_")
+            numbers = lineup.image_numbers(o.path, o.layout, wait) if o.path.suffix.lower() == ".wid" else None
             try:
                 movie = open_movie(o.path)
-                fps, layers = movie.fps, getattr(movie, "layers", 1)
+                fps, layers, skip = movie.fps, getattr(movie, "layers", 1), getattr(movie, "skip", 0)
                 self.files.problems += movie.problems
             except (ValueError, OSError, KeyError) as error:
                 self.files.problems.append(f"{name}: {error}")
-                fps, layers = None, 1
+                fps, layers, skip = None, 1, 0
+            if numbers is not None and (gaps := np.flatnonzero(np.diff(numbers) > 1)).size:
+                self.files.problems.append(f"{name}: the camera has counted {numbers[-1] + 1 - len(numbers)} more images than there are. They are missing after image "
+                                           + ", ".join(str(g + 1) for g in gaps[:10]) + (", ..." if len(gaps) > 10 else ""))
+            else:
+                numbers = None
             if fps:
-                lasted.append(o.layout.rows / layers / fps)
+                lasted.append((o.layout.rows if numbers is None else numbers[-1] + 1) / layers / fps)
+            self._movies[name] = fps, layers, skip, numbers
+        return max(lasted, default=None)
+
+    def movies(self, sources) -> None:
+        """The images of the imaging computer. sources: the signals, already lined up."""
+        ophys = self.nwb.ophys
+        channels = {c.get("suffix"): c for c in self.meta.get("channels") or () if isinstance(c, dict)}
+        for name, (fps, layers, skip, numbers) in self._movies.items():
+            o = self.files.originals[name]
+            end = o.path.suffix.lower()
+            suffix = name[len(self.base):-len(end)].strip("_")
             kind = {".wid": "widefield", ".bin": "twophoton", ".tif": "fibers"}[end]
             called = self._name(f"{kind}_{suffix}" if suffix else kind)
             nm = re.search(r"([3-9]\d\d)$", suffix)
@@ -393,15 +419,42 @@ class _Build:
             words = "Images as they were recorded [image, line, pixel of a line]"
             if layers > 1:
                 words += f". The images of {layers} layers follow each other: layer 1, 2, ... {layers}, 1, 2, ..."
-            if skip := getattr(movie, "skip", 0) if fps else 0:
+            if skip:
                 words += f". The first {skip} lines of each are not part of the image (the scanner flies back)"
+            times, clock = self._times(o, fps and float(fps * layers), numbers, sources)
+            if self.with_images or end not in IMAGES:
+                where = {"data": self._empty(called, o, True)}
+            else:
+                words += f". They are in {o.path.name}, not in this file"
+                where = {"format": "external", "external_file": [f"./{o.path.name}"], "starting_frame": [0], "dimension": list(o.layout.shape),
+                         **({"num_samples": o.layout.rows} if "rate" in times else {})}
             make = ophys.TwoPhotonSeries if end == ".bin" else ophys.OnePhotonSeries
-            self.file.add_acquisition(make(name=called, description=words, data=self._empty(called, o, True), imaging_plane=plane, unit="counts",
-                                           starting_time=0.0, rate=float(fps * layers) if fps else 1.0))
-            self.clocks[called] = {"words": "This is the clock of the recording: the first image begins with the start trigger" if fps else
-                                   "No file says how fast the images were taken: 1 image counts as 1 s", "own_rate_hz": float(fps * layers) if fps else 0.0,
-                                   "stretch": 1.0, "lined_up": bool(fps)}
-        return max(lasted, default=None)
+            self.file.add_acquisition(make(name=called, description=words, imaging_plane=plane, unit="counts", **where, **times))
+            self.clocks[called] = clock
+
+    def _times(self, o: Original, rate: float | None, numbers, sources) -> tuple[dict, dict]:
+        """When the images were taken, for NWB, and how that is known. rate: images per second, None: the files do not say it."""
+        clock = {"own_rate_hz": rate or 0.0, "stretch": 1.0, "lined_up": bool(rate)}
+        if rate:
+            words = "This is the clock of the recording: the first image begins with the start trigger"
+            if numbers is None:
+                return {"starting_time": 0.0, "rate": rate}, {"words": words, **clock}
+            return {"timestamps": self._small(numbers / rate)}, {"words": f"{words}. The camera has lost images: the times are those of its image counter", **clock}
+        recorder = next((s for s in sources if isinstance(s, Recorder) and s.known), None) if o.path.suffix.lower() == ".bin" else None
+        starts = lineup.image_starts(recorder, wait) if recorder else None
+        n = o.layout.rows
+        if starts is None or len(starts) < n:
+            if starts is not None:
+                self.files.problems.append(f"{o.path.name} has {n} images, and the auxiliary recorder has seen only {len(starts)}: its galvo signal is not used")
+            return {"starting_time": 0.0, "rate": 1.0}, {"words": "No file says how fast the images were taken: 1 image counts as 1 s", **clock}
+        t = recorder.time(starts[:n])
+        words = f"From the galvo signal of the auxiliary recorder: the first image begins {t[0]:.3f} s after the start trigger"
+        if more := len(starts) - n:
+            words += f". The scanner has made {more} more than there are in the file, and they are taken to be the last ones"
+            if more > MORE:
+                self.files.problems.append(f"{o.path.name} has {more} images fewer than the scanner has made. If they are not missing at its end, the times are wrong")
+        own = (recorder.rate / float(np.median(np.diff(starts)))) if len(starts) > 1 else 0.0
+        return {"timestamps": self._small(t)}, {**clock, "words": words, "own_rate_hz": own, "stretch": float(recorder.stretch), "lined_up": more <= MORE}
 
     def _clock(self, name: str, s) -> None:
         self.clocks[name] = {"words": s.words, "own_rate_hz": float(s.rate), "stretch": float(s.stretch), "lined_up": bool(s.exact),
@@ -447,23 +500,42 @@ class _Build:
                                                           data=self._small(v), timestamps=self._small((t - begin) * s.stretch)))
             self._clock(name, s)
 
+    def _video(self, name: str, o: Original, at, description: str) -> float:
+        """A video stays beside the file. at: s of its images, None: nobody knows them. Returns its images per second, 0: not known."""
+        o.keep = BESIDE
+        self._shown.add(o.path.name)
+        rate, count = _head_of(o.path) if at is None else (0.0, 0)
+        self.file.add_acquisition(self.nwb.image.ImageSeries(
+            name=name, unit="counts", description=description, format="external", external_file=[f"./{o.path.name}"], starting_frame=[0],
+            **({"starting_time": 0.0, "rate": rate or 30.0, "num_samples": count} if at is None else {"timestamps": self._small(at)})))
+        return rate
+
+    def videos(self) -> None:
+        """Those that no program of the lab's knows: only their name says that they belong to the recording."""
+        for name, o in self.files.originals.items():
+            if o.path.suffix.lower() == ".avi" and name not in self._shown:
+                called = self._name(f"video{name[len(self.base):-4]}")
+                rate = self._video(called, o, None, "A video. It is beside this file, and there are no times of its images")
+                self.clocks[called] = {"words": "Not lined up: no file says when its images were taken. The first is at 0 s" + ("" if rate else ", with 30 images per second"),
+                                       "own_rate_hz": rate, "stretch": 1.0, "lined_up": False}
+                self.files.problems.append(f"{name}: no file says when its images were taken")
+
     def _camera(self, s) -> None:
         word = "eye" if s.kind == "Camera" else s.kind.removeprefix("Camera ")
         if s.film is not None and (o := self.files.originals.get(s.film.path.name)) is not None:
-            name = self._name(f"camera_{word}")
-            how = {"name": name, "unit": "counts"}
+            name, at, rate = self._name(f"camera_{word}"), None, 0.0
             if isinstance(s.film, Video):
-                o.keep = BESIDE
                 at = s.film._at
-                self.file.add_acquisition(self.nwb.image.ImageSeries(
-                    **how, description="Behaviour camera. The video is beside this file" + (", and there are no times of its images" if at is None else ""), format="external",
-                    external_file=[f"./{o.path.name}"], starting_frame=[0],
-                    **({"starting_time": 0.0, "rate": 30.0} if at is None else {"timestamps": self._small(at * s.stretch)})))
+                rate = self._video(name, o, None if at is None else at * s.stretch,
+                                   "Behaviour camera. The video is beside this file" + (", and there are no times of its images" if at is None else ""))
             elif o.layout is not None:
                 at = open_eye(o.path)["meta"][:, 0] / 1000
-                self.file.add_acquisition(self.nwb.image.ImageSeries(**how, description="Behaviour camera [image, line, pixel of a line]", format="raw",
+                self.file.add_acquisition(self.nwb.image.ImageSeries(name=name, unit="counts", description="Behaviour camera [image, line, pixel of a line]", format="raw",
                                                                      data=self._empty(name, o, True), timestamps=self._small(at * s.stretch)))
             self._clock(name, s)
+            if at is not None:  # that of the source is the rate of the points
+                rate = (len(at) - 1) / float(at[-1] - at[0]) if len(at) > 1 and at[-1] > at[0] else 0.0
+            self.clocks[name]["own_rate_hz"] = rate
         if s.samples:
             name = self._name(f"camera_{word}_points")
             self.channels[name] = [(n, u, 1.0) for n, u in s.channels]
@@ -486,9 +558,10 @@ class _Build:
 
 
 # ------------------------------------------------------------------ write
-def combine(base: str, folders, out=None, noted=(), codec: str = "zstd", level: int = 1, again: bool = False, say=print) -> Path:
+def combine(base: str, folders, out=None, noted=(), codec: str = "zstd", level: int = 1, again: bool = False, say=print,
+            images: bool = False) -> Path:
     """Makes <out>/<base>.h5 and returns it. out: the first of the folders, if nothing is given. noted: from notes.read(). again: one that is there already
-    is replaced, if everything in it is still there. Raises CombineError."""
+    is replaced, if everything in it is still there. images: also the .wid and .bin files. Raises CombineError."""
     pynwb = library()
     import h5py
     if not folders:
@@ -504,7 +577,7 @@ def combine(base: str, folders, out=None, noted=(), codec: str = "zstd", level: 
         warnings.filterwarnings("ignore", module=r"(hdmf|pynwb)\b.*")
         warnings.filterwarnings("ignore", message=".*(compression may not be available|does not end with|\\.nwb).*")
         files = collect(base, folders, list(noted), Path(temp), say)
-        total = sum(o.bytes for o in files.originals.values())
+        total = sum(o.bytes for o in files.originals.values() if images or o.path.suffix.lower() not in IMAGES)
         if (free := shutil.disk_usage(folder).free) < 1.05 * total + 1e8:
             raise CombineError(f"The disk of {folder} has {free / 1e9:.1f} GB free, up to {total / 1e9:.1f} GB are needed.")
         if final.exists():
@@ -514,16 +587,17 @@ def combine(base: str, folders, out=None, noted=(), codec: str = "zstd", level: 
                 o.layout = layout_of(o.path)
             except (ValueError, OSError) as error:
                 files.problems.append(f"{name} is kept only as it is: {error}")
-        b = _Build(files, codec, level)
-        seconds = b.movies()
-        found = everything(base, list(dict.fromkeys(o.path.parent for o in files.originals.values())), seconds=seconds)
+            if not images and o.path.suffix.lower() in IMAGES:
+                o.keep = LEFT
+        b = _Build(files, codec, level, images)
+        seconds = b.look()
+        found = everything(base, list(dict.fromkeys(o.path.parent for o in files.originals.values())), seconds=seconds, line_up=lambda s: lineup.by_sync(s, wait))
         files.problems += found.problems
+        b.movies(found.sources)
         b.sources(found)
+        b.videos()
         b.moments(found.stim, b.file.add_stimulus, "")
         b.moments(found.events, b.file.add_acquisition, "")
-        for name, o in files.originals.items():  # nothing else has said what it is
-            if o.path.suffix.lower() == ".avi":
-                o.keep = BESIDE
         try:
             with h5py.File(part, "w", libver=("earliest", "v110")) as f, pynwb.NWBHDF5IO(file=f, mode="w") as io:
                 io.write(b.file)
@@ -542,6 +616,16 @@ def combine(base: str, folders, out=None, noted=(), codec: str = "zstd", level: 
     for text in files.problems:
         say(f"Note: {text}")
     return final
+
+
+def _head_of(video: Path) -> tuple[float, int]:
+    """Images per second and number of images, as the head of an .avi says it. 0: it does not."""
+    with open(video, "rb") as f:
+        head = f.read(52)
+    if len(head) < 52 or head[:4] != b"RIFF" or head[24:28] != b"avih":
+        return 0.0, 0
+    us, count = (int.from_bytes(head[a:a + 4], "little") for a in (32, 48))
+    return (1e6 / us if us else 0.0), count
 
 
 def _nothing_lost(old: Path, files: Files) -> None:
@@ -590,7 +674,7 @@ def _fill(f, files: Files, b: _Build, say) -> None:
             g.attrs.update(numbers=f"/{o.series}", dtype=lay.dtype.str, head=lay.head, lead=lay.lead)
             if lay.offsets is not None:
                 g.create_dataset("offsets", data=lay.offsets, compression="gzip", shuffle=True)
-        elif o.keep == BESIDE:
+        elif o.keep in (BESIDE, LEFT):
             g = kept.create_group(name)
         else:
             g = _bytes(kept, name, o.path.read_bytes())
@@ -604,7 +688,7 @@ def _fill(f, files: Files, b: _Build, say) -> None:
     ours.create_dataset("notes", data=[json.dumps(n) for n in files.notes], shape=(len(files.notes),), dtype=text)
     ours.create_dataset("about", data=json.dumps({"combined": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "missing": files.missing,
                                                   "problems": files.problems}, ensure_ascii=False), dtype=text)
-    ours.attrs["complete"] = not files.missing
+    ours.attrs["complete"] = bool(files.notes) and not files.missing  # without notes nobody knows what else there was
 
 
 def _bytes(group, name: str, data: bytes):
@@ -632,15 +716,15 @@ def _pieces(f, g):
 
 
 def check(file, videos: bool = True) -> dict[str, bool]:
-    """Of each original: whether it comes out of the file as it was. videos: also those beside it."""
+    """Of each original: whether it comes out of the file as it was. videos: also what is beside it, not in it."""
     import h5py
     import hdf5plugin  # noqa: F401  registers the zstd filter
     out = {}
     with h5py.File(file, "r") as f:
         for name, g in _originals(f).items():
-            if g.attrs["kept"] == BESIDE:
-                if videos:
-                    path = Path(file).with_name(name)
+            if (keep := g.attrs["kept"]) in (BESIDE, LEFT):
+                path = Path(file).with_name(name)
+                if videos and (keep == BESIDE or path.is_file()):  # the images may be deleted by now
                     out[name] = path.is_file() and notes.checksum(path, wait) == g.attrs["blake2b"]
                 continue
             h = hashlib.blake2b(digest_size=20)
@@ -661,11 +745,11 @@ def restore(file, folder, say=print) -> list[Path]:
     folder.mkdir(parents=True, exist_ok=True)
     with h5py.File(file, "r") as f:
         originals = _originals(f)
-        if there := [n for n, g in originals.items() if g.attrs["kept"] != BESIDE and (folder / n).exists()]:
+        if there := [n for n, g in originals.items() if g.attrs["kept"] not in (BESIDE, LEFT) and (folder / n).exists()]:
             raise CombineError(f"{', '.join(there)} is in {folder} already. Nothing was restored.")
         for name, g in originals.items():
-            if g.attrs["kept"] == BESIDE:
-                say(f"{name}: a file beside {Path(file).name}")
+            if g.attrs["kept"] in (BESIDE, LEFT):
+                say(f"{name} is not in {Path(file).name}: it has stayed a file of its own")
                 continue
             h, new = hashlib.blake2b(digest_size=20), folder / f"{name}.part"
             try:
@@ -689,6 +773,7 @@ def main(argv=None) -> int:
     p.add_argument("recording", help="its name, such as S1-T350012, or one of its files; with --check and --restore the .h5 file")
     p.add_argument("folders", nargs="*", help="where its files are, on all computers")
     p.add_argument("--out", help="folder for the .h5 file, or for the files that are restored")
+    p.add_argument("--images", action="store_true", help="put the .wid and .bin files into it too. Without this they stay as they are")
     p.add_argument("--codec", default="zstd", choices=["zstd", "gzip"], help="for the images. gzip needs nothing in MATLAB, and is slower")
     p.add_argument("--level", type=int, default=1)
     p.add_argument("--notes", help="folder with the notes of the programs, if it is not the one in rigs/lab.yaml")
@@ -711,7 +796,7 @@ def main(argv=None) -> int:
         file = path.is_file()
         base = base_of(path.name) if file else a.recording
         folders = [*([path.parent] if file else []), *map(Path, a.folders)]
-        made = combine(base, folders, a.out, _noted(base, a.notes), a.codec, a.level, a.again)
+        made = combine(base, folders, a.out, _noted(base, a.notes), a.codec, a.level, a.again, images=a.images)
         size = sum(o["bytes"] for o in _about(made))
         print(f"{made}: {made.stat().st_size / 1e6:.1f} MB for {size / 1e6:.1f} MB of originals, checked ({time.time() - began:.0f} s)")
         return 0
@@ -733,7 +818,7 @@ def _noted(base: str, folder) -> list[dict]:
 def _about(file) -> list[dict]:
     import h5py
     with h5py.File(file, "r") as f:
-        return [dict(g.attrs) for g in _originals(f).values() if g.attrs["kept"] != BESIDE]
+        return [dict(g.attrs) for g in _originals(f).values() if g.attrs["kept"] not in (BESIDE, LEFT)]
 
 
 if __name__ == "__main__":
