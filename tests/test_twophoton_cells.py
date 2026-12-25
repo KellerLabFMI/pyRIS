@@ -341,7 +341,8 @@ def test_quests_and_tools_find_what_the_data_viewer_finds(series):
     assert celljob.plan_for(Iris, str(NETWORK), TWOPHOTON["cells"], um=UM).settings == cells.Settings()
     seen = []
     images, found, certain, by = celljob.at_once(plan, lambda name, done, of: seen.append(name))
-    assert list(dict.fromkeys(seen)) == list(celljob.STEPS) and found.max() == len(certain) and set(images) == {"mean", "activity", "highest", "shifts"}
+    assert list(dict.fromkeys(seen)) == list(celljob.STEPS) and found.max() == len(certain)
+    assert set(images) == {"mean", "activity", "highest", "shifts", "hints"}
     assert by.shape == (len(certain), 4) and by.any(1).all() and by.all(1).any() and np.allclose(by.mean(1), certain)  # mean, activity, maximum, over time
     assert {images[k].shape for k in ("mean", "activity", "highest")} == {labels.shape} == {found.shape} and not found[:3].any()
     truth = np.roll(labels, tuple(np.round(np.median(images["shifts"] + way, 0)).astype(int)), (0, 1))  # the places are those of the recording
@@ -349,6 +350,11 @@ def test_quests_and_tools_find_what_the_data_viewer_finds(series):
     off = middles[0][:, None] - middles[1][None]
     near = np.hypot(*(off * UM).T).argmin(0)
     assert np.abs(np.median(off[np.arange(len(off)), near], 0)).max() < 1, "moved against the recording"
+    along, across, likely = images["hints"]  # what the network says about each pixel, at the same places
+    assert images["hints"].shape == (3, *labels.shape) and not images["hints"][:, :3].any() and likely.min() >= 0
+    assert likely[found > 0].mean() > 0.6 > 0.25 > likely[found == 0].mean()
+    to = middles[0][np.maximum(found - 1, 0)] - np.moveaxis(np.indices(found.shape), 0, -1)
+    assert ((along * to[..., 0] * UM[0] + across * to[..., 1] * UM[1])[found > 0] > 0).mean() > 0.8, "they do not point to the middle"
     job = celljob.CellJob()
     try:
         job.start(plan)

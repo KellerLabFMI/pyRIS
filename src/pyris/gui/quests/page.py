@@ -1,7 +1,8 @@
 """The page Quests: short labelling games, whose answers train the networks of the lab (engine/quests/).
 
 One question at a time: the game as a tab at the top, large pictures with the contrast at their right (board.py), and below them the question with its three
-answers as arrow keys (keys.py). Everything else opens with one small button (`Options`).
+answers as arrow keys (keys.py). Who wants to can put outlines and places right as well: "Feeling adventurous?" above the answers opens what is needed for
+it (`Tools`). Everything else opens with one small button (`Options`).
 
 Nothing is made, read or started before somebody opens the page (place.py). While this computer records, it does nothing at all: no thread reads, no
 process calculates (engine/quests/desk.py), nothing is drawn or answered, and the timer here only looks whether the recording has ended. Then the same
@@ -34,6 +35,7 @@ ABOUT = {"spines": "Dendritic spines in z series of the two-photon microscope",
 ONE = {"spines": "spine", "cells": "cell", "pose": "body part"}
 WHERE = {"snout": "its tip", "whiskers": "the middle of the pad from which they grow", "back": "its highest point", "tail_base": "where the tail begins",
          "tail_tip": "its end"}  # so that all people click the same place. Any other body part: its middle
+DRAWING = "Draw around the cell in one stroke, with the left button held down. Or click corner by corner, and twice for the last one."
 LEAST = 1100  # pixels: width of the game, if the window has them
 LOW = 800  # pixels: in a page that is not as high, the gaps and the words take less room, so that the pictures stay large
 NOTE_S = 0.4  # without an image, until the page says why: the next one is mostly there at once
@@ -132,6 +134,64 @@ class Options(QtWidgets.QFrame):
         self.show()
 
 
+class Tools(QtWidgets.QStackedWidget):
+    """To put an outline or the place of a spine right: closed one button, open some more in its place, so that nothing else moves. Most of it is done in the
+    pictures (board.py): a click fills, a drag moves, the wheel makes smaller or larger."""
+
+    opened = QtCore.Signal(bool)
+
+    def __init__(self):
+        super().__init__()
+        self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed)
+        self.open_btn = QtWidgets.QPushButton("Feeling adventurous?")
+        self.open_btn.clicked.connect(lambda: self.open(True))
+        self.draw_btn = self._button("Draw", "A new outline, by hand (D)")
+        self.draw_btn.setIcon(theme.own_icon("pencil-simple"))
+        self.draw_btn.setCheckable(True)  # its pencil shows whether one can draw now
+        self.shrink_btn = self._button("Shrink", "The outline goes in by a pixel (minus, or the wheel)")
+        self.enlarge_btn = self._button("Enlarge", "The outline goes out by a pixel, but not over another cell (plus, or the wheel)")
+        self.reset_btn = self._button("Reset", "As it was proposed (R)")
+        self.close_btn = theme.icon_button("x", "Close: only yes, no and cannot tell (A)", lambda: self.open(False), own=False)
+        for buttons in ((self.open_btn,), (self.draw_btn, self.shrink_btn, self.enlarge_btn, self.reset_btn, self.close_btn)):
+            page = QtWidgets.QWidget()
+            row = QtWidgets.QHBoxLayout(page)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(0)
+            row.addStretch(1)
+            for b in buttons:
+                row.addWidget(b)
+            row.addStretch(1)
+            self.addWidget(page)
+
+    @staticmethod
+    def _button(words: str, tip: str) -> QtWidgets.QPushButton:
+        b = QtWidgets.QPushButton(words)
+        b.setToolTip(tip)
+        set_kind(b, "quiet")
+        return b
+
+    @property
+    def is_open(self) -> bool:
+        return self.currentIndex() == 1
+
+    def open(self, on: bool) -> None:
+        self.setCurrentIndex(int(on))
+        self.opened.emit(on)
+
+    def suit(self, game: str) -> None:
+        """What this game needs. Body parts: nothing, a click puts them right anyway."""
+        self.setVisible(game != "pose")
+        cells = game == "cells"
+        for b in (self.draw_btn, self.shrink_btn, self.enlarge_btn):
+            b.setVisible(cells)
+        self.open_btn.setToolTip(("Put outlines right as well: fill, draw, move, shrink, enlarge" if cells else "Put the places of spines right as well") + " (A)")
+
+    def allow(self, can_resize: bool, can_reset: bool) -> None:
+        for b in (self.shrink_btn, self.enlarge_btn):
+            b.setEnabled(can_resize)
+        self.reset_btn.setEnabled(can_reset)
+
+
 class QuestsPage(QtWidgets.QWidget):
     def __init__(self, user: str = "", desk: Desk | None = None, say=None):
         super().__init__()
@@ -157,6 +217,8 @@ class QuestsPage(QtWidgets.QWidget):
             b.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)  # Space and the arrow keys stay with the page
         self.board.clicked.connect(self._clicked)
         self.board.drawn.connect(self._drawn)
+        self.board.dragged.connect(lambda lines, pixels, number: self._put_right(lambda play: play.shift(lines, pixels, number)))
+        self.board.resized.connect(lambda steps: self._put_right(lambda play: play.resize(steps)))
         self.note = self._build_note()
         for w in (self.header, self.bar, self.board, self.note):
             w.setParent(self)
@@ -211,28 +273,31 @@ class QuestsPage(QtWidgets.QWidget):
         self.help.setAlignment(QtCore.Qt.AlignmentFlag.AlignTop | middle)
         self.help.ensurePolished()
         lay.addWidget(self.help)
+        self.tools = Tools()
+        self.tools.opened.connect(self._tools_opened)
+        self.tools.draw_btn.clicked.connect(self._draw)
+        self.tools.shrink_btn.clicked.connect(lambda: self._put_right(lambda play: play.resize(-1)))
+        self.tools.enlarge_btn.clicked.connect(lambda: self._put_right(lambda play: play.resize(1)))
+        self.tools.reset_btn.clicked.connect(lambda: self._put_right(p.Play.as_proposed))
+        lay.addWidget(self.tools)
         self.answers = ArrowKeys()
         self.answers.said.connect(self.say)
         lay.addWidget(self.answers)
         lay.addSpacing(SIZE["gap"])
         self.back_btn = QtWidgets.QPushButton("Take back")
-        self.back_btn.setToolTip("Your last answer in this image (Backspace)")
+        self.back_btn.setToolTip("What you did last in this image (Backspace)")
         self.back_btn.clicked.connect(self.back)
         self.hide_btn = QtWidgets.QPushButton("Hide marks")
         self.hide_btn.setCheckable(True)
         self.hide_btn.setToolTip("The pictures without anything on them (H)")
-        self.hide_btn.toggled.connect(lambda on: self.board.hide_marks(on))
-        self.draw_btn = QtWidgets.QPushButton("Draw outline")
-        self.draw_btn.setCheckable(True)
-        self.draw_btn.setToolTip("Click corner by corner around the cell, and end with a double click. The right button takes the last corner back (D)")
-        self.draw_btn.clicked.connect(self._draw)
+        self.hide_btn.toggled.connect(self._hide_marks)
         self.skip_btn = QtWidgets.QPushButton("Skip image")
         self.skip_btn.setToolTip("Leaves this image without an answer (S)")
         self.skip_btn.clicked.connect(self.skip)
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(0)
         row.addStretch(1)
-        for b in (self.back_btn, self.hide_btn, self.draw_btn, self.skip_btn):
+        for b in (self.back_btn, self.hide_btn, self.skip_btn):
             set_kind(b, "quiet")
             row.addWidget(b)
         row.addStretch(1)
@@ -280,7 +345,12 @@ class QuestsPage(QtWidgets.QWidget):
         for keys, do in (((Key.Key_Return, Key.Key_Enter), lambda: self.another_round() if self.over else self._pressed(YES)),
                          ((Key.Key_Right,), lambda: self._pressed(YES)), ((Key.Key_Left,), lambda: self._pressed(NO)),
                          ((Key.Key_Down,), lambda: self._pressed(UNSURE)), ((Key.Key_Backspace,), self.back), ((Key.Key_S,), self.skip),
-                         ((Key.Key_H,), self.hide_btn.toggle), ((Key.Key_D,), lambda: self.draw_btn.isVisible() and self.draw_btn.click()),
+                         ((Key.Key_H,), self.hide_btn.toggle), ((Key.Key_A,), lambda: self.game != "pose" and self.tools.open(not self.tools.is_open)),
+                         *(((key,), lambda b=b: b.isVisible() and b.click()) for key, b in (
+                             (Key.Key_D, self.tools.draw_btn), (Key.Key_Minus, self.tools.shrink_btn), (Key.Key_Plus, self.tools.enlarge_btn),
+                             (Key.Key_R, self.tools.reset_btn))),
+                         *(((QtCore.Qt.Modifier.SHIFT | key,), lambda by=by: self._put_right(lambda play: play.shift(*by, go_on=True)))
+                           for key, by in ((Key.Key_Up, (-1, 0)), (Key.Key_Down, (1, 0)), (Key.Key_Left, (0, -1)), (Key.Key_Right, (0, 1)))),
                          ((Key.Key_Escape,), self._stop_drawing), ((Key.Key_PageUp,), lambda: self.board.turn_depth(-1)),
                          ((Key.Key_PageDown,), lambda: self.board.turn_depth(1))):
             for key in keys:
@@ -374,7 +444,6 @@ class QuestsPage(QtWidgets.QWidget):
     def _rest(self, on: bool) -> None:
         self.resting = on
         self._stop_drawing()
-        self._show()
 
     def _tick(self) -> None:
         rests = self.desk.rests()
@@ -413,26 +482,41 @@ class QuestsPage(QtWidgets.QWidget):
             self._show()
 
     def _clicked(self, picture: int, y: float, x: float) -> None:
-        if self.play is None or not self.play.pose and self.play.stage == p.MARK:
-            return  # while it is asked whether a mark is one, a click means nothing
-        self.play.click(picture, y, x)
-        self._went_on()
+        if self.tools.is_open:
+            self._put_right(lambda play: play.put(picture, y, x))
+        elif self.play is not None and (self.play.pose or self.play.stage != p.MARK):  # while it is asked whether a mark is one, a click means nothing
+            self.play.click(picture, y, x)
+            self._went_on()
+
+    def _hide_marks(self, on: bool) -> None:
+        self.hide_btn.setText("Show marks" if on else "Hide marks")
+        self.board.hide_marks(on)
+
+    # ------------------------------------------------------------------ the tools: they change a mark, and answer nothing
+    def _put_right(self, do) -> None:
+        if self.play is not None and self.tools.is_open and not self.resting:
+            do(self.play)
+            self._went_on()
+
+    def _tools_opened(self, on: bool) -> None:
+        self.board.set_tools(on)
+        self._stop_drawing()
 
     def _draw(self, on: bool) -> None:
         if on and self.play is not None:
             self.board.start_drawing()
+            self._show()
         else:
             self._stop_drawing()
 
     def _stop_drawing(self) -> None:
         self.board.stop_drawing()
-        self.draw_btn.setChecked(False)
+        self.tools.draw_btn.setChecked(False)
+        self._show()
 
     def _drawn(self, mask) -> None:
-        self.draw_btn.setChecked(False)
-        if self.play is not None:
-            self.play.draw(mask)
-            self._went_on()
+        self._stop_drawing()
+        self._put_right(lambda play: play.draw(mask))
 
     def _went_on(self) -> None:
         if self.play.stage == p.DONE:
@@ -454,15 +538,18 @@ class QuestsPage(QtWidgets.QWidget):
         """(question, what helps to answer it, and what the three arrow keys say: left, down, right)"""
         play, q = self.play, self.play.q
         if q.game != "pose":
-            one = ONE[q.game]
+            one, cells, tools = ONE[q.game], q.game == "cells", self.tools.is_open
             if play.stage == p.MARK:
-                helps = ("It is between the four lines. A swelling of a thin process without a dendrite is not a spine." if q.game == "spines" else
-                         "Its outline is drawn. If this is a cell, but the outline is wrong, draw a better one.")
-                return f"Is this a {one}?", helps, f"Not a {one}", "Cannot tell", one.capitalize()
+                helps = ("Click: fills the cell. Drag: moves the outline. Wheel: shrinks and enlarges it. Then answer as always." if cells and tools else
+                         "Its outline is drawn." if cells else
+                         "Click where it is, in the depth before or after as well, or drag the four lines there. Then answer as always." if tools else
+                         "It is between the four lines. A swelling of a thin process without a dendrite is not a spine.")
+                return f"Is this a {one}?", DRAWING if self.board.drawing else helps, f"Not a {one}", "Cannot tell", one.capitalize()
             more = " or only a dashed one" if (q.marks > len(q.places)).any() else ""  # those were not asked about
-            helps = ("Click each spine that has no mark. The wheel shows the other depths." if q.game == "spines" else
-                     f"Click each cell that has no outline{more}, or draw one around it.")
-            return f"Is a {one} missing?", helps, "", "Not sure", "No, all are marked"
+            helps = (f"Click each cell that has no outline{more}." if cells else "Click each spine that has no mark. The wheel shows the other depths.")
+            if tools:
+                helps += " One that has an outline can be put right after a click on it." if cells else " Drag a mark to put it right."
+            return f"Is a {one} missing?", DRAWING if self.board.drawing else helps, "", "Not sure", "No, all are marked"
         if play.pupil:
             more = max(0, p.EDGE - len(play.edge))
             if play.stage == p.MARK:
@@ -487,8 +574,9 @@ class QuestsPage(QtWidgets.QWidget):
             self.which.setText(f"{play.at + 1} of {len(play.asks)}" if asked else "")
             self.which.setVisible(asked)
             self.help.setText(helps)
-            self.draw_btn.setVisible(self.game == "cells")
-            self.back_btn.setEnabled(bool(play._before))
+            self.tools.suit(self.game)
+            self.tools.allow(play.corrected >= 0, 0 <= play.corrected < len(play.said) and play.is_changed(play.corrected))
+            self.back_btn.setEnabled(play.can_go_back)
             self.answers.set_answers(*answers)
             self.answers.allow(YES, play.stage != p.CLICK or play.ellipse() is not None)
             self._show_trace()

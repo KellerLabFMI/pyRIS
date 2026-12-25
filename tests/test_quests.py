@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from pyris.engine.quests import files, look, networks, sources, turns
-from pyris.engine.quests.files import NO, NOT_ASKED, UNSURE, YES, Answer, Entry, Question
+from pyris.engine.quests.files import CLICKED, DRAWN, MOVED, NO, NOT_ASKED, RESIZED, UNSURE, YES, Answer, Entry, Question
 from pyris.engine.quests.newest import Newest
 from pyris.engine.quests.play import CLICK, DONE, MARK, MISSING, Play, on_ellipse
 from pyris.engine.quests.sources import Source
@@ -202,7 +202,33 @@ def test_a_click_where_nothing_is_gives_a_round_one():
     q.image = np.full_like(q.image, 100)
     found = Play(q).grown(1, 50, 50)
     y, x = np.nonzero(found)
-    assert 20 < found.sum() < 160 and abs(y.mean() - 50) < 1 and abs(x.mean() - 50) < 1
+    assert found.sum() == pytest.approx((q.marks == 1).sum(), rel=0.15) and abs(y.mean() - 50) < 1 and abs(x.mean() - 50) < 1  # as large as the others
+    q.marks[:], q.places, q.um, q.aspect = 0, q.places[:0], (2.0, 1.0), 0.5
+    y, x = np.nonzero(Play(q).grown(1, 50, 50))
+    assert abs(np.ptp(x) - 14) <= 2 and abs(np.ptp(y) - 7) <= 1  # or as large as cells mostly are: 14 µm
+
+
+def test_the_outline_after_a_click_goes_to_the_edge_of_the_cell():
+    """Whether the images show it, or only the network has seen it. Its neighbours stay as they are."""
+    from pyris.engine.quests import fill
+    from pyris.engine.twophoton import cells as finder
+    yy, xx = np.mgrid[:80, :140]  # a line is twice as high as a pixel is wide
+    egg = np.hypot((yy - 40) * 2 / 15, (xx - 70) / 11) < 1
+    noise = np.random.default_rng(3).normal(0, 1, (2, 80, 140))
+    ring = egg & ~(np.hypot((yy - 40) * 2 / 9, (xx - 70) / 6) < 1)  # dark in the middle, as many cells are
+    images, hints = 100 + noise * 4 + [40 * ring, 60 * egg], np.concatenate([finder.directions(egg.astype(int)), egg[None]]).astype(np.float32)
+
+    def like(mask, true):
+        return (mask & true).sum() / (mask | true).sum()
+    for off in ((0, 0), (3, -4), (-3, 3)):
+        at = 40 + off[0], 70 + off[1]
+        assert like(fill.cell(images, None, at, 26, 2.0), egg) > 0.8  # only seen
+        assert like(fill.cell(100 + noise, hints, at, 26, 2.0), egg) > 0.8  # only known from the network
+        usual = fill.cell(100 + noise * 0, None, at, 26, 2.0)  # neither: a round one around the click
+        y, x = np.nonzero(usual)
+        assert usual.sum() == pytest.approx(np.pi * 13 ** 2 / 2, rel=0.1) and abs(y.mean() - at[0]) < 1 and abs(x.mean() - at[1]) < 1
+    corner = fill.cell(images, hints, (0, 0), 26, 2.0)
+    assert corner[0, 0] and 0 < corner.sum() < egg.sum()
 
 
 def test_what_is_marked_already_is_not_missing():
@@ -216,25 +242,132 @@ def test_what_is_marked_already_is_not_missing():
     assert [at for at, _ in p.added] == [SPOTS[1], MISSED]
     p = Play(cells())
     p.draw(np.roll(cells().marks == 1, 20, 1))
-    p.say(UNSURE)
+    p.say(YES), p.say(UNSURE)
     p.click(0, 30, 50), p.click(2, 30, 30)
     assert [at for at, _ in p.added] == [(2, 30, 30)]
 
 
-def test_an_outline_by_hand_takes_the_place_of_the_mark():
-    p, q = Play(q := cells()), q
+# ---------------------------------------------------------------------- putting it right
+def block(lines=(20, 40), pixels=(20, 50)):
     mask = np.zeros((100, 100), bool)
-    mask[20:40, 20:50] = True
-    p.draw(mask)
-    assert p.said[0] == YES and p.at == 1
-    p.say(NO)
-    p.draw(other := np.roll(mask, 45, 1))
+    mask[slice(*lines), slice(*pixels)] = True
+    return mask
+
+
+def test_an_outline_by_hand_takes_the_place_of_the_mark():
+    p = Play(cells())
+    p.draw(mask := block())
+    assert p.said[0] == NOT_ASKED and p.at == 0 and np.array_equal(p.outline_of(0), mask)  # this is no answer yet
+    p.say(YES), p.say(NO)
+    p.draw(other := block(pixels=(65, 95)))
     p.draw(np.zeros((100, 100), bool))  # nothing was drawn
+    p.draw(better := block((22, 40), (66, 95)))  # of the same cell
     a = answered(p, YES)
-    assert np.array_equal(a.marks == 1, mask) and np.array_equal(a.marks == 3, other) and len(a.added) == 1
+    assert np.array_equal(a.marks == 1, mask) and np.array_equal(a.marks == 3, better) and len(a.added) == 1 and (other & ~better).any()
+    assert a.how.tolist() == [DRAWN, 0, DRAWN] and np.isnan(a.clicks).all()
     p = Play(q := spines())
     p.draw(flat := q.marks[2] == 1, 2)  # in one depth
-    assert np.array_equal(p.answer("Anna").marks[2] == 1, flat) and not (p.answer("Anna").marks[3] == 1).any()
+    p.say(YES)
+    a = p.answer("Anna")
+    assert np.array_equal(a.marks[2] == 1, flat) and not (a.marks[3] == 1).any()
+
+
+def test_a_cell_is_filled_moved_and_resized_before_it_is_confirmed():
+    p = Play(q := cells())
+    first = p.outline_of(0).copy()
+    p.put(0, 31, 32)
+    filled = p.outline_of(0).copy()
+    assert p.corrected == p.at == 0 and p.is_changed(0) and 0.8 < (filled & first).sum() / (filled | first).sum() < 1
+    p.shift(-3, 4)
+    assert np.array_equal(p.outline_of(0), np.roll(filled, (-3, 4), (0, 1))) and p.place_of(0) == (0, 28, 36)
+    for by in (1, 1, 1, -1, -1):
+        p.resize(by)
+    larger = p.outline_of(0).copy()
+    assert filled.sum() < larger.sum() < 1.6 * filled.sum()
+    p.resize(-1)
+    assert np.array_equal(p.outline_of(0), np.roll(filled, (-3, 4), (0, 1)))  # larger and smaller again: nothing is lost
+    p.resize(-30)
+    assert p.outline_of(0).sum() >= 12
+    p.say(YES)
+    p.say(YES)
+    a = answered(p, YES)
+    assert a.how.tolist() == [CLICKED | MOVED | RESIZED, 0] and np.allclose(a.clicks[0], (0, 28, 36)) and np.isnan(a.clicks[1]).all()
+    assert np.array_equal(a.marks == 2, q.marks == 2)
+
+
+def test_only_what_is_confirmed_counts_as_put_right():
+    p = Play(q := cells())
+    p.draw(block())
+    p.say(NO)
+    p.draw(block((50, 66), (70, 86)))
+    p.say(UNSURE)
+    a = answered(p, YES)
+    assert not a.marks[q.marks < 3].any() and a.how.tolist() == [0, 0] and a.left_out[block((50, 66), (70, 86)) | (q.marks == 2)].all()
+
+
+def test_many_small_steps_are_taken_back_as_one():
+    p = Play(cells())
+    first = p.outline_of(0).copy()
+    for _ in range(4):
+        p.resize(1)
+    for _ in range(3):
+        p.shift(0, 1, go_on=True)
+    p.shift(0, 5), p.shift(0, 5)  # with the mouse
+    x = [p.place_of(0)[2]]
+    while p.back():
+        x.append(p.place_of(0)[2])
+    assert np.subtract(x, x[-1]).tolist() == [13, 8, 3, 0, 0] and np.array_equal(p.outline_of(0), first)
+    p.resize(2)
+    p.as_proposed()
+    assert not p.is_changed(0) and np.array_equal(p.outline_of(0), first)
+    p.as_proposed()  # nothing to do
+    assert p.back() and p.is_changed(0) and p.back() and not p.back()
+
+
+def test_one_that_was_confirmed_can_be_put_right_at_the_end():
+    p = Play(q := cells())
+    p.say(YES), p.say(NO)
+    assert p.stage == MISSING and p.corrected == -1
+    p.resize(1), p.shift(1, 1)
+    assert not any(map(p.is_changed, range(3)))  # none is chosen
+    p.put(0, 30, 30)  # this one now
+    assert p.corrected == 0 and not p.is_changed(0)
+    p.shift(2, 0)
+    p.put(1, 60, 70)  # it was turned down: so one is missing there
+    assert p.corrected == 2 and len(p.added) == 1 and p.near(0, 32, 30) == 0 and p.near(0, 5, 5) == -1
+    p.shift(0, -1, 0)  # by its number: with the mouse
+    p.resize(1)
+    a = answered(p, YES)
+    assert a.how.tolist() == [MOVED | RESIZED, 0, CLICKED] and len(a.added) == 1
+
+
+def test_an_outline_does_not_go_over_another_cell():
+    p = Play(cells())
+    p.draw(left := block((20, 40), (20, 40)))
+    p.say(YES)
+    p.draw(block((20, 40), (42, 60)))
+    p.resize(6)
+    assert not (p.outline_of(1) & left).any() and p.outline_of(1)[30, 41] and p.outline_of(1)[30, 64]
+    p.say(YES)
+    a = answered(p, YES)
+    assert np.array_equal(a.marks == 1, left)
+
+
+def test_the_place_of_a_spine_is_put_right():
+    p = Play(q := spines())
+    d, y, x = map(float, q.places[0])
+    p.put(int(d) + 1, y + 1, x)  # in the next depth
+    assert p.place_of(0) == (d + 1, y + 1, x) and p.outline_of(0)[int(d) + 1, round(y) + 1, round(x)]
+    p.shift(0, 2)
+    p.resize(1)  # only for cells
+    assert p.place_of(0) == (d + 1, y + 1, x + 2) and p.near(d + 1, y, x) == -1
+    p.say(YES)
+    assert p.near(d + 1, y + 2, x + 3) == 0
+    for _ in range(2):
+        p.say(NO)
+    p.put(*MISSED)
+    a = answered(p, YES)
+    assert a.how.tolist() == [CLICKED | MOVED, 0, 0, CLICKED] and np.allclose(a.clicks[3], MISSED)
 
 
 def test_everything_can_be_taken_back():

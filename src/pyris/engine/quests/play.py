@@ -7,6 +7,9 @@ Body parts: each one is asked for. If a place is proposed, it is confirmed; othe
 be seen is left out. The points on the edge of a pupil are one question: if they are wrong, the edge is clicked at some places, and an ellipse
 goes through them.
 
+Who wants to can put an outline or the place of a spine right as well (`put`, `draw`, `shift`, `resize`, `as_proposed`): that of the mark that is asked
+about, and at the end that of any other one that was confirmed. This is no answer yet: what was corrected still has to be confirmed.
+
 `back` takes back the last thing that was done, as often as wanted.
 """
 
@@ -15,19 +18,31 @@ from __future__ import annotations
 import re
 import time
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 import numpy as np
 from scipy import ndimage
 
-from .files import NO, NOT_ASKED, UNSURE, YES, Answer, Question
+from . import fill
+from .files import CLICKED, DRAWN, MOVED, NO, NOT_ASKED, RESIZED, UNSURE, YES, Answer, Question
 
 MARK, CLICK, MISSING, DONE = "mark", "click", "missing", "done"
-CELL_UM, SPINE_UM = 7.0, 0.8  # so far a cell or a spine reaches at most from the click
-CELL_PX, SPINE_PX = 10.0, 4.0  # the same if the size of a pixel is not known
-SPINE_Z_UM = 3.0
+SPINE_UM, SPINE_PX, SPINE_Z_UM = 0.8, 4.0, 3.0  # so far a spine reaches at most from the click; the same if the size of a pixel is not known; in depth
+CELL_UM, CELL_PX = 14.0, 28.0  # the diameter of a cell, if the image has none; the same if the size of a pixel is not known
 EDGE = 5  # clicks on the edge of a pupil, at least
+LEAST = 12  # pixels: an outline does not get smaller
 _EDGE_POINT = re.compile(r"pupil_\d+$")
 NOWHERE = (np.nan, np.nan)
+
+
+class Shape(NamedTuple):
+    """An outline, or a spine, that is not as it was proposed, or that nothing had proposed."""
+
+    at: tuple  # picture, line, pixel: where it was clicked, or its middle
+    mask: np.ndarray  # as Question.marks
+    how: int  # what was done to it, added up: CLICKED ...
+    whole: np.ndarray | None = None  # before it was made larger or smaller: so it comes back exactly if that is undone
+    steps: int = 0  # by which it was made larger
 
 
 @dataclass
@@ -35,8 +50,8 @@ class _State:
     stage: str
     at: int  # number of what is asked about
     said: list  # of each mark or body part
-    shapes: dict = field(default_factory=dict)  # {number of a mark: outline that was drawn instead, a mask}
-    added: list = field(default_factory=list)  # [((picture, line, pixel), mask)]
+    shapes: dict = field(default_factory=dict)  # {number: Shape} of what was corrected or added. The numbers of added ones follow those of the marks
+    chosen: int = -1  # "Is one missing?": number of the one that can be corrected
     places: list = field(default_factory=list)  # pose
     edge: list = field(default_factory=list)  # of the pupil: clicks so far
     whole: bool = False
@@ -65,6 +80,7 @@ class Play:
             self.asks = [ask for ask in self.asks if not all(question.parts[k] in without for k in ask)]
         self._s = _State(MARK, 0, [NOT_ASKED] * n, places=[NOWHERE] * n if self.pose else [])
         self._before: list[_State] = []
+        self._again = ""  # what is done many times in a row, like turning the wheel: it is taken back as one
         self._ask()
 
     # ------------------------------------------------------------------ what is asked now
@@ -92,8 +108,24 @@ class Play:
         return self._s.said
 
     @property
+    def numbers(self) -> list[int]:
+        """Of the marks, and after them of what was missing and has been added."""
+        n = len(self.said)
+        return [*range(n), *sorted(k for k in self._s.shapes if k >= n)]
+
+    @property
     def added(self) -> list:
-        return self._s.added
+        """[((picture, line, pixel), mask)] of what was missing"""
+        return [self._s.shapes[k][:2] for k in self.numbers[len(self.said):]]
+
+    def is_one(self, number: int) -> bool:
+        """It was confirmed, or added."""
+        return number >= len(self.said) or self.said[number] == YES
+
+    @property
+    def corrected(self) -> int:
+        """Number of the outline or spine that can be put right now: the one that is asked about, or the one that was clicked last. -1: none."""
+        return -1 if self.pose else self.at if self.stage == MARK else self._s.chosen if self.stage == MISSING else -1
 
     @property
     def places(self) -> list:
@@ -110,9 +142,16 @@ class Play:
         from ..behaviour.trackers import through  # not above: the programs for the training need only numpy
         return through(np.array(self.edge, float)[:, ::-1]) if len(self.edge) >= EDGE else None
 
-    def outline_of(self, number: int) -> np.ndarray | None:
-        """The mask that was drawn in place of the proposed one."""
-        return self._s.shapes.get(number)
+    def outline_of(self, number: int) -> np.ndarray:
+        """The mask of a mark or of an added one, as it is now."""
+        return self._s.shapes[number].mask if number in self._s.shapes else self.q.marks == number + 1
+
+    def place_of(self, number: int) -> tuple:
+        """Picture, line and pixel of a mark or of an added one, as it is now."""
+        return self._s.shapes[number].at if number in self._s.shapes else tuple(map(float, self.q.places[number]))
+
+    def is_changed(self, number: int) -> bool:
+        return number in self._s.shapes
 
     def progress(self) -> tuple[int, int]:
         """(questions answered, all of this image)"""
@@ -120,9 +159,11 @@ class Play:
         return (n if self.stage == DONE else len(self.asks) if self.stage == MISSING else self._s.at), n
 
     # ------------------------------------------------------------------ what the person does
-    def _step(self, **changed) -> None:
+    def _step(self, again: str = "", **changed) -> None:
         s = self._s
-        self._before.append(s)
+        if not again or again != self._again:
+            self._before.append(s)
+        self._again = again
         kept = {k: v.copy() if isinstance(v, (list, dict)) else v for k, v in vars(s).items()}
         self._s = _State(**{**kept, **changed})
 
@@ -167,73 +208,160 @@ class Play:
 
     def click(self, picture: int, y: float, x: float) -> None:
         """In the image: the right place of a body part, a place on the edge of the pupil, or a spine or cell that is missing."""
-        if self.stage == DONE or not self.pose and self._is_there(picture, y, x):
+        if self.stage == DONE or not self.pose and self.there(picture, y, x) >= 0:
+            return
+        if not self.pose:
+            self._change(len(self.numbers), (picture, y, x), self.grown(picture, y, x), CLICKED)
             return
         self._step()
         s = self._s
         if self.pupil:
             s.stage = CLICK
             s.edge.append((float(y), float(x)))
-        elif self.pose:
+        else:
             s.said[self.at] = YES
             s.places[self.at] = (float(y), float(x))
             self._next()
-        else:
-            s.added.append(((float(picture), float(y), float(x)), self.grown(picture, y, x)))
 
-    def _is_there(self, picture: int, y: float, x: float) -> bool:
-        """At this place is a mark that was confirmed, or one that was added: it is not missing."""
-        q, s = self.q, self._s
-        at = tuple(int(np.clip(round(v), 0, n - 1)) for v, n in zip((picture, y, x), q.image.shape))[q.game != "spines":]
-        number = int(q.marks[at]) - 1
-        return (0 <= number < len(s.said) and s.said[number] == YES and number not in s.shapes
-                or any(s.said[k] == YES and mask[at] for k, mask in s.shapes.items()) or any(mask[at] for _, mask in s.added))
+    def there(self, picture: int, y: float, x: float) -> int:
+        """Number of the mark that was confirmed, or of the one that was added, at this place. -1: none is there, so one may be missing."""
+        at = tuple(int(np.clip(round(v), 0, n - 1)) for v, n in zip((picture, y, x), self.q.image.shape))[self.q.game != "spines":]
+        return next((k for k in reversed(self.numbers) if self.is_one(k) and self.outline_of(k)[at]), -1)
+
+    def near(self, picture: int, y: float, x: float) -> int:
+        """The same for who wants to take hold of it: a spine is small, so the next one that is not far away."""
+        ones = [k for k in self.numbers if self.is_one(k)]
+        if self.q.game != "spines" or not ones:
+            return self.there(picture, y, x)
+        away = np.linalg.norm((np.array([self.place_of(k) for k in ones]) - (picture, y, x)) / self.reach(), axis=1)
+        return ones[int(away.argmin())] if away.min() <= 2 else -1
+
+    # ------------------------------------------------------------------ what can be put right
+    def put(self, picture: int, y: float, x: float) -> None:
+        """A click. While a mark is asked about: the cell is filled anew from there, the spine is there. While one looks for what is missing: another one
+        can be corrected from now on, or the same one is filled anew; where none is, one is added."""
+        if self.pose or self.stage == MISSING and self.there(picture, y, x) < 0:
+            self.click(picture, y, x)
+        elif self.stage == MISSING and (number := self.there(picture, y, x)) != self.corrected:
+            self._step(chosen=number)
+        elif (number := self.corrected) >= 0:
+            self._change(number, (picture, y, x), self.grown(picture, y, x, number), CLICKED)
 
     def draw(self, mask: np.ndarray, picture: int = 0) -> None:
-        """An outline by hand: of the mark that is asked about, or of one that is missing. mask: [line, pixel]"""
-        if self.stage == DONE or self.pose or not mask.any():
+        """An outline by hand: of what is corrected now, or of one that is missing. mask: [line, pixel]"""
+        if self.stage not in (MARK, MISSING) or self.pose or not mask.any():
             return
         if self.q.game == "spines":
             whole = np.zeros(self.q.image.shape, bool)
             whole[picture] = mask
             mask = whole
-        number = self.at if self.stage == MARK else None
-        self._step()
-        if number is not None:
-            self._s.shapes[number] = mask
-            self._s.said[number] = YES
-            self._next()
-        else:
-            y, x = ndimage.center_of_mass(mask)[-2:]
-            self._s.added.append(((float(picture), float(y), float(x)), mask))
+        number = self.at if self.stage == MARK else self._drawn_over(mask)
+        self._change(number, (picture, *ndimage.center_of_mass(mask)[-2:]), mask, DRAWN)
+
+    def _drawn_over(self, mask: np.ndarray) -> int:
+        """Number of the cell of which this is a new outline: both have more than a third in common. Or else the next free number: it is another cell."""
+        for k in self.numbers:
+            if self.is_one(k) and 3 * ((old := self.outline_of(k)) & mask).sum() > (old | mask).sum():
+                return k
+        return len(self.numbers)
+
+    def shift(self, lines: int, pixels: int, number: int = -1, go_on: bool = False) -> None:
+        """What is corrected now, or this number, is so much further down and to the right. go_on: it is taken back together with the shift before."""
+        number = self.corrected if number < 0 else number
+        if number < 0 or not (lines or pixels):
+            return
+        d, y, x = self.place_of(number)
+        h, w = self.q.image.shape[1:]
+        y, x = float(np.clip(y + lines, 0, h - 1)), float(np.clip(x + pixels, 0, w - 1))
+        mask = self.grown(round(d), y, x, number) if self.q.game == "spines" else shifted(self.outline_of(number), lines, pixels)
+        if mask.any():
+            self._change(number, (d, y, x), mask, MOVED, f"shift {number}" if go_on else "")
+
+    def resize(self, steps: int) -> None:
+        """The outline of a cell that is corrected now goes out (or in: below 0) by about one pixel for each step, but not over another cell."""
+        number = self.corrected
+        if number < 0 or self.q.game != "cells":
+            return
+        shape = self._s.shapes.get(number)
+        base, before = (shape.whole, shape.steps) if shape is not None and shape.whole is not None else (self.outline_of(number), 0)
+        mask = widened(base, before + steps, 1 / self.q.aspect) & (base | ~self._others(number))
+        if mask.sum() >= LEAST:
+            self._change(number, self.place_of(number), mask, RESIZED, f"resize {number}")
+            self._s.shapes[number] = self._s.shapes[number]._replace(whole=base, steps=before + steps)
+
+    def as_proposed(self) -> None:
+        """The outline or place of the mark, as it was before anybody corrected it."""
+        if 0 <= self.corrected < len(self.said) and self.is_changed(self.corrected):
+            number = self.corrected
+            self._step()
+            del self._s.shapes[number]
+
+    def _change(self, number: int, at: tuple, mask: np.ndarray, how: int, again: str = "") -> None:
+        old = self._s.shapes[number].how if number in self._s.shapes else 0
+        self._step(again)
+        self._s.shapes[number] = Shape(tuple(map(float, at)), mask, how if how in (CLICKED, DRAWN) else old | how)  # filled or drawn anew: nothing is left of it
+        if self.stage == MISSING:
+            self._s.chosen = number
 
     def back(self) -> bool:
         """False if there is nothing to take back."""
+        self._again = ""
         if not self._before:
             return False
         self._s = self._before.pop()
         return True
 
+    @property
+    def can_go_back(self) -> bool:
+        return bool(self._before)
+
     # ------------------------------------------------------------------ masks
     def reach(self) -> np.ndarray:
-        """In pixels (depth, line, pixel): so far a spine or a cell goes from its middle, at most."""
+        """In pixels (depth, line, pixel): so far a spine goes from its middle, at most."""
         q = self.q
-        spines = q.game == "spines"
         if min(q.um) > 0:
-            step = float(np.abs(np.diff(q.z_um)).mean()) if spines and len(q.z_um) > 1 else 0.0
-            return np.array([max(1.0, SPINE_Z_UM / step) if step else 1.0, *((SPINE_UM if spines else CELL_UM) / np.array(q.um))])
-        r = SPINE_PX if spines else CELL_PX
-        return np.array([1.0, r * np.sqrt(q.aspect), r / np.sqrt(q.aspect)])
+            step = float(np.abs(np.diff(q.z_um)).mean()) if len(q.z_um) > 1 else 0.0
+            return np.array([max(1.0, SPINE_Z_UM / step) if step else 1.0, *(SPINE_UM / np.array(q.um))])
+        return np.array([1.0, SPINE_PX * np.sqrt(q.aspect), SPINE_PX / np.sqrt(q.aspect)])
 
-    def grown(self, picture: int, y: float, x: float) -> np.ndarray:
-        """What belongs to a clicked place: a mark there that was not asked about. Or else all that is bright and connected with it, not further away than
-        reach(). For the cells it is looked for in the picture that was clicked."""
-        q, spines = self.q, self.q.game == "spines"
-        image = np.asarray(q.image if spines else q.image[picture][None], np.float32)
-        at = tuple(int(np.clip(round(v), 0, n - 1)) for v, n in zip((picture if spines else 0, y, x), image.shape))
-        if (number := int(q.marks[at if spines else at[1:]])) > len(q.places):
-            return q.marks == number
-        reach = self.reach()
+    def across(self) -> float:
+        """The usual diameter of the cells in this image, in widths of a pixel: that of the marks which the edge of the image does not cut."""
+        q = self.q
+        sizes = np.bincount(q.marks.ravel())
+        sizes[np.concatenate([[0], q.marks[0], q.marks[-1], q.marks[:, 0], q.marks[:, -1]])] = 0
+        sizes = sizes[sizes >= LEAST]
+        if len(sizes):
+            return float(np.median(2 * np.sqrt(sizes / (np.pi * q.aspect))))
+        return CELL_UM / q.um[1] if min(q.um) > 0 else CELL_PX
+
+    def _others(self, number: int) -> np.ndarray:
+        """What belongs to other cells: those that were confirmed or added."""
+        s = self._s
+        out = np.isin(self.q.marks, [k + 1 for k, said in enumerate(s.said) if said == YES and k != number and k not in s.shapes])
+        for k, shape in s.shapes.items():
+            if k != number and self.is_one(k):
+                out |= shape.mask
+        return out
+
+    def grown(self, picture: int, y: float, x: float, number: int = -1) -> np.ndarray:
+        """What belongs to a clicked place: a mark there that was not asked about. Or else, for a cell, what is inside of the line around it that fits best
+        (fill.py), without what belongs to others; for a spine, all that is bright and connected with it, not further away than reach(). number: what it is
+        for, if it is not a new one."""
+        q = self.q
+        at = tuple(int(np.clip(round(v), 0, n - 1)) for v, n in zip((picture, y, x), q.image.shape))[q.game != "spines":]
+        if (not_asked := int(q.marks[at])) > len(q.places):
+            return q.marks == not_asked
+        return self._cell(at, (y, x), number) if q.game == "cells" else self._bright(at)
+
+    def _cell(self, at: tuple, click: tuple, number: int) -> np.ndarray:
+        q = self.q
+        found = fill.cell(q.image, q.hints / np.float32(127) if q.hints.size else None, click, self.across(), 1 / q.aspect)
+        parts, _ = ndimage.label(found & ~self._others(number))
+        left = parts == parts[at]
+        return left if parts[at] and left.sum() >= LEAST else found  # a click in another cell: the later one counts there
+
+    def _bright(self, at: tuple) -> np.ndarray:
+        image, reach = np.asarray(self.q.image, np.float32), self.reach()
         away = sum(((g - c) / r) ** 2 for g, c, r in zip(np.ogrid[tuple(slice(0, n) for n in image.shape)], at, reach))
         smooth = ndimage.gaussian_filter(image, [0, *(np.clip(0.12 * reach[1:], 0.3, 1.5))])
         top = float(smooth[away <= 0.15].max(initial=float(smooth[at])))
@@ -242,11 +370,7 @@ class Play:
         bright[at] = True
         parts, _ = ndimage.label(bright, np.ones((3, 3, 3), bool))
         found = parts == parts[at]
-        if not spines:
-            found = ndimage.binary_fill_holes(found[0])
-        if found.sum() < 4:  # nothing stands out there: a round one
-            found = (away <= 0.35) if spines else (away <= 0.35)[0]
-        return found
+        return found if found.sum() >= 4 else away <= 0.35  # nothing stands out there: a round one
 
     # ------------------------------------------------------------------ the end
     def answer(self, by: str) -> Answer:
@@ -256,14 +380,39 @@ class Play:
         said = np.array(s.said, np.int8)
         if self.pose:
             return Answer(said, places=np.array(s.places, np.float32).reshape(-1, 2), parts=q.parts, by=by, at=now, seconds=took)
-        marks, left_out = np.zeros(q.marks.shape, np.int32), q.marks > len(s.said)
-        for k, answer in enumerate(s.said):
-            here = s.shapes.get(k, q.marks == k + 1)
-            if answer == YES:
-                marks[here] = k + 1
-            elif answer in (UNSURE, NOT_ASKED):
-                left_out |= here
-        for k, (_, mask) in enumerate(s.added):
-            marks[mask & (marks == 0)] = len(s.said) + k + 1
+        n, last = len(s.said), len(self.numbers)
+        marks, left_out = np.zeros(q.marks.shape, np.int32), q.marks > n
+        for k in sorted(range(n), key=lambda k: k not in s.shapes):  # where two overlap, what a person has put right counts more
+            here = self.outline_of(k)
+            if s.said[k] == YES:
+                marks[here & (marks == 0)] = k + 1
+            elif s.said[k] in (UNSURE, NOT_ASKED):
+                left_out |= here | (q.marks == k + 1)
+        for k in range(n, last):
+            marks[s.shapes[k].mask & (marks == 0)] = k + 1
         left_out &= marks == 0
-        return Answer(said, marks, left_out, s.whole, np.array([at for at, _ in s.added], np.float32).reshape(-1, 3), by=by, at=now, seconds=took)
+        how, clicks = np.zeros(last, np.int8), np.full((last, 3), np.nan, np.float32)
+        for k, shape in s.shapes.items():
+            if self.is_one(k):
+                how[k] = shape.how
+                if shape.how & CLICKED:
+                    clicks[k] = shape.at
+        return Answer(said, marks, left_out, s.whole, np.array([at for at, _ in self.added], np.float32).reshape(-1, 3), how, clicks, by=by, at=now, seconds=took)
+
+
+def shifted(mask: np.ndarray, lines: int, pixels: int) -> np.ndarray:
+    """[line, pixel] What goes over the edge of the image is gone."""
+    h, w = mask.shape
+    out = np.zeros_like(mask)
+    if abs(lines) < h and abs(pixels) < w:
+        out[max(0, lines):h + min(0, lines), max(0, pixels):w + min(0, pixels)] = mask[max(0, -lines):h + min(0, -lines), max(0, -pixels):w + min(0, -pixels)]
+    return out
+
+
+def widened(mask: np.ndarray, by: float, high: float = 1.0) -> np.ndarray:
+    """Its edge is so many pixels further out; below 0: further in. high: height of a line, in widths of a pixel."""
+    if not by or not mask.any():
+        return mask.copy()
+    if by > 0:
+        return ndimage.distance_transform_edt(~mask, (high, 1.0)) <= by * max(1.0, high) ** 0.5
+    return ndimage.distance_transform_edt(np.pad(mask, 1), (high, 1.0))[1:-1, 1:-1] > -by * max(1.0, high) ** 0.5
