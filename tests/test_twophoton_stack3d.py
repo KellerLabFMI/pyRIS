@@ -726,7 +726,8 @@ def test_a_recording_ends_the_process_and_what_was_finished_stays(tmp_path):
             assert job.error == "" and job.has("find") and matched(job.result["spines"], places, 100 - 0.5) == len(places)
             kept = ("images.npz", "scene.npz") + ("network.npz",) * (after == "network")
             assert {k: (job.folder / k).stat().st_mtime_ns for k in kept} == {k: files[k] for k in kept}
-        records[0], was = True, job.scene_number  # nothing is begun either
+        records[0], was = True, job.scene_number  # nothing is begun either, and nobody waits for a process that a file server may hold
+        job._process = SimpleNamespace(kill=lambda: None, join=lambda timeout: pytest.fail("The window waits."))
         job.start(plan_for(path, region=(0, 0, 300, 200)), False)
         job.poll()
         assert job.state == "waits" and job._process is None and job.scene_number == was
