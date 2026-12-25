@@ -126,6 +126,10 @@ class Source:
         """It is one of many electrodes, which are drawn on one scale."""
         return False
 
+    def light(self, channel: int) -> bool:
+        """It is the brightness of something, of which a ΔF/F can be made."""
+        return False
+
     def signals(self) -> dict[str, list[int]]:
         """The channels of electrodes or of a cell, by their unit. Only these are filtered: other inputs are triggers, or positions."""
         return {}
@@ -287,6 +291,9 @@ class Fibers(Source):
     def line_up(self, seconds, of="") -> None:
         self.words = "The traces that were saved with the images"
 
+    def light(self, channel: int) -> bool:
+        return True
+
     def data(self):
         return self._values
 
@@ -379,6 +386,9 @@ class Lights(Timed):
         self.nm = {c: nm[k] for c, k in enumerate(order) if nm[k]}
         r = self._recorder
         self._fill(at[:, order] - (r.start / r.rate if r else 0.0), values, r and r.high_s)
+
+    def light(self, channel: int) -> bool:
+        return self.channels[channel][1] == "V"  # the others are ΔF/F already
 
     @staticmethod
     def _corrected(at, volts, k, control) -> np.ndarray:
