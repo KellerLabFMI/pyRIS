@@ -55,6 +55,8 @@ Recordings come first. While this computer records, in this pyRIS or in another 
 process that makes images is ended at once, within a tenth of a second. Afterwards the same image goes on, and answers that were given before are saved. Nothing of the
 page is loaded before somebody opens it, and not during a recording either.
 
+When you go to another page, for example to the live view, the game rests too: no new images are made until you come back. Your answers are still saved.
+
 To play while a setup records, open pyRIS on another computer.
 
 ## The shared folder

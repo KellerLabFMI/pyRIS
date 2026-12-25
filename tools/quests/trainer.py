@@ -119,7 +119,9 @@ class Trainer:
         self.work.mkdir(parents=True, exist_ok=True)
         place = Path(tempfile.mkdtemp(prefix=f"{game}_{time.strftime('%Y-%m-%d_%H%M%S')}_", dir=self.work))
         try:
-            old = self._fetch(game, place)
+            old = self._insist(lambda: self._fetch(game, place), tries=20)
+            if old is None:
+                raise OSError("The shared folder does not answer")
             result = self._run(game, place, about)
             if result.get("problem"):
                 raise ValueError(result["problem"])
@@ -149,13 +151,15 @@ class Trainer:
     def _fetch(self, game: str, place: Path) -> str:
         """Copies everything here, so that nothing changes meanwhile and a slow server does not matter. Gives the name of the network in use."""
         for e in files.look(self.folder, game).values():
+            if self.rests():
+                raise Recording
             answers = [e.answer_of(who) for who in (*e.by, *(files.PROGRAM,) * e.started)]
             if answers:
                 to = place / "labels" / game / e.setup
                 to.mkdir(parents=True, exist_ok=True)
                 for file in (e.file, *answers):
                     shutil.copy2(file, to / file.name)
-        (place / "old").mkdir()
+        (place / "old").mkdir(exist_ok=True)
         found = networks.newest(self.folder, game)
         if found is None:
             return ""
@@ -184,19 +188,19 @@ class Trainer:
         except (OSError, ValueError):
             raise RuntimeError(f"It ended with {code}: {program.last[-1] if program.last else 'no words'}") from None
 
-    def _insist(self, do, tries: int = 0) -> None:
-        """The shared folder may be away for a while: that does not end a training. tries: 0: until it is there again."""
+    def _insist(self, do, tries: int = 0):
+        """What do() gives. The shared folder may be away for a while: that does not end a training. tries: 0: until it is there again; otherwise None after so
+        many."""
         n = 0
         while True:
             try:
-                do()
-                return
+                return do()
             except OSError as error:
                 n += 1
                 if n == 1:
                     self.say(f"The shared folder does not answer: {error}")
                 if n == tries:
-                    return
+                    return None
                 time.sleep(AGAIN_S)
 
     def look(self) -> bool | None:

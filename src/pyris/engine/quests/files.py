@@ -214,12 +214,14 @@ def look(folder, game: str) -> dict[tuple[str, str], Entry]:
     return out
 
 
-def hand_in(kept, folder, rests=lambda: False) -> None:
-    """Answers that were kept in a folder of this computer, because the shared one could not be used, go there now. rests(): not at this moment."""
+def hand_in(kept, folder, rests=lambda: False) -> int:
+    """Answers that were kept in a folder of this computer, because the shared one could not be used, go there now. rests(): not at this moment. Gives how
+    many images it were."""
+    n = 0
     for game in GAMES:
         for e in look(kept, game).values():
             if rests():
-                return
+                return n
             try:
                 q, answers = read(e.file), {file: read_answer(file) for file in map(e.answer_of, e.by)}
             except ValueError:  # damaged: it stays where it is
@@ -229,6 +231,8 @@ def hand_in(kept, folder, rests=lambda: False) -> None:
                 write_answer(folder, q, answer)
                 file.unlink()
             e.file.unlink()
+            n += 1
+    return n
 
 
 def answered(folder, game: str):

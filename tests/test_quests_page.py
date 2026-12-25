@@ -335,6 +335,15 @@ def test_while_something_is_recorded_the_game_rests(opened):
     assert play.at != at or play.stage != "mark"
 
 
+def test_behind_another_page_the_game_rests(opened):
+    page = opened("cells", 2)
+    play = page.play
+    page.hide()
+    assert not page.desk._shown and not page.timer.isActive()
+    page.show()
+    assert page.desk._shown and page.timer.isActive() and page.play is play
+
+
 def test_who_plays_and_whose_images(opened, tmp_path):
     page = opened("cells", 2)
     page.options.who.setText("Bea B.")

@@ -304,6 +304,39 @@ def test_a_recording_ends_the_process_also_while_a_server_does_not_answer(desk, 
     assert again.is_alive() and not d._no_more and len(desk.records) == 1
 
 
+def test_behind_another_page_only_answers_are_saved(desk, recorded, monkeypatch):
+    looks, look = [], files.look
+    monkeypatch.setattr("pyris.engine.quests.desk.making.run", never_ready)
+    monkeypatch.setattr("pyris.engine.quests.desk.LOOK_S", 0.1)
+    monkeypatch.setattr(files, "look", lambda *a: looks.append(a) or look(*a))
+    monkeypatch.setattr(sources, "shared", lambda folder, game, rests: sources.in_folder(recorded, game))
+    given(desk.folder, images=2)
+    d = desk()
+    d.use("cells", "Anna")
+    q, process = until(d.next), until(lambda: d._process)
+    until(lambda: len(looks) > 10)
+    d.pause()
+    until(lambda: d._process is None, 5)
+    assert not process.is_alive()
+    n = len(looks)
+    d.give(q, all_answered(q))
+    until(lambda: not d.unsaved, 5)
+    time.sleep(0.5)
+    assert len(looks) == n and d._process is None and len(list(desk.folder.rglob("*.Anna.npz"))) == 1
+    d.use("cells", "Anna")
+    until(lambda: d._process and len(looks) > n)
+
+
+def test_who_chooses_another_game_does_not_wait_for_the_images_of_the_first(desk, recorded, monkeypatch):
+    monkeypatch.setattr("pyris.engine.quests.desk.making.run", never_ready)
+    d = desk()
+    d.use("cells", "Anna", str(recorded))
+    process = until(lambda: d._process)
+    d.use("spines", "Anna", str(recorded))
+    until(lambda: d._process is not None and d._process is not process, 20)
+    assert not process.is_alive() and d._source.game == "spines" and not d._no_more
+
+
 def test_at_the_end_answers_are_saved_even_during_a_recording(desk):
     given(desk.folder)
     d = desk()
@@ -334,6 +367,24 @@ def test_a_folder_that_is_away_keeps_the_answers(desk, monkeypatch):
     away[0] = False
     until(lambda: not d.unsaved, 10)
     until(lambda: not d.error, 10)
+
+
+def test_the_first_images_are_there_while_the_folder_is_away(desk, recorded, tmp_path, monkeypatch):
+    monkeypatch.setattr("pyris.engine.quests.desk.AGAIN_S", 0.2)
+    given(tmp_path / "start", setups=("first-images",))
+    desk.folder.write_text("this is no folder")
+    d = desk()
+    d.use("cells", "Anna")
+    assert until(d.next).setup == "first-images"
+    until(lambda: d.error)
+    d.use("cells", "Anna", str(recorded))
+    until(lambda: d.looked and d.error)
+    time.sleep(1.5)
+    assert d.state()[0] == "error" and d.state()[1].startswith("The folder for Quests cannot be used") and len(desk.records) == 2  # said once in the log
+    assert d._process is None and not d._no_more  # where should they go?
+    desk.folder.unlink()
+    until(lambda: d._process, 10)
+    assert not d.error and desk.folder.is_dir()
 
 
 @pytest.mark.parametrize("hangs", (False, True))

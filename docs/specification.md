@@ -1358,6 +1358,7 @@ to use it: `quests.md`.
 - **While this computer records, nothing of it runs.** Whether it does is one question for all of pyRIS, `helpers.recording()`: here, or in another pyRIS on this computer.
   The process that makes questions is ended, not paused: a paused one keeps its memory and its open files, and what it had written is whole anyway. The threads rest, the game
   pauses, and the page is not even loaded, because loading it holds the window for 0.4 s. Answers wait in memory until the recording is over.
+- **Behind another page it rests, too** (`Desk.pause`): the process is ended, and the shared folder is not looked through any more. So nothing calculates beside a live view.
 - **Record says it first** (`BaseWindow._recording_begins`), before the recording is prepared: the window wakes the thread that ends the process (`helpers.when_one_begins`).
   Another pyRIS on this computer sees it within a tenth of a second. A recording at several locations counts as one, also while the stage moves.
 - **Measured, not only said:** `tools/quests/beside_recordings.py` records with simulated devices with and without somebody who plays, here or in a second pyRIS, and

@@ -5,7 +5,7 @@ answers as arrow keys (keys.py). Everything else opens with one small button (`O
 
 Nothing is made, read or started before somebody opens the page (place.py). While this computer records, it does nothing at all: no thread reads, no
 process calculates (engine/quests/desk.py), nothing is drawn or answered, and the timer here only looks whether the recording has ended. Then the same
-image goes on.
+image goes on. Behind another page it only saves what was answered.
 """
 
 from __future__ import annotations
@@ -343,6 +343,7 @@ class QuestsPage(QtWidgets.QWidget):
     def hideEvent(self, ev) -> None:
         super().hideEvent(ev)
         self.timer.stop()
+        self.desk.pause()
 
     def end(self) -> None:
         """The program closes."""

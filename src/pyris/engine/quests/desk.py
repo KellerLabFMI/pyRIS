@@ -3,8 +3,9 @@
 The page asks and is answered at once; everything that touches a disk, a server or a network runs in a thread (`_work`) or in a process of its own
 (making.py). While `rests()` is true, because this computer records or a loop with the animal is closed, none of it runs: the thread waits, the
 process is ended, not only held, so that its memory is free, too. A second thread does that (`_guard`), because the first one may just then wait for a
-server that does not answer. Answers that were given before are kept until then and saved afterwards. No answer is
-lost if the shared folder cannot be used: it is tried again, and what is left when the program closes waits on this computer (`sources.KEPT`).
+server that does not answer. Answers that were given before are kept until then and saved afterwards. Behind another page (`pause`) nothing is looked up
+or made either, but answers are saved. No answer is lost if the shared folder cannot be used: it is tried again, and what is left when the program closes
+waits on this computer (`sources.KEPT`).
 """
 
 from __future__ import annotations
@@ -48,6 +49,9 @@ class Desk:
         self.kept = Path(kept or sources.KEPT)
         self.game, self.me, self.own_folder = "spines", "", ""
         self.error = ""
+        self._away = ""  # why the shared folder cannot be used, as it was found the last time
+        self._told = ""  # what the log says about it
+        self._shown = False  # somebody looks at the page
         self.resting = False
         self.entries: dict[tuple, Entry] = {}  # of the game that is open
         self.network: tuple | None = None  # (file, about) of this game
@@ -68,6 +72,7 @@ class Desk:
         self._over = False
         self._thread: threading.Thread | None = None
         self._process = self._news = None
+        self._made_for: tuple = ()  # (game, own folder) for which it was started
         self._begins = threading.Event()  # set if a recording in this program may have begun
         self._stopped = False  # the process was ended because of a recording
         self._scratch: list[str] = []  # folders of these processes; the last one may be in use
@@ -77,8 +82,9 @@ class Desk:
     # ------------------------------------------------------------------ the page asks; nothing here waits
     def use(self, game: str, me: str, own_folder: str = "") -> None:
         """Which game, who plays, and the folder with the recordings that are wanted (empty: those of all setups)."""
-        me = files.person_name(me)
+        me, self._shown = files.person_name(me), True
         if (game, me, own_folder) == (self.game, self.me, self.own_folder) and self._thread is not None:
+            self._wake()
             return
         with self._lock:
             self.game, self.me, self.own_folder = game, me, own_folder
@@ -88,6 +94,11 @@ class Desk:
             self.entries, self.network, self.training, self.error, self.looked = {}, None, "", "", False
         self._looked = 0.0
         self._start()
+
+    def pause(self) -> None:
+        """Nobody looks at the page any more: until use(), only what was answered is still saved."""
+        self._shown = False
+        self._wake()
 
     def _start(self) -> None:
         if self._thread is None or not self._thread.is_alive():
@@ -114,13 +125,13 @@ class Desk:
             self._taken.discard((q.setup, q.name))
 
     def give(self, q: Question, answer: files.Answer) -> None:
-        self._unsaved += 1
-        self._tasks.put((q, answer))
         key = q.setup, q.name
         with self._lock:
+            self._unsaved += 1
             if key in self.entries and q.game == self.game:
                 e = self.entries[key]
                 self.entries[key] = e._replace(by=e.by | {files.person_name(answer.by)})
+        self._tasks.put((q, answer))
 
     def needless(self, q: Question) -> tuple:
         """Body parts that the camera of this setup never shows."""
@@ -200,14 +211,14 @@ class Desk:
     def _work(self) -> None:
         waiting = self._waiting
         while True:
-            self._take(LOOKS_S if self._process else 1.0)
+            self._take(LOOKS_S if self._process else 1.0 if self._shown or waiting else LOOK_S)
             if self.rests() and not self._over:
                 self.resting = True
                 self._end_making()
                 time.sleep(0.05)
                 continue
             self.resting = False
-            if self._over:
+            if self._over or not self._shown:
                 self._end_making()
             self._tidy()
             try:
@@ -216,38 +227,49 @@ class Desk:
                         raise OSError("no folder for the answers is entered (quest_folder in rigs/lab.yaml)")
                     files.write_answer(self.folder, *waiting[0])
                     waiting.pop(0)
-                    self._unsaved -= 1
+                    with self._lock:
+                        self._unsaved -= 1
                 if self._over:
                     return
-                if self.folder is not None:
-                    files.hand_in(self.kept, self.folder, self.rests)
+                if not self._shown:
+                    continue
                 self._look()
+                if self.folder is not None and not self._away and files.hand_in(self.kept, self.folder, self.rests):
+                    self._looked = 0.0
+                    self._look()
                 self._read_ahead()
                 self._make()
-                self.error = ""
+                self.error = self._away
             except InterruptedError:  # a recording has begun
                 pass
             except (OSError, ValueError) as error:
                 if self._over:
                     return
-                words = f"The folder for Quests cannot be used: {error}"
-                if words != self.error:
-                    self.say(words, "WARN")
-                self.error, self._looked = words, time.monotonic() - LOOK_S + AGAIN_S
+                self.error, self._looked = self._cannot(error), time.monotonic() - LOOK_S + AGAIN_S
                 time.sleep(0.5)
+
+    def _cannot(self, error) -> str:
+        words = f"The folder for Quests cannot be used: {error}"
+        if words != self._told:
+            self.say(words, "WARN")
+        self._told = words
+        return words
 
     def _look(self) -> None:
         if self._looked and time.monotonic() - self._looked < LOOK_S:
             return
         number, game = self._wants, self.game
-        entries = files.look(self.start_folder, game)
+        entries, network, training, away = files.look(self.start_folder, game), None, "", ""
         if self.folder is not None:
-            for key, e in files.look(self.folder, game).items():
-                entries[key] = e
-        network, training = None, ""
-        if self.folder is not None:
-            network = networks.fetch(self.folder, game, self.networks_here, self.rests)
-            training = networks.in_words(networks.state(self.folder, game), sum(bool(e.by) for e in entries.values()))
+            try:
+                self.folder.mkdir(parents=True, exist_ok=True)  # nobody may have used it yet. If its server is away, this says so
+                entries.update(files.look(self.folder, game))
+                network = networks.fetch(self.folder, game, self.networks_here, self.rests)
+                training = networks.in_words(networks.state(self.folder, game), sum(bool(e.by) for e in entries.values()))
+            except InterruptedError:
+                raise
+            except OSError as error:  # the first images can still be answered
+                away = self._cannot(error)
         if game == "pose":
             self._count_parts(entries.values())
         if self.own_folder:
@@ -259,7 +281,10 @@ class Desk:
                     if key in self.entries:
                         entries[key] = entries[key]._replace(by=entries[key].by | self.entries[key].by)
                 self.entries, self.network, self.training, self.looked = entries, network, training, True
-                self._looked = time.monotonic()
+                self._looked = time.monotonic() - (LOOK_S - AGAIN_S if away else 0)
+                self._away = away
+                if not away:
+                    self._told = ""
 
     def _count_parts(self, entries) -> None:
         new = [(e, who) for e in entries for who in e.by if (e.setup, e.name, who) not in self._counted]
@@ -306,10 +331,13 @@ class Desk:
         return self._listed[2]
 
     def _make(self) -> None:
+        what = self.game, self.own_folder
+        if self._process is not None and self._made_for != what:  # somebody waits for those of another game now
+            self._end_making()
         if self._process is not None:
             self._hear()
             return
-        if self.folder is None or not self.looked:
+        if self.folder is None or self._away or not self.looked:
             return
         with self._lock:
             unanswered = sum(not e.by for e in self.entries.values())
@@ -331,7 +359,7 @@ class Desk:
         process = context.Process(target=making.run, args=(s, str(self.folder), proposing, self._news, self._scratch[-1]), name="new questions", daemon=True)
         self._stopped = False
         process.start()
-        self._process = process
+        self._process, self._made_for = process, what
         threading.Thread(target=self._guard, args=(process,), name="quests give way", daemon=True).start()
         self.making = f"Making questions from {s.base}"
 

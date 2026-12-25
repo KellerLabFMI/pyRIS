@@ -113,6 +113,20 @@ def test_a_network_that_is_not_clearly_better_is_not_used(computer, how, words):
     assert computer() is None  # the same images would give the same
 
 
+def test_a_server_that_is_away_for_a_moment_does_not_end_a_training(computer, monkeypatch):
+    answer(computer.folder, 0, 20)
+    copy, away = computer.program.shutil.copy2, [3]
+
+    def copies(*a):
+        if away[0]:
+            away[0] -= 1
+            raise OSError("the server is away")
+        return copy(*a)
+    monkeypatch.setattr(computer.program.shutil, "copy2", copies)
+    assert computer() is True and away == [0]
+    assert networks.state(computer.folder, "spines")["state"] == "done" and sum("the server is away" in words for words in computer.said) == 1
+
+
 def test_a_difference_has_to_be_larger_than_chance():
     def found(right, missed, wrong, **more):
         return {"right": right, "missed": missed, "wrong": wrong, "f1": 2 * right / (2 * right + missed + wrong), **more}
