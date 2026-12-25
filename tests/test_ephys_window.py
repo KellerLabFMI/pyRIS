@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from PySide6 import QtWidgets
 
+from pyris.engine import helpers
 from pyris.engine.ephys.detectors import DEFAULTS
 from pyris.engine.ephys.engine import EphysEngine
 from pyris.engine.ephys.settings import ELECTRODES, EPHYS
@@ -54,6 +55,15 @@ def choose(fields, key, value):
 def choose_text(box, text):
     box.setCurrentIndex(box.findText(text))
     box.activated.emit(box.currentIndex())
+
+
+def test_a_closed_loop_keeps_the_cores_for_itself(make):
+    """It answers without a recording too: Playback and the search for a reference image, in any program, then do not use all cores."""
+    w = make()
+    w.engine.set_loop(True)
+    w.until(helpers.recording)
+    w.engine.set_loop(False)
+    w.until(lambda: not helpers.recording())
 
 
 def test_an_amplifier_that_tells_its_settings(make):

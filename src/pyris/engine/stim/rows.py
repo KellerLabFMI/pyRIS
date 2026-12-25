@@ -38,7 +38,8 @@ def source_nm(cfg: dict, key: str, name: str = "") -> float | None:
 
 def line_name(module, signal: str) -> str:
     """What a line is called in a plot. module: a Module."""
-    return module.name if signal == "trigger" else f"{module.name}, {module.signals.get(signal, signal).removesuffix(' line')}"
+    what = module.row if signal == "trigger" else module.signals.get(signal, signal).removesuffix(" line")
+    return f"{module.name}, {what}" if what else module.name
 
 
 def rows_of_run(engine) -> list[Row]:
