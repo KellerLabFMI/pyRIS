@@ -457,13 +457,14 @@ def test_the_window_asks_refuses_and_gives_way(make_window, monkeypatch):
     w.rec_btn.click()
     w.until(lambda: w.engine.state == "recording")
     cover, drawing = w.live_view.cover, w.engine.drawing
+    monkeypatch.setattr(steps, "TWICE", 10 ** 9)  # the steps are chosen here, not by how quick this computer is just now
     assert cover.isHidden()
     drawing.found, drawing._on = (1.0, BAR), False
     w.until(lambda: not cover.isHidden())
     drawn = []
     w.signals.draw = lambda: drawn.append(time.monotonic())
-    assert "within 1 ms" in cover.words.text() and cover.bar.isVisibleTo(cover) and cover.geometry().contains(
-        w.signals.geometry().center()) and w.signals.isVisible()
+    assert "within 1 ms" in cover.words.text() and cover.bar.isVisibleTo(cover) and cover.rect().contains(
+        cover.mapFromGlobal(w.signals.mapToGlobal(w.signals.rect().center()))) and w.signals.isVisible()
     w.until(lambda: cover.bar.value() > 30)
     assert not drawn
     drawing.found, drawing._on = (1.0, LESS), False

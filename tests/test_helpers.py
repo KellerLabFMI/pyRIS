@@ -24,7 +24,10 @@ def alone_on_this_computer(tmp_path, monkeypatch):
     monkeypatch.setattr(helpers, "_elsewhere", False)
 
 
-def count_until_stopped(most_s=30.0):
+def count_until_stopped(most_s=30.0, begun=None):
+    """begun: a file that says that this runs now. The process has to load this file first, which takes up to some seconds on Windows."""
+    if begun:
+        begun.touch()
     end = time.monotonic() + most_s
     while time.monotonic() < end:
         if helpers.stopped():
@@ -33,15 +36,14 @@ def count_until_stopped(most_s=30.0):
     return "not stopped"
 
 
-def test_a_job_can_be_stopped_and_others_go_on():
+def test_a_job_can_be_stopped_and_others_go_on(tmp_path):
     pool = helpers.Pool(most=2)
     try:
         assert pool.size == min(2, helpers.cores())
         one, other = pool.job(), pool.job()
-        assert other.submit(max, 1, 2).result(timeout=60) == 2  # a process has started; busy.running() alone does not tell that
-        busy = one.submit(count_until_stopped)
-        _wait(busy.running)
-        time.sleep(0.5)
+        busy = one.submit(count_until_stopped, 30.0, tmp_path / "begun")
+        _wait((tmp_path / "begun").exists)
+        time.sleep(0.2)
         began = time.monotonic()
         one.cancel()
         assert busy.result(timeout=10) == "stopped" and time.monotonic() - began < 1
