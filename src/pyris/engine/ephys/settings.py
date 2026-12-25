@@ -12,6 +12,7 @@ from ..auxrec.settings import LONGEST_S
 from .around import AROUND
 
 LATENCY_MS, LOWEST_MS = 1.0, 0.5  # acceptable delay of the closed loop: usual, lowest
+LATE_MS = 10.0  # no board needs so long to begin: something else kept the computer busy
 BLOCKS = 4  # so many blocks fit into it
 TOO_QUICK = ("An acceptable delay of {:g} ms is not possible. pyRIS does not support less than " + f"{LOWEST_MS:g} ms, because every sample "
              "goes through the computer first. A quicker answer has to come from the board itself, without the computer.")
@@ -65,6 +66,7 @@ EPHYS: dict = {
         "pre_s": 1.0,  # recorded before the signal rises
         "post_s": 1.0,  # recorded after it has fallen
         "longest_s": 0.0,  # started_by: here: ends by itself after this. 0: with Stop only
+        "late_ms": LATE_MS,  # a protocol or a train of current that begins later than this after its time is told with the recording
     },
     # A recording that is started here goes on in a new file with a new stack ID, without a gap. If another program starts, its files decide
     "storage": {"limit_file": True, "max_file_min": 5.0},
@@ -151,6 +153,7 @@ ELECTRODES: dict = {
     "display": {**EPHYS["display"], "windows": [], "spacing_uv": 400.0, "spectrum_hz": 100.0,
                 "hidden": [],  # names of the channels that are not drawn. They are in the file all the same
                 "band_hz": [0.0, 0.0],  # the electrodes are drawn from and to this frequency. 0: no limit
+                "impedance_limit_kohm": 0,  # the names of the electrodes with a lower impedance are green in the table of the impedances. 0: no limit
                 "negative_up": False},
     "hardware": {"electrodes": "simulated",  # openephys | xdaq | simulated
                  "lines": "none",  # none | ni | simulated; only opened if one of the lines below is entered
@@ -253,6 +256,10 @@ def latency_ms(cfg: dict) -> float:
     return float(cfg["closed_loop"].get("latency_ms", LATENCY_MS))
 
 
+def late_ms(cfg: dict) -> float:
+    return float(cfg["recorder"].get("late_ms", LATE_MS))
+
+
 def block_of(cfg: dict, rate: float, quick: bool = False) -> int:
     """How many samples are read at once. quick: as the closed loop needs it. An event waits for the end of its block, then come the detectors and
     the start of the answer; both have to fit several times into the acceptable delay, because now and then something else holds them up."""
@@ -323,6 +330,7 @@ def check(cfg: dict) -> None:
     for key, words in (("pre_s", "before"), ("post_s", "after")):
         number(r[key], f"The time {words} the signal in s", 0, LONGEST_S)
     number(r["longest_s"], "The longest recording in s", 0)
+    number(r.get("late_ms", LATE_MS), "The time in ms after which a start is late", 0)
     number(cfg["storage"]["max_file_min"], "The longest file in min", 0)
     if not re.fullmatch(r"\w+", str(cfg["file_ending"])):
         raise ValueError("The ending of the files can only have letters and digits.")

@@ -5,7 +5,8 @@
 labels: a folder with questions, <question>.npz, and answers, <question>.<person>.npz, also in folders within it
     question    image [picture, line, pixel], kinds (names of the pictures: mean, activity, max), um (line, pixel; 0: not known), aspect (then: width / height of a
                 pixel), recording, place (optional: recordings of the same cells have the same name here, and are never on both sides of the comparison)
-    answer      marks (numbers of the cells, 0: none), whole (no cell is missing), left_out (places where the person could not tell)
+    answer      marks (numbers of the cells, 0: none), whole (no cell is missing), left_out (places where the person could not tell), how (optional: of each
+                number, above 0 if the person has put its outline right. The question still has the outline that was proposed)
 <question>.program.npz is an answer of firstlabels.py: it counts as long as no person has answered
 old: the .onnx file of the network that is in use, with its .pth beside it (export_model.py); new: folder for the new one, network.onnx and network.pth
 
@@ -15,7 +16,8 @@ It needs Cellpose 3, onnx, onnxruntime and onnxscript; a graphics card is used i
     python training.py LABELS OLD.onnx NEW_FOLDER [--turns 4]
 
 With --turns, each place is once kept apart, in so many trainings, and the network that stays then learns from all of them (--all: only this last one).
-Afterwards blind.py shows where the old and the new network differ.
+Afterwards blind.py shows where the old and the new network differ. Is it worth it that people put outlines right? With --proposed as well, the network learns
+the outlines as they were before that; both are compared with those of the people ("overlap").
 """
 
 from __future__ import annotations
@@ -66,8 +68,9 @@ class Example:
     diameter: float = 0.0
 
 
-def read(folder) -> tuple[list[Example], list[float]]:
-    """(all questions with an answer, how well two people agree where there are two answers). The newest answer of a person counts."""
+def read(folder, corrected: bool = True) -> tuple[list[Example], list[float]]:
+    """(all questions with an answer, how well two people agree where there are two answers). The newest answer of a person counts. corrected: with the outlines
+    that people have put right; False: as they were proposed."""
     out, agree = [], []
     for path in sorted(Path(folder).rglob("*.npz")):
         answers = sorted((p for p in path.parent.glob(f"{path.stem}.*.npz") if p != path), key=lambda p: p.stat().st_mtime)
@@ -78,6 +81,7 @@ def read(folder) -> tuple[list[Example], list[float]]:
             if "image" not in q:
                 continue
             pictures = dict(zip(map(str, q["kinds"]), q["image"]))
+            proposed = [q["marks"] == k + 1 for k in range(len(q["places"]))] if not corrected and "marks" in q and "places" in q else []
             um, recording = tuple(float(v) for v in q["um"]), next((str(q[k]) for k in ("place", "recording") if k in q and str(q[k])), path.stem)
             um = um if min(um) > 0 else (1 / float(q["aspect"]) if "aspect" in q else 1.0, 1.0)
             setup = str(q["setup"]) if "setup" in q else ""
@@ -88,13 +92,18 @@ def read(folder) -> tuple[list[Example], list[float]]:
         for p in answers:
             with np.load(p, allow_pickle=False) as a:
                 marks = a["marks"].astype(np.int32)
+                for k, (was, how) in enumerate(zip(proposed, a["how"] if "how" in a else ()), 1):
+                    if how:
+                        marks[marks == k] = 0
+                        marks[was & (marks == 0)] = k
                 given.append((marks, bool(a["whole"]) if "whole" in a else False, a["left_out"].astype(bool) if "left_out" in a else np.zeros(marks.shape, bool)))
         if len(given) > 1:
             agree.append(compared(given[-2][0], given[-1][0], given[-2][2] | given[-1][2])["f1"])
         marks, whole, left_out = given[-1]
         if marks.shape != pictures["mean"].shape or not (whole or marks.any()):
             continue
-        out.append(Example(path.relative_to(folder).with_suffix("").as_posix(), recording, pictures["mean"], pictures.get("activity"), pictures.get("max"), um, marks, whole, left_out, setup))
+        name = path.relative_to(folder).with_suffix("").as_posix()
+        out.append(Example(name, recording, pictures["mean"], pictures.get("activity"), pictures.get("max"), um, marks, whole, left_out, setup))
     sizes = {id(e): 2 * np.sqrt(np.bincount(e.marks.ravel())[1:] * e.um[0] * e.um[1] / np.pi) for e in out}
     for e in out:
         own = sizes[id(e)][sizes[id(e)] > 0]
@@ -104,7 +113,8 @@ def read(folder) -> tuple[list[Example], list[float]]:
 
 
 def compared(found: np.ndarray, marks: np.ndarray, left_out: np.ndarray) -> dict:
-    """Cells found, missed and found where there is none; f1: 1 if all is right. A cell that is mostly at a place that is left out does not count."""
+    """Cells found, missed and found where there is none; f1: 1 if all is right; overlap: how much their outlines have in common, of all that is in either, in the
+    mean of those found. A cell that is mostly at a place that is left out does not count."""
     def counting(labels):
         n = np.bincount(labels.ravel(), minlength=labels.max() + 1)
         outside = np.bincount(labels[~left_out], minlength=len(n))
@@ -116,11 +126,12 @@ def compared(found: np.ndarray, marks: np.ndarray, left_out: np.ndarray) -> dict
     np.add.at(both, (found.ravel(), marks.ravel()), 1)
     share = both / np.maximum(n[:, None] + m[None] - both, 1)
     pairs = np.argwhere(share[1:, 1:] > SAME) + 1  # above a half there is at most one for each
-    right = sum(bool(good[b]) for _, b in pairs)
-    taken = {a for a, _ in pairs}
+    fits = [share[a, b] for a, b in pairs if good[b]]
+    right, taken = len(fits), {a for a, _ in pairs}
     wrong = sum(bool(ok[a]) for a in range(1, len(n)) if a not in taken)
     missed = int(good.sum()) - right
-    return {"right": int(right), "missed": missed, "wrong": int(wrong), "f1": 2 * right / (2 * right + missed + wrong) if right + missed + wrong else 1.0}
+    return {"right": right, "missed": missed, "wrong": int(wrong), "f1": 2 * right / (2 * right + missed + wrong) if right + missed + wrong else 1.0,
+            "overlap": float(np.mean(fits)) if fits else 0.0}
 
 
 def measured(network: Path, examples: list[Example], found: dict | None = None) -> dict:
@@ -143,7 +154,8 @@ def _summed(some: list[tuple[str, dict]]) -> dict:
     def together(those):
         n = {k: sum(one[k] for one in those) for k in ("right", "missed", "wrong")}
         many = 2 * n["right"] + n["missed"] + n["wrong"]
-        return {**n, "f1": round(2 * n["right"] / many, 4) if many else 1.0}
+        return {**n, "f1": round(2 * n["right"] / many, 4) if many else 1.0,
+                "overlap": round(sum(one["right"] * one["overlap"] for one in those) / max(1, n["right"]), 4)}
     return {**together([one for _, one in some]), "setups": {setup: together([one for s, one in some if s == setup]) for setup in sorted({s for s, _ in some})}}
 
 
@@ -230,9 +242,9 @@ def _shares(whose: list[tuple[str, str]]) -> np.ndarray:
     return out / out.sum()
 
 
-def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int = 100, rate: float = 1e-3, apart: set | None = None) -> dict | None:
+def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int = 100, rate: float = 1e-3, apart: set | None = None, corrected: bool = True) -> dict | None:
     """say() is called before each epoch; if it gives False, the training ends there and nothing is written (None). apart: other places than apart_of() says.
-    None at all, set(): it learns from everything, and nobody can say how good it has become."""
+    None at all, set(): it learns from everything, and nobody can say how good it has become. corrected: see read(); the comparison is always with what people say."""
     import torch
     from cellpose.transforms import random_rotate_and_resize
     old, new = Path(old), Path(new)
@@ -248,7 +260,7 @@ def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int =
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     net, picture = network_of(old.with_suffix(".pth"), device), cells.Network(old, 1).picture or cells.UNKNOWN_PICTURE
     data, whose = [], []
-    for e in examples:
+    for e in examples if corrected else read(labels, corrected=False)[0]:
         if e.recording not in apart:
             data += _prepared(e, float(net.diam_mean), picture)
             whose += [(e.setup, e.recording)] * (len(data) - len(whose))
@@ -345,11 +357,12 @@ def main() -> int:
     p.add_argument("--rate", type=float, default=1e-3, help="how fast it learns")
     p.add_argument("--turns", type=int, default=0, help="so many networks are trained, each without some of the places, to see how good they are there, and then one with all")
     p.add_argument("--apart", nargs="+", metavar="SETUP/PLACE", help="places that it is not trained with, instead of those that the program chooses")
+    p.add_argument("--proposed", action="store_true", help="it learns the outlines as they were proposed, not as people have put them right")
     p.add_argument("--all", action="store_true", help="it learns from all places, and is not compared: for the final one, once it is known how good this way of training is")
     a = p.parse_args()
     if bool(a.apart) + bool(a.turns) + a.all > 1:
         p.error("only one of --turns, --apart and --all")
-    how = {"say": lambda k, n, words: print(f"{k} of {n}: {words}", flush=True), "epochs": a.epochs, "rate": a.rate}
+    how = {"say": lambda k, n, words: print(f"{k} of {n}: {words}", flush=True), "epochs": a.epochs, "rate": a.rate, "corrected": not a.proposed}
     try:
         result = in_turn(a.labels, a.old, a.new, a.turns, **how) if a.turns else train(a.labels, a.old, a.new, apart=set() if a.all else a.apart, **how)
     except ValueError as error:

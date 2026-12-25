@@ -6,6 +6,7 @@ import types
 
 import numpy as np
 import pytest
+from test_electrical_recording import RULE
 from test_electrodes import make as make_electrodes  # noqa: F401
 from test_ephys import make, until  # noqa: F401
 from test_ephys_window import make as make_window  # noqa: F401
@@ -44,6 +45,7 @@ def still(monkeypatch):
     clock = Time()
     for module in (electrodes, patch, simulated_clock):
         monkeypatch.setattr(module, "time", clock)
+    return clock
 
 
 def run(c, seconds) -> dict:
@@ -85,6 +87,21 @@ def test_trains_begin_right_after_the_start_trigger_and_on_time_later(core, stil
     assert set(run(c, 1.0)) == {150}  # nothing is waited for
 
 
+@pytest.mark.parametrize("delay_ms, most", [(0.0, 9), (7.5, 1)])  # samples: seen with the block in which the event came
+def test_current_begins_right_after_an_event_or_at_its_delay(core, still, delay_ms, most):  # noqa: F811
+    c = core(SIMULATED, event_detectors=[{**DEFAULTS["crossing"], "name": "Theta", "kind": "crossing", "on": True, "channel": "CH1", "timeout_ms": 120.0}],
+             closed_loop={"on": True, "rules": [{**RULE, "detector": "Theta", "output": "DBS A1-20", "delay_ms": delay_ms}]})
+    site = {**site_defaults("dbs"), "electrode": "A1-20", "current_ua": 50.0, "inter_hz": 200.0, "train_on_s": 0.02, "start": "event"}
+    c.load(with_steps([program("dbs", site, c.device.rate, c.cfg["stimulator"])]))
+    c.listen(armed=True)
+    run(c, 1.5)
+    events = [round(value) for kind, _, _, value, what in said(c, "event") if (kind, what) == ("rule", "started")]
+    begun = [g.on for block in said(c, "given") for g in block][::4]
+    late = np.array(begun) - np.array(events) - 30 * delay_ms
+    assert len(late) >= 8 and late.min() >= 0 and late.max() <= most, late
+    assert c._now()["answers"] == {"count": len(late), "late_ms": pytest.approx(np.median(late) / 30), "slowest_ms": pytest.approx(late.max() / 30)}
+
+
 def test_blocks_are_short_only_before_something_begins(core, still):  # noqa: F811
     c = core(SIMULATED)
     c.listen()
@@ -121,6 +138,45 @@ def test_a_protocol_begins_on_time(core, still, wait_s):  # noqa: F811
     assert 0 <= late <= (6 if wait_s == 0 else 1) and c._now()["starts"]["late_ms"] == pytest.approx(late / 20, abs=0.051)
     (given,), = said(c, "given")
     assert given.off - given.on == 40 and abs(given.on - on) <= 1
+
+
+SHORT = {**SIMULATED, "simulation": {"first_s": RISE_S, "high_s": 0.8, "period_s": 10.0}}
+
+
+def held_up(c, clock, at_s: float, ms: float) -> None:
+    """Something else keeps the computer busy from shortly before this time until so long after it."""
+    run(c, at_s - 0.01 - c.taken / c.rate)
+    clock.t += at_s - c.device.now() / c.rate + ms / 1000
+    run(c, 1.0)
+
+
+def problems_of_the_recording(c) -> list[str]:
+    until(lambda: said(c, "ended"))
+    (_, about), = said(c, "ended")
+    return about["problems"]
+
+
+@pytest.mark.parametrize("ms, late_ms, words", [
+    (8, 10.0, []), (91, 10.0, ["DBS A1-1: the current began late 1 of 2 times, by up to 91.0 ms (true times in _estim.csv)"]), (91, 100.0, [])])
+def test_current_that_begins_late_is_told(core, still, ms, late_ms, words):  # noqa: F811
+    c = core({**SHORT, "recorder": {**SHORT["recorder"], "late_ms": late_ms}})
+    sites(c, 0.0)
+    c.listen(armed=True)
+    held_up(c, still, RISE_S + 0.5, ms)  # when the second of two trains is due
+    begun = [g.on for block in said(c, "given") for g in block]
+    assert len(begun) == 20 and begun[10] / 30 - 1000 * (RISE_S + 0.5) == pytest.approx(ms, abs=0.3)
+    assert problems_of_the_recording(c) == words
+
+
+@pytest.mark.parametrize("ms, words", [(8, []), (91, ["the protocol began late, by 91.0 ms"])])
+def test_a_protocol_that_begins_late_is_told(core, still, ms, words):  # noqa: F811
+    c = core({**SHORT, "protocol": {"sweeps": 1, "first": 400.0, "before_ms": 1.0, "on_ms": 2.0, "after_ms": 1.0}}, EPHYS)
+    c.listen()
+    hz = command_hz(c.cfg, c.rate)
+    c.protocol(protocol_volts(c.cfg, hz), "steps", 0.25, [], hz)
+    held_up(c, still, RISE_S + 0.25, ms)
+    assert problems_of_the_recording(c) == words
+    assert [text for text, _ in said(c, "log") if "late" in text] == [f"T{w[1:]}." for w in words]  # and at once
 
 
 def test_the_start_trigger_for_the_others_rises_when_record_is_pressed(core, still):  # noqa: F811

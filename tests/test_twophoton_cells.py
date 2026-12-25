@@ -156,6 +156,29 @@ def test_what_is_left_out():
     assert nothing.count == 0 and nothing.left_out == {} and not nothing.labels.any()
 
 
+def test_a_person_sees_dim_cells_beside_bright_ones():
+    """A field that gets darker to the right, with cells that are half as bright again as what is around them, and one that is far brighter than all others."""
+    yy, xx = np.mgrid[:120, :400].astype(float)
+    light = np.interp(xx, (0, 400), (1000, 60))
+    at = [(60, x) for x in range(40, 400, 60)]
+    inside = [np.hypot((yy - y) * 2, xx - x) < 12 for y, x in at]  # lines are twice as far from each other as pixels
+    image = light * (1 + 0.5 * np.any(inside, 0) + 8 * inside[0]) + np.random.default_rng(0).normal(0, 8, xx.shape) + 300
+
+    def seen(a):
+        a = (a - np.percentile(a, 1)) / np.ptp(np.percentile(a, (1, 99.8)))
+        beside = [(np.hypot((yy - y) * 2, xx - x) < 24) & ~cell for (y, x), cell in zip(at, inside)]
+        return [a[cell].mean() - a[ring].mean() for cell, ring in zip(inside, beside)]
+    one = image.copy()
+    one[20, 200] += 2000
+    for wide in cells.FOR_THE_EYE.values():
+        shown, changed = (cells.for_the_eye(a, np.full(image.shape, 300.0), (12, 24), wide) for a in (image, one))
+        assert shown.shape == image.shape and shown.min() == 0 and shown.max() == 1
+        plain, even = seen(image), seen(shown)
+        assert plain[-1] < 0.3 * plain[1] and np.ptp(even[1:]) < 0.15 * even[1] and min(even[1:]) > 1.5 * max(plain[1:]), wide
+        assert np.argwhere(np.abs(changed - shown) > 0.05).tolist() == [[20, 200]]  # one pixel stays one pixel: nothing is smoothed
+        assert np.isfinite(cells.for_the_eye(np.zeros((30, 30)), np.zeros((30, 30)), (12, 24), wide)).all()
+
+
 def test_a_cell_is_one_piece_without_holes():
     labels = np.zeros((40, 40), np.int32)
     labels[5:20, 5:20] = 3
@@ -341,7 +364,8 @@ def test_quests_and_tools_find_what_the_data_viewer_finds(series):
     assert celljob.plan_for(Iris, str(NETWORK), TWOPHOTON["cells"], um=UM).settings == cells.Settings()
     seen = []
     images, found, certain, by = celljob.at_once(plan, lambda name, done, of: seen.append(name))
-    assert list(dict.fromkeys(seen)) == list(celljob.STEPS) and found.max() == len(certain) and set(images) == {"mean", "activity", "highest", "shifts"}
+    assert list(dict.fromkeys(seen)) == list(celljob.STEPS) and found.max() == len(certain)
+    assert set(images) == {"mean", "activity", "highest", "shifts", "hints", "across"} and np.allclose(images["across"] * UM, 12)
     assert by.shape == (len(certain), 4) and by.any(1).all() and by.all(1).any() and np.allclose(by.mean(1), certain)  # mean, activity, maximum, over time
     assert {images[k].shape for k in ("mean", "activity", "highest")} == {labels.shape} == {found.shape} and not found[:3].any()
     truth = np.roll(labels, tuple(np.round(np.median(images["shifts"] + way, 0)).astype(int)), (0, 1))  # the places are those of the recording
@@ -349,6 +373,11 @@ def test_quests_and_tools_find_what_the_data_viewer_finds(series):
     off = middles[0][:, None] - middles[1][None]
     near = np.hypot(*(off * UM).T).argmin(0)
     assert np.abs(np.median(off[np.arange(len(off)), near], 0)).max() < 1, "moved against the recording"
+    along, across, likely = images["hints"]  # what the network says about each pixel, at the same places
+    assert images["hints"].shape == (3, *labels.shape) and not images["hints"][:, :3].any() and likely.min() >= 0
+    assert likely[found > 0].mean() > 0.6 > 0.25 > likely[found == 0].mean()
+    to = middles[0][np.maximum(found - 1, 0)] - np.moveaxis(np.indices(found.shape), 0, -1)
+    assert ((along * to[..., 0] * UM[0] + across * to[..., 1] * UM[1])[found > 0] > 0).mean() > 0.8, "they do not point to the middle"
     job = celljob.CellJob()
     try:
         job.start(plan)
@@ -674,7 +703,7 @@ def test_labels_are_read_and_compared(training, tmp_path):
     assert len(pair) == 2 and (pair[0][1][0] == training.UNKNOWN).any() and not (pair[1][1][0] == training.UNKNOWN).any()
     left_out = labels == 2
     assert training.compared(np.where(labels == 1, 0, labels), labels, left_out) == {
-        "right": n - 2, "missed": 1, "wrong": 0, "f1": pytest.approx(2 * (n - 2) / (2 * (n - 2) + 1))}
+        "right": n - 2, "missed": 1, "wrong": 0, "f1": pytest.approx(2 * (n - 2) / (2 * (n - 2) + 1)), "overlap": 1}
     assert training.compared(np.where(labels == 2, 0, labels), labels, left_out)["f1"] == 1
     names = [f"r{k}" for k in range(40)]
     apart = training.kept_apart(names)
@@ -685,6 +714,30 @@ def test_labels_are_read_and_compared(training, tmp_path):
         e.setup = "rig4" if k < 2 else "rig2"
     assert len(training.apart_of(examples) & {"r0", "r1"}) == 1 and training.apart_of(examples) - {"r0", "r1"}
     assert len(training.apart_of([examples[0], examples[2]])) == 1  # one place of each setup
+
+
+def test_outlines_are_learned_as_people_put_them_right_or_as_they_were(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(Path(__file__).parents[1] / "tools" / "cellpose")
+    import training
+
+    from pyris.engine.quests import files
+    from pyris.engine.quests.play import MARK, YES, Play
+    labels = drawn(seed=20)
+    n, image = labels.max(), ndimage.gaussian_filter((labels > 0) * 1.0, 0.7).astype(np.float32)
+    places = [(0, *at) for at in ndimage.center_of_mass(labels > 0, labels, range(1, n))]  # the last one was not proposed
+    q = files.Question("cells", "rig", "r0", np.stack([image] * 3), ("mean", "max", "activity"), UM, UM[1] / UM[0], marks=np.where(labels < n, labels, 0).astype(np.uint16),
+                       places=np.array(places, np.float32), name="r0-0001")
+    play = Play(q)
+    play.shift(2, 1), play.say(YES), play.resize(2)
+    while play.stage == MARK:
+        play.say(YES)
+    play.click(0, *ndimage.center_of_mass(labels == n)), play.say(YES)
+    files.write_answer(tmp_path, q, a := play.answer("someone"))
+    (theirs,), (before,) = training.read(tmp_path)[0], training.read(tmp_path, corrected=False)[0]
+    assert np.array_equal(theirs.marks, a.marks) and a.how.astype(bool).tolist() == [True, True, *[False] * (n - 3), True]
+    assert np.array_equal(before.marks == 1, labels == 1) and np.array_equal(before.marks == 2, labels == 2) and np.array_equal(before.marks == n, a.marks == n)
+    r = training.compared(before.marks, theirs.marks, theirs.left_out)
+    assert r["f1"] == 1 and 0.8 < r["overlap"] < 0.99
 
 
 def test_what_searches_agree_on_becomes_a_label(series, tmp_path):

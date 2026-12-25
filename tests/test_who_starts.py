@@ -57,6 +57,7 @@ def test_a_recording_that_begins_before_the_start_trigger_belongs_to_it(make, tm
     until(lambda: e.state == "recording")
     assert not e.alone and not any(running for _, _, running in e.stim.given())  # the stimulation waits for the start trigger
     until(lambda: e.recordings)
+    told = e.now["starts"]
     e.stop()
     e.settle()
     assert [r["base"] for r in e.recordings] == ["S1-T1"] and e.recordings[0]["problems"] == []
@@ -67,7 +68,8 @@ def test_a_recording_that_begins_before_the_start_trigger_belongs_to_it(make, tm
     assert trigger == {"high_at_sample": high, "low_at_sample": high + 2 * RATE}
     with open(next((tmp_path / "records").rglob("S1-T1_LFP_estim.csv")), encoding="utf-8", newline="") as f:
         on = np.array([int(row["on_sample"]) for row in csv.DictReader(f)])
-    assert len(on) and abs(on[0] - 6000) <= 300  # as set: from the start trigger on
+    late = on[[0, 65]] - [6000, 30000]  # its two trains count from the start trigger. How late the program began them depends on the computer, and is told
+    assert len(on) == 130 and late.min() >= 0 and told["slowest_ms"] == pytest.approx(late.max() / 30)
     assert (r["data"][high + on, 6] * r["channels"][0]["bit_volts"] < -2500).all()
 
 
