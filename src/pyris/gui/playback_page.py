@@ -42,6 +42,7 @@ SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
 KINDS = ("mean", "dff")  # the two plots of every channel
 FILTER = "Recordings (*.wid *.h5 *.bin *.tif *.oebin *.dat *.lvd);;All files of a recording (*)"
 BELOW = 100  # row under the plots of all channels
+STACK_TIP = "Show this z series in 3D, and find its dendrites and spines"
 
 
 class _Elsewhere:
@@ -299,7 +300,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.corrected.setChecked(True)
         self.corrected.toggled.connect(self._move_stack)
         self.stack_btn = QtWidgets.QPushButton("3D (experimental)")
-        self.stack_btn.setToolTip("Show this z series in 3D, and find its dendrites and spines")
+        self.stack_btn.setToolTip(STACK_TIP)
         self.stack_btn.clicked.connect(self._show_stack)
         beside = QtWidgets.QHBoxLayout()  # in line with each other, and at the top beside a text of several lines
         beside.setSpacing(SIZE["gap"])
@@ -542,6 +543,14 @@ class PlaybackPage(QtWidgets.QWidget):
         self._say_what()
         self._regions_changed()
         self.opened.emit()
+
+    def _offer(self, button, window, tip):
+        """The button of a window that is loaded when it is opened for the first time. That takes a moment, in which this thread would not look after the
+        devices: not while something is recorded."""
+        on = window is not None or not (self.player.busy() or self.player.gentle())
+        if on != button.isEnabled():
+            button.setEnabled(on)
+            button.setToolTip(tip if on else "Can be opened when nothing is recorded any more")
 
     def _show_stack(self):
         """The z series on screen in a window of its own, in 3D."""
@@ -1040,6 +1049,7 @@ class PlaybackPage(QtWidgets.QWidget):
             self._opened(rec)
         if self._rec is not None and self._layout is not None:
             self._check_stack()
+            self._offer(self.stack_btn, self.stack_window, STACK_TIP)
         if self._rec is None or busy:
             return
         if self._play_from is not None:
