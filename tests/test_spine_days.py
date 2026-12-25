@@ -1,0 +1,54 @@
+"""The test of spine marks with the same place on two days (tools/deepd3/again.py)."""
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+from scipy import ndimage
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "tools" / "deepd3"))
+import again  # noqa: E402
+from test_twophoton_stack3d import tissue  # noqa: E402
+
+SIZE = np.array([2.0, 0.54, 0.27])
+
+
+@pytest.fixture(scope="module")
+def days():
+    """Two recordings of one piece of tissue: the second is moved, tilted and bent. Images, and the place in the tissue (µm) of each voxel."""
+    cells = np.maximum(tissue(depths=20, shape=(300, 560), seed=11), tissue(depths=20, shape=(300, 560), seed=12))
+
+    def day(tilt, by, wave, seed):
+        k, i, j = np.meshgrid(np.arange(14) + 3, np.arange(240) + 30, np.arange(460) + 50, indexing="ij")
+        y, x = (i - 150) * SIZE[1], (j - 280) * SIZE[2]
+        at = np.stack([k * SIZE[0] + tilt * y + by[0], i * SIZE[1] + by[1] + wave * np.sin(x / 13), j * SIZE[2] + by[2] + wave * np.cos(y / 14)])
+        light = ndimage.map_coordinates(cells, at / SIZE[:, None, None, None], order=1, mode="nearest")
+        return (np.random.default_rng(seed).poisson((np.clip(light, 0, None) * 0.3 + 0.05) * 200) / 200).astype(np.float32), at
+    return day(0, (0, 0, 0), 0, 1), day(0.03, (2.5, 5.0, -4.0), 0.7, 2)
+
+
+def test_two_days_are_laid_onto_each_other(days):
+    (a, at_a), (b, at_b) = days
+    there = again.onto(again.structures(a, SIZE), again.structures(b, SIZE), say=lambda text: None)
+    bright = np.argwhere(ndimage.gaussian_filter(a, (0, 1, 2))[2:12, 30:210, 60:400] > np.percentile(a, 97)) + (2, 30, 60)
+    p = bright[np.random.default_rng(0).permutation(len(bright))[:200]]
+    q = there(np.stack([p[:, 0], (p[:, 1] + 0.5) * SIZE[1] / again.FINE - 0.5, (p[:, 2] + 0.5) * SIZE[2] / again.FINE - 0.5], 1))
+    voxel = np.stack([q[:, 0], (q[:, 1] + 0.5) * again.FINE / SIZE[1] - 0.5, (q[:, 2] + 0.5) * again.FINE / SIZE[2] - 0.5])
+    off = np.stack([ndimage.map_coordinates(c, voxel, order=1, mode="nearest") for c in at_b]) - at_a[:, p[:, 0], p[:, 1], p[:, 2]]
+    assert (np.hypot(off[1], off[2]) < again.NEAR_UM).mean() > 0.9
+    assert (np.abs(off[0]) < again.NEAR_Z * SIZE[0]).mean() > 0.9
+
+
+def test_the_share_of_real_marks_comes_out():
+    """70 % of the marks are something that both days have, each found on 90 % of the days; the others are noise."""
+    rng, rows = np.random.default_rng(3), []
+    for _ in range(4):
+        real = rng.uniform((0, 10, 10), (30, 390, 370), (600, 3))
+        one, other = (np.concatenate([real[rng.random(600) < 0.9], rng.uniform((0, 10, 10), (30, 390, 370), (231, 3))]) for _ in range(2))
+        one, other = (np.column_stack([v + rng.normal(0, 0.3, v.shape) * (0.5, 1, 1), np.full(len(v), 0.8)]) for v in (one, other))
+        rows.append(again.back(one, other, lambda at: at, (30, 400, 380), rng))
+    number, there, chance, share, low, high = again.said(rows, 0.5, rng)
+    assert 600 < number < 800 and chance < 5
+    assert share == pytest.approx(63, abs=5) and low < 63 < high  # 0.7 of them are real, and 0.9 of these are found on the other day too
+    assert again.said(rows, 0.9, rng) is None
