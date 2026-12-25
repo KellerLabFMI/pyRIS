@@ -288,6 +288,8 @@ def app():
 
 
 def test_the_window_has_quests_and_the_training(app, computer, tmp_path):
+    from PySide6 import QtCore, QtGui
+
     from pyris.engine.quests.desk import Desk
     from pyris.gui.quests.window import TrainWindow
 
@@ -305,6 +307,10 @@ def test_the_window_has_quests_and_the_training(app, computer, tmp_path):
     shown(pose.train_btn.isEnabled)
     assert "2 images answered: Anna 2" in pose.answered.text() and not page.games["cells"].train_btn.isEnabled()
     assert page.enough.value() == 100 and "after 98 more images" in pose.state.text()
+    at = QtCore.QPointF(5, 5)
+    app.sendEvent(page.enough, QtGui.QWheelEvent(at, page.enough.mapToGlobal(at), QtCore.QPoint(), QtCore.QPoint(0, 120), QtCore.Qt.MouseButton.NoButton,
+                                                 QtCore.Qt.KeyboardModifier.NoModifier, QtCore.Qt.ScrollPhase.NoScrollPhase, False))
+    assert page.enough.value() == 100  # it counts for the whole lab, so not in passing
     page.enough.setValue(50)
     shown(lambda: "after 48 more images" in pose.state.text() and networks.enough(computer.folder) == 50)
     networks.set_enough(computer.folder, 30)  # on another computer

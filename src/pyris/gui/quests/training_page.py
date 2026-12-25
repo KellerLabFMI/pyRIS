@@ -187,6 +187,7 @@ class TrainingPage(QtWidgets.QWidget):
         self.enough.setRange(*IMAGES)
         self.enough.setSingleStep(10)
         self.enough.setKeyboardTracking(False)  # a number that is typed counts when it is complete
+        self.enough.wheelEvent = lambda ev: ev.ignore()  # it counts for the whole lab: never changed in passing
         self.enough.setValue(self.work.enough)
         self.enough.setToolTip("So many new images of a game have to be answered before a training begins by itself, the first one too. Later it is a quarter\n"
                                "more, if that is more. It stands in the shared folder and counts for all games, on all computers of the lab.\n"
