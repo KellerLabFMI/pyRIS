@@ -431,7 +431,7 @@ electrodes are recorded:
 | `S1-T350012_DIs.npy`, `S1-T350012_DIt.npy` | only with electrodes: which digital input changed (1 on, -1 off) and when, in s. Without `EEG` in the name, as before; for others `S1-T350012_LFP_DIs.npy` |
 | `S1-T350012_patch_events.csv` | every event, spike, pulse and protocol: sample in the file, time, what it was. For a `rule`, `value` is the sample of the event that it answers |
 | `S1-T350012_patch_estim.csv` | every pulse that was given: by which electrode, protocol or rule, its first and last sample from the start trigger on, and its size: `current_ua` in µA, `volts` in voltage clamp, neither for light. Of an electrode it is the first phase. Without the holding value |
-| `S1-T350012_LFP_units.csv` | only if spikes were sorted: a line for each unit with its [numbers](#spike-sorting). They can be computed again from `_events.csv`, which has every spike with its unit |
+| `S1-T350012_LFP_units.csv` | only if spikes were sorted: a line for each unit with its [numbers](#spike-sorting). They can be computed again from `_events.csv`, which has every spike with its unit: leave out those with a negative sample, which came a moment before the file begins |
 | `S1-T350012_patch_ephys.json` | all settings, the start trigger, the protocols with the sample at which each really began, `step_us` of the command and `samples_per_sweep`, which has a fraction if a sweep is no whole number of samples |
 
 All but the last three have the format of Open Ephys and the names that the lab gives them, so `load_EEG.m` and other readers of that format can
