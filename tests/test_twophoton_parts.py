@@ -95,7 +95,8 @@ def test_piezo_outside_its_limits_is_refused(cfg):
 @pytest.mark.parametrize("offset", [-5, -1, 0, 2, 7])
 def test_line_offset_is_measured(cfg, offset):
     from pyris.drivers.digitizer.simulated import SimulatedDigitizer
-    cfg["simulation"].update(speed=1000, tissue_at=[0, 0, -150, 0])
+    # by chance two of the four images can have the same noise one line apart (once in thousands of scans): that moves the likeness of the lines by a pixel
+    cfg["simulation"].update(speed=1000, tissue_at=[0, 0, -150, 0], noise=1)
     d = SimulatedDigitizer(cfg)
     d.open()
     d.set_line_offset(offset)
