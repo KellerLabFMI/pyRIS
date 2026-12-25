@@ -5,7 +5,7 @@ import time
 
 import numpy as np
 import pytest
-from PySide6 import QtCore, QtTest, QtWidgets
+from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from pyris.engine import helpers
 from pyris.engine.ephys.detectors import DEFAULTS
@@ -272,7 +272,8 @@ def test_reference_and_impedances(make):
     w.until(lambda: w.signals.words.text() == "Electrodes less the reference")
     w.until(lambda: w.source.measure_btn.isEnabled())
     w.source.measure_btn.click()
-    w.until(lambda: w.source.table.item(5, 2).text() == "6.00 MΩ" and w.engine.listening)  # and it listens again
+    w.until(lambda: w.source.table.item(7, 2).text() == "6.00 MΩ" and w.engine.listening)  # and it listens again
+    assert [w.source.table.item(r, 0).text() for r in (0, 1, 2, 7)] == ["CH9", "CH10", "CH1", "CH6"]  # the simulated board has a shunt
     tab = w.part_names.index("Impedances")
     w.parts.setCurrentIndex(tab)
     assert w.source.table.isVisible() and not w.source.isVisible()
@@ -281,43 +282,57 @@ def test_reference_and_impedances(make):
     assert not w.source.table.isVisible() and "Connected: Simulated electrodes." in [text for *_, text in w.engine.log]
 
 
-def test_the_names_of_electrodes_below_the_limit_are_green(make):
+def test_table_of_the_impedances(make):
+    """The names of electrodes with a shunt are red and at the top, those below the limit are green and come last."""
     w = make(ELECTRODES, started_by="here")
     p = w.source
     w.parts.setCurrentIndex(w.part_names.index("Impedances"))
     in_file = [c["name"] for c in w.cfg["channels"]]
 
-    def green(column=0) -> list[str]:
+    def green(column=0, sign=1) -> list[str]:
         """What is painted in green, not only what was asked for: a style sheet or a chosen row could hide it."""
         bar, out = p.table.verticalScrollBar(), []
         before = bar.value()
         for r in range(p.table.rowCount()):
             item = p.table.item(r, column)
             p.table.scrollToItem(item)
-            picture = p.table.viewport().grab(p.table.visualItemRect(item)).toImage()
-            colors = [picture.pixelColor(x, y) for x in range(picture.width()) for y in range(picture.height())]
-            ink = [c for c in colors if abs(c.lightness() - colors[0].lightness()) > 30]  # the letters: their edges can be coloured, the mean is not
-            if sum(c.green() - c.red() for c in ink) > 20 * len(ink):
+            picture = p.table.viewport().grab(p.table.visualItemRect(item)).toImage().convertToFormat(QtGui.QImage.Format.Format_RGB888)
+            rgb = np.array(picture.constBits(), np.uint8).reshape(picture.height(), -1)[:, :3 * picture.width()].reshape(-1, 3).astype(int)
+            ink = rgb[abs(rgb.mean(axis=1) - rgb[0].mean()) > 30]  # the letters: their edges can be coloured, the mean is not
+            if len(ink) and sign * (ink[:, 1] - ink[:, 0]).mean() > 20:
                 out.append(p.table.item(r, 0).text())
         bar.setValue(before)
         return out
 
+    def red(column=0) -> list[str]:
+        return green(column, sign=-1)
+
     def table() -> dict:
         """{electrode: its row}, in the order of the table."""
-        return {p.table.item(r, 0).text(): [p.table.item(r, k).text() for k in (1, 2, 3)] for r in range(p.table.rowCount())}
+        return {p.table.item(r, 0).text(): [p.table.item(r, k).text() for k in (1, 2, 3, 4)] for r in range(p.table.rowCount())}
 
-    def measured(*kohm) -> None:
-        w.engine.impedances = now = {c["name"]: (1000.0 * k, -60.0) for c, k in zip(p.rows, kohm)}
+    def issue(name: str, column=0) -> str:
+        return p.table.item(list(table()).index(name), column).toolTip()
+
+    def measured(*kohm, shunts=()) -> None:
+        w.engine.shunts, w.engine.impedances = list(shunts), {c["name"]: (1000.0 * k, -60.0) for c, k in zip(p.rows, kohm)}
+        now = w.engine.impedances
         w.until(lambda: p._shown is now)
     electrodes = [f"CH{n}" for n in range(1, 33)]  # CH2 before CH10
-    assert p.limit.text() == "None" and list(table()) == electrodes
+    assert p.limit.text() == "None" and list(table()) == electrodes and issue("CH1") == "Not measured yet."
     measured(405, 258, 399.9, 400, 6000, 0.5)
     assert green() == [] and list(table()) == electrodes
+    assert issue("CH1") == "No issue found. With an upper limit you see which impedances are too high." and issue("CH7") == "It could not be measured."
+    assert issue("CH5") == "6.00 MΩ is as high as with nothing connected: look for a broken wire or a loose plug."
     typed(p.limit, "400")
     assert p.limit.text() == "400 kΩ" and green() == ["CH2", "CH3", "CH6"] and green(1) == green(2) == green(3) == []  # below it, and only the name
     # The others come first, also those that were not measured, and all the words of a row go with it.
     assert list(table()) == [name for name in electrodes if name not in green()] + green()
-    assert table()["CH5"] == ["A1-5", "6.00 MΩ", "-60°"] and table()["CH6"] == ["A1-6", "0 kΩ", "-60°"] and table()["CH7"] == ["A1-7", "–", "–"]
+    assert table()["CH5"] == ["A1-5", "6.00 MΩ", "-60°", ""] and table()["CH6"] == ["A1-6", "0 kΩ", "-60°", ""] and table()["CH7"] == ["A1-7", "–", "–", ""]
+    assert p.measure_words.text() == "At 1000 Hz, no shunts" and red() == []
+    assert issue("CH1") == issue("CH1", 3) == "Too high: 405 kΩ, the upper limit is 400 kΩ." and issue("CH4").startswith("Too high: 400.0 kΩ")
+    assert issue("CH5") == "Too high: 6.00 MΩ, the upper limit is 400 kΩ.\nThat is as high as with nothing connected: look for a broken wire or a loose plug."
+    assert issue("CH2") == issue("CH2", 3) == ""  # a green one has no issue
     assert [c["name"] for c in w.cfg["channels"]] == in_file  # only in this table
     p.table.selectRow(1)
     assert green() == ["CH2", "CH3", "CH6"]
@@ -327,8 +342,29 @@ def test_the_names_of_electrodes_below_the_limit_are_green(make):
     measured(100, 500, 100)
     assert green() == ["CH1", "CH3"] and w.cfg["display"]["impedance_limit_kohm"] == 300
     assert list(table())[0] == "CH2" and p.table.rowAt(0) == 0  # and they are in sight
+    # Shunts: red and above all others, never green, whatever the impedance is.
+    many = [("CH20", name, 0.7) for name in ("CH21", "CH22", "CH23")] + [("CH20", "CH3", 0.56)]
+    measured(100, 500, 100, *[200] * 29, shunts=[("CH11", "CH2", 0.987), ("CH10", "ground", 1.0), *many])
+    assert red() == ["CH2", "CH3", "CH10", "CH11", "CH20", "CH21", "CH22", "CH23"] == list(table())[:8] and red(1) == red(4) == []
+    assert green() == [name for name in electrodes if name not in red()] == list(table())[8:]
+    assert table()["CH2"] == ["A1-2", "500 kΩ", "-60°", "CH11"] and [table()[f"CH{n}"][3] for n in (3, 10, 11, 20)] == ["CH20", "Ground", "CH2", "CH3, CH21 and 2 more"]
+    why = "Look for moisture, solder or wires that touch."
+    item = p.table.item(0, 0)  # the mouse rests on the first name
+    at = p.table.visualItemRect(item).center()
+    QtWidgets.QApplication.sendEvent(p.table.viewport(), QtGui.QHelpEvent(QtCore.QEvent.Type.ToolTip, at, p.table.viewport().mapToGlobal(at)))
+    assert item.text() == "CH2" and QtWidgets.QToolTip.isVisible() and QtWidgets.QToolTip.text() == issue("CH2")
+    assert issue("CH11") == issue("CH11", 4) == f"Shunted with CH2: 99 % of the voltage is at both, so their signals mix.\n{why}"
+    assert issue("CH2") == f"Shunted with CH11: 99 % of the voltage is at both, so their signals mix.\n{why}\nToo high: 500 kΩ, the upper limit is 300 kΩ."
+    assert issue("CH20") == f"Shunted with CH3, CH21, CH22, CH23: 56 to 70 % of the voltage is at both, so their signals mix.\n{why}"
+    assert issue("CH10") == "Shunted with the ground or the reference: less than 100 Ω to it, so it records next to nothing." and issue("CH1") == ""
+    assert p.measure_words.text() == "At 1000 Hz, 8 shunted"
     p.limit.setValue(0)
-    assert green() == [] and list(table()) == electrodes
+    assert green() == [] and list(table()) == red() + [name for name in electrodes if name not in red()]
+    measured(*[100] * 32, shunts=[("CH1", name, 0.99) for name in electrodes[1:]])
+    lines = issue("CH1").splitlines()
+    assert len(lines) == 4 and max(map(len, lines)) <= 100 and lines[-1] == f"Check the contact of the ground first, then l{why[1:]}"
+    measured(100, 500)
+    assert red() == [] and list(table()) == electrodes and table()["CH2"][3] == "" and issue("CH2").startswith("No issue found.")
     again = make(ELECTRODES, started_by="here", display={**ELECTRODES["display"], "impedance_limit_kohm": 300})  # as the settings keep it
     assert again.source.limit.text() == "300 kΩ"
 
