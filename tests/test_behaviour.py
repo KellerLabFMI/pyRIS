@@ -14,6 +14,7 @@ import time
 import numpy as np
 import pupil_points
 import pytest
+from test_recorded import found_of
 
 from pyris.drivers.behaviour_camera.imaqdx import ImaqdxCamera
 from pyris.drivers.behaviour_camera.simulated import SimulatedBehaviourCamera
@@ -22,11 +23,13 @@ from pyris.engine.behaviour import offline, trackers, video
 from pyris.engine.behaviour.camera import Recorder
 from pyris.engine.behaviour.engine import BehaviourEngine
 from pyris.engine.behaviour.eyefile import EyeWriter, PointsWriter, read_eye
+from pyris.engine.behaviour.film import FilmReader
 from pyris.engine.behaviour.frames import PLACES, Frames
 from pyris.engine.behaviour.model import PoseModel
 from pyris.engine.behaviour.settings import BEHAVIOUR, NETWORKS, check
 from pyris.engine.behaviour.small import in_the_image, part_of, small
 from pyris.engine.config import REPO_ROOT
+from pyris.engine.playback import find_recordings
 
 for library in ("av", "onnxruntime"):
     pytest.importorskip(library, reason="uv sync --extra behaviour")
@@ -506,6 +509,9 @@ def test_one_recording_per_signal_with_its_points(make, tmp_path):
     assert abs(float(rows[5]["brightest_spot_x"]) - lamp[0]) < 1 and abs(float(rows[5]["brightest_spot_y"]) - lamp[1]) < 1
     again = offline.track(tmp_path / "data" / "S1-T1.eye", cfg["tracking"])["points"]
     assert all(np.allclose(again[int(r["saved"]), 0, :2], [float(r["brightest_spot_x"]), float(r["brightest_spot_y"])], atol=0.006) for r in rows)
+    camera, = found_of("S1-T1", tmp_path / "data").sources  # the data viewer knows all of it
+    assert camera.film.count == len(images) and camera.samples == len(rows) and camera.words == "Lined up by the start trigger" and not camera.problems
+    assert camera.channels[:2] == [("Brightest spot x", "px"), ("Brightest spot y", "px")] and camera.span[1] == pytest.approx(about["seconds"], abs=0.1)
 
 
 def test_the_files_of_a_recording_as_a_video(make, tmp_path):
@@ -524,6 +530,12 @@ def test_the_files_of_a_recording_as_a_video(make, tmp_path):
     again = offline.track(tmp_path / "data" / "S1-T1_eye.avi", settings()["tracking"])["points"]
     apart = [np.abs(again[int(r["saved"]), 0, :2] - [float(r["brightest_spot_x"]), float(r["brightest_spot_y"])]).max() for r in rows]
     assert len(apart) > 5 and max(apart) < 0.3
+    camera, = found_of("S1-T1", tmp_path / "data").sources
+    reader = FilmReader(camera)
+    reader.want(1000)
+    until(lambda: reader.camera.film.count or reader.error)
+    assert not reader.error and camera.film.count == about["images"] and camera.film.size == (744, 480) and not camera.film.slow
+    reader.close()
 
 
 def test_without_the_library_for_videos_it_says_so_before_the_recording(make, monkeypatch):
@@ -662,6 +674,9 @@ def test_a_recording_goes_on_to_its_end_when_the_program_with_the_window_crashes
     if format == "avi":
         times, images = video.read_images(next((tmp_path / "data").glob("*.avi")))
         assert len(times) == len(images) > 100
+    found, = find_recordings(tmp_path / "data", signals=True)  # in the data viewer
+    camera, = found_of(found["base"], tmp_path / "data").sources
+    assert list(found["signals"]) == ["Camera"] and camera.film.ends[1] == pytest.approx(end, abs=0.001)
 
 
 def test_by_hand_without_a_signal_and_stopped_in_the_middle(make, tmp_path):
@@ -717,6 +732,8 @@ def test_what_is_saved_can_be_changed_from_one_recording_to_the_next(make, tmp_p
     assert read_eye(tmp_path / "data" / "S1-T1.eye")[1].shape[1:] == (480, 744) and read_eye(tmp_path / "data" / "S1-T2.body")[1].shape[1:] == (200, 300)
     assert json.loads((tmp_path / "data" / "S1-T1_eye.json").read_text())["saved"]["region"] is None
     assert json.loads((tmp_path / "data" / "S1-T2_body.json").read_text())["saved"]["region"] == [100, 50, 300, 200]
+    camera, = found_of("S1-T2", tmp_path / "data").sources
+    assert camera.label == "Behaviour camera, body" and camera.corner == (100, 50) and camera.film.size == (300, 200)
 
 
 def test_without_a_network_it_records_only(make, tmp_path):
@@ -724,6 +741,8 @@ def test_without_a_network_it_records_only(make, tmp_path):
     until(lambda: e.recordings)
     assert e.tracking_state() == ("idle", "Off") and not e.recordings[0]["problems"] and e.latest().points is None
     assert not (tmp_path / "data" / "S1-T1_eye_points.csv").exists()
+    camera, = found_of("S1-T1", tmp_path / "data").sources
+    assert camera.film and not camera.channels
 
 
 def test_a_signal_that_was_not_watched_for_a_moment_gives_no_second_number():
@@ -756,6 +775,7 @@ def test_recorded_files_are_followed_again_and_can_be_played(tmp_path, capsys):
         offline.main([str(tmp_path / "S1-T9.eye"), "--binning", "2", *how, "--out", str(out)])
         rows = lines(out / "S1-T9_eye_tracked.csv")
         assert [float(next(v for k, v in r.items() if k.endswith("_x"))) for r in rows] == pytest.approx(np.arange(150, 162), abs=0.6)
+        assert found_of("S1-T9", out).files
     assert "12 images" in capsys.readouterr().out and (tmp_path / "S1-T9.eye").read_bytes() == before
     cfg = settings()
     cfg["simulation"].update(file=str(tmp_path / "S1-T9.eye"), fps=500.0)

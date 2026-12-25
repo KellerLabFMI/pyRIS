@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import re
 import shutil
 import socket
 import threading
@@ -63,7 +64,9 @@ def records_folder(cfg: dict) -> Path:
 
 
 def stack_id_of(base: str) -> int | None:
-    """The stack ID in the name of a recording (S1-T350012)."""
+    """The stack ID in the name of a recording (S1-T350012). None: it has none, as one that was started by hand (aux_20261225_043100)."""
+    if re.search(r"_\d{8}_\d{6}(_\d+)?$", base):
+        return None
     number = base[len(base.rstrip("0123456789")):]
     return int(number) if number else None
 

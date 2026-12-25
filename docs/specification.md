@@ -475,6 +475,18 @@ do not apply to the mode are hidden. Long texts end in an ellipsis with the whol
 The timing diagram gives way first when height is short (`_SettingsColumn`, 130 down to 72 px) and is
 hidden while the schedule is refused. Below about 940 px window height the column can still scroll.
 
+**Every window fits on a small screen** (gui/pages.py; `tests/test_small_screen.py` checks 1536 x 864 px, which is a 1080p screen at 125 %).
+
+- Qt never makes a window smaller than the largest of its pages needs, also of those that are not open. So the pages are in a `Room`, a scroll
+  area that asks for nothing: only the open page gets scroll bars, and only if it needs more than there is. Top bar, buttons, list of pages
+  and footer stay in view. The sections of Settings have a `Room` of their own above their buttons.
+- At full size on a 1080p screen (1920 x 1010 px) no page of the setups scrolls. Keep it so: a new page or panel should need no more than that.
+- A panel with nothing but texts and fields is a `theme.TextPanel`: it asks for all the lines that its texts need. Qt counts one for a text that
+  wraps, and cuts the others off in a low window.
+- `Wheel`, for all fields in the pages and in windows of their own: Qt alone changes the value of any field that comes under the mouse while
+  somebody scrolls, also the power of a laser or a holding current. So wherever something can be scrolled, only the field that was clicked last
+  takes the wheel, and not within the same turn of the wheel (pauses below 0.5 s). Where nothing can be scrolled every field takes it, as before.
+
 Panels that several windows have are one class with one title: the list of recordings (gui/recording_list.py: Recordings page, data viewer,
 auxiliary recorder; each shows the columns it knows, and `part_kind` keeps the names under which profiles store detached windows), the log
 (gui/log_panel.py) and the row for a folder (`theme.folder_row`). The data viewer shows when a file was written ("Saved"), not when the recording
@@ -603,7 +615,12 @@ after a restart because devices are opened at start.
   first the lowest and highest value of each 256. Neither begins anything while this program or one of its pages records (`EphysTraces.waits`).
   A new kind of file gets a line in `recorded.WHAT`, and if it has signals a `Source` in `trace.KINDS`; `tests/test_recorded.py: found_of` fails for a file
   that a program writes and the data viewer does not know. A recording without movies has positions at 100 Hz (`RATE_HZ`) from its first to its last signal or pulse.
-  Folders of other computers (`ephys_folders`) are listed in a thread too, so that one that does not answer never holds the window.
+  A table in which every line has a time of its own is a `Timed`: photometry (`Lights`) and behaviour camera (`Camera` in `engine/behaviour/film.py`). It is in memory,
+  and a gap in it is a gap in the trace. Folders of other computers (`ephys_folders`) are listed in a thread too, so that one that does not answer never holds the window.
+- The images of the behaviour camera in the data viewer (`film.py`, `gui/behaviour/film.py`): the last one that was taken until the time of the cursor. While it plays,
+  they follow the time and not the frames, so all of them are shown, whatever *Downsample to* leaves out of the others. One thread for each camera reads the newest
+  wish; 1 to 3 ms for an image. The file is closed after 2 s without
+  a wish, so that it can be deleted or copied. A video without an index (after a crash) stays open instead: to count its images all of it has to be read.
   "Downsample to" sets the share of the frame rate used for the images and the traces (default 1 %, every
   100th frame); the frames in between are skipped, not averaged, so faster signals can alias.
 - `simulation.lose_frames: [40, 41]` makes the simulated cameras lose these images, to test the counting.
@@ -1352,6 +1369,8 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
 - **Uncompressed** (`eyefile.py`): the `.eye` format of eye_monitor, for programs that read only that. `video.py --to-eye` makes it of a video.
 - **A changed setting** of the files counts from the next recording on. Of the tracking only on/off and rate can be changed during one: the likelihood decides
   which points make the pupil, so it has one value for a whole file.
+- **In the data viewer** (`film.py`) are the points that the window showed: those below the setting *Likelihood* of that recording are left out. The marks are the same
+  (`gui/behaviour/marks.py: Marks`). Any word can be in the names of its files, so a camera is known by its `.json`, `.avi` or `_points.csv`.
 - **As a page** (`gui/behaviour/page.py`) of the auxiliary recorder or of an imaging program it is the window and the engine of the program of its own, with a `host`
   (`engine/ephys/host.py`) that gives the stack ID, and with simulated devices the start signal. With a real camera the start signal comes over its own wire here too.
 - Not run with a real camera: `rigs/behaviour-camera/TODO.md`.
@@ -1419,6 +1438,7 @@ Lights in turn through one fibre, one detector: the 405 and 561 nm lasers of rig
   shortest times allowed grow with them. A device that is switched by a shutter (`cobolt-561`) is refused without them.
 - **Files**: `.lvd` and `.ach` as before, with `pyris.photometry.` lines (timing, lights, power); new is `<name>_photometry.csv`, one line for each pulse.
 - **ΔF/F in the window**: the trace divided by the straight-line fit of the control light to it over the time shown, baseline 1. Only for looking, not saved.
+  The data viewer (`trace.Lights`) does the same over the whole recording.
 - **Lights** go on only by the button and stay on between recordings, so that the seconds before a trigger have light too. They go off with Lights off, Stop
   listening, any error of the board, closing, and if the copy of a light shows no pulse for 2 s. If switching off is not confirmed, it says so.
 - **Power** of a laser with a `device` is set over its own port, refused above the lower limit of setup and device. Its emission is off while the lights are off.

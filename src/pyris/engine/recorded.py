@@ -21,6 +21,8 @@ import numpy as np
 from .stim.modules import MODULES
 from .stim.rows import Row, rows_of_files
 
+CAMERA = r"_([^\W\d_][^\W_]*)"  # which behaviour camera: eye, eyeR, face
+
 # How the names of the files go on after the stack ID, and what they are. {0}: the channel or the kind of electrodes in the name. The first that fits counts.
 WHAT = [(re.compile(ending + "$", re.IGNORECASE), words) for ending, words in (
     (r"_([^_.]+)\.(?:wid|bin)", "Images, {0}"),
@@ -33,12 +35,19 @@ WHAT = [(re.compile(ending + "$", re.IGNORECASE), words) for ending, words in (
     (r"(?:_([^_.]+))?_frames\.csv", "Lost and blank images"),
     (r"_ref_([^_.]+)\.png", "Reference image, {0}"),
     (r"_rois\.json", "ROIs, and where the stage was"),
+    (CAMERA + r"_stim\.csv", "Pulses at the inputs of the behaviour camera, {0}"),
     (r"_stim\.csv", "Laser pulses"),
     (r"_opto\.yaml", "Protocol of the laser pulses"),
     (r"_galvo_calibration\.yaml", "Calibration of the mirrors"),
     (r"_([^_.]+)_estim\.csv", "Pulses given with the {0}"),
     (r"_estim\.csv", "Pulses of the stimulation"),
     (r"_([^_.]+)_events\.csv", "Events and spikes, {0}"),
+    (r"_photometry\.csv", "Fibre photometry: every pulse of light"),
+    (CAMERA + r"(?:_repaired)?\.avi", "Images of the behaviour camera, {0}"),
+    (r"\.(eye[^\W_]*)", "Images of the behaviour camera, {0}, uncompressed"),
+    (CAMERA + r"_times\.csv", "Time of every image of the behaviour camera, {0}"),
+    (CAMERA + r"_points(?:_\d+)?\.csv", "Body parts and pupil, {0}"),
+    (CAMERA + r"_tracked\.csv", "Body parts and pupil, followed again after the recording, {0}"),
     (r"_([^_.]+)_ephys\.json", "Settings of the {0}"),
     (r"(?:_([^_.]+))?_DI[st]\.npy", "Digital inputs, {0}"),
     (r"_([^_.]+)\.dat", "Raw data, {0}"),
@@ -46,6 +55,7 @@ WHAT = [(re.compile(ending + "$", re.IGNORECASE), words) for ending, words in (
     (r"_([^_.]+)\.oebin", "Channels and start trigger, {0}"),
     (r"\.lvd", "Raw data, auxiliary recorder"),
     (r"\.ach", "Channels and settings, auxiliary recorder"),
+    (CAMERA + r"\.json", "Details of the behaviour camera, {0}"),
 )]
 OTHER = "Another file"
 
@@ -58,12 +68,13 @@ def base_of(name: str) -> str:
     return Path(name).stem
 
 
-def what_is(name: str) -> str:
-    """What a file is, in words."""
+def what_is(name: str, beside=()) -> str:
+    """What a file is, in words. beside: the names of the files with which it is in a folder."""
     for ending, words in WHAT:
         if m := ending.search(name):
             return words.format(*(g or "EEG" for g in m.groups()))
-    return OTHER
+    stem, _, word = name.rpartition(".")
+    return f"Images of the behaviour camera, {word}, uncompressed" if f"{stem}_{word}.json" in beside else OTHER  # it can have any word: .eye, .face
 
 
 def files_of(base: str, folders) -> list[Path]:
@@ -92,7 +103,7 @@ class Found:
 
     def span(self) -> tuple[float, float]:
         """From the first to the last of it. (0, 0): there is nothing."""
-        ends = [t for s in self.sources if s.samples for t in s.span] + [t for r in self.stim if len(r.on) for t in (r.on[0], np.max(r.off))]
+        ends = [t for s in self.sources if s.samples or s.film for t in s.span] + [t for r in self.stim if len(r.on) for t in (r.on[0], np.max(r.off))]
         return (min(0.0, *ends), max(ends)) if ends else (0.0, 0.0)
 
 
@@ -125,7 +136,7 @@ def stimulation(base: str, folders, sources, modules=MODULES, cfg=None) -> list[
     for folder in places:
         add(rows_of_files([folder], base, modules, cfg), *([clocks[folder]] if folder in clocks else []))
     for s in sources:
-        for folder in places if s.kind != "Aux" else ():
+        for folder in places if s.path.suffix == ".dat" else ():
             add(rows_of_files([folder], f"{base}_{s.kind}", modules, cfg), s.from_start)
     if not any(r.name == MODULES["opto"].name for r in out):
         for path in (p for f in places if (p := f / f"{base}_config.h5").exists()):
