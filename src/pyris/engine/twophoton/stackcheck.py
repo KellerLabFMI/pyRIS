@@ -1,7 +1,8 @@
 """Is a z series in order? Playback asks this whenever one is opened, and the 3D reconstruction before it reads the images. Only some frames of every
 depth are looked at, so that it takes seconds; the files are only read.
 
-  movement   the image goes to one side with z if the axis of the stage is not exactly that of the light, and jumps if the animal or the stage moves
+  movement   the image goes to one side with z if the axis of the stage is not exactly that of the light, and jumps if the animal or the stage moves;
+             the animal also moves while a depth is recorded
   in z       some frames of a depth show the one before or after it: the stage has not arrived yet, or the brain moves up and down
   depths     without light, or with nearly the same image as the one before
 
@@ -41,6 +42,7 @@ class Found:
     jump: float = 0.0  # largest one from a depth to the next, µm, or pixels if their size is not known
     unclear: tuple = ()  # depths that cannot be compared with the one before
     within: float | None = None  # movement during a depth, as jump: 9 of 10 parts of a second stay below it
+    during: tuple = ()  # for each depth ((frame of it, lines, pixels), ...): by which the frames then have to be moved beside that; () if they lie still
     elsewhere: tuple = ()  # (depth, first frame of it, the one after the last, depth that these frames show)
     dark: tuple = ()
     same: tuple = ()  # with nearly the image of the one before
@@ -113,14 +115,15 @@ def look(movies, layout: Layout, stack: int = 0, step=lambda done, of: None) -> 
     pieces = min(PIECES, layout.frames // EACH) if layout.frames >= 4 * EACH else 1
     shown = _Shown(depths, pieces)
     at, steps, against, unclear = {}, {}, [], []  # place of each depth; steps between neighbours; what the parts moved more than the whole
-    last, seen, within, lost, so_far = [], {}, {}, 0, np.zeros(2)
+    last, seen, within, during, lost, so_far = [], {}, {}, {}, 0, np.zeros(2)
     for k, (d, frames) in enumerate(there):
         step(k, len(there))
         good = [i for i in frames if not movie.blank[i]]
         lost += len(frames) - len(good)
         if not good:
             continue
-        piece = (np.array(good) + layout.first) % layout.frames * pieces // layout.frames
+        time = (np.array(good) + layout.first) % layout.frames
+        piece = time * pieces // layout.frames
         chosen = np.concatenate([_middle(np.flatnonzero(piece == p), PIECES * EACH // pieces) for p in range(pieces)])
         images = list(movie.rows([good[i] for i in chosen], 0, movie.height))
         numbers, piece = np.unique(piece[chosen] if pieces >= 4 else chosen, return_inverse=True)
@@ -130,6 +133,8 @@ def look(movies, layout: Layout, stack: int = 0, step=lambda done, of: None) -> 
             ways = np.zeros((len(numbers), 2))
         else:
             within[d] = np.hypot(*((ways - np.median(ways, axis=0)) * um).T)
+            if np.percentile(within[d], 90) > small[1]:
+                during[d] = tuple((float(time[chosen[piece == p]].mean()), *(round(float(v), 3) for v in way)) for p, way in enumerate(ways))
             images = [np.roll(a, np.round(ways[p]).astype(int), (0, 1)) for a, p in zip(images, piece)]
         halves = [np.mean(images[i::2] or images, axis=0, dtype=np.float32) for i in (0, 1)]  # with a noise of their own
         mean = (halves[0] + halves[1]) / 2
@@ -177,6 +182,7 @@ def look(movies, layout: Layout, stack: int = 0, step=lambda done, of: None) -> 
     return Found(shifts=tuple(tuple(round(float(v), 3) for v in by) for by in place), even=tuple(round(float(v), 4) for v in even), even_out=bool(even_out),
                  jump=round(float(jumps.max(initial=0)), 3), unclear=tuple(d for d in unclear if d not in dark and d - 1 not in dark),
                  within=round(float(np.percentile(moved, 90)), 3) if len(within) > len(there) / 2 else None,
+                 during=tuple(during.get(d, ()) for d in range(depths)) if during else (),
                  elsewhere=elsewhere, dark=dark, same=tuple(d for d in _same(seen) if d not in {e[0] for e in elsewhere}), lost=lost)
 
 
@@ -345,10 +351,12 @@ def words(found: Found, layout: Layout, corrected: bool = True) -> tuple[str, st
     how = f"{slope:.2f} µm to one side with every µm in z ({np.degrees(np.arctan(slope)):.0f}°)" if known else f"{slope:.2f} pixels to one side with every depth"
     done, wrong = [], []
     if found.moves:
-        what = [f"moved by {how}"] if found.even_out and slope * (layout.step_um if known else 1.0) * count > (SMALL if known else SMALL_PX)[0] else []
-        if found.jump > (SMALL if known else SMALL_PX)[1] or not what:
-            what.append(f"jumped by up to {found.jump:.1f} {unit} between two depths")
-        done.append(f"the image {' and '.join(what)}")
+        if found.even_out and slope * (layout.step_um if known else 1.0) * count > (SMALL if known else SMALL_PX)[0]:
+            done.append(f"moved by {how}")
+        if found.jump > (SMALL if known else SMALL_PX)[1] or not done:
+            done.append(f"jumped by up to {found.jump:.1f} {unit} between two depths")
+    if moving := [d for d, way in enumerate(found.during) if way]:
+        done.append(f"moved during the depths, mostly by less than {found.within:.1f} {unit}" if len(moving) > count / 2 else f"moved during {_depths(moving)}")
     if len(found.unclear) > count / 4:
         wrong.append(f"how the image moves with z cannot be measured at {len(found.unclear)} of {count} depths, so they may be out of line")
     if not found.even_out and slope * (layout.step_um if known else 1.0) * count > (1.0 if known else 3.0):
@@ -357,13 +365,11 @@ def words(found: Found, layout: Layout, corrected: bool = True) -> tuple[str, st
         wrong.append(f"hardly any light at {_depths(found.dark)}")
     if found.same:
         wrong.append(f"{_depths(found.same)} show{'s' * (len(found.same) == 1)} nearly the same image as the one before")
-    if found.within is not None and found.within > (1.0 if known else 3.0):
-        wrong.append(f"the image moves by up to {found.within:.1f} {unit} during a depth")
     if found.lost:
         wrong.append(f"{found.lost} frames were lost")
     text = [f"z series checked, {count} depths."]
     if done:
-        text.append(f"{'Corrected' if corrected else 'Not corrected'}: {'; '.join(done)}.")
+        text.append(f"{'Corrected' if corrected else 'Not corrected'}: the image {' and '.join([', '.join(done[:-1]), done[-1]] if len(done) > 1 else done)}.")
     elif not wrong:
         text.append("The depths lie in line.")
     part = sum(b - a for _, a, b, _ in found.elsewhere) / (layout.frames * count)
@@ -386,6 +392,11 @@ def moved(layout: Layout, n: int, found: dict) -> np.ndarray:
         out = (depths - (len(layout.z_um) - 1) / 2)[:, None] * even
     for stack, f in found.items():
         out[stacks == stack] = np.array(f.shifts)[depths[stacks == stack]]
+        for d, way in enumerate(f.during):
+            if way:
+                time, *by = np.transpose(way)
+                frames = np.flatnonzero((stacks == stack) & (depths == d))
+                out[frames] += np.transpose([np.interp((frames + layout.first) % layout.frames, time, v) for v in by])
     return out
 
 

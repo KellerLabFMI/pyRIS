@@ -15,6 +15,7 @@ from scipy import fft, ndimage
 
 CLEAR = 10.0  # a shift counts if its peak is so many times the spread of all others
 PIECES = 16  # that the frames of a depth are looked at in, one after the other
+FINE = 0.135  # µm: how exactly frames are put onto each other
 FEW = 0.1  # of the frames of a depth: if no more show it, its image is taken from its neighbours
 MAX_VOXELS = 400e6  # of one stack: more does not fit into the memory of an ordinary PC beside everything else
 
@@ -144,11 +145,23 @@ class Aligner:
         return tuple(out)
 
 
-def moved(image: np.ndarray, by: tuple[int, int]) -> np.ndarray:
-    """Whole pixels, so that no value is changed; what comes in from outside is NaN."""
-    out = np.full(image.shape, np.nan, np.float32)
-    (h, w), (dy, dx) = image.shape, by
-    out[max(0, dy):h + min(0, dy), max(0, dx):w + min(0, dx)] = image[max(0, -dy):h + min(0, -dy), max(0, -dx):w + min(0, -dx)]
+def placed(image: np.ndarray, by, beside: float | None = None) -> np.ndarray:
+    """The image moved by (lines, pixels), parts of a pixel in Fourier space: there neither detail nor noise gets weaker, as it does between pixels.
+    beside: what comes in from outside; None: the edge again."""
+    whole = np.floor(by).astype(int)
+    edge = np.abs(whole).max() + 12
+    out = np.pad(image, edge, mode="edge").astype(np.float32)
+    rest = np.array(by) - whole
+    if rest.any():
+        size = [fft.next_fast_len(n, real=True) for n in out.shape]
+        y, x = fft.fftfreq(size[0])[:, None], fft.rfftfreq(size[1])
+        low = out.mean()
+        out = fft.irfft2(fft.rfft2(out - low, size) * np.exp(-2j * np.pi * (y * rest[0] + x * rest[1])).astype(np.complex64), size) + low
+    y, x = edge - whole
+    out = out[y:y + image.shape[0], x:x + image.shape[1]]
+    if beside is not None:
+        for lines, n in zip((out, out.T), np.round(by).astype(int)):
+            lines[slice(n) if n >= 0 else slice(n, None)] = beside
     return out
 
 
@@ -191,7 +204,7 @@ class _Fit:
         for k, a in enumerate(images):
             self.waves[k] = fft.rfft2((a - a.mean(dtype=np.float32)) * window, size)[kept]
         self.soft = np.exp(-2 * (np.pi * 0.5) ** 2 * ((self.fy[:, None] / um[0]) ** 2 + (self.fx / um[1]) ** 2)).astype(np.float32)
-        self.step = np.minimum(1.0, 0.135 / um)  # of the places that are tried, pixels
+        self.step = np.minimum(1.0, FINE / um)  # of the places that are tried, pixels
         self.ys, self.xs = (np.arange(-m, m + 1) * d for m, d in zip(np.minimum(most * um.min() / um, np.array(shape) / 2) // self.step, self.step))
         self.to_y = np.exp(2j * np.pi * np.outer(self.ys, self.fy)).astype(np.complex64)
         self.to_x = (np.exp(2j * np.pi * np.outer(self.fx, self.xs)) * np.where(self.fx > 0, 2, 1)[:, None]).astype(np.complex64)
@@ -254,18 +267,24 @@ def _way(likely: np.ndarray, ys: np.ndarray, xs: np.ndarray, walk: np.ndarray) -
     return np.array(out[::-1])
 
 
-def _mean(images: list, by: np.ndarray | None = None) -> np.ndarray:
-    """Of frames, each moved by (lines, pixels) before: by whole ones, so that no value is changed."""
+def _mean(images: list, by: np.ndarray | None, um: np.ndarray) -> np.ndarray:
+    """Of frames, each moved by (lines, pixels) before, to within FINE. Those that need the same part of a pixel are added first: whole pixels cost no time."""
     mean = np.mean(images, axis=0, dtype=np.float32)
     if by is None:
         return mean
+    (h, w), level, parts = mean.shape, mean.mean(), np.maximum(1, np.ceil(um / FINE - 0.01)).astype(int)
     total, count = np.zeros_like(mean), np.zeros_like(mean)
-    for image, way in zip(images, np.round(by).astype(int)):
-        m = moved(image, tuple(way))
-        there = np.isfinite(m)
-        total[there] += m[there]
-        count += there
-    return np.where(count > 0, total / np.maximum(count, 1), mean)
+    at = np.round(by * parts).astype(int)
+    for rest in np.unique(at % parts, axis=0):
+        some, many = np.zeros_like(mean), np.zeros_like(mean)
+        for k in np.flatnonzero((at % parts == rest).all(1)):
+            y, x = at[k] // parts
+            here = slice(max(0, y), h + min(0, y)), slice(max(0, x), w + min(0, x))
+            some[here] += images[k][max(0, -y):h + min(0, -y), max(0, -x):w + min(0, -x)] - level
+            many[here] += 1
+        total += placed(some, rest / parts)
+        count += many
+    return np.where(count > 0.1 * len(images), total / np.maximum(count, 1) + level, mean)
 
 
 @dataclass
@@ -311,8 +330,8 @@ def read_stack(movie, layout: Layout, stack: int = 0, region=None, frames_in_lin
         raise ValueError("This file has fewer than two depths of the stack.")
     if len(there) * (y1 - y0) * (x1 - x0) > MAX_VOXELS:
         raise ValueError("The stack is too large. Choose a region.")
-    um = layout.um_per_px[::-1]
-    most = max(2, int(round(most_um / min(um))))
+    um = np.array(layout.um_per_px[::-1], float)
+    most = max(2, int(round(most_um / um.min())))
     ways = np.zeros((len(layout.z_um), 2)) if shifts is None else np.array(shifts, float)
     edge = [int(np.ceil(v)) + 2 if v else 0 for v in np.abs(ways).max(0)]  # what lies beside the region is read too: it can move in
     a0, a1, b0, b1 = max(0, y0 - edge[0]), min(movie.height, y1 + edge[0]), max(0, x0 - edge[1]), min(movie.width, x1 + edge[1])
@@ -328,7 +347,7 @@ def read_stack(movie, layout: Layout, stack: int = 0, region=None, frames_in_lin
         for depth, some in showing.items():
             if d in some:
                 at = np.searchsorted(good, some[d])
-                out[depth] = _mean([images[i] for i in at], None if by is None else by[at])
+                out[depth] = _mean([images[i] for i in at], None if by is None else by[at], um)
         return out
     images, numbers = [], []
     for k, (depth, some) in enumerate(showing.items()):
@@ -344,7 +363,7 @@ def read_stack(movie, layout: Layout, stack: int = 0, region=None, frames_in_lin
             elif (more := onto.find(onto.waves(image), fine=True)) is not None:  # what moved up or down has mostly moved sideways too
                 by = ways[order[0]] + more
             if np.abs(by).max() > 0.02:
-                image = ndimage.shift(image, by, order=3, mode="constant", cval=float(np.median(image)))
+                image = placed(image, by, float(np.median(image)))
             total = total + image[y0 - a0:y1 - a0, x0 - b0:x1 - b0] * (len(some[d]) / many)
         images.append(total)
         numbers.append(depth)
