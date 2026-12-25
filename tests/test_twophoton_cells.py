@@ -535,6 +535,25 @@ def test_what_only_one_search_finds_counts_in_the_mean_and_elsewhere_if_it_is_la
     assert cells.together(found[1:2], (1, 1), cells.Settings()).count == 2  # there is only one search
 
 
+def test_what_is_dark_in_every_image_is_left_out():
+    """A vessel, or a cell without the indicator: its trace would be that of what is around it."""
+    labels = np.zeros((60, 160), np.int32)
+    for k in range(5):
+        labels[24:36, 10 + 30 * k:22 + 30 * k] = k + 1
+    labels[24:36, 142:154] = 6  # right beside the last one
+    light = np.array([[0, 0, 0], [30, 0, 0], [-30, 0, 20], [-30, -30, -1], [-30, -20, -10], [-30, 20, 0]])  # of each cell in each image
+    noise = np.random.default_rng(1).normal(0, 0.2, (3, *labels.shape))
+    images = [100 + np.r_[0, light[:, k]][labels] + noise[k] for k in range(3)]
+    images[0][24:36, 10:22] += 1  # hardly brighter
+    assert cells.dark(labels, images, (12, 12)).tolist() == [False, False, False, True, True, False]
+    assert cells.dark(labels, images[:1], (12, 12)).tolist() == [False, False, True, True, True, True]
+    found = [cells.Found(labels, np.ones(6), search=name) for name in cells.SERIES["all"]]
+    left = cells.together(found, (1, 1), cells.Settings(), images)
+    assert left.count == len(left.by) == 4 and left.left_out == {"darker than what is around it": 2} and set(np.unique(labels[left.labels > 0])) == {1, 2, 3, 6}
+    assert cells.together(found, (1, 1), cells.Settings(found_by="one"), images).count == cells.together(found, (1, 1), cells.Settings()).count == 6
+    assert cells.dark(np.zeros((9, 9), np.int32), [np.zeros((9, 9))], (12, 12)).shape == (0,) and not cells.dark(np.ones((5, 5), np.int32), [np.zeros((5, 5))], (12, 12)).any()
+
+
 # ---------------------------------------------------------------------- the window
 def test_the_window_in_the_data_viewer(series, tmp_path):
     pytest.importorskip("onnxruntime")
