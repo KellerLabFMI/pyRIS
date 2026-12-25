@@ -31,6 +31,7 @@ from .. import journal, savefile, stackid
 from ..config import check_save_folder, resolve_path, save_session
 from ..files import check_folders
 from ..journal import commands
+from ..notes import Notes, are_tests
 from ..shutdown import Checklist, NotUsed
 from ..startup import StartsUp
 from ..vrcontrol import status
@@ -93,6 +94,7 @@ class AuxRecEngine(StartsUp):
         self.links: dict = {}  # for the driver of the board, see drivers.connect
         self.log: list[tuple] = []
         self.recordings: list[dict] = []  # since the start, oldest first
+        self.notes = Notes("auxiliary", self._msg)
         self.device = None
         self.label = ""
         self.device_error = ""
@@ -474,6 +476,7 @@ class AuxRecEngine(StartsUp):
         f = self._files[part] = _File(part, rate, self.cfg)
         self._recording += 1
         f.look = self.follower.rise(part.follows, part.whole)
+        self.notes.sign_in(self.cfg, f.look, "", are_tests(self), role="listener")
 
         def look():
             f.vr = self._ask_vr()
@@ -624,5 +627,7 @@ class AuxRecEngine(StartsUp):
         self.recordings.append({"base": f.base, "started": f.started.strftime("%Y-%m-%d %H:%M:%S"), "seconds": samples / f.rate,
                                 "stack_id": number, "status": "Problem" if f.problems else "Saved",
                                 "problems": list(f.problems), "folder": str(folder)})
+        self.notes.sign_out(self.cfg, number, f.base, [folder], f.problems, are_tests(self),
+                            started=f.started.isoformat(timespec="milliseconds"), seconds=samples / f.rate)
         self._msg(f"{f.base}: {samples / f.rate:.1f} s saved" + "".join(f"; {p}" for p in f.problems) + ".",
                   "ERROR" if f.problems else "INFO")

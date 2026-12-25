@@ -16,6 +16,8 @@ from pyris.engine.twophoton.acquisition import plan_acquisition
 from pyris.engine.twophoton.scan import make_plan
 from pyris.engine.twophoton.settings import TWOPHOTON
 from pyris.engine.widfile import read_wii
+from test_notes import noted
+from test_recorded import comes_back
 from test_acquire_layout import window as widefield  # noqa: F401
 from test_auxrec_window import window as auxrec  # noqa: F401
 from test_fiber_engine import engine as fiber, scanned  # noqa: F401
@@ -50,6 +52,10 @@ def test_widefield_files_have_every_frame(tmp_path, limit, files):
         for wii in Path(cfg["save_folder"]).glob("*.wii"):
             saved.setdefault(wii.stem.split("_")[-1], []).append(int(read_wii(wii)["Frames_saved"]))
         assert len(saved) == 2 and all(len(n) == files and sum(n) == info["frames"] for n in saved.values())
+        for k in range(files):
+            note = noted(e, f"S1-T{info['stack'] + k}", cfg["save_folder"], cfg["records_folder"])
+            assert note["file"] == k + 1 and note["first_stack_id"] == info["stack"] and note["role"] == "main"
+            comes_back(note["recording"], [cfg["save_folder"], cfg["records_folder"]])
     finally:
         e.shutdown()
 

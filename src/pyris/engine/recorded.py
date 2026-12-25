@@ -29,6 +29,7 @@ WHAT = [(re.compile(ending + "$", re.IGNORECASE), words) for ending, words in (
     (r"_config\.h5", "Fibers: settings, ROIs and trials"),
     (r"_aux\.h5", "Fibers: traces, and the time of every image"),
     (r"_([^_.]+)\.h5", "Images, {0}, compressed copy"),
+    (r"\.h5", "All files of the recording in one"),  # combine.py
     (r"\.tif", "Images of the fibers"),
     (r"_([^_.]+)\.(?:wii|ini)", "Settings of the images, {0}"),
     (r"_acq\.json", "All details of the recording"),

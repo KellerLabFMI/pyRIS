@@ -1,11 +1,13 @@
 """Every file of a recording is found and called by what it is, whichever program wrote it."""
 
+import tempfile
 from pathlib import Path
 
 import numpy as np
 import pytest
 
 from pyris.engine import recorded
+from pyris.engine.files import stack_id_of
 from pyris.engine.playback import Player, Recording, find_recordings
 
 
@@ -16,11 +18,25 @@ def found_of(base, *folders):
     assert set(got.files) == there and there
     names = {p.name for p in there}
     assert not [n for n in names if recorded.what_is(n, names) == recorded.OTHER] and {recorded.base_of(n) for n in names} == {base}
+    if stack_id_of(base) is not None:
+        comes_back(base, folders)
     return got
 
 
-@pytest.mark.parametrize("name, words", [
-    ("S1-T350012_ch525.wid", "Images, ch525"), ("S1-T350012_ch525.h5", "Images, ch525, compressed copy"), ("S1-T350012_config.h5", "Fibers: settings, ROIs and trials"),
+def comes_back(base, folders):
+    """All files of the recording go into one .h5 (combine.py), and out of it again as they were."""
+    from pyris.engine import combine
+    with tempfile.TemporaryDirectory() as out:
+        made = combine.combine(base, folders, out, say=lambda text: None)
+        back = {p.name: p.read_bytes() for p in combine.restore(made, Path(out) / "back", say=lambda text: None)}
+        originals = {p.name: p.read_bytes() for f in folders for p in recorded.files_of(base, [f])}
+        videos = {n for n in originals if n.endswith(".avi")}
+        assert back == {n: b for n, b in originals.items() if n not in videos and not (n.endswith(".h5") and n[:-3] + ".wid" in originals)}
+        assert all((Path(out) / n).read_bytes() == originals[n] for n in videos)
+
+
+NAMES = {name: words for name, words in [
+    ("S1-T350012_ch525.wid", "Images, ch525"), ("S1-T350012_ch525.h5", "Images, ch525, compressed copy"), ("S1-T350012.h5", "All files of the recording in one"), ("S1-T350012_config.h5", "Fibers: settings, ROIs and trials"),
     ("S1-T350012_DIt.npy", "Digital inputs, EEG"), ("S1-T350012_LFP_DIt.npy", "Digital inputs, LFP"), ("S1-T350012_LFP.npy", "Time of every sample, LFP"),
     ("S1-T350012_patch_estim.csv", "Pulses given with the patch"), ("S1-T350012_estim.csv", "Pulses of the stimulation"),
     ("S1-T350012_ch1_frames.csv", "Lost and blank images"), ("S1-T350012.lvd", "Raw data, auxiliary recorder"),
@@ -30,7 +46,10 @@ def found_of(base, *folders):
     ("S1-T350012.eyeR", "Images of the behaviour camera, eyeR, uncompressed"),
     ("S1-T350012_eyeR_times.csv", "Time of every image of the behaviour camera, eyeR"),
     ("S1-T350012_eye_points.csv", "Body parts and pupil, eye"), ("S1-T350012_eye_tracked.csv", "Body parts and pupil, followed again after the recording, eye"),
-    ("S1-T350012_eye_stim.csv", "Pulses at the inputs of the behaviour camera, eye"), ("S1-T350012_eye.json", "Details of the behaviour camera, eye")])
+    ("S1-T350012_eye_stim.csv", "Pulses at the inputs of the behaviour camera, eye"), ("S1-T350012_eye.json", "Details of the behaviour camera, eye")]}
+
+
+@pytest.mark.parametrize("name, words", NAMES.items())
 def test_the_names(name, words):
     assert recorded.what_is(name) == words and recorded.base_of(name) == "S1-T350012"
 

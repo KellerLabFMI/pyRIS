@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import yaml
+from test_notes import noted
 from test_recorded import found_of
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -91,6 +92,7 @@ def test_time_series_in_several_files(engine):
         assert "regions" not in back and back["roi"] == (200, 114, 128, 66)  # without the flyback
         assert np.abs(back["images"]["ch525"][0].astype(float) - np.clip(mean[14:], 0, None)).max() < 1  # the reference
         assert not found_of(m["base"], e_folder(e), about(e)).problems
+        assert noted(e, m["base"], e_folder(e), about(e))["first_stack_id"] == metas[0]["stack_id"]
     assert e.world[WORLD.index("shutter")] == 0
 
 

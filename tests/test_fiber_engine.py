@@ -6,6 +6,7 @@ from pathlib import Path
 import h5py
 import numpy as np
 import pytest
+from test_notes import noted
 from test_recorded import found_of
 
 from pyris.engine.config import REPO_ROOT, load_config
@@ -115,6 +116,7 @@ def test_protocol_is_recorded_with_everything(engine):
     assert (phase + rows["off_tick"] - rows["on_tick"] < sched.cycle_ticks).all()
     # and Playback finds all of it
     found = found_of(Path(tif).stem, Path(tif).parent, engine.cfg["records_folder"])
+    assert noted(engine, Path(tif).stem, Path(tif).parent, engine.cfg["records_folder"])["role"] == "main"
     fibers, = found.sources
     assert (fibers.kind, fibers.count, fibers.samples, fibers.rate) == ("Fibers", means.shape[1], len(movie), 50) and np.allclose(fibers.data(), means)
     assert [(r.name, len(r.on)) for r in found.stim] == [("Opto", len(rows))] and not found.problems

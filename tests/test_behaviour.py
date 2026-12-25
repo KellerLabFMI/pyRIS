@@ -14,6 +14,7 @@ import time
 import numpy as np
 import pupil_points
 import pytest
+from test_notes import noted
 from test_recorded import found_of
 
 from pyris.drivers.behaviour_camera.imaqdx import ImaqdxCamera
@@ -505,6 +506,7 @@ def test_one_recording_per_signal_with_its_points(make, tmp_path):
     until(lambda: len(e.recordings) == 2)
     assert e.shutdown().failed == []
     assert [r["base"] for r in e.recordings] == ["S1-T1", "S1-T2"] and not any(r["problems"] for r in e.recordings)
+    noted(e, "S1-T1", tmp_path / "data")
     assert sorted(p.name for p in (tmp_path / "data").iterdir()) == [f"S1-T{n}{end}" for n in (1, 2) for end in (".eye", "_eye.json", "_eye_points.csv")]
     meta, images = read_eye(tmp_path / "data" / "S1-T1.eye")
     rows, about = lines(tmp_path / "data" / "S1-T1_eye_points.csv"), json.loads((tmp_path / "data" / "S1-T1_eye.json").read_text())

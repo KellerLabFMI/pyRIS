@@ -139,3 +139,40 @@ A program that records along, a [listener](ephys.md#main-and-listener), finds th
 - `file_min` is the length of a file in minutes, 0 if the recording stays in one file. The next number is written a minute before it is needed, or half a file.
   The two-photon programs do not have it: they write the next number when a file begins.
 - Open the file only briefly. If pyRIS cannot write it, the recording goes on with a warning.
+
+## Who recorded what
+
+Several programs record under one stack ID, each on its own computer and into its own folder. Each leaves two small files in a folder that all setups share
+(`notes_folder` in the lab's private `rigs/lab.yaml`, see [private settings](setups-and-devices.md#private-settings); the public file has a dummy):
+
+```
+<folder>/350/350012/rig4-2p_imaging_in.json     it takes part; the imaging program also says which auxiliary recorder, ePhys and behaviour camera belong to the setup
+<folder>/350/350012/rig4-2p_imaging_out.json    its files are closed: names, folder, sizes, checksums (BLAKE2b), and problems
+```
+
+- **Only `_in`:** the program has not finished, for instance because it was ended.
+- **Never in the way:** the notes are written by a thread of their own. Files are read for their checksums only while nothing is recorded on that computer.
+- **NAS not reachable:** the notes wait in `data/recording_notes/waiting`, and are sent later, if need be with the next recording after a restart.
+- **Simulated devices:** the notes stay on the computer, in `data/recording_notes/test`.
+
+## All files of a recording in one
+
+`pyris-combine` puts the files of one stack ID, from all computers, into one `.h5` file with the layout of [NWB](https://nwb.org). It is started by hand, and the
+originals stay as they are. It also takes recordings of the LabVIEW programs, whose files have the same formats. Once: `uv sync --extra combine` (beside the extras of the setup).
+
+```
+uv run pyris-combine S1-T350012 <folder> <folder> ...      # makes S1-T350012.h5 in the first folder, or in --out
+uv run pyris-combine --check S1-T350012.h5                 # can every original still be made of it?
+uv run pyris-combine --restore S1-T350012.h5 --out <folder>
+```
+
+- **Nothing is lost:** every original comes out of the file again, byte for byte. This is tried before the file gets its name; until then it ends in `.h5.partial`.
+- **One clock:** time 0 is the start trigger, by the clock of the images. Nothing is resampled: every signal keeps its samples, and gets a start and a rate in the time of
+  the images, as in the data viewer. How it was found is in `general/pyris/clocks`.
+- **Where things are:** images, signals and digital inputs in `acquisition`, pulses in `stimulus`, the originals and all that NWB has no place for in `general/pyris`
+  (`engine/combine.py` says what is where).
+- **Videos** (`.avi`) are compressed already. They stay a file of their own beside the `.h5`, which has their name, checksum and the time of every image.
+- **Something is missing:** it says so, also in the file (`general/pyris/about`). With `--again` the file is made anew, but never if it holds a file that is not in the folders any more.
+- **Two different files with one name,** or raw data that have changed since their program closed them: it stops.
+- **MATLAB** needs the folder of `pyris-compress --plugin-path` for the images (zstd). With `--codec gzip` it needs nothing. Signals are always gzip.
+- The data viewer does not open this file yet.

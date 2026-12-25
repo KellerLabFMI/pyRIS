@@ -55,6 +55,11 @@ xdaq = [
     "pyxdaq>=0.8,<0.9",
 ]
 
+# For pyris-combine: all files of one recording in one .h5 file with the layout of NWB.
+combine = [
+    "pynwb>=4.3",
+]
+
 # For the virtual reality: pyRIS draws the picture for the projector itself.
 vr = [
     "glfw",
@@ -64,10 +69,12 @@ vr = [
 [project.scripts]
 pyris = "pyris.main:main"
 pyris-compress = "pyris.engine.compression:main"
+pyris-combine = "pyris.engine.combine:main"
 
 [dependency-groups]
 dev = [
     "packaging",
+    "pynwb>=4.3",  # as in the extra combine, so that its tests run
     "pytest",
 ]
 

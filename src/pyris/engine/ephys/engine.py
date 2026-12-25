@@ -33,6 +33,7 @@ import json
 import math
 import multiprocessing as mp
 import queue
+import re
 import socket
 import sys
 import threading
@@ -50,6 +51,7 @@ from ..config import START_OUT, resolve_path, rig_name, save_session
 from ..files import SPACE, check_folders, file_minutes, record_folder, records_folder
 from ..journal import commands
 from ..manipulator import Manipulator, has_one
+from ..notes import Notes
 from ..shutdown import Checklist, NotUsed, end_process, wait_for
 from ..startup import StartsUp
 from ..stim.rows import Row, forms_of, name_of
@@ -134,6 +136,7 @@ class EphysEngine(StartsUp):
             cfg["command"].update(holding_pa=0.0, holding_mv=0.0)
         self.log: list[tuple] = []
         self.recordings: list[dict] = []  # since the start, oldest first
+        self.notes = Notes("ephys", self._msg)
         self.events: list[dict] = []  # newest last, for the window
         self.given: list[Given] = []  # pulses that began since the start of listening, the last ones
         self._longest = 0  # of them, in samples
@@ -494,6 +497,7 @@ class EphysEngine(StartsUp):
             f["look"] = self.follower.rise(about["follows"], about["whole"])
             if about["whole"] and not about["follows"] and (names := self.stim.not_armed()):
                 self._msg(f"No stimulation in this recording by {', '.join(names)}: chosen, but not armed.", "ERROR")
+        self.notes.sign_in(self.cfg, f["number"] if f["look"] is None else f["look"], "", self._numbers()[1], role="main" if f["look"] is None else "listener")
         self.current = about["base"]
         self._files[number], self._changes = f, False  # from here on the window shows it
         self._check_disk()
@@ -1417,6 +1421,8 @@ class EphysEngine(StartsUp):
         self.recordings.append({"base": base, "started": f["started"].strftime("%Y-%m-%d %H:%M:%S"), "seconds": f["samples"] / f["rate"],
                                 "stack_id": number, "status": "Problem" if problems else "Saved", "problems": list(problems),
                                 "folder": str(raw)})
+        self.notes.sign_out(self.cfg, number, base, [raw, where], problems, self._numbers()[1], mine=rf"_{re.escape(ending)}([._].*)?|_DI[st]\.npy",
+                            started=about["started"], seconds=f["samples"] / f["rate"])
         later = f", the images began {(f['images'][0] - f['rise']) / f['rate']:.2f} s after the start" if images else ""
         self._msg(f"{base}: {f['samples'] / f['rate']:.1f} s saved{later}" + "".join(f"; {p}" for p in problems) + ".",
                   "ERROR" if problems else "INFO")
