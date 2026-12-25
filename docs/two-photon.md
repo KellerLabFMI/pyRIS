@@ -220,7 +220,7 @@ The data viewer shows the button **3D (experimental)** above the images when the
    `stack_sharpened.tif` if the PSF was used, the tables `spines.csv` and
    `dendrites.csv` (spines per µm), and `training_*.tif`: images and masks that can be corrected and used for more training in DeepD3.
 
-Recordings are only read. **While anything is recorded, the calculation waits** and goes on afterwards.
+Recordings are only read. **While anything is recorded, nothing is calculated or saved**; it goes on by itself afterwards.
 
 ### Sharpening with the PSF
 
