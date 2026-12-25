@@ -1368,6 +1368,8 @@ to use it: `quests.md`.
   it in as soon as the page is open and the folder is back.
 - **Whose turn it is** (`turns.py`): the setup with the fewest answered images, then its recording with the fewest. Not the oldest one first: then a setup that records much would
   fill the training.
+- **A list that grows for years** (`sources.py`): of each setup the newest 200 recordings are used (`MOST`), every entry is read once, and the list is looked through once a minute at
+  most, only while somebody plays and nothing is recorded.
 - **One network for each game**, for all setups. The cameras see the mouse from different sides; a network that has learned all views also works for a camera that was moved.
 - **The same proposals as elsewhere** (`making.py`): spines come from the code of the 3D view, cells from that of the data viewer (`celljob.plan_for`), body parts from the trackers of
   the behaviour camera. So what people correct is what they would get there. Without a network, spines are looked for by eye, and active cells are proposed.

@@ -2,6 +2,7 @@
 recordings. All images are made up."""
 
 import json
+import os
 import threading
 import time
 from pathlib import Path
@@ -389,6 +390,9 @@ def test_the_newest_network_is_copied_to_this_computer(tmp_path, monkeypatch):
     assert len(networks.all_of(tmp_path / "nas", "spines")) == 2 and networks.newest(tmp_path / "nas", "cells") is None
     there.with_suffix(".json").unlink()  # without it, it is not whole yet
     assert networks.newest(tmp_path / "nas", "spines")[1]["answers"] == 0
+    assert networks.fetch(tmp_path / "away", "spines", tmp_path / "here") is None and networks.here(tmp_path / "here", "spines")  # a server that is away
+    networks.newest(tmp_path / "nas", "spines")[0].with_suffix(".json").unlink()
+    assert networks.fetch(tmp_path / "nas", "spines", tmp_path / "here") is None and not networks.here(tmp_path / "here", "spines")  # all were taken back
 
 
 def test_the_last_network_counts_whatever_the_clock_says(tmp_path, monkeypatch):
@@ -530,11 +534,43 @@ def test_a_shared_folder_that_is_away_is_tried_again(tmp_path, monkeypatch):
     assert len(tries) == 3 and len(sources.shared(tmp_path / "nas", "pose")) == 1
 
 
+def test_a_recording_that_was_deleted_does_not_hold_up_the_others(tmp_path, monkeypatch):
+    monkeypatch.setattr(sources.Entries, "WAIT_S", 0.0)
+    monkeypatch.setattr(sources.Entries, "AGAIN_S", 0.01)
+    movie(tmp_path / "data", "S2-T1_eye.avi")
+    records = [True]
+    entries = sources.Entries(tmp_path / "nas", lambda: records[0])
+    entries.add("rig1", str(tmp_path / "gone"), "S1-T1")
+    entries.add("rig1", str(tmp_path / "data"), "S2-T1")
+    records[0] = False
+    entries._thread.join(10)
+    assert [s.base for s in sources.shared(tmp_path / "nas", "pose")] == ["S2-T1_eye"]
+
+
+def test_only_the_newest_recordings_of_a_setup_are_read_and_never_twice(tmp_path, monkeypatch):
+    movie(tmp_path, "S1_eye.avi")
+    for setup in ("rig1", "rig2"):
+        there = tmp_path / sources.FOLDER / setup
+        there.mkdir(parents=True)
+        for k in range(5):
+            f = there / f"S{k}_pose.json"
+            f.write_text(json.dumps({"game": "pose", "setup": setup, "base": f"S{k}", "path": str(tmp_path / "S1_eye.avi"), "at": f"{k}"}))
+            os.utime(f, (1000 + k, 1000 + k))
+    monkeypatch.setattr(sources, "MOST", 2)
+    assert sorted((s.setup, s.base) for s in sources.shared(tmp_path, "pose")) == [("rig1", "S3"), ("rig1", "S4"), ("rig2", "S3"), ("rig2", "S4")]
+    monkeypatch.setattr(sources.json, "loads", lambda text: pytest.fail("read again"))
+    assert len(sources.shared(tmp_path, "pose")) == 4 and sources.shared(tmp_path, "cells") == []
+    with pytest.raises(InterruptedError):
+        sources.shared(tmp_path, "pose", lambda: True)
+    with pytest.raises(InterruptedError):
+        sources.in_folder(tmp_path, "pose", lambda: True)
+
+
 def test_a_file_in_the_list_that_is_no_recording_is_left_out(tmp_path):
     there = tmp_path / sources.FOLDER / "rig1"
     movie(tmp_path, "S1_eye.avi")
-    for name, text in (("a.json", "{"), ("b.json", "[1]"), ("c.json", '{"game": "pose"}'),
-                       ("d.json", json.dumps({"game": "pose", "setup": "rig1", "base": "S1_eye", "path": str(tmp_path / "S1_eye.avi"), "um": [0, 0], "new": 1}))):
+    for name, text in (("a_pose.json", "{"), ("b_pose.json", "[1]"), ("c_pose.json", '{"game": "pose"}'),
+                       ("d_pose.json", json.dumps({"game": "pose", "setup": "rig1", "base": "S1_eye", "path": str(tmp_path / "S1_eye.avi"), "um": [0, 0], "new": 1}))):
         there.mkdir(parents=True, exist_ok=True)
         (there / name).write_text(text)
     assert sources.shared(tmp_path, "pose") == [Source("pose", "rig1", "S1_eye", str(tmp_path / "S1_eye.avi"))]

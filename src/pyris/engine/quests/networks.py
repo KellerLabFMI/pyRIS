@@ -69,11 +69,21 @@ def put(folder, game: str, network: Path, about: dict) -> Path:
     return to
 
 
+def _drop(copies) -> None:
+    for f in copies:
+        try:
+            f.unlink()
+        except OSError:  # in use
+            pass
+
+
 def fetch(folder, game: str, to, rests=lambda: False) -> tuple[Path, dict] | None:
     """The newest one, copied to this computer: a server that is away then stops nothing. May take long, so not in the thread of a window.
     rests: this computer has something more important to do. Then copying is given up (InterruptedError)."""
     found = newest(folder, game)
     if found is None:
+        if (Path(folder) / game / FOLDER).is_dir():  # the folder is not away: the last one was taken back
+            _drop((Path(to) / game).glob("*.onnx"))
         return None
     file, about = found
     own = Path(to) / game / file.name
@@ -88,11 +98,7 @@ def fetch(folder, game: str, to, rests=lambda: False) -> tuple[Path, dict] | Non
         part.replace(own)
     copies = sorted(own.parent.glob("*.onnx"), key=lambda f: f.name)
     at = copies.index(own)
-    for other in (*copies[:max(0, at + 1 - KEPT)], *copies[at + 1:]):  # those after it were taken out of the shared folder
-        try:
-            other.unlink()
-        except OSError:  # in use
-            pass
+    _drop((*copies[:max(0, at + 1 - KEPT)], *copies[at + 1:]))  # those after it were taken out of the shared folder
     return own, about
 
 

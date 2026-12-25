@@ -43,7 +43,8 @@ how often two people say the same.
 ## Whose images
 
 - **All setups of the lab, in turn:** every pyRIS enters its finished recordings in a list in the shared folder. The next image comes from the setup with the fewest answers.
-  So the network sees all of them: the cameras look at the mouse from different sides, some closer than others, and each microscope has its own pixels.
+  So the network sees all of them: the cameras look at the mouse from different sides, some closer than others, and each microscope has its own pixels. New images are
+  made of the newest 200 recordings of each setup.
 - **A folder of your own:** any folder with recordings, three levels deep.
 
 New images are made of the recordings while you play. The recordings are only read. The first images come with pyRIS, in the folder `quests/`.

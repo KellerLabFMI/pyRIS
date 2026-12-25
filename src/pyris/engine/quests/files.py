@@ -107,6 +107,9 @@ def _pack(thing) -> bytes:
     return out.getvalue()
 
 
+_DAMAGED = ValueError, KeyError, TypeError, EOFError, BadZipFile, zlib.error
+
+
 def _unpack(kind, file):
     file = Path(file)
     try:
@@ -116,7 +119,7 @@ def _unpack(kind, file):
             if key in got:
                 got[key] = tuple(v.item() for v in got[key])
         return kind(**{key: value.item() if isinstance(value, np.ndarray) and value.ndim == 0 else value for key, value in got.items()})
-    except (ValueError, KeyError, TypeError, EOFError, BadZipFile, zlib.error) as error:
+    except _DAMAGED as error:
         raise ValueError(f"{file.name} cannot be read: {error}") from None
 
 
@@ -125,6 +128,15 @@ def read(file) -> Question:
     q = _unpack(Question, file)
     q.name = file.name.split(".")[0]
     return q
+
+
+def glance(file, *fields) -> tuple:
+    """Some short fields of a question, without reading its images."""
+    try:
+        with np.load(file, allow_pickle=False) as f:
+            return tuple(v.item() if v.ndim == 0 else tuple(v.tolist()) for v in map(f.__getitem__, fields))
+    except _DAMAGED as error:
+        raise ValueError(f"{Path(file).name} cannot be read: {error}") from None
 
 
 def read_answer(file) -> Answer:

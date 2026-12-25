@@ -271,11 +271,11 @@ def _place(folder, source: Source) -> tuple[str, tuple]:
                 seen.setdefault(e.recording, e.file)
         for file in seen.values():
             try:
-                q = files.read(file)
+                place, stage_um = files.glance(file, "place", "stage_um")
             except (OSError, ValueError):
                 continue
-            if len(q.stage_um) == len(at) and max(abs(a - b) for a, b in zip(q.stage_um, at)) < SAME_UM:
-                return q.place, at
+            if len(stage_um) == len(at) and max(abs(a - b) for a, b in zip(stage_um, at)) < SAME_UM:
+                return place, at
     return files.recording_of(files.name_for(source.base, 0)), at
 
 

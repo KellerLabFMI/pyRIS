@@ -56,6 +56,7 @@ class Desk:
         self.made = 0  # questions, since the page is open
         self.making = ""  # what the process does, in words
         self._no_more: set = set()  # recordings that gave no new question
+        self._listed: tuple = (None, 0.0, [])  # (game and own folder, when, recordings)
         self._tasks: queue.Queue = queue.Queue()
         self._ready: list[tuple[int, Question]] = []  # (number of the choice of a game, question)
         self._taken: set = set()  # (setup, question) that this person has got or answered since the start
@@ -246,7 +247,7 @@ class Desk:
         if game == "pose":
             self._count_parts(entries.values())
         if self.own_folder:
-            wanted = {files.name_for(s.base, 0).rpartition("__")[0] for s in sources.in_folder(self.own_folder, game)}
+            wanted = {files.name_for(s.base, 0).rpartition("__")[0] for s in self._recordings()}
             entries = {k: e for k, e in entries.items() if e.recording in wanted}
         with self._lock:
             if number == self._wants:
@@ -292,6 +293,14 @@ class Desk:
                     self._ready.append((number, q))
 
     # ------------------------------------------------------------------ new questions, in a process
+    def _recordings(self) -> list[sources.Source]:
+        """Of which images can be made. Looked up once a minute at most: that may take a while."""
+        what = self.game, self.own_folder
+        if self._listed[0] != what or time.monotonic() - self._listed[1] > LOOK_S:
+            found = sources.in_folder(self.own_folder, self.game, self.rests) if self.own_folder else sources.shared(self.folder, self.game, self.rests)
+            self._listed = what, time.monotonic(), found
+        return self._listed[2]
+
     def _make(self) -> None:
         if self._process is not None:
             self._hear()
@@ -303,11 +312,10 @@ class Desk:
             count = Counter((e.setup, e.recording) for e in self.entries.values())
         if unanswered >= FEW:
             return
-        found = sources.in_folder(self.own_folder, self.game) if self.own_folder else sources.shared(self.folder, self.game)
         of_setup = Counter()
         for (setup, _), n in count.items():
             of_setup[setup] += n
-        found = [s for s in found if s not in self._no_more]
+        found = [s for s in self._recordings() if s not in self._no_more]
         if not found:
             return
         s = min(reversed(found), key=lambda s: (count[s.setup, files.recording_of(files.name_for(s.base, 0))], of_setup[s.setup]))

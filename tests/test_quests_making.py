@@ -222,6 +222,22 @@ def test_a_recording_that_gives_nothing_is_not_tried_again(desk, tmp_path):
     assert d.next() is None and d.state() == ("ok", "0 images are waiting for you")
 
 
+def test_the_recordings_are_looked_up_once_a_minute_at_most(desk, monkeypatch):
+    """Also if nothing is left that images could be made of."""
+    looks = []
+    monkeypatch.setattr("pyris.engine.quests.desk.sources.shared", lambda folder, game, rests: looks.append(game) or [])
+    d = desk()
+    d.use("cells", "Anna")
+    until(lambda: looks)
+    for _ in range(5):
+        d.next()
+        time.sleep(0.05)
+    assert looks == ["cells"]
+    d.use("pose", "Anna")
+    until(lambda: len(looks) == 2)
+    assert looks == ["cells", "pose"]
+
+
 def test_nothing_runs_while_something_is_recorded(desk, recorded):
     d = desk()
     given(desk.folder, images=2)

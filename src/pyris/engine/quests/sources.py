@@ -7,6 +7,7 @@ Or the user names a folder with recordings: then those in it are taken, and in t
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -25,6 +26,7 @@ from ..users import LAB_FILE
 FOLDER = "recordings"
 KEPT = REPO_ROOT / "data" / "quest_answers"  # on this computer: answers for which the shared folder could not be used
 DEEP = 3  # folders in each other that are looked through
+MOST = 200  # recordings of a setup, the newest ones: a list of years is not read again and again
 VIDEOS = (".avi", ".eye", ".eyer")
 
 
@@ -63,23 +65,34 @@ def _name(words: str) -> str:
     return re.sub(r"[^\w-]+", "-", words).strip("-") or "setup"
 
 
-def shared(folder, game: str) -> list[Source]:
-    """The recordings that can be reached from this computer, the oldest first."""
+@functools.lru_cache(maxsize=10_000)
+def _entry(file: str) -> Source | None:
+    """Written once and never changed, so read once. None: it is no entry."""
+    try:
+        got = json.loads(Path(file).read_text(encoding="utf-8"))
+        return Source(**{k: tuple(v) if k == "um" else v for k, v in got.items() if k in Source.__dataclass_fields__})
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
+def shared(folder, game: str, rests=lambda: False) -> list[Source]:
+    """The newest recordings of each setup, as far as they can be reached from this computer; the oldest first. rests: this computer has something more
+    important to do. Then it is given up (InterruptedError)."""
     out = []
     try:
         setups = [e.path for e in os.scandir(Path(folder) / FOLDER) if e.is_dir()]
     except OSError:
         return out
     for setup in setups:
-        for e in os.scandir(setup):
-            if e.name.endswith(".json"):
-                try:
-                    got = json.loads(Path(e.path).read_text(encoding="utf-8"))
-                    s = Source(**{k: tuple(v) if k == "um" else v for k, v in got.items() if k in Source.__dataclass_fields__})
-                except (OSError, ValueError, TypeError, AttributeError):  # no such file, or none of these
-                    continue
-                if s.game == game and Path(s.path).is_file():
-                    out.append(s)
+        for _, file in sorted((e.stat().st_mtime, e.path) for e in os.scandir(setup) if e.name.endswith(f"_{game}.json"))[-MOST:]:
+            if rests():
+                raise InterruptedError
+            try:
+                s = _entry(file)
+            except OSError:
+                continue
+            if s is not None and s.game == game and Path(s.path).is_file():
+                out.append(s)
     return sorted(out, key=lambda s: s.at)
 
 
@@ -119,6 +132,7 @@ class Entries:
                 tries = 0
             except OSError:
                 tries += 1
+                self._waiting.rotate(-1)  # if only this recording is not there any more, it does not hold up the others
 
 
 def made_by(folder, base: str) -> list[Source]:
@@ -142,8 +156,8 @@ def _folders(top: Path) -> list[Path]:
     return out
 
 
-def in_folder(folder, game: str) -> list[Source]:
-    """The recordings in it that are good for this game. Each folder in it counts as a setup."""
+def in_folder(folder, game: str, rests=lambda: False) -> list[Source]:
+    """The recordings in it that are good for this game. Each folder in it counts as a setup. rests: as for shared()."""
     out = []
     top = Path(folder)
     for f in _folders(top):
@@ -152,7 +166,11 @@ def in_folder(folder, game: str) -> list[Source]:
             movies = sorted(Path(e.path) for e in os.scandir(f) if e.is_file())
         except OSError:
             continue
-        out += [Source(game, setup, m.stem, str(m), str(f)) for m in movies if game_of(m) == game]
+        for m in movies:
+            if rests():
+                raise InterruptedError
+            if game_of(m) == game:
+                out.append(Source(game, setup, m.stem, str(m), str(f)))
     return out
 
 
