@@ -6,8 +6,8 @@ labels: the folder <quests>/spines with questions and answers (engine/quests/fil
 new: a folder for network.onnx and network.pt.
 
 What a person has confirmed, clicked or drawn is a spine, what was turned down is none. Where nothing is marked, there is no spine only if the person has
-said that none is missing. What nobody has judged, or could tell, the network has to see as it did before: otherwise it forgets there what it knew. So do all
-dendrites.
+said that none is missing. What nobody has judged, or could tell, the network has to see as it did before, above all beside a mark: otherwise it forgets there
+what it knew, and paints whatever is near a spine. So it is with all dendrites. Of a spine only the middle is sure (`lesson`).
 
 The answers also say which marks of a network are spines. From that a second look at each mark is learned (engine/twophoton/secondlook.py), for the new
 network and for the one in use. It needs far fewer answers than a network, so mostly it is the one in use that gets better first.
@@ -28,11 +28,18 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tools" / "deepd3")]
 
+from scipy import ndimage
+
 from pyris.engine.quests import files, networks
 from pyris.engine.twophoton import secondlook, spines
 
 NO, YES, UNKNOWN, TWICE = 0, 1, 2, 3  # TWICE: a second mark on one spine
-BATCH, STEPS, EPOCHS, RATE = 32, 50, 60, 1e-4  # images in a step, steps in an epoch
+BATCH, STEPS, EPOCHS, RATE = 32, 50, 30, 1e-4  # images in a step, steps in an epoch
+CORE_UM, BESIDE_UM = 0.35, 1.0  # so far from its middle a spine is sure to be one, and so far around a mark nothing may change
+USUAL = 60  # pixels of a mark in one depth. A judged place counts as much as so many pixels beside it
+FAR = 0.2  # so much counts a pixel elsewhere, against one beside a mark
+SURE = 0.9  # so sure a network has to be of what was judged. People say the same only 8 or 9 times out of 10, if they are asked again
+LARGER, ASIDE, NOISE = 1.2, 12, 0.1  # an image comes back a little larger or smaller, so many pixels aside, and with some noise
 NEAR_UM = 0.5  # a mark within this distance, and one depth at most, is this spine
 EDGE = 4  # pixels: what is nearer to the edge of the image is not looked at
 FEWEST = 5  # spines, and places without one
@@ -48,6 +55,8 @@ class Example:
     spots: list  # [(depth, y, x), YES or NO] of what was judged
     size_um: tuple
     z_um: np.ndarray
+    whose: np.ndarray | None = None  # the same voxels: number of the spot (from 1) to whose mark each belongs. 0: to none
+    drawn: tuple = ()  # numbers of the spots whose outline was drawn by a person
 
 
 def read(labels: Path) -> list[Example]:
@@ -60,20 +69,61 @@ def read(labels: Path) -> list[Example]:
         image = q.image.astype(np.float32)
         image = (image - image.min()) / max(float(np.ptp(image)), 1e-6)  # the darkest and the brightest of all depths, as pyRIS does it
         kind = np.full(image.shape, NO if a.whole else UNKNOWN, np.int8)
-        spots = []
+        spots, whose, drawn = [], np.zeros(image.shape, np.int16), []
         for k, said in enumerate(a.said):
             if said == files.NO:
                 kind[q.marks == k + 1] = NO
                 spots.append((tuple(map(float, q.places[k])), NO))
+                whose[q.marks == k + 1] = len(spots)
         kind[a.left_out] = UNKNOWN
         kind[a.marks > 0] = YES
-        for number in np.unique(a.marks[a.marks > 0]):  # confirmed, drawn or clicked: where it is brightest
-            here = np.argwhere(a.marks == number)
-            top = here[image[tuple(here.T)].argmax()]
-            spots.append(((float(top[0]), *here[here[:, 0] == top[0]].mean(0)[1:].tolist()), YES))
+        for number in np.unique(a.marks[a.marks > 0]).tolist():  # confirmed, drawn or clicked
+            mine, how = a.marks == number, int(a.how[number - 1]) if number <= len(a.how) else 0
+            spots.append((_middle(mine, image, _said_to_be_at(q, a, number - 1, how)), YES))
+            whose[mine] = len(spots)
+            if how & files.DRAWN:
+                drawn.append(len(spots))
         step = float(np.abs(np.diff(q.z_um)).mean())
-        out.append(Example(q.name, q.place or q.recording, image, kind, spots, (step, *q.um), np.asarray(q.z_um, float)))
+        out.append(Example(q.name, q.place or q.recording, image, kind, spots, (step, *q.um), np.asarray(q.z_um, float), whose, tuple(drawn)))
     return out
+
+
+def _said_to_be_at(q: files.Question, a: files.Answer, k: int, how: int):
+    """Where the person has clicked for mark k, or was asked about. None: it was put elsewhere, and only its voxels say where."""
+    if k >= len(q.places):
+        return a.places[k - len(q.places)] if k - len(q.places) < len(a.places) else None
+    return a.clicks[k] if how & files.CLICKED else None if how else q.places[k]
+
+
+def _middle(mine: np.ndarray, image: np.ndarray, said) -> tuple:
+    """Of a spine with these voxels. A mark that has grown from a click reaches onto the dendrite, so its own middle lies too near to that: it is taken only
+    if nothing was said that lies in it."""
+    if said is not None and np.isfinite(said).all() and mine[tuple(np.clip(np.rint(said).astype(int), 0, np.array(mine.shape) - 1))]:
+        return tuple(map(float, said))
+    here = np.argwhere(mine)
+    top = here[image[tuple(here.T)].argmax()]
+    return float(top[0]), *here[here[:, 0] == top[0]].mean(0)[1:].tolist()
+
+
+def lesson(e: Example, d: int, far: float = FAR) -> tuple[np.ndarray, np.ndarray]:
+    """What a training is told of each pixel of depth d (YES, NO; UNKNOWN: it is as the network saw it before), and how much this counts. 1: a pixel beside a
+    mark.
+
+    Each judged place counts the same, however large its mark is. Nobody has said where a spine ends and the dendrite begins, and a mark that has grown from a
+    click reaches onto the dendrite. So only its middle is told to be a spine, unless a person has drawn the outline. The rest of the mark counts nothing."""
+    kind, whose, size = e.kind[d], e.whose[d], e.size_um[1:]
+    told = np.where(kind == NO, NO, UNKNOWN).astype(np.int8)  # where none is missing, all that has no mark is none
+    counts = np.where(kind == NO, 1, far).astype(np.float32)
+    if (whose > 0).any():
+        counts[ndimage.distance_transform_edt(whose == 0, sampling=size) <= BESIDE_UM] = 1
+    line, pixel = np.ogrid[tuple(slice(0, n) for n in kind.shape)]
+    for number in np.unique(whose[whose > 0]).tolist():
+        mine, (at, what) = whose == number, e.spots[number - 1]
+        told[mine], counts[mine] = UNKNOWN, 0
+        sure = mine if what == NO or number in e.drawn else mine & (np.hypot((line - at[1]) * size[0], (pixel - at[2]) * size[1]) <= CORE_UM)
+        if sure.any():
+            told[sure], counts[sure] = what, USUAL / sure.sum()
+    return told, counts
 
 
 def _inside(at, shape) -> bool:
@@ -151,36 +201,50 @@ def look_again(net: spines.Network, examples: list[Example]) -> secondlook.Look 
 
 
 class Batches:
-    def __init__(self, examples: list[Example], depths: int = 1, um_per_z: float = 0.0, seed: int = 0):
+    def __init__(self, examples: list[Example], depths: int = 1, um_per_z: float = 0.0, far: float = FAR, seed: int = 0):
         """Every image as often as others, but half of a batch are depths with something that was judged. depths: so many the network gets at once, as far
         apart as in its first training (um_per_z), as pyRIS gives them to it."""
-        self.rng, self.examples = np.random.default_rng(seed), examples
+        self.rng, self.examples, self.far = np.random.default_rng(seed), examples, far
         self.beside = [max(1, round(um_per_z / e.size_um[0])) * np.arange(-(depths // 2), depths // 2 + 1) for e in examples]
-        self.all = [(k, d) for k, e in enumerate(examples) for d in range(1, len(e.image) - 1) if (e.kind[d] != UNKNOWN).any()]
-        self.judged = [(k, d) for k, d in self.all if (examples[k].kind[d] == YES).any() or any(round(at[0]) == d for at, _ in examples[k].spots)]
+        self.all = [(k, d) for k, e in enumerate(examples) for d in range(1, len(e.image) - 1)]
+        self.judged = [(k, d) for k, d in self.all if (examples[k].whose[d] > 0).any()]
 
     def next(self, n: int):
-        """(images [n, depths, y, x] from 0 to 1, what is where in the one in the middle [n, y, x])"""
-        x, kind = [], []
+        """(images [n, depths, y, x] from 0 to 1, and of the depth in the middle [n, y, x] what is where, and how much that counts)"""
+        out = []
         for i in range(n):
             pool = self.judged if i % 2 and self.judged else self.all
             k, d = pool[self.rng.integers(len(pool))]
-            e, turn, flip = self.examples[k], int(self.rng.integers(4)), self.rng.random() < 0.5
-            pair = e.image[np.clip(d + self.beside[k], 0, len(e.image) - 1)], e.kind[d]
-            a, b = (np.flip(v, -1) if flip else v for v in (np.rot90(v, turn, (-2, -1)) for v in pair))
-            x.append(np.minimum(a * np.exp(self.rng.uniform(np.log(0.3), np.log(1.3))), 1))  # beside something brighter, or too bright
-            kind.append(b)
-        return np.stack(x).astype(np.float32), np.stack(kind).astype(np.int64)
+            e = self.examples[k]
+            images, (told, counts) = e.image[np.clip(d + self.beside[k], 0, len(e.image) - 1)], lesson(e, d, self.far)
+            to = self._way(told.shape)
+            images = np.stack([_moved(image, *to, order=1, mode="reflect") for image in images])
+            images = images * np.exp(self.rng.uniform(np.log(0.3), np.log(1.3)))  # beside something brighter, or too bright
+            images = images + self.rng.normal(0, 1, images.shape) * np.sqrt(images.clip(0)) * self.rng.uniform(0, NOISE)
+            out.append((images.clip(0, 1).astype(np.float32), _moved(told, *to, order=0, cval=UNKNOWN), _moved(counts, *to, order=0, cval=self.far)))
+        images, told, counts = (np.stack(some) for some in zip(*out))
+        return images, told.astype(np.int64), counts
+
+    def _way(self, shape) -> tuple:
+        """Turned, mirrored, a little larger or smaller, and not in the middle: (matrix, offset) for `_moved`."""
+        angle, larger = self.rng.uniform(0, 2 * np.pi), np.exp(self.rng.uniform(-1, 1) * np.log(LARGER))
+        matrix = np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]]) / larger * (1, self.rng.choice((-1, 1)))
+        middle = (np.array(shape) - 1) / 2
+        return matrix, middle - matrix @ (middle + self.rng.uniform(-ASIDE, ASIDE, 2))
 
 
-def error(got, before, kind):
-    """got, before: [n, (dendrite, spine), y, x] now and at the start."""
-    got = got.clamp(1e-5, 1 - 1e-5)
-    spine, known, want = got[:, 1], (kind != UNKNOWN).float(), (kind == YES).float()
-    entropy = -((4 * want * spine.log() + (1 - want) * (1 - spine).log()) * known).sum() / known.sum().clamp(min=1)
-    dice = 1 - (2 * (want * spine).sum() + 1) / (((want + spine) * known).sum() + 1)
-    changed = before * (before.clamp(1e-5, 1 - 1e-5) / got).log() + (1 - before) * ((1 - before).clamp(1e-5, 1 - 1e-5) / (1 - got)).log()  # 0: as before
-    return entropy + dice + changed[:, 0].mean() + (changed[:, 1] * (1 - known)).sum() / (1 - known).sum().clamp(min=1)
+def _moved(image, matrix, offset, **how) -> np.ndarray:
+    return ndimage.affine_transform(image, matrix, offset, **how)
+
+
+def error(got, before, told, counts, far: float = FAR):
+    """How far the network is from what it is told, for each image and judged place. got, before: [n, (dendrite, spine), y, x] now and at the start; told,
+    counts: [n, y, x] of `lesson`. 0: it is SURE of what was judged, and sees all the rest as before."""
+    small, was = 1e-5, before[:, 1]
+    want, got = before.clone(), got.clamp(small, 1 - small)
+    want[:, 1] = was.where(told != YES, was.clamp(min=SURE)).where(told != NO, was.clamp(max=1 - SURE))  # what is known already stays as sure as it is
+    off = want * (want.clamp(min=small) / got).log() + (1 - want) * ((1 - want).clamp(min=small) / (1 - got)).log()
+    return ((off[:, 1] * counts).sum() + far * off[:, 0].sum()) / (USUAL * len(got))
 
 
 class OnCard(spines.Network):
@@ -197,15 +261,63 @@ class OnCard(spines.Network):
         return [both[:, k, ..., None] for k in (0, 1)]
 
 
+def weights_of(network: Path) -> Path:
+    """The file from which a network can be trained further."""
+    found = next((f for end in (".pt", ".h5") if (f := network.with_suffix(end)).is_file()), None)
+    if found is None:
+        raise ValueError(f"{network.with_suffix('.pt').name} is missing beside {network.name}: without it the network cannot be trained further.")
+    return found
+
+
+def taught(net, only_spines: bool = False) -> list:
+    """The weights that a training changes. Of two networks that are joined, those of the one for the spines. only_spines: only of the half that paints them."""
+    mine = getattr(net, "spines", net)
+    for w in net.parameters():
+        w.requires_grad_(False)
+    some = [w for name, w in mine.named_parameters() if not only_spines or name.startswith("parts.spines")]
+    for w in some:
+        w.requires_grad_(True)
+    return some
+
+
+def learn(net, examples: list[Example], um_per_z: float, say=lambda epoch, epochs, words: None, epochs: int = EPOCHS, far: float = FAR, only_spines: bool = False):
+    """Trains it, and gives the error at the end. None: say(), which is called before each epoch, gave False."""
+    import torch
+    from torch import nn
+    device = next(net.parameters()).device
+    first, batches = copy.deepcopy(net).eval(), Batches(examples, net.depths, um_per_z, far)
+    adam, off = torch.optim.Adam(taught(net, only_spines), lr=RATE), float("nan")
+    for epoch in range(epochs):
+        if say(epoch, epochs, f"{len(examples)} images, error {off:.3f}" if epoch else f"{len(examples)} images") is False:
+            return None
+        for group in adam.param_groups:
+            group["lr"] = RATE * min(1.0, (epoch + 1) / 5) * (0.5 + 0.5 * np.cos(np.pi * epoch / epochs))
+        net.train()
+        for part in net.modules():
+            if isinstance(part, nn.BatchNorm2d):
+                part.eval()  # few images: the usual brightness of the layers stays as it was learned
+        values = []
+        for _ in range(STEPS):
+            x, told, counts = (torch.from_numpy(v).to(device) for v in batches.next(BATCH))
+            x = x * 2 - 1
+            adam.zero_grad(set_to_none=True)
+            with torch.no_grad():
+                before = first(x)
+            value = error(net(x), before, told, counts, far)
+            value.backward()
+            adam.step()
+            values.append(float(value.detach()))
+        off = float(np.mean(values))
+    net.eval()
+    return off
+
+
 def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int = EPOCHS) -> dict | None:
     """say() is called before each epoch; if it gives False, the training ends there and nothing is written (None)."""
     import torch
     from network import PX, load, save
-    from torch import nn
     old, new = Path(old), Path(new)
-    weights = next((f for end in (".pt", ".h5") if (f := old.with_suffix(end)).is_file()), None)
-    if weights is None:
-        raise ValueError(f"{old.with_suffix('.pt').name} is missing beside {old.name}: without it the network cannot be trained further.")
+    weights = weights_of(old)
     examples = read(Path(labels))
     apart = networks.kept_apart(e.place for e in examples)
     some, test = [e for e in examples if e.place not in apart], [e for e in examples if e.place in apart]
@@ -217,30 +329,10 @@ def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int =
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     torch.manual_seed(0)
     net = load(weights).to(device)
-    um_per_z = spines.Network(old).um_per_z
-    first, batches = copy.deepcopy(net).eval(), Batches(some, net.depths, um_per_z)
-    adam, off = torch.optim.Adam(net.parameters(), lr=RATE), float("nan")
-    for epoch in range(epochs):
-        if say(epoch, epochs, f"{len(some)} images, error {off:.3f}" if epoch else f"{len(some)} images") is False:
-            return None
-        for group in adam.param_groups:
-            group["lr"] = RATE * min(1.0, (epoch + 1) / 5) * (0.5 + 0.5 * np.cos(np.pi * epoch / epochs))
-        net.train()
-        for part in net.modules():
-            if isinstance(part, nn.BatchNorm2d):
-                part.eval()  # few images: the usual brightness of the layers stays as it was learned
-        values = []
-        for _ in range(STEPS):
-            x, kind = (torch.from_numpy(v).to(device) for v in batches.next(BATCH))
-            x = x * 2 - 1
-            adam.zero_grad(set_to_none=True)
-            with torch.no_grad():
-                before = first(x)
-            value = error(net(x), before, kind)
-            value.backward()
-            adam.step()
-            values.append(float(value.detach()))
-        off = float(np.mean(values))
+    um_per_z, first = spines.Network(old).um_per_z, copy.deepcopy(net).eval()
+    off = learn(net, some, um_per_z, say, epochs)
+    if off is None:
+        return None
     if say(epochs, epochs, "Comparing with the network before") is False:
         return None
     differs = save(net, new / "network", {"made_by": "pyRIS tools/quests", "um_per_px": PX, "um_per_z": um_per_z, "depths": net.depths, "trained_as": old.stem})
