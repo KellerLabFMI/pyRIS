@@ -121,8 +121,11 @@ def test_a_z_series_alone_gives_an_estimate(series, tmp_path):
     assert min(layout.um_per_px) == 0 and layout.step_um == 1
     parts = []
     scale = find(Series(str(file), "", layout), tmp_path, lambda done, of: parts.append(done / of))
-    assert scale and np.allclose(scale.um_per_px, um, rtol=0.2) and scale.how == "z series" and scale.error == infer.OPTICS
+    assert scale and np.allclose(scale.um_per_px, um, rtol=0.2) and scale.how == "z series" and scale.error > infer.OPTICS and "least sure" in infer.words(scale)
     assert parts == sorted(parts) and parts[-1] <= 1
+    known = find(Series(str(file), "", layout, aspect=um[0] / um[1]), tmp_path)
+    assert np.allclose(known.um_per_px, um, rtol=0.15) and known.um_per_px[0] / known.um_per_px[1] == pytest.approx(um[0] / um[1])
+    assert known.error == infer.OPTICS and "taken for a square" in infer.words(known)
     few = infer.from_series(np.random.default_rng(0).normal(100, 5, (20, 60, 60)), 1.0)
     assert not few and "too few" in few.why and not infer.from_series(np.zeros((4, 60, 60)), 1.0) and not infer.from_series(np.zeros((20, 60, 60)), 0.0)
 
@@ -146,6 +149,13 @@ def test_the_window(series, field, tmp_path, monkeypatch):
             file = recording(tmp_path, f"100{len(key)}{key}", [cut(field, *move)] * 3)
             monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileName", lambda *_a, file=file: (str(file), ""))
             w._choose(w.files[key])
+        with monkeypatch.context() as m:
+            asked = []
+            m.setattr(w.job, "start", asked.append)
+            w.estimate.click()
+            w.square.setChecked(False)
+            w.estimate.click()
+        assert [a.aspect for a in asked] == [movie.aspect, 0]
         w.compare.click()
         assert w.working.isVisible() and not w.estimate.isEnabled()
         until(lambda: w.job.state == "idle" and w.use.isEnabled(), app.processEvents)
