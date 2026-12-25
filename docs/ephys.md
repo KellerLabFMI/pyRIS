@@ -110,11 +110,13 @@ wired to. In the Commander, membrane potential and membrane current have to be a
 - **Impedances** have a tab beside *Electrodes*. *Measure* sends a small current through one electrode after the other, some seconds for 32 of them, with
   both boards. Listening stops meanwhile. They are written into the details of the recordings after that. *Upper limit* is the highest impedance that you
   want: the names of the electrodes below it are green, and the others come first. It is kept with your settings and changes nothing else.
+  Rest the mouse on a row that is not green, and it says what the issue is: above the limit, as high as with nothing connected (a broken wire, a loose
+  plug), a shunt, or not measured.
 - **Shunts between channels** are found by the same measurement: while one electrode gets the current, all others of that headstage chip are read, too. If more
   than half of its voltage is also at another electrode, the two are connected, for example by moisture at a connector or by wires that touch, and record nearly
   the same. Their names are red, at the very top and never green, whatever the impedances are: that of two connected electrodes is lower, and looks good.
-  *Shunted with* names the other one, and its tooltip says how much of the voltage is at both. *Ground* there means less than 100 Ω to the ground or the
-  reference. The log and the details of the recordings name the shunts, too.
+  *Shunted with* names the other one, and the mouse on the row tells how much of the voltage is at both. *Ground* there means less than 100 Ω to the ground or
+  the reference. The log and the details of the recordings name the shunts, too.
   - Only electrodes of the same chip can be compared: up to 64 of a headstage at the Open Ephys board, 16 with the XDAQ.
   - Are many red at once, look at the ground first. Without a good contact there, all electrodes show the same. With only two electrodes, a poor ground and a
     shunt between them look alike.
