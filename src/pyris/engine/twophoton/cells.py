@@ -1,8 +1,8 @@
 """The cells in the images of a two-photon time series, with a network that was trained in Cellpose (Stringer et al., Nat. Methods 2021).
 
   1. `picture`: the mean of the recording, the image of its activity, and the brightest moment of each pixel (cellimages.py), one after the other. On
-     recordings whose cells were marked by people this finds more of them than any mixture of these in one image. A network can also be trained to see all
-     three at once, each in a channel of its own (tools/cellpose/training.py --at-once): one search instead of three.
+     recordings whose cells were marked by people this finds more of them than any mixture of these in one image. A network that
+     was trained to see all three at once, each in a channel of its own, missed a third of the cells on two setups of the lab.
   2. `Network`: a Cellpose network in an .onnx file (made by tools/cellpose/export_model.py). For each pixel it gives a direction, which leads to the middle
      of the cell, and how likely it is that the pixel belongs to a cell. The image is brought to the size at which the network knows cells (30 pixels
      across, mostly), and given to it in tiles.
@@ -32,7 +32,6 @@ ALIKE = 0.4  # two searches found the same cell if their outlines have so much i
 ON_IT = 0.5  # share of the smaller of two outlines that lies on the other one: from here on only one of them is a cell
 PICTURES = {"both": "Mean and activity in one", "all": "Mean, then activity, then maximum", "each": "Mean, then activity", "mean": "Mean", "activity": "Activity", "max": "Maximum"}
 SERIES = {"each": ("mean", "activity"), "all": ("mean", "activity", "max")}  # one image after the other
-AT_ONCE, CHANNELS = "at once", {"mean": 0, "activity": 2, "max": 3}  # for a network that was trained to see all three together: always this. 1: nuclei, not used
 WIDE = 2.0  # cells: the light of the maximum is made even over so far
 GUESS_PX, FITS = 28.0, (0.87, 1.15)  # the size of a cell, if that of a pixel is not known; a guess that fits so well is kept
 
@@ -92,17 +91,6 @@ def pictures_of(which: str, activity, highest) -> tuple:
     return tuple(k for k in SERIES.get(which, (which,)) if {"activity": activity, "max": highest}.get(k, True) is not None)
 
 
-def seen(which: str, mean, activity, highest, across: tuple, by: tuple) -> np.ndarray:
-    """[channel, line, pixel]: what a network gets to see, made larger or smaller by these factors for lines and pixels. An image that there is not stays empty."""
-    some = {one: _scaled(picture(mean, activity, one, highest, across), by) for one in pictures_of("all" if which == AT_ONCE else which, activity, highest)}
-    if which != AT_ONCE:
-        return np.stack(list(some.values()))
-    out = np.zeros((max(CHANNELS.values()) + 1, *some["mean"].shape), np.float32)
-    for one, image in some.items():
-        out[CHANNELS[one]] = image
-    return out
-
-
 def _scaled(a: np.ndarray, by: tuple) -> np.ndarray:
     """Made larger or smaller by these factors for lines and pixels."""
     from .spines import resampled
@@ -133,15 +121,14 @@ class Network:
         self.licence = about.get("licence") or ""
 
     def __call__(self, image: np.ndarray, step=lambda done, of: None) -> np.ndarray:
-        """image: with cells of self.diameter; several channels: [channel, line, pixel]. Gives [3, line, pixel]: direction along lines and pixels, and how likely
-        it is a cell (before the logistic function). step() is called before every tile."""
-        image = image.reshape(-1, *image.shape[-2:])
-        t, (n, h, w) = self.tile, image.shape
-        size = [max(t, k) for k in (h, w)]
-        top, left = ((k - m) // 2 for k, m in zip(size, (h, w)))
-        whole = np.zeros((n, *size), np.float32)
-        whole[:, top:top + h, left:left + w] = image
-        rows, cols = (np.linspace(0, k - t, 1 if k == t else int(np.ceil((1 + 2 * OVERLAP) * k / t))).astype(int) for k in size)
+        """image: with cells of self.diameter. Gives [3, line, pixel]: direction along lines and pixels, and how likely it is a cell (before the logistic
+        function). step() is called before every tile."""
+        t, (h, w) = self.tile, image.shape
+        size = [max(t, n) for n in (h, w)]
+        top, left = ((n - m) // 2 for n, m in zip(size, (h, w)))
+        whole = np.zeros(size, np.float32)
+        whole[top:top + h, left:left + w] = image
+        rows, cols = (np.linspace(0, n - t, 1 if n == t else int(np.ceil((1 + 2 * OVERLAP) * n / t))).astype(int) for n in size)
         middle = np.abs(np.arange(t) - (t - 1) / 2)
         ramp = 1 / (1 + np.exp((middle - (t / 2 - 20)) / 7.5))  # the edges of a tile count less
         weight = np.outer(ramp, ramp).astype(np.float32)
@@ -149,7 +136,7 @@ class Network:
         places = [(y, x) for y in rows for x in cols]
         for k, (y, x) in enumerate(places):
             tile = np.zeros((1, self.channels, t, t), np.float16 if self.half else np.float32)
-            tile[0, :n] = whole[:, y:y + t, x:x + t]
+            tile[0, 0] = whole[y:y + t, x:x + t]
             step(k, len(places))
             got = self.session.run([self.output], {self.input: tile})[0]
             out[:, y:y + t, x:x + t] += got[0, -3:].astype(np.float32) * weight
@@ -281,10 +268,10 @@ def scale(network: Network, um_per_px, s: Settings) -> tuple:
 def ask(mean: np.ndarray, activity: np.ndarray | None, um_per_px, network: Network, s: Settings = Settings(), step=lambda done, of: None,
         highest: np.ndarray | None = None) -> np.ndarray:
     """What the network gives for these images, at its own size of a pixel: the slow part. Several images: one after the other."""
-    which, across_ = AT_ONCE if network.picture == AT_ONCE else s.picture or network.picture or UNKNOWN_PICTURE, tuple(s.diameter / d for d in um_per_px)
-    some = seen(which, mean, activity, highest, across_, scale(network, um_per_px, s))
-    some = some[None] if which == AT_ONCE else some
-    out = [network(one, lambda k, n, i=i: step(i * n + k, len(some) * n)) for i, one in enumerate(some)]
+    which = s.picture or network.picture or UNKNOWN_PICTURE
+    some, across = pictures_of(which, activity, highest), [s.diameter / d for d in um_per_px]
+    out = [network(_scaled(picture(mean, activity, one, highest, across), scale(network, um_per_px, s)), lambda k, n, i=i: step(i * n + k, len(some) * n))
+           for i, one in enumerate(some)]
     return np.stack(out) if which in SERIES else out[0]
 
 
