@@ -64,7 +64,7 @@ def test_the_loop_is_quick_only_while_it_is_on(make):  # noqa: F811
     until(lambda: e.now.get("pos", 0) > 3000)
     assert e.now["loop"]["reached_ms"] is None  # nobody asks
     e.set_loop(True)
-    until(lambda: e.now["loop"]["done"] > 5 and e.now["loop"]["reached_ms"] is not None)
+    until(lambda: e.now["loop"]["done"] > 5 and None not in (e.now["loop"]["reached_ms"], e.now["loop"]["start_ms"]))
     now = e.now["loop"]
     assert now["measured"] >= 1 and now["start_ms"] is not None and now["reached_ms"] > now["start_ms"] and 0 < now["delay_ms"] < 20
     e.set_loop(False)
@@ -355,8 +355,10 @@ def test_below_1_ms_a_recording_begins_with_less():
 
 
 # ------------------------------------------------------------------ the windows
-def test_the_window_asks_refuses_and_gives_way(make_window):
+def test_the_window_asks_refuses_and_gives_way(make_window, monkeypatch):
+    from pyris.engine.ephys import drawing as steps
     from pyris.gui.settings_page import SettingsPage
+    monkeypatch.setattr(steps, "TWICE", 10 ** 9)  # a busy computer does not reach 1 ms and would take the next step by itself
     changes = {k: {**ELECTRODES[k], **v} if isinstance(v, dict) else v for k, v in quick(on=False).items()}
     w = make_window(ELECTRODES, started_by="here", hardware={"electrodes": "simulated", "lines": "simulated"},
                     recorder={**ELECTRODES["recorder"], "pre_s": 0.5, "post_s": 0.25, "longest_s": 60}, **changes)
