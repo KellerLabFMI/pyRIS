@@ -257,10 +257,11 @@ def test_the_images_come_with_their_body_parts(tmp_path, every, monkeypatch):
             assert np.allclose(places[0], (5 + k / 10, 7, 0.9)) and outline == pytest.approx((5 + k / 10, 7, 21 + k / 10, 19 + k / 10, 30))
             assert np.isnan(places[1, 0]) == (k % 10 == 9)
     r.want(1.44)
-    time.sleep(0.05)
-    assert r.take() is None  # the same image
-    time.sleep(0.3)
-    assert r._thread is None and s.film._data is None  # the file is closed when nobody looks at it
+    end = time.monotonic() + 10
+    while r._thread is not None:
+        assert time.monotonic() < end
+        time.sleep(0.01)
+    assert r.take() is None and s.film._data is None  # it was the same image, and the file is closed when nobody looks at it
     assert image_of(r, 5.0).number == 49 // every
     r.close()
 
@@ -278,7 +279,7 @@ def test_no_image_is_read_while_something_is_recorded(tmp_path):
     busy[0] = True
     r.want(5.0)
     r.close()
-    r._thread.join(2)
+    r._thread.join(5)
     assert not r._thread.is_alive()
 
 
@@ -336,7 +337,7 @@ def test_a_video_that_was_cut_off_stays_open_and_waits_for_a_recording(tmp_path,
     time.sleep(0.3)
     assert r._thread is not None and image_of(r, 2.0).number == 19
     r.close()
-    r._thread.join(2)
+    r._thread.join(5)
     assert s.film._images is None
 
 
@@ -382,9 +383,15 @@ def test_the_behaviour_camera_beside_the_images(window, tmp_path):  # noqa: F811
     until(w, lambda: view.shown.number == 19)
     view.parts_btn.click()
     assert not view.marks.points.points().size and not view.marks.pupil.isVisible() and w.cfg["display"]["body_parts"] is False
+    page.keep.setCurrentIndex(page.keep.count() - 1)  # one frame of the microscope in 5 s: the camera is played with all of its images meanwhile
+    page._go(0)
+    until(w, lambda: view.shown.number == 0)
     page._toggle_play()
-    until(w, lambda: view.shown.number > 25)
+    seen = set()
+    until(w, lambda: seen.add(view.shown.number) or max(seen) > 12)
+    assert page._index % 100 == 0 and len(seen) > 2
     page._pause()
+    until(w, lambda: view.shown.number == 0)  # that of the cursor again
     view.parts_btn.click()
     assert view.marks.points.points().size
     # another one, that has no images of the microscope

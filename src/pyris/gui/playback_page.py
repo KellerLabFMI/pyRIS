@@ -681,6 +681,7 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def _pause(self):
         self._play_from = None
+        self.cameras.go(self.now())
         self.play_btn.setText("Play")
         self.play_btn.setIcon(icon("play"))
 
@@ -879,9 +880,10 @@ class PlaybackPage(QtWidgets.QWidget):
             return
         if self._play_from is not None:
             t0, i0 = self._play_from
-            target = i0 + int((time.perf_counter() - t0) * self._rec.fps * self.speed.currentData())
-            self._go(min(target // self._step * self._step, self._last()))
-            if target >= self._rec.n - 1:
+            at = min(i0 + (time.perf_counter() - t0) * self._rec.fps * self.speed.currentData(), self._rec.n - 1)
+            self._go(min(int(at) // self._step * self._step, self._last()))
+            self.cameras.go(self._rec.time(at))  # all of its images, also between the frames that are left out
+            if at >= self._rec.n - 1:
                 self._pause()
         self.cameras.tick()
         got = self.player.take_frames()

@@ -289,11 +289,11 @@ class FilmReader:
                 else:
                     with self._lock:
                         if self._want is None:
+                            film.close()  # before another thread can open it
                             self._thread = None
                             return
         except _Closed:
-            pass
-        except Exception as error:  # the libraries for videos have errors of their own
-            self.error = f"{film.path.name} cannot be read: {error}"
-        finally:
             film.close()
+        except Exception as error:  # the libraries for videos have errors of their own
+            film.close()
+            self.error = f"{film.path.name} cannot be read: {error}"

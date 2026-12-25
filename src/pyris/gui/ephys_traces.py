@@ -1,5 +1,5 @@
-"""The signals of the other devices with the same stack ID on the page Data viewer: EEG, LFP, patch clamp, injected current, the traces of fibers, the channels
-of the auxiliary recorder, the body parts and the pupil of the behaviour camera.
+"""The signals of the other devices with the same stack ID on the page Data viewer: EEG, LFP, patch clamp, injected current, the traces of fibers and of the
+photometry, the channels of the auxiliary recorder, the body parts and the pupil of the behaviour camera.
 
 The chosen signals are drawn below the image traces: one alone with its axis, several under each other. The first of them can also go over the image
 traces. Over a signal that is alone goes either the image traces or another signal, for example the injected current over the membrane potential. An icon
