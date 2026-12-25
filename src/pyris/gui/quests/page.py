@@ -1,7 +1,7 @@
 """The page Quests: short labelling games, whose answers train the networks of the lab (engine/quests/).
 
-One question at a time: the game as a tab at the top, large pictures, below them the question with its three buttons, and one strip for the contrast of
-all pictures at the bottom (board.py). Everything else opens with one small button (`Options`).
+One question at a time: the game as a tab at the top, large pictures, below them the question with its three answers as arrow keys (keys.py), and one
+strip for the contrast of all pictures at the bottom (board.py). Everything else opens with one small button (`Options`).
 
 Nothing is made, read or started before somebody opens the page (place.py). While this computer records, it does nothing at all: no thread reads, no
 process calculates (engine/quests/desk.py), and the timer here only looks whether the recording has ended.
@@ -24,6 +24,7 @@ from .. import tables, theme
 from ..behaviour.marks import words_of
 from ..detach import on_screen
 from .board import Board
+from .keys import ArrowKeys
 
 Key = QtCore.Qt.Key
 GAMES = {"spines": "Spine by me", "cells": "Ring any cells?", "pose": "Say cheese"}
@@ -32,7 +33,16 @@ ABOUT = {"spines": "Dendritic spines in z series of the two-photon microscope",
          "pose": "Pupil, paws and other body parts of the mouse, from the behaviour cameras"}
 ONE = {"spines": "spine", "cells": "cell", "pose": "body part"}
 LEAST = 900  # pixels: width of the game, if the window has them
+LOW = 800  # pixels: in a page that is not as high, the gaps, the words and the trace take less room, so that the pictures stay large
 NOTE_S = 0.4  # without an image, until the page says why: the next one is mostly there at once
+
+
+class _Time(pg.AxisItem):
+    """With the unit at each number, so that no line for a title is needed below."""
+    unit = " s"
+
+    def tickStrings(self, values, scale, spacing):
+        return [words + self.unit for words in super().tickStrings(values, scale, spacing)]
 
 
 class Scoreboard(QtWidgets.QTableWidget):
@@ -125,6 +135,7 @@ class QuestsPage(QtWidgets.QWidget):
         self.done = 0  # images of this round
         self.counted = dict.fromkeys((YES, NO, UNSURE), 0)  # in this round
         self.over = False  # the round: its result is shown
+        self._low = None  # the page
         self._without = time.monotonic()  # since when no image is shown
         self.options = Options(self, user)
         self.options.changed.connect(self._use)
@@ -175,34 +186,27 @@ class QuestsPage(QtWidgets.QWidget):
         g.detachable = False
         self.title = g.findChild(QtWidgets.QLabel)
         self.help = theme.label("", wrap=True)
+        self.help.setAlignment(QtCore.Qt.AlignmentFlag.AlignTop | QtCore.Qt.AlignmentFlag.AlignLeft)
+        self.help.ensurePolished()
         g.body.addWidget(self.help)
-        self.trace = pg.PlotWidget()  # cells: brightness of the one that is asked about
+        self.trace = pg.PlotWidget(axisItems={"bottom": _Time("bottom")})  # cells: brightness of the one that is asked about
         self.trace.setMouseEnabled(x=False, y=False)
         self.trace.setMenuEnabled(False)
         self.trace.hideButtons()
         self.trace.getPlotItem().getAxis("left").setWidth(48)
+        self.trace.getPlotItem().layout.setContentsMargins(0, SIZE["gap"], 0, 0)  # room for the topmost number
         for side in ("left", "bottom"):
             self.trace.getPlotItem().getAxis(side).enableAutoSIPrefix(False)
         self.for_trace = QtWidgets.QWidget()  # its room stays where there is none to show, so that the buttons do not move
-        self.for_trace.setFixedHeight(90)
         room = QtWidgets.QVBoxLayout(self.for_trace)
         room.setContentsMargins(0, 0, 0, 0)
         room.addWidget(self.trace)
         g.body.addWidget(self.for_trace)
-        large = QtWidgets.QWidget()
-        large.setFixedHeight(72)
-        row = QtWidgets.QHBoxLayout(large)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(SIZE["gap"])
-        self.no_btn, self.unsure_btn, self.yes_btn = (QtWidgets.QPushButton() for _ in range(3))
-        for b, answer, arrow in ((self.no_btn, NO, "left"), (self.unsure_btn, UNSURE, "down"), (self.yes_btn, YES, "right")):
-            b.setIcon(theme.own_icon(f"arrow-{arrow}"))
-            b.clicked.connect(lambda _on=False, answer=answer: self.say(answer))
-            stays = QtWidgets.QSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Expanding)  # equally wide, whatever they say
-            stays.setRetainSizeWhenHidden(True)
-            b.setSizePolicy(stays)
-            row.addWidget(b, 1)
-        g.body.addWidget(large)
+        g.body.addStretch(1)
+        self.answers = ArrowKeys()
+        self.answers.said.connect(self.say)
+        g.body.addWidget(self.answers)
+        g.body.addStretch(1)
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
         self.back_btn = QtWidgets.QPushButton("Back")
@@ -223,7 +227,6 @@ class QuestsPage(QtWidgets.QWidget):
             row.addWidget(b)
         row.addStretch(1)
         g.body.addLayout(row)
-        g.body.addStretch(1)
         for b in g.findChildren(QtWidgets.QPushButton):
             b.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)  # Space and the arrow keys stay with the page
         return g
@@ -249,9 +252,9 @@ class QuestsPage(QtWidgets.QWidget):
         return g
 
     def _keys(self) -> None:
-        for keys, do in (((Key.Key_Return, Key.Key_Enter), lambda: self.another_round() if self.over else self.say(YES)),
-                         ((Key.Key_Right,), lambda: self.say(YES)), ((Key.Key_Left,), lambda: self.say(NO)),
-                         ((Key.Key_Down,), lambda: self.say(UNSURE)), ((Key.Key_Backspace,), self.back), ((Key.Key_S,), self.skip),
+        for keys, do in (((Key.Key_Return, Key.Key_Enter), lambda: self.another_round() if self.over else self._pressed(YES)),
+                         ((Key.Key_Right,), lambda: self._pressed(YES)), ((Key.Key_Left,), lambda: self._pressed(NO)),
+                         ((Key.Key_Down,), lambda: self._pressed(UNSURE)), ((Key.Key_Backspace,), self.back), ((Key.Key_S,), self.skip),
                          ((Key.Key_H,), self.hide_btn.toggle), ((Key.Key_D,), lambda: self.draw_btn.isVisible() and self.draw_btn.click()),
                          ((Key.Key_Escape,), self._stop_drawing), ((Key.Key_PageUp,), lambda: self.board.turn_depth(-1)),
                          ((Key.Key_PageDown,), lambda: self.board.turn_depth(1))):
@@ -268,13 +271,24 @@ class QuestsPage(QtWidgets.QWidget):
         super().resizeEvent(ev)
         self._place()
 
+    def _make_room(self, low: bool) -> None:
+        """All of this keeps its room, whatever is asked: nothing moves with the words."""
+        if low == self._low:
+            return
+        self._low = low
+        self.board.apart = SIZE["padding"] * (1 if low else 2)
+        self.help.setFixedHeight((1 if low else 2) * self.help.fontMetrics().lineSpacing())  # lines
+        self.for_trace.setFixedHeight(64 if low else 84)
+
     def _place(self) -> None:
-        gap, pad, w, h = SIZE["gap"], SIZE["padding"], self.width(), self.height()
+        gap, w, h = SIZE["gap"], self.width(), self.height()
+        self._make_room(h < LOW)
+        apart = self.board.apart
         head, strip = self.header.sizeHint().height(), self.board.lut.sizeHint().height()
-        top = head + self.bar.sizeHint().height() + pad
-        free = h - top - pad - strip
-        need = self.ask.sizeHint().height() + (self.for_trace.height() + gap) * self.for_trace.isHidden()  # so all games are equally wide
-        wide = min(w, max(3 * Board.height_for(free, need) + 2 * gap, LEAST))
+        top = head + self.bar.sizeHint().height() + apart
+        free = h - top - apart - strip
+        need = self.board.need() + (self.for_trace.height() + gap) * self.for_trace.isHidden()  # so all games are equally wide
+        wide = min(w, max(3 * self.board.height_for(free, need) + 2 * apart, LEAST))
         x = max(0, (w - wide) // 2)
         self.header.setGeometry(x, 0, wide, head)
         self.bar.setGeometry(x, head, wide, 4)
@@ -351,6 +365,11 @@ class QuestsPage(QtWidgets.QWidget):
             self.play.say(answer)
             self._went_on()
 
+    def _pressed(self, answer: int) -> None:
+        """On the keyboard: the key on the screen shows that it was taken."""
+        self.answers.press(answer)
+        self.say(answer)
+
     def back(self) -> None:
         if self.play is not None and self.play.back():
             self._went_on()
@@ -401,7 +420,7 @@ class QuestsPage(QtWidgets.QWidget):
 
     # ------------------------------------------------------------------ words
     def _question(self) -> tuple[str, str, str, str, str]:
-        """(question, what helps to answer it, and what the three buttons say)"""
+        """(question, what helps to answer it, and what the three arrow keys say: left, down, right)"""
         play, q = self.play, self.play.q
         if q.game != "pose":
             one = ONE[q.game]
@@ -431,11 +450,8 @@ class QuestsPage(QtWidgets.QWidget):
             self.help.setText(helps)
             self.draw_btn.setVisible(self.game == "cells")
             self.back_btn.setEnabled(bool(play._before))
-            for b, words, key in zip((self.no_btn, self.unsure_btn, self.yes_btn), answers, ("arrow to the left", "arrow down", "arrow to the right, or Enter")):
-                b.setText(words)
-                b.setToolTip(f"Key: {key}")
-                b.setVisible(bool(words))
-            self.yes_btn.setEnabled(play.stage != p.CLICK or play.ellipse() is not None)
+            self.answers.set_answers(*answers)
+            self.answers.allow(YES, play.stage != p.CLICK or play.ellipse() is not None)
             self._show_trace()
         done, of = play.progress() if play is not None else (0, 1)
         self.bar.setValue(round(100 * (self.done + done / max(1, of))))
@@ -451,9 +467,9 @@ class QuestsPage(QtWidgets.QWidget):
             y = q.traces[k]
             x = [n / q.trace_hz for n in range(len(y))] if q.trace_hz > 0 else list(range(len(y)))
             self.trace.clear()
+            self.trace.getPlotItem().getAxis("bottom").unit = " s" if q.trace_hz > 0 else ""
             self.trace.plot(x, y, pen=pg.mkPen(theme.current().accent, width=1))
             self.trace.setLabel("left", "ΔF/F")
-            self.trace.setLabel("bottom", "Time (s)" if q.trace_hz > 0 else "Time")
 
     def _show_state(self) -> None:
         kind, words = self.desk.state()

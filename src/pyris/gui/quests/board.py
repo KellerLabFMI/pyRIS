@@ -209,39 +209,43 @@ class Board(QtWidgets.QWidget):
             v.turned.connect(self.turn_depth)
         self.lut.changed.connect(self._recolor)
         self._items: list = []
+        self.apart = 2 * SIZE["padding"]  # pixels between two pictures
         self._images = None  # of this question, on one scale
         self._depth = 0  # spines: the one in the middle
 
     # ------------------------------------------------------------------ places
-    @staticmethod
-    def height_for(height: int, need: int) -> int:
+    def height_for(self, height: int, need: int) -> int:
         """Of a large picture, so that all has room. need: height of the question."""
-        rest = height - 2 * WORDS - SIZE["padding"]
+        rest = height - 2 * WORDS - self.apart
         return max(80, int(min(rest / (1 + LOW), rest - need)))
+
+    def need(self) -> int:
+        """Height of the question, with what is in it now."""
+        self.ask.layout().activate()  # Qt does it later, and gives the height of the question before until then
+        return self.ask.sizeHint().height()
 
     def resizeEvent(self, ev) -> None:
         super().resizeEvent(ev)
         self.lay_out()
 
     def lay_out(self) -> None:
-        gap, pad, w, h = SIZE["gap"], SIZE["padding"], self.width(), self.height()
-        need = self.ask.sizeHint().height()
+        w, h, need, apart = self.width(), self.height(), self.need(), self.apart
         if self.play is not None and self.play.pose:
             q = self.play.q
-            wide = (w - gap) // 2
-            high = max(60, min(int(wide * q.image.shape[1] / (q.image.shape[2] * q.aspect)), h - WORDS - pad - need))
+            wide = (w - apart) // 2
+            high = max(60, min(int(wide * q.image.shape[1] / (q.image.shape[2] * q.aspect)), h - WORDS - apart - need))
             self.middle.setGeometry(0, 0, wide, high + WORDS)
-            self.right.setGeometry(wide + gap, 0, w - wide - gap, high + WORDS)
-            self.ask.setGeometry(0, high + WORDS + pad, w, need)
+            self.right.setGeometry(wide + apart, 0, w - wide - apart, high + WORDS)
+            self.ask.setGeometry(0, high + WORDS + apart, w, need)
             return
-        wide = (w - 2 * gap) // 3
+        wide = (w - 2 * apart) // 3
         high = min(wide, self.height_for(h, need))  # squares, or wider ones in a low window
         for k, v in enumerate((self.left, self.middle, self.right)):
-            v.setGeometry(k * (wide + gap), 0, wide, high + WORDS)
-        top = high + WORDS + pad
+            v.setGeometry(k * (wide + apart), 0, wide, high + WORDS)
+        top = high + WORDS + apart
         small = max(int(LOW * high), min(need, wide))
         self.around.setGeometry(0, top, small, small + WORDS)
-        self.ask.setGeometry(small + pad, top, w - small - pad, max(need, small))
+        self.ask.setGeometry(small + apart, top, w - small - apart, max(need, small))
 
     # ------------------------------------------------------------------ the pictures
     def set_play(self, play: p.Play | None) -> None:
