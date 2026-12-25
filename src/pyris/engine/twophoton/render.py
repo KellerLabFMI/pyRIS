@@ -33,6 +33,7 @@ class Scene:
     z_drawn: float = 1.0  # part of its length with which z is drawn
     folder: object = None  # from which it was loaded
     short: Scene | None = None  # the same stack without the spread in z
+    solid: object = None  # solid.Solid, once dendrites and spines were found
 
     @property
     def side(self) -> int:

@@ -13,6 +13,7 @@ the newest one that was trained with the answers of the page Quests.
 from __future__ import annotations
 
 import threading
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -24,7 +25,7 @@ from labstyle import SIZE, SliderWithBox, icon
 from ...engine.config import resolve_path
 from ...engine.files import record_folder
 from ...engine.quests.newest import Newest
-from ...engine.twophoton import dendrite, reconstruct, render, sharpen, spines, stackcheck, zlayout
+from ...engine.twophoton import dendrite, reconstruct, render, sharpen, solid, spines, stackcheck, zlayout
 from ...engine.twophoton.psf import offered, remarks
 from ...engine.twophoton.settings import channel_words
 from .. import tables, theme
@@ -40,7 +41,10 @@ SHORT_Z_TIP = (f"The microscope blurs about ten times more in z than in the plan
 # rotations of (x, y, z): the depth goes down on the screen in the two from the edge
 SEEN = {"Look from above": render.turned(0, 0), "Look from the front": render.turned(0, -90),
         "Look from the side": np.array([[0, 1, 0], [0, 0, 1], [1, 0, 0]], float)}
+TILTED = render.turned(20, -50)  # the first view of a model: its flat picture is seen below it
 CLICKS = "Click on the start of a dendrite, then along it. A line follows it between the clicks. A double click ends it. Drag to move, wheel to zoom."
+QUIET_S = 0.25  # after this the model is drawn finely; while it is turned, quickly
+ROUGH = 250_000  # pixels of a picture that is drawn quickly
 INFERRED = "inferred"  # the PSF, from the images
 BARS = (0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500)  # µm
 
@@ -98,6 +102,14 @@ class _Painter:
                 self.error = str(error)
 
 
+def _draw(scene, turn, model, short, **how):
+    """model: of what and how finely, for solid.draw; it gives (picture, what is seen at each pixel). None: the images."""
+    if model is None or scene.solid is None:
+        return render.draw(scene.seen(short), turn, **how)
+    return solid.draw(scene.solid, turn, {k: c for k, c in how["colors"].items() if k in render.SURFACES}, **model, flat=how["volume"], bright=1 / max(0.05, how["high"]),
+                      chosen=how["chosen"], chosen_color=how["chosen_color"])
+
+
 class _Ways:
     """Follows the dendrites between the clicks, in a thread. Only the newest clicks count."""
 
@@ -152,6 +164,7 @@ class View(QtWidgets.QWidget):
 
     turned = QtCore.Signal()
     clicked = QtCore.Signal(float, float)  # place in the picture
+    shifted = QtCore.Signal()  # moved, zoomed or of another size: only pictures that are drawn for one place on the screen need it
     ended = QtCore.Signal()  # a double click, while it is still
 
     def __init__(self):
@@ -161,8 +174,10 @@ class View(QtWidgets.QWidget):
         self.setToolTip("Drag: turn. Right button: move. Wheel: zoom. Double click: back to the first view")
         self.setAccessibleName("3D view")
         self._image = None
+        self._fine, self._middle = 1.0, (0.0, 0.0)  # pixels of the picture for each of um_per_px; what its middle shows, in those from the middle of the stack
         self.um_per_px, self.extent = 1.0, (1.0, 1.0)  # µm of a pixel of the picture; width and height of the stack
         self.z_drawn = 1.0  # part of its length with which z is drawn
+        self.first = lambda: SEEN["Look from above"]  # turn of the first view
         self.lines, self.dots = [], np.zeros((0, 3))  # places like this one: lines, and points on them
         self.still = False  # dragging moves the picture and does not turn it
         self.place = None  # (x, y, z) in cubes from the middle: four lines point at it from every side
@@ -173,7 +188,7 @@ class View(QtWidgets.QWidget):
         self.reset()
 
     def reset(self):
-        self.turn, self.zoom, self.moved = render.turned(0, 0), 1.0, QtCore.QPointF(0, 0)
+        self.turn, self.zoom, self.moved = self.first(), 1.0, QtCore.QPointF(0, 0)
         self.turned.emit()
         self.update()
 
@@ -181,9 +196,10 @@ class View(QtWidgets.QWidget):
         self.turn = turn
         self.turned.emit()
 
-    def set_picture(self, rgb, turn=None):
+    def set_picture(self, rgb, turn=None, fine=1.0, middle=(0.0, 0.0)):
         self._data = np.ascontiguousarray(rgb)  # QImage does not keep it
         self._drawn = self.turn if turn is None else turn  # this picture, while the next one is on its way
+        self._fine, self._middle = fine, middle
         h, w = rgb.shape[:2]
         self._image = QtGui.QImage(self._data.data, w, h, 3 * w, QtGui.QImage.Format.Format_RGB888)
         self.update()
@@ -193,12 +209,21 @@ class View(QtWidgets.QWidget):
         self.update()
 
     def _scale(self) -> float:
-        """Pixels of the screen for one of the picture."""
+        """Pixels of the screen for one of um_per_px, as a picture of the whole stack has them."""
         return self.zoom * self.um_per_px * 0.92 * min(self.width() / self.extent[0], self.height() / self.extent[1])
 
     def _corner(self) -> QtCore.QPointF:
-        half = self._image.width() * self._scale() / 2
-        return QtCore.QPointF(self.width() / 2 - half, self.height() / 2 - half) + self.moved
+        s, size = self._scale(), self._image.size()
+        return self._on_screen(self._middle) - QtCore.QPointF(size.width(), size.height()) * (s / self._fine / 2)
+
+    def _on_screen(self, at) -> QtCore.QPointF:
+        """at: to the right and down from the middle of the stack, in um_per_px."""
+        return QtCore.QPointF(self.width() / 2, self.height() / 2) + self.moved + QtCore.QPointF(*(float(v) for v in at)) * self._scale()
+
+    def asked(self) -> tuple[tuple, float, tuple]:
+        """What this view shows just now, for a picture that is drawn as finely as the screen shows it: (width, height), µm of a pixel, µm in its middle."""
+        px, ratio = self._scale() / self.um_per_px, self.devicePixelRatioF()
+        return (round(self.width() * ratio), round(self.height() * ratio)), 1 / (px * ratio), (-self.moved.x() / px, -self.moved.y() / px)
 
     def paintEvent(self, _ev):
         p, t = QtGui.QPainter(self), theme.current()
@@ -207,13 +232,12 @@ class View(QtWidgets.QWidget):
             return
         p.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform)
         s = self._scale()
-        side = self._image.width() * s
-        p.drawImage(QtCore.QRectF(self._corner(), QtCore.QSizeF(side, side)), self._image)
+        p.drawImage(QtCore.QRectF(self._corner(), QtCore.QSizeF(self._image.size()) * (s / self._fine)), self._image)
         px = s / self.um_per_px  # of the screen, for 1 µm
         if len(self.dots):
-            self._draw_lines(p, s)
+            self._draw_lines(p)
         if self.place is not None:
-            self._draw_place(p, self._corner() + QtCore.QPointF(*(self._drawn[:2] @ self.place + self._image.width() / 2)) * s, px)
+            self._draw_place(p, self._on_screen(self._drawn[:2] @ self.place), px)
         bar = max((v for v in BARS if v * px <= self.width() / 4), default=BARS[0])
         x, y = SIZE["padding"], self.height() - SIZE["padding"]
         p.fillRect(QtCore.QRectF(x, y - 3, bar * px, 3), QtGui.QColor(t.text))
@@ -231,9 +255,9 @@ class View(QtWidgets.QWidget):
             if np.hypot(way.x(), way.y()) > 6:
                 p.drawText(axes + way * 1.4 + QtCore.QPointF(-3, 4), name)
 
-    def _draw_lines(self, p, s):
+    def _draw_lines(self, p):
         def seen(places):
-            return [self._corner() + QtCore.QPointF(*(self._drawn[:2] @ at + self._image.width() / 2)) * s for at in places]
+            return [self._on_screen(self._drawn[:2] @ at) for at in places]
         p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
         lines, dots = [QtGui.QPolygonF(seen(line)) for line in self.lines], seen(self.dots)
         for color, more in ((theme.current().window, 2), (theme.current().accent, 0)):  # with a dark edge
@@ -279,11 +303,12 @@ class View(QtWidgets.QWidget):
             self.turned.emit()
         else:
             self.moved += way
+            self.shifted.emit()
             self.update()
 
     def mouseReleaseEvent(self, ev):
         if self._press is not None and (ev.position() - self._start).manhattanLength() < 4 and self._image is not None and ev.button() == Qt.MouseButton.LeftButton:
-            at = (ev.position() - self._corner()) / self._scale()
+            at = (ev.position() - self._corner()) * (self._fine / self._scale())
             self.clicked.emit(at.x(), at.y())
         self._press = None
 
@@ -299,8 +324,13 @@ class View(QtWidgets.QWidget):
         self.zoom = float(np.clip(self.zoom * 1.0015 ** ev.angleDelta().y(), 0.3, 30))
         at = ev.position() - middle
         self.moved = at - (at - self.moved) * (self.zoom / before)  # what is under the mouse stays there
+        self.shifted.emit()
         self.update()
         ev.accept()
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self.shifted.emit()
 
 
 class StackWindow(QtWidgets.QWidget):
@@ -315,6 +345,8 @@ class StackWindow(QtWidgets.QWidget):
         self._clicks, self._found = [[]], None  # for each dendrite some (y, x) in µm along it; their ways once they were found
         self.ways = None
         self._seen = None  # scene of the picture that is seen
+        self._there = None  # what is seen at each pixel of a picture of the model
+        self._coarse = False  # it was drawn quickly, because the view was turning
         self._again = False  # it is to be shown in another way
         self.player.beside.append(self)
         self.painter = None
@@ -325,6 +357,7 @@ class StackWindow(QtWidgets.QWidget):
         self._ends = False  # the program
         self._asked = self._opened = self._answer = None  # path of the network that is being opened, of the last one that could be used, what came out
         self._drawn = None  # ROIs in the list
+        self._turned = 0.0  # when the view was changed
         outer = QtWidgets.QVBoxLayout(self)
         outer.setContentsMargins(*[SIZE["padding"]] * 4)
         columns = Borders(SIDE, "columns")
@@ -353,7 +386,9 @@ class StackWindow(QtWidgets.QWidget):
         rows = Borders(UP, "rows")
         lay.addWidget(rows, 1)
         self.view = View()
+        self.view.first = lambda: TILTED if self.as_model.isChecked() and not self.picking else SEEN["Look from above"]
         self.view.turned.connect(self._stale_now)
+        self.view.shifted.connect(lambda: self.solid and self._stale_now())
         self.view.clicked.connect(self._clicked)
         self.view.ended.connect(self._next_dendrite)
         upper = QtWidgets.QWidget()
@@ -399,7 +434,24 @@ class StackWindow(QtWidgets.QWidget):
         p = theme.Panel("What to show")
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(2 * SIZE["gap"])
+        self.as_images, self.as_model = QtWidgets.QRadioButton("Images"), QtWidgets.QRadioButton("Model")
+        (self.as_model if self.cfg["solid"] else self.as_images).setChecked(True)
+        self.as_images.setToolTip("The images themselves in 3D, with what was found over them")
+        self.as_model.setToolTip("What was found, as solid shapes above a flat grey picture of the images. Everything lies at its real depth and is as thick in z as it is "
+                                 "wide, because its thickness in z cannot be seen: the focus is longer")
+        ways = QtWidgets.QButtonGroup(p)
+        for w in (self.as_images, self.as_model):
+            ways.addButton(w)
+            row.addWidget(w)
+        row.addStretch(1)
+        self.as_model.toggled.connect(self._way_changed)
+        p.body.addLayout(row)
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(2 * SIZE["gap"])
         self.everything, self.only = QtWidgets.QRadioButton("Everything"), QtWidgets.QRadioButton("Chosen dendrites")
+        ways = QtWidgets.QButtonGroup(p)
+        ways.addButton(self.everything)
+        ways.addButton(self.only)
         self.everything.setChecked(True)
         self.only.setToolTip("One or as many as you like. Only these are sharpened and searched for spines, which is much quicker, and nothing in front hides them")
         for w in (self.everything, self.only):
@@ -591,7 +643,7 @@ class StackWindow(QtWidgets.QWidget):
         """A finished recording, as the data viewer shows it."""
         if self.painter is None:
             self.ways = _Ways()
-            self.painter = _Painter(draws=lambda scene, turn, short, **how: render.draw(scene.seen(short), turn, **how))
+            self.painter = _Painter(draws=_draw)
         new = self._rec is not rec
         self._rec = rec
         self.show()
@@ -653,13 +705,29 @@ class StackWindow(QtWidgets.QWidget):
             self._ask_way()
         else:
             self.one.stop()
-        self._next = self.auto.isChecked() and not self.job.has("find")
+        self._next = (self.auto.isChecked() or self.as_model.isChecked()) and not self.job.has("find")
         self._fill_table()
         self._mark()
 
     def _ask_way(self):
         if self.picking and self.whole.has("read") and not self.waits():
             self.ways.ask(self.whole.folder, self.whole.plan.images, self._clicks)
+
+    @property
+    def solid(self) -> bool:
+        """The model is seen, or will be as soon as it is there."""
+        return self.as_model.isChecked() and not self.picking and self.job.has("find")
+
+    def _way_changed(self, model: bool):
+        self.cfg["solid"] = model
+        self._stale = True
+        if model:
+            if np.allclose(self.view.turn, SEEN["Look from above"]):
+                self.view.look(self.view.first())
+            if self._rec is not None and not self.picking and not self.job.has("find"):
+                if self.job.state == "idle" and self.job.has("view"):
+                    self._start(True)  # it says what is missing
+                self._next = self.job.state != "idle" and self.job.step not in ("network", "find")
 
     def _around_changed(self, um):
         self.cfg["around_um"] = um
@@ -887,11 +955,12 @@ class StackWindow(QtWidgets.QWidget):
         path = self._path()
         if path != self._asked:
             self._network_chosen()  # a newer one has come meanwhile, or something was recorded when it should have been opened
-        elif path and path == self._opened and self.auto.isChecked() and self.job.has("view") and not self.job.error:
+        elif path and path == self._opened and (self.auto.isChecked() or self.as_model.isChecked()) and self.job.has("view") and not self.job.error:
             self._start(True)
 
     def _stale_now(self, *_):
         self._stale = True
+        self._turned = time.monotonic()
 
     def _tick(self):
         self.whole.poll()
@@ -913,18 +982,32 @@ class StackWindow(QtWidgets.QWidget):
         if self.ways is not None and (got := self.ways.take()) is not None and got[0] == tuple(tuple(c) for c in self._clicks if c):
             self._found = got[1]
             self._mark()
+        if self._coarse and time.monotonic() - self._turned > QUIET_S:
+            self._stale, self._coarse = True, False
         if self._stale and not waits and self.job.has("shown"):
             self._stale = False
-            colors = {k: QtGui.QColor(c).getRgb()[:3] for k, c in zip(render.SURFACES, theme.SET2) if self.show_parts[k].isChecked()}
+            colors = {k: QtGui.QColor(c).getRgb()[:3] for k, c in zip(render.SURFACES, (theme.SET2[0], theme.SET2[3])) if self.show_parts[k].isChecked()}
             own = theme.rgb(theme.channel_color(self.engine.cfg, self.movies[self.channel.currentIndex()].suffix)) or (255, 255, 255)
             colors["volume"] = own if not self.job.has("find") else (255, 255, 255)  # beside the colours of the surfaces: grey
-            self.painter.draw(self.view.turn.copy(), short=self.short_z.isChecked(), colors=colors, volume=self.show_parts["volume"].isChecked(), high=1 - self.bright.value() / 100,
+            model = None
+            if self.solid:
+                size, px_um, middle = self.view.asked()
+                self._coarse = time.monotonic() - self._turned < QUIET_S
+                rough = max(1.0, np.sqrt(size[0] * size[1] / ROUGH)) if self._coarse else 1.0
+                model = {"size": tuple(max(1, round(v / rough)) for v in size), "px_um": px_um * rough, "middle_um": middle}
+            self.painter.draw(self.view.turn.copy(), model=model, short=self.short_z.isChecked(), colors=colors, volume=self.show_parts["volume"].isChecked(), high=1 - self.bright.value() / 100,
                               chosen=self._chosen, chosen_color=QtGui.QColor(theme.current().text).getRgb()[:3])
         got = self.painter.take()
         if got is not None and self.job.has("shown") and got[3].folder == self.job.folder:
             scene = self._seen = got[3].seen(got[2]["short"])
             self.view.um_per_px, self.view.extent, self.view.z_drawn = scene.cube_um, (scene.extent_um[2], scene.extent_um[1]), scene.z_drawn
-            self.view.set_picture(got[0], got[1])
+            model, self._there = got[2]["model"], None
+            if model is None:
+                self.view.set_picture(got[0], got[1])
+            else:
+                picture, self._there = got[0]
+                self.view.z_drawn = 1.0
+                self.view.set_picture(picture, got[1], scene.cube_um / model["px_um"], tuple(v / scene.cube_um for v in model["middle_um"]))
             self._mark()
         if self._saving is not None and not self._saving.is_alive():
             self._saving = None
@@ -973,6 +1056,7 @@ class StackWindow(QtWidgets.QWidget):
         self.alone_btn.setEnabled(any(len(way) > 1 for way in self._found or ()) and not waits)
         for w in self.from_sides:
             w.setEnabled(not self.picking)
+        self.short_z.setEnabled(not self.solid)
         self.working.set(job.part if working else None)
         self.save_btn.setEnabled(not working and job.has("view") and self._saving is None and not waits)
         for k in render.SURFACES:
@@ -1026,7 +1110,11 @@ class StackWindow(QtWidgets.QWidget):
                 self._clicks[-1].append(at)
                 self._clicks_changed()
         elif self.job.has("find") and self._seen is not None and self._seen.surfaces and self.show_parts["spines"].isChecked():
-            number = render.spine_at(self._seen, self.view.turn, x, y)
+            if self._there is not None:
+                around = self._there[max(0, int(y) - 3):int(y) + 4, max(0, int(x) - 3):int(x) + 4]
+                number = -int(around.min(initial=0))
+            else:
+                number = render.spine_at(self._seen, self.view.turn, x, y)
             if number:
                 self.table.selectRow(number - 1)
             else:

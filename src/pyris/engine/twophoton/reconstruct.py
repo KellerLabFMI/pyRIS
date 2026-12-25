@@ -30,7 +30,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import dendrite, psf_guess, render, sharpen, spines, stackcheck, stacklook, zstack
+from . import dendrite, psf_guess, render, sharpen, solid, spines, stackcheck, stacklook, zstack
 from .sideviews import background
 
 THREADS = max(1, min(4, (os.cpu_count() or 2) // 2))  # that take the background away
@@ -199,6 +199,7 @@ def _view(plan: Plan, folder: Path, step) -> dict:
         if plan.flat:
             images = _flat(images, size)
             limits = 0.0, max(1e-6, float(np.percentile(images, 99.95)))
+        np.save(folder / "flat.npy", solid.flat_picture(images[inner], size))  # chosen dendrites: with what is around them
         if plan.ways:
             images = images[inner]
             images = np.maximum(0, images - (0 if plan.flat else np.percentile(images, 1))) * _mask(plan, folder, images.shape, size)
@@ -253,6 +254,9 @@ def _find(plan: Plan, folder: Path, step) -> dict:
             for what, a in zip(("points", "directions", "numbers"), render.surface(labels, render.drawn(size, z_drawn), cube)):
                 parts[f"{name}_{what}"] = a
         np.savez(folder / f"{scene}_surfaces.npz", **parts)
+    if plan.scene:
+        s = solid.make(found.dendrite_labels, found.spine_labels, size, np.load(folder / "flat.npy"), THREADS)
+        np.savez(folder / "solid.npz", extent_um=s.extent_um, balls=s.balls, numbers=s.numbers)
     np.savez(folder / "labels.npz", dendrites=found.dendrite_labels.astype(np.uint16), spines=found.spine_labels.astype(np.uint16))
     for s in found.spines:  # from the corner of the region, also if this is only a part of it
         s.y_um, s.x_um = s.y_um + float(corner[1]), s.x_um + float(corner[2])
@@ -385,6 +389,9 @@ def load_scene(folder: Path, surfaces: bool) -> render.Scene:
         return scene
     scene, scene.short = (one(name) for name in SCENES)
     scene.folder = scene.short.folder = folder
+    if surfaces:
+        with np.load(folder / "solid.npz") as f:
+            scene.solid = scene.short.solid = solid.Solid(f["extent_um"], f["balls"], f["numbers"], np.load(folder / "flat.npy"))
     return scene
 
 

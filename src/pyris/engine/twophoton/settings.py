@@ -269,6 +269,7 @@ TWOPHOTON: dict = {
         "around_um": 3.0,  # to each side of the dendrites that are shown alone (dendrite.py)
         "sharp_network": False,  # the network sees the sharpened images: only for one that was trained with such
         "short_z": True,  # drawn without the spread in z of the focus (render.Z_DRAWN)
+        "solid": False,  # what was found as solid shapes above a flat grey picture (solid.py), in place of the images in 3D
     },
     "hologram": {  # data viewer, any z series in 3D (gui/twophoton/hologram_window.py)
         "way": "brightest",  # see hologram.WAYS
