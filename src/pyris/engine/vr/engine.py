@@ -25,11 +25,11 @@ from ..shutdown import Checklist, NotUsed, end_process, wait_for
 from ..startup import StartsUp
 from .display import KINDS, Shared, run
 from .replica import Replica
-from .settings import FOLLOWS, check, turned
+from .settings import FOLLOWS, ON_RING, analog_lines, check, digital_lines, turned
 
 WORDS = {"vr_screen": "The projector", "vr_position": "The input for the position", "vr_marker": "The marker outputs"}
-SENT = ("screen", "position", "stimulus", "tunnel", "gratings", "patches", "stripes", "screen_gratings", "marker")
-SAID = {"screen_gratings": "gratings on the displays", "stripes": "stripes on the displays"}
+SENT = ("screen", "position", "stimulus", "tunnel", "tunnel_2d", "lfm", "gratings", "patches", "stripes", "screen_gratings", "marker")
+SAID = {"tunnel_2d": "2D tunnel", "lfm": "LFM tunnel", "screen_gratings": "gratings on the displays", "stripes": "stripes on the displays"}
 
 
 @commands(but=("wait_ready", "numbers", "picture", "screens"))
@@ -104,7 +104,8 @@ class VREngine(StartsUp):
             raise RuntimeError("The devices are not connected yet.")
         check(self.cfg)
         kind = self.cfg["stimulus"]
-        for needed in ("vr_screen", "vr_position" if kind in FOLLOWS else "vr_marker"):
+        needs_marker = kind not in FOLLOWS or kind in ON_RING and (analog_lines(self.cfg) or digital_lines(self.cfg))
+        for needed in ("vr_screen", *(["vr_position"] if kind in FOLLOWS else []), *(["vr_marker"] if needs_marker else [])):
             if needed in self.errors:
                 raise RuntimeError(f"{self.words[needed]} cannot be used: {self.errors[needed]}")
         common = None if kind in FOLLOWS else self.common(kind)
@@ -113,6 +114,23 @@ class VREngine(StartsUp):
         self._msg(f"On the screen: {SAID.get(kind, kind)}.")
         if kind not in FOLLOWS and not self.cfg["marker"]["lines"]:
             self._msg("No marker output is entered: the recording will not say which stimulus was shown.", "WARN")
+        if kind == "tunnel_2d" and not self.cfg["tunnel_2d"]["reward_line"]:
+            self._msg("No output for the reward is entered: the mouse gets none at the target.", "WARN")
+
+    def reward(self) -> None:
+        """One now, in the 2D tunnel."""
+        self._in_2d("reward")
+        self._msg("Reward given by hand.")
+
+    def begin_again(self) -> None:
+        """The mouse is at the start of the 2D tunnel again, straight ahead."""
+        self._in_2d("again")
+        self._msg("Back at the start of the tunnel.")
+
+    def _in_2d(self, command: str) -> None:
+        if self.showing != "tunnel_2d":
+            raise RuntimeError("The 2D tunnel is not on the screen.")
+        self._commands.put((command,))
 
     def stop(self) -> None:
         """Grey on the screen, marker outputs at 0 V."""

@@ -1183,7 +1183,7 @@ def stim(shots: Path) -> None:
 
 
 def vr(shots: Path) -> None:
-    """rig4-2p-aux vr: gratings all around."""
+    """rig4-2p-aux vr: gratings all around, the 2D tunnel and the LFM tunnel."""
     from pyris.engine.config import load_config
     from pyris.engine.vr.engine import VREngine
     from pyris.gui.vr.window import VRWindow
@@ -1199,6 +1199,11 @@ def vr(shots: Path) -> None:
         w.setFocus()
         pump(0.2)
         w.grab().save(str(shots / "vr.png"))
+        for kind in ("tunnel_2d", "lfm"):
+            w.kind.setCurrentIndex(w.kind.findData(kind))
+            w.rec_btn.click()
+            pump(3.2)
+            w.grab().save(str(shots / f"vr-{kind.replace('_', '-')}.png"))
     finally:
         w._may_close = True
         w.cfg["_path"] = str(WORK / "rig.yaml")  # no setting of this PC is touched

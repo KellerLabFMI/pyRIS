@@ -22,3 +22,13 @@ position:
 
 marker:
   lines: [Dev1/ao0]
+
+# The present settings give the outputs of the 2D tunnel for heading and perturbation the same line (Dev1/ao0), and those for along and across too
+# (Dev1/ao1), so they are not entered: see TODO.md
+tunnel_2d:
+  turn_input: Dev1/ai1
+  reward_line: Dev1/port0/line0
+
+lfm:
+  trigger_input: Dev1/ai2
+  ready_line: Dev1/port0/line0

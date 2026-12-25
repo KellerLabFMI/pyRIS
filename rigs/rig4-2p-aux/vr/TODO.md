@@ -10,10 +10,19 @@ The virtual reality (`engine: vr`) has only run with simulated devices. The pres
 - [ ] Does the ring fill the projector's picture as with the present programs (their window may not be over the whole screen)?
       Otherwise `screen.inner_radius`, `outer_radius`, `centre_x`, `centre_y`
 
+- [ ] 2D tunnel: which of heading, along, across and perturbation does the recorder need? The present settings have two lines for the four, so only the
+      last one written was seen. The board has two analog outputs
+- [ ] What hangs on Dev1/port0/line0? The 2D tunnel gives the reward on it, the LFM tunnel says on it that the next patch can come, which is on most of the time.
+      **If it is the reward valve, the LFM tunnel needs another line before it is used**
+
 **To check with the real devices**
 
 - [ ] The same tunnel and the same grating side by side with the present programs, on the toroidal screen
 - [ ] Running forward moves the tunnel towards the animal, as far as with the present program (`position.units_per_volt`)
+- [ ] 2D tunnel: running forward goes to the target (the present program has the opposite sign of the endless tunnel, `tunnel_2d.units_per_volt`), and turning
+      the ball to one side turns the view to the right side
+- [ ] 2D tunnel: the reward of one picture opens the valve as with the present program
+- [ ] LFM tunnel: the patch is on the wall that the VR controller means, seen on the toroidal screen
 - [ ] Noise of the visual flow input: show the tunnel, hold the ball still, wait 5 s, note "varied by" in the footer. `position.dead_band_v`
       has to be above it. Then turn the ball very slowly: the tunnel has to move, and stand still when the ball does
 - [ ] The auxiliary recorder, the VR controller and this program use the boards at the same time without an error

@@ -6,8 +6,9 @@ import math
 
 from ...drivers import is_simulated
 
-STIMULI = ("tunnel", "gratings", "patches", "stripes", "screen_gratings")
-FOLLOWS = ("tunnel", "stripes")  # they move with the visual flow; the others come one after the other, with a marker
+STIMULI = ("tunnel", "tunnel_2d", "lfm", "gratings", "patches", "stripes", "screen_gratings")
+FOLLOWS = ("tunnel", "tunnel_2d", "lfm", "stripes")  # they move with the visual flow; the others come one after the other, with a marker
+ON_RING = ("tunnel_2d", "lfm")  # only for the toroidal screen
 ON_DISPLAYS = ("stripes", "screen_gratings")  # drawn on the glass of two flat displays, whatever the place of the eye
 LONGEST_S = 3600.0
 
@@ -53,8 +54,37 @@ VR: dict = {
         "keep_small_changes": True,  # they count once they have added up to it, so that slow running is seen. False: they are dropped
     },
     "marker": {"lines": []},  # analog outputs that tell the auxiliary recorder which stimulus is shown, for example [Dev1/ao0]
-    "stimulus": "tunnel",  # tunnel | gratings | patches, and for two flat displays also stripes | screen_gratings
+    "stimulus": "tunnel",  # tunnel | tunnel_2d | lfm | gratings | patches, and for two flat displays also stripes | screen_gratings
     "tunnel": {"half_width": 6.0, "height": 12.0, "period": 5.0},
+    # The tunnel with an end, in which the mouse also turns: automated_tunnel_2d.py. 8 units wide; the mouse can go 2 to each side of the middle
+    "tunnel_2d": {
+        "length": 20.0,  # from the start to the target, at least 3. The old program read it from the .vrd file before each run
+        "units_per_volt": -0.2,  # of the visual flow: here the old program has the other sign than in the endless tunnel
+        "right_deg_per_volt": 0.1,  # of the turning; negative: to the left
+        "turn_input": "",  # turning from the VR controller, for example Dev1/ai1; on the board of position.input
+        "pause_s": 2.0,  # grey after the target was reached, then the next run begins
+        "reward_line": "",  # digital output, on for one picture when the target is reached, for example Dev1/port0/line0
+        # The view turns at once by so many degrees, to the left or right at random, once in a run
+        "perturbation": {"on": False, "degrees": 30.0, "from": 0.2, "to": 0.8,  # where: parts of the length
+                         "probability": 1.0},  # in how many of the runs. The old settings say 0.8, but it came in every run
+        # Analog outputs for the auxiliary recorder, all 0 to 5 V, or empty. heading: 2.5 V is straight ahead, 5 V 180 degrees to the left. along: 5 V at the target.
+        # across: 2.5 V in the middle, 1.25 V per unit to the right. perturbation: 2.5 V, for one picture 0 V when turned to the left, 5 V to the right
+        "outputs": {"heading": "", "along": "", "across": "", "perturbation": ""},
+    },
+    # Local feedback mismatch: lfmVR.py. Walls 6 units apart and 4 high with a random pattern. A voltage makes a patch of a wall stand still for the mouse
+    "lfm": {
+        "units_per_volt": 0.45,
+        "trigger_input": "",  # which patch, and for how long: from the VR controller, for example Dev1/ai2; on the board of position.input
+        "ready_line": "",  # digital output, on while the next patch can come, for example Dev1/port0/line0
+        "near": -1.0,  # a patch reaches from here to there, ahead of the mouse
+        "far": 14.0,
+        "next_after": 36.0,  # units from the beginning of one patch until the next can come: the wall is whole again behind the mouse
+        # volts: of trigger_input. wall: left | right | none (the VR controller stops the whole visual flow). low, high: above the floor, the eye is at 2.
+        # The sizes of lfmVR_Size_RJ.py are entered in the same way
+        "conditions": [{"volts": 1.0, "wall": "none", "low": 0.0, "high": 4.0},
+                       {"volts": 2.0, "wall": "left", "low": 2.0, "high": 4.0}, {"volts": 3.0, "wall": "left", "low": 0.0, "high": 2.0},
+                       {"volts": 4.0, "wall": "right", "low": 2.0, "high": 4.0}, {"volts": 5.0, "wall": "right", "low": 0.0, "high": 2.0}],
+    },
     # Gratings on the wall of a cylinder around the animal, 270 degrees; patches: round pieces of a plane.
     # conditions: one is shown each time. Any of the values above it can be different in a condition. volts: one number, or one per marker line
     "gratings": {
@@ -115,6 +145,27 @@ def volts_of(condition: dict, lines: int) -> list[float]:
     """For each marker line."""
     v = condition.get("volts", 0.0)
     return [float(x) for x in v] if isinstance(v, list) else [float(v)] * lines
+
+
+def inputs(cfg: dict) -> dict:
+    """name: line of the analog inputs that are entered; position is always there."""
+    more = {"turn": cfg["tunnel_2d"]["turn_input"], "trigger": cfg["lfm"]["trigger_input"]}
+    return {"position": str(cfg["position"]["input"]), **{k: str(v) for k, v in more.items() if v}}
+
+
+def analog_lines(cfg: dict) -> list[str]:
+    """Outputs of all stimuli, each once. Only one stimulus is shown at a time, so they can share a line."""
+    lines = [*cfg["marker"]["lines"], *cfg["tunnel_2d"]["outputs"].values()]
+    return list({key_of(x): str(x) for x in reversed(lines) if x}.values())[::-1]
+
+
+def digital_lines(cfg: dict) -> list[str]:
+    return list({key_of(x): str(x) for x in (cfg["tunnel_2d"]["reward_line"], cfg["lfm"]["ready_line"]) if x}.values())
+
+
+def key_of(line) -> str:
+    """The same for every way to write a line."""
+    return str(line).strip("/").lower()
 
 
 def _number(value, what: str, low: float, high: float) -> None:
@@ -205,6 +256,9 @@ def check(cfg: dict) -> None:
         raise ValueError(f"There is no stimulus {cfg['stimulus']!r}.")
     if cfg["stimulus"] in ON_DISPLAYS and s["shape"] != "flat":
         raise ValueError("This stimulus is for two flat displays only.")
+    if cfg["stimulus"] in ON_RING and s["shape"] != "ring":
+        raise ValueError("This stimulus is for the toroidal screen only.")
+    _check_tunnels(cfg)
     _number(cfg["stripes"]["period_cm"], "The distance of the stripes", 0.01, 1000)
     _number(cfg["stripes"]["cm_per_volt"], "The way of the stripes per volt", -1000, 1000)
     lines = cfg["marker"]["lines"]
@@ -236,6 +290,42 @@ def check(cfg: dict) -> None:
                 _number(v, f"{words}, condition {n}: the voltage", 0, 5)
 
 
+def _check_tunnels(cfg: dict) -> None:
+    t, p, m = cfg["tunnel_2d"], cfg["tunnel_2d"]["perturbation"], cfg["lfm"]
+    for value, words, low, high in (
+            (t["length"], "2D tunnel: the length", 3, 1000), (t["units_per_volt"], "2D tunnel: the distance per volt", -1000, 1000),
+            (t["right_deg_per_volt"], "2D tunnel: the turning per volt", -1000, 1000), (t["pause_s"], "2D tunnel: the pause", 0, LONGEST_S),
+            (p["degrees"], "2D tunnel: the perturbation", 0, 180), (p["probability"], "2D tunnel: the part of the runs with a perturbation", 0, 1),
+            (p["from"], "2D tunnel: where the perturbation can come", 0, 1), (p["to"], "2D tunnel: where the perturbation can come, at the latest", p["from"], 1),
+            (m["units_per_volt"], "LFM tunnel: the distance per volt", -1000, 1000), (m["near"], "LFM tunnel: the near end of a patch", -100, 1000),
+            (m["far"], "LFM tunnel: the far end of a patch", float(m["near"]) + 0.01, 1000), (m["next_after"], "LFM tunnel: the way to the next patch", 0, 10000)):
+        _number(value, words, low, high)
+    outputs = [key_of(x) for x in t["outputs"].values() if x]
+    if len(set(outputs)) < len(outputs):
+        raise ValueError("2D tunnel: two outputs have the same line.")
+    if not isinstance(m["conditions"], list) or not m["conditions"]:
+        raise ValueError("LFM tunnel: there is no patch.")
+    for n, c in enumerate(m["conditions"], 1):
+        if set(c) != {"volts", "wall", "low", "high"} or c["wall"] not in ("left", "right", "none"):
+            raise ValueError(f"LFM tunnel, patch {n}: it needs volts, wall (left, right or none), low and high.")
+        _number(c["volts"], f"LFM tunnel, patch {n}: the voltage", 0.5, 10)
+        _number(c["low"], f"LFM tunnel, patch {n}: its lower edge", 0, 4)
+        _number(c["high"], f"LFM tunnel, patch {n}: its upper edge", float(c["low"]) + 0.01, 4)
+    volts = sorted(float(c["volts"]) for c in m["conditions"])
+    if any(b - a < 1 for a, b in zip(volts, volts[1:])):
+        raise ValueError("LFM tunnel: the voltages of two patches have to be at least 1 V apart.")
+    if is_simulated(cfg, "vr_position"):
+        return
+    entered = inputs(cfg)
+    for stimulus, name, words in (("tunnel_2d", "turn", "the input for the turning (tunnel_2d.turn_input)"), ("lfm", "trigger", "the input that asks for a patch (lfm.trigger_input)")):
+        if cfg["stimulus"] == stimulus and name not in entered:
+            raise ValueError(f"Not entered yet: {words}.")
+    if len({key_of(line).split("/")[0] for line in entered.values()}) > 1 and entered["position"]:
+        raise ValueError("The inputs for the position, the turning and the patches have to be on one board.")
+    if len({key_of(line) for line in entered.values()}) < len(entered):
+        raise ValueError("The inputs for the position, the turning and the patches have to be different.")
+
+
 def radians(degrees) -> float:
     return math.radians(float(degrees))
 
@@ -247,10 +337,10 @@ def shared_by_units(cfgs: dict) -> list[str]:
         s, mine = cfg["screen"], set()
         if not is_simulated(cfg, "vr_screen"):
             mine |= {("screen", str(n)) for n in ([s["left_monitor"], s["right_monitor"]] if s["shape"] == "flat" else [s["monitor"]]) if n}
-        if not is_simulated(cfg, "vr_position") and cfg["position"]["input"]:  # several of one board: see inputs.py
-            mine.add(("input for the position", str(cfg["position"]["input"]).strip("/").lower()))
+        if not is_simulated(cfg, "vr_position"):  # several of one board: see inputs.py
+            mine |= {("input for the position", key_of(line)) for line in inputs(cfg).values() if line}
         if not is_simulated(cfg, "vr_marker"):
-            mine |= {("marker output", str(line).strip("/").lower()) for line in cfg["marker"]["lines"]}
+            mine |= {("marker output", key_of(line)) for line in (*analog_lines(cfg), *digital_lines(cfg))}
         for what in mine:
             used.setdefault(what, []).append(name)
     return [f"{' and '.join(names)} have the same {what} ({which})." for (what, which), names in sorted(used.items()) if len(names) > 1]

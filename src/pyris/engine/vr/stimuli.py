@@ -13,7 +13,7 @@ import numpy as np
 from .settings import FLAT, flat_of, radians, volts_of
 
 RANGE_V = 20.0  # the voltage is a position that goes from +10 V on to -10 V
-GREY, TUNNEL, GRATINGS, PATCH, STRIPES, SCREEN_GRATINGS = range(6)  # scene of the shader
+GREY, TUNNEL, GRATINGS, PATCH, STRIPES, SCREEN_GRATINGS, TUNNEL_2D, LFM_TUNNEL = range(8)  # scene of the shader
 
 
 class Position:

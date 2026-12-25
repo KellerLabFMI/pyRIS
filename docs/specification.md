@@ -1480,7 +1480,7 @@ the one of the lab's protocol (Jordan 2021): Luigs & Neumann Mini 25, SM-5.
 
 ## Virtual reality (engine/vr/, gui/vr/, drivers/vr_screen/, vr_position/, vr_marker/)
 
-In place of the Panda3D programs of the lab (revision 627), 2026-12-24: tunnel, gratings all around, round patches.
+In place of the Panda3D programs of the lab (revision 627), 2026-12-24: tunnel, gratings all around, round patches; 2026-12-25: 2D tunnel and LFM tunnel.
 
 - **One shader** (`scene.frag`): for each pixel the place on the ring, the direction seen by the animal, and the grey value there. The old
   programs drew 12 views of 256 x 256 pixels, put them on a 3D model of the ring and looked at that with a 13th camera.
@@ -1491,6 +1491,17 @@ In place of the Panda3D programs of the lab (revision 627), 2026-12-24: tunnel, 
 - **Different on purpose**: the tunnel has no end, where the old one had a grey opening behind the animal that came back every 320 units.
   A slow change of the voltage adds up, where the old program dropped changes below 0.05 V per picture. Stripes finer than a pixel fade to their
   mean. Not taken over because no settings use them: standing gratings mixed in at random, and grey mixed with standing gratings between two.
+- **2D tunnel** (`tunnels.Tunnel2D`, in place of `automated_tunnel_2d.py`) and **LFM tunnel** (`tunnels.LFMTunnel`, in place of `lfmVR.py`), only for the
+  ring. The pictures on their walls are those of the old programs (`patterns.npz`: dots, stripes, the dashes on the target, 90 pieces of random blocks),
+  and a test compares both with pictures of the old programs (`tests/data/vr_present_tunnels.npz`).
+  Different on purpose in the 2D tunnel: the length is a setting and not read from the `.vrd` file, and nothing is written into that file; the log has the
+  runs and their duration. After the pause the mouse begins in the middle and not at a wall; it keeps its heading, as before. The old settings asked for a
+  perturbation in 80 % of the runs, but the program drew again with each picture until it came, so it came in all; `probability` is now per run and 1.
+  The program does not end itself after an hour (`AUTO_DISABLE`, which was off).
+  Different in the LFM tunnel: a movement below 0.5 V adds up and is not held back until it is 0.5 V, which made steps of 0.2 units; a patch does not
+  vanish while the mouse still sees it, also when it lasted long. The old program called the walls of the voltages 2 and 3 right and those of 4 and 5 left on the
+  command line, but drew them the other way round; here they are called as they are drawn.
+- **Reward and ready** are digital outputs of the marker board, the reward for one picture. Both, and all analog outputs, go off with Stop, an error and the end.
 - **Units**: as in the old programs. Tunnel 12 wide, 12 high, eye at 4. Gratings on a cylinder of radius 20 over 270°, open behind the
   animal. The old speed in radians per second is now a frequency (14 rad/s are 2.23 Hz). In `patches` the radius is the old `diskScale`.
 - **Own process for drawing** (`display.py`): wait until `margin_ms` before the projector takes the next picture, read the position, draw,
@@ -1504,7 +1515,7 @@ In place of the Panda3D programs of the lab (revision 627), 2026-12-24: tunnel, 
   display. The page changes the screen of the computer only while nothing is shown, and refuses the one on which its own window is.
 - **Markers**: voltage of the condition while it is shown, 0 V otherwise. Set by software just after the first picture was taken.
 - **Closing** ends the process, which sets the marker outputs to 0 V; it says so if that failed.
-- Not run with a real projector or board: `rigs/rig4-2p-aux/vr/TODO.md`. Not there yet: patches on the walls, sparse noise, other tunnels.
+- Not run with a real projector or board: `rigs/rig4-2p-aux/vr/TODO.md`. Not there yet: gratings on patches of the walls (`movpatch_VR.py`, `lfmSensoryMap.py`), sparse noise.
 - **Two flat displays in a V** (`screen.shape: flat`, `drivers/vr_screen/displays.py`, setup `rig1-wf-1c-4x-aux vr`): the shader takes the place of each pixel in
   cm and from it the direction from the eye; everything after that is the same as for the ring. One picture over both displays, so that they change
   together. The place of the displays is measured and entered (`screen.flat`); without it only the grey is shown. Simulated displays have a place of their own.

@@ -13,11 +13,13 @@ from ...engine.vr.device import PositionInput
 
 class NiPosition(PositionInput):
     driver, title = "ni", "NI board"
-    wiring = (Wire("position.input", "Visual flow from the VR controller", "ai", full=True, hint="Not on a board whose inputs another program reads"),)
+    wiring = (Wire("position.input", "Visual flow from the VR controller", "ai", full=True, hint="Not on a board whose inputs another program reads"),
+              Wire("tunnel_2d.turn_input", "Turning, for the 2D tunnel", "ai", needed=False, full=True, hint="On the same board"),
+              Wire("lfm.trigger_input", "Which patch stands still, for the LFM tunnel", "ai", needed=False, full=True, hint="On the same board"))
     task = None
 
     def open(self) -> str:
-        if not all(line for line, _ in self.lines):
+        if not self.lines[0][0]:
             raise RuntimeError("the input is not entered (position.input).")
         import nidaqmx.system
         from nidaqmx.constants import TerminalConfiguration
