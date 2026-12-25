@@ -201,6 +201,7 @@ class StackWindow(QtWidgets.QWidget):
         self.painter = None
         self._rec, self._shown, self._stale = None, 0, False
         self._chosen, self._rows, self._saving, self._note = 0, [], None, ("", "")
+        self._ends = False  # the program
         self._asked = self._answer = self._drawn = None  # path of the network that is being opened, what came out, ROIs in the list
         outer = QtWidgets.QVBoxLayout(self)
         outer.setContentsMargins(*[SIZE["padding"]] * 4)
@@ -625,12 +626,13 @@ class StackWindow(QtWidgets.QWidget):
             answer, self._answer = self._answer, None
             self._network_opened(*answer)
         self._fill_regions()
-        if self.job.scene_number != self._shown and self.job.has("view"):
+        waits = self.waits()
+        if self.job.scene_number != self._shown and self.job.has("view") and not waits:
             self._shown = self.job.scene_number
             self.painter.load(self.job.folder, self.job.has("find"))
             self._stale = True
             self._fill_table()
-        if self._stale and not self.waits() and self.job.has("view"):
+        if self._stale and not waits and self.job.has("view"):
             self._stale = False
             colors = {k: QtGui.QColor(c).getRgb()[:3] for k, c in zip(render.SURFACES, theme.SET2) if self.show_parts[k].isChecked()}
             own = theme.rgb(theme.channel_color(self.engine.cfg, self.movies[self.channel.currentIndex()].suffix)) or (255, 255, 255)
@@ -644,11 +646,11 @@ class StackWindow(QtWidgets.QWidget):
             self.view.set_picture(got[0])
         if self._saving is not None and not self._saving.is_alive():
             self._saving = None
-        self._say()
+        self._say(waits)
 
-    def _say(self):
+    def _say(self, waits: bool):
         job, working = self.job, self.job.state != "idle"
-        if job.state == "waits":
+        if job.state == "waits" or self._saving is not None and waits:
             self.status.set("idle", "Waits: something is being recorded. It goes on by itself afterwards.")
         elif working:
             self.status.set("active", reconstruct.WORDS[job.step])
@@ -668,7 +670,7 @@ class StackWindow(QtWidgets.QWidget):
         for w in (self.show_btn, self.find_btn):
             w.setEnabled(not working)
         self.working.set(job.part if working else None)
-        self.save_btn.setEnabled(not working and job.has("view") and self._saving is None)
+        self.save_btn.setEnabled(not working and job.has("view") and self._saving is None and not waits)
         for k in render.SURFACES:
             self.show_parts[k].setEnabled(job.has("find"))
 
@@ -720,7 +722,7 @@ class StackWindow(QtWidgets.QWidget):
 
         def run():
             try:
-                self._note = "ok", f"Saved in {reconstruct.save(folder, to, plan, result)}"
+                self._note = "ok", f"Saved in {reconstruct.save(folder, to, plan, result, lambda: self.waits() and not self._ends)}"
             except Exception as error:
                 self._note = "error", f"Not saved: {error}"
         self._note = "active", "Saving"
@@ -735,6 +737,7 @@ class StackWindow(QtWidgets.QWidget):
 
     def shutdown(self):
         """With the program: no process and no folder is left behind. Called from another thread: nothing of the window is touched."""
+        self._ends = True
         if self._saving is not None:
             self._saving.join(timeout=20)
         self.job.close()
