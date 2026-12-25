@@ -11,7 +11,7 @@ stacks_folder: where `candidates.py read` has put the z series (name.stack). mar
 255 at 0.135 µm, of the network that finds the dendrites (--dendrites) and of the one for the spines (--spines).
 --days: recordings of which again.py has written name_days.npy also teach their real spines: what is there on several days. What is marked on one day alone
 counts neither way, because spines come and go. Half of the scenes of such a recording are around the real ones.
---focus: length and width of the focus in the images, µm. --photons: of a pixel for each count in the averaged image (frames / counts of a photon).
+--focus: length and width of the focus in the images, µm: as thin dendrites of the lab look. Beads would say it exactly. --photons: of a pixel for each count in the averaged image (frames / counts of a photon).
 Written: the files of simulate.py, and plain.npy: the same images without the added spines, where every further mark is a wrong one.
 """
 
@@ -173,7 +173,7 @@ def main():
     p.add_argument("--spines", required=True)
     p.add_argument("--scenes", type=int, default=8000)
     p.add_argument("--days", action="store_true")
-    p.add_argument("--focus", type=float, nargs=2, default=(3.7, 0.95))
+    p.add_argument("--focus", type=float, nargs=2, default=(7.9, 0.97))
     p.add_argument("--photons", type=float, default=200 / 52)
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--processes", type=int, default=4, help="so many recordings at the same time")

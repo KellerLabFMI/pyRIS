@@ -3,7 +3,7 @@
     python simulate.py out_folder --scenes 8000 [--z 2 --y 0.54 --x 0.27] [--photons 300 2000] [--smooth] [--seed 1]
 
 --z, --y, --x: from one depth, line and pixel to the next, in µm, as the z series are recorded.
---focus: length and width of the focus in µm (full width at half maximum), lowest and highest of each: 2.8 4.5 0.6 1.05
+--focus: length and width of the focus in µm (full width at half maximum), lowest and highest of each: 5.0 9.0 0.7 1.1
 --photons: of a pixel in the averaged image if the whole focus is filled with the brightest dye, lowest and highest.
 --smooth: between the lines and pixels that are recorded the image goes on as a smooth curve (a cubic spline), not straight as pyRIS does it now.
 
@@ -243,7 +243,7 @@ def main():
     p.add_argument("--z", type=float, default=2.0)
     p.add_argument("--y", type=float, default=0.54)
     p.add_argument("--x", type=float, default=0.27)
-    p.add_argument("--focus", type=float, nargs=4, default=(2.8, 4.5, 0.6, 1.05))
+    p.add_argument("--focus", type=float, nargs=4, default=(5.0, 9.0, 0.7, 1.1))
     p.add_argument("--photons", type=float, nargs=2, default=(300, 2000))
     p.add_argument("--smooth", action="store_true")
     p.add_argument("--seed", type=int, default=1, help="another number gives other scenes")
