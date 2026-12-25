@@ -107,7 +107,8 @@ wired to. In the Commander, membrane potential and membrane current have to be a
 - **Reference:** the mean of all or some electrodes can be taken off, for the display and the detectors. **The file always has what the headstage
   gives.**
 - **Impedances** have a tab beside *Electrodes*. *Measure* sends a small current through one electrode after the other, some seconds for 32 of them, with
-  both boards. Listening stops meanwhile. They are written into the details of the recordings after that.
+  both boards. Listening stops meanwhile. They are written into the details of the recordings after that. *Upper limit* is the highest impedance that you
+  want: the names of the electrodes below it are green. It is kept with your settings and changes nothing else.
 - **Sync pulse:** a line of an NI board goes high and low for random times (0.5 to 1 s each) while the program listens. Recorded by this board
   and by the [auxiliary recorder](auxiliary-and-vr.md#auxiliary-recorder), it tells afterwards which sample of one belongs to which of the other.
 - **Lost samples:** the boards number their samples. If some got lost, their place is filled with the last value and a message says how many, so the

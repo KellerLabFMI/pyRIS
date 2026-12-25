@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from PySide6 import QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
-from labstyle import SIZE
+from labstyle import COLOR, SIZE
 
 from ...engine.ephys.settings import electrodes, reference
 from .. import tables, theme
@@ -70,7 +70,7 @@ class ElectrodePanel(QtWidgets.QWidget):
         self.band = Fields([Item("low", "Drawn from", high=most, suffix=" Hz", tip=only), Item("high", "to", high=most, suffix=" Hz", tip=only),
                             Item("negative_up", "Negative upwards", "tick", tip="As is usual for EEG. Only in the live view")])
         for key, words in (("low", "Lowest"), ("high", "Highest")):
-            self.band.inputs[key].setSpecialValueText(words)  # 0: no limit
+            theme.word_at_lowest(self.band.inputs[key], words)  # 0: no limit
             self.band.inputs[key].setStepType(QtWidgets.QAbstractSpinBox.StepType.AdaptiveDecimalStepType)
         self.band.changed.connect(self._view_changed)
         p.body.addWidget(self.band)
@@ -84,11 +84,24 @@ class ElectrodePanel(QtWidgets.QWidget):
         self.measure_btn.setToolTip("With a small current at each electrode, one after the other. Listening stops meanwhile")
         self.measure_btn.clicked.connect(self._measure)
         self.measure_words = theme.Status()
+        self.limit = QtWidgets.QSpinBox()
+        self.limit.setRange(0, 20000)
+        self.limit.setSuffix(" kΩ")
+        theme.word_at_lowest(self.limit, "None")
+        self.limit.setStepType(QtWidgets.QAbstractSpinBox.StepType.AdaptiveDecimalStepType)
+        self.limit.setKeyboardTracking(False)
+        self.limit.setToolTip("The highest impedance that you want. The names of the electrodes below it are green. 0: no limit")
+        self.limit.setAccessibleName("Upper limit")
+        self.limit.setValue(int(self.cfg["display"].get("impedance_limit_kohm") or 0))
+        self.limit.valueChanged.connect(self._limit_changed)
         row.addWidget(self.measure_btn)
         row.addWidget(self.measure_words, 1)
+        row.addWidget(theme.label("Upper limit"))
+        row.addWidget(self.limit)
         p.body.addLayout(row)
         self.table = QtWidgets.QTableWidget()
         tables.set_up(self.table, ("Electrode", "Input", "Impedance", "Phase"), numbers=("Impedance", "Phase"), read_only=True)
+        self.table.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.NoSelection)  # it would hide the colour of a name
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setMinimumHeight(200)
         names = electrodes(self.cfg)
@@ -118,6 +131,10 @@ class ElectrodePanel(QtWidgets.QWidget):
     def _set(self, value: str) -> None:
         self.change({"reference": value})
         self.load()
+
+    def _limit_changed(self, value: int) -> None:
+        self.cfg["display"]["impedance_limit_kohm"] = value
+        self._mark()
 
     def _measure(self) -> None:
         try:
@@ -157,10 +174,19 @@ class ElectrodePanel(QtWidgets.QWidget):
             self._again = False
             self.listen()
         else:
-            self.measure_words.set("idle", f"At {float(self.cfg['electrodes']['impedance_hz']):g} Hz" + ", not during a recording" * (e.state == "recording"))
+            self.measure_words.set("idle", f"At {float(self.cfg['electrodes']['impedance_hz']):g} Hz" + ", not while recording" * (e.state == "recording"))
         if e.impedances is not self._shown and not e.measuring:
             self._shown = e.impedances
             for r, c in enumerate(self.rows):
                 size, phase = self._shown.get(c["name"], (None, None))
                 self.table.item(r, 2).setText(ohms(size))
                 self.table.item(r, 3).setText("–" if phase is None else f"{phase:.0f}°")
+            self._mark()
+
+    def _mark(self) -> None:
+        """The names of the electrodes below the limit in green."""
+        limit = 1000 * self.limit.value()
+        for r, c in enumerate(self.rows):
+            size, _ = (self._shown or {}).get(c["name"], (None, None))
+            good = size is not None and size < limit
+            self.table.item(r, 0).setData(QtCore.Qt.ItemDataRole.ForegroundRole, QtGui.QBrush(QtGui.QColor(COLOR["ok"])) if good else None)

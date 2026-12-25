@@ -5,7 +5,7 @@ import time
 
 import numpy as np
 import pytest
-from PySide6 import QtWidgets
+from PySide6 import QtCore, QtTest, QtWidgets
 
 from pyris.engine import helpers
 from pyris.engine.ephys.detectors import DEFAULTS
@@ -50,6 +50,14 @@ def choose(fields, key, value):
     box = fields.inputs[key]
     box.setCurrentIndex(box.findData(value))
     box.activated.emit(box.currentIndex())
+
+
+def typed(box, text):
+    """One click into a field, behind its text, and then the keys."""
+    edit = box.lineEdit()
+    QtTest.QTest.mouseClick(edit, QtCore.Qt.MouseButton.LeftButton, pos=QtCore.QPoint(edit.width() - 2, edit.height() // 2))
+    QtTest.QTest.keyClicks(box, text)
+    QtTest.QTest.keyClick(box, QtCore.Qt.Key.Key_Return)
 
 
 def choose_text(box, text):
@@ -239,7 +247,7 @@ def test_electrodes_are_listened_to_and_recorded(make):
     assert w.source.values["high_hz"].text() == "7,500 Hz"
     w.until(lambda: w.state_shown() == ("active", "Recording") and w.rec_name.text() == "S1-T1")
     w.until(lambda: not w.source.measure_btn.isEnabled() and w.trigger_state.text() == "pyRIS start trigger in: high")
-    assert w.source.measure_words.text() == "At 1000 Hz, not during a recording"
+    assert w.source.measure_words.text() == "At 1000 Hz, not while recording"
     w.until(lambda: w.answers.words.text().startswith("Of the last"))
     assert [len(s.rows) for s in w.signals.stacks.values()] == [32, 8]
     x, y = w.signals.stacks["uV"].curves[1].getData()  # CH2, CH7, CH12 and so on
@@ -271,6 +279,41 @@ def test_reference_and_impedances(make):
     w.engine.about = {**w.engine.about, "can_measure": False}  # a board that cannot measure them
     w.until(lambda: not w.parts.isTabVisible(tab))
     assert not w.source.table.isVisible() and "Connected: Simulated electrodes." in [text for *_, text in w.engine.log]
+
+
+def test_the_names_of_electrodes_below_the_limit_are_green(make):
+    w = make(ELECTRODES, started_by="here")
+    p = w.source
+    w.parts.setCurrentIndex(w.part_names.index("Impedances"))
+
+    def green(column=0) -> list[str]:
+        """What is painted in green, not only what was asked for: a style sheet or a chosen row could hide it."""
+        picture, out = p.table.viewport().grab().toImage(), []
+        for r in range(p.table.rowCount()):
+            cell = p.table.visualItemRect(p.table.item(r, column)).intersected(picture.rect())
+            colors = [picture.pixelColor(x, y) for x in range(cell.left(), cell.right()) for y in range(cell.top(), cell.bottom())]
+            if any(c.green() - c.red() > 40 for c in colors):
+                out.append(p.table.item(r, 0).text())
+        return out
+
+    def measured(*kohm) -> None:
+        w.engine.impedances = {c["name"]: (1000.0 * k, -60.0) for c, k in zip(p.rows, kohm)}
+        w.until(lambda: p.table.item(0, 2).text() == f"{kohm[0]} kΩ")
+    assert p.limit.text() == "None"
+    measured(405, 258, 399.9, 400, 6000, 0.5)
+    assert green() == []
+    typed(p.limit, "400")
+    assert p.limit.text() == "400 kΩ" and green() == ["CH2", "CH3", "CH6"] and green(1) == green(2) == green(3) == []  # below it, and only the name
+    p.table.selectRow(1)
+    assert green() == ["CH2", "CH3", "CH6"]
+    p.limit.setValue(300)
+    assert green() == ["CH2", "CH6"]
+    measured(100, 500, 100)
+    assert green() == ["CH1", "CH3"] and w.cfg["display"]["impedance_limit_kohm"] == 300
+    p.limit.setValue(0)
+    assert green() == []
+    again = make(ELECTRODES, started_by="here", display={**ELECTRODES["display"], "impedance_limit_kohm": 300})  # as the settings keep it
+    assert again.source.limit.text() == "300 kΩ"
 
 
 def test_without_an_output_there_are_no_rules(make):
