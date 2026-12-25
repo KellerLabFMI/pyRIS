@@ -20,10 +20,11 @@ import json
 import os
 import sys
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
+from scipy import ndimage
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[2] / "src")]
 
@@ -34,6 +35,7 @@ from pyris.engine.twophoton import cells
 UNKNOWN = 2  # beside 0, no cell, and 1, a cell
 FEWEST = 5  # cells in an image, from which its own size of a cell is taken
 BATCH, EPOCH = 8, 200  # images; at most so many are used in an epoch
+SEEN = 0.5  # by so many standard deviations of what is around it a cell is brighter
 SAME = 0.5  # two outlines are one cell if they have so much in common, of all that is in either
 
 
@@ -123,6 +125,27 @@ def kept_apart(names) -> set:
     return {n for n in names if int(hashlib.md5(n.encode()).hexdigest(), 16) % 5 == 0 and n != names[-1]} or {names[0]}
 
 
+def _hidden(e: Example, picture: str) -> np.ndarray:
+    """Pixels of the cells that this image alone hardly shows: the network must not learn to find what cannot be seen."""
+    image, out = cells.picture(e.mean, e.activity, picture), np.zeros(e.marks.shape, bool)
+    wide = [max(1, round(e.diameter / 2 / d)) for d in e.um]
+    for k, box in enumerate(ndimage.find_objects(e.marks), 1):
+        if box is None:
+            continue
+        near = tuple(slice(max(0, s.start - w), s.stop + w) for s, w in zip(box, wide))
+        cell, around = e.marks[near] == k, e.marks[near] == 0
+        if around.any() and image[near][cell].mean() - image[near][around].mean() < SEEN * image[near][around].std():
+            out[near] |= cell
+    return out
+
+
+def _prepared_all(e: Example, diameter: float, picture: str) -> list:
+    """An image for each that the network will be asked about."""
+    if picture != "each":
+        return [_prepared(e, diameter, picture)]
+    return [_prepared(replace(e, left_out=e.left_out | _hidden(e, one)), diameter, one) for one in ("mean", *(["activity"] if e.activity is not None else []))]
+
+
 def _prepared(e: Example, diameter: float, picture: str):
     """(image, [what is a cell, directions]) at the size at which the network knows cells."""
     by = tuple(d * diameter / e.diameter for d in e.um)
@@ -148,7 +171,7 @@ def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int =
         raise ValueError("None of the recordings that are kept apart has an image in which all cells are marked.")
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     net, picture = network_of(old.with_suffix(".pth"), device), cells.Network(old, 1).picture or cells.UNKNOWN_PICTURE
-    data = [_prepared(e, float(net.diam_mean), picture) for e in examples if e.recording not in apart]
+    data = [one for e in examples if e.recording not in apart for one in _prepared_all(e, float(net.diam_mean), picture)]
     rng = np.random.default_rng(0)
     np.random.seed(0)  # Cellpose turns and flips the images with this one
     weights = [p for name, p in net.named_parameters() if not name.startswith("diam_")]

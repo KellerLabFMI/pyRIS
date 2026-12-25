@@ -166,8 +166,17 @@ def test_a_network_finds_cells_in_pixels_that_are_not_square(series):
     for picture in cells.PICTURES:
         found = cells.find(images.mean, images.activity, UM, cells.Network(NETWORK, 1), cells.Settings(picture=picture))
         right[picture], wrong = score(found.labels, truth)
-        assert wrong <= 1 or picture == "activity"
+        assert wrong <= 1 or picture in ("activity", "each")
     assert right["both"] >= 0.75 * labels.max() and right["both"] >= right["activity"], right
+
+
+def test_cells_of_two_images_are_joined():
+    labels = drawn((200, 300), (0.4, 0.4), seed=5)
+    n = labels.max()
+    one, two = np.where(labels > n // 2, 0, labels), np.roll(np.where(labels == 1, 0, labels), 3, 1)  # most of the first are in the second too
+    raw = np.stack([given(np.unique(a, return_inverse=True)[1].reshape(a.shape).astype(np.int32)) for a in (one, two)])
+    found = cells.cells_in(raw, labels.shape, (0.4, 0.4))
+    assert score(found.labels, labels) == (n, 0) and len(found.certain) == n and np.array_equal(np.unique(found.labels), np.arange(n + 1))
 
 
 def test_another_network_is_refused():
@@ -357,6 +366,11 @@ def test_labels_are_read_and_compared(training, tmp_path):
     assert len(examples) == 6 and len(agree) == 1 and 0.9 < agree[0] < 1 and 1 not in examples[0].marks
     assert all(10.5 < e.diameter < 13.5 for e in examples)
     n = labels.max()
+    e = examples[1]
+    e.mean[e.marks == 1] = e.mean[e.marks == 0].mean()  # one that only the activity shows
+    pair = training._prepared_all(e, 30.0, "each")
+    assert np.array_equal(np.unique(e.marks[training._hidden(e, "mean")]), [1]) and not training._hidden(e, "activity").any()
+    assert len(pair) == 2 and (pair[0][1][0] == training.UNKNOWN).any() and not (pair[1][1][0] == training.UNKNOWN).any()
     left_out = labels == 2
     assert training.compared(np.where(labels == 1, 0, labels), labels, left_out) == {
         "right": n - 2, "missed": 1, "wrong": 0, "f1": pytest.approx(2 * (n - 2) / (2 * (n - 2) + 1))}
