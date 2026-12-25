@@ -25,6 +25,12 @@ def axes(size_um, fwhm_um) -> tuple:
     return tuple(bool(w > 0 and d <= WIDEST * w * 1.001) for d, w in zip(size_um, fwhm_um))
 
 
+def too_coarse(size_um, fwhm_um) -> list[str]:
+    """What is said of the axes along which nothing is done."""
+    return [f"Not in {name}: {d:.3g} µm from one {'depth' if name == 'z' else 'pixel'} to the next is too coarse for this PSF."
+            for name, d, use in zip("zyx", size_um, axes(size_um, fwhm_um)) if not use]
+
+
 def noise_of(images: np.ndarray) -> float:
     """Variance of the noise, mean of all voxels. With pixels as large as the PSF it is too high, and fewer rounds are made."""
     return float(np.mean([np.square(ndimage.convolve(a, _KERNEL.astype(np.float32), mode="nearest")).mean() for a in images]))
