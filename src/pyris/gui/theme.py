@@ -287,9 +287,11 @@ class _Word(QtCore.QObject):
 
 
 def word_at_lowest(box: QtWidgets.QAbstractSpinBox, words: str) -> None:
-    """The field shows these words at its lowest value, and a number that is typed takes their place. Qt alone takes no digit after a click into them."""
+    """The field shows these words at its lowest value, and a number that is typed takes their place. Qt alone takes no digit after a click into them.
+    Without words it shows the number, as always."""
     box.setSpecialValueText(words)
-    box.installEventFilter(_Word(box))
+    if words and box.findChild(_Word) is None:
+        box.installEventFilter(_Word(box))
 
 
 def set_error(widget: QtWidgets.QWidget, on: bool) -> None:

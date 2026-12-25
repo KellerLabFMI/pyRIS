@@ -495,7 +495,7 @@ class VRWindow(BaseWindow):
                 low, high = FLAT[key][1:]
                 step = 1.0 if key == "angle_deg" else 0.5
                 w = self.place[key] = _spin(low - step, high, low - step if s[key] is None else s[key], "°" if key == "angle_deg" else " cm", step, 1, tips[key])
-                w.setSpecialValueText("not entered")
+                theme.word_at_lowest(w, "not entered")
                 w.valueChanged.connect(lambda x, key=key, low=low: self._flat_changed(key, None if x < low else x))
                 cells.append(theme.form_field(words, w))
             v.addLayout(theme.side_by_side(*cells))
