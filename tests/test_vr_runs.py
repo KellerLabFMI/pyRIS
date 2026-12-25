@@ -71,7 +71,10 @@ def test_the_next_run_has_the_new_length_and_the_mouse_is_at_the_start():
 
 
 # ------------------------------------------------------------------ the .vrd file
-def shown_in(tmp_path, events, since=1000.0, until=None, length=20.0, written=None):
+T = 1.7e9  # some time in 2023: Windows takes none near 1970
+
+
+def shown_in(tmp_path, events, since=T, until=None, length=20.0, written=None):
     show = {"kind": "tunnel_2d", "since": since, "until": until, "length": length, "units_per_volt": -0.2, "right_deg_per_volt": 0.1, "target_interval_s": 26.0,
             "events": [{"at": at, "run": run, "took_s": 9.5, "ran": 0, "length": now, "initial": 20.0, "rewards": n, "interval_s": 10.0}
                        for n, (at, run, now) in enumerate(events, 1)]}
@@ -93,11 +96,11 @@ def parsed(text):
 
 
 def test_a_recording_gets_its_runs_and_the_length_of_each(tmp_path):
-    file = shown_in(tmp_path, [(1010, 1, 20.0), (1020, 2, 32.0), (1035, 0, 32.0), (1040, 3, 48.0), (1060, 4, 48.0)])
-    path, = runs.save_vrd(file, tmp_path / "S1-T5", 1015.0, 1050.0, {"hostname": "pc", "file": "S1-T5.vrd"})
+    file = shown_in(tmp_path, [(T + 10, 1, 20.0), (T + 20, 2, 32.0), (T + 35, 0, 32.0), (T + 40, 3, 48.0), (T + 60, 4, 48.0)])
+    path, = runs.save_vrd(file, tmp_path / "S1-T5", T + 15, T + 50, {"hostname": "pc", "file": "S1-T5.vrd"})
     assert path.name == "S1-T5.vrd"
     a, b, c = parsed(path.read_bytes().decode())
-    assert datetime.datetime.strptime(a[0], "%d-%b-%Y %H:%M:%S").timestamp() == 1015
+    assert datetime.datetime.strptime(a[0], "%d-%b-%Y %H:%M:%S").timestamp() == T + 15
     assert a[1]["Current_Length"] == "20" and a[1]["hostname"] == "pc" and a[1]["read(1)"].startswith(b[0]) and "read(2)" not in a[1]
     assert b[1]["Current_Length"] == "32" and b[1]["n_Rewards"] == "2" and b[1]["traversal_time_in_s(2)"] == "9.500"
     assert c[1]["Current_Length"] == "48" and "read(3)" not in c[1] and "hostname" not in c[1]
@@ -105,23 +108,23 @@ def test_a_recording_gets_its_runs_and_the_length_of_each(tmp_path):
 
 def test_no_file_when_nothing_of_it_was_shown(tmp_path):
     assert runs.save_vrd(tmp_path / "none.json", tmp_path / "a", 0, 1e12, {}) == []
-    file = shown_in(tmp_path, [(1010, 1, 20.0)], until=1020.0)
-    assert runs.save_vrd(file, tmp_path / "a", 1021, 1050, {}) == [] and runs.save_vrd(file, tmp_path / "a", 900, 999, {}) == []
-    crashed = shown_in(tmp_path, [], written=1100.0)  # it was not told that it ended
-    assert runs.save_vrd(crashed, tmp_path / "a", 1200, 1300, {}) == [] and len(runs.save_vrd(crashed, tmp_path / "a", 1050, 1300, {})) == 1
+    file = shown_in(tmp_path, [(T + 10, 1, 20.0)], until=T + 20)
+    assert runs.save_vrd(file, tmp_path / "a", T + 21, T + 50, {}) == [] and runs.save_vrd(file, tmp_path / "a", T - 100, T - 1, {}) == []
+    crashed = shown_in(tmp_path, [], written=T + 100)  # it was not told that it ended
+    assert runs.save_vrd(crashed, tmp_path / "a", T + 200, T + 300, {}) == [] and len(runs.save_vrd(crashed, tmp_path / "a", T + 50, T + 300, {})) == 1
 
 
 def test_a_vrd_file_that_is_there_is_not_touched(tmp_path):
     file = shown_in(tmp_path, [])
     (tmp_path / "a.vrd").write_text("mine")
     with pytest.raises(FileExistsError):
-        runs.save_vrd(file, tmp_path / "a", 1000, 1010, {})
+        runs.save_vrd(file, tmp_path / "a", T, T + 10, {})
     assert (tmp_path / "a.vrd").read_text() == "mine"
 
 
 def test_callioPY_reads_the_file(tmp_path):
     aux = pytest.importorskip("calliopy.io")
-    path, = runs.save_vrd(shown_in(tmp_path, [(1010, 1, 20.0), (1020, 2, 32.0), (1040, 3, 32.0)]), tmp_path / "a", 1000.0, 1050.0, {"hostname": "pc", "file": "a.vrd"})
+    path, = runs.save_vrd(shown_in(tmp_path, [(T + 10, 1, 20.0), (T + 20, 2, 32.0), (T + 40, 3, 32.0)]), tmp_path / "a", T, T + 50, {"hostname": "pc", "file": "a.vrd"})
     rd = aux.parse_vrd(path).vrd_processed["rd"]
     assert rd["Current_Length"].ravel().tolist() == [20, 20, 32] and rd["traversal_time_in_s"].ravel().tolist() == [9.5] * 3
 
