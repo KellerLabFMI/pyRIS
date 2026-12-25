@@ -12,7 +12,7 @@ each kind for the whole lab.
 *Quests* is in the list of pages of the widefield, the two-photon and the fiber window. It needs no hardware: any computer with pyRIS will do.
 **Train models** in the start window opens it without a setup, together with a page to [train the networks](#train-from-pyris).
 
-**On this page:** [Play](#play) · [A spine from three sides](#a-spine-from-three-sides) · [Feeling adventurous?](#feeling-adventurous) · [Whose images](#whose-images) · [While something is recorded](#while-something-is-recorded) · [The shared folder](#the-shared-folder) ·
+**On this page:** [Play](#play) · [A spine from three sides](#a-spine-from-three-sides) · [The shape of a spine](#the-shape-of-a-spine) · [Feeling adventurous?](#feeling-adventurous) · [Whose images](#whose-images) · [While something is recorded](#while-something-is-recorded) · [The shared folder](#the-shared-folder) ·
 [Train from pyRIS](#train-from-pyris) · [The networks learn](#the-networks-learn) · [Who uses the networks](#who-uses-the-networks)
 
 ## Play
@@ -25,12 +25,18 @@ pyRIS marks what it believes to be a spine, a cell or a body part, and asks abou
 | Arrow left | no |
 | Arrow down | cannot tell. It is no mistake: such a mark is left out of the training |
 | Backspace | takes the last answer back |
-| H | hides the marks |
+| T | hides the marks, until you press it again. Held down: as long as you hold it (H does it as well) |
 | 3 | *Spine by me*: between the three views and [3D](#in-3d) |
+| Q, W, E, R | *Spine by me*: yes, and its [shape](#the-shape-of-a-spine): stubby, thin, mushroom, filopodium |
+| F | *Spine by me*: no, this is none. At the end: none is missing |
+| D | *Spine by me*: cannot tell |
 | N | *Ring any cells?*: the picture in the middle: mean, maximum and activity together, or only the maximum |
-| S | skips this image, without an answer |
+| Space | skips this image, without an answer (S does it as well) |
 
 After the last mark it asks whether one is missing. If so, click it; the arrow to the right says that none is. In *Spine by me* the mouse wheel turns through the depths.
+
+**A small keyboard** above the contrast shows in *Spine by me* what each key does at this moment; keys without a function are grey. The button with the keyboard at the
+top right hides it and brings it back, and pyRIS remembers that for you on this computer. In a small window there is no room for it.
 
 In *Ring any cells?* you are asked about at most 8 cells of an image: the 5 clearest, and some of the others. The rest has a dashed outline at the end: click those that are cells.
 
@@ -78,6 +84,37 @@ at the right. It shows 9 µm to each side and 12 µm up and down, with the contr
 *Deconvolved* and *Background removed* change this view too. Untick them to see what was recorded. They are only to look at: the network learns from the images as they were recorded, averaged over the frames of each depth.
 Questions that were made before have no such views, and show the depth of the mark with the one before and the one after.
 
+## The shape of a spine
+
+*Spine by me* asks in one step whether something is a spine and which shape it has. Click a drawing or press its letter. If it is a spine, but its shape is not clear, press the arrow to
+the right, or *Spine, shape unclear*. The drawings are all to one scale, with the sizes below.
+
+| | Stubby (Q) | Thin (W) | Mushroom (E) | Filopodium (R) |
+|---|---|---|---|---|
+| Looks | short and thick, almost without a neck | long thin neck, small head | large head on a neck | long and thin, without a head |
+| Length (µm) | 0.85 (0.61 to 1.32) | 2.0 (1.5 to 2.5) | 2.3 (2.0 to 2.7) | 1.7 (1.1 to 2.1) |
+| Neck length (µm) | 0.15 (0.10 to 0.20) | 1.3 (0.9 to 1.8) | 1.2 (0.8 to 1.6) | |
+| Head diameter (µm) | 0.44 (0.35 to 0.56) | 0.44 (0.39 to 0.49) | 0.70 (0.64 to 0.78) | |
+| Volume (µm³) | 0.05 (0.02 to 0.10) | 0.06 (0.04 to 0.08) | 0.21 (0.17 to 0.29) | 0.04 (0.02 to 0.05) |
+| Surface (µm²) | 0.77 (0.46 to 1.44) | 1.1 (0.9 to 1.4) | 2.5 (2.1 to 3.0) | 0.84 (0.54 to 1.0) |
+| Spines measured | 235 | 2,884 | 575 | 44 |
+
+**Where the sizes come from:** they are the median, and the range of the middle half, of 3,738 spines in the somatosensory cortex of a mouse. They were measured for pyRIS in the open electron
+microscopy of [Kasthuri et al. 2015](https://doi.org/10.1016/j.cell.2015.06.054), with `tools/quests/cortex_spines.py`. It is one piece of tissue of one young adult mouse. Nobody has said there
+which shape a spine has, so usual rules decide:
+
+- **Stubby:** the neck is shorter than 0.25 µm. This limit was chosen for pyRIS.
+- **Mushroom:** the head has a diameter of at least 0.6 µm ([Harris et al. 1992](https://doi.org/10.1523/JNEUROSCI.12-07-02685.1992)). A smaller head on a neck is **thin**.
+- **Filopodium:** more than 3 times as long as wide, and nowhere 1.5 times as wide as its neck; close to the rule of [Vardalaki et al. 2022](https://doi.org/10.1038/s41586-022-05483-6). There are few in an
+  adult mouse, so these sizes are the least certain.
+
+**They are to compare with only.** Nothing is measured in your image, and it cannot show these sizes: a neck is thinner than the focus of a two-photon microscope, and the focus is
+several µm long in z, so volumes, surfaces and small heads look much larger than they are. In the cortex the shapes also run into each other
+([Ofer et al. 2021](https://doi.org/10.1002/dneu.22829), in the same tissue): if you cannot decide, say so.
+
+A missing spine that you click at the end is not asked for its shape. The shapes are saved with your answer. No network learns from them yet: the training of the spine network uses yes, no and
+cannot tell, as before.
+
 ## Feeling adventurous?
 
 This button above the answers (A) opens tools to put right what is proposed, before you answer. They stay open until you close them. Without them a "yes" means the
@@ -89,7 +126,7 @@ outline as it is drawn.
 | Drag, or Shift and an arrow key | moves the outline | moves the four lines |
 | Mouse wheel, + and − | enlarges and shrinks it | |
 | **Draw** (D) | a new outline by hand: in one stroke, or corner by corner. A double click ends it, the right mouse button takes the last corner back, Esc gives up | |
-| **Reset** (R) | the outline as it was proposed | the place as it was proposed |
+| **Reset** (Z) | the outline as it was proposed | the place as it was proposed |
 | Backspace | takes the last change back | the same |
 
 At the end, a click on a cell that has an outline chooses it (blue) to be put right, and a click where none is adds one. In *Say cheese* a click puts a body part right anyway.
