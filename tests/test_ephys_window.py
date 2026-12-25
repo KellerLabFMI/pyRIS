@@ -285,33 +285,50 @@ def test_the_names_of_electrodes_below_the_limit_are_green(make):
     w = make(ELECTRODES, started_by="here")
     p = w.source
     w.parts.setCurrentIndex(w.part_names.index("Impedances"))
+    in_file = [c["name"] for c in w.cfg["channels"]]
 
     def green(column=0) -> list[str]:
         """What is painted in green, not only what was asked for: a style sheet or a chosen row could hide it."""
-        picture, out = p.table.viewport().grab().toImage(), []
+        bar, out = p.table.verticalScrollBar(), []
+        before = bar.value()
         for r in range(p.table.rowCount()):
-            cell = p.table.visualItemRect(p.table.item(r, column)).intersected(picture.rect())
-            colors = [picture.pixelColor(x, y) for x in range(cell.left(), cell.right()) for y in range(cell.top(), cell.bottom())]
-            if any(c.green() - c.red() > 40 for c in colors):
+            item = p.table.item(r, column)
+            p.table.scrollToItem(item)
+            picture = p.table.viewport().grab(p.table.visualItemRect(item)).toImage()
+            colors = [picture.pixelColor(x, y) for x in range(picture.width()) for y in range(picture.height())]
+            ink = [c for c in colors if abs(c.lightness() - colors[0].lightness()) > 30]  # the letters: their edges can be coloured, the mean is not
+            if sum(c.green() - c.red() for c in ink) > 20 * len(ink):
                 out.append(p.table.item(r, 0).text())
+        bar.setValue(before)
         return out
 
+    def table() -> dict:
+        """{electrode: its row}, in the order of the table."""
+        return {p.table.item(r, 0).text(): [p.table.item(r, k).text() for k in (1, 2, 3)] for r in range(p.table.rowCount())}
+
     def measured(*kohm) -> None:
-        w.engine.impedances = {c["name"]: (1000.0 * k, -60.0) for c, k in zip(p.rows, kohm)}
-        w.until(lambda: p.table.item(0, 2).text() == f"{kohm[0]} kΩ")
-    assert p.limit.text() == "None"
+        w.engine.impedances = now = {c["name"]: (1000.0 * k, -60.0) for c, k in zip(p.rows, kohm)}
+        w.until(lambda: p._shown is now)
+    electrodes = [f"CH{n}" for n in range(1, 33)]  # CH2 before CH10
+    assert p.limit.text() == "None" and list(table()) == electrodes
     measured(405, 258, 399.9, 400, 6000, 0.5)
-    assert green() == []
+    assert green() == [] and list(table()) == electrodes
     typed(p.limit, "400")
     assert p.limit.text() == "400 kΩ" and green() == ["CH2", "CH3", "CH6"] and green(1) == green(2) == green(3) == []  # below it, and only the name
+    # The others come first, also those that were not measured, and all the words of a row go with it.
+    assert list(table()) == [name for name in electrodes if name not in green()] + green()
+    assert table()["CH5"] == ["A1-5", "6.00 MΩ", "-60°"] and table()["CH6"] == ["A1-6", "0 kΩ", "-60°"] and table()["CH7"] == ["A1-7", "–", "–"]
+    assert [c["name"] for c in w.cfg["channels"]] == in_file  # only in this table
     p.table.selectRow(1)
     assert green() == ["CH2", "CH3", "CH6"]
     p.limit.setValue(300)
     assert green() == ["CH2", "CH6"]
+    p.table.scrollToBottom()
     measured(100, 500, 100)
     assert green() == ["CH1", "CH3"] and w.cfg["display"]["impedance_limit_kohm"] == 300
+    assert list(table())[0] == "CH2" and p.table.rowAt(0) == 0  # and they are in sight
     p.limit.setValue(0)
-    assert green() == []
+    assert green() == [] and list(table()) == electrodes
     again = make(ELECTRODES, started_by="here", display={**ELECTRODES["display"], "impedance_limit_kohm": 300})  # as the settings keep it
     assert again.source.limit.text() == "300 kΩ"
 
