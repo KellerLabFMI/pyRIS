@@ -315,7 +315,7 @@ def test_recordings_are_the_samples_of_the_board_in_the_lab_format(run, tmp_path
         assert a["auxrec.channel0"] == '"shutter"' and a["auxrec.channel1.physical_channel"] == '"Dev1/ai1"'
         assert a["auxrec.scanrate"] == '"1000"' and a["auxrec.dynamicRange"] == '"10"'
         assert a["auxrec.expid"] == f'"{k + 1}"' and a["pyris.samples_before_trigger"] == '"1000"'
-    assert not list((tmp_path / "data").glob("aux_*"))
+    until(lambda: not list((tmp_path / "data").glob("aux_*")))  # if the stop came late, a third one gets its number now
 
 
 def test_times_before_and_after_can_be_changed_while_listening(run):
