@@ -117,7 +117,8 @@ class NewUser(QtWidgets.QDialog):
 class ProfileDialog(QtWidgets.QDialog):
     """After accept(), chosen is the full name of the profile, or "" for the rig's own settings.
     At the start of the program also the setup (rigs: those to offer) and whether its devices are simulated:
-    cfg_path and simulate have the choice. While the program runs (current: the open profile) it begins with the second step."""
+    cfg_path and simulate have the choice. training: Train models was pressed instead, for the user in chosen and without a setup; viewing: Data viewer, the same way.
+    While the program runs (current: the open profile) it begins with the second step."""
 
     def __init__(self, cfg_path=None, current: str | None = None, parent=None, rigs=(), simulate: bool = False,
                  on_rig=lambda rig: None):
@@ -125,6 +126,7 @@ class ProfileDialog(QtWidgets.QDialog):
         self.cfg_path, self.on_rig = cfg_path, on_rig  # on_rig is told which setup is selected
         self.open_now = current  # the profile in use ("": none); None at the start of the program
         self.chosen = ""
+        self.training = self.viewing = False
         self.starting = current is None
         self.rigs, self.simulate = {r.id: r for r in rigs}, simulate
         self.setWindowTitle("pyRIS: choose user and setup" if self.starting else "pyRIS: choose a profile")
@@ -168,12 +170,21 @@ class ProfileDialog(QtWidgets.QDialog):
         self.delete_user_btn = QtWidgets.QPushButton("Delete")
         self.delete_user_btn.setIcon(icon("trash"))
         self.delete_user_btn.clicked.connect(self._delete_user)
+        self.train_btn = QtWidgets.QPushButton("Train models")
+        self.train_btn.setToolTip("Quests, and the training of the networks that learn from the answers. No setup is needed")
+        self.train_btn.clicked.connect(self._train)
+        self.view_btn = QtWidgets.QPushButton("Data viewer")
+        self.view_btn.setToolTip("Look at the recordings in any folder. No setup is needed")
+        self.view_btn.clicked.connect(self._view)
         self.next_btn = QtWidgets.QPushButton("Next")
         set_kind(self.next_btn, "primary")
         self.next_btn.clicked.connect(self._next)
         row.addWidget(self.new_user_btn)
         row.addWidget(self.delete_user_btn)
         row.addStretch(1)
+        if self.starting:
+            row.addWidget(self.view_btn)
+            row.addWidget(self.train_btn)
         row.addWidget(self._cancel_button())
         row.addWidget(self.next_btn)
         lay.addLayout(row)
@@ -260,6 +271,14 @@ class ProfileDialog(QtWidgets.QDialog):
             theme.wear(QtWidgets.QApplication.instance(), users.theme(self.user, self.root))
         self._fill(self._usual())
         self._go(1)
+
+    def _train(self) -> None:
+        self.chosen, self.training = self._value(self.user_list), True
+        self.accept()
+
+    def _view(self) -> None:
+        self.chosen, self.viewing = self._value(self.user_list), True
+        self.accept()
 
     def _back(self) -> None:
         self._fill_users(self.user)

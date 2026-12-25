@@ -70,6 +70,7 @@ def computer(tmp_path, monkeypatch):
     first.with_suffix(".pt").write_text("its weights")
     monkeypatch.setattr(program, "tell", said.append)
     program.begin(look.folder, "spines", first)
+    networks.set_enough(look.folder, 20)
     return look
 
 
@@ -101,6 +102,17 @@ def test_twenty_new_images_begin_a_training_and_a_better_network_is_used(compute
     answer(computer.folder, 20, 39)  # five of them have the answer of a program already
     assert computer() is None
     answer(computer.folder, 39, 40)
+    assert computer() is True
+
+
+def test_without_another_number_a_training_waits_for_a_hundred_images(computer):
+    (computer.folder / networks.SETTINGS).unlink()
+    answer(computer.folder, 0, 99)
+    assert computer() is None
+    answer(computer.folder, 99, 100)
+    assert computer() is True and networks.newest(computer.folder, "spines")[1]["answers"] == 100
+    networks.set_enough(computer.folder, 10)  # it counts at once, also for a program that runs
+    answer(computer.folder, 100, 125)
     assert computer() is True
 
 
@@ -151,7 +163,7 @@ def test_a_training_that_fails_says_why_and_waits_for_more_images(computer, how,
     told = networks.state(computer.folder, "spines")
     assert told["state"] == "failed" and words in told["words"] and words in computer.said[-1]
     assert len(list(computer.work.iterdir())) == 1  # to have a look at it
-    assert computer() is None and networks.in_words(told, 20).endswith("The next network learns after 20 more images")
+    assert computer() is None and networks.in_words(told, 20, networks.enough(computer.folder)).endswith("The next network learns after 20 more images")
 
 
 def test_a_training_ends_at_once_when_this_computer_records(computer):
@@ -347,3 +359,45 @@ def test_a_network_for_spines_is_trained_further(tmp_path):
     new = Network(tmp_path / "new" / "network.onnx")
     assert (new.depths, new.um_per_z, new.um_per_px) == (3, 1.0, (UM, UM)) and (tmp_path / "new" / "network.pt").is_file()
     assert t.train(tmp_path / "spines", tmp_path / "old" / "network.onnx", tmp_path / "none", lambda *a: False) is None
+
+
+# ---------------------------------------------------------------------- started from the page Training
+def test_now_trains_once_with_few_answers(computer):
+    program = computer.program
+    answer(computer.folder, 0, 3)
+    trainer = program.Trainer(computer.folder, computer.work, ("spines",), [sys.executable, str(computer.work.parent / "fake.py"), "works"], lambda: False,
+                              computer.said.append, now=True)
+    assert trainer.look() is True and networks.state(computer.folder, "spines")["answers"] == 3
+    assert trainer.look() is None  # only once
+
+
+def test_a_closed_input_ends_the_training_as_ctrl_c_does(computer, monkeypatch):
+    program = computer.program
+    answer(computer.folder, 0, 20)
+    read, write = program.os.pipe()
+    monkeypatch.setattr(program.os, "read", lambda _, n, real=program.os.read: real(read, n))
+    rests = program.until_the_window_closes()
+    trainer = program.Trainer(computer.folder, computer.work, ("spines",), [sys.executable, str(computer.work.parent / "fake.py"), "slow"], rests, computer.said.append)
+    threading.Timer(0.5, program.os.close, (write,)).start()
+    with pytest.raises(KeyboardInterrupt):
+        trainer.look()
+    assert networks.state(computer.folder, "spines")["state"] == "waiting" and not any(computer.work.iterdir())
+
+
+def test_check_says_what_is_installed(computer, monkeypatch, capsys):
+    program = computer.program
+    monkeypatch.setattr(sys, "argv", ["trainer.py", "--check"])
+    program.main()
+    got = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert set(got["missing"]) == set(files.GAMES) and "deeplabcut" in got["missing"]["pose"] and not got["card"] and got["no_card"]
+
+
+def test_an_interrupted_training_keeps_the_words_about_the_one_before(computer):
+    answer(computer.folder, 0, 20)
+    assert computer("a bit") is True
+    words = networks.state(computer.folder, "spines")["words"]
+    answer(computer.folder, 20, 40)
+    threading.Timer(0.5, lambda: computer.records.__setitem__(0, True)).start()
+    computer("slow")
+    told = networks.state(computer.folder, "spines")
+    assert (told["state"], told["answers"], told["words"], told["better"]) == ("waiting", 20, words, False)

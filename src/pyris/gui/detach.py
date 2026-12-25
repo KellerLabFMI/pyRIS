@@ -13,7 +13,7 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 from shiboken6 import isValid
 
-from labstyle import SIZE, Panel, StatusDot, set_kind
+from labstyle import SIZE, Panel, set_kind
 
 from . import theme
 from .borders import SIDE, Borders
@@ -161,7 +161,7 @@ class PartWindow(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout(bar)
         row.setContentsMargins(SIZE["gap"], 4, SIZE["gap"], 4)
         row.setSpacing(SIZE["gap"])
-        self.dot = StatusDot("idle", "")
+        self.dot = theme.StateDot("idle", "")
         self.problem = theme.Status(short=True)
         self.problem.hide()
         self.full = theme.icon_button("full-screen", "Full screen. F11", lambda: self.set_full(not self.isFullScreen()))
@@ -579,7 +579,8 @@ class Detacher(QtCore.QObject):
 
     def _store_borders(self):
         self.place_borders()
-        old = [x for x in self.window.cfg["display"].get("borders") or [] if isinstance(x, dict) and x.get("border") not in self.borders]
+        old = [x for x in self.window.cfg["display"].get("borders") or []
+               if isinstance(x, dict) and isinstance(x.get("sizes"), list) and x.get("border") not in self.borders]
         now = [{"border": key, "sizes": b.moved()} for key, b in self.borders.items() if b.moved()]
         self.window.cfg["display"]["borders"] = sorted(old + now, key=lambda x: str(x.get("border")))
 

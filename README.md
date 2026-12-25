@@ -23,6 +23,8 @@ uv run pyris
 
 The program asks which setup to open. To go straight to one: `uv run pyris --rig rig2-2p --simulate`.
 
+To look at recordings in any folder, no setup is needed: press [Data viewer](docs/window.md#data-viewer-for-any-folder) in the start window.
+
 ## On the PC of a setup
 
 1. Install the drivers of the devices: NI-DAQmx on every setup, and those of the cameras

@@ -587,13 +587,23 @@ def test_the_windows_have_the_newest_network_without_waiting(tmp_path):
 def test_what_the_page_says_about_the_training(tmp_path):
     def words(answered):
         return networks.in_words(networks.state(tmp_path, "spines"), answered)
-    assert words(0) == "The next network learns after 20 more images" and words(19) == "The next network learns after 1 more image"
-    assert words(20) == "There are enough images for the next network"
+    assert words(0) == "The next network learns after 100 more images" and words(99) == "The next network learns after 1 more image"
+    assert words(100) == "There are enough images for the next network"
     networks.say(tmp_path, "spines", state="training", answers=24, before=0, done=0.4)
     assert words(25) == "A network learns from 24 images now, 40 % done"
     networks.say(tmp_path, "spines", state="failed", answers=24, words="too few spines")
-    assert words(25) == "The last training failed: too few spines\nThe next network learns after 19 more images"
-    assert networks.next_at(1000) == 1250  # later a quarter of all
+    assert words(25) == "The last training failed: too few spines\nThe next network learns after 99 more images"
+    assert networks.next_at(0) == 100 and networks.next_at(100) == 200 and networks.next_at(1000) == 1250  # later a quarter of all
+
+
+def test_the_lab_chooses_after_how_many_images_a_network_learns(tmp_path):
+    assert networks.enough(tmp_path / "nothing yet") == 100
+    networks.set_enough(tmp_path, 250)
+    assert networks.enough(tmp_path) == 250 and networks.next_at(100, 250) == 350
+    assert networks.in_words({}, 240, networks.enough(tmp_path)) == "The next network learns after 10 more images"
+    for broken in ("{", '{"images": "many"}', '{"images": 0}', "[]"):
+        (tmp_path / networks.SETTINGS).write_text(broken)
+        assert networks.enough(tmp_path) == 100
 
 
 def test_the_same_places_are_kept_apart_when_others_are_added():

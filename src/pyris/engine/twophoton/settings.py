@@ -264,15 +264,28 @@ TWOPHOTON: dict = {
         "dendrite": 0.5, "spine_peak": 0.4, "max_spine_um3": 40.0,  # see spines.Settings
         "frames_in_line": True, "depths_in_line": True, "even_shift": True,  # moved onto each other before, by what the check has found (stackcheck.py)
         "um_per_px": [0.0, 0.0],  # x, y as entered last, for files that do not say it (Iris)
-        "sharpen": True,  # with the PSF of the recording or of the setup, if one was measured (sharpen.py)
+        "um_by_zoom": [],  # the same for each zoom of Iris: [volt of the resonant scanner, volt of the y galvo, pixels, lines, µm in x, µm in y] (zlayout.um_for)
+        "sharpen": True,  # with the PSF of the recording or of the setup, if one was measured (sharpen.py), else guessed (psf_guess.py)
+        "flat": True,  # shown without the background (sideviews.background)
+        "around_um": 3.0,  # to each side of the dendrites that are shown alone (dendrite.py)
         "sharp_network": False,  # the network sees the sharpened images: only for one that was trained with such
+        "short_z": True,  # drawn without the spread in z of the focus (render.Z_DRAWN)
+        "solid": False,  # what was found as solid shapes above a flat grey picture (solid.py), in place of the images in 3D
+    },
+    "hologram": {  # data viewer, any z series in 3D (gui/twophoton/hologram_window.py)
+        "way": "brightest",  # see hologram.WAYS
+        "corrected": True,  # movement in x and y is taken out; off: the plain mean of the frames of each depth
+        "low": {"brightest": 25, "through": 20, "solid": 40}, "high": 90,  # %: what is darker is left out, what is brighter has full light
+        "by_depth": False,  # colours from the top to the bottom of the stack in place of those of the channels
+        "short_z": False,  # drawn without the spread in z of the focus (render.Z_DRAWN)
     },
     "cells": {  # data viewer, cells of a time series (gui/twophoton/cells_window.py, experimental)
         "network": "",  # .onnx file of a network of Cellpose: tools/cellpose/export_model.py. Empty: the newest that was trained with the labels
-        "auto": True,  # as soon as a time series is shown in the data viewer, if there is a network
+        "auto": False,  # on: as soon as a time series is shown in the data viewer, if there is a network. Off: when somebody asks for them
         "diameter_um": 12.0,  # of a cell
         "diameter_px": 0.0,  # the same for files that do not say the size of a pixel (Iris). 0: as large as most cells are that a first look finds
         "likely": 0.5, "misfit": 0.4, "picture": "", "over_time": True, "found_by": "first",  # see cells.Settings
+        "follow": True,  # their traces are read where the animal has moved the cells to in each frame
     },
     "storage": {
         "limit_file": True,  # off: a recording is one file, however long it is

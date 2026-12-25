@@ -325,7 +325,7 @@ def test_the_window_hears_what_the_other_computer_does(tmp_path, monkeypatch):
         there = training.Shared(tmp_path / "nas", "rig_eye")
         request = there.request()
         there.say(request, "training", epoch=50, epochs=200)
-        until(lambda: t.state() == ("active", "Training with 5 images, 25 % done"))
+        until(lambda: t.state() == ("busy", "Training with 5 images, 25 % done"))
         monkeypatch.setattr(training.Training, "SILENT_S", 0.05)
         until(lambda: t.state()[0] == "warning" and "has said nothing" in t.state()[1])
         there.say(request, "failed", words="out of memory")

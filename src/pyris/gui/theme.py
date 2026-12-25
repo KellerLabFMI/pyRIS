@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -700,6 +701,53 @@ def swatch(name: str) -> QtGui.QIcon:
     return QtGui.QIcon(pix)
 
 
+class Spinner(QtWidgets.QWidget):
+    """The loading symbol: an arc that turns as long as it is seen. It says that something goes on, also where nobody knows how long it takes."""
+
+    def __init__(self, side: int = 16, gap: int = 0):
+        """gap: that is left free beside it."""
+        super().__init__()
+        self._side = side
+        self.setFixedSize(side + gap, side)
+        self.setAccessibleName("Loading")
+        self._timer = QtCore.QTimer(self)
+        self._timer.timeout.connect(self.update)
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        self._timer.start(50)
+
+    def hideEvent(self, ev):
+        super().hideEvent(ev)
+        self._timer.stop()
+
+    def paintEvent(self, _ev):
+        p, thick = QtGui.QPainter(self), max(2.0, self._side / 9)
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        at = QtCore.QRectF(0, 0, self._side, self._side).adjusted(thick, thick, -thick, -thick)
+        for color, first, long in ((COLOR["border"], 0, 360), (COLOR["accent"], -int(time.monotonic() * 360) % 360, 100)):
+            p.setPen(QtGui.QPen(QtGui.QColor(color), thick, QtCore.Qt.PenStyle.SolidLine, QtCore.Qt.PenCapStyle.RoundCap))
+            p.drawArc(at, first * 16, long * 16)
+
+
+class StateDot(StatusDot):
+    """The lab StatusDot with one kind more: "busy", for whatever makes the user wait. The loading symbol then turns in place of the dot."""
+    _spinner = None  # few of them ever need one
+
+    def set_status(self, status: str, text: str) -> None:
+        busy = status == "busy"
+        super().set_status("active" if busy else status, text)
+        if busy and self._spinner is None:
+            self._spinner = Spinner(12)
+            self.layout().insertWidget(0, self._spinner)
+        if self._spinner is not None:
+            self._spinner.setVisible(busy)
+        self._dot.setVisible(not busy)
+
+    def busy(self) -> bool:
+        return self._spinner is not None and self._spinner.isVisibleTo(self)
+
+
 class Working(QtWidgets.QWidget):
     """How far something is that takes a while: a bar, the number, and the button that stops it. Seen only while it works."""
     stopped = QtCore.Signal()
@@ -747,7 +795,7 @@ class Status(QtWidgets.QWidget):
     """A status or message line that wraps: the lab StatusDot plus words.
 
     set(kind, text) with kind ok, warning, error, idle or active shows the dot; setText(text) shows
-    a plain note without a dot. With short=True it is one line that ends in an ellipsis (whole text as
+    a plain note without a dot. kind "busy", or busy=True: in place of the dot a symbol turns, for whatever makes the user wait. With short=True it is one line that ends in an ellipsis (whole text as
     tooltip); an error is always shown in full.
     """
 
@@ -762,11 +810,19 @@ class Status(QtWidgets.QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
         lay.addWidget(self._dot)
+        self._spinner = None  # few of them ever need one
         lay.addWidget(self._label, 1)
         self.set(kind, text)
 
-    def set(self, kind: str, text: str) -> None:
-        self._dot.setVisible(kind in STATUS_KINDS)
+    def set(self, kind: str, text: str, busy: bool = False) -> None:
+        if kind == "busy":
+            kind, busy = "active", True
+        if busy and self._spinner is None:
+            self._spinner = Spinner(gap=8)
+            self.layout().insertWidget(1, self._spinner)
+        if self._spinner is not None:
+            self._spinner.setVisible(busy)
+        self._dot.setVisible(kind in STATUS_KINDS and not busy)
         if kind in STATUS_KINDS:
             self._dot.set_status(kind, "")
         set_kind(self._label, "" if kind in STATUS_KINDS else "secondary")
@@ -779,6 +835,9 @@ class Status(QtWidgets.QWidget):
 
     def text(self) -> str:
         return self._label.text()
+
+    def busy(self) -> bool:
+        return self._spinner is not None and self._spinner.isVisibleTo(self)
 
     def clear(self) -> None:
         self.set("", "")

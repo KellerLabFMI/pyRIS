@@ -179,7 +179,7 @@ class PhotometryWindow(auxrec.AuxRecWindow):
         for w in self.light_inputs:
             w.setEnabled(not lights.is_on)
         if e.starting:
-            state = "idle", "Connecting"
+            state = "busy", "Connecting"
         elif not lights.ready:
             state = "error", f"Lights cannot be used: {lights.error}"
         elif lights.is_on:

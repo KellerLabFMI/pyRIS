@@ -114,6 +114,9 @@ nothing but frames while it runs (its readout time, asked then, ends the run); a
   where they are.
 - The last line of a tile is the footer of the unit in short: progress bar, frames written, dropped, queue.
 - Contrast (limits, gamma, auto) is handed over between the overview and the page of a unit when the tab changes.
+- Optics and Settings are built when they are opened for the first time (`Later` in `gui/later.py`, the same in a window with one setup): every unit has
+  them, and most are never looked at. `window.optics` and `window.settings` build them too, so code that runs while the window opens asks
+  `optics_place.made` first. New pages that show nothing by themselves should be added in the same way.
 - With hardware, the program does not start if two units have the same camera serial number (or none) or the same board.
 
 ## 3. Timing (engine/timing.py)
@@ -388,7 +391,7 @@ that they are not mixed up with the built-in ones. Proteins without a spectrum t
 Legends (gui/legend.py): a click on a name hides its curve and shows it again. Hidden names stay hidden when the plot is
 drawn again, until the program is closed. Only the display changes, not the assessment.
 
-Two more views in the Optics tab (gui/lightpath.py, gui/spectrum_view.py):
+Three more views in the Optics tab (gui/lightpath.py, gui/spectrum_view.py):
 
 - Light path: a diagram drawn from the current set-up (LEDs and excitation filters, combiner,
   main dichroic, objective and sample, laser and galvo scan head, camera splitter, emission
@@ -419,6 +422,16 @@ Two more views in the Optics tab (gui/lightpath.py, gui/spectrum_view.py):
 - A laser can also be **switched by a shutter** (`laser.switched_by: shutter`, Cobolt 561): the laser line moves it, so the light comes `shutter_open_ms` after
   the TTL and goes `shutter_close_ms` after it. Both are measured at the setup; without them no opto plan runs. A pulse is at least as long as the opening, the
   mirrors wait for the closing before they move, and several points in one event are refused.
+- Ray diagram (engine/rays.py, gui/ray_view.py): elements in space (x, y the table, z the height), kept per microscope in optics.yaml under
+  `rays`; without it the example is shown. `trace()` follows rays in space for the drawing and for the light lost at the edge; `Path` unfolds the
+  axis of each source and calculates planes, magnification, focus and aperture with ray transfer matrices. Thin lenses, ideal for `surface: aspherical`; a spherical one
+  bends each ray at both surfaces (Snell's law, N-BK7, no thickness, no dispersion) in `trace()`, while the planes stay those close to the axis. The slope at the
+  sample stands for n·sin(angle), so that the pupil of an objective has the radius f·NA. Each source has one wavelength, and a dichroic either
+  reflects or passes it. XY scan head, beam expander and beam condenser are two elements
+  with the same `group` number: they move, turn and are deleted together. The view *Laid out flat* is the one from the side with the
+  depth (y) added to x (`VIEWS` in gui/ray_view.py). Image planes are conjugate to the sample, pupil planes to the back focus of the objective. A two-photon focus is
+  given by the formulas of Zipfel et al. 2003, for an evenly filled pupil. It uses no data of the setup except the first LED, the first
+  channel, the sensor width and the imaging wavelength, for the example. Calculated only while the view is open, and when something is changed.
 - Spectrum explorer: tick any fluorophore, opsin, LED (bare or as delivered at the sample), filter,
   dichroic (T and R), camera detection path or the laser; linear or log scale (blocking), with a
   readout of every ticked curve at the cursor (values below 1 % also as OD).
@@ -432,6 +445,11 @@ colour codes, font names or `setStyleSheet` calls (tested in `tests/test_gui_gui
 items (plots, the light path) read colours and sizes from labstyle's tokens. `gui/theme.py` only adds
 small helpers on top: forms with the label above the field, `Status` (the lab status dot plus words
 that wrap) and `StatusList`. A user can choose a theme for the colours (`gui/themes.yaml`, section on users).
+
+Whatever can take longer than 3 s shows that the program works (`tests/test_busy.py`): a progress bar where it is known how far it is (`theme.Working`), otherwise the
+loading symbol. `Status` and `StateDot` show it in place of the dot for the state "busy", which the engines can give too; "active" stays for what runs without
+making anybody wait, such as a recording. The work itself is done in a thread or process of its own. Only the windows of a setup have to be made in the thread that also
+draws: `gui/opening.py` shows a bar meanwhile that goes on with each step, or with each setup if a computer has several.
 
 Two habits of PySide6 (it replaced PyQt6 on 2026-12-23):
 
@@ -618,12 +636,26 @@ after a restart because devices are opened at start.
   that a program writes and the data viewer does not know. A recording without movies has positions at 100 Hz (`RATE_HZ`) from its first to its last signal or pulse.
   A table in which every line has a time of its own is a `Timed`: photometry (`Lights`) and behaviour camera (`Camera` in `engine/behaviour/film.py`). It is in memory,
   and a gap in it is a gap in the trace. Folders of other computers (`ephys_folders`) are listed in a thread too, so that one that does not answer never holds the window.
+- **Without a setup** (`engine/viewer.py`, `gui/viewer_window.py`; issue #386): `ViewerWindow` has one page, `FolderPage`, a `PlaybackPage` with another list. What
+  the page asks of an engine (`cfg`, `player`, `state`, `sensor`, `stim`, `recordings`, `finished_files`) `Viewer` gives, without devices: what is added to the page
+  and needs more of the engine has to be added there, too. `Listing` looks through the folder in a thread and tells what it has after 1, 3, 7, ... s. `add`
+  puts entries of `find_recordings` together that have the same stack ID and no file of the same kind; otherwise both are listed. `places` and `records` in an entry
+  say where its other files are, so that opening one does not search all folders again. `helpers.recording` holds the search and the player: unlike in an imaging
+  program nobody here knows whether cameras and disk of the program that records keep up. Kept choices: `data/viewer/<user>.yaml`, not on the NAS.
+- **Filters for the signals of electrodes and of a cell** (`engine/ephys/filters.py`, `gui/signal_filter.py`; issue #345), only for the view: each frequency of the
+  signal is multiplied by 1 / (1 + q⁴), with q = 1 at the limits and the frequencies scaled as in a digital filter. That is `filtfilt(butter(2, ...))`, compared in
+  `tests/test_ephys_filters.py`. What is farther away than `Filter.lead_s` does not count, so `Reader` filters any piece by itself: first those on the screen,
+  and at most `FILTERED` samples (about 0.1 s) before it looks whether a recording has begun or something else is wanted. Of a filtered signal it keeps the
+  lowest and highest value of each 256 samples, too. `Source.signals` says which channels can be filtered; the choice is `display.ephys_traces.filters`.
 - The images of the behaviour camera in the data viewer (`film.py`, `gui/behaviour/film.py`): the last one that was taken until the time of the cursor. While it plays,
   they follow the time and not the frames, so all of them are shown, whatever *Downsample to* leaves out of the others. One thread for each camera reads the newest
   wish; 1 to 3 ms for an image. The file is closed after 2 s without
   a wish, so that it can be deleted or copied. A video without an index (after a crash) stays open instead: to count its images all of it has to be read.
   "Downsample to" sets the share of the frame rate used for the images and the traces (default 1 %, every
   100th frame); the frames in between are skipped, not averaged, so faster signals can alias.
+- "Average" (`engine/runningmean.py`, 1 to 200 frames): the images on screen are the mean of the frames before the wanted one and itself, without blank ones, before they are
+  divided for ΔF/F; the time stamp of the pco stays that of the wanted frame. It is kept as a sum in whole numbers, so that the next frame costs two reads. An average is
+  left when a frame far away is wanted, but not twice in a row, so that something is seen while the slider is drawn. In a z series only frames of one depth.
 - `simulation.lose_frames: [40, 41]` makes the simulated cameras lose these images, to test the counting.
 - `simulation.prerendered: true` lets the simulated cameras keep up with the full data rate for such tests.
 - Images start with Auto contrast on and the histogram over all possible values (ΔF/F images with fixed limits, see below).
@@ -674,6 +706,9 @@ after a restart because devices are opened at start.
 - ROIs are a view for the moment, on Imaging and in the data viewer, and are never saved (`gui/regions.py`). A click selects the ROI under the mouse, the smallest if
   there are several; its line is thicker. The arrow keys move it by a pixel, with Shift by ten, to where they point on the screen, also in a flipped view; Delete
   deletes it. The keys belong to the image that was clicked last, so they do nothing while something is typed. An ROI cannot be moved off the image.
+- In the data viewer, a double click plots the trace of one ROI alone (`PlaybackPage.alone`; pyqtgraph sends a click before it, which selects), and
+  *Hide outlines* takes the ROIs off the images. The search for cells also gives one image of the whole recording (`celljob.py`, `picture.npy`, made in its own
+  process), which is shown in place of the frame of that channel until somebody plays or goes to another frame.
 - The Opto page has a single image and keeps the (grey) thumbnail in its corner; there it hides while something is
   drawn and when the mouse is over it.
 
@@ -1222,9 +1257,34 @@ that thread for the first z series, and the 3D window when it is first opened: s
   were left alone in all of 28 series (12 depths, 12 frames, a third of the usual light and more), and a jump of 2.5 µm was found to 0.2 µm in all of 12.
 - `Player.set_moved` moves the regions, so that a trace stays on what it was drawn on; the page moves the images. Both leave the files alone.
 - *Deconvolve* (`engine/twophoton/deconvolve.py`, `gui/deconvolve.py`) runs the first two steps of the 3D view (`Plan.scene=False`: no volume) for each channel and
-  puts the result in place of the frames, as whole numbers. Its timer runs also while another page is shown, so that a recording ends the process.
+  puts the result in place of the frames, as whole numbers. "Average each depth" stops after the first step; the page then goes by depths. Its mean images are kept while the
+  deconvolution runs, so that both can be compared at once. Its timer runs also while another page is shown, so that a recording ends the process.
+- Without a measured PSF it asks, and `psf_guess.py` estimates one in the same process from the depths in line: a blurred line is fitted in 3D to up to 600 places on thin
+  processes, with its depth, direction, slope and both widths; until 100 fit well; the median of the thinnest 40 % counts. It is Gaussian, as wide in x as in y, is never stored among the
+  measurements, and gives way to one. It is used for 15 rounds at most, a measured one for 40: further ones only drew dark lines beside
+  the dendrites. Rather too wide than too narrow: 20 % too narrow brought much less in made-up images, 40 % too wide did no harm to them as a whole.
+  On 42 real z series (2 µm steps, no beads to compare with) 35 gave one, 7.1 to 9.4 µm in z and 0.9 to 1.2 µm sideways; the others had 6 to 11 good fits of the 12 that are needed.
 - The 3D view (`reconstruct.py`, a process of its own) takes over what the check has found, or does it first. The process is ended when a recording begins,
   not only held: some of its steps take seconds and gigabytes. Afterwards it goes on with the step that it was at. Results are not saved meanwhile either.
+- **Chosen dendrites** (`engine/twophoton/dendrite.py`, `Plan.ways`): a second job with a folder of its own cuts them out of the images of the first one, so both stay and nothing is read
+  again. A click is followed in pieces of 6 µm: the cheapest way to a place so far ahead, not more than 41 degrees off the direction so far, with at least 0.45 and at most 2.5
+  times the light so far; 3 µm are tried before it ends. A point is kept every 12 µm. The way between two points is the cheapest one through all depths, where a µm in the dark costs 20 times as much as one in the light of the dimmer end; a µm in z costs
+  0.3, because the focus is long. They are sharpened with 6 µm of what is around them, whose light reaches into them. The mask (3 µm to the sides, 4 µm more in z) is laid over the picture and
+  over the probabilities of the network, never over the saved images.
+- **Lines for training** (`engine/twophoton/corrected.py`): with *Show them* a thread writes the chosen lines, each with the click or stroke that began it and the way that was
+  proposed from it, and once the images (16 bit, about 10 MB for 25 depths of 400 x 750 pixels). It holds between two depths while anything is recorded. Without the shared folder the files wait
+  in `data/quest_answers`.
+- **Size of a pixel** (`engine/twophoton/infer.py`, in a process of its own: `scale_job.py`): from a z series, the length of the focus is measured on the thinnest lines, its width follows from optics, and
+  the width of lines of all directions in pixels gives the size along x and y, in up to 6 rounds, because what counts as thin depends on the size. From moves of the stage, the shift between two averaged
+  images; what stays within 3 pixels of its place is left out, because dirt does not move with the stage. The image may be turned against the stage. Each value has its error and what it came from, and
+  `infer.RECORD` has the words on what to record, for all windows.
+- **Model** (`engine/twophoton/solid.py`): the middle of each run of voxels along z gives the depth, the distance to the edge within the plane the thickness; balls along these
+  middles, smoothed over 0.8 µm, are drawn for the place, zoom and size of the window in the thread that draws the pictures (`View.asked`). While the view turns, with a quarter
+  of a million pixels at most, 0.25 s after it stood still with all. The balls are made in the process that finds the spines, and nothing of them is saved.
+- The background (`sideviews.background`) is taken away only for the picture. If only this is changed, nothing is sharpened or searched for again.
+- *Hologram* (`engine/twophoton/hologram.py`, `gui/twophoton/hologram_window.py`) runs the same first two steps for each channel, one after the other, then draws the
+  points in a thread. No graphics card is used, because the computers of the setups have none of their own. Two channels with 1.8 million points each took 0.03 to 0.06 s
+  for a picture on 4 cores. A picture is drawn only after the one before, and none while anything is recorded.
 
 **Safety.** On stop, error and close: shutter closed first; the beam moves on until the blade is closed (`scanner.shutter_open_ms`), then
 the y galvo is parked; the resonant scanner goes off only on close. A step that fails does not keep the others from being done (`devices.do_all`). On close also: laser shutter closed, power 0, PMTs off
@@ -1418,13 +1478,19 @@ to use it: `quests.md`.
   81 of 100 pairs, and 73 % of what is asked is a cell. Before, marks came first that were found in the mean or by two searches: 64 of 100 pairs, and 64 %, no better than by chance. How
   bright a mark is beside what is around it says nothing (52 to 55 of 100). In ten recordings of the lab, judged by eye, 82 % of what is asked is a cell on rig2-2p (before 80 %) and
   50 % on rig4-2p (before 47 %), where most of the others are faint rings of which nobody can tell.
-- **The maximum projection for the eye** (`cells.for_the_eye`) can be normalised locally: in units of the mean around each pixel, weighted by a Gaussian. So a dim cell is easier to
-  see, above all where the field is dark: of the cells that people outlined in the 19 recordings, 28 % are at least a tenth of the range from black to white brighter than what is
-  around them, in the plain one 23 %. The person chooses, in the line below the picture (`gui/quests/board.py::Normalised`): a sigma of 1.5 cells, which is shown first; of 0.5 cell,
-  which shows edges more clearly, but puts dark rings around bright cells and makes them hollow; or none. Compared were sizes from a third of a cell to 8 cells: from 0.5 to 2 cells the
-  size hardly matters for this share (27 to 30 %), and from about 3 cells on, dark parts of the field stay dark. A question keeps all three pictures (`cells.FOR_THE_EYE`), because what
-  is around its edge and how dark the field was is only known when it is made. The training reads the plain one. The pixels are not smoothed: with a blur of 0.115 of a cell, as in the
-  lab's recipe for figures, the picture looks washed out, and the lab prefers it sharp. Noise stays noise: where few photons are counted, the mean image shows more.
+- **All three images of the cells in one** (`cells.picture`, "sum") stand in the middle: the one that the network of the data viewer sees too, no second function for the eye. What it does,
+  and what it is worth for a network, stands with the search for cells. The line below the picture also offers the plain maximum projection (`gui/quests/board.py::Middle`), which is shown
+  nowhere else. Before, it was the maximum projection alone, normalised locally with a sigma of 0.5 or 1.5 cells: a silent cell could not be seen in it. It is made of the whole field
+  and kept in the question, because what is around the edge of a question is only known then. The pixels are not smoothed: the lab prefers it sharp. Training takes the three
+  images as they are.
+- **A spine from three sides** (`engine/twophoton/sideviews.py`): what is around an image, 8 µm to each side and 20 µm up and down, is kept in the question (`sides`: averaged, and
+  deconvolved with the PSF that `psf_guess` finds in the whole field, 15 rounds), because the cuts have to follow the dendrite out of the image, and because the PSF and the background are
+  only known from the whole field. That is about 0.3 MB for each question. The direction and the middle of the dendrite are looked for in the view from above, near the mark. Both cuts are maximum projections,
+  never along x or y of the image: the one along follows the dendrite and is 6 µm wide, about 4 times a dendrite; the one across is 2 µm thick. All views have one scale; z is drawn at `render.Z_DRAWN`, as in the 3D window with *Control the z-spread*.
+  The background of a depth is measured between its bright structures: a plain blur would also take away light of the dendrite itself. The views are cut in the thread that reads the
+  questions ahead, and the networks do not see them.
+- **The same in 3D** (`gui/quests/round.py`): the view of the 3D window, with the volume within 9 µm of the mark and 12 µm above and below, drawn in a thread of its own. It has the
+  contrast strip of the page, so all pictures are read the same way. The four lines lie in the plane of the screen and not along x, y and z: along the line of sight one would cover the mark.
 - **Outlines are put right only by who wants to** ("Feeling adventurous?", `gui/quests/page.py::Tools`): yes, no and cannot tell stay the whole game for everybody else, because many
   simple answers are worth more than a few perfect ones. What a person has done to an outline is saved with it (`Answer.how`, `clicks`), and the question still has the one that was
   proposed. So a training can use either, and other ways to find an outline can be tried with the same clicks.
@@ -1433,6 +1499,8 @@ to use it: `quests.md`.
   brightness, and how far it is from the usual size. On 19 public recordings with outlines of people (Neurofinder, 40 cells of each, mean over its five sets): overlap 0.68, or 0.63 with the
   images alone; a circle of the usual size 0.63; the pixels in a box above a limit, as in RoiQuest, 0.35 with the limit of the cell before and 0.52 with the best one for each cell. The
   cells there are 9 to 16 pixels wide. Not compared yet with outlines of people on the lab's own recordings, where they are 24 to 34 pixels wide.
+- **Confetti at the end of a round** (`gui/quests/confetti.py`), a wish of the lab, although its guidelines for GUIs have no animations (5.6). It tells nothing that the page does not
+  say in words, lets the mouse through, and is over after 3.4 s. When something is recorded it is gone with the game. One picture of it takes 2 to 3 ms, with the page below it.
 - **Brightness** (`look.py`): each picture has its own black and white, on a common scale with one strip for the contrast. What is asked about is drawn at a set brightness; a dendrite
   beside a dim spine is then not one white block. If it is itself the brightest, only its brightest pixel is white. Only what is drawn changes.
 - **Trained with, or compared with, never both** (`networks.kept_apart`): one of five places in the brain (recordings, for the cameras) is chosen by the hash of its name. It is the same one in
@@ -1444,6 +1512,8 @@ to use it: `quests.md`.
   network that finds 9 of 14, with 5 wrong marks instead of 4. That is not more than chance gives yet, so the one before stays.
 - **The newest network, everywhere** (`newest.py`, `networks.fetch`): its `.json` comes last and makes it count. Each computer keeps a copy, renewed by a thread while nothing is recorded: a
   server that hangs holds up nothing. Deleting the `.json` takes a network back on all computers.
+- **After how many images** (`networks.enough`): one number for all games and computers, in `settings.json` in the shared folder, 100 if there is none. So the pages on all setups say the
+  same, whichever computer trains. It was 20 at first: with 84 images the network was still no better, and each training keeps a graphics card busy for a quarter of an hour.
 - **The training** (`trainer.py`) runs each time in a process of its own, which is ended when its computer records. How far it is stands in `training.json`, which the page reads. DeepD3 is
   trained in PyTorch (`tools/deepd3/network.py`), because its TensorFlow version does not run with the other two in one environment. Doubtful places are left out, not learned as "none".
 - Cells and body parts were trained with made-up answers only, body parts not on a graphics card yet.

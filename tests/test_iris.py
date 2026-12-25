@@ -141,7 +141,7 @@ def test_it_stays_open_until_the_program_is_loaded(app, monkeypatch, loading, cl
     assert film.isHidden() and at + 0.4 + iris.FADE / 1000 - 0.05 <= whole < at + 0.4 + 0.6
 
 
-@pytest.mark.parametrize("answer", ["open", "cancel"])
+@pytest.mark.parametrize("answer", ["open", "cancel", "train", "view"])
 def test_the_program_plays_it_before_the_first_window_and_after_the_last(app, answer, monkeypatch):
     """main() with the windows replaced: the order in which things are shown."""
     from PySide6 import QtWidgets
@@ -154,12 +154,12 @@ def test_the_program_plays_it_before_the_first_window_and_after_the_last(app, an
 
     class Dialog:
         def __init__(self, path, **_):
-            self.chosen, self.cfg_path, self.simulate = "", path, True
+            self.chosen, self.cfg_path, self.simulate, self.training, self.viewing = "", path, True, answer == "train", answer == "view"
 
         def exec(self):
             order.append("choice")
             code = QtWidgets.QDialog.DialogCode
-            return code.Accepted if answer == "open" else code.Rejected
+            return code.Rejected if answer == "cancel" else code.Accepted
 
     class Window:
         next_profile, windows = None, []
@@ -177,6 +177,11 @@ def test_the_program_plays_it_before_the_first_window_and_after_the_last(app, an
         def exec(self):
             order.append("closed")
             return 0
+    from pyris.gui import viewer_window
+    from pyris.gui.quests import window
+    monkeypatch.setattr(window, "TrainWindow", lambda user: Window(None))
+    monkeypatch.setattr(viewer_window, "ViewerWindow", lambda user: Window(None))
+    monkeypatch.setattr(theme, "wear", lambda *_: None)
     monkeypatch.setattr(QtWidgets, "QApplication", App)
     for module, name in ((theme, "set_program_icon"), (labstyle, "apply_style"), (labstyle, "apply_plot_style"),
                          (base_window, "tell_unexpected_errors"), (base_window, "free_memory_between_events"),
@@ -191,4 +196,4 @@ def test_the_program_plays_it_before_the_first_window_and_after_the_last(app, an
     monkeypatch.setattr(profile_dialog, "ProfileDialog", Dialog)
     monkeypatch.setattr(rigs, "load_class", lambda _name, window=False: Window if window else lambda cfg: None)
     assert main.main(["--rig", "rig1-wf-2c", "--simulate"]) == 0
-    assert order == ["iris opens", "choice"] + (["window", "closed", "iris closes"] if answer == "open" else [])
+    assert order == ["iris opens", "choice"] + (["window", "closed", "iris closes"] if answer != "cancel" else [])

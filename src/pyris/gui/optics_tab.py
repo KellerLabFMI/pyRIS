@@ -4,6 +4,7 @@ whether the current channels suit them. All numbers come from engine/optics.py."
 from __future__ import annotations
 
 import copy
+import re
 import shutil
 from pathlib import Path
 
@@ -11,12 +12,14 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
 from ..engine import optics as om
+from ..engine import rays
 from ..engine.config import has_opto, installed_cameras, resolve_path
 from ..engine.timing import channels_from_config
 from . import tables, theme
 from .borders import SIDE, UP, Borders
 from .legend import ToggleLegend
 from .lightpath import LightPathView
+from .ray_view import RayDiagram
 from .reset_view import ResetView
 from .spectrum_view import SpectrumExplorer
 
@@ -32,11 +35,12 @@ class OpticsTab(QtWidgets.QWidget):
     PLOT_NM = (380, 720)  # shown by the channels plot
     LIVE_TIP = "On: show what is lit and acquiring right now. Off: show what the planned channels would use."
 
-    def __init__(self, engine, parent=None):
+    def __init__(self, engine, parent=None, optics: dict | None = None):
+        """optics: what om.load_optics gave earlier."""
         super().__init__(parent)
         self.engine = engine
         self.cfg = engine.cfg
-        self.optics = om.load_optics(self.cfg)
+        self.optics = om.load_optics(self.cfg) if optics is None else optics
         self._kept = copy.deepcopy(self.optics)  # as in the file, or the example while there is none
         self._busy = False
         self._not_saved = ""  # why the last change is not in the file
@@ -131,7 +135,7 @@ class OpticsTab(QtWidgets.QWidget):
         self.view_bar = QtWidgets.QTabBar()
         self.view_bar.setDrawBase(False)
         self.view_bar.setExpanding(False)
-        for name in ("Channels", "Light path", "Spectrum explorer"):
+        for name in ("Channels", "Light path", "Ray diagram", "Spectrum explorer"):
             self.view_bar.addTab(name)
         self.view_stack = QtWidgets.QStackedWidget()
         self.view_stack.addWidget(self.plot)
@@ -163,6 +167,9 @@ class OpticsTab(QtWidgets.QWidget):
         self._live_key = None
         self._shutter_buttons = {}
         self._build_shutter_buttons()
+        self.rays = RayDiagram()
+        self.rays.changed.connect(self._rays_changed)
+        self.view_stack.addWidget(self.rays)
         self.explorer = self.EXPLORER()
         self.explorer.fpbase_wanted.connect(self._find_on_fpbase)
         self._fpbase = None  # the search window, once it was opened
@@ -519,7 +526,7 @@ class OpticsTab(QtWidgets.QWidget):
                             f"from FPbase: {entry.page}")
         self.explorer.search.clear()
         self.explorer.show_key(f"dye:{entry.label}")
-        self.view_bar.setCurrentIndex(2)
+        self.view_bar.setCurrentIndex(self.view_stack.indexOf(self.explorer))
 
     def _keep_spectrum(self, name, kind, file, source=""):
         items = [x for x in self.optics.setdefault("imported_spectra", []) if x["name"] != name]
@@ -656,7 +663,30 @@ class OpticsTab(QtWidgets.QWidget):
                 self._set_shutter(name, not sh["open"])
             return
         self.explorer.show_key(key)
-        self.view_bar.setCurrentIndex(2)
+        self.view_bar.setCurrentIndex(self.view_stack.indexOf(self.explorer))
+
+    def _ray_example(self) -> list[dict]:
+        """The ray diagram until the user changes it, with the first light and channel of this setup."""
+        channels, leds = self.channels(), self.cfg["leds"]
+        led = leds[channels[0]["led"]] if channels else leds[0] if leds else {}
+        return rays.example(led_nm=float(led.get("center_nm") or 470), emission_nm=self._emission_nm(channels),
+                            sensor_px=int((self.cfg.get("sensor") or {}).get("width") or 2048))
+
+    @staticmethod
+    def _emission_nm(channels) -> float:
+        """From the name of the first channel, for example ch525."""
+        found = re.search(r"[4-9]\d\d", channels[0]["suffix"]) if channels else None
+        return float(found.group()) if found else 525.0
+
+    def _rays_changed(self, elements):
+        """The user changed the ray diagram: keep it for this microscope."""
+        if elements is None:
+            self.scope.pop("rays", None)
+        else:
+            self.scope["rays"] = elements
+        self._save()
+        if self._not_saved:
+            self.refresh()
 
     def show_view(self, index):
         self.view_bar.setCurrentIndex(index)
@@ -686,6 +716,7 @@ class OpticsTab(QtWidgets.QWidget):
         except Exception as error:  # a drawing problem must not hide the assessment
             self.lightpath.scene().clear()
             self.lightpath.scene().addSimpleText(f"Cannot draw the light path: {error}")
+        self.rays.show_setup(self.scope.get("rays"), self._ray_example())
         self.explorer.set_context(self.cfg, self.optics, self.scope, res["dyes"], self.channels())
         if not self._explorer_seeded:
             self.explorer.select_defaults(self.channels(), sample)

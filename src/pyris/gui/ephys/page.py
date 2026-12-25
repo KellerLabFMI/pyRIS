@@ -178,7 +178,7 @@ class EphysPage(QtWidgets.QWidget):
                 continue
             self.names.append(name)
             guest = EphysWindow(engine, win)
-            guest.host_state = StatusDot("idle", "")
+            guest.host_state = theme.StateDot("idle", "")
             win.guest_states.addWidget(guest.host_state)
             self.guests.append(guest)
             win.guests.append(guest)

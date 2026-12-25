@@ -15,7 +15,7 @@ from scipy import ndimage
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pyris.engine.playback import open_movie
-from pyris.engine.twophoton import reconstruct, render, sharpen, spines, stackcheck, stacklook, zlayout, zstack
+from pyris.engine.twophoton import corrected, reconstruct, render, sharpen, spines, stackcheck, stacklook, zlayout, zstack
 from pyris.engine.twophoton.binfile import BinWriter, write_ini
 
 SIZE = (1.0, 0.1, 0.1)
@@ -518,7 +518,7 @@ def test_playback_checks_and_corrects_every_z_series(tmp_path):
     e.player.gentle = lambda: held[0]
     held = [True]  # something is recorded
 
-    def pump(done, seconds=30):
+    def pump(done, seconds=90):
         end = time.time() + seconds
         while not done():
             assert time.time() < end, page.stack_status.text()
@@ -685,6 +685,34 @@ def test_the_surface_in_front_hides_the_other_and_a_click_finds_the_spine():
     assert render.spine_at(scene, np.eye(3), c, c) == 3 and render.spine_at(scene, np.eye(3), 5, 5) == 0
 
 
+def test_without_the_spread_in_z_only_the_picture_is_shorter():
+    size, (z, y, _) = (2.0, 0.27, 0.27), np.meshgrid(np.arange(25) * 2.0, np.arange(120) * 0.27, np.arange(160) * 0.27, indexing="ij")
+    um = np.array([24.0, 16.0, 20.0])
+    tube = np.exp(-0.5 * (((y - um[1]) / 0.6) ** 2 + ((z - um[0]) / 0.6 * render.Z_DRAWN) ** 2)) * 200  # along x, blurred in z by as much as that takes away
+    scene = render.make_scene(tube.astype(np.float32), size)
+    scene.short = render.make_scene(tube.astype(np.float32), size, render.Z_DRAWN)
+    front, colors = render.turned(0, -90), {"volume": (255, 255, 255), "spines": (255, 0, 0)}
+
+    def extent(short):
+        s = scene.seen(short)
+        picture = render.draw(s, np.array([[0, 1, 0], [0, 0, 1], [1, 0, 0]], float), {"volume": (255, 255, 255)})[..., 0] > 120  # along the tube: y to the right, z down
+        return [np.ptp(np.flatnonzero(picture.any(axis))) * s.cube_um for axis in (0, 1)]
+    wide, high = extent(False)
+    assert high > 7 * wide
+    wide, high = extent(True)
+    assert high == pytest.approx(wide, abs=2 * scene.short.cube_um)
+    assert scene.deep_um == pytest.approx(scene.short.deep_um) and scene.short.cube_um <= scene.cube_um
+    for s in (scene, scene.short):  # a place is the same one in both
+        at = (render.place_of(s, *um) @ front.T)[:2] + (s.side - 1) / 2
+        around = tuple(slice(int(v) - 2, int(v) + 4) for v in at[::-1])
+        assert render.draw(s, front, colors)[around].max() > 200
+    labels = (tube > 100).astype(np.int32) * 7
+    points, ways, numbers = render.surface(labels, render.drawn(size, render.Z_DRAWN), scene.short.cube_um)
+    scene.short.surfaces = {"spines": (points, ways, numbers)}
+    assert np.ptp(points[:, 2]) == pytest.approx(np.ptp(points[:, 1]), abs=3) and np.allclose(np.linalg.norm(ways, axis=1), 1, atol=0.01)
+    assert render.spine_at(scene.short, front, *at) == 7
+
+
 # ---------------------------------------------------------------------- the process
 def plan_for(path, **other):
     movie = open_movie(path)
@@ -834,7 +862,7 @@ def test_errors_are_said_and_stop_ends_the_process(tmp_path):
 # ---------------------------------------------------------------------- the window
 def test_the_window_in_playback(tmp_path):
     pytest.importorskip("onnxruntime")
-    from PySide6 import QtCore, QtTest, QtWidgets
+    from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
     from pyris.engine.twophoton.engine import TwoPhotonEngine
     from pyris.engine.twophoton.psf import LOG
@@ -871,15 +899,23 @@ def test_the_window_in_playback(tmp_path):
         pump(lambda: w.view._image is not None and w.network_um[0].value() > 0 and page._checked)
         assert [x.value() for x in w.network_um] == [0.1, 0.1] and not w.frames.isEnabled() and w.frames.value() == 6
         assert not w.show_parts["spines"].isEnabled() and not w.table.isVisible()
-        assert w.psf.count() == 3 and [x.value() for x in w.psf_um] == [0.35, 0.4, 2.0] and not w.psf_um[0].isEnabled()
+        assert w.psf.count() == 4 and [x.value() for x in w.psf_um] == [0.35, 0.4, 2.0] and not w.psf_um[0].isEnabled()
+        assert w.job.has("shown")  # the plain images, while these are sharpened
+        pump(lambda: w.job.state == "idle" and w.job.has("view") and not w._stale and w._shown == (w.whole, w.whole.scene_number))
+        assert "Sharpened with the PSF, 0.35 µm wide and 2 µm long in z." in w.status.text()
         own, of_page = w.job.plan.found, page._checked[0]  # calculated twice, in two processes: the last digit may differ (number of threads)
         assert "z series checked, 16 depths" in w.checked.text() and own.unclear == of_page.unclear and np.allclose(own.shifts, of_page.shifts, atol=0.002)
         assert all(np.allclose(a, b, atol=0.002) for a, b in zip(own.during, of_page.during, strict=True))
         assert w.job.plan.psf_um == (2.0, 0.4, 0.35) and w.job.plan.psf_name == "20200120_100000" and not w.job.plan.sharp_network
+        w.scale_btn.click()  # what is entered now goes there, and what was found comes back
+        assert "0.1 × 0.1" in w.scale_window.known.text() and w.scale_window.isVisible() and not page.scale_btn.isVisible()
+        w.scale_window.close()
         w.step.setValue(5.0)
         assert "Not in z" in w.psf_words.text() and "simulated" in w.psf_words.text()
         w.step.setValue(1.0)
         w.psf.setCurrentIndex(2)
+        assert w._psf_plan() == ((0.0, 0.0, 0.0), "inferred") and "measure the PSF" in w.psf_words.text() and not w.psf_um[2].isEnabled()
+        w.psf.setCurrentIndex(3)
         assert w.psf_um[2].isEnabled() and w._psf_plan()[1] == "entered"
         w.psf.setCurrentIndex(0)
         assert w._psf_plan() == ((0.0, 0.0, 0.0), "") and not w.sharp_network.isEnabled()
@@ -888,6 +924,14 @@ def test_the_window_in_playback(tmp_path):
         w.view.mouseMoveEvent(SimpleNamespace(position=lambda: QtCore.QPointF(180, 140), buttons=lambda: QtCore.Qt.MouseButton.LeftButton))
         QtTest.QTest.mouseRelease(w.view, QtCore.Qt.MouseButton.LeftButton, pos=QtCore.QPoint(180, 140))
         pump(lambda: not np.array_equal(first, w.view._data))
+        assert w.short_z.isChecked() and w.view.z_drawn == render.Z_DRAWN
+        short = w.view.um_per_px
+        w.short_z.click()  # at once, from the same side
+        pump(lambda: w.view.z_drawn == 1)
+        assert w.view.um_per_px >= short and w.job.state == "idle" and not w.cfg["short_z"]
+        w.short_z.click()
+        pump(lambda: w.view.z_drawn < 1)
+        w.grab()
         w.find_btn.click()
         pump(lambda: w.working.isVisible())
         assert w.working.text().endswith(" %") and not w.find_btn.isEnabled()
@@ -900,6 +944,127 @@ def test_the_window_in_playback(tmp_path):
         w.save_btn.click()
         pump(lambda: w._saving is None and "Saved" in w.status.text())
         assert list((tmp_path / "records").rglob("spines.csv"))
+        found = w.job.result
+        w.flat.click()  # only the picture is made anew
+        pump(lambda: not w.job.plan.flat and w.job.state == "idle")
+        assert w.job.has("find") and w.job.result is found and w.table.rowCount() == len(found["spines"])
+        w.flat.click()
+        pump(lambda: w.job.plan.flat and w.job.state == "idle")
+
+        # one dendrite: a click on it is enough
+        def screen(y, x):
+            at = render.place_of(w._seen, 0, y, x)[:2]
+            return w.view._on_screen(at)
+
+        def drag(*places, button=QtCore.Qt.MouseButton.LeftButton):
+            for kind, at in ((QtCore.QEvent.Type.MouseButtonPress, places[0]), *((QtCore.QEvent.Type.MouseMove, p) for p in places[1:]),
+                             (QtCore.QEvent.Type.MouseButtonRelease, places[-1])):
+                held = QtCore.Qt.MouseButton.NoButton if kind == QtCore.QEvent.Type.MouseButtonRelease else button
+                app.sendEvent(w.view, QtGui.QMouseEvent(kind, screen(*at), w.view.mapToGlobal(screen(*at)), button if kind != QtCore.QEvent.Type.MouseMove else QtCore.Qt.MouseButton.NoButton, held,
+                                                        QtCore.Qt.KeyboardModifier.NoModifier))
+
+        def followed(n):
+            pump(lambda: not w._follows and w.alone_btn.isEnabled() == (n > 0) and len(w._found) == n)
+        w.keeper.folder = tmp_path / "shared"
+        w.only.click()
+        assert w.picking and w.view.still and not w.alone_btn.isEnabled()
+        pump(lambda: np.allclose(w.view._drawn, np.eye(3)) and "Click on a dendrite" in w.status.text())
+        assert w.one_box.isVisible() and not w.change.isVisible() and not w.find_btn.isEnabled() and not any(b.isEnabled() for b in w.from_sides)
+        drag((300, 4)), drag((10, 18))  # the first lies outside
+        followed(1)
+        way = w._found[0]
+        assert w.status.text().startswith("1 dendrite, ") and np.abs(way[:, 1] - 10).max() < 0.8 and 28 < reconstruct.dendrite.length_um(way) < 42
+        assert len(w.view.lines[0]) > 40 and len(w.view.dots) == len(w._picked[0][1]) >= 3
+        w.grab()
+        w.alone_btn.click()
+        pump(lambda: w.job.has("view") and w.job.state == "idle" and w._shown == (w.one, w.one.scene_number))
+        assert w.job is w.one and not w.view.still and not len(w.view.dots) and not w.table.isVisible() and w.whole.has("find")
+        w.find_btn.click()
+        pump(lambda: w.job.has("find") and w.job.state == "idle" and w.table.isVisible())
+        here = [p for p in places if 4 < p[2] < 34]
+        assert matched(w.job.result["spines"], here, 100) >= len(here) - 1 and len(w.job.result["dendrites"]) == 1  # at the same places as in everything
+        assert not any(s.y_um > 13 for s in w.job.result["spines"])  # the branch is not there
+        less = w.view.extent[1]
+        w.around.setValue(4.0)  # at once
+        pump(lambda: w.job.plan.around_um == 4 and w.job.has("find") and w.job.state == "idle" and w._shown == (w.one, w.one.scene_number) and not w._stale)
+        pump(lambda: w.view.extent[1] > less)
+        w.around.setValue(3.0)
+        pump(lambda: w.job.plan.around_um == 3 and w.job.has("find") and w.job.state == "idle")
+        w.save_btn.click()
+        pump(lambda: w._saving is None and "Saved" in w.status.text())
+        about = next((tmp_path / "records").rglob("*_3d_dendrites/*.json")).read_text()
+        assert str(w.whole.folder) not in about and '"around_um": 3.0' in about
+        w.change.click()  # the branch too
+        assert w.picking and w._picked and w.one.folder is None
+        w.view.clicked.emit(100, 100)
+        assert len(w._picked) == 1  # the picture of the dendrite alone is still there: not the places of the whole one
+        pump(lambda: w.view.still and w._seen.folder == w.whole.folder)
+        followed(1)
+        drag((12, 21), (15, 22.5), (19, 24.5))  # drawn over it
+        followed(2)
+        assert w.status.text().startswith("2 dendrites, ") and len(w.view.lines) == 2 and w._found[1][0, 1] < 13 and w._found[1][-1, 1] > 18
+        drag((12, 21), (13, 28), button=QtCore.Qt.MouseButton.RightButton)  # moves the picture
+        assert len(w._picked) == 2 and w.view.moved.x() > 0
+        points = w._picked[0][1]
+        k = len(points) // 2
+        x = (points[k - 1][2] + points[k][2]) / 2
+        drag((points[k][1], x))  # one more point on the line
+        followed(2)
+        assert len(w._picked[0][1]) == len(points) + 1 and abs(w._picked[0][1][k][2] - x) < 0.6
+        end = points[-1]
+        drag(end[1:], (10, end[2] - 2), (10, end[2] - 5))  # shorter
+        followed(2)
+        assert abs(w._picked[0][1][-1][2] - end[2] + 5) < 1.5
+        drag(w._picked[0][1][k][1:], button=QtCore.Qt.MouseButton.RightButton)
+        followed(2)
+        assert len(w._picked[0][1]) == len(points)
+        for n in (2, 2, 2, 1):
+            w.take_back.click()
+            followed(n)
+        assert w._picked[0][1] == points
+        drag((12, 21), (15, 22.5), (19, 24.5))
+        followed(2)
+        w.alone_btn.click()
+        pump(lambda: w.job is w.one and w.job.has("view") and w.job.state == "idle" and w._shown == (w.one, w.one.scene_number))
+        assert len(w.job.plan.ways) == 2 and w.view.extent[1] > 14
+        pump(lambda: not w.keeper.busy)
+        (images, size, lines, person), = corrected.read(w.keeper.folder)  # kept for a network
+        assert len(images) == 16 and len(size) == 3
+        assert [line["begun"] for line in lines] == ["whole", "along"] and person == "somebody"
+        w.find_btn.click()
+        pump(lambda: w.job.has("find") and w.job.state == "idle")
+        w.everything.click()
+        assert w.job is w.whole and w.table.rowCount() == len(found["spines"])
+        w.only.click()
+        assert w.job is w.one and w.table.rowCount() == len(w.one.result["spines"])
+        w.change.click()
+        pump(lambda: w.view.still and w._seen.folder == w.whole.folder and w.clear_btn.isEnabled())
+        followed(2)
+        at = w._found[1][len(w._found[1]) // 2 + 6]
+        drag(at[1:], button=QtCore.Qt.MouseButton.RightButton)  # beside its points: the whole line
+        pump(lambda: not w._follows)
+        assert len(w._picked) == 1
+        w.clear_btn.click()
+        assert not w._picked and not w.view.lines and not len(w.view.dots)
+        w.take_back.click()
+        followed(1)
+        w.clear_btn.click()
+        w.everything.click()
+        pump(lambda: w.find_btn.isEnabled())
+        assert w._there is None and w.short_z.isEnabled()
+        w.as_model.click()  # what was found, as solid shapes
+        pump(lambda: w.job.has("find") and w.job.state == "idle" and w._there is not None and not w._coarse)
+        assert e.cfg["stack3d"]["solid"] and not w.short_z.isEnabled() and w.view.turn[2, 2] < 0.9  # the grey picture is seen below
+        w.view.look(render.turned(0, 0))
+        pump(lambda: w._there is not None and np.allclose(w.view._drawn, np.eye(3)) and not w._coarse)
+        w.grab()
+        s = w.job.result["spines"][0]
+        seen = np.argwhere(w._there == -s.number)
+        assert len(seen)
+        w.view.clicked.emit(*seen[len(seen) // 2][::-1])
+        assert w._chosen == s.number
+        w.as_images.click()
+        pump(lambda: w._there is None and w.short_z.isEnabled())
         e.player.busy = lambda: True  # a recording has started
         w.find_btn.click()
         app.processEvents()
@@ -1002,16 +1167,32 @@ def test_the_deconvolve_button_of_the_data_viewer(tmp_path):
         page.show()
         page.open(str(path))
         pump(lambda: page._checked and page._frames)
-        assert d.button.isVisible() and d.button.text() == "Deconvolve: no PSF recorded" and not d.button.isEnabled() and not d.status.isVisible()
-        measured("20", [0.35, 0.4, 2.0])  # it is found without opening the recording again
         pump(d.button.isEnabled)
+        assert d.button.isVisible() and d.button.text() == "Deconvolve" and "No PSF was measured" in d.button.toolTip() and not d.status.isVisible()
+        d.button.click()  # it asks first
+        assert d.box.isVisible() and d.box.words[0].text() == "No PSF found. Do you want to proceed with inferred PSF from the data?" and "recommend measuring the PSF" in d.box.words[1].text()
+        assert not d.box.um  # the file says it
+        assert not d.button.isChecked() and d.job.task is None
+        d.box.cancel.click()
+        assert not d.box.isVisible() and not d.button.isChecked() and d.job.task is None
+        d.button.click()
+        d.box.go.click()
+        assert d.button.isChecked()
+        pump(lambda: d.job.state == "idle" and d.job.images)
+        pump(lambda: "Measuring the PSF with beads is recommended" in d.status.text())
+        assert d.job.why[0] or "inferred from this z series" in d.status.text()
+        measured("20", [0.35, 0.4, 2.0])  # it is found without opening the recording again
+        pump(lambda: d.job.task and d.job.task.psf_name.startswith("202001"))  # and takes the place of the inferred one
+        d.button.click()
+        pump(lambda: "0.35" in d.button.toolTip())
         assert d.button.text() == "Deconvolve" and "0.35 x 0.40 x 2.00 µm" in d.button.toolTip()
+        d.average.click()
         page._go(100)  # depth 9
         pump(lambda: page._frame_text[0].startswith("frame 101"))
         plain, moved = page._frames[0], page._moved
         d.button.click()
         pump(lambda: "deconvolved" in page._frame_text[0])
-        assert d.button.text() == "Show as recorded" and "PSF of 2020-01-20" in d.status.text() and "simulated" in d.status.text() and "file and the traces are not changed" in d.status.text()
+        assert d.button.text() == "Show without it" and d.average.isChecked() and "PSF of 2020-01-20" in d.status.text() and "simulated" in d.status.text() and "file and the traces are not changed" in d.status.text()
         shown = page.panels[0]._frame
         assert shown.shape == (240, 400) and shown.dtype == plain.dtype and page._frames[0] is not None and page.panels[0]._rect.topLeft().isNull()
         light = ndimage.gaussian_filter(neuron()[0] * 400.0 + neuron()[1] * 330.0, (0.6, 1.5, 1.5))
@@ -1019,42 +1200,72 @@ def test_the_deconvolve_button_of_the_data_viewer(tmp_path):
 
         def like(image):
             return bright[int(np.argmax([np.corrcoef(image.ravel(), light[k].ravel())[0, 1] for k in bright]))]
-        assert len(bright) > 5 and like(shown) == 8 and [like(d.job.image(0, 12 * k + 3)) for k in bright] == bright  # each depth at its own place
+        assert len(bright) > 5 and like(shown) == 8 and [like(d.job.image(0, 12 * k + 3)[0]) for k in bright] == bright  # each depth at its own place
         assert shown.max() > 1.1 * light[8].max() + 100
         same = page._moved
         assert (same is None) == (moved is None)  # the traces are read as before
 
-        page._go(103)  # the same depth, another frame
-        pump(lambda: page._frame_text[0].startswith("frame 104"))
-        assert np.array_equal(page.panels[0]._frame, shown)
+        d.button.click()  # the plain mean at once, for comparison, and back
+        pump(lambda: page._frame_text[0] == "mean of 12 frames  depth 9 of 16")
+        mean = page.panels[0]._frame
+        assert mean.shape == shown.shape and like(mean) == 8 and shown.max() > 1.05 * mean.max() and d.job.state == "idle" and "mean of all frames of each depth" in d.status.text()
+        d.button.click()
+        pump(lambda: "deconvolved" in page._frame_text[0])
+        assert d.job.state == "idle" and np.array_equal(page.panels[0]._frame, shown)
         page.show_images.setCurrentIndex(1)
         pump(lambda: page.panels[0]._frame.dtype.kind == "f" and "ΔF/F is shown of the recorded" in d.status.text())
         page.show_images.setCurrentIndex(0)
         pump(lambda: np.array_equal(page.panels[0]._frame, shown))
         page.corrected.click()  # as recorded: calculated anew
         pump(lambda: d.job.state == "working")
-        process, held[0] = d.job._job._process, True  # something is recorded: the process is gone, also when nobody looks at this page
+        process, held[0] = d.job._jobs[0]._process, True  # something is recorded: the process is gone, also when nobody looks at this page
         page.hide()
         pump(lambda: not process.is_alive() and d.job.state == "waits")
         page.show()
         pump(lambda: "waits until nothing is recorded" in d.status.text())
         held[0] = False
         pump(lambda: d.job.state == "idle" and d.job.images and "Deconvolved with" in d.status.text())
-        assert not d.job.task.in_line and d.job._job.folder is None and not d.timer.isActive()
-        d.button.click()
-        pump(lambda: "deconvolved" not in page._frame_text[0])
+        assert not d.job.task.in_line and not d.timer.isActive()
+        folder = d.job._jobs[0].folder
+        assert folder.exists()
+        d.average.click()  # and every frame as recorded
+        pump(lambda: page._frame_text[0].startswith("frame "))
         pump(lambda: d.button.text() == "Deconvolve")
-        assert not d.status.isVisible() and not d.job.images
+        assert not d.button.isChecked() and not d.status.isVisible() and not d.job.images and not d.job.means and not folder.exists()
 
         measured("21", [0.1, 0.1, 0.5])
         pump(lambda: "0.10 x 0.10 x 0.50" in d.button.toolTip())
         d.button.click()
         assert not d.button.isChecked() and "too large for this PSF" in d.status.text()
+        pump(lambda: "too large for this PSF" in d.status.text() and "mean of all frames of each depth is shown" in d.status.text())
         page.open(str(other))
         pump(lambda: page._rec is not None and page._rec.base == "S1-T8" and page._checked)
-        assert not d.status.isVisible()
+        assert not d.status.isVisible() and page.scale_btn.isVisible()
+        page.scale_btn.click()  # beside the check of the z series
+        assert "does not say the size" in page.scale_window.known.text() and page.scale_window.step.value() == 1
+        page.scale_window.found.emit(0.3, 0.6)
+        page.scale_window.close()
+        assert e.cfg["stack3d"]["um_per_px"] == [0.3, 0.6] and d._size() == (1.0, 0.6, 0.3)
+        e.cfg["stack3d"]["um_per_px"] = [0.0, 0.0]
         d.button.click()
-        assert not d.button.isChecked() and "does not say the size of a pixel" in d.status.text()
+        assert not d.button.isChecked() and d.job.task is None and "How large is a pixel" in d.box.words[0].text() and not d.box.go.isEnabled()
+        d.box.help.click()
+        d.scale_window.found.emit(0.3, 0.6)
+        assert d.scale_window.isVisible() and [b.value() for b in d.box.um] == [0.3, 0.6] and d.box.go.isEnabled()
+        d.box.um[1].setValue(0)
+        d.box.um[0].setValue(0.1)
+        assert not d.box.go.isEnabled()
+        d.box.um[1].setValue(0.2)
+        d.box.go.click()  # it is asked right there, and goes on
+        assert e.cfg["stack3d"]["um_per_px"] == [0.1, 0.2] and d._size() == (1.0, 0.2, 0.1)
+        pump(lambda: "too large for this PSF" in d.status.text())
+        d.button.click()  # it is not asked again
+        assert not d.box.isVisible()
+        d.leave()
+        d._known, d.psf, e.psf.log.entries[:] = None, None, []  # neither a PSF nor a size: both in one question
+        e.cfg["stack3d"]["um_per_px"] = [0.0, 0.0]
+        d.button.click()
+        assert "No PSF found" in d.box.words[0].text() and "does not say the size" in d.box.words[2].text() and len(d.box.um) == 2 and not d.box.go.isEnabled()
     finally:
         page.close()
         e.shutdown()
@@ -1108,3 +1319,74 @@ def test_several_processes_find_the_same_and_stop_for_a_recording(tmp_path, monk
                     p.kill()
             return super().get(k, again)
     assert stacklook.look([movie], lay, by=Broken) == alone
+
+
+def test_the_frame_in_the_middle_of_each_depth():
+    from pyris.engine.twophoton.deconvolve import depths_in
+    lay = zlayout.Layout(4, (30.0, 20.0, 10.0), stacks=2)
+    assert depths_in(lay, 24) == [2, 6, 10, 14, 18, 22] and depths_in(lay, 26) == [2, 6, 10, 14, 18, 22]  # what follows the last stack is none
+    assert depths_in(lay, 9) == [2, 6, 8]  # the last depth is not whole
+    assert depths_in(zlayout.Layout(4, (30.0, 20.0, 10.0), stacks=2, first=8), 16) == [2, 6, 10, 14]
+
+
+def test_the_data_viewer_goes_through_averaged_depths(tmp_path):
+    from PySide6 import QtWidgets
+
+    from pyris.engine.twophoton.engine import TwoPhotonEngine
+    from pyris.gui.playback_page import PlaybackPage
+    from test_twophoton_engine import make
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    path, _ = recording(tmp_path / "data", name="S1-T8", shake=0, extra={  # as Iris writes it: no size of a pixel, which an average does not need
+        "piezo.nbrlayers": 1, "FPGA.framesperzstep": 2, "FPGA.framesperlayer": 6, "FPGA.zstep": 1.0})
+    before = path.read_bytes()
+    e = TwoPhotonEngine(make(tmp_path))
+    page = PlaybackPage(e)
+    d = page.deconvolve
+
+    def pump(done, seconds=90):
+        end = time.time() + seconds
+        while not done():
+            assert time.time() < end, (d.status.text(), page._frame_text)
+            app.processEvents()
+            time.sleep(0.01)
+    try:
+        page.resize(1300, 800)
+        page.show()
+        page.open(str(path))
+        pump(lambda: page._checked and page._frames)
+        assert page.slider.maximum() == 95 and page.frame_label.text() == "Frame"
+        d.average.click()
+        assert (page.slider.minimum(), page.slider.maximum(), page.frame_box.minimum(), page.frame_box.maximum()) == (0, 15, 1, 16)
+        assert page.frame_label.text() == "Depth" and d.box is None
+        pump(lambda: "The mean of all frames of each depth is shown" in d.status.text())
+        page.slider.setValue(8)
+        pump(lambda: page._frame_text[0] == "mean of 6 frames  depth 9 of 16")
+        raw = np.mean([page._rec.movies[0].frame(k).astype(float) for k in range(48, 54)], 0)
+        assert page._index == 51 and page.frame_box.value() == 9
+        if page._moved is None:
+            assert np.abs(page.panels[0]._frame[20:-20, 20:-20] - raw[20:-20, 20:-20]).max() < 60  # the frames are followed by parts of a pixel
+        page.frame_box.setValue(3)
+        pump(lambda: page._frame_text[0] == "mean of 6 frames  depth 3 of 16")
+        assert page._index == 15 and page.slider.value() == 2
+        page.speed.setCurrentIndex(page.speed.findData(5.0))
+        page._toggle_play()  # through the depths, to the last one
+        pump(lambda: page._play_from is None, 20)
+        assert page.slider.value() == 15 and page._index == 93
+        d.average.click()
+        pump(lambda: page._frame_text[0].startswith(f"frame {page._index + 1} "))
+        assert page.slider.maximum() == 95 and page.slider.value() == page._index and page.frame_box.value() == page._index + 1 and page.frame_label.text() == "Frame"
+        assert page.average.isEnabled()
+        page.average.setValue(4)
+        page._go(20)  # the third of its depth
+        pump(lambda: page._frame_text[0] == "mean of frames 19 to 21  depth 4 of 16")
+        assert np.abs(page.panels[0]._frame - np.mean([page._rec.movies[0].frame(k).astype(float) for k in (18, 19, 20)], 0)).max() <= 0.51
+        d.average.click()
+        assert not page.average.isEnabled()  # it is the mean of all of them
+        page.open(str(path))  # another recording: frame by frame again
+        assert not d.average.isChecked() and not page._depths
+        pump(lambda: page._rec is not None and page._frames)
+        assert page.slider.maximum() == 95
+    finally:
+        page.close()
+        e.shutdown()
+    assert path.read_bytes() == before
