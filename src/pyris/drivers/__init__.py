@@ -49,7 +49,7 @@ from pathlib import Path
 
 import yaml
 
-from ..engine.config import REPO_ROOT
+from ..engine.config import REPO_ROOT, YAML_LOADER
 
 WIDEFIELD = ("camera", "board", "laser")
 KINDS = ("camera", "board", "laser", "scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "power_meter",
@@ -123,7 +123,7 @@ def _read(folder: Path) -> dict:
     """The files are read once: the program asks for the devices all the time."""
     out = {}
     for p in sorted(folder.glob("*.yaml")):
-        data = yaml.safe_load(p.read_text(encoding="utf-8"))
+        data = yaml.load(p.read_text(encoding="utf-8"), Loader=YAML_LOADER)
         try:
             d = Device(id=p.stem, **data)
         except TypeError as error:

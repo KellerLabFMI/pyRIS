@@ -15,7 +15,6 @@ the rig.yaml of the setup is that of the VR controller."""
 
 from __future__ import annotations
 
-import glob
 import os
 import socket
 from dataclasses import dataclass
@@ -109,13 +108,26 @@ def _incomplete(path: Path) -> bool:
         return True
 
 
+def _folders(folder) -> list:
+    """Those in this one, sorted. Empty if it is not there."""
+    try:
+        with os.scandir(folder) as found:
+            return sorted((d for d in found if d.is_dir()), key=lambda d: d.name)
+    except OSError:
+        return []
+
+
 def _files(folder: Path) -> tuple:
     """(file, time, size) of every rig.yaml in the folder of all setups, or in its private counterpart. Quick: it is asked for very often."""
     found = []
-    for depth in ("*/rig.yaml", "*/*/rig.yaml"):
-        for p in glob.glob(depth, root_dir=folder):
-            s = os.stat(os.path.join(folder, p))
-            found.append((p, s.st_mtime_ns, s.st_size))
+    for setup in _folders(folder):
+        for part in ("", *(d.name for d in _folders(setup))):
+            file = os.path.join(setup, part, "rig.yaml")
+            try:
+                s = os.stat(file)
+            except OSError:  # a folder without one
+                continue
+            found.append((file, s.st_mtime_ns, s.st_size))
     return tuple(found)
 
 

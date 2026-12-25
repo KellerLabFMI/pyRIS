@@ -1158,12 +1158,18 @@ Each measurement is a folder with `psf.json`; the log is read from these files, 
 and stays. `_acq.json` names the newest usable one within 20 nm of the wavelength of the recording, else the newest one, with its age in days.
 
 **z series in Playback.** Each is checked as soon as it is opened (`engine/twophoton/stackcheck.py`), in a thread that waits while anything is recorded, and
-in seconds: of every depth it reads the first 24 frames and 24 that are spread over the rest.
+in seconds: it reads 48 frames of every depth, three from each of 16 pieces of its time.
 
 - *Movement with z.* The square root of the mean image of a depth is compared with that of the depth before; if that is not clear, with the two before
   it. The field is divided into 15 parts that overlap and count alike: compared as a whole, one bright dendrite that runs obliquely decides, and gave
   jumps of 4 to 5 µm that were none. The even part is the median of all steps. It is taken out only if the parts agree to 0.03 µm per µm of z, or to a third of it.
-- *First frames.* How much each shows of what is new at its depth, over all depths together. Frames that show less than 90 % still belong to the depth before.
+- *Movement in z during a depth.* In real recordings a depth showed the one before for up to 80 of 200 frames, or changed for some seconds and came
+  back, so it is not only a stage that arrives late. Each of the 16 pieces is compared with the images of the depths up to 3 beside its own, and with
+  what is between two of them. A piece that is clearly nearer to another depth counts there, and the images of the depths are made again from the pieces
+  that show them, until nothing changes. A piece is never part of the image it is compared with: its own noise would decide. The 3D images use the frames where
+  they belong (`read_stack(elsewhere=...)`), moved sideways like the depth at which they were recorded. With made-up tissue the images of such depths then
+  agreed to 0.93 to 0.99 with the true planes, and to 0.88 to 0.94 without this. If nearly all depths move all the time, only a part of it is found: there is
+  nothing that stands still to compare with.
 - *Light* is measured by the noise between frames, for the level alone does not say where zero is.
 - With made-up tissue (20 depths, 2 µm apart, 60 frames, a tenth of the usual light and more) the depths lay within 0.35 µm of the truth. A
   field whose dendrites all run obliquely the same way is made upright: the images alone cannot tell this from a tilted axis.

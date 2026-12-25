@@ -295,12 +295,12 @@ class StackWindow(QtWidgets.QWidget):
         form.addRow(self.frames_line)
         form.addRow(self.depths_line)
         form.addRow(self.even_shift)
-        self.checked = theme.Status()  # what the check has found
-        self.checked.hide()
-        form.addRow(self.checked)
         self.show_btn = QtWidgets.QPushButton("Show in 3D")
         self.show_btn.clicked.connect(lambda: self._start(False))
         form.addRow(self.show_btn)
+        self.checked = theme.Status()  # what the check has found
+        self.checked.hide()
+        p.body.addWidget(self.checked)
         return p
 
     def _build_psf(self):
@@ -649,9 +649,9 @@ class StackWindow(QtWidgets.QWidget):
                             f"dendrite{'s' * (len(r['dendrites']) != 1)}. Found by a network: check them against the images.")
         elif job.has("view"):
             self.status.set("ok", f"Drag to turn, wheel to zoom.{' Sharpened with the PSF.' if job.plan.sharpened else ''}")
-        self.checked.setVisible(job.has("read"))
         if job.has("read"):
             self.checked.set(*stackcheck.words(job.plan.found, job.plan.layout))
+        self.checked.setVisible(job.has("read"))
         for w in (self.show_btn, self.find_btn):
             w.setEnabled(not working)
         self.stop_btn.setEnabled(working)

@@ -1,11 +1,11 @@
 """The ePhys recording in line with the images: reading and lining up its files, the list of all pulses, and the plots on the Playback page and in the
 ePhys window."""
 
-import os
 import copy
 import csv
 import datetime
 import json
+import os
 import time
 
 import numpy as np

@@ -55,9 +55,8 @@ region is drawn on the image, and a thumbnail shows it in the full field. Fewer 
 |---|---|---|
 | Resonant x, galvo y | 750 x 400 pixels at 60 Hz | rig2-2p and rig4-2p |
 | Two galvos | 750 x 400 pixels at about 1.5 Hz with 2 µs for a pixel; smaller fields are faster, in x too | for new setups. Simulated and tested against a stand-in for the NI board, never run on hardware |
-| Two resonant mirrors | | not possible yet, see below |
 
-rig2-2p and rig4-2p have no other mirrors, so the other types are grey there (Settings, *Scanner*). `scan.mirror_types` in their `rig.yaml` says it.
+rig2-2p and rig4-2p have no other mirrors, so two galvos are grey there (Settings, *Scanner*). `scan.mirror_types` in their `rig.yaml` says it.
 
 **A new setup with two galvos:** in the start window choose *Two galvos on an NI board* as scanner and *Analog inputs of the galvos' NI board* as
 digitizer. One NI board moves both mirrors and reads the PMTs, so it needs two analog outputs (a third one for a piezo) and one fast analog input
@@ -71,17 +70,6 @@ for each PMT. The FPGA card of the present setups cannot read such a scan, and p
 - **Monitor flicker** is not possible: its clock is the resonant mirror, and a galvo turns too rarely. The monitor can still be dark.
 - **Files** are the same `.bin` and `.ini`. The `.ini` has in addition `pyris.scan.mirrors`, `pixel_us`, `turn_us` and `mirror_lag_us`; a file without
   `pyris.scan.mirrors` is from a resonant and a galvo mirror.
-
-**What two resonant mirrors need.** They draw a Lissajous figure: there are no lines, and a pixel is hit at irregular times. So these have to be
-decided or made first:
-
-1. *The mirrors:* their two frequencies, and whether the ratio is fixed by their electronics. It decides how long it takes until every pixel was hit, which is
-   the frame rate.
-2. *A digitizer program* that records the samples without a pause, together with the pulses of both mirrors on the same clock. The FPGA programs of the lab wait for
-   one line trigger.
-3. *Another raw file:* samples in the order of time, with the phase of both mirrors for every frame. An image made from it leaves out or averages samples, so it is not the
-   raw data and cannot take the place of the `.bin`.
-4. *A reader* for the lab's analysis (`load_bin`), and in pyRIS for the display, ROIs, references and Playback, that makes the image from the samples.
 
 ## Laser and detectors
 
@@ -203,10 +191,11 @@ says what was found:
 - **The image moves with z:** evenly to one side if the axis of the stage is not exactly that of the light, in jumps if the animal or the stage moves.
   This is **corrected**: the images of all depths are shown in line with each other, the ROIs stay on what they were drawn on, and the 3D view uses it too.
   Untick *Depths in line* to see the images as recorded. The files are never changed.
-- **The first frames of a depth still show the one before,** because the stage was not at rest yet: they are left out in 3D. Wait that long after each
-  step in the next recording.
-- **To look at** (orange): depths with hardly any light, depths with the same image as the one before, lost frames, an animal that moves a lot, or
-  depths whose movement cannot be measured because there is too little to see.
+- **Some frames show the depth beside their own,** because the stage had not arrived yet, or the brain moved up or down. In 3D they are used at the depth
+  that they show, and a depth that hardly any frame shows gets what is between its neighbours. If it is more than a tenth of the frames, the line is
+  orange: check how firmly the head and the window are held.
+- **To look at** (orange): depths with hardly any light, depths with nearly the same image as the one before, lost frames, an animal that moves a lot,
+  or depths whose movement cannot be measured because there is too little to see.
 
 An even movement is taken out only if all parts of the field show it. What the check cannot know: if most dendrites of a field run obliquely the same
 way, they look like a tilted axis and would be made upright. Compare with other recordings of the setup: a tilted axis is the same in all of them. Shifts
