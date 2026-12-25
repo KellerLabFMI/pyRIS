@@ -183,7 +183,13 @@ class StagePanel(theme.Panel):
             grid.setColumnStretch(c, 1)
         v.addLayout(grid)
         self.depth = theme.ElidedLabel()  # how far the kept z is from here; or that there is no stage
-        grid.addWidget(self.depth, 2, 2 if at_z else 1)
+        self.connecting = theme.Spinner(12)
+        self.connecting.hide()
+        beside = QtWidgets.QHBoxLayout()
+        beside.setSpacing(SIZE["gap"])
+        beside.addWidget(self.connecting)
+        beside.addWidget(self.depth, 1)
+        grid.addLayout(beside, 2, 2 if at_z else 1)
         if at_z:
             self.relative = theme.label("-999.9 µm", "numbers")
             self.relative.setMinimumWidth(self.relative.sizeHint().width())  # so the button close to it rarely moves
@@ -330,6 +336,7 @@ class StagePanel(theme.Panel):
             if self.relative.text() != text:
                 self.relative.setText(text)
             self.zero.setEnabled(link.connected)
+        self.connecting.setVisible(not shown and not link.answered)
         if shown:
             kept = self.engine.map.kept_z
             by = 0.0 if kept is None else kept - depth(self.engine.position())

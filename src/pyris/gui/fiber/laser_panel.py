@@ -135,7 +135,7 @@ class LaserPanel(theme.Panel):
         elif by_program:
             state = "active", f"Used by the {'fiber scan' if e.state == 'calibrating' else 'protocol'}, {said['power_mw']:g} mW"
         elif e.hand_laser:
-            state = "active", "Light on" if said["emission"] else "Light on, emission starting"
+            state = ("active", "Light on") if said["emission"] else ("busy", "Light on, emission starting")
         else:
             state = "idle", "Light off"
         if state != getattr(self, "_shown", None):

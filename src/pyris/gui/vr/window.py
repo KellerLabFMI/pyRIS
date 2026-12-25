@@ -343,7 +343,7 @@ class DevicesPage(QtWidgets.QWidget):
             elif kind in e.labels:
                 c.set("ok", "Connected", e.labels[kind])
             elif e.starting:
-                c.set("idle", "Starting")
+                c.set("busy", "Starting")
             else:
                 c.set("error", "Not found", e.errors.get(kind, ""))
         self.connect_btn.setEnabled(bool(e.errors) and not e.starting and not e.ended)
@@ -616,7 +616,7 @@ class VRWindow(BaseWindow):
     def _tick(self):
         e, showing = self.engine, self.engine.showing
         ready = not e.starting and not e.ended and "vr_screen" in e.labels
-        self._show_state(*(("idle", "Starting") if e.starting else ("error", "Stopped working") if e.ended else
+        self._show_state(*(("busy", "Starting") if e.starting else ("error", "Stopped working") if e.ended else
                            ("error", "Devices missing") if not ready else STATES[showing]))
         self.rec_btn.setText("Show again" if showing else "Show")
         self.rec_btn.setEnabled(ready)

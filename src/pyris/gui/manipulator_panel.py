@@ -209,11 +209,11 @@ class ManipulatorPanel(theme.Panel):
                 w.setText(text)
         self.depth.setText(number(depth))
         if not m.connected:
-            self.state.set(*(("idle", "Connecting") if m.starting else ("error", f"Not connected: {m.error}")))
+            self.state.set(*(("busy", "Connecting") if m.starting else ("error", f"Not connected: {m.error}")))
         elif waits and time.monotonic() - self._since > self.PATIENCE_S:
-            self.state.set("active", "Waiting for the control box")
+            self.state.set("busy", "Waiting for the control box")
         elif busy:
-            self.state.set("active", busy)
+            self.state.set("busy", busy)
         elif m.ended and m.ended != "Stopped.":
             self.state.set("error", m.ended)
         elif m.taken:

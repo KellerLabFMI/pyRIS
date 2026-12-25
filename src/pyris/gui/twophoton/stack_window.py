@@ -668,7 +668,7 @@ class StackWindow(QtWidgets.QWidget):
         if job.state == "waits" or self._saving is not None and waits:
             self.status.set("idle", "Waits: something is being recorded. It goes on by itself afterwards.")
         elif working:
-            self.status.set("active", reconstruct.WORDS[job.step])
+            self.status.set("busy", reconstruct.WORDS[job.step])
         elif job.error:
             self.status.set("error", job.error)
         elif self._note[1]:
@@ -740,7 +740,7 @@ class StackWindow(QtWidgets.QWidget):
                 self._note = "ok", f"Saved in {reconstruct.save(folder, to, plan, result, lambda: self.waits() and not self._ends)}"
             except Exception as error:
                 self._note = "error", f"Not saved: {error}"
-        self._note = "active", "Saving"
+        self._note = "busy", "Saving"
         self._saving = threading.Thread(target=run, name="save 3D", daemon=True)
         self._saving.start()
 

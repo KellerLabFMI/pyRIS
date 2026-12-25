@@ -13,7 +13,7 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 from shiboken6 import isValid
 
-from labstyle import SIZE, Panel, StatusDot, set_kind
+from labstyle import SIZE, Panel, set_kind
 
 from . import theme
 from .borders import SIDE, Borders
@@ -161,7 +161,7 @@ class PartWindow(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout(bar)
         row.setContentsMargins(SIZE["gap"], 4, SIZE["gap"], 4)
         row.setSpacing(SIZE["gap"])
-        self.dot = StatusDot("idle", "")
+        self.dot = theme.StateDot("idle", "")
         self.problem = theme.Status(short=True)
         self.problem.hide()
         self.full = theme.icon_button("full-screen", "Full screen. F11", lambda: self.set_full(not self.isFullScreen()))

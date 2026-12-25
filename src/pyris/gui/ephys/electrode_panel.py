@@ -152,7 +152,7 @@ class ElectrodePanel(QtWidgets.QWidget):
                         else ("idle", "No line for a sync pulse")))
         self.measure_btn.setEnabled(bool(e.label) and not e.measuring and e.state != "recording")
         if e.measuring:
-            self.measure_words.set("active", "Measuring")
+            self.measure_words.set("busy", "Measuring")
         elif self._again:
             self._again = False
             self.listen()

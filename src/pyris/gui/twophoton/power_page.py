@@ -225,7 +225,7 @@ class PowerPage(QtWidgets.QWidget):
         self.meter_btn.setText("Disconnect meter" if m.connected else "Connect meter")
         shown = ("idle", "Readings are typed") if link is None else \
             ("ok", f"{link.state.get('mw', 0):.2f} mW, {link.label}") if m.connected else \
-            ("error", link.error) if link.answered else ("idle", "Connecting")
+            ("error", link.error) if link.answered else ("busy", "Connecting")
         self._set(self.meter_state, *shown)
         free = not e.busy_with and e.state in ("idle", "live")
         for w in (self.first, self.last, self.step, self.sensor, self.settle, self.note, self.there):
@@ -244,7 +244,7 @@ class PowerPage(QtWidgets.QWidget):
                 self.reading.setFocus()
                 self.reading.selectAll()
         if m.busy:
-            shown = ("active", m.busy)
+            shown = ("busy" if m.waits_for is None else "active", m.busy)
         elif m.error:
             shown = ("warning" if m.error == "Stopped." else "error", m.error)
         elif wrong:

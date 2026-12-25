@@ -26,10 +26,10 @@ class FilesPanel(theme.Panel):
         self.body.addWidget(self.table, 1)
 
     def set_files(self, paths, words: str = "") -> None:
-        """words: in place of the number of files."""
+        """words: in place of the number of files, while they are looked for."""
         self.paths = list(paths)
         folders = len({p.parent for p in self.paths})
-        self.words.setText(words or f"{len(self.paths)} files in {folders} folder{'s' if folders != 1 else ''}. A double click opens the folder.")
+        self.words.set("busy" if words else "", words or f"{len(self.paths)} files in {folders} folder{'s' if folders != 1 else ''}. A double click opens the folder.")
         self.table.setRowCount(len(self.paths))
         names = {p.name for p in self.paths}
         for row, path in enumerate(self.paths):

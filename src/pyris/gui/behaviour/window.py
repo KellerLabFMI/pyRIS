@@ -790,7 +790,7 @@ class BehaviourWindow(BaseWindow):
         if self._new_log_entries():
             self.log.refresh()
         self._show_list()
-        words = {"starting": ("idle", "Connecting"), "live": ("idle", "Listening, not saving"),
+        words = {"starting": ("busy", "Connecting"), "live": ("idle", "Listening, not saving"),
                  "recording": ("active", "Recording by hand" if by_hand else "Recording")}
         self._show_state(*words.get(state, ("idle", "Not listening") if e.ready else ("error", "Camera or start signal not connected")))
         last = e.recordings[-1] if e.recordings else None
