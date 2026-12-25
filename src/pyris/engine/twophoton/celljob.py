@@ -1,0 +1,193 @@
+"""Looking for the cells of a two-photon time series as a job of its own (data viewer, experimental).
+
+Everything is calculated in a process at low priority. As soon as anything is recorded (`waits()`), raw data come first: the process is ended, with its
+memory, and starts again afterwards. What it has finished is in a temporary folder, so that other limits do not need the images or the network again:
+
+  read     the mean image and that of the activity (cellimages.py)
+  network  directions, and how likely each pixel belongs to a cell (cells.py)
+  find     the cells and their outlines
+
+Recordings are only read.
+"""
+
+from __future__ import annotations
+
+import multiprocessing as mp
+import queue
+import shutil
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from . import cellimages, cells
+
+STEPS = ("read", "network", "find")
+WORDS = {"read": "Reading the images", "network": "Looking for cells", "find": "Dividing them"}
+
+
+@dataclass(frozen=True)
+class Plan:
+    movie: str  # .bin of the channel
+    records: str  # folder with its frame list
+    network: str
+    um_per_px: tuple  # y, x; or how much higher than wide a pixel is, and 1
+    layer: int = 0
+    settings: cells.Settings = field(default_factory=cells.Settings)
+
+    def same_images(self, other) -> bool:
+        return other is not None and (self.movie, self.layer, self.records) == (other.movie, other.layer, other.records)
+
+    def same_network(self, other) -> bool:
+        def seen(p):
+            return p.network, p.um_per_px, p.settings.diameter, p.settings.picture
+        return self.same_images(other) and seen(self) == seen(other)
+
+
+# ---------------------------------------------------------------------- in the process
+def _work(plan: Plan, steps: tuple, folder: str, say) -> None:
+    from ..compression import _set_low_priority
+    _set_low_priority()
+    folder, parent = Path(folder), mp.parent_process()
+
+    def waiting(name):
+        def step(done, of):
+            if not parent.is_alive():
+                raise SystemExit
+            say.put(("step", name, done / max(1, of)))
+        return step
+    try:
+        if "read" in steps:
+            say.put(("ready", "read", _read(plan, folder, waiting("read"))))
+        if "network" in steps:
+            _ask(plan, folder, waiting("network"))
+            say.put(("ready", "network", None))
+        say.put(("ready", "find", _find(plan, folder, waiting("find"))))
+        say.put(("done", "", None))
+    except (Exception, MemoryError) as error:  # said in the window, never more
+        say.put(("failed", "", "There is not enough memory." if isinstance(error, MemoryError) else str(error) or repr(error)))
+
+
+def _read(plan: Plan, folder: Path, step) -> dict:
+    from ..playback import open_movie
+    found = cellimages.read(open_movie(plan.movie, plan.layer, plan.records or None), step)
+    np.savez(folder / "images.npz", mean=found.mean, highest=found.highest, shifts=found.shifts, **({} if found.activity is None else {"activity": found.activity}))
+    return {"frames": found.frames, "moved": found.moved, "unclear": found.unclear, "activity": found.activity is not None}
+
+
+def images_in(folder) -> tuple[np.ndarray, np.ndarray | None]:
+    """(mean, activity or None)"""
+    with np.load(Path(folder) / "images.npz") as f:
+        return f["mean"], f["activity"] if "activity" in f else None
+
+
+def _ask(plan: Plan, folder: Path, step) -> None:
+    step(0, 1)
+    np.save(folder / "network.npy", cells.ask(*images_in(folder), plan.um_per_px, cells.Network(plan.network), plan.settings, step))
+
+
+def _find(plan: Plan, folder: Path, step) -> dict:
+    step(0, 1)
+    found = cells.cells_in(np.load(folder / "network.npy"), images_in(folder)[0].shape, plan.um_per_px, plan.settings)
+    np.save(folder / "labels.npy", found.labels)
+    return {"outlines": [cells.outline(found.labels == k) for k in range(1, found.count + 1)], "certain": found.certain.tolist(), "left_out": found.left_out}
+
+
+# ---------------------------------------------------------------------- in the program
+class CellJob:
+    """start() returns at once; poll() in a timer brings the news. Never blocks."""
+
+    def __init__(self, waits=lambda: False):
+        self.waits = waits
+        self.state, self.error = "idle", ""  # idle | working | waits
+        self.step, self.part = "", 0.0
+        self.plan: Plan | None = None  # of what is in the folder
+        self.about: dict | None = None  # of the images
+        self.result: dict | None = None  # outlines, certain, left_out
+        self.folder: Path | None = None
+        self._has: set = set()
+        self._process = self._say = None
+
+    def start(self, plan: Plan) -> None:
+        """What is there already is not calculated again."""
+        self.stop()
+        if self.folder is None:
+            self.folder = Path(tempfile.mkdtemp(prefix="pyris_cells_"))
+        if not plan.same_images(self.plan):
+            self._has.clear()
+            self.about = None
+        elif not plan.same_network(self.plan):
+            self._has.discard("network")
+        self.result, self.error, self.plan = None, "", plan
+        self._go_on()
+
+    def _go_on(self) -> None:
+        steps = tuple(k for k in STEPS if k not in self._has)
+        self.state, self.step, self.part = "waits" if self.waits() else "working", steps[0], 0.0
+        if self.state == "waits":
+            return
+        ctx = mp.get_context("spawn")
+        self._say = ctx.Queue()
+        self._process = ctx.Process(target=_work, args=(self.plan, steps, str(self.folder), self._say), name="Find cells", daemon=True)
+        self._process.start()
+
+    def poll(self) -> None:
+        if self.state == "waits":
+            if not self.waits():
+                self._go_on()
+            return
+        if self._process is None:
+            return
+        if self.waits():
+            self.stop()
+            self.state = "waits"
+            return
+        gone = not self._process.is_alive()  # asked first: then nothing more can come
+        while True:
+            try:
+                kind, step, what = self._say.get(timeout=0.2) if gone else self._say.get_nowait()
+            except queue.Empty:
+                break
+            if kind == "step":
+                self.step, self.part = step, what
+            elif kind == "ready":
+                if step == "find":
+                    self.result = what
+                else:
+                    self._has.add(step)
+                    self.about = what if step == "read" else self.about
+            else:
+                self.error = what or ""
+                self._end()
+                return
+        if gone:
+            self.error = "The calculation ended unexpectedly. The memory of the computer may have been full."
+            self._end()
+
+    def _end(self) -> None:
+        self.state = "idle"
+        process, self._process = self._process, None
+        self._say.close()
+        process.join(timeout=0.5)
+        if process.is_alive():
+            process.kill()
+
+    def stop(self) -> None:
+        """What is calculated just now is given up; finished steps stay."""
+        if self._process is not None:
+            self._process.kill()
+            self._process.join(timeout=2)
+            self._process = None
+            self._say.close()
+        self.state = "idle"
+
+    def close(self) -> None:
+        self.stop()
+        if self.folder is not None:
+            shutil.rmtree(self.folder, ignore_errors=True)
+            self.folder = None
+        self._has.clear()
+        self.plan = self.result = self.about = None
+
+    shutdown = close

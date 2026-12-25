@@ -1,0 +1,214 @@
+"""Trains a network, which finds cells, further with what people have labelled in pyRIS.
+
+    train(labels, old, new, say)        called by the program that trains all networks
+
+labels: a folder with questions, <question>.npz, and answers, <question>.<person>.npz, also in folders within it
+    question    image [picture, line, pixel], kinds (names of the pictures: mean, activity, ...), um (line, pixel; 0: not known), recording,
+                place (optional: recordings of the same cells have the same name here, and are never on both sides of the comparison)
+    answer      marks (numbers of the cells, 0: none), whole (no cell is missing), left_out (places where the person could not tell)
+old: the .onnx file of the network that is in use, with its .pth beside it (export_model.py); new: folder for the new one, network.onnx and network.pth
+
+One of five places is never trained with. On these the old and the new network are compared, by the same code with which pyRIS finds cells.
+It needs Cellpose 3, onnx, onnxruntime and onnxscript; a graphics card is used if there is one. By hand: python training.py LABELS OLD.onnx NEW_FOLDER
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sys
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[2] / "src")]
+
+from export_model import export, network_of
+
+from pyris.engine.twophoton import cells
+
+UNKNOWN = 2  # beside 0, no cell, and 1, a cell
+FEWEST = 5  # cells in an image, from which its own size of a cell is taken
+BATCH, EPOCH = 8, 200  # images; at most so many are used in an epoch
+SAME = 0.5  # two outlines are one cell if they have so much in common, of all that is in either
+
+
+@dataclass
+class Example:
+    name: str
+    recording: str  # or place
+    mean: np.ndarray
+    activity: np.ndarray | None
+    um: tuple
+    marks: np.ndarray
+    whole: bool
+    left_out: np.ndarray
+    diameter: float = 0.0
+
+
+def read(folder) -> tuple[list[Example], list[float]]:
+    """(all questions with an answer, how well two people agree where there are two answers). The newest answer counts."""
+    out, agree = [], []
+    for path in sorted(Path(folder).rglob("*.npz")):
+        answers = sorted((p for p in path.parent.glob(f"{path.stem}.*.npz") if p != path), key=lambda p: p.stat().st_mtime)
+        if not answers:
+            continue
+        with np.load(path, allow_pickle=False) as q:
+            if "image" not in q:
+                continue
+            pictures = dict(zip(map(str, q["kinds"]), q["image"]))
+            um, recording = tuple(float(v) for v in q["um"]), next((str(q[k]) for k in ("place", "recording") if k in q and str(q[k])), path.stem)
+        if "mean" not in pictures:
+            continue
+        given = []
+        for p in answers:
+            with np.load(p, allow_pickle=False) as a:
+                marks = a["marks"].astype(np.int32)
+                given.append((marks, bool(a["whole"]) if "whole" in a else False, a["left_out"].astype(bool) if "left_out" in a else np.zeros(marks.shape, bool)))
+        if len(given) > 1:
+            agree.append(compared(given[-2][0], given[-1][0], given[-2][2] | given[-1][2])["f1"])
+        marks, whole, left_out = given[-1]
+        if marks.shape != pictures["mean"].shape or not (whole or marks.any()):
+            continue
+        out.append(Example(path.stem, recording, pictures["mean"], pictures.get("activity"), um if min(um) > 0 else (1.0, 1.0), marks, whole, left_out))
+    sizes = {id(e): 2 * np.sqrt(np.bincount(e.marks.ravel())[1:] * e.um[0] * e.um[1] / np.pi) for e in out}
+    for e in out:
+        own = sizes[id(e)][sizes[id(e)] > 0]
+        like = np.concatenate([own] if len(own) >= FEWEST else [s[s > 0] for o in out if o.um == e.um for s in [sizes[id(o)]]])
+        e.diameter = float(np.median(like)) if len(like) else 0.0
+    return [e for e in out if e.diameter > 0], agree
+
+
+def compared(found: np.ndarray, marks: np.ndarray, left_out: np.ndarray) -> dict:
+    """Cells found, missed and found where there is none; f1: 1 if all is right. A cell that is mostly at a place that is left out does not count."""
+    def counting(labels):
+        n = np.bincount(labels.ravel(), minlength=labels.max() + 1)
+        outside = np.bincount(labels[~left_out], minlength=len(n))
+        ok = outside > n / 2
+        ok[0] = False
+        return n, ok
+    (n, ok), (m, good) = counting(found), counting(marks)
+    both = np.zeros((len(n), len(m)))
+    np.add.at(both, (found.ravel(), marks.ravel()), 1)
+    share = both / np.maximum(n[:, None] + m[None] - both, 1)
+    pairs = np.argwhere(share[1:, 1:] > SAME) + 1  # above a half there is at most one for each
+    right = sum(bool(good[b]) for _, b in pairs)
+    taken = {a for a, _ in pairs}
+    wrong = sum(bool(ok[a]) for a in range(1, len(n)) if a not in taken)
+    missed = int(good.sum()) - right
+    return {"right": int(right), "missed": missed, "wrong": int(wrong), "f1": 2 * right / (2 * right + missed + wrong) if right + missed + wrong else 1.0}
+
+
+def measured(network: Path, examples: list[Example]) -> dict:
+    """What pyRIS would find with this network."""
+    net, total = cells.Network(network), dict.fromkeys(("right", "missed", "wrong"), 0)
+    for e in examples:
+        found = cells.find(e.mean, e.activity, e.um, net, cells.Settings(diameter=e.diameter, picture=net.picture or "both"))
+        one = compared(found.labels, e.marks, e.left_out)
+        for k in total:
+            total[k] += one[k]
+    many = 2 * total["right"] + total["missed"] + total["wrong"]
+    return {**total, "f1": round(2 * total["right"] / many, 4) if many else 1.0}
+
+
+def kept_apart(names) -> set:
+    """Recordings that are never trained with: always the same ones, also when others are added."""
+    names = sorted(set(names), key=lambda n: hashlib.md5(n.encode()).hexdigest())
+    if len(names) < 2:
+        raise ValueError("Labels of at least two recordings are needed: one of them is kept apart for the comparison.")
+    return {n for n in names if int(hashlib.md5(n.encode()).hexdigest(), 16) % 5 == 0 and n != names[-1]} or {names[0]}
+
+
+def _prepared(e: Example, diameter: float, picture: str):
+    """(image, [what is a cell, directions]) at the size at which the network knows cells."""
+    by = tuple(d * diameter / e.diameter for d in e.um)
+    image = cells._scaled(cells.picture(e.mean, e.activity, picture), by)
+    at = np.ix_(*(np.minimum((np.arange(n) + 0.5) * m / n, m - 1).astype(int) for n, m in zip(image.shape, e.marks.shape)))
+    marks = e.marks[at]
+    kind = np.where(marks > 0, 1, 0 if e.whole else UNKNOWN)
+    kind[e.left_out[at]] = UNKNOWN
+    return image, np.concatenate([kind[None], cells.directions(marks)]).astype(np.float32)
+
+
+def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int = 100, rate: float = 1e-3) -> dict | None:
+    """say() is called before each epoch; if it gives False, the training ends there and nothing is written (None)."""
+    import torch
+    from cellpose.transforms import random_rotate_and_resize
+    old, new = Path(old), Path(new)
+    if not old.with_suffix(".pth").is_file():
+        raise ValueError(f"{old.with_suffix('.pth').name} is missing beside {old.name}: without it the network cannot be trained further.")
+    examples, agree = read(labels)
+    apart = kept_apart(e.recording for e in examples)
+    test = [e for e in examples if e.recording in apart and e.whole]  # otherwise nobody knows what is wrong
+    if not test:
+        raise ValueError("None of the recordings that are kept apart has an image in which all cells are marked.")
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    net, picture = network_of(old.with_suffix(".pth"), device), cells.Network(old, 1).picture or "both"
+    data = [_prepared(e, float(net.diam_mean), picture) for e in examples if e.recording not in apart]
+    rng = np.random.default_rng(0)
+    np.random.seed(0)  # Cellpose turns and flips the images with this one
+    weights = [p for name, p in net.named_parameters() if not name.startswith("diam_")]
+    optimizer = torch.optim.AdamW(weights, lr=rate, weight_decay=1e-5)
+    loss_of, loss = torch.nn.BCEWithLogitsLoss(reduction="none"), float("nan")
+    for epoch in range(epochs):
+        if say(epoch, epochs, f"{len(data)} images, error {loss:.3f}" if epoch else f"{len(data)} images") is False:
+            return None
+        for group in optimizer.param_groups:
+            group["lr"] = rate * min(1.0, (epoch + 1) / 10, max(0.02, (epochs - epoch) / (epochs * 0.4)))
+        net.train()
+        order = np.concatenate([rng.permutation(len(data)) for _ in range(-(-BATCH // len(data)))])[:EPOCH]
+        losses = []
+        for k in range(0, len(order) - len(order) % BATCH, BATCH):
+            some = [data[i] for i in order[k:k + BATCH]]
+            x, y = random_rotate_and_resize([np.stack([a, *[np.zeros_like(a)] * (net.nchan - 1)]) for a, _ in some], Y=[b for _, b in some], scale_range=0.5)[:2]
+            x, y = torch.from_numpy(x).to(device), torch.from_numpy(y).to(device)
+            known, inside = (y[:, 0] != UNKNOWN).float(), (y[:, 0] == 1).float()
+            got = net(x)[0]
+            error = (((got[:, :2] - cells.FACTOR * y[:, 1:]) ** 2).mean(1) / 2 + loss_of(got[:, 2], inside)) * known
+            error = error.sum() / known.sum().clamp(min=1)
+            optimizer.zero_grad()
+            error.backward()
+            optimizer.step()
+            losses.append(error.item())
+        loss = float(np.mean(losses))
+    if say(epochs, epochs, "Comparing with the network before") is False:
+        return None
+    new.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".part_", dir=new.parent, ignore_cleanup_errors=True) as part:  # whole files, or none
+        return _finished(net, old, new, Path(part) / "network.onnx", picture, examples, data, test, apart, loss, agree)
+
+
+def _finished(net, old, new, out, picture, examples, data, test, apart, loss, agree) -> dict:
+    worst = export(net.eval(), out, trained_as=f"{old.stem}, trained further", picture=picture, licence=cells.Network(old, 1).licence)
+    if worst > 1e-2:
+        raise ValueError(f"The new .onnx file differs from the network by {worst:.1e}.")
+    before, after = measured(old, test), measured(out, test)
+    new.mkdir(exist_ok=True)
+    for file in (out.with_suffix(".pth"), out):
+        os.replace(file, new / file.name)
+    return {"network": out.name, "old": before, "new": after, "better": after["f1"] > before["f1"], "images": len(data), "images_apart": len(test),
+            "cells": int(sum(len(np.unique(e.marks)) - 1 for e in examples)), "recordings_apart": sorted(apart), "error": round(loss, 4),
+            "people_agree": round(float(np.mean(agree)), 4) if agree else None}
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("labels", type=Path)
+    p.add_argument("old", type=Path)
+    p.add_argument("new", type=Path)
+    p.add_argument("--epochs", type=int, default=100)
+    a = p.parse_args()
+    try:
+        result = train(a.labels, a.old, a.new, lambda k, n, words: print(f"{k} of {n}: {words}", flush=True), a.epochs)
+    except ValueError as error:
+        p.error(str(error))
+    print(json.dumps(result, indent=1))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

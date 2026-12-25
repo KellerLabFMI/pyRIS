@@ -260,6 +260,36 @@ A network that was trained further is exported in the same way and takes the pla
 DeepD3 looks at one plane at a time. pyRIS then joins the planes in 3D: a spine needs a clear peak of probability, two peaks that touch are divided, and
 what has no dendrite within 2 µm or does not stick out of it is left out and counted.
 
+## ROIs of cells found by a network (experimental)
+
+When a time series is open in the data viewer, a network of [Cellpose](https://github.com/MouseLand/cellpose) (Stringer et al., Nat. Methods 2021) finds
+its cells, and they become ROIs named C1, C2, ... with traces like all others. This happens by itself as soon as the recording is shown, once a network was
+chosen; the button **Auto ROIs (experimental)** beside the ROI tools says how far it is, and opens the window with the settings:
+
+- **Network:** the `.onnx` file, see below. **By itself, when a time series is opened** can be switched off; then *Find cells* starts it.
+- **Image:** the network sees the mean of the recording and an image of its activity in one. Cells that are silent are in the mean only, cells that are dim
+  at rest in the activity only. The activity of a pixel is how much it goes up and down together with the pixels around it.
+- **Diameter of a cell:** in µm, or in pixels along a line if the file does not say how large they are (Iris).
+- **From probability:** lower gives more and larger cells, and more that are none.
+
+A search replaces the ROIs of the one before (C...); those that were drawn (R...) stay. The movement of the animal is corrected in the images for the
+search, not in the recording or the traces: the ROIs stay at one place. A network can be wrong: check the ROIs against the images before you use their traces.
+
+Recording comes first: the search runs at low priority in a process of its own, which is ended as soon as anything is recorded and starts again afterwards.
+Recordings are only read.
+
+### The network for cells
+
+pyRIS has no network in it, because those that come with Cellpose were trained with images under CC-BY-NC. On a computer with Cellpose 3, in its environment:
+
+1. `pip install onnx onnxruntime onnxscript`
+2. `python tools/cellpose/export_model.py cyto3 --out cyto3.onnx`, or with the file of a network that was trained further. The tool compares the new file
+   with the network, and puts a `.pth` beside it, with which it can be trained further.
+3. On the computer with pyRIS: `uv sync --extra spines` (with the other extras of the setup), then choose the file in the window.
+
+`tools/cellpose/training.py` trains a network further with cells that people have marked, and compares the new one with the old one on recordings that it was
+never trained with.
+
 ## Opto stimulation
 
 On the page *Stimulation*, module *Opto*, together with [all other stimulation](stimulation.md). This section is for a laser line on the scanner's
