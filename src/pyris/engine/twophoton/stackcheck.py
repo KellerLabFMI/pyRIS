@@ -32,6 +32,7 @@ class Found:
     even: tuple = (0.0, 0.0)  # from each depth to the next, as measured
     even_out: bool = False  # it is part of the shifts
     jump: float = 0.0  # largest one from a depth to the next, µm, or pixels if their size is not known
+    unseen: float = 0.0  # smaller jumps cannot be told from noise, as jump. 0: not known, the field is too small
     unclear: tuple = ()  # depths that cannot be compared with the one before
     within: float | None = None  # movement during a depth, as jump: 9 of 10 parts of a second stay below it
     during: tuple = ()  # for each depth ((frame of it, lines, pixels), ...): by which the frames then have to be moved beside that; () if they lie still
@@ -86,6 +87,8 @@ def words(found: Found, layout: Layout, corrected: bool = True) -> tuple[str, st
         done.append(f"moved during the depths, mostly by less than {found.within:.1f} {unit}" if len(moving) > count / 2 else f"moved during {_depths(moving)}")
     if len(found.unclear) > count / 4:
         wrong.append(f"how the image moves with z cannot be measured at {len(found.unclear)} of {count} depths, so they may be out of line")
+    elif found.unseen > (1.0 if known else 3.0):
+        wrong.append(f"the images are so dim that a jump of less than {found.unseen:.1f} {unit} between two depths cannot be seen")
     if not found.even_out and slope * (layout.step_um if known else 1.0) * count > (1.0 if known else 3.0):
         wrong.append(f"the image moves by {how}, but not alike in all parts of the field. It may be dendrites that run obliquely, so this was left")
     if found.dark:

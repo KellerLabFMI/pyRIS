@@ -10,20 +10,23 @@ from scipy import fft, ndimage
 
 from .stackcheck import SMALL, SMALL_PX, Found
 from .zlayout import Layout
-from .zstack import PIECES, Aligner, follow
+from .zstack import PIECES, Aligner, Fineness, follow
 
 EACH = 3  # frames that are looked at, from the middle of each piece of a depth
 MOST_UM, MOST_PX = 5.0, 20  # from one depth to the next; pixels if their size is not known
 PARTS, PART = (3, 5), (2, 3)  # so many of them along lines and pixels, each a half and a third of the field: they overlap
 LIKELY = 3.0, 10.0  # µm, pixels: a movement by so much from one depth to the next needs twice the evidence of a small one
+BESIDE = 1.0, 3.0  # µm, pixels: parts that tell the same place, one by one, are not so far from each other. In images that have nothing in common they are
+CLEARLY = 3.0  # times its error: by so much a step from one depth to the next is hardly ever wrong (one in ten thousand)
 AGREE = 0.03  # µm per µm of z: so close the parts have to be, or to a third of the movement
 FAR = 3  # depths: a frame is not looked for further away from its own
+SURE = 25.0  # that frames show another depth: e to the power of this times as likely as that they show their own. Active cells alone give up to 20
 
 
 class _Parts:
     """Compares two images in overlapping parts that count alike, so that one bright dendrite, which can run obliquely, does not decide for all."""
 
-    def __init__(self, shape, most: int, um: np.ndarray, likely: float):
+    def __init__(self, shape, most: int, um: np.ndarray, known: bool):
         size = tuple(n // k for n, k in zip(shape, PART))
         many = PARTS
         if min(size) < 48:
@@ -31,17 +34,32 @@ class _Parts:
         self.cuts = [(slice(y, y + size[0]), slice(x, x + size[1])) for y in np.linspace(0, shape[0] - size[0], many[0]).astype(int)
                      for x in np.linspace(0, shape[1] - size[1], many[1]).astype(int)]
         self.one = Aligner(np.zeros(size, np.float32), most)
+        self.fine = Fineness(self.one.size, um)
+        self.um, self.beside, likely = um, BESIDE[not known], LIKELY[not known]
         self.favour = 1 / (1 + ((self.one.ys[:, None] * um[0]) ** 2 + (self.one.xs * um[1]) ** 2) / likely ** 2)
 
-    def waves(self, image: np.ndarray) -> np.ndarray:
-        return np.stack([self.one.waves(image[c]) for c in self.cuts])
+    def waves(self, halves) -> SimpleNamespace:
+        """Of a depth, from the images of two halves of its frames: what these have in common is structure, the rest is noise."""
+        one, other = (np.stack([self.one.waves(a[c]) for c in self.cuts]) for a in halves)
+        common, noise = self.fine.rings(np.real(one * other.conj()).mean(0)), self.fine.rings((np.abs(one - other) ** 2).mean(0)) / 4
+        if not noise.any():  # there is only one frame: then its finest waves are taken for noise
+            noise = np.full_like(common, np.median(common[-len(common) // 3:]))
+            common = common - noise
+        return SimpleNamespace(waves=(one + other) / 2, common=common, noise=noise)
 
-    def step(self, waves: np.ndarray, before: np.ndarray) -> tuple | None:
-        """(by how much the image has to be moved to lie on the one before, the same for each part or NaN), or None if it is not clear."""
-        c = self.one.likeness(waves, before)
+    def step(self, this, before) -> tuple | None:
+        """(by how much a depth has to be moved to lie on the one before, the same for each part or NaN), or None if it is not clear."""
+        noise = (this.noise + before.noise) / 2
+        c = fft.irfft2(self.fine.weights((this.common + before.common) / 2, noise, noise) * before.waves * this.waves.conj(), self.one.size)
         c /= c.std((1, 2), keepdims=True) + 1e-12
-        by = self.one.top(c.mean(0), True, self.favour)
-        return None if by is None else (np.array(by), np.array([self.one.top(p, True, self.favour) or (np.nan, np.nan) for p in c]))
+        c, own = [c.mean(0), *c], (np.nan, np.nan)
+        by, *parts = np.array([self.one.top(p, True, self.favour, 0) or own for p in c])
+        clear, *sure = (self.one.top(p, True, self.favour) is not None for p in c)
+        # cell bodies are so large that few waves show them: then no peak can stand out much, but the parts agree
+        beside = np.hypot(*((np.array(parts) - by) * self.um).T) < self.beside
+        if not clear and (len(parts) < 2 or beside.mean() <= 0.5):
+            return None
+        return by, np.where((beside | sure)[:, None], parts, np.nan)
 
 
 def _clearest(movies, layout: Layout, stack: int):
@@ -71,10 +89,10 @@ def look(movies, layout: Layout, stack: int = 0, step=lambda done, of: None) -> 
     um = um if known else np.ones(2)
     small, step_um = np.array(SMALL if known else SMALL_PX), layout.step_um if known else 1.0
     most = max(2, int(round(MOST_UM / um.min()))) if known else MOST_PX
-    parts = _Parts((movie.height, movie.width), most, um, LIKELY[0 if known else 1])
+    parts = _Parts((movie.height, movie.width), most, um, known)
     pieces = min(PIECES, layout.frames // EACH) if layout.frames >= 4 * EACH else 1
     shown = _Shown(depths, pieces)
-    at, steps, against, unclear = {}, {}, [], []  # place of each depth; steps between neighbours; what the parts moved more than the whole
+    at, against, unclear = {}, [], []  # {depth: (the one before it that it was compared with, by how much it moved)}; what the parts moved more than the whole
     last, seen, within, during, lost, so_far = [], {}, {}, {}, 0, np.zeros(2)
     for k, (d, frames) in enumerate(there):
         step(k, len(there))
@@ -99,7 +117,8 @@ def look(movies, layout: Layout, stack: int = 0, step=lambda done, of: None) -> 
         halves = [np.mean(images[i::2] or images, axis=0, dtype=np.float32) for i in (0, 1)]  # with a noise of their own
         mean = (halves[0] + halves[1]) / 2
         # its square root: the noise is the same everywhere, and bright dendrites do not outweigh the dim ones
-        this = SimpleNamespace(number=d, halves=halves, waves=parts.waves(np.sqrt(np.clip(mean - np.percentile(mean, 1), 0, None))))
+        zero = np.percentile(mean, 1)
+        this = SimpleNamespace(number=d, halves=halves, waves=parts.waves([np.sqrt(np.clip(a - zero, 0, None)) for a in halves]))
         noise = float(np.mean((halves[0] - halves[1]) ** 2))  # of the difference of two halves, for each pixel
         structure = ndimage.gaussian_filter(halves[0] - halves[0].mean(), 1.0)
         seen[d] = about = SimpleNamespace(noise=noise, structure=_product(structure, halves[1] - halves[1].mean(), noise / 2), change=None)
@@ -113,7 +132,6 @@ def look(movies, layout: Layout, stack: int = 0, step=lambda done, of: None) -> 
         if last and last[-1].number == d - 1:
             before = last[-1]
             if at.get(d, (None,))[0] == d - 1:
-                steps[d] = at[d][1]
                 against.append(got[1] - got[0])
             else:
                 unclear.append(d)
@@ -122,25 +140,29 @@ def look(movies, layout: Layout, stack: int = 0, step=lambda done, of: None) -> 
                 about.change = _product(new - new.mean(), halves[1] - before.halves[1], (noise + seen[d - 1].noise) / 2)
         last = [*last[-2:], this]
     dark = _dark(seen, depths)
-    for d in dark:
-        steps.pop(d, None), steps.pop(d + 1, None)
-    measured = len(steps) >= max(3, len(there) // 2)
-    even = np.median(list(steps.values()), axis=0) if measured else np.zeros(2)
+    at = {d: (other, by) for d, (other, by) in at.items() if d not in dark and other not in dark}
+    beside = [by for d, (other, by) in at.items() if other == d - 1]
+    measured, wrong = len(beside) >= max(3, len(there) // 2), _wrong(against, um)
+    even = np.median(beside, axis=0) if measured else np.zeros(2)
+    if np.hypot(*(even * um)) < CLEARLY * wrong / max(1, len(beside)) ** 0.5:
+        even = np.zeros(2)
+    own = {d: by - (d - other) * even for d, (other, by) in at.items()}  # what each moved beside that
+    own = {d: by * k for (d, by), k in zip(own.items(), _kept(np.array([*own.values()]).reshape(-1, 2) * um, wrong))}
     place = np.zeros((depths, 2))
     for d in range(1, depths):
-        other, by = at[d] if d in at and d not in dark else (d - 1, even)
-        place[d] = place[other] + by
-    jumps = np.array([np.hypot(*((by - even) * um)) for by in steps.values()])
-    even_out = measured and _agree(against, even * um / step_um, um / step_um, known)
+        other = at[d][0] if d in at else d - 1
+        place[d] = place[other] + (d - other) * even + own.get(d, 0)
+    jumps = np.array([np.hypot(*(by * um)) for by in own.values()])
+    even_out = measured and even.any() and _agree(against, even * um / step_um, um / step_um, known)
     if not even_out:
         place -= np.arange(depths)[:, None] * even
     place -= np.median(place, axis=0)
-    if not steps or np.hypot(*(place * um).T).max() < small[0] and jumps.max(initial=0) < small[1]:
+    if not beside or np.hypot(*(place * um).T).max() < small[0] and jumps.max(initial=0) < small[1]:
         place, even_out = np.zeros((depths, 2)), False
     elsewhere = shown.elsewhere(layout)
     moved = np.concatenate([*within.values()] or [[]])
     return Found(shifts=tuple(tuple(round(float(v), 3) for v in by) for by in place), even=tuple(round(float(v), 4) for v in even), even_out=bool(even_out),
-                 jump=round(float(jumps.max(initial=0)), 3), unclear=tuple(d for d in unclear if d not in dark and d - 1 not in dark),
+                 jump=round(float(jumps.max(initial=0)), 3), unseen=round(CLEARLY * wrong, 3), unclear=tuple(d for d in unclear if d not in dark and d - 1 not in dark),
                  within=round(float(np.percentile(moved, 90)), 3) if len(within) > len(there) / 2 else None,
                  during=tuple(during.get(d, ()) for d in range(depths)) if during else (),
                  elsewhere=elsewhere, dark=dark, same=tuple(d for d in _same(seen) if d not in {e[0] for e in elsewhere}), lost=lost)
@@ -182,57 +204,63 @@ class _Shown:
         image, rest = np.roll(image, whole, (0, 1)), way - whole
         by = [-(-n // self.SIZE) for n in image.shape]
         h, w = (n // b for n, b in zip(image.shape, by))
-        y, x = fft.fftfreq(h)[:, None], fft.rfftfreq(w)  # a Gaussian of 0.7, and the rest of the way
-        turn = np.exp(-2 * (np.pi * 0.7) ** 2 * (y ** 2 + x ** 2) - 2j * np.pi * (y * rest[0] / by[0] + x * rest[1] / by[1])).astype(np.complex64)
+        y, x = fft.fftfreq(h)[:, None], fft.rfftfreq(w)  # a Gaussian of 1.5, and the rest of the way
+        turn = np.exp(-2 * (np.pi * 1.5) ** 2 * (y ** 2 + x ** 2) - 2j * np.pi * (y * rest[0] / by[0] + x * rest[1] / by[1])).astype(np.complex64)
         image = fft.irfft2(fft.rfft2(image[:h * by[0], :w * by[1]].reshape(h, by[0], w, by[1]).mean((1, 3))) * turn, (h, w))
         image = np.sqrt(np.clip(image - np.percentile(image, 1), 0, None))
-        return (image - ndimage.uniform_filter(image, 9)).ravel()
+        return (image - ndimage.uniform_filter(image, 15)).ravel()
 
     def places(self) -> np.ndarray:
-        """[depth, piece]: the depth that it shows, in parts of a depth. Where that cannot be told, its own."""
+        """[depth, piece]: the depth that it shows. Where that cannot be told, its own."""
         n = self.depths * self.pieces
         own = np.repeat(np.arange(self.depths), self.pieces)
         like = self.like.reshape(n, n).astype(float)
         there = like.diagonal() > 0
         np.fill_diagonal(like, 0)  # of a piece with itself: its noise too
-        near = np.abs(own[:, None] - np.arange(self.depths)) <= FAR
-        shows, z = own, own.astype(float)
+        every = np.arange(self.depths)
+        shows, size, means = own, np.ones(self.depths), np.full((self.depths, self.depths), np.nan)
         for _ in range(12):
-            of = ((shows[:, None] == np.arange(self.depths)) & there[:, None]).astype(float)  # which pieces make the image of a depth
+            of = ((shows[:, None] == every) & there[:, None]).astype(float)  # which pieces make the image of a depth
             many = of.sum(0)
             product = like @ of / np.maximum(many - of, 1)  # of each piece with the image of each depth, itself left out
             power = (of * product).sum(0) / np.maximum(many, 1)
             spread = np.sqrt((of * (product - power) ** 2).sum(0) / np.maximum(many, 1))
-            between = of.T @ product / np.maximum(many, 1)[:, None]
-            clear = np.flatnonzero((many > 1) & (power > 2 * spread))
-            at_own = np.where(np.isin(own, clear), product[np.arange(n), own] / np.sqrt(np.maximum(power, 1e-12))[own], -np.inf)
-            best, z = np.full(n, -np.inf), own.astype(float)
-            part = np.linspace(0, 1, 11)[:, None]
-            for a, b in zip(clear[:-1], clear[1:]):  # and with what is between the two
-                both = (1 - part) * product[:, a] + part * product[:, b]
-                both /= np.sqrt((1 - part) ** 2 * power[a] + 2 * part * (1 - part) * max(0, between[a, b]) + part ** 2 * power[b])
-                k = both.argmax(0)
-                value = np.where(near[:, a] & near[:, b] & there, both[k, np.arange(n)], -np.inf)
-                z, best = np.where(value > best, a + (b - a) * part[k, 0], z), np.maximum(best, value)
-            better = np.where(np.isfinite(best) & (at_own > 0), best / np.maximum(at_own, 1e-9) - 1, 0).reshape(self.depths, -1)
-            noise = np.median(np.abs(np.diff(better, axis=1))) / 0.95
-            # it stays, unless another depth is clearly nearer, and looks like that depth
-            z = np.where((better < 0.02 + 3 * noise).ravel() & (at_own > 0) | (best < 0.5 * np.sqrt(np.maximum(power, 0))[np.round(z).astype(int)]), own, z)
-            z = ndimage.median_filter(z.reshape(self.depths, -1), (1, 3), mode="nearest").ravel()
-            before, shows = shows, np.where(np.isin(np.round(z), clear), np.round(z), own).astype(int)
+            clear = (many > 1) & (power > 2 * spread)
+            size[clear] = np.sqrt(power[clear])
+            product /= size
+            means[clear] = (of.T @ product / np.maximum(many, 1)[:, None])[clear]  # [depth, image]; of one that no piece shows any more, what it was
+            more = self._evidence(product, of, clear, means).reshape(self.depths, self.pieces, -1)
+            more[~(there[:, None] & (product > 0.5 * size)).reshape(more.shape)] = -np.inf
+            more[every, :, every] = 0
+            before, shows = shows, np.concatenate([_path(a, d) for d, a in enumerate(more)])
             if (shows == before).all():
                 break
-        return z.reshape(self.depths, -1)
+        return np.where(shows == before, shows, own).reshape(self.depths, -1)
+
+    def _evidence(self, product: np.ndarray, of: np.ndarray, clear: np.ndarray, means: np.ndarray) -> np.ndarray:
+        """[piece, depth]: the logarithm of by how much it is more likely that a piece shows this depth than that it shows its own. It is told by which of the two
+        images it is more like, beside what pieces of the one and of the other are like, and how much these differ: by noise, and as cells are active."""
+        pairs = [(a, b) for a in range(self.depths) for b in range(max(0, a - FAR), min(self.depths, a + FAR + 1)) if a != b and clear[b]]
+        differ = {}
+        for a, b in pairs:
+            x = product[of[:, b] > 0]
+            x = x[:, a] - x[:, b]
+            differ[a, b] = np.median(np.abs(x - np.median(x))) / 0.67
+        usual = {k: np.median([v for (a, b), v in differ.items() if abs(a - b) == k] or [0.0]) for k in range(1, FAR + 1)}
+        out = np.full(product.shape, -np.inf)
+        for a, b in pairs:
+            mine = np.s_[a * self.pieces:(a + 1) * self.pieces]
+            here, other = means[a, b] - means[a, a], means[b, b] - means[b, a]
+            if other > here:
+                out[mine, b] = (other - here) * (product[mine, b] - product[mine, a] - (here + other) / 2) / max(differ[a, b], usual[abs(a - b)], 1e-6) ** 2
+        return out
 
     def elsewhere(self, layout: Layout) -> tuple:
         """As in Found."""
         if self.pieces < 4:
             return ()
-        z = self.places()
-        if np.median(np.abs(np.diff(z, axis=1))) / 0.95 > 0.25:  # nothing but noise
-            return ()
         out, edges = [], [-(-p * layout.frames // self.pieces) for p in range(self.pieces + 1)]
-        for d, row in enumerate(np.round(z).astype(int)):
+        for d, row in enumerate(self.places()):
             for p in np.flatnonzero(row != d):
                 if out and out[-1][0] == d and out[-1][2] == edges[p] and out[-1][3] == row[p]:
                     out[-1][2] = edges[p + 1]
@@ -241,9 +269,42 @@ class _Shown:
         return tuple(map(tuple, out))
 
 
+def _path(more: np.ndarray, own: int) -> np.ndarray:
+    """The depths that the pieces of a depth show, one after the other. more[piece, depth]: the logarithm of by how much that is more likely than its own depth.
+    Pieces in a row that show another one have to speak for it together (the Viterbi algorithm): away and back costs SURE."""
+    every = np.arange(more.shape[1])
+    total, back = np.where(every == own, 0.0, -SURE / 2), []
+    for row in more:
+        best = int(total.argmax())
+        stay = total >= total[best] - SURE / 2
+        back.append(np.where(stay, every, best))
+        total = np.where(stay, total, total[best] - SURE / 2) + row
+    path = [int((total - (every != own) * SURE / 2).argmax())]
+    for came in back[:0:-1]:
+        path.append(int(came[path[-1]]))
+    return np.array(path[::-1])
+
+
 def _product(smooth: np.ndarray, other: np.ndarray, noise: float) -> tuple[float, float]:
     """(sum of the product of two images, its error if only the other has noise, so much in each pixel)."""
     return float(np.vdot(smooth, other)), float(np.sqrt(np.vdot(smooth, smooth) * noise))
+
+
+def _wrong(against: list, um: np.ndarray) -> float:
+    """By how much a step from one depth to the next can be wrong, µm: half of what the parts of the field differ from the whole, and more if few of them are
+    clear. So it is in made-up z series of cells and of dendrites. 0: not known, because the field has no parts. against: as in _agree."""
+    apart = np.sum((np.array(against, float).reshape(len(against), -1, 2) * um) ** 2, axis=2) if against else np.zeros((0, 1))
+    clear = np.isfinite(apart)
+    return float(np.sqrt(np.median(apart[clear]) / np.log(2) / clear.mean()) / 2) if apart.shape[1] > 1 else 0.0
+
+
+def _kept(steps: np.ndarray, wrong: float) -> np.ndarray:
+    """How much of each step (lines, pixels; µm) is taken for a movement: all of a clear jump, and of the others as much as they are larger than they would be if
+    nothing had moved. Otherwise noise would be corrected, that is, put into the images."""
+    size = (steps ** 2).sum(1)
+    small = size < (CLEARLY * wrong) ** 2
+    more = max(0.0, float(size[small].mean()) - wrong ** 2) if small.any() else 0.0
+    return np.where(small, more / (more + wrong ** 2 or 1.0), 1.0)
 
 
 def _agree(against: list, even: np.ndarray, to_um: np.ndarray, known: bool) -> bool:
@@ -279,7 +340,9 @@ def _same(seen: dict) -> tuple:
     change = {}
     for d, s in seen.items():
         if s.change is not None and all(value > 5 * error for value, error in (s.structure, seen[d - 1].structure)):
-            own = (s.structure[0] + seen[d - 1].structure[0]) / 2
-            change[d] = s.change[0] / own, s.change[1] / own
-    usual = np.median([c for c, _ in change.values()]) if len(change) > 4 else 0.0
-    return tuple(d for d, (c, error) in change.items() if c + 2 * error < usual / 4)
+            change[d] = max(s.change[0], 2 * s.change[1], 1e-9) / (s.structure[0] + seen[d - 1].structure[0])
+    if len(change) < 5:
+        return ()
+    less = np.log(np.median(list(change.values())) / np.array(list(change.values())))
+    # to a quarter, and by more than the others vary: of cells that are active, two depths can be much more alike than others
+    return tuple(d for d, by in zip(change, less) if by > max(np.log(4), 6 * np.median(np.abs(less))))

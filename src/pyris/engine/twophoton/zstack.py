@@ -13,11 +13,35 @@ from .zlayout import Layout
 CLEAR = 10.0  # a shift counts if its peak is so many times the spread of all others
 PIECES = 16  # that the frames of a depth are looked at in, one after the other
 FINE = 0.135  # µm: how exactly frames are put onto each other
+CHANGES = 0.1  # of the structure of two images that differs even without noise: a cell is active, another one comes into focus
+ROUNDS = 5  # at most, in which the frames of a depth are put onto each other
 FEW = 0.1  # of the frames of a depth: if no more show it, its image is taken from its neighbours
 MAX_VOXELS = 400e6  # of one stack: more does not fit into the memory of an ordinary PC beside everything else
 
 
 # ---------------------------------------------------------------------- images in line
+class Fineness:
+    """How much the waves of each length say about the place of an image. Cell bodies show where they are with long waves only, thin dendrites with short ones
+    too, and what is shorter than all structures brings nothing but noise: it would move the top of a likeness to any place beside it. Where there is much
+    structure, all waves count alike, so that one bright dendrite does not decide for all (generalised cross-correlation, Knapp and Carter 1976)."""
+
+    def __init__(self, size, um: np.ndarray, kept=...):
+        """size: of the images (lines, pixels), um: of a pixel, kept: the waves that are used. Those of the same length make a ring."""
+        per_um = np.hypot(fft.fftfreq(size[0], um[0])[:, None], fft.rfftfreq(size[1], um[1]))[kept]
+        self.ring = np.rint(per_um * (np.array(size) * um).min()).astype(int)
+        self.many = np.maximum(1, np.bincount(self.ring.ravel()))
+
+    def rings(self, power: np.ndarray) -> np.ndarray:
+        return np.bincount(self.ring.ravel(), power.ravel()) / self.many
+
+    def weights(self, common: np.ndarray, noise: np.ndarray, other: np.ndarray, pairs: int = 1) -> np.ndarray:
+        """For the product of the waves of two images. [ring]: common, the power of the structure, found as what so many pairs of images have in common; noise and
+        other, the power of the noise in the one and in the other."""
+        common = np.where(common > 3 * noise / np.sqrt(pairs * self.many), common, 0)  # less than that is there by chance
+        full = (1 + CHANGES) * common
+        return (common / ((full + noise) * (full + other) - common ** 2 + 1e-30))[self.ring].astype(np.float32)
+
+
 class Aligner:
     """Finds by how much images are moved against one image, `most` pixels each way."""
 
@@ -46,12 +70,19 @@ class Aligner:
         cross = (self.target if target is None else target) * waves.conj()
         return fft.irfft2(self.smooth * cross / np.sqrt(np.abs(cross) + 1e-6), self.size)
 
-    def top(self, c: np.ndarray, fine: bool = False, favour: np.ndarray | None = None) -> tuple | None:
+    def top(self, c: np.ndarray, fine: bool = False, favour: np.ndarray | None = None, clear: float = CLEAR) -> tuple | None:
         """Where the likeness is highest, or None if that does not stand out: images of nothing but noise give peaks of 6 to 8 times the spread, at any place.
-        favour: a factor for each of the shifts self.ys, self.xs. fine: from the values beside the peak."""
+        favour: a factor for each of the shifts self.ys, self.xs. It says which peak is taken, but does not move it. fine: from the values beside the peak."""
         part = c[np.ix_(self.ys, self.xs)]
         i, j = np.unravel_index((part if favour is None else part * favour).argmax(), part.shape)
-        if part[i, j] - c.mean() <= CLEAR * c.std():
+        while favour is not None:
+            a, b = max(0, i - 1), max(0, j - 1)
+            near = part[a:i + 2, b:j + 2]
+            up = np.unravel_index(near.argmax(), near.shape)
+            if (a + up[0], b + up[1]) == (i, j):
+                break
+            i, j = a + up[0], b + up[1]
+        if part[i, j] - c.mean() <= clear * c.std():
             return None
         at = int(self.ys[i]), int(self.xs[j])
         if not fine:
@@ -121,7 +152,11 @@ class _Fit:
         self.um, self.waves = um, np.empty((n, len(self.fy), len(self.fx)), np.complex64)
         for k, a in enumerate(images):
             self.waves[k] = fft.rfft2((a - a.mean(dtype=np.float32)) * window, size)[kept]
-        self.soft = np.exp(-2 * (np.pi * 0.5) ** 2 * ((self.fy[:, None] / um[0]) ** 2 + (self.fx / um[1]) ** 2)).astype(np.float32)
+        # what a frame has in common with the next one is structure: in between the animal has hardly moved
+        fine = Fineness(size, um, kept)
+        common = fine.rings(sum(np.real(a * b.conj()) for a, b in zip(self.waves[:-1], self.waves[1:]))) / (n - 1)
+        noise = np.maximum(fine.rings(sum(np.abs(a) ** 2 for a in self.waves)) / n - common, 0)
+        self.weights = fine.weights(common, noise, noise / (n - 1), n - 1)
         self.step = np.minimum(1.0, FINE / um)  # of the places that are tried, pixels
         self.ys, self.xs = (np.arange(-m, m + 1) * d for m, d in zip(np.minimum(most * um.min() / um, np.array(shape) / 2) // self.step, self.step))
         self.to_y = np.exp(2j * np.pi * np.outer(self.ys, self.fy)).astype(np.complex64)
@@ -132,12 +167,11 @@ class _Fit:
 
     def on(self, k: int, target: np.ndarray) -> np.ndarray:
         """[line, pixel]: how well a frame fits there."""
-        cross = target * self.waves[k].conj()
-        return np.real(self.to_y @ (self.soft * cross / (np.sqrt(np.abs(cross)) + 1e-6)) @ self.to_x)
+        return np.real(self.to_y @ (self.weights * target * self.waves[k].conj()) @ self.to_x)
 
     def together(self, by: np.ndarray) -> float:
         """The more, the better all of them lie on each other."""
-        return (self.soft * np.abs(sum(self.moved(k, b) for k, b in enumerate(by))) ** 2).sum()
+        return (self.weights * np.abs(sum(self.moved(k, b) for k, b in enumerate(by))) ** 2).sum()
 
     def one_by_one(self) -> np.ndarray:
         """Each on those before it. If the animal was at two places, the mean of all shows both, and every frame would fit where it is."""
@@ -150,8 +184,10 @@ class _Fit:
         return np.array(by) - np.mean(by, axis=0)
 
     def better(self, by: np.ndarray) -> np.ndarray | None:
-        n, walk = len(by), 0.15  # µm from one frame to the next
-        for again in range(2):
+        n, walk, before = len(by), 0.15, 0.0  # µm from one frame to the next
+        for again in range(ROUNDS):
+            if again > 1 and abs(walk - before) < 0.1 * before:
+                break
             total = sum(self.moved(k, b) for k, b in enumerate(by))
             fits = np.stack([self.on(k, total - self.moved(k, by[k])) for k in range(n)]).astype(np.float32)
             fits -= fits.mean((1, 2), keepdims=True)
@@ -162,7 +198,7 @@ class _Fit:
                 return None
             by = _way(fits * (high / noise ** 2), self.ys, self.xs, walk / self.um / self.step)
             by -= by.mean(0)
-            walk = float(np.clip(1.3 * np.sqrt(((np.diff(by, axis=0) * self.um) ** 2).sum(1).mean() / 2), 0.03, 0.5))
+            before, walk = walk, float(np.clip(1.3 * np.sqrt(((np.diff(by, axis=0) * self.um) ** 2).sum(1).mean() / 2), 0.03, 0.5))
         return by
 
 

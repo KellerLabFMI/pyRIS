@@ -194,12 +194,13 @@ says what was found:
 - **Some frames show the depth beside their own,** because the stage had not arrived yet, or the brain moved up or down. In 3D they are used at the depth
   that they show, and are moved onto its other frames, for the brain mostly moves sideways as well. A depth that hardly any frame shows gets what is
   between its neighbours. If it is more than a tenth of the frames, the line is orange: check how firmly the head and the window are held.
-- **To look at** (orange): depths with hardly any light, depths with nearly the same image as the one before, lost frames, or depths whose movement
-  cannot be measured because there is too little to see.
+- **To look at** (orange): depths with hardly any light, depths with nearly the same image as the one before, lost frames, depths whose movement
+  cannot be measured because there is too little to see, or images so dim that a jump of more than 1 µm could be missed.
 
 An even movement is taken out only if all parts of the field show it. What the check cannot know: if most dendrites of a field run obliquely the same
 way, they look like a tilted axis and would be made upright. Compare with other recordings of the setup: a tilted axis is the same in all of them. Shifts
-below about 0.3 µm during a depth or from one depth to the next, or 0.5 µm through the whole stack, are left as they are.
+below about 0.3 µm during a depth or from one depth to the next, or 0.5 µm through the whole stack, are left as they are, and larger ones too if the images
+are so dim that it could be nothing but noise.
 
 Files of Iris do not say the size of a pixel. Until it was entered once in the 3D window, the check counts in pixels.
 

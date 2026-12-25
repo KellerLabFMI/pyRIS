@@ -185,14 +185,28 @@ def tissue(depths=12, shape=(200, 300), seed=1, upright=()):
     return out / np.percentile(out, 99) * 1.3
 
 
+BODY_UM = 1.0, 1.5  # the same in the images of cell bodies
+
+
+def bodies(depths=12, shape=(200, 300), seed=1):
+    """Cell bodies, 10 to 16 µm wide. Of one after the other its light in all depths, 2 µm apart, [depth, line, pixel]."""
+    rng, (y, x) = np.random.default_rng(seed), np.ogrid[:shape[0], :shape[1]]
+    for _ in range(140):
+        r, at = rng.uniform(5, 8), rng.uniform(-10, 10 + np.array([2 * depths, shape[0] * BODY_UM[1], shape[1] * BODY_UM[0]]))
+        disc = np.exp(-(((y * BODY_UM[1] - at[1]) ** 2 + (x * BODY_UM[0] - at[2]) ** 2) / r ** 2) ** 2)
+        yield (0.45 * rng.gamma(4, 0.25) * np.exp(-((2 * np.arange(depths) - at[0]) / r) ** 2)[:, None, None] * disc).astype(np.float32)
+
+
 class Frames:
     """A channel that is made while it is read: photons with their noise, 52 counts each. shifts: (lines, pixels) by which each depth has to be moved back.
-    shows: {(depth, frame of it): depth that it shows}. ways: {the same: (lines, pixels) by which this frame has to be moved back too}."""
+    shows: {(depth, frame of it): depth that it shows}. ways: {the same: (lines, pixels) by which this frame has to be moved back too}.
+    active: [(light of a cell, [depth, line, pixel], the frame in which it lights up, in how many frames it fades)]"""
 
     path, blank = Path("S1-T9_ch525.bin"), None
 
-    def __init__(self, cells, shifts, per_depth=40, late=0, dark=(), stuck=(), light=1.0, seed=0, shows=None, ways=None):
+    def __init__(self, cells, shifts, per_depth=40, late=0, dark=(), stuck=(), light=1.0, seed=0, shows=None, ways=None, active=()):
         self.n, (_, self.height, self.width) = len(cells) * per_depth, cells.shape
+        self.active = [(a * light, *when) for a, *when in active]
         self.per_depth, self.late, self.dark, self.shows, self.ways = per_depth, late, dark, shows or {}, ways or {}
         self.blank = np.zeros(self.n, bool)
         self.rng = np.random.default_rng(seed)
@@ -204,15 +218,16 @@ class Frames:
         for i in indices:
             d, k = divmod(int(i), self.per_depth)
             a = self.seen[self.shows.get((d, k), max(0, d - 1) if k < self.late else d)] * (d not in self.dark)
+            a = a + sum(np.exp((first - i) / fades) * cell[d] for cell, first, fades in self.active if first <= i < first + 4 * fades)
             if (d, k) in self.ways:
                 a = ndimage.shift(a, -np.array(self.ways[d, k], float), order=1, mode="nearest")
             noise = self.rng.standard_normal((self.height, self.width), np.float32)
             yield (np.clip(a + np.sqrt(a) * noise, 0, None) * 52 + 3 * noise[::-1]).astype(np.int16)[y0:y1]
 
 
-def checked(cells, shifts, **how):
+def checked(cells, shifts, um=UM, **how):
     movie = Frames(cells, shifts, **how)
-    lay = zstack.Layout(movie.per_depth, tuple(-2.0 * k for k in range(len(cells))), um_per_px=UM)
+    lay = zstack.Layout(movie.per_depth, tuple(-2.0 * k for k in range(len(cells))), um_per_px=um)
     found = stacklook.look([movie], lay)
     return found, *stackcheck.words(found, lay)
 
@@ -233,6 +248,33 @@ def test_an_even_shift_and_jumps_are_measured():
         assert 0.8 < found.even[1] < 1.0 and 1.8 < found.jump < 2.4 and "moved by 0.1" in text and "and jumped by up to 2" in text
         left = np.array(found.without_even()) - shifts + k * np.array([0.05, 0.9])
         assert np.hypot(*((left - np.median(left, axis=0)) * UM[::-1]).T).max() < 0.6
+
+
+@pytest.mark.parametrize("light, frames", ((1.0, 40), (0.3, 40), (1.0, 10), (6.0, 1)))
+def test_cell_bodies_are_not_moved_by_their_noise(light, frames):
+    """What is finer in the images than a cell is noise, and must not say where the cells are."""
+    cells, still = sum(bodies()), np.zeros((12, 2))
+    found, kind, text = checked(cells, still, BODY_UM, light=light, per_depth=frames)
+    assert kind == "ok" and text == "z series checked, 12 depths. The depths lie in line." and not found.moves, text
+    jump = still + (np.arange(12) > 5)[:, None] * np.array([1.0, -2.0])  # 1.5 and 2 µm
+    found, kind, text = checked(cells, jump, BODY_UM, light=light, per_depth=frames)
+    off = (np.array(found.shifts) - jump) * BODY_UM[::-1]
+    assert np.hypot(*(off - np.median(off, axis=0)).T).max() < 0.5 and 2.0 < found.jump < 3.0 and kind == "ok" and not found.elsewhere, text
+
+
+def test_what_dim_images_cannot_show_is_said():
+    jump = (np.arange(12) > 5)[:, None] * np.array([0.5, 0.0])  # 0.8 µm
+    found, kind, text = checked(sum(bodies()), jump, BODY_UM, light=0.1)
+    assert not found.moves and 1.5 < found.unseen < 3.5 and kind == "warning"
+    assert text == f"z series checked, 12 depths. Look at it: the images are so dim that a jump of less than {found.unseen:.1f} µm between two depths cannot be seen."
+
+
+def test_active_cells_are_not_taken_for_a_movement():
+    cells, rng = bodies(seed=2), np.random.default_rng(0)
+    some = [next(cells) for _ in range(40)]
+    active = [(3 * some[k], int(rng.integers(0, 480)), 9) for k in rng.integers(0, 40, 80)]
+    found, kind, text = checked(sum(some) + sum(cells), np.zeros((12, 2)), BODY_UM, active=active)
+    assert kind == "ok" and text == "z series checked, 12 depths. The depths lie in line.", text
 
 
 @pytest.mark.parametrize("light", (1.0, 0.15))
@@ -261,7 +303,8 @@ def test_the_frames_of_a_depth_are_followed(light):
     by = zstack.follow(seen, 19, UM[::-1])
     off = ((by - way) * UM[::-1]).std(0)
     assert off.max() < (0.08 if light == 1 else 0.15), (light, off)
-    assert np.allclose(zstack.follow(seen[:2], 19, UM[::-1]).sum(0), 0) and zstack.follow(seen[:1], 19) is None
+    two = zstack.follow(seen[:2], 19, UM[::-1])
+    assert (np.allclose(two.sum(0), 0) if light == 1 else two is None) and zstack.follow(seen[:1], 19) is None  # two dim ones have too little in common
     assert zstack.follow([np.full((90, 120), 7.0)] * 9, 19) is None  # nothing to see
     assert zstack.follow(list(np.random.default_rng(0).poisson(0.1, (40, 200, 300))), 19) is None
 
@@ -318,6 +361,7 @@ def test_dark_and_stuck_depths_are_said():
     found, kind, text = checked(tissue(seed=2), shifts, dark=(6,), stuck=(3,))
     assert found.dark == (6,) and found.same == (3,) and kind == "warning" and found.even_out
     assert "hardly any light at depth 7" in text and "depth 4 shows nearly the same image" in text and not found.elsewhere
+    assert checked(sum(bodies()), np.zeros((12, 2)), BODY_UM, stuck=(5,))[0].same == (5,)  # one after the other they are much more alike than dendrites
     found, _, text = checked(tissue(seed=2), shifts, dark=range(8, 12))
     assert found.dark == (8, 9, 10, 11) and "depths 9 to 12" in text
     movie = Frames(tissue(), shifts)
