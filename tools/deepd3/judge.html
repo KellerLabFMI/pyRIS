@@ -33,6 +33,7 @@ figcaption { color: var(--second); padding: 4px 0 }
 .above i { --nr: 1 } .below i { --nr: 2 } .wide i { --nr: 3 } .along i { --nr: 4 } .across i { --nr: 5 } .along.raw i { --nr: 6 } .across.raw i { --nr: 7 }
 .mirrored i { transform: scaleX(-1) }
 svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: var(--accent); stroke-width: .7 }
+svg .way { stroke-width: .5; stroke-dasharray: 1.5 1.5 }
 svg .bar { stroke: var(--text); stroke-width: 1.2 }
 svg text { fill: var(--text); stroke: none; font-size: 5px }
 .bare .marks { visibility: hidden }
@@ -79,7 +80,7 @@ input { accent-color: var(--accent); width: 160px }
 <main>
   <div id="place">
     <div class="views">
-      <figure class="this"><div class="view"><i></i><svg viewBox="0 0 100 100" aria-hidden="true"><path class="marks" d="M50 35v6M50 59v6M35 50h6M59 50h6"/><path class="bar" d="M4 95h20"/><text x="4" y="92">2 µm</text><path class="way" id="way" d="M-20 50h26M94 50h26"/></svg></div><figcaption>This depth</figcaption></figure>
+      <figure class="this"><div class="view"><i></i><svg viewBox="0 0 100 100" aria-hidden="true"><path class="marks" d="M50 35v6M50 59v6M35 50h6M59 50h6"/><path class="bar" d="M4 95h20"/><text x="4" y="92">2 µm</text><path class="way marks" id="way"/></svg></div><figcaption>This depth</figcaption></figure>
       <figure class="above"><div class="view"><i></i><svg viewBox="0 0 100 100" aria-hidden="true"><path class="marks" d="M50 35v6M50 59v6M35 50h6M59 50h6"/></svg></div><figcaption>One depth before</figcaption></figure>
       <figure class="below"><div class="view"><i></i><svg viewBox="0 0 100 100" aria-hidden="true"><path class="marks" d="M50 35v6M50 59v6M35 50h6M59 50h6"/></svg></div><figcaption>One depth after</figcaption></figure>
       <figure class="along"><div class="view"><i></i><svg viewBox="0 0 100 100" aria-hidden="true"><path class="marks" d="M50 35v6M50 59v6M35 50h6M59 50h6"/></svg></div><figcaption>From the side, along the dendrite, sharpened</figcaption></figure>
@@ -102,8 +103,8 @@ input { accent-color: var(--accent); width: 160px }
           <label for="bright">Brightness <input id="bright" type="range" min="0.5" max="4" step="0.05" value="1"></label>
           <button id="save" type="button" hidden>Save answers</button>
         </div>
-        <p class="help sides-only">The dendrite runs from side to side in the two views along it, at the height of the two marks left and right; a line at the edges of
-          “this depth” shows its direction. The depths before are at the top, those after at the bottom.</p>
+        <p class="help sides-only">The two views along the dendrite follow the line in “this depth”, also around bends, with the dendrite at the height of the two
+          marks left and right. The depths before are at the top, those after at the bottom.</p>
         <p class="help">A swelling of a thin process without a dendrite is not a spine. Take “cannot tell” if you hesitate. Some places come twice.
           You can stop at any time: the page goes on where you left it.</p>
       </section>
@@ -113,7 +114,7 @@ input { accent-color: var(--accent); width: 160px }
 </main>
 <script>
 {
-  const PICTURES = {}/*PICTURES*/, ORDER = []/*ORDER*/, TURNS = {}/*TURNS*/;  // TURNS: directions of the dendrites, if there are views from the side
+  const PICTURES = {}/*PICTURES*/, ORDER = []/*ORDER*/, WAYS = {}/*WAYS*/;  // WAYS: lines along the dendrites, if there are views from the side
   const $ = id => document.getElementById(id);
   const FILE = location.protocol === "file:";
   const STORE = "spines " + ORDER.length + " " + (PICTURES[ORDER[0]] || "").slice(-24);  // other places, other answers
@@ -144,7 +145,8 @@ input { accent-color: var(--accent); width: 160px }
     const id = ORDER[at], again = id.endsWith("-again");
     for (const i of document.querySelectorAll(".view i")) i.style.backgroundImage = `url(${PICTURES[id.replace("-again", "")]})`;
     $("place").classList.toggle("mirrored", again);
-    $("way").setAttribute("transform", `rotate(${(again ? 180 - 1 * TURNS[id.replace("-again", "")] : TURNS[id]) || 0} 50 50)`);
+    const way = (WAYS[id.replace("-again", "")] || []).map(([x, y]) => [again ? 100 - x : x, y]), far = way.filter(([x, y]) => Math.hypot(x - 50, y - 50) > 24);
+    $("way").setAttribute("d", far.map(([x, y], k) => (k && way.indexOf(far[k]) === way.indexOf(far[k - 1]) + 1 ? "L" : "M") + x + " " + y).join(""));
     for (const what of ["yes", "no", "unsure"]) $(what).classList.toggle("given", answers[id]?.answer === what);
     $("back").disabled = at === 0;
     began = Date.now();
@@ -219,7 +221,7 @@ input { accent-color: var(--accent); width: 160px }
 
   $("bright").value = store.get("bright") || 1;
   brightness();
-  if (Object.keys(TURNS).length) {
+  if (Object.keys(WAYS).length) {
     document.body.classList.add("sides");
     document.querySelector(".views").append(document.querySelector(".wide"));
   }

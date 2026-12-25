@@ -207,7 +207,7 @@ def choose(a):
 
 def written(out, chosen, about, twice, rng, letter="p"):
     """The page and candidates.json. chosen: places, each with its `picture`. twice: so many come a second time. letter: of their numbers on the page.
-    If a place has a `turn`, the direction of its dendrite in degrees, four views from the side follow in its picture (upright.py)."""
+    If a place has a `way`, the line along its dendrite in the picture, four views from the side follow in its picture (upright.py)."""
     order = rng.permutation(len(chosen))
     pictures = {}
     for number, i in enumerate(order, 1):
@@ -220,7 +220,7 @@ def written(out, chosen, about, twice, rng, letter="p"):
         shown.insert(int(rng.integers(min(first + 30, len(shown)), len(shown) + 1)), one + "-again")
     page = (Path(__file__).parent / "judge.html").read_text(encoding="utf-8")
     page = page.replace("{}/*PICTURES*/", json.dumps(pictures)).replace("[]/*ORDER*/", json.dumps(shown))
-    page = page.replace("{}/*TURNS*/", json.dumps({c["id"]: round(c["turn"]) for c in chosen if "turn" in c}))
+    page = page.replace("{}/*WAYS*/", json.dumps({c["id"]: c["way"] for c in chosen if "way" in c}))
     (out / "page.html").write_text(page, encoding="utf-8")
     (out / "candidates.json").write_text(json.dumps({**about, "places": sorted(chosen, key=lambda c: c["id"])}, indent=1), encoding="utf-8")
     print(f"{len(chosen)} places, {len(again)} of them twice: {out / 'page.html'}")
