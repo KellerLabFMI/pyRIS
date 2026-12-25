@@ -1244,8 +1244,8 @@ leader; files as before (`.lvd`). Song detection, playback, error handling and a
 
 ### Pages by device (engine/streams.py, engine/auxrec/host.py, gui/base_window.py)
 
-- **Which page is open** is asked per stream of data (`STREAMS`: imaging, ephys, auxrec, vr). A stream is on this computer if the private settings name it
-  for the setup (`rig.computers`), otherwise if the program for this side (`HERE`) is the one entered in `ephys:`, `auxrec:` or `vr:` of the setup.
+- **Which page is open** is asked per stream of data (`STREAMS`: imaging, ephys, auxrec, behaviour, vr). A stream is on this computer if the private settings name it
+  for the setup (`rig.computers`), otherwise if the program for this side (`HERE`) is the one entered in `ephys:`, `auxrec:`, `behaviour:` or `vr:` of the setup.
   Simulated devices ignore the names.
 - **A device that did not answer** (`not_found` of the engine) locks its page too, until it answers or the user opens the page without it. A failure
   after that locks nothing: a running recording keeps its page.
@@ -1300,6 +1300,8 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
 - **Uncompressed** (`eyefile.py`): the `.eye` format of eye_monitor, for programs that read only that. `video.py --to-eye` makes it of a video.
 - **A changed setting** of the files counts from the next recording on. Of the tracking only on/off and rate can be changed during one: the likelihood decides
   which points make the pupil, so it has one value for a whole file.
+- **As a page** (`gui/behaviour/page.py`) of the auxiliary recorder or of an imaging program it is the window and the engine of the program of its own, with a `host`
+  (`engine/ephys/host.py`) that gives the stack ID, and with simulated devices the start signal. With a real camera the start signal comes over its own wire here too.
 - Not run with a real camera: `rigs/behaviour-camera/TODO.md`.
 
 ## Fibre photometry with a point detector (engine/photometry/, gui/photometry/, drivers/modulation/)

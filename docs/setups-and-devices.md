@@ -62,15 +62,16 @@ settings. On any other PC it offers all setups, with simulated devices.
 
 ### Pages and computers
 
-A setup can be spread over two computers. *Imaging*, *Electrophysiology*, *Auxiliary recorder* and *VR controller* are in the list of pages on both, and each can be
-opened only on the computer that has its device. On a locked page the mouse shows which device it expects, on which computer, and which one this is.
+A setup can be spread over two computers. *Imaging*, *Electrophysiology*, *Auxiliary recorder*, *Behaviour camera* and *VR controller* are in the list of pages on both, and
+each can be opened only on the computer that has its device. On a locked page the mouse shows which device it expects, on which computer, and which one this is.
 
 - **The auxiliary computer of a setup** is one setup, named after it with `-aux`: rig4-2p and rig4-2p-aux. Its `rig.yaml` is the auxiliary recorder. The VR controller and
   the virtual reality on the same computer are its parts, in the folders `vrcontrol` and `vr`, and a page of the recorder. Where the inputs of the recorder are not known yet,
   the `rig.yaml` is that of the VR controller. A part can be opened alone: `--rig "rig4-2p-aux vrcontrol"`. Settings, profiles and private settings under the names from before
   24 December 2026 (rig4-aux, rig4-vrcontrol) are still used: `engine/renamed.py`.
 - **Which setups belong together** is in the `rig.yaml` of the imaging setup, or chosen in *Settings, Computers*: `auxrec: {rig4-2p-aux: aux}`,
-  `ephys: {rig4-ephys: aux}`, `vr: {rig4-2p-aux: aux}`. `aux` and `imaging` say which computer has the board. The auxiliary recorder finds its images from there.
+  `ephys: {rig4-ephys: aux}`, `behaviour: {behaviour-camera: aux}`, `vr: {rig4-2p-aux: aux}`. `aux` and `imaging` say which computer has the device. The auxiliary recorder
+  finds its images from there.
 - **If the private settings name the computers** of a setup (`rig.computers`), these names decide.
 - **A board on the imaging computer** makes the auxiliary recorder a page of the imaging program. It has its own settings and save folder, and takes the
   stack ID of the images.

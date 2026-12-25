@@ -9,8 +9,8 @@ It takes the place of the LabVIEW program eye_monitor. **It has not run with a r
 
 What all windows share (top bar, contrast, profiles, settings) is described in [The window](window.md).
 
-**On this page:** [Try it](#try-it) · [Recording](#recording) · [Files](#files) · [Motion JPEG or uncompressed](#motion-jpeg-or-uncompressed) ·
-[Live tracking](#live-tracking) · [Click a body part](#click-a-body-part) · [Stimulation](#stimulation) · [Pupil](#pupil) ·
+**On this page:** [Try it](#try-it) · [Beside other recordings](#beside-other-recordings) · [Recording](#recording) · [Files](#files) · [Motion JPEG or uncompressed](#motion-jpeg-or-uncompressed) ·
+[Live tracking](#live-tracking) · [The recording goes first](#the-recording-goes-first) · [Click a body part](#click-a-body-part) · [Stimulation](#stimulation) · [Pupil](#pupil) ·
 [Make a network](#make-a-network) · [How fast is it?](#how-fast-is-it)
 
 ## Try it
@@ -23,6 +23,18 @@ uv run pyris --rig behaviour-camera --simulate
 The extra adds two libraries: one writes videos, the other runs networks. Without them pyRIS only records, uncompressed.
 
 To play one of your own recordings instead of the simulated camera, enter it in the setup's file: `simulation.file`, an `.avi` or `.eye` file.
+
+## Beside other recordings
+
+The behaviour camera is a page of the auxiliary recorder and of the imaging programs too, below *Record*. Say which computer has the camera in *Settings*,
+*Computers*: that of the auxiliary recorder, or that of the imaging. There the page is open, and on the other one it is locked and says where the camera is
+([how pages and computers belong together](setups-and-devices.md#pages-and-computers)).
+
+- It listens by itself as soon as the camera is connected, and records along with the start signal, under the stack ID of the images. The signal needs its wire here too.
+- It has its own settings, its own save folder, and its own processes for camera and tracking: neither the images nor the auxiliary inputs wait for it.
+- *Record by hand*, networks and clicked body parts work as in the program of its own.
+
+A computer that has only this camera runs it as a program of its own: `uv run pyris --rig behaviour-camera`.
 
 ## Recording
 
