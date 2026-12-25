@@ -43,6 +43,7 @@ from . import helpers
 from .files import record_folder
 from .journal import commands
 from .recorded import base_of
+from .runningmean import RunningMean
 from .widfile import HEADER, WidReader, read_wii
 
 STAMP_PIXELS = 14
@@ -496,9 +497,9 @@ class Region:
     def points(self):
         return []
 
-    def beside(self, frame: int) -> tuple[int, int]:
-        """(lines, pixels) from its place to where it is in this frame as recorded."""
-        if self.moved is None:
+    def beside(self, frame: int | None) -> tuple[int, int]:
+        """(lines, pixels) from its place to where it is in this frame as recorded. None: in an image of all frames, in which the movement is corrected."""
+        if self.moved is None or frame is None:
             return 0, 0
         lines, pixels = self.moved[min(max(0, frame), len(self.moved) - 1)]
         return -int(lines), -int(pixels)
@@ -653,6 +654,10 @@ class Player:
         self._medians: dict[int, np.ndarray] = {}  # channel number -> median image with the lines of the flyback, of this recording
         self._median_part = 0.0  # share that is computed
         self._last_index = 0  # frame on screen
+        self._average, self._per_depth = 1, None  # see set_average
+        self._sums: dict[int, RunningMean] = {}  # channel number: only for the thread that reads the frames
+        self._average_part: float | None = None
+        self._left = False  # an average was left for a frame far away; the next one is finished, so that something is seen while the slider is drawn
         self._wake_median = threading.Event()
         self._wake_frame = threading.Event()
         self._wake_trace = threading.Event()
@@ -730,6 +735,8 @@ class Player:
             self._medians = {}
             self._median_part = 0.0
             self._last_index = 0
+            self._per_depth = None
+        self._sums = {}
 
     def show_dff(self, on: bool) -> None:
         """Give the frames as ΔF/F. Until the median image is ready they still come as counts."""
@@ -741,6 +748,57 @@ class Player:
         """Give the frames with their first movie.skip lines."""
         self._whole = bool(on)
         self._again()
+
+    def set_average(self, frames: int, per_depth: tuple | None = None) -> None:
+        """Give the mean of so many frames, up to and with the one that is asked for. The traces keep every frame. per_depth: of a z series, frames of a
+        depth and number of its first frame (zlayout.Layout); then only frames of the same depth are averaged."""
+        if (frames, per_depth) != (self._average, self._per_depth):
+            self._average, self._per_depth = max(1, int(frames)), per_depth
+            self._again()
+
+    def averaged_from(self, index: int) -> int:
+        """The first of the frames that are averaged for this one."""
+        first = max(0, index - self._average + 1)
+        if self._per_depth is not None:
+            frames, start = self._per_depth
+            first = max(first, index - (index + start) % frames)
+        return first
+
+    def average_progress(self) -> float | None:
+        """Share of the frames for the image that is averaged just now."""
+        return self._average_part
+
+    def _frame(self, k: int, movie: Movie, index: int, whole: bool, gen: int) -> np.ndarray | None:
+        """One image: of a frame, or the mean of some, with decimals. None: something else comes first."""
+        first = self.averaged_from(index)
+        if first == index:
+            self._sums.pop(k, None)
+            image = movie.frame(index, whole)
+            self._pace(image.nbytes)
+            return image
+        known = self._sums.get(k)
+        if known is None or known.movie is not movie or known.whole != whole:
+            known = self._sums[k] = RunningMean(movie, whole)
+
+        def go_on(n_bytes, part):
+            self._average_part = part
+            self._pace(n_bytes)
+            want = self._want
+            far = want is not None and not first <= want <= index + self._average
+            if far and not self._left:
+                self._left = True
+                return False
+            return not (self._closing or self.busy() or gen != self._generation)
+        try:
+            image = known.of(first, index, go_on)
+        finally:
+            self._average_part = None
+        if image is None:
+            return movie.frame(index, whole) if known.blank else None
+        self._left = False
+        if movie.stamp:
+            image[0, :movie.stamp] = next(movie.rows([index], 0, 1))[0, :movie.stamp]
+        return image
 
     def _again(self) -> None:
         """Load the frame on screen once more, unless another one is already asked for."""
@@ -866,17 +924,19 @@ class Player:
             if rec is None or want is None or not rec.movies:
                 continue
             try:
-                frames = {k: m.frame(want, whole) for k, m in enumerate(rec.movies) if want < m.n}
-                n_read = sum(f.nbytes for f in frames.values())
+                frames = {k: self._frame(k, m, want, whole, gen) for k, m in enumerate(rec.movies) if want < m.n}
+                if any(f is None for f in frames.values()):
+                    continue
                 if len(medians) == len(rec.movies):  # all channels change together
                     frames = {k: dff_image(f, medians[k][-len(f):], rec.movies[k].stamp) for k, f in frames.items()}
+                else:  # counts are whole numbers, also when they are a mean
+                    frames = {k: f if f.dtype.kind != "f" else np.round(f).astype(rec.movies[k].dtype) for k, f in frames.items()}
             except Exception as error:
                 self._error(f"Cannot read frame {want} of {rec.base}: {error}")
                 continue
             with self._lock:
                 if gen == self._generation:
                     self._shown = _Shown(want, frames)
-            self._pace(n_read)
 
     def _median_loop(self):
         while not self._closing:

@@ -114,6 +114,9 @@ nothing but frames while it runs (its readout time, asked then, ends the run); a
   where they are.
 - The last line of a tile is the footer of the unit in short: progress bar, frames written, dropped, queue.
 - Contrast (limits, gamma, auto) is handed over between the overview and the page of a unit when the tab changes.
+- Optics and Settings are built when they are opened for the first time (`Later` in `gui/later.py`, the same in a window with one setup): every unit has
+  them, and most are never looked at. `window.optics` and `window.settings` build them too, so code that runs while the window opens asks
+  `optics_place.made` first. New pages that show nothing by themselves should be added in the same way.
 - With hardware, the program does not start if two units have the same camera serial number (or none) or the same board.
 
 ## 3. Timing (engine/timing.py)
@@ -633,12 +636,20 @@ after a restart because devices are opened at start.
   that a program writes and the data viewer does not know. A recording without movies has positions at 100 Hz (`RATE_HZ`) from its first to its last signal or pulse.
   A table in which every line has a time of its own is a `Timed`: photometry (`Lights`) and behaviour camera (`Camera` in `engine/behaviour/film.py`). It is in memory,
   and a gap in it is a gap in the trace. Folders of other computers (`ephys_folders`) are listed in a thread too, so that one that does not answer never holds the window.
+- **Filters for the signals of electrodes and of a cell** (`engine/ephys/filters.py`, `gui/signal_filter.py`; issue #345), only for the view: each frequency of the
+  signal is multiplied by 1 / (1 + q⁴), with q = 1 at the limits and the frequencies scaled as in a digital filter. That is `filtfilt(butter(2, ...))`, compared in
+  `tests/test_ephys_filters.py`. What is farther away than `Filter.lead_s` does not count, so `Reader` filters any piece by itself: first those on the screen,
+  and at most `FILTERED` samples (about 0.1 s) before it looks whether a recording has begun or something else is wanted. Of a filtered signal it keeps the
+  lowest and highest value of each 256 samples, too. `Source.signals` says which channels can be filtered; the choice is `display.ephys_traces.filters`.
 - The images of the behaviour camera in the data viewer (`film.py`, `gui/behaviour/film.py`): the last one that was taken until the time of the cursor. While it plays,
   they follow the time and not the frames, so all of them are shown, whatever *Downsample to* leaves out of the others. One thread for each camera reads the newest
   wish; 1 to 3 ms for an image. The file is closed after 2 s without
   a wish, so that it can be deleted or copied. A video without an index (after a crash) stays open instead: to count its images all of it has to be read.
   "Downsample to" sets the share of the frame rate used for the images and the traces (default 1 %, every
   100th frame); the frames in between are skipped, not averaged, so faster signals can alias.
+- "Average" (`engine/runningmean.py`, 1 to 200 frames): the images on screen are the mean of the frames before the wanted one and itself, without blank ones, before they are
+  divided for ΔF/F; the time stamp of the pco stays that of the wanted frame. It is kept as a sum in whole numbers, so that the next frame costs two reads. An average is
+  left when a frame far away is wanted, but not twice in a row, so that something is seen while the slider is drawn. In a z series only frames of one depth.
 - `simulation.lose_frames: [40, 41]` makes the simulated cameras lose these images, to test the counting.
 - `simulation.prerendered: true` lets the simulated cameras keep up with the full data rate for such tests.
 - Images start with Auto contrast on and the histogram over all possible values (ΔF/F images with fixed limits, see below).
@@ -689,6 +700,9 @@ after a restart because devices are opened at start.
 - ROIs are a view for the moment, on Imaging and in the data viewer, and are never saved (`gui/regions.py`). A click selects the ROI under the mouse, the smallest if
   there are several; its line is thicker. The arrow keys move it by a pixel, with Shift by ten, to where they point on the screen, also in a flipped view; Delete
   deletes it. The keys belong to the image that was clicked last, so they do nothing while something is typed. An ROI cannot be moved off the image.
+- In the data viewer, a double click plots the trace of one ROI alone (`PlaybackPage.alone`; pyqtgraph sends a click before it, which selects), and
+  *Hide outlines* takes the ROIs off the images. The search for cells also gives one image of the whole recording (`celljob.py`, `picture.npy`, made in its own
+  process), which is shown in place of the frame of that channel until somebody plays or goes to another frame.
 - The Opto page has a single image and keeps the (grey) thumbnail in its corner; there it hides while something is
   drawn and when the mouse is over it.
 
@@ -1235,10 +1249,12 @@ that thread for the first z series, and the 3D window when it is first opened: s
   were left alone in all of 28 series (12 depths, 12 frames, a third of the usual light and more), and a jump of 2.5 µm was found to 0.2 µm in all of 12.
 - `Player.set_moved` moves the regions, so that a trace stays on what it was drawn on; the page moves the images. Both leave the files alone.
 - *Deconvolve* (`engine/twophoton/deconvolve.py`, `gui/deconvolve.py`) runs the first two steps of the 3D view (`Plan.scene=False`: no volume) for each channel and
-  puts the result in place of the frames, as whole numbers. Its timer runs also while another page is shown, so that a recording ends the process.
+  puts the result in place of the frames, as whole numbers. "Average each depth" stops after the first step; the page then goes by depths. Its mean images are kept while the
+  deconvolution runs, so that both can be compared at once. Its timer runs also while another page is shown, so that a recording ends the process.
 - Without a measured PSF it asks, and `psf_guess.py` estimates one in the same process from the depths in line: a blurred line is fitted in 3D to up to 600 places on thin
   processes, with its depth, direction, slope and both widths; until 100 fit well; the median of the thinnest 40 % counts. It is Gaussian, as wide in x as in y, is never stored among the
-  measurements, and gives way to one. Rather too wide than too narrow: 20 % too narrow brought much less in made-up images, 40 % too wide did no harm to them as a whole.
+  measurements, and gives way to one. It is used for 15 rounds at most, a measured one for 40: further ones only drew dark lines beside
+  the dendrites. Rather too wide than too narrow: 20 % too narrow brought much less in made-up images, 40 % too wide did no harm to them as a whole.
   On 42 real z series (2 µm steps, no beads to compare with) 35 gave one, 7.1 to 9.4 µm in z and 0.9 to 1.2 µm sideways; the others had 6 to 11 good fits of the 12 that are needed.
 - The 3D view (`reconstruct.py`, a process of its own) takes over what the check has found, or does it first. The process is ended when a recording begins,
   not only held: some of its steps take seconds and gigabytes. Afterwards it goes on with the step that it was at. Results are not saved meanwhile either.

@@ -28,7 +28,7 @@ NAME = "C"  # C1, C2, ...: ROIs that were found; drawn ones are R1, R2, ... The 
 
 
 class CellsWindow(QtWidgets.QWidget):
-    found = QtCore.Signal(list)  # the ROIs
+    found = QtCore.Signal(list)  # the ROIs; whole_image() is there then, too
     followed = QtCore.Signal(object)  # how the animal has moved, see Region.moved; or None: they stay at one place
     said = QtCore.Signal(str)  # how far it is, or an empty text
 
@@ -151,6 +151,14 @@ class CellsWindow(QtWidgets.QWidget):
         self.network.setPlaceholderText("The newest one of Quests" if self.newest.file else "Cellpose network (.onnx). Without one: only cells that are active")
         if look and self.cfg["auto"] and self._path():
             self._start()
+
+    def whole_image(self) -> tuple | None:
+        """(number of the channel that was searched, its image of the whole recording in which cells stand out best, what that is made of)"""
+        job = self.job
+        if job.result is None:
+            return None
+        channel = [str(m.path) for m in self._rec.movies].index(job.plan.movie)
+        return channel, job.picture(), "mean, maximum and activity together" if job.about["activity"] else "mean and maximum together"
 
     def _path(self) -> str:
         """Of the network that was chosen, or of the newest one. Empty: there is none."""

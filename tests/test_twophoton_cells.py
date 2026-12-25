@@ -523,7 +523,7 @@ def test_quests_and_tools_find_what_the_data_viewer_finds(series):
     seen = []
     images, found, certain, by = celljob.at_once(plan, lambda name, done, of: seen.append(name))
     assert list(dict.fromkeys(seen)) == [k for k in celljob.STEPS if k != "follow"] and found.max() == len(certain)
-    assert set(images) == {"mean", "activity", "highest", "shifts", "hints", "across"} and np.allclose(images["across"] * UM, 12)
+    assert set(images) == {"mean", "activity", "highest", "shifts", "hints", "across", "picture"} and np.allclose(images["across"] * UM, 12)
     assert by.shape == (len(certain), 3) and by.any(1).all() and by.all(1).any() and np.allclose(by.mean(1), certain)  # mean, activity, over time
     assert {images[k].shape for k in ("mean", "activity", "highest")} == {labels.shape} == {found.shape} and not found[:3].any()
     truth = np.roll(labels, tuple(np.round(np.median(images["shifts"] + way, 0)).astype(int)), (0, 1))  # the places are those of the recording
@@ -541,6 +541,7 @@ def test_quests_and_tools_find_what_the_data_viewer_finds(series):
         job.start(plan)
         until(job, lambda: job.result is not None)
         assert np.array_equal(np.load(job.folder / "labels.npy"), found) and job.result["certain"] == certain.tolist()
+        assert images["picture"].shape == labels.shape and np.array_equal(job.picture(), images["picture"])
     finally:
         job.close()
 
@@ -683,6 +684,13 @@ def test_the_window_in_the_data_viewer(series, tmp_path):
         page._select(100)
         assert page._with_traces() == [0, 100] and {k[1] for k in page.curves} == {0, 100}
         pump(lambda: "2 of 191 ROIs" in page.trace_status.text())
+        page._clicked(50)
+        page._clicked_twice(50)
+        assert page._with_traces() == [50]
+        pump(lambda: "Only C50 is plotted, of 191 ROIs" in page.trace_status.text())
+        page._clicked(50)
+        page._clicked_twice(50)
+        assert page.chosen is None and {k[1] for k in page.curves} == set(range(21))
         page._cells_found(many[:n])
         page._select(None)
         w.auto.setChecked(False)
@@ -745,6 +753,7 @@ def test_the_rois_of_cells_go_with_the_animal_and_the_images_stay_as_recorded(se
         assert np.percentile(np.abs(off - np.median(off, 0)), 95) <= 1 and "ROIs follow it" in w.words.text()
         pump(lambda: all((t := e.player.trace(0, r)) is not None and t.complete for r in page.regions))
         here = found[0].mask(*labels.shape, 0)
+        page.picture_btn.click()  # the frames again
         for k in (0, 400, 900):
             page._go(k)
             pump(lambda: page.panels[0].followed == k)
@@ -769,6 +778,136 @@ def test_the_rois_of_cells_go_with_the_animal_and_the_images_stay_as_recorded(se
         assert page.regions[1].x == pytest.approx(found[0].x + 2)
         page.keep.setCurrentIndex(2)  # fewer frames: known, too
         assert w.job.state == "idle" and not w.follows_later and len(e.player.regions) == len(page.regions)
+    finally:
+        page.close()
+        e.shutdown()
+
+
+def test_one_image_shows_all_cells_and_a_double_click_plots_one_alone(series, tmp_path):
+    from PySide6 import QtCore, QtTest, QtWidgets
+
+    from pyris.engine.twophoton.engine import TwoPhotonEngine
+    from pyris.gui.playback_page import PlaybackPage
+    from test_twophoton_engine import make
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    (tmp_path / "two").mkdir()
+    for f in series[0].parent.glob("S1-T1*"):  # two channels
+        for channel in ("ch525", "ch610"):
+            (tmp_path / "two" / f.name.replace("ch525", channel)).write_bytes(f.read_bytes())
+    e = TwoPhotonEngine(make(tmp_path))
+    e.cfg["cells"]["network"] = ""  # the activity is enough here
+
+    def pump(done, seconds=90):
+        end = time.time() + seconds
+        while not done():
+            assert time.time() < end, (page.trace_status.text(), page.hint.text(), page.chosen, page.alone)
+            app.processEvents()
+            time.sleep(0.01)
+
+    def mouse(way, x, y, k=0):
+        """With real clicks at this place of the image."""
+        app.processEvents()
+        view = page.panels[k].glw
+        at = view.mapFromScene(page.panels[k].vb.mapViewToScene(QtCore.QPointF(x, y)))
+        for part in way:
+            part(view.viewport(), QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.KeyboardModifier.NoModifier, at)
+            app.processEvents()
+        QtTest.QTest.qWait(app.doubleClickInterval() + 50)  # so that the next one is no double click
+    once = (QtTest.QTest.mouseClick,)
+    twice = (*once, QtTest.QTest.mouseDClick, QtTest.QTest.mouseRelease)  # as the hand does it
+    page = PlaybackPage(e)
+    try:
+        page.resize(1400, 900)
+        page.show()
+        page.open(str(tmp_path / "two" / "S1-T1_ch525.bin"))
+        pump(lambda: page._rec is not None and len(page._frames) == 2)
+        assert not page.picture_btn.isVisible() and not page.outlines_btn.isEnabled()
+        page.cells_btn.click()
+        w = page.cells_window
+        w.channel.setCurrentIndex(1)
+        w.find_btn.click()
+        w.channel.setCurrentIndex(0)
+        pump(lambda: w.job.state == "idle" and not w.follows_later and w.job.result is not None)
+        # the image comes with the cells, in the channel that was searched
+        first, second = page.panels
+        channel, image, words = page.picture
+        assert channel == 1 and page.picture_btn.isVisible() and page.picture_btn.isChecked() and "maximum" in words
+        assert image.dtype == np.uint8 and image.shape == series[1].shape and image.min() == 0 and image.max() == 255
+        assert second._frame is image and second.kind == "bytes" and second.followed is None and first._frame is page._frames[0] and first.kind == "int16"
+        pump(lambda: second.info.text() == words)
+        assert all(item.transform().isIdentity() for item, _ in second._following if not hasattr(item, "beside"))
+        n = len(page.regions)
+        assert n > 2 and len(second.overlays) == 2 * n
+        # with and without outlines
+        page.outlines_btn.click()
+        assert not first.overlays and not second.overlays and len(page.regions) == n and "hidden" in page.hint.text()
+        assert page.outlines_btn.text() == "Show outlines" and page.picture_btn.text() == "Hide ROI image"
+        mouse(once, page.regions[1].x, page.regions[1].y, 1)
+        assert page.chosen is None
+        page.outlines_btn.click()
+        assert len(second.overlays) == 2 * n
+        # a click selects, a double click plots it alone, another one brings all back
+        a, b = page.regions[:2]
+        plotted = lambda: {k[1] for k in page.curves}  # noqa: E731
+        mouse(once, a.x, a.y, 1)
+        assert page.chosen == 0 and not page.alone and plotted() == set(range(n)) and "double click" in page.hint.text()
+        mouse(twice, b.x, b.y, 1)
+        assert page.chosen == 1 and page.alone and plotted() == {1}
+        pump(lambda: f"Only {b.name} is plotted" in page.trace_status.text())
+        mouse(once, a.x, a.y, 1)
+        assert page.chosen == 0 and plotted() == {0}
+        mouse(twice, b.x, b.y, 1)
+        assert plotted() == {1}
+        corners = page.regions[1].corners
+        mouse(twice, b.x, b.y, 1)
+        assert plotted() == set(range(n)) and page.chosen is None and page.regions[1].corners == corners
+        mouse(twice, a.x, a.y, 1)
+        assert plotted() == {0}
+        page.outlines_btn.click()
+        QtTest.QTest.keyClick(second.glw, QtCore.Qt.Key.Key_Delete)  # not what nobody sees
+        assert not page.delete_btn.isEnabled() and len(page.regions) == n and plotted() == {0}
+        page.outlines_btn.click()
+        mouse(once, 1, 1, 1)
+        assert page.chosen is None and plotted() == set(range(n))
+        # nor does a double click on an edge add a corner to it
+        (x0, y0), (x1, y1) = max(zip(b.corners, (*b.corners[1:], b.corners[0])), key=lambda ends: np.hypot(*np.subtract(*ends)))
+        page._select(1)
+        app.processEvents()
+        item = second.overlays[2]
+        segment = item.segments[0]
+        for double, more in (True, 0), (False, 1):
+            before = len(item.handles)
+            item.segmentClicked(segment, SimpleNamespace(double=lambda double=double: double, pos=lambda: segment.mapFromParent((x0 + x1) / 2, (y0 + y1) / 2)))
+            assert len(item.handles) == before + more
+        app.processEvents()
+        # it is deleted, also on the frames of the recording, where it goes with the animal
+        page._go(page._snap(900), by_hand=True)
+        assert not page.picture_btn.isChecked()
+        pump(lambda: second.followed == page._index and second.kind == "int16")
+        down, across = a.beside(page._index)
+        mouse(once, a.x + across, a.y + down, 1)
+        assert page.chosen == 0
+        QtTest.QTest.keyClick(second.glw, QtCore.Qt.Key.Key_Delete)
+        assert len(page.regions) == n - 1 and a.name not in [r.name for r in page.regions]
+        page._toggle_play()
+        page._pause()
+        page.picture_btn.click()
+        assert second._frame is image
+        page._toggle_play()  # whoever plays wants to see frames
+        assert not page.picture_btn.isChecked() and second._frame is page._frames[1]
+        page._cells_found(page.regions)  # and goes on seeing them
+        assert not page.picture_btn.isChecked() and page.picture_btn.isVisible()
+        page._pause()
+        page.picture_btn.click()
+        page.show_images.setCurrentIndex(1)
+        assert not page.picture_btn.isChecked()
+        page.picture_btn.click()
+        page.average.setValue(5)
+        assert not page.picture_btn.isChecked()
+        pump(lambda: "mean of frames" in page._frame_text.get(1, ""))
+        page.open(str(series[0]))  # another recording
+        pump(lambda: page._rec is not None and len(page._rec.movies) == 1 and page._frames)
+        assert not page.picture_btn.isVisible() and page.picture is None and not page.picture_btn.isChecked()
     finally:
         page.close()
         e.shutdown()
