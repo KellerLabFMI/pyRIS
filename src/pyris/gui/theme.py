@@ -347,8 +347,13 @@ def set_program_icon(app: QtWidgets.QApplication) -> None:
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("KellerLabFMI.pyRIS")
 
 
+ICONS_KB = 64 * 1024  # an icon has 256 KB; in the 10 MB that Qt has by itself only 40 have room, and each window drew all of them again
+
+
 def _kept(key: str, make) -> QtGui.QPixmap | None:
     """make(), or the same picture from before: Qt keeps them. A window needs some of them a dozen times."""
+    if QtGui.QPixmapCache.cacheLimit() < ICONS_KB:
+        QtGui.QPixmapCache.setCacheLimit(ICONS_KB)
     pix = QtGui.QPixmapCache.find(key)
     if pix is None and (pix := make()) is not None:
         QtGui.QPixmapCache.insert(key, pix)
@@ -597,10 +602,16 @@ def signal_pen(index: int) -> QtGui.QPen:
 
 def page_icon(name: str) -> QtGui.QIcon:
     """An icon of the page list: from labstyle, or one of gui/icons that labstyle does not have (drawn for
-    this program in the same line style). Secondary colour, normal text colour while its page is open; with a lock while it cannot be opened."""
+    this program in the same line style). Secondary colour, normal text colour while its page is open."""
     out = QtGui.QIcon()
     for mode, role in ((QtGui.QIcon.Mode.Normal, "text_secondary"), (QtGui.QIcon.Mode.Selected, "text")):
-        out.addPixmap(_own_pixmap(name, role) or icon(name, role).pixmap(256, 256), mode)
+        out.addPixmap(_own_pixmap(name, role) or _kept(f"labstyle {name} {COLOR[role]}", lambda: icon(name, role).pixmap(256, 256)), mode)
+    return out
+
+
+def locked_icon(name: str) -> QtGui.QIcon:
+    """page_icon(), with a lock while its entry is disabled. Only for a page that is locked: the lock takes 8 ms on Windows."""
+    out = page_icon(name)
     out.addPixmap(_kept(f"pyris {name} locked {COLOR['text_secondary']} {COLOR['text']}", lambda: _with_lock(out)), QtGui.QIcon.Mode.Disabled)
     return out
 
