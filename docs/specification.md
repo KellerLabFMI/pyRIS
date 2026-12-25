@@ -1211,8 +1211,10 @@ that thread for the first z series, and the 3D window when it is first opened: s
   judged together (`_path`). Those that clearly show another depth count there, and the images of the depths are made again from the pieces that show them, until
   nothing changes. A piece is never part of the image it is compared with: its own noise would decide. The 3D images use the frames where
   they belong (`read_stack(elsewhere=...)`), moved sideways like the depth at which they were recorded. With made-up tissue the images of such depths then
-  agreed to 0.93 to 0.99 with the true planes, and to 0.88 to 0.94 without this. If nearly all depths move all the time, only a part of it is found: there is
-  nothing that stands still to compare with. Cell bodies look so much alike 2 µm further that it is found only in bright images.
+  agreed to 0.93 to 0.99 with the true planes, and to 0.88 to 0.94 without this. At the end, pieces one after the other stay where they were recorded unless they
+  look, all together, more like the other depth than like their own and than like the one on the other side of it (`_really`): beside a dim depth, frames
+  that show both would else be put there, and in real recordings four of six runs of pieces were. If nearly all depths move all the time, only a part of it is
+  found: there is nothing that stands still to compare with. Cell bodies look so much alike 2 µm further that it is found only in bright images.
 - *Light* is measured by the noise between frames, for the level alone does not say where zero is.
 - With made-up tissue (20 depths, 2 µm apart, 60 frames, a tenth of the usual light and more) the depths lay within 0.35 µm of the truth. A
   field whose dendrites all run obliquely the same way is made upright: the images alone cannot tell this from a tilted axis. Made-up cell bodies that stood still

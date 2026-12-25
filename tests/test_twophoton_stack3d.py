@@ -289,6 +289,32 @@ def test_frames_that_show_another_depth_are_found(light):
     assert max(abs(v - w) for (_, *a, _), b in zip(found.elsewhere, ((0, 24), (10, 22))) for v, w in zip(a, b)) <= 3
 
 
+@pytest.mark.parametrize("part, moved", ((0.85, ()), (1.0, ((4, 20, 40, 5),))))
+def test_frames_that_show_two_depths_stay_unless_they_look_more_like_the_other(part, moved):
+    cells = tissue()
+    cells[5] *= 0.1
+    movie = Frames(cells, np.zeros((12, 2)), per_depth=80, shows={(4, k): 12 for k in range(20, 40)})
+    movie.seen.append(part * movie.seen[5] + (1 - part) * movie.seen[4])  # of the dim depth so much, but its own is brighter
+    assert stacklook.look([movie], zstack.Layout(80, tuple(-2.0 * k for k in range(12)), um_per_px=UM)).elsewhere == moved
+
+
+def test_only_what_looks_most_like_another_depth_is_put_there():
+    own = np.repeat(np.arange(4)[:, None], 6, axis=1)
+    like = np.where(np.arange(4) == own[..., None], 1.0, 0.5)  # [depth, piece, image]: each looks most like its own
+    seem = own.copy()
+    seem[1, 1:4], seem[2, :2], seem[2, 4:], seem[0, 5] = 2, 3, 1, 1
+    known = np.array([True, True, True, True])
+    assert (stacklook._really(seem.copy(), like, known) == own).all()
+    like[1, 1:4, 2], like[2, :2, 3], like[2, 4:, 1], like[0, 5, 1] = (0.9, 1.4, 0.9), 1.2, 1.2, 1.2  # those of depth 1 together, not each of them
+    assert (stacklook._really(seem.copy(), like, known) == seem).all()
+    like[2, :2, 1] = 1.3  # these look even more like the depth on the other side of their own
+    left = seem.copy()
+    left[2, :2] = 2
+    assert (stacklook._really(seem.copy(), like, known) == left).all()
+    known[1] = False  # of which there is no image
+    assert (stacklook._really(seem.copy(), like, known) == seem).all()
+
+
 def walk(n, seed, sd=0.35):
     """An animal that wanders about: (lines, pixels) of each frame, 0 on average."""
     way = ndimage.gaussian_filter1d(np.random.default_rng(seed).standard_normal((n, 2)), 8, axis=0, mode="nearest")
