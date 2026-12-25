@@ -143,6 +143,6 @@ def read_eye(path) -> tuple[np.ndarray, np.ndarray]:
     """(meta [images x 9], images [images x rows x columns]) of an .eye file, not loaded into memory."""
     data = open_eye(path)
     meta = data["meta"]
-    if not np.all(meta[:, 4:6] == meta[0, 4:6]):
+    if not np.all(meta[:, 4:6] == meta[:1, 4:6]):
         raise ValueError(f"{Path(path).name}: the size of the images changes within the file")
     return meta, data["image"]
