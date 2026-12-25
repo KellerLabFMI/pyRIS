@@ -1408,6 +1408,14 @@ to use it: `quests.md`.
 - **Not every faint spot** (`making.MANY`, `WEAK`): of an image with cells, at most 6 are asked about that are clear (the network sees them in the mean, or two searches found them),
   and 2 others. With all of them, about two of three answers would be "no" (by eye, in images of the lab). The others are drawn with a dashed outline at the end: a click takes them.
   Nothing is learned from a mark that nobody was asked about. What only the search over time finds, and the network nowhere, gets no mark: by eye, none of 30 such places was a cell.
+- **Outlines are put right only by who wants to** ("Feeling adventurous?", `gui/quests/page.py::Tools`): yes, no and cannot tell stay the whole game for everybody else, because many
+  simple answers are worth more than a few perfect ones. What a person has done to an outline is saved with it (`Answer.how`, `clicks`), and the question still has the one that was
+  proposed. So a training can use either, and other ways to find an outline can be tried with the same clicks.
+- **An outline after one click** (`outline.py`) is a closed line, not all pixels above a limit of brightness: a cell with a dark nucleus or a bright neighbour would come out with holes or
+  with both. It is looked for along rays from the click, where three things change: what the network says about each pixel (kept in the question as `hints`, 3 bytes per pixel), the
+  brightness, and how far it is from the usual size. On 19 public recordings with outlines of people (Neurofinder, 40 cells of each, mean over its five sets): overlap 0.68, or 0.63 with the
+  images alone; a circle of the usual size 0.63; the pixels in a box above a limit, as in RoiQuest, 0.35 with the limit of the cell before and 0.52 with the best one for each cell. The
+  cells there are 9 to 16 pixels wide. Not compared yet with outlines of people on the lab's own recordings, where they are 24 to 34 pixels wide.
 - **Brightness** (`look.py`): each picture has its own black and white, on a common scale with one strip for the contrast. What is asked about is drawn at a set brightness; a dendrite
   beside a dim spine is then not one white block. If it is itself the brightest, only its brightest pixel is white. Only what is drawn changes.
 - **Trained with, or compared with, never both** (`networks.kept_apart`): one of five places in the brain (recordings, for the cameras) is chosen by the hash of its name. It is the same one in

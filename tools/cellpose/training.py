@@ -102,7 +102,8 @@ def read(folder, corrected: bool = True) -> tuple[list[Example], list[float]]:
         marks, whole, left_out = given[-1]
         if marks.shape != pictures["mean"].shape or not (whole or marks.any()):
             continue
-        out.append(Example(path.relative_to(folder).with_suffix("").as_posix(), recording, pictures["mean"], pictures.get("activity"), pictures.get("max"), um, marks, whole, left_out, setup))
+        name = path.relative_to(folder).with_suffix("").as_posix()
+        out.append(Example(name, recording, pictures["mean"], pictures.get("activity"), pictures.get("max"), um, marks, whole, left_out, setup))
     sizes = {id(e): 2 * np.sqrt(np.bincount(e.marks.ravel())[1:] * e.um[0] * e.um[1] / np.pi) for e in out}
     for e in out:
         own = sizes[id(e)][sizes[id(e)] > 0]

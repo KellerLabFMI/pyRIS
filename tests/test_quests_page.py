@@ -420,6 +420,22 @@ def test_nothing_moves_while_the_marks_of_an_image_are_asked(opened):
     assert places(page) == before
 
 
+@pytest.mark.parametrize("size", ((1876, 960), (1228, 688), (760, 520)))
+@pytest.mark.parametrize("game", ("spines", "cells"))
+def test_nothing_moves_when_the_tools_open_and_there_is_room_for_them(opened, game, size):
+    page = opened(game, 1, size)
+    before = places(page)
+    page.tools.open(True)
+    assert places(page) == before
+    tools = [b for b in page.tools.currentWidget().findChildren(QtWidgets.QPushButton) if b.isVisible()]
+    assert len(tools) == (5 if game == "cells" else 2)
+    rects = [QtCore.QRect(b.mapTo(page, QtCore.QPoint(0, 0)), b.size()) for b in tools]
+    for b, r in zip(tools, rects):
+        assert page.board.geometry().contains(r) and (not b.text() or b.width() >= b.minimumSizeHint().width()), (b.text(), r, size)
+        assert not any(r.intersects(other) for other in before), (b.text(), r, before)
+    assert not any(a.intersects(b) for a, b in zip(rects, rects[1:]))
+
+
 def test_the_page_says_why_there_is_no_image(opened):
     page = opened("cells", 0)
     page.wait(lambda: page.note.isVisible() and page.desk.looked)

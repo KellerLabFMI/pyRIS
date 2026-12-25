@@ -25,8 +25,8 @@ TURNS = 3  # it is looked for again from the middle of what was found
 
 
 def around(images: np.ndarray, hints: np.ndarray | None, at, across: float, aspect: float) -> np.ndarray:
-    """What is inside of the outline: [line, pixel]. images: [picture, line, pixel]; hints: [direction along lines, along pixels, likelihood; line, pixel], each up to about 1. at: line and
-    pixel of the click. across: the usual diameter, in pixels. aspect: height of a line, in widths of a pixel."""
+    """What is inside of the outline: [line, pixel]. images: [picture, line, pixel]; hints: [direction along lines, along pixels, likelihood; line, pixel],
+    each up to about 1. at: line and pixel of the click. across: the usual diameter, in pixels. aspect: height of a line, in widths of a pixel."""
     turn = np.arange(RAYS) * 2 * np.pi / RAYS
     sin, cos, far = np.sin(turn)[:, None], np.cos(turn)[:, None], np.arange(LONGEST) * STEP * across
     pictures = [_even(image, at, across, aspect) for image in images]
