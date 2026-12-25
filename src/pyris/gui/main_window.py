@@ -983,6 +983,7 @@ class MainWindow(BaseWindow):
                     self.show_page("Acquire")
                     self.mouse.id.setFocus()
                     return
+            self._recording_begins()
             info = self._start_recording(stack)
             self._final = None
             self._files_done = 0

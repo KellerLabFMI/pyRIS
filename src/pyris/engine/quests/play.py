@@ -226,11 +226,13 @@ class Play:
         return np.array([1.0, r * np.sqrt(q.aspect), r / np.sqrt(q.aspect)])
 
     def grown(self, picture: int, y: float, x: float) -> np.ndarray:
-        """What belongs to a clicked place: all that is bright and connected with it, not further away than reach(). For the cells it is looked for
-        in the picture that was clicked."""
+        """What belongs to a clicked place: a mark there that was not asked about. Or else all that is bright and connected with it, not further away than
+        reach(). For the cells it is looked for in the picture that was clicked."""
         q, spines = self.q, self.q.game == "spines"
         image = np.asarray(q.image if spines else q.image[picture][None], np.float32)
         at = tuple(int(np.clip(round(v), 0, n - 1)) for v, n in zip((picture if spines else 0, y, x), image.shape))
+        if (number := int(q.marks[at if spines else at[1:]])) > len(q.places):
+            return q.marks == number
         reach = self.reach()
         away = sum(((g - c) / r) ** 2 for g, c, r in zip(np.ogrid[tuple(slice(0, n) for n in image.shape)], at, reach))
         smooth = ndimage.gaussian_filter(image, [0, *(np.clip(0.12 * reach[1:], 0.3, 1.5))])

@@ -446,7 +446,7 @@ class Board(QtWidgets.QWidget):
                 if v is self.around or round(float(d)) == v.picture:
                     self._ticks(v, x + 0.5, y + 0.5, color, 1.5, 4.0, 7.0)
 
-    def _outline(self, view: View, mask: np.ndarray, color: str, width: float) -> None:
+    def _outline(self, view: View, mask: np.ndarray, color: str, width: float, style=QtCore.Qt.PenStyle.SolidLine) -> None:
         """The edge of a mask, along the edges of its pixels."""
         ys, xs = np.nonzero(mask)
         if not len(ys):
@@ -459,7 +459,7 @@ class Board(QtWidgets.QWidget):
         j, i = np.nonzero(m[:, 1:] != m[:, :-1])
         lines.append(np.stack([i + 1, j, i + 1, j + 1], 1))
         at = np.concatenate(lines).reshape(-1, 2) + (x0 - 1, y0 - 1)
-        self._add(view, pg.PlotDataItem(at[:, 0], at[:, 1], connect="pairs", pen=pg.mkPen(color, width=width)))
+        self._add(view, pg.PlotDataItem(at[:, 0], at[:, 1], connect="pairs", pen=pg.mkPen(color, width=width, style=style)))
 
     def _mark_cells(self) -> None:
         play, q = self.play, self.play.q
@@ -472,6 +472,9 @@ class Board(QtWidgets.QWidget):
                 self._outline(v, mask_of(play.at), theme.current().accent, 2.0)
             return
         marks = [(mask_of(k), self._color(k)) for k in range(len(q.places))] + [(mask, theme.COLOR["ok"]) for _, mask in play.added]
+        for k in np.unique(q.marks[q.marks > len(q.places)]):  # nobody was asked about these
+            for v in self.views:
+                self._outline(v, q.marks == k, theme.COLOR["text_secondary"], 1.0, QtCore.Qt.PenStyle.DotLine)
         for v in self.views:
             for mask, color in marks:
                 self._outline(v, mask, color, 1.5)

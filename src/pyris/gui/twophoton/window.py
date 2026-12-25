@@ -639,6 +639,9 @@ class TwoPhotonWindow(BaseWindow):
         except Exception as error:
             self._error(error)
 
+    def _needs_the_cores(self) -> bool:
+        return super()._needs_the_cores() or bool(self.engine.tour.busy)  # on the way to a location the next recording is about to begin
+
     def _record(self, _checked=False, *, asked=False, stack=None):
         """asked: for a recording without a mouse. stack: the ePhys on the other computer has started with this stack ID."""
         try:
@@ -663,6 +666,7 @@ class TwoPhotonWindow(BaseWindow):
                 if box.clickedButton() is not go:
                     self.mouse.id.setFocus()
                     return
+            self._recording_begins()
             if self.acq.across.isChecked():
                 self.engine.tour.start(self.tour.chosen(), self.tour.rounds.value(), self.note())  # _tick sees each recording begin
                 self._final = None

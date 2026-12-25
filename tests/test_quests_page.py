@@ -19,8 +19,9 @@ from labstyle import apply_style
 from pyris.engine.quests import files, look, sources
 from pyris.engine.quests.desk import ROUND, Desk
 from pyris.engine.quests.files import NO, UNSURE, YES
+from pyris.gui import theme
 from pyris.gui.quests.page import GAMES, QuestsPage
-from pyris.gui.quests.place import Finished
+from pyris.gui.quests.place import Finished, QuestsPlace
 
 Key = QtCore.Qt.Key
 MAKE = {"spines": spines, "cells": cells, "pose": pose}
@@ -224,6 +225,26 @@ def test_missing_ones_are_clicked(app, opened):
     assert len(a.added) == 1 and a.marks.max() == 4
 
 
+def test_marks_that_were_not_asked_about_are_dotted_and_can_be_clicked(app, opened):
+    page = opened("cells", images=1)
+
+    def dotted():
+        return [item for view, item in page.board._items if view is page.board.left and item.opts["pen"].style() == QtCore.Qt.PenStyle.DotLine]
+    page.say(YES)
+    assert not dotted() and "dotted" not in page.help.text()
+    page.say(NO)
+    assert len(dotted()) == 1 and "dotted" in page.help.text()  # the third one
+    click(app, page.board.left, 95, 50)
+    page.say(YES)
+    page.wait(lambda: not page.desk.unsaved)
+    (a,) = answers(opened.folder).values()
+    assert np.array_equal(a.marks == 3, cells().marks == 3) and not a.left_out.any()
+    page = opened("spines", images=1)
+    for _ in range(3):
+        page.say(YES)
+    assert "dotted" not in page.help.text()
+
+
 def test_a_better_outline_is_drawn(app, opened):
     page = opened("cells")
     QTest.keyClick(page, Key.Key_D)
@@ -290,19 +311,25 @@ def test_the_page_says_why_there_is_no_image(opened):
     assert "0 images are waiting for you" in page.state.text() or "no image" in page.why.text().lower(), (page.state.text(), page.why.text())
 
 
-def test_while_something_is_recorded_no_image_comes(opened):
+def test_while_something_is_recorded_the_game_rests(opened):
     page = opened("cells", 4)
+    QTest.keyClick(page, Key.Key_Right)
+    play, at = page.play, page.play.at
     opened.records[0] = True
+    QTest.keyClick(page, Key.Key_Right)  # before the page has seen it
+    page.wait(lambda: page.note.isVisible())
+    assert "records" in page.why.text() and not page.board.isVisible() and not page.state.isVisible()
+    for key in (Key.Key_Right, Key.Key_Return, Key.Key_S, Key.Key_H):
+        QTest.keyClick(page, key)
+    assert page.play is play and play.at == at and not page.hide_btn.isChecked()
+    page.desk.give(play.q, play.answer("Anna"))  # what was answered just before is saved afterwards
     page.wait(lambda: page.desk.resting)
-    page._show_state()
-    assert "records" in page.state.text() + page.why.text()
-    QTest.keyClick(page, Key.Key_Right)  # the one that is open can be answered: nothing is written yet
-    QTest.keyClick(page, Key.Key_Right)
-    QTest.keyClick(page, Key.Key_Right)
     assert page.desk.unsaved == 1 and not answers(opened.folder)
     opened.records[0] = False
-    page.wait(lambda: not page.desk.unsaved)
-    assert len(answers(opened.folder)) == 1
+    page.wait(lambda: page.board.isVisible() and not page.desk.unsaved)
+    assert page.play is play and not page.note.isVisible() and len(answers(opened.folder)) == 1  # it goes on where it was
+    QTest.keyClick(page, Key.Key_Right)
+    assert play.at != at or play.stage != "mark"
 
 
 def test_who_plays_and_whose_images(opened, tmp_path):
@@ -328,6 +355,27 @@ def test_a_window_opens_without_loading_the_page():
     code = "import sys, pyris.gui.main_window, pyris.gui.twophoton.window; print(*[m for m in sys.modules if m.startswith(('pyris.gui.quests', 'pyris.engine.quests'))])"
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
     assert done.returncode == 0 and done.stdout.split() == ["pyris.gui.quests", "pyris.gui.quests.place"], done.stdout + done.stderr
+
+
+def test_the_page_is_not_loaded_while_something_is_recorded(app, monkeypatch):
+    """That takes a moment, in which the window would not look after the recording."""
+    records, ended = [True], []
+    monkeypatch.setattr("pyris.gui.quests.place.helpers.recording", lambda: records[0])
+    monkeypatch.setattr(QuestsPlace, "AGAIN_MS", 20)
+    place = QuestsPlace(SimpleNamespace(cfg={}, engine=SimpleNamespace(_msg=lambda *_: None), closed=SimpleNamespace(connect=ended.append)))
+    place.show()
+    wait(app, lambda: place.why is not None)
+    words = [s.text() for s in place.findChildren(theme.Status)]
+    for _ in range(10):
+        app.processEvents()
+        time.sleep(0.01)
+    assert place.page is None and words == ["This computer records: Quests opens when it has ended."]
+    place.hide(), place.show()  # another look at the page changes nothing
+    records[0] = False
+    wait(app, lambda: place.page is not None and place.page.isVisible())
+    assert place.why is None and len(ended) == 1
+    ended[0]()
+    place.close()
 
 
 @pytest.mark.parametrize("camera, listed", (("simulated", 0), ("pco", 1)))

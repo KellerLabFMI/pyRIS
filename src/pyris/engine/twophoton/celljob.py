@@ -95,13 +95,15 @@ def _steps(plan: Plan, steps, folder: Path, step):
     yield "find", _find(plan, folder, part("find"))
 
 
-def at_once(plan: Plan, step=lambda name, done, of: None) -> tuple[dict, np.ndarray, np.ndarray]:
-    """All of it in this process, for programs without a window. (images: mean, activity, highest, shifts; numbers of the cells; how certain each one is)"""
+def at_once(plan: Plan, step=lambda name, done, of: None) -> tuple[dict, np.ndarray, np.ndarray, np.ndarray]:
+    """All of it in this process, for programs without a window. (images: mean, activity, highest, shifts; numbers of the cells; how certain each one is; in
+    how many searches it was found, or in all if there was only one)"""
     with tempfile.TemporaryDirectory(prefix="pyris_cells_") as folder:
         results = dict(_steps(plan, [k for k in STEPS if plan.needs(k)], Path(folder), step))
         with np.load(Path(folder) / "images.npz") as f:
             images = {k: f[k] for k in f.files}
-        return images, np.load(Path(folder) / "labels.npy"), np.array(results["find"]["certain"])
+        certain = np.array(results["find"]["certain"])
+        return images, np.load(Path(folder) / "labels.npy"), certain, np.rint(certain * results["find"]["searches"]).astype(int)
 
 
 def _work(plan: Plan, steps: tuple, folder: str, say) -> None:

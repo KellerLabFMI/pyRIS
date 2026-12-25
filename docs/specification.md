@@ -1346,6 +1346,42 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
   (`engine/ephys/host.py`) that gives the stack ID, and with simulated devices the start signal. With a real camera the start signal comes over its own wire here too.
 - Not run with a real camera: `rigs/behaviour-camera/TODO.md`.
 
+## Quests (engine/quests/, gui/quests/, tools/quests/)
+
+Labelling games, and the networks that learn from them. The lab's wishes, 2026-12-25: three games (spines, cells, body parts of the mouse), images of all setups in even
+shares, the labels of each game in a folder of its own on the NAS, the answers used for a training at once, and **no effect at all on recordings and control signals**. How
+to use it: `quests.md`.
+
+- **While this computer records, nothing of it runs.** Whether it does is one question for all of pyRIS, `helpers.recording()`: here, or in another pyRIS on this computer.
+  The process that makes questions is ended, not paused: a paused one keeps its memory and its open files, and what it had written is whole anyway. The threads rest, the game
+  pauses, and the page is not even loaded, because loading it holds the window for 0.4 s. Answers wait in memory until the recording is over.
+- **Record says it first** (`BaseWindow._recording_begins`), before the recording is prepared, so the process is gone before the first control signal. A recording at several
+  locations counts as one, also while the stage moves.
+- **Measured, not only said:** `tools/quests/beside_recordings.py` records with simulated devices with and without somebody who plays, here or in a second pyRIS, and
+  compares missing frames, frames that waited, and how late the control signals came. On 2026-12-25, on Linux with 4 cores: 68 recordings of 8 s, widefield,
+  two-photon and fiber, 28,480 frames, none missing. The signals came 0.1 to 0.8 ms after their time (median), 99.9 % of them within 4 to 16 ms, with somebody who plays as without.
+  The process was gone 0.01 to 0.09 s after Record. One two-photon recording beside a second pyRIS stood still for 0.24 s, long after the game had paused; 10 more did not
+  show that again, and the cause is not known. Not measured yet on Windows or with real devices.
+- **Files, no server program** (`files.py`): one file for a question, one for the answers of each person to it. Each file has one writer and is written as a whole, so nobody has
+  to lock anything, and the names alone say which setup, which recording and who. The programs that train read the same files, so only numpy is needed for them.
+- **Whose turn it is** (`turns.py`): the setup with the fewest answered images, then its recording with the fewest. Not the oldest one first: then a setup that records much would
+  fill the training.
+- **One network for each game**, for all setups. The cameras see the mouse from different sides; a network that has learned all views also works for a camera that was moved.
+- **The same proposals as elsewhere** (`making.py`): spines come from the code of the 3D view, cells from that of the data viewer (`celljob.plan_for`), body parts from the trackers of
+  the behaviour camera. So what people correct is what they would get there. Without a network, spines are looked for by eye, and active cells are proposed.
+- **Not every faint spot** (`making.MANY`, `WEAK`): of an image with cells, at most 6 are asked about that two searches or more have found, and 2 that only one has found. With
+  all of them, about two of three answers would be "no" (by eye, in images of the lab). The others are drawn dotted at the end: a click takes them. Nothing is learned
+  from a mark that nobody was asked about.
+- **Brightness** (`look.py`): each picture has its own black and white, on a common scale with one strip for the contrast. What is asked about is drawn at a set brightness; a dendrite
+  beside a dim spine is then not one white block. If it is itself the brightest, only its brightest pixel is white. Only what is drawn changes.
+- **Trained with, or compared with, never both** (`networks.kept_apart`): one of five places in the brain (recordings, for the cameras) is chosen by the hash of its name. It is the same one in
+  every training, so the comparison of the old and the new network is fair, also after ten trainings. A new network that is not better is thrown away.
+- **The newest network, everywhere** (`newest.py`, `networks.fetch`): its `.json` comes last and makes it count. Each computer keeps a copy, renewed by a thread while nothing is recorded: a
+  server that hangs holds up nothing. Deleting the `.json` takes a network back on all computers.
+- **The training** (`trainer.py`) runs each time in a process of its own, which is ended when its computer records. How far it is stands in `training.json`, which the page reads. DeepD3 is
+  trained in PyTorch (`tools/deepd3/network.py`), because its TensorFlow version does not run with the other two in one environment. Doubtful places are left out, not learned as "none".
+- Not done with people's answers yet, nor on a graphics card.
+
 ## Fibre photometry with a point detector (engine/photometry/, gui/photometry/, drivers/modulation/)
 
 Lights in turn through one fibre, one detector: the 405 and 561 nm lasers of rig1-wf-optostim. Fibre photometry with a camera (rig8-fiber) is another engine.

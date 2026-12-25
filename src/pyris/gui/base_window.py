@@ -192,6 +192,11 @@ class BaseWindow(QtWidgets.QMainWindow):
         """It records, or a loop with the animal is closed: nothing else on this computer may use many cores."""
         return self._doing() not in ("starting", "idle", "live")
 
+    def _recording_begins(self) -> None:
+        """Record was pressed: what calculates on this computer, here or in another pyRIS, ends while the recording is prepared, not during its first
+        images. If it does not begin after all, _timed_tick takes this back."""
+        helpers.tell(self.engine, True)
+
     def _how_it_goes(self) -> tuple[str, int, str]:
         """For the log file: what the window does, frames that wait to be written, rate and dropped frames as in the footer."""
         state = self._doing()

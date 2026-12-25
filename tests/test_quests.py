@@ -186,6 +186,16 @@ def test_a_click_takes_what_is_bright_and_connected(make, at, true):
     assert (found & wanted).sum() / (found | wanted).sum() > 0.5, (found.sum(), wanted.sum())
 
 
+def test_a_click_on_a_mark_that_was_not_asked_about_takes_it():
+    p = Play(q := cells())
+    p.say(YES), p.say(NO)
+    y, x = np.argwhere(q.marks == 3)[0]
+    p.click(1, y, x)
+    p.say(YES)
+    a = p.answer("Anna")
+    assert np.array_equal(a.marks == 3, q.marks == 3) and not a.left_out.any() and a.whole
+
+
 def test_a_click_where_nothing_is_gives_a_round_one():
     q = cells()
     q.image = np.full_like(q.image, 100)
@@ -304,6 +314,24 @@ def test_a_dendrite_beside_a_weaker_spine_is_no_white_block():
     assert (drawn[:, 10:16] == 1).mean() < 0.05 and 0.4 < drawn[SPOTS[0]] < 0.7
     q.image[3][q.marks[2] == 1] = 700  # the spine is brighter in the next depth
     assert drawn_as(q, Play(q))[3][q.marks[2] == 1].max() < 1
+
+
+def test_what_is_itself_the_brightest_shows_its_shape():
+    """A large bright spine: only its brightest pixels are white. Before, all that is among the brightest 0.2 % of the image was."""
+    q = spines()
+    q.image = np.random.default_rng(0).normal(100, 5, q.image.shape).astype(np.int16)
+    d, y, x = SPOTS[0]
+    grid = [(np.arange(n) - v)[s] for n, v, s in zip(q.image.shape[1:], (y, x), ((slice(None), None), (None, slice(None))))]
+    for k, high in ((d - 1, 2000), (d, 4000), (d + 1, 2000)):
+        q.image[k] += (high * np.exp(-0.5 * (grid[0] ** 2 + grid[1] ** 2) / 5 ** 2)).astype(np.int16)
+    drawn = drawn_as(q, Play(q))
+    assert drawn[d, y, x] > 0.95 and (drawn == 1).sum() <= 3 and 0.4 < drawn[d, y + 6, x] < 0.75
+    q = cells()
+    q.image[:] = 100
+    yy, xx = np.nonzero(q.marks == 1)
+    q.image[:, yy, xx] = (1000 + 100 * (xx - xx.min())).astype(q.image.dtype)
+    drawn = drawn_as(q, Play(q))
+    assert len(np.unique(drawn[0][q.marks == 1].round(2))) > 5 and (drawn[0][q.marks == 1] == 1).mean() < 0.25
 
 
 def test_every_picture_of_a_cell_has_its_own_brightness():

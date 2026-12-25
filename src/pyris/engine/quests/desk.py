@@ -30,6 +30,8 @@ LOOK_S = 60.0  # until the shared folder is looked through again
 AGAIN_S = 15.0  # if it does not answer
 OFTEN, CHECK = 5, 0.1  # a body part that so many images of a setup did not show is not asked about there, except in this share of the images
 AT_ONCE = 200  # answers that are read for that between two other things
+LOOKS_S = 0.05  # while new questions are made: until it is looked again whether a recording has begun
+RESTS = "This computer records: Quests waits until it has ended."
 
 
 class Desk:
@@ -138,7 +140,7 @@ class Desk:
     def state(self) -> tuple[str, str]:
         """(status kind, words) for the page."""
         if self.resting:
-            return "idle", "This computer records: Quests waits until it has ended."
+            return "idle", RESTS
         if self.error:
             return "error", self.error
         if self.making:
@@ -161,7 +163,7 @@ class Desk:
         waiting: list = []  # answers
         while True:
             try:
-                task = self._tasks.get(timeout=0.1 if self._process else 1.0)
+                task = self._tasks.get(timeout=LOOKS_S if self._process else 1.0)
             except queue.Empty:
                 task = None
             if task is not None:

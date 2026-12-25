@@ -30,6 +30,8 @@ pyRIS marks what it believes to be a spine, a cell or a body part, and asks abou
 After the last mark it asks whether one is missing. Click it. In *Ring any cells?* you can also draw an outline (D): corner by corner, a double click ends it, the
 right mouse button takes the last corner back. In *Spine by me* the mouse wheel turns through the depths.
 
+In *Ring any cells?* you are asked about at most 8 cells of an image, mostly clear ones. The others have a dotted outline at the end: click those that are cells.
+
 - **Contrast:** every picture is as bright as what is asked about needs it. *Auto* and the two limits are those of all images in pyRIS.
 - **The pictures:** a spine in its own depth, with the one before and the one after beside it; a cell in the mean image, the maximum projection and the image of the
   activity, with its ΔF/F over time. A small picture shows what is around.
@@ -48,8 +50,11 @@ New images are made of the recordings while you play. The recordings are only re
 
 ## While something is recorded
 
-Recordings come first. While this computer records, the page does nothing at all: it reads no file, and the process that makes images is ended, not paused.
-Answers that were given before are saved when the recording is over. Nothing of the page is loaded before somebody opens it.
+Recordings come first. While this computer records, in this pyRIS or in another one, the page does nothing at all: the game pauses, no file is read, and the
+process that makes images is ended before the first control signal. Afterwards the same image goes on, and answers that were given before are saved. Nothing of the
+page is loaded before somebody opens it, and not during a recording either.
+
+To play while a setup records, open pyRIS on another computer.
 
 ## The shared folder
 

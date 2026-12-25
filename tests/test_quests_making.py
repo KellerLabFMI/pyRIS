@@ -88,8 +88,9 @@ def test_without_a_network_bright_places_and_active_cells_are_shown(recorded):
     assert q.kinds == ("max", "mean", "activity") and len(q.places) >= 5 and q.made == "without a network" and Play(q).stage == "mark"
 
 
-def test_cells_are_asked_about_with_their_brightness_over_time(recorded):
+def test_cells_are_asked_about_with_their_brightness_over_time(recorded, monkeypatch):
     before = contents(recorded)
+    monkeypatch.setattr(making, "MANY", 99), monkeypatch.setattr(making, "WEAK", 99)
     path, truth = Path(source(recorded, "cells").path), drawn()[14:]  # the file does not say in how many lines the mirror goes back
     (q,) = making.cells(source(recorded, "cells"), (str(CELLS),), set(), nothing)
     assert q.image.shape == (3, *truth.shape) and q.image.dtype == np.int16 and np.allclose(q.um, (0.8, 0.5)) and q.traces.shape[0] == len(q.places) > 5
@@ -98,6 +99,24 @@ def test_cells_are_asked_about_with_their_brightness_over_time(recorded):
     right, wrong = score(np.where(q.marks <= len(q.places), q.marks, 0).astype(int), truth)  # what is cut by the edge is not asked about
     assert right >= len(whole) - 4 and wrong <= 2, (right, wrong, len(whole))
     assert 0 < q.sure.min() and q.sure.max() == 1 and (q.picture("max") >= 0).mean() > 0.9 and contents(recorded) == before
+
+
+def test_of_many_cells_only_some_are_asked_about(recorded, monkeypatch):
+    """Three that several searches have found, and one of the others: but all of them have a mark."""
+    from pyris.engine.twophoton import celljob
+    labels = np.zeros(drawn().shape, np.int32)
+    for k in range(20):
+        labels[20 + 30 * (k // 5):30 + 30 * (k // 5), 10 + 35 * (k % 5):20 + 35 * (k % 5)] = k + 1
+    movie_images = {k: np.random.default_rng(0).normal(100, 9, labels.shape) for k in ("mean", "activity", "highest")}
+    times = np.array([4, 2, 3, 2, 4, 3] + [1] * 14)
+    monkeypatch.setattr(celljob, "at_once", lambda plan, step: ({**movie_images, "shifts": np.zeros((600, 2))}, labels, times / 4, times))
+    monkeypatch.setattr(making, "MANY", 3), monkeypatch.setattr(making, "WEAK", 1)
+    monkeypatch.setattr(making, "CELLS_UM", 1e4)
+    q, again = (next(making.cells(source(recorded, "cells"), (str(CELLS),), set(), nothing)) for _ in range(2))
+    assert sorted(q.sure > 0.25) == [False, True, True, True] and len(q.traces) == 4 and len(np.unique(q.marks)) == 21
+    assert np.array_equal(q.marks, again.marks) and np.all(np.diff([y // 40 * 1000 + x for _, y, x in q.places]) > 0)
+    for k, (_, y, x) in enumerate(q.places):
+        assert q.marks[round(float(y)), round(float(x))] == k + 1
 
 
 def test_body_parts_get_the_places_that_the_networks_propose(recorded, private_settings):

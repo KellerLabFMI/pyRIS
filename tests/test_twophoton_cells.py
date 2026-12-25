@@ -312,8 +312,9 @@ def test_quests_and_tools_find_what_the_data_viewer_finds(series):
     assert in_pixels.settings == cells.Settings(diameter=0.0, guess=cells.GUESS_PX) and in_pixels.um_per_px == (1 / 1.6, 1.0) and in_pixels.layer == 2
     assert celljob.plan_for(Iris, str(NETWORK), TWOPHOTON["cells"], um=UM).settings == cells.Settings()
     seen = []
-    images, found, certain = celljob.at_once(plan, lambda name, done, of: seen.append(name))
+    images, found, certain, times = celljob.at_once(plan, lambda name, done, of: seen.append(name))
     assert list(dict.fromkeys(seen)) == list(celljob.STEPS) and found.max() == len(certain) and set(images) == {"mean", "activity", "highest", "shifts"}
+    assert times.min() >= 1 and times.max() == 4 and np.allclose(times / 4, certain)  # in the mean, the activity, the maximum and over time
     job = celljob.CellJob()
     try:
         job.start(plan)

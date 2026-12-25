@@ -4,7 +4,8 @@ One question at a time: the game as a tab at the top, large pictures with the co
 answers as arrow keys (keys.py). Everything else opens with one small button (`Options`).
 
 Nothing is made, read or started before somebody opens the page (place.py). While this computer records, it does nothing at all: no thread reads, no
-process calculates (engine/quests/desk.py), and the timer here only looks whether the recording has ended.
+process calculates (engine/quests/desk.py), nothing is drawn or answered, and the timer here only looks whether the recording has ended. Then the same
+image goes on.
 """
 
 from __future__ import annotations
@@ -16,9 +17,8 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import SIZE, set_kind
 
-from ...engine import helpers
 from ...engine.quests import play as p
-from ...engine.quests.desk import ROUND, Desk
+from ...engine.quests.desk import RESTS, ROUND, Desk
 from ...engine.quests.files import NO, UNSURE, YES
 from .. import tables, theme
 from ..behaviour.marks import words_of
@@ -137,6 +137,7 @@ class QuestsPage(QtWidgets.QWidget):
         self.done = 0  # images of this round
         self.counted = dict.fromkeys((YES, NO, UNSURE), 0)  # in this round
         self.over = False  # the round: its result is shown
+        self.resting = False  # this computer records
         self._low = None  # the page
         self._without = time.monotonic()  # since when no image is shown
         self.options = Options(self, user)
@@ -274,7 +275,7 @@ class QuestsPage(QtWidgets.QWidget):
                          ((Key.Key_Escape,), self._stop_drawing), ((Key.Key_PageUp,), lambda: self.board.turn_depth(-1)),
                          ((Key.Key_PageDown,), lambda: self.board.turn_depth(1))):
             for key in keys:
-                shortcut = QtGui.QShortcut(QtGui.QKeySequence(key), self, do)
+                shortcut = QtGui.QShortcut(QtGui.QKeySequence(key), self, lambda do=do: self.desk.rests() or do())
                 shortcut.setContext(QtCore.Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self.setFocusPolicy(QtCore.Qt.FocusPolicy.StrongFocus)
 
@@ -360,8 +361,18 @@ class QuestsPage(QtWidgets.QWidget):
             self._tick()
             self._show()
 
+    def _rest(self, on: bool) -> None:
+        self.resting = on
+        self._stop_drawing()
+        self._show()
+
     def _tick(self) -> None:
-        if self.play is None and not self.over and not helpers.recording():
+        rests = self.desk.rests()
+        if rests != self.resting:
+            self._rest(rests)
+        if rests:
+            return
+        if self.play is None and not self.over:
             q = self.desk.next()
             if q is not None and q.game == self.game:
                 self.hide_btn.setChecked(False)
@@ -438,8 +449,9 @@ class QuestsPage(QtWidgets.QWidget):
                 helps = ("It is between the four lines. A swelling of a thin process without a dendrite is not a spine." if q.game == "spines" else
                          "Its outline is drawn. If this is a cell, but the outline is wrong, draw a better one.")
                 return f"<b>Is this a {one}?</b>&ensp;{theme.secondary(f'{play.at + 1} of {len(play.asks)}')}", helps, f"Not a {one}", "Cannot tell", one.capitalize()
+            more = " or only a dotted one" if (q.marks > len(q.places)).any() else ""  # those were not asked about
             helps = ("Click each spine that has no mark. The wheel shows the other depths." if q.game == "spines" else
-                     "Click each cell that has no outline, or draw one around it.")
+                     f"Click each cell that has no outline{more}, or draw one around it.")
             return f"Is a {one} missing?", helps, "", "Not sure", "No, all are marked"
         if play.pupil:
             more = max(0, p.EDGE - len(play.edge))
@@ -457,7 +469,7 @@ class QuestsPage(QtWidgets.QWidget):
 
     def _show(self) -> None:
         play = self.play
-        self.board.setVisible(play is not None)
+        self.board.setVisible(play is not None and not self.resting)
         if play is not None:
             title, helps, *answers = self._question()
             self.title.setText(title if title.startswith("<b>") else f"<b>{title}</b>")
@@ -486,9 +498,9 @@ class QuestsPage(QtWidgets.QWidget):
             self.trace.setLabel("left", "ΔF/F")
 
     def _show_state(self) -> None:
-        kind, words = self.desk.state()
+        kind, words = ("idle", RESTS) if self.resting else self.desk.state()
         self.state.set(kind, words)
-        self.state.setVisible(self.play is not None)
+        self.state.setVisible(self.play is not None and not self.resting)
         self._show_note(kind, words)
         if not self.options.isVisible():
             return
@@ -502,14 +514,15 @@ class QuestsPage(QtWidgets.QWidget):
         return "\n".join(filter(None, (best, self.desk.training)))
 
     def _show_note(self, kind: str, words: str) -> None:
-        on = self.play is None and (self.over or time.monotonic() - self._without > NOTE_S)
+        on = self.resting or self.play is None and (self.over or time.monotonic() - self._without > NOTE_S)
         if on:
-            self.note_title.setText("Round finished" if self.over else GAMES[self.game])
-            self.why.setVisible(not self.over)
+            over = self.over and not self.resting
+            self.note_title.setText("Round finished" if over else GAMES[self.game])
+            self.why.setVisible(not over)
             self.why.set(kind if kind != "ok" else "idle", words if kind != "ok" or self.desk.open_for_me() else
                          "You have answered all images. New ones come with the next recordings, or choose a folder of your own.")
             for w in (self.result, self.best, self.again_btn):
-                w.setVisible(self.over)
+                w.setVisible(over)
             one = ONE[self.game]
             yes, no, unsure = self.counted.values()
             self.result.setText(f"You found {yes} {one}{'s' * (yes != 1)} in {self.done} images. "

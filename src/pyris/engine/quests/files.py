@@ -49,7 +49,7 @@ class Question:
     aspect: float = 1.0  # width / height of a pixel on the screen
     z_um: np.ndarray = _none(0)  # spines: the depth of each picture
     # Numbered mask of what is proposed, 0: nothing. cells [line, pixel], spines [depth, line, pixel]. 1 to n belong to `places`; higher ones, at the edge
-    # of the image, are not asked about
+    # of the image or more than a person likes to answer, are not asked about
     marks: np.ndarray = _none(0, 0, kind=np.uint16)
     places: np.ndarray = _none(0, 3)  # of each mark, or of each body part: picture, line, pixel. NaN: nothing is proposed
     sure: np.ndarray = _none(0)  # how sure the network is of each, 0 to 1
