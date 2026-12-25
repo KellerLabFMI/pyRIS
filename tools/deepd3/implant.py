@@ -9,8 +9,8 @@ dendrite), nobody can tell, and it counts neither way.
 
 stacks_folder: where `candidates.py read` has put the z series (name.stack). marks_folder: name_network.npz with dendrite and spine, [depth, y, x] as 0 to
 255 at 0.135 µm, of the network that finds the dendrites (--dendrites) and of the one for the spines (--spines).
---days: recordings of which again.py has written name_days.npy also teach their real spines: what is there on several days is a spine, what is marked on
-this day alone is none. Half of the scenes of such a recording are around them.
+--days: recordings of which again.py has written name_days.npy also teach their real spines: what is there on several days. What is marked on one day alone
+counts neither way, because spines come and go. Half of the scenes of such a recording are around the real ones.
 --focus: length and width of the focus in the images, µm. --photons: of a pixel for each count in the averaged image (frames / counts of a photon).
 Written: the files of simulate.py, and plain.npy: the same images without the added spines, where every further mark is a wrong one.
 """
@@ -56,8 +56,6 @@ class Recording:
         if days and file.exists():
             told = np.load(file)
             self.real = told[told[:, 3] == 1, :3]
-            for z, y, x in np.round(told[told[:, 3] == 0, :3]).astype(int):
-                self.doubt[max(0, z - 1):z + 2, max(0, y - 4):y + 5, max(0, x - 4):x + 5] = False
         # the light without the noise, and what is behind everything
         self.calm = ndimage.gaussian_filter(self.raw, (0, 0.25 / self.step[1], 0.25 / self.step[2]))
         wide = [1, *(2 * int(2.5 / d) + 1 for d in self.step[1:])]

@@ -17,7 +17,7 @@ many marks in the same images without them as the first network sets from 0.6 on
 --judged folder answers.json: a quarter of the examples are places in real recordings of which a person has said if they show a spine (candidates.py). At
 these places the network learns the answer; elsewhere in the same images it has to stay as it was, because nobody has said what is there. Best with a
 trained .pt, --minutes 15 and --rate 1e-4. --leave-out name: recordings that are kept for the test, besides those that candidates.py was told.
---judged can be given again, for the places that again.py --judged writes: there other days say if they are real. All folders have the same share.
+--judged can be given again, for the places that again.py --judged writes: spines that are there on other days, too. All folders have the same share.
 --only-judged: nothing but these places. So also the public network can learn from real images what it does not see in them yet, and stays as it is
 elsewhere, for example: python train.py DeepD3_32F.h5 simulated_folder out.onnx --depths 1 --only-judged --judged ... --minutes 15 --rate 1e-4
 

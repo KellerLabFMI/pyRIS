@@ -1,4 +1,5 @@
 """The same place on several days: is a mark of a network there again? What is there on both days is real, noise is not. Nobody has to label anything.
+The other way round it says nothing: spines form, disappear, shrink and grow, so a mark that is not there again is no mistake.
 
     python again.py stacks_folder marks_folder first other [third ...] --networks one.onnx [other.onnx] [--labels]
                     [--mean other_folder] [--judged new_folder]
@@ -9,16 +10,16 @@ networks give for the whole field, name_network.npz with dendrite and spine, [de
 The days are laid onto each other with the images alone: first as a whole, then in parts of 48, 24 and 12 µm, whose shifts have to go evenly through
 the field. For each limit it says how many marks there are, and the share of them that has a mark (from LOW on) on the other day within 0.8 µm and
 one and a half depths. `by chance`: the same for places 3 µm beside the marks, where there is as much dendrite around.
-real = (again - chance) / (1 - chance): at least this share of the marks is something in the tissue. More can be: a spine may be missed on the other
-day. And not all of it has to be a spine: boutons and crossings come back too. The range: nine of ten repetitions with other parts of the field.
+real = (again - chance) / (1 - chance): at least this share of the marks is something in the tissue. More can be: a spine may be gone or missed on the
+other day. And not all of it has to be a spine: boutons and crossings come back too. The range: nine of ten repetitions with other parts of the field.
 
 --labels: writes name_days.npy for the training (implant.py), from the marks of the first network: one row for each place (depth, y, x in pixels of
 0.135 µm, state, probability here, highest on another day). State 1: marked on two days or more, and at least on one of them from 0.5 on; if this day
-is not one of them, its image has to show a dot there. 0: marked here, and nothing on any other day. 2: nobody can tell.
+is not one of them, its image has to show a dot there. 2: nobody can tell, also if it is marked on this day alone.
 --mean: for each day a z series as if all days had been recorded on it: the others are bent onto it and added (other_folder/name.stack). It has less
 noise, so the network finds more in it. With --labels, what it marks there from 0.6 on counts as real too, if the image of the day shows a dot.
---judged: with --labels, the places of state 1 and 0 also as `train.py --judged new_folder new_folder/answers.json` reads them: as if a person had said
-of each if there is a spine. So a network can learn from real images alone.
+--judged: with --labels, the places of state 1 also as `train.py --judged new_folder new_folder/answers.json` reads them: as if a person had said of each
+that it is a spine. What is none only a person can say (candidates.py), so train with those answers as well.
 """
 
 import argparse
@@ -258,7 +259,7 @@ def labels(days, ways, me, mean=None, high=0.5, none=0.1):
     for mark, p, m in zip(mine, elsewhere.T, added):
         best = np.nanmax(p) if np.isfinite(p).any() else np.nan
         real = best >= LOW and max(best, mark[3]) >= high or best >= none and m >= SURE
-        rows.append((*mark[:3], 1 if real else 0 if np.isfinite(p).all() and best < none and m < LOW else 2, mark[3], np.nan_to_num(best)))
+        rows.append((*mark[:3], 1 if real else 2, mark[3], np.nan_to_num(best)))
     more = [(mean.marks[k, :3], mean.marks[k, 3]) for k in np.flatnonzero(mean.marks[:, 3] >= SURE)] if mean else []  # what is dim on each of the days
     for o in others:  # what two other days show, and this one not
         theirs = days[o].marks
@@ -288,9 +289,9 @@ def as_judged(folder, days):
     for name, (images, rows) in days.items():
         np.save(folder / f"{name}.npy", images.astype(np.float16) if np.abs(images).max() < 6e4 else images)
         for k, row in enumerate(rows):
-            if row[3] != 2:
+            if row[3] == 1:
                 places.append({"id": f"{name}-{k}", "recording": name, "test": False, "voxel": [round(float(v), 2) for v in row[:3]]})
-                answers[places[-1]["id"]] = "yes" if row[3] == 1 else "no"
+                answers[places[-1]["id"]] = "yes"
     (folder / "candidates.json").write_text(json.dumps({"places": places}), encoding="utf-8")
     (folder / "answers.json").write_text(json.dumps(answers), encoding="utf-8")
 
@@ -361,7 +362,7 @@ def main():
             if a.judged:
                 told[n] = spines.resampled(stacks[n].images, stacks[n].size_um, (PX, PX))[0], some
             new = int(((some[:, 3] == 1) & (some[:, 4] < LOW)).sum())
-            print(f"{n}: {int((some[:, 3] == 1).sum())} places are there on several days ({new} of them not marked on this one), {int((some[:, 3] == 0).sum())} only here", flush=True)
+            print(f"{n}: {int((some[:, 3] == 1).sum())} places are there on several days ({new} of them not marked on this one), {int((some[:, 3] == 2).sum())} left out", flush=True)
     if told:
         as_judged(a.judged, told)
 
