@@ -66,22 +66,27 @@ class Network:
         o.add_session_config_entry("session.intra_op.allow_spinning", "0")  # waiting threads leave the processor to others
         self.session = onnxruntime.InferenceSession(str(self.path), o, providers=["CPUExecutionProvider"])
         inputs, outputs = self.session.get_inputs(), [x.name for x in self.session.get_outputs()]
-        if len(inputs) != 1 or len(inputs[0].shape) != 4 or inputs[0].shape[3] != 1 or len(outputs) != 2:
+        if len(inputs) != 1 or len(inputs[0].shape) != 4 or inputs[0].shape[3] not in (1, 3, 5) or len(outputs) != 2:
             raise ValueError(f"{self.path.name} is not a network of DeepD3. Make the file with tools/deepd3/export_model.py.")
-        self.input = inputs[0].name
+        self.input, self.depths = inputs[0].name, inputs[0].shape[3]  # so many at once: the one in question and those beside it
         spine = next((k for k, name in enumerate(outputs) if "spine" in name.lower()), 1)
         self.outputs = [outputs[1 - spine], outputs[spine]]  # dendrites, spines
         about = self.session.get_modelmeta().custom_metadata_map
-        try:
-            um = [float(v) for v in (about.get("um_per_px") or "0").split()]
-        except ValueError:
-            um = [0.0]
-        self.um_per_px = (um[0], um[-1])  # x, y of its training; 0: it does not say, or takes the images as they were recorded
 
-    def planes(self, images: np.ndarray, step=lambda done, of: None):
-        """images [depth, line, pixel], already at the right size of a pixel. Gives (dendrite, spine) of each plane as 0 to 255.
+        def numbers(name):
+            try:
+                return [float(v) for v in (about.get(name) or "0").split()]
+            except ValueError:
+                return [0.0]
+        um = numbers("um_per_px")
+        self.um_per_px = (um[0], um[-1])  # x, y of its training; 0: it does not say, or takes the images as they were recorded
+        self.um_per_z = numbers("um_per_z")[0]  # between its depths, if it has several
+
+    def planes(self, images: np.ndarray, um_per_z: float = 0.0, step=lambda done, of: None):
+        """images [depth, line, pixel], already at the right size of a pixel, um_per_z apart. Gives (dendrite, spine) of each plane as 0 to 255.
         step() is called before every plane, and may wait."""
         n, h, w = images.shape
+        apart = max(1, round(self.um_per_z / um_per_z)) if um_per_z else 1
         size = [max(TILE, s) for s in (h, w)]
         rows, cols = ([*range(0, s - TILE, STEP), s - TILE] for s in size)
         ramp = np.minimum(np.arange(TILE) + 1, np.arange(TILE)[::-1] + 1).clip(max=(TILE - STEP) // 2).astype(np.float32)
@@ -98,15 +103,15 @@ class Network:
             total[y:y + TILE, x:x + TILE] += weight
         for k in range(n):
             step(k, n)
-            plane = images[k]
-            if plane.shape != tuple(size):
-                plane = np.pad(plane, ((0, size[0] - h), (0, size[1] - w)), mode="symmetric" if min(h, w) * 2 >= TILE else "edge")
+            plane = np.stack([images[min(max(k + apart * d, 0), n - 1)] for d in range(-(self.depths // 2), self.depths // 2 + 1)], -1)
+            if plane.shape[:2] != tuple(size):
+                plane = np.pad(plane, ((0, size[0] - h), (0, size[1] - w), (0, 0)), mode="symmetric" if min(h, w) * 2 >= TILE else "edge")
             out = np.zeros((2, *size), np.float32)
             for first in range(0, len(places), 8):
                 part = places[first:first + 8]
                 tiles = np.stack([(plane[y:y + TILE, x:x + TILE] - a) / span * 2 - 1
                                   for (y, x), (a, span) in zip(part, limits[first:first + 8])]).astype(np.float32)
-                got = self.session.run(self.outputs, {self.input: tiles[..., None]})
+                got = self.session.run(self.outputs, {self.input: tiles})
                 for i, (y, x) in enumerate(part):
                     for c in (0, 1):
                         out[c, y:y + TILE, x:x + TILE] += got[c][i, ..., 0] * weight

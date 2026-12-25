@@ -1,7 +1,7 @@
 """New questions from a recording, in a process of its own with a low priority: desk.py starts it, and ends it at once when something is recorded.
 Recordings are only read. Each question is written as a whole or not at all, so nothing is lost with the process.
 
-    python -m pyris.engine.quests.making GAME RECORDING --out FOLDER [--setup NAME] [--called NAME] [--number N] [--network FILE] [--um Y X]
+    python -m pyris.engine.quests.making GAME RECORDING --out FOLDER [--setup NAME] [--called NAME] [--number N] [--network FILE ...] [--um Y X]
 
 makes questions by hand, for example the first images that come with pyRIS (--called: the name that they get instead of that of the recording; the
 position of the stage is then not written either).
@@ -28,6 +28,8 @@ SAMPLES = 900  # of the brightness of a cell over time
 AROUND = 2  # depths before and after the one in the middle. The first and the last are only there to look at
 LOW = 0.3  # how sure a network has to be of a spine to ask about it: the ones that it doubts teach the most
 AT_EDGE = 4  # pixels: what is nearer to the edge of an image is not asked about
+BINNING = 2  # body parts: so many pixels of the camera become one, as for the live tracking
+PROPOSED = 0.3  # how sure a network has to be of a body part, so that its place is proposed
 SAME_UM = 250.0  # recordings nearer to each other in x and y may show the same cells: more than the zero of the stage moves from day to day
 
 
@@ -37,7 +39,7 @@ def _chance(source: Source) -> np.random.Generator:
 
 
 # ------------------------------------------------------------------ spines
-def spines(source: Source, network: str, known: set, step):
+def spines(source: Source, networks: tuple, known: set, step):
     from ..playback import open_movie
     from ..twophoton import spines as s3
     from ..twophoton import stacklook, zlayout, zstack
@@ -57,14 +59,14 @@ def spines(source: Source, network: str, known: set, step):
         raise ValueError("it is too small")
     labels, spots, sure = np.zeros(images.shape, np.uint16), np.zeros((0, 3)), np.zeros(0)
     made = "without a network"
-    if network and not s3.missing():
-        net = s3.Network(network)
+    if networks and not s3.missing():
+        net = s3.Network(networks[0])
         both = [np.empty(images.shape, np.uint8) for _ in range(2)]
-        for k, planes in enumerate(net.planes(images, part("Looking for spines"))):
+        for k, planes in enumerate(net.planes(images, size[0], part("Looking for spines"))):
             for a, p in zip(both, planes):
                 a[k] = p
         got = s3.find(*both, images, size, s.z_um, s3.Settings(spine_peak=LOW))
-        labels, made = got.spine_labels.astype(np.uint16), Path(network).name
+        labels, made = got.spine_labels.astype(np.uint16), Path(networks[0]).name
         z = np.interp([x.z_um for x in got.spines], s.z_um, np.arange(len(s.z_um)))
         spots = np.column_stack([np.rint(z), [x.y_um / size[1] - 0.5 for x in got.spines], [x.x_um / size[2] - 0.5 for x in got.spines]]) if got.spines else spots
         sure = np.array([x.probability for x in got.spines])
@@ -136,7 +138,7 @@ def _renumbered(labels: np.ndarray, asked) -> np.ndarray:
 
 
 # ------------------------------------------------------------------ cells
-def cells(source: Source, network: str, known: set, step, layer: int | None = None):
+def cells(source: Source, networks: tuple, known: set, step, layer: int | None = None):
     """Of one layer: the one with the fewest questions so far. The numbers of its questions begin with 100 times that of the layer."""
     from ..playback import open_movie
     from ..twophoton import cellimages, spines
@@ -153,11 +155,11 @@ def cells(source: Source, network: str, known: set, step, layer: int | None = No
     um = _um_of(movie, source)
     as_seen = um if min(um) > 0 else (1 / movie.aspect, 1.0)  # as gui/twophoton/cells_window.scale_of
     labels, sure, made = np.zeros(images.mean.shape, np.int32), np.zeros(0), "without a network"
-    if network and not spines.missing():
+    if networks and not spines.missing():
         d = TWOPHOTON["cells"]
-        found = finder.find(images.mean, images.activity, as_seen, finder.Network(network),
+        found = finder.find(images.mean, images.activity, as_seen, finder.Network(networks[0]),
                             finder.Settings(d["diameter_um"] if min(um) > 0 else d["diameter_px"], picture=d["picture"]), part("Looking for cells"))
-        labels, sure, made = found.labels, np.asarray(found.certain, float), Path(network).name
+        labels, sure, made = found.labels, np.asarray(found.certain, float), Path(networks[0]).name
     kinds = ("max", "mean") + (("activity",) if images.activity is not None else ())
     pictures = np.concatenate([_whole_numbers(np.asarray(a, np.float64)[None]) for a in (images.highest, images.mean, images.activity) if a is not None])
     traces, hz = _over_time(movie, labels, images.shifts, part("Brightness over time")) if labels.any() else (np.zeros((0, 0), np.float16), 0.0)
@@ -213,8 +215,8 @@ def _over_time(movie, labels, shifts, step) -> tuple[np.ndarray, float]:
 
 
 # ------------------------------------------------------------------ body parts
-def pose(source: Source, network: str, known: set, step, number: int = EACH, binning: int = 1):
-    """binning: so many pixels of the camera become one, for smaller files."""
+def pose(source: Source, networks: tuple, known: set, step, number: int = EACH, binning: int = BINNING):
+    """binning: so many pixels of the camera become one. Of the networks, each one proposes the parts that those before it do not know."""
     import copy
 
     from ..behaviour import choose, small, trackers
@@ -222,19 +224,23 @@ def pose(source: Source, network: str, known: set, step, number: int = EACH, bin
     step("Looking for images that differ")
     stem = Path(source.path).stem
     images = choose.from_recording(source.path, number, {f"{stem}_{k:06d}.png" for k in known})
-    tracker = None
+    wanted, made = sources.body_parts(), ", ".join(Path(n).name for n in networks) or "without a network"
+    finders = None
     for name, image in images:
-        found, image = {}, np.array(small.small(image, None, binning))
-        if network:
-            if tracker is None:
+        image, found = np.array(small.small(image, None, binning)), {}
+        if finders is None:
+            finders = []
+            for network in networks:
                 settings = copy.deepcopy(BEHAVIOUR["tracking"])
                 settings.update(method="network", model=str(Path(network).resolve()), cores=1, binning=max(1, settings["binning"] // binning))
-                tracker = trackers.load(settings, *image.shape[::-1])
-            found = tracker.find_still(image)
-        parts = [p for p in found if p != trackers.PUPIL]
-        at = [(0, found[p][1], found[p][0]) if found[p][2] >= 0.3 else (np.nan,) * 3 for p in parts]
+                finders.append(trackers.load(settings, *image.shape[::-1]))
+        for finder in finders:
+            found = {**finder.find_still(image), **found}
+        found.pop(trackers.PUPIL, None)
+        parts = [*found, *(p for p in wanted if p not in found)]
+        at = [(0, found[p][1], found[p][0]) if p in found and found[p][2] >= PROPOSED else (np.nan,) * 3 for p in parts]
         yield Question("pose", source.setup, source.base, image[None], parts=tuple(parts), places=np.array(at, np.float32).reshape(-1, 3),
-                       sure=np.array([found[p][2] for p in parts], np.float32), made=Path(network).name if network else "without a network",
+                       sure=np.array([found[p][2] if p in found else np.nan for p in parts], np.float32), made=made,
                        name=files.name_for(source.base, int(name[:-4].rpartition("_")[2])))
 
 
@@ -267,7 +273,7 @@ def _place(folder, source: Source) -> tuple[str, tuple]:
     return files.recording_of(files.name_for(source.base, 0)), at
 
 
-def run(source: Source, folder: str, network: str, news) -> None:
+def run(source: Source, folder: str, networks: tuple, news) -> None:
     from ..compression import _set_low_priority
     from ..helpers import _end_with_program
     _set_low_priority()
@@ -275,7 +281,7 @@ def run(source: Source, folder: str, network: str, news) -> None:
     n = 0
     try:
         place, at = _place(folder, source)
-        for q in MAKE[source.game](source, network, _known(folder, source), lambda words: news.put(("step", words))):
+        for q in MAKE[source.game](source, networks, _known(folder, source), lambda words: news.put(("step", words))):
             q.place, q.stage_um = place, at
             files.write(folder, q)
             news.put(("made", q.name))
@@ -297,14 +303,14 @@ def main(arguments=None):
     p.add_argument("--place", default="", help="the same for recordings of the same cells")
     p.add_argument("--number", type=int, default=EACH)
     p.add_argument("--first", type=int, default=0, help="number of the first one, with --called")
-    p.add_argument("--network", default="")
+    p.add_argument("--network", nargs="*", default=(), help="that proposes the marks. Body parts: several, each one for the parts that those before it do not know")
     p.add_argument("--um", type=float, nargs=2, default=(0.0, 0.0), metavar=("Y", "X"), help="size of a pixel, for files that do not say it")
-    p.add_argument("--binning", type=int, default=1, help="body parts: so many pixels of the camera become one")
+    p.add_argument("--binning", type=int, default=BINNING, help="body parts: so many pixels of the camera become one")
     p.add_argument("--layer", type=int, default=0, help="cells: of a recording with several, the first is 0")
     a = p.parse_args(arguments)
     source = Source(a.game, a.setup, a.recording.stem, str(a.recording), str(a.recording.parent), tuple(a.um))
     n, more = 0, {"pose": {"number": a.number, "binning": a.binning}, "cells": {"layer": a.layer}}.get(a.game, {})
-    for q in MAKE[a.game](source, a.network, set(), lambda words: print(f"\r{words}   ", end="", flush=True), **more):
+    for q in MAKE[a.game](source, tuple(a.network), set(), lambda words: print(f"\r{words}   ", end="", flush=True), **more):
         q.place = a.place or a.called or files.recording_of(q.name)
         if a.called:
             q.recording, q.name = a.called, files.name_for(a.called, a.first + n)

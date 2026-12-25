@@ -17,6 +17,7 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 from .. import helpers
+from ..behaviour.labels import part_name
 from ..config import REPO_ROOT, private_file, read_yaml
 from ..savefile import write_bytes
 from ..users import LAB_FILE
@@ -37,9 +38,19 @@ class Source:
     at: str = ""  # when it was recorded
 
 
+def _lab(key: str):
+    """For all setups of the lab."""
+    return {**read_yaml(LAB_FILE), **read_yaml(private_file(LAB_FILE))}.get(key)
+
+
+def body_parts() -> list[str]:
+    """That are asked about beside those that the network finds: the same for all setups, because one network learns from all of them."""
+    return [part_name(p) for p in _lab("quest_parts") or ()]
+
+
 def shared_folder() -> tuple[Path | None, bool]:
     """(the folder that all setups share, whether it is only a dummy), as for the users (users.py). None: none is entered."""
-    text = str({**read_yaml(LAB_FILE), **read_yaml(private_file(LAB_FILE))}.get("quest_folder") or "").strip()
+    text = str(_lab("quest_folder") or "").strip()
     if not text:
         return None, False
     path = Path(text)
@@ -64,7 +75,7 @@ def shared(folder, game: str) -> list[Source]:
                 try:
                     got = json.loads(Path(e.path).read_text(encoding="utf-8"))
                     s = Source(**{k: tuple(v) if k == "um" else v for k, v in got.items() if k in Source.__dataclass_fields__})
-                except (OSError, ValueError, TypeError):
+                except (OSError, ValueError, TypeError, AttributeError):  # no such file, or none of these
                     continue
                 if s.game == game and Path(s.path).is_file():
                     out.append(s)

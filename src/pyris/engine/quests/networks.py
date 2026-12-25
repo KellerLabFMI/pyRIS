@@ -1,20 +1,33 @@
-"""Networks that were trained with the answers: <folder>/<game>/networks/<date>.onnx, and <date>.json with how good it is.
+"""Networks that were trained with the answers, and how far the next training is.
 
-The computer that trains puts a network there only if it does better than the one before, in recordings that were kept out of the training
-(tools/quests/). Its .json comes last: from then on it counts. Other files with the same name belong to it, as the .pth for the next training of
-the cells.
+    <folder>/<game>/networks/<when>.onnx    and <when>.json with how good it is
+    <folder>/<game>/training.json           what the computer that trains does (`state`)
+
+There is one network for each game, for all setups. The computer that trains (tools/quests/trainer.py) puts a network there only if it does better than
+the one before, in recordings that were kept out of the training. Its .json comes last: from then on it counts. A file with the same name and
+another ending belongs to it: the weights from which the next training goes on.
+
+That computer reads this file too, so only the standard library is needed here.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
+import time
 from pathlib import Path
 
-FOLDER = "networks"
+from ..savefile import write_bytes
+
+FOLDER, STATE = "networks", "training.json"
+MORE = 20  # images that were answered: so many until the first training, and until each further one. Later a quarter of all
+WEIGHTS = (".pt", ".pth")  # of spines and of cells
+OWN = Path(__file__).resolve().parents[4] / "networks"
+WITH_PYRIS = {"pose": (OWN / "pupil.onnx", OWN / "mouse_from_the_side.onnx")}  # used until there is a better one
 
 
-def _about(file: Path) -> dict:
+def _read(file: Path) -> dict:
     try:
         got = json.loads(file.read_text(encoding="utf-8"))
         return got if isinstance(got, dict) else {}
@@ -22,27 +35,43 @@ def _about(file: Path) -> dict:
         return {}
 
 
-def all_of(folder, game: str, view: str = "") -> list[tuple[Path, dict]]:
-    """[(network, what is known about it)], the newest last. view: of the body parts, one for each view of a camera."""
+def _write(file: Path, what: dict) -> None:
+    write_bytes(file, json.dumps(what, indent=1).encode())
+
+
+# ------------------------------------------------------------------ the networks
+def all_of(folder, game: str) -> list[tuple[Path, dict]]:
+    """[(network, what is known about it)], the newest last."""
     try:
-        files = sorted((Path(folder) / game / view / FOLDER).glob("*.json"), key=lambda f: f.name)
+        files = sorted((Path(folder) / game / FOLDER).glob("*.json"), key=lambda f: f.name)
     except OSError:
         return []
-    return [(f.with_suffix(".onnx"), about) for f in files if (about := _about(f)) and f.with_suffix(".onnx").is_file()]
+    return [(f.with_suffix(".onnx"), about) for f in files if (about := _read(f)) and f.with_suffix(".onnx").is_file()]
 
 
-def newest(folder, game: str, view: str = "") -> tuple[Path, dict] | None:
-    found = all_of(folder, game, view)
+def newest(folder, game: str) -> tuple[Path, dict] | None:
+    found = all_of(folder, game)
     return found[-1] if found else None
 
 
-def fetch(folder, game: str, to, view: str = "") -> tuple[Path, dict] | None:
+def put(folder, game: str, network: Path, about: dict) -> Path:
+    """A new one, with its weights, if they are beside it. Everybody uses it from now on."""
+    network = Path(network)
+    to = Path(folder) / game / FOLDER / f"{time.strftime('%Y-%m-%d_%H%M%S')}.onnx"
+    for end in (*WEIGHTS, ".onnx"):
+        if network.with_suffix(end).is_file():
+            write_bytes(to.with_suffix(end), network.with_suffix(end).read_bytes())
+    _write(to.with_suffix(".json"), {"at": time.strftime("%Y-%m-%d"), **about})
+    return to
+
+
+def fetch(folder, game: str, to) -> tuple[Path, dict] | None:
     """The newest one, copied to this computer: a server that is away then stops nothing. May take long, so not in the thread of a window."""
-    found = newest(folder, game, view)
+    found = newest(folder, game)
     if found is None:
         return None
     file, about = found
-    own = Path(to) / game / view / file.name
+    own = Path(to) / game / file.name
     if not own.is_file() or own.stat().st_size != file.stat().st_size:
         own.parent.mkdir(parents=True, exist_ok=True)
         part = own.with_name(own.name + ".tmp")
@@ -51,7 +80,53 @@ def fetch(folder, game: str, to, view: str = "") -> tuple[Path, dict] | None:
     return own, about
 
 
-def here(to, game: str, view: str = "") -> Path | None:
+def here(to, game: str) -> Path | None:
     """The newest one that was copied to this computer."""
-    files = sorted((Path(to) / game / view).glob("*.onnx"), key=lambda f: f.name)
+    files = sorted((Path(to) / game).glob("*.onnx"), key=lambda f: f.name)
     return files[-1] if files else None
+
+
+def with_those_of_pyris(network, game: str) -> tuple[str, ...]:
+    """What proposes the marks: this network (None: there is none yet), and behind it those that come with pyRIS, for the body parts that it does not know."""
+    return tuple(map(str, [*([network] if network else []), *(f for f in WITH_PYRIS.get(game, ()) if f.is_file())]))
+
+
+# ------------------------------------------------------------------ the training
+def state(folder, game: str) -> dict:
+    """What the computer that trains has said last: state (training | waiting: it was interrupted | done | failed), answers (images of this training), before
+    (of the one before it, while it trains), done (0 to 1), better, words, computer. An empty dict: nothing yet."""
+    return _read(Path(folder) / game / STATE)
+
+
+def learned_from(told: dict) -> int:
+    """How many answered images there were at the last training that has ended."""
+    return int(told.get("before" if told.get("state") == "training" else "answers", 0))
+
+
+def say(folder, game: str, **what) -> None:
+    _write(Path(folder) / game / STATE, {**what, "at": time.strftime("%Y-%m-%d %H:%M:%S")})
+
+
+def next_at(before: int) -> int:
+    """How many images have to be answered for the next training, after one with so many."""
+    return before + max(MORE, before // 4)
+
+
+def in_words(told: dict, answered: int) -> str:
+    """told: from state(). For the page."""
+    if told.get("state") == "training":
+        return f"A network learns from {told.get('answers', 0)} images now, {100 * told.get('done', 0):.0f} % done"
+    missing = next_at(learned_from(told)) - answered
+    words = f"The next network learns after {missing} more image{'s' * (missing != 1)}" if missing > 0 else "There are enough images for the next network"
+    return f"The last training failed: {told.get('words', '')}\n{words}" if told.get("state") == "failed" else words
+
+
+def kept_apart(places) -> set:
+    """One of five places in the brain (or recordings) is never trained with, and serves to compare the networks: always the same ones, also when others
+    are added."""
+    def number(name):
+        return hashlib.md5(name.encode()).hexdigest()
+    names = sorted(set(places), key=number)
+    if len(names) < 2:
+        raise ValueError("Answers for at least two recordings are needed: one of them is kept apart for the comparison.")
+    return {n for n in names if int(number(n), 16) % 5 == 0 and n != names[-1]} or {names[0]}

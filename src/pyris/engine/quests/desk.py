@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import multiprocessing as mp
 import queue
+import random
 import threading
 import time
 from collections import Counter
@@ -17,7 +18,7 @@ from pathlib import Path
 from .. import helpers
 from ..config import REPO_ROOT
 from . import files, making, networks, sources, turns
-from .files import Entry, Question
+from .files import NOT_ASKED, YES, Entry, Question
 
 START = REPO_ROOT / "quests"  # the first images, which come with pyRIS
 OWN_NETWORKS = REPO_ROOT / "data" / "quest_networks"
@@ -26,6 +27,8 @@ READY = 3  # so many are read ahead
 FEW = 2 * ROUND  # with fewer that nobody has answered, new ones are made
 LOOK_S = 60.0  # until the shared folder is looked through again
 AGAIN_S = 15.0  # if it does not answer
+OFTEN, CHECK = 5, 0.1  # a body part that so many images of a setup did not show is not asked about there, except in this share of the images
+AT_ONCE = 200  # answers that are read for that between two other things
 
 
 class Desk:
@@ -41,6 +44,9 @@ class Desk:
         self.resting = False
         self.entries: dict[tuple, Entry] = {}  # of the game that is open
         self.network: tuple | None = None  # (file, about) of this game
+        self.training = ""  # when the next network comes, in words
+        self._parts: dict[tuple, list[int]] = {}  # {(setup, body part): [images in which it was asked about, in which it was seen]}
+        self._counted: set = set()  # answers that are in there
         self.made = 0  # questions, since the page is open
         self.making = ""  # what the process does, in words
         self._no_more: set = set()  # recordings that gave no new question
@@ -67,7 +73,7 @@ class Desk:
             self._wants += 1
             self._ready.clear()
             self._taken.clear()
-            self.entries, self.network, self.error, self.looked = {}, None, "", False
+            self.entries, self.network, self.training, self.error, self.looked = {}, None, "", "", False
         self._looked = 0.0
         self._start()
 
@@ -98,9 +104,22 @@ class Desk:
                 e = self.entries[key]
                 self.entries[key] = e._replace(by=e.by | {files.person_name(answer.by)})
 
+    def needless(self, q: Question) -> tuple:
+        """Body parts that the camera of this setup never shows."""
+        if q.game != "pose" or random.random() < CHECK:
+            return ()
+        out = tuple(p for p in q.parts if (n := self._parts.get((q.setup, p))) and n[0] >= OFTEN and not n[1])
+        return out if len(out) < len(q.parts) else ()
+
     @property
     def unsaved(self) -> int:
         return self._unsaved
+
+    def proposed_by(self) -> str:
+        network = self.network
+        if network:
+            return f"Proposals by the network of {network[1].get('at') or 'the lab'}"
+        return "Proposals by the networks that come with pyRIS" if networks.WITH_PYRIS.get(self.game) else "No network yet: nothing is proposed"
 
     def shares(self) -> dict:
         with self._lock:
@@ -124,7 +143,8 @@ class Desk:
             return "active", self.making
         if not self.looked:
             return "active", "Looking for images"
-        return "ok", f"{self.open_for_me()} images are waiting for you"
+        n = self.open_for_me()
+        return "ok", f"{n} image{'s are' if n != 1 else ' is'} waiting for you"
 
     def close(self) -> None:
         """At the end of the program: what was answered is saved first."""
@@ -180,17 +200,36 @@ class Desk:
         if self.folder is not None:
             for key, e in files.look(self.folder, game).items():
                 entries[key] = e
+        network, training = None, ""
+        if self.folder is not None:
+            network = networks.fetch(self.folder, game, self.networks_here)
+            training = networks.in_words(networks.state(self.folder, game), sum(bool(e.by) for e in entries.values()))
+        if game == "pose":
+            self._count_parts(entries.values())
         if self.own_folder:
             wanted = {files.name_for(s.base, 0).rpartition("__")[0] for s in sources.in_folder(self.own_folder, game)}
             entries = {k: e for k, e in entries.items() if e.recording in wanted}
-        network = networks.fetch(self.folder, game, self.networks_here) if self.folder is not None and game != "pose" else None
         with self._lock:
             if number == self._wants:
                 for key in self._taken & entries.keys():  # answered, but perhaps not seen in the folder yet
                     if key in self.entries:
                         entries[key] = entries[key]._replace(by=entries[key].by | self.entries[key].by)
-                self.entries, self.network, self.looked = entries, network, True
+                self.entries, self.network, self.training, self.looked = entries, network, training, True
                 self._looked = time.monotonic()
+
+    def _count_parts(self, entries) -> None:
+        new = [(e, who) for e in entries for who in e.by if (e.setup, e.name, who) not in self._counted]
+        for e, who in new[:AT_ONCE]:
+            self._counted.add((e.setup, e.name, who))
+            try:
+                a = files.read_answer(e.answer_of(who))
+            except (OSError, ValueError):
+                continue
+            for part, said in zip(a.parts, a.said.tolist()):
+                if said != NOT_ASKED:
+                    n = self._parts.setdefault((e.setup, part), [0, 0])
+                    n[0] += 1
+                    n[1] += said == YES
 
     def _read_ahead(self) -> None:
         while len(self._ready) < READY and not self.rests():
@@ -233,11 +272,11 @@ class Desk:
         if not found:
             return
         s = min(reversed(found), key=lambda s: (count[s.setup, files.recording_of(files.name_for(s.base, 0))], of_setup[s.setup]))
-        network = self.network[0] if self.network else networks.here(self.networks_here, self.game)
+        proposing = networks.with_those_of_pyris(self.network[0] if self.network else networks.here(self.networks_here, self.game), self.game)
         context = mp.get_context("spawn")
         self._news = context.Queue()
         self._source = s
-        self._process = context.Process(target=making.run, args=(s, str(self.folder), str(network or ""), self._news), name="new questions", daemon=True)
+        self._process = context.Process(target=making.run, args=(s, str(self.folder), proposing, self._news), name="new questions", daemon=True)
         self._process.start()
         self.making = f"Making questions from {s.base}"
 

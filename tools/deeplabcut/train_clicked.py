@@ -59,6 +59,11 @@ def images_of(labels: Labels, region, binning: int) -> list[tuple[str, np.ndarra
     return out
 
 
+def largest(images: list) -> tuple[int, int]:
+    """(rows, columns) in which each image has room: they may come from several cameras."""
+    return tuple(max(n) for n in zip(*(image.shape for _, image, _ in images)))
+
+
 def kept_back(images: list) -> list[int]:
     """Which images the network does not see in the training: about every eighth, at least one. No body part loses its last image."""
     left, out = Counter(p for _, _, points in images for p in points), []
@@ -99,7 +104,7 @@ def project(folder: Path, images: list, parts: list[str], back: list[int], netwo
     table.to_csv(here / TABLE)
     table.to_hdf(here / Path(TABLE).with_suffix(".h5"), key="df_with_missing", mode="w")
     seen, test = ([n for n, (_, k, _) in enumerate(files) if (k in back) == kept] for kept in (False, True))
-    h, w = images[0][1].shape
+    h, w = largest(images)
     config = folder / "config.yaml"
     config.write_text(yaml.safe_dump({
         "Task": "clicked", "scorer": SCORER, "date": time.strftime("%Y%m%d"), "multianimalproject": False, "identity": None, "engine": "pytorch",
@@ -183,7 +188,7 @@ def main():
     import deeplabcut
     began, back = time.monotonic(), kept_back(images)
     epochs = a.epochs or min(max(math.ceil(STEPS / math.ceil(2 * (len(images) - len(back)) / BATCH)), EPOCHS[0]), EPOCHS[1])
-    h, w = images[0][1].shape
+    h, w = largest(images)
     print(f"{len(images)} images of {w} x {h} with {', '.join(parts)}. {len(back)} of them are kept back. {a.network}, {epochs} epochs")
     config = project(folder, images, parts, back, a.network)
     begin = without_a_start(how_to_train(config, epochs, w, h), folder)

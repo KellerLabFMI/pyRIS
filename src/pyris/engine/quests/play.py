@@ -51,7 +51,8 @@ def on_ellipse(x, y, long, short, angle, n: int) -> np.ndarray:
 
 
 class Play:
-    def __init__(self, question: Question, clock=time.monotonic):
+    def __init__(self, question: Question, without=(), clock=time.monotonic):
+        """without: body parts that are not asked about."""
         self.q, self._clock, self._since = question, clock, clock()
         n = len(question.places)
         self.pose = question.game == "pose"
@@ -60,6 +61,8 @@ class Play:
         self.asks: list[tuple] = [(k,) for k in range(n) if k not in edge]  # numbers of the marks or body parts that are one question
         if edge:
             self.asks.insert(0, edge)
+        if self.pose:
+            self.asks = [ask for ask in self.asks if not all(question.parts[k] in without for k in ask)]
         self._s = _State(MARK, 0, [NOT_ASKED] * n, places=[NOWHERE] * n if self.pose else [])
         self._before: list[_State] = []
         self._ask()

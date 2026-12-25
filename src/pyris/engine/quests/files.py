@@ -4,7 +4,8 @@
   <folder>/<game>/<setup>/<question>.<person>.npz   what this person has answered. Answered again, it is replaced
 
 game is spines, cells or pose. The name of a question is that of the recording, two underscores and a number: so a look at the names in a
-folder is enough to know how many images of each recording were answered, and by whom.
+folder is enough to know how many images of each recording were answered, and by whom. Answers by "program" are labels to start with, for example what
+several searches agree on: people are asked all the same, and what a person says counts more.
 
 The programs that train networks read the same files, so only numpy is needed here. All arrays are [line, pixel], with the picture
 (or depth) before them; places are in pixels, the middle of the first one is 0.
@@ -28,6 +29,7 @@ from ..savefile import write_bytes
 GAMES = ("spines", "cells", "pose")
 YES, NO, UNSURE, NOT_ASKED = 1, 0, -1, -2
 END = ".npz"
+PROGRAM = "program"  # as the one who answers: no person
 
 
 def _none(*shape, kind=np.float32):
@@ -98,8 +100,8 @@ _SMALL = {np.dtype(np.float64): np.float32, np.dtype(np.int64): np.int32}
 def _pack(thing) -> bytes:
     arrays = {}
     for key in thing.__dataclass_fields__:
-        value = np.asarray(getattr(thing, key))
-        arrays[key] = value.astype(_SMALL.get(value.dtype, value.dtype))
+        value = getattr(thing, key)
+        arrays[key] = value.astype(_SMALL.get(value.dtype, value.dtype)) if isinstance(value, np.ndarray) else np.asarray(value)
     out = io.BytesIO()
     np.savez_compressed(out, **arrays)
     return out.getvalue()
@@ -131,7 +133,8 @@ def read_answer(file) -> Answer:
 
 def person_name(words: str) -> str:
     """As it stands in the names of the files: letters, digits, - and _."""
-    return re.sub(r"[^\w-]+", "-", str(words).strip()).strip("-")[:40] or "somebody"
+    name = re.sub(r"[^\w-]+", "-", str(words).strip()).strip("-")[:40]
+    return name if name and name.lower() != PROGRAM else "somebody"
 
 
 def name_for(recording: str, number: int) -> str:
@@ -152,7 +155,7 @@ def write(folder, q: Question) -> Path:
 def write_answer(folder, q: Question, a: Answer) -> Path:
     """The question comes first, if it is not there yet, so that whoever finds an answer finds what was asked."""
     file = write(folder, q)
-    return write_bytes(file.with_name(f"{q.name}.{person_name(a.by)}{END}"), _pack(a))
+    return write_bytes(file.with_name(f"{q.name}.{PROGRAM if a.by == PROGRAM else person_name(a.by)}{END}"), _pack(a))
 
 
 # ------------------------------------------------------------------ what there is
@@ -162,7 +165,8 @@ class Entry(NamedTuple):
     setup: str
     name: str
     folder: str  # in which its file is
-    by: frozenset = frozenset()  # who has answered it
+    by: frozenset = frozenset()  # the people who have answered it
+    started: bool = False  # there are labels by a program
 
     @property
     def recording(self) -> str:
@@ -193,15 +197,17 @@ def look(folder, game: str) -> dict[tuple[str, str], Entry]:
             elif len(rest) == 2 and rest[1] == "npz":
                 by.setdefault(name, set()).add(rest[0])
         for name in asked:
-            out[s.name, name] = Entry(s.name, name, s.path, frozenset(by.get(name, ())))
+            who = by.get(name, set())
+            out[s.name, name] = Entry(s.name, name, s.path, frozenset(who - {PROGRAM}), PROGRAM in who)
     return out
 
 
 def answered(folder, game: str):
-    """For a training: (question, [answers, the newest first]) of all that were answered. A file that cannot be read is left out."""
+    """For a training: (question, [answers, the newest first]) of all that were answered. A program's answer comes only if there is none of a person. A
+    file that cannot be read is left out."""
     for e in sorted(look(folder, game).values()):
         answers = []
-        for person in e.by:
+        for person in e.by or (PROGRAM,) * e.started:
             try:
                 answers.append(read_answer(e.answer_of(person)))
             except (OSError, ValueError):
