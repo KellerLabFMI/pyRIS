@@ -6,7 +6,7 @@
 many_folder: of candidates.py choose --count 1600: many more places than a person would look at, by lot. No recording is read again.
 
 Two things are learned from the answers there are (--judged, as in second_look.py): which places are spines, and at which a person can tell at all. A place is
-picked the more often the more open the first is and the surer the second. Every place can come, the least useful one a tenth as often as the most useful one
+picked the more often the more open the first is and the surer the second. Every place can come, the least useful one a third as often as the most useful one
 could, and `stands_for` says for how many places each one stands: so the answers still count for all of them, and what is learned later does not rest only
 on doubtful places. In recordings that are kept for the test, places are picked by lot alone, whatever was learned.
 
@@ -27,7 +27,9 @@ import second_look
 
 from pyris.engine.twophoton import secondlook
 
-LEAST = 0.1  # of how often the most useful place could be picked: so often the least useful one is
+# Of how often the most useful place could be picked: so often the least useful one is. With 0.1, ten of 380 places of a page stood for a fifth of all, so that
+# what was counted from the answers was as uncertain as with 100 places
+LEAST = 0.3
 
 
 def useful(x, seen, some):
