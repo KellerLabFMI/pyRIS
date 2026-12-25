@@ -118,4 +118,5 @@ def test_the_3d_view_looks_again_at_each_mark(tmp_path, monkeypatch):
     assert len(plain["spines"]) == len(places) and plain["answers"] == 0 and min(s.probability for s in plain["spines"]) > 0.98
     # with another limit no mark is asked about again
     monkeypatch.setattr(secondlook, "numbers", None)
-    assert len(found(files[1], spine_peak=0.04)["spines"]) == len(places) and not found(files[0], spine_peak=0.96)["spines"]
+    assert len(found(files[1], spine_likely=0.04)["spines"]) == len(places) and not found(files[0], spine_likely=0.96)["spines"]
+    assert len(found(files[0], spine_peak=0.99)["spines"]) == len(places)  # that is the limit of networks without a second look
