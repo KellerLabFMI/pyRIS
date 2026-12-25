@@ -6,12 +6,15 @@ nowhere. Its stimulator is the imitation in ../stim_sequencer.py; electrodes nea
 
 from __future__ import annotations
 
+import cmath
+import math
 import time
 
 import numpy as np
 
 from ...engine.ephys.device import ElectrodeBoard
 from ...engine.ephys.settings import input_of
+from ..rhd2000 import SCALES, SINE_V, shunts
 from ..simulated_clock import wait_until
 from ..simulated_leader import SimulatedLeader
 from ..stim_sequencer import MANUAL, Sequencer, registers
@@ -20,6 +23,7 @@ BIT = {"uV": float(np.float32(0.195)), "mV": 19.23, "V": 5 / 32768}
 CELLS = 5
 RIPPLE_S, RIPPLE_EVERY_S, RIPPLE_HZ = 0.06, 1.7, 180.0
 AHEAD_S = 0.005  # the brain is computed for so long at once, while the program waits for the next samples: a real one takes no time of the computer
+SHUNT_OHM = 5000.0  # between two of the electrodes, as moisture at a connector can do
 SEEN_UV = 30.0  # of 1 uA, at the electrode itself. The amplifier takes 6.4 mV
 
 
@@ -164,12 +168,19 @@ class SimulatedElectrodes(ElectrodeBoard):
     def leader(self) -> dict | None:
         return self.lead.told
 
-    def impedances(self, hz: float) -> dict:
+    def impedances(self, hz: float) -> tuple[dict, list]:
         rng = np.random.default_rng(int(self.cfg["simulation"]["seed"]))
-        found = {c["input"]: (float(rng.uniform(2e5, 6e5)), float(rng.uniform(-75, -55))) for c in self.cfg["channels"] if c["units"] == "uV"}
-        if len(found) > 5:  # a broken one
-            found[list(found)[5]] = (6e6, -86.0)
-        return found
+        names = [c["input"] for c in self.cfg["channels"] if c["units"] == "uV"]
+        ohm = np.array([cmath.rect(rng.uniform(2e5, 6e5), math.radians(rng.uniform(-75, -55))) for _ in names])
+        if len(names) > 5:  # a broken one
+            ohm[5] = cmath.rect(6e6, math.radians(-86))
+        siemens = np.diag(1 / ohm)
+        if len(names) > 9:  # two that are connected
+            siemens[8:10, 8:10] += np.array([[1, -1], [-1, 1]]) / SHUNT_OHM
+        z = np.linalg.inv(siemens)  # [electrode, the one with the current]
+        current = 2 * math.pi * hz * SINE_V * np.array([farad for _, farad in SCALES])
+        return ({name: (abs(x), math.degrees(cmath.phase(x))) for name, x in zip(names, z.diagonal().tolist())},
+                shunts(1e6 * z * current[:, None, None], hz, names))
 
     def stop(self) -> None:
         self.halt()

@@ -65,7 +65,7 @@ class CellsWindow(QtWidgets.QWidget):
         form.addRow("Image", self.picture)
         self.diameter = QtWidgets.QDoubleSpinBox()
         self.diameter.setRange(0, 500)
-        self.diameter.setSpecialValueText("Automatic")
+        theme.word_at_lowest(self.diameter, "Automatic")
         self.diameter.setDecimals(1)
         self.diameter.setKeyboardTracking(False)
         self.diameter.valueChanged.connect(self._diameter_changed)

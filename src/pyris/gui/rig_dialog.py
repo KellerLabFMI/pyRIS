@@ -287,7 +287,7 @@ class RigDialog(QtWidgets.QDialog):
         nm.setObjectName("wavelength")
         nm.setRange(300, 1100)
         nm.setSuffix(" nm")
-        nm.setSpecialValueText("Wavelength")  # at the lowest value: nothing was entered
+        theme.word_at_lowest(nm, "Wavelength")  # nothing was entered
         nm.setAccessibleName("Wavelength")
         box.currentIndexChanged.connect(lambda _i: nm.setVisible(newrig.asks_wavelength(devices()[box.currentData()])))
         button.clicked.connect(lambda _=False: self._add(box.currentData(), nm.value() if nm.value() > nm.minimum() else None))
