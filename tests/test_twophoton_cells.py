@@ -69,6 +69,11 @@ def score(found, truth):
     return right, found.max() - right
 
 
+def seen_in(images, labels, way):
+    """The true cells where they are in the images."""
+    return np.roll(labels, tuple(np.round(np.median(images.shifts + way, 0)).astype(int)), (0, 1))[images.top:]
+
+
 @pytest.fixture(scope="module")
 def series(tmp_path_factory):
     return recording(tmp_path_factory.mktemp("series"))
@@ -84,14 +89,27 @@ def test_the_images_are_corrected_for_movement(series):
     off -= np.median(off, 0)
     assert np.percentile(np.abs(off), 95) <= 1.5, np.percentile(np.abs(off), 95)  # pieces of a second, and the animal moves within them
     assert 4 < found.moved < 10 and found.unclear == 0 and seen == sorted(seen) and max(seen) <= 1
-    dy, dx = np.round(np.median(found.shifts + way, 0)).astype(int)
-    truth = np.roll(labels, (dy, dx), (0, 1))
+    truth = seen_in(found, labels, way)
     inside = (slice(10, -10), slice(10, -10))
     activity, mean = found.activity[inside], found.mean[inside]
     assert activity[dim[truth[inside]]].mean() > 0.3 > 0.15 > activity[truth[inside] == 0].mean()
     assert mean[(truth[inside] > 0) & ~dim[truth[inside]]].mean() > 1.5 * mean[truth[inside] == 0].mean()
     assert (found.highest >= found.mean - 1e-3).mean() > 0.99
     assert path.read_bytes() == before
+
+
+def test_the_way_back_of_the_y_galvo_is_no_image(tmp_path):
+    for name, says in (("S1-T1", {}), ("S1-T2", {"pyris.flyback_lines": 14}), ("S1-T3", {"pyris.flyback_lines": 0})):
+        with_band = np.full((120, 80), 100, np.int16)
+        with_band[:says.get("pyris.flyback_lines", 3)] = 900
+        w = BinWriter(tmp_path / f"{name}_ch525.bin", with_band.shape)
+        for _ in range(30):
+            w.write(with_band)
+        w.close()
+        write_ini(tmp_path / f"{name}_ch525.ini", says)
+    old, new, none = (cellimages.read(open_movie(tmp_path / f"S1-T{k}_ch525.bin"), keep=True) for k in (1, 2, 3))
+    assert (old.top, new.top, none.top) == (3, 0, 0) and old.mean.shape == (117, 80) == old.pieces.shape[1:] and new.mean.shape == (106, 80)
+    assert old.mean.max() == old.highest.max() == new.mean.max() == 100 and none.mean.shape == (120, 80)
 
 
 def test_a_short_or_empty_recording(tmp_path):
@@ -164,7 +182,7 @@ def test_a_network_finds_cells_in_pixels_that_are_not_square(series):
     pytest.importorskip("onnxruntime")
     path, labels, _, way = series
     images = cellimages.read(open_movie(path))
-    truth = np.roll(labels, tuple(np.round(np.median(images.shifts + way, 0)).astype(int)), (0, 1))
+    truth = seen_in(images, labels, way)
     right = {}
     for picture in cells.PICTURES:
         found = cells.find(images.mean, images.activity, UM, cells.Network(NETWORK, 1), cells.Settings(picture=picture), highest=images.highest)
@@ -179,8 +197,10 @@ def test_cells_of_two_images_are_joined():
     n = labels.max()
     one, two = np.where(labels > n // 2, 0, labels), np.roll(np.where(labels == 1, 0, labels), 3, 1)  # most of the first are in the second too
     raw = np.stack([given(np.unique(a, return_inverse=True)[1].reshape(a.shape).astype(np.int32)) for a in (one, two)])
-    found = cells.cells_in(raw, labels.shape, (0.4, 0.4))
+    found = cells.cells_in(raw, labels.shape, (0.4, 0.4), cells.Settings(found_by="one"))
     assert score(found.labels, labels) == (n, 0) and len(found.certain) == n and np.array_equal(np.unique(found.labels), np.arange(n + 1))
+    first = cells.cells_in(raw, labels.shape, (0.4, 0.4))
+    assert score(first.labels, labels) == (n // 2, 0) and first.left_out["found by too few searches"] == n - n // 2
 
 
 def test_the_size_of_the_cells_is_found_out(series):
@@ -217,8 +237,8 @@ def test_most_searches_decide_what_a_cell_is():
 def test_active_cells_are_found_without_a_network(series):
     path, labels, _, way = series
     images = cellimages.read(open_movie(path), keep=True)
-    assert images.pieces.shape == (120, *labels.shape) and np.allclose(images.pieces.max(0), images.highest)  # one of each second
-    truth = np.roll(labels, tuple(np.round(np.median(images.shifts + way, 0)).astype(int)), (0, 1))
+    truth = seen_in(images, labels, way)
+    assert images.pieces.shape == (120, *truth.shape) and np.allclose(images.pieces.max(0), images.highest)  # one of each second
     numbers = np.arange(1, labels.max() + 1)
     active = np.where(np.isin(truth, numbers[numbers % 3 != 1]), truth, 0)  # the others are silent
     before = images.pieces.copy()
@@ -259,7 +279,7 @@ def test_the_process_ends_while_something_is_recorded(series):
     before = {p.name: p.stat().st_mtime_ns for p in path.parent.iterdir()}
     records = [True]
     job = celljob.CellJob(lambda: records[0])
-    plan = celljob.Plan(str(path), "", str(NETWORK), UM)
+    plan = celljob.Plan(str(path), "", str(NETWORK), UM, settings=cells.Settings(found_by="one"))
     try:
         job.start(plan)
         assert job.state == "waits" and job._process is None
@@ -276,13 +296,13 @@ def test_the_process_ends_while_something_is_recorded(series):
         done = [(job.folder / k).stat().st_mtime_ns for k in ("network.npy", "time.npz")]
         many = len(job.result["outlines"])
         assert job.result["searches"] == 4  # the network in three images, and what is active over time
-        job.start(celljob.Plan(str(path), "", str(NETWORK), UM, settings=cells.Settings(agree=4)))
+        job.start(celljob.Plan(str(path), "", str(NETWORK), UM, settings=cells.Settings(found_by="two")))
         until(job, lambda: job.state == "idle")
         both = len(job.result["outlines"])
-        assert [(job.folder / k).stat().st_mtime_ns for k in ("network.npy", "time.npz")] == done and 3 <= both < many and min(job.result["certain"]) == 1
+        assert [(job.folder / k).stat().st_mtime_ns for k in ("network.npy", "time.npz")] == done and 3 <= both <= many and min(job.result["certain"]) >= 0.5
         job.start(celljob.Plan(str(path), "", "", UM))  # no network: only what is active
         until(job, lambda: job.state == "idle")
-        assert job.error == "" and job.result["searches"] == 1 and both <= len(job.result["outlines"]) <= many
+        assert job.error == "" and job.result["searches"] == 1 and 3 <= len(job.result["outlines"]) <= many
         images = (job.folder / "images.npz").stat().st_mtime_ns
         job.start(celljob.Plan(str(path), "", str(NETWORK), UM, settings=cells.Settings(diameter=0, guess=17.0)))  # the size is not known
         until(job, lambda: job.state == "idle")
@@ -302,7 +322,7 @@ def test_the_process_ends_while_something_is_recorded(series):
 
 def test_quests_and_tools_find_what_the_data_viewer_finds(series):
     pytest.importorskip("onnxruntime")
-    path, labels, *_ = series
+    path, labels, _, way = series
     movie = open_movie(path)
     plan = celljob.plan_for(movie, str(NETWORK), TWOPHOTON["cells"])
     assert plan.settings == cells.Settings() and plan.um_per_px == UM
@@ -316,6 +336,12 @@ def test_quests_and_tools_find_what_the_data_viewer_finds(series):
     images, found, certain, times = celljob.at_once(plan, lambda name, done, of: seen.append(name))
     assert list(dict.fromkeys(seen)) == list(celljob.STEPS) and found.max() == len(certain) and set(images) == {"mean", "activity", "highest", "shifts"}
     assert times.min() >= 1 and times.max() == 4 and np.allclose(times / 4, certain)  # in the mean, the activity, the maximum and over time
+    assert {images[k].shape for k in ("mean", "activity", "highest")} == {labels.shape} == {found.shape} and not found[:3].any()
+    truth = np.roll(labels, tuple(np.round(np.median(images["shifts"] + way, 0)).astype(int)), (0, 1))  # the places are those of the recording
+    middles = [np.array(ndimage.center_of_mass(a > 0, a, np.arange(1, a.max() + 1))) for a in (found, truth)]
+    off = middles[0][:, None] - middles[1][None]
+    near = np.hypot(*(off * UM).T).argmin(0)
+    assert np.abs(np.median(off[np.arange(len(off)), near], 0)).max() < 1, "moved against the recording"
     job = celljob.CellJob()
     try:
         job.start(plan)
@@ -328,14 +354,26 @@ def test_quests_and_tools_find_what_the_data_viewer_finds(series):
 def test_a_cell_that_is_hardly_active_counts_if_another_search_finds_it_too(tmp_path):
     labels = drawn((200, 300), (0.4, 0.4), seed=5)
     n = labels.max()
-    np.savez(tmp_path / "images.npz", mean=np.zeros(labels.shape), highest=np.zeros(labels.shape))
+    np.savez(tmp_path / "images.npz", mean=np.zeros(labels.shape), highest=np.zeros(labels.shape), top=0)
     np.save(tmp_path / "network.npy", given(np.where(labels == n, 0, labels)))  # the last one is not in the image
     np.savez(tmp_path / "time.npz", labels=labels, certain=np.where(np.arange(1, n + 1) == 1, 0.1, 0.3))
     many = {}
-    for agree in (1, 2):
-        plan = celljob.Plan("", "", "network", (0.4, 0.4), settings=cells.Settings(agree=agree))
-        many[agree] = len(celljob._find(plan, tmp_path, lambda *a: None)["outlines"])
-    assert many == {1: n - 1, 2: n - 2}  # 2: neither the one that only time shows nor the one that hardly is there over time
+    for found_by in cells.FOUND_BY:
+        plan = celljob.Plan("", "", "network", (0.4, 0.4), settings=cells.Settings(found_by=found_by))
+        many[found_by] = len(celljob._find(plan, tmp_path, lambda *a: None)["outlines"])
+    assert many == {"one": n - 1, "first": n - 1, "two": n - 2}  # two: neither the one that only time shows nor the one that hardly is there over time
+
+
+def test_what_only_the_first_search_finds_counts():
+    each = np.zeros((4, 40, 100), np.int32)
+    each[0, 5:15, 5:15] = 1  # only in the first image
+    each[1, 5:15, 30:40] = 1  # only in the second
+    each[2:, 5:15, 55:65] = 1  # in the last two
+    found = [cells.Found(k, np.ones(1)) for k in each]
+    at = {k: set(np.unique(np.nonzero(cells.together(found, (1, 1), cells.Settings(found_by=k)).labels)[1] // 25).tolist()) for k in cells.FOUND_BY}
+    assert at == {"one": {0, 1, 2}, "first": {0, 2}, "two": {2}}
+    assert cells.together(found, (1, 1), cells.Settings()).left_out == {"found by too few searches": 1}
+    assert cells.together(found[1:2], (1, 1), cells.Settings()).count == 1  # there is only one search
 
 
 # ---------------------------------------------------------------------- the window
@@ -384,10 +422,10 @@ def test_the_window_in_the_data_viewer(series, tmp_path):
         pump(lambda: w.job.state == "idle" and w._told is w.job.result is not None)
         n = len(w.job.result["outlines"])
         assert n > active
-        w.agree.setValue(2)
+        w.found_by.setCurrentIndex(w.found_by.findData("two"))
         w.over_time.setChecked(False)
-        assert e.cfg["cells"]["agree"] == 2 and not e.cfg["cells"]["over_time"]
-        w.agree.setValue(1)
+        assert e.cfg["cells"]["found_by"] == "two" and not e.cfg["cells"]["over_time"]
+        w.found_by.setCurrentIndex(w.found_by.findData("first"))
         w.over_time.setChecked(True)
         assert n >= 0.6 * labels.max() and [r.name for r in page.regions] == ["R1", *(f"C{k}" for k in range(1, n + 1))]
         assert f"{n} cells" in w.status.text() and page._next_name() == "R2" and "movement of the animal" in w.words.text()
@@ -618,7 +656,7 @@ def test_what_searches_agree_on_becomes_a_label(series, tmp_path):
     question, answer = sorted((tmp_path / "labels" / "rig0-2p").iterdir(), key=lambda p: len(p.name))
     assert (question.name, answer.name) == (f"{path.stem}__000.npz", f"{path.stem}__000.program.npz")
     with np.load(question) as q, np.load(answer) as a:
-        assert q["image"].shape == (3, *labels.shape) and list(q["kinds"]) == ["max", "mean", "activity"] and str(q["place"]) == path.stem
+        assert q["image"].shape == (3, 117, 200) and list(q["kinds"]) == ["max", "mean", "activity"] and str(q["place"]) == path.stem
         assert a["marks"].max() == n >= 8 and (a["said"] == 1).sum() == n and len(a["said"]) == len(q["places"]) == len(q["sure"]) == q["marks"].max()
         assert a["whole"] and not (a["left_out"] & (a["marks"] > 0)).any() and (q["sure"][:n] >= 0.5).all()
     firstlabels.write(tmp_path / "found", tmp_path / "animals", "rig0-2p", {path.stem: "mouse 7", "of another folder": "mouse 8"})

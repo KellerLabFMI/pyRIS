@@ -165,7 +165,8 @@ def cells(source: Source, networks: tuple, known: set, step, layer: int | None =
     def part(words):
         return lambda done, of: step(f"{words}, {100 * done / max(1, of):.0f} %")
     network = networks[0] if networks and not finder.missing() else ""
-    plan = celljob.plan_for(movie, network, TWOPHOTON["cells"], layer, source.um)  # the same cells that the data viewer finds
+    # the search of the data viewer, with what only one image shows: there a network can learn the most
+    plan = celljob.plan_for(movie, network, {**TWOPHOTON["cells"], "found_by": "one"}, layer, source.um)
     images, labels, sure, times = celljob.at_once(plan, lambda name, done, of: part(celljob.WORDS[name])(done, of))
     size, in_um = celljob.scale_of(movie, source.um)
     um = size if in_um else (0.0, 0.0)

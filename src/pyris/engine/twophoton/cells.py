@@ -32,6 +32,7 @@ ALIKE = 0.4  # two searches found the same cell if their outlines have so much i
 ON_IT = 0.5  # share of the smaller of two outlines that lies on the other one: from here on only one of them is a cell
 PICTURES = {"both": "Mean and activity in one", "all": "Mean, then activity, then maximum", "each": "Mean, then activity", "mean": "Mean", "activity": "Activity", "max": "Maximum"}
 SERIES = {"each": ("mean", "activity"), "all": ("mean", "activity", "max")}  # one image after the other
+FOUND_BY = {"first": "The first image, or two searches", "two": "Two searches", "one": "Any search"}  # which cells count, see together()
 WIDE = 2.0  # cells: the light of the maximum is made even over so far
 GUESS_PX, FITS = 28.0, (0.87, 1.15)  # the size of a cell, if that of a pixel is not known; a guess that fits so well is kept
 
@@ -45,7 +46,7 @@ class Settings:
     smallest: float = 0.2  # of the area of a round cell of that diameter
     picture: str = ""  # what the network sees, see PICTURES. Empty: what is written in its file, or else UNKNOWN_PICTURE
     over_time: bool = True  # also look for pixels that are active together: cellactivity.py
-    agree: int = 1  # so many searches have to find a cell, if there are as many
+    found_by: str = "first"  # see FOUND_BY
 
 
 @dataclass
@@ -291,7 +292,7 @@ def sized(labels: np.ndarray, um_per_px, s: Settings) -> Settings:
 def cells_in(raw: np.ndarray, shape, um_per_px, s: Settings = Settings()) -> Found:
     """The cells, in the pixels of the recording, from what ask() gave."""
     found = searched(raw, shape, um_per_px, s)
-    return found[0] if len(found) == 1 else agreed(found, smallest_of(um_per_px, s), s.agree)
+    return found[0] if len(found) == 1 else together(found, um_per_px, s)
 
 
 def searched(raw: np.ndarray, shape, um_per_px, s: Settings = Settings()) -> list[Found]:
@@ -319,10 +320,16 @@ def clearer(found: Found, least: float) -> Found:
     return Found(np.concatenate([[0], np.where(kept, np.cumsum(kept), 0)])[found.labels].astype(np.int32), found.certain[kept], found.left_out)
 
 
-def agreed(found: list[Found], smallest: float = 0, least: int = 1) -> Found:
+def together(found: list[Found], um_per_px, s: Settings) -> Found:
+    """The cells that count, of all searches. On recordings marked by people, a cell that is found in the mean image alone is right two times out of five, one
+    that only another search finds hardly one time out of five, and one that two searches find six times out of ten or more."""
+    return agreed(found, smallest_of(um_per_px, s), 1 if s.found_by == "one" else 2, (0,) if s.found_by == "first" else ())
+
+
+def agreed(found: list[Found], smallest: float = 0, least: int = 1, alone=()) -> Found:
     """The cells of several searches in the same recording, each of them once: first those on which most searches agree. An outline holds the pixels that most
     of the searches which found the cell gave it; half of them are enough with the one that is most like the others. certain: the share of the searches that
-    found it. least: so many have to find it, if there are as many."""
+    found it. least: so many have to find it, if there are as many; the searches with these numbers (alone) need no other one."""
     shape, left = found[0].labels.shape, {}
     for f in found:
         for why, n in f.left_out.items():
@@ -340,13 +347,13 @@ def agreed(found: list[Found], smallest: float = 0, least: int = 1) -> Found:
     best = np.stack([a + share[:, a:b].argmax(1) if b > a else np.full(first[-1], -1) for a, b in zip(first[:-1], first[1:])], axis=1)
     alike = np.where(best >= 0, np.take_along_axis(share, np.maximum(best, 0), 1), 0)
     alike[alike < ALIKE] = 0
-    out, by, waiting, alone = np.zeros(int(np.prod(shape)), np.int32), [], np.ones(first[-1], bool), 0
+    out, by, waiting, too_few = np.zeros(int(np.prod(shape)), np.int32), [], np.ones(first[-1], bool), 0
     for k in np.lexsort((-np.concatenate([f.certain for f in found]), -alike.sum(1))):
         if not waiting[k]:
             continue
         waiting[on_it[k] > ON_IT] = False
-        if (alike[k] > 0).sum() < min(least, len(found)):
-            alone += 1
+        if (alike[k] > 0).sum() < min(least, len(found)) and not (alike[k][list(alone)] > 0).any():
+            too_few += 1
             continue
         those = [k, *(i for i in best[k][alike[k] > 0] if i != k)]
         pixels, many = np.unique(np.concatenate([each.indices[each.indptr[i]:each.indptr[i + 1]] for i in [k, *2 * those]]), return_counts=True)
@@ -355,8 +362,8 @@ def agreed(found: list[Found], smallest: float = 0, least: int = 1) -> Found:
         if len(free) > max(ON_IT * len(pixels), smallest):
             by.append(alike[k] > 0)
             out[free] = len(by)
-    if alone:
-        left["found by too few searches"] = alone
+    if too_few:
+        left["found by too few searches"] = too_few
     labels, _small = tidied(out.reshape(shape))
     by = np.array(by, bool).reshape(len(by), len(found))
     return Found(labels, by.mean(1), left, by)

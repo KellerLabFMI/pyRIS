@@ -73,7 +73,7 @@ def plan_for(movie, network: str, wanted: dict, layer: int = 0, um=(0.0, 0.0)) -
     size, known = scale_of(movie, um)
     return Plan(str(movie.path), str(movie.records or ""), str(network), size, layer, cells.Settings(
         diameter=float(wanted["diameter_um" if known else "diameter_px"]), guess=cells.Settings.guess if known else cells.GUESS_PX, likely=float(wanted["likely"]),
-        misfit=float(wanted["misfit"]), picture=wanted["picture"], over_time=bool(wanted["over_time"]), agree=int(wanted["agree"])))
+        misfit=float(wanted["misfit"]), picture=wanted["picture"], over_time=bool(wanted["over_time"]), found_by=wanted["found_by"]))
 
 
 # ---------------------------------------------------------------------- in the process
@@ -102,7 +102,7 @@ def at_once(plan: Plan, step=lambda name, done, of: None) -> tuple[dict, np.ndar
     with tempfile.TemporaryDirectory(prefix="pyris_cells_") as folder:
         results = dict(_steps(plan, [k for k in STEPS if plan.needs(k)], Path(folder), step))
         with np.load(Path(folder) / "images.npz") as f:
-            images = {k: f[k] for k in f.files}
+            images = {k: _whole(f[k], int(f["top"])) if f[k].ndim == 2 and k != "shifts" else f[k] for k in f.files if k != "top"}
         certain = np.array(results["find"]["certain"])
         return images, np.load(Path(folder) / "labels.npy"), certain, np.rint(certain * results["find"]["searches"]).astype(int)
 
@@ -130,14 +130,19 @@ def _read(plan: Plan, folder: Path, step) -> dict:
     least = plan.settings.diameter or plan.settings.guess
     small, um = cellactivity.packed(found.pieces, plan.um_per_px, least)
     np.savez(folder / "pieces.npz", pieces=small.astype(np.float32), um=um)
-    np.savez(folder / "images.npz", mean=found.mean, highest=found.highest, shifts=found.shifts, **({} if found.activity is None else {"activity": found.activity}))
+    np.savez(folder / "images.npz", mean=found.mean, highest=found.highest, shifts=found.shifts, top=found.top, **({} if found.activity is None else {"activity": found.activity}))
     return {"frames": found.frames, "moved": found.moved, "unclear": found.unclear, "activity": found.activity is not None, "smallest": least / cellactivity.ROOM}
 
 
 def images_in(folder) -> tuple[np.ndarray, np.ndarray | None, np.ndarray]:
-    """(mean, activity or None, brightest moment)"""
+    """(mean, activity or None, brightest moment), without the lines before the image"""
     with np.load(Path(folder) / "images.npz") as f:
         return f["mean"], f["activity"] if "activity" in f else None, f["highest"]
+
+
+def _whole(image: np.ndarray, top: int, **fill) -> np.ndarray:
+    """With the lines before the image, so that the places are those of the recording."""
+    return np.pad(image, ((top, 0), (0, 0)), **fill or {"mode": "edge"})
 
 
 def _size(plan: Plan, folder: Path, step) -> None:
@@ -176,10 +181,12 @@ def _find(plan: Plan, folder: Path, step) -> dict:
     found = cells.searched(np.load(folder / "network.npy"), shape, um, s) if plan.needs("network") else []
     if plan.needs("time"):
         with np.load(folder / "time.npz") as f:
-            found.append(cells.clearer(cells.Found(f["labels"], f["certain"]), min(s.likely, WITH_ANOTHER) if found and s.agree > 1 else s.likely))
-    out = cells.agreed(found, cells.smallest_of(um, s), s.agree)
-    np.save(folder / "labels.npy", out.labels)
-    return {"outlines": [cells.outline(out.labels == k) for k in range(1, out.count + 1)], "certain": out.certain.tolist(), "searches": len(found), "diameter": s.diameter,
+            found.append(cells.clearer(cells.Found(f["labels"], f["certain"]), min(s.likely, WITH_ANOTHER) if found and s.found_by != "one" else s.likely))
+    out = cells.together(found, um, s)
+    with np.load(folder / "images.npz") as f:
+        labels = _whole(out.labels, int(f["top"]), mode="constant")
+    np.save(folder / "labels.npy", labels)
+    return {"outlines": [cells.outline(labels == k) for k in range(1, out.count + 1)], "certain": out.certain.tolist(), "searches": len(found), "diameter": s.diameter,
             "left_out": out.left_out}
 
 
