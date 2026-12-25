@@ -1,4 +1,4 @@
-"""Filters for the ePhys signals in the Data viewer: what they compute, how the reader uses them piece by piece, and the choice on the page."""
+"""Filters and references for the ePhys signals in the Data viewer: what they compute, how the reader uses them piece by piece, and the choice on the page."""
 
 import time
 
@@ -52,9 +52,9 @@ def test_half_is_left_at_the_limits_and_nothing_is_moved_in_time():
 def test_what_was_chosen_becomes_a_filter():
     assert settings(None) == settings({"kind": "?", "low_hz": -1, "high_hz": "x", "notch": "yes"}) == START
     assert not any(Filter.of({}, 1000)) and not any(Filter.of({"kind": "none", "low_hz": 500, "high_hz": 5}, 1000))
-    assert Filter.of({"kind": "lfp", "low_hz": 7}, 30000) == (1, 300, 0)
-    assert Filter.of({"kind": "low", "low_hz": 500, "high_hz": 100, "notch": True}, 30000) == (0, 100, 50)
-    assert Filter.of({"kind": "high", "low_hz": 500, "high_hz": 100}, 30000) == (500, 0, 0)
+    assert Filter.of({"kind": "lfp", "low_hz": 7}, 30000) == (1, 300, 0, ())
+    assert Filter.of({"kind": "low", "low_hz": 500, "high_hz": 100, "notch": True}, 30000) == (0, 100, 50, ())
+    assert Filter.of({"kind": "high", "low_hz": 500, "high_hz": 100}, 30000) == (500, 0, 0, ())
     assert Filter.of({"kind": "band", "low_hz": 4, "high_hz": 12.5}, 30000).words == "4 to 12.5 Hz"
     # what the samples cannot have
     assert Filter.of({"kind": "spikes"}, 10000).words == "from 300 Hz" and not any(Filter.of({"notch": True}, 100))
@@ -62,6 +62,17 @@ def test_what_was_chosen_becomes_a_filter():
                                 ({"kind": "spikes"}, 500, "nothing above 250 Hz")):
         with pytest.raises(ValueError, match=words):
             Filter.of(chosen, rate)
+
+
+def test_what_was_chosen_becomes_a_reference():
+    there = {"CH1": 0, "CH2": 1, "CH4": 3}
+    assert Filter.of({"reference": " All "}, 1000, there) == (0, 0, 0, (0, 1, 3)) and Filter.of({"reference": "all"}, 1000, there).words == "less the mean of 3"
+    f = Filter.of({"kind": "lfp", "reference": "CH4, CH1,CH4,"}, 30000, there)
+    assert f == (1, 300, 0, (0, 3)) and f.words == "less the mean of 2, 1 to 300 Hz"
+    assert Filter.of({"reference": "CH2"}, 1000, there).words == "less one electrode"
+    assert not any(Filter.of({"reference": "all"}, 1000)) and not any(Filter.of({"reference": 5}, 1000, there))  # a cell has none
+    with pytest.raises(ValueError, match="there is no electrode CH3"):
+        Filter.of({"reference": "CH1, CH3"}, 1000, there)
 
 
 # ------------------------------------------------------------------ the reader
@@ -123,6 +134,35 @@ def test_a_short_stretch_has_the_same_values(recording, first_s):
     away = round(f.lead_s * s.rate)  # so far from the ends of the file, that filtfilt sees a little differently
     kept = slice(away if at == 0 else 0, 2000 - (away if first_s > 99 else 0))
     assert len(y) == 2000 and t[0] == first_s and np.allclose(y[kept], whole[at:at + 2000][kept], atol=0.1) and np.ptp(y[kept]) > 20
+
+
+@pytest.mark.parametrize("less", [(0, 1, 2), (1,), (0, 2)])
+def test_the_reference_is_taken_off_as_in_the_live_view(recording, less):
+    from pyris.engine.ephys.settings import ELECTRODES
+    from pyris.engine.ephys.view import Samples
+    s, n = recording, len(recording.raw)
+    cfg = {**ELECTRODES, "channels": [*ELECTRODES["channels"][:3], ELECTRODES["channels"][32]], "reference": ", ".join(f"CH{k + 1}" for k in less)}
+    live = Samples(cfg, s.rate, s.per_bit, lambda first, n, columns=None: s.raw[first:first + n][:, slice(None) if columns is None else columns])
+    whole, r, f = live.values(0, n) * s.per_bit, trace.Reader(s), Filter(less=less)
+    list(steps(r, (0, 1, 3), 40.0, 41.0, 5000, {0: f, 1: f}))
+    for c, (t, y) in drawn(r).items():  # single samples
+        assert t[0] == 40 and np.allclose(y, whole[80000:82000, c], atol=1e-3)
+    list(steps(r, (0, 1, 3), 0.0, 100.05, 1500, {0: f, 1: f}))
+    bins = whole[:n // 256 * 256].reshape(-1, 256, 4)
+    for c, (_, y) in drawn(r).items():  # the lowest and the highest ones of the whole recording
+        assert np.allclose(y[::2][:len(bins)], bins[:, :, c].min(axis=1), atol=1e-3) and np.allclose(y[1::2][:len(bins)], bins[:, :, c].max(axis=1), atol=1e-3)
+    # with a filter it is taken off first, which gives the same as afterwards
+    both = Filter(4, 40, less=less)
+    list(steps(r, (0,), 40.0, 41.0, 5000, {0: both}))
+    assert np.allclose(drawn(r)[0][1], twice(whole[:, 0], both, s.rate)[80000:82000], atol=0.1)
+
+
+def test_electrodes_with_other_steps_of_the_converter(recording):
+    s = recording
+    s.per_bit = np.array([0.5, 0.25, 1.0, 0.001])
+    data, f = s.raw * s.per_bit, Filter(less=(1, 2))
+    got = f.taken(s, s.raw, 1000, 3000, [0, 2]) * s.per_bit[[0, 2]][:, None]
+    assert np.allclose(got, (data[1000:3000, [0, 2]] - data[1000:3000, 1:3].mean(axis=1, keepdims=True)).T, atol=1e-2)
 
 
 def test_at_the_ends_of_the_file_a_filter_sees_no_step(tmp_path):
@@ -256,7 +296,7 @@ def test_the_filters_on_the_page(window, tmp_path):  # noqa: F811
     ephys(tmp_path)
     before = {p.name: p.read_bytes() for p in tmp_path.iterdir() if p.is_file()}
     shown(w, page, lambda: e.data)
-    assert f.isVisible() and f.text() == "None" and w.cfg["display"]["ephys_traces"]["filters"] == {}
+    assert f.isVisible() and f.text() == "Reference and filter" and w.cfg["display"]["ephys_traces"]["filters"] == {}
     assert [r.words for r in f.rows.values()] == ["EEG", "Vm", "Im"] or [r.words for r in f.rows.values()] == ["Vm", "Im", "EEG"]
     e.channel.choose(["EEG CH2", "EEG CH8", "patch Vm"])
     e.channel._tell()
@@ -286,14 +326,14 @@ def test_the_filters_on_the_page(window, tmp_path):  # noqa: F811
     w.pump(0.1)
     assert row.error.isVisible() and row.low.property("state") == "error" and "Vm" not in f.text() and f.of("EEG uV") is None
     read(w, e)
-    assert e.status.text().startswith("EEG is not filtered: 6 Hz is not below 5 Hz. Lined up by ")
+    assert e.status.text().startswith("EEG is drawn as it was recorded: 6 Hz is not below 5 Hz. Lined up by ")
     assert e.status._dot._dot.color.name() == COLOR["warning"].lower()
     assert np.allclose(e.data[e.names["EEG CH2"]][1], raw["EEG CH2"])
     row.high.setValue(7)
     assert not row.error.isVisible() and row.low.property("state") != "error"
     # the potential of a cell has a filter of its own, and it goes over the images filtered, too
     pick(f.rows["patch mV"], "high")
-    assert f.of("patch mV") == (1, 0, 0) and f.of("patch pA") is None and f.text() == "EEG, Vm" and "Vm: from 1 Hz" in f.toolTip()
+    assert f.of("patch mV") == (1, 0, 0, ()) and f.of("patch pA") is None and f.text() == "EEG, Vm" and "Vm: from 1 Hz" in f.toolTip()
     f.box.hide()
     e.channel.choose(["patch Vm"])
     e.channel._tell()
@@ -303,12 +343,70 @@ def test_the_filters_on_the_page(window, tmp_path):  # noqa: F811
     assert np.nanmax(raw["patch Vm"]) - np.nanmin(raw["patch Vm"]) >= 300 and np.array_equal(over, e.lines["dff"].getData()[1], equal_nan=True)
     assert abs(np.nanmean(over)) < abs(np.nanmean(raw["patch Vm"]))
     # all of it is kept for the next recording, and no file was touched
-    assert w.cfg["display"]["ephys_traces"]["filters"] == {"EEG uV": {"kind": "band", "low_hz": 6.0, "high_hz": 7.0, "notch": True},
-                                                           "patch mV": {"kind": "high", "low_hz": 1.0, "high_hz": 300.0, "notch": False}}
+    assert w.cfg["display"]["ephys_traces"]["filters"] == {"EEG uV": {"kind": "band", "low_hz": 6.0, "high_hz": 7.0, "notch": True, "reference": ""},
+                                                           "patch mV": {"kind": "high", "low_hz": 1.0, "high_hz": 300.0, "notch": False, "reference": ""}}
     page.open(str(tmp_path / "S1-T5_ch525.wid"))
     w.pump(0.3)
     shown(w, page, lambda: e.data)
     assert f.text() == "EEG, Vm" and f.rows["EEG uV"].low.value() == 6
+    assert {p.name: p.read_bytes() for p in tmp_path.iterdir() if p.name in before} == before
+
+
+def test_the_reference_on_the_page(window, tmp_path):  # noqa: F811
+    w, page, e = window, window.playback, window.playback.ephys
+    f = e.filter
+    images(tmp_path)
+    eeg(tmp_path)
+    ephys(tmp_path)
+    before = {p.name: p.read_bytes() for p in tmp_path.iterdir() if p.is_file()}
+    shown(w, page, lambda: e.data)
+    e.channel.choose(["EEG CH2", "EEG CH8", "patch Vm"])
+    e.channel._tell()
+    page.plots[0, "mean"].getPlotItem().vb.setXRange(2, 2.3, padding=0)  # single samples
+    read(w, e)
+    raw = {n: e.data[e.names[n]][1] for n in ("EEG CH2", "EEG CH8", "patch Vm")}
+    f.click()
+    row = f.rows["EEG uV"]
+    assert row.reference.isVisible() and row.reference.currentText() == "Headstage reference (as recorded)" and not row.names.isVisible()
+    assert not f.rows["patch mV"].reference.isVisible()  # there is only one of them
+
+    def choose(kind):
+        row.reference.setCurrentIndex(row.reference.findData(kind))
+        row.reference.activated.emit(row.reference.currentIndex())
+
+    def enter(names):
+        row.names.setText(names)
+        row.names.editingFinished.emit()
+    choose("all")
+    assert f.text() == "EEG less the mean of 8" and not row.names.isVisible() and f.of("EEG uV") == (0, 0, 0, tuple(range(8)))
+    read(w, e)
+    t, y = e.data[e.names["EEG CH2"]]
+    of_all = np.mean([100 * np.sin(2 * np.pi * k * (t + 1)) for k in range(1, 9)], axis=0)  # the start trigger came after 1 s
+    assert np.allclose(y, 100 * np.sin(2 * np.pi * 2 * (t + 1)) - of_all, atol=0.5) and np.allclose(raw["EEG CH2"] - y, of_all, atol=0.5)
+    assert np.array_equal(e.data[e.names["patch Vm"]][1], raw["patch Vm"], equal_nan=True)
+    # one alone, and it is flat itself
+    choose("some")
+    assert row.names.isVisible() and row.names.text() == "CH1" and f.text() == "EEG less one electrode"
+    enter("CH2")
+    read(w, e)
+    assert not e.data[e.names["EEG CH2"]][1].any() and np.allclose(e.data[e.names["EEG CH8"]][1], raw["EEG CH8"] - raw["EEG CH2"], atol=1e-3)
+    # one that is not there
+    enter("CH2, CH77")
+    w.pump(0.1)
+    assert row.error.text() == "EEG is drawn as it was recorded: there is no electrode CH77" and f.of("EEG uV") is None
+    assert row.names.property("state") == "error" and row.low.property("state") != "error"
+    read(w, e)
+    assert e.status.text().startswith("EEG is drawn as it was recorded: there is no electrode CH77. ") and np.array_equal(e.data[e.names["EEG CH2"]][1], raw["EEG CH2"])
+    enter("")
+    assert row.reference.currentData() == "" and not row.names.isVisible() and row.names.property("state") != "error" and f.of("EEG uV") is None
+    enter("CH2, CH8")
+    pick(row, "low")
+    assert f.text() == "EEG" and "EEG: less the mean of 2, up to 300 Hz" in f.toolTip()
+    f.box.hide()
+    page.open(str(tmp_path / "S1-T5_ch525.wid"))
+    w.pump(0.3)
+    shown(w, page, lambda: e.data)
+    assert f.rows["EEG uV"].names.text() == "CH2, CH8" and f.of("EEG uV") == (0, 300, 0, (1, 7))
     assert {p.name: p.read_bytes() for p in tmp_path.iterdir() if p.name in before} == before
 
 
@@ -317,7 +415,7 @@ def test_signals_that_are_no_electrodes_have_no_filter(window, tmp_path):  # noq
     aux(tmp_path)
     w.cfg["ephys_folders"] = str(tmp_path)
     shown(w, page, lambda: e.data)
-    assert e.channel.isVisible() and not e.filter.isVisible() and not e.filter_words.isVisible() and e.filter_keys == {}
+    assert e.channel.isVisible() and not e.filter.isVisible() and e.filter_keys == {}
 
 
 def test_the_row_leaves_the_plots_their_room(window, tmp_path):  # noqa: F811

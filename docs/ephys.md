@@ -105,8 +105,9 @@ wired to. In the Commander, membrane potential and membrane current have to be a
 - **At the end of the range:** the window names each electrode that reached the largest number that the file can hold within the last 2 s. Its signal is cut
   off there, in the file, too.
 - **Band and offset filter** are set in the headstage, which only knows certain steps. The page shows what it really is.
-- **Reference:** the mean of all or some electrodes can be taken off, for the display and the detectors. **The file always has what the headstage
-  gives.**
+- **Reference:** the mean of all electrodes, or of those that you enter, can be taken off, for the display, the detectors and the closed loop. **The file
+  always has what the headstage gives,** so another reference can be chosen later, too. *Headstage reference (as recorded)* is each electrode against the
+  reference input of its headstage: a ground reference only if this input is connected to ground.
 - **Impedances** have a tab beside *Electrodes*. *Measure* sends a small current through one electrode after the other, some seconds for 32 of them, with
   both boards. Listening stops meanwhile. They are written into the details of the recordings after that. *Upper limit* is the highest impedance that you
   want: the names of the electrodes below it are green, and the others come first. It is kept with your settings and changes nothing else.
@@ -371,8 +372,11 @@ their save folders, and the folder of the ePhys program for events and settings,
 scale, which the line beside them says, all others each on a scale of its own. **A recording without images of a microscope** begins with all signals; of the
 behaviour camera with the diameter of the pupil and the places of the body parts.
 
-*Filter* draws the signals of electrodes and of a cell filtered. Only the view changes, never a file:
+*Reference and filter* draws the electrodes less another reference, and the signals of electrodes and of a cell filtered. Only the view changes, never a file:
 
+- **Reference** of the electrodes, as on the page *Electrophysiology*: as recorded, less the mean of all electrodes of the board, or less the mean of those
+  that you enter, for example `CH3, CH4`. One alone is the reference itself, and flat then. Leave out electrodes with a bad contact: what they pick up would
+  be in all others. The reference is taken off before the filter.
 - **Low-pass, high-pass or band-pass,** with the frequencies that you enter, or ready-made for *LFP* (1 to 300 Hz) and *Spikes* (300 to 6000 Hz).
   *50 Hz notch* takes out the hum of the mains, 49 to 51 Hz; its overtones (100, 150 Hz and so on) stay.
 - **Each kind of signal has its own:** all electrodes of a board together, the potential of a cell, and its current. The choice is kept for the next recordings.
