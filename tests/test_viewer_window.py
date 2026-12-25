@@ -30,8 +30,8 @@ def folder(tmp_path):
     records.mkdir(parents=True)
     for file in (root / "M2").glob("*_frames.csv"):
         file.rename(records / file.name)
-    (root / "aux").mkdir()
-    (root / "aux" / "S1-T350002.lvd").write_bytes(b"not a real one")
+    (root / "auxrec").mkdir()
+    (root / "auxrec" / "S1-T350002.lvd").write_bytes(b"not a real one")
     for k in (1, 2):
         (root / f"figure {k}").mkdir()
         (root / f"figure {k}" / "image_1.tif").write_bytes(bytes(k))
@@ -44,7 +44,7 @@ def folder(tmp_path):
     for k, name in enumerate(("M2", "M1", "copy/M1")):  # the newest last
         for file in (root / name).iterdir():
             os.utime(file, (1e9 + k, 1e9 + k))
-    os.utime(root / "aux" / "S1-T350002.lvd", (1e9, 1e9))
+    os.utime(root / "auxrec" / "S1-T350002.lvd", (1e9, 1e9))
     return root
 
 
@@ -64,7 +64,7 @@ def test_a_folder_with_all_below_it(folder):
     assert len(all_of_it) == listing.recordings == 5 and not listing.problem
     copy, first, second = images
     assert copy["places"] == [folder / "copy" / "M1"] and first["places"] == [folder / "M1"]
-    assert list(second["signals"]) == ["Aux"] and set(second["places"]) == {folder / "M2", folder / "aux", folder / "records" / "350"}
+    assert list(second["signals"]) == ["Aux"] and set(second["places"]) == {folder / "M2", folder / "auxrec", folder / "records" / "350"}
     assert second["records"] == str(folder / "records" / "350")
     assert {p: p.stat().st_mtime for p in folder.rglob("*")} == before
 
@@ -156,7 +156,7 @@ def test_a_chosen_folder_is_viewed(open_window, folder, monkeypatch):
     assert page._rec.movies[0].blank[3]  # its list is in the folder of the records
     page._region_drawn("rect", 10, 10, 30, 30)
     w.until(lambda: page.player.trace(0, page.regions[0]) is not None and page.player.trace(0, page.regions[0]).count)
-    w.until(lambda: any("aux" in str(p) for p in page.ephys.searched))
+    w.until(lambda: any("auxrec" in str(p) for p in page.ephys.searched))
     w.below.setChecked(False)  # the recording on screen stays
     w.until(lambda: "0 recordings" in w.found._label.text())
     w.until(lambda: page.table.rowCount() == 0)
@@ -185,6 +185,7 @@ def test_another_recording_after_one(open_window, folder):
     page.open(str(folder / "bad.h5"))
     w.until(lambda: "holds no images" in page.status._label.text())
     assert not any(p.isVisible() for p in (*page.panels, *page.plots.values(), page.thumb)) and not page.files.paths
+    assert page.hint.text() == "" and "No recording" in page.trace_status._label.text()
     page.open(str(folder / "M1" / "S1-T350001_ch525.wid"))
     w.until(ready("S1-T350001"))
     assert page.panels[0].isVisible() and any(p.isVisible() for p in page.plots.values())

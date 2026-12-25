@@ -586,7 +586,10 @@ class PlaybackPage(QtWidgets.QWidget):
             w.hide()
         self.time_label.clear()
         self.files.set_files([])
+        self.files.words.clear()
+        self.trace_status.set("idle", "No recording is open.")
         self._find_cells(None)
+        self._select(None)
         for strip in (*self.stim_strips.values(), *self.event_strips.values()):
             strip.set_rows([])
         self.ephys.leave()
@@ -966,7 +969,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self._show_hint()
 
     def _show_hint(self):
-        if self._rec is not None and not self._rec.movies:
+        if self._rec is None or not self._rec.movies:
             text = ""
         elif self._drawing == "polygon":
             text = ("Click the corners on an image, double click the last one to finish. Right click takes back a "
@@ -974,7 +977,7 @@ class PlaybackPage(QtWidgets.QWidget):
         elif self._drawing:
             how = "from corner to corner" if self._drawing == "rect" else "from the centre outwards"
             text = f"Drag on an image {how}, as often as you like. Click the button again to stop drawing."
-        elif self.chosen is not None and self._rec:
+        elif self.chosen is not None:
             r = self.regions[self.chosen]
             text = f"{r.name}: {SHAPES[r.shape].lower()}, {self._n_pixels(r):,} pixels. Move it with the mouse or the arrow keys, delete it with Delete."
             if r.shape == "polygon":
