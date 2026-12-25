@@ -58,8 +58,7 @@ class PowerPage(QtWidgets.QWidget):
         w.setSuffix(unit)
         w.setToolTip(tip)
         w.setKeyboardTracking(False)
-        if words:
-            w.setSpecialValueText(words)
+        theme.word_at_lowest(w, words)
         w.setValue(float(self.cfg[key] or 0))
         w.valueChanged.connect(lambda v: self.cfg.__setitem__(key, v or None if words else v))
         return w
