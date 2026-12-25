@@ -637,7 +637,8 @@ after a restart because devices are opened at start.
   signal is multiplied by 1 / (1 + q⁴), with q = 1 at the limits and the frequencies scaled as in a digital filter. That is `filtfilt(butter(2, ...))`, compared in
   `tests/test_ephys_filters.py`. What is farther away than `Filter.lead_s` does not count, so `Reader` filters any piece by itself: first those on the screen,
   and at most `FILTERED` samples (about 0.1 s) before it looks whether a recording has begun or something else is wanted. Of a filtered signal it keeps the
-  lowest and highest value of each 256 samples, too. `Source.signals` says which channels can be filtered; the choice is `display.ephys_traces.filters`.
+  lowest and highest value of each 256 samples, too. `Source.signals` says which channels can be filtered; the choice is `display.ephys_traces.filters`. The reference (issue #372) is a part of the same choice:
+  `Filter.taken` reads the samples less the mean of the channels `less`, for `Reader` and for `responses.py`.
 - **Mean response around each trigger** in the data viewer (`engine/responses.py`, `gui/responses.py`; issue #369): the triggers are the pulses of a `Row` (stimulation, digital
   inputs, events) that begin at least `interval_s` after the end of the one before. Each trigger has its own baseline: (F - F0) / F0 for light (`Source.light`, and all ROIs), as in
   `fiber/aligned.py`, else the difference. The traces read the frames around the triggers beside every step-th one (`Player.set_also`). `SignalResponses` reads the samples in a

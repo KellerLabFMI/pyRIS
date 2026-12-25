@@ -20,8 +20,8 @@ itself, and its list of the pulses counts from its own start: from_start().
 A file is long (30 kHz, many channels), so the lowest and the highest value of each BIN samples are read first, of all channels together. Any
 stretch of the recording can then be drawn at once, without missing a spike; a short one is read from the file itself.
 
-Signals that are drawn filtered (filters.py) have such values of their own, for as many samples of the filtered signal. They are computed piece by piece, first
-those on the screen, then the others. No file is changed.
+Signals that are drawn filtered, or less a reference, (filters.py) have such values of their own, for as many samples of what is drawn. They are computed
+piece by piece, first those on the screen, then the others. No file is changed.
 """
 
 from __future__ import annotations
@@ -663,7 +663,7 @@ class Reader:
             want = self._want
             if self.busy() or self._closing or want and f not in want[4].values():
                 raise _Later
-            x[:, k - a:k - a + some] = np.take(data[k:min(b, k + some)], channels, axis=1).T
+            x[:, k - a:k - a + some] = f.taken(s, data, k, min(b, k + some), channels)
         return np.pad(x, ((0, 0), (a - first, first + n - b)), "reflect", reflect_type="odd") if b - a < n else x
 
     # ------------------------------------------------------------------ what is drawn
