@@ -140,7 +140,7 @@ def test_started_here_with_pulses_for_the_events(make, tmp_path):
             "frequency_hz": 20.0, "amplitude": 0.0, "probability": 1.0, "wait_s": 0.5, "most": 0, "gate": "", "gate_above": 0.0, "recording_only": True}
     e = make(started_by="here", pulse_outputs=outputs, lines={"start_line": "Dev2/port0/line1", "device": "Dev2"},
              event_detectors=[{"name": "Ripples", "kind": "band", "channel": "CH20", "on": True, "learn_s": 1.0}],
-             closed_loop={"on": False, "rules": [rule]})
+             closed_loop={"on": False, "rules": [rule]}, simulation={"follows_s": 0.0})
     e.listen()
     until(lambda: e.now.get("detectors") and e.now["detectors"][0]["ready"])
     e.set_loop(True)
@@ -151,7 +151,7 @@ def test_started_here_with_pulses_for_the_events(make, tmp_path):
     until(lambda: e.recordings)
     assert e.recordings[0]["status"] == "Saved"
     r = oefile.read(tmp_path / "raw" / "S1-T1_LFP")
-    assert (r["data"][:, 33] * r["channels"][33]["bit_volts"] > 2).any()  # "pyRIS start trigger out" is wired to ADC2 here
+    assert (r["data"][:, 33] * r["channels"][33]["bit_volts"] > 2).any()  # "pyRIS start trigger out" is wired to "in" here
     with pytest.raises(RuntimeError, match="Stop first"):
         e.start_impedances()
 
@@ -181,7 +181,7 @@ def test_a_picture_is_the_same_whether_or_not_parts_of_it_were_drawn_before(make
             e._at[0] = end
             for seconds in (3.0, 3.3):
                 got = e.latest(seconds, points=500)
-                e._drawn = None
+                e._screen._kept = None
                 fresh = e.latest(seconds, points=500)
                 assert all(np.array_equal(a, b) for a, b in zip(got, fresh))
                 assert len(got[0]) <= 502 and got[0][-1] < 0

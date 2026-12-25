@@ -99,6 +99,7 @@ def test_one_recording_of_images_and_electrodes(start, tmp_path):
     guest, = w.guests
     assert w.ephys.names == ["rig2-eeg"] and guest.window() is w
     w.until(lambda: says(guest.host_state) == "EEG: listening, not saving")
+    w.until(lambda: guest.engine.now.get("pos", 0) > 1.1 * 30000)  # long enough for the time before the start
     w.duration.setValue(1.5)
     w._record(asked=True)
     w.until(lambda: guest.engine.state == "recording" and says(guest.host_state) == "EEG: recording")

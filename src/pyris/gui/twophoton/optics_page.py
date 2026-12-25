@@ -183,7 +183,7 @@ class OpticsPage(OpticsTab):
         before, self._live_state = self.wavelength(), state
         if self.wavelength() != before:
             self.refresh()
-            if not before:  # it was not known when the first spectra were chosen
+            if not before and self._seen:  # it was not known when the first spectra were chosen
                 self.explorer.show_key("laser_2p", focus=False)
         self._apply_live()
 
