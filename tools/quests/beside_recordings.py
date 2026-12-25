@@ -17,6 +17,7 @@ What is compared, for each recording:
     ended     from Record until the process that makes images for Quests was gone
     still     the longest time in which the computer itself stood still: a program that only sleeps for 2 ms at a time was not woken up for so long. What is
               as late as that is not due to pyRIS
+    held      if the window did not look after its devices for more than 0.1 s: what every thread of its program did at that moment
 
 No device is opened, and no setting of this pyRIS is changed. Let the computer do nothing else meanwhile. A real board plays its signals by its own clock, from a
 buffer: it is not late at all as long as "late" is shorter than this buffer. The recordings are deleted at the end; --keep FILE writes all numbers into a .json.
@@ -25,6 +26,7 @@ buffer: it is not late at all as long as "late" is shorter than this buffer. The
 from __future__ import annotations
 
 import argparse
+import faulthandler
 import json
 import os
 import shutil
@@ -46,6 +48,7 @@ WATCH = "PYRIS_WATCHED"  # environment variable: the folder into which the simul
 NETWORK = ROOT / "tests" / "data" / "cells_small.onnx"
 BUSY_S = 1.0  # the images are being made for so long already when the recording begins
 KEY_S = 0.25  # between two keys
+HELD_S = 0.1
 RESULT = "RESULT "
 
 
@@ -126,7 +129,7 @@ def prepare(folder: Path, movies: Path, frames: int = 4000) -> None:
         files.write(folder, q)
     listed = folder / sources.FOLDER / "rig-a"
     listed.mkdir(parents=True)
-    (listed / "long.json").write_text(json.dumps({**asdict(long), "setup": "rig-a"}), encoding="utf-8")
+    (listed / "long_cells.json").write_text(json.dumps({**asdict(long), "setup": "rig-a"}), encoding="utf-8")
 
 
 # ------------------------------------------------------------------ one recording, in a program of its own
@@ -186,9 +189,11 @@ def open_window(setup: str, folder: Path, seconds: float, large: bool):
     from labstyle import apply_plot_style, apply_style
     from pyris import rigs
     from pyris.engine.config import load_config
+    from pyris.gui.base_window import free_memory_between_events
     app = QtWidgets.QApplication(sys.argv[:1])
     apply_style(app)
     apply_plot_style()
+    app.memory = free_memory_between_events()  # as the program does it
     known = rigs.rigs()[setup]
     cfg = load_config(known.path)
     cfg.update(_simulate=True, save_folder=str(folder), records_folder=str(folder / "records"), min_free_disk_gb=0, test_stack_id_folder=str(folder / "ids"),
@@ -217,9 +222,12 @@ def run(app, step) -> None:
 def record(setup: str, way: str, seconds: float, folder: Path, shared: Path, large: bool) -> None:
     app, engine, window = open_window(setup, folder, seconds, large)
     looks, waiting, look, handle, now = [], [0], engine.poll, engine._handle, time.perf_counter
+    held = open(folder / "held.txt", "w+", encoding="utf-8", errors="replace")
 
     def poll():
         looks.append(now())
+        if "runs" in at and "end" not in at:
+            faulthandler.dump_traceback_later(HELD_S, file=held)  # unless this comes again before
         return look()
 
     def heard(*what):
@@ -252,16 +260,19 @@ def record(setup: str, way: str, seconds: float, folder: Path, shared: Path, lar
             window._record(asked=True)
             if engine.state == "idle":
                 raise SystemExit(f"{setup}: the recording did not start: {[m for m in engine.messages][-3:]}")
+            at["runs"] = now()
             return False
         if engine.recordings and engine.state == "idle":
             at["end"] = now()
+            faulthandler.cancel_dump_traceback_later()
         return False
     run(app, step)
+    held.seek(0)
     r = engine.recordings[-1]
     during = np.array([t for t in looks if at["record"] <= t <= at["end"]])
     signals = [np.load(f) for f in sorted(folder.glob("board_*.npy")) + sorted(folder.glob("card_*.npy"))]
     out = {"setup": setup, "way": way, "planned": r["frames_planned"], "saved": r["frames"], "problems": r["problems"], "missing": missing(r),
-           "waiting": max(waiting), "unseen_ms": 1000 * float(np.diff(during).max()), "from": at["record"], "to": at["end"]}
+           "waiting": max(waiting), "unseen_ms": 1000 * float(np.diff(during).max()), "from": at["record"], "to": at["end"], "held": held.read()}
     if signals:
         when, planned = max(signals, key=len).T
         late = when - planned
@@ -381,8 +392,9 @@ def table(results: list[dict]) -> str:
                         + f"{np.median([r.get('begins_s', np.nan) for r in some]):.2f} | {np.median([r['unseen_ms'] for r in some]):.0f}, at most {max(r['unseen_ms'] for r in some):.0f} | "
                         + f"{np.median([r['still_ms'] for r in some]):.0f}, at most {max(r['still_ms'] for r in some):.0f} | "
                         + (f"{np.median(ended):.2f}, at most {max(ended):.2f}" if ended else "") + " |")
-    problems = [f"{r['setup']}, {r['way']}: {'; '.join(r['problems'])}" for r in results if r["problems"]]
-    return "\n".join(rows + ([""] + problems if problems else []))
+    more = [f"{r['setup']}, {r['way']}: {'; '.join(r['problems'])}" for r in results if r["problems"]]
+    more += [f"{r['setup']}, {r['way']}, held:\n{r['held']}" for r in results if r["held"]]
+    return "\n".join(rows + ([""] + more if more else []))
 
 
 def main() -> None:
