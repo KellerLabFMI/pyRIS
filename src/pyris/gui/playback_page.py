@@ -23,7 +23,7 @@ from ..engine.files import recording_folders, stack_id_of
 from ..engine.playback import MEDIAN_FRAMES, Region, divide_by_median, find_recordings
 from ..engine.twophoton import stackcheck
 from ..engine.twophoton.settings import channel_words
-from ..engine.twophoton.zlayout import layout_of
+from ..engine.twophoton.zlayout import keep_um, layout_of, um_for
 from labstyle import SIZE, icon, plot_pen
 
 from . import theme
@@ -551,8 +551,8 @@ class PlaybackPage(QtWidgets.QWidget):
             box.blockSignals(True)
             box.setRange(lo, hi)
             box.blockSignals(False)
-        um = self.engine.cfg.get("stack3d", {}).get("um_per_px", (0.0, 0.0))  # for files that do not say it
-        self._layout = next((lay for m in rec.movies if (lay := layout_of(m, um)) is not None), None)
+        known = self.engine.cfg.get("stack3d", {})  # sizes of a pixel, for files that do not say it
+        self._layout = next((lay for m in rec.movies if (lay := layout_of(m, um_for(known, m))) is not None), None)
         self._job, self._checked, self._moved = None, {}, None
         self.stack_row.setVisible(self._layout is not None)
         self.stack_btn.setVisible("stack3d" in self.engine.cfg)
@@ -595,7 +595,7 @@ class PlaybackPage(QtWidgets.QWidget):
             from .twophoton import scale_window
         self.scale_window = scale_window.show(self.window(), self.scale_window, self._rec.movies[0], self._rec.layer, self.deconvolve._layout(),
                                               self._job.stack if self._job else 0, self.deconvolve._waits, self.deconvolve.psf is not None)
-        self.scale_window.found.connect(lambda x, y: self.engine.cfg["stack3d"].update(um_per_px=[x, y]))
+        self.scale_window.found.connect(lambda x, y, movie=self._rec.movies[0]: keep_um(self.engine.cfg["stack3d"], movie, (x, y)))
 
     def _show_hologram(self):
         """The same, only to look at."""

@@ -18,7 +18,7 @@ from labstyle import SIZE, SliderWithBox, icon
 
 from ...engine.config import resolve_path
 from ...engine.files import record_folder
-from ...engine.twophoton import hologram, reconstruct, render, stackcheck
+from ...engine.twophoton import hologram, reconstruct, render, stackcheck, zlayout
 from ...engine.twophoton.deconvolve import with_scale
 from ...engine.twophoton.settings import channel_words
 from .. import theme
@@ -350,7 +350,7 @@ class HologramWindow(QtWidgets.QWidget):
 
     def _um_entered(self):
         """Kept for the next file that does not say it, as in the 3D window."""
-        self.engine.cfg["stack3d"]["um_per_px"] = [w.value() for w in self.um]
+        zlayout.keep_um(self.engine.cfg["stack3d"], self.movies[0], [w.value() for w in self.um])
         self._start()
 
     def _first_plan(self) -> reconstruct.Plan | None:

@@ -65,6 +65,35 @@ def _numbers(text) -> list[float]:
         return []
 
 
+def zoom_of(movie) -> tuple | None:
+    """(volt of the resonant scanner, volt of the y galvo, pixels, lines) of a file of Iris, which decide the size of a pixel. None: it does not say them."""
+    info = getattr(movie, "info", None) or {}
+    volts = [(_numbers(info.get(f"CRS.{k}")) or [0.0])[0] for k in ("amplitude", "FrameGalvoAmp")]
+    return (*volts, int(movie.width), int(movie.height)) if min(volts) > 0 else None
+
+
+def um_for(settings: dict, movie) -> tuple:
+    """Size of a pixel (x, y) for a file that does not say it: as it was entered or found for its zoom. For another zoom it follows from the size that was entered last, because
+    the field is as large as the voltage of the scanners. settings: cfg["stack3d"]. (0, 0): not known."""
+    zoom, known = zoom_of(movie), settings.get("um_by_zoom") or []
+    if zoom is not None and known:
+        for *of, x, y in known:
+            if tuple(of) == zoom:
+                return float(x), float(y)
+        *of, x, y = known[-1]
+        return x * zoom[0] / of[0] * of[2] / zoom[2], y * zoom[1] / of[1] * of[3] / zoom[3]
+    return tuple(float(v) for v in settings.get("um_per_px") or (0.0, 0.0))
+
+
+def keep_um(settings: dict, movie, um) -> None:
+    """For this file and others that do not say it. um: x, y."""
+    um = [float(v) for v in um]
+    settings["um_per_px"] = um
+    if (zoom := zoom_of(movie)) is not None:
+        others = [k for k in settings.get("um_by_zoom") or [] if tuple(k[:4]) != zoom]
+        settings["um_by_zoom"] = others + ([[*zoom, *um]] if min(um) > 0 else [])
+
+
 def layout_of(movie, um_per_px=(0.0, 0.0)) -> Layout | None:
     """Of a channel of a two-photon recording (playback.BinMovie). None: it is no z series. um_per_px: x, y for a file that does not say it."""
     info = getattr(movie, "info", None)

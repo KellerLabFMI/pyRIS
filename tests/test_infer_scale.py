@@ -159,3 +159,24 @@ def test_the_window(series, field, tmp_path, monkeypatch):
     finally:
         w.close()
         w.deleteLater()
+
+
+def test_each_zoom_has_its_own_size():
+    from types import SimpleNamespace
+
+    from pyris.engine.twophoton import zlayout
+
+    def iris(along, across, width=750, height=400):
+        return SimpleNamespace(info={"CRS.amplitude": str(along), "CRS.FrameGalvoAmp": str(across)}, width=width, height=height)
+    settings, other = {}, SimpleNamespace(info={}, width=750, height=400)
+    assert zlayout.um_for(settings, iris(3.5, 2.0)) == zlayout.um_for(settings, other) == (0.0, 0.0)
+    zlayout.keep_um(settings, iris(3.5, 2.0), (0.27, 0.54))
+    assert zlayout.um_for(settings, iris(3.5, 2.0)) == zlayout.um_for(settings, other) == (0.27, 0.54)
+    assert np.allclose(zlayout.um_for(settings, iris(1.75, 1.0)), (0.135, 0.27))  # half the field: from the voltage
+    assert np.allclose(zlayout.um_for(settings, iris(3.5, 2.0, 375, 400)), (0.54, 0.54))
+    zlayout.keep_um(settings, iris(1.75, 1.0), (0.14, 0.28))  # found there, too: this counts, and the first stays
+    assert zlayout.um_for(settings, iris(1.75, 1.0)) == (0.14, 0.28) and zlayout.um_for(settings, iris(3.5, 2.0)) == (0.27, 0.54)
+    zlayout.keep_um(settings, iris(1.75, 1.0), (0.0, 0.0))
+    assert len(settings["um_by_zoom"]) == 1
+    before = zlayout.zoom_of(iris("no", 2.0))
+    assert before is None

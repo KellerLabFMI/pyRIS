@@ -9,6 +9,7 @@ from __future__ import annotations
 from PySide6 import QtCore, QtWidgets
 
 from ..engine.twophoton.deconvolve import Deconvolution, Task, with_scale
+from ..engine.twophoton.zlayout import keep_um, um_for
 from . import theme
 
 WORDS, BACK = "Deconvolve", "Show as recorded"  # the style of the lab does not show that a button is pressed: its words do
@@ -179,7 +180,7 @@ class Deconvolve:
 
     def _answered(self) -> None:
         if self.box.um:  # kept for the next file that does not say it, as in the 3D window
-            self.engine.cfg.setdefault("stack3d", {})["um_per_px"] = [w.value() for w in self.box.um]
+            keep_um(self.engine.cfg.setdefault("stack3d", {}), self.page._rec.movies[0], [w.value() for w in self.box.um])
         self._inferred = True
         self.button.setChecked(True)
 
@@ -193,7 +194,7 @@ class Deconvolve:
             self.box = None
 
     def _layout(self):
-        return with_scale(self.page._layout, self.engine.cfg.get("stack3d", {}).get("um_per_px", (0.0, 0.0)))
+        return with_scale(self.page._layout, um_for(self.engine.cfg.get("stack3d", {}), self.page._rec.movies[0]))
 
     def _size(self) -> tuple:
         """Of a voxel in z, y, x. 0: not known."""

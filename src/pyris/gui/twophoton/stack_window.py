@@ -54,7 +54,7 @@ BARS = (0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500)  # µm
 
 
 def layout_of(movie, cfg) -> zlayout.Layout | None:
-    return zlayout.layout_of(movie, (cfg.get("stack3d") or {}).get("um_per_px", (0.0, 0.0)))
+    return zlayout.layout_of(movie, zlayout.um_for(cfg.get("stack3d") or {}, movie))
 
 
 class _Painter:
@@ -922,7 +922,9 @@ class StackWindow(QtWidgets.QWidget):
         self.frames.setEnabled(not lay.known)
         self.step.setValue(lay.step_um)
         for w, v in zip((self.um_x, self.um_y), lay.um_per_px):
+            w.blockSignals(True)  # what follows from another zoom is not kept as if somebody had entered it
             w.setValue(v)
+            w.blockSignals(False)
         self._say_psf()
 
     def _fill_regions(self):
@@ -956,7 +958,7 @@ class StackWindow(QtWidgets.QWidget):
     def _keep_um(self, *_):
         """For the next file that does not say it."""
         if not self.layout_.known:
-            self.cfg["um_per_px"] = [self.um_x.value(), self.um_y.value()]
+            zlayout.keep_um(self.cfg, self.movies[max(0, self.channel.currentIndex())], (self.um_x.value(), self.um_y.value()))
 
     def missing(self) -> str:
         if self.stack.count() == 0:

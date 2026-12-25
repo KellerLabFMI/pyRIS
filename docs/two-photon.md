@@ -263,7 +263,8 @@ a pixel* in the 3D window, the hologram and the question of *Deconvolve*. It say
   focus of this length is, and the same dendrites show how many pixels that is, along x and along y. It needs at least 12 thin, bright pieces that run in several directions.
 - **From a known move of the stage:** exact to a few per cent. Record the same place, then again after a move along x, and after one along y. If the stage was moved along one axis only, the shape
   of a pixel is taken from the estimate, or from what was entered.
-- **Use this size** enters it. It is kept for all files that do not say it, so find it again after a change of the zoom.
+- **Use this size** enters it. It is kept for all files that do not say it, for each zoom of Iris by itself (amplitude of the resonant scanner, that of the y galvo, pixels and lines). For a zoom
+  without a size of its own it follows from the last one, because the field is as large as these voltages: check it with a move of the stage. *Spine by me* uses these sizes too.
 
 Only beads tell the PSF exactly: page *PSF*.
 
