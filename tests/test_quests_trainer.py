@@ -15,6 +15,7 @@ from test_quests import MISSED, SPOTS, UM, answered, pose, spines
 from pyris.engine.quests import files, networks
 from pyris.engine.quests.files import NO, UNSURE, YES, Question
 from pyris.engine.quests.play import Play
+from pyris.engine.twophoton import spines as spines3d
 
 TOOLS = Path(__file__).parents[1] / "tools"
 FAKE = """import json, sys, time
@@ -267,8 +268,43 @@ def test_spines_are_found_as_pyris_finds_them(tmp_path):
     image = ndimage.gaussian_filter(dendrite * 400.0 + heads * 330.0, (0.6, 1.1, 1.1)) + np.random.default_rng(0).normal(100, 8, dendrite.shape)
     spots = [((z - 0.5, y / UM - 0.5, x / UM - 0.5), t.YES) for z, y, x in places if 2 <= z <= 13 and x < 16]
     e = t.Example("a", "b", (image - image.min()) / np.ptp(image), np.where(heads, t.YES, t.NO).astype(np.int8), spots, (1.0, UM, UM), np.arange(16.0))
-    got = t.measured(NETWORK, [e])
+    got = t.measured(spines3d.Network(NETWORK), [e])
     assert got["right"] >= len(spots) - 1 >= 3 and got["wrong"] <= 1 and got["f1"] > 0.7, got
+
+
+def test_a_second_look_is_learned_from_the_answers(tmp_path):
+    """People turn down what is seen in one depth only. The network cannot tell them apart; with the second look that it gets from their answers it can."""
+    pytest.importorskip("onnxruntime")
+    from scipy import ndimage
+    from test_twophoton_stack3d import NETWORK
+
+    from pyris.engine.twophoton import secondlook
+    t, rng, examples = tool("quests", "train_spines"), np.random.default_rng(0), []
+    line, pixel = np.mgrid[:128, :128]
+    for k in range(10):
+        a, kind, spots = np.zeros((5, 128, 128)), np.full((5, 128, 128), t.NO, np.int8), []
+        a[1:4, 60:68] = 300
+        for n, x in enumerate(range(14, 120, 20)):
+            real, y = (n + k) % 2 == 0, 52 if n % 2 else 75
+            head = np.hypot(line - y, pixel - x) < 3
+            neck = (abs(pixel - x) < 1.5) & (line > min(y, 64)) & (line < max(y, 64))
+            for d in (1, 2, 3) if real else (2,):
+                a[d][head], a[d][neck & (a[d] == 0)] = 330, 200
+                kind[d][head] = t.YES if real else t.NO
+            spots.append(((2.0, float(y), float(x)), t.YES if real else t.NO))
+        image = ndimage.gaussian_filter(a, (0, 1.1, 1.1)) + rng.normal(100, 8, a.shape)
+        examples.append(t.Example(f"S{k}", f"place {k}", ((image - image.min()) / np.ptp(image)).astype(np.float32), kind, spots, (1.0, UM, UM), np.arange(5.0)))
+    net = spines3d.Network(NETWORK)
+    before = t.measured(net, examples[7:])
+    assert before["right"] >= 7 and before["wrong"] >= 7, before
+    look = t.look_again(net, examples[:7])
+    assert 38 <= look.answers <= 42 and look.weights[1] == max(look.weights) > 0.5, look
+    file = tmp_path / "again.onnx"
+    file.write_bytes(NETWORK.read_bytes())
+    secondlook.put(file, look)
+    after = t.measured(spines3d.Network(file), examples[7:])
+    assert after["right"] >= before["right"] - 1 and after["wrong"] <= 1 and after["f1"] > before["f1"] + 0.2, (before, after)
+    assert t.look_again(net, examples[:1]) is None  # too few answers
 
 
 # ---------------------------------------------------------------------- body parts
@@ -329,12 +365,13 @@ def test_what_nobody_has_judged_stays_as_it_was():
     assert float(t.error(more, before, kind)) < float(t.error(before, before, kind)) < float(t.error(fewer, before, kind))  # what was judged counts, not what was there before
 
 
-def test_a_network_for_spines_is_trained_further(tmp_path):
+@pytest.mark.parametrize("joined", (False, True))
+def test_a_network_for_spines_is_trained_further(tmp_path, joined):
     pytest.importorskip("torch")
     pytest.importorskip("onnx")
     t = tool("quests", "train_spines")
     network = tool("deepd3", "network")
-    net = network.Network(4, 3)
+    net = network.Joined(network.Network(4, 1), network.Network(4, 3)) if joined else network.Network(4, 3)
     network.save(net, tmp_path / "old" / "network", {"um_per_px": UM, "um_per_z": 1.0})
     for k in range(4):
         judged(tmp_path, spines(f"S{k}__000", place=f"place {k}"), YES, NO, YES)
@@ -343,8 +380,8 @@ def test_a_network_for_spines_is_trained_further(tmp_path):
     said = []
     got = t.train(tmp_path / "spines", tmp_path / "old" / "network.onnx", tmp_path / "new", lambda k, n, words: said.append((k, n)), 4)
     assert said == [(k, 4) for k in range(5)] and got["better"] == networks.clearly_better(got["old"], got["new"]) and got["spines"] >= 9 and got["apart"]
-    from pyris.engine.twophoton.spines import Network
-    new = Network(tmp_path / "new" / "network.onnx")
+    assert (tmp_path / "new" / got["network"]).is_file() and (tmp_path / "new" / got["network"]).with_suffix(".pt").is_file()
+    new = spines3d.Network(tmp_path / "new" / "network.onnx")
     assert (new.depths, new.um_per_z, new.um_per_px) == (3, 1.0, (UM, UM)) and (tmp_path / "new" / "network.pt").is_file()
     assert t.train(tmp_path / "spines", tmp_path / "old" / "network.onnx", tmp_path / "none", lambda *a: False) is None
 

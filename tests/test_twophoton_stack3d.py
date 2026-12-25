@@ -575,6 +575,21 @@ def test_what_is_no_spine_is_left_out():
     assert not none.spines and not none.dendrites and not none.lines
 
 
+@pytest.mark.parametrize("step_um, spines_there", ((2.0, 4), (0.5, 3)))
+def test_a_spine_at_several_depths_is_marked_once(step_um, spines_there):
+    """The network looks at each depth by itself, and may see nothing at one between two others."""
+    dendrite, p = np.zeros((2, 12, 120, 400), np.uint8)
+    dendrite[1:11, 50:62] = 255
+    for depths, x, aside in (((4, 6), 60, 3), ((2, 7), 160, 0), ((4, 5), 260, 14)):  # one depth missing; 10 or 2.5 µm apart; one beside the other
+        for k, right in zip(depths, (0, aside)):
+            p[k, 40:46, x + right:x + right + 6] = 200
+    f = spines.find(dendrite, p, p.astype(float), (step_um, 0.1, 0.1), np.arange(12) * step_um, spines.Settings(min_spine_um3=0.01))
+    assert len(f.spines) == spines_there + 1 and f.dendrites[0].spines == spines_there + 1
+    first = min(f.spines, key=lambda s: s.x_um)
+    assert first.planes == 2 and abs(first.z_um - 5 * step_um) < 1e-6 and np.isclose(first.volume_um3, 72 * step_um / 100)
+    assert set(np.unique(f.spine_labels[(4, 6), 40:46, 60:69])) == {0, first.number}
+
+
 def test_pixels_of_another_size():
     rng = np.random.default_rng(0)
     a = ndimage.gaussian_filter(rng.random((2, 80, 120)), (0, 4, 4)).astype(np.float32)
@@ -657,6 +672,18 @@ def test_the_surface_in_front_hides_the_other_and_a_click_finds_the_spine():
     assert top[c, c, 0] > 100 and top[c, c, 2] == 0 and below[c, c, 0] == 0 and below[c, c, 2] > 50
     assert (render.draw(scene, np.eye(3), colors, volume=False, chosen=3, chosen_color=(0, 255, 0))[c, c] > 100).tolist() == [False, True, False]
     assert render.spine_at(scene, np.eye(3), c, c) == 3 and render.spine_at(scene, np.eye(3), 5, 5) == 0
+
+
+def test_a_network_can_see_the_depths_beside():
+    pytest.importorskip("onnxruntime")
+    network = spines.Network(NETWORK.with_name("depth_above_and_below.onnx"), 1)  # it gives them back
+    assert network.depths == 3 and network.um_per_z == 2
+    images = np.broadcast_to(np.arange(7, dtype=np.float32)[:, None, None], (7, 130, 40)).copy()
+    images[:, 60, 0] = np.arange(7)[::-1]  # every tile has the whole range
+    for dz, apart in ((2.0, 1), (1.0, 2), (5.0, 1)):
+        above, below = (np.array([p[k][100, 20] for p in network.planes(images, dz)]) for k in (0, 1))
+        value = np.round(255 / (1 + np.exp(1 - np.arange(7) / 3)))
+        assert above.tolist() == value[np.clip(np.arange(7) - apart, 0, 6)].tolist() and below.tolist() == value[np.clip(np.arange(7) + apart, 0, 6)].tolist()
 
 
 # ---------------------------------------------------------------------- the process
@@ -890,6 +917,7 @@ def test_spines_are_found_by_themselves_with_the_newest_network(tmp_path, monkey
     from PySide6 import QtWidgets
 
     from pyris.engine.quests import networks, sources
+    from pyris.engine.twophoton import secondlook
     from pyris.engine.twophoton.engine import TwoPhotonEngine
     from pyris.gui.playback_page import PlaybackPage
     from test_twophoton_engine import make
@@ -915,7 +943,10 @@ def test_spines_are_found_by_themselves_with_the_newest_network(tmp_path, monkey
         w = page.stack_window
         pump(lambda: w.view._image is not None and w.job.state == "idle" and not w.newest.looks)
         assert w._path() == "" and "zoom" in w.status.text()  # no network yet: only the images
-        there = networks.put(tmp_path / "nas", "spines", NETWORK, {})
+        file = tmp_path / "with a second look.onnx"
+        file.write_bytes(NETWORK.read_bytes())
+        secondlook.put(file, secondlook.Look((0.0,) * 5, (1.0,) * 5, (0.0,) * 5, 2.0, 123))
+        there = networks.put(tmp_path / "nas", "spines", file, {})
         w.newest._looked = -w.newest.LOOK_S
         e.player.busy = lambda: True  # something is recorded
         w.newest.look()
@@ -925,6 +956,14 @@ def test_spines_are_found_by_themselves_with_the_newest_network(tmp_path, monkey
         pump(lambda: w.job.state == "idle" and w.job.has("find"))
         assert len(w.job.result["spines"]) >= 10 and Path(w.job.plan.network) == tmp_path / "copies" / "spines" / there.name
         assert w.network.text() == "" and "newest" in w.network.placeholderText() and [x.value() for x in w.network_um] == [0.1, 0.1]
+        assert "a second look at each mark, learned from 123 answers" in w.remarks.text()
+        for _ in range(3):
+            app.processEvents()
+        assert w.remarks.height() >= w.remarks.heightForWidth(w.remarks.width())  # no line is cut off
+        limit = w.limits["spine_peak"]  # such a network has a limit of its own
+        assert limit.value() == e.cfg["stack3d"]["spine_likely"] != e.cfg["stack3d"]["spine_peak"]
+        limit.setValue(0.75)
+        assert (e.cfg["stack3d"]["spine_likely"], e.cfg["stack3d"]["spine_peak"]) == (0.75, 0.4)
         w.auto.setChecked(False)
         w.show_btn.click()  # only the images again
         pump(lambda: w.job.state == "idle")
@@ -934,6 +973,12 @@ def test_spines_are_found_by_themselves_with_the_newest_network(tmp_path, monkey
         assert not e.cfg["stack3d"]["auto"] and not w.job.has("find") and w.job.state == "idle"
         w.auto.setChecked(True)
         pump(lambda: w.job.state == "idle" and w.job.has("find"))
+        assert w.job.plan.settings.spine_likely == 0.75
+        for network, value in ((str(NETWORK), 0.4), ("", 0.75)):
+            w.network.setText(network)
+            w.network.editingFinished.emit()
+            pump(lambda: w._opened == w._path())
+            assert limit.value() == value
     finally:
         e.player.busy = free
         page.close()

@@ -20,7 +20,7 @@ from labstyle import SIZE, SliderWithBox, icon
 from ...engine.config import resolve_path
 from ...engine.files import record_folder
 from ...engine.quests.newest import Newest
-from ...engine.twophoton import reconstruct, render, sharpen, spines, stackcheck, zlayout
+from ...engine.twophoton import reconstruct, render, secondlook, sharpen, spines, stackcheck, zlayout
 from ...engine.twophoton.psf import offered, remarks
 from ...engine.twophoton.settings import channel_words
 from .. import tables, theme
@@ -337,7 +337,7 @@ class StackWindow(QtWidgets.QWidget):
                                             "that was trained with such images; others can take the changed noise for spines")
         form.addRow(self.sharp_network)
         self.psf_words = theme.label("", wrap=True)
-        form.addRow(self.psf_words)
+        p.body.addWidget(self.psf_words)
         return p
 
     def _build_network(self):
@@ -356,12 +356,13 @@ class StackWindow(QtWidgets.QWidget):
             w.setValue(float(v))
             w.valueChanged.connect(lambda _v: self.cfg.__setitem__("network_um", [w.value() for w in self.network_um]))
         form.addRow(theme.side_by_side(*(theme.form_field(f"Pixel {k} for it", w) for k, w in zip("xy", self.network_um))))
-        self.limits = {}
+        self.limits, self._limit = {}, "spine_peak"
         for key, words, tip in (("dendrite", "Dendrites from probability", "Lower: more and thicker dendrites"),
-                                ("spine_peak", "Spines from probability", "Of the brightest point of a spine. Lower: more spines, and more that are none")):
+                                ("spine_peak", "Spines from probability", "Of the brightest point of a spine, or of the second look at each mark if it comes with "
+                                 "the network. Lower: more spines, and more that are none")):
             w = self.limits[key] = self._spin(0.05, 0.99, 2, 0.05, "", tip, unknown="")
             w.setValue(float(self.cfg[key]))
-            w.valueChanged.connect(lambda v, k=key: self.cfg.__setitem__(k, v))
+            w.valueChanged.connect(lambda v, k=key: self.cfg.__setitem__(self._limit if k == "spine_peak" else k, v))
             form.addRow(words, w)
         w = self.limits["max_spine_um3"] = self._spin(0.5, 500, 1, 5, " µm³", "Of the image of a spine, which is several times longer in z than the spine. Larger "
                                                       "ones are left out and counted", unknown="")
@@ -376,8 +377,8 @@ class StackWindow(QtWidgets.QWidget):
         form.addRow(self.find_btn)
         self.numbers = theme.label("", "numbers", wrap=True)  # of the dendrites
         self.remarks = theme.label("", wrap=True)
-        form.addRow(self.numbers)
-        form.addRow(self.remarks)
+        for w in (self.numbers, self.remarks):  # not in the form: there a text that wraps gets too few lines (Qt), and is cut off
+            p.body.addWidget(w)
         return p
 
     def _build_bar(self):
@@ -569,7 +570,10 @@ class StackWindow(QtWidgets.QWidget):
 
         def run():
             try:
-                self._answer = path, spines.missing() or spines.Network(path, 1).um_per_px
+                if not (found := spines.missing()):
+                    network = spines.Network(path, 1)
+                    found = network.um_per_px, secondlook.KEY in network.about
+                self._answer = path, found
             except Exception as error:
                 self._answer = path, f"The network cannot be used: {error}"
         threading.Thread(target=run, name="open network", daemon=True).start()
@@ -580,9 +584,11 @@ class StackWindow(QtWidgets.QWidget):
         if isinstance(found, str):
             self._note = "error" if self.network.text().strip() else "idle", found
         else:
-            self._opened = path
-            for w, v in zip(self.network_um, found):
+            self._opened, (um, looks_again) = path, found
+            for w, v in zip(self.network_um, um):
                 w.setValue(v or w.value())  # a file that does not say it changes nothing
+            self._limit = "spine_likely" if looks_again else "spine_peak"  # each is kept, and comes back with such a network
+            self.limits["spine_peak"].setValue(float(self.cfg[self._limit]))
 
     # ------------------------------------------------------------------ calculating
     def _start(self, find: bool):
@@ -607,8 +613,7 @@ class StackWindow(QtWidgets.QWidget):
             str(m.path), str(m.records or ""), lay, self._rec.layer, int(self.stack.currentData()), self.region.currentData(),
             self.frames_line.isChecked(), self.depths_line.isChecked(), self.even_shift.isChecked(), psf_um, psf_name, self.sharp_network.isChecked(),
             self._path(), tuple(w.value() for w in self.network_um),
-            spines.Settings(dendrite=self.limits["dendrite"].value(), spine_peak=self.limits["spine_peak"].value(),
-                            max_spine_um3=self.limits["max_spine_um3"].value()),
+            spines.Settings(**{key: float(self.cfg[key]) for key in ("dendrite", "spine_peak", "spine_likely", "max_spine_um3")}),
             self.page._checked.get(int(self.stack.currentData())) if same else None)
         self._note, self._chosen, self._next = ("", ""), 0, not find
         self.job.start(plan, find)
@@ -705,6 +710,8 @@ class StackWindow(QtWidgets.QWidget):
         words = []
         if r and len(r["dendrites"]) > 5:
             words.append(f"and {len(r['dendrites']) - 5} more, in the saved table")
+        if r and r["answers"]:
+            words.append(f"The probability of a spine is that of a second look at each mark, learned from {r['answers']:,} answers of people.")
         if r and r["left_out"]:
             words.append("Left out: " + ", ".join(f"{n} x {why}" for why, n in r["left_out"].items()))
         if r:

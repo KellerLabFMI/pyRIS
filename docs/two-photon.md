@@ -303,8 +303,28 @@ pyRIS runs a network of [DeepD3](https://github.com/ankilab/DeepD3) (Fernholz et
 
 A network that was trained further is exported in the same way and takes the place of the old one.
 
-DeepD3 looks at one plane at a time. pyRIS then joins the planes in 3D: a spine needs a clear peak of probability, two peaks that touch are divided, and
+**Training with simulated images.** The public network was trained with images of brain slices, which are sharper and brighter than those of a living
+brain. `tools/deepd3/simulate.py` draws dendrites with known spines and records them as the microscope of the lab does (its focus, pixels, steps in z and
+light), so that nothing has to be labelled by hand; `tools/deepd3/train.py` trains a DeepD3 network further with them and writes the `.onnx` file. Such a network can look
+at three depths at once: a spine shows in more than one. How they are used is written at the top of each file.
+
+**How good is a network with real recordings?** `tools/deepd3/candidates.py choose` draws places by lot from z series: what the networks take for spines,
+what they are not sure of, and dots beside dendrites that they do not mark. It writes a page on which a person says for each place *spine*, *not a
+spine* or *cannot tell*, without seeing what the networks think. `candidates.py count` then gives for each network how many of its marks are right and how many of
+the spines it finds, each with its uncertainty: with 150 places about 5 to 10 %. `second_look.py` learns from the answers which marks of the networks are
+spines, and writes a copy of the network with it (`--into`), which then takes a second look at each of its marks, as said below. `pick.py` picks for the next page the
+places where an answer teaches it most. `into_quests.py` puts the answers into the folder of [Quests](quests.md#the-networks-learn), as answered images of
+"Spine by me", so that its training learns from them, too.
+
+DeepD3 itself looks at one plane at a time. pyRIS then joins the planes in 3D: a spine needs a clear peak of probability, two peaks that touch are divided, and
 what has no dendrite within 2 µm or does not stick out of it is left out and counted.
+
+**A second look at each mark** is taken if one comes with the network, as with those that were trained with the answers of [Quests](quests.md#the-networks-learn).
+The network is then asked again at each of its marks, also where it is only 0.3 sure: in the mirror images of the plane, and in the depths above and below. What it says
+there, and how near a dendrite is, together tell how likely a person would call it a spine. *Spines from probability* is then the limit for that: 0.6 at first, and kept apart
+from the limit of other networks. The text below the numbers says how many answers it was learned from.
+With many marks the search takes about two thirds longer. One person judged 547 places in z series of the lab. Learned from 347 of them and tried on the other 200, in other recordings:
+of a spine and a mark that is none, the second look was more sure of the spine in 86 of 100 cases, the network alone in 72.
 
 ## ROIs of cells, found by themselves (experimental)
 

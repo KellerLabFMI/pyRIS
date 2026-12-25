@@ -140,6 +140,9 @@ It looks into the folder every minute. It trains a network as soon as 20 images 
   network are compared there. So answers in at least two recordings are needed, and at least 30 spines, cells or points to find in those that are kept apart. A small difference
   can be chance: instead of 100 errors, it may make 86 at most. And it has to find at least nine tenths of what the old one finds: a network that marks hardly anything is seldom wrong.
 - It takes at least 5 spines and 5 marks that are none, or 10 images with body parts.
+- **Spines get [a second look](two-photon.md#the-network) as well.** Your answers also say which marks of a network are spines, and from that it is learned to weigh each mark
+  once more. It needs far fewer answers than a network. So each training compares three: the network in use, the same one with a second look learned from all answers, and
+  the new one with its own.
 - The newest answer to an image counts.
 - A cell whose outline a person has put right is learned with that outline. The answers also say how each one came about, so one can see what this work is worth:
   `python tools/cellpose/training.py LABELS OLD.onnx NEW --turns 4`, and the same with `--proposed`, which learns the outlines as they were before. `overlap` in the results says how
