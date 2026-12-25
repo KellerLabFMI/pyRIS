@@ -638,6 +638,11 @@ after a restart because devices are opened at start.
   `tests/test_ephys_filters.py`. What is farther away than `Filter.lead_s` does not count, so `Reader` filters any piece by itself: first those on the screen,
   and at most `FILTERED` samples (about 0.1 s) before it looks whether a recording has begun or something else is wanted. Of a filtered signal it keeps the
   lowest and highest value of each 256 samples, too. `Source.signals` says which channels can be filtered; the choice is `display.ephys_traces.filters`.
+- **Mean response around each trigger** in the data viewer (`engine/responses.py`, `gui/responses.py`; issue #369): the triggers are the pulses of a `Row` (stimulation, digital
+  inputs, events) that begin at least `interval_s` after the end of the one before. Each trigger has its own baseline: (F - F0) / F0 for light (`Source.light`, and all ROIs), as in
+  `fiber/aligned.py`, else the difference. The traces read the frames around the triggers beside every step-th one (`Player.set_also`). `SignalResponses` reads the samples in a
+  thread, waits like `Reader`, and filters each piece with `Filter.lead_s` around it. No mean of samples has some from before and some from after the trigger. The choices are in
+  `display.responses`.
 - The images of the behaviour camera in the data viewer (`film.py`, `gui/behaviour/film.py`): the last one that was taken until the time of the cursor. While it plays,
   they follow the time and not the frames, so all of them are shown, whatever *Downsample to* leaves out of the others. One thread for each camera reads the newest
   wish; 1 to 3 ms for an image. The file is closed after 2 s without

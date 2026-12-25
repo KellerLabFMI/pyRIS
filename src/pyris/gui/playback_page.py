@@ -38,6 +38,7 @@ from .files_panel import FilesPanel
 from .image_panel import MANY, ImagePanel, RoiThumbnail, view_flip
 from .recording_list import RecordingsPanel
 from .reset_view import ResetView
+from .responses import Responses
 from .regions import SHAPES, RoiHands, delete_buttons, dragged, next_name, reshaped, shape_buttons
 from .stim_trace import EventSwitch, StimStrip, StimSwitch
 
@@ -96,6 +97,7 @@ def _is_series(rec, layout) -> bool:
 
 
 class PlaybackPage(QtWidgets.QWidget):
+    RESPONSES = len(KINDS)  # column of their plots, right of the traces
     problem = QtCore.Signal(str)
     color_chosen = QtCore.Signal(str, str)  # channel, colour
     opened = QtCore.Signal()  # a recording is shown; there may be new images and plots
@@ -280,13 +282,17 @@ class PlaybackPage(QtWidgets.QWidget):
         self.ephys = EphysTraces(self, guests)
         self.ephys.found.connect(self._found)
         self.player.look = self.ephys.of_recording
+        self.responses = Responses(self)
+        row.addWidget(self.responses.button)
         self.of_images = [self.rois, self.frame_label, self.frame_box, self.keep_label, self.keep, self.average_label, self.average, *labels, self.show_images, self.show_kind]
         row.addWidget(self.ephys.below_btn)
         row.addWidget(self.ephys.over_btn)
         right.addLayout(row)
+        right.addWidget(self.responses.row)
         self.plots_box = QtWidgets.QGridLayout()  # one row per channel: mean, ΔF/F
         self.plots_box.setSpacing(4)
-        self.plots_box.addWidget(self.ephys.row, BELOW + 2, 0, 1, len(KINDS))
+        self.plots_box.addWidget(self.ephys.row, BELOW + 2, 0, 1, len(KINDS) + 1)
+        self.plots_box.addWidget(self.responses.signals, BELOW + 3, self.RESPONSES)
         lower = QtWidgets.QHBoxLayout()
         lower.setSpacing(gap)
         lower.addLayout(self.plots_box, 1)
@@ -568,6 +574,7 @@ class PlaybackPage(QtWidgets.QWidget):
         for strip in (*self.stim_strips.values(), *self.event_strips.values()):
             strip.set_rows([])
         self.files.set_files([], "Looking for them")
+        self.responses.open()
         self.ephys.open(rec)
         self._show_plots()
         self._show_place(rec)
@@ -787,7 +794,7 @@ class PlaybackPage(QtWidgets.QWidget):
             for strips in (self.stim_strips, self.event_strips):
                 if kind in strips:
                     strips[kind].allowed(kind in self.kinds())
-            self.plots_box.setColumnStretch(c, int(kind in self.kinds()))
+            self.plots_box.setColumnStretch(c, 3 * int(kind in self.kinds()))
         self.ephys.show()
 
     def _found(self, found):
@@ -796,6 +803,7 @@ class PlaybackPage(QtWidgets.QWidget):
             for strip in strips.values():
                 if [r.name for r in strip.rows] != [r.name for r in rows]:
                     strip.set_rows(rows)
+        self.responses.found([*found.stim, *found.events])
         if found.files:
             self.files.set_files(found.files)
         self._say_what()
@@ -831,6 +839,8 @@ class PlaybackPage(QtWidgets.QWidget):
                 strips[kind] = StimStrip(plot, switch)
                 self.plots_box.addWidget(strips[kind], BELOW + row, column)
         self.plots_box.addWidget(plot, k, column)
+        if column == 0:
+            self.plots_box.addWidget(self.responses.add_plot(k), k, self.RESPONSES)
 
     def in_line(self, plot):
         """The same time axis for all plots. They are equally wide, so that the range is simply the same: pyqtgraph's own links go by where the plots are on
@@ -1299,3 +1309,4 @@ class PlaybackPage(QtWidgets.QWidget):
             self._plot_t = now
             self.ephys.tick()
             self._draw_traces()
+            self.responses.tick()

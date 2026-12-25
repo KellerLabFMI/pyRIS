@@ -1281,6 +1281,51 @@ def playback_camera(shots: Path) -> None:
         p.close()
 
 
+def playback_responses(shots: Path) -> None:
+    """The mean response around each train of made-up TMS pulses, 2 s on and 8 s off, of two ROIs and four electrodes."""
+    from pyris.engine.ephys.oefile import StreamWriter
+    from pyris.engine.playback import Region
+    from pyris.engine.widfile import WidWriter
+    rng, rate, fps, seconds, trains = np.random.default_rng(5), 1000, 20, 125, np.arange(5, 125, 10.0)
+    p = Program(WORK / "rig2-wf-1c", shots)
+    page, folder = p.w.playback, WORK / "rig2-wf-1c"
+    try:
+        def since(t):  # s since the last train began
+            return t - np.r_[-1e3, trains][np.searchsorted(trains, t, side="right")]
+        s = since(np.arange(seconds * rate) / rate)
+        evoked = -60 * np.exp(-((s - 0.12) / 0.05) ** 2) + 35 * np.exp(-((s - 0.35) / 0.12) ** 2)
+        slow = np.stack([np.convolve(rng.normal(size=len(s)), np.ones(40) / 6, "same") * 12 for _ in range(4)], axis=1)
+        w = StreamWriter(folder / "S1-T10", "LFP", rate, [{"name": f"CH{k + 1}", "units": "uV", "per_bit": 0.195} for k in range(4)], 0, "made up", "LFP", rise=0)
+        w.write(((evoked[:, None] * [1, 0.7, 0.4, -0.3] + slow) / 0.195).round().astype(np.int16))
+        w.close(len(s))
+        on = (trains[:, None] + np.arange(20) / 10).ravel()
+        (folder / "S1-T10_estim.csv").write_text("module,signal,on_s,off_s,shape,volts,current_ua\n" + "".join(f"tms,trigger,{t:.3f},{t + 0.001:.3f},ttl,,\n" for t in on))
+        y, x = np.mgrid[:200, :200]
+        a, b = (np.exp(-((x - i) ** 2 + (y - j) ** 2) / 700.0) for i, j in ((90, 105), (150, 50)))
+        light, movie = 3000 + 1500 * np.exp(-((x - 100) ** 2 + (y - 100) ** 2) / 9000.0), WidWriter(folder / "S1-T10_ch525.wid")
+        for t in since(np.arange(seconds * fps) / fps):
+            up = (1 - np.exp(-t / 0.4)) * (np.exp(-(t - 2) / 1.2) if t > 2 else 1) if t < 20 else 0
+            movie.write((light * (1 + 0.06 * up * rng.uniform(0.7, 1.3) * a - 0.03 * up * b + 0.004 * rng.normal()) + rng.normal(0, 40, light.shape)).astype(np.uint16))
+        movie.close()
+        (folder / "S1-T10_ch525.wii").write_text(f"FrameRate = {fps}\n")
+        page.engine.cfg["display"]["responses"].update(on=True)
+        p.page("Playback", 2)
+        until(lambda: page._rec is not None and page._rec.base == "S1-T10" and page.ephys.names, "the made-up recording")
+        page.responses.button.setChecked(True)
+        page.keep.setCurrentIndex(0)
+        page.regions[:] = [Region("R1", "circle", 90, 105, radius=16), Region("R2", "circle", 150, 50, radius=16)]
+        page._regions_changed()
+        page.ephys.channel.choose(list(page.ephys.names))
+        page.ephys._chosen("channels", page.ephys.channel.chosen)
+        page._go(130)
+        p.auto_contrast(page.panels)
+        until(lambda: page.responses.status.text().startswith("Mean of"), "the responses")
+        pump(2)
+        p.shot("playback_responses")
+    finally:
+        p.close()
+
+
 def ephys_dbs(shots: Path) -> None:
     """xdaq-lfp: DBS at two places with frequencies of their own, and at a third one at the peak of theta, during a recording; then the rule for that."""
     from pyris.engine.config import load_config
@@ -1716,8 +1761,8 @@ def triggered(rig: dict) -> None:
 PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
             "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
-WINDOWS = {f.__name__: f for f in (auxrec, behaviour, hologram, stim, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, playback_camera, four_setups, manipulator, quests, train_models, twophoton, twophoton_images,
-                                   twophoton_locations, twophoton_power, twophoton_psf, twophoton_scan_head, twophoton_viewer, vr, vrcontrol)}
+WINDOWS = {f.__name__: f for f in (auxrec, behaviour, hologram, stim, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, playback_camera, playback_responses, four_setups, manipulator, quests, train_models, twophoton,
+                                   twophoton_images, twophoton_locations, twophoton_power, twophoton_psf, twophoton_scan_head, twophoton_viewer, vr, vrcontrol)}
 PARTS = (*PROGRAMS, *WINDOWS)
 
 

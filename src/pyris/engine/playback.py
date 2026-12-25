@@ -5,7 +5,7 @@ slow runs in the GUI thread:
   frames  the newest requested frame of every channel (requests that come too fast are skipped)
   traces  the mean of the pixels in each region, for every frame: first about 500 frames spread
           over the recording, then all the others; all regions are read in one pass.
-          With step > 1 only every step-th frame is read (kept as recorded, not averaged)
+          With step > 1 only every step-th frame is read (kept as recorded, not averaged), and those of set_also()
   median  with show_dff(True): the median image of every channel, once per recording, from MEDIAN_FRAMES
           frames spread over it; the frames are then given as ΔF/F (float32): divided by it, baseline 1
 The rest of the traces and the median images are computed on all cores, by processes with a low priority (helpers.py), but only while
@@ -620,6 +620,11 @@ class Trace:
     def complete(self) -> bool:
         return self.count >= len(self.done)
 
+    def share(self, frames: np.ndarray) -> float:
+        """Of these frames, how much is computed."""
+        done = self.done[frames[frames < len(self.done)]]
+        return float(done.mean()) if len(done) else 1.0
+
 
 # ------------------------------------------------------------------ player
 @dataclass
@@ -628,7 +633,7 @@ class _Shown:
     frames: dict = field(default_factory=dict)  # channel number -> frame
 
 
-@commands(name="playback", but=("median_progress", "request", "take_frames", "trace", "take_errors", "set_moved"))
+@commands(name="playback", but=("median_progress", "request", "take_frames", "trace", "take_errors", "set_moved", "set_also"))
 class Player:
     def __init__(self, busy=None, folders=None, gentle=None, records=None):
         """look: set by who shows it, for recordings without movies: see Recording."""
@@ -644,6 +649,7 @@ class Player:
         self.recording: Recording | None = None
         self.regions: list[Region] = []
         self.step = 1  # traces use every step-th frame
+        self.also = np.zeros(0, int)  # and these
         self.errors: list[str] = []  # taken by the GUI with take_errors()
         self._lock = threading.Lock()
         self._generation = 0  # goes up when another recording is opened
@@ -732,6 +738,7 @@ class Player:
             self._shown = None
             self._traces = {}
             self._moved = None
+            self.also = np.zeros(0, int)
             self._medians = {}
             self._median_part = 0.0
             self._last_index = 0
@@ -841,6 +848,16 @@ class Player:
         """Use every step-th frame for the traces. Values already read are kept."""
         with self._lock:
             self.step = max(1, int(step))
+            self._new_regions = True
+        self._wake_trace.set()
+
+    def set_also(self, frames) -> None:
+        """Numbers of frames that the traces need whatever the step is: those around the triggers (responses.py). They are read after the others."""
+        frames = np.unique(np.asarray(frames, int))
+        with self._lock:
+            if np.array_equal(frames, self.also):
+                return
+            self.also = frames
             self._new_regions = True
         self._wake_trace.set()
 
@@ -1002,7 +1019,7 @@ class Player:
             rec = self.recording
             if rec is None:
                 return None
-            step = self.step
+            step, also = self.step, self.also
             open_traces = []
             for k, m in enumerate(rec.movies):
                 todo = []
@@ -1011,13 +1028,13 @@ class Player:
                     t = self._traces.get(key)
                     if t is None:
                         t = self._traces[key] = Trace(np.full(m.n, np.nan), np.zeros(m.n, dtype=bool), 0)
-                    if not t.error and t.missing(step):
+                    if not t.error and (t.missing(step) or not t.done[also[also < m.n]].all()):
                         todo.append((key, region, t))
                 open_traces.append((m, todo))
-        for overview in (True, False):
+        for part in ("overview", "step", "also"):
             for m, todo in open_traces:
-                frames = np.arange(0, m.n, step)
-                if overview:
+                frames = np.arange(0, m.n, step) if part != "also" else also[also < m.n]
+                if part == "overview":
                     frames = frames[::max(1, len(frames) // FIRST_PASS)]
                 waiting = [x for x in todo if not x[2].done[frames].all()]
                 if waiting:

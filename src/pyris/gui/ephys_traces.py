@@ -282,6 +282,7 @@ class EphysTraces(QtCore.QObject):
             p.setSizePolicy(EXPANDING, QtWidgets.QSizePolicy.Policy.Ignored if there and below else EXPANDING)
             p.showAxis("bottom", k == len(self.images) - 1 and not (there and below))
         self.page.share_room(there and below, len(self.chosen))
+        self.page.responses.show()
         over = there and (over_images or below and self._over)
         for p in (*self.page.plots.values(), *self.plots.values(), *self.page.stim_strips.values(), *self.page.event_strips.values()):
             if p in self.overlays:
@@ -433,10 +434,13 @@ class EphysTraces(QtCore.QObject):
         n = max(1, len(chosen))
         p.setLabel("left", "")
         p.setYRange(0.6 - n, 0.6, padding=0)
-        every = max(1, int(np.ceil(ROW * n / max(1.0, p.getPlotItem().vb.height()))))
+        p.getPlotItem().getAxis("left").setTicks(self.names_of_rows(chosen, p))
+
+    def names_of_rows(self, chosen, p) -> list:
+        """The ticks at the left of a plot of signals under each other, as many as there is room for."""
+        every = max(1, int(np.ceil(ROW * max(1, len(chosen)) / max(1.0, p.getPlotItem().vb.height()))))
         short = p.fontMetrics().elidedText
-        p.getPlotItem().getAxis("left").setTicks([[(-row, short(self.sources[k].channels[c][0], QtCore.Qt.TextElideMode.ElideMiddle, 62))
-                                                   for row, (k, c) in enumerate(chosen) if row % every == 0]])
+        return [[(-row, short(self.sources[k].channels[c][0], QtCore.Qt.TextElideMode.ElideMiddle, 62)) for row, (k, c) in enumerate(chosen) if row % every == 0]]
 
     def _measure(self, chosen) -> None:
         """The scale of each signal, from what is on the screen. That of electrodes is the same for all of them, and a single artefact does not
