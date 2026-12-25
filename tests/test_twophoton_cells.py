@@ -491,6 +491,32 @@ def test_cells_that_only_one_network_finds_are_shown_without_saying_which(tmp_pa
     assert middle.mean() > side.mean() + 50 and (panels[:, 3 * blind.PANEL:] == blind.COLOURS[0]).all(-1).sum() > 50
 
 
+def test_first_labels_are_looked_through(tmp_path):
+    folder = Path(__file__).parents[1] / "tools" / "cellpose"
+    sys.path.insert(0, str(folder))
+    try:
+        import review
+    finally:
+        sys.path.pop(0)
+    labels, one = drawn(seed=20), tmp_path / "labels" / "rig"
+    questions(one, many=1, setup="rig")
+    (one / "q0.someone.npz").unlink()
+    with np.load(one / "q0.npz") as q:
+        np.savez(one / "q0.npz", marks=labels, **{k: q[k] for k in q.files})
+    n = int(labels.max())
+    said = np.where(np.arange(1, n + 1) <= n - 3, 1, -2)  # the last three are doubtful
+    np.savez(one / "q0.program.npz", marks=np.where(labels <= n - 3, labels, 0), left_out=labels > n - 3, said=said, whole=True, by="program")
+    assert review.sheets(tmp_path / "labels", tmp_path / "sheets", 10, "doubtful") == {"rig": {"all": 3, "shown": 3}}
+    key = json.loads((tmp_path / "sheets" / "key.json").read_text())
+    assert sorted(v["mark"] for v in key.values()) == [n - 2, n - 1, n] and (tmp_path / "sheets" / "sheet1.png").is_file()
+    (tmp_path / "sheets" / "answers.txt").write_text("1 y\n2 n\n\n3 ?\n")
+    assert review.take(tmp_path / "labels", tmp_path / "sheets", "me") == {"y": 1, "n": 1, "?": 1}
+    yes, no, open_ = (key[k]["mark"] for k in "123")
+    e, = review.read(tmp_path / "labels")[0]
+    assert set(np.unique(e.marks)) == {0, *range(1, n - 2), yes} and set(np.unique(labels[e.left_out])) == {open_} and not e.left_out[labels == no].any()
+    assert sorted(p.name for p in one.iterdir()) == ["q0.npz", "q0.program.npz"]
+
+
 # ---------------------------------------------------------------------- training with labels
 @pytest.fixture
 def training():

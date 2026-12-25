@@ -301,10 +301,12 @@ pyRIS has no network in it, because those that come with Cellpose were trained w
    with the network, and puts a `.pth` beside it, with which it can be trained further.
 3. On the computer with pyRIS: `uv sync --extra spines` (with the other extras of the setup), then choose the file in the window.
 
-`tools/cellpose/training.py` trains a network further with cells that people have marked, and compares the new one with the old one on recordings that it was
-never trained with; with `--turns 4` each place is once kept apart, and the network that stays learns from all of them. Before anybody has marked cells, `tools/cellpose/firstlabels.py` makes labels of those on which at least two searches agree.
-`tools/cellpose/compare.py` compares networks and settings without any marks: by how many cells are found again in another recording of the same place.
-`tools/cellpose/blind.py` shows the cells that only one of two networks finds, mixed, so that somebody can say which are cells without knowing whose they are.
+Before anybody has marked cells, `tools/cellpose/firstlabels.py` makes labels of those on which several searches agree, and `tools/cellpose/review.py` shows
+the doubtful ones on sheets, to say by eye which are cells. `tools/cellpose/training.py` trains a network further with these labels and with those of people,
+and compares the new one with the old one at places that it was never trained with; with `--turns 4` each place is once kept apart, and the network that stays
+learns from all of them. `tools/cellpose/blind.py` then shows the cells that only one of the two finds, mixed, so that somebody can say which are cells
+without knowing whose they are. `tools/cellpose/compare.py` compares networks and settings without any marks: by how many cells are found again in another
+recording of the same place.
 
 ## Opto stimulation
 

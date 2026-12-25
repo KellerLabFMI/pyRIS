@@ -65,6 +65,21 @@ def shown(e, labels: np.ndarray, which: int) -> np.ndarray:
     return out
 
 
+def pages(out: Path, some: list[tuple], key: list[dict]) -> None:
+    """some: (example, labels, number of the cell) for each place on the sheets, in this order. key: what is known about each, for key.json."""
+    out.mkdir(parents=True, exist_ok=True)
+    each = ACROSS * DOWN
+    for sheet in range(0, len(some), each):
+        page = np.zeros((DOWN * (PANEL + GAP), ACROSS * (4 * PANEL + GAP), 3), np.uint8)
+        for k, one in enumerate(some[sheet:sheet + each]):
+            y, x = k // ACROSS * (PANEL + GAP), k % ACROSS * (4 * PANEL + GAP)
+            page[y:y + PANEL, x:x + 4 * PANEL] = shown(*one)
+            digits = number(sheet + k + 1)
+            page[y:y + digits.shape[0], x:x + digits.shape[1]] = np.where(digits[..., None], 255, 0)
+        write_png(out / f"sheet{sheet // each + 1}.png", page)
+    (out / "key.json").write_text(json.dumps(dict(enumerate(key, 1)), indent=1), encoding="utf-8")
+
+
 def sheets(labels: Path, new: Path, out: Path, many: int) -> dict:
     """So many cells of each network and setup, by chance. Gives how many there are."""
     examples, rng = {e.name: e for e in read(labels)[0]}, np.random.default_rng(0)
@@ -77,18 +92,8 @@ def sheets(labels: Path, new: Path, out: Path, many: int) -> dict:
             total[f"{which} {setup}".strip()] = {"alone": len(here), "all": sum(len(np.unique(v)) - 1 for name, v in found[which].items() if examples[name].setup == setup)}
             some += [(which, *here[k]) for k in rng.permutation(len(here))[:many]]
     some = [some[k] for k in rng.permutation(len(some))]
-    out.mkdir(parents=True, exist_ok=True)
-    each = ACROSS * DOWN
-    for sheet in range(0, len(some), each):
-        page = np.zeros((DOWN * (PANEL + GAP), ACROSS * (4 * PANEL + GAP), 3), np.uint8)
-        for k, (which, name, cell) in enumerate(some[sheet:sheet + each]):
-            y, x = k // ACROSS * (PANEL + GAP), k % ACROSS * (4 * PANEL + GAP)
-            page[y:y + PANEL, x:x + 4 * PANEL] = shown(examples[name], found[which][name], cell)
-            digits = number(sheet + k + 1)
-            page[y:y + digits.shape[0], x:x + digits.shape[1]] = np.where(digits[..., None], 255, 0)
-        write_png(out / f"sheet{sheet // each + 1}.png", page)
-    key = {k: {"network": which, "setup": examples[name].setup, "image": name, "number": int(cell)} for k, (which, name, cell) in enumerate(some, 1)}
-    (out / "key.json").write_text(json.dumps(key, indent=1), encoding="utf-8")
+    pages(out, [(examples[name], found[which][name], cell) for which, name, cell in some],
+          [{"network": which, "setup": examples[name].setup, "image": name, "number": int(cell)} for which, name, cell in some])
     return total
 
 
