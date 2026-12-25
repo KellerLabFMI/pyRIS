@@ -1194,7 +1194,7 @@ The PSF gets wider with depth in tissue, which beads on a slide do not show.
 Each measurement is a folder with `psf.json`; the log is read from these files, `psf_log.csv` is only written. One that went wrong is marked *Do not use*
 and stays. `_acq.json` names the newest usable one within 20 nm of the wavelength of the recording, else the newest one, with its age in days.
 
-**z series in the data viewer.** Each is checked as soon as it is opened (`engine/twophoton/stackcheck.py`), in a thread that waits while anything is recorded, and
+**z series in the data viewer.** Each is checked as soon as it is opened (`engine/twophoton/stackcheck.py`), in a thread that waits while anything is recorded (large ones: with up to four processes of low priority, on at most half of the processor, that give up then), and
 in seconds: it reads 48 frames of every depth, three from each of 16 pieces of its time. What calculates (`stacklook.py`, `zstack.py`, with scipy) is loaded by
 that thread for the first z series, and the 3D window when it is first opened: scipy would make every start of the program 0.3 s longer, and take 50 MB.
 
@@ -1223,6 +1223,9 @@ that thread for the first z series, and the 3D window when it is first opened: s
   puts the result in place of the frames, as whole numbers. Its timer runs also while another page is shown, so that a recording ends the process.
 - The 3D view (`reconstruct.py`, a process of its own) takes over what the check has found, or does it first. The process is ended when a recording begins,
   not only held: some of its steps take seconds and gigabytes. Afterwards it goes on with the step that it was at. Results are not saved meanwhile either.
+- *Hologram* (`engine/twophoton/hologram.py`, `gui/twophoton/hologram_window.py`) runs the same first two steps for each channel, one after the other, then draws the
+  points in a thread. No graphics card is used, because the computers of the setups have none of their own. Two channels with 1.8 million points each took 0.03 to 0.06 s
+  for a picture on 4 cores. A picture is drawn only after the one before, and none while anything is recorded.
 
 **Safety.** On stop, error and close: shutter closed first; the beam moves on until the blade is closed (`scanner.shutter_open_ms`), then
 the y galvo is parked; the resonant scanner goes off only on close. A step that fails does not keep the others from being done (`devices.do_all`). On close also: laser shutter closed, power 0, PMTs off

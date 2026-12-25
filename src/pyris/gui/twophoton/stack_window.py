@@ -40,9 +40,10 @@ def layout_of(movie, cfg) -> zlayout.Layout | None:
 
 
 class _Painter:
-    """Draws the newest view that was asked for, in a thread."""
+    """Draws the newest view that was asked for, in a thread. Also for hologram_window.py, with functions of its own."""
 
-    def __init__(self):
+    def __init__(self, loads=reconstruct.load_scene, draws=render.draw):
+        self._loads, self._draws = loads, draws
         self._wake, self._lock = threading.Event(), threading.Lock()
         self._load = self._want = self._got = None
         self.scene = None  # used by the window only to find places in the picture
@@ -50,9 +51,9 @@ class _Painter:
         self._closing = False
         threading.Thread(target=self._run, name="3D view", daemon=True).start()
 
-    def load(self, folder, surfaces: bool):
+    def load(self, *what):
         with self._lock:
-            self._load = (folder, surfaces)
+            self._load = what
         self._wake.set()
 
     def draw(self, turn, **how):
@@ -78,9 +79,9 @@ class _Painter:
                 want, self._want = self._want, None
             try:
                 if load is not None:
-                    self.scene = reconstruct.load_scene(*load)
+                    self.scene = self._loads(*load)
                 if want is not None and self.scene is not None:
-                    picture = render.draw(self.scene, want[0], **want[1])
+                    picture = self._draws(self.scene, want[0], **want[1])
                     with self._lock:
                         self._got = (picture, want[0])
             except Exception as error:  # a file that another start has just replaced
