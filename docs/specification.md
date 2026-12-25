@@ -1279,7 +1279,8 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
   place of 180 to 210 with helping threads for all (`cspnext_s`), and 70 to 75 in place of 51 to 55 (`resnet_50` in 8 bit). In the whole program on a PC in use, with 76
   images per second: 64 and 69 in place of 47 for `resnet_50`, but each point after 170 ms in place of 126 ms; no difference for `cspnext_s`, nor at 30 per second.
 - **Which images belong to a recording**: those that arrived after the signal rose and before it fell. The writer waits until the signal was read
-  after the image arrived. Start signal, names and stack ID as in the auxiliary recorder (`engine/auxrec/follower.py`).
+  after the image arrived. Start signal, names and stack ID as in the auxiliary recorder (`engine/auxrec/follower.py`). The Main computer divides
+  a long recording: its signal drops before each new file. One by hand is divided here, at the first image after `file_minutes()`.
 - **Networks** (`model.py`): one `.onnx` file, run by ONNX Runtime (MIT). It takes one grey image of any size and gives x, y and likelihood of
   each body part, so what DeepLabCut does before and after the network is inside the file, and pyRIS needs neither DeepLabCut nor PyTorch.
   `tools/deeplabcut/export_model.py` makes it and compares it with DeepLabCut (3, PyTorch, or 2, TensorFlow). DeepLabCut-live was not taken: AGPL, and it needs a numpy before 2.

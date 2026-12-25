@@ -43,6 +43,9 @@ A computer that has only this camera runs it as a program of its own: `uv run py
 3. *Record by hand* records without the signal, for example images to train a network on. Such a recording gets no stack ID. If the signal
    comes meanwhile, the recording by hand ends and that of the signal begins.
 
+A long recording by hand goes on in a new file after 5 minutes, without a gap. *Settings, Storage* has the time, and a tick box to switch it off. The
+files of the start signal are as long as those of the Main computer.
+
 - **Images are saved first.** The camera and the file have a process of their own. What comes after the file (tracking, picture, window) can
   be slow, stop or crash: no image is lost by that. If the window crashes, the recording goes on until the start signal falls. Its files then keep
   the names that they have meanwhile (`behaviour_` with date and time), and the camera is free for a new start of pyRIS only after that.
