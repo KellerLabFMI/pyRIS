@@ -10,7 +10,7 @@ other thresholds do not need the network again:
   network  the two probabilities of every voxel
   find     dendrites, spines and their measures, and the surfaces for the view
 
-One dendrite alone (Plan.way) is cut out of what another job has read: a second one, with a folder of its own, that needs no recording.
+Chosen dendrites alone (Plan.ways) are cut out of what another job has read: a second one, with a folder of its own, that needs no recording.
 
 Recordings are only read. save() copies the results to a folder that the user sees.
 """
@@ -34,7 +34,7 @@ from . import dendrite, psf_guess, render, sharpen, spines, stackcheck, stackloo
 from .sideviews import background
 
 THREADS = max(1, min(4, (os.cpu_count() or 2) // 2))  # that take the background away
-MARGIN = 6.0  # µm around one dendrite that are sharpened with it: the light of what is there reaches into it
+MARGIN = 6.0  # µm around chosen dendrites that are sharpened with them: the light of what is there reaches into them
 STEPS = ("read", "view", "network", "find")
 SCENES = {"scene": 1.0, "scene_short": render.Z_DRAWN}  # files: how z is drawn
 WORDS = {"check": "Checking the z series", "read": "Reading the images", "view": "Preparing the view", "network": "Looking for dendrites and spines", "find": "Putting them together in 3D"}
@@ -63,15 +63,15 @@ class Plan:
     scene: bool = True  # False: `view` only sharpens (deconvolve.py)
     guess_psf: bool = False  # there is none: it is guessed from the images (psf_guess.py)
     flat: bool = False  # shown without the background
-    way: tuple = ()  # of one dendrite, z, y, x in µm from the corner of the images: only what is around it
+    ways: tuple = ()  # of the chosen dendrites, each some z, y, x in µm from the corner of the images: only what is around them
     around_um: float = 3.0
-    source: str = ""  # with a way: folder of the job that has read the images
+    source: str = ""  # with ways: folder of the job that has read the images
 
     @property
     def images(self) -> tuple:
         """All that decides which images they are."""
         return (self.movie, self.layout, self.layer, self.stack, self.region, self.frames_in_line, self.depths_in_line, self.even_shift, self.samples,
-                self.way, self.around_um, self.source)
+                self.ways, self.around_um, self.source)
 
     def same_images(self, other) -> bool:
         return other is not None and self.images == other.images
@@ -105,9 +105,9 @@ def _work(plan: Plan, steps: tuple, folder: str, say) -> None:
         return lambda done, of: say.put(("step", name, done / max(1, of)))
     try:
         if "read" in steps:
-            say.put(("ready", "read", _cut_out(plan, folder) if plan.way else _read(plan, folder, part)))
+            say.put(("ready", "read", _cut_out(plan, folder) if plan.ways else _read(plan, folder, part)))
         if "view" in steps:
-            if plan.scene and not plan.way and plan.sharpened and not (folder / "scene.npz").exists():
+            if plan.scene and not plan.ways and plan.sharpened and not (folder / "scene.npz").exists():
                 with np.load(folder / "images.npz") as f:
                     _scenes(f["images"], f["size_um"], folder)
                 say.put(("ready", "shown", None))
@@ -138,7 +138,7 @@ def _read(plan: Plan, folder: Path, part) -> stackcheck.Found:
 def _cut_out(plan: Plan, folder: Path) -> stackcheck.Found | None:
     with np.load(Path(plan.source) / "images.npz") as f:
         images, size = f["images"], f["size_um"]
-        box = dendrite.box_around(plan.way, plan.around_um, images.shape, size)
+        box = dendrite.box_around(plan.ways, plan.around_um, images.shape, size)
         np.savez(folder / "images.npz", images=images[box], z_um=f["z_um"][box[0]], size_um=size, left_out=f["left_out"], shifts=f["shifts"][box[0]],
                  corner_um=[b.start * d for b, d in zip(box, size)])
     (folder / "sharp.npz").unlink(missing_ok=True)
@@ -146,9 +146,9 @@ def _cut_out(plan: Plan, folder: Path) -> stackcheck.Found | None:
 
 
 def _mask(plan: Plan, folder: Path, shape, size) -> np.ndarray:
-    """What belongs to the dendrite that was chosen. shape, size: these voxels fill the images of this folder."""
+    """What belongs to the dendrites that were chosen. shape, size: these voxels fill the images of this folder."""
     with np.load(folder / "images.npz") as f:
-        return dendrite.near(np.subtract(plan.way, f["corner_um"]), plan.around_um, shape, size)
+        return dendrite.near([np.subtract(way, f["corner_um"]) for way in plan.ways], plan.around_um, shape, size)
 
 
 def _asked(plan: Plan) -> list:
@@ -157,7 +157,7 @@ def _asked(plan: Plan) -> list:
 
 
 def _sharp_there(plan: Plan, folder: Path) -> bool:
-    """Sharpened like this already: only the background was changed, or everything was before one dendrite was chosen."""
+    """Sharpened like this already: only the background was changed, or everything was before the dendrites were chosen."""
     if not (folder / "sharp.npz").exists():
         return False
     with np.load(folder / "sharp.npz") as f:
@@ -169,14 +169,14 @@ def _view(plan: Plan, folder: Path, step) -> dict:
     with np.load(folder / "images.npz") as f:
         images, size, corner = f["images"], tuple(f["size_um"]), f["corner_um"]
     whole, inner, wide = images, ..., ...
-    if plan.way:  # with some of what is around it
+    if plan.ways:  # with some of what is around them
         with np.load(Path(plan.source) / "images.npz") as f:
             whole = f["images"]
-        wide = dendrite.box_around(plan.way, plan.around_um + MARGIN, whole.shape, size)
+        wide = dendrite.box_around(plan.ways, plan.around_um + MARGIN, whole.shape, size)
         starts = [int(round(c / d)) - b.start for c, d, b in zip(corner, size, wide)]
         images, inner = whole[wide], tuple(slice(k, k + n) for k, n in zip(starts, images.shape))
     psf_um, rounds, why = plan.psf_um, 0, ""
-    there = Path(plan.source) if plan.way else folder  # one dendrite: its own file has nothing of what is around it
+    there = Path(plan.source) if plan.ways else folder  # chosen dendrites: their own file has nothing of what is around them
     if not plan.sharpened:
         (folder / "sharp.npz").unlink(missing_ok=True)
     elif _sharp_there(plan, there):
@@ -199,7 +199,7 @@ def _view(plan: Plan, folder: Path, step) -> dict:
         if plan.flat:
             images = _flat(images, size)
             limits = 0.0, max(1e-6, float(np.percentile(images, 99.95)))
-        if plan.way:
+        if plan.ways:
             images = images[inner]
             images = np.maximum(0, images - (0 if plan.flat else np.percentile(images, 1))) * _mask(plan, folder, images.shape, size)
             limits = 0.0, float(np.percentile(images[images > 0], 99.9)) if images.any() else 1.0
@@ -241,7 +241,7 @@ def _find(plan: Plan, folder: Path, step) -> dict:
         images, size, dendrites, spine = f["plain"], tuple(f["size_um"]), f["dendrite"], f["spine"]
     with np.load(folder / "images.npz") as f:
         z_um, corner = f["z_um"], f["corner_um"]
-    if plan.way:
+    if plan.ways:
         mask = _mask(plan, folder, images.shape, size)
         dendrites, spine = ((a * mask).astype(np.uint8) for a in (dendrites, spine))
     found = spines.find(dendrites, spine, images, size, z_um, plan.settings, step)
@@ -384,6 +384,7 @@ def load_scene(folder: Path, surfaces: bool) -> render.Scene:
                 scene.surfaces = {k: tuple(f[f"{k}_{what}"] for what in ("points", "directions", "numbers")) for k in render.SURFACES}
         return scene
     scene, scene.short = (one(name) for name in SCENES)
+    scene.folder = scene.short.folder = folder
     return scene
 
 

@@ -1,4 +1,4 @@
-"""One dendrite of a z series, chosen by a few clicks along it: its way through the images, and what lies around it.
+"""Some dendrites of a z series, each chosen by a few clicks along it: their ways through the images, and what lies around them.
 
 A click is a place in the view from above. There the brightest depth is taken, for that is what one sees. Between two clicks the way goes where it is
 bright, through all depths: so it does not change over to another dendrite that crosses above or below.
@@ -98,19 +98,19 @@ def length_um(way) -> float:
     return float(np.sqrt((np.diff(np.asarray(way, float).reshape(-1, 3), axis=0) ** 2).sum(1)).sum())
 
 
-def box_around(way, around_um: float, shape, size_um) -> tuple:
+def box_around(ways, around_um: float, shape, size_um) -> tuple:
     """Slices of the images: all that `near` can be more than 0 in."""
-    way, reach = np.asarray(way, float), np.array([around_um + DEEPER, around_um, around_um])
+    way, reach = np.concatenate([np.asarray(w, float) for w in ways]), np.array([around_um + DEEPER, around_um, around_um])
     low = np.maximum(0, np.floor((way.min(0) - reach) / size_um).astype(int))
     high = np.minimum(shape, np.ceil((way.max(0) + reach) / size_um).astype(int))
     return tuple(slice(int(a), int(max(a + 1, b))) for a, b in zip(low, high))
 
 
-def near(way, around_um: float, shape, size_um) -> np.ndarray:
-    """1 around the way, 0 where it is far. way: from the corner of these images."""
+def near(ways, around_um: float, shape, size_um) -> np.ndarray:
+    """1 around the ways, 0 where all are far. From the corner of these images."""
     k = around_um / (around_um + DEEPER)  # what is deeper counts as nearer
     size, seeds = np.array(size_um, float) * (k, 1, 1), np.ones(shape, bool)
-    at = np.floor(_evenly(np.asarray(way, float)) / size_um).astype(int)
+    at = np.floor(np.concatenate([_evenly(np.asarray(w, float)) for w in ways]) / size_um).astype(int)
     seeds[tuple(np.clip(at, 0, np.array(shape) - 1).T)] = False
     far = ndimage.distance_transform_edt(seeds, sampling=size)
     return np.clip((around_um - far) / SOFT, 0, 1).astype(np.float32)

@@ -265,10 +265,11 @@ The data viewer shows the button **3D (experimental)** above the images when the
    not say the size of a pixel: enter it, and check the frames per depth (`FPGA.framesperlayer`) and the step.
 2. **Movement with z:** *Move the depths into line* takes out what the [check](#check-of-every-z-series) has found, in parts of a pixel. Untick *Also an
    even shift* if most dendrites run obliquely the same way: then only the jumps are taken out. By how much each depth was moved is in `about.json`.
-3. **Everything or one dendrite:** choose *One dendrite*, then click on its start and along it in the view from above. A line follows it between the clicks, through all
-   depths, so it does not change over to a dendrite that crosses above or below. *Take back* removes the last click. *Show this dendrite* shows only what is around
-   it: *To each side* in the plane, and 4 µm more above and below, where the focus smears it out. Nothing in front of it hides it, and it is sharpened and searched for spines
-   by itself, which is much quicker than everything: choose it as soon as the first picture is there. *Everything* brings all back.
+3. **Everything or chosen dendrites:** choose *Chosen dendrites*, then click on the start of a dendrite and along it in the view from above. A line follows it between the
+   clicks, through all depths, so it does not change over to a dendrite that crosses above or below. A double click or *Next dendrite* ends it, and the next click begins
+   another: as many as you like. *Take back* removes the last click. *Show them* shows only what is around these dendrites: *To each side* in the plane, and 4 µm more above and
+   below, where the focus smears them out. Nothing in front hides them, and only they are sharpened and searched for spines, which is much quicker than everything: choose
+   them as soon as the first picture is there. *Change the choice* goes back to add more, *Everything* brings all back.
 4. **Background removed** takes away the light between the dendrites, which comes from other depths: what lies between the bright structures, blurred over 5 µm, is
    subtracted from each depth. Only the picture changes; the network and the saved images have it still.
 5. **Region:** to look for spines choose a small region: draw an ROI in the data viewer, then choose it here. A whole field at the fine pixels that the
@@ -277,7 +278,7 @@ The data viewer shows the button **3D (experimental)** above the images when the
    field is empty, the newest one that was trained with the answers of the page [Quests](quests.md). Untick *By itself, when a z series is shown* if
    you do not want that; then *Find dendrites and spines* starts it. Click a spine, or its
    row in the table, to see which one it is. Other probabilities can be tried without waiting for the network again.
-7. **Save results** writes a new folder `<recording>_<channel>_3d` (one dendrite: `..._3d_dendrite`) beside the other records of the recording: `stack.tif` (never sharpened),
+7. **Save results** writes a new folder `<recording>_<channel>_3d` (chosen dendrites: `..._3d_dendrites`) beside the other records of the recording: `stack.tif` (never sharpened),
    `stack_sharpened.tif` if the PSF was used, the tables `spines.csv` and
    `dendrites.csv` (spines per µm), and `training_*.tif`: images and masks that can be corrected and used for more training in DeepD3.
 

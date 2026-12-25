@@ -266,7 +266,7 @@ TWOPHOTON: dict = {
         "um_per_px": [0.0, 0.0],  # x, y as entered last, for files that do not say it (Iris)
         "sharpen": True,  # with the PSF of the recording or of the setup, if one was measured (sharpen.py), else guessed (psf_guess.py)
         "flat": True,  # shown without the background (sideviews.background)
-        "around_um": 3.0,  # to each side of a dendrite that is shown alone (dendrite.py)
+        "around_um": 3.0,  # to each side of the dendrites that are shown alone (dendrite.py)
         "sharp_network": False,  # the network sees the sharpened images: only for one that was trained with such
         "short_z": True,  # drawn without the spread in z of the focus (render.Z_DRAWN)
     },

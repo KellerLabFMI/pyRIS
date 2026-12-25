@@ -1242,9 +1242,9 @@ that thread for the first z series, and the 3D window when it is first opened: s
   On 42 real z series (2 µm steps, no beads to compare with) 35 gave one, 7.1 to 9.4 µm in z and 0.9 to 1.2 µm sideways; the others had 6 to 11 good fits of the 12 that are needed.
 - The 3D view (`reconstruct.py`, a process of its own) takes over what the check has found, or does it first. The process is ended when a recording begins,
   not only held: some of its steps take seconds and gigabytes. Afterwards it goes on with the step that it was at. Results are not saved meanwhile either.
-- **One dendrite** (`engine/twophoton/dendrite.py`, `Plan.way`): a second job with a folder of its own cuts it out of the images of the first one, so both stay and nothing is read
+- **Chosen dendrites** (`engine/twophoton/dendrite.py`, `Plan.ways`): a second job with a folder of its own cuts them out of the images of the first one, so both stay and nothing is read
   again. The way between two clicks is the cheapest one through all depths, where a µm in the dark costs 20 times as much as one in the light of the dimmer end; a µm in z costs
-  0.3, because the focus is long. It is sharpened with 6 µm of what is around it, whose light reaches into it. The mask (3 µm to the sides, 4 µm more in z) is laid over the picture and
+  0.3, because the focus is long. They are sharpened with 6 µm of what is around them, whose light reaches into them. The mask (3 µm to the sides, 4 µm more in z) is laid over the picture and
   over the probabilities of the network, never over the saved images.
 - The background (`sideviews.background`) is taken away only for the picture. If only this is changed, nothing is sharpened or searched for again.
 - *Hologram* (`engine/twophoton/hologram.py`, `gui/twophoton/hologram_window.py`) runs the same first two steps for each channel, one after the other, then draws the

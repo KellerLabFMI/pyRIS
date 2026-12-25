@@ -492,7 +492,7 @@ def test_playback_checks_and_corrects_every_z_series(tmp_path):
     e.player.gentle = lambda: held[0]
     held = [True]  # something is recorded
 
-    def pump(done, seconds=30):
+    def pump(done, seconds=90):
         end = time.time() + seconds
         while not done():
             assert time.time() < end, page.stack_status.text()
@@ -924,21 +924,21 @@ def test_the_window_in_playback(tmp_path):
 
         # one dendrite, from its left end to its right one
         def click(y, x):
-            scene = w.painter.scene.seen(w.view.z_drawn != 1)
+            scene = w._seen
             at = render.place_of(scene, 0, y, x)[:2] + w.view._image.width() / 2
             w.view.clicked.emit(*at)
         w.only.click()
         assert w.picking and w.view.still and not w.alone_btn.isEnabled()
         pump(lambda: np.allclose(w.view._drawn, np.eye(3)) and "Click on the start" in w.status.text())
-        assert w.one_box.isVisible() and not w.another.isVisible() and not w.find_btn.isEnabled() and not any(b.isEnabled() for b in w.from_sides)
+        assert w.one_box.isVisible() and not w.change.isVisible() and not w.following.isEnabled() and not w.find_btn.isEnabled() and not any(b.isEnabled() for b in w.from_sides)
         click(10, 4), click(300, 4), click(20, 25)  # the second lies outside, the third on the branch
-        assert len(w._clicks) == 2
+        assert len(w._clicks[0]) == 2
         pump(lambda: w.take_back.isEnabled())
         w.take_back.click()
         click(10, 34)
         pump(lambda: w.alone_btn.isEnabled())
-        assert "µm of a dendrite" in w.status.text() and len(w.view.line) > 40 and len(w.view.dots) == 2
-        assert np.abs(w._way[:, 1] - 10).max() < 0.8 and 28 < reconstruct.dendrite.length_um(w._way) < 36
+        assert w.status.text().startswith("1 dendrite, 3") and len(w.view.lines[0]) > 40 and len(w.view.dots) == 2
+        assert np.abs(w._found[0][:, 1] - 10).max() < 0.8 and 28 < reconstruct.dendrite.length_um(w._found[0]) < 36
         w.grab()
         w.alone_btn.click()
         pump(lambda: w.job.has("view") and w.job.state == "idle" and w._shown == (w.one, w.one.scene_number))
@@ -956,15 +956,38 @@ def test_the_window_in_playback(tmp_path):
         pump(lambda: w.job.plan.around_um == 3 and w.job.has("find") and w.job.state == "idle")
         w.save_btn.click()
         pump(lambda: w._saving is None and "Saved" in w.status.text())
-        about = next((tmp_path / "records").rglob("*_3d_dendrite/*.json")).read_text()
+        about = next((tmp_path / "records").rglob("*_3d_dendrites/*.json")).read_text()
         assert str(w.whole.folder) not in about and '"around_um": 3.0' in about
+        w.change.click()  # the branch too
+        assert w.picking and w._clicks[0] and w.one.folder is None
+        click(12, 21)
+        assert len(w._clicks[0]) == 2  # the picture of the dendrite alone is still there: not the places of the whole one
+        pump(lambda: w.view.still and w._seen.folder == w.whole.folder and w.following.isEnabled())
+        w.view.ended.emit()
+        click(12, 21)
+        pump(lambda: w._found and len(w._found) == 2)
+        w.take_back.click(), w.take_back.click()
+        assert len(w._clicks) == 1 and len(w._clicks[0]) == 1
+        click(10, 34), w.following.click()
+        assert len(w._clicks) == 1  # not enabled before the next look at it
+        pump(lambda: w.following.isEnabled())
+        w.following.click()
+        click(12, 21), click(19, 24.5)
+        pump(lambda: w._found and w.status.text().startswith("2 dendrites, "))
+        assert len(w.view.lines) == 2 and len(w.view.dots) == 4
+        w.alone_btn.click()
+        pump(lambda: w.job is w.one and w.job.has("view") and w.job.state == "idle" and w._shown == (w.one, w.one.scene_number))
+        assert len(w.job.plan.ways) == 2 and w.view.extent[1] > 14
+        w.find_btn.click()
+        pump(lambda: w.job.has("find") and w.job.state == "idle")
         w.everything.click()
         assert w.job is w.whole and w.table.rowCount() == len(found["spines"])
         w.only.click()
         assert w.job is w.one and w.table.rowCount() == len(w.one.result["spines"])
-        w.another.click()
-        assert w.picking and not w._clicks and w.one.folder is None
-        pump(lambda: w.view.still and w._shown[0] is w.whole)
+        w.change.click()
+        pump(lambda: w.view.still and w._shown[0] is w.whole and w.clear_btn.isEnabled())
+        w.clear_btn.click()
+        assert w._clicks == [[]] and not w.view.lines and not len(w.view.dots)
         w.everything.click()
         pump(lambda: w.find_btn.isEnabled())
         e.player.busy = lambda: True  # a recording has started

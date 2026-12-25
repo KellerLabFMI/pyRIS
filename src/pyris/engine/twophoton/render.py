@@ -31,6 +31,7 @@ class Scene:
     values: np.ndarray  # uint8 of each
     surfaces: dict = field(default_factory=dict)  # name: (points, directions, number of the spine or dendrite)
     z_drawn: float = 1.0  # part of its length with which z is drawn
+    folder: object = None  # from which it was loaded
     short: Scene | None = None  # the same stack without the spread in z
 
     @property

@@ -1,4 +1,4 @@
-"""One dendrite of a z series: its way from clicks along it, what is around it, and the job that shows it alone. The images are made up."""
+"""Chosen dendrites of a z series: the way of each from clicks along it, what is around it, and the job that shows it alone. The images are made up."""
 
 import numpy as np
 import pytest
@@ -46,15 +46,17 @@ def test_the_way_follows_the_dendrite_and_not_the_one_that_crosses_below(images)
 
 def test_what_is_around_a_way():
     way = np.array([(20.0, 25, 10), (20, 25, 30)])
-    box = dendrite.box_around(way, 3, SHAPE, SIZE)
-    whole = dendrite.near(way, 3, SHAPE, SIZE)
+    box = dendrite.box_around([way], 3, SHAPE, SIZE)
+    whole = dendrite.near([way], 3, SHAPE, SIZE)
     assert whole.sum() == pytest.approx(whole[box].sum()) and whole.max() == 1
     corner = [b.start * d for b, d in zip(box, SIZE)]
-    assert np.allclose(dendrite.near(way - corner, 3, whole[box].shape, SIZE), whole[box])
+    assert np.allclose(dendrite.near([way - corner], 3, whole[box].shape, SIZE), whole[box])
 
     def at(z, y, x):
         return whole[int(z / 2), int(y * 2), int(x * 4)]
     assert at(20, 27, 20) == 1 and at(20, 29, 20) == 0 and at(20, 25, 35) == 0
+    two = dendrite.near([way, way + (0, 15, 0)], 3, SHAPE, SIZE)
+    assert np.array_equal(two[:, :60], whole[:, :60]) and two.sum() > 1.9 * whole.sum()
     assert at(25, 25, 20) == 1 and at(30, 25, 20) == 0  # a spine is smeared out in z: more room there
 
 
@@ -64,7 +66,7 @@ def test_only_this_dendrite_is_shown(tmp_path, images, psf_um, flat):
     source.mkdir(), own.mkdir()
     z = np.arange(len(images)) * SIZE[0]
     np.savez(source / "images.npz", images=images, z_um=z, size_um=SIZE, left_out=0, shifts=np.zeros((len(z), 2)), corner_um=(0.0, 0.0, 0.0))
-    plan = reconstruct.Plan("a.bin", "", zstack.Layout(10, tuple(z)), way=tuple(OWN), around_um=3.0, source=str(source), psf_um=psf_um, flat=flat)
+    plan = reconstruct.Plan("a.bin", "", zstack.Layout(10, tuple(z)), ways=(tuple(OWN),), around_um=3.0, source=str(source), psf_um=psf_um, flat=flat)
     reconstruct._cut_out(plan, own)
     said = reconstruct._view(plan, own, lambda done, of: None)
     assert said["why"] == "" and (said["rounds"] > 0) == bool(psf_um[0]) == (own / "sharp.npz").exists()
