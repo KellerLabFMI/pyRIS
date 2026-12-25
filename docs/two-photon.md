@@ -271,6 +271,8 @@ The data viewer shows the button **3D (experimental)** above the images when the
    dendrite beside it. The right button moves the picture, the wheel zooms. *Take back* undoes the last change. *Show them* shows only what is around these dendrites: *To
    each side* in the plane, and 4 µm more above and below, where the focus smears them out. Nothing in front hides them, and only they are sharpened and searched for spines,
    which is much quicker than everything: choose them as soon as the first picture is there. *Change the choice* goes back to add more, *Everything* brings all back.
+   *Show them* also keeps the lines for the training of a network that is to find the right way where dendrites cross: what pyRIS had proposed, what you made of it, and the mean
+   image of each depth, in `dendrites/` in [the shared folder of Quests](quests.md#the-shared-folder). No network learns from them yet.
 4. **Background removed** takes away the light between the dendrites, which comes from other depths: what lies between the bright structures, blurred over 5 µm, is
    subtracted from each depth. Only the picture changes; the network and the saved images have it still.
 5. **Images or Model:** *Images* shows the images in 3D with what was found over them. *Model* shows only what was found, as solid shapes: green dendrites and pink spines
