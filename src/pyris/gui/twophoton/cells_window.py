@@ -66,7 +66,8 @@ class CellsWindow(QtWidgets.QWidget):
         self.picture.currentIndexChanged.connect(lambda _i: self.cfg.__setitem__("picture", self.picture.currentData()))
         form.addRow("Image", self.picture)
         self.diameter = QtWidgets.QDoubleSpinBox()
-        self.diameter.setRange(1, 500)
+        self.diameter.setRange(0, 500)
+        self.diameter.setSpecialValueText("Automatic")
         self.diameter.setDecimals(1)
         self.diameter.setKeyboardTracking(False)
         self.diameter.valueChanged.connect(self._diameter_changed)
@@ -143,7 +144,8 @@ class CellsWindow(QtWidgets.QWidget):
         known = scale_of(rec.movies[0])[1]
         self._key = "diameter_um" if known else "diameter_px"
         self.diameter.setSuffix(" µm" if known else " pixels")
-        self.diameter.setToolTip("Across, on average" if known else "Across, on average, in pixels along a line. This file does not say how large they are")
+        self.diameter.setToolTip(("Across, on average." if known else "Across, on average, in pixels along a line, for this file does not say how large they are.") +
+                                 " 0: found out by a first look at the image")
         self.diameter.setValue(float(self.cfg[self._key]))
         if look and self.cfg["auto"] and self.network.text().strip():
             self._start()
@@ -164,9 +166,10 @@ class CellsWindow(QtWidgets.QWidget):
             self._note = "error", "The file of the network was not found."
         else:
             m = self._rec.movies[self.channel.currentIndex()]
+            size, known = scale_of(m)
             self._note, self._told = ("", ""), None
-            self.job.start(celljob.Plan(str(m.path), str(m.records or ""), path, scale_of(m)[0], self._rec.layer, cells.Settings(
-                diameter=self.diameter.value(), likely=self.likely.value(), misfit=float(self.cfg["misfit"]), picture=self.picture.currentData(),
+            self.job.start(celljob.Plan(str(m.path), str(m.records or ""), path, size, self._rec.layer, cells.Settings(
+                diameter=self.diameter.value(), guess=cells.Settings.guess if known else cells.GUESS_PX, likely=self.likely.value(), misfit=float(self.cfg["misfit"]), picture=self.picture.currentData(),
                 over_time=self.over_time.isChecked(), agree=self.agree.value())))
             self.timer.start(50)
         self._tick()
@@ -218,6 +221,8 @@ class CellsWindow(QtWidgets.QWidget):
             out.append(f"The movement of the animal, mostly up to {about['moved']:.0f} pixels, was corrected in the images for the search. The ROIs stay at one place.")
         if about and not about["activity"]:
             out.append("The recording is too short for an image of the activity.")
+        if self.job.result["outlines"] and not self.diameter.value():
+            out.append(f"The cells are about {self.job.result['diameter']:.0f}{self.diameter.suffix()} across.")
         if left := self.job.result["left_out"]:
             out.append("Left out: " + ", ".join(f"{n} x {why}" for why, n in left.items()))
         return "\n".join(out)

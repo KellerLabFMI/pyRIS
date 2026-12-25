@@ -53,7 +53,7 @@ def search(folder: Path, recordings: list[Path], networks: list[tuple[Path, floa
                 for kind in cells.pictures_of("all", images.activity, images.highest):
                     if (name := f"by_{net.path.stem}_{kind}") not in found:
                         found[name] = cells.find(images.mean, images.activity, um, net, cells.Settings(across, likely, picture=kind), highest=images.highest).labels
-            real = _across(next(iter(found.values())), um) or diameter  # as large as the first network finds them
+            real = cells.across(next(iter(found.values())), um) or diameter  # as large as the first network finds them
             found["by_time"] = cellactivity.find(images.pieces, um, real, *WEAK).labels
             all_ = cells.agreed([cells.Found(v, np.ones(int(v.max()))) for v in found.values()])
             steady = cellactivity.steady(images.pieces, all_.labels, um, real)
@@ -62,11 +62,6 @@ def search(folder: Path, recordings: list[Path], networks: list[tuple[Path, floa
                                 steady=steady)
             many = np.bincount(all_.by.sum(1).astype(int), minlength=len(found) + 1)[1:]
             print(f"{out.stem}: cells {real:.1f} pixels across; {all_.count} cells, found by 1, 2, ... of {len(found)} searches: {many.tolist()}, {time.time() - start:.0f} s", flush=True)
-
-
-def _across(labels: np.ndarray, um) -> float:
-    sizes = np.bincount(labels.ravel())[1:]
-    return float(np.median(2 * np.sqrt(sizes * um[0] * um[1] / np.pi))) if len(sizes) >= 10 else 0.0
 
 
 def _before(path: Path) -> dict:

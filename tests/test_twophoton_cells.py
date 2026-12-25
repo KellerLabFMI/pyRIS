@@ -180,6 +180,20 @@ def test_cells_of_two_images_are_joined():
     assert score(found.labels, labels) == (n, 0) and len(found.certain) == n and np.array_equal(np.unique(found.labels), np.arange(n + 1))
 
 
+def test_the_size_of_the_cells_is_found_out(series):
+    pytest.importorskip("onnxruntime")
+    path, labels, *_ = series
+    images, net, right = cellimages.read(open_movie(path)), cells.Network(NETWORK, 1), []
+    for s in (cells.Settings(picture="mean"), cells.Settings(diameter=0, guess=18.0, picture="mean")):
+        found = cells.find(images.mean, None, UM, net, s)
+        right.append(found.count)
+    assert abs(right[0] - right[1]) <= 2
+    assert cells.across(labels, UM) == pytest.approx(12, abs=1) and cells.across(labels * (labels < 5), UM) == 0
+    s = cells.Settings(diameter=0, guess=18.0)
+    assert cells.sized(labels, UM, s).diameter == pytest.approx(12, abs=1) and cells.sized(0 * labels, UM, s).diameter == 18
+    assert cells.sized(labels, UM, cells.Settings(diameter=0, guess=12.5)).diameter == 12.5  # near enough
+
+
 def test_most_searches_decide_what_a_cell_is():
     labels = drawn((200, 300), (0.4, 0.4), seed=5)
     n = labels.max()
@@ -266,6 +280,14 @@ def test_the_process_ends_while_something_is_recorded(series):
         job.start(celljob.Plan(str(path), "", "", UM))  # no network: only what is active
         until(job, lambda: job.state == "idle")
         assert job.error == "" and job.result["searches"] == 1 and both <= len(job.result["outlines"]) < many
+        images = (job.folder / "images.npz").stat().st_mtime_ns
+        job.start(celljob.Plan(str(path), "", str(NETWORK), UM, settings=cells.Settings(diameter=0, guess=17.0)))  # the size is not known
+        until(job, lambda: job.state == "idle")
+        assert job.error == "" and job.result["diameter"] == pytest.approx(12, abs=1.5) and len(job.result["outlines"]) >= 0.6 * labels.max()
+        assert (job.folder / "images.npz").stat().st_mtime_ns == images
+        job.start(celljob.Plan(str(path), "", "", UM, settings=cells.Settings(diameter=6)))  # so small that more has to be known of the pixels
+        until(job, lambda: job.state == "idle")
+        assert job.error == "" and (job.folder / "images.npz").stat().st_mtime_ns > images
         job.start(celljob.Plan(str(path), "", str(NETWORK.with_name("nothing.onnx")), UM))
         until(job, lambda: job.state == "idle")
         assert job.error and job.result is None
@@ -343,7 +365,7 @@ def test_the_window_in_the_data_viewer(series, tmp_path):
         # by itself, with the window closed
         page.open(str(plain))
         pump(lambda: page._rec is not None)
-        assert w.diameter.suffix() == " pixels" and w.diameter.value() == 20 and w._rec is page._rec
+        assert w.diameter.suffix() == " pixels" and w.diameter.text() == "Automatic" and w._rec is page._rec
         assert [r.name for r in page.regions] == ["R1"] and w.job.state == "working" and page.cells_btn.text().startswith("Auto ROIs: ")
         page.open(str(path))  # what was being looked for is given up
         assert w.job.state == "idle" and w._rec is None

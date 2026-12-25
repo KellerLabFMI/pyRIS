@@ -166,6 +166,20 @@ def _prepared(e: Example, diameter: float, picture: str):
     return image, np.concatenate([kind[None], cells.directions(marks)]).astype(np.float32)
 
 
+def _varied(images: np.ndarray, rng) -> np.ndarray:
+    """[image, line, pixel] as it could look on another day: other light, contrast and sharpness, and more noise. Cells that were found in a good image are
+    then also found in a worse one."""
+    out = np.empty_like(images)
+    ramp = np.linspace(-1, 1, images.shape[-1], dtype=np.float32)
+    for k, a in enumerate(images):
+        a = np.sign(a) * np.abs(a) ** np.exp(rng.uniform(-0.3, 0.3))
+        a = a * rng.uniform(0.8, 1.25) * (1 + rng.uniform(-0.25, 0.25) * ramp + rng.uniform(-0.25, 0.25) * ramp[:, None])
+        if rng.random() < 0.3:
+            a = ndimage.gaussian_filter(a, rng.uniform(0.3, 1.2))
+        out[k] = a + rng.normal(0, rng.uniform(0, 0.15), a.shape)
+    return out
+
+
 def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int = 100, rate: float = 1e-3) -> dict | None:
     """say() is called before each epoch; if it gives False, the training ends there and nothing is written (None)."""
     import torch
@@ -198,6 +212,7 @@ def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int =
         for k in range(0, len(order) - len(order) % BATCH, BATCH):
             some = [data[i] for i in order[k:k + BATCH]]
             x, y = random_rotate_and_resize([np.stack([a, *[np.zeros_like(a)] * (net.nchan - 1)]) for a, _ in some], Y=[b for _, b in some], scale_range=0.5)[:2]
+            x[:, 0] = _varied(x[:, 0], rng)
             x, y = torch.from_numpy(x).to(device), torch.from_numpy(y).to(device)
             known, inside = (y[:, 0] != UNKNOWN).float(), (y[:, 0] == 1).float()
             got = net(x)[0]

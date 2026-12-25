@@ -15,7 +15,7 @@ licence); the code was written anew, without PyTorch. The networks that come wit
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -30,11 +30,13 @@ ON_IT = 0.5  # share of the smaller of two outlines that lies on the other one: 
 PICTURES = {"both": "Mean and activity in one", "all": "Mean, then activity, then maximum", "each": "Mean, then activity", "mean": "Mean", "activity": "Activity", "max": "Maximum"}
 SERIES = {"each": ("mean", "activity"), "all": ("mean", "activity", "max")}  # one image after the other
 WIDE = 2.0  # cells: the light of the maximum is made even over so far
+GUESS_PX, FITS = 28.0, (0.87, 1.15)  # the size of a cell, if that of a pixel is not known; a guess that fits so well is kept
 
 
 @dataclass(frozen=True)
 class Settings:
-    diameter: float = 12.0  # of a cell, in the unit of the size of a pixel (µm)
+    diameter: float = 12.0  # of a cell, in the unit of the size of a pixel (µm). 0: found out, see sized()
+    guess: float = 12.0  # for that
     likely: float = 0.5  # 0 to 1: a pixel from here on belongs to a cell
     misfit: float = 0.4  # the most by which the directions may differ from those of the shape. 0: not looked at
     smallest: float = 0.2  # of the area of a round cell of that diameter
@@ -270,6 +272,19 @@ def ask(mean: np.ndarray, activity: np.ndarray | None, um_per_px, network: Netwo
     return np.stack(out) if which in SERIES else out[0]
 
 
+def across(labels: np.ndarray, um_per_px, fewest: int = 8) -> float:
+    """The diameter of most cells, in the unit of the size of a pixel; 0: there are too few to say it."""
+    sizes = np.bincount(labels.ravel())[1:]
+    sizes = sizes[sizes > 0]
+    return float(np.median(2 * np.sqrt(sizes * um_per_px[0] * um_per_px[1] / np.pi))) if len(sizes) >= fewest else 0.0
+
+
+def sized(labels: np.ndarray, um_per_px, s: Settings) -> Settings:
+    """With the diameter that most of these cells have, which were found with the guess."""
+    d = across(labels, um_per_px) or s.guess
+    return replace(s, diameter=s.guess if FITS[0] < d / s.guess < FITS[1] else float(np.clip(d, s.guess / 2, s.guess * 2)))
+
+
 def cells_in(raw: np.ndarray, shape, um_per_px, s: Settings = Settings()) -> Found:
     """The cells, in the pixels of the recording, from what ask() gave."""
     found = searched(raw, shape, um_per_px, s)
@@ -348,8 +363,10 @@ def find(mean: np.ndarray, activity: np.ndarray | None, um_per_px, network: Netw
          highest: np.ndarray | None = None) -> Found:
     """mean, activity: [line, pixel]; um_per_px: (y, x). If the size of a pixel is not known: 1 for x, for y how much higher than wide it is, and the diameter
     in pixels."""
-    if min(um_per_px) <= 0 or s.diameter <= 0:
+    if min(um_per_px) <= 0 or (s.diameter or s.guess) <= 0:
         raise ValueError("The size of a pixel and the diameter of a cell are needed.")
+    if not s.diameter:  # a first look at the mean image
+        s = sized(find(mean, None, um_per_px, network, replace(s, diameter=s.guess, picture="mean"), step).labels, um_per_px, s)
     return cells_in(ask(mean, activity, um_per_px, network, s, step, highest), np.shape(mean), um_per_px, s)
 
 
