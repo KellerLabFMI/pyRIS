@@ -37,6 +37,7 @@ from .playback_page import PlaybackPage
 from .session_page import MouseField, SessionPage, details_on
 from .device_menu import DeviceMenu
 from .settings_page import SettingsPage, default_sections
+from .quests.place import QuestsPlace
 from .vr.page import VRPlace
 from .stim_trace import StimStrip, StimSwitch
 from labstyle import SIZE, plot_pen
@@ -49,8 +50,8 @@ CHANNEL_LABELS = {"separate": "Separate cameras (one channel per camera)", "sing
 MODE_LABELS = {"simultaneous": "Simultaneous",
                "minimal_crosstalk": "Minimal crosstalk (alternating + guard)",
                "sequential": "Sequential (LED from before the first row to after the last)"}
-PAGE_ICONS = ("camera", "ephys", "time-series", "mouse", "lightning", "virtual-reality", "play", "crosshair", "prism", "clipboard", "plug", "gear")
-PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Playback", "Calibration", "Optics", "Recordings", "Devices", "Settings")
+PAGE_ICONS = ("camera", "ephys", "time-series", "mouse", "lightning", "virtual-reality", "play", "quests", "crosshair", "prism", "clipboard", "plug", "gear")
+PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Calibration", "Optics", "Recordings", "Devices", "Settings")
 TRACE_WINDOW_S = 60.0
 
 
@@ -182,8 +183,8 @@ class MainWindow(BaseWindow):
         self.stim = self.ephys.stim_page({"opto": opto})
         self.stim.parts_made.connect(self.detach.restore)
         self.auxrec, self.behaviour = AuxRecPage(self), BehaviourPage(self)
-        self.vr = VRPlace(self)
-        for w in (self.ephys, self.auxrec, self.behaviour, self.stim, self.vr, self.playback):
+        self.vr, self.quests = VRPlace(self), QuestsPlace(self)
+        for w in (self.ephys, self.auxrec, self.behaviour, self.stim, self.vr, self.playback, self.quests):
             self.pages.addWidget(w)
         if opto is not None:
             self._build_calibration()

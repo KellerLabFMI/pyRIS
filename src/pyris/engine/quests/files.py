@@ -55,6 +55,8 @@ class Question:
     traces: np.ndarray = _none(0, 0)  # cells: the brightness of each mark over time
     trace_hz: float = 0.0
     made: str = ""  # with what the proposals were made
+    place: str = ""  # the same for recordings of the same cells: a network is never tested with what it has learned from
+    stage_um: tuple = ()  # where the stage was, x and y
     name: str = ""
 
     def __post_init__(self):
@@ -108,7 +110,7 @@ def _unpack(kind, file):
     try:
         with np.load(io.BytesIO(file.read_bytes()), allow_pickle=False) as f:
             got = {key: f[key] for key in f.files if key in kind.__dataclass_fields__}
-        for key, default in (("kinds", ()), ("parts", ()), ("um", ())):
+        for key in ("kinds", "parts", "um", "stage_um"):
             if key in got:
                 got[key] = tuple(v.item() for v in got[key])
         return kind(**{key: value.item() if isinstance(value, np.ndarray) and value.ndim == 0 else value for key, value in got.items()})

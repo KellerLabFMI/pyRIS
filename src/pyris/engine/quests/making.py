@@ -3,7 +3,8 @@ Recordings are only read. Each question is written as a whole or not at all, so 
 
     python -m pyris.engine.quests.making GAME RECORDING --out FOLDER [--setup NAME] [--called NAME] [--number N] [--network FILE] [--um Y X]
 
-makes questions by hand, for example the first images that come with pyRIS (--called: the name that they get instead of that of the recording).
+makes questions by hand, for example the first images that come with pyRIS (--called: the name that they get instead of that of the recording; the
+position of the stage is then not written either).
 """
 
 from __future__ import annotations
@@ -14,16 +15,20 @@ import zlib
 from pathlib import Path
 
 import numpy as np
+from scipy import ndimage
 
-from . import files
+from . import files, sources
 from .files import Question
 from .sources import Source
 
 EACH = 6  # questions from a recording at a time: there are others
 TILE, UM = 128, 0.135  # spines: pixels of an image and their size in µm, as the networks of DeepD3 get them
+CELLS_UM, CELLS_PX = 110.0, 200  # cells: width of an image in µm, or in pixels if their size is not known. On the screen it is a square
+SAMPLES = 900  # of the brightness of a cell over time
 AROUND = 2  # depths before and after the one in the middle. The first and the last are only there to look at
 LOW = 0.3  # how sure a network has to be of a spine to ask about it: the ones that it doubts teach the most
 AT_EDGE = 4  # pixels: what is nearer to the edge of an image is not asked about
+SAME_UM = 250.0  # recordings nearer to each other in x and y may show the same cells: more than the zero of the stage moves from day to day
 
 
 def _chance(source: Source) -> np.random.Generator:
@@ -116,9 +121,9 @@ def _places_for_spines(images, spots, chance) -> list[tuple]:
 def _whole_numbers(images: np.ndarray) -> np.ndarray:
     """As int16, in steps so small that they disappear in the noise: that makes small files."""
     middle = images[len(images) // 2]
-    noise = float(np.median(np.abs(np.diff(middle, 2, axis=-1)))) or 1.0
-    low = float(np.percentile(images[:, ::4, ::4], 0.1))
-    return np.clip(np.rint((images - low) * (6 / noise)), -32000, 32000).astype(np.int16)
+    noise = float(np.median(np.abs(np.diff(middle, 2, axis=-1)))) or float(np.std(middle)) / 50 or 1.0
+    low, high = np.percentile(images[:, ::4, ::4], (0.1, 100))
+    return np.clip(np.rint((images - low) * min(6 / noise, 30000 / max(high - low, 1e-9))), -32000, 32000).astype(np.int16)
 
 
 def _renumbered(labels: np.ndarray, asked) -> np.ndarray:
@@ -128,6 +133,82 @@ def _renumbered(labels: np.ndarray, asked) -> np.ndarray:
     new[present] = np.arange(len(present)) + len(asked) + 1
     new[np.asarray(asked, int)] = np.arange(len(asked)) + 1
     return new[labels]
+
+
+# ------------------------------------------------------------------ cells
+def cells(source: Source, network: str, known: set, step):
+    """Of one layer: the one with the fewest questions so far. The numbers of its questions begin with 100 times that of the layer."""
+    from ..playback import open_movie
+    from ..twophoton import cellimages, spines
+    from ..twophoton import cells as finder
+    from ..twophoton.settings import TWOPHOTON
+    movie = open_movie(source.path, 0, source.records or None)
+    layer = min(range(movie.layers), key=lambda k: (sum(n // 100 == k for n in known), k))
+    movie = open_movie(source.path, layer, source.records or None)
+
+    def part(words):
+        return lambda done, of: step(f"{words}, {100 * done / max(1, of):.0f} %")
+    images = cellimages.read(movie, part("Reading the recording"))
+    um = _um_of(movie, source)
+    as_seen = um if min(um) > 0 else (1 / movie.aspect, 1.0)  # as gui/twophoton/cells_window.scale_of
+    labels, sure, made = np.zeros(images.mean.shape, np.int32), np.zeros(0), "without a network"
+    if network and not spines.missing():
+        d = TWOPHOTON["cells"]
+        found = finder.find(images.mean, images.activity, as_seen, finder.Network(network),
+                            finder.Settings(d["diameter_um"] if min(um) > 0 else d["diameter_px"], picture=d["picture"]), part("Looking for cells"))
+        labels, sure, made = found.labels, np.asarray(found.certain, float), Path(network).name
+    kinds = ("max", "mean") + (("activity",) if images.activity is not None else ())
+    pictures = np.concatenate([_whole_numbers(np.asarray(a, np.float64)[None]) for a in (images.highest, images.mean, images.activity) if a is not None])
+    traces, hz = _over_time(movie, labels, images.shifts, part("Brightness over time")) if labels.any() else (np.zeros((0, 0), np.float16), 0.0)
+    sizes = np.bincount(labels.ravel(), minlength=len(sure) + 1)
+    middles = np.array(ndimage.center_of_mass(labels > 0, labels, np.arange(1, len(sure) + 1))).reshape(-1, 2)
+    for number, (y0, x0, h, w) in enumerate(_tiles(labels.shape, as_seen[1] / as_seen[0], CELLS_UM / um[1] if min(um) > 0 else CELLS_PX, _chance(source))):
+        if (number := 100 * layer + number) in known:
+            continue
+        box = slice(y0, y0 + h), slice(x0, x0 + w)
+        inside = np.bincount(labels[box].ravel(), minlength=len(sizes))
+        asked = [k for k in np.unique(labels[box]) if k and inside[k] >= 0.8 * sizes[k]]
+        asked = np.array(sorted(asked, key=lambda k: (middles[k - 1][0] // 40, middles[k - 1][1])), int)
+        places = np.column_stack([np.zeros(len(asked)), middles[asked - 1] - (y0, x0)]) if len(asked) else np.zeros((0, 3))
+        yield Question("cells", source.setup, source.base, pictures[:, *box], kinds, um, movie.aspect, marks=_renumbered(labels[box], asked), places=places.astype(np.float32),
+                       sure=sure[asked - 1].astype(np.float32), traces=traces[asked - 1] if len(asked) else np.zeros((0, 0), np.float16), trace_hz=hz, made=made,
+                       name=files.name_for(source.base, number))
+
+
+def _um_of(movie, source: Source) -> tuple[float, float]:
+    """(height, width) of a pixel in µm; 0: not known."""
+    try:
+        x, y = (float(v) for v in str(movie.info.get("pyris.scan.um_per_px", "")).split())
+        return (y, x) if min(x, y) > 0 else source.um
+    except ValueError:
+        return source.um
+
+
+def _tiles(shape, aspect: float, width: float, chance) -> list[tuple]:
+    """(first line, first pixel, lines, pixels) of images that cover the whole field, in an order by chance."""
+    w = int(np.clip(width, 64, shape[1]))
+    h = int(np.clip(w * aspect, 48, shape[0]))
+    ys, xs = (np.linspace(0, n - m, int(np.ceil(n / m - 0.15)) or 1).round().astype(int) for n, m in zip(shape, (h, w)))
+    out = [(int(y), int(x), h, w) for y in ys for x in xs]
+    return [out[k] for k in chance.permutation(len(out))]
+
+
+def _over_time(movie, labels, shifts, step) -> tuple[np.ndarray, float]:
+    """(ΔF/F of each cell [cell, sample], samples per second or 0). The cells are where the animal had moved them to."""
+    at = np.unique(np.linspace(0, movie.n - 1, min(SAMPLES, movie.n)).astype(int))
+    at = at[~movie.blank[at]]
+    where = np.flatnonzero(labels)
+    y, x = np.unravel_index(where, labels.shape)
+    whose, n = labels.ravel()[where] - 1, int(labels.max())
+    many, (h, w) = np.maximum(np.bincount(whose, minlength=n), 1), labels.shape
+    out = np.zeros((n, len(at)), np.float32)
+    for k, image in enumerate(movie.rows(at, 0, movie.height)):
+        if k % 20 == 0:
+            step(k, len(at))
+        dy, dx = np.rint(shifts[at[k]]).astype(int)  # the frame has to be moved by this much to lie on the images
+        out[:, k] = np.bincount(whose, image[np.clip(y - dy, 0, h - 1), np.clip(x - dx, 0, w - 1)], n) / many
+    ground = np.percentile(out, 20, axis=1, keepdims=True)
+    return ((out - ground) / np.maximum(np.abs(ground), 1e-3)).astype(np.float16), float(movie.fps or 0) * len(at) / max(1, movie.n)
 
 
 # ------------------------------------------------------------------ body parts
@@ -155,7 +236,7 @@ def pose(source: Source, network: str, known: set, step):
                        name=files.name_for(source.base, int(name[:-4].rpartition("_")[2])))
 
 
-MAKE = {"spines": spines, "pose": pose}
+MAKE = {"spines": spines, "cells": cells, "pose": pose}
 
 
 # ------------------------------------------------------------------ the process
@@ -165,6 +246,25 @@ def _known(folder, source: Source) -> set[int]:
     return {int(e.name.rpartition("__")[2]) for e in files.look(folder, source.game).values() if e.recording == whose}
 
 
+def _place(folder, source: Source) -> tuple[str, tuple]:
+    """(name of the place in the brain, position of the stage). Recordings of the same cells get the same name, which is that of the first of them: a
+    training never learns from cells with which it is tested afterwards."""
+    at = sources.stage_of(source)
+    if at:
+        seen = {}
+        for e in files.look(folder, source.game).values():
+            if e.setup == source.setup:
+                seen.setdefault(e.recording, e.file)
+        for file in seen.values():
+            try:
+                q = files.read(file)
+            except (OSError, ValueError):
+                continue
+            if len(q.stage_um) == len(at) and max(abs(a - b) for a, b in zip(q.stage_um, at)) < SAME_UM:
+                return q.place, at
+    return files.recording_of(files.name_for(source.base, 0)), at
+
+
 def run(source: Source, folder: str, network: str, news) -> None:
     from ..compression import _set_low_priority
     from ..helpers import _end_with_program
@@ -172,7 +272,9 @@ def run(source: Source, folder: str, network: str, news) -> None:
     threading.Thread(target=_end_with_program, daemon=True).start()
     n = 0
     try:
+        place, at = _place(folder, source)
         for q in MAKE[source.game](source, network, _known(folder, source), lambda words: news.put(("step", words))):
+            q.place, q.stage_um = place, at
             files.write(folder, q)
             news.put(("made", q.name))
             n += 1
@@ -190,15 +292,18 @@ def main(arguments=None):
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--setup", default="start")
     p.add_argument("--called", default="")
+    p.add_argument("--place", default="", help="the same for recordings of the same cells")
     p.add_argument("--number", type=int, default=EACH)
+    p.add_argument("--first", type=int, default=0, help="number of the first one, with --called")
     p.add_argument("--network", default="")
     p.add_argument("--um", type=float, nargs=2, default=(0.0, 0.0), metavar=("Y", "X"))
     a = p.parse_args(arguments)
     source = Source(a.game, a.setup, a.recording.stem, str(a.recording), str(a.recording.parent), tuple(a.um))
     n = 0
     for q in MAKE[a.game](source, a.network, set(), lambda words: print(f"\r{words}   ", end="", flush=True)):
+        q.place = a.place or a.called or files.recording_of(q.name)
         if a.called:
-            q.recording, q.name = a.called, files.name_for(a.called, n)
+            q.recording, q.name = a.called, files.name_for(a.called, a.first + n)
         print(f"\r{files.write(a.out, q)}: {len(q.places)} marks", flush=True)
         n += 1
         if n >= a.number:

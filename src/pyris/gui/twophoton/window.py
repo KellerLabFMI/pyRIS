@@ -27,6 +27,7 @@ from ..detach import mark, seen
 from ..image_panel import ImagePanel, RoiThumbnail, view_flip
 from ..live_view import NoView
 from ..playback_page import PlaybackPage
+from ..quests.place import Finished, QuestsPlace
 from ..session_page import SessionPage, details_on
 from ..settings_page import SettingsPage
 from ..vr.page import VRPlace
@@ -46,8 +47,8 @@ from .settings import sections
 from .stage_panel import StagePanel
 from .tour_panel import TourPanel
 
-PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Playback", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
-PAGE_ICONS = ("camera", "ephys", "time-series", "mouse", "lightning", "virtual-reality", "play", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
+PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
+PAGE_ICONS = ("camera", "ephys", "time-series", "mouse", "lightning", "virtual-reality", "play", "quests", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
 
 
 class ScanPanel(ImagePanel):
@@ -279,9 +280,9 @@ class TwoPhotonWindow(BaseWindow):
                                      sections=[*sections(self.cfg), computers.SECTION], check=check_channels, before_save=self._stage_control,
                                      parts={"Stage": self.calibration, "Computers": computers.ComputersPart(self.cfg, self.HERE)})
         self.auxrec, self.behaviour = AuxRecPage(self), BehaviourPage(self)
-        self.vr = VRPlace(self)
-        for w in (self.ephys, self.auxrec, self.behaviour, self.stim, self.vr, self.playback, self.optics, self.sample_power, self.psf, self.session,
-                  self.devices, self.settings):
+        self.vr, self.quests, self.finished = VRPlace(self), QuestsPlace(self), Finished(engine)
+        for w in (self.ephys, self.auxrec, self.behaviour, self.stim, self.vr, self.playback, self.quests, self.optics, self.sample_power, self.psf,
+                  self.session, self.devices, self.settings):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
@@ -699,6 +700,7 @@ class TwoPhotonWindow(BaseWindow):
         state, now = self.engine.state, time.time()
         running = (self.engine.job or {}).get("scan")
         self.live_view.limit_images()
+        self.finished.look()
         for i, p in enumerate(self.panels):
             if state == "recording" and not self.live_view.due(i):
                 continue

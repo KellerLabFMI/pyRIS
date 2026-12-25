@@ -1,7 +1,7 @@
 """The page Quests: short labelling games, whose answers train the networks of the lab (engine/quests/).
 
-Nothing is made, read or started before somebody opens the page. While this computer records, it does nothing at all: no thread reads, no process
-calculates (engine/quests/desk.py), and the timer here only looks whether the recording has ended.
+Nothing is made, read or started before somebody opens the page (place.py). While this computer records, it does nothing at all: no thread reads, no
+process calculates (engine/quests/desk.py), and the timer here only looks whether the recording has ended.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import SIZE, set_kind
 
-from ...engine import helpers, profiles
+from ...engine import helpers
 from ...engine.quests import play as p
 from ...engine.quests.desk import ROUND, Desk
 from ...engine.quests.files import NO, UNSURE, YES
@@ -25,31 +25,6 @@ ABOUT = {"spines": "Dendritic spines in z series of the two-photon microscope",
          "cells": "Cells in time series of the two-photon microscope",
          "pose": "Pupil, paws and other body parts of the mouse, from the behaviour cameras"}
 ONE = {"spines": "spine", "cells": "cell"}
-
-
-class QuestsPlace(QtWidgets.QWidget):
-    """The place of the page in a window. The page itself is made when it is opened for the first time."""
-
-    def __init__(self, win):
-        super().__init__()
-        self.win = win
-        self.page: QuestsPage | None = None
-        lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-
-    def showEvent(self, ev) -> None:
-        super().showEvent(ev)
-        QtCore.QTimer.singleShot(0, self, self._look)
-
-    def _look(self) -> None:
-        if self.page is None and self.isVisible():
-            self.page = QuestsPage(user_of(self.win.cfg), say=getattr(self.win.engine, "log", None))
-            self.layout().addWidget(self.page)
-            self.win.closed.connect(self.page.end)
-
-
-def user_of(cfg: dict) -> str:
-    return profiles.split(cfg.get("_profile") or "")[0]
 
 
 class Scoreboard(QtWidgets.QTableWidget):
@@ -198,7 +173,8 @@ class QuestsPage(QtWidgets.QWidget):
         self.trace.setMouseEnabled(x=False, y=False)
         self.trace.setMenuEnabled(False)
         self.trace.hideButtons()
-        self.trace.setLabel("bottom", "Time (s)")
+        for side in ("left", "bottom"):
+            self.trace.getPlotItem().getAxis(side).enableAutoSIPrefix(False)
         self.trace.getPlotItem().getAxis("left").setWidth(48)
         g.body.addWidget(self.trace)
         g.body.addLayout(self._build_answers())
@@ -431,6 +407,7 @@ class QuestsPage(QtWidgets.QWidget):
             x = [n / q.trace_hz for n in range(len(y))] if q.trace_hz > 0 else list(range(len(y)))
             self.trace.plot(x, y, pen=pg.mkPen(theme.current().accent, width=1))
         self.trace.setLabel("left", "ΔF/F")
+        self.trace.setLabel("bottom", "Time (s)" if q.trace_hz > 0 else "Time")
 
     def _show_state(self) -> None:
         kind, words = self.desk.state()

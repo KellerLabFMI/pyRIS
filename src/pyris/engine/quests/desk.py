@@ -15,8 +15,7 @@ from collections import Counter
 from pathlib import Path
 
 from .. import helpers
-from ..config import LAB_KEYS, REPO_ROOT, private_file, read_yaml  # noqa: F401
-from ..users import LAB_FILE
+from ..config import REPO_ROOT
 from . import files, making, networks, sources, turns
 from .files import Entry, Question
 
@@ -29,21 +28,12 @@ LOOK_S = 60.0  # until the shared folder is looked through again
 AGAIN_S = 15.0  # if it does not answer
 
 
-def shared_folder() -> tuple[Path | None, bool]:
-    """(the folder that all setups share, whether it is only a dummy), as for the users (users.py). None: none is entered."""
-    text = str({**read_yaml(LAB_FILE), **read_yaml(private_file(LAB_FILE))}.get("quest_folder") or "").strip()
-    if not text:
-        return None, False
-    path = Path(text)
-    return (path, False) if path.is_absolute() else (REPO_ROOT / path, True)
-
-
 class Desk:
     def __init__(self, folder=None, start=START, rests=helpers.recording, say=lambda text, level="INFO": None, networks_here=OWN_NETWORKS):
         """folder: that all setups share. rests: this computer has something more important to do. say(text, level): into the log."""
         dummy = False
         if folder is None:
-            folder, dummy = shared_folder()
+            folder, dummy = sources.shared_folder()
         self.folder, self.dummy = folder, dummy
         self.start_folder, self.rests, self.say, self.networks_here = Path(start), rests, say, Path(networks_here)
         self.game, self.me, self.own_folder = "spines", "", ""
@@ -149,7 +139,7 @@ class Desk:
         waiting: list = []  # answers
         while True:
             try:
-                task = self._tasks.get(timeout=0.25 if self._process else 1.0)
+                task = self._tasks.get(timeout=0.1 if self._process else 1.0)
             except queue.Empty:
                 task = None
             if task is not None:

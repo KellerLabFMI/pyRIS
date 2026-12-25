@@ -13,15 +13,17 @@ import re
 import threading
 import time
 from collections import deque
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 from .. import helpers
+from ..config import REPO_ROOT, private_file, read_yaml
 from ..savefile import write_bytes
+from ..users import LAB_FILE
 
 FOLDER = "recordings"
 DEEP = 3  # folders in each other that are looked through
-MOVIES = (".bin", ".avi", ".eye", ".eyer")
+VIDEOS = (".avi", ".eye", ".eyer")
 
 
 @dataclass(frozen=True)
@@ -33,6 +35,15 @@ class Source:
     records: str = ""  # folder with its frame list
     um: tuple = (0.0, 0.0)  # height and width of a pixel, 0: not known
     at: str = ""  # when it was recorded
+
+
+def shared_folder() -> tuple[Path | None, bool]:
+    """(the folder that all setups share, whether it is only a dummy), as for the users (users.py). None: none is entered."""
+    text = str({**read_yaml(LAB_FILE), **read_yaml(private_file(LAB_FILE))}.get("quest_folder") or "").strip()
+    if not text:
+        return None, False
+    path = Path(text)
+    return (path, False) if path.is_absolute() else (REPO_ROOT / path, True)
 
 
 # ------------------------------------------------------------------ the list that all setups share
@@ -61,38 +72,47 @@ def shared(folder, game: str) -> list[Source]:
 
 
 class Entries:
-    """Enters the recordings of this pyRIS into the list. A thread writes them, and only while nothing is recorded; a folder that does not answer
-    holds nobody."""
+    """Enters the finished recordings of this pyRIS into the list. A thread writes them, and only while nothing is recorded; a folder that does not
+    answer holds nobody."""
+    WAIT_S, AGAIN_S, TRIES = 2.0, 10.0, 5
 
-    def __init__(self, folder, rests=helpers.recording):
+    def __init__(self, folder=None, rests=helpers.recording):
+        """folder: None: the one that is entered in rigs/lab.yaml, looked up in the thread."""
         self.folder, self.rests = folder, rests
-        self._waiting: deque[Source] = deque()
+        self._waiting: deque[tuple] = deque()  # (setup, folder, name of the recording, when)
         self._thread: threading.Thread | None = None
 
-    def add(self, source: Source) -> None:
-        if self.folder is None:
-            return
-        self._waiting.append(source)
+    def add(self, setup: str, folder: str, base: str) -> None:
+        self._waiting.append((setup, folder, base, time.strftime("%Y-%m-%d %H:%M:%S")))
         if self._thread is None or not self._thread.is_alive():
             self._thread = threading.Thread(target=self._write, name="list for quests", daemon=True)
             self._thread.start()
 
     def _write(self) -> None:
         tries = 0
-        while self._waiting:
-            time.sleep(1.0)
+        while self._waiting and tries < self.TRIES:  # after that it is tried again with the next recording
+            time.sleep(self.AGAIN_S if tries else self.WAIT_S)
             if self.rests():
                 continue
-            s = self._waiting[0]
+            setup, folder, base, at = self._waiting[0]
             try:
-                write_bytes(Path(self.folder) / FOLDER / _name(s.setup) / f"{_name(s.base)}_{s.game}.json", json.dumps(asdict(s), indent=1).encode())
+                if self.folder is None:
+                    self.folder = shared_folder()[0]
+                    if self.folder is None:
+                        return
+                for s in made_by(folder, base):
+                    s = replace(s, setup=_name(setup), at=at)
+                    write_bytes(Path(self.folder) / FOLDER / s.setup / f"{_name(s.base)}_{s.game}.json", json.dumps(asdict(s), indent=1).encode())
                 self._waiting.popleft()
                 tries = 0
             except OSError:
                 tries += 1
-                if tries > 5:
-                    return  # with the next recording it is tried again
-                time.sleep(10.0)
+
+
+def made_by(folder, base: str) -> list[Source]:
+    """The movies of one recording, each with the game that it is good for."""
+    movies = [Path(e.path) for e in os.scandir(folder) if e.is_file() and e.name.startswith(base) and e.name[len(base):][:1] in "._"]
+    return [Source(game, "", m.stem, str(m), str(folder)) for m in sorted(movies) if (game := game_of(m))]
 
 
 # ------------------------------------------------------------------ a folder that somebody has named
@@ -111,30 +131,52 @@ def _folders(top: Path) -> list[Path]:
 
 
 def in_folder(folder, game: str) -> list[Source]:
-    """The recordings in it that are good for this game."""
+    """The recordings in it that are good for this game. Each folder in it counts as a setup."""
     out = []
     top = Path(folder)
     for f in _folders(top):
         setup = _name(top.name if f == top else f.relative_to(top).parts[0])
         try:
-            movies = sorted(Path(e.path) for e in os.scandir(f) if e.is_file() and Path(e.name).suffix.lower() in MOVIES)
+            movies = sorted(Path(e.path) for e in os.scandir(f) if e.is_file())
         except OSError:
             continue
-        for movie in movies:
-            video = movie.suffix.lower() != ".bin"
-            if video != (game == "pose") or not video and is_z_series(movie) != (game == "spines"):
-                continue
-            out.append(Source(game, setup, movie.stem, str(movie), str(f)))
+        out += [Source(game, setup, m.stem, str(m), str(f)) for m in movies if game_of(m) == game]
     return out
 
 
-def is_z_series(movie: Path) -> bool:
-    """By its .ini, without a look at the images: as twophoton/zstack.layout_of decides it."""
+# ------------------------------------------------------------------ what a file says about itself
+def _info(movie: Path) -> dict:
     from ..twophoton.binfile import read_ini
     ini = movie.with_suffix(".ini")
     try:
-        info = read_ini(ini) if ini.exists() else {}
-        kind = info.get("pyris.scan.acquisition")
-        return kind != "time" if kind else float(info.get("FPGA.framesperzstep") or 0) > 0
+        return read_ini(ini) if ini.exists() else {}
     except (OSError, ValueError):
+        return {}
+
+
+def game_of(movie: Path) -> str:
+    """For which game it is good, without a look at its images. Empty: for none."""
+    end = movie.suffix.lower()
+    if end in VIDEOS:
+        return "pose"
+    return "" if end != ".bin" else "spines" if is_z_series(_info(movie)) else "cells"
+
+
+def is_z_series(info: dict) -> bool:
+    """As twophoton/zstack.layout_of decides it."""
+    kind = info.get("pyris.scan.acquisition")
+    try:
+        return kind != "time" if kind else float(info.get("FPGA.framesperzstep") or 0) > 0
+    except ValueError:
         return False
+
+
+def stage_of(source: Source) -> tuple:
+    """x and y of the stage in µm during a two-photon recording; empty: not known. Not z: its zero differs from day to day by far more."""
+    info = _info(Path(source.path)) if source.game != "pose" else {}
+    for key in ("pyris.stage_{}_um", "stage.{}.get"):  # the second one: Iris
+        try:
+            return tuple(float(info[key.format(a)]) for a in "xy")
+        except (KeyError, ValueError):
+            continue
+    return ()
