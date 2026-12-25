@@ -88,7 +88,7 @@ class CellsWindow(QtWidgets.QWidget):
             self.found_by.addItem(words, key)
         self.found_by.setCurrentIndex(max(0, self.found_by.findData(self.cfg["found_by"])))
         self.found_by.setToolTip("Each image is searched by itself, and the activity over time. What only the search over time shows is mostly no cell, "
-                                 "nor is what is small and not in the mean image")
+                                 "nor is what is small and not in the mean image, or darker than its surroundings in every image")
         self.found_by.currentIndexChanged.connect(lambda _i: self.cfg.__setitem__("found_by", self.found_by.currentData()))
         form.addRow("Found by", self.found_by)
         self.follow = QtWidgets.QCheckBox("ROIs follow the movement of the animal")
