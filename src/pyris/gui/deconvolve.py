@@ -9,6 +9,7 @@ from __future__ import annotations
 from PySide6 import QtCore, QtWidgets
 
 from ..engine.twophoton.deconvolve import Deconvolution, Task, scaled_anyhow, with_scale
+from ..engine.twophoton.zlayout import keep_um, um_for
 from . import theme
 
 WORDS, BACK = "Deconvolve", "Show without it"  # the style of the lab does not show that a button is pressed: its words do
@@ -18,6 +19,7 @@ ADVICE = ("We recommend measuring the PSF: record fluorescent beads once on the 
           "The inferred PSF is the blur of the thinnest dendrites and axons in this z series. It includes their thickness and small movements, so it may be wider than the real one.")
 AVERAGE_TIP = "Show the mean of all frames of each depth, and go from depth to depth. The file and the traces are not changed."
 MEASURE = "Measuring the PSF with beads is recommended."
+FIND_SIZE = "Find the size of a pixel"
 WAITS_TIP = "Can be used when nothing is recorded any more"
 SIZE_QUESTION = "How large is a pixel of this z series?"
 SIZE_WORDS = "This file does not say the size of a pixel. Enter it here once: it is kept for further files, and can be changed in the window 3D (experimental)."
@@ -40,6 +42,9 @@ class Question(QtWidgets.QDialog):
             w.setMinimumWidth(self.WIDTH)
             lay.addWidget(w)
         buttons = QtWidgets.QDialogButtonBox()
+        self.help = QtWidgets.QPushButton(FIND_SIZE if size else "What to record")
+        self.help.setToolTip("Estimates the size of a pixel from this z series, or finds it from images with a known move of the stage, and says what to record for it and for the PSF")
+        self.help.setAutoDefault(False)
         self.go = buttons.addButton("Use inferred PSF" if infer else WORDS, QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
         self.cancel = buttons.addButton(QtWidgets.QDialogButtonBox.StandardButton.Cancel)
         self.cancel.setDefault(True)
@@ -57,6 +62,7 @@ class Question(QtWidgets.QDialog):
                 self.um.append(w)
             lay.addLayout(theme.side_by_side(*(theme.form_field(f"Pixel {k}", w) for k, w in zip("xy", self.um))))
             self._entered()
+        lay.addWidget(self.help)
         lay.addWidget(buttons)
 
     def _entered(self, *_) -> None:
@@ -74,6 +80,7 @@ class Deconvolve:
         self._known = self._drawn = None  # measurements that psf was chosen from; what is on screen
         self._inferred = False  # the user wants it for this recording
         self.box: Question | None = None  # the question
+        self.scale_window = None  # opened from it
         self._remarks: list[str] = []
         self._refused = ""  # why it is not deconvolved
         self._ends = False  # the program
@@ -104,6 +111,9 @@ class Deconvolve:
         """With the program. Called from another thread: nothing of the window is touched."""
         self._ends = True
         self.job.shutdown()
+        for w in (self.scale_window, self.page.scale_window):
+            if w is not None:
+                w.job.stop()
 
     def tick(self) -> None:
         """While a z series is on screen."""
@@ -177,22 +187,35 @@ class Deconvolve:
         self._close_box()
         self.box = Question(self.page.window(), self.psf is None, min(self._size()) <= 0)
         self.box.accepted.connect(self._answered)
+        self.box.help.clicked.connect(self._find_scale)
         self.box.open()
+
+    def _find_scale(self) -> None:
+        from ..engine.twophoton.stackcheck import LOADING
+        with LOADING:
+            from .twophoton import scale_window
+        rec, box, check = self.page._rec, self.box, self.page._job
+        lay = with_scale(self._layout(), [w.value() for w in box.um] or (0.0, 0.0))
+        self.scale_window = scale_window.show(box, None, rec.movies[0], rec.layer, lay, check.stack if check else 0, self._waits, self.psf is not None)
+        self.scale_window.found.connect(lambda *um: [w.setValue(v) for w, v in zip(box.um, um)])
 
     def _answered(self) -> None:
         if self.box.um:  # kept for the next file that does not say it, as in the 3D window
-            self.engine.cfg.setdefault("stack3d", {})["um_per_px"] = [w.value() for w in self.box.um]
+            keep_um(self.engine.cfg.setdefault("stack3d", {}), self.page._rec.movies[0], [w.value() for w in self.box.um])
         self._inferred = True
         self.button.setChecked(True)
 
     def _close_box(self) -> None:
+        if self.scale_window is not None:
+            self.scale_window.close()
+            self.scale_window = None
         if self.box is not None:
             self.box.close()
             self.box.deleteLater()
             self.box = None
 
     def _layout(self):
-        return with_scale(self.page._layout, self.engine.cfg.get("stack3d", {}).get("um_per_px", (0.0, 0.0)))
+        return with_scale(self.page._layout, um_for(self.engine.cfg.get("stack3d", {}), self.page._rec.movies[0]))
 
     def _size(self) -> tuple:
         """Of a voxel in z, y, x. 0: not known."""

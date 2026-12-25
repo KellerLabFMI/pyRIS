@@ -24,7 +24,7 @@ from ..engine.playback import MEDIAN_FRAMES, Region, divide_by_median, find_reco
 from ..engine.twophoton import stackcheck
 from ..engine.twophoton.deconvolve import depths_in
 from ..engine.twophoton.settings import channel_words
-from ..engine.twophoton.zlayout import layout_of
+from ..engine.twophoton.zlayout import keep_um, layout_of, um_for
 from labstyle import SIZE, icon, plot_pen
 
 from . import theme
@@ -47,6 +47,7 @@ FILTER = "Recordings (*.wid *.h5 *.bin *.tif *.oebin *.dat *.lvd *.avi *.eye *.e
 DEPTHS_PER_S = 5  # Play goes through the averaged depths so quickly, at speed 1
 BELOW = 100  # row under the plots of all channels
 HOLOGRAM_TIP = "Look at this z series in 3D, all channels together: turn it, cut it open, look through it"
+SCALE_TIP = "Estimates it from this z series, or finds it from images with a known move of the stage. Also says what to record"
 STACK_TIP = "Show this z series in 3D, and find its dendrites and spines"
 
 
@@ -96,6 +97,8 @@ def _is_series(rec, layout) -> bool:
 
 
 class PlaybackPage(QtWidgets.QWidget):
+    COLUMNS, WHICH = ("name", "saved", "channels"), "The last ones in the save folders, newest first"  # of the list
+    LOOKING = "Looking on other computers"
     problem = QtCore.Signal(str)
     color_chosen = QtCore.Signal(str, str)  # channel, colour
     opened = QtCore.Signal()  # a recording is shown; there may be new images and plots
@@ -139,8 +142,7 @@ class PlaybackPage(QtWidgets.QWidget):
         ll.setContentsMargins(0, 0, 0, 0)
         ll.setSpacing(gap)
         columns.add(left, 400)
-        p = RecordingsPanel(("name", "saved", "channels"), "The last ones in the save folders, newest first", kind="Recent recordings",
-                            choose=True)
+        p = RecordingsPanel(self.COLUMNS, self.WHICH, kind="Recent recordings", choose=True)
         body = theme.body_layout(p)
         self.table = p.table
         self.table.itemSelectionChanged.connect(self._row_chosen)
@@ -340,8 +342,13 @@ class PlaybackPage(QtWidgets.QWidget):
         self.hologram_btn = QtWidgets.QPushButton("Hologram")
         self.hologram_btn.setToolTip(HOLOGRAM_TIP)
         self.hologram_btn.clicked.connect(self._show_hologram)
+        self.scale_btn = QtWidgets.QPushButton("Size of a pixel")
+        self.scale_btn.setToolTip("This file does not say it. " + SCALE_TIP)
+        self.scale_btn.clicked.connect(self._find_scale)
+        self.scale_window = None
         beside = QtWidgets.QHBoxLayout()  # in line with each other, and at the top beside a text of several lines
         beside.setSpacing(SIZE["gap"])
+        beside.addWidget(self.scale_btn)
         beside.addWidget(self.corrected)
         beside.addWidget(self.deconvolve.average)
         beside.addWidget(self.deconvolve.button)
@@ -465,14 +472,17 @@ class PlaybackPage(QtWidgets.QWidget):
         shown = (str(self._rec.folder), self._rec.base) if self._rec else None
         self.table.blockSignals(True)
         self.table.clearSelection()
-        self.table.set_recordings([{"base": e["base"], "stack_id": stack_id_of(e["base"]), "saved": e["modified"],
+        self.table.set_recordings([{"base": e["base"], "stack_id": stack_id_of(e["base"]), "saved": e["modified"], "folder": e.get("where"),
                                     "channels": [*e["channels"], *(DEVICES.get(s, s) for s in e.get("signals", ()))]} for e in self._entries])
         for i, e in enumerate(self._entries):
             if self._entry_key(e) == shown:
                 self.table.selectRow(i)
         self.table.blockSignals(False)
         if not self._entries and self._rec is None and not recording:
-            self._say("idle", f"No recordings in {' or '.join(map(str, folders))}. Use Open file for another folder.")
+            self._say("idle", self._none_in(folders))
+
+    def _none_in(self, folders) -> str:
+        return f"No recordings in {' or '.join(map(str, folders))}. Use Open file for another folder."
 
     def _row_chosen(self):
         rows = self.table.selectionModel().selectedRows()
@@ -530,7 +540,7 @@ class PlaybackPage(QtWidgets.QWidget):
             self.keep.setCurrentIndex(max(fits, default=0))
 
     def _opened(self, rec):
-        self._rec = rec
+        self._rec, self.chosen, self.alone = rec, None, False  # chosen: the number of an ROI on the recording before
         self._show_layer(rec)
         n = len(rec.movies)
         for part in self.of_images:
@@ -574,12 +584,15 @@ class PlaybackPage(QtWidgets.QWidget):
         if n and any(not (0 <= r.x < w and 0 <= r.y < h) for r in self.regions):
             self.regions = []  # drawn on a recording with a larger frame
         self._set_range()
-        um = self.engine.cfg.get("stack3d", {}).get("um_per_px", (0.0, 0.0))  # for files that do not say it
-        self._layout = next((lay for m in rec.movies if (lay := layout_of(m, um)) is not None), None)
+        known = self.engine.cfg.get("stack3d", {})  # sizes of a pixel, for files that do not say it
+        self._layout = next((lay for m in rec.movies if (lay := layout_of(m, um_for(known, m))) is not None), None)
         self._job, self._checked, self._moved = None, {}, None
         self._set_average()
         self.stack_row.setVisible(self._layout is not None)
         self.stack_btn.setVisible("stack3d" in self.engine.cfg)
+        self.scale_btn.setVisible("stack3d" in self.engine.cfg and self._layout is not None and not self._layout.known)
+        if self.scale_window is not None:
+            self.scale_window.close()  # of the recording before
         self.hologram_btn.setVisible("hologram" in self.engine.cfg)
         self.cells_btn.setVisible("cells" in self.engine.cfg and _is_series(rec, self._layout))
         self._find_cells(rec if self.cells_btn.isVisibleTo(self.rois) else None)
@@ -594,6 +607,22 @@ class PlaybackPage(QtWidgets.QWidget):
         self._say_what()
         self._regions_changed()
         self.opened.emit()
+
+    def _clear(self):
+        """Nothing is open, because the last one could not be: what is on screen would be taken for it."""
+        for w in (*self.panels, self.thumb, self.stack_row):
+            w.hide()
+        self._frames = {}
+        self.time_label.clear()
+        self.files.set_files([])
+        self.files.words.clear()
+        self.trace_status.set("idle", "No recording is open.")
+        self._find_cells(None)
+        self._select(None)
+        for strip in (*self.stim_strips.values(), *self.event_strips.values()):
+            strip.set_rows([])
+        self.ephys.leave()
+        self._show_plots()
 
     def _offer(self, button, window, tip):
         """The button of a window that is loaded when it is opened for the first time. That takes a moment, in which this thread would not look after the
@@ -610,6 +639,14 @@ class PlaybackPage(QtWidgets.QWidget):
                 from .twophoton.stack_window import StackWindow
             self.stack_window = StackWindow(self)
         self.stack_window.open(self._rec)
+
+    def _find_scale(self):
+        """For all that needs lengths: deconvolution, the 3D windows, Quests. Kept for the files that do not say it."""
+        with stackcheck.LOADING:  # as above
+            from .twophoton import scale_window
+        self.scale_window = scale_window.show(self.window(), self.scale_window, self._rec.movies[0], self._rec.layer, self.deconvolve._layout(),
+                                              self._job.stack if self._job else 0, self.deconvolve._waits, self.deconvolve.psf is not None)
+        self.scale_window.found.connect(lambda x, y, movie=self._rec.movies[0]: keep_um(self.engine.cfg["stack3d"], movie, (x, y)))
 
     def _show_hologram(self):
         """The same, only to look at."""
@@ -1000,7 +1037,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self._show_hint()
 
     def _show_hint(self):
-        if self._rec is not None and not self._rec.movies:
+        if self._rec is None or not self._rec.movies:
             text = ""
         elif self._drawing == "polygon":
             text = ("Click the corners on an image, double click the last one to finish. Right click takes back a "
@@ -1010,7 +1047,7 @@ class PlaybackPage(QtWidgets.QWidget):
             text = f"Drag on an image {how}, as often as you like. Click the button again to stop drawing."
         elif self.regions and self.outlines_btn.isChecked():
             text = "The outlines are hidden. The ROIs are still there, with their traces."
-        elif self.chosen is not None and self._rec:
+        elif self.chosen is not None:
             r = self.regions[self.chosen]
             text = (f"{r.name}: {SHAPES[r.shape].lower()}, {self._n_pixels(r):,} pixels. Delete it with Delete, move it with the mouse or the arrow keys. A double click "
                     + ("brings the other traces back." if self.alone else "plots its trace alone."))
@@ -1229,6 +1266,7 @@ class PlaybackPage(QtWidgets.QWidget):
             self.problem.emit(text)
             if self._rec is None and not self.player.opening:
                 self._say("error", text)
+                self._clear()
         busy = self.player.busy()
         recording = self.engine.state == "recording"
         n_files = len(self.engine.finished_files()) if recording else 0
@@ -1248,7 +1286,7 @@ class PlaybackPage(QtWidgets.QWidget):
         if self.files.words.busy() and self.ephys.look and self.ephys.look.done:
             self.files.set_files([])  # none were found; if some were, they come with the next look at it
         if (looking := self._elsewhere.looking()) != self.far_status.busy():
-            self.far_status.set("busy" if looking else "", "Looking on other computers" if looking else "")
+            self.far_status.set("busy" if looking else "", self.LOOKING if looking else "")
         if (far := self._elsewhere.take()) is not None and far != self._far:
             self._far = far
             if not recording:

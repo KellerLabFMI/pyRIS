@@ -144,7 +144,7 @@ def test_body_parts_get_the_places_that_the_networks_propose(recorded, private_s
     assert contents(recorded) == before
 
 
-def test_what_cannot_be_used_is_said(tmp_path, recorded):
+def test_what_cannot_be_used_is_said(tmp_path, recorded, monkeypatch):
     said = []
 
     class News:
@@ -152,6 +152,12 @@ def test_what_cannot_be_used_is_said(tmp_path, recorded):
     file = Path(source(recorded, "cells").path)
     making.run(Source("spines", "rig-b", file.stem, str(file), str(file.parent)), str(tmp_path), (), News)
     assert said[-1] == ("failed", "it is no z series") and not list(tmp_path.rglob("*.npz"))
+    # a z series that does not say the size of a pixel: it is taken from the settings
+    asked = []
+    monkeypatch.setitem(making.MAKE, "spines", lambda s, *_: asked.append(s.um) or iter(()))
+    for scales in (None, {"um_per_px": [0.2, 0.4]}):
+        making.run(Source("spines", "rig-b", file.stem, str(file), str(file.parent)), str(tmp_path), (), News, None, scales)
+    assert asked == [(0.0, 0.0), (0.4, 0.2)]
 
 
 def test_recordings_of_the_same_place_are_known_by_the_stage(tmp_path, monkeypatch):
