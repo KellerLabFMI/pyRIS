@@ -117,7 +117,9 @@ class Trainer:
     def train(self, game: str, answered: int) -> bool:
         """False if it failed. Then it is tried again with more answers."""
         self._now.discard(game)
-        before = networks.learned_from(networks.state(self.folder, game))
+        told = networks.state(self.folder, game)
+        before = networks.learned_from(told)
+        result_before = {k: told[k] for k in ("words", "better") if k in told and told.get("state") in ("done", "waiting")}  # still true if this one is interrupted
         about = {"answers": answered, "before": before, "computer": self.me}
         networks.say(self.folder, game, state="training", done=0.0, **about)
         time.sleep(BOTH_S)
@@ -142,7 +144,7 @@ class Trainer:
             shutil.rmtree(place, ignore_errors=True)
             return True
         except (Recording, KeyboardInterrupt) as why:
-            self._insist(lambda: networks.say(self.folder, game, state="waiting", answers=before, computer=self.me), tries=1)
+            self._insist(lambda: networks.say(self.folder, game, state="waiting", answers=before, computer=self.me, **result_before), tries=1)
             shutil.rmtree(place, ignore_errors=True)
             if isinstance(why, KeyboardInterrupt):
                 raise

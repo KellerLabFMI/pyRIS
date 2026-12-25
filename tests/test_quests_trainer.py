@@ -378,3 +378,14 @@ def test_check_says_what_is_installed(computer, monkeypatch, capsys):
     program.main()
     got = json.loads(capsys.readouterr().out.splitlines()[-1])
     assert set(got["missing"]) == set(files.GAMES) and "deeplabcut" in got["missing"]["pose"] and not got["card"] and got["no_card"]
+
+
+def test_an_interrupted_training_keeps_the_words_about_the_one_before(computer):
+    answer(computer.folder, 0, 20)
+    assert computer("a bit") is True
+    words = networks.state(computer.folder, "spines")["words"]
+    answer(computer.folder, 20, 40)
+    threading.Timer(0.5, lambda: computer.records.__setitem__(0, True)).start()
+    computer("slow")
+    told = networks.state(computer.folder, "spines")
+    assert (told["state"], told["answers"], told["words"], told["better"]) == ("waiting", 20, words, False)

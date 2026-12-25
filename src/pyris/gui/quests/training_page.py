@@ -210,7 +210,8 @@ class TrainingPage(QtWidgets.QWidget):
 
     def _install(self) -> None:
         box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, "Install", "Install the programs for the training?", parent=self)
-        box.setInformativeText(f"PyTorch, DeepLabCut and Cellpose from conda-forge, about 3 GB, into {training.PLACE}. It takes some minutes. pyRIS itself is not changed.")
+        box.setInformativeText(f"PyTorch, DeepLabCut and Cellpose from conda-forge into {training.PLACE}. About 3 GB are downloaded. "
+                               "They take 9 GB on the disk, the cache of the installer more. It takes some minutes. pyRIS itself is not changed.")
         go = box.addButton("Install", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
         box.addButton("Cancel", QtWidgets.QMessageBox.ButtonRole.RejectRole)
         box.exec()
@@ -243,7 +244,7 @@ class TrainingPage(QtWidgets.QWidget):
         installer = getattr(self, "_installer", None)
         self.install_btn.setVisible(lacks)
         self.install_btn.setEnabled(bool(installer) and not work.busy and not work.resting)
-        self.install_btn.setToolTip("From conda-forge, about 3 GB" if installer else
+        self.install_btn.setToolTip("From conda-forge: about 3 GB to download, 9 GB on the disk" if installer else
                                     "micromamba was not found on this computer. Install it first (docs/quests.md), then open this page again")
         self.copy_btn.setVisible(lacks)
         self.stop_btn.setEnabled(bool(work.busy) and not work.ending)

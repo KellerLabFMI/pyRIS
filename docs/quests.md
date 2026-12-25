@@ -122,7 +122,7 @@ found in recordings that were kept out of the training.
 
 While this computer records, nothing is trained on it. A training that was ended for that begins anew afterwards.
 
-**The programs for the training** are not part of pyRIS (about 3 GB, see [their environment](#the-networks-learn)). The page says if they are missing. *Install* fetches them from
+**The programs for the training** are not part of pyRIS (see [their environment](#the-networks-learn)): about 3 GB to download, 9 GB on the disk, and more for the cache of the installer. The page says if they are missing. *Install* fetches them from
 conda-forge into `pyris_training/programs` in the folder of the user; it needs micromamba, or a conda that is there already. The button beside it copies the command. An
 environment that was made by hand with the name `quests` is found by itself; any other one can be chosen.
 
