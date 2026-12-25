@@ -11,6 +11,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "tools" / "deepd3"))
 import again
 from test_twophoton_stack3d import tissue
 
+from pyris.engine.twophoton import zstack
+
 SIZE = np.array([2.0, 0.54, 0.27])
 
 
@@ -24,22 +26,28 @@ def days():
         y, x = (i - 150) * SIZE[1], (j - 280) * SIZE[2]
         at = np.stack([k * SIZE[0] + tilt * y + by[0], i * SIZE[1] + by[1] + wave * np.sin(x / 13) + turn * x, j * SIZE[2] + by[2] + wave * np.cos(y / 14) - turn * y])
         light = ndimage.map_coordinates(cells, at / SIZE[:, None, None, None], order=1, mode="nearest")
-        return (np.random.default_rng(seed).poisson((np.clip(light, 0, None) * 0.3 + 0.05) * 200) / 200).astype(np.float32), at
+        return (np.random.default_rng(seed).poisson((np.clip(light, 0, None) * 0.3 + 0.05) * 200) / 200).astype(np.float32), at, light
     return day(0, (0, 0, 0), 0, 0, 1), day(0.03, (2.5, 5.0, -4.0), 0.7, np.radians(2), 2)
 
 
 def test_two_days_are_laid_onto_each_other(days):
-    (a, at_a), (b, at_b) = days
+    (a, at_a, true), (b, at_b, true_b) = days
     said = []
-    there = again.onto(again.structures(a, SIZE), again.structures(b, SIZE), say=said.append)
+    way = again.onto(again.structures(a, SIZE), again.structures(b, SIZE), say=said.append)
     assert 1 < abs(float(said[0].split("µm, ")[1].split("°")[0])) < 3
     bright = np.argwhere(ndimage.gaussian_filter(a, (0, 1, 2))[2:12, 30:210, 60:400] > np.percentile(a, 97)) + (2, 30, 60)
     p = bright[np.random.default_rng(0).permutation(len(bright))[:200]]
-    q = there(np.stack([p[:, 0], (p[:, 1] + 0.5) * SIZE[1] / again.FINE - 0.5, (p[:, 2] + 0.5) * SIZE[2] / again.FINE - 0.5], 1))
+    q = way(np.stack([p[:, 0], (p[:, 1] + 0.5) * SIZE[1] / again.FINE - 0.5, (p[:, 2] + 0.5) * SIZE[2] / again.FINE - 0.5], 1))
     voxel = np.stack([q[:, 0], (q[:, 1] + 0.5) * again.FINE / SIZE[1] - 0.5, (q[:, 2] + 0.5) * again.FINE / SIZE[2] - 0.5])
     off = np.stack([ndimage.map_coordinates(c, voxel, order=1, mode="nearest") for c in at_b]) - at_a[:, p[:, 0], p[:, 1], p[:, 2]]
-    assert (np.hypot(off[1], off[2]) < again.NEAR_UM).mean() > 0.9
-    assert (np.abs(off[0]) < again.NEAR_Z * SIZE[0]).mean() > 0.9
+    assert (np.hypot(off[1], off[2]) < 0.5).mean() > 0.9
+    assert (np.abs(off[0]) < 1).mean() > 0.9
+    # in little light, both days added are nearer to what is there than one alone, although the second is brighter and lies elsewhere
+    one, other = (zstack.Stack((np.random.default_rng(3).poisson(v * 5) * much + 0.2).astype(np.float32), np.arange(14) * 2.0, tuple(SIZE)) for v, much in ((true, 1), (true_b, 1.5)))
+    both = again.added({"a": one, "b": other}, {("a", "b"): way}, "a").images
+    inner = slice(3, 11), slice(20, 220), slice(40, 420)
+    alone, together = (np.corrcoef(v[inner].ravel(), true[inner].ravel())[0, 1] for v in (one.images, both))
+    assert 1 - together < 0.7 * (1 - alone), (alone, together)
 
 
 def test_the_share_of_real_marks_comes_out():
@@ -72,8 +80,8 @@ def test_labels_come_from_the_other_days():
         light[2] += sum(spot(at[k], 15.0) for k in images)
         return again.Day(np.array([(2, *((np.array(at[k]) + 0.5) * again.PX / again.FINE - 0.5), high) for k, high in marks.items()]), spine, light)
     days = {"me": day(["all", "dot", "here"], {"all": 0.4, "here": 0.9}), "b": day(["all", "dot"], {"all": 0.8, "dot": 0.7, "gone": 0.7}), "c": day(["all"], {"dot": 0.4, "gone": 0.6})}
-    maps = {(one, other): (lambda places: np.asarray(places, float)) for one in days for other in days if one != other}
-    rows = again.labels(days, maps, "me")
+    ways = {(one, other): (lambda places: np.asarray(places, float)) for one in days for other in days if one != other}
+    rows = again.labels(days, ways, "me")
     got = {k: rows[np.hypot(*(rows[:, 1:3] - v).T) < 5] for k, v in at.items()}
     assert {k: v[:, 3].tolist() for k, v in got.items()} == {"all": [1], "dot": [1], "gone": [2], "here": [0]}
     assert np.hypot(*(got["dot"][0, 1:3] - at["dot"])) < 2 and got["dot"][0, 4] < 0.1 and got["all"][0, 5] == pytest.approx(0.8, abs=0.02)
