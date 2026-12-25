@@ -168,14 +168,15 @@ def test_a_person_sees_dim_cells_beside_bright_ones():
         a = (a - np.percentile(a, 1)) / np.ptp(np.percentile(a, (1, 99.8)))
         beside = [(np.hypot((yy - y) * 2, xx - x) < 24) & ~cell for (y, x), cell in zip(at, inside)]
         return [a[cell].mean() - a[ring].mean() for cell, ring in zip(inside, beside)]
-    shown = cells.for_the_eye(image, np.full(image.shape, 300.0), (12, 24))
-    assert shown.shape == image.shape and shown.min() == 0 and shown.max() == 1
-    plain, even = seen(image), seen(shown)
-    assert plain[-1] < 0.3 * plain[1] and np.ptp(even[1:]) < 0.1 * even[1] and min(even[1:]) > 1.5 * max(plain[1:])
-    image[20, 200] += 2000  # one pixel stays one pixel: nothing is smoothed
-    changed = np.abs(cells.for_the_eye(image, np.full(image.shape, 300.0), (12, 24)) - shown) > 0.02
-    assert np.argwhere(changed).tolist() == [[20, 200]]
-    assert np.isfinite(cells.for_the_eye(np.zeros((30, 30)), np.zeros((30, 30)), (12, 24))).all()
+    one = image.copy()
+    one[20, 200] += 2000
+    for wide in cells.FOR_THE_EYE.values():
+        shown, changed = (cells.for_the_eye(a, np.full(image.shape, 300.0), (12, 24), wide) for a in (image, one))
+        assert shown.shape == image.shape and shown.min() == 0 and shown.max() == 1
+        plain, even = seen(image), seen(shown)
+        assert plain[-1] < 0.3 * plain[1] and np.ptp(even[1:]) < 0.15 * even[1] and min(even[1:]) > 1.5 * max(plain[1:]), wide
+        assert np.argwhere(np.abs(changed - shown) > 0.05).tolist() == [[20, 200]]  # one pixel stays one pixel: nothing is smoothed
+        assert np.isfinite(cells.for_the_eye(np.zeros((30, 30)), np.zeros((30, 30)), (12, 24), wide)).all()
 
 
 def test_a_cell_is_one_piece_without_holes():

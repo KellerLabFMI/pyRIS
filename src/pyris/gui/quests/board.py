@@ -5,7 +5,7 @@ them, in the same three columns: a small one that shows what is around, the ques
 close-ups of it, always in the middle:
 
   spines      the depth before, that of the mark, the one after
-  cells       mean, maximum projection of the time series with an even brightness, activity
+  cells       mean, maximum projection of the time series, activity. In the line below the maximum one chooses how it is normalised (`Normalised`)
   body parts  only two, as wide as the three: the image of the camera, and a close-up
 
 Is one missing? Then the three show the whole image with all marks. How bright they are drawn at first: engine/quests/look.py.
@@ -24,6 +24,7 @@ from labstyle import SIZE, set_kind
 from ...engine.quests import look
 from ...engine.quests import play as p
 from ...engine.quests.files import NO, UNSURE, YES
+from ...engine.twophoton.cells import FOR_THE_EYE
 from .. import theme
 from ..behaviour.marks import mark_of, words_of
 from ..image_panel import ImagePanel, _DrawBox
@@ -33,7 +34,7 @@ CLOSE_UM = 8.0  # width of the close-up of a spine
 CLOSE_PX = 60  # the same if the size of a pixel is not known
 CLOSE, WIDER = 2.6, 3.4  # width of the close-up of a cell, in widths of its outline; with the tools, so that there is room to draw
 NOTCH = 120  # one step of the wheel. Some mice and touch pads tell many small parts of one
-KINDS = {"mean": "Mean", "max": "Maximum projection of the time series", "activity": "Activity", "even": "Maximum projection, locally normalised"}
+KINDS = {"mean": "Mean", "max": "Maximum projection of the time series", "activity": "Activity"}
 Rect = QtCore.QRectF
 
 
@@ -110,6 +111,45 @@ class _Scale(QtWidgets.QWidget):
         painter.drawText(self.rect(), QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignVCenter, self.words)
 
 
+class Normalised(QtWidgets.QWidget):
+    """cells: which maximum projection is shown. In the line below it, so that the pictures lose no room and one sees at once what it does."""
+
+    changed = QtCore.Signal()
+    WORDS = ("Maximum projection, local normalisation:", "Maximum, local normalisation:", "Maximum:")
+
+    def __init__(self):
+        super().__init__()
+        row = QtWidgets.QHBoxLayout(self)
+        row.setContentsMargins(SIZE["gap"], 0, 0, 0)
+        row.setSpacing(SIZE["padding"])
+        self.choices = {"max": QtWidgets.QRadioButton("None")}
+        self.choices["max"].setToolTip("The brightest moment of each pixel, as it is (N: the next choice)")
+        for kind, wide in FOR_THE_EYE.items():
+            b = self.choices[kind] = QtWidgets.QRadioButton(f"{wide:g} cell{'s' * (wide > 1)}")
+            b.setToolTip(f"Each pixel in units of how bright it is around there, a Gaussian with a sigma of {b.text()}:\n"
+                         "dim cells are seen beside bright ones (N: the next choice)")
+        for b in self.choices.values():
+            b.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)  # Space and the arrow keys stay with the page
+            row.addWidget(b)
+        self.kind = list(self.choices)[-1]
+        self.choices[self.kind].setChecked(True)
+        for kind, b in self.choices.items():
+            b.toggled.connect(lambda on, kind=kind: on and self._choose(kind))
+
+    def _choose(self, kind: str) -> None:
+        self.kind = kind
+        self.changed.emit()
+
+    def words(self, width: int) -> str:
+        """What stands before the choices, in a line that is so wide: the longest that fits."""
+        room = width - self.sizeHint().width()
+        return next((words for words in self.WORDS if self.fontMetrics().horizontalAdvance(words) < room), "")
+
+    def turn(self) -> None:
+        kinds = list(self.choices)
+        self.choices[kinds[(kinds.index(self.kind) + 1) % len(kinds)]].setChecked(True)
+
+
 class View(QtWidgets.QWidget):
     """One picture and the words below it. It shows what it is told: the mouse clicks in it, and does not zoom."""
 
@@ -142,12 +182,12 @@ class View(QtWidgets.QWidget):
         self.glw.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform)
         self.glw.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)  # the arrow keys are for the answers
         self.glw.viewport().installEventFilter(self)
-        below = QtWidgets.QHBoxLayout()
+        self.below = QtWidgets.QHBoxLayout()
         self.words, self.scale, self.um_per_px = theme.ElidedLabel(), _Scale(), 0.0
         self.words.setFixedHeight(WORDS)
-        below.addWidget(self.words, 1)
-        below.addWidget(self.scale)
-        lay.addLayout(below)
+        self.below.addWidget(self.words, 1)
+        self.below.addWidget(self.scale)
+        lay.addLayout(self.below)
         self.picture = -1  # which of the question it shows
         self.shape, self.rect, self._image = (1, 1), Rect(0, 0, 1, 1), None
         self._angle = 0  # of the wheel, since the last whole step
@@ -249,6 +289,9 @@ class Board(QtWidgets.QWidget):
             v.drawn.connect(self._polygon)
             v.turned.connect(self._turned)
         self.lut.changed.connect(self._recolor)
+        self.normalised = Normalised()
+        self.normalised.changed.connect(self.show_marks)
+        self.middle.below.insertWidget(1, self.normalised)
         self._items: list = []
         self.apart = 2 * SIZE["padding"]  # pixels between two pictures
         self._images = self._seen = None  # of this question, on one scale; for which mark
@@ -292,6 +335,8 @@ class Board(QtWidgets.QWidget):
         ask = max(column, self.ask.minimumSizeHint().width())  # in a small window its buttons need more: beside the small picture there is room
         self.ask.setGeometry(column + apart + (column - ask) // 2, top, ask, low)
         self.trace.setGeometry(2 * (column + apart), top, column, low)
+        if self.normalised.isVisible():
+            self.middle.words.setText(self.normalised.words(column))
 
     # ------------------------------------------------------------------ the pictures
     def set_play(self, play: p.Play | None) -> None:
@@ -325,6 +370,11 @@ class Board(QtWidgets.QWidget):
             if v.contrast is None:
                 v.img.setLookupTable(self.lut.hist.getLookupTable)
                 v.img.setLevels(self.lut.levels())
+
+    def normalise(self) -> None:
+        """cells: the next choice for the maximum projection."""
+        if self.normalised.isVisible():
+            self.normalised.turn()
 
     def turn_depth(self, by: int) -> None:
         """spines: another depth, while something is looked for that is missing."""
@@ -375,6 +425,9 @@ class Board(QtWidgets.QWidget):
         play, q, images = self.play, self.play.q, self._images
         asked = play.stage == p.MARK
         close = self._close() if asked or play.pose else None
+        choice = q.game == "cells" and set(self.normalised.choices) <= set(q.kinds)  # older questions have the plain one only
+        self.normalised.setVisible(choice)
+        self.middle.scale.setVisible(not choice)  # the pictures beside it have the same
         if q.game == "spines":
             if asked:
                 self._depth = int(np.clip(round(play.place_of(play.at)[0]), 0, len(images) - 1))
@@ -389,13 +442,14 @@ class Board(QtWidgets.QWidget):
             else:
                 self.around.show_image(images.max(0), "All depths in one", len(images), None, q.aspect)
         elif q.game == "cells":
-            best = "even" if "even" in q.kinds else "max"  # older questions do not have it
+            best = self.normalised.kind if choice else "max"
+            named = {**KINDS, best: self.normalised.words(self.middle.width())} if choice else KINDS
             for v, kind in ((self.left, "mean"), (self.middle, best), (self.right, "activity")):
                 if kind in q.kinds:
                     k = q.kinds.index(kind)
-                    v.show_image(images[k], KINDS[kind], k, close, q.aspect, kind == best)
+                    v.show_image(images[k], named[kind], k, close, q.aspect, kind == best)
                 else:
-                    v.show_nothing(f"{KINDS[kind]}: not known")
+                    v.show_nothing(f"{named[kind]}: not known")
             k = q.kinds.index(best) if best in q.kinds else 0
             self.around.show_image(images[k], "Around it" if asked else "Under the mouse", k, None, q.aspect)
         else:

@@ -20,6 +20,7 @@ from labstyle import apply_style
 from pyris.engine.quests import files, look, sources
 from pyris.engine.quests.desk import ROUND, Desk
 from pyris.engine.quests.files import NO, UNSURE, YES
+from pyris.engine.twophoton.cells import FOR_THE_EYE
 from pyris.gui import theme
 from pyris.gui.quests.page import GAMES, QuestsPage
 from pyris.gui.quests.place import Finished, QuestsPlace
@@ -147,17 +148,49 @@ def test_what_the_pictures_show(opened):
     page.wait(lambda: page.note.isVisible())
 
 
-def test_the_locally_normalised_maximum_is_shown_if_there_is_one(opened, monkeypatch):
-    def with_even(name, setup):
+@pytest.fixture
+def normalised(monkeypatch):
+    """The questions about cells have all maximum projections, as `making` makes them now."""
+    def with_all(name, setup):
         q = cells(name, setup)
-        return replace(q, image=np.concatenate([q.image, q.image[:1] // 2]), kinds=(*q.kinds, "even"))
-    monkeypatch.setitem(MAKE, "cells", with_even)
+        return replace(q, image=np.concatenate([q.image, *(q.image[:1] // k for k in (2, 3))]), kinds=(*q.kinds, *FOR_THE_EYE))
+    monkeypatch.setitem(MAKE, "cells", with_all)
+
+
+def test_one_chooses_how_the_maximum_projection_is_normalised(opened, normalised):
     page = opened("cells")
-    q, b = page.play.q, page.board
-    assert [q.kinds[v.picture] for v in b.views] == ["mean", "even", "activity", "even"] and "locally normalised" in b.middle.words.text()
-    for _ in q.places:
-        page.say(NO)
-    assert page.play.stage == "missing" and q.kinds[b.middle.picture] == "even"
+    b, choices = page.board, page.board.normalised.choices
+
+    def shown():
+        return [page.play.q.kinds[v.picture] for v in b.views]
+    assert [c.text() for c in choices.values()] == ["None", "0.5 cell", "1.5 cells"] and b.normalised.isVisible() and b.middle.scale.isHidden()
+    assert shown() == ["mean", "even_1.5", "activity", "even_1.5"] and "local normalisation" in b.middle.words.text()
+    QTest.mouseClick(choices["max"], QtCore.Qt.MouseButton.LeftButton, pos=QtCore.QPoint(8, choices["max"].height() // 2))
+    assert shown() == ["mean", "max", "activity", "max"] and choices["max"].isChecked()
+    QTest.keyClick(page, Key.Key_N)
+    assert shown() == ["mean", "even_0.5", "activity", "even_0.5"] and choices["even_0.5"].isChecked()
+    assert page.play.said == [files.NOT_ASKED] * 2  # nothing was answered by it, and the keys still answer
+    for _ in page.play.q.places:
+        QTest.keyClick(page, Key.Key_Left)
+    assert page.play.stage == "missing" and shown()[1] == "even_0.5"
+    first = page.play.q.name
+    page.say(YES)
+    page.wait(lambda: page.play is not None)
+    assert page.play.q.name != first and shown()[1] == "even_0.5"  # it stays as it is for the next image
+    page.tabs.setCurrentIndex(0)
+    QTest.keyClick(page, Key.Key_N)
+    assert b.normalised.kind == "even_0.5"  # there is nothing to choose in the other games
+
+
+def test_the_choice_takes_no_room_from_the_pictures(opened, normalised):
+    page = opened("cells")
+    b = page.board
+    for size in ((1840, 960), (1200, 640), (840, 560)):
+        page.resize(*size)
+        QtWidgets.QApplication.processEvents()
+        assert all(c.width() >= c.sizeHint().width() for c in b.normalised.choices.values()) and b.normalised.geometry().right() < b.middle.width(), size
+        assert b.middle.words.fontMetrics().horizontalAdvance(b.middle.words.text()) < b.middle.words.width(), size  # it says less, and is not cut
+        assert b.middle.geometry().height() == b.left.geometry().height() and b.middle.glw.height() == b.left.glw.height(), size
 
 
 def test_the_maximum_projection_is_in_the_middle(opened):
@@ -165,6 +198,7 @@ def test_the_maximum_projection_is_in_the_middle(opened):
     b, q = page.board, page.play.q
     assert [q.kinds[v.picture] for v in b.views] == ["mean", "max", "activity", "max"]
     assert b.middle.words.text() == "Maximum projection of the time series" and page.trace.isVisible()
+    assert b.normalised.isHidden() and b.middle.scale.isVisible()  # an older question
     assert middle_of(b.middle) == pytest.approx((30.5, 30.5))
 
 
