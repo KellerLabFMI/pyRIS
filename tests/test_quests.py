@@ -192,6 +192,22 @@ def test_a_click_where_nothing_is_gives_a_round_one():
     assert 20 < found.sum() < 160 and abs(y.mean() - 50) < 1 and abs(x.mean() - 50) < 1
 
 
+def test_what_is_marked_already_is_not_missing():
+    p = Play(spines())
+    for what in (YES, NO, YES):
+        p.say(what)
+    p.click(*SPOTS[0]), p.click(*SPOTS[2])
+    assert not p.added
+    p.click(*SPOTS[1])  # one that was turned down a moment ago
+    p.click(*MISSED), p.click(MISSED[0], MISSED[1] + 1, MISSED[2])
+    assert [at for at, _ in p.added] == [SPOTS[1], MISSED]
+    p = Play(cells())
+    p.draw(np.roll(cells().marks == 1, 20, 1))
+    p.say(UNSURE)
+    p.click(0, 30, 50), p.click(2, 30, 30)
+    assert [at for at, _ in p.added] == [(2, 30, 30)]
+
+
 def test_an_outline_by_hand_takes_the_place_of_the_mark():
     p, q = Play(q := cells()), q
     mask = np.zeros((100, 100), bool)
@@ -263,26 +279,38 @@ def test_body_parts_that_a_camera_never_shows_are_not_asked_about():
 
 
 # ---------------------------------------------------------------------- how bright it is drawn
+def drawn_as(q, play) -> np.ndarray:
+    """From 0, black, to 1, white."""
+    ends, gamma = look.limits(play)
+    return np.clip(look.on_scale(q.image, ends) / look.WHITE, 0, 1) ** gamma
+
+
 def test_a_dim_spine_beside_a_bright_dendrite_is_grey():
     p = Play(q := spines())
-    for at in SPOTS:
-        ends, gamma = look.limits(p)
-        drawn = look.on_scale(q.image, ends)
-        assert gamma == 1 and 0.3 < drawn[at] / look.WHITE < 0.8, drawn[at]
-        assert drawn[2, 12, 64] >= look.WHITE and abs(np.median(drawn)) < 0.2 * look.WHITE  # the dendrite is white, and what is around it black
+    for d, y, x in SPOTS:
+        drawn = drawn_as(q, p)
+        assert 0.3 < drawn[d, y, x] < 0.8 and drawn[2, 12, 64] == 1 and np.median(drawn) < 0.6 * drawn[d, y, x]
         p.say(YES)
     ends, gamma = look.limits(p)  # is one missing? The whole image
     assert gamma < 1 and ends[0, 1] > 2500
 
 
+def test_a_dendrite_beside_a_weaker_spine_is_no_white_block():
+    q = spines()
+    q.image[:, 10:16] = 100 + np.linspace(500, 1000, 128).astype(np.int16)  # up to three times as bright as the spine
+    drawn = drawn_as(q, Play(q))
+    assert (drawn[:, 10:16] == 1).mean() < 0.05 and 0.4 < drawn[SPOTS[0]] < 0.7
+    q.image[3][q.marks[2] == 1] = 700  # the spine is brighter in the next depth
+    assert drawn_as(q, Play(q))[3][q.marks[2] == 1].max() < 1
+
+
 def test_every_picture_of_a_cell_has_its_own_brightness():
     p = Play(q := cells())
     for _ in range(2):  # the second one is dim
-        ends, _ = look.limits(p)
-        drawn = look.on_scale(q.image, ends)
+        drawn = drawn_as(q, p)
         here = q.marks == p.at + 1
         for k in range(3):
-            assert 0.35 < np.median(drawn[k][here]) / look.WHITE < 1.05, (p.at, k)
+            assert 0.45 < np.median(drawn[k][here]) <= 1 and np.median(drawn[k][q.marks == 0]) < 0.4, (p.at, k)
         p.say(YES)
 
 
@@ -290,9 +318,15 @@ def test_a_dark_animal_beside_a_lit_plate_can_be_seen():
     q = pose()
     q.image = (q.image // 6).astype(np.uint8)
     q.image[0, 20:60, 200:290] = 250
-    ends, gamma = look.limits(Play(q))
-    drawn = np.clip(look.on_scale(q.image, ends)[0] / look.WHITE, 0, 1) ** gamma
+    drawn = drawn_as(q, Play(q))[0]
     assert 0.3 < np.median(drawn) and drawn[90, 160] < 0.5 * np.median(drawn) and drawn[40, 250] == 1
+
+
+def test_the_noise_of_a_dark_camera_image_is_not_blown_up():
+    q = pose()
+    q.image = np.random.default_rng(0).integers(8, 13, q.image.shape).astype(np.uint8)
+    ends, _ = look.limits(Play(q))
+    assert ends[0, 1] - ends[0, 0] == look.COUNTS
 
 
 def test_what_is_brighter_is_drawn_brighter():
@@ -325,6 +359,15 @@ def test_the_newest_network_is_copied_to_this_computer(tmp_path, monkeypatch):
     assert len(networks.all_of(tmp_path / "nas", "spines")) == 2 and networks.newest(tmp_path / "nas", "cells") is None
     there.with_suffix(".json").unlink()  # without it, it is not whole yet
     assert networks.newest(tmp_path / "nas", "spines")[1]["answers"] == 0
+
+
+def test_the_last_network_counts_whatever_the_clock_says(tmp_path, monkeypatch):
+    made = tmp_path / "network.onnx"
+    monkeypatch.setattr(networks.time, "strftime", lambda form: "2026-01-01_120000")
+    for k in range(3):
+        made.write_bytes(b"network %d" % k)
+        file = networks.put(tmp_path, "cells", made, {"k": k})
+        assert networks.newest(tmp_path, "cells") == (file, {"at": "2026-01-01_120000", "k": k})
 
 
 def test_what_the_page_says_about_the_training(tmp_path):

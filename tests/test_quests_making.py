@@ -1,0 +1,337 @@
+"""Quests: new questions from recordings, and the desk that makes them, saves the answers, and gives way as soon as something is recorded. The recordings are
+made up, and the networks for spines and cells know such drawings only."""
+
+import os
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+import pytest
+from test_twophoton_cells import NETWORK as CELLS
+from test_twophoton_cells import drawn
+from test_twophoton_cells import recording as time_series
+from test_twophoton_cells import score
+from test_twophoton_stack3d import NETWORK as SPINES
+from test_twophoton_stack3d import neuron
+from test_twophoton_stack3d import recording as z_series
+
+from pyris.engine.behaviour.eyefile import EyeWriter
+from pyris.engine.quests import files, making, networks, sources
+from pyris.engine.quests.desk import READY, Desk
+from pyris.engine.quests.files import UNSURE, YES
+from pyris.engine.quests.play import DONE, Play
+from pyris.engine.quests.sources import Source
+
+def nothing(*_):
+    pass
+
+
+def eye(k: int) -> np.ndarray:
+    """A drawn eye with a dark pupil at another place each time."""
+    yy, xx = np.mgrid[:360, :400].astype(float)
+    image, rng = np.full(xx.shape, 110.0), np.random.default_rng(k)
+    x, y = 200 + rng.uniform(-30, 30), 180 + rng.uniform(-20, 20)
+    for (cx, cy, a, b, soft), grey in (((200, 180, 120, 95, 0.03), 50), ((x, y, 32, 32, 0.05), 15)):
+        inside = np.clip((1 - np.hypot((xx - cx) / a, (yy - cy) / b)) / (2 * soft) + 0.5, 0, 1)
+        image += (grey - image) * inside
+    return (image + rng.normal(0, 2, image.shape)).clip(0, 255).round().astype(np.uint8)
+
+
+@pytest.fixture(scope="module")
+def recorded(tmp_path_factory):
+    """A folder with one recording of each kind, as two setups have made them."""
+    top = tmp_path_factory.mktemp("recorded")
+    z_series(top / "rig-a", "S1-T1", frames=3, shake=2)
+    time_series(top / "rig-b", frames=600, name="S2-T1")
+    (top / "rig-a-eye").mkdir()
+    w = EyeWriter(top / "rig-a-eye" / "S1_x.eye")
+    for k in range(10):
+        w.write(eye(k), 33.3 * k, 33.3 * k, k)
+    w.close()
+    return top
+
+
+def source(recorded, game) -> Source:
+    (s,) = sources.in_folder(recorded, game)
+    return s
+
+
+def contents(folder) -> dict:
+    return {f: (f.stat().st_mtime_ns, f.read_bytes()) for f in Path(folder).rglob("*") if f.is_file()}
+
+
+# ---------------------------------------------------------------------- what is asked
+def test_spines_are_asked_about_where_a_network_sees_them(recorded):
+    before = contents(recorded)
+    made = list(making.spines(source(recorded, "spines"), (str(SPINES),), set(), nothing))
+    dendrite, _, places = neuron()
+    asked = set()
+    for q in made:
+        assert q.image.shape == (5, 128, 128) == q.marks.shape and q.image.dtype == np.int16 and np.allclose(q.um, 0.135, rtol=0.01) and np.allclose(np.diff(q.z_um), 1)
+        assert (q.setup, q.recording, q.made) == ("rig-a", "S1-T1_ch525", SPINES.name)
+        for k, (d, y, x) in enumerate(q.places):
+            here = np.argwhere(q.marks == k + 1)
+            assert np.abs(here.mean(0)[1:] - (y, x)).max() < 4 and 1 <= d <= 3 and min(y, x) >= making.AT_EDGE and max(y, x) <= 123 and q.sure[k] >= making.LOW
+        asked |= {(q.name, k) for k in range(len(q.places))}
+    assert len(asked) >= len(places) - 3 and len({q.name for q in made}) == len(made)
+    known = {int(q.name.rpartition("__")[2]) for q in made[:-1]}
+    (last,) = making.spines(source(recorded, "spines"), (str(SPINES),), known, nothing)  # the same recording gives the same images
+    assert last.name == made[-1].name and np.array_equal(last.image, made[-1].image) and np.array_equal(last.marks, made[-1].marks)
+    assert contents(recorded) == before
+
+
+def test_without_a_network_bright_places_are_shown(recorded):
+    made = list(making.spines(source(recorded, "spines"), (), set(), nothing))
+    assert made and not any(len(q.places) or q.marks.any() for q in made) and made[0].made == "without a network"
+    q, = making.cells(source(recorded, "cells"), (), set(), nothing)
+    assert q.kinds == ("max", "mean", "activity") and not len(q.places) and Play(q).stage == "missing"
+
+
+def test_cells_are_asked_about_with_their_brightness_over_time(recorded):
+    before = contents(recorded)
+    path, truth = Path(source(recorded, "cells").path), drawn()
+    (q,) = making.cells(source(recorded, "cells"), (str(CELLS),), set(), nothing)
+    assert q.image.shape == (3, *truth.shape) and q.image.dtype == np.int16 and np.allclose(q.um, (0.8, 0.5)) and q.traces.shape[0] == len(q.places) > 5
+    assert q.trace_hz == pytest.approx(40) and q.name.startswith(path.stem)
+    right, wrong = score(q.marks.astype(int), truth)
+    assert right >= truth.max() - 4 and wrong <= 2, (right, wrong, truth.max())
+    assert (q.picture("max") >= 0).mean() > 0.9 and contents(recorded) == before
+
+
+def test_body_parts_get_the_places_that_the_networks_propose(recorded, private_settings):
+    before = contents(recorded)
+    made = list(making.pose(source(recorded, "pose"), networks.with_those_of_pyris(None, "pose"), {3}, nothing, 3))
+    assert len(made) == 3 and not any(q.name.endswith("__003") for q in made)
+    for q in made:
+        assert q.image.shape == (1, 180, 200) and q.setup == "rig-a-eye"
+        edge = [k for k, part in enumerate(q.parts) if part.startswith("pupil_")]
+        assert len(edge) == 12 and set(sources.body_parts()) <= set(q.parts) and "pupil" not in q.parts
+        y, x = q.places[edge, 1:].mean(0)
+        dark = np.argwhere(q.image[0] < 30).mean(0)
+        assert np.abs(dark - (y, x)).max() < 5
+        p = Play(q)
+        assert p.pupil and p.stage == "mark"
+    assert contents(recorded) == before
+
+
+def test_what_cannot_be_used_is_said(tmp_path, recorded):
+    said = []
+
+    class News:
+        put = staticmethod(said.append)
+    file = Path(source(recorded, "cells").path)
+    making.run(Source("spines", "rig-b", file.stem, str(file), str(file.parent)), str(tmp_path), (), News)
+    assert said[-1] == ("failed", "it is no z series") and not list(tmp_path.rglob("*.npz"))
+
+
+def test_recordings_of_the_same_place_are_known_by_the_stage(tmp_path, monkeypatch):
+    at = {"S1": (100.0, 50.0), "S2": (900.0, 50.0), "S3": (110.0, 40.0), "S4": ()}
+    monkeypatch.setattr(sources, "stage_of", lambda s: at[s.base])
+    for base in at:
+        s = Source("cells", "rig-b", base, "")
+        place, stage = making._place(tmp_path, s)
+        files.write(tmp_path, files.Question("cells", "rig-b", base, np.zeros((1, 9, 9), np.int16), place=place, stage_um=stage, name=files.name_for(base, 0)))
+    assert [files.read(e.file).place for _, e in sorted(files.look(tmp_path, "cells").items())] == ["S1", "S2", "S1", "S4"]
+
+
+# ---------------------------------------------------------------------- the desk
+@pytest.fixture
+def desk(tmp_path):
+    """make(): a desk with a shared folder of its own. records[0]: this computer records."""
+    records, made = [False], []
+
+    def make(**more):
+        made.append(Desk(tmp_path / "nas", start=tmp_path / "start", rests=lambda: records[0], networks_here=tmp_path / "networks",
+                         **{"say": lambda text, level="INFO": records.append(text), **more}))
+        return made[-1]
+    make.records, make.folder = records, tmp_path / "nas"
+    yield make
+    records[0] = False
+    for d in made:
+        d.close()
+
+
+def until(done, seconds=60, why="took too long"):
+    end = time.monotonic() + seconds
+    while not (got := done()):
+        assert time.monotonic() < end, why
+        time.sleep(0.01)
+    return got
+
+
+def all_answered(q, who="Anna"):
+    p = Play(q)
+    while p.stage != DONE:
+        p.say(YES if p.stage != "click" else UNSURE)
+    return p.answer(who)
+
+
+def given(folder, game="cells", setups=("rig-a", "rig-b"), images=4):
+    """Questions that are there already."""
+    for setup in setups:
+        for k in range(images):
+            files.write(folder, files.Question(game, setup, "S1", np.zeros((1, 9, 9), np.int16), name=files.name_for("S1", k)))
+
+
+def test_questions_are_made_and_answers_saved(desk, recorded):
+    d = desk()
+    d.use("spines", "Anna", str(recorded))
+    q = until(d.next)
+    d.give(q, all_answered(q))
+    until(lambda: not d.unsaved)
+    assert (desk.folder / "spines" / "rig-a" / f"{q.name}.Anna.npz").is_file() and d.people() == {"Anna": 1}
+    assert d.made and desk.records == [False] and d.error == ""
+    d.close()  # while more are made
+    assert not list(desk.folder.rglob("*.tmp"))
+
+
+def test_a_recording_that_gives_nothing_is_not_tried_again(desk, tmp_path):
+    (tmp_path / "dark").mkdir()
+    w = EyeWriter(tmp_path / "dark" / "S1_x.eye")
+    for k in range(5):  # the lamp was off
+        w.write(np.random.default_rng(k).integers(8, 13, (60, 80)).astype(np.uint8), 0, 0, k)
+    w.close()
+    d = desk()
+    d.use("pose", "Anna", str(tmp_path / "dark"))
+    until(lambda: d._no_more)
+    d._looked = 0.0  # it looks through the folder again
+    until(lambda: d._looked)
+    assert desk.records[1:] == ["No questions from S1_x: its images are dark"] and d._process is None
+    assert d.next() is None and d.state() == ("ok", "0 images are waiting for you")
+
+
+def test_nothing_runs_while_something_is_recorded(desk, recorded):
+    d = desk()
+    given(desk.folder, images=2)
+    d.use("cells", "Anna", str(recorded))
+    until(lambda: d._process)
+    q = until(d.next)
+    process = d._process
+    desk.records[0] = True
+    until(lambda: d._process is None, 5)
+    assert not process.is_alive() and d.state() == ("idle", "This computer records: Quests waits until it has ended.")
+    d.give(q, all_answered(q))
+    for _ in range(READY):
+        d.next()
+    before = sorted(desk.folder.rglob("*"))
+    time.sleep(0.5)
+    assert d.unsaved == 1 and sorted(desk.folder.rglob("*")) == before and d._process is None and not d._ready
+    desk.records[0] = False
+    until(lambda: not d.unsaved, 10)
+    assert len(list(desk.folder.rglob("*.Anna.npz"))) == 1
+
+
+def test_at_the_end_answers_are_saved_even_during_a_recording(desk):
+    given(desk.folder)
+    d = desk()
+    d.use("cells", "Anna")
+    q = until(d.next)
+    desk.records[0] = True
+    until(lambda: d.resting)
+    d.give(q, all_answered(q))
+    d.close()
+    assert len(list(desk.folder.rglob("*.Anna.npz"))) == 1 and not d._thread.is_alive()
+
+
+def test_a_folder_that_is_away_keeps_the_answers(desk, monkeypatch):
+    given(desk.folder)
+    d = desk()
+    d.use("cells", "Anna")
+    q = until(d.next)
+    write, away = files.write_answer, [True]
+
+    def writes(*a):
+        if away[0]:
+            raise OSError("the server is away")
+        return write(*a)
+    monkeypatch.setattr(files, "write_answer", writes)
+    d.give(q, all_answered(q))
+    until(lambda: d.error)
+    assert d.state() == ("error", "The folder for Quests cannot be used: the server is away") and d.unsaved == 1
+    away[0] = False
+    until(lambda: not d.unsaved, 10)
+    until(lambda: not d.error, 10)
+
+
+def test_all_setups_come_in_turn_and_nobody_gets_an_image_twice(desk):
+    given(desk.folder, images=6)
+    d = desk()
+    d.use("cells", "Anna")
+    got = []
+    d.leave(until(d.next))  # not answered: it comes again
+    while len(got) < 12:
+        q = until(d.next)
+        got.append((q.setup, q.name))
+        d.give(q, all_answered(q))
+    assert len(set(got)) == 12
+    share = [sum(setup == "rig-a" for setup, _ in got[:n]) - n / 2 for n in range(1, 13)]
+    assert max(map(abs, share)) <= 1.5  # some were read ahead when one came back
+    until(lambda: not d.unsaved)
+    assert d.next() is None and d.open_for_me() == 0 and d.state() == ("ok", "0 images are waiting for you")
+    assert d.shares() == {"rig-a": (6, 6), "rig-b": (6, 6)}
+
+
+def test_the_first_images_come_with_pyris(desk, tmp_path):
+    given(tmp_path / "start", "pose", ("first-images",), 2)
+    for e in files.look(tmp_path / "start", "pose").values():
+        before = e.file.read_bytes()
+    d = desk()
+    d.use("pose", "Anna")
+    q = until(d.next)
+    d.give(q, all_answered(q))
+    until(lambda: not d.unsaved)
+    assert e.file.read_bytes() == before and not list((tmp_path / "start").rglob("*.Anna.npz"))
+    assert len(list(desk.folder.rglob(f"{q.name}*.npz"))) == 2  # the question goes with the answer
+
+
+def test_body_parts_that_a_camera_never_shows_are_left_out(desk, monkeypatch):
+    parts = ("snout", "tail")
+    for k in range(8):
+        files.write(desk.folder, q := files.Question("pose", "rig-a-eye", "S1", np.zeros((1, 9, 9), np.uint8), parts=parts,
+                                                     places=np.array([(0, 4, 4), (np.nan,) * 3], np.float32), name=files.name_for("S1", k)))
+        if k < 5:
+            p = Play(q)
+            p.say(YES), p.say(UNSURE)
+            files.write_answer(desk.folder, q, p.answer("Bea"))
+    d = desk()
+    d.use("pose", "Anna")
+    q = until(d.next)
+    monkeypatch.setattr("pyris.engine.quests.desk.random.random", lambda: 0.5)
+    assert d.needless(q) == ("tail",)
+    monkeypatch.setattr("pyris.engine.quests.desk.random.random", lambda: 0.05)
+    assert d.needless(q) == ()  # now and then it is asked all the same: the camera may have been moved
+
+
+def test_the_newest_network_proposes(desk, recorded, tmp_path):
+    there = networks.put(desk.folder, "cells", CELLS, {"at": "2026-01-01"})
+    d = desk()
+    d.use("cells", "Anna", str(recorded))
+    q = until(d.next)
+    assert q.made == there.name and len(q.places) > 5 and d.proposed_by() == "Proposals by the network of 2026-01-01"
+    assert networks.here(tmp_path / "networks", "cells").read_bytes() == CELLS.read_bytes()
+
+
+def test_the_page_never_waits(desk, monkeypatch):
+    """A server that does not answer holds the thread of the desk, not the window."""
+    given(desk.folder)
+    held, look = threading.Event(), files.look
+    monkeypatch.setattr(files, "look", lambda *a: held.wait(20) and look(*a))
+    d = desk()
+    start = time.perf_counter()
+    d.use("cells", "Anna")
+    assert d.next() is None and d.state() == ("active", "Looking for images") and d.shares() == {} and d.open_for_me() == 0
+    d.use("pose", "Anna")
+    d.use("cells", "Anna")
+    assert time.perf_counter() - start < 1
+    held.set()
+    assert until(d.next, 20)
+
+
+@pytest.mark.skipif(os.name != "nt" and not Path("/proc").exists(), reason="needs the list of processes")
+def test_the_process_ends_with_the_program(desk, recorded):
+    d = desk()
+    d.use("cells", "Anna", str(recorded))
+    process = until(lambda: d._process)
+    d.close()
+    until(lambda: not process.is_alive(), 5)
