@@ -172,6 +172,7 @@ def cells(source: Source, networks: tuple, known: set, step, layer: int | None =
     um = size if in_um else (0.0, 0.0)
     kinds = tuple(k for k in ("max", "mean", "activity") if FROM[k] in images)
     pictures = np.concatenate([_whole_numbers(np.asarray(images[FROM[k]], np.float64)[None]) for k in kinds])
+    hints = np.rint(127 * np.clip(images["hints"], -1, 1)).astype(np.int8) if "hints" in images else np.zeros((0, *labels.shape), np.int8)
     traces, hz = _over_time(movie, labels, images["shifts"], part("Brightness over time")) if labels.any() else (np.zeros((0, 0), np.float16), 0.0)
     sizes = np.bincount(labels.ravel(), minlength=len(sure) + 1)
     middles = np.array(ndimage.center_of_mass(labels > 0, labels, np.arange(1, len(sure) + 1))).reshape(-1, 2)
@@ -189,7 +190,7 @@ def cells(source: Source, networks: tuple, known: set, step, layer: int | None =
         asked = asked[np.lexsort((middles[asked - 1, 1], middles[asked - 1, 0] // 40))]
         places = np.column_stack([np.zeros(len(asked)), middles[asked - 1] - (y0, x0)]) if len(asked) else np.zeros((0, 3))
         yield Question("cells", source.setup, source.base, pictures[:, *box], kinds, um, movie.aspect, marks=_renumbered(labels[box], asked), places=places.astype(np.float32),
-                       sure=sure[asked - 1].astype(np.float32), traces=traces[asked - 1] if len(asked) else np.zeros((0, 0), np.float16), trace_hz=hz,
+                       sure=sure[asked - 1].astype(np.float32), hints=hints[:, *box], traces=traces[asked - 1] if len(asked) else np.zeros((0, 0), np.float16), trace_hz=hz,
                        made=Path(network).name or "without a network", name=files.name_for(source.base, number))
 
 

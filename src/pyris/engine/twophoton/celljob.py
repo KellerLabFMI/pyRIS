@@ -107,12 +107,18 @@ def _steps(plan: Plan, steps, folder: Path, step):
 
 
 def at_once(plan: Plan, step=lambda name, done, of: None) -> tuple[dict, np.ndarray, np.ndarray, np.ndarray]:
-    """All of it in this process, for programs without a window. (images: mean, activity, highest, shifts; numbers of the cells; how certain each one is; which
-    searches found it [cell, search]: the network in one image after the other, mean first, and then over time, as far as they were made)"""
+    """All of it in this process, for programs without a window. (images: mean, activity, highest, shifts, and hints, see cells.py; numbers of the cells; how
+    certain each one is; which searches found it [cell, search]: the network in one image after the other, mean first, and then over time, as far as they were
+    made)"""
     with tempfile.TemporaryDirectory(prefix="pyris_cells_") as folder:
         results = dict(_steps(plan, [k for k in STEPS if plan.needs(k)], Path(folder), step))
         with np.load(Path(folder) / "images.npz") as f:
-            images = {k: _whole(f[k], int(f["top"])) if f[k].ndim == 2 and k != "shifts" else f[k] for k in f.files if k != "top"}
+            top = int(f["top"])
+            images = {k: _whole(f[k], top) if f[k].ndim == 2 and k != "shifts" else f[k] for k in f.files if k != "top"}
+        if plan.needs("network"):
+            with np.load(Path(folder) / "network.npz") as f:
+                lines, pixels = images["mean"].shape
+                images["hints"] = np.pad(cells.hints(f["raw"], (lines - top, pixels)), ((0, 0), (top, 0), (0, 0)))
         found = results["find"]
         return images, np.load(Path(folder) / "labels.npy"), np.array(found["certain"]), np.array(found["by"], bool).reshape(-1, found["searches"])
 

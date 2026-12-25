@@ -11,7 +11,7 @@ each kind for the whole lab.
 
 *Quests* is in the list of pages of the widefield, the two-photon and the fiber window. It needs no hardware: any computer with pyRIS will do.
 
-**On this page:** [Play](#play) · [Whose images](#whose-images) · [While something is recorded](#while-something-is-recorded) · [The shared folder](#the-shared-folder) ·
+**On this page:** [Play](#play) · [Feeling adventurous?](#feeling-adventurous) · [Whose images](#whose-images) · [While something is recorded](#while-something-is-recorded) · [The shared folder](#the-shared-folder) ·
 [The networks learn](#the-networks-learn) · [Who uses the networks](#who-uses-the-networks)
 
 ## Play
@@ -27,8 +27,7 @@ pyRIS marks what it believes to be a spine, a cell or a body part, and asks abou
 | H | hides the marks |
 | S | skips this image, without an answer |
 
-After the last mark it asks whether one is missing. Click it. In *Ring any cells?* you can also draw an outline (D): corner by corner, a double click ends it, the
-right mouse button takes the last corner back. In *Spine by me* the mouse wheel turns through the depths.
+After the last mark it asks whether one is missing. Click it. In *Spine by me* the mouse wheel turns through the depths.
 
 In *Ring any cells?* you are asked about at most 8 cells of an image, mostly clear ones. The others have a dashed outline at the end: click those that are cells.
 
@@ -39,6 +38,29 @@ In *Ring any cells?* you are asked about at most 8 cells of an image, mostly cle
 
 Your name stands in the names of your answers. You see each image once, first those that nobody has answered; every eighth is one that somebody else has answered, to see
 how often two people say the same.
+
+## Feeling adventurous?
+
+This button above the answers (A) opens tools to put right what is proposed, before you answer. They stay open until you close them. Without them a "yes" means the
+outline as it is drawn.
+
+| | Ring any cells? | Spine by me |
+|---|---|---|
+| Click | draws the outline from there | the spine is there, in the depth of the clicked picture |
+| Drag, or Shift and an arrow key | moves the outline | moves the four lines |
+| Mouse wheel, + and − | enlarges and shrinks it | |
+| **Draw** (D) | a new outline by hand: in one stroke, or corner by corner. A double click ends it, the right mouse button takes the last corner back, Esc gives up | |
+| **Reset** (R) | the outline as it was proposed | the place as it was proposed |
+| Backspace | takes the last change back | the same |
+
+At the end, a click on a cell that has an outline chooses it (blue) to be put right, and a click where none is adds one. In *Say cheese* a click puts a body part right anyway.
+
+**After one click** the outline expands from there, until it comes to the edge of the cell. Where that is, the network has said when it looked for the cells: of each pixel,
+whether it belongs to a cell, and in which direction its middle is. The brightness and the usual size of the cells in this image count as well, so there is a sensible outline
+also where hardly anything can be seen. How well it fits was measured on public recordings in which people have outlined the cells: of the area that is in either outline, that of the
+person or this one, 68 % is in both (a circle of the usual size: 63 %; all pixels in a box above the best brightness limit: 52 %). If it is wrong, draw it.
+
+An outline takes nothing from another cell that has one already. It is saved as it is seen: a numbered mask, from which Cellpose learns.
 
 ## Whose images
 
@@ -95,6 +117,9 @@ It looks into the folder every minute. It trains a network as soon as 20 images 
   can be chance: instead of 100 errors, it may make 86 at most. And it has to find at least nine tenths of what the old one finds: a network that marks hardly anything is seldom wrong.
 - It takes at least 5 spines and 5 marks that are none, or 10 images with body parts.
 - The newest answer to an image counts.
+- A cell whose outline a person has put right is learned with that outline. The answers also say how each one came about, so one can see what this work is worth:
+  `python tools/cellpose/training.py LABELS OLD.onnx NEW --turns 4`, and the same with `--proposed`, which learns the outlines as they were before. `overlap` in the results says how
+  well the outlines of the networks fit those of the people.
 - If this computer begins to record, the training is ended, and begins anew afterwards.
 - Several computers can look at the same folder. With `--once` the program ends when nothing is left to do, for example as a job of a cluster.
 - Its own files are in `pyris_training/quests` in the folder of the user (`--work` for another one).

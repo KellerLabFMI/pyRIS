@@ -31,7 +31,7 @@ def view_flip(cfg) -> tuple[bool, bool]:
 class _DrawBox(pg.ViewBox):
     """The image area. While a shape is chosen, a left drag draws it instead of moving the view.
     A polygon is clicked corner by corner: double click finishes it, right click takes the last corner
-    back; dragging moves the view as usual."""
+    back; dragging moves the view as usual. An "outline" is the same, or it is drawn in one stroke."""
 
     drawn = QtCore.Signal(str, float, float, float, float)  # shape, start x, y, end x, y
     polygon_drawn = QtCore.Signal(object)  # [(x, y), ...]
@@ -41,6 +41,7 @@ class _DrawBox(pg.ViewBox):
     def __init__(self):
         super().__init__()
         self.shape_to_draw = None
+        self.on_drag = None  # (start, now, whether it has ended) of a left drag, both as QPointF: instead of moving the view
         self._outline = None
         self._corners: list[tuple] = []
 
@@ -58,20 +59,23 @@ class _DrawBox(pg.ViewBox):
     def mouseClickEvent(self, ev):
         left = ev.button() == QtCore.Qt.MouseButton.LeftButton
         right = ev.button() == QtCore.Qt.MouseButton.RightButton
-        if self.shape_to_draw != "polygon" or not (left or right and self._corners):
+        if self.shape_to_draw not in ("polygon", "outline") or not (left or right and self._corners):
             return super().mouseClickEvent(ev)
         ev.accept()
         p = self.mapToView(ev.pos())
         if right:
             self._corners.pop()
         elif ev.double():  # its first click has already set the last corner
-            corners, self._corners = self._corners, []
-            self._clear()
-            self.polygon_drawn.emit(corners)
+            self._finish_polygon()
             return
         else:
             self._corners.append((p.x(), p.y()))
         self._draw_polygon(p)
+
+    def _finish_polygon(self):
+        corners, self._corners = self._corners, []
+        self._clear()
+        self.polygon_drawn.emit(corners)
 
     def mouse_moved(self, scene_pos):
         if self._corners:
@@ -91,10 +95,21 @@ class _DrawBox(pg.ViewBox):
         self.addItem(self._outline, ignoreBounds=True)
 
     def mouseDragEvent(self, ev, axis=None):
-        if self.shape_to_draw in (None, "polygon") or ev.button() != QtCore.Qt.MouseButton.LeftButton:
+        drags = self.on_drag is not None and self.shape_to_draw is None
+        if self.shape_to_draw in (None, "polygon") and not drags or ev.button() != QtCore.Qt.MouseButton.LeftButton:
             return super().mouseDragEvent(ev, axis)
         ev.accept()
         a, b = self.mapToView(ev.buttonDownPos()), self.mapToView(ev.pos())
+        if drags:
+            self.on_drag(a, b, ev.isFinish())
+            return
+        if self.shape_to_draw == "outline":
+            self._corners += [(a.x(), a.y())] * ev.isStart() + [(b.x(), b.y())]
+            if ev.isFinish():
+                self._finish_polygon()
+            else:
+                self._draw_polygon(b)
+            return
         self._clear()
         if ev.isFinish():
             self.drawn.emit(self.shape_to_draw, a.x(), a.y(), b.x(), b.y())
