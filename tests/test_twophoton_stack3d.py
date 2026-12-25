@@ -753,11 +753,13 @@ def test_the_window_in_playback(tmp_path):
         assert page.stack_btn.isVisible()
         page.stack_btn.click()
         w = page.stack_window
-        pump(lambda: w.view._image is not None and w.network_um[0].value() > 0)
+        pump(lambda: w.view._image is not None and w.network_um[0].value() > 0 and page._checked)
         assert [x.value() for x in w.network_um] == [0.1, 0.1] and not w.frames.isEnabled() and w.frames.value() == 6
         assert not w.show_parts["spines"].isEnabled() and not w.table.isVisible()
         assert w.psf.count() == 3 and [x.value() for x in w.psf_um] == [0.35, 0.4, 2.0] and not w.psf_um[0].isEnabled()
-        assert "z series checked, 16 depths" in w.checked.text() and w.job.plan.found == page._checked[0]
+        own, of_page = w.job.plan.found, page._checked[0]  # calculated twice, in two processes: the last digit may differ (number of threads)
+        assert "z series checked, 16 depths" in w.checked.text() and own.unclear == of_page.unclear and np.allclose(own.shifts, of_page.shifts, atol=0.002)
+        assert all(np.allclose(a, b, atol=0.002) for a, b in zip(own.during, of_page.during, strict=True))
         assert w.job.plan.psf_um == (2.0, 0.4, 0.35) and w.job.plan.psf_name == "20200120_100000" and not w.job.plan.sharp_network
         w.step.setValue(5.0)
         assert "Not in z" in w.psf_words.text() and "simulated" in w.psf_words.text()
