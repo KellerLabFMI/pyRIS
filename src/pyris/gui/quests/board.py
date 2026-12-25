@@ -5,7 +5,7 @@ Everything stands in three columns of the same width. Above three pictures of th
 asked about, the three are close-ups of it, always in the middle:
 
   spines      from above, along its dendrite and across it (engine/twophoton/sideviews.py), over two columns, and one depth, which the wheel changes. The place is
-              marked in all of them. Older questions have no such views: the depth before, that of the mark, the one after
+              marked in all of them. Or in 3D, to turn with the mouse (`round.py`). Older questions have no such views: the depth before, that of the mark, the one after
   cells       mean; these three pictures in one, or the maximum projection of the time series, as one chooses in the line below it (`Middle`); activity
   body parts  only two, as wide as the three: the image of the camera, and a close-up
 
@@ -39,6 +39,7 @@ STRIP = 66  # pixels: height of the histogram with the bar of colours
 CLOSE_UM = 8.0  # width of the close-up of a spine
 CLOSE_PX = 60  # the same if the size of a pixel is not known
 ALONG = 45, 110  # pixels of the views from above and along the dendrite, to each side of the place
+SPAN = 2.0  # the brightest value in 3D, in units of what is white at first: so far the contrast can be turned down
 Z_BAR = 20  # µm: the bar along z in the view along the dendrite
 CLOSE, WIDER = 2.6, 3.4  # width of the close-up of a cell, in widths of its outline; with the tools, so that there is room to draw
 NOTCH = 120  # one step of the wheel. Some mice and touch pads tell many small parts of one
@@ -175,9 +176,22 @@ class Switches(QtWidgets.QWidget):
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SIZE["gap"])
+        self.three, self.solid = QtWidgets.QRadioButton("Three views"), QtWidgets.QRadioButton("3D")
+        self.three.setChecked(True)
+        self.solid.setToolTip("What is around the mark, to turn with the mouse (3)")
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(2 * SIZE["gap"])
+        for b in (self.three, self.solid):
+            b.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+            row.addWidget(b)
+        row.addStretch(1)
+        lay.addLayout(row)
+        self.solid.toggled.connect(self._other_view)
+        self.short_z = QtWidgets.QCheckBox("Control the z-spread")
+        self.short_z.setToolTip(f"Ticked: z is drawn at {100 * Z_DRAWN:.3g}\u00a0% of its length, because the microscope blurs so much more in z")
         self.sharp, self.flat = QtWidgets.QCheckBox("Deconvolved"), QtWidgets.QCheckBox("Background removed")
         self.flat.setToolTip("What lies between the bright structures of a depth is taken away, so that the dendrite and its spines stay bright on a dark ground")
-        for b in (self.sharp, self.flat):
+        for b in (self.sharp, self.flat, self.short_z):
             b.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)  # Space and the arrow keys stay with the page
             b.setChecked(True)
             b.toggled.connect(lambda _on: self.changed.emit())
@@ -186,6 +200,16 @@ class Switches(QtWidgets.QWidget):
                                  "secondary", wrap=True)
         lay.addWidget(self.words)
         lay.addStretch(1)
+        self.short_z.hide()
+
+    def _other_view(self, solid: bool) -> None:
+        self.short_z.setVisible(solid)  # the views from the side always have it short
+        self.words.setVisible(not solid)
+        self.changed.emit()
+
+    def turn(self) -> None:
+        """The other one of the two."""
+        (self.three if self.solid.isChecked() else self.solid).setChecked(True)
 
     def offer(self, views, made: str) -> None:
         there = "deconvolved" in views.images
@@ -343,6 +367,10 @@ class Board(QtWidgets.QWidget):
         self.switches.setParent(self)
         self.switches.changed.connect(self.show_marks)
         self.switches.hide()
+        self.round = None  # RoundView, once somebody wants to see it in 3D
+        self.round_words = theme.label("", "secondary")
+        self.round_words.setParent(self)
+        self.round_words.hide()
         self.turn: sideviews.Turn | None = None  # of the views from the side; None: they are not shown
         self._three = None  # these views, on one scale
         self._items: list = []
@@ -409,6 +437,9 @@ class Board(QtWidgets.QWidget):
         self.middle.setGeometry(x, 0, wide, high + WORDS)
         self.left.setGeometry(x + wide + gap, 0, deep, high + WORDS)
         self.around.setGeometry(x, high + WORDS + gap, wide, deep + WORDS)
+        if self.round is not None:
+            self.round.setGeometry(0, 0, width, height - WORDS)
+            self.round_words.setGeometry(0, height - WORDS, width, WORDS)
 
     # ------------------------------------------------------------------ the pictures
     def set_play(self, play: p.Play | None) -> None:
@@ -420,8 +451,6 @@ class Board(QtWidgets.QWidget):
         q = play.q
         self._images = self._seen = None
         self._depth = len(q.image) // 2
-        for v in (self.left, self.around):
-            v.setVisible(not play.pose)
         self.turn = None
         self.lay_out()
         self.show_marks()
@@ -462,9 +491,46 @@ class Board(QtWidgets.QWidget):
         close = self._close()
         lines, pixels = (slice(max(0, int(a)), max(1, int(np.ceil(b)))) for a, b in ((close.top(), close.bottom()), (close.left(), close.right())))
         ends, own = look.side_limits(three.above, flat, q.image[max(0, round(d) - 1):round(d) + 2, lines, pixels], len(q.image))
+        self._ends = tuple(float(v) for v in ends[0])
         self._three = [look.on_scale(a[None], ends)[0] for a in (three.above, three.along, three.across)]
         self._images = look.on_scale(q.image, own)
         self.lut.offer(q.game, 1.0)
+
+    def _show_round(self) -> None:
+        """In 3D, in place of the views from the side."""
+        play, on = self.play, self.in_3d
+        if on and self.round is None:
+            from .round import RoundView
+            self.round = RoundView(self.lut)
+            self.round.setParent(self)
+            self.round.failed.connect(lambda why: self.round_words.setText(f"This cannot be shown in 3D: {why}"))
+            self.lay_out()
+        for v in (self.left, self.middle, self.around):
+            v.setVisible(not on and (v is self.middle or not play.pose))
+        for w in (self.round, self.round_words):
+            if w is not None:
+                w.setVisible(on)
+        if on:
+            q, s = play.q, self.switches
+            views, name, flat, short = q.views, s.name, s.flat.isChecked(), s.short_z.isChecked()
+            at, (black, white) = self._in_um(*q.places[play.at]), self._ends
+            self.round.plain = self.hidden
+            self.round_words.setText("Drag: turn. Wheel: zoom. Double click: as at first")
+            self.round.show_place(((q.name, play.at), name, flat, short), lambda: views.scene(at, name, flat, short, (black, black + SPAN * (white - black))),
+                                  self.turn.angle, self._in_um(*self._place_now(play.at)))
+
+    @property
+    def in_3d(self) -> bool:
+        return self.turn is not None and self.switches.solid.isChecked()
+
+    def turn_view(self) -> None:
+        """spines: between the views from the side and 3D."""
+        if self.turn is not None:
+            self.switches.turn()
+
+    def close_3d(self) -> None:
+        if self.round is not None:
+            self.round.close_painter()
 
     def _in_um(self, d: float, y: float, x: float) -> tuple:
         """z, y, x of a place of the question, from the corner of what is around it."""
@@ -621,6 +687,7 @@ class Board(QtWidgets.QWidget):
         self._held, self._off = None, (0, 0)
         self._put_on_scale()
         self._lay_pictures()
+        self._show_round()
         for v in self.views:
             v.glw.setCursor(QtCore.Qt.CursorShape.CrossCursor if play.pose or play.stage != p.MARK or self.tools else QtCore.Qt.CursorShape.ArrowCursor)
         self._mark()

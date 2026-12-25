@@ -382,12 +382,83 @@ def test_the_views_have_room_in_large_and_small_windows(opened, sided, size):
         assert s.words.height() >= s.words.heightForWidth(s.words.width()) and s.flat.width() >= s.flat.sizeHint().width(), size
         assert page.help.height() >= page.help.heightForWidth(page.help.width()), size
         page.say(YES)
-    before = found
+    for solid in (True, False):
+        b.switches.turn()
+        QtWidgets.QApplication.processEvents()
+        assert b.in_3d == solid and page.help.height() >= page.help.heightForWidth(page.help.width()), size
+        shown = [w.geometry() for w in ((b.round, b.round_words, b.right) if solid else b.views) if w.isVisible()] + [b.switches.geometry(), b.ask.geometry(), b.lut.geometry()]
+        assert not any(r.intersects(other) for k, r in enumerate(shown) for other in shown[k + 1:]) and all(b.rect().contains(r) for r in shown), size
+        boxes = [w for w in b.switches.findChildren(QtWidgets.QAbstractButton) if w.isVisible()]
+        assert len(boxes) == (5 if solid else 4) and all(w.width() >= w.sizeHint().width() and w.height() >= w.sizeHint().height() for w in boxes), size
+    QtWidgets.QApplication.processEvents()
+    before = [w.geometry() for w in (*b.views, b.switches, b.ask, b.lut)]
     page.tools.open(True)
     assert [w.geometry() for w in (*b.views, b.switches, b.ask, b.lut)] == before
     page.resize(1500, 900)
     QtWidgets.QApplication.processEvents()
     assert b.middle.shape == b._three[0].shape and b.turn.half == b._half(page.play.q.views)
+
+
+def bright_at(view, place) -> float:
+    """Mean brightness of the picture where this place, in cubes from the middle, is seen."""
+    x, y = (view._drawn[:2] @ place + view._image.width() / 2).astype(int)
+    return view._data[y - 2:y + 3, x - 2:x + 3].mean()
+
+
+def test_a_spine_in_3d_can_be_turned_and_answered(opened, sided):
+    page = opened("spines")
+    b = page.board
+    assert not b.in_3d and b.round is None  # nothing of it is loaded before somebody wants it
+    QTest.keyClick(page, Key.Key_3)
+    r = b.round
+    assert b.in_3d and "Turn it" in page.help.text() and not any(v.isVisible() for v in (b.left, b.middle, b.around)) and r.isVisible() and b.right.isVisible()
+    page.wait(lambda: r._image is not None)
+    assert r.z_drawn == pytest.approx(0.108) and bright_at(r, r.place) > 120 > 3 * np.median(r._data)
+    first, turn_ = r._data.copy(), r.turn.copy()
+    on, left = r, QtCore.Qt.MouseButton.LeftButton
+    QTest.mousePress(on, left, pos=QtCore.QPoint(100, 100)), QTest.mouseMove(on, QtCore.QPoint(160, 130))
+    r.mouseMoveEvent(SimpleNamespace(position=lambda: QtCore.QPointF(160, 130), buttons=lambda: left))
+    QTest.mouseRelease(on, left, pos=QtCore.QPoint(160, 130))
+    page.wait(lambda: not np.array_equal(r._drawn, turn_))
+    assert not np.array_equal(r._data[:len(first)], first) and bright_at(r, r.place) > 120  # the marker stays on the spine
+    before, turned = r.place, r.turn.copy()
+    b.switches.short_z.click()
+    page.wait(lambda: r.z_drawn == 1)
+    assert np.array_equal(r.turn, turned) and r.place is not before  # from the same side
+    QTest.keyClick(page, Key.Key_Right)
+    assert page.play.said[0] == YES and page.play.at == 1 and b.in_3d and not np.array_equal(r.turn, turned)
+    assert r._image is None  # never the marker of this mark on the picture of the one before
+    page.wait(lambda: r._image is not None)
+    page.say(YES), page.say(NO)
+    assert not b.in_3d and not r.isVisible() and all(v.isVisible() for v in b.views)  # is one missing?
+    page.back()
+    assert b.in_3d and r.isVisible()
+    QTest.keyClick(page, Key.Key_3)
+    assert not b.in_3d and not r.isVisible() and b.around.isVisible() and not r.timer.isActive()
+
+
+def test_3d_has_the_contrast_of_the_page_and_rests_with_it(opened, sided):
+    page = opened("spines")
+    b = page.board
+    b.switches.solid.click()
+    page.wait(lambda: b.round._image is not None)
+    first = b.round._data.copy()
+    b.lut.auto.setChecked(False)
+    b.lut._set_levels(0.0, 3.0 * look.WHITE)
+    page.wait(lambda: b.round._data.shape == first.shape and b.round._data.mean() < 0.6 * first.mean())
+    QTest.keyClick(page, Key.Key_H)
+    page.wait(lambda: b.round.place is None)
+    opened.records[0] = True
+    page.wait(lambda: page.resting)
+    page._show()
+    assert not b.round.isVisible() and not b.round.timer.isActive()
+
+
+def test_an_older_question_and_the_other_games_have_no_3d(opened):
+    for game in ("spines", "cells", "pose"):
+        page = opened(game)
+        QTest.keyClick(page, Key.Key_3)
+        assert not page.board.in_3d and page.board.round is None and not page.board.switches.isVisible()
 
 
 def test_marks_can_be_hidden(opened):
