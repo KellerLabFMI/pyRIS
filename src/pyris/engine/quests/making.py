@@ -13,6 +13,7 @@ import argparse
 import tempfile
 import threading
 import zlib
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -62,7 +63,7 @@ def spines(source: Source, networks: tuple, known: set, step):
     if layout is None:
         raise ValueError("it is no z series")
     if min(layout.um_per_px) <= 0:
-        raise ValueError("the size of a pixel is not known. Open it in the data viewer, 3D, and enter it there")
+        raise ValueError("the size of a pixel is not known. Open it in the data viewer and press Size of a pixel")
 
     def part(words):
         return lambda done, of: step(f"{words}, {100 * done / max(1, of):.0f} %")
@@ -331,8 +332,8 @@ def _place(folder, source: Source) -> tuple[str, tuple]:
     return files.recording_of(files.name_for(source.base, 0)), at
 
 
-def run(source: Source, folder: str, networks: tuple, news, scratch: str | None = None) -> None:
-    """scratch: folder for what is only needed meanwhile. The desk deletes it, also after it has ended this process in the middle."""
+def run(source: Source, folder: str, networks: tuple, news, scratch: str | None = None, scales: dict | None = None) -> None:
+    """scales: sizes of a pixel as entered or found, for files that do not say it (zlayout.um_for). scratch: folder for what is only needed meanwhile. The desk deletes it, also after it has ended this process in the middle."""
     from ..compression import _set_low_priority
     from ..helpers import _end_with_program
     _set_low_priority()
@@ -341,6 +342,10 @@ def run(source: Source, folder: str, networks: tuple, news, scratch: str | None 
     n = 0
     try:
         place, at = _place(folder, source)
+        if scales and source.game == "spines" and min(source.um) <= 0:
+            from ..playback import open_movie
+            from ..twophoton.zlayout import um_for
+            source = replace(source, um=um_for(scales, open_movie(source.path, 0, source.records or None))[::-1])
         for q in MAKE[source.game](source, networks, _known(folder, source), lambda words: news.put(("step", words))):
             q.place, q.stage_um = place, at
             files.write(folder, q)

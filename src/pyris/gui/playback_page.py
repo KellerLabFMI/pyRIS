@@ -24,7 +24,7 @@ from ..engine.playback import MEDIAN_FRAMES, Region, divide_by_median, find_reco
 from ..engine.twophoton import stackcheck
 from ..engine.twophoton.deconvolve import depths_in
 from ..engine.twophoton.settings import channel_words
-from ..engine.twophoton.zlayout import layout_of
+from ..engine.twophoton.zlayout import keep_um, layout_of, um_for
 from labstyle import SIZE, icon, plot_pen
 
 from . import theme
@@ -48,6 +48,7 @@ FILTER = "Recordings (*.wid *.h5 *.bin *.tif *.oebin *.dat *.lvd *.avi *.eye *.e
 DEPTHS_PER_S = 5  # Play goes through the averaged depths so quickly, at speed 1
 BELOW = 100  # row under the plots of all channels
 HOLOGRAM_TIP = "Look at this z series in 3D, all channels together: turn it, cut it open, look through it"
+SCALE_TIP = "Estimates it from this z series, or finds it from images with a known move of the stage. Also says what to record"
 STACK_TIP = "Show this z series in 3D, and find its dendrites and spines"
 
 
@@ -362,8 +363,13 @@ class PlaybackPage(QtWidgets.QWidget):
         self.hologram_btn = QtWidgets.QPushButton("Hologram")
         self.hologram_btn.setToolTip(HOLOGRAM_TIP)
         self.hologram_btn.clicked.connect(self._show_hologram)
+        self.scale_btn = QtWidgets.QPushButton("Size of a pixel")
+        self.scale_btn.setToolTip("This file does not say it. " + SCALE_TIP)
+        self.scale_btn.clicked.connect(self._find_scale)
+        self.scale_window = None
         beside = QtWidgets.QHBoxLayout()  # in line with each other, and at the top beside a text of several lines
         beside.setSpacing(SIZE["gap"])
+        beside.addWidget(self.scale_btn)
         beside.addWidget(self.corrected)
         beside.addWidget(self.deconvolve.average)
         beside.addWidget(self.deconvolve.button)
@@ -680,12 +686,15 @@ class PlaybackPage(QtWidgets.QWidget):
         if n and any(not (0 <= r.x < w and 0 <= r.y < h) for r in self.regions):
             self.regions = []  # drawn on a recording with a larger frame
         self._set_range()
-        um = self.engine.cfg.get("stack3d", {}).get("um_per_px", (0.0, 0.0))  # for files that do not say it
-        self._layout = next((lay for m in rec.movies if (lay := layout_of(m, um)) is not None), None)
+        known = self.engine.cfg.get("stack3d", {})  # sizes of a pixel, for files that do not say it
+        self._layout = next((lay for m in rec.movies if (lay := layout_of(m, um_for(known, m))) is not None), None)
         self._job, self._checked, self._moved = None, {}, None
         self._set_average()
         self.stack_row.setVisible(self._layout is not None)
         self.stack_btn.setVisible("stack3d" in self.engine.cfg)
+        self.scale_btn.setVisible("stack3d" in self.engine.cfg and self._layout is not None and not self._layout.known)
+        if self.scale_window is not None:
+            self.scale_window.close()  # of the recording before
         self.hologram_btn.setVisible("hologram" in self.engine.cfg)
         self.cells_btn.setVisible("cells" in self.engine.cfg and _is_series(rec, self._layout))
         self._find_cells(rec if self.cells_btn.isVisibleTo(self.rois) else None)
@@ -732,6 +741,14 @@ class PlaybackPage(QtWidgets.QWidget):
                 from .twophoton.stack_window import StackWindow
             self.stack_window = StackWindow(self)
         self.stack_window.open(self._rec)
+
+    def _find_scale(self):
+        """For all that needs lengths: deconvolution, the 3D windows, Quests. Kept for the files that do not say it."""
+        with stackcheck.LOADING:  # as above
+            from .twophoton import scale_window
+        self.scale_window = scale_window.show(self.window(), self.scale_window, self._rec.movies[0], self._rec.layer, self.deconvolve._layout(),
+                                              self._job.stack if self._job else 0, self.deconvolve._waits, self.deconvolve.psf is not None)
+        self.scale_window.found.connect(lambda x, y, movie=self._rec.movies[0]: keep_um(self.engine.cfg["stack3d"], movie, (x, y)))
 
     def _show_hologram(self):
         """The same, only to look at."""

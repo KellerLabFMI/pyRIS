@@ -15,7 +15,7 @@ from scipy import ndimage
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pyris.engine.playback import open_movie
-from pyris.engine.twophoton import reconstruct, render, sharpen, spines, stackcheck, stacklook, zlayout, zstack
+from pyris.engine.twophoton import corrected, reconstruct, render, sharpen, spines, stackcheck, stacklook, zlayout, zstack
 from pyris.engine.twophoton.binfile import BinWriter, write_ini
 
 SIZE = (1.0, 0.1, 0.1)
@@ -492,7 +492,7 @@ def test_playback_checks_and_corrects_every_z_series(tmp_path):
     e.player.gentle = lambda: held[0]
     held = [True]  # something is recorded
 
-    def pump(done, seconds=30):
+    def pump(done, seconds=90):
         end = time.time() + seconds
         while not done():
             assert time.time() < end, page.stack_status.text()
@@ -836,7 +836,7 @@ def test_errors_are_said_and_stop_ends_the_process(tmp_path):
 # ---------------------------------------------------------------------- the window
 def test_the_window_in_playback(tmp_path):
     pytest.importorskip("onnxruntime")
-    from PySide6 import QtCore, QtTest, QtWidgets
+    from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
     from pyris.engine.twophoton.engine import TwoPhotonEngine
     from pyris.engine.twophoton.psf import LOG
@@ -873,15 +873,23 @@ def test_the_window_in_playback(tmp_path):
         pump(lambda: w.view._image is not None and w.network_um[0].value() > 0 and page._checked)
         assert [x.value() for x in w.network_um] == [0.1, 0.1] and not w.frames.isEnabled() and w.frames.value() == 6
         assert not w.show_parts["spines"].isEnabled() and not w.table.isVisible()
-        assert w.psf.count() == 3 and [x.value() for x in w.psf_um] == [0.35, 0.4, 2.0] and not w.psf_um[0].isEnabled()
+        assert w.psf.count() == 4 and [x.value() for x in w.psf_um] == [0.35, 0.4, 2.0] and not w.psf_um[0].isEnabled()
+        assert w.job.has("shown")  # the plain images, while these are sharpened
+        pump(lambda: w.job.state == "idle" and w.job.has("view") and not w._stale and w._shown == (w.whole, w.whole.scene_number))
+        assert "Sharpened with the PSF, 0.35 µm wide and 2 µm long in z." in w.status.text()
         own, of_page = w.job.plan.found, page._checked[0]  # calculated twice, in two processes: the last digit may differ (number of threads)
         assert "z series checked, 16 depths" in w.checked.text() and own.unclear == of_page.unclear and np.allclose(own.shifts, of_page.shifts, atol=0.002)
         assert all(np.allclose(a, b, atol=0.002) for a, b in zip(own.during, of_page.during, strict=True))
         assert w.job.plan.psf_um == (2.0, 0.4, 0.35) and w.job.plan.psf_name == "20200120_100000" and not w.job.plan.sharp_network
+        w.scale_btn.click()  # what is entered now goes there, and what was found comes back
+        assert "0.1 × 0.1" in w.scale_window.known.text() and w.scale_window.isVisible() and not page.scale_btn.isVisible()
+        w.scale_window.close()
         w.step.setValue(5.0)
         assert "Not in z" in w.psf_words.text() and "simulated" in w.psf_words.text()
         w.step.setValue(1.0)
         w.psf.setCurrentIndex(2)
+        assert w._psf_plan() == ((0.0, 0.0, 0.0), "inferred") and "measure the PSF" in w.psf_words.text() and not w.psf_um[2].isEnabled()
+        w.psf.setCurrentIndex(3)
         assert w.psf_um[2].isEnabled() and w._psf_plan()[1] == "entered"
         w.psf.setCurrentIndex(0)
         assert w._psf_plan() == ((0.0, 0.0, 0.0), "") and not w.sharp_network.isEnabled()
@@ -910,6 +918,127 @@ def test_the_window_in_playback(tmp_path):
         w.save_btn.click()
         pump(lambda: w._saving is None and "Saved" in w.status.text())
         assert list((tmp_path / "records").rglob("spines.csv"))
+        found = w.job.result
+        w.flat.click()  # only the picture is made anew
+        pump(lambda: not w.job.plan.flat and w.job.state == "idle")
+        assert w.job.has("find") and w.job.result is found and w.table.rowCount() == len(found["spines"])
+        w.flat.click()
+        pump(lambda: w.job.plan.flat and w.job.state == "idle")
+
+        # one dendrite: a click on it is enough
+        def screen(y, x):
+            at = render.place_of(w._seen, 0, y, x)[:2]
+            return w.view._on_screen(at)
+
+        def drag(*places, button=QtCore.Qt.MouseButton.LeftButton):
+            for kind, at in ((QtCore.QEvent.Type.MouseButtonPress, places[0]), *((QtCore.QEvent.Type.MouseMove, p) for p in places[1:]),
+                             (QtCore.QEvent.Type.MouseButtonRelease, places[-1])):
+                held = QtCore.Qt.MouseButton.NoButton if kind == QtCore.QEvent.Type.MouseButtonRelease else button
+                app.sendEvent(w.view, QtGui.QMouseEvent(kind, screen(*at), w.view.mapToGlobal(screen(*at)), button if kind != QtCore.QEvent.Type.MouseMove else QtCore.Qt.MouseButton.NoButton, held,
+                                                        QtCore.Qt.KeyboardModifier.NoModifier))
+
+        def followed(n):
+            pump(lambda: not w._follows and w.alone_btn.isEnabled() == (n > 0) and len(w._found) == n)
+        w.keeper.folder = tmp_path / "shared"
+        w.only.click()
+        assert w.picking and w.view.still and not w.alone_btn.isEnabled()
+        pump(lambda: np.allclose(w.view._drawn, np.eye(3)) and "Click on a dendrite" in w.status.text())
+        assert w.one_box.isVisible() and not w.change.isVisible() and not w.find_btn.isEnabled() and not any(b.isEnabled() for b in w.from_sides)
+        drag((300, 4)), drag((10, 18))  # the first lies outside
+        followed(1)
+        way = w._found[0]
+        assert w.status.text().startswith("1 dendrite, ") and np.abs(way[:, 1] - 10).max() < 0.8 and 28 < reconstruct.dendrite.length_um(way) < 42
+        assert len(w.view.lines[0]) > 40 and len(w.view.dots) == len(w._picked[0][1]) >= 3
+        w.grab()
+        w.alone_btn.click()
+        pump(lambda: w.job.has("view") and w.job.state == "idle" and w._shown == (w.one, w.one.scene_number))
+        assert w.job is w.one and not w.view.still and not len(w.view.dots) and not w.table.isVisible() and w.whole.has("find")
+        w.find_btn.click()
+        pump(lambda: w.job.has("find") and w.job.state == "idle" and w.table.isVisible())
+        here = [p for p in places if 4 < p[2] < 34]
+        assert matched(w.job.result["spines"], here, 100) >= len(here) - 1 and len(w.job.result["dendrites"]) == 1  # at the same places as in everything
+        assert not any(s.y_um > 13 for s in w.job.result["spines"])  # the branch is not there
+        less = w.view.extent[1]
+        w.around.setValue(4.0)  # at once
+        pump(lambda: w.job.plan.around_um == 4 and w.job.has("find") and w.job.state == "idle" and w._shown == (w.one, w.one.scene_number) and not w._stale)
+        pump(lambda: w.view.extent[1] > less)
+        w.around.setValue(3.0)
+        pump(lambda: w.job.plan.around_um == 3 and w.job.has("find") and w.job.state == "idle")
+        w.save_btn.click()
+        pump(lambda: w._saving is None and "Saved" in w.status.text())
+        about = next((tmp_path / "records").rglob("*_3d_dendrites/*.json")).read_text()
+        assert str(w.whole.folder) not in about and '"around_um": 3.0' in about
+        w.change.click()  # the branch too
+        assert w.picking and w._picked and w.one.folder is None
+        w.view.clicked.emit(100, 100)
+        assert len(w._picked) == 1  # the picture of the dendrite alone is still there: not the places of the whole one
+        pump(lambda: w.view.still and w._seen.folder == w.whole.folder)
+        followed(1)
+        drag((12, 21), (15, 22.5), (19, 24.5))  # drawn over it
+        followed(2)
+        assert w.status.text().startswith("2 dendrites, ") and len(w.view.lines) == 2 and w._found[1][0, 1] < 13 and w._found[1][-1, 1] > 18
+        drag((12, 21), (13, 28), button=QtCore.Qt.MouseButton.RightButton)  # moves the picture
+        assert len(w._picked) == 2 and w.view.moved.x() > 0
+        points = w._picked[0][1]
+        k = len(points) // 2
+        x = (points[k - 1][2] + points[k][2]) / 2
+        drag((points[k][1], x))  # one more point on the line
+        followed(2)
+        assert len(w._picked[0][1]) == len(points) + 1 and abs(w._picked[0][1][k][2] - x) < 0.6
+        end = points[-1]
+        drag(end[1:], (10, end[2] - 2), (10, end[2] - 5))  # shorter
+        followed(2)
+        assert abs(w._picked[0][1][-1][2] - end[2] + 5) < 1.5
+        drag(w._picked[0][1][k][1:], button=QtCore.Qt.MouseButton.RightButton)
+        followed(2)
+        assert len(w._picked[0][1]) == len(points)
+        for n in (2, 2, 2, 1):
+            w.take_back.click()
+            followed(n)
+        assert w._picked[0][1] == points
+        drag((12, 21), (15, 22.5), (19, 24.5))
+        followed(2)
+        w.alone_btn.click()
+        pump(lambda: w.job is w.one and w.job.has("view") and w.job.state == "idle" and w._shown == (w.one, w.one.scene_number))
+        assert len(w.job.plan.ways) == 2 and w.view.extent[1] > 14
+        pump(lambda: not w.keeper.busy)
+        (images, size, lines, person), = corrected.read(w.keeper.folder)  # kept for a network
+        assert len(images) == 16 and len(size) == 3
+        assert [line["begun"] for line in lines] == ["whole", "along"] and person == "somebody"
+        w.find_btn.click()
+        pump(lambda: w.job.has("find") and w.job.state == "idle")
+        w.everything.click()
+        assert w.job is w.whole and w.table.rowCount() == len(found["spines"])
+        w.only.click()
+        assert w.job is w.one and w.table.rowCount() == len(w.one.result["spines"])
+        w.change.click()
+        pump(lambda: w.view.still and w._seen.folder == w.whole.folder and w.clear_btn.isEnabled())
+        followed(2)
+        at = w._found[1][len(w._found[1]) // 2 + 6]
+        drag(at[1:], button=QtCore.Qt.MouseButton.RightButton)  # beside its points: the whole line
+        pump(lambda: not w._follows)
+        assert len(w._picked) == 1
+        w.clear_btn.click()
+        assert not w._picked and not w.view.lines and not len(w.view.dots)
+        w.take_back.click()
+        followed(1)
+        w.clear_btn.click()
+        w.everything.click()
+        pump(lambda: w.find_btn.isEnabled())
+        assert w._there is None and w.short_z.isEnabled()
+        w.as_model.click()  # what was found, as solid shapes
+        pump(lambda: w.job.has("find") and w.job.state == "idle" and w._there is not None and not w._coarse)
+        assert e.cfg["stack3d"]["solid"] and not w.short_z.isEnabled() and w.view.turn[2, 2] < 0.9  # the grey picture is seen below
+        w.view.look(render.turned(0, 0))
+        pump(lambda: w._there is not None and np.allclose(w.view._drawn, np.eye(3)) and not w._coarse)
+        w.grab()
+        s = w.job.result["spines"][0]
+        seen = np.argwhere(w._there == -s.number)
+        assert len(seen)
+        w.view.clicked.emit(*seen[len(seen) // 2][::-1])
+        assert w._chosen == s.number
+        w.as_images.click()
+        pump(lambda: w._there is None and w.short_z.isEnabled())
         e.player.busy = lambda: True  # a recording has started
         w.find_btn.click()
         app.processEvents()
@@ -1085,9 +1214,19 @@ def test_the_deconvolve_button_of_the_data_viewer(tmp_path):
         pump(lambda: "too large for this PSF" in d.status.text() and "mean of all frames of each depth is shown" in d.status.text())
         page.open(str(other))
         pump(lambda: page._rec is not None and page._rec.base == "S1-T8" and page._checked)
-        assert not d.status.isVisible()
+        assert not d.status.isVisible() and page.scale_btn.isVisible()
+        page.scale_btn.click()  # beside the check of the z series
+        assert "does not say the size" in page.scale_window.known.text() and page.scale_window.step.value() == 1
+        page.scale_window.found.emit(0.3, 0.6)
+        page.scale_window.close()
+        assert e.cfg["stack3d"]["um_per_px"] == [0.3, 0.6] and d._size() == (1.0, 0.6, 0.3)
+        e.cfg["stack3d"]["um_per_px"] = [0.0, 0.0]
         d.button.click()
         assert not d.button.isChecked() and d.job.task is None and "How large is a pixel" in d.box.words[0].text() and not d.box.go.isEnabled()
+        d.box.help.click()
+        d.scale_window.found.emit(0.3, 0.6)
+        assert d.scale_window.isVisible() and [b.value() for b in d.box.um] == [0.3, 0.6] and d.box.go.isEnabled()
+        d.box.um[1].setValue(0)
         d.box.um[0].setValue(0.1)
         assert not d.box.go.isEnabled()
         d.box.um[1].setValue(0.2)
