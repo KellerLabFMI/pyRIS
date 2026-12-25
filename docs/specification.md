@@ -1576,6 +1576,9 @@ choices made for that.
   needs 28 µs for 8 samples, but only 55 µs for 150. When a file ends, all of them look first, so that what they find is written into the file it belongs to.
 - **Each *Listen* begins the detectors anew** (`Core._build(anew=True)`), because it counts the samples from 0 again. Kept from before, they found nothing for as long
   as the last listening had lasted. Only the units of the spikes stay (`sorter`).
+- **Numbers of the units** (`ephys/units.py`): counted twice from the same spikes, in the main program for the table (`EphysEngine.numbers_of_units`) and by the thread that writes
+  for `_units.csv`, so the process of the board has no more to do than before. They begin at `Sorter.since`, the sample from which on spikes get a unit, and again when units are
+  learned. The sorter keeps the waveforms of its newest 2000 spikes; one is sent only when it is asked for (`look_at_spike`). The signal around it comes from the memory for the display.
 - **Lowest acceptable delay 0.5 ms** (`LOWEST_MS`): its blocks are 0.125 ms long, and with them the process of the board, its simulation included, needs nearly
   a whole processor of the computer that was measured. To be looked at again with the measurement on a real board.
 - **What is left of the delay,** measured with a board that costs nothing and 1 ms asked for: 0.27 ms in which a block fills up, 0.10 ms until the operating system

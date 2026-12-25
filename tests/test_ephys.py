@@ -133,6 +133,7 @@ def test_one_cell_is_one_unit_and_what_fits_none_gets_none():
     waves = wave * rng.uniform(0.8, 1.2, (400, 1)) + rng.normal(0, 6, (400, 28))  # its height changes, as in life
     assert max(g[0] for g in fit(waves, 6)[2]) == 1
     s = Sorter(400)
+    s.times = list(range(400))
     s._fit(waves, s.waves)
     assert s.add(wave) == 1 and s.add(-wave) == 0
     s.learn()

@@ -62,6 +62,7 @@ from .oefile import GrowingFile, StreamWriter
 from .protocol import command_hz, holding_volts, samples, seal_result
 from .settings import COMMAND, TTL, block_of, electrodes, input_of, kind, late_ms, latency_ms, reference, uses_lines
 from .sync import RandomPulses
+from .units import HEAD as UNITS_HEAD, Units
 
 FOLLOWS_S = 1.0  # the signal low for less: next file of the same recording, as in the auxiliary recorder
 LOW_S = 0.01  # so long the start trigger is low between two files of a recording that is started here, as that of the imaging
@@ -159,6 +160,7 @@ class _Recording:
         self.failed, self.missing = "", 0
         self.events = self._lines("events", EVENTS_HEAD)
         self.given: _Lines | None = None
+        self.units: dict[str, Units] = {}
 
     def _lines(self, what, head) -> _Lines:
         name = f"{self.base.name}_{self.how[0]}_{what}.csv"
@@ -270,6 +272,8 @@ class Writer:
         f = self._files[number]
         out = []
         for kind, name, sample, value, unit in rows:
+            if kind == "spike" and unit:
+                f.units.setdefault(name, Units(f.rate, f.first - 1)).add(unit, sample, value)
             value = f"{int(value) - f.first}" if kind == "rule" else f"{value:.6g}"  # of a rule: the sample of its event
             unit = _quoted(unit) if "," in str(unit) else unit  # why something failed
             out.append(f"{sample - f.first},{sample / f.rate:.6f},{kind},{_quoted(name)},{value},{unit}\n")
@@ -289,6 +293,22 @@ class Writer:
              *("" if v is None else v for v in (g.volts, g.ua))] for k, g in rows)
         f.given.write(out.getvalue())
 
+    def _new_units(self, number, detector):
+        self._files[number].units.pop(detector, None)
+
+    def _list_units(self, f, sorted_, end) -> _Lines | None:
+        """The numbers of each unit. sorted_: what the core knows of them, by the name of the detector."""
+        rows = []
+        for name, s in sorted_.items():
+            if (units := f.units.get(name)) and s["since"] is not None:
+                units.since = max(f.first, s["since"])
+                rows += units.rows(name, s["channels"], end, s["means"], s["unit"])
+        if not rows:
+            return None
+        out = io.StringIO()
+        csv.writer(out, lineterminator="\n").writerows([UNITS_HEAD, *rows])
+        return f._lines("units", out.getvalue())
+
     def _end(self, number, about):
         f = self._files.pop(number)
         about["samples"], about["missing"] = f.stream.samples if f.stream else 0, f.missing
@@ -298,7 +318,12 @@ class Writer:
                 f.stream.close(about["fall"], about["images"])
             except OSError as error:
                 problems.append(f"a file could not be completed: {error}")
-        for lines in (f.events, f.given):
+        try:
+            units = self._list_units(f, about.pop("units"), f.first + about["samples"])
+        except Exception as error:  # they can be computed again
+            units = None
+            problems.append(f"the numbers of the units could not be written: {type(error).__name__} {error}")
+        for lines in (f.events, f.given, units):
             try:
                 problems += [words] if lines is not None and (words := lines.close()) else []
             except OSError as error:
@@ -704,6 +729,9 @@ class Core:
                 new = detectors.make(d, self.rate) if old is None or anew else old
                 if anew and hasattr(old, "sorter"):  # the units stay until the user has them learned again; what is usual is learned with each Listen
                     new.sorter = old.sorter
+                    new.sorter.begin()
+                elif hasattr(new, "sorter") and new is not old:
+                    self._new_units(d["name"])
                 self._detectors.append((key, (d["name"], d["kind"], columns), new))
         self.counts = {about[0]: 0 for _, about, _ in self._detectors}
         self._reference = [self.names.index(c) for c in reference(self.cfg)]
@@ -840,6 +868,18 @@ class Core:
         for _, (name, _, _), d in self._detectors:
             if name == detector and hasattr(d, "sorter"):
                 d.sorter.learn()
+                self._new_units(name)
+
+    def _new_units(self, detector: str) -> None:
+        """Unit 1 will be another cell than until now."""
+        for number in self._parts.values():
+            self.writer.put("new_units", number, detector)
+
+    def spike(self, detector: str, at: int) -> None:
+        """Tells the waveform of the spike at this sample, for the window. None: it is not kept any more."""
+        for _, (name, _, _), d in self._detectors:
+            if name == detector and hasattr(d, "sorter"):
+                self.tell("wave", (detector, at, d.sorter.wave(at)))
 
     def seal(self, volts, mode: str) -> None:
         """Start the seal test with this waveform, or None: end it."""
@@ -1384,13 +1424,20 @@ class Core:
         if r is not None and r is self._runner and not r.done and not self._changes and not any(p.runner is r for p in self._parts):
             self._end_current(ENDED)
         about = {"fall": part.fall, "rise": part.rise, "first": part.first, "problems": part.problems + problems, "stimulation": [],
-                 "images": self._images.of.pop(part, None) if self._images is not None else None}
+                 "images": self._images.of.pop(part, None) if self._images is not None else None,
+                 "units": {name: self._known_units(d, columns) for _, (name, _, columns), d in self._detectors if hasattr(d, "sorter")}}
         if r is not None:
             about["stimulation"] = [{**dataclasses.asdict(p), "pulses_given": given, "pulses_planned": planned}
                                     for p, (given, planned, _) in zip(r.programs, r.state())]
             if r.done:
                 about["problems"] += r.problems(late_ms(self.cfg))
         self.writer.put("end", number, about)
+
+    def _known_units(self, d, columns: list[int]) -> dict:
+        """What a file needs of the units of a detector."""
+        s = d.sorter.view()
+        return {"since": s["since"], "means": {u: m.reshape(-1, len(columns)) for u, m in s["means"].items()},
+                "channels": ", ".join(self.names[k] for k in columns), "unit": self.cfg["channels"][columns[0]]["units"]}
 
     def _now(self) -> dict:
         views = []

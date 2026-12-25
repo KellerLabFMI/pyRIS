@@ -271,6 +271,21 @@ for electrodes 1 to 4, one for 5 to 8, and so on. If yours are wired in another 
 take two electrodes together, or more than four, too. *Spikes*, below the signals, shows the mean of each unit on its electrodes side by side. To see the spikes in the live view, set
 *Drawn from* to 300 Hz and *to* to 6000 Hz.
 
+**One spike, one unit:** *Spikes* has a dot for every spike, and spikes that look alike lie together. Click on a dot: you see the waveform of that spike over the mean of its
+unit, the signal half a second before and after it on the electrode where the unit is largest, with all spikes of the unit in its colour, and the intervals between its spikes. The
+mouse wheel zooms into the signal. A click on a line of the table does the same for the newest spike of that unit, and a click beside the dots ends it. The signal is kept
+for about a minute, the waveforms of the last 2000 spikes. For an older spike you see the signal around the newest one of its unit, and the plot says so.
+
+**Numbers of each unit**, in the table and, for each recording, in `_units.csv`:
+
+| Number | What it is |
+|---|---|
+| Spikes, Rate | since the units are known, or since the last *Listen*. In the file: of the recording, from the moment on at which the units were known, or were learned again |
+| Last 10 s | the rate of the last 10 s, only in the window |
+| Peak | how low the unit goes on the electrode where it is largest. In the window that of the mean waveform, in the file the mean of all its spikes. Of the filtered signal |
+| Width | from the lowest value of the mean waveform to the highest one after it. Empty if that comes later than the waveform ends (1 ms, *after_ms*). The filter changes it a little |
+| < 2 ms | how many of the intervals between its spikes are shorter than 2 ms. Many mean that the unit has the spikes of several cells. The detector finds no second spike within 1.5 ms (*timeout_ms*), so this number is low also for a bad unit: look at the shortest intervals of the plot, too |
+
 ## Closed loop
 
 A rule says: when this detector finds something, give these pulses, on an output for light, as a command to the cell, or as current through an electrode.
@@ -416,6 +431,7 @@ electrodes are recorded:
 | `S1-T350012_DIs.npy`, `S1-T350012_DIt.npy` | only with electrodes: which digital input changed (1 on, -1 off) and when, in s. Without `EEG` in the name, as before; for others `S1-T350012_LFP_DIs.npy` |
 | `S1-T350012_patch_events.csv` | every event, spike, pulse and protocol: sample in the file, time, what it was. For a `rule`, `value` is the sample of the event that it answers |
 | `S1-T350012_patch_estim.csv` | every pulse that was given: by which electrode, protocol or rule, its first and last sample from the start trigger on, and its size: `current_ua` in µA, `volts` in voltage clamp, neither for light. Of an electrode it is the first phase. Without the holding value |
+| `S1-T350012_LFP_units.csv` | only if spikes were sorted: a line for each unit with its [numbers](#spike-sorting). They can be computed again from `_events.csv`, which has every spike with its unit |
 | `S1-T350012_patch_ephys.json` | all settings, the start trigger, the protocols with the sample at which each really began, `step_us` of the command and `samples_per_sweep`, which has a fraction if a sweep is no whole number of samples |
 
 All but the last three have the format of Open Ephys and the names that the lab gives them, so `load_EEG.m` and other readers of that format can
