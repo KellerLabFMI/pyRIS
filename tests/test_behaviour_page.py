@@ -43,8 +43,9 @@ def recorder(tmp_path):
     def make(**changes):
         cfg = load_config(rigs.rigs()["rig4-2p-aux"].path)
         (tmp_path / "rig4-2p-aux").mkdir()  # the setup is called as its folder
-        cfg.update(_simulate=True, _path=str(tmp_path / "rig4-2p-aux" / "rig.yaml"), save_folder=str(tmp_path / "aux"),
-                   test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0, ephys={}, **changes)
+        cfg.update(_simulate=True, _path=str(tmp_path / "rig4-2p-aux" / "rig.yaml"), min_free_disk_gb=0, ephys={},
+                   save_folder=str(tmp_path / "recorder"),  # not "aux": Windows refuses this name
+                   test_stack_id_folder=str(tmp_path / "ids"), **changes)
         w = AuxRecWindow(AuxRecEngine(cfg))
         made.append(w)
         w.show()
@@ -52,7 +53,7 @@ def recorder(tmp_path):
         def until(done, seconds=40):
             end = time.monotonic() + seconds
             while not done():
-                assert time.monotonic() < end, "took too long"
+                assert time.monotonic() < end, f"took too long. {w.problem_text()}"
                 app.processEvents()
                 time.sleep(0.003)
         w.until = until
