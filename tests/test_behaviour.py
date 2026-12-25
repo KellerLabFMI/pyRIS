@@ -32,6 +32,7 @@ SAVE = {**BEHAVIOUR["save"], "format": "eye"}  # without losses, so that images 
 def settings(**tracking):
     cfg = copy.deepcopy(BEHAVIOUR)
     cfg["save"].update(SAVE)
+    cfg["hardware"]["pulse_in"] = "none"  # test_behaviour_stimulation.py
     cfg["tracking"].update({"model": "example", **tracking})
     return cfg
 

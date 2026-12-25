@@ -10,7 +10,7 @@ import yaml
 from pyris import drivers, rigs
 from pyris.engine import profiles
 from pyris.engine.auxrec.device import AnalogIn
-from pyris.engine.behaviour.device import BehaviourCamera, TriggerIn
+from pyris.engine.behaviour.device import BehaviourCamera, PulseIn, TriggerIn
 from pyris.engine.camera import Camera
 from pyris.engine.config import DEFAULTS, complete, defaults, installed_cameras, load_config
 from pyris.engine.engine import Engine
@@ -61,7 +61,7 @@ def test_every_driver_and_device_file_can_be_used():
                        ("power", twophoton.Power), ("stage", twophoton.Stage), ("analog_in", AnalogIn), ("ball", Ball),
                        ("analog_out", Outputs), ("modulation", Modulation), ("patch", PatchBoard), ("electrodes", ElectrodeBoard),
                        ("lines", LineBoard), ("manipulator", ManipulatorDevice),
-                       ("behaviour_camera", BehaviourCamera), ("trigger_in", TriggerIn)):
+                       ("behaviour_camera", BehaviourCamera), ("trigger_in", TriggerIn), ("pulse_in", PulseIn)):
         assert all(issubclass(drivers.load(kind, n), base) for n in drivers.drivers(kind))
     for kind in drivers.KINDS:
         assert drivers.load(kind, "simulated").simulated

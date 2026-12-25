@@ -2,6 +2,7 @@
 
     camera -> [reader] -> queue --> [writer: file] -> newest image in shared memory, for the network and the window
     start signal -> [watcher] --^
+    copies of the stimulation lines -> [pulses] -> engine
 
 An image belongs to a recording if it arrived after the signal rose and before it fell. The writer waits until the watcher has looked at the
 signal after the image arrived, so a busy computer changes nothing about that. Each image is saved first and only then given away.
@@ -25,8 +26,9 @@ from ..workers import _high_priority, _keep_awake, _program_gone
 from . import video
 from .eyefile import EyeWriter, ends
 from .frames import Frames
+from .settings import pulse_inputs
 
-FOLLOWS_S = 1.0  # the signal low for less: next file of the same recording of the leader
+FOLLOWS_S = 1.0  # the signal low for less: next file of the same recording of the Main computer
 SIGNAL, HAND = "signal", "hand"  # what a file was started by
 
 
@@ -50,10 +52,10 @@ class _File:
 
 
 class Recorder:
-    """Works in three threads. send((what, value)) tells the engine:
+    """Works in three threads, and one more for the stimulation. send((what, value)) tells the engine:
 
     ("live", zero of the clock), ("began", {...}), ("fell", file), ("ended", {...}), ("now", {...}), ("missed", why),
-    ("error", text), ("stopped", why)"""
+    ("error", text), ("stopped", why), ("pulses_from", what they come from), ("pulses", (time, states)), ("pulses_lost", why)"""
 
     WAITING_BYTES = 1e9  # of images that wait for the disk. What comes then is not saved, so that the memory does not fill up; the recording goes on
     POLL_S = 0.002
@@ -61,13 +63,14 @@ class Recorder:
     SILENT_S = 5.0  # no image for so long is an error
     TOLD_S = 0.2
 
-    def __init__(self, camera, trigger, send, give=lambda *_: None):
+    def __init__(self, camera, trigger, send, give=lambda *_: None, pulse_in=None):
         """give(image, number, t, file, index, saved): the newest image, after it was saved. index, saved: which one it is of this recording and
-        in its file, from 0, else -1."""
-        self.camera, self.trigger, self.send, self.give = camera, trigger, send, give
+        in its file, from 0, else -1. pulse_in(): the open device.PulseIn; None: no pulses are followed."""
+        self.camera, self.trigger, self.send, self.give, self.pulse_in = camera, trigger, send, give, pulse_in
         self.by_hand = False  # a recording without the signal
         self.fps, self.lost, self.high = 0.0, 0, False
         self._threads: list[threading.Thread] = []
+        self._pulses: threading.Thread | None = None  # not one of them: nobody waits for it
         self._halt = threading.Event()
         self._numbers = 0
 
@@ -95,6 +98,9 @@ class Recorder:
             (self._watch, (halt,), "watch signal"), (self._read, (halt, images), "read camera"), (self._write, (halt, images), "write"))]
         for t in self._threads:
             t.start()
+        if self.pulse_in is not None and not (self._pulses and self._pulses.is_alive()):
+            self._pulses = threading.Thread(target=self._follow_pulses, args=(halt,), name="watch stimulation", daemon=True)
+            self._pulses.start()
 
     def use(self, save: dict) -> None:
         """Another cfg["save"], from the next recording on."""
@@ -109,6 +115,8 @@ class Recorder:
     def join(self, seconds: float = 30) -> None:
         for t in self._threads:
             t.join(seconds)
+        if self._pulses is not None:
+            self._pulses.join(2)
 
     # ------------------------------------------------------------------ the signal
     def _watch(self, halt):
@@ -135,6 +143,28 @@ class Recorder:
         finally:
             self._looked = float("inf")  # nothing more will come
             _short_sleeps(False)
+
+    # ------------------------------------------------------------------ the stimulation
+    def _follow_pulses(self, halt):
+        """Whatever happens here, the recording goes on."""
+        device = None
+        try:
+            device = self.pulse_in()
+            device.start()
+            self.send(("pulses_from", device.label))
+            while not halt.is_set():
+                states, now = device.read(), time.perf_counter()
+                if states:
+                    self.send(("pulses", (now, states)))
+                time.sleep(self.POLL_S)
+        except Exception as error:
+            self.send(("pulses_lost", str(error) or type(error).__name__))
+        finally:
+            try:
+                if device is not None:
+                    device.stop()
+            except Exception as error:
+                self.send(("pulses_lost", str(error) or type(error).__name__))
 
     # ------------------------------------------------------------------ the camera
     def _read(self, halt, images):
@@ -195,7 +225,7 @@ class Recorder:
                 if t - told > self.TOLD_S:
                     told = t
                     self.fps = (len(times) - 1) / max(times[-1] - times[0], 1e-6)
-                    self.send(("now", {"fps": self.fps, "lost": self.lost, "high": self.high, "by_hand": self.by_hand,
+                    self.send(("now", {"t": t, "fps": self.fps, "lost": self.lost, "high": self.high, "by_hand": self.by_hand,
                                        "images": f.count if f else 0, "bytes": f.images.bytes if f and f.images else 0,
                                        "waiting": images.qsize()}))
             self._follow_signal(float("inf"))
@@ -300,7 +330,7 @@ def camera_worker(cfg: dict, commands, messages, new_image) -> None:
               ("by_hand", on), ("exposure", ms), ("quit",)
     messages: those of Recorder, ("opened", {...}), ("not_opened", [why]), ("exposure", ms), ("closed", problem)"""
     _high_priority()
-    camera = trigger = recorder = frames = None
+    camera = trigger = pulses = recorder = frames = None
 
     def send(message):
         messages.put(message)
@@ -308,6 +338,13 @@ def camera_worker(cfg: dict, commands, messages, new_image) -> None:
     def give(*image):
         frames.put(*image)
         new_image.release()  # never waits, whatever the other process does
+
+    def pulse_in():
+        """Tried again with every listen command, if it could not be opened."""
+        nonlocal pulses
+        if pulses is None:
+            pulses, _, _ = drivers.connect(cfg, "pulse_in")
+        return pulses
 
     def open_devices():
         nonlocal camera, trigger, recorder
@@ -327,7 +364,8 @@ def camera_worker(cfg: dict, commands, messages, new_image) -> None:
         if problems:
             send(("not_opened", problems))
             return
-        recorder = Recorder(camera, trigger, send, give)
+        there = cfg["hardware"]["pulse_in"] != drivers.NONE and pulse_inputs(cfg, drivers.is_simulated(cfg, "pulse_in"))
+        recorder = Recorder(camera, trigger, send, give, pulse_in if there else None)
         send(("opened", {"camera": camera.label, "trigger": trigger.label, "width": int(camera.width), "height": int(camera.height),
                          "exposure_range": camera.exposure_range()}))
 
@@ -369,7 +407,7 @@ def camera_worker(cfg: dict, commands, messages, new_image) -> None:
         if recorder is not None:
             recorder.stop()
             recorder.join()
-        for device in (camera, trigger):
+        for device in (camera, trigger, pulses):
             if device is not None:
                 device.close()
     except Exception as error:

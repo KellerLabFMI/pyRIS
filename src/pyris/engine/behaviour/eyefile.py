@@ -12,6 +12,7 @@
 
 _eye.avi and _eye_times.csv: the images as Motion JPEG and their times, instead of .eye, see video.py.
 _eye_points.csv: one line per image that was followed, see PointsWriter. Not every image is: compare the column `image`.
+_eye_stim.csv: one line per pulse at the inputs for the stimulation, see PulseWriter. Not there if there was none.
 _eye.json: the settings, the camera, what followed the body parts, what was lost, and problems.
 
 tools/deeplabcut/ uses this file on the computer with DeepLabCut, where only numpy is there: of others nothing is imported here.
@@ -32,10 +33,10 @@ POINT = ("x", "y", "likelihood")
 
 
 def ends(save: dict) -> dict[str, str]:
-    """What follows the name of the recording in its files: images, points, everything about it, and the times if the images are a video.
-    save: cfg["save"]"""
+    """What follows the name of the recording in its files: images, points, pulses of the stimulation, everything about it, and the times if the
+    images are a video. save: cfg["save"]"""
     e = save["ending"]
-    names = {"images": f".{e}", "points": f"_{e}_points.csv", "about": f"_{e}.json"}
+    names = {"images": f".{e}", "points": f"_{e}_points.csv", "stim": f"_{e}_stim.csv", "about": f"_{e}.json"}
     return {**names, "images": f"_{e}.avi", "times": f"_{e}_times.csv"} if save["format"] == "avi" else names
 
 
@@ -94,6 +95,20 @@ class PointsWriter(_File):
         self._put((",".join([str(index), str(saved) if saved >= 0 else "", f"{ms:.3f}", f"{clock_ms:.3f}", f"{delay_ms:.1f}",
                              *("" if v == "nan" else v for v in values)]) + "\r\n").encode())
         self.lines += 1
+
+
+class PulseWriter(_File):
+    """The columns of the _stim.csv of an imaging computer, so that the same programs read it (engine/stim/rows.py). module: the name of the input. on_s,
+    off_s: s since the start signal rose. A pulse that lasted longer than the recording ends with it; one from before has a time below 0."""
+
+    def __init__(self, path):
+        super().__init__(path)
+        self._put(b"module,signal,on_s,off_s,shape\r\n")
+
+    def write(self, name: str, on_s: float, off_s: float) -> None:
+        if any(c in name for c in ',"\r\n'):
+            name = '"' + name.replace('"', '""') + '"'
+        self._put(f"{name},trigger,{on_s:.4f},{off_s:.4f},ttl\r\n".encode())
 
 
 def join_points(files) -> None:

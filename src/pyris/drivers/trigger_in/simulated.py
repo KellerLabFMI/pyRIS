@@ -1,5 +1,5 @@
-"""Simulated start signal that comes again and again. It also plays the leader: it takes a test number just before the signal
-rises and writes it into the leader's file, so that the recordings get names as on a real setup.
+"""Simulated start signal that comes again and again. It also plays the Main computer: it takes a test number just before the signal
+rises and writes it into its file, so that the recordings get names as on a real setup.
 """
 
 from __future__ import annotations

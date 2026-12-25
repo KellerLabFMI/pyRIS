@@ -28,19 +28,21 @@ from ..image_panel import ImagePanel
 from ..log_panel import LogPanel
 from ..recording_list import RecordingsPanel
 from ..settings_page import RESTART, SettingsPage, _Field as F
+from ..stim_trace import StimStrip, StimSwitch
 from .marks import mark_icon, mark_of, words_of
 from .points import PointsWindow, TrainingState
 
 PAGES = ("Behaviour camera", "Log", "Settings")
 PAGE_ICONS = ("mouse", "log", "gear")
 CHANNEL = "behaviour camera"  # in display.channel_colors
+STIMULATION = "Stimulation"  # section of the settings
 REGIONS = {"save": ("Saved part", "Whole image"), "look": ("Tracked part", "Whole image"), "pad": ("Whisker pad", "Not followed")}  # words, and without a region
 
 
 def sections(cfg: dict) -> list[tuple]:
     return [
         ("General", ("file_prefix", "current_stack_id_file", "min_free_disk_gb"), RESTART, [
-            F(("current_stack_id_file",), "File with the stack ID, written by the leader",
+            F(("current_stack_id_file",), "File with the stack ID, written by the Main computer",
               tip=f"The computer that starts the recordings writes it before {START_IN} rises. Usually on the NAS."),
             F(("file_prefix",), "File name prefix"),
             F(("min_free_disk_gb",), "Tell when less is free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB")]),
@@ -53,7 +55,18 @@ def sections(cfg: dict) -> list[tuple]:
         ("Start signal", ("hardware", "trigger"), RESTART, [
             F(("hardware", "trigger_in"), "Read by", "choice", choices("trigger_in")),
             F(("trigger", "device"), "Board, name in NI MAX"),
-            F(("trigger", "line"), "Digital input")])]
+            F(("trigger", "line"), "Digital input")]),
+        (STIMULATION, ("hardware", "stimulation"), RESTART, [
+            F(("hardware", "pulse_in"), "Read by", "choice", choices("pulse_in")),
+            F(("stimulation", "device"), "Board, name in NI MAX", tip="Empty: the board with the start signal"),
+            *(f for k in range(len(cfg["stimulation"]["inputs"])) for f in (
+                F(("stimulation", "inputs", k, "name"), f"Stimulation {k + 1}: name", tip="With a wavelength in it, as in Opto 473 nm, its pulses have that colour"),
+                F(("stimulation", "inputs", k, "line"), "Digital input with a copy of its pulses",
+                  tip="For example port0/line2, behind a T junction at the line that the Main computer drives. Empty: not used")))])]
+
+
+class PulseSwitch(StimSwitch):
+    WORDS = "Stimulation in line with the plots: its pulses as they arrive at this computer"
 
 
 class TickMenu(QtWidgets.QMenu):
@@ -181,7 +194,8 @@ class BehaviourWindow(BaseWindow):
         right.addWidget(self._build_traces(), 2)
         row.addLayout(right, 1)
         self.log = LogPanel(engine)
-        for w in (page, self.log, SettingsPage(engine, sections=sections(self.cfg), check=engine.check)):
+        self.settings = SettingsPage(engine, sections=sections(self.cfg), check=engine.check)
+        for w in (page, self.log, self.settings):
             self.pages.addWidget(w)
         self.nav.currentRowChanged.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
@@ -241,9 +255,11 @@ class BehaviourWindow(BaseWindow):
     def _build_recording(self):
         g = self._group("Recording")
         self.trigger_state = theme.Status("idle", "")
-        self.leader_state = theme.Status("idle", "", short=True)
+        self.stack_id_state = theme.Status("idle", "", short=True)
+        self.stim_state = theme.Status("idle", "", short=True)
         g.body.addWidget(self.trigger_state)
-        g.body.addWidget(self.leader_state)
+        g.body.addWidget(self.stack_id_state)
+        g.body.addWidget(self.stim_state)
         save = self.cfg["save"]
         self.what = QtWidgets.QComboBox()
         self.what.addItem("All images", "all")
@@ -415,16 +431,25 @@ class BehaviourWindow(BaseWindow):
         column.addLayout(theme.side_by_side((theme.label("Add body parts in a still image"), 1), (self.add_btn, 0)))
         column.addWidget(self.parts_table, 1)
         column.addWidget(theme.label("Pixels of the camera image. The plots show how\nfar a body part is from its middle place."))
-        column.addLayout(theme.side_by_side((theme.label("Plots show the last"), 1), (self.seconds, 0)))
+        self.stim_switch = PulseSwitch(self.cfg, self)
+        self.stim_btn = self.stim_switch.button() if self.engine.pulses.names else theme.icon_button(
+            StimSwitch.ICON, "Stimulation in line with the plots. Enter first at which digital input this computer gets a copy of its pulses", self._enter_input)
+        column.addLayout(theme.side_by_side((theme.label("Plots show the last"), 1), (self.seconds, 0), (self.stim_btn, 0)))
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
         row.addWidget(side)
         self.graphs = pg.GraphicsLayoutWidget()
         self.graphs.ci.layout.setSpacing(2)
-        row.addWidget(self.graphs, 1)
+        self.graphs.ci.layout.setContentsMargins(0, 0, 0, 0)  # in line with the strip below
+        below = QtWidgets.QVBoxLayout()
+        below.setSpacing(2)
+        below.addWidget(self.graphs, 1)
+        row.addLayout(below, 1)
         g.body.addLayout(row, 1)
+        self.stim_strip: StimStrip | None = None
         self.plots: list[tuple] = []  # (what is in it, plot, its lines)
         self._make_plots([], [])
+        below.addWidget(self.stim_strip)
         return g
 
     def _make_plots(self, parts: list, others: list):
@@ -436,19 +461,24 @@ class BehaviourWindow(BaseWindow):
         self.graphs.clear()
         self.plots = []
         rows = [*((0, "Pupil diameter (px)") for name in others if name == SHAPE[0]), ("x", "To the right (px)"), ("y", "Down (px)")]
+        names = max([48, *(min(100, self.fontMetrics().horizontalAdvance(name) + 10) for name in self.engine.pulses.names)])  # those of the strip below
         for n, (what, title) in enumerate(rows):
             self.graphs.addLabel(title, row=2 * n, col=0, justify="left")
             p = self.graphs.addPlot(row=2 * n + 1, col=0, axisItems={"left": LowAxis("left")})
             p.setMouseEnabled(x=False, y=False)
             p.setMenuEnabled(False)
             p.hideButtons()
-            p.getAxis("left").setWidth(48)
+            p.getAxis("left").setWidth(names)
             p.getAxis("left").setStyle(maxTickLevel=0)
             if n < len(rows) - 1:
                 p.hideAxis("bottom")
             else:
                 p.setLabel("bottom", "Time (s)")
             self.plots.append((what, p, [theme.add_trace(p, plot_pen(k)) for k in (range(len(parts)) if what else [self._pupil_at()])]))
+        if self.stim_strip is None:
+            self.stim_strip = StimStrip(p, self.stim_switch, always=True)
+        else:
+            self.stim_strip.put_below(p)
         self._hide_and_show()
 
     def _pupil_at(self) -> int:
@@ -506,6 +536,11 @@ class BehaviourWindow(BaseWindow):
     def _saving(self, **settings):
         self._try(self.engine.set_saving, **settings)
         self._show_saving()
+
+    def _enter_input(self):
+        """Where the copy of the stimulation comes in."""
+        self.nav.setCurrentRow(PAGES.index("Settings"))
+        self.settings.show_field(("stimulation", "inputs", 0, "line"))
 
     def _show_saving(self):
         few = self.cfg["save"]["images"] == "some"
@@ -723,6 +758,8 @@ class BehaviourWindow(BaseWindow):
         self.trigger_state.set(*(("active", f"{START_IN}: high") if e.now["high"] else ("idle", f"{START_IN}: low")) if busy
                                else ("idle", f"{START_IN}: not watched"))
         self.tracking_state.set(*e.tracking_state())
+        self.stim_state.set(*e.stimulation_state())
+        self.stim_state.setVisible(bool(e.pulses.names))
         if recording and self._drawing:
             self._stop_drawing()
         for key, (_value, draw, clear) in self.regions.items():
@@ -746,6 +783,7 @@ class BehaviourWindow(BaseWindow):
             followed = frame is not None and frame.points is not None and len(frame.points) == len(self._parts)
             self.parts_table.set_values(frame.points if followed else None)
             self._draw_traces(*e.values(self.seconds.value()))
+            self.stim_strip.set_rows(e.stimulation(self.seconds.value()))
 
     def _show_training(self, recording: bool):
         training = self.engine.training
@@ -815,7 +853,7 @@ class BehaviourWindow(BaseWindow):
 
     def _show_slow(self):
         e = self.engine
-        self.leader_state.set(*e.leader_state())
+        self.stack_id_state.set(*e.stack_id_state())
         self.f_camera.setText(e.camera.get("camera", "–"))
         self.f_rate.setText(f"{e.now['fps']:.1f} per s" if e.listening else "–")
         self.f_queue.setText(str(e.now["waiting"]))

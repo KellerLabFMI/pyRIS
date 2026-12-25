@@ -8,12 +8,12 @@ BEHAVIOUR: dict = {
     "save_folder": "data",
     "file_prefix": "S1-T",
     "min_free_disk_gb": 5,  # less is an error message; the recording is made all the same
-    # Written by the leader (the computer that starts the recordings) before the start signal rises: see engine/stackid.py,
+    # Written by the Main computer (the one that starts the recordings) before the start signal rises: see engine/stackid.py,
     # write_current. Usually on the NAS. Its path does not belong into the repository.
     "current_stack_id_file": "",
     "test_stack_id_folder": "data/stackid_test",  # a simulated start signal takes its numbers here
     "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
-    "hardware": {"behaviour_camera": "simulated", "trigger_in": "simulated"},  # a file in devices/, imaqdx | ni, or simulated
+    "hardware": {"behaviour_camera": "simulated", "trigger_in": "simulated", "pulse_in": "simulated"},  # a file in devices/, imaqdx | ni, or simulated
     "camera": {
         "name": "",  # in NI MAX
         # LabVIEW's eye_monitor used this attribute, in seconds. Others: NI MAX, Camera Attributes
@@ -22,7 +22,13 @@ BEHAVIOUR: dict = {
         "buffers": 200,  # images that the driver keeps while the program is busy
     },
     "exposure_ms": 0.0,  # 0: left as it is in the camera
-    "trigger": {"device": "Dev1", "line": "port0/line1"},  # high: the leader records, images are saved
+    "trigger": {"device": "Dev1", "line": "port0/line1"},  # high: the Main computer records, images are saved
+    # Digital inputs with copies of the stimulation lines, for example through a T junction. Their pulses are shown with the body parts and saved
+    # with each recording. With the wavelength in its name, as in Opto 473 nm, an input has that colour. Without a line it is not used
+    "stimulation": {
+        "device": "",  # in NI MAX. Empty: the board with the start signal
+        "inputs": [{"name": "Stimulation", "line": ""}, *({"name": f"Stimulation {n}", "line": ""} for n in (2, 3, 4))],
+    },
     "save": {
         "images": "all",  # all | some: only one image every some_every_s. The points of every image that was followed are saved all the same
         "some_every_s": 10.0,
@@ -76,6 +82,13 @@ LOOKS = {"bright": "Bright (two-photon laser)", "dark": "Dark (infrared lamp)"} 
 SMALLEST = 32  # pixels of a region, after binning
 
 
+def pulse_inputs(cfg: dict, simulated: bool = False) -> list[dict]:
+    """name and line of the inputs for the stimulation that are used. A simulated setup without any has one, to show it."""
+    lines = [(str(i.get("line") or "").strip(), str(i.get("name") or "").strip()) for i in cfg["stimulation"]["inputs"]]
+    used = [{"name": name or line, "line": line} for line, name in lines if line]
+    return used or ([{"name": "Opto 473 nm", "line": ""}] if simulated else [])
+
+
 def check(cfg: dict) -> None:
     """ValueError with the reason when these settings cannot be used."""
     t, save = cfg["tracking"], cfg["save"]
@@ -113,5 +126,10 @@ def check(cfg: dict) -> None:
         raise ValueError("The time between two saved images has to be above 0.")
     if not str(save["ending"]).isalnum():
         raise ValueError("The ending of the files has to be letters and digits.")
+    for key, words in (("name", "Two inputs of the stimulation have the name {}."), ("line", "The digital input {} is entered twice for the stimulation.")):
+        values = [i[key].lower() for i in pulse_inputs(cfg)]
+        for v in values:
+            if values.count(v) > 1:
+                raise ValueError(words.format(v))
     if float(cfg["camera"]["exposure_unit_ms"]) <= 0 or int(cfg["camera"]["buffers"]) < 2:
         raise ValueError("The unit of the exposure has to be above 0, and the driver needs at least 2 images.")

@@ -3,11 +3,11 @@
 The camera runs all the time. While the start signal is high, or by hand, the images are saved at full size. Beside that, body parts are
 followed live in small images, on the processor, as fast as it can. Raw data go first, so there are three processes:
 
-    camera process (camera.py)      camera, start signal -> file with the images -> newest image
+    camera process (camera.py)      camera, start signal -> file with the images -> newest image; copies of the stimulation lines
     tracking process (tracking.py)  newest image -> small image -> points.  Low priority; leaves images out, holds up nothing
-    this program                    stack ID of the leader, file with the points, names of the files, window
+    this program                    stack ID, files with the points and with the pulses of the stimulation, names of the files, window
 
-The stack ID comes from the file of the leader, as with the auxiliary recorder (../auxrec/follower.py).
+The Main computer starts the recordings. The stack ID comes from its file, as with the auxiliary recorder (../auxrec/follower.py).
 
 Script use:
     eng = BehaviourEngine(load_config("rigs/behaviour-camera/rig.yaml")); eng.wait_ready()
@@ -41,10 +41,11 @@ from ..startup import StartsUp
 from . import video
 from .camera import camera_worker
 from .clicked import binning_for
-from .eyefile import PointsWriter, ends, join_points
+from .eyefile import PointsWriter, PulseWriter, ends, join_points
 from .frames import Frame, Frames
 from .labels import Labels, Points, part_name
-from .settings import EXAMPLE, SMALLEST, check
+from .settings import EXAMPLE, SMALLEST, check, pulse_inputs
+from .stimulation import Pulses
 from .tracking import tracking_worker
 from .training import Training, set_name
 
@@ -64,17 +65,22 @@ class _File:
         self.points: PointsWriter | None = None
         self.columns = None  # of this file: body parts and other values
         self.pieces: list[Path] = []  # more than one if body parts were added during the recording
-        self.closed = False  # points that come now are too late
+        self.pulses: list[tuple] = []  # those that are over and not in the file yet: stimulation.Pulses
+        self.stim: PulseWriter | None = None
+        self.stim_lost = ""
+        self.given: collections.Counter = collections.Counter()  # pulses in the file, of each input
+        self.closed = False  # points and pulses that come now are too late
         self.newest_t = 0.0  # of the images with points, also those after this recording
         self.delays: list[float] = []
         self.follow = False  # body parts should have been followed from the beginning
         self.problems: list[str] = []
 
 
-@commands(but=("wait_ready", "leader_state", "tracking_state", "folder", "networks_folder", "new_network", "latest", "values", "current", "check_region"))
+@commands(but=("wait_ready", "stack_id_state", "stimulation_state", "stimulation", "tracking_state", "folder", "networks_folder", "new_network", "latest", "values", "current", "check_region"))
 class BehaviourEngine(StartsUp):
-    LOOK_S = 5.0  # try again to read the leader's file
+    LOOK_S = 5.0  # try again to read the file of the Main computer
     LATE_S = 1.0  # points of the last image may come so late, or three times what the tracking takes for one image
+    PULSES_LATE_S = 0.05
     STUCK_S = 5.0  # no points for so long, or for three images: it is said
     OPEN_S = 30.0
     LEAST_IMAGES = 4  # with clicked body parts, for a training
@@ -94,11 +100,14 @@ class BehaviourEngine(StartsUp):
         self.tracking_status = "off"  # off | loading | ready | failed
         self.tracking_error = ""
         self.still: tuple[str, dict] = ("", {})  # what the network found in a still image: its name, {body part: (x, y, likelihood)}
+        there = cfg["hardware"]["pulse_in"] != drivers.NONE
+        self.pulses = Pulses(i["name"] for i in (pulse_inputs(cfg, drivers.is_simulated(cfg, "pulse_in")) if there else ()))  # of the stimulation
+        self.pulses_from = self.pulses_error = ""  # what reads their inputs, and why it does not
         self.simulated = drivers.is_simulated(cfg, "trigger_in")
-        self._simulated_leader = tempfile.TemporaryDirectory(prefix="pyris-behaviour-") if self.simulated else None
-        self.leader_file = Path(self._simulated_leader.name) / "current_stackid.json" if self.simulated else \
+        self._simulated_main = tempfile.TemporaryDirectory(prefix="pyris-behaviour-") if self.simulated else None
+        self.stack_id_file = Path(self._simulated_main.name) / "current_stackid.json" if self.simulated else \
             resolve_path(cfg, cfg["current_stack_id_file"]) if str(cfg["current_stack_id_file"]).strip() else None
-        self.follower = Follower(self._ask_leader)
+        self.follower = Follower(self._ask_main)
         self._ending = False
         self._labelled = self._known = 0  # how often the images with clicked body parts have changed; and when the tracking was last told
         self.training = Training(self._msg)
@@ -116,7 +125,7 @@ class BehaviourEngine(StartsUp):
         self._opened = threading.Event()
         self._halt = threading.Event()  # listening
         self._over = threading.Event()  # the program ends
-        self._leader_thread: threading.Thread | None = None
+        self._main_thread: threading.Thread | None = None
         self._finish: queue.Queue = queue.Queue()
         self._finisher = threading.Thread(target=self._finish_loop, name="finish files", daemon=True)
         self._finisher.start()
@@ -173,7 +182,7 @@ class BehaviourEngine(StartsUp):
             if self._camera_process is None or not self._camera_process.is_alive():
                 self._opened.clear()
                 self._commands, messages, self._new_image = self._ctx.Queue(), self._ctx.Queue(), self._ctx.Semaphore(0)
-                cfg = {**copy.deepcopy(self.cfg), "current_stack_id_file": str(self.leader_file or "")}
+                cfg = {**copy.deepcopy(self.cfg), "current_stack_id_file": str(self.stack_id_file or "")}
                 p = self._camera_process = self._ctx.Process(target=camera_worker, args=(cfg, self._commands, messages, self._new_image),
                                                              name="behaviour camera", daemon=True)
                 p.start()
@@ -267,6 +276,18 @@ class BehaviourEngine(StartsUp):
     def _from_camera(self, what: str, value) -> None:
         if what == "now":
             self.now = value
+            if (f := self._current) is not None and self.pulses.names:
+                self._save_pulses(f, value["t"])
+        elif what == "pulses":
+            with self._lock:
+                over = self.pulses.changed(*value)
+                for f in self._files.values():
+                    f.pulses += over
+        elif what == "pulses_from":
+            self.pulses_from, self.pulses_error = value, ""
+            self._msg(f"Stimulation: {', '.join(self.pulses.names)} from {value}.")
+        elif what == "pulses_lost":
+            self._pulses_lost(value)
         elif what == "opened":
             self.camera, self.device_error = value, ""
             self._msg(f"{value['camera']} and {value['trigger']} are connected.")
@@ -278,6 +299,8 @@ class BehaviourEngine(StartsUp):
             self._opened.set()
         elif what == "live":
             self._zero = value
+            with self._lock:
+                self.pulses.restart()
         elif what == "began":
             self._began(value)
         elif what == "fell":
@@ -304,9 +327,66 @@ class BehaviourEngine(StartsUp):
         f.follow = self.tracking_status == "ready"
         if not f.by_hand:
             f.look = self.follower.rise(told["follows"], told["seen"])
+        f.stim_lost = self.pulses_error
         with self._lock:
+            f.pulses = [p for p in self.pulses.over if p[2] > f.rise]
             self._files[f.number] = self._current = f
         threading.Thread(target=self._check_disk, name="free space", daemon=True).start()
+
+    # ------------------------------------------------------------------ the stimulation
+    def _pulses_lost(self, why: str) -> None:
+        """Nothing else is touched by that."""
+        self.pulses_error = why
+        with self._lock:
+            self.pulses.high.clear()  # not known any more
+            for f in self._files.values():
+                f.stim_lost = f.stim_lost or why
+        self._msg(f"The pulses of the stimulation are not seen: {why}", "ERROR")
+
+    def _save_pulses(self, f, until: float) -> None:
+        """This recording was still running at this time: the pulses that were over by then go into its file."""
+        with self._lock:
+            over, f.pulses = [p for p in f.pulses if p[2] <= until], [p for p in f.pulses if p[2] > until]
+        self._write_pulses(f, over)
+
+    def _write_pulses(self, f, pulses) -> None:
+        try:
+            for k, on, off in pulses:
+                if f.stim is None:
+                    f.stim = PulseWriter(f.folder / f"{f.base}{f.ends['stim']}")
+                f.stim.write(self.pulses.names[k], on - f.rise, off - f.rise)
+                f.given[self.pulses.names[k]] += 1
+        except OSError as error:
+            if not f.stim_lost:
+                self._msg(f"{f.base}: the pulses of the stimulation cannot be written: {error}", "ERROR")
+            f.stim_lost = str(error)
+
+    def _end_pulses(self, f, fall: float) -> None:
+        """The rest of them. What was still high ends with the recording."""
+        with self._lock:
+            rest = [*f.pulses, *((k, on, fall) for k, on in self.pulses.high.items())]
+        self._write_pulses(f, [(k, on, min(off, fall)) for k, on, off in rest if on < fall])
+        if f.stim is not None:
+            f.stim.close()
+        if f.stim_lost:
+            f.problems.append(f"pulses of the stimulation are missing: {f.stim_lost}")
+
+    def stimulation_state(self) -> tuple[str, str]:
+        """(status kind, words) for the window. Empty words: this setup has no input for it."""
+        if not self.pulses.names:
+            return "idle", ""
+        if self.pulses_error:
+            return "error", f"Stimulation is not seen: {self.pulses_error}"
+        if not self.listening:
+            return "idle", "Stimulation: not watched"
+        high = [self.pulses.names[k] for k in list(self.pulses.high)]
+        return ("active", f"{', '.join(high)}: on") if high else ("idle", f"{', '.join(self.pulses.names)}: off")
+
+    def stimulation(self, seconds: float) -> list:
+        """stim.rows.Row of each input, in the time of values()."""
+        with self._lock:
+            newest = self._points[-1][0] if self._points and (self.tracking_status == "ready" or not self.listening) else time.perf_counter()
+            return self.pulses.rows(newest, seconds)
 
     # ------------------------------------------------------------------ what the tracking process says
     def _from_tracking(self, what: str, value) -> None:
@@ -365,29 +445,29 @@ class BehaviourEngine(StartsUp):
                 f.problems.append(f"the points could not be written: {error}")
                 self._msg(f"{f.base}: the points cannot be written: {error}", "ERROR")
 
-    # ------------------------------------------------------------------ the leader
-    def _ask_leader(self):
-        if self.leader_file is None:
+    # ------------------------------------------------------------------ the Main computer
+    def _ask_main(self):
+        if self.stack_id_file is None:
             raise RuntimeError("no file with the stack ID is set")
-        return stackid.read_current(self.leader_file)
+        return stackid.read_current(self.stack_id_file)
 
-    def leader_state(self) -> tuple[str, str]:
+    def stack_id_state(self) -> tuple[str, str]:
         """(status kind, words) for the window."""
         if self.simulated:
-            return "ok", "Simulated leader, test stack IDs"
-        if self.leader_file is None:
+            return "ok", "Simulated Main computer, test stack IDs"
+        if self.stack_id_file is None:
             return "warning", "No file with the stack ID is set"
         if self.follower.error:
-            return "error", f"Stack ID of the leader cannot be read: {self.follower.error}"
-        return ("ok", "Follows the leader's stack ID") if self.follower.known else ("idle", "Not read yet")
+            return "error", f"The stack ID of the Main computer cannot be read: {self.follower.error}"
+        return ("ok", "Takes the stack ID of the Main computer") if self.follower.known else ("idle", "Not read yet")
 
     def _look_before(self, halt):
         told = False
         while not self.follower.look_before():
-            if not told and self.leader_file is not None:
+            if not told and self.stack_id_file is not None:
                 told = True
-                self._msg(f"The stack ID of the leader cannot be read: {self.follower.error}", "ERROR")
-            if self.leader_file is None or halt.wait(self.LOOK_S):
+                self._msg(f"The stack ID of the Main computer cannot be read: {self.follower.error}", "ERROR")
+            if self.stack_id_file is None or halt.wait(self.LOOK_S):
                 return
 
     # ------------------------------------------------------------------ commands
@@ -406,12 +486,12 @@ class BehaviourEngine(StartsUp):
         if problem := check_folders([self.folder()]):
             raise RuntimeError(problem)
         self._check_disk()
-        if self.leader_file is None:
+        if self.stack_id_file is None:
             self._msg("No file with the stack ID is set: recordings will only get temporary names.", "WARN")
         self.follower.restart()
         self._halt = halt = threading.Event()
-        self._leader_thread = threading.Thread(target=self._look_before, args=(halt,), name="leader", daemon=True)
-        self._leader_thread.start()
+        self._main_thread = threading.Thread(target=self._look_before, args=(halt,), name="stack ID", daemon=True)
+        self._main_thread.start()
         with self._lock:
             self._points.clear()
         self.listening, self._follow_from = True, time.perf_counter()
@@ -630,8 +710,8 @@ class BehaviourEngine(StartsUp):
                 if frames is not None:
                     self._shown = None
                     frames.close()
-            if self._simulated_leader is not None:
-                self._simulated_leader.cleanup()
+            if self._simulated_main is not None:
+                self._simulated_main.cleanup()
         return c
 
     def _end_recording(self, item) -> str:
@@ -742,6 +822,9 @@ class BehaviourEngine(StartsUp):
         told, temporary = f.told, f.base
         if told:
             self._wait_for_points(f)
+        if self.pulses.names:
+            time.sleep(self.PULSES_LATE_S)  # those of the last moment are on their way
+            self._end_pulses(f, told.get("fall") or told.get("last_t") or self.now.get("t", f.rise))
         with self._lock:
             f.closed = True
         if f.points is not None:
@@ -763,7 +846,7 @@ class BehaviourEngine(StartsUp):
             f.look.done.wait(2 * self.follower.READ_S + 1)
             number = f.look.number
             if number is None:
-                f.problems.append(f"no stack ID: {f.look.why or 'the leader did not answer in time'}")
+                f.problems.append(f"no stack ID: {f.look.why or 'the Main computer did not answer in time'}")
             else:
                 self._rename(f, f"{self.cfg['file_prefix']}{number}")
         about = self._about(f, temporary, number)
@@ -803,7 +886,9 @@ class BehaviourEngine(StartsUp):
                 "images_lost": told.get("lost", 0), "images_not_saved": told.get("unsaved", 0), "saved": f.save,
                 "exposure_ms": c["exposure_ms"], "camera": {**c["camera"], "found": self.camera.get("camera", ""),
                                                             "size": [self.camera.get("width"), self.camera.get("height")]},
-                "start_signal": self.camera.get("trigger", ""), "tracking": tracking, "problems": f.problems}
+                "start_signal": self.camera.get("trigger", ""), "tracking": tracking,
+                **({"stimulation": {"inputs": self.pulses.names, "read_by": self.pulses_from, "pulses": dict(f.given)}} if self.pulses.names else {}),
+                "problems": f.problems}
 
     def _rename(self, f, name):
         if any((f.folder / f"{name}{end}").exists() for end in f.ends.values()):

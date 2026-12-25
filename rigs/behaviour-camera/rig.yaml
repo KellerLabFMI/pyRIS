@@ -11,6 +11,7 @@ rig:
 hardware:
   behaviour_camera: camera-ni-max
   trigger_in: ni-start-signal
+  pulse_in: ni-stimulation-copy  # its lines: Settings, Stimulation
 
 # current_stack_id_file: a path in the lab's network, so it is in the lab's private settings, not here.
 
