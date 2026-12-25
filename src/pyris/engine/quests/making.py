@@ -30,6 +30,9 @@ CLEAREST, OTHERS = 5, 3  # cells that are asked about in an image, at most: the 
 FROM = {"max": "highest", "mean": "mean", "activity": "activity"}  # names of the images: in a question, and in celljob.py
 SAMPLES = 900  # of the brightness of a cell over time
 AROUND = 2  # depths before and after the one in the middle. The first and the last are only there to look at
+SIDE_UM, DEEP_UM = 8.0, 20.0  # around an image, for the views from the side: to each side, and above and below its middle
+FINEST = 0.2, 1.0  # µm: smaller pixels and smaller steps in z are joined there
+GUESSED = 15  # rounds with a PSF that was guessed from the images
 LOW = 0.3  # how sure a network has to be of a spine to ask about it: the ones that it doubts teach the most
 AT_EDGE = 4  # pixels: what is nearer to the edge of an image is not asked about
 BINNING = 2  # body parts: so many pixels of the camera become one, as for the live tracking
@@ -81,7 +84,7 @@ def spines(source: Source, networks: tuple, known: set, step):
         z = np.interp([x.z_um for x in got.spines], s.z_um, np.arange(len(s.z_um)))
         spots = np.column_stack([np.rint(z), [x.y_um / size[1] - 0.5 for x in got.spines], [x.x_um / size[2] - 0.5 for x in got.spines]]) if got.spines else spots
         sure = np.array([x.probability for x in got.spines])
-    whole = _whole_numbers(images)
+    whole, sides = _whole_numbers(images), _Sides(s.images, s.size_um, part("Deconvolving"))
     top = int(np.ceil(_first_line(movie) * s.size_um[1] / size[1]))
     for number, (d, y0, x0) in enumerate(_places_for_spines(images, spots, _chance(source), top)):
         if number in known:
@@ -93,7 +96,47 @@ def spines(source: Source, networks: tuple, known: set, step):
         asked = asked[np.lexsort((at[asked, 2], at[asked, 1]))]
         yield Question("spines", source.setup, source.base, whole[box], um=(size[1], size[2]), z_um=np.asarray(s.z_um[box[0]], np.float32),
                        marks=_renumbered(labels[box], asked + 1), places=at[asked].astype(np.float32), sure=sure[asked].astype(np.float32), made=made,
-                       name=files.name_for(source.base, number))
+                       name=files.name_for(source.base, number), **sides.around([(d + 0.5) * size[0], *((v + TILE / 2) * n for v, n in zip((y0, x0), size[1:]))],
+                                                                                [n / 2 * v for n, v in zip((2 * AROUND + 1, TILE, TILE), size)]))
+
+
+class _Sides:
+    """What is around the images, averaged and deconvolved, for the views from the side."""
+
+    def __init__(self, images, size_um, step):
+        from ..twophoton import psf_guess, sharpen
+        guess, more = psf_guess.guess(images, size_um, step), None
+        self.made = f"The PSF could not be found in the images: {guess.why}" if not guess else ""
+        if guess and any(sharpen.axes(size_um, guess.fwhm_um)):
+            more, rounds = sharpen.sharpen(images, size_um, guess.fwhm_um, GUESSED, step)
+            z, y, x = guess.fwhm_um
+            self.made = f"PSF found in the images: {z:.1f} µm in z, {x:.1f} µm in x and y; {rounds} rounds"
+        elif guess:
+            self.made = "The pixels and the steps in z are too large for the PSF"
+        by = max(1, int(FINEST[1] / size_um[0] + 1e-6))  # depths that become one
+        self.images = np.stack([_whole_numbers(self._joined(a, size_um, by)) for a in (images, more) if a is not None])
+        self.size_um = float(by * size_um[0]), *(float(n * d / m) for n, d, m in zip(images.shape[1:], size_um[1:], self.images.shape[2:]))
+
+    @staticmethod
+    def _joined(images, size_um, by: int) -> np.ndarray:
+        """Not finer than FINEST."""
+        n = -(-len(images) // by) * by
+        images = np.pad(images, ((0, n - len(images)), (0, 0), (0, 0)), mode="edge").reshape(n // by, by, *images.shape[1:]).mean(1, dtype=np.float32)
+        for axis, d in ((1, size_um[1]), (2, size_um[2])):
+            m = max(1, round(images.shape[axis] * d / FINEST[0]))
+            if m < images.shape[axis]:
+                from ..twophoton.spines import _linear
+                images = ndimage.gaussian_filter1d(images, 0.4 * (images.shape[axis] / m - 1), axis=axis)
+                images = _linear(images, (np.arange(m) + 0.5) * images.shape[axis] / m - 0.5, axis)
+        return images
+
+    def around(self, middle_um, half_um) -> dict:
+        """The fields of the question whose image has this middle and is so large."""
+        reach = DEEP_UM, *(h + SIDE_UM for h in half_um[1:])
+        first = [max(0, int((m - r) / d)) for m, r, d in zip(middle_um, reach, self.size_um)]
+        last = [int(np.ceil((m + r) / d)) for m, r, d in zip(middle_um, reach, self.size_um)]
+        return {"sides": self.images[(slice(None), *(slice(a, b) for a, b in zip(first, last)))].copy(), "sides_um": self.size_um, "sides_made": self.made,
+                "sides_from": tuple(float(m - h - a * d) for m, h, a, d in zip(middle_um, half_um, first, self.size_um))}
 
 
 def _places_for_spines(images, spots, chance, top: int = 0) -> list[tuple]:

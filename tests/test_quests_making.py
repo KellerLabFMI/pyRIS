@@ -72,8 +72,11 @@ def test_spines_are_asked_about_where_a_network_sees_them(recorded):
     for q in made:
         assert q.image.shape == (5, 128, 128) == q.marks.shape and q.image.dtype == np.int16 and np.allclose(q.um, 0.135, rtol=0.01) and np.allclose(np.diff(q.z_um), 1)
         assert (q.setup, q.recording, q.made) == ("rig-a", "S1-T1_ch525", SPINES.name)
+        assert len(q.sides) == 2 and q.sides_made.startswith("PSF found in the images") and q.sides.dtype == np.int16 and np.allclose(q.sides_um, (1, 0.2, 0.2), rtol=0.01)
         for k, (d, y, x) in enumerate(q.places):
             here = np.argwhere(q.marks == k + 1)
+            shown = q.sides[0][tuple(int((v + 0.5) * d / n + f / n) for v, d, f, n in zip((d, y, x), (1, *q.um), q.sides_from, q.sides_um))]
+            assert shown > np.percentile(q.sides[0], 90)  # the same place in what is around it
             assert np.abs(here.mean(0)[1:] - (y, x)).max() < 4 and 1 <= d <= 3 and min(y, x) >= making.AT_EDGE and max(y, x) <= 123 and q.sure[k] >= making.LOW
         asked |= {(q.name, k) for k in range(len(q.places))}
     assert len(asked) >= len(places) - 3 and len({q.name for q in made}) == len(made)

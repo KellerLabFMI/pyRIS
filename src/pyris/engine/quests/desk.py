@@ -311,6 +311,7 @@ class Desk:
             try:
                 q = files.read(e.file)
                 q.setup = e.setup
+                q.look_from_the_side()  # here, so that the page does not wait for it
             except (OSError, ValueError) as error:
                 self.say(str(error), "WARN")
                 q = None
