@@ -154,9 +154,10 @@ def test_opto_is_left_out_on_the_stim_page(window):
     w.pump(10, lambda: e.state == "recording")
     w.pump(20, lambda: e.state == "idle")
     assert not e.last_result["problems"] and not w.stim_strip.rows
+    w.pump(10, w.stim.use_btns["opto"].isEnabled)  # the window sees the end of the recording a moment later
     w.stim.use_btns["opto"].click()
-    w.pump(0.3)
-    assert w.protocol_page.isEnabled() and w.duration.isHidden()
+    w.pump(10, w.duration.isHidden)
+    assert w.protocol_page.isEnabled()
 
 
 def test_whole_sensor(window):
