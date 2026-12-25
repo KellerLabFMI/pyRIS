@@ -290,6 +290,11 @@ def test_cells_that_the_edge_of_the_image_cuts(noise):
     whole = sum(k * (np.hypot(yy - y, xx - x) < 15) for k, (y, x) in enumerate(middles, 1)).astype(np.int32)
     raw, seen = given(whole, noise)[:, 40:, 40:], whole[40:, 40:]
     assert score(cells.cells_in(raw, seen.shape, (0.4, 0.4)).labels, seen) == (len(middles), 0)
+    mean, activity = raw, np.where(np.isin(seen, (2, 7, 12)), -5, raw)  # two that are cut in the middle, and a whole one, are seen in one image only
+    both = cells.cells_in(np.stack([mean, activity]), seen.shape, (0.4, 0.4), names=("mean", "activity"))
+    assert score(both.labels, np.where(np.isin(seen, (2, 7)), 0, seen)) == (len(middles) - 2, 0) and both.left_out["found by too few searches"] == 2
+    any_ = cells.cells_in(np.stack([mean, activity]), seen.shape, (0.4, 0.4), cells.Settings(found_by="one"), ("mean", "activity"))
+    assert score(any_.labels, seen) == (len(middles), 0)
     one = seen == 5
     raw[:2, one] = raw[:2, one][:, np.random.default_rng(0).permutation(one.sum())]  # directions that fit no shape
     assert not (cells.cells_in(raw, seen.shape, (0.4, 0.4)).labels[one] > 0).sum() > 0.5 * one.sum()

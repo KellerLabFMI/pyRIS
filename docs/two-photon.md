@@ -330,8 +330,9 @@ The settings:
 - **Also look for pixels that are active together** can be switched off.
 - **Found by:** which finds count. What the network sees in the mean image needs no other search, nor does what it sees in the other two, if it is as
   large as a cell. All else that only one search shows is mostly something else (a bouton, a piece of a dendrite, noise), so a second one has to find it
-  too. *Two searches*: fewer, but more of them are right. What is darker than its surroundings in all images, a cell without the indicator or a vessel, is
-  left out, because its trace would only be that of the surroundings. *Any search*: all that was found, these too.
+  too. That also holds for most of what the edge of the image cuts. *Two searches*: fewer, but more of them are right. What is darker than its
+  surroundings in all images, a cell without the indicator or a vessel, is left out, because its trace would only be that of the surroundings.
+  *Any search*: all that was found, these too.
 - **ROIs follow the movement of the animal:** see below. Switched off, they stay at one place, like drawn ones.
 - **By itself, when a time series is opened:** once this is ticked, the search starts as soon as a recording is shown, if there is a network.
 

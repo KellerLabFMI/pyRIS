@@ -8,7 +8,8 @@
      of the cell, and how likely it is that the pixel belongs to a cell. The image is brought to the size at which the network knows cells (30 pixels
      across, mostly), and given to it in tiles.
   3. `divided`: every pixel follows the directions. Those that end at the same place are one cell. A cell whose shape does not fit the directions is left out.
-     If the edge of the image cuts it, its shape is not known: then they have to lead to one point, inside or outside of the image.
+     If the edge of the image cuts it, its shape is not known: then they have to lead to one point, inside or outside of the image, and a second search has
+     to find it.
   4. `agreed`: the cells of all images, each of them once. The search over time (cellactivity.py) is one more. `dark`: those in which nothing of the indicator
      can be seen are left out.
 
@@ -31,7 +32,7 @@ STEPS = 200  # that a pixel goes along the directions
 OVERLAP = 0.1  # of the tiles, at least
 FACTOR = 5.0  # by which the directions of a network are longer than 1
 UNKNOWN_PICTURE = "each"  # for a network that does not say with what it was trained: in the sum it finds hardly more cells, but more that are none
-TO_ONE_POINT = 0.5  # of Settings.misfit, for what the edge of the image cuts. On public recordings such finds are then right about as often as the others
+TO_ONE_POINT = 0.5  # of Settings.misfit, for what the edge of the image cuts. Such finds are then right about as often as the others
 ALIKE = 0.4  # two searches found the same cell if their outlines have so much in common, of all that is in either
 ON_IT = 0.5  # share of the smaller of two outlines that lies on the other one: from here on only one of them is a cell
 PICTURES = {"both": "Mean and activity in one", "all": "Mean, then activity, then all in one", "each": "Mean, then activity", "mean": "Mean", "activity": "Activity", "max": "Maximum",
@@ -66,6 +67,7 @@ class Found:
     left_out: dict = field(default_factory=dict)  # why: how many
     by: np.ndarray = field(default_factory=lambda: np.zeros((0, 0), bool))  # [cell, search]: which of several searches found it, see agreed()
     search: str = ""  # the image, if it was one of several
+    cut: np.ndarray = field(default_factory=lambda: np.zeros(0, bool))  # for each cell: the edge of the image cuts it, and only its directions speak for it
 
     @property
     def count(self) -> int:
@@ -270,12 +272,13 @@ def _to_one_point(at: np.ndarray, flow: np.ndarray) -> float:
     return float(((way / (np.hypot(*way) + 1e-9) - flow) ** 2).sum(0).mean())
 
 
-def divided(raw: np.ndarray, s: Settings = Settings()) -> tuple[np.ndarray, dict]:
-    """(numbers of the cells, what was left out) from what a network gives."""
+def divided(raw: np.ndarray, s: Settings = Settings()) -> tuple[np.ndarray, dict, np.ndarray]:
+    """(numbers of the cells, what was left out, the numbers of those that only their directions speak for, see _to_one_point) from what a network gives."""
     likely = float(np.clip(s.likely, 1e-6, 1 - 1e-6))
     inside, left = raw[2] > np.log(likely / (1 - likely)), {}
+    cut = np.zeros(0, int)
     if min(inside.shape) < 2 or not inside.any():
-        return np.zeros(inside.shape, np.int32), left
+        return np.zeros(inside.shape, np.int32), left, cut
     labels = _gathered(_ends(raw[:2], inside), inside)
     if s.misfit > 0 and labels.any():
         flow = raw[:2] / FACTOR
@@ -284,14 +287,16 @@ def divided(raw: np.ndarray, s: Settings = Settings()) -> tuple[np.ndarray, dict
         numbers = np.arange(len(many))
         bad = np.bincount(labels.ravel(), off.ravel()) / np.maximum(many, 1) > s.misfit
         bad[0] = False
-        at_edge = np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]]))
-        for k in at_edge[bad[at_edge]]:
+        cut = np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]]))
+        cut = cut[bad[cut]]
+        for k in cut:
             at = np.nonzero(labels == k)
             bad[k] = _to_one_point(np.array(at), flow[:, *at]) > s.misfit * TO_ONE_POINT
+        cut = cut[~bad[cut]]
         if bad.any():
             left["shape does not fit"] = int(bad.sum())
         labels = np.where(bad, 0, numbers)[labels].astype(np.int32)
-    return labels, left
+    return labels, left, cut
 
 
 def tidied(labels: np.ndarray, smallest: float = 0) -> tuple[np.ndarray, int]:
@@ -369,14 +374,15 @@ def searched(raw: np.ndarray, shape, um_per_px, s: Settings = Settings(), names=
     """The same for each image that was searched."""
     if raw.ndim == 4:
         return [replace(searched(one, shape, um_per_px, s)[0], search=str(name)) for one, name in zip(raw, names or [""] * len(raw), strict=True)]
-    labels, left = divided(raw, s)
+    labels, left, cut = divided(raw, s)
     at = _nearest(shape, labels.shape)
-    out, small = tidied(labels[at], smallest_of(um_per_px, s))
+    labels = labels[at]
+    out, small = tidied(labels, smallest_of(um_per_px, s))
     if small:
         left["too small"] = small
-    numbers = np.arange(1, out.max() + 1)
+    numbers, first = (a[1:] for a in np.unique(np.append(0, out), return_index=True))
     certain = np.asarray(ndimage.mean(special.expit(raw[2][at]), out, numbers)) if len(numbers) else np.zeros(0)
-    return [Found(out, certain, left)]
+    return [Found(out, certain, left, cut=np.isin(labels.ravel()[first - 1], cut))]
 
 
 def smallest_of(um_per_px, s: Settings) -> float:
@@ -387,7 +393,8 @@ def smallest_of(um_per_px, s: Settings) -> float:
 def only(found: Found, kept: np.ndarray, why: str = "") -> Found:
     """These of the cells, numbered anew. why: what the others are called in left_out."""
     left = {**found.left_out, why: int((~kept).sum())} if why and not kept.all() else found.left_out
-    return Found(np.concatenate([[0], np.where(kept, np.cumsum(kept), 0)])[found.labels].astype(np.int32), found.certain[kept], left, found.by[kept] if len(found.by) else found.by, found.search)
+    by, cut = (a[kept] if len(a) else a for a in (found.by, found.cut))
+    return Found(np.concatenate([[0], np.where(kept, np.cumsum(kept), 0)])[found.labels].astype(np.int32), found.certain[kept], left, by, found.search, cut)
 
 
 def clearer(found: Found, least: float) -> Found:
@@ -398,7 +405,8 @@ def clearer(found: Found, least: float) -> Found:
 def together(found: list[Found], um_per_px, s: Settings, images=()) -> Found:
     """The cells that count, of all searches. Looked at by eye on two setups, without knowing which search it was: what only the mean image showed was a cell in
     34 of 35 places that could be told, only the activity (or the maximum) in 20 of 27, only the search over time in none of 30, two searches in 42 of 43. On
-    recordings marked by people, small things that only the activity shows are none. images: those of the recording, to leave out what is dark."""
+    recordings marked by people, small things that only the activity shows are none. What the edge of the image cuts and only one image shows was a cell in none
+    of 4 places (and 11 of 25 on those recordings), if its shape does not speak for it. images: those of the recording, to leave out what is dark."""
     alone = {}
     if s.found_by == "first":
         large = smallest_of(um_per_px, replace(s, smallest=AS_LARGE))
@@ -427,7 +435,8 @@ def dark(labels: np.ndarray, images, across) -> np.ndarray:
 def agreed(found: list[Found], smallest: float = 0, least: int = 1, alone: dict | None = None) -> Found:
     """The cells of several searches in the same recording, each of them once: first those on which most searches agree. An outline holds the pixels that most
     of the searches which found the cell gave it; half of them are enough with the one that is most like the others. certain: the share of the searches that
-    found it. least: so many have to find it, if there are as many. alone: {number of a search that needs no other one: from so many pixels on}."""
+    found it. least: so many have to find it, if there are as many. alone: {number of a search that needs no other one: from so many pixels on}, but not for
+    what Found.cut says."""
     shape, left = found[0].labels.shape, {}
     for f in found:
         for why, n in f.left_out.items():
@@ -445,12 +454,14 @@ def agreed(found: list[Found], smallest: float = 0, least: int = 1, alone: dict 
     best = np.stack([a + share[:, a:b].argmax(1) if b > a else np.full(first[-1], -1) for a, b in zip(first[:-1], first[1:])], axis=1)
     alike = np.where(best >= 0, np.take_along_axis(share, np.maximum(best, 0), 1), 0)
     alike[alike < ALIKE] = 0
+    cut = np.concatenate([f.cut if len(f.cut) else np.zeros(f.count, bool) for f in found])
     out, by, waiting, too_few = np.zeros(int(np.prod(shape)), np.int32), [], np.ones(first[-1], bool), 0
     for k in np.lexsort((-np.concatenate([f.certain for f in found]), -alike.sum(1))):
         if not waiting[k]:
             continue
         waiting[on_it[k] > ON_IT] = False
-        if (alike[k] > 0).sum() < min(least, len(found)) and not any(alike[k][i] > 0 and size[k] >= pixels for i, pixels in (alone or {}).items()):
+        enough = not cut[k] and any(alike[k][i] > 0 and size[k] >= pixels for i, pixels in (alone or {}).items())
+        if (alike[k] > 0).sum() < min(least, len(found)) and not enough:
             too_few += 1
             continue
         those = [k, *(i for i in best[k][alike[k] > 0] if i != k)]
