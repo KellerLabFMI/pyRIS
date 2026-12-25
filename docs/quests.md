@@ -59,6 +59,10 @@ While *Spine by me* asks about a mark, four short lines point at it in each pict
 A spine that points straight up or down can hardly be told from a swelling of the dendrite from above. In the two cuts it stands out from it. That needs small steps in z:
 1 µm or less is better than 2 µm.
 
+So *Spine by me* also asks about **bright spots on a dendrite**, at most one for each image: there a spine may point straight up or down, but the dendrite may just as well be thicker, or something
+may pass above or below. No network has marked these places. They are chosen by their brightness from above alone, so spines above and below the dendrite count the same.
+Say *Cannot tell* if the two cuts and 3D do not show it: then nothing is learned from it.
+
 - **z is drawn at 10.8 % of its length** in the two cuts, because the microscope blurs so much more in z: a dendrite looks about round then. The bar gives real µm in z.
 - **Deconvolved:** what the microscope has blurred is put back. The PSF is found in the images themselves; hold the mouse on the box to see how large it is, or why there is none.
 - **Background removed:** what lies between the bright structures of each depth is taken away. The dendrites themselves are left out when it is measured, so they keep their light.
