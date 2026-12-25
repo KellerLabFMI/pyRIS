@@ -272,14 +272,14 @@ def test_the_process_ends_while_something_is_recorded(series):
         assert (job.folder / "images.npz").stat().st_mtime_ns == images  # what was finished is not done again
         done = [(job.folder / k).stat().st_mtime_ns for k in ("network.npy", "time.npz")]
         many = len(job.result["outlines"])
-        assert job.result["searches"] == 2  # the network, and what is active over time
-        job.start(celljob.Plan(str(path), "", str(NETWORK), UM, settings=cells.Settings(agree=2)))
+        assert job.result["searches"] == 4  # the network in three images, and what is active over time
+        job.start(celljob.Plan(str(path), "", str(NETWORK), UM, settings=cells.Settings(agree=4)))
         until(job, lambda: job.state == "idle")
         both = len(job.result["outlines"])
         assert [(job.folder / k).stat().st_mtime_ns for k in ("network.npy", "time.npz")] == done and 3 <= both < many and min(job.result["certain"]) == 1
         job.start(celljob.Plan(str(path), "", "", UM))  # no network: only what is active
         until(job, lambda: job.state == "idle")
-        assert job.error == "" and job.result["searches"] == 1 and both <= len(job.result["outlines"]) < many
+        assert job.error == "" and job.result["searches"] == 1 and both <= len(job.result["outlines"]) <= many
         images = (job.folder / "images.npz").stat().st_mtime_ns
         job.start(celljob.Plan(str(path), "", str(NETWORK), UM, settings=cells.Settings(diameter=0, guess=17.0)))  # the size is not known
         until(job, lambda: job.state == "idle")

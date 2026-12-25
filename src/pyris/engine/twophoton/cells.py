@@ -1,12 +1,14 @@
 """The cells in the images of a two-photon time series, with a network that was trained in Cellpose (Stringer et al., Nat. Methods 2021).
 
-  1. `picture`: one image out of the mean of the recording and the image of its activity (cellimages.py).
+  1. `picture`: the mean of the recording, the image of its activity, and the brightest moment of each pixel (cellimages.py), one after the other. On
+     recordings whose cells were marked by people this finds more of them than any mixture of these in one image.
   2. `Network`: a Cellpose network in an .onnx file (made by tools/cellpose/export_model.py). For each pixel it gives a direction, which leads to the middle
      of the cell, and how likely it is that the pixel belongs to a cell. The image is brought to the size at which the network knows cells (30 pixels
      across, mostly), and given to it in tiles.
   3. `divided`: every pixel follows the directions. Those that end at the same place are one cell. A cell whose shape does not fit the directions is left out.
+  4. `agreed`: the cells of all images, each of them once. The search over time (cellactivity.py) is one more.
 
-    found = find(mean, activity, (um_y, um_x), Network(path))        found.labels: 0 is no cell, 1 to n are the cells
+    found = find(mean, activity, (um_y, um_x), Network(path), highest=highest)        found.labels: 0 is no cell, 1 to n are the cells
 
 The method, its tiles and its limits are those of Cellpose (https://github.com/MouseLand/cellpose, Copyright 2020 Howard Hughes Medical Institute, BSD 3-clause
 licence); the code was written anew, without PyTorch. The networks that come with Cellpose were trained with images under CC-BY-NC.
@@ -24,7 +26,7 @@ from scipy import ndimage, sparse
 STEPS = 200  # that a pixel goes along the directions
 OVERLAP = 0.1  # of the tiles, at least
 FACTOR = 5.0  # by which the directions of a network are longer than 1
-UNKNOWN_PICTURE = "both"  # for a network that does not say with what it was trained
+UNKNOWN_PICTURE = "all"  # for a network that does not say with what it was trained
 ALIKE = 0.4  # two searches found the same cell if their outlines have so much in common, of all that is in either
 ON_IT = 0.5  # share of the smaller of two outlines that lies on the other one: from here on only one of them is a cell
 PICTURES = {"both": "Mean and activity in one", "all": "Mean, then activity, then maximum", "each": "Mean, then activity", "mean": "Mean", "activity": "Activity", "max": "Maximum"}
