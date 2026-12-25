@@ -4,8 +4,8 @@
     python firstlabels.py write FOLDER LABELS --setup rig4-2p                                                   the labels, in the files that training.py reads
 
 The searches: each network in the mean, in the brightest moment and in the activity, and the one over time, which needs no network (cellactivity.py). They
-fail in different ways: a dark hole may look like a cell in the mean, but nobody finds it over time. So what two of them find is a cell (on public
-recordings, whose cells were marked by people, 9 of 10 were; of those found by a single one, 3 of 10). The brightest moment and the activity show the same
+fail in different ways: a dark hole may look like a cell in the mean, but nobody finds it over time. So what several of them find is a cell, see judged() (on
+public recordings, whose cells were marked by people, 9 of 10 were; of those found by a single one, 3 of 10). The brightest moment and the activity show the same
 things, so what one network finds in both counts once. What another search finds there in another recording of the same place counts too.
 
 Something small that is only seen in these two is a bouton or a piece of a dendrite: a network learns that this is no cell. All others may be cells: they
@@ -34,8 +34,7 @@ from pyris.engine.twophoton import cellactivity, cellimages, cells
 
 KINDS = ("max", "mean", "activity")  # of the images, as the page Quests has them
 WEAK = 0.25, 0.7  # how clear and how strong a cell has to be over time: less than it would show by itself, for another search has to find it too
-AGREE = 2  # searches, see votes()
-SMALL, USUAL = 0.5, 3  # of the usual area of a cell, which is that of the cells with so many votes
+SMALL, FEWEST = 0.5, 5  # of the usual area of a cell, which is that of the sure ones, if there are so many
 
 
 def search(folder: Path, recordings: list[Path], networks: list[tuple[Path, float]], diameter: float, likely: float) -> None:
@@ -72,11 +71,15 @@ def _before(path: Path) -> dict:
         return {k: f[k] for k in f.files}
 
 
+def kinds(searches) -> list[tuple[str, str]]:
+    """(network, "mean" | "active" | "time") of each search: the activity and the brightest moment show the same."""
+    return [(net, "active" if image in ("activity", "max") else image) for net, _, image in (str(k).removeprefix("by_").rpartition("_") for k in searches)]
+
+
 def votes(by: np.ndarray, searches) -> np.ndarray:
-    """[cell, vote]: for each network the mean, and the activity or the brightest moment; and the search over time."""
-    kinds = [str(k).removeprefix("by_").rpartition("_")[::2] for k in searches]  # (network, image)
-    groups = dict.fromkeys((net, "active" if image in ("activity", "max") else image) for net, image in kinds)
-    return np.stack([by[:, [(net, "active" if image in ("activity", "max") else image) == g for net, image in kinds]].any(1) for g in groups], axis=1)
+    """[cell, vote]: for each network the mean, and the activity or the brightest moment; and the search over time. In the order of dict.fromkeys(kinds())."""
+    each = kinds(searches)
+    return np.stack([by[:, [k == one for k in each]].any(1) for one in dict.fromkeys(each)], axis=1)
 
 
 def elsewhere(data: dict) -> dict:
@@ -103,18 +106,21 @@ def same_cells(one: np.ndarray, two: np.ndarray, by) -> list[tuple[int, int]]:
 
 
 def judged(d: dict, got: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """(which are cells, which are none) of one layer, from the votes for each; about the others nothing is said."""
-    area = np.bincount(d["labels"].ravel(), minlength=len(d["by"]) + 1)[1:]
-    many = got.sum(1)
-    usual = np.median(area[many >= USUAL]) if (many >= USUAL).sum() >= 5 else np.median(area) if len(area) else 0
+    """(which are cells, which are none) of one layer, from the votes for each; about the others nothing is said. With one network two votes make a cell, with
+    two networks three, or both of them in the mean. Looked at by eye on two setups, without knowing the votes: of 30 found by both in the mean only, 22 were cells and
+    3 were none; of 84 with two other votes, 40 were cells and 21 none."""
+    area, each = np.bincount(d["labels"].ravel(), minlength=len(d["by"]) + 1)[1:], list(dict.fromkeys(kinds(d["searches"])))
+    mean = got[:, [kind == "mean" for _, kind in each]]
+    sure = got.sum(1) > mean.shape[1]
+    usual = np.median(area[sure]) if sure.sum() >= FEWEST else np.median(area) if len(area) else 0
     small = area < SMALL * usual
     others = np.array([not str(k).endswith(("_activity", "_max")) for k in d["searches"]])
-    return (many >= AGREE) & ~small, small & ~d["by"][:, others].any(1)
+    return (sure | mean.all(1) & (mean.shape[1] > 1)) & ~small, small & ~d["by"][:, others].any(1)
 
 
-def write(folder: Path, labels: Path, setup: str) -> None:
+def write(folder: Path, labels: Path, setup: str, animals: dict | None = None) -> None:
     """A question with an answer for each layer, as the page Quests writes them. Recordings of one place get the same place, so that a network is never compared
-    with cells from which it has learned."""
+    with cells from which it has learned. animals: {recording: animal}, then this is the place: images of two places in one animal can overlap."""
     data = {}
     for p in sorted(folder.glob("*_layer*.npz")):
         with np.load(p) as f:
@@ -124,6 +130,7 @@ def write(folder: Path, labels: Path, setup: str) -> None:
     for a, b, _, _ in pairs(data):
         one, two = sorted((place[data[a]["recording"]], place[data[b]["recording"]]))
         place = {k: one if v == two else v for k, v in place.items()}
+    place |= {k: v for k, v in (animals or {}).items() if k in place}
     out, sure, none, unsure, got = labels / setup, 0, 0, 0, elsewhere(data)
     out.mkdir(parents=True, exist_ok=True)
     for layer, d in data.items():
@@ -161,12 +168,13 @@ def main() -> int:
     a.add_argument("folder", type=Path)
     a.add_argument("labels", type=Path)
     a.add_argument("--setup", required=True)
+    a.add_argument("--animals", type=Path, help='a .json file, {"recording": "animal"}, if images of two places in one animal could overlap: then a whole animal is one place')
     a = p.parse_args()
     _set_low_priority()
     if a.what == "search":
         search(a.folder, a.recordings, [(Path(f), float(d or a.diameter)) for f, _, d in (n.partition("=") for n in a.networks)], a.diameter, a.likely)
     else:
-        write(a.folder, a.labels, a.setup)
+        write(a.folder, a.labels, a.setup, json.loads(a.animals.read_text(encoding="utf-8")) if a.animals else None)
     return 0
 
 

@@ -5,7 +5,7 @@
 
 Without marks nobody knows what is right. But a cell that is there is found again in another recording of the same place, noise is not: `again` is the share of
 the cells that were found in both of two recordings, of all that were found in either, where both show tissue. It is given for all pairs of recordings
-of one place: where the stage was says which they are, or, if the files do not say it, images that are alike. `chance` is the same after one of the two was
+of one place: where the stage was says which they are, or images that are alike. `chance` is the same after one of the two was
 moved by two cells: what is found again without being the same cell. A network that finds hardly anything can be good in this: look at the number of cells
 and at the pictures too.
 FOLDER holds images of the recordings: keep it out of the repository.
@@ -32,7 +32,7 @@ from pyris.engine.playback import open_movie
 from pyris.engine.twophoton import cellimages, cells
 from pyris.engine.twophoton.zstack import Aligner
 
-ALIKE = 0.5  # correlation of two images of the same place, at least
+ALIKE = 0.6  # correlation of two images of the same place, at least. Two animals reach 0.4 by chance
 NEAR_UM = 10.0  # the stage stood at the same place: no axis differs by more
 COLOURS = ((255, 200, 60), (90, 220, 255))
 
@@ -74,25 +74,31 @@ def moved(a: np.ndarray, by, empty=0) -> np.ndarray:
 
 
 def pairs(data: dict) -> list[tuple]:
-    """[(name, name, by how much the second has to be moved, how alike they are)] of the same layer in recordings of one place."""
-    out = []
-    for a, b in itertools.combinations(sorted(data), 2):
-        if data[a]["layer"] != data[b]["layer"] or data[a]["mean"].shape != data[b]["mean"].shape:
-            continue
-        here, there = data[a].get("stage"), data[b].get("stage")
-        known = bool(here and there and here.keys() == there.keys())
-        if known and max(abs(here[k] - there[k]) for k in here) > NEAR_UM:
-            continue
-        one, two = (np.sqrt(np.clip(cells.normalised(data[k]["mean"]), 0, 2)) for k in (a, b))
-        aligner = Aligner(one, min(one.shape) // 4)
-        by = aligner.find(aligner.waves(two))
-        if by is None:
-            continue
-        by = tuple(round(float(v)) for v in by)
-        inside = moved(np.ones(one.shape, bool), by)
-        alike = float(np.corrcoef(one[inside], moved(two, by)[inside])[0, 1])
-        if known or alike >= ALIKE:
-            out.append((a, b, by, alike))
+    """[(name, name, by how much the second has to be moved, how alike they are)] of the same layer in recordings of one place. The stage says it only as long as
+    the animal stays where it is: when it was put back, the numbers are others, but the image is alike."""
+    out, looks, waves = [], {}, {}
+    for a, those in itertools.groupby(itertools.combinations(sorted(data), 2), key=lambda pair: pair[0]):
+        aligner = None
+        for _, b in those:
+            if data[a]["layer"] != data[b]["layer"] or data[a]["mean"].shape != data[b]["mean"].shape:
+                continue
+            for k in (a, b):
+                if k not in looks:
+                    looks[k] = np.sqrt(np.clip(cells.normalised(data[k]["mean"]), 0, 2))
+            one, two = looks[a], looks[b]
+            aligner = aligner or Aligner(one, min(one.shape) // 4)
+            if b not in waves:
+                waves[b] = aligner.waves(two)
+            by = aligner.find(waves[b])
+            if by is None:
+                continue
+            by = tuple(round(float(v)) for v in by)
+            inside = moved(np.ones(one.shape, bool), by)
+            alike = float(np.corrcoef(one[inside], moved(two, by)[inside])[0, 1])
+            here, there = data[a].get("stage"), data[b].get("stage")
+            near = here and there and here.keys() == there.keys() and max(abs(here[k] - there[k]) for k in here) <= NEAR_UM
+            if near or alike >= ALIKE:
+                out.append((a, b, by, alike))
     return out
 
 
@@ -118,11 +124,15 @@ def picture(path: Path, image: np.ndarray, labels: list[np.ndarray], high: float
         edge[1:] |= l[1:] != l[:-1]
         edge[:, 1:] |= l[:, 1:] != l[:, :-1]
         out[edge] = colour
+    write_png(path, out)
 
+
+def write_png(path: Path, image: np.ndarray) -> None:
+    """[line, pixel, colour] in 8 bit."""
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-    h, w = grey.shape
-    lines = np.concatenate([np.zeros((h, 1), np.uint8), out.reshape(h, -1)], 1).tobytes()
+    h, w, _ = image.shape
+    lines = np.concatenate([np.zeros((h, 1), np.uint8), image.reshape(h, -1)], 1).tobytes()
     path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(lines, 6)) + chunk(b"IEND", b""))
 
 

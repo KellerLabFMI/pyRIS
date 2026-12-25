@@ -1,6 +1,7 @@
 """Cells of a two-photon time series: its images, the way from a network to cells, the process, the window in the data viewer, and training. The recordings are
 made up, and the network of the tests (tests/data/cells_small.onnx) was trained with such drawings only: it says nothing about real images."""
 
+import json
 import os
 import subprocess
 import sys
@@ -453,9 +454,13 @@ def test_where_the_stage_was_says_what_is_the_same_place(series):
     assert compare.stage_of(Movie) == {"x": 120.5, "y": -3.0, "z": 120.0}
     path, *_ = series
     mean = cellimages.read(open_movie(path)).mean
-    here = {"mean": mean, "layer": 0}
-    data = {"a": {**here, "stage": {"x": 0.0, "z": 5.0}}, "b": {**here, "stage": {"x": 4.0, "z": 9.0}}, "c": {**here, "stage": {"x": 0.0, "z": 30.0}}, "d": {**here, "stage": {}}}
-    assert [(a, b) for a, b, *_ in compare.pairs(data)] == [("a", "b"), ("a", "d"), ("b", "d"), ("c", "d")]  # not known: alike
+    here, noise = {"mean": mean, "layer": 0}, np.random.default_rng(1).normal(0, 0.5 * mean.std(), mean.shape)
+    other = {"mean": mean[::-1, ::-1], "layer": 0}
+    data = {"a": {**here, "stage": {"x": 0.0, "z": 5.0}}, "b": {**here, "mean": mean + noise, "stage": {"x": 400.0, "z": 9.0}}, "c": {**here, "stage": {}},
+            "d": {**other, "stage": {"x": 0.0, "z": 30.0}}, "e": {**other, "layer": 1, "stage": {"x": 0.0, "z": 30.0}}}
+    assert [(a, b) for a, b, *_ in compare.pairs(data)] == [("a", "b"), ("a", "c"), ("b", "c")]  # alike, also after the animal was put back
+    dim = {k: {"mean": np.random.default_rng(k).normal(0, 1, mean.shape) + 0.4 * (mean - mean.mean()) / mean.std(), "layer": 0, "stage": {"x": x}} for k, x in ((1, 0.0), (2, 5.0), (3, 50.0))}
+    assert [(a, b) for a, b, *_ in compare.pairs(dim)] == [(1, 2)]  # hardly alike, but the stage was there
 
 
 @pytest.mark.parametrize("tool", sorted(p.name for p in (Path(__file__).parents[1] / "tools" / "cellpose").glob("*.py")))
@@ -463,6 +468,58 @@ def test_the_tools_start(tool):
     """Those that train are not run here: at least their words and choices are right."""
     out = subprocess.run([sys.executable, str(Path(__file__).parents[1] / "tools" / "cellpose" / tool), "--help"], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0 and "usage" in out.stdout, out.stderr
+
+
+def test_cells_that_only_one_network_finds_are_shown_without_saying_which(tmp_path):
+    folder = Path(__file__).parents[1] / "tools" / "cellpose"
+    sys.path.insert(0, str(folder))
+    try:
+        import blind
+    finally:
+        sys.path.pop(0)
+    questions(tmp_path / "labels" / "rig", many=2)
+    old, new, names = {}, {}, ("rig/q0", "rig/q1")
+    for k, name in enumerate(names):
+        labels = drawn(seed=20 + k)
+        old[name], new[name] = np.where(labels == 3, 0, labels), np.where(labels == 5, 0, labels)
+    (tmp_path / "new").mkdir()
+    np.savez(tmp_path / "new" / blind.FOUND, **{f"old {k}": v for k, v in old.items()}, **{f"new {k}": v for k, v in new.items()})
+    total = blind.sheets(tmp_path / "labels", tmp_path / "new", tmp_path / "sheets", 12)
+    assert [v["alone"] for v in total.values()] == [2, 2]
+    key = json.loads((tmp_path / "sheets" / "key.json").read_text())
+    assert sorted((v["network"], v["image"], v["number"]) for v in key.values()) == [("new", n, 3) for n in names] + [("old", n, 5) for n in names]
+    assert (tmp_path / "sheets" / "sheet1.png").read_bytes().startswith(b"\x89PNG") and not (tmp_path / "sheets" / "sheet2.png").exists()
+    e = blind.read(tmp_path / "labels")[0][0]
+    panels = blind.shown(e, new["rig/q0"], 3)
+    assert panels.shape == (blind.PANEL, 4 * blind.PANEL, 3)
+    middle, side = panels[blind.PANEL // 2 - 5:blind.PANEL // 2 + 5, blind.PANEL // 2 - 5:blind.PANEL // 2 + 5], panels[:10, :10]
+    assert middle.mean() > side.mean() + 50 and (panels[:, 3 * blind.PANEL:] == blind.COLOURS[0]).all(-1).sum() > 50
+
+
+def test_first_labels_are_looked_through(tmp_path):
+    folder = Path(__file__).parents[1] / "tools" / "cellpose"
+    sys.path.insert(0, str(folder))
+    try:
+        import review
+    finally:
+        sys.path.pop(0)
+    labels, one = drawn(seed=20), tmp_path / "labels" / "rig"
+    questions(one, many=1, setup="rig")
+    (one / "q0.someone.npz").unlink()
+    with np.load(one / "q0.npz") as q:
+        np.savez(one / "q0.npz", marks=labels, **{k: q[k] for k in q.files})
+    n = int(labels.max())
+    said = np.where(np.arange(1, n + 1) <= n - 3, 1, -2)  # the last three are doubtful
+    np.savez(one / "q0.program.npz", marks=np.where(labels <= n - 3, labels, 0), left_out=labels > n - 3, said=said, whole=True, by="program")
+    assert review.sheets(tmp_path / "labels", tmp_path / "sheets", 10, "doubtful") == {"rig": {"all": 3, "shown": 3}}
+    key = json.loads((tmp_path / "sheets" / "key.json").read_text())
+    assert sorted(v["mark"] for v in key.values()) == [n - 2, n - 1, n] and (tmp_path / "sheets" / "sheet1.png").is_file()
+    (tmp_path / "sheets" / "answers.txt").write_text("1 y\n2 n\n\n3 ?\n")
+    assert review.take(tmp_path / "labels", tmp_path / "sheets", "me") == {"y": 1, "n": 1, "?": 1}
+    yes, no, open_ = (key[k]["mark"] for k in "123")
+    e, = review.read(tmp_path / "labels")[0]
+    assert set(np.unique(e.marks)) == {0, *range(1, n - 2), yes} and set(np.unique(labels[e.left_out])) == {open_} and not e.left_out[labels == no].any()
+    assert sorted(p.name for p in one.iterdir()) == ["q0.npz", "q0.program.npz"]
 
 
 # ---------------------------------------------------------------------- training with labels
@@ -477,12 +534,13 @@ def training():
     sys.path.pop(0)
 
 
-def questions(folder, many=6, whole=True):
+def questions(folder, many=6, whole=True, setup=""):
+    folder.mkdir(parents=True, exist_ok=True)
     for k in range(many):
         labels = drawn(seed=20 + k)
         rng = np.random.default_rng(k)
         mean, activity = (ndimage.gaussian_filter((labels > 0) * a + 0.3, 0.7) + rng.normal(0, 0.05, labels.shape) for a in (0.7, 0.4))
-        np.savez(folder / f"q{k}.npz", image=np.stack([mean, mean, activity]).astype(np.float32), kinds=["mean", "max", "activity"], um=UM, recording=f"r{k}")
+        np.savez(folder / f"q{k}.npz", image=np.stack([mean, mean, activity]).astype(np.float32), kinds=["mean", "max", "activity"], um=UM, recording=f"r{k}", setup=setup)
         np.savez(folder / f"q{k}.someone.npz", marks=labels, whole=whole, left_out=np.zeros(labels.shape, bool))
 
 
@@ -537,6 +595,9 @@ def test_what_searches_agree_on_becomes_a_label(series, tmp_path):
         assert q["image"].shape == (3, *labels.shape) and list(q["kinds"]) == ["max", "mean", "activity"] and str(q["place"]) == path.stem
         assert a["marks"].max() == n >= 8 and (a["said"] == 1).sum() == n and len(a["said"]) == len(q["places"]) == len(q["sure"]) == q["marks"].max()
         assert a["whole"] and not (a["left_out"] & (a["marks"] > 0)).any() and (q["sure"][:n] >= 0.5).all()
+    firstlabels.write(tmp_path / "found", tmp_path / "animals", "rig0-2p", {path.stem: "mouse 7", "of another folder": "mouse 8"})
+    with np.load(tmp_path / "animals" / "rig0-2p" / question.name) as q:
+        assert str(q["place"]) == "mouse 7" and str(q["recording"]) == path.stem
     # one network in the two images of what is active is one vote; what is small and only there is a bouton
     searches = ["by_a_mean", "by_a_activity", "by_a_max", "by_b_c_mean", "by_time"]
     by = np.array([[1, 1, 0, 0, 0], [0, 1, 1, 0, 0], [0, 1, 1, 0, 0], [0, 1, 0, 0, 1], [1, 0, 0, 1, 0], [0, 0, 0, 0, 1], *[[1, 1, 1, 1, 1]] * 5], bool)
@@ -546,7 +607,9 @@ def test_what_searches_agree_on_becomes_a_label(series, tmp_path):
         marks[2:12, 15 * k:15 * k + (3 if k == 2 else 10)] = k + 1
     one = {"by": by, "searches": searches, "labels": marks}
     cell, nothing = firstlabels.judged(one, firstlabels.votes(by, searches))
-    assert cell.tolist() == [True, False, False, True, True, False, *[True] * 5] and nothing.tolist() == [k == 2 for k in range(11)]
+    assert cell.tolist() == [k >= 6 or k == 4 for k in range(11)] and nothing.tolist() == [k == 2 for k in range(11)]  # 4: both networks in the mean
+    alone = {**one, "by": by[:, [0, 1, 2, 4]], "searches": ["by_a_mean", "by_a_activity", "by_a_max", "by_time"]}  # with a single network two votes do
+    assert firstlabels.judged(alone, firstlabels.votes(alone["by"], alone["searches"]))[0].tolist() == [k >= 6 or k in (0, 3) for k in range(11)]
     # in another recording of the same place, the mean shows the second one too
     other = {"by": by[:1] & [[1, 0, 0, 0, 0]], "searches": searches, "labels": np.where(marks == 2, 1, 0)}
     assert firstlabels.same_cells(marks, np.roll(other["labels"], 5, 1), (0, -5)) == [(2, 1)]
@@ -554,6 +617,12 @@ def test_what_searches_agree_on_becomes_a_label(series, tmp_path):
     both = {k: {**v, "mean": image, "layer": 0, "stage": {"x": 1.0}, "labels": np.pad(v["labels"], ((0, 100), (0, 0)))} for k, v in (("a", one), ("b", other))}
     more = firstlabels.elsewhere(both)
     assert more["a"].sum(1).tolist() == [2, 2, 1, 2, 2, 1, *[4] * 5] and more["b"].sum(1).tolist() == [2]
+
+
+def test_no_setup_and_no_place_is_learned_from_alone(training):
+    whose = [("rig2", "a")] * 81 + [("rig2", "b")] * 9 + [("rig2", "c")] * 10 + [("rig4", "a")] * 4
+    shares = training._shares(whose)
+    assert np.isclose(shares.sum(), 1) and np.isclose(shares[100:].sum(), 2 / 12) and np.isclose(shares[:81].sum() / shares[81:90].sum(), 3)
 
 
 def test_people_know_better_than_the_program(training, tmp_path):
@@ -574,6 +643,8 @@ def test_a_network_is_trained_further(training, tmp_path):
     assert (tmp_path / "new" / "network.onnx").is_file() and (tmp_path / "new" / "network.pth").is_file() and len(said) == 4
     assert result["images"] == 3 * (6 - result["images_apart"]) and 0 <= result["new"]["f1"] <= 1 and result["old"]["f1"] > 0.7, result  # three images of each
     assert result["new"]["setups"][""]["right"] == result["new"]["right"]
+    with np.load(tmp_path / "new" / training.FOUND) as found:
+        assert len(found.files) == 2 * result["images_apart"]
     cells.Network(tmp_path / "new" / "network.onnx")
     assert training.train(tmp_path / "labels", NETWORK, tmp_path / "none", lambda *a: a[0] < 1, epochs=3) is None and not (tmp_path / "none").exists()
 
@@ -611,3 +682,15 @@ def test_the_newest_network_of_quests_is_used_by_itself(series, tmp_path, own_qu
     finally:
         page.close()
         e.shutdown()
+
+
+def test_each_place_is_once_new_to_the_network(training, tmp_path):
+    questions(tmp_path / "labels" / "rig", many=3, setup="rig")
+    result = training.in_turn(tmp_path / "labels", NETWORK, tmp_path / "new", 2, epochs=1)
+    apart = [set(turn["recordings_apart"]) for turn in result["turns"]]
+    assert sorted(len(a) for a in apart) == [1, 2] and set.union(*apart) == {"rig/r0", "rig/r1", "rig/r2"} and result["recordings_apart"] == []
+    assert result["images"] == 9 and result["images_apart"] == 3 and result["old"]["f1"] > 0.7 and (tmp_path / "new" / "network.pth").is_file()
+    assert result["old"]["right"] == sum(turn["old"]["right"] for turn in result["turns"])
+    with np.load(tmp_path / "new" / training.FOUND) as found:
+        assert sorted(found.files) == sorted(f"{which} rig/q{k}" for which in ("old", "new") for k in range(3))
+    assert [p.name for p in tmp_path.iterdir() if p.name[0] == "."] == []
