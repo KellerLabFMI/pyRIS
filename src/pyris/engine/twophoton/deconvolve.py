@@ -1,4 +1,4 @@
-"""The depths of a z series, deconvolved with the measured PSF, for the images of the data viewer.
+"""The depths of a z series, deconvolved with the measured PSF, or with one that is guessed from them, for the images of the data viewer.
 
 The calculation is that of the 3D view (reconstruct.py, sharpen.py): a process of low priority, ended as soon as `waits()` is true. Recordings are only read, and
 nothing is stored. The channels are done one after the other.
@@ -24,7 +24,7 @@ class Task:
     stack: int
     found: stackcheck.Found | None  # None: the check has failed, the depths stay as recorded
     in_line: bool
-    psf_um: tuple  # its widths in z, y, x
+    psf_um: tuple | None  # its widths in z, y, x; None: guessed for each channel from its images (psf_guess.py)
     psf_name: str = ""
 
 
@@ -42,6 +42,8 @@ class Deconvolution:
         self.state, self.error = "idle", ""  # idle | working | waits
         self.images: dict[int, np.ndarray] = {}  # number of the channel: [depth from above, line, pixel]
         self.rounds: dict[int, int] = {}  # 0: the PSF is lost in the noise of this channel, its images are the plain ones
+        self.psf_um: dict[int, tuple] = {}  # that was used, z, y, x
+        self.why: dict[int, str] = {}  # no PSF could be guessed: the images are the plain ones
         self._rows: dict[int, dict[int, int]] = {}  # channel: number of the depth -> place in images
         self._job = self._loading = self._loaded = None
 
@@ -51,16 +53,19 @@ class Deconvolution:
                 from .reconstruct import Reconstruction
             self._job = Reconstruction(self.waits)
         self.task, self.error = task, ""
-        self.images, self.rounds, self._rows = {}, {}, {}
+        self._forget()
         self._loading = self._loaded = None
         self._next()
+
+    def _forget(self) -> None:
+        self.images, self.rounds, self.psf_um, self.why, self._rows = {}, {}, {}, {}, {}
 
     def _next(self) -> None:
         from .reconstruct import Plan
         t, k = self.task, len(self.images)
         movie = t.rec.movies[k]
         self._job.start(Plan(str(movie.path), str(movie.records or ""), t.layout, t.rec.layer, t.stack, depths_in_line=t.in_line, even_shift=t.in_line,
-                             psf_um=t.psf_um, psf_name=t.psf_name, found=t.found or stackcheck.Found(((0.0, 0.0),) * len(t.layout.z_um)), scene=False), False)
+                             psf_um=t.psf_um or (0.0, 0.0, 0.0), psf_name=t.psf_name, guess_psf=t.psf_um is None, found=t.found or stackcheck.Found(((0.0, 0.0),) * len(t.layout.z_um)), scene=False), False)
         self.state = self._job.state
 
     @property
@@ -84,7 +89,7 @@ class Deconvolution:
             if isinstance(what, str):
                 self.state, self.error = "idle", what
                 return
-            z_um, images, self.rounds[k] = what
+            z_um, images, self.rounds[k], self.psf_um[k], self.why[k] = what
             depths = np.array(self.task.layout.z_um)
             self._rows[k] = {int(np.abs(depths - z).argmin()): i for i, z in enumerate(z_um)}
             self.images[k] = images
@@ -106,7 +111,7 @@ class Deconvolution:
             with np.load(folder / "images.npz") as f:
                 z_um = f["z_um"]
             with np.load(folder / "sharp.npz") as f:
-                loaded = z_um, _whole_numbers(f["images"]), int(f["rounds"])
+                loaded = z_um, _whole_numbers(f["images"]), int(f["rounds"]), tuple(float(v) for v in f["psf_um"]), str(f["why"])
         except Exception as error:  # said in the window, never more
             loaded = f"The deconvolved images could not be read: {error}"
         if task is self.task:
@@ -123,7 +128,7 @@ class Deconvolution:
     def leave(self) -> None:
         """Ends it and forgets the images."""
         self.task, self.state, self.error = None, "idle", ""
-        self.images, self.rounds, self._rows = {}, {}, {}
+        self._forget()
         if self._job is not None:
             self._job.close()
 

@@ -976,9 +976,23 @@ def test_the_deconvolve_button_of_the_data_viewer(tmp_path):
         page.show()
         page.open(str(path))
         pump(lambda: page._checked and page._frames)
-        assert d.button.isVisible() and d.button.text() == "Deconvolve: no PSF recorded" and not d.button.isEnabled() and not d.status.isVisible()
-        measured("20", [0.35, 0.4, 2.0])  # it is found without opening the recording again
         pump(d.button.isEnabled)
+        assert d.button.isVisible() and d.button.text() == "Deconvolve" and "No PSF was measured" in d.button.toolTip() and not d.status.isVisible()
+        d.button.click()  # it asks first
+        assert d.box.isVisible() and d.box.text() == "No PSF found. Do you want to proceed with inferred PSF from the data?" and "recommend measuring the PSF" in d.box.informativeText()
+        assert not d.button.isChecked() and d.job.task is None
+        d.box.button(QtWidgets.QMessageBox.StandardButton.Cancel).click()
+        assert not d.box.isVisible() and not d.button.isChecked() and d.job.task is None
+        d.button.click()
+        next(b for b in d.box.buttons() if b.text() == "Use inferred PSF").click()
+        assert d.button.isChecked()
+        pump(lambda: d.job.state == "idle" and d.job.images)
+        pump(lambda: "Measuring the PSF with beads is recommended" in d.status.text())
+        assert d.job.why[0] or "inferred from this z series" in d.status.text()
+        measured("20", [0.35, 0.4, 2.0])  # it is found without opening the recording again
+        pump(lambda: d.job.task and d.job.task.psf_name.startswith("202001"))  # and takes the place of the inferred one
+        d.button.click()
+        pump(lambda: "0.35" in d.button.toolTip())
         assert d.button.text() == "Deconvolve" and "0.35 x 0.40 x 2.00 µm" in d.button.toolTip()
         page._go(100)  # depth 9
         pump(lambda: page._frame_text[0].startswith("frame 101"))
