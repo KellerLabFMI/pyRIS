@@ -162,6 +162,8 @@ def test_words_belong_to_commands():
         owner, _, method = title.rpartition(".")
         assert any(hasattr(c, method) for c in owners[owner]), title
     assert words.in_words("set_shutter", ("LED", False), names=("name", "is_open")) == "Shutter LED: closed"
+    assert words.in_words("set_gain", (0, 40.0), names=("k", "percent")) == "PMT 1: gain 40 %"
+    assert words.in_words("set_gain", ("Vm", 5.0), names=("channel", "gain")) == "Amplifier: gain of Vm is 5"
 
 
 def test_what_is_pressed_and_typed(log):
