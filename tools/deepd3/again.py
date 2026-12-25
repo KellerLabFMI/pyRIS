@@ -38,6 +38,8 @@ from pyris.engine.twophoton import spines
 PX, LOW, SURE = 0.135, 0.3, 0.6
 FINE = 0.54  # µm: pixels for laying the days onto each other
 NEAR_UM, NEAR_Z = 0.8, 1.5
+CLEAR = 2.3  # of whole(): the same places of the lab on two days had 2.9 and 9, different places up to 1.8
+OTHER_PLACE = "These recordings do not show the same place."
 
 
 def structures(images, size):
@@ -69,7 +71,9 @@ def turned(places, angle, middle):
 
 
 def whole(a, b):
-    """How a field goes onto another as a whole: likeness, angle, (depths, lines, pixels) after it. At least a third of the fields has to overlap."""
+    """How a field goes onto another as a whole: likeness, how clear that is, angle, (depths, lines, pixels) after it.
+    Two fields that share only a few depths or a corner are often alike by chance. So what counts is the likeness times the root of the number of
+    compared depths and of the area in 1000 µm². At least a third of the fields has to overlap."""
     a, b = (v[:, :v.shape[1] // 2 * 2, :v.shape[2] // 2 * 2].reshape(len(v), v.shape[1] // 2, 2, v.shape[2] // 2, 2).mean((2, 4)) for v in (a, b))
     size = [fft.next_fast_len(m + n, real=True) for m, n in zip(a.shape[1:], b.shape[1:])]
     all_a, all_b = (fft.rfft2(np.ones(v.shape[1:], np.float32), size) for v in (a, b))
@@ -77,7 +81,8 @@ def whole(a, b):
     def slid(p, q):
         """For each shift the sum of a at a place times b at the shifted place."""
         return fft.irfft2(p.conj() * q, size)
-    overlap = slid(all_a, all_b) > a[0].size / 3
+    overlap = slid(all_a, all_b)
+    area = np.sqrt(np.where(overlap > a[0].size / 3, overlap, 0) * (2 * FINE) ** 2 / 1000)
     waves_b, power_b = fft.rfft2(b, size), [np.maximum(slid(all_a, q), 1e-3) for q in fft.rfft2(b ** 2, size)]
     grid = np.stack(np.mgrid[:a.shape[1], :a.shape[2]], -1).astype(float)
 
@@ -89,13 +94,14 @@ def whole(a, b):
         for d in range(-len(a) + 4, len(b) - 3):
             some = [i for i in range(0, len(a), 2) if 0 <= i + d < len(b)]
             if len(some) >= 3:
-                c = np.mean([slid(waves_a[i], waves_b[i + d]) / np.sqrt(power_a[i] * power_b[i + d]) for i in some], 0) * overlap
-                at = np.unravel_index(c.argmax(), c.shape)
-                best = max(best, (float(c[at]), angle, d, *(2 * (v if v < n / 2 else v - n) for v, n in zip(at, size))))
+                like = np.mean([slid(waves_a[i], waves_b[i + d]) / np.sqrt(power_a[i] * power_b[i + d]) for i in some], 0)
+                clear = like * area * np.sqrt(len(some))
+                at = np.unravel_index(clear.argmax(), clear.shape)
+                best = max(best, (float(clear[at]), float(like[at]), angle, d, *(2 * (v if v < n / 2 else v - n) for v, n in zip(at, size))))
         return best
     best = max(at_angle(v) for v in (0, -1.5, 1.5, -3, 3, -5, 5))
-    best = max(best, *(at_angle(best[1] + v) for v in (-0.7, 0.7)))
-    return best[0], best[1], np.array(best[2:], float)
+    best = max(best, *(at_angle(best[2] + v) for v in (-0.7, 0.7)))
+    return best[1], best[0], best[2], np.array(best[3:], float)
 
 
 def terms(at, shape):
@@ -135,7 +141,7 @@ def evenly(shape, at, by, value, side_um, say):
     """A function for the way of any place, from that of the parts: one even bend for the whole field, and what the parts nearby are off it."""
     t, good, fine = terms(at, shape), value > max(0.3, np.median(value[value > -1])), np.array([1.5, 3.0, 3.0])
     if good.sum() < 12:
-        raise SystemExit("These recordings do not show the same place.")
+        raise SystemExit(OTHER_PLACE)
     way = np.zeros((t.shape[1], 3))
     way[0] = np.median(by[good], 0)
     for n in range(12):
@@ -155,8 +161,10 @@ def evenly(shape, at, by, value, side_um, say):
 
 def onto(a, b, say=print):
     """A function that gives for places [depth, line, pixel] in a those in b, in pixels of FINE."""
-    much, angle, first = whole(a, b)
-    say(f"  as a whole: {first[0]:+.0f} depths, {first[1] * FINE:+.1f} and {first[2] * FINE:+.1f} µm, {angle:+.1f}°, likeness {much:.2f}")
+    much, clear, angle, first = whole(a, b)
+    say(f"  as a whole: {first[0]:+.0f} depths, {first[1] * FINE:+.1f} and {first[2] * FINE:+.1f} µm, {angle:+.1f}°, likeness {much:.2f}, clear {clear:.1f}")
+    if clear < CLEAR:
+        raise SystemExit(OTHER_PLACE)
 
     def way(places):
         return np.column_stack([places[:, 0], turned(places[:, 1:], angle, np.array(a.shape[1:]) / 2 - 0.5)]) + first

@@ -1,0 +1,109 @@
+"""Learning from the answers of a person which of the proposed places are spines (tools/deepd3/second_look.py). The images are made up."""
+
+import json
+import re
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+from scipy import ndimage
+
+pytest.importorskip("onnxruntime")
+sys.path.insert(0, str(Path(__file__).parents[1] / "tools" / "deepd3"))
+import second_look as look
+
+NETWORK = Path(__file__).parent / "data" / "deepd3_small.onnx"
+
+
+def recording(folder, name, seed, first):
+    """A dendrite with spines beside it, and what else a network marks: the edge of the dendrite, a thin axon, a speck of noise in one depth. The network of
+    the choice was as sure of the one as of the other. Gives the places and the answers."""
+    rng, (z, y, x) = np.random.default_rng(seed), np.mgrid[:6, :300, :300].astype(np.float32)
+    light = np.exp(-0.5 * (((z - 2.5) / 1.2) ** 2 + ((y - 150) / 4) ** 2)) + 0.5 * np.exp(-0.5 * (((z - 2.5) / 1.2) ** 2 + ((y - 60) / 1.8) ** 2))
+    places, answers = [], {}
+    for k in range(24):
+        what, at = ("spine", "edge", "axon", "speck")[k % 4 if k < 16 else 0], (2 + k % 2, rng.uniform(25, 275))
+        line = {"spine": 150 + rng.choice([-13, 13]), "edge": 150 + rng.choice([-4, 4]), "axon": 60, "speck": rng.uniform(190, 270)}[what]
+        if what in ("spine", "speck"):
+            light += (0.5 if what == "spine" else 0.4) * np.exp(-0.5 * (((z - at[0]) / (1.0 if what == "spine" else 0.2)) ** 2 + ((y - line) ** 2 + (x - at[1]) ** 2) / 2.2 ** 2))
+        one = f"p{first + k:03d}"
+        places.append({"id": one, "recording": name, "test": False, "kind": "sure 1", "stands_for": 2.0, "p": [round(float(rng.uniform(0.3, 1)), 3)], "voxel": [float(at[0]), float(line), at[1]]})
+        answers[one] = {"answer": "yes" if what == "spine" else "no", "seconds": 2}
+    images = 300 * light + ndimage.gaussian_filter(rng.normal(0, 1, light.shape), (0, 1, 1)) * 60
+    folder.mkdir(exist_ok=True)
+    np.save(folder / f"{name}.npy", images.astype(np.float16))
+    return places, answers
+
+
+def folder_of(path, names, seed):
+    places, answers = [], {}
+    for k, name in enumerate(names):
+        some, said = recording(path, name, seed + k, 1 + 24 * k)
+        places += some
+        answers |= said
+    answers["p003"] = {"answer": "unsure"}
+    answers["p001-again"] = {"answer": "yes"}
+    (path / "candidates.json").write_text(json.dumps({"networks": ["other.onnx"], "sure": [0.6], "kinds": {}, "places": places}), encoding="utf-8")
+    (path / "answers.json").write_text(json.dumps(answers), encoding="utf-8")
+    return path, path / "answers.json"
+
+
+@pytest.fixture(scope="module")
+def folders(tmp_path_factory):
+    top = tmp_path_factory.mktemp("judged")
+    return folder_of(top / "page one", ("S1-T5", "S1-T6", "S2-T7"), 1), folder_of(top / "page two", ("S3-T8", "S4-T9"), 7)
+
+
+def test_it_learns_what_a_spine_looks_like_at_places_that_it_did_not_see(folders, tmp_path, monkeypatch, capsys):
+    one, two = folders
+    out = tmp_path / "look.json"
+    monkeypatch.setattr(sys, "argv", ["second_look.py", *map(str, ("--judged", *one, "--try", *two, "--networks", NETWORK, "--same", "T5", "T6", "--out", out))])
+    look.main()
+    said = capsys.readouterr().out
+    assert "left out in turn: S2-T7, T5" in said  # two days of one place are not told apart
+    assert "all, marks of the networks: 36 spines, 35 none" in said  # of one nobody could tell, and what was shown again is not a place more
+    for part in ("all, marks", "kept for the test, marks"):
+        lines = said.split(part)[1].split("\n\n")[0]
+        got = {name: int(v) for name, v in re.findall(r"  (.+?): pairs +(\d+)", lines)}
+        assert got["learned from image"] > 85 and got["learned from image and networks"] > 85, said
+    kept = json.loads(out.read_text(encoding="utf-8"))
+    assert kept["judged"] == 71 and len(kept["numbers"]) == len(kept["weights"]) == len(kept["mean"]) == len(look.OF_IMAGE) + len(look.OF_NETWORK)
+    with pytest.raises(SystemExit):
+        look.main()  # the file is there
+
+
+def test_what_is_only_true_of_one_place_is_not_taken_for_learned():
+    """The numbers say nothing but which recording it is, and in each recording nearly all answers are the same."""
+    rng = np.random.default_rng(0)
+    tissue = np.repeat([f"T{k}" for k in range(8)], 30)
+    yes = np.repeat(np.arange(8) % 2 == 0, 30) ^ (rng.random(240) < 0.1)
+    x = np.repeat(rng.normal(size=(8, 6)), 30, 0) + rng.normal(0, 0.05, (240, 6))
+    weight = np.ones((1, 240))
+    known, new = (look.worth(v, yes, weight)[0][0] for v in (look.odds(look.fit(x, yes, 1.0), x), look.tested(x, yes, tissue)))
+    assert known > 80 and new < 65
+
+
+def test_pairs_and_right():
+    high, yes = np.array([5, 4, 3, 2, 1, 0]), np.array([True, True, False, True, True, False])
+    pairs, right = look.worth(high, yes, np.array([[1.0] * 6, [1, 1, 3, 1, 1, 1]]))
+    assert pairs == pytest.approx([75, 62.5]) and right == pytest.approx([75, 50])
+    pairs, right = look.worth(np.zeros(6), yes, np.ones((1, 6)))  # all are equally high
+    assert pairs[0] == 50 and right[0] == pytest.approx(100 * 4 / 6)
+
+
+def test_the_numbers_of_the_image():
+    """A round dot, a line, and a dot that hangs on something brighter."""
+    y, x = np.mgrid[:look.SIDE, :look.SIDE].astype(float)
+    rng = np.random.default_rng(1)
+
+    def of(light):
+        return dict(zip(look.OF_IMAGE, look.of_image(np.stack([0.5 * light, light, 0 * light]) * 100 + rng.normal(0, 1, (3, look.SIDE, look.SIDE)), 1, (64.0, 64.0))))
+    dot, line = np.exp(-0.5 * ((y - 64) ** 2 + (x - 64) ** 2) / 9), np.exp(-0.5 * (y - 64) ** 2 / 9)
+    dendrite = 2 * np.exp(-0.5 * (y - 78) ** 2 / 16)
+    a, b, c = of(dot), of(line), of(dot + dendrite)
+    assert a["round"] > 0.7 > 0.2 > b["round"] and b["wide"] > a["wide"] + 0.5
+    assert a["stands apart"] == 1 and 0.3 < c["stands apart"] < 1
+    assert a["bright for the dendrite"] > 1 and c["bright for the dendrite"] < -0.4
+    assert a["in one more depth"] == pytest.approx(0.5, abs=0.1) and a["in both other depths"] == pytest.approx(0, abs=0.1)
+    assert a["brighter than beside it"] > 2

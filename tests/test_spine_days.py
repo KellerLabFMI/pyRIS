@@ -66,7 +66,7 @@ def test_the_share_of_real_marks_comes_out():
 
 
 def test_labels_come_from_the_other_days():
-    """Four places: marked on all days; on two, and here only a dot; on two, and here nothing; only here."""
+    """Four places: marked on all days; on two, and here only a dot; on two, and here nothing; only here. Spines come and go: of the last two nobody can tell."""
     y, x = np.mgrid[:400, :400]
     at = {"all": (100, 100), "dot": (100, 300), "gone": (300, 100), "here": (300, 300)}
 
@@ -84,17 +84,43 @@ def test_labels_come_from_the_other_days():
     ways = {(one, other): (lambda places: np.asarray(places, float)) for one in days for other in days if one != other}
     rows = again.labels(days, ways, "me")
     got = {k: rows[np.hypot(*(rows[:, 1:3] - v).T) < 5] for k, v in at.items()}
-    assert {k: v[:, 3].tolist() for k, v in got.items()} == {"all": [1], "dot": [1], "gone": [2], "here": [0]}
+    assert {k: v[:, 3].tolist() for k, v in got.items()} == {"all": [1], "dot": [1], "gone": [2], "here": [2]}
     assert np.hypot(*(got["dot"][0, 1:3] - at["dot"])) < 2 and got["dot"][0, 4] < 0.1 and got["all"][0, 5] == pytest.approx(0.8, abs=0.02)
 
 
 def test_what_other_days_say_is_written_like_the_answers_of_a_person(tmp_path):
-    rows = np.array([(1, 40, 50, 1, 0.8, 0.9), (2, 60, 70, 0, 0.7, 0.0), (3, 80, 90, 2, 0.4, 0.4)])
+    """Only what is there on several days: that something is none, only a person can say."""
+    rows = np.array([(1, 40, 50, 1, 0.8, 0.9), (2, 60, 70, 1, 0.0, 0.7), (3, 80, 90, 2, 0.4, 0.4)])
     images = np.random.default_rng(0).normal(500, 30, (5, 100, 120)).astype(np.float32)
     again.as_judged(tmp_path / "judged", {"one": (images, rows), "two": (1e5 * images, rows[:1])})
     places = json.loads((tmp_path / "judged" / "candidates.json").read_text(encoding="utf-8"))["places"]
     answers = json.loads((tmp_path / "judged" / "answers.json").read_text(encoding="utf-8"))
-    assert [(p["recording"], p["voxel"], answers[p["id"]], p["test"]) for p in places] == [("one", [1, 40, 50], "yes", False), ("one", [2, 60, 70], "no", False),
+    assert [(p["recording"], p["voxel"], answers[p["id"]], p["test"]) for p in places] == [("one", [1, 40, 50], "yes", False), ("one", [2, 60, 70], "yes", False),
                                                                                           ("two", [1, 40, 50], "yes", False)]
     for name, wanted in (("one", images), ("two", 1e5 * images)):  # small files where that is exact enough
         assert np.load(tmp_path / "judged" / f"{name}.npy") == pytest.approx(wanted, rel=1e-3)
+
+
+def test_a_corner_that_is_alike_by_chance_is_not_taken_for_the_same_place():
+    """Two days in little light: only a comparison of many depths shows how they lie. And two pieces of tissue that are not the same are refused."""
+    rng = np.random.default_rng(4)
+
+    def day(places, by=(0, 0, 0), light=1.0):
+        """Threads through 24 depths, with much noise."""
+        v = np.zeros((24, 200, 200), np.float32)
+        at = np.round(places + by).astype(int)
+        good = ((at >= 0) & (at < v.shape)).all(1)
+        v[tuple(at[good].T)] = 1
+        v = ndimage.gaussian_filter(v, (0.7, 2, 2))
+        v = light * v / v.std() + rng.normal(0, 1, v.shape) + ndimage.gaussian_filter(rng.normal(0, 1, v.shape), (0, 3, 3)) * 8
+        return (v / v.std((1, 2), keepdims=True)).astype(np.float32)
+
+    def tissue():
+        return rng.uniform((-4, -30, -30), (28, 230, 230), (2500, 3))
+    one, other = tissue(), tissue()
+    moved = np.array([3, 6, -8])
+    much, clear, angle, way = again.whole(day(one, light=0.6), day(one, moved, light=0.6))
+    assert np.abs(way - moved).max() <= 2 and abs(angle) < 2 and clear > again.CLEAR, (much, clear, angle, way)
+    assert again.whole(day(one, light=0.6), day(other, light=0.6))[1] < again.CLEAR
+    with pytest.raises(SystemExit, match="same place"):
+        again.onto(day(one, light=0.6), day(other, light=0.6), say=lambda text: None)
