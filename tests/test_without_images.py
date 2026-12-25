@@ -118,6 +118,7 @@ def test_ephys_without_images(tmp_path, monkeypatch, copied_ephys_setups, two_ph
     try:
         w.show()
         until(lambda: w.engine.state == "idle" and guest.engine.listening and w.rec_btn.isEnabled())
+        until(lambda: guest.engine.now.get("pos", 0) > 1.1 * 30000)  # long enough for the time before the start
         assert w.rec_btn.text() == "Record"
         for box in w.save_boxes.values():
             box.setChecked(False)

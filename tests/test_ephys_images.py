@@ -57,12 +57,19 @@ def began(tmp_path, k=1):
             json.loads((tmp_path / "raw" / f"{name}_LFP.oebin").read_text(encoding="utf-8"))["start_trigger_of_images"])
 
 
+def told_while_it_runs(folder) -> bool:
+    try:
+        return any(json.loads(f.read_text(encoding="utf-8"))["start_trigger_of_images"] for f in folder.glob("*.oebin"))
+    except OSError:  # Windows refuses it at the moment when the file is written anew
+        return False
+
+
 @pytest.mark.parametrize("channel, start_in", [("TTL1", ""), ("ADC2", ""), ("", "Dev2/port0/line2")])
 def test_the_files_say_where_the_images_begin_and_end(make, tmp_path, channel, start_in):  # noqa: F811
     e = make(started_by="here", simulation=LATER, trigger={"channel": channel}, lines={**LINES, "start_in": start_in}, recorder={"post_s": 0.6})
     begin(e)
     until(lambda: e.now["images"])
-    until(lambda: any(json.loads(f.read_text(encoding="utf-8"))["start_trigger_of_images"] for f in (tmp_path / "raw").glob("*.oebin")))  # while it runs
+    until(lambda: told_while_it_runs(tmp_path / "raw"))
     until(lambda: e.now["seconds"] > 0.8)
     ended(e, 1)
     d, r, images = began(tmp_path)
