@@ -2,6 +2,7 @@
 made up, and the networks for spines and cells know such drawings only."""
 
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -19,7 +20,7 @@ from test_twophoton_stack3d import recording as z_series
 from pyris.engine import helpers
 from pyris.engine.behaviour.eyefile import EyeWriter
 from pyris.engine.quests import files, making, networks, sources
-from pyris.engine.quests.desk import READY, Desk
+from pyris.engine.quests.desk import READY, START, Desk
 from pyris.engine.quests.files import UNSURE, YES
 from pyris.engine.quests.play import DONE, Play
 from pyris.engine.quests.sources import Source
@@ -445,6 +446,21 @@ def test_the_first_images_come_with_pyris(desk, tmp_path):
     until(lambda: not d.unsaved)
     assert e.file.read_bytes() == before and not list((tmp_path / "start").rglob("*.Anna.npz"))
     assert len(list(desk.folder.rglob(f"{q.name}*.npz"))) == 2  # the question goes with the answer
+
+
+def test_the_first_images_tell_nothing_about_a_recording():
+    """They come from recordings of the lab, and everybody can see them: no name, no date, no place of a stage, no answer. Images of cells stay in the lab."""
+    words = {"spines": (r"spines-\d\d", r"spines-place-\d\d"), "pose": (r"side-\d\d", r"side-\d")}  # names of recordings and of places
+    entries = {game: files.look(START, game).values() for game in files.GAMES}
+    assert {game for game, found in entries.items() if found} == set(words)
+    assert {e.file for found in entries.values() for e in found} == {f for f in START.rglob("*") if f.is_file()}
+    for game, (recording, place) in words.items():
+        for e in entries[game]:
+            q = files.read(e.file)
+            assert (q.game, q.setup, e.setup) == (game, "first-images", "first-images")
+            assert re.fullmatch(recording, q.recording) and re.fullmatch(place, q.place) and re.fullmatch(recording + r"__\d{3}", q.name)
+            assert q.stage_um == () and not q.traces.size and re.fullmatch(r"[a-z_]+\.onnx", q.made)
+            assert q.places.size and np.ptp(q.image) > 0
 
 
 def test_body_parts_that_a_camera_never_shows_are_left_out(desk, monkeypatch):

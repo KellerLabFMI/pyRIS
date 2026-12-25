@@ -49,7 +49,8 @@ how often two people say the same.
   from then on everybody sees them.
 - **A folder of your own:** any folder with recordings, three levels deep.
 
-New images are made of the recordings while you play. The recordings are only read. The first images come with pyRIS, in the folder `quests/`.
+New images are made of the recordings while you play. The recordings are only read. The first images come with pyRIS, in the folder `quests/`: 24 with
+spines and 10 of mice from the side. Everybody can see them, so they tell nothing of the recording that they come from. Cells come only from your recordings.
 
 ## While something is recorded
 
