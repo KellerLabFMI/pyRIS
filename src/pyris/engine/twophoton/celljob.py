@@ -3,7 +3,7 @@
 Everything is calculated in a process at low priority. As soon as anything is recorded (`waits()`), raw data come first: the process is ended, with its
 memory, and starts again afterwards. What it has finished is in a temporary folder, so that other limits do not need the images or the network again:
 
-  read     the mean image and that of the activity (cellimages.py)
+  read     the mean image, that of the activity and the brightest moment (cellimages.py)
   network  directions, and how likely each pixel belongs to a cell (cells.py)
   find     the cells and their outlines
 
@@ -76,15 +76,16 @@ def _read(plan: Plan, folder: Path, step) -> dict:
     return {"frames": found.frames, "moved": found.moved, "unclear": found.unclear, "activity": found.activity is not None}
 
 
-def images_in(folder) -> tuple[np.ndarray, np.ndarray | None]:
-    """(mean, activity or None)"""
+def images_in(folder) -> tuple[np.ndarray, np.ndarray | None, np.ndarray]:
+    """(mean, activity or None, brightest moment)"""
     with np.load(Path(folder) / "images.npz") as f:
-        return f["mean"], f["activity"] if "activity" in f else None
+        return f["mean"], f["activity"] if "activity" in f else None, f["highest"]
 
 
 def _ask(plan: Plan, folder: Path, step) -> None:
     step(0, 1)
-    np.save(folder / "network.npy", cells.ask(*images_in(folder), plan.um_per_px, cells.Network(plan.network), plan.settings, step))
+    mean, activity, highest = images_in(folder)
+    np.save(folder / "network.npy", cells.ask(mean, activity, plan.um_per_px, cells.Network(plan.network), plan.settings, step, highest))
 
 
 def _find(plan: Plan, folder: Path, step) -> dict:

@@ -15,7 +15,7 @@ licence); the code was written anew, without PyTorch. The networks that come wit
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -25,8 +25,11 @@ STEPS = 200  # that a pixel goes along the directions
 OVERLAP = 0.1  # of the tiles, at least
 FACTOR = 5.0  # by which the directions of a network are longer than 1
 UNKNOWN_PICTURE = "both"  # for a network that does not say with what it was trained
-JOINED = 0.3  # share of a cell of the activity that may lie on one of the mean: from here on it is the same cell
-PICTURES = {"both": "Mean and activity in one", "each": "Mean, then activity", "mean": "Mean", "activity": "Activity"}
+ALIKE = 0.4  # two searches found the same cell if their outlines have so much in common, of all that is in either
+ON_IT = 0.5  # share of the smaller of two outlines that lies on the other one: from here on only one of them is a cell
+PICTURES = {"both": "Mean and activity in one", "all": "Mean, then activity, then maximum", "each": "Mean, then activity", "mean": "Mean", "activity": "Activity", "max": "Maximum"}
+SERIES = {"each": ("mean", "activity"), "all": ("mean", "activity", "max")}  # one image after the other
+WIDE = 2.0  # cells: the light of the maximum is made even over so far
 
 
 @dataclass(frozen=True)
@@ -43,6 +46,7 @@ class Found:
     labels: np.ndarray  # [line, pixel], int32
     certain: np.ndarray = field(default_factory=lambda: np.zeros(0))  # for each cell: the mean of how likely its pixels are
     left_out: dict = field(default_factory=dict)  # why: how many
+    by: np.ndarray = field(default_factory=lambda: np.zeros((0, 0), bool))  # [cell, search]: which of several searches found it, see agreed()
 
     @property
     def count(self) -> int:
@@ -57,11 +61,27 @@ def normalised(a: np.ndarray) -> np.ndarray:
     return (a - low) / (high - low) if high - low > 1e-6 * max(1.0, abs(high)) else np.zeros_like(a)
 
 
-def picture(mean: np.ndarray, activity: np.ndarray | None = None, which: str = "both") -> np.ndarray:
-    """What the network sees, and what it has to be trained with. A cell that is silent is in the mean only, one that is dim at rest in the activity."""
-    if which == "mean" or activity is None:
+def picture(mean: np.ndarray, activity: np.ndarray | None = None, which: str = "both", highest: np.ndarray | None = None, across: tuple = (0.0, 0.0)) -> np.ndarray:
+    """What the network sees, and what it has to be trained with. A cell that is silent is in the mean only, one that is dim at rest in the activity and in the
+    brightest moment of each pixel. across: lines and pixels of a cell."""
+    if which == "max" and highest is not None:
+        return normalised(evened(highest, across))
+    if which in ("mean", "max") or activity is None:
         return normalised(mean)
     return normalised(activity) if which == "activity" else normalised(normalised(mean) + normalised(activity))
+
+
+def evened(a: np.ndarray, across: tuple) -> np.ndarray:
+    """In units of the mean brightness around each pixel."""
+    a = np.asarray(a, np.float32)
+    a = a - min(0.0, float(a.min()))
+    around = ndimage.gaussian_filter(a, [WIDE * k for k in across])
+    return a / np.maximum(around, 1e-3 * around.max() + 1e-6)
+
+
+def pictures_of(which: str, activity, highest) -> tuple:
+    """The images that are searched one after the other: those of them that there are."""
+    return tuple(k for k in SERIES.get(which, (which,)) if {"activity": activity, "max": highest}.get(k, True) is not None)
 
 
 def _scaled(a: np.ndarray, by: tuple) -> np.ndarray:
@@ -238,19 +258,20 @@ def scale(network: Network, um_per_px, s: Settings) -> tuple:
     return tuple(float(d) * network.diameter / s.diameter for d in um_per_px)
 
 
-def ask(mean: np.ndarray, activity: np.ndarray | None, um_per_px, network: Network, s: Settings = Settings(), step=lambda done, of: None) -> np.ndarray:
-    """What the network gives for these images, at its own size of a pixel: the slow part."""
+def ask(mean: np.ndarray, activity: np.ndarray | None, um_per_px, network: Network, s: Settings = Settings(), step=lambda done, of: None,
+        highest: np.ndarray | None = None) -> np.ndarray:
+    """What the network gives for these images, at its own size of a pixel: the slow part. Several images: one after the other."""
     which = s.picture or network.picture or UNKNOWN_PICTURE
-    if which != "each":
-        return network(_scaled(picture(mean, activity, which), scale(network, um_per_px, s)), step)
-    some = ["mean", *(["activity"] if activity is not None else [])]
-    return np.stack([ask(mean, activity, um_per_px, network, replace(s, picture=one), lambda k, n, i=i: step(i * n + k, len(some) * n)) for i, one in enumerate(some)])
+    some, across = pictures_of(which, activity, highest), [s.diameter / d for d in um_per_px]
+    out = [network(_scaled(picture(mean, activity, one, highest, across), scale(network, um_per_px, s)), lambda k, n, i=i: step(i * n + k, len(some) * n))
+           for i, one in enumerate(some)]
+    return np.stack(out) if which in SERIES else out[0]
 
 
 def cells_in(raw: np.ndarray, shape, um_per_px, s: Settings = Settings()) -> Found:
     """The cells, in the pixels of the recording, from what ask() gave."""
     if raw.ndim == 4:
-        return joined([cells_in(one, shape, um_per_px, s) for one in raw], s.smallest * np.pi / 4 * s.diameter ** 2 / (um_per_px[0] * um_per_px[1]))
+        return agreed([cells_in(one, shape, um_per_px, s) for one in raw], s.smallest * np.pi / 4 * s.diameter ** 2 / (um_per_px[0] * um_per_px[1]))
     labels, left = divided(raw, s)
     at = np.ix_(*(np.minimum((np.arange(n) + 0.5) * m / n, m - 1).astype(int) for n, m in zip(shape, labels.shape)))
     area = np.pi / 4 * s.diameter ** 2 / (um_per_px[0] * um_per_px[1])
@@ -262,32 +283,51 @@ def cells_in(raw: np.ndarray, shape, um_per_px, s: Settings = Settings()) -> Fou
     return Found(out, certain, left)
 
 
-def joined(found: list[Found], smallest: float = 0) -> Found:
-    """The cells of the first image, and those of the others that are not among them yet."""
-    out, certain, left = found[0].labels.copy(), list(found[0].certain), dict(found[0].left_out)
-    for other in found[1:]:
-        for why, n in other.left_out.items():
+def agreed(found: list[Found], smallest: float = 0) -> Found:
+    """The cells of several searches in the same recording, each of them once: first those on which most searches agree. An outline holds the pixels that most
+    of the searches which found the cell gave it; half of them are enough with the one that is most like the others. certain: the share of the searches that
+    found it."""
+    shape, left = found[0].labels.shape, {}
+    for f in found:
+        for why, n in f.left_out.items():
             left[why] = left.get(why, 0) + n
-        for k, box in enumerate(ndimage.find_objects(other.labels), 1):
-            cell = other.labels[box] == k
-            free = cell & (out[box] == 0)
-            if free.sum() <= (1 - JOINED) * cell.sum():
-                continue
-            parts, many = ndimage.label(free)
-            if many > 1:
-                free = parts == np.bincount(parts.ravel())[1:].argmax() + 1
-            if free.sum() >= smallest:
-                certain.append(other.certain[k - 1])
-                out[box][free] = len(certain)
-    return Found(out, np.array(certain), left)
+    first = np.cumsum([0, *(f.count for f in found)])
+    at = [np.flatnonzero(f.labels) for f in found]
+    if not first[-1]:
+        return Found(np.zeros(shape, np.int32), np.zeros(0), left, np.zeros((0, len(found)), bool))
+    each = sparse.csr_matrix((np.ones(sum(map(len, at)), np.float32), (np.concatenate([f.labels.ravel()[k] - 1 + n for f, k, n in zip(found, at, first)]), np.concatenate(at))),
+                             (first[-1], int(np.prod(shape))))
+    size = np.asarray(each.sum(1)).ravel()
+    both = (each @ each.T).toarray()
+    share, on_it = both / (size[:, None] + size - both), both / np.minimum(size[:, None], size)
+    # for each cell, the one most like it in every search
+    best = np.stack([a + share[:, a:b].argmax(1) if b > a else np.full(first[-1], -1) for a, b in zip(first[:-1], first[1:])], axis=1)
+    alike = np.where(best >= 0, np.take_along_axis(share, np.maximum(best, 0), 1), 0)
+    alike[alike < ALIKE] = 0
+    out, by, waiting = np.zeros(int(np.prod(shape)), np.int32), [], np.ones(first[-1], bool)
+    for k in np.lexsort((-np.concatenate([f.certain for f in found]), -alike.sum(1))):
+        if not waiting[k]:
+            continue
+        waiting[on_it[k] > ON_IT] = False
+        those = [k, *(i for i in best[k][alike[k] > 0] if i != k)]
+        pixels, many = np.unique(np.concatenate([each.indices[each.indptr[i]:each.indptr[i + 1]] for i in [k, *2 * those]]), return_counts=True)
+        pixels = pixels[many > len(those)]  # each counts twice, and k once more
+        free = pixels[out[pixels] == 0]
+        if len(free) > max(ON_IT * len(pixels), smallest):
+            by.append(alike[k] > 0)
+            out[free] = len(by)
+    labels, _small = tidied(out.reshape(shape))
+    by = np.array(by)
+    return Found(labels, by.mean(1), left, by)
 
 
-def find(mean: np.ndarray, activity: np.ndarray | None, um_per_px, network: Network, s: Settings = Settings(), step=lambda done, of: None) -> Found:
+def find(mean: np.ndarray, activity: np.ndarray | None, um_per_px, network: Network, s: Settings = Settings(), step=lambda done, of: None,
+         highest: np.ndarray | None = None) -> Found:
     """mean, activity: [line, pixel]; um_per_px: (y, x). If the size of a pixel is not known: 1 for x, for y how much higher than wide it is, and the diameter
     in pixels."""
     if min(um_per_px) <= 0 or s.diameter <= 0:
         raise ValueError("The size of a pixel and the diameter of a cell are needed.")
-    return cells_in(ask(mean, activity, um_per_px, network, s, step), np.shape(mean), um_per_px, s)
+    return cells_in(ask(mean, activity, um_per_px, network, s, step, highest), np.shape(mean), um_per_px, s)
 
 
 # ---------------------------------------------------------------------- outlines

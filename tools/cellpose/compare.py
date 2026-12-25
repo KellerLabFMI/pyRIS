@@ -5,7 +5,9 @@
 
 Without marks nobody knows what is right. But a cell that is there is found again in another recording of the same place, noise is not: `again` is the share of
 the cells that were found in both of two recordings, of all that were found in either, where both show tissue. It is given for all pairs of recordings
-whose images are alike. A network that finds hardly anything can be good in this: look at the number of cells and at the pictures too.
+of one place: where the stage was says which they are, or, if the files do not say it, images that are alike. `chance` is the same after one of the two was
+moved by two cells: what is found again without being the same cell. A network that finds hardly anything can be good in this: look at the number of cells
+and at the pictures too.
 FOLDER holds images of the recordings: keep it out of the repository.
 """
 
@@ -14,6 +16,7 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
+import re
 import struct
 import sys
 import time
@@ -30,7 +33,23 @@ from pyris.engine.twophoton import cellimages, cells
 from pyris.engine.twophoton.zstack import Aligner
 
 ALIKE = 0.5  # correlation of two images of the same place, at least
+NEAR_UM = 10.0  # the stage stood at the same place: no axis differs by more
 COLOURS = ((255, 200, 60), (90, 220, 255))
+
+
+def stage_of(movie) -> dict[str, float]:
+    """µm of each axis, as pyRIS or Iris wrote them. The coarse and the fine one of the depth are one axis. Empty: not known."""
+    out = {}
+    for key, value in movie.info.items():
+        axis = re.fullmatch(r"pyris\.stage_(\w+)_um|stage\.(\w+)\.get", key)
+        if axis:
+            name = (axis[1] or axis[2]).lower()
+            name = "z" if "z" in name else name
+            try:
+                out[name] = out.get(name, 0.0) + float(value)
+            except ValueError:
+                continue
+    return out
 
 
 def images(folder: Path, recordings: list[Path]) -> None:
@@ -42,7 +61,7 @@ def images(folder: Path, recordings: list[Path]) -> None:
                 continue
             start, movie = time.time(), open_movie(path, layer)
             found = cellimages.read(movie)
-            np.savez(out, mean=found.mean, highest=found.highest, shifts=found.shifts, aspect=movie.aspect, layer=layer,
+            np.savez(out, mean=found.mean, highest=found.highest, shifts=found.shifts, aspect=movie.aspect, layer=layer, stage=json.dumps(stage_of(movie)),
                      **({} if found.activity is None else {"activity": found.activity}))
             print(f"{out.stem}: {movie.n} frames of {movie.height} x {movie.width}, a pixel is {1 / movie.aspect:.2f} as high as wide, moved up to {found.moved:.1f}, "
                   f"unclear {found.unclear:.2f}, {time.time() - start:.0f} s", flush=True)
@@ -60,6 +79,10 @@ def pairs(data: dict) -> list[tuple]:
     for a, b in itertools.combinations(sorted(data), 2):
         if data[a]["layer"] != data[b]["layer"] or data[a]["mean"].shape != data[b]["mean"].shape:
             continue
+        here, there = data[a].get("stage"), data[b].get("stage")
+        known = bool(here and there and here.keys() == there.keys())
+        if known and max(abs(here[k] - there[k]) for k in here) > NEAR_UM:
+            continue
         one, two = (np.sqrt(np.clip(cells.normalised(data[k]["mean"]), 0, 2)) for k in (a, b))
         aligner = Aligner(one, min(one.shape) // 4)
         by = aligner.find(aligner.waves(two))
@@ -68,7 +91,7 @@ def pairs(data: dict) -> list[tuple]:
         by = tuple(int(round(v)) for v in by)
         inside = _moved(np.ones(one.shape, bool), by)
         alike = float(np.corrcoef(one[inside], _moved(two, by)[inside])[0, 1])
-        if alike >= ALIKE:
+        if known or alike >= ALIKE:
             out.append((a, b, by, alike))
     return out
 
@@ -109,7 +132,8 @@ def networks(folder: Path, files: list[Path], diameters, pictures, shapes, likel
         if p.name.startswith("found_") or only not in p.stem:
             continue
         with np.load(p) as f:
-            data[p.stem] = {"mean": f["mean"], "activity": f["activity"] if "activity" in f else None, "aspect": float(f["aspect"]), "layer": int(f["layer"])}
+            data[p.stem] = {"mean": f["mean"], "highest": f["highest"], "activity": f["activity"] if "activity" in f else None, "aspect": float(f["aspect"]), "layer": int(f["layer"]),
+                            "stage": json.loads(str(f["stage"])) if "stage" in f else {}}
     same, table = pairs(data), []
     print(f"{len(data)} layers, {len(same)} pairs of the same place: " + ", ".join(f"{a} and {b} ({alike:.2f})" for a, b, _, alike in same), flush=True)
     for file in files:
@@ -118,11 +142,11 @@ def networks(folder: Path, files: list[Path], diameters, pictures, shapes, likel
             labels, wrong, start = {}, 0, time.time()
             for name, d in data.items():
                 um = (1 / d["aspect"], 1.0) if shape == "round" else (1.0, 1.0)
-                found = cells.find(d["mean"], d["activity"], um, net, cells.Settings(diameter=across, picture=which, likely=likely))
+                found = cells.find(d["mean"], d["activity"], um, net, cells.Settings(diameter=across, picture=which, likely=likely), highest=d["highest"])
                 labels[name], wrong = found.labels, wrong + sum(found.left_out.values())
-            shares = [s for a, b, by, _ in same if (s := again(labels[a], labels[b], by)) is not None]
+            shares, chance = ([s for a, b, by, _ in same if (s := again(labels[a], labels[b], (by[0], by[1] + aside))) is not None] for aside in (0, round(2 * across)))
             row = {"network": file.stem, "image": which, "pixels": shape, "diameter": across, "cells_per_layer": round(np.mean([v.max() for v in labels.values()]), 1),
-                   "again": round(float(np.mean(shares)), 3) if shares else None, "left_out_per_layer": round(wrong / len(data), 1),
+                   "again": round(float(np.mean(shares)), 3) if shares else None, "chance": round(float(np.mean(chance)), 3) if chance else None, "left_out_per_layer": round(wrong / len(data), 1),
                    "area": float(np.median(np.concatenate([np.bincount(v.ravel())[1:] for v in labels.values()] or [np.zeros(1)]))) if any(v.any() for v in labels.values()) else 0}
             table.append(row)
             print(json.dumps(row), f"{time.time() - start:.0f} s", flush=True)

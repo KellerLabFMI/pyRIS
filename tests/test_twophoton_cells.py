@@ -13,7 +13,7 @@ from scipy import ndimage
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pyris.engine.playback import Region, open_movie
-from pyris.engine.twophoton import cellimages, celljob, cells
+from pyris.engine.twophoton import cellactivity, cellimages, celljob, cells
 from pyris.engine.twophoton.binfile import BinWriter, write_ini
 
 NETWORK = Path(__file__).parent / "data" / "cells_small.onnx"
@@ -164,10 +164,11 @@ def test_a_network_finds_cells_in_pixels_that_are_not_square(series):
     truth = np.roll(labels, tuple(np.round(np.median(images.shifts + way, 0)).astype(int)), (0, 1))
     right = {}
     for picture in cells.PICTURES:
-        found = cells.find(images.mean, images.activity, UM, cells.Network(NETWORK, 1), cells.Settings(picture=picture))
+        found = cells.find(images.mean, images.activity, UM, cells.Network(NETWORK, 1), cells.Settings(picture=picture), highest=images.highest)
         right[picture], wrong = score(found.labels, truth)
-        assert wrong <= 1 or picture in ("activity", "each")
+        assert wrong <= 1 or picture not in ("both", "mean")
     assert right["both"] >= 0.75 * labels.max() and right["both"] >= right["activity"], right
+    assert min(right["all"], right["each"]) >= right["both"] - 1, right
 
 
 def test_cells_of_two_images_are_joined():
@@ -177,6 +178,45 @@ def test_cells_of_two_images_are_joined():
     raw = np.stack([given(np.unique(a, return_inverse=True)[1].reshape(a.shape).astype(np.int32)) for a in (one, two)])
     found = cells.cells_in(raw, labels.shape, (0.4, 0.4))
     assert score(found.labels, labels) == (n, 0) and len(found.certain) == n and np.array_equal(np.unique(found.labels), np.arange(n + 1))
+
+
+def test_most_searches_decide_what_a_cell_is():
+    labels = drawn((200, 300), (0.4, 0.4), seed=5)
+    n = labels.max()
+    halves = np.where((labels == 1) & (np.arange(300)[None] > np.nonzero(labels == 1)[1].mean()), n + 1, labels)  # two that one search takes for one
+    alone = np.where(labels == 2, 0, halves)
+    free = tuple(np.argwhere(ndimage.minimum_filter(labels == 0, 21, mode="constant"))[0])
+    alone[free[0] - 8:free[0] + 9, free[1] - 8:free[1] + 9] = n + 2  # a cell that only this one sees, and one that it does not
+    found = [cells.Found(a := cells.tidied(k)[0], np.ones(a.max())) for k in (labels, halves, np.roll(halves, 1, 0), alone)]
+    out = cells.agreed(found)
+    many = out.by.sum(1)
+    assert out.count == n + 2 == out.labels.max() and score(out.labels, halves) == (n + 1, 1)
+    assert np.allclose(out.certain, many / 4) and many[out.labels[free] - 1] == 1 and sorted(many.tolist())[1] == 3
+    nothing = cells.agreed([cells.Found(np.zeros((9, 9), np.int32))] * 2)
+    assert nothing.count == 0 and not nothing.labels.any()
+
+
+# ---------------------------------------------------------------------- the search over time
+def test_active_cells_are_found_without_a_network(series):
+    path, labels, _, way = series
+    images = cellimages.read(open_movie(path), keep=True)
+    assert images.pieces.shape == (120, *labels.shape) and np.allclose(images.pieces.max(0), images.highest)  # one of each second
+    truth = np.roll(labels, tuple(np.round(np.median(images.shifts + way, 0)).astype(int)), (0, 1))
+    numbers = np.arange(1, labels.max() + 1)
+    active = np.where(np.isin(truth, numbers[numbers % 3 != 1]), truth, 0)  # the others are silent
+    before = images.pieces.copy()
+    found = cellactivity.find(images.pieces, UM, 12.0, likely=0.2)
+    right, wrong = score(found.labels, active)
+    assert right >= 0.8 * len(np.unique(active)[1:]) and wrong <= 1 and found.count == found.labels.max() and np.array_equal(before, images.pieces)
+    steady = cellactivity.steady(images.pieces, truth, UM, 12.0)
+    assert (steady[numbers % 3 != 1] > 0.99).all() and steady[numbers % 3 == 1].mean() < 0.9, steady
+    assert len(cellactivity.steady(images.pieces, 0 * truth, UM, 12.0)) == 0
+
+
+def test_noise_has_no_active_cells():
+    pieces = np.random.default_rng(0).normal(100, 10, (120, 90, 130)).astype(np.float32)
+    found = cellactivity.find(pieces, (1.0, 1.0), 15.0, likely=0.0)
+    assert found.count == 0 and found.labels.shape == (90, 130)
 
 
 def test_another_network_is_refused():
@@ -331,7 +371,25 @@ def test_networks_are_compared_by_what_is_found_again(series, tmp_path):
     np.savez(tmp_path / "out" / "S1-T3_layer0.npz", **same)
     row, = compare.networks(tmp_path / "out", [NETWORK], [24.0], ["both"], ["round"], 0.5, "")
     assert row["again"] > 0.7 and row["cells_per_layer"] > 5
+    assert row["chance"] < 0.2
     assert compare.again(labels, np.roll(labels, (5, -9), (0, 1)), (-5, 9)) == 1 and compare.again(labels, 0 * labels, (0, 0)) == 0
+
+
+def test_where_the_stage_was_says_what_is_the_same_place(series):
+    sys.path.insert(0, str(Path(__file__).parents[1] / "tools" / "cellpose"))
+    try:
+        import compare
+    finally:
+        sys.path.pop(0)
+
+    class Movie:
+        info = {"stage.x.get": "120.5", "stage.y.get": "-3", "stage.finez.get": "20", "stage.coarsez.get": "100", "stage.name": "MCM", "pyris.stage_x_um": "nothing"}
+    assert compare.stage_of(Movie) == {"x": 120.5, "y": -3.0, "z": 120.0}
+    path, *_ = series
+    mean = cellimages.read(open_movie(path)).mean
+    here = {"mean": mean, "layer": 0}
+    data = {"a": {**here, "stage": {"x": 0.0, "z": 5.0}}, "b": {**here, "stage": {"x": 4.0, "z": 9.0}}, "c": {**here, "stage": {"x": 0.0, "z": 30.0}}, "d": {**here, "stage": {}}}
+    assert [(a, b) for a, b, *_ in compare.pairs(data)] == [("a", "b"), ("a", "d"), ("b", "d"), ("c", "d")]  # not known: alike
 
 
 # ---------------------------------------------------------------------- training with labels
@@ -380,6 +438,37 @@ def test_labels_are_read_and_compared(training, tmp_path):
     assert 2 <= len(apart) <= 16 and apart == training.kept_apart(names[::-1]) and apart & set(names[:30]) <= training.kept_apart(names[:30]) | {"r0"}
     with pytest.raises(ValueError, match="at least two"):
         training.kept_apart(["r1", "r1"])
+
+
+def test_what_searches_agree_on_becomes_a_label(series, tmp_path):
+    pytest.importorskip("onnxruntime")
+    sys.path.insert(0, str(Path(__file__).parents[1] / "tools" / "cellpose"))
+    try:
+        import firstlabels
+    finally:
+        sys.path.pop(0)
+    path, labels, *_ = series
+    firstlabels.search(tmp_path / "found", [path], [(NETWORK, 12.0 / UM[1])], 12.0 / UM[1], 0.5)
+    with np.load(tmp_path / "found" / f"{path.stem}_layer0.npz") as f:
+        assert list(f["searches"]) == ["by_cells_small_mean", "by_cells_small_activity", "by_cells_small_max", "by_time"] and len(f["by"]) == f["labels"].max() == len(f["steady"])
+        n = int((f["by"].sum(1) >= 2).sum())
+    firstlabels.write(tmp_path / "found", tmp_path / "labels", "rig0-2p")
+    question, answer = sorted((tmp_path / "labels" / "rig0-2p").iterdir(), key=lambda p: len(p.name))
+    assert (question.name, answer.name) == (f"{path.stem}__000.npz", f"{path.stem}__000.program.npz")
+    with np.load(question) as q, np.load(answer) as a:
+        assert q["image"].shape == (3, *labels.shape) and list(q["kinds"]) == ["max", "mean", "activity"] and str(q["place"]) == path.stem
+        assert a["marks"].max() == n >= 8 and (a["said"] == 1).sum() == n and len(a["said"]) == len(q["places"]) == len(q["sure"]) == q["marks"].max()
+        assert a["whole"] and not (a["left_out"] & (a["marks"] > 0)).any() and np.array_equal(a["left_out"], q["marks"] > n) and (q["sure"][:n] >= 0.5).all()
+
+
+def test_people_know_better_than_the_program(training, tmp_path):
+    questions(tmp_path, 2)
+    labels = drawn(seed=20)
+    for k in range(2):
+        np.savez(tmp_path / f"q{k}.program.npz", marks=np.where(labels == 1, 1, 0), whole=True, left_out=labels > 1)  # newer than what a person said
+    (tmp_path / "q1.someone.npz").unlink()
+    (first, second), agree = training.read(tmp_path)
+    assert first.marks.max() == labels.max() and second.marks.max() == 1 and agree == []
 
 
 def test_a_network_is_trained_further(training, tmp_path):

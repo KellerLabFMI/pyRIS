@@ -17,6 +17,8 @@ PIECES, FRAMES, PIECE_S = 400, 10, 1.0  # at most so many pieces, of at most so 
 FEWEST = 20  # pieces, below which nothing can be said of the activity
 MOST_BYTES = 1.2e9  # of all pieces in the memory
 SLOW = 41  # pieces: what changes more slowly is bleaching, or the brain that sinks
+BESIDE = 3  # pixels around one, with which it is compared
+STRIP = 64  # lines at a time: less memory
 
 
 @dataclass
@@ -28,6 +30,7 @@ class Images:
     frames: int  # that were read
     moved: float  # pixels: 9 of 10 pieces were moved by less
     unclear: float  # share of the pieces whose place could not be told
+    pieces: np.ndarray | None = None  # [piece, line, pixel], in line with each other, if they are wanted
 
 
 def pieces_of(movie) -> list[np.ndarray]:
@@ -52,8 +55,8 @@ def _onto(pieces: np.ndarray, target: np.ndarray, most: int) -> tuple[np.ndarray
     return np.round(by).astype(int), clear
 
 
-def read(movie, step=lambda done, of: None) -> Images:
-    """step() is called before every piece, and may wait."""
+def read(movie, step=lambda done, of: None, keep: bool = False) -> Images:
+    """step() is called before every piece, and may wait. keep: with the pieces, for a search over time."""
     some = pieces_of(movie)
     if not some:
         raise ValueError("Every frame of this recording is blank.")
@@ -83,7 +86,7 @@ def read(movie, step=lambda done, of: None) -> Images:
     highest, activity = pieces.max(0), None
     if len(some) >= FEWEST:
         activity = together(pieces, lambda k: step(len(some) * (1 + k / len(some) / 4), len(some) * 1.25))
-    return Images(mean, highest, activity, shifts, sum(map(len, some)), moved, float(1 - clear.mean()))
+    return Images(mean, highest, activity, shifts, sum(map(len, some)), moved, float(1 - clear.mean()), pieces if keep else None)
 
 
 def _placed(image: np.ndarray, by, beside: np.ndarray) -> np.ndarray:
@@ -108,21 +111,25 @@ def _mean(pieces: np.ndarray, by: np.ndarray) -> np.ndarray:
 
 
 def together(pieces: np.ndarray, step=lambda k: None) -> np.ndarray:
-    """The correlation of each pixel in time with the mean of those around it, 0 to 1. The pieces are changed."""
+    """The correlation of each pixel in time with the mean of those around it, 0 to 1."""
+    n, h, w = pieces.shape
     level = pieces.mean((1, 2), dtype=np.float64)
-    pieces *= (level.mean() / np.where(level > 0, level, level.mean() or 1)).astype(np.float32)[:, None, None]  # the light of the whole field
-    for lines in range(0, pieces.shape[1], 64):
-        part = pieces[:, lines:lines + 64]
-        part -= ndimage.uniform_filter1d(part, min(SLOW, len(pieces) // 2 * 2 - 1), axis=0, mode="nearest")
-    own = np.zeros(pieces.shape[1:])
-    others, both = np.zeros_like(own), np.zeros_like(own)
-    around = np.outer(*[np.exp(-np.arange(-3, 4) ** 2 / 4.0)] * 2)
-    around[3, 3] = 0  # not the pixel itself: its own noise would be in both
-    around /= around.sum()
-    for k, p in enumerate(pieces):
-        step(k)
-        n = ndimage.convolve(p, around.astype(np.float32), mode="nearest")
-        own += p * p
-        others += n * n
-        both += p * n
-    return np.clip(both / np.sqrt(np.maximum(own * others, 1e-12)), 0, 1).astype(np.float32)
+    light = (level.mean() / np.where(level > 0, level, level.mean() or 1)).astype(np.float32)[:, None, None]  # of the whole field
+    around = np.outer(*[np.exp(-np.arange(-BESIDE, BESIDE + 1) ** 2 / 4.0)] * 2)
+    around[BESIDE, BESIDE] = 0  # not the pixel itself: its own noise would be in both
+    around = (around / around.sum()).astype(np.float32)
+    out = np.zeros((h, w), np.float32)
+    for first in range(0, h, STRIP):
+        step(n * first / h)
+        last = min(h, first + STRIP)
+        top, end = max(0, first - BESIDE), min(h, last + BESIDE)
+        part = pieces[:, top:end] * light
+        part -= ndimage.uniform_filter1d(part, min(SLOW, n // 2 * 2 - 1), axis=0, mode="nearest")
+        own, others, both = (np.zeros(part.shape[1:]) for _ in range(3))
+        for p in part:
+            beside = ndimage.convolve(p, around, mode="nearest")
+            own += p * p
+            others += beside * beside
+            both += p * beside
+        out[first:last] = np.clip(both / np.sqrt(np.maximum(own * others, 1e-12)), 0, 1)[first - top:last - top]
+    return out

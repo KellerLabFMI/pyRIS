@@ -6,6 +6,7 @@ The mean of a recording hides cells that are dim at rest, and two cells that tou
   2. The brightest spot of the size of a cell, of those pieces of the recording in which it is far above the noise, is where a cell is looked for.
   3. In these pieces its outline is grown from there. If two groups of pixels are active at different times, only one is taken.
   4. What this cell explains is taken away from the recording, and the next one is looked for, until nothing is far enough above the noise.
+  5. Patches of tissue are active together too. They are smaller or larger than a cell and have no edge: `_clear` says how much this is like a cell.
 
     found = find(pieces, (um_y, um_x), diameter)        pieces: [piece, line, pixel] in line with each other (cellimages.py)
 
@@ -31,9 +32,15 @@ STRONG = 10.0  # times the noise: from here on a square is active in a piece
 EDGE = 0.2  # of the brightest pixel of a cell: darker ones do not count for its trace
 SPLIT = 1.25  # two groups of pixels are two cells if they explain so many times more than one
 MOST = 2000  # cells
+LAST, FEW = 100, 10  # the search ends when of the last so many things that were found only so few were cells
 SMOOTH, RIM, THIN = 1.0, 0.35, 2  # the outline: smoothed by so many pixels, as bright as this share of the middle, and wider than twice this
 LARGEST, SMALLEST = 3.0, 0.3  # of the area of a round cell of the given diameter
 COMPACT = 1.3  # the most by which the pixels may be farther from the middle than those of a disc: more is a dendrite
+# How likely it is that people would have marked it too, from its area (of a round cell) and how bright it is beside it: fitted to five public recordings
+# (Neurofinder 01.00, 01.01, 02.00, 02.01, 04.01). Above LIKELY, 7 of 10 were marked; below, 2 of 10
+CLEAR, LIKELY = (0.24, 2.09, -6.87), 0.5
+RING = 0.65, 1.4  # cells: what is so far from the middle of a cell is the tissue around it
+PLACES, TRIES, FREE = 300, 40, 0.05  # places without a cell, with which cells are compared: less than this share of them lies on a cell
 
 
 def _of_one_size(pieces: np.ndarray, um_per_px, diameter: float) -> tuple[np.ndarray, list]:
@@ -141,8 +148,8 @@ def _one_of_two(m: np.ndarray, weights: np.ndarray, strong: float):
     return (whole - (left ** 2).sum()) / max(one, 1e-6), groups[int(np.argmax(much))]
 
 
-def _search(m: np.ndarray, strong: float, enough: float, step) -> list[tuple]:
-    """[(numbers of the pixels of the body, how far it is above the noise, why it is no cell)], the strongest first. m: [piece, line, pixel], changed."""
+def _search(m: np.ndarray, strong: float, enough: float, likely: float, step) -> list[tuple]:
+    """[(numbers of the pixels of the body, why it is no cell, how clear it is)], the strongest first. m: [piece, line, pixel], changed."""
     n, h, w = m.shape
     movies = [np.empty((n, h // 2 ** k, w // 2 ** k), np.float32) for k in range(SCALES)]
     for i, p in enumerate(m):
@@ -157,8 +164,7 @@ def _search(m: np.ndarray, strong: float, enough: float, step) -> list[tuple]:
             step(number)
         scale = int(np.argmax([e.max() for e in energy]))
         at = int(energy[scale].argmax())
-        above = float(energy[scale][at])
-        if above < enough:
+        if energy[scale][at] < enough:
             break
         y, x = (int((v + 0.5) * 2 ** scale) for v in divmod(at, w // 2 ** scale))
         near = tuple(slice(max(0, (v - half) // EVEN * EVEN), min(top, -(-(v + half) // EVEN) * EVEN)) for v, top in ((y, h), (x, w)))
@@ -193,7 +199,9 @@ def _search(m: np.ndarray, strong: float, enough: float, step) -> list[tuple]:
             if not on.any():
                 energy[scale][at] = 0
                 continue
-        out.append((*_body(here @ np.where(on, trace, 0).astype(np.float32), weights, numbers), above))
+        out.append(_body(here @ np.where(on, trace, 0).astype(np.float32), weights, numbers, likely))
+        if len(out) >= LAST and sum(not why for _, why, _ in out[-LAST:]) < FEW:
+            break
         m[np.ix_(numbers.ravel()[own], np.flatnonzero(on))] -= np.outer(weights[own], trace[on])
         for k, mask in enumerate(_scales(weights.reshape(rows.shape).astype(np.float32))):
             some = np.flatnonzero(mask)
@@ -205,9 +213,10 @@ def _search(m: np.ndarray, strong: float, enough: float, step) -> list[tuple]:
     return out
 
 
-def _body(bright: np.ndarray, weights: np.ndarray, numbers: np.ndarray) -> tuple[np.ndarray, str]:
-    """(numbers of its pixels, why it is no cell): what is left of the bright pixels without what is thin, which are dendrites."""
-    smooth = ndimage.gaussian_filter(bright.reshape(numbers.shape), SMOOTH)
+def _body(bright: np.ndarray, weights: np.ndarray, numbers: np.ndarray, likely: float) -> tuple[np.ndarray, str, float]:
+    """(numbers of its pixels, why it is no cell, how clear it is): what is left of the bright pixels without what is thin, which are dendrites."""
+    bright = bright.reshape(numbers.shape)
+    smooth = ndimage.gaussian_filter(bright, SMOOTH)
     inside = weights.reshape(numbers.shape) > 0
     wide = smooth > RIM * np.percentile(smooth[inside], 80)
     wide = ndimage.binary_opening(np.pad(wide, THIN), _disc(THIN))[THIN:-THIN, THIN:-THIN]
@@ -215,11 +224,20 @@ def _body(bright: np.ndarray, weights: np.ndarray, numbers: np.ndarray) -> tuple
     own = np.bincount(parts.ravel(), weights * (weights > 0), minlength=2)
     own[0] = 0
     if not own.any():
-        return np.zeros(0, int), "too small"
+        return np.zeros(0, int), "too small", 0.0
     body = ndimage.binary_fill_holes(parts == own.argmax())
     y, x = np.nonzero(body)
-    share = len(y) / (np.pi / 4 * ACROSS ** 2)
-    return numbers[body], "too small" if share < SMALLEST else "too large" if share > LARGEST else "not round" if _compact(y, x) > COMPACT else ""
+    share, clear = len(y) / (np.pi / 4 * ACROSS ** 2), _clear(bright, body)
+    why = "too small" if share < SMALLEST else "too large" if share > LARGEST else "not round" if _compact(y, x) > COMPACT else "without an edge" if clear < likely else ""
+    return numbers[body], why, clear
+
+
+def _clear(bright: np.ndarray, body: np.ndarray) -> float:
+    """0 to 1: how much this is like a cell, by its area and by how much darker it is beside it."""
+    beside = ndimage.binary_dilation(body, iterations=3) & ~ndimage.binary_dilation(body)
+    dark = bright[beside].mean() / max(bright[body].mean(), 1e-9) if beside.any() else 0.0
+    a, b, c = CLEAR
+    return float(1 / (1 + np.exp(-(a + b * np.log(body.sum() / (np.pi / 4 * ACROSS ** 2)) + c * dark))))
 
 
 def _disc(r: int) -> np.ndarray:
@@ -231,26 +249,83 @@ def _compact(y: np.ndarray, x: np.ndarray) -> float:
     return float(np.hypot(y - y.mean(), x - x.mean()).mean() / (2 / 3 * np.sqrt(len(y) / np.pi)))
 
 
-def find(pieces: np.ndarray, um_per_px, diameter: float, strong: float = 1.0, step=lambda k: None) -> Found:
-    """strong: 1, or lower to find weaker cells too. certain: how far above the noise each cell is, 0 to 1."""
+def find(pieces: np.ndarray, um_per_px, diameter: float, likely: float = LIKELY, strong: float = 1.0, step=lambda k: None) -> Found:
+    """likely: 0 to 1, how clear a cell has to be; strong: lower than 1 to find weaker ones too. certain: how clear each is."""
     m, back = _of_one_size(pieces, um_per_px, diameter)
     n, h, w = m.shape
     limit = STRONG * strong
-    enough = limit * max(1.0, n / 1200)
     labels, certain, left = np.zeros((h, w), np.int32), [], {}
-    for pixels, why, above in _search(_above_noise(m, 2 * (AROUND * ACROSS // 2) + 1), limit, enough, step):
+    for pixels, why, clear in _search(_above_noise(m, 2 * (AROUND * ACROSS // 2) + 1), limit, limit * max(1.0, n / 1200), likely, step):
         free = labels.ravel()[pixels] == 0
         if not why and free.sum() < len(pixels) / 2:
             why = "on another one"
         if why:
             left[why] = left.get(why, 0) + 1
             continue
-        certain.append(above)
+        certain.append(clear)
         labels.ravel()[pixels[free]] = len(certain)
     big = labels[np.ix_(*back)]
     out, small = tidied(big, SMALLEST / 2 * np.pi / 4 * diameter ** 2 / (um_per_px[0] * um_per_px[1]))
     if small:
         left["too small"] = left.get("too small", 0) + small
     numbers = np.array([np.bincount(big[out == k]).argmax() for k in range(1, out.max() + 1)], int)
-    strength = np.array(certain)[numbers - 1] if len(numbers) else np.zeros(0)
-    return Found(out, 1 - enough / np.maximum(strength, enough) * 0.5, left)
+    return Found(out, np.array(certain)[numbers - 1] if len(numbers) else np.zeros(0), left)
+
+
+# ---------------------------------------------------------------------- is it a cell?
+def steady(pieces: np.ndarray, labels: np.ndarray, um_per_px, diameter: float) -> np.ndarray:
+    """For each cell: how many of 1 places without a cell do worse in this: the brightness of its odd lines goes up and down with that of its even lines,
+    without what the tissue around does. Each line has a noise of its own, so noise that looks like a cell is not better than such places. NaN: there is no room
+    for them. A cell that is silent does not do well either: only what is high says something."""
+    h, w = labels.shape
+    if not labels.any():
+        return np.zeros(0)
+    cells_ = _pixels(labels)
+    taken, chance, others = labels.ravel() > 0, np.random.default_rng(0), []
+    for _ in range(TRIES * PLACES):
+        y, x = np.divmod(cells_[chance.integers(len(cells_))], w)
+        at = (y - y.min() + chance.integers(h - np.ptp(y))) * w + x - x.min() + chance.integers(w - np.ptp(x))
+        if taken[at].mean() < FREE:
+            others.append(at)
+            if len(others) == PLACES:
+                break
+    places = cells_ + others
+    near = [int(np.ceil(RING[1] * diameter / d)) for d in um_per_px]
+    ys, xs = np.mgrid[-near[0]:near[0] + 1, -near[1]:near[1] + 1]
+    far = np.hypot(ys * um_per_px[0], xs * um_per_px[1]) / diameter
+    ys, xs = ys[(far > RING[0]) & (far <= RING[1])], xs[(far > RING[0]) & (far <= RING[1])]
+    inner, ring = [], []
+    for at in places:
+        y, x = np.divmod(at, w)
+        ry, rx = ys + round(y.mean()), xs + round(x.mean())
+        ok = (ry >= 0) & (ry < h) & (rx >= 0) & (rx < w)
+        beside = ry[ok] * w + rx[ok]
+        beside = beside[~taken[beside]]
+        for odd in (0, 1):
+            inner.append(at[y % 2 == odd])
+            ring.append(beside[beside // w % 2 == odd])
+    inner, ring = (_means(k, h * w) for k in (inner, ring))
+    own, around = (np.stack([a @ p.ravel() for p in pieces], axis=1) for a in (inner, ring))
+    slow = min(SLOW, len(pieces) // 2 * 2 - 1)
+    own, around = (a - ndimage.uniform_filter1d(a, slow, axis=1, mode="nearest") for a in (own, around))
+    much = (own * around).sum(1) / np.maximum((around ** 2).sum(1), 1e-9)
+    own -= np.clip(much, 0, 1.5)[:, None] * around
+    a, b = own[::2], own[1::2]
+    same = (a * b).sum(1) / np.maximum(np.sqrt((a ** 2).sum(1) * (b ** 2).sum(1)), 1e-9)
+    n = len(cells_)
+    if len(others) < PLACES // 10:
+        return np.full(n, np.nan)
+    return np.searchsorted(np.sort(same[n:]), same[:n]) / len(others)
+
+
+def _pixels(labels: np.ndarray) -> list[np.ndarray]:
+    """The pixels of each cell."""
+    at = np.flatnonzero(labels)
+    at = at[np.argsort(labels.ravel()[at], kind="stable")]
+    return np.split(at, np.cumsum(np.bincount(labels.ravel()[at])[1:])[:-1])
+
+
+def _means(those: list[np.ndarray], n: int):
+    """[place, pixel]: gives the mean of the pixels of each place."""
+    many = np.array([len(k) for k in those])
+    return sparse.csr_matrix((np.repeat(1 / np.maximum(many, 1), many).astype(np.float32), np.concatenate(those), np.concatenate([[0], np.cumsum(many)])), (len(those), n))
