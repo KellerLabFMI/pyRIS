@@ -1,0 +1,311 @@
+"""The cells in the images of a two-photon time series, with a network that was trained in Cellpose (Stringer et al., Nat. Methods 2021).
+
+  1. `picture`: one image out of the mean of the recording and the image of its activity (cellimages.py).
+  2. `Network`: a Cellpose network in an .onnx file (made by tools/cellpose/export_model.py). For each pixel it gives a direction, which leads to the middle
+     of the cell, and how likely it is that the pixel belongs to a cell. The image is brought to the size at which the network knows cells (30 pixels
+     across, mostly), and given to it in tiles.
+  3. `divided`: every pixel follows the directions. Those that end at the same place are one cell. A cell whose shape does not fit the directions is left out.
+
+    found = find(mean, activity, (um_y, um_x), Network(path))        found.labels: 0 is no cell, 1 to n are the cells
+
+The method, its tiles and its limits are those of Cellpose (https://github.com/MouseLand/cellpose, Copyright 2020 Howard Hughes Medical Institute, BSD 3-clause
+licence); the code was written anew, without PyTorch. The networks that come with Cellpose were trained with images under CC-BY-NC.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+from scipy import ndimage, sparse
+
+STEPS = 200  # that a pixel goes along the directions
+OVERLAP = 0.1  # of the tiles, at least
+FACTOR = 5.0  # by which the directions of a network are longer than 1
+PICTURES = {"both": "Mean and activity", "mean": "Mean", "activity": "Activity"}
+
+
+@dataclass(frozen=True)
+class Settings:
+    diameter: float = 12.0  # of a cell, in the unit of the size of a pixel (µm)
+    likely: float = 0.5  # 0 to 1: a pixel from here on belongs to a cell
+    misfit: float = 0.4  # the most by which the directions may differ from those of the shape. 0: not looked at
+    smallest: float = 0.2  # of the area of a round cell of that diameter
+    picture: str = "both"  # what the network sees, see PICTURES
+
+
+@dataclass
+class Found:
+    labels: np.ndarray  # [line, pixel], int32
+    certain: np.ndarray = field(default_factory=lambda: np.zeros(0))  # for each cell: the mean of how likely its pixels are
+    left_out: dict = field(default_factory=dict)  # why: how many
+
+    @property
+    def count(self) -> int:
+        return len(self.certain)
+
+
+# ---------------------------------------------------------------------- the image
+def normalised(a: np.ndarray) -> np.ndarray:
+    """1 of 100 pixels is darker than 0, and 1 of 100 brighter than 1."""
+    a = np.asarray(a, np.float32)
+    low, high = np.percentile(a, (1, 99))
+    return (a - low) / (high - low) if high - low > 1e-6 * max(1.0, abs(high)) else np.zeros_like(a)
+
+
+def picture(mean: np.ndarray, activity: np.ndarray | None = None, which: str = "both") -> np.ndarray:
+    """What the network sees, and what it has to be trained with. A cell that is silent is in the mean only, one that is dim at rest in the activity."""
+    if which == "mean" or activity is None:
+        return normalised(mean)
+    return normalised(activity) if which == "activity" else normalised(normalised(mean) + normalised(activity))
+
+
+def _scaled(a: np.ndarray, by: tuple) -> np.ndarray:
+    """Made larger or smaller by these factors for lines and pixels."""
+    from .spines import resampled
+    return resampled(a[None], (1.0, 1.0, 1.0), tuple(1 / k for k in by))[0][0]
+
+
+# ---------------------------------------------------------------------- the network
+class Network:
+    def __init__(self, path, threads: int = 0):
+        """threads: 0: half of the processor."""
+        import onnxruntime
+        self.path = Path(path)
+        onnxruntime.set_default_logger_severity(3)
+        o = onnxruntime.SessionOptions()
+        o.intra_op_num_threads, o.log_severity_level = threads or max(1, (os.cpu_count() or 2) // 2), 3
+        o.add_session_config_entry("session.intra_op.allow_spinning", "0")  # waiting threads leave the processor to others
+        self.session = onnxruntime.InferenceSession(str(self.path), o, providers=["CPUExecutionProvider"])
+        inputs, outputs = self.session.get_inputs(), self.session.get_outputs()
+        about = self.session.get_modelmeta().custom_metadata_map
+        shape = inputs[0].shape
+        if "cellpose" not in about or len(inputs) != 1 or len(shape) != 4 or not all(isinstance(n, int) for n in shape[1:]):
+            raise ValueError(f"{self.path.name} is not a network of Cellpose. Make the file with tools/cellpose/export_model.py.")
+        self.input, self.output = inputs[0].name, outputs[0].name
+        self.channels, self.tile = shape[1], shape[2]
+        self.half = inputs[0].type == "tensor(float16)"
+        self.diameter = float(about.get("diameter") or 30)  # of a cell in pixels, as it knows them
+        self.picture = about.get("picture") or ""  # with which it was trained further, see PICTURES
+        self.licence = about.get("licence") or ""
+
+    def __call__(self, image: np.ndarray, step=lambda done, of: None) -> np.ndarray:
+        """image: with cells of self.diameter. Gives [3, line, pixel]: direction along lines and pixels, and how likely it is a cell (before the logistic
+        function). step() is called before every tile."""
+        t, (h, w) = self.tile, image.shape
+        size = [max(t, n) for n in (h, w)]
+        top, left = ((n - m) // 2 for n, m in zip(size, (h, w)))
+        whole = np.zeros(size, np.float32)
+        whole[top:top + h, left:left + w] = image
+        rows, cols = (np.linspace(0, n - t, 1 if n == t else int(np.ceil((1 + 2 * OVERLAP) * n / t))).astype(int) for n in size)
+        middle = np.abs(np.arange(t) - (t - 1) / 2)
+        ramp = 1 / (1 + np.exp((middle - (t / 2 - 20)) / 7.5))  # the edges of a tile count less
+        weight = np.outer(ramp, ramp).astype(np.float32)
+        total, out = np.zeros(size, np.float32), np.zeros((3, *size), np.float32)
+        places = [(y, x) for y in rows for x in cols]
+        for k, (y, x) in enumerate(places):
+            tile = np.zeros((1, self.channels, t, t), np.float16 if self.half else np.float32)
+            tile[0, 0] = whole[y:y + t, x:x + t]
+            step(k, len(places))
+            got = self.session.run([self.output], {self.input: tile})[0]
+            out[:, y:y + t, x:x + t] += got[0, -3:].astype(np.float32) * weight
+            total[y:y + t, x:x + t] += weight
+        return (out / total)[:, top:top + h, left:left + w]
+
+
+def missing() -> str:
+    """Why no network can be used here, or an empty text."""
+    from . import spines
+    return spines.missing()
+
+
+# ---------------------------------------------------------------------- from directions to cells
+def _ends(flow: np.ndarray, inside: np.ndarray) -> np.ndarray:
+    """[(line, pixel), pixel of a cell]: where each of them gets to."""
+    h, w = inside.shape
+    field_ = np.where(inside, flow / FACTOR, 0).reshape(2, -1).astype(np.float32)
+    at = np.array(np.nonzero(inside), np.float32)
+    for _ in range(STEPS):
+        y0, x0 = np.minimum(at[0].astype(np.int32), h - 2), np.minimum(at[1].astype(np.int32), w - 2)
+        fy, fx = at[0] - y0, at[1] - x0
+        k = y0 * w + x0
+        for axis, n in ((0, h), (1, w)):
+            f = field_[axis]
+            step = (1 - fy) * ((1 - fx) * f[k] + fx * f[k + 1]) + fy * ((1 - fx) * f[k + w] + fx * f[k + w + 1])
+            at[axis] = np.clip(at[axis] + step, 0, n - 1)
+    return at
+
+
+def _gathered(ends: np.ndarray, inside: np.ndarray) -> np.ndarray:
+    """Pixels that end near each other have the same number."""
+    edge = 5
+    at = np.round(ends).astype(int) + edge
+    many = np.zeros([n + 2 * edge for n in inside.shape], np.int32)
+    np.add.at(many, tuple(at), 1)
+    peaks = np.argwhere((many == ndimage.maximum_filter(many, 5)) & (many > 10))
+    peaks = peaks[np.argsort(many[tuple(peaks.T)], kind="stable")]  # where two meet, the larger one takes it
+    number, seed = np.zeros(many.shape, np.int32), np.zeros((2 * edge + 1,) * 2, bool)
+    seed[edge, edge] = True
+    for k, (y, x) in enumerate(peaks, 1):
+        here = slice(y - edge, y + edge + 1), slice(x - edge, x + edge + 1)
+        number[here][ndimage.binary_dilation(seed, np.ones((3, 3), bool), edge, many[here] > 2)] = k
+    out = np.zeros(inside.shape, np.int32)
+    out[inside] = number[tuple(at)]
+    return out
+
+
+def directions(labels: np.ndarray) -> np.ndarray:
+    """[(line, pixel), line, pixel]: those that a network would have to give for these cells, of length 1. As in Cellpose: heat spreads from the middle of each
+    cell, and the directions go where it is warmer."""
+    padded = np.pad(labels, 1)
+    w = padded.shape[1]
+    flat = padded.ravel()
+    pixels = np.flatnonzero(flat)
+    out = np.zeros((2, *labels.shape), np.float32)
+    if not len(pixels):
+        return out
+    number = np.full(flat.size, -1)
+    number[pixels] = np.arange(len(pixels))
+    rows, cols = [], []
+    for way in (0, 1, -1, w, -w, w + 1, w - 1, 1 - w, -1 - w):
+        same = flat[pixels + way] == flat[pixels]
+        rows.append(np.flatnonzero(same))
+        cols.append(number[pixels[same] + way])
+    rows, cols = np.concatenate(rows), np.concatenate(cols)
+    spread = sparse.csr_matrix((np.full(len(rows), 1 / 9), (rows, cols)), (len(pixels),) * 2)
+    order = np.argsort(flat[pixels], kind="stable")
+    starts = np.flatnonzero(np.diff(flat[pixels][order], prepend=-1))
+    source, most = np.zeros(len(pixels)), 1
+    for own in np.split(order, starts[1:]):
+        y, x = np.divmod(pixels[own], w)
+        source[own[((y - y.mean()) ** 2 + (x - x.mean()) ** 2).argmin()]] = 1
+        most = max(most, int(np.ptp(y) + np.ptp(x) + 2))
+    heat = np.zeros(len(pixels))
+    for _ in range(2 * most):
+        heat = spread @ (heat + source)
+    all_ = np.zeros(flat.size)
+    all_[pixels] = heat
+    way = np.stack([all_[pixels + w] - all_[pixels - w], all_[pixels + 1] - all_[pixels - 1]])
+    y, x = np.divmod(pixels, w)
+    out[:, y - 1, x - 1] = way / (np.hypot(*way) + 1e-60)
+    return out
+
+
+def divided(raw: np.ndarray, s: Settings = Settings()) -> tuple[np.ndarray, dict]:
+    """(numbers of the cells, what was left out) from what a network gives."""
+    likely = float(np.clip(s.likely, 1e-6, 1 - 1e-6))
+    inside, left = raw[2] > np.log(likely / (1 - likely)), {}
+    if min(inside.shape) < 2 or not inside.any():
+        return np.zeros(inside.shape, np.int32), left
+    labels = _gathered(_ends(raw[:2], inside), inside)
+    if s.misfit > 0 and labels.any():
+        off = ((directions(labels) - raw[:2] / FACTOR) ** 2).sum(0)
+        many = np.bincount(labels.ravel())
+        numbers = np.arange(len(many))
+        bad = np.bincount(labels.ravel(), off.ravel()) / np.maximum(many, 1) > s.misfit
+        bad[0] = False
+        if bad.any():
+            left["shape does not fit"] = int(bad.sum())
+        labels = np.where(bad, 0, numbers)[labels].astype(np.int32)
+    return labels, left
+
+
+def tidied(labels: np.ndarray, smallest: float = 0) -> tuple[np.ndarray, int]:
+    """(each cell in one piece, without holes, numbered from 1 without gaps; how many were too small). smallest: pixels."""
+    out, n, small = np.zeros(labels.shape, np.int32), 0, 0
+    for k, box in enumerate(ndimage.find_objects(labels), 1):
+        if box is None:
+            continue
+        parts, many = ndimage.label(labels[box] == k)
+        if many > 1:
+            parts = parts == np.bincount(parts.ravel())[1:].argmax() + 1
+        cell = ndimage.binary_fill_holes(parts)
+        cell &= (labels[box] == k) | (labels[box] == 0)  # one cell within another stays
+        if cell.sum() < max(1.0, smallest):
+            small += 1
+            continue
+        n += 1
+        out[box][cell] = n
+    return out, small
+
+
+def scale(network: Network, um_per_px, s: Settings) -> tuple:
+    """By how much lines and pixels are made larger for this network."""
+    return tuple(float(d) * network.diameter / s.diameter for d in um_per_px)
+
+
+def ask(mean: np.ndarray, activity: np.ndarray | None, um_per_px, network: Network, s: Settings = Settings(), step=lambda done, of: None) -> np.ndarray:
+    """What the network gives for these images, at its own size of a pixel: the slow part."""
+    return network(_scaled(picture(mean, activity, s.picture), scale(network, um_per_px, s)), step)
+
+
+def cells_in(raw: np.ndarray, shape, um_per_px, s: Settings = Settings()) -> Found:
+    """The cells, in the pixels of the recording, from what ask() gave."""
+    labels, left = divided(raw, s)
+    at = np.ix_(*(np.minimum((np.arange(n) + 0.5) * m / n, m - 1).astype(int) for n, m in zip(shape, labels.shape)))
+    area = np.pi / 4 * s.diameter ** 2 / (um_per_px[0] * um_per_px[1])
+    out, small = tidied(labels[at], s.smallest * area)
+    if small:
+        left["too small"] = small
+    numbers = np.arange(1, out.max() + 1)
+    certain = np.asarray(ndimage.mean(1 / (1 + np.exp(-raw[2][at])), out, numbers)) if len(numbers) else np.zeros(0)
+    return Found(out, certain, left)
+
+
+def find(mean: np.ndarray, activity: np.ndarray | None, um_per_px, network: Network, s: Settings = Settings(), step=lambda done, of: None) -> Found:
+    """mean, activity: [line, pixel]; um_per_px: (y, x). If the size of a pixel is not known: 1 for x, for y how much higher than wide it is, and the diameter
+    in pixels."""
+    if min(um_per_px) <= 0 or s.diameter <= 0:
+        raise ValueError("The size of a pixel and the diameter of a cell are needed.")
+    return cells_in(ask(mean, activity, um_per_px, network, s, step), np.shape(mean), um_per_px, s)
+
+
+# ---------------------------------------------------------------------- outlines
+def outline(cell: np.ndarray, within: float = 0.75) -> list[tuple[float, float]]:
+    """(x, y) of the corners of a polygon around the pixels of a cell in one piece. It leaves out corners as long as it stays so many pixels near the edge."""
+    padded = np.pad(cell, 1).astype(np.int8)
+    follows: dict[tuple, list] = {}
+    # along the edges of the pixels, the cell on the right hand
+    for dy, dx, a, b in ((-1, 0, (0, 0), (0, 1)), (0, 1, (0, 1), (1, 1)), (1, 0, (1, 1), (1, 0)), (0, -1, (1, 0), (0, 0))):
+        for y, x in np.argwhere((padded == 1) & (np.roll(padded, (-dy, -dx), (0, 1)) == 0)):
+            follows.setdefault((y + a[0], x + a[1]), []).append((y + b[0], x + b[1]))
+    if not follows:
+        return []
+    start = at = min(follows)  # at the top: on the outer edge
+    line, way = [at], (0, 1)
+    while True:
+        nexts = follows[at]
+        # where two pixels touch at a corner: to the right, so that the cell is not left
+        turn = {(way[1], -way[0]): 0, way: 1, (-way[1], way[0]): 2}
+        nexts.sort(key=lambda p: turn.get((p[0] - at[0], p[1] - at[1]), 3))
+        to = nexts.pop(0)
+        way, at = (to[0] - at[0], to[1] - at[1]), to
+        if at == start:
+            break
+        line.append(at)
+    points = np.array(line, float)[:, ::-1] - 1
+    far = int(((points - points[0]) ** 2).sum(1).argmax())
+    kept = np.concatenate([_fewer(points[:far + 1], within)[:-1], _fewer(np.concatenate([points[far:], points[:1]]), within)[:-1]])
+    return [tuple(p) for p in kept.tolist()]
+
+
+def _fewer(points: np.ndarray, within: float) -> np.ndarray:
+    """A line with fewer points (Douglas and Peucker 1973)."""
+    keep = np.zeros(len(points), bool)
+    keep[[0, -1]] = True
+    todo = [(0, len(points) - 1)]
+    while todo:
+        a, b = todo.pop()
+        if b - a < 2:
+            continue
+        way, off = points[b] - points[a], points[a + 1:b] - points[a]
+        length = np.hypot(*way)
+        t = np.clip(off @ way / max(length ** 2, 1e-12), 0, 1)
+        away = np.hypot(*(off - t[:, None] * way).T)
+        k = int(away.argmax())
+        if away[k] > within:
+            keep[a + 1 + k] = True
+            todo += [(a, a + 1 + k), (a + 1 + k, b)]
+    return points[keep]
