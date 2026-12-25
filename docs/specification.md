@@ -1175,7 +1175,8 @@ Each measurement is a folder with `psf.json`; the log is read from these files, 
 and stays. `_acq.json` names the newest usable one within 20 nm of the wavelength of the recording, else the newest one, with its age in days.
 
 **z series in the data viewer.** Each is checked as soon as it is opened (`engine/twophoton/stackcheck.py`), in a thread that waits while anything is recorded, and
-in seconds: it reads 48 frames of every depth, three from each of 16 pieces of its time.
+in seconds: it reads 48 frames of every depth, three from each of 16 pieces of its time. What calculates (`stacklook.py`, `zstack.py`, with scipy) is loaded by
+that thread for the first z series, and the 3D window when it is first opened: scipy would make every start of the program 0.3 s longer, and take 50 MB.
 
 - *Movement with z.* The square root of the mean image of a depth is compared with that of the depth before; if that is not clear, with the two before
   it. The field is divided into 15 parts that overlap and count alike: compared as a whole, one bright dendrite that runs obliquely decides, and gave

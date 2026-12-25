@@ -241,6 +241,8 @@ measurement that the recording names in its `_acq.json`, then those of this setu
 - With stacks of the lab (pixels of 0.27 x 0.54 µm, 2 µm from one depth to the next) the public network `DeepD3_32F` worked best with images brought to
   0.135 µm: roughly 8 of 10 clear spines on bright dendrites, but few of the dim dendrites, and swellings of axons among the spines. This was counted
   by eye in two recordings.
+- *Spines from probability* is 0.4 at first. One person judged 147 places in 11 such stacks at which this network sees something: with 0.4, 9 of 10 marks
+  were spines, and 8 of 10 of the spines had a mark. With 0.6 as many marks were right, but only 6 of 10 spines had one.
 - The network decides what a spine is. Check its spines against the images, and compare only recordings that were treated in the same way.
 - The image of a spine is several times longer in z than the spine. Volumes and lengths are those of the image.
 - All sizes depend on the size of a pixel. The value of a setup may be an estimate until it was measured.

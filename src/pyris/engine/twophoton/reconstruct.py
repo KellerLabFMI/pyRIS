@@ -23,7 +23,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import render, sharpen, spines, stackcheck, zstack
+from . import render, sharpen, spines, stackcheck, stacklook, zstack
 
 STEPS = ("read", "view", "network", "find")
 WORDS = {"check": "Checking the z series", "read": "Reading the images", "view": "Preparing the view", "network": "Looking for dendrites and spines", "find": "Putting them together in 3D"}
@@ -107,7 +107,7 @@ def _work(plan: Plan, steps: tuple, folder: str, say, hold) -> None:
 def _read(plan: Plan, folder: Path, waiting) -> stackcheck.Found:
     from ..playback import open_movie
     movie = open_movie(plan.movie, plan.layer, plan.records or None)
-    found = plan.found or stackcheck.look([movie], plan.layout, plan.stack, waiting("check"))
+    found = plan.found or stacklook.look([movie], plan.layout, plan.stack, waiting("check"))
     shifts = (found.shifts if plan.even_shift else found.without_even()) if plan.depths_in_line and found.moves else None
     s = zstack.read_stack(movie, plan.layout, plan.stack, plan.region, plan.frames_in_line, shifts, found.elsewhere, found.dark, step=waiting("read"))
     np.savez(folder / "images.npz", images=s.images, z_um=s.z_um, size_um=s.size_um, left_out=s.left_out,

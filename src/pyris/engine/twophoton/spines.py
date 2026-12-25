@@ -31,10 +31,11 @@ AROUND = np.ones((3, 3, 3), bool)  # what touches at a corner is connected
 @dataclass(frozen=True)
 class Settings:
     """Probabilities from 0 to 1, sizes in µm. DeepD3 itself takes 0.7 and 0.8 for the first two: in stacks of the lab with 2 µm from one depth to
-    the next it then missed more than half of the clear spines."""
+    the next it then missed more than half of the clear spines. spine_peak: a person judged 147 places in 11 such stacks. With 0.4, 91 % of the marks
+    were spines and 81 % of the spines had a mark; with 0.6, 89 and 64 %."""
 
     dendrite: float = 0.5
-    spine_peak: float = 0.6  # at the brightest voxel of a spine
+    spine_peak: float = 0.4  # at the brightest voxel of a spine
     spine_edge: float = 0.25  # what still belongs to it
     min_dendrite_um3: float = 5.0
     min_spine_um3: float = 0.03

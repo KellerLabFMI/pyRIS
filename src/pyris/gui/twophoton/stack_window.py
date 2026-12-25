@@ -17,7 +17,7 @@ from labstyle import SIZE, icon
 
 from ...engine.config import resolve_path
 from ...engine.files import record_folder
-from ...engine.twophoton import reconstruct, render, sharpen, spines, stackcheck, zstack
+from ...engine.twophoton import reconstruct, render, sharpen, spines, stackcheck, zlayout
 from ...engine.twophoton.psf import SAME_NM
 from ...engine.twophoton.settings import channel_words
 from .. import tables, theme
@@ -30,8 +30,8 @@ COLUMNS = {"No.": "number", "z (µm)": "z_um", "y (µm)": "y_um", "x (µm)": "x_
 SEEN = {"From above": render.turned(0, 0), "From the front": render.turned(0, -90), "From the side": np.array([[0, 1, 0], [0, 0, 1], [1, 0, 0]], float)}
 
 
-def layout_of(movie, cfg) -> zstack.Layout | None:
-    return zstack.layout_of(movie, (cfg.get("stack3d") or {}).get("um_per_px", (0.0, 0.0)))
+def layout_of(movie, cfg) -> zlayout.Layout | None:
+    return zlayout.layout_of(movie, (cfg.get("stack3d") or {}).get("um_per_px", (0.0, 0.0)))
 
 
 class _Painter:
