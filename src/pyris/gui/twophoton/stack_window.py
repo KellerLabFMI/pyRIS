@@ -41,7 +41,7 @@ SHORT_Z_TIP = (f"The microscope blurs about ten times more in z than in the plan
 # rotations of (x, y, z): the depth goes down on the screen in the two from the edge
 SEEN = {"Look from above": render.turned(0, 0), "Look from the front": render.turned(0, -90),
         "Look from the side": np.array([[0, 1, 0], [0, 0, 1], [1, 0, 0]], float)}
-TILTED = render.turned(20, -50)  # the first view of a model: its flat picture is seen below it
+ABOVE, TILTED = (render.turned(0, 0), 1.0), (render.turned(20, -50), 0.8)  # first view, turn and zoom; of a model, so that its flat picture is seen below it
 CLICKS = "Click on the start of a dendrite, then along it. A line follows it between the clicks. A double click ends it. Drag to move, wheel to zoom."
 QUIET_S = 0.25  # after this the model is drawn finely; while it is turned, quickly
 ROUGH = 250_000  # pixels of a picture that is drawn quickly
@@ -177,7 +177,7 @@ class View(QtWidgets.QWidget):
         self._fine, self._middle = 1.0, (0.0, 0.0)  # pixels of the picture for each of um_per_px; what its middle shows, in those from the middle of the stack
         self.um_per_px, self.extent = 1.0, (1.0, 1.0)  # µm of a pixel of the picture; width and height of the stack
         self.z_drawn = 1.0  # part of its length with which z is drawn
-        self.first = lambda: SEEN["Look from above"]  # turn of the first view
+        self.first = lambda: ABOVE  # turn and zoom of the first view
         self.lines, self.dots = [], np.zeros((0, 3))  # places like this one: lines, and points on them
         self.still = False  # dragging moves the picture and does not turn it
         self.place = None  # (x, y, z) in cubes from the middle: four lines point at it from every side
@@ -188,7 +188,7 @@ class View(QtWidgets.QWidget):
         self.reset()
 
     def reset(self):
-        self.turn, self.zoom, self.moved = self.first(), 1.0, QtCore.QPointF(0, 0)
+        (self.turn, self.zoom), self.moved = self.first(), QtCore.QPointF(0, 0)
         self.turned.emit()
         self.update()
 
@@ -386,7 +386,7 @@ class StackWindow(QtWidgets.QWidget):
         rows = Borders(UP, "rows")
         lay.addWidget(rows, 1)
         self.view = View()
-        self.view.first = lambda: TILTED if self.as_model.isChecked() and not self.picking else SEEN["Look from above"]
+        self.view.first = lambda: TILTED if self.as_model.isChecked() and not self.picking else ABOVE
         self.view.turned.connect(self._stale_now)
         self.view.shifted.connect(lambda: self.solid and self._stale_now())
         self.view.clicked.connect(self._clicked)
@@ -722,8 +722,8 @@ class StackWindow(QtWidgets.QWidget):
         self.cfg["solid"] = model
         self._stale = True
         if model:
-            if np.allclose(self.view.turn, SEEN["Look from above"]):
-                self.view.look(self.view.first())
+            if np.allclose(self.view.turn, ABOVE[0]) and not self.picking:
+                self.view.reset()
             if self._rec is not None and not self.picking and not self.job.has("find"):
                 if self.job.state == "idle" and self.job.has("view"):
                     self._start(True)  # it says what is missing

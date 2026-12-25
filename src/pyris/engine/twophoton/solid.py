@@ -18,7 +18,7 @@ SMOOTH_UM = 0.8  # neighbours along a dendrite share their depth and thickness
 SMOOTH_SPINE_UM = 0.4
 FINE_UM = 0.14  # pixels in which the middle is looked for, at most
 THINNEST_UM = 0.18  # radius
-BELOW = 0.07  # the flat picture lies so much of the width of the stack below its last depth
+BELOW = 0.03  # the flat picture lies so much of the width of the stack below its last depth
 LIGHT = np.array([-0.40, -0.52, -0.75], np.float32)  # from above on the left, towards the viewer
 MOST = 6_000_000  # points of balls in one picture
 
