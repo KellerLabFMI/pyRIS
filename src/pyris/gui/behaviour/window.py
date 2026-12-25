@@ -156,14 +156,14 @@ class LowAxis(pg.AxisItem):
 
 class BehaviourWindow(BaseWindow):
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
-    DRAWN_S = 0.05
+    DRAWN_S = 0.05  # what the inputs and the lines with a state show; the image as often as the recording leaves room for it (engine/behaviour/room.py)
     TRACES_S = 0.15  # the plots and the numbers beside them
 
     def __init__(self, engine):
         super().__init__(engine)
         self.resize(1600, 1000)
         self._auto = True  # listen as soon as the devices are connected
-        self._drawn = self._traced = 0.0
+        self._drawn = self._imaged = self._traced = 0.0
         self._listed = 0
         self._count = -1  # of the image on the screen
         self._drawing = ""  # the region that is being drawn, a key of REGIONS
@@ -257,6 +257,11 @@ class BehaviourWindow(BaseWindow):
         self.trigger_state = theme.Status("idle", "")
         self.stack_id_state = theme.Status("idle", "", short=True)
         self.stim_state = theme.Status("idle", "", short=True)
+        self.room_state = theme.Status("warning", "")
+        self.room_state.setToolTip("Images waited until they were saved. They are all kept in the memory meanwhile; what is on the screen gives way.\n"
+                                   "It comes back step by step when the recording has caught up.")
+        self.room_state.hide()
+        g.body.addWidget(self.room_state)
         g.body.addWidget(self.trigger_state)
         g.body.addWidget(self.stack_id_state)
         g.body.addWidget(self.stim_state)
@@ -347,8 +352,11 @@ class BehaviourWindow(BaseWindow):
         self.numbers: dict[str, QtWidgets.QAbstractSpinBox] = {}
         binning = self._number("binning", 1, 16, 0, "", "So many pixels in each direction become one for the tracking. The images are saved at full size.\n"
                                                       "More: faster, and the body parts look smaller to the network. It has to be as in the training.")
-        rate = self._number("max_rate_hz", 1, 1000, 0, " per s", "The tracking gets no more images than this. What it reaches is said above.")
-        cores = self._number("threads", 1, 64, 0, "", "Cores of the processor that the network may use at a time")
+        rate = self._number("max_rate_hz", 0, 1000, 0, " per s", "Images that are followed at most. What is reached is said above.")
+        rate.setSpecialValueText("No limit")
+        cores = self._number("cores", 0, 128, 0, "", "Cores of the processor that the network may use at a time. All spare: all but two, as many as it needs for each image\n"
+                                                     "of the camera. Other programs always go first, and during a recording the tracking gives way as soon as an image waits.")
+        cores.setSpecialValueText("All spare")
         sure = self._number("min_likelihood", 0, 1, 2, "", "Points that are less likely are not drawn, and not used for the pupil.\n"
                                                            "They are saved all the same, with their likelihood.")
         sure.setSingleStep(0.05)
@@ -406,7 +414,7 @@ class BehaviourWindow(BaseWindow):
             self.boxes[key] = box, name
         self.pupil = QtWidgets.QGraphicsEllipseItem()
         self.pupil.setPen(pg.mkPen(theme.SET2[0], width=2))
-        self.points = pg.ScatterPlotItem(size=11, hoverable=True, tip=lambda x, y, data: data)
+        self.points = pg.ScatterPlotItem(size=int(self.cfg["display"]["marker_px"]), hoverable=True, tip=lambda x, y, data: data)
         for item in (self.pupil, self.points):
             self.image.vb.addItem(item, ignoreBounds=True)
         return g
@@ -430,6 +438,13 @@ class BehaviourWindow(BaseWindow):
         self.add_btn = theme.icon_button("plus", "Add body parts: click them in a still image", self._click_parts)
         column.addLayout(theme.side_by_side((theme.label("Add body parts in a still image"), 1), (self.add_btn, 0)))
         column.addWidget(self.parts_table, 1)
+        self.marker = QtWidgets.QSpinBox()
+        self.marker.setRange(3, 60)
+        self.marker.setSuffix(" px")
+        self.marker.setValue(int(self.cfg["display"]["marker_px"]))
+        self.marker.setToolTip("How large the marks of the body parts are, here and in the still images")
+        self.marker.valueChanged.connect(self._marker_changed)
+        column.addLayout(theme.side_by_side((theme.label("Size of the markers in the image"), 1), (self.marker, 0)))
         column.addWidget(theme.label("Pixels of the camera image. The plots show how\nfar a body part is from its middle place."))
         self.stim_switch = PulseSwitch(self.cfg, self)
         self.stim_btn = self.stim_switch.button() if self.engine.pulses.names else theme.icon_button(
@@ -484,6 +499,12 @@ class BehaviourWindow(BaseWindow):
     def _pupil_at(self) -> int:
         """Which of the body parts is the pupil: its values have the same colour."""
         return self._parts.index(PUPIL) if PUPIL in self._parts else 0
+
+    def _marker_changed(self, px: int):
+        self.cfg["display"]["marker_px"] = px  # kept with the other settings
+        self.points.setSize(px)
+        if self.points_window is not None:
+            self.points_window.show_marks()
 
     def _part_ticked(self, name: str, on: bool):
         self.cfg["display"]["parts"][name] = on  # kept with the other settings
@@ -758,6 +779,8 @@ class BehaviourWindow(BaseWindow):
         self.trigger_state.set(*(("active", f"{START_IN}: high") if e.now["high"] else ("idle", f"{START_IN}: low")) if busy
                                else ("idle", f"{START_IN}: not watched"))
         self.tracking_state.set(*e.tracking_state())
+        self.room_state.setVisible(e.room.level > 0)
+        self.room_state.set("warning", f"The recording goes first. {e.room.step.words}")
         self.stim_state.set(*e.stimulation_state())
         self.stim_state.setVisible(bool(e.pulses.names))
         if recording and self._drawing:
@@ -773,11 +796,14 @@ class BehaviourWindow(BaseWindow):
         self._show_training(recording)
         if not seen(self.record_page):
             return
+        step, now = e.room.step, time.monotonic()
+        if not step.view_hz or now - self._imaged < 0.8 / step.view_hz:  # 0.8: this comes at a little more than DRAWN_S
+            return
+        self._imaged = now
         frame = e.latest()
         if frame is not None and (frame.count, frame.points is None) != self._count:
             self._count = frame.count, frame.points is None
-            self._show_image(frame)
-        now = time.monotonic()
+            self._show_image(frame, step.pixels)
         if now - self._traced > self.TRACES_S:
             self._traced = now
             followed = frame is not None and frame.points is not None and len(frame.points) == len(self._parts)
@@ -801,14 +827,15 @@ class BehaviourWindow(BaseWindow):
         for panel in (self.image, *([self.points_window.image] if self.points_window else [])):
             panel.set_color(color)
 
-    def _show_image(self, frame):
+    def _show_image(self, frame, every: int):
+        """every: only one of so many pixels, in x and in y."""
         h, w = frame.image.shape
         if (w, h) != self._size:
             self._size = w, h
             self.image.set_sensor_size(w, h)
             self.image.info.setText(f"{w} x {h} pixels")
             self._show_size()
-        self.image.show_frame(frame.image, (0, 0, w, h), 1)
+        self.image.show_frame(frame.image[::every, ::every], (0, 0, w, h), every)
         spots, outline = [], None
         if frame.points is not None and len(frame.points) == len(self._parts):
             for k, ((x, y, sure), on, least) in enumerate(zip(frame.points, self.parts_table.shown(), self._least())):

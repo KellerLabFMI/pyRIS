@@ -154,7 +154,7 @@ def test_the_direction_of_the_pupil_seen_from_the_side():
 
 
 def test_what_cannot_be_used_is_said(tmp_path, monkeypatch):
-    for change in ({"binning": 0}, {"threads": 0}, {"method": "magic"}, {"region": [0, 0, 20, 20]}, {"region": [-1, 0, 200, 200]}, {"min_likelihood": 2},
+    for change in ({"binning": 0}, {"cores": -1}, {"max_rate_hz": -1}, {"method": "magic"}, {"region": [0, 0, 20, 20]}, {"region": [-1, 0, 200, 200]}, {"min_likelihood": 2},
                    {"pupil_points": "nose"}, {"pupil": {**BEHAVIOUR["tracking"]["pupil"], "looks": "red"}}):
         with pytest.raises(ValueError):
             check(settings(**change))
@@ -330,11 +330,11 @@ class Signal:
         return any(a <= plan.shown < b for a, b in plan.high)
 
 
-def record(tmp_path, high, by_hand=(), save=None, stop_at=None, **camera):
+def record(tmp_path, high, by_hand=(), save=None, stop_at=None, give_every_s=0.0, **camera):
     told, given = queue.Queue(), []
     plan = Plan(high)
     r = Recorder(Camera(plan, **camera), Signal(plan), told.put, lambda *a: given.append(a[1:]))
-    r.SILENT_S = 0.1
+    r.SILENT_S, r.give_every_s = 0.1, give_every_s
     r.listen(tmp_path, {**SAVE, **(save or {})})
     for a, b in by_hand:
         until(lambda: plan.at >= a)
@@ -504,7 +504,7 @@ def test_nothing_is_lost_while_the_tracking_is_much_too_slow(make, tmp_path):
     for n in range(12):
         noise.write(np.random.default_rng(n).integers(0, 255, (480, 640), np.uint8), n, n)
     noise.close()
-    e = make(tracking={"method": "pupil", "binning": 1, "max_rate_hz": 1000}, fps=200.0, file=str(tmp_path / "film.eye"), high_s=1.5, period_s=60)
+    e = make(tracking={"method": "pupil", "binning": 1}, fps=200.0, file=str(tmp_path / "film.eye"), high_s=1.5, period_s=60)
     until(lambda: e.recordings)
     e.shutdown()
     about = json.loads((tmp_path / "data" / "S1-T1_eye.json").read_text())

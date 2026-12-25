@@ -7,6 +7,8 @@ followed live in small images, on the processor, as fast as it can. Raw data go 
     tracking process (tracking.py)  newest image -> small image -> points.  Low priority; leaves images out, holds up nothing
     this program                    stack ID, files with the points and with the pulses of the stimulation, names of the files, window
 
+If images wait too long until they are saved all the same, window and tracking do less until the recording has caught up (room.py).
+
 The Main computer starts the recordings. The stack ID comes from its file, as with the auxiliary recorder (../auxrec/follower.py).
 
 Script use:
@@ -19,6 +21,7 @@ from __future__ import annotations
 import collections
 import copy
 import json
+import math
 import multiprocessing as mp
 import queue
 import shutil
@@ -44,6 +47,7 @@ from .clicked import binning_for
 from .eyefile import PointsWriter, PulseWriter, ends, join_points
 from .frames import Frame, Frames
 from .labels import Labels, Points, part_name
+from .room import Room
 from .settings import EXAMPLE, SMALLEST, check, pulse_inputs
 from .stimulation import Pulses
 from .tracking import tracking_worker
@@ -96,7 +100,9 @@ class BehaviourEngine(StartsUp):
         self.camera: dict = {}  # what the camera process says about it: camera, trigger, width, height, exposure_range
         self.device_error = ""
         self.starting, self.listening = True, False
-        self.now = {"fps": 0.0, "lost": 0, "high": False, "by_hand": False, "images": 0, "bytes": 0, "waiting": 0}  # several times a second
+        # several times a second. late: the longest time in s, from the arrival of an image until it was saved
+        self.now = {"fps": 0.0, "lost": 0, "high": False, "by_hand": False, "images": 0, "bytes": 0, "waiting": 0, "late": 0.0}
+        self.room = Room(self._msg)  # how much the window and the tracking may do now
         self.tracker: dict = {}  # what follows the body parts now: parts, others, name, network, trained_on, pupil_points, clicked, missing
         self.tracking_status = "off"  # off | loading | ready | failed
         self.tracking_error = ""
@@ -167,14 +173,18 @@ class BehaviourEngine(StartsUp):
             newest = list(self._points)[-60:]
         if not self.listening:
             return "ok", "Ready"
+        camera, step = self.now["fps"], self.room.step
+        if not step.tracking_hz:
+            return "warning", "Paused, so that the recording can catch up"
         silent = time.perf_counter() - max(self._follow_from, newest[-1][0] if newest else 0.0)
-        rate, took = min(self.now["fps"] or 1.0, float(self.cfg["tracking"]["max_rate_hz"])), newest[-1][2] / 1000 if newest else 0.0
+        rate, took = min(camera or 1.0, float(self.cfg["tracking"]["max_rate_hz"]) or math.inf, step.tracking_hz), newest[-1][2] / 1000 if newest else 0.0
         if silent > max(self.STUCK_S, 3 / rate, 3 * took):
             return "warning", f"No points for {silent:.0f} s: this computer is too busy"
         if len(newest) < 2:
             return "ok", "Ready"
         rate = (len(newest) - 1) / max(newest[-1][0] - newest[0][0], 1e-6)
-        return "ok", f"{rate:.0f} images per second, {np.median([p[1] for p in newest]):.0f} ms after they arrive"
+        of = f"All {camera:.0f}" if rate > 0.97 * camera else f"{rate:.0f} of {camera:.0f}"
+        return "ok", f"{of} images per second, {np.median([p[1] for p in newest]):.0f} ms after they arrive"
 
     # ------------------------------------------------------------------ the two processes
     def _open(self):
@@ -222,6 +232,7 @@ class BehaviourEngine(StartsUp):
             args=((size, self._images.name), (size, self._results.name), self._new_image, self._tracking_commands, messages))
         p.start()
         threading.Thread(target=self._hear, args=(p, messages, self._from_tracking, self._tracking_gone), name="hear tracking", daemon=True).start()
+        self._make_room()
         self._use_tracking()
 
     def _use_tracking(self) -> None:
@@ -229,6 +240,14 @@ class BehaviourEngine(StartsUp):
         self._known = self._labelled
         settings = {**copy.deepcopy(self.cfg["tracking"]), "labels": (str(self.labels.folder), self._labelled)}
         self._tracking_commands.put(("use", settings, (self.camera["width"], self.camera["height"])))
+
+    def _make_room(self) -> None:
+        """The camera process and the tracking keep to the present step."""
+        step = self.room.step
+        most = max(step.view_hz, step.tracking_hz)
+        self._commands.put(("give", 0.8 / most if most else math.inf))  # 0.8: images do not come exactly evenly
+        self._tracking_commands.put(("at_a_time", step.at_a_time))
+        self._follow_from = time.perf_counter()
 
     def _hear(self, process, messages, do, gone) -> None:
         """All messages of one process, in their order, until it has ended."""
@@ -277,6 +296,8 @@ class BehaviourEngine(StartsUp):
     def _from_camera(self, what: str, value) -> None:
         if what == "now":
             self.now = value
+            if self.room.look(self._current is not None, time.perf_counter(), value["late"]):
+                self._make_room()
             if (f := self._current) is not None and self.pulses.names:
                 self._save_pulses(f, value["t"])
         elif what == "pulses":
