@@ -1,12 +1,16 @@
 """Spines that a person judges one by one: how good a network is with real recordings, and places for its further training.
 
-    python candidates.py choose out_folder recording.bin [more.bin ...] --networks one.onnx [other.onnx] [--um 0.27 0.54] [--count 150] [--test name [name ...]]
+    python candidates.py read stacks_folder recording.bin [more.bin ...] [--um 0.27 0.54] [--processes 4]
+    python candidates.py choose out_folder recording.bin [more.bin ...] --networks one.onnx [other.onnx] [--um 0.27 0.54] [--count 150]
+                                [--test name [name ...]] [--squares 3] [--stacks stacks_folder]
     python candidates.py count out_folder answers.json
 
 choose: reads each z series as the 3D view of pyRIS does (checked and corrected; the recordings are only read), asks the networks, and draws places by
 lot. In every recording they come from several kinds: all networks are sure of a spine, only one of them is, none is sure, and bright dots beside a
 dendrite that no network marks. How many there are of each kind is kept, so that the answers count for all places and not only for those shown.
 --um: size of a pixel (x, y) for files that do not say it. --test: recordings that are never used for training get a third of the places.
+--squares: the networks look only at so many squares of 60 µm of each recording, chosen by lot: a whole field takes them many minutes.
+--stacks: where read has put the z series, or where they are put now.
 Written: page.html with the images, but without a word on where they are from and what the networks say; candidates.json, which knows it.
 
 page.html works as a file in a browser, which saves answers.json, and as a private page of claude.ai with a database (collection "answers").
@@ -21,6 +25,9 @@ Run it in the environment of pyRIS: uv run --extra spines python tools/deepd3/ca
 import argparse
 import base64
 import json
+import pickle
+from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -34,13 +41,17 @@ from pyris.engine.twophoton import spines, stackcheck, zstack
 PX = 0.135  # µm, of the images that the networks get
 LOW = 0.3  # less certain marks of a network are not looked at
 NEAR_UM = 0.7  # marks of two networks that are not farther from each other are one place
+SQUARE_UM = 60.0
 CROP_UM, WIDE_UM, SEEN = 10.0, 30.0, 240  # what is shown, and with how many pixels
 KINDS = {"sure": 0.55, "unsure": 0.25, "dot": 0.20}  # shares of the places
 
 
 # ---------------------------------------------------------------------- places
-def read(path, um):
-    """The z series, corrected by what the check finds."""
+def read(path, um, folder=None):
+    """The z series, corrected by what the check finds. folder: it is kept there, and taken from there the next time."""
+    kept = folder and Path(folder) / f"{Path(path).stem}.stack"
+    if kept and kept.exists():
+        return pickle.loads(kept.read_bytes())
     movie = open_movie(path)
     layout = zstack.layout_of(movie)
     if layout is None:
@@ -48,8 +59,29 @@ def read(path, um):
     if min(layout.um_per_px) <= 0:
         layout = layout.changed(movie.n, layout.frames, layout.step_um, um)
     found = stackcheck.look([movie], layout)
-    print("  " + stackcheck.words(found, layout)[1], flush=True)
-    return zstack.read_stack(movie, layout, shifts=found.shifts if found.moves else None, elsewhere=found.elsewhere, without=found.dark)
+    print(f"{Path(path).name}: {stackcheck.words(found, layout)[1]}", flush=True)
+    stack = zstack.read_stack(movie, layout, shifts=found.shifts if found.moves else None, elsewhere=found.elsewhere, without=found.dark)
+    if kept:
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        kept.with_suffix(".part").write_bytes(pickle.dumps(stack))
+        kept.with_suffix(".part").replace(kept)
+    return stack
+
+
+def read_all(a):
+    with ProcessPoolExecutor(a.processes) as pool:
+        for path, stack in zip(a.recordings, pool.map(partial(read, um=tuple(a.um), folder=a.out), a.recordings)):
+            print(f"{Path(path).name}: {len(stack.images)} depths in {a.out}", flush=True)
+
+
+def squares(shape, count, rng):
+    """Slices of (y, x): the whole field, or some squares of it that do not overlap."""
+    side = int(SQUARE_UM / PX)
+    rows, cols = (max(1, n // side) for n in shape)
+    if not count or count >= rows * cols:
+        return [(slice(0, shape[0]), slice(0, shape[1]))]
+    y0, x0 = (int(rng.integers(0, max(1, n - m * side + 1))) for n, m in zip(shape, (rows, cols)))
+    return [(slice(y0 + k // cols * side, y0 + (k // cols + 1) * side), slice(x0 + k % cols * side, x0 + (k % cols + 1) * side)) for k in rng.permutation(rows * cols)[:count]]
 
 
 def dots(images, dendrite, size):
@@ -150,9 +182,9 @@ def choose(a):
     chosen, all_kinds = [], {}
     for path, name, is_test, n in zip(a.recordings, names, test, share):
         print(name, flush=True)
-        stack = read(path, tuple(a.um))
+        stack = read(path, tuple(a.um), a.stacks)
         images, size = spines.resampled(stack.images, stack.size_um, (PX, PX))
-        places = places_in(images, size, networks)
+        places = [{**p, "at": p["at"] + (0, y.start, x.start)} for y, x in squares(images.shape[1:], a.squares, rng) for p in places_in(images[:, y, x], size, networks)]
         edge = np.array([1.0, 1.0]) if stack.shifts is None else 1 + np.abs(stack.shifts).max(0) * stack.size_um[1:]  # µm: there not every depth has an image
         inside = [p for p in places if all(e / d < v < m - e / d for v, e, d, m in zip(p["at"][1:], edge, size[1:], images.shape[1:]))]
         for p in inside:
@@ -224,6 +256,12 @@ def count(a):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parts = p.add_subparsers(required=True)
+    c = parts.add_parser("read")
+    c.add_argument("out", type=Path)
+    c.add_argument("recordings", nargs="+")
+    c.add_argument("--um", nargs=2, type=float, default=(0.0, 0.0))
+    c.add_argument("--processes", type=int, default=4, help="so many recordings at the same time")
+    c.set_defaults(do=read_all)
     c = parts.add_parser("choose")
     c.add_argument("out", type=Path)
     c.add_argument("recordings", nargs="+", help=".bin of one channel each")
@@ -231,6 +269,8 @@ def main():
     c.add_argument("--sure", nargs="+", type=float, default=[0.6], help="from this probability on a network is sure, for each of them")
     c.add_argument("--um", nargs=2, type=float, default=(0.0, 0.0))
     c.add_argument("--count", type=int, default=150)
+    c.add_argument("--squares", type=int, default=0, help="0: the whole field")
+    c.add_argument("--stacks", type=Path)
     c.add_argument("--test", nargs="*", default=[], help="parts of the names of recordings that are not used for training")
     c.add_argument("--seed", type=int, default=1)
     c.set_defaults(do=choose)

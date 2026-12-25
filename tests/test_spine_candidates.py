@@ -61,6 +61,18 @@ def test_recordings_are_kept_for_the_test(tool, tmp_path, monkeypatch):
     assert many[0] and not any(many[0]) and all(many[1]) and len(many[1]) == len(many[2]) == 3 and all(many[2])
 
 
+def test_squares_of_a_field_do_not_overlap(tool):
+    side = int(tool.SQUARE_UM / tool.PX)
+    for seed in range(20):
+        some = tool.squares((1600, 1500), 3, np.random.default_rng(seed))
+        seen = np.zeros((1600, 1500), int)
+        for y, x in some:
+            seen[y, x] += 1
+            assert seen[y, x].shape == (side, side)
+        assert len(some) == 3 and seen.max() == 1
+    assert tool.squares((1600, 1500), 0, None) == [(slice(0, 1600), slice(0, 1500))] == tool.squares((1600, 1500), 9, None)
+
+
 def test_what_is_counted_holds_for_all_places(tool):
     """A few places of a frequent kind stand for many."""
     rng = np.random.default_rng(1)
