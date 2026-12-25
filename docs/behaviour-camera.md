@@ -91,6 +91,8 @@ Measured with the lab's recordings of the side of a mouse, 565 x 393 pixels, 30 
 uv run --extra behaviour python -m pyris.engine.behaviour.video S1-T350000_eye.avi --to-eye
 ```
 
+**A video can be as long as you like**: one of 4.8 GB was read to its last image, and any image in it is found at once.
+
 **If the computer was cut off during a recording**, the video can be read up to the last image that was saved. It has no index then, so some players
 do not jump in it. `--repair` in place of `--to-eye` makes a copy with an index.
 
