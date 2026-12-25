@@ -59,7 +59,7 @@ class CellsWindow(QtWidgets.QWidget):
         self.network.browse.setAccessibleName("Choose the network")
         self.channel, self.picture = QtWidgets.QComboBox(), QtWidgets.QComboBox()
         form.addRow("Channel", self.channel)
-        for key, words in cells.PICTURES.items():
+        for key, words in {"": "As the network was trained", **cells.PICTURES}.items():
             self.picture.addItem(words, key)
         self.picture.setCurrentIndex(max(0, self.picture.findData(self.cfg["picture"])))
         self.picture.setToolTip("What the network sees. Cells that are silent are in the mean image only, cells that are dim at rest in that of the activity")

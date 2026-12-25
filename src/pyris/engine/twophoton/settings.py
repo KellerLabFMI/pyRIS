@@ -270,7 +270,7 @@ TWOPHOTON: dict = {
         "auto": True,  # as soon as a time series is shown in the data viewer, if there is a network
         "diameter_um": 12.0,  # of a cell
         "diameter_px": 20.0,  # the same for files that do not say the size of a pixel (Iris)
-        "likely": 0.5, "misfit": 0.4, "picture": "both",  # see cells.Settings
+        "likely": 0.5, "misfit": 0.4, "picture": "",  # see cells.Settings
     },
     "storage": {
         "limit_file": True,  # off: a recording is one file, however long it is

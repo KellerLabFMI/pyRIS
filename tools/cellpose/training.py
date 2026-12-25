@@ -107,7 +107,7 @@ def measured(network: Path, examples: list[Example]) -> dict:
     """What pyRIS would find with this network."""
     net, total = cells.Network(network), dict.fromkeys(("right", "missed", "wrong"), 0)
     for e in examples:
-        found = cells.find(e.mean, e.activity, e.um, net, cells.Settings(diameter=e.diameter, picture=net.picture or "both"))
+        found = cells.find(e.mean, e.activity, e.um, net, cells.Settings(diameter=e.diameter, picture=net.picture))
         one = compared(found.labels, e.marks, e.left_out)
         for k in total:
             total[k] += one[k]
@@ -147,7 +147,7 @@ def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int =
     if not test:
         raise ValueError("None of the recordings that are kept apart has an image in which all cells are marked.")
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    net, picture = network_of(old.with_suffix(".pth"), device), cells.Network(old, 1).picture or "both"
+    net, picture = network_of(old.with_suffix(".pth"), device), cells.Network(old, 1).picture or cells.UNKNOWN_PICTURE
     data = [_prepared(e, float(net.diam_mean), picture) for e in examples if e.recording not in apart]
     rng = np.random.default_rng(0)
     np.random.seed(0)  # Cellpose turns and flips the images with this one

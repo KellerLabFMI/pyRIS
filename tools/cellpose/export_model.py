@@ -72,7 +72,7 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("network", help="cyto3, or the file of a network that was trained with Cellpose 3")
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--picture", choices=("both", "mean", "activity"), help="the image with which it was trained, if only one is right for it")
+    p.add_argument("--picture", choices=("both", "mean", "activity"), help="the image with which it was trained, or with which it is best (compare.py): pyRIS then gives it this one")
     a = p.parse_args()
     if a.out.suffix != ".onnx" or a.out.exists() or a.out.with_suffix(".pth").exists():
         p.error(f"{a.out} has to be a new .onnx file")

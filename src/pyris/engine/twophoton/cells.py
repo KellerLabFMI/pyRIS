@@ -24,6 +24,7 @@ from scipy import ndimage, sparse
 STEPS = 200  # that a pixel goes along the directions
 OVERLAP = 0.1  # of the tiles, at least
 FACTOR = 5.0  # by which the directions of a network are longer than 1
+UNKNOWN_PICTURE = "both"  # for a network that does not say with what it was trained
 PICTURES = {"both": "Mean and activity", "mean": "Mean", "activity": "Activity"}
 
 
@@ -33,7 +34,7 @@ class Settings:
     likely: float = 0.5  # 0 to 1: a pixel from here on belongs to a cell
     misfit: float = 0.4  # the most by which the directions may differ from those of the shape. 0: not looked at
     smallest: float = 0.2  # of the area of a round cell of that diameter
-    picture: str = "both"  # what the network sees, see PICTURES
+    picture: str = ""  # what the network sees, see PICTURES. Empty: what is written in its file, or else UNKNOWN_PICTURE
 
 
 @dataclass
@@ -88,7 +89,7 @@ class Network:
         self.channels, self.tile = shape[1], shape[2]
         self.half = inputs[0].type == "tensor(float16)"
         self.diameter = float(about.get("diameter") or 30)  # of a cell in pixels, as it knows them
-        self.picture = about.get("picture") or ""  # with which it was trained further, see PICTURES
+        self.picture = about.get("picture") or ""  # with which it was trained, or is best with, see PICTURES
         self.licence = about.get("licence") or ""
 
     def __call__(self, image: np.ndarray, step=lambda done, of: None) -> np.ndarray:
@@ -238,7 +239,7 @@ def scale(network: Network, um_per_px, s: Settings) -> tuple:
 
 def ask(mean: np.ndarray, activity: np.ndarray | None, um_per_px, network: Network, s: Settings = Settings(), step=lambda done, of: None) -> np.ndarray:
     """What the network gives for these images, at its own size of a pixel: the slow part."""
-    return network(_scaled(picture(mean, activity, s.picture), scale(network, um_per_px, s)), step)
+    return network(_scaled(picture(mean, activity, s.picture or network.picture or UNKNOWN_PICTURE), scale(network, um_per_px, s)), step)
 
 
 def cells_in(raw: np.ndarray, shape, um_per_px, s: Settings = Settings()) -> Found:
