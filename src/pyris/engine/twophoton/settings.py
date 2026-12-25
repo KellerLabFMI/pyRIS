@@ -264,9 +264,13 @@ TWOPHOTON: dict = {
         "dendrite": 0.5, "spine_peak": 0.4, "max_spine_um3": 40.0,  # see spines.Settings
         "frames_in_line": True, "depths_in_line": True, "even_shift": True,  # moved onto each other before, by what the check has found (stackcheck.py)
         "um_per_px": [0.0, 0.0],  # x, y as entered last, for files that do not say it (Iris)
-        "sharpen": True,  # with the PSF of the recording or of the setup, if one was measured (sharpen.py)
+        "um_by_zoom": [],  # the same for each zoom of Iris: [volt of the resonant scanner, volt of the y galvo, pixels, lines, µm in x, µm in y] (zlayout.um_for)
+        "sharpen": True,  # with the PSF of the recording or of the setup, if one was measured (sharpen.py), else guessed (psf_guess.py)
+        "flat": True,  # shown without the background (sideviews.background)
+        "around_um": 3.0,  # to each side of the dendrites that are shown alone (dendrite.py)
         "sharp_network": False,  # the network sees the sharpened images: only for one that was trained with such
         "short_z": True,  # drawn without the spread in z of the focus (render.Z_DRAWN)
+        "solid": False,  # what was found as solid shapes above a flat grey picture (solid.py), in place of the images in 3D
     },
     "hologram": {  # data viewer, any z series in 3D (gui/twophoton/hologram_window.py)
         "way": "brightest",  # see hologram.WAYS
