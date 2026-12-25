@@ -156,7 +156,7 @@ class Training:
 
     def send(self, labels: Labels, how: dict) -> None:
         if self.shared is None:
-            raise ValueError("Enter the folder that this computer shares with the one that trains, on the Settings page.")
+            raise ValueError("Enter the folder that this computer shares with the one that trains.")
         shared = self.shared
 
         def task():

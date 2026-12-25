@@ -419,6 +419,9 @@ class PointsWindow(QtWidgets.QDialog):
 
     def take_from(self, path) -> None:
         """Images that differ, from a recording."""
+        if self.engine.being_written(path):
+            self.note.set("warning", "This recording is not complete yet. Take its images when it has ended.")
+            return
         n, known = self.number.value(), {s.file for s in self.stills}
 
         def there(images):

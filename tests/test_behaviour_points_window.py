@@ -93,6 +93,9 @@ def test_marks_are_moved_and_taken_away(opened, monkeypatch):
 
 def test_images_of_a_recording_with_proposals(opened, tmp_path):
     w, p = opened(first_s=0.5, high_s=2.0)
+    w.until(lambda: w.engine.state == "recording")
+    p.take_from(w.engine.folder() / f"{w.engine._current.base}_eye.avi")
+    assert "not complete yet" in p.note.text() and len(p.stills) == 1  # an open file would not get its name
     w.until(lambda: w.engine.recordings)
     p.place("eye", *CORNER)
     p.place("ear", *FUR)
@@ -159,8 +162,8 @@ def test_to_the_computer_that_trains_and_back(opened, tmp_path, monkeypatch):
     assert w.model.text().endswith(".onnx") and w.engine.tracker["clicked"] == ["tail"] and w.method.currentData() == "network"
     w.until(lambda: not p.parts.boxes["nose"].isEnabled() and p.parts.boxes["tail"].isEnabled())  # the network follows it
     p.take_still()
-    w.until(lambda: w.engine.still[0] == p.still.file and "nose" in p.still.proposed)
-    assert np.allclose(p.still.proposed["nose"], w.engine.still[1]["nose"][:2])  # what the network finds is proposed, to make it better
+    w.until(lambda: w.engine.still[0] == p.still.file and "nose" in p.still.proposed
+            and np.allclose(p.still.proposed["nose"], w.engine.still[1]["nose"][:2]))  # what the network finds is proposed, to make it better
 
 
 def test_without_a_camera_image(make, tmp_path):  # noqa: F811

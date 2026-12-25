@@ -76,7 +76,8 @@ class _File:
         self.problems: list[str] = []
 
 
-@commands(but=("wait_ready", "stack_id_state", "stimulation_state", "stimulation", "tracking_state", "folder", "networks_folder", "new_network", "latest", "values", "current", "check_region"))
+@commands(but=("wait_ready", "stack_id_state", "stimulation_state", "stimulation", "tracking_state", "folder", "networks_folder", "new_network", "latest", "values", "current", "check_region",
+               "being_written"))
 class BehaviourEngine(StartsUp):
     LOOK_S = 5.0  # try again to read the file of the Main computer
     LATE_S = 1.0  # points of the last image may come so late, or three times what the tracking takes for one image
@@ -159,7 +160,7 @@ class BehaviourEngine(StartsUp):
             return "error", self.tracking_error
         if self.tracking_status == "off":
             t = self.cfg["tracking"]
-            return ("idle", "No network is chosen") if t["on"] and t["method"] == "network" and not t["model"] else ("idle", "Off")
+            return ("idle", "Click body parts with +, or choose a network") if t["on"] and t["method"] == "network" and not t["model"] else ("idle", "Off")
         if self.tracking_status == "loading":
             return "busy", "Loading"
         with self._lock:
@@ -621,6 +622,12 @@ class BehaviourEngine(StartsUp):
         own = t["method"] == "network" and str(t["model"]).strip() not in ("", EXAMPLE)
         self.training.send(labels, {"binning": int(t["binning"]) if own else binning_for(w, h), "region": None if (w, h) == (width, height) else [x0, y0, w, h],
                                     "size": [width, height]})
+
+    def being_written(self, path) -> bool:
+        """It belongs to a recording that is not complete yet. Nobody else may open it: Windows would not let it get its name."""
+        path = Path(path)
+        with self._lock:
+            return any(path.parent.resolve() == f.folder.resolve() and path.name.startswith(f.base) for f in self._files.values())
 
     def networks_folder(self) -> Path:
         return self.labels.folder.parent / "networks"
