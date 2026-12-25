@@ -120,6 +120,12 @@ def turned(sideways: float, over: float) -> np.ndarray:
     return around_x @ around_y
 
 
+def around(degrees: float) -> np.ndarray:
+    """Rotation about z, to be done before turned()."""
+    a = np.deg2rad(degrees)
+    return np.array([[np.cos(a), np.sin(a), 0], [-np.sin(a), np.cos(a), 0], [0, 0, 1]])
+
+
 def draw(scene: Scene, turn: np.ndarray, colors: dict, volume: bool = True, low: float = 0.0, high: float = 1.0, chosen: int = 0,
          chosen_color=(255, 255, 255), table: np.ndarray | None = None) -> np.ndarray:
     """uint8 [side, side, 3]. colors: "volume" and those surfaces that are shown: (r, g, b). chosen: number of a spine. table: [256, 3], the colours of
