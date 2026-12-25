@@ -19,11 +19,12 @@ MOST_BYTES = 1.2e9  # of all pieces in the memory
 SLOW = 41  # pieces: what changes more slowly is bleaching, or the brain that sinks
 BESIDE = 3  # pixels around one, with which it is compared
 STRIP = 64  # lines at a time: less memory
+FLYBACK = 0.025  # of all lines: so many of the first ones show the way back of the y galvo in files that do not say it (Iris)
 
 
 @dataclass
 class Images:
-    mean: np.ndarray  # float32 [line, pixel]
+    mean: np.ndarray  # float32 [line, pixel], from the line `top` of the recording on, as all others
     highest: np.ndarray  # of all pieces, for each pixel
     activity: np.ndarray | None  # 0 to 1; None: the recording is too short
     shifts: np.ndarray  # [frame, (lines, pixels)] by which each frame of the recording has to be moved to lie on the images
@@ -31,6 +32,12 @@ class Images:
     moved: float  # pixels: 9 of 10 pieces were moved by less
     unclear: float  # share of the pieces whose place could not be told
     pieces: np.ndarray | None = None  # [piece, line, pixel], in line with each other, if they are wanted
+    top: int = 0  # first lines of the recording that are left out, see first_line()
+
+
+def first_line(movie) -> int:
+    """Where the image begins. Before it the y galvo is on its way back, which would look like cells that are not there."""
+    return 0 if movie.skip or "pyris.flyback_lines" in movie.info else round(FLYBACK * movie.height)
 
 
 def pieces_of(movie) -> list[np.ndarray]:
@@ -60,12 +67,13 @@ def read(movie, step=lambda done, of: None, keep: bool = False) -> Images:
     some = pieces_of(movie)
     if not some:
         raise ValueError("Every frame of this recording is blank.")
-    h, w = movie.height, movie.width
+    top, w = first_line(movie), movie.width
+    h = movie.height - top
     pieces = np.empty((len(some), h, w), np.float32)
     for k, frames in enumerate(some):
         step(k, len(some) * 1.25)
         total = np.zeros((h, w), np.int64)
-        for image in movie.rows(frames, 0, h):
+        for image in movie.rows(frames, top, movie.height):
             total += image
         pieces[k] = total / len(frames)
     most = max(4, min(40, min(h, w) // 8))
@@ -86,7 +94,7 @@ def read(movie, step=lambda done, of: None, keep: bool = False) -> Images:
     highest, activity = pieces.max(0), None
     if len(some) >= FEWEST:
         activity = together(pieces, lambda k: step(len(some) * (1 + k / len(some) / 4), len(some) * 1.25))
-    return Images(mean, highest, activity, shifts, sum(map(len, some)), moved, float(1 - clear.mean()), pieces if keep else None)
+    return Images(mean, highest, activity, shifts, sum(map(len, some)), moved, float(1 - clear.mean()), pieces if keep else None, top)
 
 
 def _placed(image: np.ndarray, by, beside: np.ndarray) -> np.ndarray:

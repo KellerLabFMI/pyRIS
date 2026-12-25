@@ -101,7 +101,7 @@ def at_once(plan: Plan, step=lambda name, done, of: None) -> tuple[dict, np.ndar
     with tempfile.TemporaryDirectory(prefix="pyris_cells_") as folder:
         results = dict(_steps(plan, [k for k in STEPS if plan.needs(k)], Path(folder), step))
         with np.load(Path(folder) / "images.npz") as f:
-            images = {k: f[k] for k in f.files}
+            images = {k: _whole(f[k], int(f["top"])) if f[k].ndim == 2 and k != "shifts" else f[k] for k in f.files if k != "top"}
         return images, np.load(Path(folder) / "labels.npy"), np.array(results["find"]["certain"])
 
 
@@ -128,14 +128,19 @@ def _read(plan: Plan, folder: Path, step) -> dict:
     least = plan.settings.diameter or plan.settings.guess
     small, um = cellactivity.packed(found.pieces, plan.um_per_px, least)
     np.savez(folder / "pieces.npz", pieces=small.astype(np.float32), um=um)
-    np.savez(folder / "images.npz", mean=found.mean, highest=found.highest, shifts=found.shifts, **({} if found.activity is None else {"activity": found.activity}))
+    np.savez(folder / "images.npz", mean=found.mean, highest=found.highest, shifts=found.shifts, top=found.top, **({} if found.activity is None else {"activity": found.activity}))
     return {"frames": found.frames, "moved": found.moved, "unclear": found.unclear, "activity": found.activity is not None, "smallest": least / cellactivity.ROOM}
 
 
 def images_in(folder) -> tuple[np.ndarray, np.ndarray | None, np.ndarray]:
-    """(mean, activity or None, brightest moment)"""
+    """(mean, activity or None, brightest moment), without the lines before the image"""
     with np.load(Path(folder) / "images.npz") as f:
         return f["mean"], f["activity"] if "activity" in f else None, f["highest"]
+
+
+def _whole(image: np.ndarray, top: int, **fill) -> np.ndarray:
+    """With the lines before the image, so that the places are those of the recording."""
+    return np.pad(image, ((top, 0), (0, 0)), **fill or {"mode": "edge"})
 
 
 def _size(plan: Plan, folder: Path, step) -> None:
@@ -176,8 +181,10 @@ def _find(plan: Plan, folder: Path, step) -> dict:
         with np.load(folder / "time.npz") as f:
             found.append(cells.clearer(cells.Found(f["labels"], f["certain"]), min(s.likely, WITH_ANOTHER) if found and s.found_by != "one" else s.likely))
     out = cells.together(found, um, s)
-    np.save(folder / "labels.npy", out.labels)
-    return {"outlines": [cells.outline(out.labels == k) for k in range(1, out.count + 1)], "certain": out.certain.tolist(), "searches": len(found), "diameter": s.diameter,
+    with np.load(folder / "images.npz") as f:
+        labels = _whole(out.labels, int(f["top"]), mode="constant")
+    np.save(folder / "labels.npy", labels)
+    return {"outlines": [cells.outline(labels == k) for k in range(1, out.count + 1)], "certain": out.certain.tolist(), "searches": len(found), "diameter": s.diameter,
             "left_out": out.left_out}
 
 

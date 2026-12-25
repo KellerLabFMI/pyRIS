@@ -289,6 +289,7 @@ The settings:
 
 A search replaces the ROIs of the one before (C...); those that were drawn (R...) stay. The movement of the animal is corrected in the images for the
 search, not in the recording or the traces: the ROIs stay at one place. Not every ROI is a cell: check them against the images before you use their traces.
+The first lines of a file of Iris, in which the y galvo is on its way back, are not searched.
 
 Recording comes first: the search runs at low priority in a process of its own, which is ended as soon as anything is recorded and starts again afterwards.
 Recordings are only read.
