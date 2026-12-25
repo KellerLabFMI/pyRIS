@@ -40,7 +40,7 @@ def _chance(source: Source) -> np.random.Generator:
 def spines(source: Source, network: str, known: set, step):
     from ..playback import open_movie
     from ..twophoton import spines as s3
-    from ..twophoton import stackcheck, zlayout, zstack
+    from ..twophoton import stacklook, zlayout, zstack
     movie = open_movie(source.path, 0, source.records or None)
     layout = zlayout.layout_of(movie, source.um[::-1])
     if layout is None:
@@ -50,7 +50,7 @@ def spines(source: Source, network: str, known: set, step):
 
     def part(words):
         return lambda done, of: step(f"{words}, {100 * done / max(1, of):.0f} %")
-    found = stackcheck.look([movie], layout, 0, part("Checking the z series"))
+    found = stacklook.look([movie], layout, 0, part("Checking the z series"))
     s = zstack.read_stack(movie, layout, 0, None, True, found.without_even() if found.moves else None, found.elsewhere, found.dark, step=part("Reading the images"))
     images, size = s3.resampled(s.images, s.size_um, (UM, UM))
     if min(images.shape[1:]) < TILE or len(images) < 2 * AROUND + 1:
