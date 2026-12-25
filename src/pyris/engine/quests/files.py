@@ -111,6 +111,8 @@ class Answer:
     clicks: np.ndarray = _none(0, 3)
     places: np.ndarray = _none(0, 2)  # pose: line and pixel of each body part. NaN: it cannot be seen
     parts: tuple = ()
+    # spines: which shape each number in `marks` has: place in shapes.SPINE_SHAPES, UNSURE or NOT_ASKED. Empty in answers from before it was asked
+    spine_shapes: np.ndarray = _none(0, kind=np.int8)
     by: str = ""
     at: str = ""  # when
     seconds: float = 0.0  # it took

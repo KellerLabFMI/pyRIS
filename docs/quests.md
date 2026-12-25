@@ -12,7 +12,7 @@ each kind for the whole lab.
 *Quests* is in the list of pages of the widefield, the two-photon and the fiber window. It needs no hardware: any computer with pyRIS will do.
 **Train models** in the start window opens it without a setup, together with a page to [train the networks](#train-from-pyris).
 
-**On this page:** [Play](#play) · [A spine from three sides](#a-spine-from-three-sides) · [Feeling adventurous?](#feeling-adventurous) · [Whose images](#whose-images) · [While something is recorded](#while-something-is-recorded) · [The shared folder](#the-shared-folder) ·
+**On this page:** [Play](#play) · [A spine from three sides](#a-spine-from-three-sides) · [The shape of a spine](#the-shape-of-a-spine) · [Feeling adventurous?](#feeling-adventurous) · [Whose images](#whose-images) · [While something is recorded](#while-something-is-recorded) · [The shared folder](#the-shared-folder) ·
 [Train from pyRIS](#train-from-pyris) · [The networks learn](#the-networks-learn) · [Who uses the networks](#who-uses-the-networks)
 
 ## Play
@@ -27,6 +27,7 @@ pyRIS marks what it believes to be a spine, a cell or a body part, and asks abou
 | Backspace | takes the last answer back |
 | H | hides the marks |
 | 3 | *Spine by me*: between the three views and [3D](#in-3d) |
+| B, T, M, F | *Spine by me*, when it asks for the [shape](#the-shape-of-a-spine): stubby, thin, mushroom, filopodium |
 | N | *Ring any cells?*: the picture in the middle: mean, maximum and activity together, or only the maximum |
 | S | skips this image, without an answer |
 
@@ -73,6 +74,32 @@ at the right. It shows 9 µm to each side and 12 µm up and down, with the contr
 
 *Deconvolved* and *Background removed* change this view too. Untick them to see what was recorded. They are only to look at: the network learns from the images as they were recorded, averaged over the frames of each depth.
 Questions that were made before have no such views, and show the depth of the mark with the one before and the one after.
+
+## The shape of a spine
+
+After each yes, *Spine by me* asks which shape the spine has. Click a drawing or press its letter; the arrow down, or *Cannot tell*, if the shape is not clear.
+It is still a spine then. The drawings are all to one scale.
+
+| | Stubby (B) | Thin (T) | Mushroom (M) | Filopodium (F) |
+|---|---|---|---|---|
+| Looks | short and thick, without a neck | long thin neck, small head | large head on a neck | long and thin, without a head |
+| Length (µm) | 0.44 ± 0.15 | 0.98 ± 0.42 | 1.5 ± 0.25 | > 2 |
+| Neck length (µm) | | 0.51 ± 0.34 | 0.43 ± 0.21 | |
+| Neck width (µm) | | 0.10 ± 0.03 | 0.20 ± 0.07 | |
+| Head diameter (µm) | 0.32 ± 0.13 (whole) | 0.4 | 0.8 | < 0.3 (whole) |
+| Volume (µm³) | 0.03 ± 0.01 | 0.04 ± 0.02 | 0.29 ± 0.13 | |
+| Surface (µm²) | 0.45 ± 0.14 | 0.59 ± 0.29 | 2.7 ± 0.93 | |
+
+The sizes are from table 1 of [Alimohamadi et al. 2021](https://doi.org/10.3389/fphys.2021.657074), which puts together
+[Harris et al. 1992](https://doi.org/10.1523/JNEUROSCI.12-07-02685.1992) and others: mostly electron microscopy of the hippocampus of rats. The head diameters of thin and mushroom spines
+are calculated from the volumes of the heads there, as if they were balls.
+
+**They are to compare with only.** Nothing is measured in your image, and it cannot show these sizes: a neck is thinner than the focus of a two-photon microscope, and the focus is
+several µm long in z, so volumes, surfaces and small heads look much larger than they are. In the cortex the shapes also run into each other
+([Arellano et al. 2007](https://doi.org/10.3389/neuro.01.1.1.010.2007)): if you cannot decide, say so.
+
+A missing spine that you click at the end is not asked for its shape. The shapes are saved with your answer. No network learns from them yet: the training of the spine network uses yes, no and
+cannot tell, as before.
 
 ## Feeling adventurous?
 

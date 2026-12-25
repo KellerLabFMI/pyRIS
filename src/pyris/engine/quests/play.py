@@ -1,6 +1,7 @@
 """One question while somebody answers it.
 
-Spines and cells: the marks are asked one after the other (`say`): it is one, it is none, one cannot tell. Then: is one missing? Each missing one is
+Spines and cells: the marks are asked one after the other (`say`): it is one, it is none, one cannot tell. Of a spine it can be asked at once which
+shape it has (`say_shape`). Then: is one missing? Each missing one is
 clicked (`click`), or drawn (`draw`). Only if nothing is missing any more, places without a mark can be learned as places without a spine.
 
 Body parts: each one is asked for. If a place is proposed, it is confirmed; otherwise, or if it is wrong, the right one is clicked. One that cannot
@@ -25,8 +26,9 @@ from scipy import ndimage
 
 from . import outline
 from .files import CLICKED, DRAWN, MOVED, NO, NOT_ASKED, RESIZED, UNSURE, YES, Answer, Question
+from .shapes import SPINE_SHAPES
 
-MARK, CLICK, MISSING, DONE = "mark", "click", "missing", "done"
+MARK, SHAPE, CLICK, MISSING, DONE = "mark", "shape", "click", "missing", "done"
 SPINE_UM, SPINE_PX, SPINE_Z_UM = 0.8, 4.0, 3.0  # so far a spine reaches at most from the click; the same if the size of a pixel is not known; in depth
 CELL_UM, CELL_PX = 14.0, 28.0  # the diameter of a cell, if the image has none; the same if the size of a pixel is not known
 EDGE = 5  # clicks on the edge of a pupil, at least
@@ -54,6 +56,7 @@ class _State:
     chosen: int = -1  # "Is one missing?": number of the one that can be corrected
     places: list = field(default_factory=list)  # pose
     edge: list = field(default_factory=list)  # of the pupil: clicks so far
+    spine_shapes: dict = field(default_factory=dict)  # {number: place in SPINE_SHAPES, or UNSURE}
     whole: bool = False
 
 
@@ -66,11 +69,11 @@ def on_ellipse(x, y, long, short, angle, n: int) -> np.ndarray:
 
 
 class Play:
-    def __init__(self, question: Question, without=(), clock=time.monotonic):
-        """without: body parts that are not asked about."""
+    def __init__(self, question: Question, without=(), clock=time.monotonic, ask_shape: bool = False):
+        """without: body parts that are not asked about. ask_shape: of each spine that is confirmed."""
         self.q, self._clock, self._since = question, clock, clock()
         n = len(question.places)
-        self.pose = question.game == "pose"
+        self.pose, self._ask_shape = question.game == "pose", ask_shape and question.game == "spines"
         edge = tuple(k for k, part in enumerate(question.parts) if _EDGE_POINT.match(part)) if self.pose else ()
         edge = edge if len(edge) > 2 else ()
         self.asks: list[tuple] = [(k,) for k in range(n) if k not in edge]  # numbers of the marks or body parts that are one question
@@ -87,6 +90,11 @@ class Play:
     @property
     def stage(self) -> str:
         return self._s.stage
+
+    @property
+    def on_mark(self) -> bool:
+        """One mark is asked about: whether it is one, or which shape it has."""
+        return self._s.stage in (MARK, SHAPE)
 
     @property
     def at(self) -> int:
@@ -184,6 +192,10 @@ class Play:
         cannot tell."""
         if self.stage == DONE or self.stage == MISSING and answer == NO:
             return
+        if self.stage == SHAPE:
+            if answer == UNSURE:
+                self.say_shape(UNSURE)
+            return
         if self.stage == MISSING:
             self._step(stage=DONE, whole=answer == YES)
             return
@@ -204,11 +216,22 @@ class Play:
             s.said[number] = answer
             if self.pose:
                 s.places[number] = NOWHERE if answer != YES else tuple(map(float, points[k] if found is not None else self.q.places[number][1:]))
+        if self._ask_shape and answer == YES:
+            s.stage = SHAPE
+            return
         self._next()
+
+    def say_shape(self, shape: int) -> None:
+        """Of the spine that was just confirmed: its place in SPINE_SHAPES, or UNSURE."""
+        if self.stage == SHAPE and (shape == UNSURE or 0 <= shape < len(SPINE_SHAPES)):
+            self._step()
+            self._s.spine_shapes[self.at] = shape
+            self._s.stage = MARK
+            self._next()
 
     def click(self, picture: int, y: float, x: float) -> None:
         """In the image: the right place of a body part, a place on the edge of the pupil, or a spine or cell that is missing."""
-        if self.stage == DONE or not self.pose and self.there(picture, y, x) >= 0:
+        if self.stage in (DONE, SHAPE) or not self.pose and self.there(picture, y, x) >= 0:
             return
         if not self.pose:
             self._change(len(self.numbers), (picture, y, x), self.grown(picture, y, x), CLICKED)
@@ -397,7 +420,8 @@ class Play:
                 how[k] = shape.how
                 if shape.how & CLICKED:
                     clicks[k] = shape.at
-        return Answer(said, marks, left_out, s.whole, np.array([at for at, _ in self.added], np.float32).reshape(-1, 3), how, clicks, by=by, at=now, seconds=took)
+        shapes = np.array([s.spine_shapes.get(k, NOT_ASKED) for k in range(last)] if self._ask_shape else [], np.int8)
+        return Answer(said, marks, left_out, s.whole, np.array([at for at, _ in self.added], np.float32).reshape(-1, 3), how, clicks, spine_shapes=shapes, by=by, at=now, seconds=took)
 
 
 def shifted(mask: np.ndarray, lines: int, pixels: int) -> np.ndarray:
