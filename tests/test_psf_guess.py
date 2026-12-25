@@ -131,11 +131,11 @@ def test_an_inferred_psf_is_used_for_fewer_rounds():
     assert sharpen.sharpen(images, size, (PSF[0], PSF[1], PSF[1]), at_most=2)[1] == 2 and 2 < sharpen.MOST_GUESSED < sharpen.MOST
 
 
-def test_what_is_out_of_focus_leaves_no_double_lines():
-    """A thin line 6 µm above a depth looks wide and dim there. With a PSF that is as wide at every depth its middle was taken off, and two lines stayed."""
+def test_what_is_out_of_focus_is_taken_away():
+    """A thin line 6 µm above a depth looks wide and dim there. With a PSF that is as wide at every depth four fifths of it stayed."""
     z, x = np.meshgrid((np.arange(41) - 20) * 2.0, (np.arange(221) - 110) * 0.27, indexing="ij")
     wider = 1 + (z / (6.5 / 1.287)) ** 2  # of a line along y: the light of all its points
     images = np.repeat((1000 * np.exp(-4 * np.log(2) * x ** 2 / 0.8 ** 2 / wider) / wider ** 1.5)[:, None], 40, 1).astype(np.float32) + 100
     sharp, _ = sharpen.sharpen(images, (2.0, 0.54, 0.27), (6.5, 0.8, 0.8), 20)
-    away = sharp[23, 20] - 100
-    assert away[110] >= 0.95 * away[90:131].max() and sharp[20, 20, 110] > 1.5 * images[20, 20, 110] and away.sum() < 0.7 * (images[23, 20] - 100).sum()
+    plain, away = images[23, 20] - 100, sharp[23, 20] - 100
+    assert away.max() < 0.6 * plain.max() and away[110] == away.max() and sharp[20, 20, 110] > 3 * images[20, 20, 110]
