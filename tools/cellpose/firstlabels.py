@@ -6,7 +6,7 @@
 The searches: each network in the mean, in the brightest moment and in the activity, and the one over time, which needs no network (cellactivity.py). They
 fail in different ways: a dark hole may look like a cell in the mean, but nobody finds it over time. So what two of them find is a cell (on public
 recordings, whose cells were marked by people, 9 of 10 were; of those found by a single one, 3 of 10). The brightest moment and the activity show the same
-things, so what one network finds in both counts once.
+things, so what one network finds in both counts once. What another search finds there in another recording of the same place counts too.
 
 Something small that is only seen in these two is a bouton or a piece of a dendrite: a network learns that this is no cell. All others may be cells: they
 are left out, so that a network learns nothing from them, neither that they are cells nor that they are none. People are asked about them on the page Quests.
@@ -26,7 +26,7 @@ import numpy as np
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[2] / "src")]
 
-from compare import pairs, stage_of
+from compare import moved, pairs, stage_of
 
 from pyris.engine.compression import _set_low_priority
 from pyris.engine.playback import open_movie
@@ -79,14 +79,37 @@ def votes(by: np.ndarray, searches) -> np.ndarray:
     return np.stack([by[:, [(net, "active" if image in ("activity", "max") else image) == g for net, image in kinds]].any(1) for g in groups], axis=1)
 
 
-def judged(d: dict) -> tuple[np.ndarray, np.ndarray]:
-    """(which are cells, which are none) of one layer; about the others nothing is said."""
-    got, area = votes(d["by"], d["searches"]), np.bincount(d["labels"].ravel(), minlength=len(d["by"]) + 1)[1:]
+def elsewhere(data: dict) -> dict:
+    """The votes for the cells of each layer, with those for the same cells in other recordings of the same place."""
+    out = {name: votes(d["by"], d["searches"]) for name, d in data.items()}
+    alone = {name: v.copy() for name, v in out.items()}
+    for a, b, by, _ in data and pairs(data):
+        if list(data[a]["searches"]) != list(data[b]["searches"]):
+            continue
+        for one, two in same_cells(data[a]["labels"], data[b]["labels"], by):
+            out[a][one - 1] |= alone[b][two - 1]
+            out[b][two - 1] |= alone[a][one - 1]
+    return out
+
+
+def same_cells(one: np.ndarray, two: np.ndarray, by) -> list[tuple[int, int]]:
+    """Numbers of the cells that are the same in two images, of which the second has to be moved by this much."""
+    two = moved(two, by)
+    n, m = one.max() + 1, two.max() + 1
+    both = np.bincount(one.ravel() * m + two.ravel(), minlength=n * m).reshape(n, m).astype(float)
+    share = both / np.maximum(both.sum(1, keepdims=True) + both.sum(0, keepdims=True) - both, 1)
+    share[0] = share[:, 0] = 0
+    return [(int(a), int(b)) for a, b in np.argwhere(share >= cells.ALIKE) if share[a, b] == share[a].max() == share[:, b].max()]
+
+
+def judged(d: dict, got: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(which are cells, which are none) of one layer, from the votes for each; about the others nothing is said."""
+    area = np.bincount(d["labels"].ravel(), minlength=len(d["by"]) + 1)[1:]
     many = got.sum(1)
     usual = np.median(area[many >= USUAL]) if (many >= USUAL).sum() >= 5 else np.median(area) if len(area) else 0
     small = area < SMALL * usual
-    elsewhere = np.array([not str(k).endswith(("_activity", "_max")) for k in d["searches"]])
-    return (many >= AGREE) & ~small, small & ~d["by"][:, elsewhere].any(1)
+    others = np.array([not str(k).endswith(("_activity", "_max")) for k in d["searches"]])
+    return (many >= AGREE) & ~small, small & ~d["by"][:, others].any(1)
 
 
 def write(folder: Path, labels: Path, setup: str) -> None:
@@ -101,10 +124,10 @@ def write(folder: Path, labels: Path, setup: str) -> None:
     for a, b, _, _ in pairs(data):
         one, two = sorted((place[data[a]["recording"]], place[data[b]["recording"]]))
         place = {k: one if v == two else v for k, v in place.items()}
-    out, sure, none, unsure = labels / setup, 0, 0, 0
+    out, sure, none, unsure, got = labels / setup, 0, 0, 0, elsewhere(data)
     out.mkdir(parents=True, exist_ok=True)
-    for d in data.values():
-        cell, nothing = judged(d)
+    for layer, d in data.items():
+        cell, nothing = judged(d, got[layer])
         order = np.concatenate([np.flatnonzero(cell), np.flatnonzero(~cell & ~nothing), np.flatnonzero(nothing)])  # the numbers of cells first
         new = np.zeros(len(cell) + 1, np.int32)
         new[order + 1] = np.arange(1, len(cell) + 1)

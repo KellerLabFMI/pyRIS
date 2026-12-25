@@ -490,7 +490,8 @@ def test_what_searches_agree_on_becomes_a_label(series, tmp_path):
     firstlabels.search(tmp_path / "found", [path], [(NETWORK, 12.0 / UM[1])], 12.0 / UM[1], 0.5)
     with np.load(tmp_path / "found" / f"{path.stem}_layer0.npz") as f:
         assert list(f["searches"]) == ["by_cells_small_mean", "by_cells_small_activity", "by_cells_small_max", "by_time"] and len(f["by"]) == f["labels"].max() == len(f["steady"])
-        n = int(firstlabels.judged({k: f[k] for k in f.files})[0].sum())
+        d = {k: f[k] for k in f.files}
+    n = int(firstlabels.judged(d, firstlabels.votes(d["by"], d["searches"]))[0].sum())
     firstlabels.write(tmp_path / "found", tmp_path / "labels", "rig0-2p")
     question, answer = sorted((tmp_path / "labels" / "rig0-2p").iterdir(), key=lambda p: len(p.name))
     assert (question.name, answer.name) == (f"{path.stem}__000.npz", f"{path.stem}__000.program.npz")
@@ -505,8 +506,16 @@ def test_what_searches_agree_on_becomes_a_label(series, tmp_path):
     marks = np.zeros((20, 200), np.int32)
     for k in range(len(by)):
         marks[2:12, 15 * k:15 * k + (3 if k == 2 else 10)] = k + 1
-    cell, nothing = firstlabels.judged({"by": by, "searches": searches, "labels": marks})
+    one = {"by": by, "searches": searches, "labels": marks}
+    cell, nothing = firstlabels.judged(one, firstlabels.votes(by, searches))
     assert cell.tolist() == [True, False, False, True, True, False, *[True] * 5] and nothing.tolist() == [k == 2 for k in range(11)]
+    # in another recording of the same place, the mean shows the second one too
+    other = {"by": by[:1] & [[1, 0, 0, 0, 0]], "searches": searches, "labels": np.where(marks == 2, 1, 0)}
+    assert firstlabels.same_cells(marks, np.roll(other["labels"], 5, 1), (0, -5)) == [(2, 1)]
+    image = ndimage.gaussian_filter(np.random.default_rng(0).normal(size=(120, 200)), 2)
+    both = {k: {**v, "mean": image, "layer": 0, "stage": {"x": 1.0}, "labels": np.pad(v["labels"], ((0, 100), (0, 0)))} for k, v in (("a", one), ("b", other))}
+    more = firstlabels.elsewhere(both)
+    assert more["a"].sum(1).tolist() == [2, 2, 1, 2, 2, 1, *[4] * 5] and more["b"].sum(1).tolist() == [2]
 
 
 def test_people_know_better_than_the_program(training, tmp_path):

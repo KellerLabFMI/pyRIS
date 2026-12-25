@@ -67,7 +67,7 @@ def images(folder: Path, recordings: list[Path]) -> None:
                   f"unclear {found.unclear:.2f}, {time.time() - start:.0f} s", flush=True)
 
 
-def _moved(a: np.ndarray, by, empty=0) -> np.ndarray:
+def moved(a: np.ndarray, by, empty=0) -> np.ndarray:
     (y, x), (h, w), out = by, a.shape, np.full_like(a, empty)
     out[max(0, y):h + min(0, y), max(0, x):w + min(0, x)] = a[max(0, -y):h + min(0, -y), max(0, -x):w + min(0, -x)]
     return out
@@ -89,16 +89,16 @@ def pairs(data: dict) -> list[tuple]:
         if by is None:
             continue
         by = tuple(int(round(v)) for v in by)
-        inside = _moved(np.ones(one.shape, bool), by)
-        alike = float(np.corrcoef(one[inside], _moved(two, by)[inside])[0, 1])
+        inside = moved(np.ones(one.shape, bool), by)
+        alike = float(np.corrcoef(one[inside], moved(two, by)[inside])[0, 1])
         if known or alike >= ALIKE:
             out.append((a, b, by, alike))
     return out
 
 
 def again(one: np.ndarray, two: np.ndarray, by) -> float | None:
-    both_seen = _moved(np.ones(one.shape, bool), by)
-    a, b = np.where(both_seen, one, 0), _moved(two, by)
+    both_seen = moved(np.ones(one.shape, bool), by)
+    a, b = np.where(both_seen, one, 0), moved(two, by)
     n, m = a.max() + 1, b.max() + 1
     both = np.bincount(a.ravel() * m + b.ravel(), minlength=n * m).reshape(n, m).astype(float)
     share = both / np.maximum(both.sum(1, keepdims=True) + both.sum(0, keepdims=True) - both, 1)
