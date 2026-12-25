@@ -16,7 +16,7 @@ from pyris.engine.ephys.units import INTERVALS_MS, Units, shape_of
 
 RATE = 30000.0
 GROUP = "CH4, CH11, CH17, CH24"  # each near another of the simulated cells
-CELLS = {"name": "Cells", "kind": "spikes", "channel": GROUP, "on": True, "learn_s": 0.5, "learn_spikes": 60}
+CELLS = {"name": "Cells", "kind": "spikes", "channel": GROUP, "on": True, "learn_s": 0.5, "learn_spikes": 150}  # from 60, only two units are found now and then
 
 
 def test_rate_and_intervals():
