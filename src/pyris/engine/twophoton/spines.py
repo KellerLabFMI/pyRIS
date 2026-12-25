@@ -30,7 +30,7 @@ from .secondlook import LOW
 TILE, STEP = 128, 80  # of a tile, and from one to the next: every pixel is seen away from an edge
 MAX_VOXELS = 300e6  # of the resampled stack
 AROUND = np.ones((3, 3, 3), bool)  # what touches at a corner is connected
-LONG_UM = 4.5  # so far apart in z are two peaks of one spine at most: its image is about 4 µm long in the lab's stacks
+LONG_UM = 4.5  # so far apart in z are two peaks of one spine at most. In the lab's stacks it looks longer (thin dendrites: 8 µm), but its peaks lie nearer
 
 
 @dataclass(frozen=True)
