@@ -136,6 +136,34 @@ class PsfLog:
                 "simulated": d["simulated"]}
 
 
+def offered(log: PsfLog | None, rec) -> list[dict]:
+    """The measurements for the images of a recording (playback.Recording), the best first: the one that it names, then those of this setup that can be used, at about
+    its wavelength before others, and of these the newest one before the recording first."""
+    own, started = rec.meta.get("psf") or None, rec.meta.get("started")
+    usable = [d for d in log.entries if d["usable"] and d["fwhm_um"] and (not own or d["id"] != own.get("id"))] if log is not None else []
+    if usable:
+        at = str(started or datetime.fromtimestamp(rec.movies[0].path.stat().st_mtime))
+        usable.sort(key=lambda d: d["measured"] > at)  # those after the recording at the end
+        nm = recorded_nm(rec)
+        usable.sort(key=lambda d: bool(nm and d["wavelength_nm"]) and abs(d["wavelength_nm"] - nm) > SAME_NM)
+    return ([own] if own and own.get("fwhm_um") else []) + usable
+
+
+def recorded_nm(rec) -> float | None:
+    """Wavelength of the imaging laser in a recording, if its files say it."""
+    return ((rec.meta.get("at_start") or {}).get("imaging_laser") or {}).get("wavelength_nm")
+
+
+def remarks(d: dict, rec) -> list[str]:
+    """What to know when a measurement is used for a recording."""
+    nm, out = recorded_nm(rec), []
+    if nm and d["wavelength_nm"] and abs(nm - d["wavelength_nm"]) > SAME_NM:
+        out.append(f"The PSF was measured at {d['wavelength_nm']:.0f} nm, this was recorded at {nm:.0f} nm.")
+    if d.get("simulated"):
+        out.append("This PSF was measured with simulated devices.")
+    return out
+
+
 @commands(name="psf", but=("depths", "pixel_size", "problems", "warnings"))
 class PsfMeasurement(StageJob):
     TITLE = "Measuring the PSF"
