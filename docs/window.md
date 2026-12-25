@@ -124,6 +124,9 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
   default). Everything else that was recorded with the same stack ID is shown in line with the images: EEG, LFP, patch clamp, the traces of fibers and of
   the photometry, the channels of the auxiliary recorder, pupil and body parts, digital inputs, events, spikes and stimulation. See [In line with the
   images](ephys.md#in-line-with-the-images). *Files of this recording* lists every file with this stack ID, and what it is.
+- **Average in the data viewer:** the images are the mean of so many frames (1 to 200), up to the one that is chosen, as in the live view of the two-photon. For
+  widefield, two-photon and fiber recordings, all channels alike, also as ΔF/F. Every frame of the file counts, whatever *Downsample to* leaves out. The file and
+  the traces keep every frame.
 - **Behaviour camera in the data viewer:** its image at the time in view is beside those of the microscope, with the pupil and the body parts.
   [More](behaviour-camera.md#in-the-data-viewer)
 - **Data viewer without images:** a recording of ePhys, auxiliary channels, photometry or the behaviour camera alone is in the list too, with what it has under

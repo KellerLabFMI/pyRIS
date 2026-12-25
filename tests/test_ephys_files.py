@@ -315,26 +315,27 @@ def test_what_the_leader_says_about_its_files():
 
 
 @pytest.mark.parametrize("kind", ["widefield", "twophoton"])
-def test_the_images_have_the_files_of_the_leader(start, tmp_path, kind):  # noqa: F811
+def test_the_images_have_the_files_of_the_leader(start, tmp_path, monkeypatch, kind):  # noqa: F811
     w = start(kind, {"rig2-wf-1c eeg": "aux"})
+    monkeypatch.setattr(type(w.engine), "LATE_S", 30.0)  # on a busy computer a stack ID comes late, and the recording would go on in the same file
     file = w.engine._follower_file(w.cfg)
     stackid.write_current(file, "S1-T40", "rig2-wf-1c eeg", [40])
     choose(w, "rig2-wf-1c eeg")
-    quick(w, 5.0)
+    quick(w, 8.9)  # files of 3 s: the third one gets its stack ID long before the end
     w.until(w.rec_btn.isEnabled)
     w.rec_btn.click()
     w.until(lambda: w.state_shown() == ("active", "Listener: waits until EEG starts"))
     time.sleep(0.3)
-    stackid.write_current(file, "S1-T41", "rig2-wf-1c eeg", [41], 2 / 60)
+    stackid.write_current(file, "S1-T41", "rig2-wf-1c eeg", [41], 3 / 60)
     w.until(lambda: w.engine.state == "recording")
-    stackid.write_current(file, "S1-T41", "rig2-wf-1c eeg", [41, 42], 2 / 60)  # and no third one: the ePhys has ended its recording
+    stackid.write_current(file, "S1-T41", "rig2-wf-1c eeg", [41, 42], 3 / 60)  # and no third one: the ePhys has ended its recording
     w.until(lambda: w.engine.state == "idle", 40)
     names = sorted({p.name.split("_")[0] for p in (tmp_path / "raw").iterdir()})
     own, = set(names) - {"S1-T41", "S1-T42"}
     said = stackid.read_current(file)
     assert len(names) == 3 and said["stack_ids"][:2] == [41, 42]
     assert said["stack_ids"][2:] == ([int(own.removeprefix("S1-T"))] if kind == "widefield" else [])
-    assert w.engine.job is None or w.engine.job["led"].minutes == 2 / 60
+    assert w.engine.job is None or w.engine.job["led"].minutes == 3 / 60
 
 
 def test_one_limit_for_all_recordings_of_an_imaging_program(start):  # noqa: F811

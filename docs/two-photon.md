@@ -204,10 +204,15 @@ are so dim that it could be nothing but noise.
 
 Files of Iris do not say the size of a pixel. Until it is known, the check counts in pixels; the button *Size of a pixel* beside it [finds it](#size-of-a-pixel).
 
-## Deconvolving a z series
+## Averaging and deconvolving a z series
 
-Press **Deconvolve** above the images in the data viewer to see a z series sharpened with the measured [PSF](#psf). Each frame is then shown as the deconvolved mean image
-of its depth, in all channels; *Show as recorded*, the same button, goes back. **The file, the traces and ΔF/F do not change.**
+Tick **Average each depth** above the images in the data viewer to see the mean of all frames of each depth, lined up with each other, in all channels. The slider, the
+arrow keys and the play button then go from depth to depth. Untick it to go through the single frames again.
+
+Press **Deconvolve** to see these means sharpened with the measured [PSF](#psf); *Show without it*, the same button, shows the plain means again, so that both can be compared.
+**The file, the traces and ΔF/F do not change.**
+
+*Average*, the number of frames as in the live view, is for single frames: in a z series it stays within a depth and does not line them up.
 
 - Without a measurement it says *No PSF found* and asks if a PSF **inferred from the data** may be used. Better measure the PSF once with beads: z series that were recorded
   before can then be deconvolved, too. A measured PSF always takes the place of an inferred one.
