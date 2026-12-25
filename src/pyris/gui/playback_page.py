@@ -22,6 +22,7 @@ from ..engine.config import resolve_path
 from ..engine.files import recording_folders, stack_id_of
 from ..engine.playback import MEDIAN_FRAMES, Region, divide_by_median, find_recordings
 from ..engine.twophoton import stackcheck
+from ..engine.twophoton.deconvolve import depths_in
 from ..engine.twophoton.settings import channel_words
 from ..engine.twophoton.zlayout import layout_of
 from labstyle import SIZE, icon, plot_pen
@@ -43,6 +44,7 @@ from .stim_trace import EventSwitch, StimStrip, StimSwitch
 SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
 KINDS = ("mean", "dff")  # the two plots of every channel
 FILTER = "Recordings (*.wid *.h5 *.bin *.tif *.oebin *.dat *.lvd *.avi *.eye *.eyeR);;All files of a recording (*)"
+DEPTHS_PER_S = 5  # Play goes through the averaged depths so quickly, at speed 1
 BELOW = 100  # row under the plots of all channels
 HOLOGRAM_TIP = "Look at this z series in 3D, all channels together: turn it, cut it open, look through it"
 STACK_TIP = "Show this z series in 3D, and find its dendrites and spines"
@@ -182,16 +184,17 @@ class PlaybackPage(QtWidgets.QWidget):
         self.play_btn.setIcon(icon("play"))
         self.play_btn.clicked.connect(self._toggle_play)
         bar.addWidget(self.play_btn)
+        self._depths: list[int] = []  # go_by_depth: the frame in the middle of each depth
         # slider plus number box; the range changes with every recording and both follow playback
         self.slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
-        self.slider.valueChanged.connect(lambda v: self._go(self._snap(v), by_hand=True))
+        self.slider.valueChanged.connect(lambda v: self._go(self._depths[v] if self._depths else self._snap(v), by_hand=True))
         bar.addWidget(self.slider, 1)
         self.frame_label = theme.label("Frame")
         bar.addWidget(self.frame_label)
         self.frame_box = QtWidgets.QSpinBox()
         self.frame_box.setKeyboardTracking(False)
         self.frame_box.setMinimumWidth(90)
-        self.frame_box.valueChanged.connect(lambda v: self._go(v - 1, by_hand=True))
+        self.frame_box.valueChanged.connect(lambda v: self._go(self._depths[v - 1] if self._depths else v - 1, by_hand=True))
         bar.addWidget(self.frame_box)
         self.time_label = theme.label("", "numbers")
         self.time_label.setMinimumWidth(170)
@@ -232,6 +235,16 @@ class PlaybackPage(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(gap)
         row.addWidget(self.trace_status, 1)
+        self.average_label = theme.label("Average")
+        row.addWidget(self.average_label)
+        self.average = QtWidgets.QSpinBox()
+        self.average.setRange(1, 200)
+        self.average.setAccessibleName("Average")
+        self.average.setToolTip("Mean of so many frames, up to the one that is chosen, for the images on screen. Every frame of the file counts, also with "
+                                "Downsample. In a z series only frames of the same depth. The file and the traces keep every frame.")
+        self.average.setKeyboardTracking(False)
+        self.average.valueChanged.connect(self._set_average)
+        row.addWidget(self.average)
         labels = [theme.label("Images"), theme.label("Traces")]
         row.addWidget(labels[0])
         self.show_images = QtWidgets.QComboBox()
@@ -258,7 +271,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.ephys = EphysTraces(self, guests)
         self.ephys.found.connect(self._found)
         self.player.look = self.ephys.of_recording
-        self.of_images = [self.rois, self.frame_label, self.frame_box, self.keep_label, self.keep, *labels, self.show_images, self.show_kind]
+        self.of_images = [self.rois, self.frame_label, self.frame_box, self.keep_label, self.keep, self.average_label, self.average, *labels, self.show_images, self.show_kind]
         row.addWidget(self.ephys.below_btn)
         row.addWidget(self.ephys.over_btn)
         right.addLayout(row)
@@ -321,6 +334,7 @@ class PlaybackPage(QtWidgets.QWidget):
         beside = QtWidgets.QHBoxLayout()  # in line with each other, and at the top beside a text of several lines
         beside.setSpacing(SIZE["gap"])
         beside.addWidget(self.corrected)
+        beside.addWidget(self.deconvolve.average)
         beside.addWidget(self.deconvolve.button)
         beside.addWidget(self.hologram_btn)
         beside.addWidget(self.stack_btn)
@@ -541,13 +555,11 @@ class PlaybackPage(QtWidgets.QWidget):
         self._show_place(rec)
         if n and any(not (0 <= r.x < w and 0 <= r.y < h) for r in self.regions):
             self.regions = []  # drawn on a recording with a larger frame
-        for box, lo, hi in ((self.slider, 0, rec.n - 1), (self.frame_box, 1, rec.n)):
-            box.blockSignals(True)
-            box.setRange(lo, hi)
-            box.blockSignals(False)
+        self._set_range()
         um = self.engine.cfg.get("stack3d", {}).get("um_per_px", (0.0, 0.0))  # for files that do not say it
         self._layout = next((lay for m in rec.movies if (lay := layout_of(m, um)) is not None), None)
         self._job, self._checked, self._moved = None, {}, None
+        self._set_average()
         self.stack_row.setVisible(self._layout is not None)
         self.stack_btn.setVisible("stack3d" in self.engine.cfg)
         self.hologram_btn.setVisible("hologram" in self.engine.cfg)
@@ -749,13 +761,12 @@ class PlaybackPage(QtWidgets.QWidget):
         self._say_what()
 
     def _add_plot(self, k, kind):
-        plot = pg.PlotWidget()
+        plot = pg.PlotWidget(enableMenu=False)
         plot.setMinimumHeight(90)
         plot.setLabel("bottom", "Time (s)")
         plot.getPlotItem().getAxis("left").setWidth(70)
         plot.setClipToView(True)
         plot.setDownsampling(auto=True, mode="peak")
-        plot.setMenuEnabled(False)
         plot.setMouseEnabled(x=True, y=False)
         cursor = pg.InfiniteLine(0, angle=90, movable=True, pen=pg.mkPen(theme.current().text2, width=1))
         cursor.sigDragged.connect(lambda line: self._go_time(line.value()))
@@ -815,7 +826,8 @@ class PlaybackPage(QtWidgets.QWidget):
         if index == self._index:
             return
         self._index = index
-        for w, v in ((self.slider, index), (self.frame_box, index + 1)):
+        at = self._depth_at(index) if self._depths else index
+        for w, v in ((self.slider, at), (self.frame_box, at + 1)):
             w.blockSignals(True)
             w.setValue(v)
             w.blockSignals(False)
@@ -831,10 +843,47 @@ class PlaybackPage(QtWidgets.QWidget):
         return self._rec.time(max(0, self._index)) if self._rec else 0.0
 
     def _snap(self, index: float) -> int:
-        """The nearest frame that is kept with the chosen downsampling."""
+        """The nearest frame that is kept with the chosen downsampling, or that stands for its depth."""
+        if self._depths:
+            return self._depths[self._depth_at(index)]
         return min(int(round(index / self._step)) * self._step, self._last())
 
+    def _depth_at(self, index: float) -> int:
+        """Place in _depths."""
+        return int(np.abs(np.array(self._depths) - index).argmin())
+
+    def _set_range(self):
+        """Of the slider and the number: frames, or depths."""
+        n = len(self._depths) or (self._rec.n if self._rec else 1)
+        step = 1 if self._depths else self._step
+        for box, lo in ((self.slider, 0), (self.frame_box, 1)):
+            box.blockSignals(True)
+            box.setRange(lo, lo + n - 1)
+            box.setSingleStep(step)
+            box.blockSignals(False)
+        self.slider.setPageStep(step if self._depths else 10 * step)
+        self.frame_label.setText("Depth" if self._depths else "Frame")
+
+    def _set_average(self, *_):
+        self.player.set_average(1 if self._depths else self.average.value(), (self._layout.frames, self._layout.first) if self._layout else None)
+
+    def go_by_depth(self, on: bool):
+        """The slider, the number and Play go from depth to depth of a z series, not from frame to frame."""
+        depths = depths_in(self._layout, self._rec.n) if on and self._rec is not None and self._layout is not None else []
+        if depths == self._depths:
+            return
+        self._depths = depths
+        self._pause()
+        self._set_average()
+        self._set_enabled()
+        self._set_range()
+        if self._rec is not None:
+            at, self._index = self._snap(self._index), -1
+            self._go(at)
+
     def _last(self) -> int:
+        if self._depths:
+            return self._depths[-1]
         return (self._rec.n - 1) // self._step * self._step if self._rec else 0
 
     def _name_keep(self):
@@ -849,9 +898,7 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def _keep_changed(self):
         self._step = int(self.keep.currentData()) if self._rec is None or self._rec.movies else 1
-        self.slider.setSingleStep(self._step)
-        self.slider.setPageStep(10 * self._step)
-        self.frame_box.setSingleStep(self._step)
+        self._set_range()
         self.player.set_step(self._step)
         if self.cells_window is not None:
             self.cells_window.other_frames()
@@ -876,7 +923,7 @@ class PlaybackPage(QtWidgets.QWidget):
         if self._rec is None:
             return
         if self._index >= self._last():
-            self._go(0)
+            self._go(self._snap(0))
         self._play_from = (time.perf_counter(), self._index)
         self.play_btn.setText("Pause")
         self.play_btn.setIcon(icon("pause"))
@@ -1062,6 +1109,7 @@ class PlaybackPage(QtWidgets.QWidget):
         ready = self._rec is not None and not busy
         for w in (self.layer, self.play_btn, self.slider, self.frame_box, self.speed, self.keep, self.show_images, *self.shape_btns.values()):
             w.setEnabled(ready)
+        self.average.setEnabled(ready and not self._depths)
         self.delete_btn.setEnabled(ready and self.chosen is not None)
         self.delete_all_btn.setEnabled(ready and bool(self.regions))
         self.table.setEnabled(not busy)
@@ -1116,6 +1164,12 @@ class PlaybackPage(QtWidgets.QWidget):
             return
         if self._play_from is not None:
             t0, i0 = self._play_from
+            if self._depths:
+                k = self._depth_at(i0) + int((time.perf_counter() - t0) * DEPTHS_PER_S * self.speed.currentData())
+                self._go(self._depths[min(k, len(self._depths) - 1)])
+                if k >= len(self._depths):
+                    self._pause()
+        if self._play_from is not None and not self._depths:
             at = min(i0 + (time.perf_counter() - t0) * self._rec.fps * self.speed.currentData(), self._rec.n - 1)
             self._go(min(int(at) // self._step * self._step, self._last()))
             self.cameras.go(self._rec.time(at))  # all of its images, also between the frames that are left out
@@ -1130,14 +1184,21 @@ class PlaybackPage(QtWidgets.QWidget):
                 self._frames[k] = frame
                 skip = len(frame) - m.height  # lines of the flyback, if they are shown
                 y, x = (0, 0) if self._moved is None else self._moved[index]
-                sharp = self.deconvolve.image(k, index, frame)
-                if sharp is not None:  # its depths are in line already
-                    frame, skip, y, x = sharp, 0, 0, 0
+                mean, sharp = self.deconvolve.image(k, index, frame) or (None, False)
+                if mean is not None:  # its depths are in line already
+                    frame, skip, y, x = mean, 0, 0, 0
                 self.panels[k].show_frame(frame, [x, y - skip, m.width, len(frame)], 1, skip=skip)
                 self.panels[k].follow(index)
-                self._frame_text[k] = f"frame {index + 1}" + self._depth_text(index) + ("  deconvolved" if sharp is not None else "  blank" if m.blank[index] else "")
+                first = self.player.averaged_from(index)
+                if mean is not None:
+                    now = f"mean of {self._layout.frames} frames"
+                else:
+                    now = f"frame {index + 1}" if first == index else f"mean of frames {first + 1} to {index + 1}"
+                self._frame_text[k] = now + self._depth_text(index) + ("  deconvolved" if sharp else "  blank" if mean is None and first == index and m.blank[index] else "")
         part = self.player.median_progress()
         waiting = "" if part is None else f"  ΔF/F: median image {100 * part:.0f}%"
+        if (part := self.player.average_progress()) is not None:
+            waiting += f"  averaging {100 * part:.0f}%"
         for k, text in self._frame_text.items():
             self.panels[k].info.setText(text + waiting)
         now = time.perf_counter()

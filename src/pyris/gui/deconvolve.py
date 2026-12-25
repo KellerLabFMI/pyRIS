@@ -1,21 +1,22 @@
-"""The button of the data viewer that shows a z series deconvolved with the measured PSF (engine/twophoton/deconvolve.py).
+"""The data viewer shows the mean of all frames of each depth of a z series, plain or deconvolved with the measured PSF (engine/twophoton/deconvolve.py).
 Without a measurement it asks if a PSF that is inferred from the z series itself may be used, and recommends to measure one.
 
-Each frame is shown as the deconvolved mean image of its depth. The recording, its traces and ΔF/F stay as they are.
+The images are then gone through depth by depth. The recording, its traces and ΔF/F stay as they are.
 """
 
 from __future__ import annotations
 
 from PySide6 import QtCore, QtWidgets
 
-from ..engine.twophoton.deconvolve import Deconvolution, Task, with_scale
+from ..engine.twophoton.deconvolve import Deconvolution, Task, scaled_anyhow, with_scale
 from . import theme
 
-WORDS, BACK = "Deconvolve", "Show as recorded"  # the style of the lab does not show that a button is pressed: its words do
+WORDS, BACK = "Deconvolve", "Show without it"  # the style of the lab does not show that a button is pressed: its words do
 NO_PSF_TIP = "No PSF was measured for this setup. One can be inferred from the z series itself."
 QUESTION = "No PSF found. Do you want to proceed with inferred PSF from the data?"
 ADVICE = ("We recommend measuring the PSF: record fluorescent beads once on the page PSF. Recordings that were made before can then be deconvolved with it, too.\n\n"
           "The inferred PSF is the blur of the thinnest dendrites and axons in this z series. It includes their thickness and small movements, so it may be wider than the real one.")
+AVERAGE_TIP = "Show the mean of all frames of each depth, and go from depth to depth. The file and the traces are not changed."
 MEASURE = "Measuring the PSF with beads is recommended."
 WAITS_TIP = "Can be used when nothing is recorded any more"
 SIZE_QUESTION = "How large is a pixel of this z series?"
@@ -74,7 +75,11 @@ class Deconvolve:
         self._inferred = False  # the user wants it for this recording
         self.box: Question | None = None  # the question
         self._remarks: list[str] = []
+        self._refused = ""  # why it is not deconvolved
         self._ends = False  # the program
+        self.average = QtWidgets.QCheckBox("Average each depth")
+        self.average.setToolTip(AVERAGE_TIP)
+        self.average.toggled.connect(self._averaged)
         self.button = QtWidgets.QPushButton(WORDS)
         self.button.setCheckable(True)
         self.button.toggled.connect(self._pressed)
@@ -90,7 +95,7 @@ class Deconvolve:
     # ------------------------------------------------------------------ the recording
     def leave(self) -> None:
         """Another recording is opened."""
-        self.button.setChecked(False)
+        self.average.setChecked(False)
         self._close_box()
         self._say()
         self.psf, self._known, self._inferred = None, None, False
@@ -105,18 +110,21 @@ class Deconvolve:
         self._choose_psf()
         waits = self._waits()
         if self.button.isChecked():
-            words, tip, on = BACK, "End the deconvolution and show the images of the file again", True
+            words, tip, on = BACK, "Show the plain mean of each depth again", True
         else:
             words, tip, on = (WORDS, WAITS_TIP, False) if waits else (WORDS, self._tip() if self.psf else NO_PSF_TIP, True)
         if (words, tip, on) != (self.button.text(), self.button.toolTip(), self.button.isEnabled()):
             self.button.setText(words)
             self.button.setToolTip(tip)
             self.button.setEnabled(on)
-        if self.button.isChecked():
+        on = not waits or self.average.isChecked()
+        if on != self.average.isEnabled():
+            self.average.setEnabled(on)
+            self.average.setToolTip(AVERAGE_TIP if on else WAITS_TIP)
+        if self.average.isChecked():
             if not waits and not self._ends:
                 self._start()
-            if self.button.isChecked():
-                self._tell(waits)
+            self._tell(waits)
 
     def _choose_psf(self) -> None:
         """The one that the 3D view offers first. Looked for again when there is a new measurement."""
@@ -139,17 +147,30 @@ class Deconvolve:
     # ------------------------------------------------------------------ calculating
     def _pressed(self, on: bool) -> None:
         if not on:
-            self.timer.stop()
-            self.job.leave()
-            self._say()
-            self._draw()
+            if self.average.isChecked():
+                self._refused = ""
+                self.tick()
         elif self.page._rec is not None and self.page._layout is not None:
             self._choose_psf()
             if self.psf is None and not self._inferred or min(self._layout().um_per_px) <= 0:
                 self.button.setChecked(False)
                 self._ask()
             else:
+                self._refused = ""
+                self.average.setChecked(True)
                 self.tick()
+
+    def _averaged(self, on: bool) -> None:
+        self.page.go_by_depth(on)
+        if on:
+            self._refused = ""
+            self.tick()
+        else:
+            self.button.setChecked(False)
+            self.timer.stop()
+            self.job.leave()
+            self._say()
+            self._draw()
 
     def _ask(self) -> None:
         """Without holding the program: whatever runs goes on, and a recording may start."""
@@ -179,12 +200,19 @@ class Deconvolve:
         return layout.step_um, *reversed(layout.um_per_px)
 
     def _start(self) -> None:
-        """If the stack on screen, its corrections or the PSF are not those that were calculated."""
+        """If the stack on screen, its corrections, the PSF or what is wanted are not those of the last calculation."""
+        page, check, was = self.page, self.page._job, self.job.task
+        if check is None or check.found is None and not check.error:
+            return  # the check comes first
+        if not self.button.isChecked():
+            layout = scaled_anyhow(self._layout(), page._rec.movies[0].aspect)
+            task = Task(page._rec, layout, check.stack, check.found, page.corrected.isChecked(), sharp=False)
+            if task != was:
+                self.job.start(task)
+                self.timer.start(50)
+            return
         from ..engine.twophoton import sharpen
         from ..engine.twophoton.psf import remarks
-        page, check, was = self.page, self.page._job, self.job.task
-        if check is None or check.found is None and not check.error or page._play_from is not None and was is not None:
-            return  # the check comes first; while it plays, the stack stays that it was
         psf_um = tuple(reversed(self.psf["fwhm_um"])) if self.psf else None
         task = Task(page._rec, self._layout(), check.stack, check.found, page.corrected.isChecked(), psf_um, self.psf["id"] if self.psf else "inferred")
         if task == was:
@@ -199,8 +227,9 @@ class Deconvolve:
         self.timer.start(50)
 
     def _give_up(self, why: str) -> None:
+        """The plain mean images stay."""
         self.button.setChecked(False)
-        self._say("warning", why)
+        self._refused = why
 
     def _poll(self) -> None:
         self.job.poll()
@@ -210,13 +239,13 @@ class Deconvolve:
 
     def _draw(self) -> None:
         """The image on screen again, if there is another one for it now."""
-        shown = self.job.task, len(self.job.images)
+        shown = self.job.task, len(self.job.means), len(self.job.images)
         if shown != self._drawn:
             self._drawn = shown
             self.player.request(self.page._index)
 
     def image(self, channel: int, frame: int, recorded):
-        """In place of the image of a frame, or None. ΔF/F (decimal numbers) needs the recorded ones."""
+        """In place of the image of a frame, and if it is deconvolved, or None. ΔF/F (decimal numbers) needs the recorded ones."""
         return None if recorded.dtype.kind == "f" else self.job.image(channel, frame)
 
     # ------------------------------------------------------------------ what is said
@@ -226,17 +255,22 @@ class Deconvolve:
             self.status.setVisible(bool(text))
 
     def _tell(self, waits: bool) -> None:
-        job = self.job
+        job, sharp = self.job, self.button.isChecked()
+        what, done = ("The deconvolution", "deconvolved") if sharp else ("The average", "averaged")
         if job.error:
-            self._say("error", f"The z series could not be deconvolved: {job.error}")
+            self._say("error", f"The z series could not be {done}: {job.error}")
         elif job.state == "waits" or waits and (job.task is None or job.state != "idle"):
-            self._say("idle", "The deconvolution waits until nothing is recorded any more.")
+            self._say("idle", f"{what} waits until nothing is recorded any more.")
         elif job.task is None:
-            self._say("active", "The deconvolution starts when the z series was checked.")
+            self._say("active", f"{what} starts when the z series was checked.")
         elif job.state == "working":
-            self._say("active", f"Deconvolving: {100 * job.part:.0f}%. Until then the images are as recorded.")
+            until = "the plain averages are shown" if len(job.means) == len(job.task.rec.movies) else "the images are as recorded"
+            why = f"{self._refused} " if self._refused and not sharp else ""
+            self._say("active", why + f"{'Deconvolving' if sharp else 'Averaging the frames of each depth'}: {100 * job.part:.0f}%. Until then {until}.")
         elif self.page.show_images.currentData():
-            self._say("idle", "ΔF/F is shown of the recorded images. Choose Counts to see the deconvolved ones.")
+            self._say("idle", f"ΔF/F is shown of the recorded images. Choose Counts to see the {done} ones.")
+        elif not sharp:
+            self._say("warning" if self._refused else "ok", " ".join(filter(None, (self._refused, "The mean of all frames of each depth is shown. The file and the traces are not changed."))))
         elif job.task.psf_um is None:
             self._tell_inferred()
         else:

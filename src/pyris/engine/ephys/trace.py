@@ -19,6 +19,9 @@ itself, and its list of the pulses counts from its own start: from_start().
 
 A file is long (30 kHz, many channels), so the lowest and the highest value of each BIN samples are read first, of all channels together. Any
 stretch of the recording can then be drawn at once, without missing a spike; a short one is read from the file itself.
+
+Signals that are drawn filtered (filters.py) have such values of their own, for as many samples of the filtered signal. They are computed piece by piece, first
+those on the screen, then the others. No file is changed.
 """
 
 from __future__ import annotations
@@ -34,9 +37,12 @@ import numpy as np
 from ..auxrec.lvdfile import HEAD, read_ach, read_head
 from ..files import record_folder
 from ..stim.rows import Row, source_nm
+from .filters import Filter
 
 BIN = 256  # samples
 AT_ONCE = 4_000_000  # bytes that are read before the reader looks whether something else is wanted
+FILTERED = 8_000_000  # samples of all channels together that are filtered before it does
+SHORTEST = 1 << 17  # samples of a piece that is filtered
 CLOCKS = 3e-4  # two clocks differ by less than this share
 END_S = 0.03  # the trigger goes low so much earlier or later than the last image ends
 lowest, highest = np.fmin.reduce, np.fmax.reduce  # of the values that are there: NaN only where there is none
@@ -120,6 +126,10 @@ class Source:
         """It is one of many electrodes, which are drawn on one scale."""
         return False
 
+    def signals(self) -> dict[str, list[int]]:
+        """The channels of electrodes or of a cell, by their unit. Only these are filtered: other inputs are triggers, or positions."""
+        return {}
+
     def events(self, places) -> list[Row]:
         """What was recorded beside the signals as moments and not as samples. places: folders that may have the files. OSError or ValueError if
         one cannot be read."""
@@ -155,6 +165,13 @@ class Board(Source):
 
     def together(self, channel: int) -> bool:
         return self.kind != "patch" and self.channels[channel][1] == "uV"
+
+    def signals(self) -> dict[str, list[int]]:
+        out: dict = {}
+        for channel, (_, unit) in enumerate(self.channels):
+            if unit != "V":
+                out.setdefault(unit, []).append(channel)
+        return out
 
     def events(self, places) -> list[Row]:
         base = self.path.stem.removesuffix(f"_{self.kind}")
@@ -425,6 +442,18 @@ def find(base: str, folders) -> tuple[list[Source], list[str]]:
     return out, problems
 
 
+class _Later(Exception):
+    """Something more important came up while a piece was read."""
+
+
+class _Filtered:
+    """One channel as a filter leaves it: the lowest and the highest value of each BIN samples, NaN where they are not computed yet."""
+
+    def __init__(self, bins: int, pieces: int):
+        self.low, self.high = (np.full(bins, np.nan, np.float32) for _ in range(2))
+        self.there = np.zeros(pieces, bool)  # these pieces are computed
+
+
 class Reader:
     """Reads one source in a thread of its own."""
 
@@ -437,27 +466,27 @@ class Reader:
         kept = np.int16 if source.dtype.kind == "i" else np.float32
         self._low, self._high = (np.zeros((self.bins, source.count), kept) for _ in range(2))
         self.done = 0  # bins that are read
+        self.share = 0.0 if self.bins else 1.0  # so much of what is on the screen is read and filtered
+        self._filtered: dict[tuple[int, Filter], _Filtered] = {}
+        self._few: dict[tuple[int, Filter], np.ndarray] = {}  # the samples of _span, filtered
+        self._span = None  # from which sample to which one the plot is drawn from the file itself. None: it is drawn from the bins
         self._want = self._got = self._last = self._thread = None
         self._lock, self._wake, self._closing = threading.Lock(), threading.Event(), False
 
-    @property
-    def share(self) -> float:
-        """Of the recording that is read."""
-        return self.done / self.bins if self.bins else 1.0
-
-    def want(self, channels, first_s: float, last_s: float, most: int = 2000) -> None:
-        """These channels between two times, with at most about `most` points each. The newest wish counts."""
+    def want(self, channels, first_s: float, last_s: float, most: int = 2000, filters: dict[int, Filter] | None = None) -> None:
+        """These channels between two times, with at most about `most` points each. filters: of those that are filtered. The newest wish counts."""
         if self.error or self._closing:
             return
         with self._lock:
-            self._want = (tuple(channels), float(first_s), float(last_s), int(most))
+            self._want = (tuple(channels), float(first_s), float(last_s), int(most), {c: f for c, f in (filters or {}).items() if c in channels})
             if self._thread is None:
                 self._thread = threading.Thread(target=self._run, name="signals", daemon=True)
                 self._thread.start()
         self._wake.set()
 
     def take(self) -> dict | None:
-        """{channel: (seconds, values)} once for each wish, and again while the overview is being read. Else None."""
+        """{channel: (seconds, values)} once for each wish, and again while more is being read or filtered. A channel of which nothing is filtered yet is
+        not among them. Else None."""
         with self._lock:
             got, self._got = self._got, None
         return got
@@ -481,9 +510,9 @@ class Reader:
                 with self._lock:
                     want, self._want = self._want, None
                 if want:
-                    self._last = want
-                elif self.done < self.bins:
-                    self._overview(data)
+                    self._begin(want)
+                elif self._go_on(data):
+                    pass
                 elif not self._wake.wait(self.IDLE_S):
                     with self._lock:
                         if self._want is None:
@@ -492,13 +521,60 @@ class Reader:
                 else:
                     self._wake.clear()
                     continue
-                if self._last and (want or self.share - told > 0.05 or self.done == self.bins and told < 1):
+                self.share = self._share()
+                if self._last and (want or self.share - told > 0.05 or self.share == 1 and told < 1):
                     told = self.share
                     got = self._read(data, *self._last)
                     with self._lock:
                         self._got = got
         except (OSError, ValueError) as error:
             self.error = f"{s.path.name} cannot be read: {error}"
+
+    def _begin(self, want) -> None:
+        self._last = _, first_s, last_s, most, filters = want
+        a, b = self.source.between(first_s, last_s)
+        span = (a, b) if a < b and (b - a) // BIN < most // 2 else None  # the bins would be too coarse for so few samples
+        if span != self._span:
+            self._span, self._few = span, {}
+        used = set(filters.values())
+        self._filtered = {key: v for key, v in self._filtered.items() if key[1] in used}
+
+    def _go_on(self, data) -> bool:
+        """One step of what is still to be done, first of all for the screen. False: nothing is."""
+        reading = self.done < self.bins
+        try:
+            if few := self._few_missing():
+                self._filter_few(data, *few)
+            elif reading and self._raw_is_shown():
+                self._overview(data)
+            elif (missing := self._missing(*self._on_screen())) or not reading and (missing := self._missing(0, self.bins)):
+                self._filter(data, *missing)
+            elif reading:
+                self._overview(data)
+            else:
+                return False
+        except _Later:
+            pass  # this piece is still missing, so it is done again
+        return True
+
+    def _raw_is_shown(self) -> bool:
+        return any(c not in self._last[4] for c in self._last[0])
+
+    def _on_screen(self) -> tuple[int, int]:
+        """The bins that the plot is drawn from."""
+        if self._span:
+            return 0, 0
+        a, b = self.source.between(*self._last[1:3])
+        return a // BIN, -(-b // BIN)
+
+    def _share(self) -> float:
+        raw = self.done / self.bins if self.bins and self._raw_is_shown() else 1.0
+        filters = self._last[4]
+        if self._span:
+            there = [(c, f) in self._few for c, f in filters.items()]
+        else:
+            there = [t for c, f in filters.items() for t in self._pieces(c, f, *self._on_screen())[1]]
+        return min(raw, sum(there) / len(there) if there else 1.0)
 
     def _overview(self, data) -> None:
         """The next piece of it."""
@@ -512,17 +588,87 @@ class Reader:
             self._low[b - 1], self._high[b - 1] = lowest(block[whole * BIN:], axis=0), highest(block[whole * BIN:], axis=0)
         self.done = b
 
-    def _read(self, data, channels, first_s, last_s, most) -> dict:
+    # ------------------------------------------------------------------ filtered signals
+    def _pieces(self, channel: int, f: Filter, first: int, last: int) -> tuple[int, np.ndarray]:
+        """The pieces with these bins: the number of the first one, and which of them are there."""
+        size = self._size(f)
+        if (channel, f) not in self._filtered:
+            self._filtered[channel, f] = _Filtered(self.bins, -(-self.bins // size))
+        return first // size, self._filtered[channel, f].there[first // size:-(-last // size)]
+
+    def _size(self, f: Filter) -> int:
+        """Bins of a piece: with what the filter needs at both ends it is long enough that little is computed twice, and has a length that is quick."""
+        lead = self._lead(f)
+        return (max(SHORTEST, 1 << int(np.ceil(np.log2(8 * lead)))) - 2 * lead) // BIN
+
+    def _lead(self, f: Filter) -> int:
+        """Samples that the filter needs before and after the ones that are wanted."""
+        return int(np.ceil(f.lead_s * self.source.rate)) + 1
+
+    def _missing(self, first: int, last: int) -> tuple | None:
+        """(filter, number of the piece, channels) that is still to be computed for these bins."""
+        filters = self._last[4]
+        for f in dict.fromkeys(filters.values()):
+            channels = [c for c, g in filters.items() if g == f]
+            pieces = [self._pieces(c, f, first, last) for c in channels]
+            there = np.array([t for _, t in pieces])
+            if not there.all():
+                k = int(np.argmin(there.all(axis=0)))
+                return f, pieces[0][0] + k, [c for c, t in zip(channels, there) if not t[k]]
+        return None
+
+    def _few_missing(self) -> tuple | None:
+        """(filter, channels) that is still to be computed for the samples on the screen."""
+        missing = {c: f for c, f in self._last[4].items() if (c, f) not in self._few} if self._span else {}
+        return next(((f, [c for c, g in missing.items() if g == f]) for f in missing.values()), None)
+
+    def _filter(self, data, f: Filter, piece: int, channels) -> None:
+        """Computes this piece, of as many of the channels as is done quickly."""
+        size = self._size(f)
+        first, last = piece * size, min(self.bins, (piece + 1) * size)
+        channels, y = self._through(data, first * BIN, min(self.source.samples, last * BIN), channels, f)
+        starts = np.arange(0, y.shape[1], BIN)
+        for c, low, high in zip(channels, np.minimum.reduceat(y, starts, axis=1), np.maximum.reduceat(y, starts, axis=1)):
+            kept = self._filtered[c, f]
+            kept.low[first:last], kept.high[first:last], kept.there[piece] = low, high, True
+
+    def _filter_few(self, data, f: Filter, channels) -> None:
+        channels, y = self._through(data, *self._span, channels, f)
+        self._few.update({(c, f): of.copy() for c, of in zip(channels, y)})  # without what the filter needed around it
+
+    def _through(self, data, a: int, b: int, channels, f: Filter) -> tuple[list, np.ndarray]:
+        """The first ones of these channels, and their samples from a to b, filtered: [channels x samples]."""
+        from scipy.fft import next_fast_len
+        lead = self._lead(f)
+        n = next_fast_len(b - a + 2 * lead, real=True)
+        channels = channels[:max(1, FILTERED // n)]
+        return channels, f(self._around(data, a - lead, n, channels, f), self.source.rate)[:, lead:lead + b - a]
+
+    def _around(self, data, first: int, n: int, channels, f: Filter) -> np.ndarray:
+        """n samples from this one on [channels x samples]. Before the file begins and after it has ended they go on as if mirrored at its end, so that the
+        filter sees no step there. They can be some hundred megabytes, so a recording that begins, or another filter, does not wait for them: _Later."""
+        s, a, b = self.source, max(0, first), min(self.source.samples, first + n)
+        x, some = np.empty((len(channels), b - a), np.float32), max(1, AT_ONCE // (s.dtype.itemsize * s.count))
+        for k in range(a, b, some):
+            want = self._want
+            if self.busy() or self._closing or want and f not in want[4].values():
+                raise _Later
+            x[:, k - a:k - a + some] = np.take(data[k:min(b, k + some)], channels, axis=1).T
+        return np.pad(x, ((0, 0), (a - first, first + n - b)), "reflect", reflect_type="odd") if b - a < n else x
+
+    # ------------------------------------------------------------------ what is drawn
+    def _read(self, data, channels, first_s, last_s, most, filters) -> dict:
         s = self.source
         a, b = s.between(first_s, last_s)
         out = {}
         if b <= a:
             return {c: (np.zeros(0), np.zeros(0)) for c in channels}
-        if (b - a) // BIN < most // 2:  # so short that the overview is too coarse
-            block = np.asarray(data[a:b])
-            step = max(1, 2 * (b - a) // most)
+        if self._span:
+            block, step = np.asarray(data[a:b]), max(1, 2 * (b - a) // most)
             for c in channels:
-                y = block[:, c]
+                y = self._few.get((c, filters[c])) if c in filters else block[:, c]
+                if y is None:
+                    continue
                 if step == 1:
                     out[c] = s.time(a + np.arange(len(y)), c), y * s.per_bit[c]
                 else:
@@ -530,11 +676,16 @@ class Reader:
                     parts = y[:n * step].reshape(n, step)
                     out[c] = self._both(a + step * np.arange(n), step, lowest(parts, axis=1), highest(parts, axis=1), c)
             return out
-        a, b = a // BIN, min(self.done, -(-b // BIN))
-        step = max(1, 2 * (b - a) // most)
+        a, end = a // BIN, -(-b // BIN)
         for c in channels:
+            low, high, b = self._low[:, c], self._high[:, c], min(self.done, end)
+            if f := filters.get(c):
+                if not self._pieces(c, f, a, end)[1].any():
+                    continue
+                low, high, b = self._filtered[c, f].low, self._filtered[c, f].high, end
+            step = max(1, 2 * (b - a) // most)
             n = max(0, b - a) // step
-            low, high = (v[a:a + n * step, c].reshape(n, step) for v in (self._low, self._high))
+            low, high = low[a:a + n * step].reshape(n, step), high[a:a + n * step].reshape(n, step)
             out[c] = self._both(BIN * (a + step * np.arange(n)), BIN * step, lowest(low, axis=1) if n else low[:, 0:0].ravel(),
                                 highest(high, axis=1) if n else high[:, 0:0].ravel(), c)
         return out
