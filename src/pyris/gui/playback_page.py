@@ -22,6 +22,7 @@ from ..engine.files import recording_folders, stack_id_of
 from ..engine.playback import MEDIAN_FRAMES, Region, divide_by_median, find_recordings
 from ..engine.twophoton import stackcheck
 from ..engine.twophoton.settings import channel_words
+from ..engine.twophoton.zlayout import layout_of
 from labstyle import SIZE, icon, plot_pen
 
 from . import theme
@@ -35,7 +36,6 @@ from .recording_list import RecordingsPanel
 from .reset_view import ResetView
 from .regions import SHAPES, RoiHands, delete_buttons, dragged, next_name, reshaped, shape_buttons
 from .stim_trace import EventSwitch, StimStrip, StimSwitch
-from .twophoton.stack_window import StackWindow, layout_of
 
 SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
 KINDS = ("mean", "dff")  # the two plots of every channel
@@ -491,7 +491,8 @@ class PlaybackPage(QtWidgets.QWidget):
             box.blockSignals(True)
             box.setRange(lo, hi)
             box.blockSignals(False)
-        self._layout = next((lay for m in rec.movies if (lay := layout_of(m, self.engine.cfg)) is not None), None)
+        um = self.engine.cfg.get("stack3d", {}).get("um_per_px", (0.0, 0.0))  # for files that do not say it
+        self._layout = next((lay for m in rec.movies if (lay := layout_of(m, um)) is not None), None)
         self._job, self._checked, self._moved = None, {}, None
         self.stack_row.setVisible(self._layout is not None)
         self.stack_btn.setVisible("stack3d" in self.engine.cfg)
@@ -509,6 +510,8 @@ class PlaybackPage(QtWidgets.QWidget):
     def _show_stack(self):
         """The z series on screen in a window of its own, in 3D."""
         if self.stack_window is None:
+            with stackcheck.LOADING:  # only now: with scipy, which it needs, the program would start more slowly
+                from .twophoton.stack_window import StackWindow
             self.stack_window = StackWindow(self)
         self.stack_window.open(self._rec)
 

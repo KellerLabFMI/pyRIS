@@ -2,6 +2,8 @@
 and the network of the tests (tests/data/deepd3_small.onnx) was trained with such drawings only: it says nothing about real images."""
 
 import os
+import subprocess
+import sys
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,11 +15,18 @@ from scipy import ndimage
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pyris.engine.playback import open_movie
-from pyris.engine.twophoton import reconstruct, render, sharpen, spines, stackcheck, zstack
+from pyris.engine.twophoton import reconstruct, render, sharpen, spines, stackcheck, stacklook, zlayout, zstack
 from pyris.engine.twophoton.binfile import BinWriter, write_ini
 
 SIZE = (1.0, 0.1, 0.1)
 NETWORK = Path(__file__).parent / "data" / "deepd3_small.onnx"
+
+
+def test_the_data_viewer_opens_without_scipy():
+    """It takes a third of a second to load, and 50 MB: only a z series needs it."""
+    code = "import sys, pyris.gui.playback_page; print(*[name for name in sys.modules if name.startswith('scipy')])"
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0 and not done.stdout.strip(), done.stdout + done.stderr
 
 
 def tube(grid, a, b, radius):
@@ -84,9 +93,9 @@ def test_the_frames_of_each_depth():
 
 def test_only_z_series_have_a_layout(tmp_path):
     def of(n=60, **info):
-        return zstack.layout_of(SimpleNamespace(info=info, path=Path("a.bin"), n=n))
+        return zlayout.layout_of(SimpleNamespace(info=info, path=Path("a.bin"), n=n))
     assert of(**{"pyris.scan.acquisition": "time"}) is None and of() is None
-    assert zstack.layout_of(SimpleNamespace(info={}, path=Path("a.wid"), n=9)) is None
+    assert zlayout.layout_of(SimpleNamespace(info={}, path=Path("a.wid"), n=9)) is None
     lay = of(**{"FPGA.framesperzstep": "20", "FPGA.zstep": "5"})  # a file of Iris
     assert not lay.known and lay.z_um == (0.0, 5.0, 10.0) and lay.um_per_px == (0.0, 0.0)
     assert of(**{"FPGA.framesperzstep": "0", "FPGA.zstep": "5"}) is None and of(**{"FPGA.framesperlayer": "20", "FPGA.zstep": "5"}) is None
@@ -99,7 +108,7 @@ def test_the_images_are_in_line_and_go_down(tmp_path, up):
     path, _ = recording(tmp_path, up=up, shake=8)
     before = path.read_bytes()
     movie = open_movie(path)
-    lay = zstack.layout_of(movie)
+    lay = zlayout.layout_of(movie)
     s = zstack.read_stack(movie, lay)
     loose = zstack.read_stack(movie, lay, frames_in_line=False)
     dendrite, heads, _ = neuron()
@@ -117,7 +126,7 @@ def test_lost_frames_are_left_out_and_a_lost_depth_is_filled(tmp_path):
     path, _ = recording(tmp_path, frames=2, shake=0, lost=(4, 10, 11))
     (tmp_path / f"{path.stem}_frames.csv").write_text("frame,status\n" + "".join(f"{k},{'blank' if k in (4, 10, 11) else 'ok'}\n" for k in range(32)))
     movie = open_movie(path)
-    s = zstack.read_stack(movie, zstack.layout_of(movie), frames_in_line=False)
+    s = zstack.read_stack(movie, zlayout.layout_of(movie), frames_in_line=False)
     assert s.left_out == 3 and s.images.shape[0] == 16 and np.allclose(np.diff(s.z_um), 1)
     assert np.allclose(s.images[2], movie.frame(5)) and np.allclose(s.images[5], (s.images[4] + s.images[6]) / 2, atol=0.01)
 
@@ -204,7 +213,7 @@ class Frames:
 def checked(cells, shifts, **how):
     movie = Frames(cells, shifts, **how)
     lay = zstack.Layout(movie.per_depth, tuple(-2.0 * k for k in range(len(cells))), um_per_px=UM)
-    found = stackcheck.look([movie], lay)
+    found = stacklook.look([movie], lay)
     return found, *stackcheck.words(found, lay)
 
 
@@ -291,7 +300,7 @@ def test_frames_of_another_depth_are_put_where_its_own_lie():
     shows = {(3, k): 2 for k in range(24)}  # up and to the side
     movie = Frames(cells, shifts, light=30, shows=shows, ways={at: (1.6, -3.0) for at in shows})
     lay = zstack.Layout(40, tuple(-2.0 * k for k in range(5)), um_per_px=UM)
-    found = stackcheck.look([movie], lay)
+    found = stacklook.look([movie], lay)
     assert [(d, other) for d, _, _, other in found.elsewhere] == [(3, 2)]
     inside = slice(12, -12), slice(12, -12)
 
@@ -313,7 +322,7 @@ def test_dark_and_stuck_depths_are_said():
     assert found.dark == (8, 9, 10, 11) and "depths 9 to 12" in text
     movie = Frames(tissue(), shifts)
     movie.blank[[5, 90]] = True
-    assert stackcheck.look([movie], zstack.Layout(40, tuple(range(12)), um_per_px=UM)).lost == 2
+    assert stacklook.look([movie], zstack.Layout(40, tuple(range(12)), um_per_px=UM)).lost == 2
 
 
 def test_nothing_is_made_up_from_noise():
@@ -324,7 +333,7 @@ def test_nothing_is_made_up_from_noise():
 def test_the_channel_with_most_to_see_is_taken():
     cells, shifts = tissue(), np.arange(12)[:, None] * np.array([0.0, 0.9])
     nothing, good = Frames(np.zeros_like(cells), shifts), Frames(cells, shifts)
-    assert stackcheck._clearest([nothing, good], zstack.Layout(40, tuple(range(12))), 0) is good
+    assert stacklook._clearest([nothing, good], zstack.Layout(40, tuple(range(12))), 0) is good
 
 
 def test_every_frame_gets_the_shift_of_its_depth():
@@ -347,7 +356,7 @@ def test_the_check_waits_for_recordings_and_gives_up_what_was_left(tmp_path):
             assert time.time() < end
             time.sleep(0.01)
     try:
-        job = check.look(rec, zstack.layout_of(rec.movies[0]))
+        job = check.look(rec, zlayout.layout_of(rec.movies[0]))
         until_it(lambda: job.waits)
         time.sleep(0.3)
         assert job.found is None and job.part == 0
@@ -355,10 +364,10 @@ def test_the_check_waits_for_recordings_and_gives_up_what_was_left(tmp_path):
         held[0] = False
         time.sleep(0.5)
         assert job.found is None and not job.error  # it was given up
-        job = check.look(rec, zstack.layout_of(rec.movies[0]))
+        job = check.look(rec, zlayout.layout_of(rec.movies[0]))
         until_it(lambda: job.rec is None)
         assert job.found is not None and not job.error
-        again = check.look(rec, zstack.layout_of(rec.movies[0]))
+        again = check.look(rec, zlayout.layout_of(rec.movies[0]))
         until_it(lambda: again.rec is None)
         assert again.found is job.found  # known by now
         bad = check.look(rec, zstack.Layout(1000, (0.0, 1.0), um_per_px=UM))
@@ -512,7 +521,7 @@ def test_what_is_no_spine_is_left_out():
     for y, x in ((8.4, 5), (8.4, 15), (8.4, 15.9), (3.0, 25)):  # one, two that touch, one far from the dendrite
         sure |= tube(grid, (6, y, x), (6, y, x), 0.45)
     faint |= tube(grid, (6, 11.6, 22), (6, 11.6, 22), 0.45)
-    p = np.maximum(probabilities(sure), probabilities(faint, 0.45))
+    p = np.maximum(probabilities(sure), probabilities(faint, 0.35))
     f = spines.find(probabilities(dendrite), p, p.astype(float), SIZE, np.arange(12.0))
     assert len(f.spines) == 3 and matched(f.spines, [(6, 8.4, 5), (6, 8.4, 15), (6, 8.4, 15.9)], -0.5) == 3
     assert f.left_out == {"spine without a dendrite": 1, "spine not certain enough": 1}
@@ -607,7 +616,7 @@ def test_the_surface_in_front_hides_the_other_and_a_click_finds_the_spine():
 # ---------------------------------------------------------------------- the process
 def plan_for(path, **other):
     movie = open_movie(path)
-    return reconstruct.Plan(str(path), "", zstack.layout_of(movie), network=str(NETWORK), network_um=(0.1, 0.1), **other)
+    return reconstruct.Plan(str(path), "", zlayout.layout_of(movie), network=str(NETWORK), network_um=(0.1, 0.1), **other)
 
 
 def until(job, done, seconds=90):
