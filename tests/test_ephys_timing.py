@@ -157,7 +157,7 @@ def problems_of_the_recording(c) -> list[str]:
 
 
 @pytest.mark.parametrize("ms, late_ms, words", [
-    (8, 10.0, []), (91, 10.0, ["DBS A1-1: the current began late 1 of 2 times, by up to 91 ms (true times in _estim.csv)"]), (91, 100.0, [])])
+    (8, 10.0, []), (91, 10.0, ["DBS A1-1: the current began late 1 of 2 times, by up to 91.0 ms (true times in _estim.csv)"]), (91, 100.0, [])])
 def test_current_that_begins_late_is_told(core, still, ms, late_ms, words):  # noqa: F811
     c = core({**SHORT, "recorder": {**SHORT["recorder"], "late_ms": late_ms}})
     sites(c, 0.0)
@@ -168,7 +168,7 @@ def test_current_that_begins_late_is_told(core, still, ms, late_ms, words):  # n
     assert problems_of_the_recording(c) == words
 
 
-@pytest.mark.parametrize("ms, words", [(8, []), (91, ["the protocol began late, by 91 ms"])])
+@pytest.mark.parametrize("ms, words", [(8, []), (91, ["the protocol began late, by 91.0 ms"])])
 def test_a_protocol_that_begins_late_is_told(core, still, ms, words):  # noqa: F811
     c = core({**SHORT, "protocol": {"sweeps": 1, "first": 400.0, "before_ms": 1.0, "on_ms": 2.0, "after_ms": 1.0}}, EPHYS)
     c.listen()

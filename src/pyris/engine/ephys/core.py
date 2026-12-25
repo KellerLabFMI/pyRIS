@@ -554,7 +554,7 @@ class Core:
                 late = 1000 * (self._begin_protocol() - due) / self.rate
                 self._late_ms.append(late)
                 if late > late_ms(self.cfg):
-                    self._trouble(f"the protocol began late, by {late:.0f} ms")
+                    self._trouble(f"the protocol began late, by {late:.1f} ms")
             except Exception as error:
                 self._starts = None
                 self.tell("log", (f"The protocol could not be started: {error}", "ERROR"))

@@ -484,7 +484,7 @@ class Runner:
         out = [f"{w.p.name}: only {w.given} of {w.planned} pulses, because {self.over}" for w in self.ways if self.over and w.given < w.planned]
         for w in self.ways:
             if late := [n for n in w.late if 1000 * n > late_ms * w.p.rate]:
-                out.append(f"{w.p.name}: the current began late {len(late)} of {len(w.late)} times, by up to {1000 * max(late) / w.p.rate:.0f} ms "
+                out.append(f"{w.p.name}: the current began late {len(late)} of {len(w.late)} times, by up to {1000 * max(late) / w.p.rate:.1f} ms "
                            "(true times in _estim.csv)")
             if w.weak:
                 out.append(f"{w.p.name}: in {w.weak} of {w.given} pulses the current was lower than set, because the electrode needs more voltage than "
