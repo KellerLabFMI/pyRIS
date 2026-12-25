@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
+import numpy.ma  # noqa: F401  otherwise the first np.median loads it: in the thread of the window, after Record has been pressed
 
 from . import helpers
 from .files import record_folder

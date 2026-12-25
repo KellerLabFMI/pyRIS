@@ -7,6 +7,7 @@ columns whose values it does not know. The line above the list says which record
 from __future__ import annotations
 
 import datetime
+import threading
 
 from PySide6 import QtCore, QtWidgets
 
@@ -19,6 +20,30 @@ COLUMNS = {"name": ("Recording", False), "folder": ("Folder", False), "started":
            "mouse": ("Mouse ID", False), "channels": ("Channels", False), "frames": ("Frames", True), "status": ("Status", False)}
 FOLDER_PX = 170  # at most, at first: the columns behind it shall be seen, too
 STATUS = {"Saved": "ok", "No images": "idle", "Problem": "error", "Failed": "error", "Recording": "active"}
+
+
+class Lister:
+    """Looks for recordings in a thread of its own: folders on another computer that is slow to answer, or does not, hold no window."""
+
+    def __init__(self, find):
+        """find(...): gives the list. Nothing of Qt in it: the thread may be the last that lets go of what it holds."""
+        self._find, self._thread, self._new = find, None, None
+
+    def looking(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def look(self, *where) -> None:
+        if not self.looking():
+            self._thread = threading.Thread(target=self._run, args=where, name="list recordings", daemon=True)
+            self._thread.start()
+
+    def _run(self, *where) -> None:
+        self._new = self._find(*where)
+
+    def take(self) -> list[dict] | None:
+        """Once for each time that they were listed."""
+        new, self._new = self._new, None
+        return new
 
 
 def time_words(t: str | float) -> str:

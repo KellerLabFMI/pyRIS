@@ -332,7 +332,6 @@ def other_pages(p: Program) -> None:
         p.shot(name)
     fpbase(p)
     p.page("Recordings")
-    w.session.refresh()
     p.shot("recordings")
 
     p.page("Devices", 1.5)

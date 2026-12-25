@@ -325,7 +325,7 @@ class MainWindow(BaseWindow):
             self.devices.update_status()
             self.devices.log.refresh()
         elif self.PAGES[i] == "Recordings":
-            self.session.refresh()
+            self.session.refresh(look=True)
         elif self.PAGES[i] == "Playback" and self.detach.is_out(self.playback):  # otherwise it sees that it is shown
             self.playback.look()
 

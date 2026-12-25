@@ -147,6 +147,7 @@ def test_a_chosen_folder_is_viewed(open_window, folder, monkeypatch):
     w.choose_btn.click()
     w.until(lambda: "5 recordings" in w.found._label.text())
     w.until(lambda: page.table.rowCount() == 5)
+    w.until(lambda: not page.far_status.busy())  # it does not say any more that it looks
     assert page._rec is None and "Choose a recording" in page.status._label.text()  # none is opened by itself
     row = [e["base"] for e in page._entries].index("S1-T350002")
     assert page.table.item(row, page.table.col("folder")).text() == "M2"
