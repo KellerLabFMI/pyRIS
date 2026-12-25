@@ -346,6 +346,7 @@ light, otherwise up to 1/8 s of them together; in whole pixels, for all channels
 frame. On the images, the outlines of these ROIs go with the animal, so you can see whether they stay on their cells. Drawn ROIs stay where they were
 drawn. The cells are shown as soon as they are found, and their traces a little later, when the movement is known. With *Downsample to* 100 % that takes
 longest, because every frame is read for it.
+Cells that the edge of the image cuts are found too. What the animal moves out of the image does not count for their traces in that frame.
 The first lines of a file of Iris, in which the y galvo is on its way back, are not searched.
 
 Recording comes first: the search runs at low priority in a process of its own, which is ended as soon as anything is recorded and starts again afterwards.
