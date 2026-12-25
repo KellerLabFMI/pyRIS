@@ -202,7 +202,7 @@ def test_the_recorder_of_rig4_opens_with_the_electrophysiology_of_its_computer(t
     cfg.update(_simulate=True, _path=str(tmp_path / "rig4-2p-aux" / "rig.yaml"), save_folder=str(tmp_path / "aux_data"), test_stack_id_folder=str(tmp_path / "ids"))
     w = AuxRecWindow(AuxRecEngine(cfg))
     try:
-        assert set(w.page_list.locked) == {"Acquire"} and w.ephys.names == ["rig4-ephys"]
+        assert set(w.page_list.locked) == {"Acquire", "Behaviour"} and w.ephys.names == ["rig4-ephys"]
         assert "rig4-2p" in w.page_list.item("Acquire").toolTip()
         end = time.monotonic() + 30
         while not (w.engine.state == "recording" and w.guests[0].engine.state == "recording"):
