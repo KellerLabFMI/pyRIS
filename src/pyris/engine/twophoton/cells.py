@@ -8,6 +8,7 @@
      of the cell, and how likely it is that the pixel belongs to a cell. The image is brought to the size at which the network knows cells (30 pixels
      across, mostly), and given to it in tiles.
   3. `divided`: every pixel follows the directions. Those that end at the same place are one cell. A cell whose shape does not fit the directions is left out.
+     If the edge of the image cuts it, its shape is not known: then they have to lead to one point, inside or outside of the image.
   4. `agreed`: the cells of all images, each of them once. The search over time (cellactivity.py) is one more. `dark`: those in which nothing of the indicator
      can be seen are left out.
 
@@ -30,6 +31,7 @@ STEPS = 200  # that a pixel goes along the directions
 OVERLAP = 0.1  # of the tiles, at least
 FACTOR = 5.0  # by which the directions of a network are longer than 1
 UNKNOWN_PICTURE = "each"  # for a network that does not say with what it was trained: in the sum it finds hardly more cells, but more that are none
+TO_ONE_POINT = 0.5  # of Settings.misfit, for what the edge of the image cuts. On public recordings such finds are then right about as often as the others
 ALIKE = 0.4  # two searches found the same cell if their outlines have so much in common, of all that is in either
 ON_IT = 0.5  # share of the smaller of two outlines that lies on the other one: from here on only one of them is a cell
 PICTURES = {"both": "Mean and activity in one", "all": "Mean, then activity, then all in one", "each": "Mean, then activity", "mean": "Mean", "activity": "Activity", "max": "Maximum",
@@ -258,6 +260,16 @@ def directions(labels: np.ndarray) -> np.ndarray:
     return out
 
 
+def _to_one_point(at: np.ndarray, flow: np.ndarray) -> float:
+    """By how much these directions differ from those that all lead to one point, wherever it lies. For a cell that the edge of the image cuts: its middle may be
+    outside, and a network that has learned from pieces of images points there. at, flow: [(line, pixel), pixel of the cell]"""
+    aside = (flow ** 2).sum(0) * np.eye(2)[..., None] - flow[:, None] * flow  # from the straight line through each pixel, along its direction
+    middle, whole = at.mean(1), aside.sum(2)
+    point = middle + np.linalg.solve(whole + 1e-3 * (np.trace(whole) + 1) * np.eye(2), np.einsum("ijk,jk->i", aside, at - middle[:, None]))  # nearest to all lines
+    way = point[:, None] - at
+    return float(((way / (np.hypot(*way) + 1e-9) - flow) ** 2).sum(0).mean())
+
+
 def divided(raw: np.ndarray, s: Settings = Settings()) -> tuple[np.ndarray, dict]:
     """(numbers of the cells, what was left out) from what a network gives."""
     likely = float(np.clip(s.likely, 1e-6, 1 - 1e-6))
@@ -266,11 +278,16 @@ def divided(raw: np.ndarray, s: Settings = Settings()) -> tuple[np.ndarray, dict
         return np.zeros(inside.shape, np.int32), left
     labels = _gathered(_ends(raw[:2], inside), inside)
     if s.misfit > 0 and labels.any():
-        off = ((directions(labels) - raw[:2] / FACTOR) ** 2).sum(0)
+        flow = raw[:2] / FACTOR
+        off = ((directions(labels) - flow) ** 2).sum(0)
         many = np.bincount(labels.ravel())
         numbers = np.arange(len(many))
         bad = np.bincount(labels.ravel(), off.ravel()) / np.maximum(many, 1) > s.misfit
         bad[0] = False
+        at_edge = np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]]))
+        for k in at_edge[bad[at_edge]]:
+            at = np.nonzero(labels == k)
+            bad[k] = _to_one_point(np.array(at), flow[:, *at]) > s.misfit * TO_ONE_POINT
         if bad.any():
             left["shape does not fit"] = int(bad.sum())
         labels = np.where(bad, 0, numbers)[labels].astype(np.int32)

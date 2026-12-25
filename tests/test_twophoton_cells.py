@@ -281,6 +281,20 @@ def test_what_is_left_out():
     assert nothing.count == 0 and nothing.left_out == {} and not nothing.labels.any()
 
 
+@pytest.mark.parametrize("noise", (0.0, 1.0))
+def test_cells_that_the_edge_of_the_image_cuts(noise):
+    """Their middle may lie outside: a network says so, because it has learned from pieces of images."""
+    yy, xx = np.mgrid[:300, :300]
+    beyond = (-5, -2, 1, 4, 8)  # pixels from the edge to the middle; less than a third to three quarters of a cell can be seen
+    middles = [(43, 43), *((100 + 40 * k, 40 + b) for k, b in enumerate(beyond)), *((40 + b, 100 + 40 * k) for k, b in enumerate(beyond)), (150, 150)]
+    whole = sum(k * (np.hypot(yy - y, xx - x) < 15) for k, (y, x) in enumerate(middles, 1)).astype(np.int32)
+    raw, seen = given(whole, noise)[:, 40:, 40:], whole[40:, 40:]
+    assert score(cells.cells_in(raw, seen.shape, (0.4, 0.4)).labels, seen) == (len(middles), 0)
+    one = seen == 5
+    raw[:2, one] = raw[:2, one][:, np.random.default_rng(0).permutation(one.sum())]  # directions that fit no shape
+    assert not (cells.cells_in(raw, seen.shape, (0.4, 0.4)).labels[one] > 0).sum() > 0.5 * one.sum()
+
+
 def test_a_person_sees_dim_cells_beside_bright_ones():
     """A field that gets darker to the right, with cells that are half as bright again as what is around them, and one that is far brighter than all others."""
     yy, xx = np.mgrid[:120, :400].astype(float)
