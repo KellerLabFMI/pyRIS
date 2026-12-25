@@ -41,7 +41,7 @@ SHORT_Z_TIP = (f"The microscope blurs about ten times more in z than in the plan
 # rotations of (x, y, z): the depth goes down on the screen in the two from the edge
 SEEN = {"Look from above": render.turned(0, 0), "Look from the front": render.turned(0, -90),
         "Look from the side": np.array([[0, 1, 0], [0, 0, 1], [1, 0, 0]], float)}
-ABOVE, TILTED = (render.turned(0, 0), 1.0), (render.turned(20, -50), 0.8)  # first view, turn and zoom; of a model, so that its flat picture is seen below it
+ABOVE, TILTED = (render.turned(0, 0), 1.0), (render.turned(0, -50) @ render.around(20), 0.9)  # first view, turn and zoom; of a model, so that its flat picture is seen below it
 CLICKS = "Click on the start of a dendrite, then along it. A line follows it between the clicks. A double click ends it. Drag to move, wheel to zoom."
 QUIET_S = 0.25  # after this the model is drawn finely; while it is turned, quickly
 ROUGH = 250_000  # pixels of a picture that is drawn quickly

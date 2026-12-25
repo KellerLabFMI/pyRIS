@@ -34,6 +34,7 @@ from . import dendrite, psf_guess, render, sharpen, solid, spines, stackcheck, s
 from .sideviews import background
 
 THREADS = max(1, min(4, (os.cpu_count() or 2) // 2))  # that take the background away
+EDGE = 2.0  # µm at the edge of what was recorded in which nothing is looked for: to a network, the edge itself looks like a dendrite
 MARGIN = 6.0  # µm around chosen dendrites that are sharpened with them: the light of what is there reaches into them
 STEPS = ("read", "view", "network", "find")
 SCENES = {"scene": 1.0, "scene_short": render.Z_DRAWN}  # files: how z is drawn
@@ -129,7 +130,7 @@ def _read(plan: Plan, folder: Path, part) -> stackcheck.Found:
     shifts = (found.shifts if plan.even_shift else found.without_even()) if plan.depths_in_line and found.moves else None
     s = zstack.read_stack(movie, plan.layout, plan.stack, plan.region, plan.frames_in_line, shifts, found.elsewhere, found.dark, step=part("read"), samples=plan.samples, threads=plan.threads)
     np.savez(folder / "images.npz", images=s.images, z_um=s.z_um, size_um=s.size_um, left_out=s.left_out,
-             shifts=s.shifts if s.shifts is not None else np.zeros((len(s.images), 2)), corner_um=(0.0, 0.0, 0.0))
+             shifts=s.shifts if s.shifts is not None else np.zeros((len(s.images), 2)), corner_um=(0.0, 0.0, 0.0), edges=s.edges)
     for name in ("sharp", *SCENES):
         (folder / f"{name}.npz").unlink(missing_ok=True)
     return found
@@ -140,7 +141,7 @@ def _cut_out(plan: Plan, folder: Path) -> stackcheck.Found | None:
         images, size = f["images"], f["size_um"]
         box = dendrite.box_around(plan.ways, plan.around_um, images.shape, size)
         np.savez(folder / "images.npz", images=images[box], z_um=f["z_um"][box[0]], size_um=size, left_out=f["left_out"], shifts=f["shifts"][box[0]],
-                 corner_um=[b.start * d for b, d in zip(box, size)])
+                 corner_um=[b.start * d for b, d in zip(box, size)], edges=f["edges"] - np.repeat([b.start for b in box[1:]], 2))
     (folder / "sharp.npz").unlink(missing_ok=True)
     return plan.found
 
@@ -149,6 +150,19 @@ def _mask(plan: Plan, folder: Path, shape, size) -> np.ndarray:
     """What belongs to the dendrites that were chosen. shape, size: these voxels fill the images of this folder."""
     with np.load(folder / "images.npz") as f:
         return dendrite.near([np.subtract(way, f["corner_um"]) for way in plan.ways], plan.around_um, shape, size)
+
+
+def _recorded(folder: Path, shape, size) -> np.ndarray:
+    """[depth, line, pixel]: what was recorded, without its edge. Each depth was moved by an amount of its own, and nothing is known of what came in from
+    outside. shape, size: these voxels fill the images of this folder."""
+    with np.load(folder / "images.npz") as f:
+        shifts, edges, um = f["shifts"], f["edges"], f["size_um"]
+    inside = []
+    for a in (0, 1):
+        at = (np.arange(shape[a + 1]) + 0.5) * size[a + 1]
+        first, last = ((edges[2 * a + k] + shifts[:, a, None]) * um[a + 1] for k in (0, 1))
+        inside.append((at > first + EDGE) & (at < last - EDGE))
+    return inside[0][:, :, None] & inside[1][:, None, :]
 
 
 def _asked(plan: Plan) -> list:
@@ -242,9 +256,10 @@ def _find(plan: Plan, folder: Path, step) -> dict:
         images, size, dendrites, spine = f["plain"], tuple(f["size_um"]), f["dendrite"], f["spine"]
     with np.load(folder / "images.npz") as f:
         z_um, corner = f["z_um"], f["corner_um"]
+    mask = _recorded(folder, images.shape, size)
     if plan.ways:
-        mask = _mask(plan, folder, images.shape, size)
-        dendrites, spine = ((a * mask).astype(np.uint8) for a in (dendrites, spine))
+        mask = _mask(plan, folder, images.shape, size) * mask
+    dendrites, spine = ((a * mask).astype(np.uint8) for a in (dendrites, spine))
     found = spines.find(dendrites, spine, images, size, z_um, plan.settings, step)
     for scene, z_drawn in SCENES.items():
         with np.load(folder / f"{scene}.npz") as f:
