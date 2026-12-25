@@ -36,8 +36,9 @@ class CellsWindow(QtWidgets.QWidget):
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(*[SIZE["padding"]] * 4)
         lay.setSpacing(SIZE["gap"])
-        self.status = theme.Status()
-        lay.addWidget(self.status)
+        self.status, self.working = theme.Status(), theme.Working()
+        self.working.stopped.connect(self._stop)
+        lay.addLayout(self.working.beside(self.status))
         panel = theme.Panel("Cells")
         form = theme.body_layout(panel, QtWidgets.QFormLayout)
         self.network = theme.PathEdit(self.cfg["network"])
@@ -94,17 +95,13 @@ class CellsWindow(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
         row.addStretch(1)
-        self.stop_btn = QtWidgets.QPushButton("Stop")
-        self.stop_btn.setIcon(icon("stop"))
-        self.stop_btn.clicked.connect(self._stop)
         self.find_btn = QtWidgets.QPushButton("Find cells")
         self.find_btn.setIcon(icon("magnifying-glass"))
         self.find_btn.setToolTip("ROIs that were found before are replaced, drawn ones stay")
         self.find_btn.clicked.connect(self._start)
-        row.addWidget(self.stop_btn)
         row.addWidget(self.find_btn)
         lay.addLayout(row)
-        self.resize(460, 400)
+        self.resize(520, 400)
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self._tick)
 
@@ -163,6 +160,7 @@ class CellsWindow(QtWidgets.QWidget):
     def _stop(self):
         self.job.stop()
         self._note = "idle", "Stopped."
+        self._say()
 
     def _tick(self):
         job = self.job
@@ -176,11 +174,12 @@ class CellsWindow(QtWidgets.QWidget):
 
     def _say(self):
         job, working = self.job, self.job.state != "idle"
-        self.said.emit(("failed" if job.error or self._note[0] == "error" else "") if not working else "waits" if job.state == "waits" else f"{100 * (celljob.STEPS.index(job.step) + job.part) / len(celljob.STEPS):.0f}%")
+        part = (celljob.STEPS.index(job.step) + job.part) / len(celljob.STEPS) if working else None
+        self.said.emit(("failed" if job.error or self._note[0] == "error" else "") if not working else "waits" if job.state == "waits" else f"{100 * part:.0f}%")
         if job.state == "waits":
             self.status.set("idle", "Waits: something is being recorded. It goes on by itself afterwards.")
         elif working:
-            self.status.set("active", f"{celljob.WORDS[job.step]}: {100 * job.part:.0f}%")
+            self.status.set("active", celljob.WORDS[job.step])
         elif job.error:
             self.status.set("error", job.error)
         elif self._note[1]:
@@ -194,7 +193,7 @@ class CellsWindow(QtWidgets.QWidget):
         self.words.setText(self._more() if not working else "")
         for w in (self.find_btn, self.channel):
             w.setEnabled(not working and self._rec is not None)
-        self.stop_btn.setEnabled(working)
+        self.working.set(part)
 
     def _more(self) -> str:
         """What there is to know of the images, and what was left out."""
