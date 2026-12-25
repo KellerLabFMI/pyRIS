@@ -585,7 +585,7 @@ def ni(monkeypatch):
     package.system.Device = lambda name: types.SimpleNamespace(product_type="PCIe-6321", ao_max_rate=900000.0, ao_physical_chans=["ao0", "ao1"],
                                                                bus_type=types.SimpleNamespace(name="PCIE"))
     constants = types.ModuleType("nidaqmx.constants")
-    for name in ("AcquisitionType", "OverwriteMode", "TerminalConfiguration", "Level", "TaskMode"):
+    for name in ("AcquisitionType", "OverwriteMode", "TerminalConfiguration", "Level", "TaskMode", "WaitMode"):
         setattr(constants, name, Names())
     readers = types.ModuleType("nidaqmx.stream_readers")
     readers.AnalogMultiChannelReader = FakeReader
@@ -639,7 +639,15 @@ def test_the_ni_board_gives_shorter_steps_from_a_clock_of_its_own(ni):
     clock = next(c for c in FakeTask.made[-1].calls if c[0] == "clock")
     assert clock[1:] == ((100000.0,), {"samps_per_chan": 500, "sample_mode": "FINITE"})  # no source: the board's own
     made = len(FakeTask.made)
-    assert b.play(wave, 100000.0) == 1234 and len(FakeTask.made) == made
+    for _ in range(2):  # given again, it is not made again
+        assert b.play(wave, 100000.0) == 1234 and len(FakeTask.made) == made and FakeTask.made[-1].calls[-1] == ("start",)
+        b.prepare(wave, 100000.0)
+        assert len(FakeTask.made) == made and FakeTask.made[-1].calls[-1] == ("stop",)
+    b.prepare(wave, 50000.0)
+    assert len(FakeTask.made) == made + 1 and FakeTask.made[-2].closed
+    b.hold(0.0)
+    b.prepare(wave, 50000.0)
+    assert len(FakeTask.made) == made + 3
     with pytest.raises(RuntimeError, match="cannot give the command in steps of 3.3333 µs, only of 3.33 µs"):
         b.play(wave, 1e6 / 3.3333)
     assert FakeTask.made[-1].closed
@@ -664,6 +672,42 @@ def test_the_ni_board_tells_that_it_has_given_up_a_waveform_and_keeps_a_cell_hel
     b.rest = 0.0
     b.close()
     assert FakeTask.made[-1].calls[-1] == ("write", 0.0, True) and all(t.closed for t in FakeTask.made)
+
+
+def test_the_ni_board_gives_a_pulse_by_hand_while_it_does_not_read(ni):
+    b = ni(settings())
+    b.open()
+    b.arm("Opto", 0.0, 0.1, 1, 1.0)
+    pulse = FakeTask.made[-1]
+    assert b.fire("Opto") == 0 and pulse.calls[-1] == ("start",)  # no sample of the inputs that it could belong to
+    b.disarm()
+    assert pulse.closed
+    b.close()
+
+
+def test_the_ni_board_looks_again_and_again_for_short_blocks_only(ni, monkeypatch):
+    b = ni(settings())
+    b.open()
+    b.start()
+    stream = FakeTask.made[-1].in_stream
+    b.read()
+    assert not hasattr(stream, "wait_mode")  # as usual
+    b.block = 5  # 0.25 ms
+    b.read()
+    assert stream.wait_mode == "YIELD"
+    b.block = 100
+    b.read()
+    assert not hasattr(stream, "wait_mode")
+    b.stop()
+    b.block = 5
+    b.start()  # already before the board samples
+    assert FakeTask.made[-1].in_stream.wait_mode == "YIELD" and FakeTask.made[-1].calls[-1] == ("start",)
+
+    class Refuses(types.SimpleNamespace):
+        def __setattr__(self, name, value):
+            raise RuntimeError("not while the task runs")
+    b._ai.in_stream, b._quick = Refuses(avail_samp_per_chan=0), False
+    assert b.read().shape == (5, 8)
 
 
 def test_the_ni_board_is_not_opened_before_the_amplifier_is_known(ni):

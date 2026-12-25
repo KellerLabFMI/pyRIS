@@ -1,4 +1,4 @@
-"""Processes that calculate on all cores what can wait: movies in Playback, the search for a reference image.
+"""Processes that calculate on all cores what can wait: movies in the data viewer, the search for a reference image.
 
 A recording comes first, always, and so does a closed loop. While there is one on this computer, in this program or in another pyRIS,
 recording() is True, and whoever uses these processes stops. They have a low priority, so that the window and the live view go before them too.

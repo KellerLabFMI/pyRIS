@@ -1,12 +1,13 @@
-"""Who starts a recording, the imaging or the electrophysiology, and what the Record button of an imaging program does then.
+"""Which program is the main one, the imaging or the electrophysiology, and what the Record button of an imaging program does then.
 
-The choice stands beside Record, so it is seen on every page, and on the page ePhys. It is cfg["started_by"]: empty for the imaging, or the name of
-the ePhys setup.
+Main and listener are the words in all windows: the main one starts every recording, takes the stack ID and gives the start trigger; a listener waits
+for it and records along. The choice stands beside Record, so it is seen on every page, and on the page ePhys. It is cfg["started_by"]: empty for the
+imaging, or the name of the ePhys setup.
 
-  - The imaging starts: the boards of the page ePhys wait for its start trigger, as the auxiliary recorder does.
-  - A board on this computer starts: its recording begins, then that of the imaging, whose start trigger takes over (EphysEngine.start_first).
+  - The imaging is main: the boards of the page ePhys wait for its start trigger, as the auxiliary recorder does.
+  - A board on this computer is main: its recording begins, then that of the imaging, whose start trigger takes over (EphysEngine.start_first).
     With no channel ticked and no stimulation of the imaging program there is nothing else to run: only the board records, and Live can go on.
-  - A board on the other computer starts: Record becomes Listen, and every recording that is started there starts the imaging (waiting.py).
+  - A board on the other computer is main: Record becomes Listen, and every recording that is started there starts the imaging (waiting.py).
 
 Record waits for the boards of this program that are still connecting, or a recording would begin without them.
 """
@@ -19,14 +20,20 @@ from PySide6 import QtWidgets
 
 from labstyle import set_kind
 
-from ...engine.config import load_config
-from ...engine.ephys import host
+from ...engine.ephys.host import called
 from ...engine.ephys.waiting import Waiting
+from ...engine.renamed import new_name
+from .. import theme
 
 
-def called(cfg: dict) -> str:
-    """What this ePhys setup records, in a word. Also of the auxiliary recorder."""
-    return {"ephys": "Patch clamp", "auxrec": "Auxiliary recorder"}.get(cfg["rig"].get("engine")) or cfg["file_ending"]
+MAIN = ("Main starts every recording: it takes the stack ID and gives the start trigger.\n"
+        "A listener waits for it and records along, with the same stack ID.")
+
+
+def roles(main: str, listeners) -> str:
+    """The words of one choice."""
+    *some, last = listeners
+    return f"Main: {main}, listener{'s' * bool(some)}: {f'{', '.join(some)} and ' if some else ''}{last}"
 
 
 def ask_to_end(parent, what: str, consequence: str = "") -> bool:
@@ -41,45 +48,56 @@ def ask_to_end(parent, what: str, consequence: str = "") -> bool:
     return box.clickedButton() is end
 
 
-class Starter(QtWidgets.QComboBox):
+class Starter(theme.ShortCombo):
     PATIENCE_S = 20.0  # longer Record does not wait for a board that is connecting: without it there are at least the images
+    LETTERS = 32  # beside Record. The names of many boards end in an ellipsis; the list and the tooltip have them all
 
     def __init__(self, page):
         """page: the page ePhys of an imaging program."""
-        super().__init__()
+        super().__init__(self.LETTERS)
+        self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed)
         self._late = {}  # window of a board that is still connecting -> since when
         self.page, self.win, self.cfg, self.engine = page, page.win, page.win.cfg, page.win.engine
         self.waiting: Waiting | None = None
         self._second = []  # the same choice on the page ePhys
-        known = host.setups()
-        try:
-            self.places = {k: v for k, v in host.places(self.cfg).items() if k in known}
-        except ValueError:  # told by the page
-            self.places = {}
-        self.called = {k: called(g.cfg if (g := self._window(k)) else load_config(known[k].path)) for k in self.places}
-        one = len(self.places) == 1
-        self.addItem(f"Imaging starts, {' and '.join(self.called.values())} listen{'s' * one}", "")
-        for name, place in self.places.items():
-            where = "" if place == self.win.HERE else " on the auxiliary computer"
-            self.addItem(f"{self.called[name]}{where} starts, {'imaging listens' if one else 'the others listen'}", name)
+        self.places = page.places
+        self.cfg["started_by"] = new_name(self.cfg.get("started_by", ""))  # chosen when the ePhys setup had another name
         self._as_choice(self)
         self.setVisible(bool(self.places))
         for g in self.page.guests:
             g.show_starter(self.another())
         self.engine.before_start = self._before_start
 
+    @property
+    def called(self) -> dict:
+        return self.page.called
+
+    def _names(self) -> list[tuple]:
+        """(words, name of the ePhys setup) of each choice."""
+        out = [(roles("Imaging", self.called.values()), "")] if self.places else []
+        for name, place in self.places.items():
+            where = "" if place == self.win.HERE else " on the auxiliary computer"
+            out.append((roles(self.called[name] + where, ["Imaging", *(words for other, words in self.called.items() if other != name)]), name))
+        return out
+
+    def show_names(self) -> None:
+        """A board records something else."""
+        for i, (words, _) in enumerate(self._names()):
+            for box in (self, *self._second):
+                box.setItemText(i, words)
+
     def _as_choice(self, box) -> None:
-        box.setAccessibleName("Who starts a recording")
-        box.setToolTip("Which of them begins a recording, and which follows. Record starts them all, whichever it is.\n"
-                       "If it is on the auxiliary computer, press Record there and Listen here, and set the same there")
+        box.setAccessibleName("Main and listener")
+        box.help = (f"{MAIN}\nRecord starts them all, whichever is main. If it is on the auxiliary computer, press Record there and Listen here, and set "
+                    "the same there.")
+        for words, name in self._names():
+            box.addItem(words, name)
         box.setCurrentIndex(max(0, box.findData(self.cfg.get("started_by", ""))))
         box.activated.connect(lambda i: self._chosen(i))
 
-    def another(self) -> QtWidgets.QComboBox:
+    def another(self) -> theme.ShortCombo:
         """The same choice in another place."""
-        box = QtWidgets.QComboBox()
-        for i in range(self.count()):
-            box.addItem(self.itemText(i), self.itemData(i))
+        box = theme.ShortCombo(12)
         self._as_choice(box)
         self._second.append(box)
         return box
@@ -98,7 +116,7 @@ class Starter(QtWidgets.QComboBox):
 
     @property
     def name(self) -> str:
-        """The setup that starts, empty: the imaging."""
+        """The main setup, empty: the imaging."""
         name = self.cfg.get("started_by", "")
         return name if name in self.places else ""
 
@@ -110,8 +128,8 @@ class Starter(QtWidgets.QComboBox):
         """Called by the engine of the imaging, when nothing is left that it could refuse."""
         if self.name and not self.elsewhere:
             if (g := self._window(self.name)) is None:
-                raise RuntimeError(f"{self.called[self.name]} is to start the recordings, but {self.name} is not open on this computer. "
-                                   "Choose beside Record that the imaging starts, or open it.")
+                raise RuntimeError(f"{self.called[self.name]} is set as main, but {self.name} is not open on this computer. "
+                                   "Choose Imaging as main beside Record, or open it.")
             g.engine.start_first()
 
     # ------------------------------------------------------------------ the buttons of the window
@@ -133,7 +151,7 @@ class Starter(QtWidgets.QComboBox):
         return next((g for g, since in self._late.items() if now - since < self.PATIENCE_S), None)
 
     def show_record(self, words: str, images: bool, ready: bool) -> None:
-        """On the Record button. words: if the imaging starts, images: a channel is ticked, ready: the imaging could start now."""
+        """On the Record button. words: if the imaging is main, images: a channel is ticked, ready: the imaging could start now."""
         late, tip = self._connecting(), ""
         if g := self.recording:
             words, ready = f"End {called(g.cfg)} recording", self.engine.state != "recording"
@@ -187,7 +205,7 @@ class Starter(QtWidgets.QComboBox):
             return None
         if self.waiting.error:
             return "error", f"The stack ID of {self.called[self.name]} cannot be read"
-        return "active", f"Waits until {self.called[self.name]} starts"
+        return "active", f"Listener: waits until {self.called[self.name]} starts"
 
     def started(self) -> int | None:
         """The stack ID of a recording that the other computer has started just now."""

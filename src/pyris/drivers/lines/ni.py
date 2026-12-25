@@ -23,7 +23,7 @@ class NiLines(NiOutputs, LineBoard):
     driver, title = "ni", "NI board"
     wiring = (Wire("lines.start_in", "pyRIS start trigger in", "di", full=True,
                    needed=lambda cfg: cfg["started_by"] == "trigger" and not cfg["trigger"]["channel"],
-                   hint="Only if it does not come in at the board for the electrodes. If this program starts the recordings, it shows where the images begin"),
+                   hint="Only if it does not come in at the board for the electrodes. If this is the main program, it shows where the images begin"),
               Wire("lines.start_line", "pyRIS start trigger out", "do", full=True, needed=False, applies=lambda cfg: cfg["started_by"] == "here"),
               Wire("lines.sync", "Sync pulse", "do", full=True, needed=False, hint="To an input of the board for the electrodes and to the auxiliary recorder"),
               Wire("lines.device", "Board of the pulse outputs", "board", applies=lambda cfg: bool(cfg["pulse_outputs"])))

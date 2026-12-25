@@ -12,6 +12,7 @@ import numpy as np
 
 from ...engine.ephys.device import ElectrodeBoard
 from ...engine.ephys.settings import input_of
+from ..simulated_clock import wait_until
 from ..simulated_leader import SimulatedLeader
 from ..stim_sequencer import MANUAL, Sequencer, registers
 
@@ -79,9 +80,7 @@ class SimulatedElectrodes(ElectrodeBoard):
         while len(self._ahead) < n:
             m, first = round(AHEAD_S * self.rate), self.pos + len(self._ahead)
             self._ahead = np.concatenate([self._ahead, self._brain(np.arange(first, first + m) / self.rate, m)])
-        wait = (self.pos + n) / self.rate / float(self.cfg["simulation"]["speed"]) - (time.perf_counter() - self._t0)
-        if wait > 0:
-            time.sleep(wait)
+        wait_until(self._t0 + (self.pos + n) / self.rate / float(self.cfg["simulation"]["speed"]))
         i = np.arange(self.pos, self.pos + n)
         if self.cfg["started_by"] == "trigger":
             self.lead.look(self.pos, n)

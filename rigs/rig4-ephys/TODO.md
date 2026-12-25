@@ -14,7 +14,7 @@ one of the repository is for rig 2, and is where the signals of this file come f
       sensitivity of its command input (`command.pa_per_v`, `command.mv_per_v`). Until these are entered, no board is opened
 - [ ] Limits of the command (`command.limit_pa`, `command.limit_mv`): the presets 1000 pA and 150 mV are a guess
 - [ ] The wiring: ai0 to ai6 are a proposal. Running, VisualFlow and Perturbation are copies of the outputs of the VR controller of rig4-2p-aux
-- [ ] Which signal starts a recording: "pyRIS start trigger out" of rig4-2p (`started_by: trigger`), or this program starts the others
+- [ ] Which signal starts a recording: "pyRIS start trigger out" of rig4-2p (`started_by: trigger`, this program is a listener), or is this program main?
       (`started_by: here`, `patch.start_line`). The cable from rig4-2p to the channel *start trigger* is needed in both cases: it says where the images begin
 - [ ] Lining up with the images of rig4-2p: how long before the first saved image does the start signal rise? Record both with the auxiliary recorder. Then
       enter the two folders of this program there (Settings, General, *Folders with the ePhys recordings*)
@@ -68,6 +68,9 @@ one of the repository is for rig 2, and is where the signals of this file come f
 - [ ] A protocol of ten minutes together with a recording, no samples lost
 - [ ] Delay of the closed loop, from the perturbation to the light, on a second recorder. The program shows its own measure, which does not know about
       the time inside the board
+- [ ] Closed loop with an acceptable delay of 1 ms and of 0.5 ms: what the panel says at *Reached* and *Start of the output*, and how busy the processor is.
+      If it is too slow: does the board allow the other way of waiting (`_wait` in `src/pyris/drivers/patch/ni.py`), and with USB, is it faster with a smaller
+      `ai_usb_xfer_req_size`?
 - [ ] The pulses have the right width and number (boards of the M series need a second counter for more than one pulse)
 - [ ] Vm and Im recorded by this program and by another one at the same time: same values
-- [ ] The stack ID is that of the leader, for several recordings in a row
+- [ ] The stack ID is that of the main program, for several recordings in a row

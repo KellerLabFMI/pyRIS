@@ -1,4 +1,4 @@
-"""Every file of the recording that Playback shows, and what each one is."""
+"""Every file of the recording that the data viewer shows, and what each one is."""
 
 from __future__ import annotations
 

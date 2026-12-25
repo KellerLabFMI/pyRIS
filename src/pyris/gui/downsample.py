@@ -1,4 +1,4 @@
-"""How many points of a signal are drawn: the list "Downsample to" beside the live traces of the ePhys page and those of Playback."""
+"""How many points of a signal are drawn: the list "Downsample to" beside the live traces of the ePhys page and those of the data viewer."""
 
 from __future__ import annotations
 

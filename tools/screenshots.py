@@ -164,12 +164,14 @@ class Program:
     def record(self, duration_s: float, wait: float) -> None:
         self.w.duration.setValue(duration_s)
         self.w._update_timing()
+        until(self.w.rec_btn.isEnabled, "the devices")  # it waits for the ePhys, too
         self.w.rec_btn.click()
         until(lambda: self.engine.state == "recording", "the recording")
         pump(wait)
 
     def recorded(self) -> None:
         self.idle()
+        until(lambda: all(g.engine.state == "live" for g in self.w.guests if hasattr(g, "connecting")), "the end of the recording of the electrodes")
         if self.engine.last_result["problems"]:
             raise RuntimeError(self.engine.last_result["problems"])
 
@@ -991,18 +993,29 @@ def manipulator(shots: Path) -> None:
 
 
 def ephys_electrodes(shots: Path) -> None:
-    """rig2-eeg: the electrodes during a recording, with their impedances."""
+    """rig2-wf-1c, part eeg: the electrodes during a recording, with their impedances."""
     from pyris.engine.config import load_config
     from pyris.engine.ephys.engine import EphysEngine
     from pyris.gui.ephys.window import EphysWindow
-    cfg = load_config(ROOT / "rigs" / "rig2-eeg" / "rig.yaml")
+    cfg = load_config(ROOT / "rigs" / "rig2-wf-1c" / "eeg" / "rig.yaml")
     cfg.update(_simulate=True, save_folder=str(WORK / "eeg"), records_folder=str(WORK / "eeg_records"),
-               test_stack_id_folder=str(WORK / "eeg_ids"), _path=str(WORK / "rig2-eeg" / "rig.yaml"))
+               test_stack_id_folder=str(WORK / "eeg_ids"), _path=str(WORK / "eeg_rig" / "rig.yaml"))
     cfg["simulation"].update(first_s=4, high_s=30, period_s=40)
-    (WORK / "rig2-eeg").mkdir(parents=True, exist_ok=True)
+    (WORK / "eeg_rig").mkdir(parents=True, exist_ok=True)
     w = EphysWindow(EphysEngine(cfg))
     w.show()
     try:
+        until(lambda: w.engine.listening and w.source.measure_btn.isEnabled(), "the electrodes")
+        until(w.stop_btn.isEnabled, "the button Stop")
+        w.stop_btn.click()
+        w.show_page("Devices")
+        sync = next(r for r in w.devices.tests.rows.values() if r.has_line)
+        until(sync.button.isEnabled, "the end of listening")
+        sync.button.click()
+        until(lambda: sync.on, "the output")
+        w.grab().save(str(shots / "ephys_devices.png"))
+        w.show_page("ePhys")
+        w.listen_btn.click()
         until(lambda: w.engine.listening and w.source.measure_btn.isEnabled(), "the electrodes")
         w.source.measure_btn.click()
         until(lambda: w.engine.impedances and w.engine.state == "recording", "the recording")
@@ -1016,18 +1029,18 @@ def ephys_electrodes(shots: Path) -> None:
 
 def ephys_page(shots: Path) -> None:
     """The page ePhys of the widefield program, with names in the list of pages, while both record."""
-    p = Program(WORK / "rig2-wf-1c", shots, lambda rig: rig.update(ephys={"rig2-eeg": "imaging"}))
-    guest, = p.w.guests
+    p = Program(WORK / "rig2-wf-1c", shots, lambda rig: rig.update(ephys={"rig2-wf-1c": "imaging", "rig4-ephys": "aux", "xdaq-lfp": "imaging"}))
+    guest = p.w.guests[0]
     try:
         p.w.page_list.show_names(True)
-        until(lambda: guest.engine.listening, "the electrodes")
+        until(lambda: all(g.engine.listening for g in p.w.guests), "the electrodes")
         p.w.duration.setValue(12)
         p.w._record(asked=True)
         until(lambda: guest.engine.state == "recording", "the recording")
         p.page("ePhys", 5.5)
         p.shot("ephys_page")
         p.idle()
-        until(lambda: guest.engine.state == "live", "the end of the recording of the electrodes")
+        until(lambda: all(g.engine.state == "live" for g in p.w.guests), "the end of the recording of the electrodes")
     finally:
         p.close()
 

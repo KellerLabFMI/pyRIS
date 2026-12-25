@@ -80,6 +80,7 @@ class TwoPhotonEngine(StartsUp):
         self.saved_channels = list(self.channels)  # those ticked on the Acquire page: the next recording has files of these
         self.scan_state: dict[str, dict] = {}  # scanner, digitizer: {"label"} or {"error"}
         self.layer = 0  # on screen
+        self.live_limit: float | None = None  # see limit_live
         self.flicker = {"mode": "off", "times": []}  # of the monitor; off at every start
         self.opto_plan = OptoPlan()  # pulses of the opto laser in the next recording; never kept for the next start
         self.has_opto, self.opto_on_aux = plays_opto(cfg), on_aux(cfg)  # by pyRIS; by the auxiliary computer
@@ -739,12 +740,13 @@ class TwoPhotonEngine(StartsUp):
         top = max(0, y - int(self.cfg["scan"]["flyback_lines"]))
         return list(snap_roi((x, top, w, y + h - top), self.cfg["scan"]))
 
-    def _display(self, **extra) -> dict:
-        d = self.cfg["display"]
-        out = {"on": self.state != "recording" or bool(d["live_during_recording"]),
-               "hz": float(d["live_rate_hz"]) if self.state == "recording" else 20.0,
-               "average": int(self.cfg["acquisition"]["average"]), "layer": self.layer, **extra}
-        return out
+    def _display(self, recording: bool | None = None, **extra) -> dict:
+        """recording: that is about to begin."""
+        d, on, hz = self.cfg["display"], True, 20.0
+        if self.state == "recording" if recording is None else recording:
+            on, hz = bool(d["live_during_recording"]) and self.live_limit != 0, float(d["live_rate_hz"])
+            hz = min(hz, self.live_limit or hz)
+        return {"on": on, "hz": hz, "average": int(self.cfg["acquisition"]["average"]), "layer": self.layer, **extra}
 
     def update_display(self) -> None:
         """After a change of the averaging, the layer on screen, or the live view during recording."""
@@ -755,6 +757,12 @@ class TwoPhotonEngine(StartsUp):
     def set_live_during_recording(self, on: bool) -> None:
         self.cfg["display"]["live_during_recording"] = bool(on)
         self.update_display()
+
+    def limit_live(self, hz: float | None) -> None:
+        """The closed loop needs the computer (gui/live_view.py): at most so many images per second for the screen while recording, 0: none."""
+        self.live_limit = hz
+        if self.state == "recording":
+            self.update_display()
 
     def set_regions(self, regions) -> None:
         """ROIs in pixels of the full field. Their live traces start again."""
@@ -921,8 +929,7 @@ class TwoPhotonEngine(StartsUp):
             part = self._add_part(job, names)
             start = {"run": job["run"], "plan": scan, "pulses": plan.pulses, "rounds": plan.rounds, "sizes": [n * scan.layers for n in plan.files],
                      "line_offset": self.cfg["acquisition"]["line_offset"], "part": self._part_spec(job, part),
-                     "display": {**self._display(**self._traced(scan)),
-                                 "on": bool(self.cfg["display"]["live_during_recording"]), "hz": float(self.cfg["display"]["live_rate_hz"])}}
+                     "display": self._display(True, **self._traced(scan))}
             self.before_start()
         except Exception:
             self.job = None
@@ -1175,7 +1182,7 @@ class TwoPhotonEngine(StartsUp):
             number, attempt = None, 0
             if led and stayed:
                 led.stayed(index)
-            if led and led.shares:  # that of the leader, which comes later: a minute before the next file, or half a file
+            if led and led.shares:  # that of the main program, which comes later: a minute before the next file, or half a file
                 number = led.number(index, 60 * led.minutes - min(60, 30 * led.minutes) / 2, over)
             while not over():
                 try:
@@ -1216,7 +1223,7 @@ class TwoPhotonEngine(StartsUp):
         if job["stop"].is_set():
             return
         self._msg(f"There is no stack ID for the next file. The recording goes on in {part['names']['base']}.", "WARN")
-        if i + 1 < len(files) and (job["led"] or not job["reserve"]):  # what comes now from the leader is the number of a file that runs already
+        if i + 1 < len(files) and (job["led"] or not job["reserve"]):  # what comes now from the main program is the number of a file that runs already
             self._reserve_next(job, stayed=True)
 
     def _settings_now(self) -> dict:
@@ -1619,7 +1626,7 @@ class TwoPhotonEngine(StartsUp):
             steps.append((NAMES["power_meter"], lambda item: self._end_link(self.sample_power.meter, "Connection closed", "")))
         steps += [("Recording", self._end_files), link("stage", "Standing, connection closed", "Check that it stands still."),
                   *([("Mouse folder", lambda item: self.mouse.close())] if self.mouse.mouse or self.mouse.folders.waiting() else []),
-                  ("Scanner and digitizer", self._end_scanner), ("Playback", lambda item: self.player.shutdown() or "Files closed"),
+                  ("Scanner and digitizer", self._end_scanner), ("Data viewer", lambda item: self.player.shutdown() or "Files closed"),
                   ("Processes and memory", self._end_processes)]
         c.work(*steps)
         for item in c.failed:

@@ -195,6 +195,27 @@ def test_time_series_at_each_depth_and_stop(engine):
     assert e.world[WORLD.index("shutter")] == 0
 
 
+def test_a_busy_closed_loop_costs_images_on_the_screen_but_none_in_the_file(engine):
+    e = engine
+    light(e)
+    for hz, fewest, most in ((0, 0, 0), (2, 1, 2), (None, 3, 100)):  # images per second, and how many are seen in half a second
+        e.limit_live(hz)
+        assert e._display()["on"] and e._display()["hz"] == 20  # only recordings are limited
+        for _ in range(5):  # a busy computer shows fewer now and then: one of five recordings has to show enough
+            e.start_recording()
+            e.latest_frame(0)  # from before
+            seen = 0
+            while e.state == "recording":
+                e.poll()
+                seen += e.latest_frame(0) is not None
+                time.sleep(0.01)
+            r = e.wait_idle(30)
+            assert seen <= most and r["frames"] == 100 and r["problems"] == []
+            if seen >= fewest:
+                break
+        assert seen >= fewest
+
+
 def test_lost_frames_keep_the_others_at_their_time(tmp_path):
     e = TwoPhotonEngine(make(tmp_path, lose_frames=[10, 11, 50]))
     try:

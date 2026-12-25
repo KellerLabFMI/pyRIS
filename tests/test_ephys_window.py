@@ -58,7 +58,7 @@ def choose_text(box, text):
 
 
 def test_a_closed_loop_keeps_the_cores_for_itself(make):
-    """It answers without a recording too: Playback and the search for a reference image, in any program, then do not use all cores."""
+    """It answers without a recording too: the data viewer and the search for a reference image, in any program, then do not use all cores."""
     w = make()
     w.engine.set_loop(True)
     w.until(helpers.recording)
@@ -292,7 +292,7 @@ def test_channels_page_of_electrodes(make):
 
 def test_the_stim_page_has_the_protocol_and_the_micromanipulator(make):
     w = make(started_by="here", hardware={"patch": "simulated", "manipulator": "simulated"})
-    assert w.PAGES == ("ePhys", "Stim", "Channels", "Log", "Settings")
+    assert w.PAGES == ("ePhys", "Stim", "Channels", "Devices", "Settings")
     w.nav.setCurrentRow(1)
     view = w.stim_views["patch"]
     w.until(lambda: view.run.button.isEnabled() and w.tip.state.text() == "Moved by the hand control")

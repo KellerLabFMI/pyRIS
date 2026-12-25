@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import numpy as np
 
-from .detectors import channels_of
 from .protocol import pulse_train, to_volts
 from .settings import number
 
@@ -95,7 +94,3 @@ class Loop:
             self.late += self.delays_ms[-1] > self.latency_ms
             out.append((name, "started", at))
         return out
-
-
-def used_channels(detectors: list[dict]) -> list[str]:
-    return list(dict.fromkeys(c for d in detectors for c in channels_of(d)))

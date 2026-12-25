@@ -35,7 +35,7 @@ OF_PROGRAM = ("Acquire", "ePhys", "VR")  # not there when the window is itself a
 
 
 RATE = ("analog_in", "sample_rate_hz")
-FILES_FOLLOW = ("No limit of its own for the length of a file: a new one begins with each file of the leader. The limit is set there "
+FILES_FOLLOW = ("No limit of its own for the length of a file: a new one begins with each file of the main program. The limit is set there "
                 "(Settings, Storage, Limit the length of a file).")
 
 
@@ -58,8 +58,8 @@ class RateTip(LimitTip):
 def sections(cfg: dict) -> list[tuple]:
     return [
         ("General", ("file_prefix", "current_stack_id_file", "vr_controller_file", "min_free_disk_gb"), RESTART, [
-            F(("current_stack_id_file",), "File with the stack ID, written by the leader",
-              tip=f"The computer that starts the recordings writes it before {START_IN} rises. Usually on the NAS."),
+            F(("current_stack_id_file",), "File with the stack ID, written by the main program",
+              tip=f"The main program is the one that starts the recordings. It writes this file before {START_IN} rises. Usually on the NAS."),
              F(("vr_controller_file",), "File with the settings of the VR controller",
                tip="The VR controller on this computer writes it. The settings go into the .ach file. Empty: there is none."),
             F(("file_prefix",), "File name prefix"),
