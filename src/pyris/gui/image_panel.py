@@ -1112,8 +1112,8 @@ class ImagePanel(QtWidgets.QWidget):
 
     def set_targets(self, targets, selected=None, editable=False, on_moved=None):
         """Draw opto targets or playback ROIs. on_moved(index, x, y, size) is called after a drag; for a
-        polygon size is the list of its corners. Of many ROIs, only the selected polygon has corners to drag and a name: an item for
-        each of 200 cells took a minute."""
+        polygon size is the list of its corners. Only the selected polygon has corners to drag: with those of 40 cells the window stood still for
+        2 s at every click. Of many ROIs only the selected one has a name, too."""
         for item in self.overlays:
             self.vb.removeItem(item)
         self.overlays, self._following = [], []
@@ -1127,7 +1127,7 @@ class ImagePanel(QtWidgets.QWidget):
                 path.addPolygon(QtGui.QPolygonF([QtCore.QPointF(*c) for c in (*t.corners, t.corners[0])]))
                 continue
             width = 3 if selected == i else 1.5
-            pen = pg.mkPen(color, width=width)
+            pen, drag = pg.mkPen(color, width=width), editable and (selected == i or t.shape != "polygon")
             if t.shape == "circle":
                 r = max(t.radius, 1)
                 k = getattr(t, "aspect", 1.0)
@@ -1137,14 +1137,14 @@ class ImagePanel(QtWidgets.QWidget):
             elif t.shape == "rect":
                 item = pg.RectROI([t.x - t.width / 2, t.y - t.height / 2], [t.width, t.height], pen=pen,
                                   movable=editable, resizable=editable)
-            elif t.shape == "polygon" and editable:
+            elif t.shape == "polygon" and drag:
                 item = pg.PolyLineROI(t.corners, closed=True, pen=pen)
             elif t.shape == "polygon":
                 item = QtWidgets.QGraphicsPolygonItem(QtGui.QPolygonF([QtCore.QPointF(*c) for c in t.corners]))
                 item.setPen(pen)
             else:
                 item = pg.TargetItem(pos=(t.x, t.y), size=14, pen=pen, movable=editable)
-            if editable and on_moved is not None:
+            if drag and on_moved is not None:
                 if isinstance(item, pg.TargetItem):
                     item.sigPositionChangeFinished.connect(
                         lambda it, i=i: on_moved(i, it.pos().x(), it.pos().y(), None))
