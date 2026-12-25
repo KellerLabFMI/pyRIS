@@ -1263,7 +1263,7 @@ leader; files as before (`.lvd`). Song detection, playback, error handling and a
 
 ## Behaviour camera (engine/behaviour/, gui/behaviour/, drivers/behaviour_camera/)
 
-Experimental. Takes the place of eye_monitor (LabVIEW) and follows body parts live. The lab's constraints, 2026-12-24: images in their present
+Takes the place of eye_monitor (LabVIEW) and follows body parts live. The lab's constraints, 2026-12-24: images in their present
 size; any body part; networks are trained on another computer and run on the processor; no trigger is connected to the camera. The tracker for a bright
 pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way recordings are cut come from pull request 42. How to use it: `behaviour-camera.md`.
 

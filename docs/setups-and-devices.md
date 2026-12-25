@@ -30,7 +30,7 @@
 | xdaq-lfp | electrodes with an XDAQ, 16-channel headstage, not tied to a rig | ePhys | simulated only, records only so far | [list](../rigs/xdaq-lfp/TODO.md) |
 | rig8-fiber | [fiber photometry](fiber.md), one Photometrics Prime 95B, 595 nm LED, Coherent OBIS 473 nm with Thorlabs galvos | fiber | simulated only, wiring to be entered | [list](../rigs/rig8-fiber/TODO.md) |
 | rig1-wf-optostim-photometry | fibre photometry beside rig1-wf-optostim: OBIS 405 and 561 nm in turn, one detector (Newport 2151) | fibre photometry with a detector | simulated only, inputs and timing not known | [list](../rigs/rig1-wf-optostim-photometry/TODO.md) |
-| behaviour-camera | the [behaviour camera](behaviour-camera.md), experimental: a USB camera on the auxiliary computer of an imaging setup | behaviour camera | simulated only, computer, camera and lines to be entered | [list](../rigs/behaviour-camera/TODO.md) |
+| behaviour-camera | the [behaviour camera](behaviour-camera.md): a USB camera on the auxiliary computer of an imaging setup | behaviour camera | simulated only, computer, camera and lines to be entered | [list](../rigs/behaviour-camera/TODO.md) |
 
 ## Installing and starting
 

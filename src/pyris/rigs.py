@@ -44,7 +44,7 @@ ENGINES = {
 ENGINE_NAMES = {"widefield": "widefield", "twophoton": "two-photon", "auxrec": "auxiliary recorder",
                 "vrcontrol": "VR controller", "vr": "virtual reality", "photometry": "fibre photometry with a detector",
                 "ephys": "patch clamp", "electrodes": "EEG, LFP and other electrodes",
-                "fiber": "fibre photometry", "behaviour": "behaviour camera (experimental)"}
+                "fiber": "fibre photometry", "behaviour": "behaviour camera"}
 
 
 @dataclass(frozen=True)

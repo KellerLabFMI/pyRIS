@@ -1,1 +1,1 @@
-"""The window of the behaviour camera (experimental)."""
+"""The window of the behaviour camera."""
