@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Spine or not?</title>
+<meta name="claude:search" content="Shows places in two-photon images one after the other, each at three depths, and asks if there is a dendritic spine: yes, no or cannot tell. A dark page for labelling images, with arrow keys and large buttons. The answers are saved and tell how well a network finds spines.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600&display=swap">
+<style>
+:root { color-scheme: dark; --window: #161615; --panel: #201F1E; --control: #2B2A28; --border: #42403D; --text: #EAE9E6; --second: #ABA9A4; --accent: #7CC4DC; --on-accent: #06222C; --error: #FF7A7A }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--window); color: var(--text); font: 17px/1.45 "Source Sans 3", "Segoe UI", system-ui, sans-serif; overflow-x: clip }
+header, main { max-width: 1180px; margin: 0 auto; padding: 12px 16px }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px }
+h1 { font-size: 26px; line-height: 1.1; margin: 0; font-weight: 600 }
+#far { margin: 0; color: var(--second); font-variant-numeric: tabular-nums }
+#kept { margin: 0 0 0 auto; color: var(--second) }
+#kept.bad { color: var(--error) }
+progress { width: 100%; height: 4px; appearance: none; border: 0; background: var(--control) }
+progress::-webkit-progress-bar { background: var(--control) }
+progress::-webkit-progress-value { background: var(--accent) }
+progress::-moz-progress-bar { background: var(--accent) }
+main { padding-top: 0 }
+.views { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px }
+.under { display: grid; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); gap: 8px 24px; margin-top: 12px }
+figure { margin: 0 }
+.this { order: 2 } .above { order: 1 } .below { order: 3 }
+figcaption { color: var(--second); padding: 4px 0 }
+.this figcaption { color: var(--text); font-weight: 600 }
+.view { position: relative; aspect-ratio: 1; background: #000; overflow: hidden; border-radius: 4px }
+.view i { position: absolute; inset: 0; background-size: 400% 100% }
+.above i { background-position: 33.333% 0 } .below i { background-position: 66.667% 0 } .wide i { background-position: 100% 0 }
+.mirrored i { transform: scaleX(-1) }
+svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: var(--accent); stroke-width: .7 }
+svg .bar { stroke: var(--text); stroke-width: 1.2 }
+svg text { fill: var(--text); stroke: none; font-size: 5px }
+.bare .marks { visibility: hidden }
+.ask .question { margin: 0 0 12px; font-size: 20px }
+.answers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px }
+button { font: inherit; color: var(--text); background: var(--control); border: 1px solid var(--border); border-radius: 4px; min-height: 44px; padding: 6px 14px; cursor: pointer; touch-action: manipulation }
+.answers button { min-height: 72px; font-size: 20px; font-weight: 600 }
+.answers button span { display: block; font-size: 14px; font-weight: 400; color: var(--second) }
+button:hover { border-color: var(--accent) }
+button.given { background: var(--accent); color: var(--on-accent) } button.given span { color: var(--on-accent) }
+button:disabled { opacity: .45; cursor: default }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px }
+.more label { display: flex; align-items: center; gap: 8px; color: var(--second); min-height: 44px }
+input { accent-color: var(--accent); width: 160px }
+.help { color: var(--second); font-size: 16px; margin: 14px 0 0; max-width: 68ch }
+[hidden] { display: none !important }
+#end { padding: 8vh 0; max-width: 60ch } #end p { font-size: 20px }
+@media (max-width: 640px) {
+  .views { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .this { order: 0; grid-column: 1 / -1; width: min(100%, 48vh); margin: 0 auto }
+  .under { grid-template-columns: minmax(0, 1fr) } .under .wide { order: 2; width: 60% }
+  .answers button { padding: 6px 4px; font-size: 17px } .answers button span { display: none }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Spine or not?</h1>
+  <p id="far" aria-live="polite"></p>
+  <p id="kept" role="status"></p>
+  <progress id="bar" value="0"></progress>
+</header>
+<main>
+  <div id="place">
+    <div class="views">
+      <figure class="this"><div class="view"><i></i><svg viewBox="0 0 100 100" aria-hidden="true"><path class="marks" d="M50 35v6M50 59v6M35 50h6M59 50h6"/><path class="bar" d="M4 95h20"/><text x="4" y="92">2 µm</text></svg></div><figcaption>This depth</figcaption></figure>
+      <figure class="above"><div class="view"><i></i><svg viewBox="0 0 100 100" aria-hidden="true"><path class="marks" d="M50 35v6M50 59v6M35 50h6M59 50h6"/></svg></div><figcaption>One depth before</figcaption></figure>
+      <figure class="below"><div class="view"><i></i><svg viewBox="0 0 100 100" aria-hidden="true"><path class="marks" d="M50 35v6M50 59v6M35 50h6M59 50h6"/></svg></div><figcaption>One depth after</figcaption></figure>
+    </div>
+    <div class="under">
+      <figure class="wide"><div class="view"><i></i><svg viewBox="0 0 100 100" aria-hidden="true"><path class="marks" d="M33.3 33.3h33.4v33.4h-33.4z"/><path class="bar" d="M4 95h33.3"/><text x="4" y="92">10 µm</text></svg></div><figcaption>Around it, this depth</figcaption></figure>
+      <section class="ask">
+        <p class="question">Is there a dendritic spine between the four marks?</p>
+        <div class="answers">
+          <button id="no" type="button">Not a spine<span>arrow left</span></button>
+          <button id="unsure" type="button">Cannot tell<span>arrow down</span></button>
+          <button id="yes" type="button">Spine<span>arrow right</span></button>
+        </div>
+        <div class="more">
+          <button id="back" type="button">Back</button>
+          <button id="marks" type="button" aria-pressed="false">Hide the marks (H)</button>
+          <label for="bright">Brightness <input id="bright" type="range" min="0.5" max="4" step="0.05" value="1"></label>
+          <button id="save" type="button" hidden>Save answers</button>
+        </div>
+        <p class="help">A swelling of a thin process without a dendrite is not a spine. Take “cannot tell” if you hesitate. Some places come twice.
+          You can stop at any time: the page goes on where you left it.</p>
+      </section>
+    </div>
+  </div>
+  <div id="end" hidden><p id="sum"></p><div class="more"><button id="again" type="button">Look at the last one again</button><button id="give" type="button" hidden>Save answers</button></div></div>
+</main>
+<script>
+{
+  const PICTURES = {}/*PICTURES*/, ORDER = []/*ORDER*/;
+  const $ = id => document.getElementById(id);
+  const FILE = location.protocol === "file:";
+  const STORE = "spines " + ORDER.length + " " + (PICTURES[ORDER[0]] || "").slice(-24);  // other places, other answers
+  const answers = {}, waiting = new Set();  // waiting: not in the database yet
+  let at = 0, began = Date.now(), db = null, sending = false, started = false, trouble = "";
+
+  const store = {
+    get(name) { try { return JSON.parse(localStorage.getItem(STORE + name)); } catch { return null; } },
+    set(name, value) { try { localStorage.setItem(STORE + name, JSON.stringify(value)); return true; } catch { return false; } },
+  };
+  const open = from => { let k = from; while (k < ORDER.length && answers[ORDER[k]]) k++; return k; };  // the next without an answer
+  const next = () => { const k = open(at + 1); return k < ORDER.length ? k : open(0); };
+
+  function show() {
+    const given = ORDER.filter(id => answers[id]).length, end = at >= ORDER.length;
+    $("place").hidden = end;
+    $("end").hidden = !end;
+    $("far").textContent = `${given} of ${ORDER.length}`;
+    $("bar").max = ORDER.length;
+    $("bar").value = given;
+    tell();
+    if (end) {
+      const many = what => Object.values(answers).filter(a => a.answer === what).length;
+      $("sum").textContent = `Done, thank you: ${many("yes")} spines, ${many("no")} not a spine, ${many("unsure")} cannot tell.` +
+        (FILE ? " Save the answers now." : db ? " All answers are kept, so you can close the page." : "");
+      return;
+    }
+    const id = ORDER[at], again = id.endsWith("-again");
+    for (const i of document.querySelectorAll(".view i")) i.style.backgroundImage = `url(${PICTURES[id.replace("-again", "")]})`;
+    $("place").classList.toggle("mirrored", again);
+    for (const what of ["yes", "no", "unsure"]) $(what).classList.toggle("given", answers[id]?.answer === what);
+    $("back").disabled = at === 0;
+    began = Date.now();
+  }
+  function tell() {
+    const bad = !FILE && trouble;
+    $("kept").className = bad ? "bad" : "";
+    $("kept").textContent = bad ? trouble : waiting.size && db ? "Saving…" : "";
+    $("save").hidden = $("give").hidden = !(FILE || trouble);
+    for (const id of ["save", "give"]) $(id).textContent = FILE ? "Save answers" : "Copy answers";
+  }
+  function answer(what) {
+    if (at >= ORDER.length) return;
+    const id = ORDER[at];
+    started = true;
+    answers[id] = {answer: what, seconds: Math.round((Date.now() - began) / 100) / 10};
+    waiting.add(id);
+    store.set("", answers);
+    at = next();
+    show();
+    send();
+  }
+  async function send() {  // one after the other
+    if (!db || sending) return;
+    sending = true;
+    try {
+      for (const id of [...waiting]) {
+        const value = answers[id];
+        await db.doc("answers/" + id).set(value);
+        if (answers[id] === value) waiting.delete(id);
+      }
+      trouble = "";
+    } catch {
+      trouble = "Not saved yet: no connection. Your answers are kept in this browser.";
+      setTimeout(send, 8000);
+    }
+    sending = false;
+    if (waiting.size && !trouble) send();
+    tell();
+  }
+  async function give() {
+    const text = JSON.stringify(answers, null, 1);
+    if (FILE) {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([text], {type: "application/json"}));
+      link.download = "answers.json";
+      link.click();
+    } else {
+      try { await navigator.clipboard.writeText(text); $("kept").textContent = "Copied"; } catch { $("kept").textContent = "The browser did not allow to copy."; }
+    }
+  }
+
+  for (const what of ["yes", "no", "unsure"]) $(what).addEventListener("click", () => answer(what));
+  $("back").addEventListener("click", () => { at = Math.max(0, at - 1); show(); });
+  $("again").addEventListener("click", () => { at = ORDER.length - 1; show(); });
+  $("save").addEventListener("click", give);
+  $("give").addEventListener("click", give);
+  $("marks").addEventListener("click", () => {
+    const bare = $("place").classList.toggle("bare");
+    $("marks").textContent = bare ? "Show the marks (H)" : "Hide the marks (H)";
+    $("marks").setAttribute("aria-pressed", bare);
+  });
+  const brightness = () => { for (const i of document.querySelectorAll(".view i")) i.style.filter = `brightness(${$("bright").value})`; };
+  $("bright").addEventListener("input", () => { brightness(); store.set("bright", $("bright").value); });
+  addEventListener("keydown", e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.target.id === "bright") return;
+    const press = {ArrowRight: "yes", ArrowLeft: "no", ArrowDown: "unsure", ArrowUp: "back", Backspace: "back", h: "marks", H: "marks"}[e.key];
+    if (!press || (at >= ORDER.length && press !== "back")) return;
+    e.preventDefault();
+    if (at >= ORDER.length) $("again").click(); else if (!$(press).disabled && !(e.repeat && press !== "back")) $(press).click();
+  });
+
+  $("bright").value = store.get("bright") || 1;
+  brightness();
+  for (const [id, a] of Object.entries(store.get("") || {})) if (ORDER.includes(id)) { answers[id] = a; waiting.add(id); }
+  at = open(0);
+  show();
+  if (!FILE) (async () => {
+    db = window.claude?.use ? await window.claude.use("db") : null;
+    if (!db) { trouble = "Answers are kept in this browser only. Copy them at the end."; tell(); return; }
+    try {
+      const got = await db.collection("answers").limit(1000).get();
+      for (const d of got.docs) if (ORDER.includes(d.id) && !(started && waiting.has(d.id))) { answers[d.id] = d.data(); waiting.delete(d.id); }
+    } catch { /* what was given before comes with the next visit; new answers are sent all the same */ }
+    if (!started) { at = open(0); show(); } else tell();
+    send();
+  })();
+}
+</script>
+</body>
+</html>

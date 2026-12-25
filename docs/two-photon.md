@@ -261,6 +261,11 @@ brain. `tools/deepd3/simulate.py` draws dendrites with known spines and records 
 light), so that nothing has to be labelled by hand; `tools/deepd3/train.py` trains a DeepD3 network further with them and writes the `.onnx` file. Such a network can look
 at three depths at once: a spine shows in more than one. How they are used is written at the top of each file.
 
+**How good is a network with real recordings?** `tools/deepd3/candidates.py choose` draws places by lot from z series: what the networks take for spines,
+what they are not sure of, and dots beside dendrites that they do not mark. It writes a page on which a person says for each place *spine*, *not a
+spine* or *cannot tell*, without seeing what the networks think. `candidates.py count` then gives for each network how many of its marks are right and how many of
+the spines it finds, each with its uncertainty: with 150 places about 5 to 10 %.
+
 DeepD3 itself looks at one plane at a time. pyRIS then joins the planes in 3D: a spine needs a clear peak of probability, two peaks that touch are divided, and
 what has no dendrite within 2 µm or does not stick out of it is left out and counted.
 

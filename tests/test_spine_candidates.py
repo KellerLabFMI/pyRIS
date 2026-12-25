@@ -1,0 +1,64 @@
+"""tools/deepd3/candidates.py: places for a person to judge, the page, and what is counted from the answers. The dendrite is made up."""
+
+import importlib.util
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+pytest.importorskip("onnxruntime")
+from test_twophoton_stack3d import NETWORK, recording
+
+FILE = Path(__file__).parents[1] / "tools" / "deepd3" / "candidates.py"
+
+
+@pytest.fixture(scope="module")
+def tool():
+    spec = importlib.util.spec_from_file_location("candidates", FILE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def run(tool, monkeypatch, *words):
+    monkeypatch.setattr(sys, "argv", ["candidates.py", *map(str, words)])
+    tool.main()
+
+
+def test_the_page_says_nothing_about_the_places_and_the_answers_are_counted(tool, tmp_path, monkeypatch, capsys):
+    path, true = recording(tmp_path / "rec")
+    before = path.read_bytes()
+    out = tmp_path / "out"
+    run(tool, monkeypatch, "choose", out, path, "--networks", NETWORK, "--count", 14)
+    assert path.read_bytes() == before
+    about = json.loads((out / "candidates.json").read_text(encoding="utf-8"))
+    page = (out / "page.html").read_text(encoding="utf-8")
+    places = {p["id"]: p for p in about["places"]}
+    shown = json.loads(re.search(r"ORDER = (\[.*?\]);", page)[1])
+    assert set(shown) - {k for k in shown if k.endswith("-again")} == set(places) and all(k[:4] in places for k in shown)
+    assert len(places) >= 10 and page.count("data:image/jpeg") == len(places) and "/*" not in page.split("<script>")[1][:200]
+    assert not any(word in page for word in (path.stem, NETWORK.name, "sure 1", "stands_for"))
+    answers = {k: {"answer": "yes" if any(np.hypot(p["y_um"] - y, p["x_um"] - x) < 0.6 for _, y, x in true) else "no"} for k, p in places.items()}
+    (tmp_path / "answers.json").write_text(json.dumps(answers), encoding="utf-8")
+    capsys.readouterr()
+    run(tool, monkeypatch, "count", out, tmp_path / "answers.json")
+    right, finds = map(int, re.search(rf"{NETWORK.name} from 0.6: right (\d+) %.*?finds (\d+) %", capsys.readouterr().out).groups())
+    assert right > 60 and finds > 60, (right, finds)
+    with pytest.raises(SystemExit, match="already has"):
+        run(tool, monkeypatch, "choose", out, path, "--networks", NETWORK)
+
+
+def test_what_is_counted_holds_for_all_places(tool):
+    """A few places of a frequent kind stand for many."""
+    rng = np.random.default_rng(1)
+    pool = [{"p": [0.9], "kind": "sure 1"}] * 20 + [{"p": [0.0], "kind": "dot"}] * 400 + [{"p": [0.4], "kind": "unsure"}] * 3
+    some = tool.drawn(pool, 40, rng)
+    kinds = [p["kind"] for p in some]
+    assert len(some) == 40 and kinds.count("unsure") == 3 and kinds.count("sure 1") == 20 and kinds.count("dot") == 17
+    assert sum(p["stands_for"] for p in some if p["kind"] == "dot") == pytest.approx(400)
+    assert [tool.kind({"p": p}, [0.6, 0.5]) for p in ([0, 0], [0.4, 0], [0.7, 0], [0.4, 0.5], [0.6, 0.6])] == ["dot", "unsure", "sure 1", "sure 2", "sure 1 2"]
