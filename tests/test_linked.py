@@ -145,8 +145,15 @@ def test_a_recording_here_is_told(make, tmp_path, monkeypatch):
     until(lambda: told().get("recording") is False)
 
 
+def choose(page, base):
+    """As with a click: `clicked` comes after the selection has changed."""
+    row = next(k for k, x in enumerate(page._entries) if x["base"] == base)
+    page.table.selectRow(row)
+    page.table.cellClicked.emit(row, 0)
+
+
 def test_the_viewer_reads_the_trigger_from_the_other_computer(window, tmp_path, make):  # noqa: F811
-    """Nothing is entered in Settings. The other computer is found while the recording is on screen already."""
+    """Nothing is entered in Settings. The other computer is found while a recording of this one is on screen already."""
     w, page, e = window, window.playback, window.playback.ephys
     far = tmp_path / "far"
     far.mkdir()
@@ -162,7 +169,11 @@ def test_the_viewer_reads_the_trigger_from_the_other_computer(window, tmp_path, 
     until(lambda: page.far_status.text() == "RIG-AUX records: nothing is read", pump=w.pump)
     assert not e.names  # it records
     say(e.linked.folder, raw=("D:\\Raw", far), count="2")
-    until(lambda: e.names and page.table.rowCount() == 2 and page.stim_strips["dff"].rows, pump=w.pump)
+    until(lambda: page.table.rowCount() == 2, pump=w.pump)
+    w.pump(0.5)
+    assert not e.names and page._rec.base == "S1-T5"  # it was opened by itself: nothing is fetched for it
+    choose(page, "S1-T5")
+    until(lambda: e.names and page.stim_strips["dff"].rows, pump=w.pump)
     assert [r.name for r in page.stim_strips["dff"].rows] == ["TMS"] and page._rec.base == "S1-T5" and page.far_status.text() == "Also from RIG-AUX"
     until(lambda: e.data, pump=w.pump)
     # while that computer records nothing is read from it; what is on this one goes on
@@ -198,7 +209,9 @@ def test_the_box_includes_the_other_computer_or_not(window, tmp_path, make):  # 
     assert not page.linked_box.isVisible()
     e.linked = there
     assert page.linked_box.isChecked()
-    shown(w, page, together)
+    until(lambda: page.table.rowCount() == 2, pump=w.pump)
+    choose(page, "S1-T5")
+    until(together, pump=w.pump)
     assert page.linked_box.isVisible()
     assert {m.path.parent for m in page._rec.movies} == {tmp_path, far}
     page.linked_box.click()
@@ -208,7 +221,7 @@ def test_the_box_includes_the_other_computer_or_not(window, tmp_path, make):  # 
     page.linked_box.click()
     until(together, pump=w.pump)
     # one that only the other computer has goes from the screen with the box
-    page.table.selectRow(next(k for k, x in enumerate(page._entries) if x["base"] == "S1-T4"))
+    choose(page, "S1-T4")
     until(lambda: page._rec is not None and page._rec.base == "S1-T4", pump=w.pump)
     page.linked_box.click()
     w.pump(1)
@@ -225,11 +238,12 @@ def test_no_image_is_read_from_a_computer_that_records(window, tmp_path, make): 
     e.linked = make()
     say(e.linked.folder, **raw)
     e.linked.saves_to([tmp_path])
-    shown(w, page, lambda: page.table.rowCount() == 2)
-
-    def choose(base):
-        page.table.selectRow(next(k for k, x in enumerate(page._entries) if x["base"] == base))
-    choose("S1-T4")
+    until(lambda: e.linked.known() and e.linked.folders())
+    w.nav.setCurrentRow(w.PAGES.index("Playback"))
+    until(lambda: page.table.rowCount() == 2, pump=w.pump)
+    w.pump(0.5)
+    assert page._rec is None and page.player.recording is None and page.status.text().startswith("Click a stack ID")
+    choose(page, "S1-T4")
     until(lambda: page._rec is not None and page._rec.base == "S1-T4", pump=w.pump)
     page._toggle_play()
     w.pump(0.3)
@@ -242,9 +256,9 @@ def test_no_image_is_read_from_a_computer_that_records(window, tmp_path, make): 
     page._go(50)
     w.pump(1)
     assert not read
-    choose("S1-T5")  # on this computer: it can be opened
+    choose(page, "S1-T5")  # on this computer: it can be opened
     until(lambda: page._rec is not None and page._rec.base == "S1-T5", pump=w.pump)
-    choose("S1-T4")
+    choose(page, "S1-T4")
     w.pump(1)
     assert page._rec is None and "linked computer" in page.status.text()
     say(e.linked.folder, count="3", **raw)

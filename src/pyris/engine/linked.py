@@ -113,7 +113,7 @@ class Linked:
         self._told, self._told_at, self._count = None, 0.0, 0
         self._places: list[Place] = []
         self._counts: dict[str, tuple] = {}  # file: (count, when it was new, says that it records, computer)
-        self._news = self._wanted = float("-inf")
+        self._news, self._wanted = float("-inf"), time.monotonic()  # the first look is at the start
         self._answers: dict[str, tuple[bool, float]] = {}  # folder: it can be read, when it was tried
         self._trying: set[str] = set()
         self._end, self._wake, self._thread = threading.Event(), threading.Event(), None
@@ -131,6 +131,10 @@ class Linked:
         """Of the other programs, those that answer."""
         self._wanted = time.monotonic()
         return [Path(p) for p in dict.fromkeys(p.path for p in self._places if self._answers.get(p.path, (False,))[0])]
+
+    def known(self) -> bool:
+        """There are other computers."""
+        return any(p.computer != self.computer for p in self._places)
 
     def far(self, folder) -> bool:
         """It is one of these folders, or in one, on another computer."""

@@ -120,6 +120,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self._rec = None  # the recording on screen
         self._entries: list[dict] = []
         self._newest = None
+        self._by_itself = False  # the recording on screen was opened without a click: nothing of it is fetched from a linked computer
         self._index = 0
         self._play_from = None  # (time, frame) while playing
         self._flyback = False  # its lines are shown
@@ -144,11 +145,12 @@ class PlaybackPage(QtWidgets.QWidget):
         ll.setContentsMargins(0, 0, 0, 0)
         ll.setSpacing(gap)
         columns.add(left, 400)
-        p = RecordingsPanel(("name", "saved", "channels"), "The last ones in the save folders, newest first", kind="Recent recordings",
+        p = RecordingsPanel(("name", "saved", "channels"), "Newest first. Only the stack ID that you click is loaded", kind="Recent recordings",
                             choose=True)
         body = theme.body_layout(p)
         self.table = p.table
         self.table.itemSelectionChanged.connect(self._row_chosen)
+        self.table.cellClicked.connect(self._row_clicked)
         row = QtWidgets.QHBoxLayout()
         self.refresh_btn = QtWidgets.QPushButton("Refresh list")
         self.refresh_btn.setIcon(icon("arrow-clockwise"))
@@ -451,10 +453,15 @@ class PlaybackPage(QtWidgets.QWidget):
         return e["folder"], e["base"]
 
     def _open_newest(self):
-        """A new recording since the last visit is opened by itself."""
+        """A new recording since the last visit is opened by itself. Not if there are linked computers: only what is clicked is worth its way through the network."""
+        if self.ephys.with_linked and self.ephys.linked.known():
+            if self._entries and self._rec is None and not self.player.opening:
+                self._say("idle", "Click a stack ID in the list to load its data, from this computer and from the linked ones")
+            return
         if self._entries and self._entry_key(self._entries[0]) != self._newest and (self._entries[0]["channels"] or self._entries[0].get("signals")):
             self._newest = self._entry_key(self._entries[0])
             self.table.selectRow(0)
+            self._by_itself = True
 
     def refresh(self, look: bool = True):
         """look: also in the folders of other computers. What is found there comes a moment later."""
@@ -498,7 +505,14 @@ class PlaybackPage(QtWidgets.QWidget):
     def _row_chosen(self):
         rows = self.table.selectionModel().selectedRows()
         if rows:
+            self._by_itself = False
             self.open(self._entries[rows[0].row()])
+
+    def _row_clicked(self, row, _column):
+        """The one that was opened by itself before the linked computers were found: now with what is there."""
+        if self._by_itself and self.ephys.with_linked and self.ephys.linked.known():
+            self._by_itself = False
+            self.open(self._entries[row])
 
     def _choose_file(self):
         folder = str(resolve_path(self.engine.cfg, self.engine.cfg["save_folder"]))
@@ -559,7 +573,9 @@ class PlaybackPage(QtWidgets.QWidget):
     def _more_of_this(self):
         """The list of the other computers has come: signals of the recording on screen that were not looked for yet."""
         rec, self._more_there = self._rec, False
-        if rec is None or not any(e["base"] == rec.base for e in self._far):
+        if rec is None:
+            self._open_newest()  # says what to do
+        if rec is None or self._by_itself or not any(e["base"] == rec.base for e in self._far):
             return
         entry = next((e for e in self._entries if e["base"] == rec.base), rec.entry)
         searched = set(self.ephys.others()) <= set(self.ephys.searched)

@@ -31,6 +31,9 @@ The data viewer also shows what Main and Listeners have saved on their own compu
 stimulation, behaviour camera. Files with the same stack ID are shown together, whichever computer has them; a channel that both have is taken
 from this one. The programs find each other through the *File with the running stack ID*, which they share already.
 
+**Only the stack ID that you click is loaded**, from all computers. For the list only the names of the files are read, and with `_acq.json` which files belong
+together. With linked computers nothing is opened by itself. A click on another stack ID ends what is still being read of the one before.
+
 *Include linked computers*, below the list of recordings, switches this on and off. The choice is kept with your profile. Folders that you
 entered yourself in Settings are read in both cases.
 
