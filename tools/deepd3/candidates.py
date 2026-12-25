@@ -1,12 +1,12 @@
 """Spines that a person judges one by one: how good a network is with real recordings, and places for its further training.
 
-    python candidates.py choose out_folder recording.bin [more.bin ...] --networks one.onnx [other.onnx] [--um 0.27 0.54] [--count 150] [--test name]
+    python candidates.py choose out_folder recording.bin [more.bin ...] --networks one.onnx [other.onnx] [--um 0.27 0.54] [--count 150] [--test name [name ...]]
     python candidates.py count out_folder answers.json
 
 choose: reads each z series as the 3D view of pyRIS does (checked and corrected; the recordings are only read), asks the networks, and draws places by
 lot. In every recording they come from several kinds: all networks are sure of a spine, only one of them is, none is sure, and bright dots beside a
 dendrite that no network marks. How many there are of each kind is kept, so that the answers count for all places and not only for those shown.
---um: size of a pixel (x, y) for files that do not say it. --test: a recording that is never used for training gets a third of the places.
+--um: size of a pixel (x, y) for files that do not say it. --test: recordings that are never used for training get a third of the places.
 Written: page.html with the images, but without a word on where they are from and what the networks say; candidates.json, which knows it.
 
 page.html works as a file in a browser, which saves answers.json, and as a private page of claude.ai with a database (collection "answers").
@@ -145,7 +145,7 @@ def choose(a):
     sure = a.sure + [a.sure[-1]] * (len(networks) - len(a.sure))
     rng = np.random.default_rng(a.seed)
     names = [Path(p).stem for p in a.recordings]
-    test = [bool(a.test) and a.test in n for n in names]
+    test = [any(part in n for part in a.test) for n in names]
     share = [a.count / 3 / sum(test) if t else a.count * (2 / 3 if any(test) else 1) / max(1, len(test) - sum(test)) for t in test]
     chosen, all_kinds = [], {}
     for path, name, is_test, n in zip(a.recordings, names, test, share):
@@ -198,7 +198,7 @@ def count(a):
         some = [answers[p["id"]] for p in places if p["kind"] == what]
         print(f"  {what}: {some.count('yes')} spines, {some.count('no')} none, {some.count('unsure')} cannot tell")
     rng = np.random.default_rng(0)
-    for title, part in (("all recordings", places), ("only the test recording", [p for p in places if p["test"]])):
+    for title, part in (("all recordings", places), ("only the recordings for the test", [p for p in places if p["test"]])):
         cells = {}
         for p in part:
             cells.setdefault((p["recording"], p["kind"]), []).append(p)
@@ -231,7 +231,7 @@ def main():
     c.add_argument("--sure", nargs="+", type=float, default=[0.6], help="from this probability on a network is sure, for each of them")
     c.add_argument("--um", nargs=2, type=float, default=(0.0, 0.0))
     c.add_argument("--count", type=int, default=150)
-    c.add_argument("--test", default="", help="part of the name of a recording that is not used for training")
+    c.add_argument("--test", nargs="*", default=[], help="parts of the names of recordings that are not used for training")
     c.add_argument("--seed", type=int, default=1)
     c.set_defaults(do=choose)
     c = parts.add_parser("count")

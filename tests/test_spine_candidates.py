@@ -53,6 +53,14 @@ def test_the_page_says_nothing_about_the_places_and_the_answers_are_counted(tool
         run(tool, monkeypatch, "choose", out, path, "--networks", NETWORK)
 
 
+def test_recordings_are_kept_for_the_test(tool, tmp_path, monkeypatch):
+    files = [recording(tmp_path / "rec", f"S{k}-T7")[0] for k in range(3)]
+    run(tool, monkeypatch, "choose", tmp_path / "out", *files, "--networks", NETWORK, "--count", 18, "--test", "S1-", "S2-")
+    places = json.loads((tmp_path / "out" / "candidates.json").read_text(encoding="utf-8"))["places"]
+    many = {k: [p["test"] for p in places if p["recording"].startswith(f"S{k}-")] for k in range(3)}
+    assert many[0] and not any(many[0]) and all(many[1]) and len(many[1]) == len(many[2]) == 3 and all(many[2])
+
+
 def test_what_is_counted_holds_for_all_places(tool):
     """A few places of a frequent kind stand for many."""
     rng = np.random.default_rng(1)

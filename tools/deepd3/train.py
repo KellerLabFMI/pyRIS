@@ -11,7 +11,7 @@ found before and after, at the same share of wrong marks.
 
 --judged folder answers.json: a quarter of the examples are places in real recordings of which a person has said if they show a spine (candidates.py). At
 these places the network learns the answer; elsewhere in the same images it has to stay as it was, because nobody has said what is there. Best with a
-trained .pt, --minutes 15 and --rate 1e-4. --leave-out name: recordings that are kept for the test, besides the one that candidates.py was told.
+trained .pt, --minutes 15 and --rate 1e-4. --leave-out name: recordings that are kept for the test, besides those that candidates.py was told.
 
 Needs: torch, numpy, scipy, h5py, onnx, onnxruntime (and onnxscript with newer versions of torch), no TensorFlow. For an older graphics card
 (GTX 10..) a version of torch for CUDA 11.8: uv pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cu118
