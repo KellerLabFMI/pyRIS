@@ -60,7 +60,7 @@ from .images import Images
 from .loop import Loop, command_volts
 from .oefile import GrowingFile, StreamWriter
 from .protocol import command_hz, holding_volts, samples, seal_result
-from .settings import COMMAND, TTL, block_of, electrodes, input_of, kind, latency_ms, reference, uses_lines
+from .settings import COMMAND, TTL, block_of, electrodes, input_of, kind, late_ms, latency_ms, reference, uses_lines
 from .sync import RandomPulses
 
 FOLLOWS_S = 1.0  # the signal low for less: next file of the same recording, as in the auxiliary recorder
@@ -551,7 +551,10 @@ class Core:
         if self._starts is not None and now >= self._protocol_due:
             due = self._protocol_due
             try:
-                self._late_ms.append(1000 * (self._begin_protocol() - due) / self.rate)
+                late = 1000 * (self._begin_protocol() - due) / self.rate
+                self._late_ms.append(late)
+                if late > late_ms(self.cfg):
+                    self._trouble(f"the protocol began late, by {late:.0f} ms")
             except Exception as error:
                 self._starts = None
                 self.tell("log", (f"The protocol could not be started: {error}", "ERROR"))
@@ -1385,7 +1388,7 @@ class Core:
             about["stimulation"] = [{**dataclasses.asdict(p), "pulses_given": given, "pulses_planned": planned}
                                     for p, (given, planned, _) in zip(r.programs, r.state())]
             if r.done:
-                about["problems"] += r.problems()
+                about["problems"] += r.problems(late_ms(self.cfg))
         self.writer.put("end", number, about)
 
     def _now(self) -> dict:

@@ -340,7 +340,7 @@ def make(tmp_path, monkeypatch):
         cfg.update(save_folder=str(tmp_path / "raw"), records_folder=str(tmp_path / "records"), test_stack_id_folder=str(tmp_path / "ids"),
                    min_free_disk_gb=0, _path=str(tmp_path / "rig.yaml"))
         cfg["simulation"].update(first_s=1.0, high_s=3.0, period_s=5.0)
-        cfg["recorder"].update(pre_s=0.5, post_s=0.25)
+        cfg["recorder"].update(pre_s=0.5, post_s=0.25, late_ms=1e9)  # a slow computer is no fault here, see test_ephys_timing.py
         cfg.update(changes)
         e = EphysEngine(cfg)
         engines.append(e)
