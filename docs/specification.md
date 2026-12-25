@@ -1223,6 +1223,9 @@ that thread for the first z series, and the 3D window when it is first opened: s
   puts the result in place of the frames, as whole numbers. Its timer runs also while another page is shown, so that a recording ends the process.
 - The 3D view (`reconstruct.py`, a process of its own) takes over what the check has found, or does it first. The process is ended when a recording begins,
   not only held: some of its steps take seconds and gigabytes. Afterwards it goes on with the step that it was at. Results are not saved meanwhile either.
+- *Hologram* (`engine/twophoton/hologram.py`, `gui/twophoton/hologram_window.py`) runs the same first two steps for each channel, one after the other, then draws the
+  points in a thread. No graphics card is used, because the computers of the setups have none of their own. Two channels with 1.8 million points each took 0.03 to 0.06 s
+  for a picture on 4 cores. A picture is drawn only after the one before, and none while anything is recorded.
 
 **Safety.** On stop, error and close: shutter closed first; the beam moves on until the blade is closed (`scanner.shutter_open_ms`), then
 the y galvo is parked; the resonant scanner goes off only on close. A step that fails does not keep the others from being done (`devices.do_all`). On close also: laser shutter closed, power 0, PMTs off
