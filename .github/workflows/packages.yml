@@ -1,0 +1,23 @@
+# For a pull request that changes the packages: fails if it adds one, or a version of one, with a known vulnerability (GitHub's advisories).
+# Only what the pull request itself adds counts, so a vulnerability found later in a package that is already in master stops nobody; for those
+# GitHub shows an alert (Security, Dependabot) and opens a pull request once a fixed version is out. Not required by the rules of master:
+# a person decides whether a red result matters.
+name: Packages
+
+on:
+  pull_request:
+    paths: [uv.lock, pyproject.toml, .github/workflows/packages.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  vulnerabilities:
+    name: Known vulnerabilities in new packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/dependency-review-action@v5
+        with:
+          license-check: false
+          show-patched-versions: true
