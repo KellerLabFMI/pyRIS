@@ -218,6 +218,33 @@ of its depth, in all channels; *Show as recorded*, the same button, goes back. *
 
 What it can and cannot do is the same as in [the 3D window](#sharpening-with-the-psf).
 
+## Hologram of a z series
+
+Press **Hologram** above the images in the data viewer to look at any z series in 3D, with all its channels in their colours. It opens in a window of its own and needs
+no network and no graphics card. To look for spines use [3D (experimental)](#z-series-in-3d-experimental).
+
+- **Turn it:** drag. Right button: move. Wheel: zoom. Double click: back to the first view. *Turn by itself* turns it slowly.
+- **Movement in x and y:** *Corrected* takes out the movement of the animal during each depth, and what the [check](#check-of-every-z-series) has found from one depth to
+  the next. *As recorded* shows the plain mean of the frames of each depth. If the check still runs, this one is there first.
+  Once both were calculated you can switch at once, from the same side: a structure that is
+  straight in one and jagged or blurred in the other shows what the movement does. The text at the lower left says how much was found.
+- **Downsampled, for a quick view** is on at first: only some frames of each depth are used (600 in all, at least 8 of each depth), evenly over its time. Untick it to use
+  all of them, which gives less noise. The present picture stays until then. With 30 depths of 200 frames (750 x 400 pixels) and 4 cores, the first picture came after 2 s, the
+  corrected one after 15 s (8 s of it for the check), and that of all frames took 43 s.
+- **Show:** *Brightest points* (thin and dim structures), *See-through* (everything along a line of sight adds up) or *Solid* (surfaces under a lamp; the front hides what
+  is behind it). What is farther away is darker.
+- **Colour by depth** gives each depth its colour, in place of those of the channels. **For red-cyan glasses** makes one picture for each eye.
+- **Cut into it:** *From the front*, or Shift and wheel, takes away what is nearest to you. *Keep the cut where it is*, then turn the stack to look at the cut from the
+  side. *From depth* and *To depth* show only a part of the depths.
+- Along z everything looks longer than it is, because the microscope blurs more in z than in the plane: thin structures are sharpest from above. In densely labelled tissue
+  *Solid* shows little more than a crust; use *Brightest points* there, or raise *Leave out below*.
+- **Click a place** to see where it is; the data viewer goes to its depth.
+- **Save picture** writes what you see as a `.png` file.
+
+It shows the mean image of each depth, deconvolved if *Deconvolve* is on in the data viewer. After a change there press *Hologram* again. Each channel is brightened by itself: do not compare the brightness of two channels, or measure any, in it. The scale bar holds for the middle of the stack:
+what is nearer looks larger. Files of Iris do not say the size of a pixel: enter it on the left. Recordings are only read, and while anything is recorded nothing is
+calculated or drawn.
+
 ## z series in 3D (experimental)
 
 The data viewer shows the button **3D (experimental)** above the images when the open recording is a z series. It opens a window of its own.
