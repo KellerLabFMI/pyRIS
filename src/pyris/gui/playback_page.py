@@ -87,6 +87,8 @@ def _is_series(rec, layout) -> bool:
 
 
 class PlaybackPage(QtWidgets.QWidget):
+    COLUMNS, WHICH = ("name", "saved", "channels"), "The last ones in the save folders, newest first"  # of the list
+    LOOKING = "Looking on other computers"
     problem = QtCore.Signal(str)
     color_chosen = QtCore.Signal(str, str)  # channel, colour
     opened = QtCore.Signal()  # a recording is shown; there may be new images and plots
@@ -129,8 +131,7 @@ class PlaybackPage(QtWidgets.QWidget):
         ll.setContentsMargins(0, 0, 0, 0)
         ll.setSpacing(gap)
         columns.add(left, 400)
-        p = RecordingsPanel(("name", "saved", "channels"), "The last ones in the save folders, newest first", kind="Recent recordings",
-                            choose=True)
+        p = RecordingsPanel(self.COLUMNS, self.WHICH, kind="Recent recordings", choose=True)
         body = theme.body_layout(p)
         self.table = p.table
         self.table.itemSelectionChanged.connect(self._row_chosen)
@@ -447,14 +448,17 @@ class PlaybackPage(QtWidgets.QWidget):
         shown = (str(self._rec.folder), self._rec.base) if self._rec else None
         self.table.blockSignals(True)
         self.table.clearSelection()
-        self.table.set_recordings([{"base": e["base"], "stack_id": stack_id_of(e["base"]), "saved": e["modified"],
+        self.table.set_recordings([{"base": e["base"], "stack_id": stack_id_of(e["base"]), "saved": e["modified"], "folder": e.get("where"),
                                     "channels": [*e["channels"], *(DEVICES.get(s, s) for s in e.get("signals", ()))]} for e in self._entries])
         for i, e in enumerate(self._entries):
             if self._entry_key(e) == shown:
                 self.table.selectRow(i)
         self.table.blockSignals(False)
         if not self._entries and self._rec is None and not recording:
-            self._say("idle", f"No recordings in {' or '.join(map(str, folders))}. Use Open file for another folder.")
+            self._say("idle", self._none_in(folders))
+
+    def _none_in(self, folders) -> str:
+        return f"No recordings in {' or '.join(map(str, folders))}. Use Open file for another folder."
 
     def _row_chosen(self):
         rows = self.table.selectionModel().selectedRows()
@@ -1144,7 +1148,7 @@ class PlaybackPage(QtWidgets.QWidget):
         if self.files.words.busy() and self.ephys.look and self.ephys.look.done:
             self.files.set_files([])  # none were found; if some were, they come with the next look at it
         if (looking := self._elsewhere.looking()) != self.far_status.busy():
-            self.far_status.set("busy" if looking else "", "Looking on other computers" if looking else "")
+            self.far_status.set("busy" if looking else "", self.LOOKING if looking else "")
         if (far := self._elsewhere.take()) is not None and far != self._far:
             self._far = far
             if not recording:

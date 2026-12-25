@@ -1623,6 +1623,52 @@ def train_models(shots: Path) -> None:
         w.close()
 
 
+def any_folder(shots: Path) -> None:
+    """The data viewer that belongs to no setup, with the recordings of two animals in folders of their own, and the button for it in the start window."""
+    from pyris.engine.viewer import Viewer
+    from pyris.gui.profile_dialog import ProfileDialog
+    from pyris.gui.viewer_window import ViewerWindow
+    dialog = ProfileDialog()
+    dialog.show()
+    pump(0.5)
+    dialog.grab().save(str(shots / "start_user.png"))
+    dialog.close()
+    root = WORK / "recordings"
+    p = TwoPhoton(shots)
+    try:
+        p.live(1)
+        p.w.acq.duration.setValue(10)
+        for animal in ("AB_261224_001", "AB_261224_002"):
+            before = set((WORK / "rig2-2p" / "data").glob("*"))
+            p.record(1)
+            p.idle()
+            (root / animal).mkdir(parents=True)
+            for f in set((WORK / "rig2-2p" / "data").glob("*")) - before:
+                shutil.copy(f, root / animal)
+    finally:
+        p.close()
+    w = ViewerWindow("", Viewer("", WORK / "viewer"))
+    try:
+        w.resize(1920, 1080)
+        w.show()
+        pump(0.5)
+        w.grab().save(str(shots / "viewer_no_folder.png"))
+        w.choose(str(root))
+        page = w.playback
+        until(lambda: page.table.rowCount() == 2, "the recordings")
+        page.table.selectRow(1)
+        until(lambda: 0 in page._frames, "the images")
+        m = page._rec.movies[0]
+        for x, y in ((0.4, 0.4), (0.6, 0.5)):
+            page._region_drawn("circle", x * m.width, y * m.height, x * m.width + 20, y * m.height)
+        page.keep.setCurrentIndex(page.keep.count() - 1)
+        until(lambda: page.trace_status._label.text().startswith("Mean raw"), "the traces", 60)
+        pump(1)
+        w.grab().save(str(shots / "viewer_any_folder.png"))
+    finally:
+        w.close()
+
+
 def quests(shots: Path) -> None:
     """The games with the images that come with pyRIS and with cells of a recording made here, and the tools for outlines."""
     from pyris.engine.quests import networks, sources
@@ -1716,7 +1762,7 @@ def triggered(rig: dict) -> None:
 PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
             "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
-WINDOWS = {f.__name__: f for f in (auxrec, behaviour, hologram, stim, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, playback_camera, four_setups, manipulator, quests, train_models, twophoton, twophoton_images,
+WINDOWS = {f.__name__: f for f in (any_folder, auxrec, behaviour, hologram, stim, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, playback_camera, four_setups, manipulator, quests, train_models, twophoton, twophoton_images,
                                    twophoton_locations, twophoton_power, twophoton_psf, twophoton_scan_head, twophoton_viewer, vr, vrcontrol)}
 PARTS = (*PROGRAMS, *WINDOWS)
 

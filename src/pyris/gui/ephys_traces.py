@@ -142,7 +142,7 @@ class EphysTraces(QtCore.QObject):
 
     def _folders(self, rec) -> list:
         beside = [rec.entry["beside"]] if "beside" in rec.entry else []
-        return [*self.others(), rec.folder, *beside, *self.places(), rec.records]
+        return [*self.others(), rec.folder, *beside, *rec.entry.get("places", ()), *self.places(), rec.records]
 
     def of_recording(self, rec) -> Found:
         """For a recording without images, called in the thread of the player: its length is that of its signals."""
