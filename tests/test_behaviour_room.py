@@ -8,6 +8,7 @@ import os
 import queue
 import threading
 import time
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -15,6 +16,7 @@ from test_behaviour import make, record, spot, until  # noqa: F401  make is a fi
 from test_behaviour_window import make as window  # noqa: F401  a fixture
 
 from pyris.engine.behaviour import camera, model, tracking
+from pyris.engine.behaviour.engine import DRAWN, BehaviourEngine
 from pyris.engine.behaviour.eyefile import EyeWriter, read_eye
 from pyris.engine.behaviour.frames import Frames
 from pyris.engine.behaviour.room import STEPS, Room
@@ -156,6 +158,17 @@ def test_a_network_finds_the_same_in_several_images_at_the_same_time():
     for t in threads:
         t.join()
     assert all(np.array_equal(a, b) for a, b in zip(alone, found))
+
+
+def test_the_plots_of_a_fast_camera_get_fewer_points_over_the_whole_time():
+    points = [(1000 + n / 150, 5.0, 4.0, np.array([[n, 0, 1.0]]), ()) for n in range(150 * 130)]
+    engine = SimpleNamespace(_lock=threading.Lock(), _points=points, tracker={"parts": ["snout"], "others": []})
+    t, places, others = BehaviourEngine.values(engine, 120)
+    assert len(t) == len(places) == len(others) <= DRAWN + 1 and t[-1] == 0 and -120 <= t[0] < -119.8 and np.diff(t).max() < 0.08
+    assert places[-1][0, 0] == len(points) - 1 and np.allclose(places[:, 0, 0] / 150 + 1000 - points[-1][0], t)
+    later = SimpleNamespace(_lock=threading.Lock(), _points=points[:-3], tracker=engine.tracker)
+    assert len(set(places[:, 0, 0]) & set(BehaviourEngine.values(later, 120)[1][:, 0, 0])) >= len(t) - 3  # the same ones a moment before
+    assert len(BehaviourEngine.values(engine, 10)[0]) == 1501  # all of them
 
 
 class Slow:

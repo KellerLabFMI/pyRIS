@@ -53,7 +53,8 @@ from .stimulation import Pulses
 from .tracking import tracking_worker
 from .training import Training, set_name
 
-SHOWN = 6000  # images whose points are kept for the display
+SHOWN = 20_000  # images whose points are kept for the display: 2 minutes at 160 per second
+DRAWN = 2000  # of these at most, spread over the time that is shown. The file has all of them
 FREE = ("on", "max_rate_hz", "clicked")  # settings of the tracking that may also be changed during a recording
 
 
@@ -806,13 +807,15 @@ class BehaviourEngine(StartsUp):
         return self._shown
 
     def values(self, seconds: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """(time in s, 0 is the newest image; points [images x parts x 3]; others [images x others]) of the last seconds."""
+        """(time in s, 0 is the newest image; points [images x parts x 3]; others [images x others]) of the last seconds, for the plots."""
         with self._lock:
             points = list(self._points)
             parts, others = len(self.tracker.get("parts", ())), len(self.tracker.get("others", ()))
         if points:
             newest = points[-1][0]
             points = [p for p in points if newest - p[0] <= seconds and len(p[3]) == parts and len(p[4]) == others]
+            if len(points) > DRAWN:  # the last one in each part of the time, so that a line does not flicker while it moves on
+                points = [points[n] for n in np.flatnonzero(np.diff([p[0] * DRAWN // seconds for p in points], append=np.inf))]
         if not points:
             return np.zeros(0), np.zeros((0, parts, 3)), np.zeros((0, others))
         return (np.array([p[0] for p in points]) - points[-1][0], np.array([p[3] for p in points]),
