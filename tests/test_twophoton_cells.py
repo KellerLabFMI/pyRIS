@@ -126,6 +126,56 @@ def test_a_short_or_empty_recording(tmp_path):
     assert found.unclear > 0.5 and not found.shifts.any() and found.activity.mean() < 0.15
 
 
+def test_every_frame_is_used_unless_the_recording_is_very_large():
+    def pieces(n, fps=None, layers=1, height=400, width=750):
+        blank = np.arange(n) == 5
+        return cellimages.pieces_of(SimpleNamespace(n=n, height=height, width=width, fps=fps, layers=layers, blank=blank))
+    some = pieces(18000)  # five minutes of Iris, whose files do not say how fast it was
+    assert len(some) == 300 and np.array_equal(np.concatenate(some), np.delete(np.arange(18000), 5))
+    assert len(pieces(5000, layers=4)) == 5000 // 15 and len(pieces(5000, 30.0)) == 5000 // 16  # a second, or a little less for more pieces
+    assert len(pieces(900, 30.0)) == 90 and len(pieces(60, 30.0)) == 20 and len(pieces(7, 30.0)) == 6  # one is blank
+    many = pieces(400_000, 60.0)  # two hours
+    assert len(many) == 1000 and len(many[-1]) == 25 and many[-1][-1] == 399_999 and np.ptp(many[-1]) == 59
+
+
+def test_the_edge_shows_no_activity_that_is_not_there():
+    """A brain without any activity, which bleaches while the animal moves it: what is at the edge is not in every image."""
+    rng = np.random.default_rng(1)
+    brain = 60 + 200 * ndimage.gaussian_filter(rng.standard_normal((100, 120)), 3)
+    by = np.round(ndimage.gaussian_filter1d(rng.standard_normal((300, 2)), 2, axis=0) * 7).astype(int)
+    by = (by - np.round(np.median(by, 0)).astype(int)).clip(-7, 7)
+    assert (np.abs(by).max(0) >= 5).all()
+    pieces = np.stack([brain[10 + y:90 + y, 10 + x:110 + x] * (1 - 0.3 * k / 300) for k, (y, x) in enumerate(by)])
+    pieces = (pieces + rng.normal(0, 2, pieces.shape)).astype(np.float32)
+    highest = pieces.max()
+    cellimages._put_in_line(pieces, by)
+    assert np.isfinite(pieces).all() and pieces.max() <= highest
+    assert np.percentile(np.abs(pieces[:50].mean(0) - brain[10:90, 10:110] * 0.975), 99) < 2  # each place shows what is there
+    activity = cellimages.together(pieces)
+    edges = [round(float(e.mean()), 2) for k in range(7) for e in (activity[k], activity[-1 - k], activity[:, k], activity[:, -1 - k])]
+    assert max(edges) < 0.2 and activity[8:-8, 8:-8].mean() < 0.05, edges  # 0.8, if the mean was put there
+
+
+def test_dim_cells_stand_out_as_much_as_bright_ones_in_the_sum():
+    y, x = np.mgrid[:240, :400]
+    row, column = y // 80, x // 80
+    cell = np.hypot(y % 80 - 40, x % 80 - 40) < 14
+    light, rng = np.linspace(1, 0.15, 400), np.random.default_rng(0)  # little light arrives on the right
+    mean = (light * (100 + 40 * cell * (row == 0)) + rng.normal(0, 2, x.shape)).astype(np.float32)  # each row of cells is seen in one of the images only
+    highest = (light * (120 + 60 * cell * (row == 1)) + rng.normal(0, 2, x.shape)).astype(np.float32)
+    activity = np.clip(0.1 + 0.5 * cell * (row == 2) + rng.normal(0, 0.03, x.shape), 0, 1).astype(np.float32)
+
+    def beside(which, **more):
+        """How much brighter each cell is than what is around it, [row, column]"""
+        image = cells.picture(mean, activity, which, across=(28.0, 28.0), **more)
+        return np.array([[image[(row == r) & (column == c) & cell].mean() - image[(row == r) & (column == c) & ~cell].mean() for c in range(5)] for r in range(3)])
+    plain, by = beside("mean"), beside("sum", highest=highest)
+    assert plain[0, 0] > 3 * plain[0, 4] and np.abs(plain[1:]).max() < 0.05
+    assert by.min() > 0.2 and (by.max(1) < 2 * by.min(1)).all(), by
+    for some in ((mean, None, highest), (0 * mean, None, 0 * mean), (0 * mean, 0 * mean, 0 * mean)):  # too short for the activity; nothing to see
+        assert np.isfinite(cells.picture(*some[:2], "sum", some[2], (28.0, 28.0))).all()
+
+
 # ---------------------------------------------------------------------- how the animal moves
 def test_the_movement_within_a_second_is_followed(tmp_path, monkeypatch):
     monkeypatch.setattr(cellimages, "PIECES", 20)  # of a second each, as in a long recording
@@ -231,6 +281,25 @@ def test_what_is_left_out():
     assert nothing.count == 0 and nothing.left_out == {} and not nothing.labels.any()
 
 
+@pytest.mark.parametrize("noise", (0.0, 1.0))
+def test_cells_that_the_edge_of_the_image_cuts(noise):
+    """Their middle may lie outside: a network says so, because it has learned from pieces of images."""
+    yy, xx = np.mgrid[:300, :300]
+    beyond = (-5, -2, 1, 4, 8)  # pixels from the edge to the middle; less than a third to three quarters of a cell can be seen
+    middles = [(43, 43), *((100 + 40 * k, 40 + b) for k, b in enumerate(beyond)), *((40 + b, 100 + 40 * k) for k, b in enumerate(beyond)), (150, 150)]
+    whole = sum(k * (np.hypot(yy - y, xx - x) < 15) for k, (y, x) in enumerate(middles, 1)).astype(np.int32)
+    raw, seen = given(whole, noise)[:, 40:, 40:], whole[40:, 40:]
+    assert score(cells.cells_in(raw, seen.shape, (0.4, 0.4)).labels, seen) == (len(middles), 0)
+    mean, activity = raw, np.where(np.isin(seen, (2, 7, 12)), -5, raw)  # two that are cut in the middle, and a whole one, are seen in one image only
+    both = cells.cells_in(np.stack([mean, activity]), seen.shape, (0.4, 0.4), names=("mean", "activity"))
+    assert score(both.labels, np.where(np.isin(seen, (2, 7)), 0, seen)) == (len(middles) - 2, 0) and both.left_out["found by too few searches"] == 2
+    any_ = cells.cells_in(np.stack([mean, activity]), seen.shape, (0.4, 0.4), cells.Settings(found_by="one"), ("mean", "activity"))
+    assert score(any_.labels, seen) == (len(middles), 0)
+    one = seen == 5
+    raw[:2, one] = raw[:2, one][:, np.random.default_rng(0).permutation(one.sum())]  # directions that fit no shape
+    assert not (cells.cells_in(raw, seen.shape, (0.4, 0.4)).labels[one] > 0).sum() > 0.5 * one.sum()
+
+
 def test_a_person_sees_dim_cells_beside_bright_ones():
     """A field that gets darker to the right, with cells that are half as bright again as what is around them, and one that is far brighter than all others."""
     yy, xx = np.mgrid[:120, :400].astype(float)
@@ -289,6 +358,13 @@ def test_a_network_finds_cells_in_pixels_that_are_not_square(series):
         assert wrong <= 1 or picture not in ("both", "mean")
     assert right["both"] >= 0.75 * labels.max() and right["both"] >= right["activity"], right
     assert min(right["all"], right["each"]) >= right["both"] - 1, right
+
+
+def test_only_a_network_that_has_learned_from_it_sees_all_three_images_in_one():
+    def seen(says, wants="", activity=1, highest=1):
+        return cells.searches(SimpleNamespace(picture=says), cells.Settings(picture=wants), activity, highest)
+    assert seen("all") == ("mean", "activity", "sum") and seen("") == ("mean", "activity") and seen("", "all") == seen("all") and seen("all", "mean") == ("mean",)
+    assert seen("all", activity=None) == ("mean", "sum") and seen("", activity=None) == ("mean",) and seen("all", highest=None) == ("mean", "activity")
 
 
 def test_cells_of_two_images_are_joined():
@@ -378,7 +454,7 @@ def test_the_process_ends_while_something_is_recorded(series):
     before = {p.name: p.stat().st_mtime_ns for p in path.parent.iterdir()}
     records = [True]
     job = celljob.CellJob(lambda: records[0])
-    plan = celljob.Plan(str(path), "", str(NETWORK), UM, settings=cells.Settings(found_by="one"))
+    plan = celljob.Plan(str(path), "", str(NETWORK), UM, settings=cells.Settings(found_by="one", picture="all"))
     try:
         job.start(plan)
         assert job.state == "waits" and job._process is None
@@ -401,7 +477,7 @@ def test_the_process_ends_while_something_is_recorded(series):
         done = [(job.folder / k).stat().st_mtime_ns for k in ("network.npz", "time.npz")]
         many = len(job.result["outlines"])
         assert job.result["searches"] == 4  # the network in three images, and what is active over time
-        job.start(celljob.Plan(str(path), "", str(NETWORK), UM, settings=cells.Settings(found_by="two")))
+        job.start(celljob.Plan(str(path), "", str(NETWORK), UM, settings=cells.Settings(found_by="two", picture="all")))
         until(job, lambda: job.state == "idle")
         both = len(job.result["outlines"])
         assert [(job.folder / k).stat().st_mtime_ns for k in ("network.npz", "time.npz")] == done and 3 <= both <= many and min(job.result["certain"]) >= 0.5
@@ -471,7 +547,7 @@ def test_quests_and_tools_find_what_the_data_viewer_finds(series):
     images, found, certain, by = celljob.at_once(plan, lambda name, done, of: seen.append(name))
     assert list(dict.fromkeys(seen)) == [k for k in celljob.STEPS if k != "follow"] and found.max() == len(certain)
     assert set(images) == {"mean", "activity", "highest", "shifts", "hints", "across"} and np.allclose(images["across"] * UM, 12)
-    assert by.shape == (len(certain), 4) and by.any(1).all() and by.all(1).any() and np.allclose(by.mean(1), certain)  # mean, activity, maximum, over time
+    assert by.shape == (len(certain), 3) and by.any(1).all() and by.all(1).any() and np.allclose(by.mean(1), certain)  # mean, activity, over time
     assert {images[k].shape for k in ("mean", "activity", "highest")} == {labels.shape} == {found.shape} and not found[:3].any()
     truth = np.roll(labels, tuple(np.round(np.median(images["shifts"] + way, 0)).astype(int)), (0, 1))  # the places are those of the recording
     middles = [np.array(ndimage.center_of_mass(a > 0, a, np.arange(1, a.max() + 1))) for a in (found, truth)]
@@ -505,17 +581,37 @@ def test_a_cell_that_is_hardly_active_counts_if_another_search_finds_it_too(tmp_
     assert many == {"one": n - 1, "first": n - 1, "two": n - 2}  # two: neither the one that only time shows nor the one that hardly is there over time
 
 
-def test_what_only_one_search_finds_counts_in_the_mean_and_if_it_is_large_in_the_activity():
-    each = np.zeros((4, 40, 125), np.int32)
+def test_what_only_one_search_finds_counts_in_the_mean_and_elsewhere_if_it_is_large():
+    each = np.zeros((4, 40, 150), np.int32)
     each[0, 5:13, 5:13] = 1  # only in the mean
-    each[1, 5:15, 30:40], each[1, 5:13, 55:63] = 1, 2  # only in the activity: as large as a cell of 12 pixels, or smaller
-    each[2, 5:15, 80:90] = 1  # only in the maximum
-    each[2:, 25:35, 105:115] = [[[2]], [[1]]]  # in the maximum and over time
+    each[1:3, 5:15, 30:40] = [[[1]], [[0]]]  # only in the activity: as large as a cell of 12 pixels
+    each[1, 5:13, 55:63] = 2  # or smaller
+    each[2, 5:15, 80:90], each[2, 5:13, 130:138] = 1, 3  # the same in the image of all three
+    each[2:, 25:33, 105:113] = [[[2]], [[1]]]  # small, in this one and over time
     found = [cells.Found(k, np.ones(k.max()), search=name) for k, name in zip(each, (*cells.SERIES["all"], ""))]
     at = {k: set(np.unique(np.nonzero(cells.together(found, (1, 1), cells.Settings(found_by=k)).labels)[1] // 25).tolist()) for k in cells.FOUND_BY}
-    assert at == {"one": {0, 1, 2, 3, 4}, "first": {0, 1, 4}, "two": {4}}
+    assert at == {"one": {0, 1, 2, 3, 4, 5}, "first": {0, 1, 3, 4}, "two": {4}}
     assert cells.together(found, (1, 1), cells.Settings()).left_out == {"found by too few searches": 2}
     assert cells.together(found[1:2], (1, 1), cells.Settings()).count == 2  # there is only one search
+
+
+def test_what_is_dark_in_every_image_is_left_out():
+    """A vessel, or a cell without the indicator: its trace would be that of what is around it."""
+    labels = np.zeros((60, 160), np.int32)
+    for k in range(5):
+        labels[24:36, 10 + 30 * k:22 + 30 * k] = k + 1
+    labels[24:36, 142:154] = 6  # right beside the last one
+    light = np.array([[0, 0, 0], [30, 0, 0], [-30, 0, 20], [-30, -30, -1], [-30, -20, -10], [-30, 20, 0]])  # of each cell in each image
+    noise = np.random.default_rng(1).normal(0, 0.2, (3, *labels.shape))
+    images = [100 + np.r_[0, light[:, k]][labels] + noise[k] for k in range(3)]
+    images[0][24:36, 10:22] += 1  # hardly brighter
+    assert cells.dark(labels, images, (12, 12)).tolist() == [False, False, False, True, True, False]
+    assert cells.dark(labels, images[:1], (12, 12)).tolist() == [False, False, True, True, True, True]
+    found = [cells.Found(labels, np.ones(6), search=name) for name in cells.SERIES["all"]]
+    left = cells.together(found, (1, 1), cells.Settings(), images)
+    assert left.count == len(left.by) == 4 and left.left_out == {"darker than what is around it": 2} and set(np.unique(labels[left.labels > 0])) == {1, 2, 3, 6}
+    assert cells.together(found, (1, 1), cells.Settings(found_by="one"), images).count == cells.together(found, (1, 1), cells.Settings()).count == 6
+    assert cells.dark(np.zeros((9, 9), np.int32), [np.zeros((9, 9))], (12, 12)).shape == (0,) and not cells.dark(np.ones((5, 5), np.int32), [np.zeros((5, 5))], (12, 12)).any()
 
 
 # ---------------------------------------------------------------------- the window

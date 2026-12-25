@@ -48,7 +48,7 @@ FEWEST = 5  # cells in an image, from which its own size of a cell is taken
 BATCH, EPOCH, CUT = 8, 200, 224  # images, and their size in pixels; at most so many are cut out in an epoch
 PROGRAM = "program"  # instead of the name of a person
 FOUND = "found.npz"  # beside the new network: what both networks find where they are compared (blind.py)
-SEEN = {"mean": 0.0, "activity": 0.8, "max": 0.6}  # by so many standard deviations of what is around it a cell is brighter that can be seen in this image
+SEEN = {"mean": 0.0, "activity": 0.8, "max": 0.6, "sum": 0.3}  # by so many standard deviations of what is around it a cell is brighter that can be seen in this image
 THREADS = 4  # for one image
 SAME = 0.5  # two outlines are one cell if they have so much in common, of all that is in either
 
@@ -258,7 +258,7 @@ def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int =
     if apart and not test:
         raise ValueError("None of the recordings that are kept apart has an image in which all cells are marked.")
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    net, picture = network_of(old.with_suffix(".pth"), device), cells.Network(old, 1).picture or cells.UNKNOWN_PICTURE
+    net, picture = network_of(old.with_suffix(".pth"), device), cells.Network(old, 1).picture or "all"
     data, whose = [], []
     for e in examples if corrected else read(labels, corrected=False)[0]:
         if e.recording not in apart:

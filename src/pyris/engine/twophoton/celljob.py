@@ -204,15 +204,15 @@ def _follow(plan: Plan, folder: Path, step) -> None:
 
 def _find(plan: Plan, folder: Path, step) -> dict:
     step(0, 1)
-    s, um, shape = plan.settings, plan.um_per_px, images_in(folder)[0].shape
-    found = []
+    images = [a for a in images_in(folder) if a is not None]
+    s, um, shape, found = plan.settings, plan.um_per_px, images[0].shape, []
     if plan.needs("network"):
         with np.load(folder / "network.npz") as f:
             found = cells.searched(f["raw"], shape, um, s, f["names"].tolist())
     if plan.needs("time"):
         with np.load(folder / "time.npz") as f:
             found.append(cells.clearer(cells.Found(f["labels"], f["certain"]), min(s.likely, WITH_ANOTHER) if found and s.found_by != "one" else s.likely))
-    out = cells.together(found, um, s)
+    out = cells.together(found, um, s, images)
     with np.load(folder / "images.npz") as f:
         labels = _whole(out.labels, int(f["top"]), mode="constant")
     np.save(folder / "labels.npy", labels)

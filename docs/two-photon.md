@@ -321,26 +321,31 @@ was trained with the answers of the page [Quests](quests.md). You can close the 
 Several searches follow each other, because no single one finds all cells:
 
 - A network of [Cellpose](https://github.com/MouseLand/cellpose) (Stringer et al., Nat. Methods 2021) looks at the mean image, where silent cells are seen
-  too; then at the image of the activity, in which each pixel shows how much it goes up and down together with those around it; then at the brightest moment
-  of each pixel. Cells that are dim at rest are in these two only.
+  too; then at the image of the activity, in which each pixel shows how much it goes up and down together with those around it; then at one image made of these
+  two and of the brightest moment of each pixel. In that one each pixel is compared with its surroundings, so that dim cells stand out as much as bright ones.
+  A network that has never learned from such images (one that comes with Cellpose) is not asked about the last one: it takes too much for a cell there.
 - Without a network, pixels that become bright together over the recording are put together, as in [Suite2p](https://github.com/MouseLand/suite2p).
 
 The settings:
 
 - **Network:** the `.onnx` file, see below. While the field is empty, the newest one of Quests is used. If there is none either, only active cells are found.
-- **Image:** what the network looks at: all three, one after the other, unless its file says something else (`--picture` below).
+- **Image:** what the network looks at. *As the network was trained*: as its file says (`--picture` below), or else the mean, then the activity.
 - **Diameter of a cell:** in µm, or in pixels along a line if the file does not say how large they are (Iris). *Automatic*: as large as most cells that a
   first look finds.
 - **From probability:** lower gives more and larger cells, and more that are none.
 - **Also look for pixels that are active together** can be switched off.
-- **Found by:** which finds count. What the network sees in the mean image needs no other search, nor does what it sees in that of the activity, if it is as
+- **Found by:** which finds count. What the network sees in the mean image needs no other search, nor does what it sees in the other two, if it is as
   large as a cell. All else that only one search shows is mostly something else (a bouton, a piece of a dendrite, noise), so a second one has to find it
-  too. *Two searches*: fewer, but more of them are right. *Any search*: all that was found.
+  too. That also holds for most of what the edge of the image cuts. *Two searches*: fewer, but more of them are right. What is darker than its
+  surroundings in all images, a cell without the indicator or a vessel, is left out, because its trace would only be that of the surroundings.
+  *Any search*: all that was found, these too.
 - **ROIs follow the movement of the animal:** see below. Switched off, they stay at one place, like drawn ones.
 - **By itself, when a time series is opened:** once this is ticked, the search starts as soon as a recording is shown, if there is a network.
 
 A search replaces the ROIs of the one before (C...); those that were drawn (R...) stay. Not every ROI is a cell: check them against the images before you use
 their traces. Click one to select it: then its corners can be dragged, and Delete removes it.
+
+All frames are used for these images, up to 15 GB of a file; of a larger one, as many as that, evenly spread. With fewer frames, cells are missed.
 
 The movement of the animal is corrected for the search and for the traces of the cells that were found, never in the images on screen: the data viewer
 shows the recording as it is. How far each frame lies beside the mean image is found out from the frames themselves (one at a time if there is enough
@@ -348,6 +353,7 @@ light, otherwise up to 1/8 s of them together; in whole pixels, for all channels
 frame. On the images, the outlines of these ROIs go with the animal, so you can see whether they stay on their cells. Drawn ROIs stay where they were
 drawn. The cells are shown as soon as they are found, and their traces a little later, when the movement is known. With *Downsample to* 100 % that takes
 longest, because every frame is read for it.
+Cells that the edge of the image cuts are found too. What the animal moves out of the image does not count for their traces in that frame.
 The first lines of a file of Iris, in which the y galvo is on its way back, are not searched.
 
 Recording comes first: the search runs at low priority in a process of its own, which is ended as soon as anything is recorded and starts again afterwards.
