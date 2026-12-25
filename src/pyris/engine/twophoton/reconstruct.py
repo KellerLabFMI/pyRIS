@@ -204,7 +204,8 @@ def _view(plan: Plan, folder: Path, step) -> dict:
             if guess and not any(sharpen.axes(size, psf_um)):
                 why = "the pixels and the steps in z are too large for it"
         if not why:
-            images, rounds = sharpen.sharpen(images, size, psf_um, step=(lambda done, of: step(of + done, 2 * of)) if plan.guess_psf else step)
+            images, rounds = sharpen.sharpen(images, size, psf_um, step=(lambda done, of: step(of + done, 2 * of)) if plan.guess_psf else step,
+                                             at_most=sharpen.MOST_GUESSED if plan.guess_psf else sharpen.MOST)
     if plan.sharpened and not _sharp_there(plan, folder):
         np.savez(folder / "sharp_new.npz", images=images[inner], rounds=rounds, psf_um=psf_um, why=why, asked=_asked(plan))
         os.replace(folder / "sharp_new.npz", folder / "sharp.npz")  # this process can be ended at any time
