@@ -143,8 +143,9 @@ def test_the_movement_within_a_second_is_followed(tmp_path, monkeypatch):
     # only some of the frames are wanted: those are exact, and hardly more of the file is read
     read, rows = [], movie.rows
     movie.rows = lambda frames, y0, y1: read.extend(frames) or rows(frames, y0, y1)
+    monkeypatch.setattr(cellimages, "TRIED", 10)
     found = cellimages.follow(movie, images.mean, images.shifts, images.top, every=20)
-    assert len(found) == len(way) and np.percentile(beside(found)[::20], 90) < 1.5 and len(read) == 2 * 3 * 40
+    assert len(found) == len(way) and np.percentile(beside(found)[::20], 90) < 1.5 and len(read) < 550
     movie.rows = rows
     # frames without an image, and those that show nothing: the animal is where it was before and after them
     dark = open_movie(path)
@@ -153,6 +154,22 @@ def test_the_movement_within_a_second_is_followed(tmp_path, monkeypatch):
     assert np.isfinite(found).all() and np.percentile(beside(found)[~dark.blank], 95) <= 1.5
     empty = np.random.default_rng(1).normal(100, 20, images.mean.shape).astype(np.float32)
     assert (cellimages.follow(movie, empty, images.shifts, images.top) == np.round(images.shifts)).all()
+
+
+def test_a_dim_recording_is_followed_with_more_frames_at_once(monkeypatch):
+    movie, rng = SimpleNamespace(n=5000, fps=60.0), np.random.default_rng(0)
+
+    def long(noise, clear=lambda frames: True):
+        """How many frames are looked at together, if a single one says the place of the animal, which moves on evenly, with this noise."""
+        def places(movie, starts, frames, *more):
+            at = np.stack([starts / 90, starts / 50], 1) + rng.normal(0, noise / np.sqrt(frames), (len(starts), 2))
+            return np.where(clear(frames), at, np.nan), None
+        monkeypatch.setattr(cellimages, "_places", places)
+        return cellimages._long(movie, None, None, 0, lambda: None)
+    assert [long(noise) for noise in (0.05, 0.2, 0.33, 0.45, 3.0)] == [1, 1, 2, 4, 8]  # at most 1/8 s
+    assert long(0.05, clear=lambda frames: frames >= 4) == 4 and long(0.05, clear=lambda frames: False) == 8
+    movie.fps = 5.0
+    assert long(3.0) == 1
 
 
 def test_the_trace_of_a_cell_follows_the_movement(series):

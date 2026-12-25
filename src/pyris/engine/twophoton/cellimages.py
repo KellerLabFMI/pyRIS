@@ -6,6 +6,7 @@ of a pixel is how much its brightness goes up and down together with that of the
 
 from __future__ import annotations
 
+import math
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -23,7 +24,9 @@ SLOW = 41  # pieces: what changes more slowly is bleaching, or the brain that si
 BESIDE = 3  # pixels around one, with which it is compared
 STRIP = 64  # lines at a time: less memory
 FLYBACK = 0.025  # of all lines: so many of the first ones show the way back of the y galvo in files that do not say it (Iris)
-FOLLOW_S = 1 / 15  # frames of so long are looked at together to say where the animal is: a single one has few photons
+FOLLOW_S = 1 / 8  # frames of at most so long are looked at together to say where the animal is: it moves on while they are taken
+EXACT, CLEAR = 0.25, 0.95  # pixels each way, to which the noise may put it elsewhere; share of the places that have to be clear. A dim recording needs more frames for that
+TRIED = 100  # places in the recording, at which this is found out
 FAR = 6.0  # pixels beside where a piece of a second was: from there on a place has to stand out clearly more to be taken
 SHARP = 500  # places in the recording, for a mean image that shows what the frames can be laid on
 
@@ -82,7 +85,7 @@ def follow(movie, mean: np.ndarray, shifts: np.ndarray, top: int = 0, every: int
     """[frame, (lines, pixels)], whole numbers: the shifts of the pieces (Images.shifts), made finer, for the animal also moves within a second. mean, top: see
     Images. every: only every so many-th frame has to be exact; those in between lie between them. It uses all cores. step() is called before every few
     frames, and may wait."""
-    long = max(1, round((movie.fps or 40.0) * FOLLOW_S))
+    long = _long(movie, mean, shifts, top, lambda: step(0, 1))
     if every > long:  # with the frames before and after each one that is wanted
         middles = np.arange(0, movie.n, every)
         starts = np.clip(middles - (long - 1) // 2, 0, max(0, movie.n - long))
@@ -102,6 +105,22 @@ def follow(movie, mean: np.ndarray, shifts: np.ndarray, top: int = 0, every: int
             beside = np.where(known, fine - np.interp(middles, at, shifts[:, axis]), 0)  # not known: where the piece of a second was
             out[:, axis] += np.interp(at, middles, beside)
     return np.round(out).astype(int)
+
+
+def _long(movie, mean: np.ndarray, shifts: np.ndarray, top: int, step) -> int:
+    """So many frames have to be looked at together to say where the animal is; one is the best, if there is enough light. Three groups in a row tell it: what
+    is left of their places when an even movement is taken out is noise."""
+    most, long = max(1, min(round((movie.fps or 40.0) * FOLLOW_S), movie.n // 3)), 1
+    while long < most:
+        starts = np.unique(np.linspace(0, movie.n - 3 * long, TRIED).astype(int))
+        one, two, three = (_places(movie, starts + k * long, long, mean, shifts, top, lambda _: step())[0] for k in range(3))
+        off = one - 2 * two + three
+        clear = np.isfinite(off[:, 0])
+        if clear.mean() >= CLEAR:
+            noise = 1.4826 * float(np.median(np.abs(off[clear]))) / 6 ** 0.5
+            return min(most, long * max(1, math.ceil((noise / EXACT) ** 2)))
+        long *= 2
+    return most
 
 
 def _places(movie, starts, long: int, target: np.ndarray, shifts: np.ndarray, top: int, step, total: bool = False) -> tuple:
