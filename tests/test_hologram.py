@@ -1,0 +1,235 @@
+"""Any z series as a hologram: the pictures, cuts, a clicked place, and the window with a made-up recording."""
+
+import os
+import time
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from pyris.engine.twophoton import hologram, render
+from pyris.engine.twophoton.hologram import Look
+from test_twophoton_stack3d import recording
+
+GREEN, RED = (0, 255, 0), (255, 0, 0)
+ABOVE = render.turned(0, 0)
+
+
+def balls(*places, shape=(20, 60, 80), size=(2.0, 1.0, 1.0), radius=5.0):
+    """A scene with balls at places z, y, x in µm."""
+    grid = np.meshgrid(*((np.arange(n) + 0.5) * d for n, d in zip(shape, size)), indexing="ij")
+    volume = np.zeros(shape, np.float32)
+    for place in places:
+        volume[sum((g - p) ** 2 for g, p in zip(grid, place)) < radius ** 2] = 100
+    return render.make_scene(volume, size)
+
+
+def middle(image) -> np.ndarray:
+    """(x, y) of what is seen."""
+    y, x = np.nonzero(image.max(axis=2) > 40)
+    return np.array([x.mean(), y.mean()])
+
+
+@pytest.mark.parametrize("way", hologram.WAYS)
+def test_a_ball_is_seen_where_it_is_from_every_side(way):
+    scene = balls((10, 20, 60))
+    look = Look(way, 0.3)
+    centre = (hologram.side_of([scene]) - 1) / 2
+    for turn, across, down in ((ABOVE, 20, -10), (render.turned(0, -90), 20, -10), (render.turned(180, 0), -20, -10)):
+        x, y = (middle(hologram.draw([scene], turn, look, [GREEN])) - centre) * hologram.pixel_um([scene])
+        assert abs(x - across) < 3 and abs(y - down) < 3, (x, y)
+    z, y, x = hologram.place_at([scene], ABOVE, look, *middle(hologram.draw([scene], ABOVE, look, [GREEN])))
+    assert abs(z - 10) < 6 and abs(y - 20) < 2 and abs(x - 60) < 2
+    assert hologram.place_at([scene], ABOVE, look, 3, 3) is None
+
+
+def test_the_front_hides_what_is_behind_only_if_it_is_solid():
+    upper, lower = balls((8, 30, 40)), balls((32, 30, 40), radius=8)
+    at = tuple(int(v) for v in middle(hologram.draw([upper], ABOVE, Look("solid", 0.3), [GREEN])))[::-1]
+    assert hologram.draw([upper, lower], ABOVE, Look("solid", 0.3), [GREEN, RED])[at][0] == 0
+    assert hologram.draw([upper, lower], render.turned(180, 0), Look("solid", 0.3), [GREEN, RED])[at][1] == 0
+    for way in ("brightest", "through"):
+        assert hologram.draw([upper, lower], ABOVE, Look(way, 0.3), [GREEN, RED])[at][:2].min() > 40
+    assert hologram.draw([upper, lower], ABOVE, Look("solid", 0.3), [None, RED])[at][0] > 100  # one channel is switched off
+    # the nearer one of two that are alike is brighter
+    two = balls((8, 30, 20), (32, 30, 60))
+    seen = hologram.draw([two], ABOVE, Look("brightest", 0.3), [GREEN])[..., 1]
+    assert seen[:, :seen.shape[1] // 2].max() > 1.15 * seen[:, seen.shape[1] // 2:].max()
+
+
+def test_cuts_take_away_the_front_and_other_depths():
+    scene = balls((8, 30, 20), (32, 30, 60))
+    left = middle(hologram.draw([balls((8, 30, 20))], ABOVE, Look("solid", 0.3), [GREEN]))[0]
+
+    def seen(**how):
+        x = np.nonzero(hologram.draw([scene], ABOVE, Look("solid", 0.3, **how), [GREEN]).max(axis=(0, 2)) > 40)[0]
+        return bool((abs(x - left) < 3).any()), bool((x > hologram.side_of([scene]) / 2).any())
+    assert seen() == (True, True)
+    assert hologram.cut_from_front([scene], ABOVE, 0) is None
+    cut = hologram.cut_from_front([scene], ABOVE, 0.5)
+    assert np.allclose(cut, (0, 0, 1, 0)) and seen(cut=cut) == (False, True)
+    assert seen(cut=hologram.cut_from_front([scene], render.turned(0, 180), 0.5)) == (True, False)
+    assert seen(depths=(0.0, 0.5)) == (True, False) and seen(depths=(0.5, 1.0)) == (False, True)
+
+
+def test_colours_by_depth_and_for_glasses():
+    scene, ramp = balls((8, 30, 20), (32, 30, 60)), np.stack([np.arange(256), 255 - np.arange(256), np.zeros(256)], 1)
+    image = hologram.draw([scene], ABOVE, Look("solid", 0.3), [RED], ramp).astype(int)
+    half = image.shape[1] // 2
+    assert image[:, :half, 1].max() > 2 * image[:, :half, 0].max() and image[:, half:, 0].max() > 2 * image[:, half:, 1].max()
+    image = hologram.draw([scene], ABOVE, Look("solid", 0.3, glasses=True), [GREEN])
+    assert np.array_equal(image[..., 1], image[..., 2]) and not np.array_equal(image[..., 0], image[..., 1])
+
+
+def test_the_same_settings_suit_a_dim_channel():
+    noise = np.random.default_rng(1).normal(100, 10, (20, 60, 80)).astype(np.float32)
+    noise[8:12, 20:30, 20:30] += 200
+    plain = render.make_scene(noise, (2.0, 1.0, 1.0))
+    scene = hologram.clearer(plain)
+    assert len(scene.points) < 0.4 * 2 * noise.size and scene.values.max() == 255 and (np.diff(scene.values.astype(int)) >= 0).all()
+    inside = (np.abs(scene.points - [-15.5, -5.5, 0]) < [6, 6, 5]).all(1)
+    assert np.median(scene.values[inside]) > 2.5 * np.median(scene.values[~inside])
+
+
+def test_the_edges_enclose_the_stack():
+    scene = render.make_scene(np.random.default_rng(2).random((20, 60, 80), np.float32), (2.0, 1.0, 1.0))  # it fills the stack
+    for turn in (ABOVE, render.turned(30, -50)):
+        lines = hologram.edges([scene], turn)
+        ends = np.array([line[:4] for line in lines]).reshape(-1, 2)
+        y, x = np.nonzero(hologram.draw([scene], turn, Look("brightest"), [GREEN]).max(axis=2))
+        assert len(lines) == 12 and np.allclose([x.min(), x.max(), y.min(), y.max()],
+                                                [ends[:, 0].min(), ends[:, 0].max(), ends[:, 1].min(), ends[:, 1].max()], atol=2.5)
+
+
+# ---------------------------------------------------------------------- the window
+@pytest.fixture
+def viewer(tmp_path):
+    from PySide6 import QtWidgets
+
+    from pyris.engine.twophoton.engine import TwoPhotonEngine
+    from pyris.gui.playback_page import PlaybackPage
+    from test_twophoton_engine import make
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    e = TwoPhotonEngine(make(tmp_path))
+    held = [False]
+    e.player.gentle = lambda: held[0]
+    page = PlaybackPage(e)
+
+    def pump(done, seconds=90):
+        end = time.time() + seconds
+        while not done():
+            w = page.hologram_window
+            assert time.time() < end, (w.status.text(), w._error, w.painter.error) if w else "nothing opened"
+            app.processEvents()
+            time.sleep(0.01)
+
+    def opened(path):
+        page.open(str(path))
+        pump(lambda: page._rec is not None and page._rec.base == path.name.split("_ch")[0] and page._checked)
+        assert page.hologram_btn.isVisible()
+        page.hologram_btn.click()
+        return page.hologram_window
+    page.resize(1200, 800)
+    page.show()
+    try:
+        yield SimpleNamespace(page=page, engine=e, held=held, pump=pump, open=opened)
+    finally:
+        page.close()
+        e.shutdown()
+
+
+def test_the_window_of_a_z_series_with_two_channels(tmp_path, viewer):
+    from PySide6 import QtCore, QtTest
+    path, _ = recording(tmp_path / "data")
+    for file in list(path.parent.iterdir()):
+        file.with_name(file.name.replace("ch525", "ch610")).write_bytes(file.read_bytes())
+    before = {p: p.read_bytes() for p in path.parent.iterdir()}
+    pump, page = viewer.pump, viewer.page
+    w = viewer.open(path)
+    pump(lambda: w.view._image is not None)
+    assert len(w.channels) == 2 and len(w._scenes()) == 2 and w.status.text().startswith("Drag to turn")
+    assert not w.um[0].isVisible() and not w.stack.isVisible() and len(w.view.edges) == 12
+
+    def another(do):
+        """The picture after this is not the one before."""
+        old = w.view._data.copy()
+        do()
+        pump(lambda: not np.array_equal(old, w.view._data))
+        pump(lambda: not w._stale)
+    seen = w.view._data
+    assert seen[..., 0].any() and seen[..., 1].any()
+    another(w.channels[1].click)
+    pump(lambda: not w.view._data[..., 0].any())
+    for k in (1, 2):
+        another(lambda k=k: w.way.setCurrentIndex(k))
+    assert viewer.engine.cfg["hologram"]["way"] == "solid"
+    another(w.by_depth.click)
+    assert w.view.scale is not None and w.view.scale[2] == "16 µm deeper"
+    w.view.cuts.emit(1)  # Shift and wheel
+    assert w.front.value() == 2
+    another(lambda: w.front._box.setValue(50))
+    w.hold.click()
+    pump(lambda: not w._stale)
+    cut = w._look().cut
+    another(lambda: w.view.look(render.turned(10, 0)))
+    assert w._look().cut == cut  # it turns with the stack
+    w.hold.click()
+    assert w._look().cut != cut
+    w.top.setValue(9)
+    w.bottom.setValue(4)
+    assert (w.top.value(), w.bottom.value()) == (4, 4) and w._look().depths == (3 / 16, 4 / 16)
+    another(w.whole.click)
+    assert w._look().cut is None and w._look().depths == (0, 1)
+    turn = w.view.turn.copy()
+    w.turning.click()
+    pump(lambda: not np.allclose(turn, w.view.turn))
+    w._look_from(ABOVE)
+    pump(lambda: not w._stale and np.array_equal(w.view.turn, ABOVE))
+    assert not w.turning.isChecked()
+
+    # a click on the dendrite: the data viewer goes to its depth
+    scene = w._scenes()[0]
+    x, y, depth = scene.points[-1]
+    side, half = hologram.side_of([scene]), hologram.reach([scene])
+    size = (hologram.FAR * 2 * half - half) / (hologram.FAR * 2 * half + depth)
+    at = QtCore.QPointF(x * size + side / 2, y * size + side / 2) * w.view._scale() + w.view._corner()
+    QtTest.QTest.mouseClick(w.view, QtCore.Qt.MouseButton.LeftButton, pos=at.toPoint())
+    pump(lambda: "now in the data viewer" in w.status.text())
+    shown = page._index // 6
+    assert f"depth {shown + 1} of 16" in w.status.text() and abs(shown - (depth * scene.cube_um + 8 - 0.5)) <= 3
+
+    viewer.held[0] = True  # something is recorded: nothing is drawn
+    pump(lambda: w.status.text().startswith("Waits"))
+    picture = w.view._data
+    w.view.look(render.turned(70, 0))
+    end = time.time() + 0.3
+    pump(lambda: time.time() > end)
+    assert w.view._data is picture
+    viewer.held[0] = False
+    pump(lambda: w.view._data is not picture)
+    folders = [job.folder for job in w.jobs]
+    w.close()
+    assert len(folders) == 2 and not any(f.exists() for f in folders) and not w.timer.isActive()
+    assert {p: p.read_bytes() for p in path.parent.iterdir()} == before
+
+
+def test_a_file_that_does_not_say_its_pixels(tmp_path, viewer):
+    path, _ = recording(tmp_path / "data", name="S1-T8", extra={
+        "piezo.nbrlayers": 1, "FPGA.framesperzstep": 2, "FPGA.framesperlayer": 6, "FPGA.zstep": 1.0})  # as Iris writes it
+    w = viewer.open(path)
+    viewer.pump(lambda: "Enter it on the left" in w.status.text())
+    assert w.um[0].isVisible() and not w.jobs
+    for box in w.um:
+        box.setValue(0.1)
+    w.um_btn.click()
+    viewer.pump(lambda: w.working.isVisible())
+    w.working.stop_btn.click()
+    viewer.pump(lambda: w.status.text().startswith("Stopped"))
+    viewer.page.hologram_btn.click()
+    viewer.held[0] = True  # a recording begins during the calculation, which goes on by itself afterwards
+    viewer.pump(lambda: w.jobs[0].state == "waits")
+    viewer.held[0] = False
+    viewer.pump(lambda: w.view._image is not None)
+    assert viewer.engine.cfg["stack3d"]["um_per_px"] == [0.1, 0.1] and w._scenes()[0].extent_um[2] == pytest.approx(40)

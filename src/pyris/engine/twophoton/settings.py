@@ -267,6 +267,11 @@ TWOPHOTON: dict = {
         "sharpen": True,  # with the PSF of the recording or of the setup, if one was measured (sharpen.py)
         "sharp_network": False,  # the network sees the sharpened images: only for one that was trained with such
     },
+    "hologram": {  # data viewer, any z series in 3D (gui/twophoton/hologram_window.py)
+        "way": "brightest",  # see hologram.WAYS
+        "low": 25, "high": 90,  # %: what is darker is left out, what is brighter has full light
+        "by_depth": False,  # colours from the top to the bottom of the stack in place of those of the channels
+    },
     "cells": {  # data viewer, cells of a time series (gui/twophoton/cells_window.py, experimental)
         "network": "",  # .onnx file of a network of Cellpose: tools/cellpose/export_model.py. Empty: the newest that was trained with the labels
         "auto": True,  # as soon as a time series is shown in the data viewer, if there is a network

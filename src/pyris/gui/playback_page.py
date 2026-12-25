@@ -44,6 +44,7 @@ SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
 KINDS = ("mean", "dff")  # the two plots of every channel
 FILTER = "Recordings (*.wid *.h5 *.bin *.tif *.oebin *.dat *.lvd *.avi *.eye *.eyeR);;All files of a recording (*)"
 BELOW = 100  # row under the plots of all channels
+HOLOGRAM_TIP = "Look at this z series in 3D, all channels together: turn it, cut it open, look through it"
 STACK_TIP = "Show this z series in 3D, and find its dendrites and spines"
 
 
@@ -291,7 +292,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self._checked: dict[int, stackcheck.Found] = {}  # its stacks that were looked at
         self._moved = None  # [frame, (lines, pixels)] by which the images are shown beside their place in the file
         self._stack_said = None
-        self.stack_window = None
+        self.stack_window = self.hologram_window = None
         self.stack_row = QtWidgets.QWidget()
         row = QtWidgets.QHBoxLayout(self.stack_row)
         row.setContentsMargins(0, 0, 0, 0)
@@ -310,10 +311,14 @@ class PlaybackPage(QtWidgets.QWidget):
         self.stack_btn = QtWidgets.QPushButton("3D (experimental)")
         self.stack_btn.setToolTip(STACK_TIP)
         self.stack_btn.clicked.connect(self._show_stack)
+        self.hologram_btn = QtWidgets.QPushButton("Hologram")
+        self.hologram_btn.setToolTip(HOLOGRAM_TIP)
+        self.hologram_btn.clicked.connect(self._show_hologram)
         beside = QtWidgets.QHBoxLayout()  # in line with each other, and at the top beside a text of several lines
         beside.setSpacing(SIZE["gap"])
         beside.addWidget(self.corrected)
         beside.addWidget(self.deconvolve.button)
+        beside.addWidget(self.hologram_btn)
         beside.addWidget(self.stack_btn)
         row.addLayout(beside)
         row.setAlignment(beside, QtCore.Qt.AlignmentFlag.AlignTop)
@@ -541,6 +546,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self._job, self._checked, self._moved = None, {}, None
         self.stack_row.setVisible(self._layout is not None)
         self.stack_btn.setVisible("stack3d" in self.engine.cfg)
+        self.hologram_btn.setVisible("hologram" in self.engine.cfg)
         self.cells_btn.setVisible("cells" in self.engine.cfg and _is_series(rec, self._layout))
         self._find_cells(rec if self.cells_btn.isVisibleTo(self.rois) else None)
         self._set_drawing(self._drawing)  # also on new images; a polygon begun on the old ones is dropped
@@ -569,6 +575,14 @@ class PlaybackPage(QtWidgets.QWidget):
                 from .twophoton.stack_window import StackWindow
             self.stack_window = StackWindow(self)
         self.stack_window.open(self._rec)
+
+    def _show_hologram(self):
+        """The same, only to look at."""
+        if self.hologram_window is None:
+            with stackcheck.LOADING:  # as above
+                from .twophoton.hologram_window import HologramWindow
+            self.hologram_window = HologramWindow(self)
+        self.hologram_window.open(self._rec)
 
     def _find_cells(self, rec):
         """Of a time series that is shown now, by itself; None: this is none."""
@@ -1071,6 +1085,7 @@ class PlaybackPage(QtWidgets.QWidget):
             self._check_stack()
             self.deconvolve.tick()
             self._offer(self.stack_btn, self.stack_window, STACK_TIP)
+            self._offer(self.hologram_btn, self.hologram_window, HOLOGRAM_TIP)
         if self._rec is not None and self._layout is None:
             self._offer(self.cells_btn, self.cells_window, CELLS_TIP)
             if self._cells_later and self.cells_btn.isEnabled():
