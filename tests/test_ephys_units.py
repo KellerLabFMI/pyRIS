@@ -94,7 +94,7 @@ def test_the_numbers_of_a_recording_are_in_a_file(make, tmp_path, again):  # noq
         events = [r for r in csv.DictReader(f) if r["kind"] == "spike"]
     assert len(units) >= 3 and {u["electrodes"] for u in units} == {GROUP} and {u["peak_unit"] for u in units} == {"uV"}
     for u in units:
-        mine = [r for r in events if r["unit"] == u["unit"]]
+        mine = [r for r in events if r["unit"] == u["unit"] and int(r["sample"]) >= 0]  # one just before the file is among the events: it was found after the start
         if again:
             assert 0 < int(u["spikes"]) < len(mine) or int(u["unit"]) > 3
             continue
