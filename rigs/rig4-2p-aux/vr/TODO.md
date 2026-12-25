@@ -13,7 +13,11 @@ The virtual reality (`engine: vr`) has only run with simulated devices. The pres
 - [ ] 2D tunnel: which of heading, along, across and perturbation does the recorder need? The present settings have two lines for the four, so only the
       last one written was seen. The board has two analog outputs
 - [ ] What hangs on Dev1/port0/line0? The 2D tunnel gives the reward on it, the LFM tunnel says on it that the next patch can come, which is on most of the time.
-      **If it is the reward valve, the LFM tunnel needs another line before it is used**
+      The LabVIEW settings of this setup (GK_RIG04.ini, revision 687) name the same line as an **input** of the VR controller, which allows perturbations while it is
+      high (`rms.DI_MMenable`, `gate` in ../vrcontrol/rig.yaml). That fits the LFM tunnel, not a valve. Not known: whether Dev1 is the same board in both files
+- [ ] If it is the same board: can the virtual reality drive the line while the VR controller reads it?
+- [ ] Which line opens the reward valve? The LabVIEW settings say Dev2/port0/line1 (`airpuffer.liquid_reward_line`), but the same line is there the start signal of
+      a recording (`loSt.trigger_line`). `tunnel_2d.reward_line` stays as in the present VR settings until this is clear
 
 **To check with the real devices**
 
