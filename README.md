@@ -9,6 +9,7 @@ of different merges cannot be compared, because each was measured on another com
 
 | Merged | Pull request | Fixed version | open rig1-wf-2c | live images rig1-wf-2c | memory rig1-wf-2c | open rig2-2p | live images rig2-2p | memory rig2-2p | start to logo | start to choice of user | start to window | open rig1-wf-1c-4x | open behaviour-camera | live images behaviour-camera | points of an image behaviour-camera | memory behaviour-camera | Find reference, one image | write 100 frames .wid | write 200 frames .bin | Playback, 20 frames | Playback, trace of a ROI |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2026-12-26 | #430 | e7ebe2e1 | +2 % | -24 % | +7 % | -23 % | -64 % | -19 % | -39 % | -13 % | -12 % | -8 % | – | – | – | – | +0 % | -2 % | +1 % | +2 % | +19 % |
 | 2026-12-26 | #462 | e7ebe2e1 | -0 % | -32 % | +4 % | -24 % | -68 % | -21 % | -40 % | -10 % | -10 % | -12 % | – | – | – | – | +1 % | -1 % | -3 % | -7 % | +0 % |
 | 2026-12-26 | #446 | e7ebe2e1 | -1 % | -26 % | +6 % | -25 % | -66 % | -20 % | -40 % | -11 % | -12 % | -13 % | – | – | – | – | +2 % | -0 % | +3 % | +16 % | +1 % |
 | 2026-12-26 | #454 | e7ebe2e1 | +1 % | -34 % | +6 % | -24 % | -70 % | -20 % | -42 % | -13 % | -14 % | -13 % | – | – | – | – | +2 % | +3 % | -1 % | +2 % | +2 % |
@@ -58,4 +59,3 @@ of different merges cannot be compared, because each was measured on another com
 | 2026-12-25 | #319 | e7ebe2e1 | +16 % | +5 % | +12 % | +6 % | +4 % | -7 % | -44 % | -15 % | -5 % | +18 % | – | – | – | – | +2 % | +2 % | -2 % | +16 % | +14 % |
 | 2026-12-25 | #321 | e7ebe2e1 | +15 % | +5 % | +11 % | +2 % | +3 % | -7 % | -41 % | -12 % | -4 % | +18 % | – | – | – | – | +1 % | +0 % | -1 % | +4 % | +6 % |
 | 2026-12-25 | #301 | e7ebe2e1 | +14 % | +5 % | +12 % | +6 % | +5 % | -7 % | -42 % | -11 % | -4 % | +20 % | – | – | – | – | +2 % | -0 % | +3 % | +15 % | -0 % |
-| 2026-12-25 | #291 | e7ebe2e | +19 % | +6 % | +12 % | +6 % | +2 % | -7 % | -41 % | -10 % | -4 % | +20 % | – | – | – | – | +1 % | +1 % | +1 % | -21 % | -1 % |
