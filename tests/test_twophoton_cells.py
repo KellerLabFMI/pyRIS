@@ -604,7 +604,6 @@ def test_the_window_in_the_data_viewer(series, tmp_path):
     path, labels, *_ = series
     plain, *_ = recording(tmp_path / "iris", frames=60, name="S1-T5", um=False)
     e = TwoPhotonEngine(make(tmp_path))
-    e.cfg["cells"]["network"] = ""
 
     def pump(done, seconds=90):
         end = time.time() + seconds
@@ -613,6 +612,7 @@ def test_the_window_in_the_data_viewer(series, tmp_path):
             app.processEvents()
             time.sleep(0.01)
     w, page = None, PlaybackPage(e)
+    e.cfg["cells"]["network"] = ""
     try:
         page.resize(1200, 800)
         page.show()
@@ -714,7 +714,6 @@ def test_the_rois_of_cells_go_with_the_animal_and_the_images_stay_as_recorded(se
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     path, labels, _, way = series
     e = TwoPhotonEngine(make(tmp_path))
-    e.cfg["cells"]["network"] = str(NETWORK)
 
     def pump(done, seconds=90):
         end = time.time() + seconds
@@ -723,6 +722,7 @@ def test_the_rois_of_cells_go_with_the_animal_and_the_images_stay_as_recorded(se
             app.processEvents()
             time.sleep(0.01)
     w, page = None, PlaybackPage(e)
+    e.cfg["cells"]["network"] = str(NETWORK)
     try:
         page.resize(1200, 800)
         page.show()
@@ -795,7 +795,6 @@ def test_one_image_shows_all_cells_and_a_double_click_plots_one_alone(series, tm
         for channel in ("ch525", "ch610"):
             (tmp_path / "two" / f.name.replace("ch525", channel)).write_bytes(f.read_bytes())
     e = TwoPhotonEngine(make(tmp_path))
-    e.cfg["cells"]["network"] = ""  # the activity is enough here
 
     def pump(done, seconds=90):
         end = time.time() + seconds
@@ -816,6 +815,7 @@ def test_one_image_shows_all_cells_and_a_double_click_plots_one_alone(series, tm
     once = (QtTest.QTest.mouseClick,)
     twice = (*once, QtTest.QTest.mouseDClick, QtTest.QTest.mouseRelease)  # as the hand does it
     page = PlaybackPage(e)
+    e.cfg["cells"]["network"] = ""  # the activity is enough here
     try:
         page.resize(1400, 900)
         page.show()
@@ -923,9 +923,9 @@ def test_the_window_is_not_loaded_while_something_is_recorded(series, tmp_path):
     from test_twophoton_engine import make
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     e, records = TwoPhotonEngine(make(tmp_path)), [True]
-    e.cfg["cells"].update(network=str(NETWORK), auto=True)
     e.player.gentle = lambda: records[0]
     page = PlaybackPage(e)
+    e.cfg["cells"].update(network=str(NETWORK), auto=True)
 
     def pump(done, seconds=30):
         end = time.time() + seconds
@@ -1232,9 +1232,9 @@ def test_the_newest_network_of_quests_is_used_by_itself(series, tmp_path, own_qu
     path, labels, *_ = series
     e = TwoPhotonEngine(make(tmp_path))
     assert e.cfg["cells"]["network"] == "" and not e.cfg["cells"]["auto"]  # raw data first: nothing is looked for until somebody asks
-    e.cfg["cells"]["auto"] = True
     networks.put(own_quests / "shared", "cells", NETWORK, {})
     page = PlaybackPage(e)
+    e.cfg["cells"]["auto"] = True
 
     def pump(done, seconds=90):
         end = time.time() + seconds

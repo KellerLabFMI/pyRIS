@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from PySide6 import QtCore, QtWidgets
 
+from ..engine.config import REPO_ROOT
 from ..engine.twophoton.deconvolve import Deconvolution, Task, scaled_anyhow, with_scale
 from ..engine.twophoton.zlayout import keep_um, um_for
 from . import theme
@@ -78,6 +79,7 @@ class Deconvolve:
         self.player.beside.append(self)
         self.psf: dict | None = None  # that is used
         self._known = self._drawn = None  # measurements that psf was chosen from; what is on screen
+        self._log = None  # measurements of the setup of this recording, if the program has none itself
         self._inferred = False  # the user wants it for this recording
         self.box: Question | None = None  # the question
         self.scale_window = None  # opened from it
@@ -105,7 +107,7 @@ class Deconvolve:
         self.average.setChecked(False)
         self._close_box()
         self._say()
-        self.psf, self._known, self._inferred = None, None, False
+        self.psf, self._known, self._log, self._inferred = None, None, None, False
 
     def shutdown(self) -> None:
         """With the program. Called from another thread: nothing of the window is touched."""
@@ -139,6 +141,11 @@ class Deconvolve:
     def _choose_psf(self) -> None:
         """The one that the 3D view offers first. Looked for again when there is a new measurement."""
         rec, log = self.page._rec, getattr(getattr(self.engine, "psf", None), "log", None)
+        if log is None:  # no setup with a page PSF: what is stored on this computer, once for each recording
+            if self._known is None and any((REPO_ROOT / "data" / "psf").glob("*/psf.json")):
+                from ..engine.twophoton.psf import log_for
+                self._log = log_for(self.engine, rec)
+            log = self._log
         known = log.entries if log is not None else []
         if known is self._known or self._known is not None and not known and not self._known:
             return

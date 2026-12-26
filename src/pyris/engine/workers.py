@@ -493,7 +493,11 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
             if seen_at is not None:
                 static_state[seen_at] = counters[-1] - counters[0] + 1  # with those that were lost on the way
             if tap is not None:
-                tap.add(counters[-1] - counters[0] + 1, frame)
+                try:
+                    tap.add(counters[-1] - counters[0] + 1, frame)
+                except Exception as error:  # traces for the screen: the recording goes on without them
+                    tap = None
+                    send("note", f"Camera {index}: the live traces stopped ({error}); the recording is not affected.")
             if calib and calib.get("spots", True):
                 if received == 1:
                     background = frame.astype(np.float32)

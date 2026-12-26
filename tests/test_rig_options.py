@@ -308,8 +308,13 @@ def test_a_board_that_dies_ends_the_recording(tmp_path, start):
     r = e.wait_idle(30)
     assert any("board process ended" in p for p in r["problems"])
     assert len(WidReader(next(tmp_path.glob("*_ch525.wid")))) == r["channels"]["ch525"]["written"] > 0
-    with pytest.raises(RuntimeError, match="board is not connected"):
-        e.start_live()
+    t = time.time()
+    while not e.board_ok and time.time() - t < 20:  # it is opened again, which switches everything off
+        e.poll()
+        time.sleep(0.02)
+    e.start_live()
+    settle(e)
+    assert e.state == "live"
 
 
 def test_a_camera_without_frames_is_told_during_the_recording(tmp_path, start):

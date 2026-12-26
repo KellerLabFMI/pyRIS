@@ -116,7 +116,10 @@ class ElidedLabel(QtWidgets.QLabel):
         self.setText(text)
 
     def setText(self, text: str, detail: str = "") -> None:
-        self._full, self._detail = str(text), detail
+        text = str(text)
+        if (text, detail) == (self._full, self._detail):  # most are set again with every step of a window
+            return
+        self._full, self._detail = text, detail
         self._elide()
         self.updateGeometry()
 
@@ -422,6 +425,13 @@ def own_icon(name: str, role: str = "text") -> QtGui.QIcon:
     out.addPixmap(_own_pixmap(name, "text_disabled"), QtGui.QIcon.Mode.Disabled)
     out.addPixmap(_own_pixmap(name, "accent"), QtGui.QIcon.Mode.Normal, QtGui.QIcon.State.On)
     return out
+
+
+def show_icon(button: QtWidgets.QAbstractButton, name: str) -> None:
+    """For an icon that says what the button does now, set at every step of a window: it is drawn from its file only when it is another one."""
+    if button.property("shown_icon") != name:
+        button.setProperty("shown_icon", name)
+        button.setIcon(icon(name))
 
 
 def icon_button(name: str, words: str, clicked, own: bool = True) -> QtWidgets.QPushButton:
@@ -746,10 +756,14 @@ class Spinner(QtWidgets.QWidget):
 
 class StateDot(StatusDot):
     """The lab StatusDot with one kind more: "busy", for whatever makes the user wait. The loading symbol then turns in place of the dot."""
-    _spinner = None  # few of them ever need one
+    _spinner = _said = None  # few of them ever need a spinner
 
     def set_status(self, status: str, text: str) -> None:
         busy = status == "busy"
+        said = status, text, COLOR["active" if busy else status]
+        if said == self._said:  # a window sets it at every step
+            return
+        self._said = said
         super().set_status("active" if busy else status, text)
         if busy and self._spinner is None:
             self._spinner = Spinner(12)
@@ -810,8 +824,10 @@ class Status(QtWidgets.QWidget):
 
     set(kind, text) with kind ok, warning, error, idle or active shows the dot; setText(text) shows
     a plain note without a dot. kind "busy", or busy=True: in place of the dot a symbol turns, for whatever makes the user wait. With short=True it is one line that ends in an ellipsis (whole text as
-    tooltip); an error is always shown in full.
+    tooltip); an error is always shown in full. A window may set it at every step: nothing is done if it says that already.
     """
+
+    _said = None
 
     def __init__(self, kind: str = "", text: str = "", short: bool = False):
         super().__init__()
@@ -831,6 +847,10 @@ class Status(QtWidgets.QWidget):
     def set(self, kind: str, text: str, busy: bool = False) -> None:
         if kind == "busy":
             kind, busy = "active", True
+        said = kind, str(text), busy, COLOR.get(kind)
+        if said == self._said:
+            return
+        restyled, self._said = self._said is None or said[0] != self._said[0], said
         if busy and self._spinner is None:
             self._spinner = Spinner(gap=8)
             self.layout().insertWidget(1, self._spinner)
@@ -839,7 +859,8 @@ class Status(QtWidgets.QWidget):
         self._dot.setVisible(kind in STATUS_KINDS and not busy)
         if kind in STATUS_KINDS:
             self._dot.set_status(kind, "")
-        set_kind(self._label, "" if kind in STATUS_KINDS else "secondary")
+        if restyled:
+            set_kind(self._label, "" if kind in STATUS_KINDS else "secondary")
         if self._short:
             self._label.wrap(kind == "error")
         self._label.setText(str(text))

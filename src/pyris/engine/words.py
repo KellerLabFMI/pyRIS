@@ -138,6 +138,7 @@ WORDS = {
     "pixel_size.image": "Size of a pixel: image after a move of the stage",
     "pixel_size.give_up": "Size of a pixel: ended",
     "pixel_size.use": "Size of a pixel: the measured one is in use",
+    "pixel_size.enter": "Size of a pixel: entered",
     "psf.show": "PSF: live view",
     "psf.measure": "PSF: measuring",
     "psf.load": None,

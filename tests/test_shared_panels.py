@@ -82,6 +82,7 @@ def test_channel_words():
 def test_measurements_keep_their_window(twophoton_window):  # noqa: F811
     from pyris.gui.detach import part_name
     w = twophoton_window
+    assert w.psf  # made when it is asked for
     w.detach.find()
     for page in ("Laser power", "PSF"):
         assert part_name(w.detach.keys[f"{page}, Log 1"]) == "Measurements"

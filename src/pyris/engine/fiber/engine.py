@@ -682,6 +682,7 @@ class FiberEngine(Engine):
             return
         drivers.apply(self.cfg, device)
         self.laser = journal.device("opto laser", laser)
+        self.guard.add("laser", self._msg)
         self._msg(f"Laser connected: {laser.label}")
 
     def _start_laser(self, item) -> str:
