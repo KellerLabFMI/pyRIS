@@ -14,7 +14,7 @@ from pathlib import Path
 
 import yaml
 
-from . import renamed
+from . import lightpath, renamed
 from .savefile import write_text
 from .stim.settings import stim_defaults
 
@@ -330,7 +330,8 @@ def complete(cfg: dict) -> dict:
     return cfg
 
 
-PARTS = ("vrcontrol", "vr", "eeg")  # folders in that of a setup: programs with settings of their own that belong to it (rigs.py)
+# folders in that of a setup: programs with settings of their own that belong to it (rigs.py). Those made in the start window are called like their engine
+PARTS = ("vrcontrol", "vr", "eeg", "widefield", "twophoton", "fiber", "ephys", "electrodes", "auxrec", "photometry", "behaviour")
 
 
 def _above(path: Path) -> Path | None:
@@ -347,6 +348,12 @@ def whole_setup(path: Path) -> Path | None:
 def around_part(path: Path) -> Path | None:
     """The rig file of the setup that this part is in (rigs/<setup>/vrcontrol/rig.yaml)."""
     return _above(path) if path.parent.name in PARTS else None
+
+
+def _beside(path: Path) -> Path | None:
+    """The rig file of the setup, if this is a part that records by itself beside it: with stack IDs of its own (lightpath.py). None for all others."""
+    setup = around_part(path)
+    return setup if setup is not None and (read_yaml(path).get("rig") or {}).get("beside") else None
 
 
 def setup_id(path: Path) -> str:
@@ -393,7 +400,7 @@ LAB_KEYS = ("stack_id_folder", "current_stack_id_file", "mouse_folder")  # not t
 
 def apply_lab(cfg: dict, path: Path) -> dict:
     """What the private settings say about LAB_KEYS comes before saved settings and profiles, which may hold an older value."""
-    files = [read_yaml(private_file(p)) for p in (whole_setup(path), path) if p is not None]
+    files = [read_yaml(private_file(p)) for p in (whole_setup(path) or _beside(path), path) if p is not None]
     cfg["_lab"] = [k for k in LAB_KEYS if any(k in f for f in files)]
     rig = read_rig(path)
     cfg.update({k: rig[k] for k in cfg["_lab"]})
@@ -421,7 +428,10 @@ def read_rig(path: Path) -> dict:
     """Defaults and rig file. Files of a setup are in its own folder unless the rig file says otherwise.
     A unit of a larger setup has what the rig file above says, and over it what its own file says.
     Over each of them comes its private file."""
-    data = {}
+    data, setup = {}, _beside(path)
+    if setup is not None:  # its numbers and mice are those of the setup, and its files go where those of the setup go
+        whole = _merge(read_yaml(setup), read_yaml(private_file(setup)))
+        data = {k: whole[k] for k in (*LAB_KEYS, "save_folder", "records_folder") if k in whole}
     for p in (whole_setup(path), path):
         if p is not None:
             data = _merge(_merge(data, read_yaml(p)), read_yaml(private_file(p)))
@@ -432,6 +442,10 @@ def read_rig(path: Path) -> dict:
         base = complete(copy.deepcopy(base))
         blank(base)
     cfg = _merge(base, data)
+    if setup is not None and lightpath.path_of(rig.get("beside")) == lightpath.SEPARATE and "current_stack_id_file" in cfg:
+        # both can record at once, and who listens to the one must not read the number of the other
+        file = Path(cfg["current_stack_id_file"])
+        cfg["current_stack_id_file"] = file.with_name(f"{file.stem}-{path.parent.name}{file.suffix}").as_posix()
     if path.name == "rig.yaml":
         if "optics_file" not in data:
             cfg["optics_file"] = _short(path.with_name("optics.yaml"))

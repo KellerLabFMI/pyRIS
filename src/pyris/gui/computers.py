@@ -52,7 +52,7 @@ class ComputersPart(QtWidgets.QWidget):
 
     def load(self) -> None:
         for (stream, name), box in self.boxes.items():
-            box.setCurrentIndex(max(0, box.findData((self.cfg.get(stream) or {}).get(name))))
+            box.setCurrentIndex(max(0, box.findData(streams.named(self.cfg, stream).get(name))))
 
     def _chosen(self, stream: str) -> None:
         old = dict(self.cfg.get(stream) or {})

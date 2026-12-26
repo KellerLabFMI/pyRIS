@@ -19,11 +19,12 @@ import queue
 import threading
 import time
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 
-from . import journal, opto as opto_mod, stackid
+from . import journal, lightpath, opto as opto_mod, stackid
 from .board import exposure_inputs, hand_outputs, sine_problem
 from .calibration import GalvoCalibration, calibrate, grid_points
 from .. import drivers
@@ -75,6 +76,7 @@ class Engine(StartsUp):
         self.run_id = 0  # number of the last board run, kept with its job: a message about an earlier run must not touch the present one
         self.board_label = ""
         self.board_static = {}
+        self._shone = -lightpath.ANSWER_S  # when a light was last switched on by hand: the board answers a moment later
         self.board_ok = False
         self.job: dict | None = None
         self.channels: list[dict] = []  # channels of the last live view or recording (for the display)
@@ -87,6 +89,7 @@ class Engine(StartsUp):
         self.player = Player(busy=self._playback_waits, gentle=lambda: self.state == "recording",
                              folders=lambda: recording_folders(self.cfg), records=lambda: records_folder(self.cfg))
         self.other_needs = lambda: []  # (folder, bytes) that recordings of other engines will still write
+        self.other_light = lambda: ""  # why nothing may shine now: another engine uses the same optical path (lightpath.py)
         self.before_start = lambda: None  # what has to run before the first image, with the stack ID that read_leader gives
         self.meanwhile = None  # called while a slow file server is asked: looks after the recordings of other engines
         self.opto_plan = opto_mod.OptoPlan()
@@ -533,6 +536,21 @@ class Engine(StartsUp):
         if self.state != "idle":
             raise RuntimeError(f"Busy ({self.state}). Stop first.")
 
+    def _require_light(self):
+        """Before anything shines or is recorded. Switching off is never refused."""
+        if why := self.other_light():
+            raise RuntimeError(why)
+
+    @property
+    def light_in_use(self) -> str:
+        """What this engine does now that needs the optical path for itself, or an empty text."""
+        if self.state not in ("idle", "starting"):
+            return self.state
+        static = self.board_static or {}
+        if any(static.get("leds", ())) or static.get("laser") or time.monotonic() - self._shone < lightpath.ANSWER_S:
+            return "a light is switched on by hand"
+        return ""
+
     def _run_board(self, gen) -> None:
         self.run_id += 1
         self.job["run"] = self.run_id
@@ -567,6 +585,7 @@ class Engine(StartsUp):
     def start_live(self, params: AcqParams | None = None) -> Schedule:
         """Live view with the real timing (board triggers, LEDs) but nothing saved."""
         self._require_idle()
+        self._require_light()
         params = params or self.params()
         sched = self.plan(params)
         if not sched.ok:
@@ -597,6 +616,7 @@ class Engine(StartsUp):
                         notes: str = "", stack: int | None = None) -> dict:
         """stack: the stack ID that the program which leads this recording has taken."""
         self._require_idle()
+        self._require_light()
         params = params or self.params()
         duration_s = float(duration_s if duration_s is not None else self.cfg["acquisition"]["duration_s"])
         sched = self.plan(params)
@@ -768,7 +788,7 @@ class Engine(StartsUp):
     def _follower_file(self, cfg) -> Path:
         """Where those who record along read the stack ID."""
         if self.simulated:  # an auxiliary program on a real setup must not see it
-            return records_folder(cfg) / "current_stackid_test.json"
+            return records_folder(cfg) / f"{Path(cfg['current_stack_id_file']).stem}_test.json"
         return resolve_path(cfg, cfg["current_stack_id_file"])
 
     @property
@@ -1384,6 +1404,9 @@ class Engine(StartsUp):
         """Outputs switched by hand. leds: a list for all, or {LED: on} for some. laser=True also switches the
         emission on, at power_mw if given."""
         self._require_idle()
+        shines = bool(laser) or any(leds.values() if isinstance(leds, dict) else leds or ())
+        if shines:
+            self._require_light()
         self._require_devices(())
         d = {}
         if tests is not None:
@@ -1405,6 +1428,8 @@ class Engine(StartsUp):
             d["laser"] = laser
         if galvo is not None:
             d["galvo"] = galvo
+        if shines:
+            self._shone = time.monotonic()
         self.board_cmd.put(("static", d))
         if laser is False:
             self._laser_off()
@@ -1412,6 +1437,7 @@ class Engine(StartsUp):
     def laser_pulse(self, sx: float, sy: float, seconds: float, power_mw: float) -> None:
         """One pulse on a sensor pixel, timed by the board."""
         self._require_idle()
+        self._require_light()
         self._require_devices(())
         if self.calibration is None:
             raise RuntimeError("No galvo calibration yet.")
@@ -1590,6 +1616,7 @@ class Engine(StartsUp):
                         exposure_ms=None, power_mw=None) -> dict:
         """Step the galvos over a grid with the laser on a fluorescent target and find the spots."""
         self._require_idle()
+        self._require_light()
         if self.camera_timed:
             raise RuntimeError(self.NO_OPTO)
         cc = self.cfg["calibration"]

@@ -50,6 +50,7 @@ class StageJob:
         e = self.e
         if e.state == "recording":
             raise RuntimeError("Not possible during a recording.")
+        e._require_light()
         e._not_finding()
         e._not_calibrating()
         e._need("scanner", "digitizer", "stage")

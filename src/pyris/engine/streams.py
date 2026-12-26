@@ -54,10 +54,19 @@ def this_computer() -> str:
     return socket.gethostname()
 
 
+def named(cfg: dict, stream: str) -> dict:
+    """What the settings say about this kind of data, and the parts of the setup that say it themselves: `rig: {page: imaging}` in their rig file. So
+    a device can be added to a setup whose own rig file stays as it is. None in the settings takes it out again."""
+    own = rig_name(cfg)
+    parts = {r.setup: r.about["page"] for r in rigs.rigs().values() if own and r.setup == own and r.is_part and r.about.get("page")
+             and r.engine in STREAMS[stream].engines}
+    return {**parts, **(cfg.get(stream) or {})}
+
+
 def places(cfg: dict, stream: str) -> dict:
     """name of the setup -> imaging | aux, for each setup and part that records this. ValueError if the settings are wrong."""
     out, known = {}, rigs.rigs()
-    for name, place in (cfg.get(stream) or {}).items():
+    for name, place in named(cfg, stream).items():
         if place is None:  # taken out again
             continue
         if place not in PLACES:

@@ -72,6 +72,17 @@ class Rig:
         return {p.parent.name: p for p in sorted(self.path.parent.glob("*/rig.yaml")) if p.parent.name not in PARTS}
 
     @property
+    def beside(self) -> dict:
+        """Name -> rig file of the parts that record by themselves beside this setup, each in a window of its own (gui/mixed_window.py)."""
+        return {} if self.is_part or self.units else {
+            p.parent.name: p for p in (self.path.parent / name / "rig.yaml" for name in PARTS) if p.exists() and (read_yaml(p).get("rig") or {}).get("beside")}
+
+    @property
+    def programs(self) -> dict:
+        """What opens side by side in one window, each with an engine of its own: the units, or the setup and what is beside it. Empty for a usual setup."""
+        return self.units or ({self.engine: self.path, **self.beside} if self.beside else {})
+
+    @property
     def setup(self) -> str:
         """Its name, for a part that of the setup that it is in."""
         whole = around_part(self.path)
@@ -241,9 +252,16 @@ def unit_problems(cfgs: dict) -> list[str]:
     return out
 
 
+def beside_problems(rig: Rig) -> list[str]:
+    """Why a setup and what records beside it cannot be started together with their hardware: they have the same line, port or camera."""
+    from .drivers import catalogue
+    return catalogue.clashes({ENGINE_NAMES.get(name, name): config.load_config(path) for name, path in rig.programs.items()})
+
+
 def modules(rig: Rig) -> list[str]:
     """What load_class and the window of this setup need, to be loaded in advance (loader.py)."""
-    return [name.split(":")[0] for name in ENGINES[rig.engine]] + (["pyris.gui.units_window"] if rig.units else [])
+    return [name.split(":")[0] for name in ENGINES[rig.engine]] + (["pyris.gui.units_window"] if rig.programs else []) \
+        + [m.split(":")[0] for p in rig.beside.values() for m in ENGINES[read(p).engine]]
 
 
 def load_class(engine: str, window: bool = False):

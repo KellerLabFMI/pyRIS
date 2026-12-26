@@ -466,9 +466,12 @@ class ProfileDialog(QtWidgets.QDialog):
         self._say_modules(rig)
         self.machine_box.setToolTip(self._computer_of(rig.id))
         self.name_btn.setEnabled(machines.find(rigs_mod.setups(), rig.id) is not None)
-        self.change_rig_btn.setEnabled(rig.made)
-        self.change_rig_btn.setToolTip("Devices, lines and ports of this setup" if rig.made else
-                                       f"This setup was written by hand: change {rig.folder}/rig.yaml")
+        self.change_rig_btn.setEnabled(not rig.units)
+        self.change_rig_btn.setText("Change setup" if rig.made else "Add equipment")
+        self.change_rig_btn.setToolTip("Devices, lines and ports of this setup, and new equipment" if rig.made else
+                                       f"Several setups in one: change {rig.folder}/rig.yaml" if rig.units else
+                                       f"Another device in this setup, such as a patch clamp or a second microscope. {rig.folder}/rig.yaml, written by hand, "
+                                       "stays as it is")
         if not rig.ready:
             self.sim_box.setChecked(True)
         self.sim_box.setEnabled(rig.ready)
@@ -499,7 +502,7 @@ class ProfileDialog(QtWidgets.QDialog):
 
     def _units(self) -> dict:
         """The units, if the chosen setup consists of several."""
-        return self.rig.units if self.rigs else {}
+        return self.rig.programs if self.rigs else {}
 
     def _is_new(self) -> bool:
         """The user has no profile on this setup yet."""
