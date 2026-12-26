@@ -5,6 +5,10 @@
 rig:
   title: Fibre photometry
   engine: fiber
+  room: rig8
+  setup: Fiberphotometry
+  machines:  # which modules are on which: src/pyris/engine/machines.py
+    main: [imaging, stim]
   computers: []  # Windows name of the setup's PC: in the lab's private settings
   ready: false  # true once the wiring is entered; until then only simulated devices
 hardware:

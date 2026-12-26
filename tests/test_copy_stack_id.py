@@ -67,7 +67,7 @@ def test_widefield_recording_in_several_files(window, clipboard, monkeypatch):  
     w.rec_name.copy.click()
     assert clipboard.text() == ", ".join(str(stack_id_of(f)) for f in files)
 
-    w.nav.setCurrentRow(PAGES.index("Recordings"))
+    w.show_page("Recordings")
     w.pump()
     for row, file in enumerate(reversed(files)):  # newest first
         button(w.session.table, row, 0).click()
@@ -75,7 +75,7 @@ def test_widefield_recording_in_several_files(window, clipboard, monkeypatch):  
     w.session.add_failed("test")  # no stack ID, nothing to copy
     assert button(w.session.table, 0, 0) is None and w.session.table.text(0, "status") == "Failed"
 
-    w.nav.setCurrentRow(PAGES.index("Playback"))
+    w.show_page("Playback")
     for _ in range(100):
         w.pump(0.05)
         if w.playback.name.ids():
