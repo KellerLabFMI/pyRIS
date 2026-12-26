@@ -58,7 +58,7 @@ class Journal:
         return [g for g in list(self.given) if first <= g.at < last], [r for r in list(self.rules) if r[0] < last and (r[1] is None or r[1] > first)]
 
 
-@commands(but=("added", "keys", "name", "wired", "settings", "problems", "state", "busy", "listen", "feed", "ended", "save_part", "clash", "trigger", "traces"), name="events")
+@commands(but=("added", "keys", "name", "wired", "settings", "problems", "state", "busy", "listen", "feed", "feed_link", "link_begins", "ended", "save_part", "clash", "trigger", "traces"), name="events")
 class BehaviourEvents:
     def __init__(self, engine):
         self.e, self.cfg = engine, engine.cfg

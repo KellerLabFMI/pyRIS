@@ -26,7 +26,7 @@ from ..sampling import SHORT_US, what_to_know
 from ..stim.control import Play, StimControl, write_given
 from ..stim.modules import MODULES
 from ..stim.precision import COARSE_US, FINE_US, BoardLimits, Need, Precision, in_words
-from ..triggers.settings import LINK, SCRIPT, SPEED
+from ..triggers.settings import LINK, SCRIPT, SPEED, how_late
 from ..triggers.settings import problems as trigger_problems
 from ..triggers.settings import words as trigger_words
 from ..triggers.watch import Watch
@@ -119,14 +119,9 @@ class AuxStim(StimControl):
         needs.append(Need(f"To see each of these steps in the recording, {rate:,.0f} samples per second at its inputs", recorder >= rate or None,
                           f"now {recorder:,.0f}. The pulses do not need this, their times are in _estim.csv."))
         block = min(float(self.cfg["analog_in"][k]) for k in ("block_ms", "trigger_block_ms"))
-        return Precision(us, tuple(sorted({FINE_US, COARSE_US, now})), after_start="less than one step, the trigger starts the board itself",
-                         after_event=(f"up to about {2 * block:.0f} ms: the program looks for it in the inputs, {block:g} ms at a time" + self._measured(key))
-                         if self.waits(key) else "", needs=tuple(needs),
+        return Precision(us, tuple(sorted({FINE_US, COARSE_US, now})), after_start="" if self.waits(key) else "less than one step, the trigger starts the board itself",
+                         after_event=(f"up to about {2 * block:.0f} ms. " + how_late(self.delays_ms.get(key, ()), self.trigger(key))).rstrip(". ") if self.waits(key) else "", needs=tuple(needs),
                          tip=what_to_know(len(self.cfg["channels"]), rate, getattr(getattr(self.e, "device", None), "limits", None)) if us < SHORT_US else ())
-
-    def _measured(self, key) -> str:
-        ms = sorted(self.delays_ms.get(key, ()))
-        return f". Measured: {ms[len(ms) // 2]:.0f} ms, {ms[-1]:.0f} at most" if ms else ""
 
     def _sound_rate(self, rate) -> Need:
         hz = float(self.cfg["sound_out"]["sample_rate_hz"])

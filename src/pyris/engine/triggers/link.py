@@ -5,7 +5,7 @@
 A gives (traces.give), off unless it is switched on; B names A (traces.from). Nothing can be changed at A through this: B only gets samples. The reader of A lays each block
 ready and goes on, whatever the network does; a computer that does not keep up is let go, and connects again by itself.
 
-Both computers get the same start trigger, so a time from the start of the recording means the same moment on both, but for the two clocks: 0.05 s in an hour is usual.
+Both computers get the same start trigger, so a time from the start of the recording means the same moment on both, but for the two clocks, which can differ by about 0.1 s after an hour.
 
 Each message: two lengths (4 bytes each), JSON, raw samples (float32, all traces of the first moment, then of the next). First comes {"names", "about", "rate"}, then
 {"first", "since"} with samples. B sends {"ping": number} now and then and gets it back: that tells how long the network takes.

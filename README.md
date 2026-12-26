@@ -79,6 +79,7 @@ Each imaging setup is followed by its auxiliary computer (`-aux`) and by what el
 | [Two-photon](docs/two-photon.md) | the two-photon window: scanning, stage, saved locations, opto stimulation, laser power, PSF |
 | [Training](docs/training.md) | water and air puffs for licks: the Training page of the auxiliary recorder |
 | [Stimulation](docs/stimulation.md) | the Stimulation page: opto, ECT, TMS, DBS, transcranial, tTIS and tDCS stimulation, and which computer gives the pulses |
+| [Triggers and behaviour events](docs/triggers.md) | start a stimulation, an air puff, water or your own event by any recorded trace, or by a script of your own |
 | [Widefield](docs/widefield.md) | the widefield window: imaging modes, opto stimulation, optics, several setups in one window |
 | [Fiber photometry](docs/fiber.md) | the fiber window: fibers, fiber scan, stimulation protocols |
 | [The window](docs/window.md) | what all share: contrast, profiles, data viewer, settings, detached windows |

@@ -105,6 +105,14 @@ def _speed_problems(t, cfg, names) -> list[str]:
     return out
 
 
+def how_late(ms, t: dict) -> str:
+    """What was measured, in words. ms: from the sample with the trigger to the order to the board. Nobody but the script knows which sample made it say yes."""
+    ms = sorted(ms)
+    if not ms:
+        return ""
+    return f"Measured{', from the newest sample that the script had' if t['starts'] == SCRIPT else ''}: {ms[len(ms) // 2]:.1f} ms, {ms[-1]:.1f} at most"
+
+
 def words(t: dict) -> str:
     """The trigger in one line, for the files."""
     if not waits(t):

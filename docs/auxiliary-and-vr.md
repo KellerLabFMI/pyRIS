@@ -44,6 +44,7 @@ imaging, an EEG or an ephys recorder, on the same computer or on another one.
 
 - **Stimulation:** the page *Stimulation* gives the pulses for ECT, TMS, opto and so on, started by the start trigger: see [Stimulation](stimulation.md).
 - **Training:** the page *Training* gives the mouse water or an air puff for its licks: see [Training](training.md).
+- **Triggers:** every trace can start a stimulation, an air puff, water or an event of your own, also on another computer: see [Triggers](triggers.md).
 
 ## The page VR controller
 

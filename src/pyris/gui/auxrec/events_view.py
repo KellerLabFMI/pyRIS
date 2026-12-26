@@ -12,6 +12,7 @@ from labstyle import SIZE, set_kind
 
 from ...engine.events.settings import LAB, STARTS
 from ...engine.stim.base import Field
+from ...engine.triggers.settings import how_late
 from .. import theme
 from ..borders import SIDE, Borders
 from ..detach import seen
@@ -230,7 +231,7 @@ class EventsView(QtWidgets.QWidget):
         self.arm_btn.setEnabled(not busy and not problems)
         self.disarm_btn.setVisible(armed and not busy)
         self.stop_btn.setVisible(armed and busy)
-        ms = sorted(e.delays_ms.get(key, ()))
-        self.late.setText(f"From the trigger to the board, the last {len(ms)} times: {ms[len(ms) // 2]:.0f} ms, {ms[-1]:.0f} at most." if ms else "")
-        self.late.setVisible(bool(ms))
+        late = how_late(e.delays_ms.get(key, ()), e.trigger(key))
+        self.late.setText(f"Delay after its trigger. {late}." if late else "")
+        self.late.setVisible(bool(late))
         self.trigger.look()

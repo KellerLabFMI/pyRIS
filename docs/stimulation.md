@@ -3,6 +3,9 @@
 All stimulation is on one page, **Stimulation**. It is made of modules. Use one, or several together, for your experiment.
 Like every page it can be [detached](window.md) into a window of its own.
 
+Each setup begins with the modules that belong to it. *Add module* opens the list of all others, and *Make my own…* for [a new one](#your-own-module). The cross beside a module takes it off the page; its
+settings and lines stay.
+
 ![The Stimulation page of the auxiliary recorder](screenshots/stim.png)
 
 | Module | What pyRIS gives | Offered |
@@ -46,9 +49,10 @@ two-photon setups, and with a camera that runs at its own rate, use the auxiliar
 
 ## Giving pulses
 
-1. Press *Use* beside the module. Its name is lit while the experiment uses it. *Leave out* takes it out again.
+1. *Add module*, if it is not in the list. Its name is lit while the experiment uses it. *Leave out* takes it out for a while, *Use* takes it in again.
    To look at a module, press its name: that never switches it on, off or disarms it. The plot marks its pulses *not used*.
 2. Set its times. They count from the start of the recording. The plot shows the pulses of all used modules together.
+   On the auxiliary computer it can also wait for [a trigger](triggers.md): any recorded trace, running onset, visual onset, mismatch, or a script of your own. Then the times count from the trigger.
 3. Press *Arm*. On the auxiliary computer *Listen* has to be on, and the start trigger low.
 4. Start the recording on the imaging computer.
 
@@ -94,7 +98,7 @@ of your own computer, as they are measured with each start and each answer of th
   begins on the nearest step.
 - **Long patterns:** up to 4 h. The board has the next 20 s in its memory, and pyRIS adds to it while it plays. If the computer ever stops for longer, the board stops between two pulses, all lines
   go low, and an error says so. Nothing is played twice or moved.
-- **After an event** (light at running onset, visual onset or mismatch): up to about 0.1 s, whatever the step, because the program finds the event in the inputs.
+- **After [a trigger](triggers.md#how-late)** in the traces: up to about 10 ms, whatever the step, because the program finds it in the inputs.
 - **To see such steps in the recording** the auxiliary recorder needs as many samples per second, 100,000 for 10 µs. The tip *What to know at the limit* works out for your board and
   channels what that means: the fastest possible rate, the time between two inputs, crosstalk, and the size of the file. The same tip is in Settings, *Board*, for rates above 10,000 Hz. The pulses do not
   need it.
@@ -119,7 +123,7 @@ On the auxiliary computer. Choose *Trials by chance* at *Light*: trials then com
 - **What was given:** `_estim.csv` has every pulse of `trigger` (laser), `control` and `mismatch`. A power below 100 % is seen in the volts. A mismatch that the VR controller really gave is
   there as module `vr`, if the recorder has the perturbation signal.
 
-Not there: light at the onset of running or of a grating, air puffs, and trains with a random number of pulses. A masking light can be [a module of your own](#your-own-module).
+Not there: trains with a random number of pulses. A masking light can be [a module of your own](#your-own-module), and air puffs are [behaviour events](triggers.md#behaviour-events).
 
 ## Photoconversion
 
@@ -142,9 +146,9 @@ LabVIEW programs for photoconversion. The presets are those of
   arm. Without a calibration, light at events is refused until you enter the number.
 - **Mirrors:** with a line for X and Y the light goes to two places in turn, 60 times per second. Enter the volts of both places. Between the stimuli the
   laser is off and the mirrors are at 0 V.
-- **Alone:** while it waits for events no other module can be armed on that board. At fixed times it can be combined.
-- **Delay:** the auxiliary recorder finds the events in blocks of 50 ms, so the light comes up to about 0.1 s after the event. This is not
-  measured yet. `event_s` in `_estim.csv` is the time of the event; `on_s` is the time at which the board was told to play, not measured. For the exact time record
+- **Other triggers:** the light can also wait for any trace or for a script of your own, see [Triggers](triggers.md).
+- **Delay:** the auxiliary recorder looks for the events every 5 ms, so the light comes up to about 10 ms after the event. This is not
+  measured on a board yet. `event_s` in `_estim.csv` is the time of the event; `on_s` is the time at which the board was told to play, not measured. For the exact time record
   the laser trigger on an input.
 - **After the recording:** no light once the start trigger is low. A stimulus that is on then ends about 1 s later at the latest.
 
@@ -238,7 +242,7 @@ Settings that do not fit each other are refused, not changed. An example is a bu
 
 ## Your own module
 
-*New module* below the buttons makes one, with a function generator.
+*Add module*, *Make my own…* makes one, with a function generator.
 
 ![The function generator](screenshots/stim_generator.png)
 
@@ -307,11 +311,11 @@ has stimulation, digital inputs or events.
 ## What is saved
 
 The pulses that were given are in `<recording>_estim.csv`, beside the recording of the computer that gave them: module, line, begin and end, shape and volts (`ttl` for a trigger). On
-the imaging computer the frame of each channel is there too. Light at events has the time of its event (`event_s`). A sound has its frequency as the shape. The auxiliary recorder also writes the settings into its `.ach` file. These are the
+the imaging computer the frame of each channel is there too. What waited for a trigger has the time of its trigger (`event_s`). A sound has its frequency as the shape. The auxiliary recorder also writes the settings into its `.ach` file. These are the
 times the board was told to play. To know what reached the animal, record the trigger on an input of the auxiliary recorder.
 
 ## Adding a module
 
 A module is a class in `src/pyris/engine/stim/modules.py` with its name, its lines and its settings, and an entry in `settings.py` beside it. The
-page, arming and files come with it. A stimulator that needs more than a trigger gets a view of its own, which is given to `StimPage` (`views`). A device that belongs to certain modules, such as
+page, arming, triggers and files come with it. A setup shows it from the start if it is in `stim.added` of its `rig.yaml`; otherwise it is in the list of *Add module*. A stimulator that needs more than a trigger gets a view of its own, which is given to `StimPage` (`views`). A device that belongs to certain modules, such as
 a micromanipulator, gets a panel beside them (`panels`).

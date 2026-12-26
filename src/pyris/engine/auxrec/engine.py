@@ -84,7 +84,7 @@ def _claim(file: Path) -> bool:
     return True
 
 
-@commands(but=("wait_ready", "read_leader", "leader_state", "folder", "latest", "input_problem", "current_name", "current_stack_id"))
+@commands(but=("wait_ready", "read_leader", "leader_state", "link_state", "folder", "latest", "input_problem", "current_name", "current_stack_id"))
 class AuxRecEngine(StartsUp):
     QUEUE_S = 30.0  # blocks that may wait for the disk; the driver holds analog_in.buffer_s more
     # what closing in the middle of a recording, or a start shortly before, does to a file

@@ -19,8 +19,8 @@ from ..stim_generator import number_box
 SOURCES = {HERE: "This computer", LINK: "Another computer"}
 SHOWN_S, DRAWN_S = 5.0, 0.2
 COLUMNS = 4
-INFO = "The start of the recording is exact: the board starts itself.\nEverything else is found by pyRIS in the traces of the auxiliary recorder, a few ms after it happened; " \
-       "the bar at the bottom shows how late.\nRunning onset, visual onset and mismatch need the inputs that this setup names for them.\n" \
+INFO = "The start of the recording is exact: the board starts itself.\nEverything else is found by pyRIS in the traces of the auxiliary recorder, a few ms after it happened. " \
+       "How late is measured and shown below.\nRunning onset, visual onset and mismatch need the inputs that this setup names for them.\n" \
        "Make my own: a short Python script that decides with all recorded data."
 
 
