@@ -17,6 +17,8 @@ each kind for the whole lab.
 
 ## Play
 
+*Quests* opens with three buttons, one for each quest. *All quests* at the top left brings you back to them; a round that you have begun goes on where you left it.
+
 pyRIS marks what it believes to be a spine, a cell or a body part, and asks about one mark after the other. A round has 20 images, and ends with confetti.
 
 | Key | Answer |
@@ -35,8 +37,9 @@ pyRIS marks what it believes to be a spine, a cell or a body part, and asks abou
 
 After the last mark it asks whether one is missing. If so, click it; the arrow to the right says that none is. In *Spine by me* the mouse wheel turns through the depths.
 
-**A small keyboard** above the contrast shows in *Spine by me* what each key does at this moment; keys without a function are grey. The button with the keyboard at the
-top right hides it and brings it back, and pyRIS remembers that for you on this computer. In a small window there is no room for it.
+**A small keyboard** above the contrast shows in *Spine by me* what each key does at this moment; keys without a function are grey. The keys can
+be clicked as well. *Options* hides it and brings it back, and pyRIS remembers that for you on this computer. Without it, and in a small window that has no room for it,
+there are buttons to take an answer back, to hide the marks and to skip the image.
 
 In *Ring any cells?* you are asked about at most 8 cells of an image: the 5 clearest, and some of the others. The rest has a dashed outline at the end: click those that are cells.
 
@@ -46,7 +49,8 @@ In *Ring any cells?* you are asked about at most 8 cells of an image: the 5 clea
 - **Mean, maximum and activity together** (*Ring any cells?*, in the middle): each of the three is made even first, which means: how far a pixel is above what is around it, in units of how
   much the brightness varies there. So a dim cell is seen beside a bright one, and a silent one beside an active one. The search for cells in the Data viewer uses the same picture.
   *Only maximum* below it, or N, shows the maximum projection of the time series as it is.
-- **The gear** opens the rest: your name, whose images you see, how many images of each setup are answered, and when the next network comes.
+- **Options**, at the top right, has the rest: your name, whose images you see, the keyboard and the sizes of the shapes in *Spine by me*, how many images of each setup are
+  answered, and when the next network comes.
 
 Your name stands in the names of your answers. You see each image once, first those that nobody has answered; every eighth is one that somebody else has answered, to see
 how often two people say the same.
@@ -87,7 +91,7 @@ Questions that were made before have no such views, and show the depth of the ma
 ## The shape of a spine
 
 *Spine by me* asks in one step whether something is a spine and which shape it has. Click a drawing or press its letter. If it is a spine, but its shape is not clear, press the arrow to
-the right, or *Spine, shape unclear*. The drawings are all to one scale, with the sizes below.
+the right, or *Spine, shape unclear*. The drawings are all to one scale. *Options* shows the usual sizes below them:
 
 | | Stubby (Q) | Thin (W) | Mushroom (E) | Filopodium (R) |
 |---|---|---|---|---|

@@ -1530,6 +1530,9 @@ to use it: `quests.md`.
   The process that makes questions is ended, not paused: a paused one keeps its memory and its open files, and what it had written is whole anyway. The threads rest, the game
   pauses, and the page is not even loaded, because loading it holds the window for 0.4 s (for the same reason the data viewer does not load its windows for cells and for 3D).
   Answers wait in memory until the recording is over.
+- **The start** (`gui/quests/start.py`) has a button for each quest, and nothing is looked up or calculated before one is chosen. Another page of pyRIS leads back to it; the round and
+  its image are kept.
+- **On the page of a quest nothing stands twice** (a wish of the lab, 2026-12-26). What is needed for each answer is on the page, what one sets once is in *Options*, one click away.
 - **Behind another page it rests, too** (`Desk.pause`): the process is ended, and the shared folder is not looked through any more. So nothing calculates beside a live view.
 - **Record says it first** (`BaseWindow._recording_begins`), before the recording is prepared: the window wakes the thread that ends the process (`helpers.when_one_begins`).
   Another pyRIS on this computer sees it within a tenth of a second. A recording at several locations counts as one, also while the stage moves.
@@ -1576,8 +1579,8 @@ to use it: `quests.md`.
   The places in the list `SPINE_SHAPES` are what is saved: new ones only at its end. The sizes below the drawings are measured in open electron microscopy of the cortex
   (`tools/quests/cortex_spines.py`), because no table of sizes for each shape in the cortex was found that could be read. No published model was
   taken over: those for shapes in 3D (SpineTool, NeuronStudio) are made for confocal images of 0.1 µm or finer in z. The answers are to show whether the lab's own images tell the shapes apart.
-- **The picture of the keyboard** (`gui/quests/keyboard.py`) stands above the contrast, takes no clicks, and names what each key does now. Nothing moves when it is hidden. Whether a user has
-  hidden it is kept on this computer (`users.last`).
+- **The picture of the keyboard** (`gui/quests/keyboard.py`) stands above the contrast, and names what each key does now. A click on a key does the same as the key, so the buttons for
+  this are there only without the picture. Whether a user has hidden it, or shows the sizes of the shapes, is kept on this computer (`users.last`).
 - **Outlines are put right only by who wants to** ("Feeling adventurous?", `gui/quests/page.py::Tools`): yes, no and cannot tell stay the whole game for everybody else, because many
   simple answers are worth more than a few perfect ones. What a person has done to an outline is saved with it (`Answer.how`, `clicks`), and the question still has the one that was
   proposed. So a training can use either, and other ways to find an outline can be tried with the same clicks.

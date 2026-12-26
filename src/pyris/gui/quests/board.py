@@ -388,9 +388,16 @@ class Board(QtWidgets.QWidget):
         return 3 * side + 2 * self.apart
 
     def need(self) -> int:
-        """Height of the question, with what is in it now, and at least what the trace and the contrast beside it need."""
+        """Height of the question, with what is in it now, and at least what the trace or the keyboard and the contrast beside it need."""
         self.ask.layout().activate()  # Qt does it later, and gives the height of the question before until then
-        return max(self.ask.sizeHint().height(), self.trace.minimumHeight() + self.apart + self.lut.sizeHint().height())
+        keys = self.with_keyboard and self.play is not None and self.play.q.game == "spines" and self._beside()[1] >= self.lut.minimumSizeHint().width()
+        return max(self.ask.sizeHint().height(), (self.keyboard.least_height() if keys else self.trace.minimumHeight()) + self.apart + self.lut.sizeHint().height())
+
+    def _beside(self) -> tuple[int, int]:
+        """How far the question reaches over its column on each side, and the width that is left to its right."""
+        column = (self.width() - 2 * self.apart) // 3
+        more = max(0, self.ask_width - column + 1) // 2  # in a small window: beside the small picture there is room, and the contrast gives some
+        return more, column - max(0, more - self.apart)
 
     def resizeEvent(self, ev) -> None:
         super().resizeEvent(ev)
@@ -419,21 +426,21 @@ class Board(QtWidgets.QWidget):
         low = max(need, min(column, h - top - WORDS, round(LOW * high)))
         small = min(column, low, column - max(0, ASK - column + 1) // 2)  # beside the question, whichever it is
         (self.around if self.turn is None else self.switches).setGeometry(0, top, small, small + WORDS)
-        more = max(0, self.ask_width - column + 1) // 2  # in a small window: beside the small picture there is room, and the contrast gives some
+        more, right = self._beside()
         lut = self.lut.sizeHint().height()
-        x = 2 * (column + apart) + max(0, more - apart)
+        x = w - right
         beside = small + apart
-        alone = self.ask_width > ASK and (column + apart - more < beside or w - x < self.lut.minimumSizeHint().width())  # a narrow window
+        alone = self.ask_width > ASK and (column + apart - more < beside or right < self.lut.minimumSizeHint().width())  # a narrow window
         self.lut.setVisible(not alone)  # the contrast stays as it is
         self.ask.setGeometry(*(beside, top, w - beside, low) if alone else (column + apart - more, top, column + 2 * more, low))
-        self.lut.setGeometry(x, top + low - lut, w - x, lut)
-        self.trace.setGeometry(x, top, w - x, min(low - lut - apart, round(TRACE * column)))
-        size = self.keyboard.size_in(w - x, low - lut - apart) if self.with_keyboard and self.lut.isVisibleTo(self) else None
+        self.lut.setGeometry(x, top + low - lut, right, lut)
+        self.trace.setGeometry(x, top, right, min(low - lut - apart, round(TRACE * column)))
+        size = self.keyboard.size_in(right, low - lut - apart) if self.with_keyboard and self.lut.isVisibleTo(self) else None
         self.keyboard.setVisible(size is not None and self.play is not None and self.play.q.game == "spines")  # cells have their trace there
         for b in self.on_keys:
             b.setVisible(self.keyboard.isHidden())
         if size is not None:
-            self.keyboard.setGeometry(QtCore.QRect(QtCore.QPoint(x + (w - x - size.width()) // 2, top + low - lut - apart - size.height()), size))
+            self.keyboard.setGeometry(QtCore.QRect(QtCore.QPoint(x + (right - size.width()) // 2, top + low - lut - apart - size.height()), size))
         if self.which.isVisible():
             self.middle.words.setText(self.which.words(column))
 

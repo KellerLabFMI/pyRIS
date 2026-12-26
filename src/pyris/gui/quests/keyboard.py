@@ -62,6 +62,10 @@ class KeyboardPicture(QtWidgets.QWidget):
             self.clicked.emit(key)
 
     @staticmethod
+    def least_height() -> int:
+        return LOWEST * len(ROWS)
+
+    @staticmethod
     def size_in(width: int, height: int) -> QtCore.QSize | None:
         """As large as this room allows, and always narrower than it. None: too small to read."""
         wide, high = min(MOST, int(0.94 * width / ACROSS)), min(HIGHEST, height // len(ROWS))

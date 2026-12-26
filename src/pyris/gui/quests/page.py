@@ -151,7 +151,8 @@ class Options(QtWidgets.QFrame):
             self.changed.emit()
 
     def open_below(self, button: QtWidgets.QWidget) -> None:
-        size = QtCore.QSize(340, 440)
+        self.adjustSize()  # what is shown differs between the quests
+        size = QtCore.QSize(340, max(self.sizeHint().height(), self.heightForWidth(340)))
         at = QtCore.QRect(button.mapToGlobal(QtCore.QPoint(button.width() - size.width(), button.height())), size)
         self.setGeometry(on_screen(at, [button.screen().availableGeometry()]))
         self.show()
