@@ -159,6 +159,7 @@ class EphysWindow(BaseWindow):
     DRAWN_S = 0.06
 
     host_state = None  # in the top bar of the window that this one is a page of
+    partners = None  # among_boards
     ALONE_S = 2.0  # so long after the start of its recording the start trigger is missing for certain
 
     def __init__(self, engine, host=None):
@@ -295,7 +296,12 @@ class EphysWindow(BaseWindow):
 
     def _who_names(self) -> list[tuple]:
         kind_ = called(self.cfg)
-        return [(roles("Imaging", [kind_]), "trigger"), (roles(kind_, ["Imaging"]), "here")]
+        if self.partners is None:
+            return [(roles("Imaging", [kind_]), "trigger"), (roles(kind_, ["Imaging"]), "here")]
+        first, *others = self.partners()
+        if self.engine.main is not None:  # another board of this window is the main one
+            return [(roles(first, [kind_]), "trigger"), (f"{kind_} by itself", "here")]
+        return [(f"{kind_} waits for another computer", "trigger"), (roles(kind_, [first, *others]), "here")]
 
     def _recorder_changed(self, key: str, value) -> None:
         if key != "file_ending":
@@ -316,6 +322,12 @@ class EphysWindow(BaseWindow):
             self._show_who()
             self.detectors.show_kind()
         self.recorder.show_values({"file_ending": self.cfg["file_ending"]})
+
+    def among_boards(self, partners) -> None:
+        """partners(): what is recorded with this board, without imaging (mixed_window.py): on the first one all others, on these the first one."""
+        self.partners = partners
+        for i, (words, _) in enumerate(self._who_names()):
+            self.who.setItemText(i, words)
 
     def show_starter(self, box) -> None:
         """In place of the choice of this window: that of the imaging program around it."""

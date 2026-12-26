@@ -132,6 +132,9 @@ nothing but frames while it runs (its readout time, asked then, ends the run); a
   answers with `light_in_use`. A light or PMT that was just switched on counts for `lightpath.ANSWER_S`, until its device has told. What is not said, or
   misspelt, is shared. Such a part cannot be opened alone, because then nothing would keep the other one dark.
 - With hardware, the program does not start if two of them have the same line, port or camera (`catalogue.clashes`).
+- Boards for cells and electrodes without imaging: the first one of the setup has `started_by: here`, the others `trigger` (`newrig.tell_boards_apart`, which also gives each its own
+  `file_ending`). They read its stack ID in the file `current_stack_id_file` that they share. Simulated ones have no wire: `EphysEngine(main=...)` gives them level and stack ID
+  of the first one. *Record* on the Overview presses only that of the Main.
 - Which imaging a page follows: `ephys/host.Host` holds the engines of all of them (`among`) and the one it follows now. Each imaging calls `Host.begins` through
   `before_start`, before its start trigger rises, so the page never guesses from what is running. With `either` a page that is busy stays with its imaging. The
   choice is `follows: {<setup of the page>: either | <name>}` in the settings of the setup. `engine.told` says whether the newest stack ID was written: if

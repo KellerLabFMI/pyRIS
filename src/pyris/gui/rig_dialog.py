@@ -799,6 +799,8 @@ class RigDialog(QtWidgets.QDialog):
         if self.path is None and path.parent.exists():  # made meanwhile
             self.msg.set("error", newrig.check_name(self.name, rigs_mod.RIG_FOLDER))
             return
+        all_ = {**self.kept, **cfgs}  # the setup itself first
+        newrig.tell_boards_apart({self.main_kind(): all_[self.main_kind()], **all_}, [k for k in cfgs if k not in self.paths])
         try:
             for kind, cfg in cfgs.items():
                 cfg["rig"]["ready"] = checked and not newrig.not_ready(cfg)

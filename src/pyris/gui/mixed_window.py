@@ -110,7 +110,11 @@ class MixedWindow(TogetherWindow):
         return self.called[name]
 
     def new_page(self, name: str, cfg: dict):
-        engine = rigs.load_class(self.engines[name])(cfg)
+        boards = ("ephys", "electrodes")
+        if name != self.main and self.engines[name] in boards and self.engines[self.main] in boards:  # without imaging the first board leads
+            engine = rigs.load_class(self.engines[name])(cfg, main=lambda: self.wins[self.main].engine)
+        else:
+            engine = rigs.load_class(self.engines[name])(cfg)
         engine.meanwhile = lambda: self._look_after(name)
         engine.other_needs = lambda: [*(n for k, w in self.wins.items() if k != name for n in getattr(w.engine, "still_needs", list)()), *self._along(name)]
         if name in self.sharing:
@@ -124,6 +128,10 @@ class MixedWindow(TogetherWindow):
             before = win.engine.before_start
             win.engine.before_start = lambda: self._begins(win, before)
             self._connect_pages()
+        boards = {n: w for n, w in self.wins.items() if self.engines[n] in ("ephys", "electrodes")}
+        if self.main in boards and len(self.units) > 1:
+            for n, w in boards.items():
+                w.among_boards(lambda n=n: [host.called(self.wins[k].cfg) for k in boards if k in self.wins and (k == self.main) != (n == self.main)] or ["others"])
 
     # ------------------------------------------------------------------ the pages that record along
     def imaging(self) -> dict:
@@ -196,7 +204,11 @@ class MixedWindow(TogetherWindow):
     def _ready_for(self, name: str) -> list:
         """Not all have each button: an auxiliary recorder only listens."""
         return [w for n, w in self.chosen().items() if (b := getattr(w, name, None)) is not None and b.isEnabled()
-                and (name == "stop_btn" or not self.light_taken(n))]
+                and (name == "stop_btn" or not self.light_taken(n)) and not (name == "rec_btn" and self._waits_for_main(w))]
+
+    def _waits_for_main(self, win) -> bool:
+        """A board that records along with the first one: its own button would make another recording."""
+        return getattr(win.engine, "main", None) is not None and win.engine.cfg["started_by"] == "trigger"
 
     def ask_before_closing(self):
         recording = [self.words(n) for n, w in self.wins.items() if any(x.engine.state == "recording" for x in w.windows)]

@@ -404,3 +404,79 @@ def test_what_only_listens_beside_reads_the_file_of_the_setup():
         "behaviour": ("page", "imaging"), "behaviour-2": ("beside", "separate"), "auxrec": ("page", "imaging"), "auxrec-2": ("beside", "separate"),
         "twophoton-2": ("beside", "shared")}
     assert [config.kind_of(n) for n in ("widefield-2", "fiber", "A", "widefield-x", "widefield-")] == ["widefield", "fiber", "", "", ""]
+
+
+@pytest.fixture
+def electrophysiology(folder, app, tmp_path):  # noqa: F811
+    """Boards without imaging, open in one window. kinds: the further ones; systems: what the electrodes are recorded with."""
+    opened = []
+
+    def open_(main: str, more, systems: dict):
+        d = make({k: None for k in more if not k[-1].isdigit()}, main=main)
+        for k in more:
+            if k[-1].isdigit():
+                assert d.add_again(k[:-2]) == k
+        d.next_btn.click()
+        for k, system in systems.items():
+            newrig.choose(d.cfgs[k], "electrodes", system)
+        for cfg in d.cfgs.values():
+            cfg["save_folder"], cfg["min_free_disk_gb"] = str(tmp_path / "data"), 1
+            if "records_folder" in cfg:
+                cfg["records_folder"] = str(tmp_path / "data")
+        through(d)
+        from pyris.gui.units_window import window_of
+        rig = rigs.rigs()["rig9-mix"]
+        w = window_of(rig)(rig, True, "")
+        opened.append(w)
+        until(app, lambda: all(not x.engine.starting for x in w.wins.values()), 60)
+        for x in w.wins.values():
+            x.engine.listen()
+        until(app, lambda: all(x.engine.state == "live" for x in w.wins.values()), 60)
+        return w
+    yield open_
+    for w in opened:
+        w.timer.stop()
+        for x in w.wins.values():
+            x.timer.stop()
+            x.engine.shutdown()
+        w.deleteLater()
+
+
+@pytest.mark.parametrize("main, more, systems, endings", [
+    ("electrodes", ["ephys"], {"electrodes": "openephys-board"}, {"EEG", "patch"}),
+    ("ephys", ["electrodes"], {"electrodes": "xdaq-core2"}, {"patch", "LFP"}),
+    ("electrodes", ["electrodes-2"], {"electrodes": "openephys-board", "electrodes-2": "xdaq-core2"}, {"EEG", "LFP"}),
+    ("electrodes", ["electrodes-2"], {"electrodes": "xdaq-core2", "electrodes-2": "xdaq-core2"}, {"LFP", "LFP2"}),
+])
+def test_boards_without_imaging_record_the_same_stack_id(electrophysiology, app, tmp_path, main, more, systems, endings):  # noqa: F811
+    w = electrophysiology(main, more, systems)
+    first, other = w.wins[main], w.wins[more[0]]
+    assert first.cfg["started_by"] == "here" and other.cfg["started_by"] == "trigger"
+    assert {x.cfg["file_ending"] for x in w.wins.values()} == endings
+    assert "Imaging" not in first.who.currentText() + other.who.currentText()
+    until(app, lambda: w._ready_for("rec_btn") == [first])
+    names = []
+    for _ in range(2):  # the second must not get the number of the first
+        first.engine.record()
+        until(app, lambda: all(x.engine.state == "recording" and x.engine.current_stack_id() for x in w.wins.values()))
+        numbers = {x.engine.current_stack_id() for x in w.wins.values()}
+        assert len(numbers) == 1
+        time.sleep(0.5)
+        first.engine.end_recording()
+        until(app, lambda: all(x.engine.state == "live" for x in w.wins.values()), 60)
+        names.append(numbers.pop())
+    assert names[0] != names[1]
+    files = [p.name for p in (tmp_path / "data").rglob("*.dat")]
+    for n in names:
+        assert {f.rsplit("_", 1)[1][:-4] for f in files if str(n) in f} == endings, files
+
+
+def test_boards_that_wait_for_another_computer_share_its_stack_id(electrophysiology, app):  # noqa: F811
+    w = electrophysiology("ephys", ["electrodes"], {"electrodes": "xdaq-core2"})
+    first, other = w.wins["ephys"], w.wins["electrodes"]
+    first.who.setCurrentIndex(first.who.findData("trigger"))
+    first.who.activated.emit(first.who.currentIndex())
+    assert first.cfg["started_by"] == "trigger" and "another computer" in first.who.currentText()
+    until(app, lambda: first.engine.state == "live")
+    until(app, lambda: first.engine.state == other.engine.state == "recording" and first.engine.current_stack_id(), 60)
+    until(app, lambda: other.engine.current_stack_id() == first.engine.current_stack_id())

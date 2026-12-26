@@ -107,7 +107,7 @@ class Host:
 
 def source_of(cfg: dict) -> str:
     """The source of raw data in files.SOURCES that this ePhys setup is, or an empty text."""
-    source = "patch" if cfg["rig"].get("engine") == "ephys" else str(cfg.get("file_ending", "")).lower()
+    source = "patch" if cfg["rig"].get("engine") == "ephys" else str(cfg.get("file_ending", "")).lower().rstrip("0123456789")  # LFP2: another board
     return source if source in SOURCES else ""
 
 

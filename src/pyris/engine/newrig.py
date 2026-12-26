@@ -72,6 +72,23 @@ def placing(main: str, kinds, recorder: bool = False) -> dict:
     return out
 
 
+def tell_boards_apart(cfgs: dict, new) -> None:
+    """The boards for cells and electrodes of a setup: each gets an ending for its files that no other one has, because all record the same stack ID into the same
+    folders. Without imaging or an auxiliary recorder the first one starts the recordings of the others. new: the names of those that are not saved yet."""
+    boards = {k: c for k, c in cfgs.items() if c["rig"].get("engine") in ("ephys", "electrodes")}
+    taken = {str(c["file_ending"]).lower() for k, c in boards.items() if k not in new}
+    for k, cfg in boards.items():
+        if k not in new:
+            continue
+        own = "EEG" if cfg["hardware"].get("electrodes") == "openephys-board" and cfg["file_ending"] == "LFP" else str(cfg["file_ending"])
+        plain = own.rstrip("0123456789")
+        cfg["file_ending"] = next(e for e in (own, *(f"{plain}{n}" for n in range(2, 20))) if e.lower() not in taken)
+        taken.add(cfg["file_ending"].lower())
+    first = next(iter(cfgs), "")
+    if first in new and len(boards) > 1 and first in boards and not cfgs[first]["rig"].get("machine"):
+        cfgs[first]["started_by"] = "here"
+
+
 # ------------------------------------------------------------------ the settings
 def empty(engine: str) -> dict:
     """The settings of a setup with nothing chosen and nothing entered."""

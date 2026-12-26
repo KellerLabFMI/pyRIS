@@ -215,6 +215,7 @@ settings and `TODO.md`, in a folder of its own inside that of the setup. There a
 | Further kind | Where it is | Recordings |
 |---|---|---|
 | Patch clamp, EEG and other electrodes, behaviour camera, VR, VR controller, one auxiliary recorder | a page in the window of the imaging (without imaging: of the auxiliary recorder) | with those of the imaging, same stack ID |
+| Patch clamp, EEG, other electrodes, several of them **without imaging** | windows beside each other, in one window | with those of the first one, same stack ID |
 | A second kind of imaging, and whatever else has no window to be a page of | beside it, in the same window, with a page of its own | its own, with its own stack IDs |
 
 For two kinds of imaging you say whether they share the optical path:
@@ -235,6 +236,9 @@ What to know:
 - **The cable for it:** the start trigger of each imaging that a page follows has to reach *pyRIS start trigger in* of its board. Two outputs must not simply be
   joined at one input: use an OR gate, or follow the one whose cable is there. If the signal is missing, the page of the ePhys says that it is not recorded.
 - A program that listens on another computer follows both kinds of imaging on a shared path, and only the first one on separate paths.
+- **Without imaging,** for example EEG with deep electrodes and a patch clamp: the kind that the setup was made as is the Main, the others are Listeners. Its *Record* starts
+  all, and all files have the same stack ID. Each board has an ending of its own for its files (`_EEG`, `_LFP`, `_patch`; `_LFP2` for a second one of a kind). Real boards need
+  the cable from *pyRIS start trigger out* of the Main to *pyRIS start trigger in* of each Listener. In the window of a board you can also let it record by itself.
 - A kind whose lines are not checked stays closed while the others use their hardware.
 - **The same kind twice,** such as two widefield microscopes: *Add a second one* below the list, up to nine of a kind, each with a name, devices, lines and
   settings of its own. Two that use the same model of camera need the serial numbers, or pyRIS does not use their hardware: nothing else tells the cameras
