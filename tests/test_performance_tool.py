@@ -6,6 +6,7 @@ import importlib.util
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 FILE = Path(__file__).parents[1] / "tools" / "performance.py"
@@ -47,6 +48,16 @@ def test_the_quickest_of_several_rounds_counts():
     busy = iter([100, 11, 90])  # other programs were busy twice
     c = compared(lambda: {"x, ms": 10}, lambda: {"x, ms": next(busy)}, rounds=3)
     assert not c.slower() and "+10 %" in c.table()
+
+
+def test_live_images_do_not_repeat_at_the_pace_of_the_histogram():
+    rng = np.random.default_rng(0)
+    for images in ([(rng.gamma(2, 2000, (64, 64)) + 300).astype(np.uint16) for _ in range(4)], [(rng.gamma(2, 200, (64, 64)) - 100).astype(np.int16) for _ in range(4)]):
+        shown = [performance._image(images, i, images[0].std() / 40) for i in range(70)]
+        assert {x.dtype for x in shown} == {images[0].dtype} and max(x.max() for x in shown) < 60_000
+        for apart in range(1, 64):  # so many images from one count to the next: another image, or at least 2 % brighter or darker
+            for a, b in zip(shown, shown[apart:]):
+                assert apart % 4 or abs(a.mean() - b.mean()) > 0.02 * images[0].std(), apart
 
 
 def test_new_measurements_and_errors():
