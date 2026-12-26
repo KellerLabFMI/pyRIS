@@ -25,6 +25,7 @@ from labstyle import SIZE, icon
 from ...engine import profiles
 from ...engine.config import resolve_path, rig_name
 from ...engine.files import record_folder
+from ...engine.formats import stem_of
 from ...engine.quests.newest import Newest
 from ...engine.twophoton import corrected, dendrite, reconstruct, render, secondlook, sharpen, solid, spines, stackcheck, zlayout
 from ...engine.twophoton.psf import log_for, offered, remarks
@@ -1101,7 +1102,7 @@ class StackWindow(QtWidgets.QWidget):
         (psf_um, psf_name), way = self._psf_plan(), {}
         same = self.page._rec is self._rec and lay == self.page._layout
         plan = reconstruct.Plan(
-            str(m.path), str(m.records or ""), lay, self._rec.layer, int(self.stack.currentData()), self.region.currentData(),
+            m.source, str(m.records or ""), lay, self._rec.layer, int(self.stack.currentData()), self.region.currentData(),
             self.frames_line.isChecked(), self.depths_line.isChecked(), self.even_shift.isChecked(), psf_um, psf_name, self.sharp_network.isChecked(),
             self._path(), tuple(w.value() for w in self.network_um),
             spines.Settings(**{key: float(self.cfg[key]) for key in ("dendrite", "spine_peak", "spine_likely", "max_spine_um3")}),
@@ -1301,7 +1302,7 @@ class StackWindow(QtWidgets.QWidget):
     # ------------------------------------------------------------------ saving, the end
     def _save(self):
         job, rec = self.job, self._rec
-        suffix = Path(job.plan.movie).stem
+        suffix = stem_of(job.plan.movie)
         to = record_folder(resolve_path(self.engine.cfg, self.engine.cfg["records_folder"]), rec.base) / f"{suffix}_3d{'_dendrites' if self._alone else ''}"
         folder, plan, result = job.folder, job.plan, job.result if job.has("find") else None
 

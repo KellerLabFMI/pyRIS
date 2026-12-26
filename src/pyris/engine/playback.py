@@ -22,6 +22,8 @@ itself (Region.moved): then the images are shown as recorded, and its pixels are
 A recording can be without movies: ePhys, auxiliary recorder, photometry, behaviour camera or stimulation alone (recorded.py finds what there is).
 It is then played on a clock of its own, RATE_HZ, from the first to the last thing in it. The images of the behaviour camera: behaviour/film.py.
 
+Files that were not made by pyRIS (other microscopes, TIFF, NWB) are read by formats/. One of them is a whole recording, with all its channels.
+
 Beside the movies there is an _acq.json if that was chosen. _frames.csv and _rois.json are in records_folder, or beside the movie in
 older recordings: see files.py.
 """
@@ -40,7 +42,7 @@ from pathlib import Path
 import numpy as np
 import numpy.ma  # noqa: F401  otherwise the first np.median loads it: in the thread of the window, after Record has been pressed
 
-from . import helpers
+from . import formats, helpers
 from .files import record_folder
 from .journal import commands
 from .recorded import base_of
@@ -55,6 +57,7 @@ RATE_HZ = 100.0  # positions per second in a recording without movies
 GENTLE_BYTES_S = 80e6
 MANY_FRAMES = 1000  # from here on the traces are read by several processes: for fewer it is not worth to start them
 STRIP_BYTES = 32e6  # of the movie, for the median images
+WHOLE_BYTES = 1e9  # the same for files of which only whole images can be read: each strip reads all of them once more
 MEDIAN_FRAMES = 101  # enough for the median of a pixel, and read in seconds from a long recording
 FULL_FIELD_V = {4.5: 3.5, 3.5: 2.0}  # of Iris: amplitude of the resonant scanner, and that of the y galvo with which the field has the usual shape. The second
 #                                    pair is for z series: they are zoomed in both directions. In their images a pixel is 1.9 to 2 times as high as wide
@@ -154,6 +157,19 @@ class Movie:
     stamp, dtype = STAMP_PIXELS, np.uint16
     skip = 0  # first lines of every frame that are not part of the image (two-photon: flyback)
     aspect = 1.0  # width / height of a pixel on the screen
+    layout = None  # how the frames are divided into depths (zlayout.Layout), if it is known without the .ini of a two-photon recording
+    first_s = 0.0  # time of its first frame, by the clock of the signals in the same file (NWB)
+    other = False  # it is a file of formats/
+
+    @property
+    def source(self) -> str:
+        """What open_movie() needs, as text."""
+        return str(self.path)
+
+    @property
+    def whole_frames(self) -> bool:
+        """Some lines cannot be read without the rest of the frame."""
+        return self.path.suffix == ".h5"
 
     def full_field(self) -> list[int] | None:
         """Two-photon: width and height of the whole field."""
@@ -380,6 +396,9 @@ class TifMovie(Movie):
 
 
 def open_movie(path, layer: int = 0, records=None) -> Movie:
+    """path: or a Movie.source."""
+    if formats.kind_of(formats.split(path)[0]):
+        return formats.movie_of(path, layer)
     ext = Path(path).suffix
     return BinMovie(path, layer, records) if ext == ".bin" else TifMovie(path, records) if ext == ".tif" else Movie(path, records)
 
@@ -395,8 +414,13 @@ class Recording:
         self.layer = int(entry.get("layer", 0))
         meta = Path(entry.get("meta") or self.folder / f"{self.base}_acq.json")
         self.records = Path(entry["records"]) if entry.get("records") else record_folder(records, self.base) if records else self.folder  # its frame lists and ROIs
-        self.movies = [open_movie(p, self.layer, self.records) for p in entry["channels"].values()]
+        self.movies = []
+        for p in entry["channels"].values():
+            self.movies += formats.movies_of(p, self.layer) if formats.kind_of(p) else [open_movie(p, self.layer, self.records)]
         self.layers = max((getattr(m, "layers", 1) for m in self.movies), default=1)
+        self.layer_names = next((m.layer_names for m in self.movies if m.other), None) or [f"{k + 1} of {self.layers}" for k in range(self.layers)]
+        self.notes = list(dict.fromkeys(note for m in self.movies if m.other for note in m.notes))  # what the user should know, but is no problem
+        self.other = next((Path(p) for p in entry["channels"].values() if formats.kind_of(p)), None)  # the file, if it was not made by pyRIS
         self.entry = entry
         self.start_s, self.found = 0.0, None
         if not self.movies and look is None:
@@ -408,6 +432,8 @@ class Recording:
                 self.meta = json.loads(meta.read_text(encoding="utf-8"))
             except (OSError, ValueError) as error:
                 self.problems.append(f"{meta.name} cannot be read: {error}")
+        if self.other and not self.meta:
+            self.meta = {"session": {"mouse_id": formats.open_file(self.other).mouse}}
         rois = self.own_rois
         if not self.meta and rois is not None:  # of a two-photon recording: they also say the mouse and where the stage was
             try:
@@ -418,7 +444,7 @@ class Recording:
         if not self.movies:
             self._without_movies(look)
             return
-        absent = set(self.meta.get("files") or {}) - set(entry["channels"])
+        absent = set() if self.other else set(self.meta.get("files") or {}) - set(entry["channels"])
         if absent:
             self.problems.append("no movie file found for " + ", ".join(sorted(absent)))
         self.problems += [str(p) for p in ((self.meta.get("result") or {}).get("problems") or [])]
@@ -463,7 +489,9 @@ class Recording:
     @classmethod
     def from_file(cls, path, folders=(), records=None, look=None) -> "Recording":
         """The recording that a chosen file belongs to; its other channels may be in folders. Of any other file than a movie: look has to be given."""
-        path = Path(path)
+        path = formats.main_of(path)
+        if formats.kind_of(path):
+            return cls(formats.entry_of(path), records, look)
         if look is not None and (path.suffix not in (".wid", ".h5", ".bin", ".tif") or path.name.endswith(FIBER_H5)):
             base = base_of(path.name)
             found = find_recordings([path.parent, *folders], base=base, signals=True)
@@ -475,7 +503,7 @@ class Recording:
             if path not in map(Path, r["channels"].values()):  # another recording with this name
                 r = find_recordings(path.parent, base=base)[0]
             return cls(r, records)
-        raise ValueError(f"{path} is not a .wid, .h5, .bin or .tif recording.")
+        raise ValueError(f"{path} is no recording, and no other file with images that pyRIS can read.")
 
 
 # ------------------------------------------------------------------ regions
@@ -998,11 +1026,9 @@ class Player:
         if not len(use):
             raise ValueError("every frame is blank")
         use = use[np.unique(np.linspace(0, len(use) - 1, min(len(use), MEDIAN_FRAMES)).round().astype(int))]
-        # a strip of lines from all frames at a time, so that little memory is needed; the compressed copy can
-        # only be read in whole frames
+        # a strip of lines from all frames at a time, so that little memory is needed; as few strips as possible if each needs the whole frames
         skip = movie.skip
-        lines = movie.height if movie.path.suffix == ".h5" else \
-            int(np.clip(STRIP_BYTES // (2 * movie.width * len(use)), 1, skip + movie.height))
+        lines = int(np.clip((WHOLE_BYTES if movie.whole_frames else STRIP_BYTES) // (2 * movie.width * len(use)), 1, skip + movie.height))
         out = np.empty((skip + movie.height, movie.width), dtype=np.float32)
         strips = [(y0, min(movie.height, y0 + lines)) for y0 in range(-skip, movie.height, lines)]  # lines before 0: flyback
         if len(strips) > 1 and self._may_help(MANY_FRAMES):
@@ -1123,8 +1149,7 @@ class Player:
                 return
             for i, lines in zip(block, movie.rows(block, top, bottom)):
                 if self.gentle():
-                    # the compressed copy is read in whole frames
-                    self._pace(lines.nbytes if movie.path.suffix != ".h5" else 2 * movie.width * movie.height)
+                    self._pace(lines.nbytes if not movie.whole_frames else 2 * movie.width * movie.height)
                     if self._waits():
                         return
                 for _, t, y0, y1, x0, x1, inside, way in jobs:

@@ -375,7 +375,7 @@ class HologramWindow(QtWidgets.QWidget):
             return None
         sharp = page.deconvolve.psf if page.deconvolve.button.isChecked() and page._rec is self._rec else None
         cfg, on = self.engine.cfg["stack3d"], self.movement.currentData()
-        return reconstruct.Plan(str(m.path), str(m.records or ""), lay, self._rec.layer, int(stack), None, on, on, on and cfg["even_shift"],
+        return reconstruct.Plan(m.source, str(m.records or ""), lay, self._rec.layer, int(stack), None, on, on, on and cfg["even_shift"],
                                 tuple(reversed(sharp["fwhm_um"])) if sharp else (0.0, 0.0, 0.0), sharp["id"] if sharp else "", samples=self._samples(lay),
                                 threads=THREADS)
 
@@ -603,7 +603,7 @@ class HologramWindow(QtWidgets.QWidget):
             if self._at + 1 < len(self.jobs):
                 self._at += 1
                 m = self.movies[self._at]
-                self.jobs[self._at].start(replace(self._plan, movie=str(m.path), records=str(m.records or ""), layout=layout_of(m, self.engine.cfg), found=job.plan.found), False)
+                self.jobs[self._at].start(replace(self._plan, movie=m.source, records=str(m.records or ""), layout=layout_of(m, self.engine.cfg), found=job.plan.found), False)
             elif not waits:
                 self.painter.error, self._loading = "", (self.painter.scene,)
                 self.painter.load(*(j.folder for j in self.jobs))

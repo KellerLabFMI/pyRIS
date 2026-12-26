@@ -18,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import formats
 from .stim.modules import MODULES
 from .stim.rows import Row, rows_of_files
 
@@ -57,6 +58,8 @@ WHAT = [(re.compile(ending + "$", re.IGNORECASE), words) for ending, words in (
     (r"_([^_.]+)\.oebin", "Channels and start trigger, {0}"),
     (r"\.lvd", "Raw data, auxiliary recorder"),
     (r"\.ach", "Channels and settings, auxiliary recorder"),
+    (r"_Cycle\d+_VoltageRecording_\d+\.csv", "Voltage recording, Bruker"),
+    (r"_Cycle\d+_VoltageRecording_\d+\.xml", "Inputs of the voltage recording, Bruker"),
     (CAMERA + r"\.json", "Details of the behaviour camera, {0}"),
 )]
 OTHER = "Another file"
@@ -72,6 +75,11 @@ def base_of(name: str) -> str:
 
 def what_is(name: str, beside=()) -> str:
     """What a file is, in words. beside: the names of the files with which it is in a folder."""
+    stem, ending = os.path.splitext(name)
+    if (kind := formats.KINDS.get(ending.lower())) and ending != ".xml" and not (ending == ".tif" and (not beside or any(stem + end in beside for end in formats.OF_FIBERS))):
+        return f"Images, {kind[0]}" if ending != ".nwb" else "Everything of the session, NWB"
+    if ending == ".xml" and any(n.startswith(f"{stem}_Cycle") for n in beside):
+        return "All details of the recording, Bruker Prairie View"
     for ending, words in WHAT:
         if m := ending.search(name):
             return words.format(*(g or "EEG" for g in m.groups()))
@@ -83,13 +91,15 @@ def files_of(base: str, folders) -> list[Path]:
     """All files of a recording in these folders and in the subfolders of its stack ID, in the order of WHAT."""
     from .ephys.trace import places_of
     out: dict = {}
+    others = formats.beside(base)
     for folder in places_of(base, folders):
         try:
-            names = [e.name for e in os.scandir(folder) if e.name.startswith((f"{base}_", f"{base}."))]
+            names = [e.name for e in os.scandir(folder) if not (others and e.name.endswith(".tif")) and  # one file for each image: there can be 100,000
+                     ( e.name.startswith((f"{base}_", f"{base}.", *others)) or e.name == base)]
         except OSError:
             continue
         for name in names:
-            if base_of(name) == base or what_is(name) == OTHER:
+            if name == base or others and name.startswith(others) or base_of(name) == base or what_is(name) == OTHER:
                 out.setdefault(folder / name)
     return sorted(out, key=lambda path: (next((k for k, (ending, _) in enumerate(WHAT) if ending.search(path.name)), len(WHAT)), path.name))
 
@@ -146,11 +156,11 @@ def stimulation(base: str, folders, sources, modules=MODULES, cfg=None) -> list[
     return out
 
 
-def everything(base: str, folders, modules=MODULES, cfg=None, seconds: float | None = None, tell=lambda found: None) -> Found:
-    """seconds: how long the images lasted, None if there are none. tell: called with what is there already, before the slow parts."""
+def everything(base: str, folders, modules=MODULES, cfg=None, seconds: float | None = None, zero: float = 0.0, tell=lambda found: None) -> Found:
+    """seconds: how long the images lasted, None if there are none. zero: when they began, by the clock of the signals in the same file (NWB). tell: called with what is there already, before the slow parts."""
     from .ephys.trace import find
     out = Found()
-    out.sources, out.problems = find(base, folders)
+    out.sources, out.problems = find(base, folders, zero)
     leading = next((s for s in out.sources if s.high_s), None) if seconds is None else None
     for s in out.sources:
         if seconds is not None:
