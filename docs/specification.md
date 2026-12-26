@@ -555,7 +555,7 @@ after a restart because devices are opened at start.
 - Emission is switched on only after every check of a run has passed, and off again if its start fails. A laser that
   does not confirm "off" is reported as an error (its TTL line is low all the same).
 - Manual laser in the calibration tab is off by default and marked CAUTION; it uses the power set there.
-- Test outputs (Devices page, `Engine.outputs`, `set_output`; also of the ePhys, there through `Core.test`): every digital output by hand, only while idle. They go
+- Test outputs (page Channels, `Engine.outputs`, `set_output`; also of the ePhys, there through `Core.test`): every digital output by hand, only while idle. They go
   off when the page is left and before every run. The button shows the state the board has confirmed.
 - Galvo test (same panel): galvo X, galvo Y or both move on a sine around `calibration.center_v` until switched off;
   both share the amplitude (default `calibration.half_range_v`; refused beyond `galvo.limit_v`) and the frequency (up to
@@ -633,7 +633,7 @@ after a restart because devices are opened at start.
 9. pyRIS start trigger out: that the auxiliary program sees the 10 ms drop between files (otherwise raise
    `board.recording_trigger_gap_ms`).
 10. Without opto: digital outputs on their own clock (needs a board whose port0 is hardware timed, M or X series).
-11. Test outputs on the Devices page: go through all of them once with a scope or by eye. A camera trigger switched by
+11. Test outputs on the page Channels: go through all of them once with a scope or by eye. A camera trigger switched by
     hand starts no picture, because the cameras are armed only for a run. Galvo test: start with a small amplitude and
     check amplitude and frequency against the manual of the scan head.
 12. Prime 95B: frames started by the board (edge trigger), the shortest time between two triggers, region steps, and what
@@ -906,8 +906,15 @@ Widefield only. It replaces the ROI templates of the LabVIEW program and its cal
 ## Parts in windows of their own
 
 - `gui/detach.py`: a right click on an image, a plot or a panel offers Detach. A part is every `Panel` and `ImagePanel` of the
-  pages, and what `mark()` names (traces, region, ROI bar). `detachable = False` on a class keeps it on its page: so do the
-  light tests on Devices, which go off when the page is left (or when the window of the whole page closes).
+  pages, and what `mark()` names (traces, region, ROI bar). `detachable = False` is for an image or a panel that is only a piece of a part around it.
+  Everything on every page can be detached: `tests/test_detach_everywhere.py` opens all pages of each kind of program and fails if a panel,
+  plot, image or table is in no part. A new engine needs a setup in its list.
+- The light tests on Devices go off when nobody sees them any more: their page is left, or their own window closes while another page is open.
+- What is made after the start, such as the setups on the page VR controller, calls `restore()` when it is there and `leave()` before it is deleted.
+  `add()` gives the Detacher parts that are on none of its pages: the page that several setups have together, and with `join()` Spine3D and
+  Hologram. When such a window closes, its parts go back, and they come out again at the same place with it.
+- A window that belongs to no setup (`FewPages`: Train models, the overview of several setups) keeps its parts with its place (`OwnPlace.display`),
+  for each user on this computer.
 - A whole page: right click in the list of pages. A note takes its number in the page stack; choosing the page in the list
   brings its window to the front. A part of a page that is outside can still have a window of its own.
 - The widget itself moves into a `PartWindow`, so signals, live images and drawing go on as before; a note with a button to

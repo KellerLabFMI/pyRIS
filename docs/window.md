@@ -181,7 +181,7 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 
 The Devices page has a card for each device, with its address and status, *Connect all*, and the log with INFO, WARN and ERROR.
 
-*Test outputs* switches light sources, shutters and trigger lines by hand to check the wiring. All of them go off when you leave the
+*Test outputs*, on the page *Channels*, switches light sources, shutters and trigger lines by hand to check the wiring. All of them go off when you leave the
 page or start Live or a recording.
 
 ![Devices](screenshots/devices.png)
@@ -224,7 +224,8 @@ that belongs to no setup. The page *Data viewer* of every imaging setup is the s
 
 ## Windows of their own
 
-- Right click on an image, a plot, a panel, or a page in the list on the left, and choose *Detach*.
+- Right click on an image, a plot, a panel, a table or a log, or on a page in the list on the left, and choose *Detach*. This works on every page of
+  every window, also in *Train models*, the *Data viewer*, *Spine3D* and *Hologram*, and in the overview of several setups.
 - Any number of them can be out, in any size, maximised or full screen (F11, Esc goes back), on any monitor.
 - The arrow into the frame, or closing the window, returns it to its place, in its old size.
 - Windows that come close snap to each other or to the main window.
