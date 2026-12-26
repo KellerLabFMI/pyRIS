@@ -207,9 +207,9 @@ def test_a_network_that_comes_with_pyris_is_chosen_by_name(make, tmp_path):
     w = make({"model": ""}, first_s=60)
     w.until(lambda: w.engine.listening)
     assert [w.model.itemData(i) for i in range(w.model.count())] == ["", *NETWORKS] and w.model.currentText() == "None"
-    choose("networks/pupil.onnx")
+    choose("models/behaviour/pupil.onnx")
     w.until(lambda: w.engine.tracker.get("name") == "pupil.onnx" and w.edge_value.text() == "Ellipse through 12 points")
-    assert w.cfg["tracking"]["model"] == "networks/pupil.onnx" and w.model.toolTip() == NETWORKS["networks/pupil.onnx"]
+    assert w.cfg["tracking"]["model"] == "models/behaviour/pupil.onnx" and w.model.toolTip() == NETWORKS["models/behaviour/pupil.onnx"]
     own = tmp_path / "own.onnx"
     own.write_bytes(pupil_points.FILE.read_bytes())
     w._use_network(str(own))

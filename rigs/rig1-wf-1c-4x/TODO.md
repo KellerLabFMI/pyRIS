@@ -6,6 +6,8 @@ Known:
 
 - Per setup: one pco.panda sCMOS camera, one NI board on USB, one LED 470 nm, one channel
 - Each camera gets its own stack ID
+- The computer (NI MAX, 26 December 2026): eight NI USB-6001, Dev1 to Dev8; four behaviour cameras DMK 22BUC03.
+  SimDev1 in NI MAX is a simulated board and stands for no hardware
 
 Present wiring, from the settings file of the LabVIEW program (GK_RIG01_PIX.ini in the Iris repository, confirmed on 24 December 2026;
 until March 2026 its name was GK_RIG02_WID.ini). Boards and LED lines are entered in the `rig.yaml` files:
@@ -28,8 +30,11 @@ To do:
 - [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers` in the lab's private settings
 - [ ] pco.panda: 4.2 (entered), 4.2 bi or 26?
 - [ ] Serial number of each camera into `A/rig.yaml` to `D/rig.yaml`. Without them the program does not start with hardware: nothing else tells the four apart
-- [ ] **NI boards: exact model.** It must play digital lines from a hardware clock (for example USB-6343, USB-6353, USB-6363). USB-6001 to 6009 and USB-6210 to 6218 cannot; the program says so and refuses them. Then the triggers have to be made in another way
-- [ ] NI boards: do Dev1, Dev3, Dev5 and Dev7 belong to A, B, C and D in NI MAX too?
+- [x] The NI boards are USB-6001 (NI MAX, 26 December 2026), which cannot play digital lines from a hardware clock. pyRIS sets the two lines of each setup by software (pull request 453): LED on
+      during the recording, and the start signal, whose edges may come some milliseconds early or late; the auxiliary recorder has the true times. Two LEDs in turn would need a board with a clock
+- [ ] **Is the memory enough for four cameras?** One full frame has 8.4 MB, so 40 Hz are 0.34 GB per second and camera, and what has to wait for the disk fills the memory quickly. Close other programs, use binning or a smaller
+      region, or give the computer more memory (64 GB or more would be safe).
+- [ ] NI boards: Dev1, Dev3, Dev5 and Dev7 are there. Do they belong to A, B, C and D at the cables too? In NI MAX, *Flash LED* or a line that is switched by hand shows it
 - [ ] **pyRIS start trigger out**: pyRIS sends it on line0 of each board, high during a recording, and the auxiliary recorder follows (told on 24 December
       2026; `board.recording_trigger_line`). Check that the auxiliary recorder starts and ends with each of the four setups. Its line rises
       before the first frame, by a time that is not constant as long as the exposure output does not come to the board
@@ -45,9 +50,7 @@ To do:
 
 **Virtual reality (page VR controller)**
 
-- [ ] Which computer has the boards of the four VR controllers? See the first point of [rig1-wf-1c-4x-aux](../rig1-wf-1c-4x-aux/TODO.md): probably this one,
-      not confirmed. `vr` in `rig.yaml` says the imaging computer; if it is another one, write `aux` there (or Settings, Computers), and the page
-      is locked here
+- [x] Which computer has the boards of the four VR controllers? This one: Dev1 to Dev8 are all in it (NI MAX, 26 December 2026), as `vr` in `rig.yaml` says
 - [ ] Which computer draws the eight displays? Not known; see [the list of the displays](../rig1-wf-1c-4x-aux/vr/TODO.md)
 - [ ] Can one computer record four cameras and draw eight displays at the same time? Record all four with the pictures on, and compare lost frames and late pictures
 

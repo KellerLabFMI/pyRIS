@@ -521,12 +521,21 @@ def test_other_channels_without_a_restart(run, tmp_path):
     e = run(config(tmp_path, period_s=26.0))  # 1.15 s between two recordings: time for the change also on a busy computer
     until(lambda: e.recordings)
     assert "pyris.channels_not_saved" not in ach(tmp_path / "data" / "S1-T1.ach")
-    until(lambda: e.state == "live")
     more = four({"channels": copy.deepcopy(e.cfg["channels"])})["channels"]
-    e.use_channels(more, dict(e.cfg["trigger"]))
+
+    def changed():
+        """A slow computer may come so late that the next recording runs already, and then it is refused."""
+        try:
+            e.use_channels(more, dict(e.cfg["trigger"]))
+        except RuntimeError as error:
+            assert "Not during a recording" in str(error)
+            return False
+        return True
+    until(changed)
     assert e.listening
-    until(lambda: len(e.recordings) >= 2)
-    assert e.recordings[1]["problems"] == [] and read_lvd(tmp_path / "data" / "S1-T2.lvd")[1].shape == (5000, 4)
+    until(lambda: any(len(r["problems"]) or read_lvd(tmp_path / "data" / f"{r['base']}.lvd")[1].shape[1] == 4 for r in list(e.recordings)))
+    shapes = [read_lvd(tmp_path / "data" / f"{r['base']}.lvd")[1].shape for r in list(e.recordings)]
+    assert not any(r["problems"] for r in e.recordings) and shapes == sorted(shapes) and shapes[0] == (5000, 2) and shapes[-1] == (5000, 4)
     assert e.latest(1)[1].shape[1] == 4
 
 

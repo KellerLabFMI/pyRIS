@@ -29,8 +29,8 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
 
 - Raw data first: cameras and file writing are in their own high-priority processes; the display only
   reads the newest frame from shared memory and may skip frames. A busy GUI cannot cost frames.
-- The pco driver FIFO (2000 frames, `sensor.fifo_frames`) and the write queue (4 GB per camera, or 15 % of the free memory
-  if that is less) absorb short disk stalls. The pco image counter in each frame's time stamp is checked for gaps; the result is in
+- The pco driver FIFO (2000 frames, `sensor.fifo_frames`) and the write queue (4 GB per camera) absorb short disk stalls. Each of them is
+  at most 15 % of the memory that is free when it is made, because pco's library takes all memory for its images at once (2000 full frames are 17 GB). The pco image counter in each frame's time stamp is checked for gaps; the result is in
   the `.wii` and `_acq.json`, and shown after the recording. `_frames.csv` is written only if frames were lost (`engine/lostframes.py`),
   also for a camera that runs at its own rate: the auxiliary recorder has its exposure output.
 - The save folder gets only `.wid` + `.wii` or `.bin` + `.ini`, and what is chosen in Settings, *Storage*: `_acq.json` with all details
@@ -206,6 +206,11 @@ it. It is the exception to "the board is the only clock": the light within a fra
 - One LED that stays on (simultaneous, continuous) also works without the exposure output. The time of a frame on the board's clock is
   then not known, and the drop of the start trigger between two files is only as exact as the two clocks agree. The start trigger rises before the
   first frame, because the board starts before the camera.
+- Boards without a clock for their digital lines (USB-6001, USB-6009; `Board.clocked` is false, asked from the board when it opens) can do only that: one
+  LED that stays on, and the start signal. The computer sets these lines (`Board._play_by_software`), so this is not "the board is the only clock"
+  either, and no frame depends on it: the LED is on before the camera starts and stays on until it has all its frames. The start signal may move by
+  some milliseconds; no drop of it is left out or shorter than planned. Only the lines that are entered become outputs. An LED that is switched
+  with the frames is refused there, never set by software: a late change would put the light of the wrong LED into a frame.
 - Refused, with the reason: sequential (its LED must be on before the exposure starts), two cameras, a switched LED without the exposure
   output, opto stimulation and galvo calibration (timed by the board's triggers).
 
@@ -474,7 +479,7 @@ Window, top to bottom (guidelines 5.4):
 | Main buttons | Record (the window's only primary button; from Live, too, which then stops first), Live, Stop, Snapshot, a tick per channel: save it or not |
 | Program icon | the pyRIS logo, for every window and the taskbar: `theme.set_program_icon`, picture in `gui/logo/pyris.ico` (its small sizes are drawn with fewer, thicker lines). The logo for documents is in `docs/logo/` |
 | Opening and closing film | the logo as an iris (`gui/iris.py`, about 1.3 s): its lines are straight, stiff blades, each on a pin on a ring. Before the first window they swing aside from the closed pupil until they are the logo, while the ring turns counter-clockwise; after the shutdown checklist has been closed the same film runs backwards, clockwise. Not when only the profile is changed. A click ends it. **The program is loaded while the logo opens** (`loader.py`, a thread of its own): first what the choice of user and setup needs, then, also during that choice, the modules of the selected setup. The logo stays open until the first part is done, and while the dialog is made. That thread only loads modules and makes no Qt object. So whatever comes before the logo in `main.py`, `gui/iris.py` and `gui/theme.py` must not load pyqtgraph or numpy. No device is open while it plays. The guidelines (5.6) want no animations: this is the only one, a deliberate exception (2026-12-24) |
-| Pages | `PageList` (gui/page_list.py) next to the page stack: icons only (names as tooltips), or icons with names; the button on top or Ctrl+B switches, kept as `display.page_names`. An entry can be dragged, or moved with its menu; `display.page_order` keeps the order, empty for the usual one (that of `PAGES`). A page keeps its name in `PAGES` in code and settings; `TITLES` has what the screen says (Acquire: Imaging, ePhys: Electrophysiology, Stim: Stimulation). So the row in the list is not the number of the page: `show_page(name)`, `page_list.item(name)`. Icons that labstyle does not have are in `gui/icons/`, drawn for this program in the same line style |
+| Pages | `PageList` (gui/page_list.py) next to the page stack: icons only (names as tooltips), or icons with names; the button on top or Ctrl+B switches, kept as `display.page_names`. The usual order is that of `MODULES` there, on every computer of every setup, then what else a window has, then Quests; Channels, Devices and Settings stand apart at the lower border (`AT_THE_BORDER`). The pages that a program does not make itself come from `gui/all_pages.py`. Quests and Optics can be on every machine of a setup, switched in *Settings, Pages* (`engine/page_switch.py`, kept in `pages.yaml` beside the rig file). Names that users give the machines: `engine/aliases.py`. An entry can be dragged, or moved with its menu; `display.page_order` keeps the order, empty for the usual one. Locked pages always stand below the others, and an entry is moved only among those of its kind (`in_order`). A page keeps its name in `PAGES` in code and settings; `TITLES` has what the screen says (Acquire: Imaging, ePhys: Electrophysiology, Stim: Stimulation). So the row in the list is not the number of the page: `show_page(name)`, `page_list.item(name)`. Icons that labstyle does not have are in `gui/icons/`, drawn for this program in the same line style |
 | Footer | frame count and thin progress bar, rate, write queue, dropped frames (missing in the camera counter or blank, counted while writing), free disk |
 
 Colour meaning (guidelines 4): blue = main action, selection, an activity running; green = as
@@ -701,6 +706,17 @@ after a restart because devices are opened at start.
 - "Average" (`engine/runningmean.py`, 1 to 200 frames): the images on screen are the mean of the frames before the wanted one and itself, without blank ones, before they are
   divided for ΔF/F; the time stamp of the pco stays that of the wanted frame. It is kept as a sum in whole numbers, so that the next frame costs two reads. An average is
   left when a frame far away is wanted, but not twice in a row, so that something is seen while the slider is drawn. In a z series only frames of one depth.
+- **Registered live images** (`engine/registration.py`, button *Register*, `display.register`; issue #419), for the screen only. `OnlineRegistration` runs in one thread of the
+  window, not in a process that acquires, and keeps only the newest image of each group (all channels of a scan, or one camera), so nothing waits for it. It gets the
+  copies that the window has anyway: when the recording is behind, no images come, and it rests too. `Reference.find` is the comparison of the cell search
+  (`zstack.Aligner`), without waves longer than `SLOW` pixels, which are light and activity; images above 768 pixels are compared 2 or 4 times smaller. The channel in which
+  the place is clearest decides for all. Measured on 4 cores without a graphics card: about 4 ms per channel of 386 x 750 pixels, 25 ms for 2048 x 2048.
+  An image is moved as the median of the last three says (`STEADY`), one image late at most, because with few photons the place found jumps by a pixel or two. Checked with
+  frames that the registration had not seen, in the 15 s with the most movement of 10 real two-photon recordings: with movement of several pixels the images lie clearly better on
+  each other, with hardly any (or very few photons) as well as without registration. Without the median, 3 of the 10 became slightly worse.
+  Two-photon: while it is on, the acquisition process averages only the frames between two images on screen, the window the rest after they were moved
+  (`TwoPhotonEngine._display`). `set_registered` tells the engine the median shift of the last second, at most twice per second; `regions_now` are the ROIs where
+  their cells are in the frames as they come, for the live traces and for opto targets made from ROIs. `simulation.moves_px` makes the simulated animal move.
 - `simulation.lose_frames: [40, 41]` makes the simulated cameras lose these images, to test the counting.
 - `simulation.prerendered: true` lets the simulated cameras keep up with the full data rate for such tests.
 - Images start with Auto contrast on and the histogram over all possible values (ΔF/F images with fixed limits, see below).
@@ -715,6 +731,11 @@ after a restart because devices are opened at start.
 - The data viewer opens with the ΔF/F traces; "Traces" also offers the mean, or both. The panel that holds them (`below`; issue #421) is there while `_wants_traces()`: ROIs on
   images with a time series (`Layout.timed` for a z series), or no images at all. `_fold` is what the user wants instead; opened by hand holds for one recording, closed until
   it is opened again. *Average* and *Images* are above the images, because they belong to them.
+- **Estimated spikes** (`engine/spikes.py`, `gui/spikes.py`, `display.spikes`): the trace divided by its median, less a slow baseline (smoothed with 0.5 s, of it the lowest value
+  within 60 s, and of these the highest), then the best fit by jumps that are never negative and decay exponentially (OASIS, Friedrich et al. 2017). No penalty, no rise time
+  and no fit of the decay for each cell, because none of them helped with recorded spikes (Pachitariu et al. 2018). It equals non-negative least squares (tested) and takes 16 ms for
+  12 min at 60 Hz. It is made when a trace has been read to its end, at most 50 ms at a time in the window. Only the button "Estimate spikes" makes them, for the open recording; it is not kept in the profile. Likeness to the true
+  spikes of made-up cells (60 Hz, decay 0.7 s, in steps of about 0.1 s): 0.88 with noise of 10 % of a frame's light, against 0.39 for ΔF/F itself; 0.60 against 0.34 with 30 %.
 - ΔF/F in the data viewer is the mean of a region divided by its own median over the shown (downsampled) frames, so
   baseline is 1, as `act` in the metafiles. The camera's dark offset (about 100 counts) is not subtracted.
 - Data viewer, Images "ΔF/F" (off by default): every pixel divided by its own median over the recording, baseline 1. The
@@ -815,6 +836,21 @@ Widefield only. It replaces the ROI templates of the LabVIEW program and its cal
 - The same command again within half a second (a slider) leaves only the last one. Nothing is written per frame.
 - The caller only puts a line into a queue. A thread each writes the file and the command line, so that neither a slow disk nor a Windows
   command line in which text is marked holds up the program. The camera and scan processes write no log; their messages come from the engine.
+
+## Reports of errors (engine/report.py, gui/report_window.py, gui/problem_strip.py)
+
+- Shreyas, 2026-12-26: after a crash or an error there is a way to make an issue on GitHub directly. It is a link to GitHub's form with the text filled in, so the
+  person sends it with their own account, and no token lies on the computers.
+- `gui/problem_strip.py` is the strip of `labstyle` with the button; use it in every window. An error that nobody expected keeps its traceback (`report.remember`).
+  Where no window with a strip is open, a box asks.
+- A crash (`journal.crashes`: a `.running` file without its program) is offered once at the next start. An error that ends the program, or its shutdown, is kept
+  the same way (`journal.ended_by`): at that moment the devices come first, so no window holds up the end.
+- **Nothing private:** a report is made only of what `report.py` chooses. From the log file it takes names of buttons and commands, never values. `clean()` then takes out
+  paths, servers, addresses, computers, recordings, numbers of six digits and more, and the names that the settings, the users, the private settings and the
+  typed fields of the log have. What the person writes goes through it as well before the link is opened. Rather too much is taken out than too little.
+- **Length:** GitHub refuses links over about 8,200 characters, and forgets the text of those over about 5,500 if the person has to sign in first
+  (tried on 2026-12-26). The oldest steps are left out first. Windows Server 2022 opens links of 12,000 characters.
+- The text is made in a thread, the window blocks nothing, and no browser is started while anything is recorded on the computer.
 
 ## Speed (tools/performance.py)
 
@@ -1374,12 +1410,18 @@ that thread for the first z series, and the 3D window when it is first opened: s
   points in a thread. No graphics card is used, because the computers of the setups have none of their own. Two channels with 1.8 million points each took 0.03 to 0.06 s
   for a picture on 4 cores. A picture is drawn only after the one before, and none while anything is recorded.
 - *VR headset* (`engine/twophoton/headset.py`, `headset.html`, `gui/twophoton/headset_window.py`): a small HTTPS server in threads of its own, only while its window is open. The page loads
-  the points of all channels once, as they are (four channels in one volume, and the largest value of each block of 8 points, so that empty blocks are skipped), and draws them on the
+  the points of all channels once, as they are (up to four channels in one volume, with 1, 2 or 4 bytes a point, and the largest value of each block of 4 points, so that empty blocks are skipped), and draws them on the
   graphics chip of the headset with WebXR; it puts contrast and colours on them itself, so a limit that is moved there is seen at once. After that it asks once a second for the look, a few hundred
   bytes, and for the tables of colours if they are others. What is set in the headset comes back as a numbered wish (`/wish`, `Offer.take_wishes`): the hologram window does it as if it had been set
   there and tells the number with the next look (`Shown.done`); until then the headset keeps its own values, so that nothing jumps back. HTTPS because browsers give a page the headset only then. The certificate is made with `cryptography` and kept for
   the user on this computer, never on the file server. Port 8443, so that headset and firewall ask only once. `Offer.waits` is set in the timer of the hologram: while anything is recorded a
   calculation or a transfer that has begun is broken off. By USB cable the same page is reached with `adb reverse`.
+  - *Speed.* A headset that misses pictures makes people sick, so it asks for an even 72 a second. The stack is drawn first, into a picture of its own; panel, words and frame are drawn sharp above
+    it. `LEVELS` limits how many points a picture may look at, whatever is in view: first the steps get longer, then the pixels fewer. `judge` goes a level down when pictures are missing and up again
+    when there is time. Each way of showing has a program of its own, made before it is needed; textures are sent in small pieces, and only the part of the panel that has changed is painted again.
+  - *Comfort.* Both eyes sample the stack at the same planes and with the same light, so that no grain differs between them. What is nearer than `CLOSE` fades. Hands and controllers are drawn on
+    black, where nothing else shows them. The stack never moves unless it is held, a hand that is lost and found again does not make it jump, and all that a controller can do is on the panel too,
+    except size, which takes both hands.
 - **Contrast in 3D** (`gui/lut_strip.py`): the strip of the image panels without an image. Its histogram is that of the points of the stack, its table of 256 colours goes to the thread that
   draws. In the hologram each channel has one; what was set by hand is kept in `hologram.own` for each channel and way of showing. *Auto contrast* takes the limits of `hologram.low` and `hologram.high`.
 
@@ -1531,7 +1573,7 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
 - **Networks** (`model.py`): one `.onnx` file, run by ONNX Runtime (MIT). It takes one grey image of any size and gives x, y and likelihood of
   each body part, so what DeepLabCut does before and after the network is inside the file, and pyRIS needs neither DeepLabCut nor PyTorch.
   `tools/deeplabcut/export_model.py` makes it and compares it with DeepLabCut (3, PyTorch, or 2, TensorFlow). Its weights are saved with 16 bits, which halves the
-  file and moves the points by some thousandths of a pixel. Those that come with pyRIS are in `networks/`, with their names in `settings.NETWORKS`. DeepLabCut-live was not taken: AGPL, and it needs a numpy before 2.
+  file and moves the points by some thousandths of a pixel. Those that come with pyRIS are in `models/behaviour/`, with their names in `settings.NETWORKS`. DeepLabCut-live was not taken: AGPL, and it needs a numpy before 2.
 - **A pupil** (`trackers.py`) is the point `pupil` and the values of its ellipse, with the same names from both methods, so that they can be exchanged. From a
   network it is the ellipse through its points on the edge: those chosen in the window, else those that the file names, else those with *pupil* in their name. A dark
   pupil is given to `pupil.py`, which looks for a bright one, as a turned image.

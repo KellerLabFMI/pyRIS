@@ -529,7 +529,7 @@ def test_window(tmp_path, rig):
         w._tick()
         assert w.state_shown() == ("ok", "Saved")
         # the ROIs were only for the screen: Playback begins without any, and its row is that of Acquire
-        w.nav.setCurrentRow(PAGES.index("Playback"))
+        w.show_page("Playback")
         until(lambda: w.playback._rec is not None and w.playback._frames)
         assert w.playback.regions == []
         w.nav.setCurrentRow(0)
@@ -539,14 +539,14 @@ def test_window(tmp_path, rig):
         w.find.alone.click()
         assert "reference" in w.panels[0].info.text()
         for i in range(len(PAGES)):
-            w.nav.setCurrentRow(i)
+            w.show_page(PAGES[i])
             app.processEvents()
         for i in range(w.settings.nav.count()):
             w.settings.nav.setCurrentRow(i)
             w.settings.apply()
             assert w.settings.msg.text() == "Nothing changed.", w.settings.sections[i][0]
         # Optics: the wavelength of the laser, or one to plan with, which does not touch the laser
-        w.nav.setCurrentRow(PAGES.index("Optics"))
+        w.show_page("Optics")
         nm = e.wavelength_nm
         until(lambda: w.optics.wavelength() == nm)
         assert w.optics.nm.value() == nm and not w.optics.nm.isEnabled()
@@ -661,7 +661,7 @@ def test_a_channel_without_its_tick_is_shown_and_not_saved(tmp_path):
         frames = BinReader(m["files"]["ch610"])
         mean = np.mean([frames.frame(i) for i in range(frames.n)], axis=0)[-images["ch610"][0].shape[0]:]
         assert list(images) == ["ch610"] and np.abs(np.clip(mean, 0, None) - images["ch610"][0]).max() <= 1
-        w.nav.setCurrentRow(PAGES.index("Playback"))
+        w.show_page("Playback")
         until(lambda: w.playback._rec is not None and w.playback._frames)
         assert [p.title.text() for p in w.playback.panels if not p.isHidden()] == ["PMT 2 (ch610)"] and not w.playback._rec.problems
         w.save_boxes["ch610"].click()

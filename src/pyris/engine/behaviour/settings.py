@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+from ..config import REPO_ROOT
+
 EXAMPLE = "example"  # as tracking.model: a network that nobody trained and that finds the brightest spot, to try the program
 
 BEHAVIOUR: dict = {
@@ -85,8 +89,22 @@ SMALLER = {"avi 1": 4, "avi 2": 10, "avi 5": 20, "eye": 1}  # so many times, abo
 METHODS = {"network": "Network from DeepLabCut", "pupil": "Pupil and whisker pad, without a network"}
 LOOKS = {"bright": "Bright (two-photon laser)", "dark": "Dark (infrared lamp)"}  # of a pupil
 # As tracking.model: those that come with pyRIS. What they find, from what they learned it and how exact they are: docs/behaviour-camera.md
-NETWORKS = {"networks/pupil.onnx": "Pupil, dark or bright", "networks/mouse_from_the_side.onnx": "Mouse from the side: snout, ear, eye, tail, paw"}
+NETWORKS = {"models/behaviour/pupil.onnx": "Pupil, dark or bright", "models/behaviour/mouse_from_the_side.onnx": "Mouse from the side: snout, ear, eye, tail, paw"}
+FOLDER = REPO_ROOT / "models" / "behaviour"  # also for those that were trained with clicked images
 SMALLEST = 32  # pixels of a region, after binning
+
+
+def offered() -> dict[str, str]:
+    """{tracking.model: words}: those that come with pyRIS, and others that somebody has put into the same folder, by the names of their files."""
+    own = (f"models/behaviour/{f.name}" for f in sorted(FOLDER.glob("*.onnx")))
+    return {**NETWORKS, **{f: Path(f).name for f in own if f not in NETWORKS}}
+
+
+def present(model: str) -> str:
+    """tracking.model as it is now: until 26 December 2026 the networks that come with pyRIS were in networks/, and saved settings still say so."""
+    old, file = REPO_ROOT / "networks", REPO_ROOT / model
+    now = f"models/behaviour/{file.name}"
+    return now if now in NETWORKS and file.parent == old and not file.is_file() else model
 
 
 def format_of(save: dict) -> str:

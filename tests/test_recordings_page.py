@@ -71,11 +71,9 @@ def test_no_folder_is_searched_while_it_records(page):
 
 @pytest.mark.parametrize("setup", ["window", "twophoton_window"])
 def test_only_who_opens_the_page_looks_at_the_files(setup, request):
-    from pyris.gui.main_window import PAGES as WIDEFIELD
-    from pyris.gui.twophoton.window import PAGES as TWOPHOTON
     w, asked = request.getfixturevalue(setup), []
     show = w.session.refresh
     w.session.refresh = lambda look=False: (asked.append(look), show(look))
-    w.nav.setCurrentRow((WIDEFIELD if setup == "window" else TWOPHOTON).index("Recordings"))
+    w.show_page("Recordings")
     assert asked == [True]
 

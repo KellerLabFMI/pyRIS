@@ -237,7 +237,7 @@ def edges(plot):
 
 
 def shown(w, page, wait=lambda: True):
-    w.nav.setCurrentRow(w.PAGES.index("Playback"))
+    w.show_page("Playback")
     end = time.monotonic() + 15
     while page._rec is None or not wait():
         assert time.monotonic() < end, "took too long"

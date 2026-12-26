@@ -85,6 +85,16 @@ for each PMT. The FPGA card of the present setups cannot read such a scan, and p
 
 - **Overlay** (above the images) lays both channels on top of each other in one image, each with its own colour and contrast, in live
   view and while recording. Press it again for side by side. It is off while fewer than two channels are ticked.
+- **Register** (above the images) takes the movement of the animal out of the images on screen, in live view and while recording. Each image is
+  moved to lie on the mean of the first 20 after the button was pressed; the line above the image says how far the animal has moved since.
+  - **Display only.** The files, *Snapshot* and all other pages have the images as they come. An analysis still has to register the files.
+  - *Average* is taken after the images were moved, so it gets sharper.
+  - ROIs lie on the registered image, and their live traces follow slow movement. Fast movement stays in the traces.
+  - It begins anew when the stage has moved, with another layer, and when the images do not fit any more for about a second. With too little light it
+    says "not registered: too little to see" and leaves the images where they are.
+  - It waits while a reference lies over the images, because there you have to see how the image follows the stage.
+  - It helps when the animal moves by several pixels. With less than about one, the images look the same with and without it.
+  - Only shifts are corrected, no turns, no stretching, and not a change of depth.
 - **Flip** (Settings, *Image view*) mirrors the images of both PMTs, left to right or top to bottom. **Only the view changes, never the
   saved files.** ROIs, thumbnail, data viewer, the map of the locations and the arrows of the stage follow the view, and "View flipped"
   stands above each image.
@@ -302,18 +312,19 @@ card in the computer, and nothing is sent to a server elsewhere.
 |---|---|
 | Hold and turn | trigger or grip of a controller, or pinch with a hand |
 | Larger, smaller | hold with both and move them apart or together |
-| Cut into it | stick up; the cut faces you when it begins, then stays in the stack. Stick down takes it back |
-| Look inside | lean your head into the stack |
+| Cut into it | stick up, or *Cut* on the panel; the cut faces you when it begins, then stays in the stack. Stick down takes it back |
+| Look inside | lean your head into the stack. What is right in front of your eyes fades, because nobody can look at it with both eyes |
 | Turn like a turntable | stick left, right |
 | Contrast of a channel | point at the panel on the right and pull with the trigger or a pinch: lower and upper limit in the histogram, gamma, *Auto* |
-| Move the panel, put it away | grip while you point at it; *Hide* |
+| Move the panel, put it away | grip while you point at it, or trigger or pinch beside its buttons; *Hide* |
 | Other way of showing | A or X, or the panel |
-| Back to the start | B or Y |
+| Back to the start | B or Y, *Back to the start* on the panel, or the button of the headset that brings things in front of you |
+| Help, leave | *Help* and *Leave* on the panel. The first time the help is there for a minute |
 
 Contrast and way of showing are the same in the hologram and in the headset: what you set in one is set in the other, and pyRIS keeps it like any contrast that is set by hand. Channels, colours,
 depths and a cut of the hologram are seen in the headset about a second later. It shows at most eight channels.
-Large stacks are sent with at most 384 points along the longest side and 16 million in all, half as many with more than four channels. If the headset cannot keep up, its picture gets coarser
-until it is smooth.
+Large stacks are sent with at most 384 points along the longest side and 16 million in all, half as many with more than four channels. The headset shows
+72 pictures a second. If it cannot keep up, the stack is drawn coarser until it is smooth, and finer again when there is time; words, panel and frame stay sharp. Fewer channels are faster.
 
 If the address does not open: Windows asks once whether Python may be reached from the network, and somebody with administrator rights has to allow it. Some networks keep Wi-Fi and cable apart.
 After ten wrong codes nobody is let in until you press *New code*. **While anything is recorded, nothing is calculated or sent**; the headset keeps what it has loaded,
@@ -411,20 +422,8 @@ pyRIS runs a network of [DeepD3](https://github.com/ankilab/DeepD3) (Fernholz et
    differ; 0 if it was trained with several: the size in the window is used then). The tool compares the new file with the network.
 3. On the computer with pyRIS: `uv sync --extra spines` (with the other extras of the setup), then choose the file in the window.
 
-A network that was trained further is exported in the same way and takes the place of the old one.
-
-**Training with simulated images.** The public network was trained with images of brain slices, which are sharper and brighter than those of a living
-brain. `tools/deepd3/simulate.py` draws dendrites with known spines and records them as the microscope of the lab does (its focus, pixels, steps in z and
-light), so that nothing has to be labelled by hand; `tools/deepd3/train.py` trains a DeepD3 network further with them and writes the `.onnx` file. Such a network can look
-at three depths at once: a spine shows in more than one. How they are used is written at the top of each file.
-
-**How good is a network with real recordings?** `tools/deepd3/candidates.py choose` draws places by lot from z series: what the networks take for spines,
-what they are not sure of, and dots beside dendrites that they do not mark. It writes a page on which a person says for each place *spine*, *not a
-spine* or *cannot tell*, without seeing what the networks think. `candidates.py count` then gives for each network how many of its marks are right and how many of
-the spines it finds, each with its uncertainty: with 150 places about 5 to 10 %. `second_look.py` learns from the answers which marks of the networks are
-spines, and writes a copy of the network with it (`--into`), which then takes a second look at each of its marks, as said below. `pick.py` picks for the next page the
-places where an answer teaches it most. `into_quests.py` puts the answers into the folder of [Quests](quests.md#the-networks-learn), as answered images of
-"Spine by me", so that its training learns from them, too.
+A network that was trained further is exported in the same way and takes the place of the old one. pyRIS trains it further itself, with the answers of
+"Spine by me" on the page [Quests](quests.md#the-networks-learn).
 
 DeepD3 itself looks at one plane at a time. pyRIS then joins the planes in 3D: a spine needs a clear peak of probability, two peaks that touch are divided, and
 what has no dendrite within 2 µm or does not stick out of it is left out and counted.

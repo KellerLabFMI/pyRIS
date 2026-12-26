@@ -17,7 +17,7 @@ from ...engine.files import SPACE, FolderWatch
 from ...drivers import choices
 from ...engine.auxrec.settings import LONGEST_S, START_IN, check, saves
 from ...engine.sampling import SHORT_US, n_channels, what_to_know, whole
-from .. import computers, theme
+from .. import computers, pages_part, theme
 from ..base_window import BaseWindow
 from ..behaviour.page import BehaviourPage
 from ..borders import SIDE, Borders
@@ -34,7 +34,8 @@ from .training_page import TrainingPage
 
 PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Training", "Channels", "Log", "Settings")
 PAGE_ICONS = ("camera", "ephys", "time-series", "mouse", "lightning", "virtual-reality", "drop", "channels", "log", "gear")
-OF_PROGRAM = ("Acquire", "ePhys", "Behaviour", "VR")  # not there when the window is itself a page of an imaging program
+OF_PROGRAM = ("Acquire", "ePhys", "Behaviour", "VR", "Training", "Channels")  # not there when the window is itself a page of an imaging program, which shows
+# Training and Channels as pages of its own (all_pages.py)
 
 
 RATE = ("analog_in", "sample_rate_hz")
@@ -102,8 +103,8 @@ class AuxRecWindow(BaseWindow):
 
     def __init__(self, engine, host=None):
         """host: the window with the page Auxiliary recorder (page.py) that shows this one."""
-        if host is not None:
-            self.PAGES, self.PAGE_ICONS = zip(*((p, i) for p, i in zip(PAGES, PAGE_ICONS) if p not in OF_PROGRAM))
+        leave_out = ("Log",) if host is None else OF_PROGRAM  # the log is on the page Devices
+        self.PAGES, self.PAGE_ICONS = zip(*((p, i) for p, i in zip(PAGES, PAGE_ICONS) if p not in leave_out))
         super().__init__(engine, host)
         self.resize(1400, 900)
         self._auto = True  # listen as soon as the board is connected
@@ -126,16 +127,18 @@ class AuxRecWindow(BaseWindow):
         self.rate_tip = RateTip(engine, next(f for _, _, _, fields in parts for f in fields if f.path == RATE))
         below = {"Board": self.rate_tip, "General": theme.Status("idle", FILES_FOLLOW)}
         if host is None:
-            parts = [*parts, computers.SECTION]
+            parts = [*parts, computers.SECTION, pages_part.SECTION]
+            below["Pages"] = pages_part.PagesPart(self)
             below["Computers"] = computers.ComputersPart(self.cfg, self.HERE)
         self.settings = SettingsPage(engine, sections=parts, check=self._check, parts=below)
         for changed in (self.settings.nav.currentRowChanged, self.page_list.opened):
             changed.connect(self.rate_tip.work_out)
         before = (QtWidgets.QWidget(), self.ephys) if host is None else ()  # images: never on this computer, so the page is empty and locked
         self.behaviour, self.vr = (BehaviourPage(self), VRPlace(self)) if host is None else (None, None)
-        for w in (*before, page, self.behaviour, self.stim, self.vr, self.training, ChannelsPage(engine, self._channels_changed), self.log, self.settings):
-            if w is not None:
-                self.pages.addWidget(w)
+        self.channels = ChannelsPage(engine, self._channels_changed)
+        own = (self.behaviour, self.stim, self.vr, self.training, self.channels) if host is None else (self.stim, self.log)
+        for w in (*before, page, *own, self.settings):
+            self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
         self._start()

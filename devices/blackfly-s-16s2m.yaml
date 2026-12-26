@@ -1,0 +1,7 @@
+name: FLIR Blackfly S BFS-U3-16S2M
+what: USB 3 camera for the eye, the face or the behaviour of the mouse, without a trigger input in use
+kind: behaviour_camera
+driver: imaqdx
+match: BFS-U3-16S2M
+automatic: false
+settings: {}

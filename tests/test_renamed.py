@@ -110,7 +110,9 @@ def test_the_eeg_is_a_part_of_its_imaging_setup():
     known = rigs.rigs()
     cfg = load_config(known["rig2-wf-1c"].path)
     assert "rig2-eeg" not in known and known["rig2-wf-1c eeg"].is_part and known["rig2-wf-1c"].units == {}
-    assert streams.places(cfg, "ephys") == {"rig2-wf-1c eeg": "imaging"} and streams.places(cfg, "vr") == {"rig2-wf-1c-aux": "aux"}
-    assert not streams.lock_reasons({**cfg, "_simulate": True}, "imaging")["ePhys"]
+    assert streams.places(cfg, "ephys") == {"rig2-wf-1c eeg": "aux"} and streams.places(cfg, "vr") == {"rig2-wf-1c-aux vrcontrol": "aux"}
+    assert "It is on Listener 1" in streams.lock_reasons({**cfg, "_simulate": True}, "imaging")["ePhys"]
+    listener = load_config(known["rig2-wf-1c-aux"].path)
+    assert not streams.lock_reasons({**listener, "_simulate": True}, "aux")["ePhys"]
     assert streams.places({"ephys": {"rig2-eeg": "aux"}}, "ephys") == {"rig2-wf-1c eeg": "aux"}  # settings from before
     assert "rig2-wf-1c eeg" not in [r.id for r in rigs.preselect(known)[0]]

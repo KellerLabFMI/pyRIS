@@ -23,6 +23,7 @@ class SimulatedBoard(Board):
         sim = (cfg.get("simulation") or {}).get("missed_triggers") or {}
         self.fibers = bool((cfg.get("simulation") or {}).get("fibers"))  # the simulated camera sees fibers
         self.sim_absent = "board" in ((cfg.get("simulation") or {}).get("not_connected") or [])
+        self.clocked = bool((cfg.get("simulation") or {}).get("board_clock", True))
         self.sim_missed = {int(k): set(int(x) for x in v) for k, v in sim.items()}
 
     def _hw_open(self):
@@ -91,6 +92,9 @@ class SimulatedBoard(Board):
         return float(ao[0][on[0]]), float(ao[1][on[0]]), float(gen.table.power_mw[max(0, at)])
 
     def _hw_play(self, gen: Generator) -> None:
+        if not self.clocked:
+            self._play_by_software(gen, lambda word: self._hw_static(word, self.park))
+            return
         chunk = max(1, int(self.rate * float(self.cfg["board"]["chunk_s"]) / 4))
         def shine(tick):
             """The simulated camera times itself: it sees the light that is on now."""
@@ -138,6 +142,8 @@ class SimulatedBoard(Board):
     def _hw_follow(self, gen) -> None:
         """The simulated camera writes into static_state when its first exposure starts, and its frame period
         (SimulatedCamera.start). simulation.missed_triggers: exposures whose edge does not arrive here."""
+        if not self.clocked:
+            raise RuntimeError("this board has no clock for its digital lines: it cannot switch an LED with the frames.")
         cam, n, s = gen.follows, gen.burst_ticks, gen.s
         self._hw_static(gen.waiting_word(), self.park)
         self._stop.wait(gen.lines.shutter_preroll_s())

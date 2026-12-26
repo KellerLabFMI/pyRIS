@@ -310,3 +310,15 @@ it renews only while it does not record, so a file server that is away stops not
 A tick box switches the automatic search off, and a file can be chosen instead. Nothing is searched while something is recorded.
 
 **To take a network back,** delete its `.json` in `<game>/networks`: from then on everybody uses the one before it.
+
+### The folder models
+
+All networks on a computer are in the folder `models` of pyRIS. Copy a network there, and it is used the next time pyRIS starts:
+
+| In `models` | What it is |
+|---|---|
+| `spines/`, `cells/` | networks of your own, used as long as the shared folder has none for this game. If there are several `.onnx` files, the last by name counts, so name them by date, as the training does (`2026-12-25_083200.onnx`). Folders in there are not looked at |
+| `behaviour/` | those of the [behaviour camera](behaviour-camera.md#networks-that-come-with-pyris), to choose from in its window: two come with pyRIS, and those that were trained with clicked images are put there |
+| `from_quests/` | copies of the newest ones in the shared folder. pyRIS makes and deletes them, so put nothing there |
+
+Git leaves out all but the two that come with pyRIS: networks of the lab do not belong into this repository. What was in `data/quest_networks` before is brought over by itself.

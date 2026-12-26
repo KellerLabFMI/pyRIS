@@ -39,12 +39,12 @@ from .hologram import CLOUDY_UM, FADE, PART, WAYS
 PORT = 8443  # the first one that is tried. Always the same, so that the headset and the firewall ask only once
 PORTS = 10
 LONGEST = 384  # points along the longest side in the headset
-MOST = 16_000_000  # points: 64 MB in its memory. Half as many from the fifth channel on
+MOST = 16_000_000  # points: 16 MB in its memory for one channel, 64 for four. Half as many from the fifth channel on
 CHANNELS = 8  # at once
 BARS = 64  # of a histogram
 WISH = 8192  # bytes, more is nothing that the page sends
 EDITS = 40  # at a time
-BLOCK = 8  # points along a block; what is empty is skipped a block at a time
+BLOCK = 4  # points along a block; what is empty is skipped a block at a time. With 8 noise leaves hardly one empty
 WRONG = 10  # codes, then a new one is needed
 SEEN_S = 5.0  # the headset asks every second; after so long without a question it is gone
 QUIET_S = 20  # a connection that says nothing for so long is closed
@@ -111,23 +111,24 @@ class Shown:
 
 
 def points(shown: Shown, go_on=lambda: None) -> tuple[list[np.ndarray], list[np.ndarray]]:
-    """uint8 [z, y, x, 4] for each four channels: how bright each point is. And the largest values in and around each block of them.
+    """uint8 [z, y, x, channels] for each four channels: how bright each point is. And the largest values in and around each block of them. The graphics chip knows
+    1, 2 or 4 channels, so one stays empty with three: the fewer it has to read, the more pictures it manages.
     go_on: called again and again, may raise Waits."""
     channels = shown.channels[:CHANNELS]
     if not channels:
-        return [np.zeros((1, 1, 1, 4), np.uint8)], [np.zeros((1, 1, 1, 4), np.uint8)]
+        return [np.zeros((1, 1, 1, 1), np.uint8)], [np.zeros((1, 1, 1, 1), np.uint8)]
     first, many = channels[0].scene, (len(channels) + 3) // 4
     full = np.maximum(1, np.rint(first.extent_um[::-1] / first.cube_um)).astype(int)  # x, y, z
     part = min(1.0, LONGEST / full.max(), (MOST / many / full.prod()) ** (1 / 3))
     n = np.maximum(1, np.floor(full * part)).astype(int)
-    out = [np.zeros((int(n.prod()), 4), np.uint8) for _ in range(many)]
+    out = [np.zeros((int(n.prod()), (1, 1, 2, 4, 4)[min(4, len(channels) - 4 * k)]), np.uint8) for k in range(many)]
     for c, channel in enumerate(channels):
         scene = channel.scene
         for a in range(0, len(scene.points), PART):  # the darkest first: a brighter one at the same place replaces it
             go_on()
             at = np.clip(((scene.points[a:a + PART] + full / 2) * (n / full)).astype(np.int32), 0, n - 1)
             out[c // 4][(at[:, 2] * n[1] + at[:, 1]) * n[0] + at[:, 0], c % 4] = scene.values[a:a + PART]
-    out = [o.reshape(*n[::-1], 4) for o in out]
+    out = [o.reshape(*n[::-1], -1) for o in out]
     return out, [_blocks(o, go_on) for o in out]
 
 
@@ -421,7 +422,7 @@ class Offer:
                         self._go_on()
                         packed.append(pack.compress(data[a:a + SENT * 4]))
                 packed.append(pack.flush())
-                what = {**about(shown), "number": number, "many": len(there), "size": [int(v) for v in there[0].shape[2::-1]],
+                what = {**about(shown), "number": number, "parts": [p.shape[3] for p in there], "size": [int(v) for v in there[0].shape[2::-1]],
                         "blocks": [int(v) for v in blocks[0].shape[2::-1]], "histograms": [histogram(c.scene) for c in shown.channels[:CHANNELS]]}
                 self._made = number, what, b"".join(packed)
             return self._made[1], self._made[2]

@@ -9,6 +9,7 @@ import numpy as np
 from ...engine.camera import Camera
 from ...engine.config import installed_cameras
 from ...engine.device import Wire
+from ...engine.resources import share_of_memory
 from ...engine.widfile import decode_pco_timestamp
 
 
@@ -172,7 +173,14 @@ class PcoCamera(Camera):
 
     def start(self) -> None:
         self._last_counter = None
-        self.cam.record(number_of_images=int(self.cfg["sensor"]["fifo_frames"]), mode="fifo")
+        self.cam.record(number_of_images=self._fifo_frames(), mode="fifo")
+
+    def _fifo_frames(self) -> int:
+        """The images that wait in the driver. pco.recorder takes the memory for all of them at once, and if there is less, all that is free: nothing would
+        be left for the other cameras, the file writing and Windows."""
+        rows, columns = self.frame_shape
+        fits = share_of_memory() / (2 * rows * columns)
+        return int(max(16, min(int(self.cfg["sensor"]["fifo_frames"]), fits)))
 
     def read(self, timeout_s=0.5):
         t_end = time.perf_counter() + timeout_s

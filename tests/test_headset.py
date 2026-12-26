@@ -33,20 +33,22 @@ def where(points) -> np.ndarray:
 def test_the_points_are_where_the_channels_have_them():
     upper, lower = balls((8, 20, 60)), balls((32, 45, 20))
     (points,), _ = headset.points(shown(upper, lower))
-    assert points.shape == (40, 60, 80, 4) and points.dtype == np.uint8 and not points[..., 2:].any()
+    assert points.shape == (40, 60, 80, 2) and points.dtype == np.uint8
     assert np.allclose(where(points[..., 0]), (0.75, 1 / 3, 0.2), atol=0.03) and np.allclose(where(points[..., 1]), (0.25, 0.75, 0.8), atol=0.03)
     z, y, x = (upper.points[-1][::-1] + np.array(points.shape[:3]) / 2).astype(int)
     assert points[z, y, x, 0] == upper.values[-1]  # as they are: contrast comes in the headset
     # from the fifth channel on there is a second volume
     (one, two), blocks = headset.points(shown(*[upper] * 4, lower))
-    assert len(blocks) == 2 and np.array_equal(one[..., 3], points[..., 0]) and np.array_equal(two[..., 0], points[..., 1]) and not two[..., 1:].any()
-    assert headset.points(shown())[0][0].shape == (1, 1, 1, 4)  # no channel is ticked
+    assert [b.shape[3] for b in blocks] == [4, 1] and np.array_equal(one[..., 3], points[..., 0]) and np.array_equal(two[..., 0], points[..., 1])
+    (three,), _ = headset.points(shown(upper, lower, upper))  # the graphics chip has no 3 at a time
+    assert three.shape == (40, 60, 80, 4) and np.array_equal(three[..., :2], points) and not three[..., 3].any()
+    assert headset.points(shown())[0][0].shape == (1, 1, 1, 1)  # no channel is ticked
 
 
 def test_a_block_knows_the_brightest_point_in_and_right_beside_it():
     (points,), (blocks,) = headset.points(shown(balls((8, 20, 60))))
     b, padded = headset.BLOCK, np.pad(points, [(1, 1)] * 3 + [(0, 0)])
-    assert blocks.shape == (5, 8, 10, 4) and blocks.flags.c_contiguous
+    assert blocks.shape == (10, 15, 20, 1) and blocks.flags.c_contiguous
     for z, y, x in np.ndindex(blocks.shape[:3]):
         assert np.array_equal(blocks[z, y, x], padded[z * b:z * b + b + 2, y * b:y * b + b + 2, x * b:x * b + b + 2].max(axis=(0, 1, 2)))
 
@@ -55,7 +57,7 @@ def test_a_large_stack_gets_coarser(monkeypatch):
     whole = shown(balls((8, 20, 60), (32, 45, 20)))
     monkeypatch.setattr(headset, "LONGEST", 40)
     (points,), _ = headset.points(whole)
-    assert points.shape == (20, 30, 40, 4)
+    assert points.shape == (20, 30, 40, 1)
     monkeypatch.setattr(headset, "MOST", 3000)
     (small,), _ = headset.points(whole)
     assert small[..., 0].size <= 3000 and small.any()
@@ -140,7 +142,7 @@ def test_the_points_arrive_and_the_look_follows(offer):
     assert offer.connected() and not offer.loaded()
     r, data = ask(offer, "/points")
     about, (points, blocks), data = json.loads(r.headers["X-About"]), headset.points(first), gzip.decompress(data)
-    assert about["number"] == now["number"] and about["size"] == [80, 60, 40] and about["blocks"] == [10, 8, 5] and about["many"] == 1 and about["name"] == ""
+    assert about["number"] == now["number"] and about["size"] == [80, 60, 40] and about["blocks"] == [20, 15, 10] and about["parts"] == [1] and about["name"] == ""
     assert data == points[0].tobytes() + blocks[0].tobytes() and len(about["histograms"][0]) == headset.BARS
     has = f"{now['number']}.{now['look']}"
     assert "tables" not in state(has) and offer.loaded()

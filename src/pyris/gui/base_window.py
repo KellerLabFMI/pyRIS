@@ -17,7 +17,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
 from ..drivers import fixed_settings
-from ..engine import helpers, journal, profiles, users, viewing
+from ..engine import helpers, journal, page_switch, profiles, report, users, viewing
 from ..engine.config import rig_name
 from ..engine.files import SOURCES, raw_folder, recording_folders, records_folder, stack_id_of
 from ..engine.linked import Linked
@@ -25,24 +25,48 @@ from ..engine.pace import Pace
 from ..engine.shutdown import Checklist
 from ..engine.streams import STREAMS, device_words, lock_reasons, this_computer
 from ..engine.stim.control import PLACES
+from . import all_pages
 from .detach import Detacher
 from .devices_page import StopDialog
 from .live_view import LiveView
 from .page_list import PageList
 from .pages import Room
+from .problem_strip import ProblemStrip
 from .profile_dialog import NewUser, ProfileDialog, ask_name
 from .resources_bar import ResourcesBar
 from .session_page import details_on
 from .shutdown_panel import shut_down
-from labstyle import SIZE, ProblemStrip, icon, set_kind
+from labstyle import SIZE, icon, set_kind
 
 from . import theme
 
 
+class _Unseen(QtCore.QObject):
+    """Errors while no window with a problem strip is open, as at the choice of user and setup, or in Train models. They can come from any thread."""
+
+    came = QtCore.Signal(str)
+
+    def __init__(self):
+        super().__init__(QtWidgets.QApplication.instance())
+        self._busy = False
+        self.came.connect(self._show, QtCore.Qt.ConnectionType.QueuedConnection)
+
+    def _show(self, text: str) -> None:
+        at = QtWidgets.QApplication.activeModalWidget() or QtWidgets.QApplication.activeWindow()
+        if self._busy or at is None or BaseWindow.open_windows:  # None: the program is just opening or closing
+            return
+        from .report_window import offer
+        self._busy = True
+        try:
+            offer("An error that pyRIS did not expect.", text.removesuffix(" Please report it."), at, messages=[text])
+        finally:
+            self._busy = False
+
+
 def tell_unexpected_errors() -> None:
     """An error that no code expected goes to the problem strip of every window as well: a program that was not started from
-    a console shows it nowhere else."""
-    before, last = sys.excepthook, {}
+    a console shows it nowhere else. From there it can be reported."""
+    before, last, unseen = sys.excepthook, {}, _Unseen()
 
     def tell(kind, error, trace):
         try:
@@ -57,9 +81,13 @@ def tell_unexpected_errors() -> None:
         if time.monotonic() - last.get(text, -60.0) < 60:  # from a timer it can come many times a second
             return
         last[text] = time.monotonic()
-        journal.write("TRACE", "".join(traceback.format_exception(kind, error, trace)))
+        words = "".join(traceback.format_exception(kind, error, trace))
+        report.remember(text, words)
+        journal.write("TRACE", words)
         for w in list(BaseWindow.open_windows):
             w.engine._msg(text, "ERROR")
+        if not BaseWindow.open_windows:
+            unseen.came.emit(text)
     sys.excepthook = tell
     threading.excepthook = lambda a: tell(a.exc_type, a.exc_value, a.exc_traceback)
 
@@ -106,6 +134,8 @@ class BaseWindow(QtWidgets.QMainWindow):
         super().__init__()
         self.open_windows.add(self)
         self.host = host
+        self.added = all_pages.missing(self.PAGES, engine.cfg) if host is None else ()  # pages that every window has, and this one does not make itself
+        self.PAGES, self.PAGE_ICONS = (*self.PAGES, *self.added), (*self.PAGE_ICONS, *(all_pages.ICONS[p] for p in self.added))
         self.guests: list[BaseWindow] = []  # windows that are pages of this one, each with its own engine
         self.engine = engine
         self.cfg = engine.cfg
@@ -167,6 +197,8 @@ class BaseWindow(QtWidgets.QMainWindow):
             from .ephys.starter import Starter
             self.ephys = EphysPage(self)
             self.elsewhere = lock_reasons(self.cfg, self.HERE)
+            if getattr(engine, "has_opto", False):  # its laser is on this computer, whatever the rig file says of the machines
+                self.elsewhere["Stim"] = ""
             if self.HERE == "imaging":
                 self.starter = Starter(self.ephys)
                 self.toolbar.layout().insertWidget(self.toolbar.layout().indexOf(self.snap_btn) + 1, self.starter)
@@ -178,10 +210,16 @@ class BaseWindow(QtWidgets.QMainWindow):
 
     def _start(self):
         """At the end of the subclass's __init__."""
+        self.added_pages = {page: all_pages.make(self, page) for page in self.added}
+        for w in self.added_pages.values():
+            self.pages.addWidget(w)
         self.timer = QtCore.QTimer(self)
         self.pace = Pace(f"Window {rig_name(self.cfg)}".strip(), self._how_it_goes)
         self.timer.timeout.connect(self._timed_tick)
         self.timer.start(33)
+        for page in page_switch.PAGES:
+            if page in self.PAGES and self.host is None and not page_switch.is_on(self.cfg, page):
+                self.page_list.hide_page(page, True)
         self._params()
         self._kept = profiles.comparable(profiles.snapshot(self.cfg))  # to see what was changed since
         self._show_profile()
@@ -204,6 +242,9 @@ class BaseWindow(QtWidgets.QMainWindow):
             self._lock_pages()
             if self.linked is not None:
                 self._say_where()
+            for part in self.added_pages.values():
+                if hasattr(part, "refresh") and part.isVisible():
+                    part.refresh()
 
     def _say_where(self) -> None:
         """For the data viewers of the linked computers: where this window and its pages save."""
@@ -242,8 +283,8 @@ class BaseWindow(QtWidgets.QMainWindow):
     # ------------------------------------------------------------------ pages without their device
     def _engines(self, page: str) -> list:
         """That take the data of this page."""
-        s = next(s for s in STREAMS.values() if s.page == page)
-        if not s.missing_locks:
+        s = next((s for s in STREAMS.values() if s.page == page), None)
+        if s is None or not s.missing_locks:
             return []
         return [w.engine for w in self.windows if w.cfg.get("rig", {}).get("engine", "widefield") in s.engines]
 
@@ -264,6 +305,8 @@ class BaseWindow(QtWidgets.QMainWindow):
     def _lock_pages(self) -> None:
         """A page whose device is not on this computer, or does not answer, cannot be opened. The mouse finds the reason on it."""
         for page, why in self.elsewhere.items():
+            if page not in self.PAGES:  # a module that this program has no page for
+                continue
             self.page_list.lock(page, why or self._not_found(page))
         if self.page_list.page_of(self.nav.currentItem()) in self.page_list.locked:
             free = [p for p in (self.FIRST_PAGE, "Devices", *self.PAGES) if p in self.PAGES and p not in self.page_list.locked]
@@ -355,7 +398,11 @@ class BaseWindow(QtWidgets.QMainWindow):
         h.setProperty("kind", "bar")
         lay = QtWidgets.QHBoxLayout(h)
         simulated = " (simulated)" if self.cfg.get("_simulate") else ""
-        lay.addWidget(QtWidgets.QLabel(f"pyRIS {rig_name(self.cfg)}".strip() + simulated))
+        machine = all_pages.machine_of(self.cfg)
+        alias = f", {machine.alias}" if machine and machine.alias else ""
+        name = QtWidgets.QLabel(f"pyRIS {rig_name(self.cfg)}{alias}".strip() + simulated)
+        name.setToolTip(f"{machine.role if machine else 'This machine'}: computer {this_computer().upper()}")
+        lay.addWidget(name)
         self.state_dot = theme.StateDot("idle", "Idle")
         lay.addWidget(self.state_dot)
         self.rec_name = theme.RecordingName()
