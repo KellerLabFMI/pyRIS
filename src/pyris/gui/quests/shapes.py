@@ -31,7 +31,8 @@ class SpineShapes(QtWidgets.QWidget):
         middle = QtCore.Qt.AlignmentFlag.AlignHCenter
         self.hint = theme.ElidedLabel()
         grid.addWidget(self.hint, 0, 0, 1, len(SPINE_SHAPES) + 1, middle)
-        self.buttons, self.drawings = [], []
+        self.buttons, self.drawings, self.sizes = [], [], []
+        self._low = False
         for c, shape in enumerate(SPINE_SHAPES, 1):
             b = QtWidgets.QPushButton()
             b.setAccessibleName(shape.name)
@@ -53,15 +54,18 @@ class SpineShapes(QtWidgets.QWidget):
             self.buttons.append(b)
             self.drawings.append(drawing)
         for r, size in enumerate(SIZES):
-            grid.addWidget(theme.label(size), r + 3, 0)
+            self.sizes.append(theme.label(size))
+            grid.addWidget(self.sizes[-1], r + 3, 0)
             for c, shape in enumerate(SPINE_SHAPES, 1):
                 value = theme.label(shape.usual[r], "numbers")
                 if shape.usual[r] != "–":
                     value.setToolTip(SOURCE.format(more=shape.more[r]))
+                self.sizes.append(value)
                 grid.addWidget(value, r + 3, c, middle)
         grid.setRowMinimumHeight(2, SIZE["gap"] // 2)
         self.scale = theme.label("Sizes in cortex")
         self.scale.setToolTip("The drawings are all to one scale")
+        self.sizes.append(self.scale)
         grid.addWidget(self.scale, 1, 0, QtCore.Qt.AlignmentFlag.AlignBottom)
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
@@ -78,6 +82,12 @@ class SpineShapes(QtWidgets.QWidget):
         grid.setRowMinimumHeight(len(SIZES) + 3, SIZE["gap"])
         grid.addLayout(row, len(SIZES) + 4, 0, 1, len(SPINE_SHAPES) + 1, middle)
         self.set_low(False)
+        self.show_sizes(False)
+
+    def show_sizes(self, on: bool) -> None:
+        """The table below the drawings."""
+        for w in self.sizes:
+            w.setVisible(on)
 
     def set_low(self, low: bool) -> None:
         """Smaller drawings and no hint, so that the pictures above keep their size."""

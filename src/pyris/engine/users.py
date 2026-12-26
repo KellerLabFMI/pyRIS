@@ -133,13 +133,13 @@ def _aside(root: Path, where: str, rel: str) -> Path:
 # ------------------------------------------------------------------ last choice on this computer, not on the NAS
 def last(root: Path) -> dict:
     """{'user': name, 'open': {setup: profile}, 'profiles': {setup: {user: profile}}, 'carried': {setup: old profiles that were copied},
-    'no_keyboard': {user: true if the picture of the keyboard in Quests is hidden}}"""
+    'no_keyboard': {user: true if the picture of the keyboard in Quests is hidden}, 'spine_sizes': {user: true if the sizes of the shapes are shown there}}"""
     try:
         data = json.loads((root / "this_computer.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
     data = data if isinstance(data, dict) else {}
-    return {"user": str(data.get("user") or ""), **{k: dict(data.get(k) or {}) for k in ("open", "profiles", "carried", "no_keyboard")}}
+    return {"user": str(data.get("user") or ""), **{k: dict(data.get(k) or {}) for k in ("open", "profiles", "carried", "no_keyboard", "spine_sizes")}}
 
 
 def remember(root: Path, data: dict) -> None:

@@ -50,7 +50,7 @@ def opened(app, tmp_path):
         pages.append(page)
         page.resize(*size)
         page.show()
-        page.tabs.setCurrentIndex(list(GAMES).index(game))
+        page.choose(game)
         page.wait = lambda done, seconds=20: wait(app, done, seconds)
         if images:
             page.wait(lambda: page.play is not None)
@@ -139,7 +139,7 @@ def test_confetti_is_gone_as_soon_as_something_else_begins(opened, monkeypatch, 
     elif then == "another round":
         QTest.keyClick(page, Key.Key_Return)
     elif then == "another game":
-        page.tabs.setCurrentIndex(0)
+        page.choose("spines")
     else:
         page.hide()
     assert page.confetti.isHidden() and not page.confetti.timer.isActive()
@@ -243,7 +243,7 @@ def test_what_the_pictures_show(opened):
     assert b.middle.rect.width() == 128 and b.middle.words.text() == "Depth 3 of 5"
     b.turn_depth(1)
     assert b.middle.words.text() == "Depth 4 of 5"
-    page.tabs.setCurrentIndex(1)
+    page.choose("cells")
     assert page.play is None  # there are no images of cells
     page.wait(lambda: page.note.isVisible())
 
@@ -278,7 +278,7 @@ def test_mean_maximum_and_activity_together_are_in_the_middle(opened, in_one):
     page.say(YES)
     page.wait(lambda: page.play is not None)
     assert page.play.q.name != first and shown()[1] == "max"  # it stays as it is for the next image
-    page.tabs.setCurrentIndex(0)
+    page.choose("spines")
     QTest.keyClick(page, Key.Key_N)
     assert b.which.kind == "max"  # there is nothing to choose in the other games
 
@@ -644,7 +644,7 @@ def test_only_who_feels_adventurous_can_change_an_outline(app, opened):
     assert page.tools.is_open  # until somebody closes them
     page.tools.close_btn.click()
     assert not page.tools.is_open and page.board.left.vb.on_drag is None
-    page.tabs.setCurrentIndex(list(GAMES).index("pose"))
+    page.choose("pose")
     QTest.keyClick(page, Key.Key_A)
     assert not page.tools.is_open and not page.tools.isVisible()  # a click puts a body part right anyway
 

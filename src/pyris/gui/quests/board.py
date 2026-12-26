@@ -197,15 +197,11 @@ class Switches(QtWidgets.QWidget):
             b.setChecked(True)
             b.toggled.connect(lambda _on: self.changed.emit())
             lay.addWidget(b)
-        self.words = theme.label(f"In the views from the side z is drawn at {100 * Z_DRAWN:.3g}\u00a0% of its length, because the microscope blurs so much more in z.",
-                                 "secondary", wrap=True)
-        lay.addWidget(self.words)
         lay.addStretch(1)
         self.short_z.hide()
 
     def _other_view(self, solid: bool) -> None:
         self.short_z.setVisible(solid)  # the views from the side always have it short
-        self.words.setVisible(not solid)
         self.changed.emit()
 
     def turn(self) -> None:
@@ -353,6 +349,7 @@ class Board(QtWidgets.QWidget):
         self._off = (0, 0)  # lines and pixels by which it was dragged so far
         self.lut, self.ask, self.trace = Contrast(), ask, trace
         self.keyboard, self.with_keyboard = KeyboardPicture(), True  # above the contrast, if somebody wants it and there is room
+        self.on_keys: tuple = ()  # buttons that do what keys of the picture do: they are there only without it
         self.left, self.middle, self.right, self.around = self.views = View(), View(self.lut), View(), View()
         for w in (*self.views, self.lut, ask, trace, self.keyboard):
             w.setParent(self)
@@ -433,6 +430,8 @@ class Board(QtWidgets.QWidget):
         self.trace.setGeometry(x, top, w - x, min(low - lut - apart, round(TRACE * column)))
         size = self.keyboard.size_in(w - x, low - lut - apart) if self.with_keyboard and self.lut.isVisibleTo(self) else None
         self.keyboard.setVisible(size is not None and self.play is not None and self.play.q.game == "spines")  # cells have their trace there
+        for b in self.on_keys:
+            b.setVisible(self.keyboard.isHidden())
         if size is not None:
             self.keyboard.setGeometry(QtCore.QRect(QtCore.QPoint(x + (w - x - size.width()) // 2, top + low - lut - apart - size.height()), size))
         if self.which.isVisible():
@@ -618,7 +617,7 @@ class Board(QtWidgets.QWidget):
             above, along, across = self._three
             self.middle.um_per_px = sideviews.GRID
             self.middle.show_image(above, "From above, all depths", of, important=True)
-            self.around.show_image(along, "Along the dendrite", -1)
+            self.around.show_image(along, f"Along the dendrite, z at {100 * Z_DRAWN:.3g}\u00a0% of its length", -1)
             self.left.show_image(across, "Across", -1)
             by = self._depth - of
             words = "This depth. Wheel: the others" if not by else f"{abs(by)} depth{'s' * (abs(by) > 1)} {'after' if by > 0 else 'before'}"

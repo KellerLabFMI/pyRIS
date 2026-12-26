@@ -1,6 +1,7 @@
 """The page Quests: short labelling games, whose answers train the networks of the lab (engine/quests/).
 
-One question at a time: the game as a tab at the top, large pictures, and below them, in the same three columns, what is around, the question with its three
+It opens with a button for each game (start.py), whenever somebody comes to it; a round that was begun goes on when its game is chosen again. Then one
+question at a time: large pictures, and below them, in the same three columns, what is around, the question with its three
 answers as arrow keys (keys.py), and the contrast (board.py). Who wants to can put outlines and places right as well: "Feeling adventurous?" above the
 answers opens what is needed for it (`Tools`). Everything else opens with one small button (`Options`).
 
@@ -16,7 +17,7 @@ import time
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from labstyle import SIZE, set_kind
+from labstyle import SIZE, icon, set_kind
 
 from ...engine import users
 from ...engine.quests import play as p
@@ -31,6 +32,7 @@ from .confetti import Confetti
 from .keyboard import BACK, SPACE
 from .keys import ArrowKeys
 from .shapes import WIDE, SpineShapes
+from .start import Start
 
 Key = QtCore.Qt.Key
 GAMES = {"spines": "Spine by me", "cells": "Ring any cells?", "pose": "Say cheese"}
@@ -86,6 +88,7 @@ class Options(QtWidgets.QFrame):
     """Who plays, whose images, and how far all setups are. It opens below its button, and closes with a click beside it."""
 
     changed = QtCore.Signal()
+    looks_changed = QtCore.Signal()
 
     def __init__(self, parent: QtWidgets.QWidget, user: str):
         super().__init__(parent, QtCore.Qt.WindowType.Popup)
@@ -114,6 +117,20 @@ class Options(QtWidgets.QFrame):
         self.folder_field.setLayout(row)
         self.folder_field.hide()
         lay.addWidget(self.folder_field)
+        seen = users.last(users.LOCAL)
+        self.keyboard = QtWidgets.QCheckBox("Keyboard with what each key does")
+        self.keyboard.setToolTip("Above the contrast. Its keys can be clicked as well. In a small window there is no room for it")
+        self.keyboard.setChecked(not seen["no_keyboard"].get(user))
+        self.sizes = QtWidgets.QCheckBox("Usual sizes of the shapes")
+        self.sizes.setToolTip("Below the four drawings: length, neck, head, volume and surface in the cortex of a mouse")
+        self.sizes.setChecked(bool(seen["spine_sizes"].get(user)))
+        both = QtWidgets.QVBoxLayout()
+        both.setSpacing(SIZE["gap"])
+        for b in (self.keyboard, self.sizes):
+            b.toggled.connect(self.looks_changed)
+            both.addWidget(b)
+        self.of_spines = theme.form_field("Show in Spine by me", both)
+        lay.addWidget(self.of_spines)
         self.shares = Scoreboard()
         lay.addWidget(self.shares, 1)
         self.network = theme.label("", wrap=True)
@@ -207,6 +224,7 @@ class QuestsPage(QtWidgets.QWidget):
         self.done = 0  # images of this round
         self.counted = dict.fromkeys((YES, NO, UNSURE), 0)  # in this round
         self.over = False  # the round: its result is shown
+        self.at_start = True  # no game is chosen yet
         self.resting = False  # this computer records
         self._low = None  # the page
         self._hidden_since = None  # T was pressed then
@@ -214,6 +232,7 @@ class QuestsPage(QtWidgets.QWidget):
         self._without = time.monotonic()  # since when no image is shown
         self.options = Options(self, user)
         self.options.changed.connect(self._use)
+        self.options.looks_changed.connect(self._looks)
         self.header = self._build_header()
         self.bar = QtWidgets.QProgressBar()
         self.bar.setRange(0, 100 * ROUND)
@@ -223,14 +242,19 @@ class QuestsPage(QtWidgets.QWidget):
         self.board = Board(self.ask, self.trace)
         for b in self.board.lut.findChildren(QtWidgets.QAbstractButton):
             b.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)  # Space and the arrow keys stay with the page
-        self.board.with_keyboard = self.keyboard_btn.isChecked()
+        self.board.with_keyboard = self.options.keyboard.isChecked()
+        self.board.on_keys = self.back_btn, self.hide_btn, self.skip_btn
+        self.board.keyboard.clicked.connect(self._key_clicked)
+        self.shapes.show_sizes(self.options.sizes.isChecked())
         self.board.clicked.connect(self._clicked)
         self.board.drawn.connect(self._drawn)
         self.board.switches.changed.connect(self._show)
         self.board.dragged.connect(lambda lines, pixels, number: self._put_right(lambda play: play.shift(lines, pixels, number)))
         self.board.resized.connect(lambda steps: self._put_right(lambda play: play.resize(steps)))
         self.note = self._build_note()
-        for w in (self.header, self.bar, self.board, self.note):
+        self.start = Start(GAMES, ABOUT)
+        self.start.chosen.connect(self.choose)
+        for w in (self.header, self.bar, self.board, self.note, self.start):
             w.setParent(self)
         self.confetti = Confetti(self)
         self._keys()
@@ -245,26 +269,24 @@ class QuestsPage(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout(w)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(2 * SIZE["gap"])
-        self.tabs = QtWidgets.QTabBar()
-        self.tabs.setDrawBase(False)
-        self.tabs.setExpanding(False)
-        self.tabs.setUsesScrollButtons(False)  # there is room for all
-        self.tabs.setAccessibleName("Games")
-        self.tabs.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)  # the arrow keys are for the answers
-        for game, title in GAMES.items():
-            self.tabs.setTabToolTip(self.tabs.addTab(title), ABOUT[game])
-        self.tabs.currentChanged.connect(lambda k: self.choose(list(GAMES)[k]))
-        row.addWidget(self.tabs, 1)
+        self.start_btn = QtWidgets.QPushButton("All quests")
+        self.start_btn.setIcon(theme.own_icon("arrow-left"))
+        self.start_btn.setToolTip("Back to the choice. A round that was begun goes on when you choose the same quest again")
+        self.start_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)  # the arrow keys are for the answers
+        self.start_btn.clicked.connect(self.go_to_start)
+        set_kind(self.start_btn, "quiet")
+        row.addWidget(self.start_btn)
+        self.name = QtWidgets.QLabel()
+        row.addWidget(self.name)
+        row.addStretch(1)
         self.state = theme.Status(short=True)
         row.addWidget(self.state)
         self.count = theme.label("", "numbers")
         row.addWidget(self.count)
-        self.keyboard_btn = theme.icon_button("keyboard", "Shows above the contrast what each key does. Click again to hide it", self._keyboard)
-        self.keyboard_btn.setCheckable(True)
-        self.keyboard_btn.setChecked(not users.last(users.LOCAL)["no_keyboard"].get(self.user))
-        self.keyboard_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
-        row.addWidget(self.keyboard_btn)
-        self.options_btn = theme.icon_button("gear", "Who plays, whose images, and how far all setups are", lambda: self.options.open_below(self.options_btn), own=False)
+        self.options_btn = QtWidgets.QPushButton("Options")
+        self.options_btn.setIcon(icon("gear"))
+        self.options_btn.setToolTip("Who plays, whose images, what is shown, and how far all setups are")
+        self.options_btn.clicked.connect(self._open_options)
         self.options_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
         row.addWidget(self.options_btn)
         return w
@@ -373,6 +395,7 @@ class QuestsPage(QtWidgets.QWidget):
         return g
 
     def _keys(self) -> None:
+        self.shortcuts = {}  # {key: ...}
         for keys, do in (((Key.Key_Return, Key.Key_Enter), lambda: self.another_round() if self.over else self._pressed(YES)),
                          ((Key.Key_Right,), lambda: self._pressed(YES)), ((Key.Key_Left,), lambda: self._pressed(NO)),
                          ((Key.Key_Down,), lambda: self._pressed(UNSURE)), ((Key.Key_Backspace,), self.back), ((Key.Key_Space, Key.Key_S), self.skip),
@@ -391,6 +414,7 @@ class QuestsPage(QtWidgets.QWidget):
                 shortcut = QtGui.QShortcut(QtGui.QKeySequence(key), self, lambda do=do: self.desk.rests() or do())
                 shortcut.setAutoRepeat(key not in (Key.Key_T, Key.Key_Space))  # held down they do it once
                 shortcut.setContext(QtCore.Qt.ShortcutContext.WidgetWithChildrenShortcut)
+                self.shortcuts[key] = shortcut
         self.setFocusPolicy(QtCore.Qt.FocusPolicy.StrongFocus)
 
     # ------------------------------------------------------------------ places: as large as the window allows, in the middle
@@ -423,17 +447,31 @@ class QuestsPage(QtWidgets.QWidget):
         self.board.setGeometry(x, top, wide, free)
         note = QtCore.QSize(min(480, w), self.note.heightForWidth(min(480, w)) if self.note.hasHeightForWidth() else self.note.sizeHint().height())
         self.note.setGeometry(QtCore.QRect(QtCore.QPoint((w - note.width()) // 2, max(top, (h - note.height()) // 3)), note))
+        self.start.setGeometry(0, head, w, h - 2 * head)  # in the middle of the page
         self.confetti.setGeometry(self.rect())
 
     # ------------------------------------------------------------------ which game, whose images
     def choose(self, game: str) -> None:
-        self._put_back()
-        self.game = game
-        self._new_round()
+        self.at_start = False
+        if game != self.game or self.over:  # otherwise the round goes on, with the same image
+            self._put_back()
+            self.game = game
+            self._new_round()
         self._use()
         self.setFocus()
 
+    def go_to_start(self) -> None:
+        self.at_start = True
+        self.confetti.stop()
+        self.desk.pause()
+        self.start.say_begun(self.game, f"Goes on with image {self.done + 1} of {ROUND}" if (self.done or self.play is not None) and not self.over else "")
+        self._stop_drawing()
+        self.start.buttons[self.game].setFocus()
+
     def _use(self) -> None:
+        if self.at_start:
+            self._show()
+            return
         before = self.desk.game, self.desk.me, self.desk.own_folder
         if self.isVisible():
             self.desk.use(self.game, self.options.who.text(), self.options.own_folder)
@@ -445,13 +483,15 @@ class QuestsPage(QtWidgets.QWidget):
         super().showEvent(ev)
         self._use()
         self.timer.start()
-        self.setFocus()
+        (self.start.buttons[self.game] if self.at_start else self).setFocus()
 
     def hideEvent(self, ev) -> None:
         super().hideEvent(ev)
         self.timer.stop()
         self.confetti.stop()
         self.desk.pause()
+        if not ev.spontaneous():  # another page was opened, and not only the window made small
+            self.go_to_start()
 
     def end(self) -> None:
         """The program closes."""
@@ -488,7 +528,7 @@ class QuestsPage(QtWidgets.QWidget):
         rests = self.desk.rests()
         if rests != self.resting:
             self._rest(rests)
-        if rests:
+        if rests or self.at_start:
             return
         if self.play is None and not self.over:
             q = self.desk.next()
@@ -557,20 +597,37 @@ class QuestsPage(QtWidgets.QWidget):
         if self.play is not None:
             self._name_keys()
 
-    def _keyboard(self) -> None:
-        """Shows or hides its picture; each user finds it so at the next start."""
-        on = self.board.with_keyboard = self.keyboard_btn.isChecked()
+    def _looks(self) -> None:
+        """The keyboard and the sizes are shown or hidden; each user finds it so at the next start."""
+        keyboard, sizes = self.options.keyboard.isChecked(), self.options.sizes.isChecked()
+        self.board.with_keyboard = keyboard
+        self.shapes.show_sizes(sizes)
+        self._place()
         self.board.lay_out()
         data = users.last(users.LOCAL)
-        data["no_keyboard"][self.user] = not on
+        data["no_keyboard"][self.user], data["spine_sizes"][self.user] = not keyboard, sizes
         users.remember(users.LOCAL, data)
+
+    def _key_clicked(self, key: str) -> None:
+        """In the picture of the keyboard: the same as on the keyboard."""
+        if self.desk.rests():
+            return
+        if key == "T":
+            self.hide_btn.toggle()  # nobody lets go of it
+        else:
+            self.shortcuts[{BACK: Key.Key_Backspace, SPACE: Key.Key_Space}.get(key) or Key[f"Key_{key}"]].activated.emit()
+
+    def _open_options(self) -> None:
+        self.options.of_spines.setVisible(self.at_start or self.game == "spines")
+        self.options.shares.setVisible(bool(self.desk.shares()))
+        self.options.open_below(self.options_btn)
 
     def _name_keys(self) -> None:
         """What the keys do now, for the picture of the keyboard."""
         missing = self.play.stage == p.MISSING
         self.board.keyboard.set_names({
             **({} if missing else {shape.key: shape.name for shape in SPINE_SHAPES}), "F": "None missing" if missing else "None",
-            "D": "Not sure" if missing else "Can't tell", "T": "Show marks" if self.hide_btn.isChecked() else "Hide marks", BACK: "Take back",
+            "D": "Not sure" if missing else "Can't tell", "T": "Show marks" if self.hide_btn.isChecked() else "Hide marks", **({BACK: "Take back"} if self.play.can_go_back else {}),
             "A": "Close" if self.tools.is_open else "Adjust", SPACE: "skip image", **({"Z": "Reset"} if self.tools.is_open else {}),
             **({"3": "Views" if self.board.in_3d else "3D"} if self.board.turn is not None else {})})
 
@@ -636,7 +693,8 @@ class QuestsPage(QtWidgets.QWidget):
                          "It is between the four lines. Turn it to see whether it stands out. A swelling without a dendrite is not a spine." if self.board.in_3d else
                          "It is between the four lines. One that points straight up stands out from the side. A swelling without a dendrite is not a spine." if sides else
                          "It is between the four lines. A swelling of a thin process without a dendrite is not a spine.")
-                return f"Is this a {one}?", DRAWING if self.board.drawing else helps, f"Not a {one}", "Cannot tell", one.capitalize()
+                title = "Is this a spine that points straight up or down?" if on_it else f"Is this a {one}?"
+                return title, DRAWING if self.board.drawing else helps, f"Not a {one}", "Cannot tell", one.capitalize()
             more = " or only a dashed one" if (q.marks > len(q.places)).any() else ""  # those were not asked about
             helps = (f"Click each cell that has no outline{more}." if cells else "Click each spine that has no mark. The wheel shows the other depths.")
             if tools:
@@ -658,20 +716,26 @@ class QuestsPage(QtWidgets.QWidget):
 
     def _show(self) -> None:
         play = self.play
-        self.board.setVisible(play is not None and not self.resting)
+        self.start.setVisible(self.at_start)
+        for w in (self.start_btn, self.name, self.count, self.bar):
+            w.setVisible(not self.at_start)
+        for shortcut in self.shortcuts.values():
+            shortcut.setEnabled(not self.at_start)  # there the keys choose a button
+        self.name.setText(f"<b>{GAMES[self.game]}</b>")
+        self.name.setToolTip(ABOUT[self.game])
+        self.board.setVisible(play is not None and not self.resting and not self.at_start)
         if not self.over or self.resting:
             self.confetti.stop()
         if play is not None:
             title, helps, *answers = self._question()
             self.title.setText(f"<b>{title}</b>")
-            asked = play.stage == p.MARK and not play.pose
+            asked = play.stage == p.MARK and not play.pose and len(play.asks) > 1
             self.which.setText(f"{play.at + 1} of {len(play.asks)}" if asked else "")
             self.which.setVisible(asked)
             self.help.setText(helps)
-            self.shapes.hint.setText(helps)
+            self.shapes.hint.setText(helps if self.tools.is_open else "")  # how to answer is on the buttons
             self.title.setToolTip(helps)  # in a low window there is no room for it
             self._suit(play.q.game)
-            self.keyboard_btn.setVisible(play.q.game == "spines")
             self._name_keys()
             self.either.setCurrentIndex(int(self.asks_shape))
             self.tools.allow(play.corrected >= 0, 0 <= play.corrected < len(play.said) and play.is_changed(play.corrected))
@@ -717,12 +781,12 @@ class QuestsPage(QtWidgets.QWidget):
     def _show_state(self) -> None:
         kind, words = ("idle", RESTS) if self.resting else self.desk.state()
         self.state.set(kind, words)
-        self.state.setVisible(self.play is not None and not self.resting)
+        self.state.setVisible(kind == "error" and self.play is not None and not self.resting and not self.at_start)
         self._show_note(kind, words)
         if not self.options.isVisible():
             return
         self.options.shares.set_shares(self.desk.shares())
-        self.options.network.setText("\n".join(filter(None, (self.desk.proposed_by(), self._how_far()))))
+        self.options.network.setText("\n".join(filter(None, () if self.at_start else (words, self.desk.proposed_by(), self._how_far()))))
 
     def _how_far(self) -> str:
         """Who has answered most, and when the next network comes."""
@@ -731,7 +795,8 @@ class QuestsPage(QtWidgets.QWidget):
         return "\n".join(filter(None, (best, self.desk.training)))
 
     def _show_note(self, kind: str, words: str) -> None:
-        on = self.resting or self.play is None and (self.over or time.monotonic() - self._without > NOTE_S)
+        before = self.why.text(), self.note_title.text()
+        on = not self.at_start and (self.resting or self.play is None and (self.over or time.monotonic() - self._without > NOTE_S))
         if on:
             over = self.over and not self.resting
             self.note_title.setText("Round finished" if over else GAMES[self.game])
@@ -745,6 +810,6 @@ class QuestsPage(QtWidgets.QWidget):
             self.result.setText(f"You found {yes} {one}{'s' * (yes != 1)} in {self.done} images. "
                                 + (f"{unsure} could not be seen." if self.game == "pose" else f"{no} mark{'s were' if no != 1 else ' was'} wrong, {unsure} not clear."))
             self.best.setText(self._how_far())
-        if on != self.note.isVisibleTo(self):
+        if on != self.note.isVisibleTo(self) or on and before != (self.why.text(), self.note_title.text()):
             self.note.setVisible(on)
             self._place()
