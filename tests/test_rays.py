@@ -491,7 +491,7 @@ def test_an_empty_page(page):
 
 def test_kept_with_the_microscope(window):  # noqa: F811
     w = window
-    w.nav.setCurrentRow(w.PAGES.index("Optics"))
+    w.show_page("Optics")
     tab = w.optics
     names = [tab.view_bar.tabText(i) for i in range(tab.view_bar.count())]
     assert names.index("Ray diagram") == names.index("Spectrum explorer") - 1
