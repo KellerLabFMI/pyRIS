@@ -24,6 +24,7 @@ def test_the_ephys_setups_and_where_their_boards_are():
         host.places({"ephys": {"rig2-wf-1c eeg": "somewhere"}})
     assert not host.why_not(known["rig2-wf-1c eeg"], simulate=True)
     assert host.why_not(known["rig2-wf-1c eeg"], simulate=False)  # its devices are not there: never simulated ones instead
+    assert "planned, its devices are not installed yet" in host.why_not(known["rig4-ephys"], simulate=False) and not host.why_not(known["rig4-ephys"], simulate=True)
     assert host.source_of(load_config(known["rig2-wf-1c eeg"].path)) == "eeg" and host.source_of(load_config(known["rig4-ephys"].path)) == "patch"
 
 

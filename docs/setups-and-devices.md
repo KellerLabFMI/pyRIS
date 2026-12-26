@@ -27,7 +27,7 @@
 | rig4-2p-aux | auxiliary inputs beside rig4-2p, NI board | auxiliary recorder | simulated only, inputs known | [list](../rigs/rig4-2p-aux/TODO.md) |
 | rig4-2p-aux, part vrcontrol | sensor at the ball and analog outputs beside rig4-2p | VR controller | simulated only, sensor and outputs to be checked | [list](../rigs/rig4-2p-aux/vrcontrol/TODO.md) |
 | rig4-2p-aux, part vr | projector for the toroidal screen of rig4-2p | virtual reality | simulated only, projector and board to be checked | [list](../rigs/rig4-2p-aux/vr/TODO.md) |
-| rig4-ephys | patch clamp beside rig4-2p, NI board of its own | ePhys | simulated only, board not known yet, amplifier to be confirmed | [list](../rigs/rig4-ephys/TODO.md) |
+| rig4-ephys | patch clamp beside rig4-2p, NI board of its own | ePhys | planned, not installed yet; simulated only | [list](../rigs/rig4-ephys/TODO.md) |
 | rig8-wf-2c | widefield, two channels on one Photometrics Prime 95B | widefield | planned; simulated only | [list](../rigs/rig8-wf-2c/TODO.md) |
 | rig8-wf-2c-aux | auxiliary computer beside rig8-wf-2c, with the XDAQ of xdaq-lfp | none yet | planned; cannot be opened yet | [list](../rigs/rig8-wf-2c-aux/TODO.md) |
 | xdaq-lfp | electrodes with an XDAQ, 16-channel headstage, on rig8-wf-2c-aux | ePhys | planned; simulated only, records only so far | [list](../rigs/xdaq-lfp/TODO.md) |
