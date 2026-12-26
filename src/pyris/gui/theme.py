@@ -405,11 +405,11 @@ def _draw_own(name: str, role: str) -> QtGui.QPixmap | None:
     return pix
 
 
-def own_icon(name: str, role: str = "text") -> QtGui.QIcon:
-    """An icon for a button from gui/icons; grey while the button is disabled, accent colour while it is on."""
+def own_icon(name: str, role: str = "text", on: str = "accent") -> QtGui.QIcon:
+    """An icon for a button from gui/icons; grey while the button is disabled, in the colour role `on` while it is on."""
     out = QtGui.QIcon(_own_pixmap(name, role))
     out.addPixmap(_own_pixmap(name, "text_disabled"), QtGui.QIcon.Mode.Disabled)
-    out.addPixmap(_own_pixmap(name, "accent"), QtGui.QIcon.Mode.Normal, QtGui.QIcon.State.On)
+    out.addPixmap(_own_pixmap(name, on), QtGui.QIcon.Mode.Normal, QtGui.QIcon.State.On)
     return out
 
 

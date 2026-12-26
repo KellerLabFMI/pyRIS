@@ -31,7 +31,6 @@ class RoiBar(QtWidgets.QWidget):
         lay.setSpacing(SIZE["gap"])
         lay.addWidget(theme.label("ROI"))
         self.shapes = shape_buttons(self.draw)
-        self.shapes[None].setText("")  # its sign alone: this row has to fit beside the panels on a small screen
         for b in self.shapes.values():
             lay.addWidget(b)
         self.delete, self.delete_all = delete_buttons(self._delete, lambda: self.set_regions([]))
