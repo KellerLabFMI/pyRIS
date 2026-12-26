@@ -34,7 +34,7 @@ class Follows(theme.ShortCombo):
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed)
         self.help = ("Which imaging starts the recordings of this page and gives them its stack ID. If both record at the same time, the page stays with the "
                      f"one that began first.\nThe start trigger of each imaging that is followed has to reach {START_IN} of this board.")
-        self.addItem("Follows either imaging", host.EITHER)
+        self.addItem(f"Follows {'any' if len(window.imaging()) > 2 else 'either'} imaging", host.EITHER)
         for n in window.imaging():
             self.addItem(f"Follows {window.words(n)} only", n)
         self.setCurrentIndex(max(0, self.findData(guest.engine.host.choice)))
