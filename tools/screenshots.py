@@ -1000,6 +1000,28 @@ def twophoton_scan_head(shots: Path) -> None:
         p.close()
 
 
+def _training(w, shots: Path) -> None:
+    """The page Training while a mouse learns to lick for one of two gratings. The lines are examples."""
+    from pyris.engine.licks.settings import KIND
+    cfg = w.engine.cfg
+    until(lambda: w.engine.state == "live", "the end of the recording", 20)
+    w.engine.use_channels([*cfg["channels"], {"name": "Lick", "input": "ai15"}], cfg["trigger"])
+    w._channels_changed(None)
+    s, valves = cfg["lick_training"], cfg["valves"]
+    s["licks"]["a"].update(channel="Lick", counts="above", threshold_v=2.0)
+    s.update(starts="time", pause_s=[0.5, 1.5], kinds=[{**KIND, "name": "Grating 90", "a": "water_a"}, {**KIND, "name": "Grating 0", "a": "puff"}])
+    for output, line, ms in (("water_a", "Dev1/ctr0", 40.0), ("puff", "Dev1/ctr1", 100.0)):
+        valves[output]["line"], s["outputs"][output]["ms"] = line, ms
+    w.training.refresh()
+    w.show_page("Training")
+    pump(0.3)
+    until(w.training.start_btn.isEnabled, "the start button")
+    w.training.start_btn.click()
+    until(lambda: w.engine.training.run.trials > 11, "the trials", 60)
+    w.grab().save(str(shots / "auxrec_training.png"))
+    w.training.stop_btn.click()
+
+
 def auxrec(shots: Path) -> None:
     """rig4-2p-aux: the auxiliary recorder during its third recording."""
     from pyris.engine.auxrec.engine import AuxRecEngine
@@ -1022,6 +1044,7 @@ def auxrec(shots: Path) -> None:
         w.show_page("Channels")
         pump(0.5)
         w.grab().save(str(shots / "auxrec_channels.png"))
+        _training(w, shots)
     finally:
         w._may_close = True
         for k, one in enumerate((w, *w.guests)):
@@ -1431,6 +1454,15 @@ def stim(shots: Path) -> None:
         box.close()
         for key in ("ect", "tms"):
             s.use(key, False)
+        s.use("opto", True)
+        s.set_lines("opto", "aux", trigger="Dev2/ao3", control="Dev2/port0/line11", mismatch="Dev2/port0/line12")
+        s.change("opto", when="trials", trials=30, durations_s="1, 2", powers="25, 50, 100", share_with=1, share_mismatch=1, seed=1)
+        s.arm("opto")
+        w.stim.select("opto")
+        w.stim.refresh()
+        pump(1)
+        w.grab().save(str(shots / "stim_opto_trials.png"))
+        s.use("opto", False)
         s.use("photoconversion", True)
         s.set_lines("photoconversion", "aux", trigger="Dev2/port0/line7", galvo_x="Dev2/ao0", galvo_y="Dev2/ao1")
         s.change("photoconversion", when="running", cm_per_v=10.0, x1_v=-0.8, x2_v=0.8)  # the calibration and the places are examples

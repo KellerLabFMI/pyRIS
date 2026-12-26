@@ -340,6 +340,10 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
   the lines low and `problem()` becomes an error; the recording goes on.
 - The tip about recording at such steps (`engine/sampling.py`, `gui/limit_tip.py`) is worked out from the board's own limits (`AnalogIn.limits`), the number of channels and the rate.
 - ECT is armed for one recording, has no preset for the duration of the shock, and gives one pulse. Its relay disconnects the EEG 200 ms before and after.
+- Opto on the auxiliary computer (`opto.py`): trains, or trials by chance. The trials are drawn before the recording (`Opto.plan`), so they are ordinary pulses for the board. How many trials have
+  the laser, and how often each kind and value comes, is exact; only the order and the intervals are by chance. So whether the settings can be played does not depend on the draw.
+  `Module.draws`: the auxiliary recorder adds `drawn_with` to the settings, another number after each recording, and it is written into the `.ach` file. Lines: laser (`trigger`), `control`, and
+  `mismatch`, 100 ms to `outputs.start` of the VR controller. Power needs an analog output; a digital one is refused, never rounded.
 - Photoconversion (`photoconversion.py`) is offered only on setups that name it in `stim_lines` (`Module.everywhere`). At fixed times it is played like the others.
   At events (`Module.on_events`) the board has one stimulus loaded, and `fire()` starts it: its length is timed by the board, its beginning by the program,
   one block of the inputs after the event. `events.py` finds them: speed is the way in 100 ms; presets from O'Toole, Oyibo and Keller 2023. Only during a
@@ -1414,6 +1418,27 @@ main program; files as before (`.lvd`). Song detection, playback, error handling
   keeps the shutter open, so it has one auxiliary file, under the number of its first file.
 - Not run on a real board: `rigs/rig4-2p-aux/TODO.md`.
 
+### Training with licks (engine/licks/, gui/auxrec/training_page.py, drivers/valves/)
+
+One general module in place of the many LabVIEW programs for licks, water and air puffs. [Training](training.md) says which settings stand for which program.
+
+- **Rules** (`task.py`): samples go in, events come out. The only clock are the samples of the recorder, so the result does not depend on the size of the blocks, and a test plays an hour
+  in a second. A signal has to stay in its voltages for 5 ms, so a level that is only passed on the way to a higher one starts no trial. What is there already at the start starts nothing.
+  Two licks are at least 50 ms apart.
+- **Way of an event** (`control.py`): reader thread of the recorder → rules → queue → valve thread, and → queue → file thread. The reader never waits for a valve or a disk, and an error in
+  the rules or at the valves ends the training, not the recording. Lines that a disk does not take are kept and written later.
+- **Delay**: a lick is seen at the end of its block (`analog_in.block_ms`, 50 ms), so water comes up to about 0.1 s after it. A lower value is possible.
+- **Valves** (`valves.py`, `drivers/valves/ni.py`): the board times each opening, with a counter or with port0 and its sample clock, so a program that stands still leaves no valve open.
+  If the program is ended by force, `last_resort.py` sets the lines low. *Stop*, an error, the end of listening and closing the program close all of them at once. An opening longer than
+  `valves.*.longest_ms` is refused, not made shorter. By hand a valve is open for 30 s at most.
+- **Lines** (`valves`) belong to the setup, the rules (`lick_training`) to the user. No line is preset in the program or in a setup, and nothing is opened before one is entered. A line belongs to
+  one part of the program: one that the Stimulation page or another output has is refused. port0 has one clock for all its lines, so its openings come one after the other, and a
+  stimulation that is armed on port0 of the same board excludes the training there.
+- **Files**: `training_<date>_<time>.csv` for the whole training, `<recording>_training.csv` for the part in a recording, with times from its start trigger, and the rule in the `.ach` file
+  (`pyris.training`). The first lines of the whole file have all settings.
+- **Left out**: the tones and beeps of the LabVIEW programs, which their computers played, and the switch that counts rewards while the valve stays closed.
+- **Not run on a board**: what to check is in `rigs/rig4-2p-aux/TODO.md`.
+
 ### Pages by device (engine/streams.py, engine/auxrec/host.py, gui/base_window.py)
 
 - **Which page is open** is asked per stream of data (`STREAMS`: imaging, ephys, auxrec, behaviour, vr). A stream is on this computer if the private settings name it
@@ -1605,6 +1630,12 @@ ported; its sensor is (`drivers/ball/rotary_encoder.py`).
   resolution, distance and angle. The outputs stay in volts as in LabVIEW; new is cm per volt in the `.ach` file (-256 x cm per count / gain). It is kept in
   the setup's folder with the sensor it was made with, and not used with another. A simulated ball has its own file. The speed in the window comes from
   the raw counts of the last half second.
+- **Perturbations started by a signal** (`perturbation.started_by`, from VR_controller_PYS): timer, input or both. The input `outputs.start` is read in each round of the loop; a rising
+  edge starts one, and the random interval begins anew after it. An edge that does nothing (gate closed, one runs) is a warning in the log. High from the beginning is no edge.
+  `flow_left` is what number 1 leaves of visual flow and rotation (0 as before).
+- **Gain of the visual flow** (`flow_gain`, `signals.FlowGain`, from randomGain): a factor for the visual flow alone, in shuffled decks at random intervals, held during a perturbation.
+  `outputs.gain` gives the factor in volts (1 V without a change, 0 V without feedback).
+- **Light in the playback**: a fourth row of the played data. Its channel is read only if `outputs.light_playback` is entered, because older recordings have none.
 - **Perturbations**: the interval is drawn between mean - range and mean + range, from the end of one to the start of the next. If the gate
   is low when one is due, it is left out. They are timed by the computer, to some milliseconds; what counts is the recorded signal.
 - **Playback**: perturbation, visual flow and running of an `.lvd` file from the sample before its shutter opens, clocked by the board and

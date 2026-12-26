@@ -15,7 +15,7 @@ class SimulatedOutputs(Outputs):
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)
         self.volts: dict = {}
-        self.gate_level = True
+        self.gate_level, self.high = True, False
         self._signals: tuple = ()
         self._data = None
 
@@ -34,6 +34,9 @@ class SimulatedOutputs(Outputs):
     def gate(self) -> bool:
         return self.gate_level
 
+    def start_level(self) -> bool:
+        return self.high
+
     def arm(self, data: np.ndarray, rate: float) -> None:
         self._data, self._rate = data, rate
         self._starts = time.perf_counter() + float(self.cfg["simulation"]["trigger_after_s"])
@@ -47,4 +50,4 @@ class SimulatedOutputs(Outputs):
 
     def end(self) -> None:
         self._data = None
-        self.volts = dict.fromkeys(("running", "visual_flow", "rotation", "perturbation", "running_playback"), 0.0)
+        self.volts = dict.fromkeys(("running", "visual_flow", "rotation", "gain", *self.PLAYED), 0.0)

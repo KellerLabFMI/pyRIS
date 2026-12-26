@@ -57,6 +57,7 @@ the details of the recordings (events, ROIs, frame lists) share the folder for t
 | `_chXXX_frames.csv` | only when frames were lost. Per frame: camera counter (gaps are lost frames), arrival time, and whether it is a blank one in the place of a lost frame |
 | `_stim.csv` | every laser pulse: time, target, galvo volts, power, and the frame of each camera |
 | `_brain.json` | only with [Brain areas](widefield.md#brain-areas) in use: name, place and size of every region in pixels of the sensor (x to the right, y down, from the corner of the first pixel), lambda and bregma or ICV, µm per pixel, and how the first day was found |
+| `_training.csv` | events of the [training](training.md#files) during a recording of the auxiliary recorder: trials, licks, water, air puffs |
 | `_estim.csv` | pulses of ECT, TMS, DBS, transcranial, tTIS and tDCS stimulation and your own modules: module, line, begin and end, shape, volts (µA through an electrode), frame. See [Stimulation](stimulation.md#what-is-saved) |
 | `_opto.yaml`, `_galvo_calibration.yaml` | the stimulation plan and the calibration used |
 

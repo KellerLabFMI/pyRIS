@@ -24,6 +24,19 @@ this list is done.
 - [ ] Channels page: is the highest sampling rate that of the board's data sheet, divided by the number of channels?
 - [ ] callioPY and calliope read the files (`load_lvd`, `parse_ach`, `load_exp`)
 
+**Training (Training page)**
+
+Valves and air puff act on the animal. No line is entered here, and pyRIS opens nothing before one is. The driver (`drivers/valves/ni.py`) has not run on a board.
+
+- [ ] Input of the lick detector, and its voltages without and with a lick. It is none of the nine channels of `rig.yaml`
+- [ ] Line of the water valve. `Dev2/port0/line1` is named for the reward in the LabVIEW settings, but also as a line that starts recordings (`loSt.trigger_line`). Which is true?
+- [ ] Line of the air puff. Is it a line that can be timed by the board (a counter, or port0 of an X Series board)?
+- [ ] Does the 2D tunnel of the virtual reality give the reward on a line of its own? One line is only driven by one program
+- [ ] With an oscilloscope, no animal: length of the openings, all lines low after an opening, after *Stop training*, when the program is closed, when it is ended by force in the middle of an
+      opening, and while the computer starts
+- [ ] Time from a lick to the opening (expected: up to 0.1 s)
+- [ ] Volume of one drop for the time that is entered: *Test* with 100 openings, and weigh the water
+
 **Stimulation (Stim page)**
 
 The pulses are played by Dev2 and started by the start trigger. The driver (`drivers/pulse_out/ni.py`) has not run on a board.
@@ -32,6 +45,9 @@ The pulses are played by Dev2 and started by the start trigger. The driver (`dri
       it only the analog outputs can give pulses
 - [ ] Steps of 10 µs, with an oscilloscope: a pulse of 10 µs, the delay from the start trigger to the first pulse, and a pattern longer than 20 s (it is loaded in pieces): no gap, nothing twice
 - [ ] The same while the recorder saves all channels: neither the recording nor the pulses may suffer
+- [ ] Opto trials by chance: is there a control light, and on which line? Which line of Dev2 goes to the VR controller for mismatches (`stim_lines.opto.control`, `mismatch`)?
+- [ ] Opto power by voltage: does the laser on `Dev2/ao3` have an analog input, and how many volts are its full power? The VR controller sets ao0 to ao2 of the same board by software: does that go on while
+      the pulses play? If not, put the laser on a digital line
 - [ ] Photoconversion: `Dev2/port0/line7` (`ccls.trigger_line` in GK_RIG04.ini). Is it free, and is a laser connected to it?
 - [ ] Photoconversion: which laser is on this line, is it 405 nm, does its TTL input switch it, and how many mW reach the brain? In the lab's paper
       (O'Toole, Oyibo and Keller 2023): 405 nm, 100 mW, spot of 3 mm, 1 s of light. pyRIS does not set the power

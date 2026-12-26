@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ..licks.settings import LICK_TRAINING, VALVES
 from ..stim.settings import stim_defaults
 
 # Name of the trigger channel in the window. In the .ach file the channel keeps its own name ("shutter"): the analysis programs
@@ -27,6 +28,7 @@ AUXREC: dict = {
         "analog_in": "simulated",  # ni | simulated
         "pulse_out": "simulated",  # ni | simulated: the lines of the stimulation. Opened only when a module of the Stim page is armed
         "sound_out": "simulated",  # ni-pci-6738 | ni | simulated: the sound card. Opened only when sound is armed
+        "valves": "simulated",  # ni | simulated: water and air puffs of the training. Opened only when the training starts or a valve is tested
         "opto": False,  # True: this computer has the line of the opto laser (stim_lines.opto)
         "opto_from": "aux",
     },
@@ -43,6 +45,8 @@ AUXREC: dict = {
         "highest_v": 3.0,  # more is refused. The calibration tables of the lab need up to 3 V. CHECK what the amplifier and speaker take
     },
     **stim_defaults(),
+    "valves": VALVES,  # lines of the training for water and air puffs. Nothing is preset
+    "lick_training": LICK_TRAINING,  # each setting with its explanation: engine/licks/settings.py
     "analog_in": {
         "device": "Dev1",
         "sample_rate_hz": 1000.0,  # per channel

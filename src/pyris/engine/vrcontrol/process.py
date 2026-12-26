@@ -26,8 +26,8 @@ from . import calibration
 from .engine import VRControlEngine
 
 EVERY_S = 0.03
-LIVE = ("feedback", "perturbation", "playback")  # sections that count at once; the others need a restart
-VALUES = ("ball_label", "outputs_label", "device_error", "starting", "mode", "number", "perturbations", "motion", "speed", "calibration",
+LIVE = ("feedback", "perturbation", "flow_gain", "playback")  # sections that count at once; the others need a restart
+VALUES = ("ball_label", "outputs_label", "device_error", "starting", "mode", "number", "perturbations", "flow_gain", "motion", "speed", "calibration",
           "progress", "slowest_ms", "playback_file")
 CRASHED = "The process of this VR controller has ended. Its outputs may have kept their last voltage: check that the virtual reality " \
           "stands still. Connect all on its Devices page starts it again."
