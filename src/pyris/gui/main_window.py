@@ -51,7 +51,7 @@ CHANNEL_LABELS = {"separate": "Separate cameras (one channel per camera)", "sing
 MODE_LABELS = {"simultaneous": "Simultaneous",
                "minimal_crosstalk": "Minimal crosstalk (alternating + guard)",
                "sequential": "Sequential (LED from before the first row to after the last)"}
-PAGE_ICONS = ("camera", "ephys", "time-series", "mouse", "lightning", "virtual-reality", "play", "quests", "crosshair", "prism", "clipboard", "plug", "gear")
+PAGE_ICONS = ("camera", "ephys", "channels", "mouse", "lightning", "virtual-reality", "movie-reel", "quests", "crosshair", "prism", "clipboard", "plug", "gear")
 PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Calibration", "Optics", "Recordings", "Devices", "Settings")
 TRACE_WINDOW_S = 60.0
 

@@ -360,3 +360,24 @@ def test_the_highest_rate_is_beside_the_sampling_rate(window, tmp_path):
     w.rate_tip.rate.setValue(1000 + w.rate_tip.rate.value() // 100)
     w.settings.apply()
     assert "Restart" in w.settings.msg.text()
+
+
+@no_recording
+def test_inputs_are_tested_beside_the_table_of_the_channels(window):
+    w = window
+    w.show_page("Channels")
+    page, tests = w.channels, w.channels.inputs
+    w.until(lambda: tests.status.text().startswith("Reading"))
+    assert [tests.table.item(r, 1).text() for r in range(tests.table.rowCount())] == ["ai0", "ai1"]
+    w.until(lambda: all(tests.table.item(r, c).text() != "–" for r in range(2) for c in (2, 3, 4)))
+    assert float(tests.table.item(0, 3).text()) <= float(tests.table.item(0, 4).text())
+    page.table.setCurrentCell(1, 3)  # the row that is changed is the one that is seen
+    assert tests.table.currentRow() == 1 and "Running" in tests.plot.getAxis("left").labelText
+    w.until(lambda: tests.curve.xData is not None and len(tests.curve.xData) > 10)
+    page._add({"name": "Lick", "input": "ai5"})
+    page.apply()
+    w.until(lambda: tests.table.rowCount() == 3 and tests.table.item(2, 2).text() != "–")
+    assert tests.table.currentRow() == 1  # still the same input
+    w.stop_btn.click()
+    w.until(lambda: "Press Listen" in tests.status.text())
+    assert tests.table.item(0, 2).text() == "–"

@@ -30,6 +30,7 @@ STATUS_KINDS = ("ok", "warning", "error", "idle", "active")
 
 
 DEFAULT = "graphite"  # for whoever has not chosen another one
+LOGO = "carbon"  # the logo has the colours of this theme: gui/logo, docs/logo, and the opening film while the user is not known
 _LAB_COLORS = dict(COLOR)
 THEMES = yaml.safe_load((Path(__file__).parent / "themes.yaml").read_text(encoding="utf-8"))
 _worn = DEFAULT

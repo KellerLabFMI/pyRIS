@@ -106,7 +106,8 @@ def main(argv=None) -> int:
         elif rig:
             loader.load(*rigs.modules(known[rig]))
         steps("dialog for the profile made" if name is None else "ready for the window")
-    iris.play(load=lambda: loader.load(*WINDOWS).is_set, prepare=prepare)
+    # In its own violet until somebody is chosen; from then on the logo has the accent of that user's theme, also when it closes
+    iris.play(load=lambda: loader.load(*WINDOWS).is_set, prepare=prepare, colors=None if name else theme.colors(theme.LOGO))
     steps("rest of the logo", own=False)
     from .gui.startup_panel import opened, start_up
     if dialog is not None:

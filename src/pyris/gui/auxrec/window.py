@@ -33,7 +33,7 @@ from .page import as_page
 from .training_page import TrainingPage
 
 PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Training", "Channels", "Log", "Settings")
-PAGE_ICONS = ("camera", "ephys", "time-series", "mouse", "lightning", "virtual-reality", "drop", "channels", "log", "gear")
+PAGE_ICONS = ("camera", "ephys", "channels", "mouse", "lightning", "virtual-reality", "drop", "bnc", "log", "gear")
 OF_PROGRAM = ("Acquire", "ePhys", "Behaviour", "VR")  # not there when the window is itself a page of an imaging program
 
 
@@ -133,7 +133,8 @@ class AuxRecWindow(BaseWindow):
             changed.connect(self.rate_tip.work_out)
         before = (QtWidgets.QWidget(), self.ephys) if host is None else ()  # images: never on this computer, so the page is empty and locked
         self.behaviour, self.vr = (BehaviourPage(self), VRPlace(self)) if host is None else (None, None)
-        for w in (*before, page, self.behaviour, self.stim, self.vr, self.training, ChannelsPage(engine, self._channels_changed), self.log, self.settings):
+        self.channels = ChannelsPage(engine, self._channels_changed)
+        for w in (*before, page, self.behaviour, self.stim, self.vr, self.training, self.channels, self.log, self.settings):
             if w is not None:
                 self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
@@ -372,6 +373,8 @@ class AuxRecWindow(BaseWindow):
             self._draw(busy)
             self.stim.update_state()
             self.training.update_state()
+            if seen(self.channels) and self.live_view.due("channels"):
+                self.channels.update_state()
         if now - self._disk_t > 2:
             self._disk_t = now
             self._show_slow()
