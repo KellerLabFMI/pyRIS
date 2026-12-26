@@ -35,7 +35,7 @@ Beside the traces of the auxiliary recorder, each program gives its newest value
 | Source | Values | How often |
 |---|---|---|
 | Imaging, widefield | mean of the image of each channel | up to 30 per second: the images on the screen. None while the display pauses for the recording |
-| Imaging, two-photon | mean of each ROI, for each channel; without ROIs that of the whole image | every frame |
+| Imaging, two-photon | mean of each ROI, for each channel; without ROIs that of the whole image | every frame. None while the display pauses for the recording |
 | Imaging, fibers | mean of each fiber | every frame |
 | [Electrophysiology](ephys.md) and patch clamp | every channel as the mean of 1 ms; how often each detector has found something | 1000 per second |
 | [Behaviour camera](behaviour-camera.md) | x, y and how sure the tracking is, for each body part, and what follows from them, such as the pupil | every image that is tracked |
@@ -44,7 +44,7 @@ Beside the traces of the auxiliary recorder, each program gives its newest value
 | Photometry | the detector for each light | every pulse of a light |
 
 - **The program must be open:** a page in the same window, or a program on [another computer](#data-of-other-computers). Its values are then in the list *Trace*, and in the table of the script.
-- **How late each source is** stands in its line of the table, measured while you look. See [How late](#how-late).
+- **The table has all sources,** or only the one that you choose above it. How late each one is stands in its line, measured while you look, see [How late](#how-late).
 - **A value stays until the next one comes.** So a level is found when the first value beyond it arrives.
 - **Not a number (nan)** means that there is no value yet, or that the camera found nothing. A level never counts then.
 - **Only the newest values** come this way, for triggers. The files are written as always, and nothing here can slow them down. Nothing is read unless a trigger, or a window that shows them, needs it.
@@ -121,12 +121,12 @@ How old the values of the other sources are when they can be used, each for 15 s
 | Source | Median | 95 % within | Slowest | Median, from another program |
 |---|---|---|---|---|
 | VR controller | 2.7 ms | 5.0 ms | 7.0 ms | 3.0 ms |
+| Two-photon ROIs | 2.9 ms | 5.3 ms | 6.0 ms | 3.0 ms |
 | Widefield | 3.0 ms | 5.3 ms | 6.6 ms | 3.2 ms |
+| Fibers | 3.1 ms | 5.4 ms | 6.5 ms | 3.3 ms |
 | Electrophysiology | 5.1 ms | 8.7 ms | 12.0 ms | 5.3 ms |
-| Fibers | 6.4 ms | 31.0 ms | 34.6 ms | 6.6 ms |
 | Behaviour camera | 6.4 ms | 9.4 ms | 25.2 ms | 6.7 ms |
 | Photometry | 6.9 ms | 14.1 ms | 15.7 ms | 7.2 ms |
-| Two-photon ROIs | 14.0 ms | 25.9 ms | 32.9 ms | 14.2 ms |
 
 - **From when it counts:** for images, from when pyRIS gets them from the camera or the board. The exposure and the transfer come on top.
 - **Electrophysiology and photometry** only have the count of their samples: the quickest one of the last 10 s counts as not late.

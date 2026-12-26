@@ -390,6 +390,8 @@ For users: [Triggers](triggers.md).
   what is new from what the engine keeps for its display. This happens in a thread of its own, every 5 ms, and only while somebody asks (`want`): a trigger that is armed, a window, another computer. No
   engine waits for it, and none of it comes from a file. A `Series` keeps the values with the time at which they came, and how old they were. `Beside` lays them over the next block of the recorder in
   their order, so none is missed; the last one stays. So finders and scripts have one kind of block, and the clock of the recorder counts. nan until there is a value; nothing begins with nan.
+  ROIs and fibers are computed in the process that reads the device. They come from there through a small queue of their own (`quick.py`), only while they are wanted, because the window asks its processes
+  only 30 times a second. A full queue leaves values out; it never waits.
 - **Data of other computers** (`link.py`): a TCP connection. A program gives (`traces.give`, off by default), the one with the auxiliary recorder takes (`traces.from`, several names). Up to three programs of
   a computer give, each at its own port; of two givers in one program only the first has the live values. Values are sent only while the other side wants them for itself, so two programs that give
   to each other do not keep each other awake, and a program does not take its own. Messages are JSON and raw float32, nothing
