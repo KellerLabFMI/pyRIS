@@ -83,7 +83,8 @@ and where a locked page says on which machine it is; resting the mouse on it sho
 git ignores. For all computers it can be entered in the private settings of the Main: `rig: {aliases: {main: ..., 1: ...}}`.
 
 - **The auxiliary computer of a setup** is one setup, named after it with `-aux`: rig4-2p and rig4-2p-aux. Its `rig.yaml` is the auxiliary recorder. The VR controller and
-  the virtual reality on the same computer are its parts, in the folders `vrcontrol` and `vr`, and a page of the recorder. Where the inputs of the recorder are not known yet,
+  the virtual reality on the same computer are its parts, in the folders `vrcontrol` and `vr`, and a page of the recorder. So is the behaviour camera (folder `behaviour`)
+  of [rig1-wf-2c-aux](../rigs/rig1-wf-2c-aux/behaviour/TODO.md) and [rig2-wf-1c-aux](../rigs/rig2-wf-1c-aux/behaviour/TODO.md). Where the inputs of the recorder are not known yet,
   the `rig.yaml` is that of the VR controller. A part can be opened alone: `--rig "rig4-2p-aux vrcontrol"`. Settings, profiles and private settings under the names from before
   24 December 2026 (rig4-aux, rig4-vrcontrol) are still used: `engine/renamed.py`.
 - **Which setups belong together** is in the `rig.yaml` of the imaging setup, or chosen in *Settings, Computers*: `auxrec: {rig4-2p-aux: aux}`,
@@ -109,6 +110,16 @@ The command line shows in short what is done (`Stage: moving to a location`). Wi
 pyRIS holds nothing that could not be public. What belongs to the lab is in the private repository
 [lab-config](https://github.com/KellerLabFMI/lab-config). Clone it beside the pyRIS folder, or name its folder in the environment variable
 `LAB_CONFIG`. Its README says how to do that without a login.
+
+**One folder for all computers:** press *Choose lab-config* in the start window and choose the folder on the file server. No clone on each computer is needed.
+
+- Each computer keeps a copy in `data/lab-config`, brought up to date when pyRIS starts. If the server does not answer within 3 s, the copy is used and the
+  start window says so.
+- Enter everything in the common folder, never in the copy. A change counts from the next start of pyRIS on, never during a recording.
+- `LAB_CONFIG` comes before the chosen folder, and that before a clone beside pyRIS.
+
+**A lab without one:** choose a folder there and press *Make a template here*. It gets a README that says what belongs where, `lab.yaml`, and a file for each
+setup with examples behind a `#`. Existing files are never changed. A file counts as missing until its line `template: true` is deleted.
 
 It has a `pyris/rigs/<setup>/rig.yaml` for each setup, which is merged over the file of the same name here and may have any of its settings.
 
@@ -175,7 +186,7 @@ the devices in `devices/` one after the other at the start, takes the first that
 - **Only a line, without a program of its own** (an LED, a sensor on an analog input): a file in `devices/` with `kind: led` or `kind: signal` and
   an `entry`, which a setup gets in this list of its `rig.yaml`.
 
-What the lab has, and what of it is in `devices/`: [Hardware of the lab](lab-hardware.md).
+What the lab has, and what of it is in `devices/`: [Hardware of the lab](lab-hardware.md). The NI cards one by one, with what is still to be looked up: [NI DAQ cards](ni-cards.md).
 
 **Two-photon scan heads:** the scanner says which mirrors it has (`scan.mirrors` in its file), and the digitizer has to fit it. See
 [Scan mirrors](two-photon.md#scan-mirrors).

@@ -77,7 +77,7 @@ def scale_of(movie, um=(0.0, 0.0)) -> tuple[tuple[float, float], bool]:
 def plan_for(movie, network: str, wanted: dict, layer: int = 0, um=(0.0, 0.0)) -> Plan:
     """wanted: "cells" of the settings."""
     size, known = scale_of(movie, um)
-    return Plan(str(movie.path), str(movie.records or ""), str(network), size, layer, cells.Settings(
+    return Plan(movie.source, str(movie.records or ""), str(network), size, layer, cells.Settings(
         diameter=float(wanted["diameter_um" if known else "diameter_px"]), guess=cells.Settings.guess if known else cells.GUESS_PX, likely=float(wanted["likely"]),
         misfit=float(wanted["misfit"]), picture=wanted["picture"], over_time=bool(wanted["over_time"]), found_by=wanted["found_by"]))
 

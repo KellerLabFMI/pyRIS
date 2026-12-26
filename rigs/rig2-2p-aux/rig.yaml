@@ -22,7 +22,7 @@ outputs:
   running: Dev1/ao2
   visual_flow: Dev1/ao1
   perturbation: Dev1/ao0
-  rotation: Dev2/ao3
+  rotation: ""  # Dev2/ao3 in the settings file, but Dev2 is a PCIe-6321, which has only ao0 and ao1: see TODO.md
   running_playback: ""  # Dev1/ao3 in the settings file, but so is the rotation of the visual flow: see TODO.md
   playback_trigger: /Dev1/PFI0
   gate: Dev1/port0/line4
