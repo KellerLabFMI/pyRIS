@@ -78,6 +78,7 @@ class DurationField(QtWidgets.QWidget):
 class FiberWindow(MainWindow):
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
     LIVE_TIP = "Live view with the timing of a recording; nothing is saved"
+    REGISTER = False
     CHOOSE_SAVED = False
     BRAIN = False
 

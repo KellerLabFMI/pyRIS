@@ -7,13 +7,14 @@ from types import SimpleNamespace
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from labstyle import SIZE, ProblemStrip
+from labstyle import SIZE
 
 from ..engine import viewing
 from ..engine.viewer import Viewer
 from .base_window import BaseWindow
 from .detach import Detacher
 from .playback_page import PlaybackPage
+from .problem_strip import ProblemStrip
 
 
 class FolderPage(PlaybackPage):
