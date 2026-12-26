@@ -130,10 +130,10 @@ with coarse z, then *go to* the kept z.
 
 ### Measure the size of a pixel
 
-The Stage panel always shows in one line how many µm a pixel is, along x and along y, for example *1 pixel: x 0.500 µm, y 0.750 µm*, and where that comes from:
-measured, entered, or not measured (from the settings of the setup). x and y can differ.
+The Stage panel always shows in one line how many µm a pixel is, along x and along y, for example *Size of a pixel: x 0.500, y 0.750 µm*, and where that comes from:
+measured, entered, or an estimate (from the settings of the setup). x and y can differ.
 
-**If you know the size,** open *Size of a pixel* below that line, enter *Pixel width (x)* and *Pixel height (y)*, one number each, and press *Save*.
+**If you know the size,** click this line, enter *Pixel width (x)* and *Pixel height (y)*, one number each, and press *Save*.
 
 **If not,** measure it there with moves of the stage. Choose a place with much to see, and enter how far the stage goes: *Move in x*, *Move in y* and *Move in z*.
 A tenth to a third of the image is good for x and y, for example 50 µm.

@@ -1,6 +1,6 @@
 """A part of the Stage panel: how many µm a pixel is, measured with moves of the stage, by pyRIS or by the user. It says which move comes next, how far the
-stage has gone, and what came out. Who knows the size enters it: x and y, each in a field of its own. SizeLine says what is in use, also while the part
-is closed. Engine: pixelsize.py."""
+stage has gone, and what came out. Who knows the size enters it: x and y, each in a field of its own. The heading says what is in use, also while the
+part is closed. Engine: pixelsize.py."""
 
 from __future__ import annotations
 
@@ -10,9 +10,9 @@ from ...engine.twophoton.devices import LOCKED
 from ...engine.twophoton.pixelsize import ENTERED, MEASURED, SETUP
 from .. import theme
 
-FROM = {MEASURED: ("ok", "measured"), ENTERED: ("ok", "entered"), SETUP: ("warning", "not measured")}
-FROM_TIP = {MEASURED: "Measured with moves of the stage", ENTERED: "Entered by hand in Size of a pixel, below",
-            SETUP: "From the settings of the setup: it may be an estimate. Measure or enter it in Size of a pixel, below"}
+FROM = {MEASURED: ("ok", "measured"), ENTERED: ("ok", "entered"), SETUP: ("warning", "estimate")}
+FROM_TIP = {MEASURED: "Measured with moves of the stage", ENTERED: "Entered by hand",
+            SETUP: "From the settings of the setup: it may be an estimate. Enter or measure it here"}
 BEGIN = ("Choose a place with much to see. The stage goes along x and back, then along y and back, and pyRIS takes an image at each place. "
          "pyRIS can make the moves if it has control of the stage, or you make them.")
 RELEASED = "The control box has the stage: press Take control first."
@@ -48,23 +48,6 @@ def details(r) -> list[str]:
     return out
 
 
-class SizeLine(theme.Status):
-    """How many µm a pixel is now, along x and along y, in one line."""
-
-    def __init__(self, engine):
-        super().__init__()
-        self.job, self._shown = engine.pixel_size, None
-        self.update_state()
-
-    def update_state(self):
-        (x, y), source = now = self.job.in_use()
-        if now != self._shown:
-            self._shown = now
-            state, words = FROM[source]
-            self.set(state, f"1 pixel: x {x:.3f} µm, y {y:.3f} µm, {words}")
-            self.setToolTip(f"Width (x) and height (y) of a pixel of the full field. {FROM_TIP[source]}.")
-
-
 class PixelSizePart(theme.Fold):
     """problem(text) is called with what is refused at once. What fails later stands in the status."""
 
@@ -72,6 +55,8 @@ class PixelSizePart(theme.Fold):
         super().__init__("Size of a pixel")
         self.engine, self.job, self.problem = engine, engine.pixel_size, problem
         v = self.body
+        self.source = theme.Status()  # in the heading: where the size comes from
+        self.head.layout().insertWidget(2, self.source)
         self.known = QtWidgets.QWidget()  # to type the size in
         known = QtWidgets.QVBoxLayout(self.known)
         known.setContentsMargins(0, 0, 0, 0)
@@ -93,7 +78,7 @@ class PixelSizePart(theme.Fold):
         known.addLayout(theme.side_by_side((theme.form_field("Pixel width (x)", self.size["x"]), 2), (theme.form_field("Pixel height (y)", self.size["y"]), 2),
                                            (self.save, 1)))
         known.addWidget(theme.label("Or measure it with moves of the stage:"))
-        self._size = None  # in use when the fields were filled
+        self._size = self._head = None  # in use when the fields, and when the heading were filled
         v.addWidget(self.known)
         self.status = theme.Status()
         v.addWidget(self.status)
@@ -156,12 +141,17 @@ class PixelSizePart(theme.Fold):
             self._try(self.job.begin, *self._moves())
 
     def update_state(self):
+        now = (x, y), source = self.job.in_use()
+        if now != self._head:
+            self._head = now
+            self.title.setText(f"Size of a pixel: x {x:.3f}, y {y:.3f} µm")
+            self.source.set(*FROM[source])
+            self.head.setToolTip(f"1 pixel of the full field is {x:.3f} µm wide (x) and {y:.3f} µm high (y). {FROM_TIP[source]}.")
         if not self.caret.isChecked():
             return
         j, e = self.job, self.engine
         wanted, r = j.wanted, j.result
         running = bool(j.busy or wanted)
-        (x, y), source = j.in_use()
         if (x, y) != self._size:  # otherwise what is being typed stays
             self._size = x, y
             for w, um in zip(self.size.values(), (x, y)):
@@ -179,7 +169,7 @@ class PixelSizePart(theme.Fold):
             self.status.set("active", asked(j) + ", then press Take image.")
         elif r is not None:
             self.status.set("ok" if r.good else "warning", found(r) + (". In use." if j.used else "."))
-        self.status.setVisible(bool(running or j.error or r is not None))  # what is in use says SizeLine
+        self.status.setVisible(bool(running or j.error or r is not None))  # what is in use says the heading
         d = j.moved() if wanted else {}
         self.moved.setVisible(bool(d))
         self.moved.setText("From the start: " + ", ".join(f"{a} {v:+.1f}" for a, v in d.items()) + " µm")

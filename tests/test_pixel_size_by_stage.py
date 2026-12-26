@@ -213,22 +213,21 @@ def test_who_knows_the_size_enters_it(by_hand):
 def test_the_part_of_the_stage_panel(by_hand, monkeypatch):
     from PySide6 import QtWidgets
 
-    from pyris.gui.twophoton.pixel_size import PixelSizePart, SizeLine
+    from pyris.gui.twophoton.pixel_size import PixelSizePart
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     e, p, told = by_hand, by_hand.pixel_size, []
-    w, line = PixelSizePart(e, told.append), SizeLine(e)
+    w = PixelSizePart(e, told.append)
     try:
         w.show()
         w.caret.click()
         w.update_state()
-        assert line.text() == "1 pixel: x 0.500 µm, y 0.750 µm, not measured"
+        assert (w.title.text(), w.source.text()) == ("Size of a pixel: x 0.500, y 0.750 µm", "estimate")
         assert [b.value() for b in w.size.values()] == [0.5, 0.75] and w.save.isEnabled()
         w.size["x"].setValue(0.27)
         w.update_state()
         assert w.size["x"].value() == 0.27  # what is typed stays
         w.save.click()
-        line.update_state()
-        assert line.text() == "1 pixel: x 0.270 µm, y 0.750 µm, entered" and not w.save.isEnabled() and not told
+        assert (w.title.text(), w.source.text()) == ("Size of a pixel: x 0.270, y 0.750 µm", "entered") and not w.save.isEnabled() and not told
         assert not w.status.isVisible() and w.fields.isVisible() and not w.use.isVisible() and not w.end.isVisible()
         assert not w.alone.isEnabled() and "physical controller" in w.alone.toolTip() and w.go.isEnabled()
         w.x.setValue(40)
@@ -250,8 +249,7 @@ def test_the_part_of_the_stage_panel(by_hand, monkeypatch):
             press()
         assert "A pixel is 0.5" in w.status.text() and w.use.isVisible() and w.use.isEnabled() and w.fields.isVisible() and not told
         w.use.click()
-        line.update_state()
-        assert "In use" in w.status.text() and not w.use.isEnabled() and "x 0.5" in line.text() and line.text().endswith(", measured")
+        assert "In use" in w.status.text() and not w.use.isEnabled() and "x 0.5" in w.title.text() and w.source.text() == "measured"
         assert w.size["x"].value() == pytest.approx(0.5, rel=0.03)
         w.go.click()
         until(e, lambda: not p.busy)
@@ -263,4 +261,3 @@ def test_the_part_of_the_stage_panel(by_hand, monkeypatch):
     finally:
         w.close()
         w.deleteLater()
-        line.deleteLater()
