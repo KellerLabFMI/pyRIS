@@ -886,7 +886,6 @@ def test_the_window_in_playback(tmp_path):
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     path, places = recording(tmp_path / "data")
     e = TwoPhotonEngine(make(tmp_path))
-    e.cfg["stack3d"].update(network=str(NETWORK), auto=False)
     e.cfg["psf"]["folder"] = str(tmp_path / "psf")
     for day, fwhm, usable in (("20", [0.35, 0.4, 2.0], True), ("21", None, False)):
         name = f"202001{day}_100000"
@@ -902,6 +901,7 @@ def test_the_window_in_playback(tmp_path):
             time.sleep(0.01)
     w = None
     page = PlaybackPage(e)
+    e.cfg["stack3d"].update(network=str(NETWORK), auto=False)
     try:
         page.resize(1200, 800)
         page.show()
