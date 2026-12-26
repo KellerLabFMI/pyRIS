@@ -204,9 +204,12 @@ _AT = re.compile(r'^(\s*)File "(.*?)", line (\d+),? in (.*)$')
 def _short(path: str) -> str:
     """Of a file of the program or of a package, without the folders of this computer."""
     p = path.replace("\\", "/")
-    for mark, put in (("/src/pyris/", "pyris/"), ("/site-packages/", ""), ("/labstyle/", "labstyle/"), ("/Lib/", ""), ("/lib/python3", "python3")):
+    for mark, put in (("/src/pyris/", "pyris/"), ("/site-packages/", ""), ("/Lib/", ""), ("/lib/python3", "python3")):
         if mark in p:
             return put + p.rpartition(mark)[2]
+    root = REPO_ROOT.as_posix() + "/"
+    if p.startswith(root):
+        return p.removeprefix(root)
     return p.rpartition("/")[2]
 
 
@@ -231,7 +234,7 @@ def _title_of(trace: str) -> str:
     lines = [line for line in trace.splitlines() if line.strip()]
     at = [m for line in lines if (m := _AT.match(line))]
     crash = "most recent call first" in trace
-    own = [m for m in at if m[2].startswith(("pyris/", "labstyle/"))] or at
+    own = [m for m in at if m[2].startswith("pyris/")] or at
     place = (own[0] if crash else own[-1]) if own else None
     if crash:
         what = "Crash: " + re.sub(r"^(Fatal Python error|Windows fatal exception): ", "", lines[0])

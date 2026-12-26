@@ -78,7 +78,7 @@ def written(file, text):
         time.sleep(0.02)
 
 
-PRIVATE = ("Zelda7", "omebody", "RawData", "260101", "tests\\", "/tests")
+PRIVATE = ("Zelda7", "omebody", "RawData", "260101", "/tests", str(report.REPO_ROOT.parent), report.REPO_ROOT.parent.as_posix())
 
 
 def test_report_of_an_error(log):
@@ -89,7 +89,7 @@ def test_report_of_an_error(log):
     written(log, "Much later")
     r = report.of_problems(["Setup A: something else", f"Setup B: {text}"], log)
     assert r.title == "test_report.py, wrong: ValueError: Mouse <name>: no file in '<path>'"
-    assert 'File "test_report.py"' in r.text and "raise ValueError" in r.text and "something else" in r.text
+    assert 'File "tests/test_report.py"' in r.text and "raise ValueError" in r.text and "something else" in r.text
     assert "rig1-wf-2c, simulated devices" in r.text and "Live: pressed" in r.text and "command set_folder\n" in r.text
     assert "refused: set_folder: <name> may not write there" in r.text and "Recordings: clicked\n" in r.text
     assert "Much later" not in r.text  # after the error
