@@ -27,7 +27,7 @@ from ...engine.config import resolve_path, rig_name
 from ...engine.files import record_folder
 from ...engine.quests.newest import Newest
 from ...engine.twophoton import corrected, dendrite, reconstruct, render, secondlook, sharpen, solid, spines, stackcheck, zlayout
-from ...engine.twophoton.psf import offered, remarks
+from ...engine.twophoton.psf import log_for, offered, remarks
 from ...engine.twophoton.settings import channel_words
 from .. import tables, theme
 from ..borders import SIDE, UP, Borders
@@ -984,7 +984,7 @@ class StackWindow(QtWidgets.QWidget):
         self.psf.blockSignals(True)
         self.psf.clear()
         self.psf.addItem("Not sharpened", None)
-        for d in offered(getattr(getattr(self.engine, "psf", None), "log", None), self._rec):
+        for d in offered(log_for(self.engine, self._rec), self._rec):
             if d is own:
                 self.psf.addItem(f"Of this recording, {d['measured'][:10]}", d)
             else:

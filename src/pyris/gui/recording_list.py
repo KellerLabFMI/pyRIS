@@ -128,5 +128,6 @@ class RecordingsPanel(theme.Panel):
         super().__init__("Recordings")
         self.part_kind = kind
         self.table = RecordingList(columns, choose)
-        self.body.addWidget(theme.label(which))
+        self.which = theme.label(which)
+        self.body.addWidget(self.which)
         self.body.addWidget(self.table, 1)

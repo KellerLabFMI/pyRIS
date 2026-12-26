@@ -15,10 +15,12 @@ from pathlib import Path
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..engine.config import resolve_path
 from ..engine.files import record_folder, recording_folders, stack_id_of
+from ..engine import viewing
+from ..engine.listing import MOST, Listing
 from ..engine.playback import MEDIAN_FRAMES, Region, divide_by_median, find_recordings
 from ..engine.twophoton import stackcheck
 from ..engine.twophoton.deconvolve import depths_in
@@ -75,7 +77,9 @@ def _is_series(rec, layout) -> bool:
 
 class PlaybackPage(QtWidgets.QWidget):
     RESPONSES = len(KINDS)  # column of their plots, right of the traces
-    COLUMNS, WHICH = ("name", "saved", "channels"), "Newest first. Only the stack ID that you click is loaded"  # of the list
+    COLUMNS = ("name", "folder", "saved", "channels")  # of the list
+    WHICH, WHICH_IN = "Newest first. Only the stack ID that you click is loaded", "In the chosen folder, newest first"
+    NO_FOLDER = "the folders of this setup"  # what is listed while no folder is chosen
     LOOKING = "Looking on other computers"
     problem = QtCore.Signal(str)
     color_chosen = QtCore.Signal(str, str)  # channel, colour
@@ -85,7 +89,14 @@ class PlaybackPage(QtWidgets.QWidget):
         """guests: windows whose programs record on this computer too (the page ePhys)."""
         super().__init__(parent)
         self.engine = engine
+        viewing.take(engine.cfg)
         self.player = engine.player
+        self.folder, self.below_too = "", True  # chosen by the user in place of those of the setup, until the program ends; also what is below it
+        usual = self.player.folders
+        self.player.folders = lambda: [*([self.folder] if self.folder else ()), *usual()]
+        self.listing = Listing(lambda: self.player.busy() or self.player.gentle())
+        self.player.beside.append(self.listing)
+        self._in_folder, self._told = [], None  # in the chosen folder; what is said about it
         gentle = self.player.gentle
         self.player.gentle = lambda: gentle() or any(g.engine.state == "recording" for g in guests) or self._reads_from_recorder()
         self.player.hold = self._reads_from_recorder
@@ -131,6 +142,8 @@ class PlaybackPage(QtWidgets.QWidget):
         self.table = p.table
         self.table.itemSelectionChanged.connect(self._row_chosen)
         self.table.cellClicked.connect(self._row_clicked)
+        self.which = p.which
+        body.insertLayout(0, self._build_folder())
         row = QtWidgets.QHBoxLayout()
         self.refresh_btn = QtWidgets.QPushButton("Refresh list")
         self.refresh_btn.setIcon(icon("arrow-clockwise"))
@@ -300,6 +313,31 @@ class PlaybackPage(QtWidgets.QWidget):
         self._keep_changed()
         self._set_enabled()
 
+    def _build_folder(self):
+        """Above the list: any folder in place of those of the setup."""
+        box = QtWidgets.QVBoxLayout()
+        box.setSpacing(SIZE["gap"])
+        self.folder_edit = theme.PathEdit(self.folder)
+        self.folder_edit.setAccessibleName("Folder")
+        self.folder_edit.setPlaceholderText(self.NO_FOLDER)
+        self.folder_edit.setClearButtonEnabled(True)
+        self.folder_edit.editingFinished.connect(lambda: self.choose_folder(self.folder_edit.text()))
+        self.folder_edit.findChild(QtGui.QAction).triggered.connect(lambda: self.choose_folder(""))  # its button to clear it
+        row = theme.folder_row(self.folder_edit, self._ask_folder)
+        row.insertWidget(0, theme.label("Folder"))
+        box.addLayout(row)
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(SIZE["gap"])
+        self.subfolders = QtWidgets.QCheckBox("With subfolders")
+        self.subfolders.setToolTip("Also the recordings in all folders below the chosen one")
+        self.subfolders.toggled.connect(self._with_subfolders)
+        row.addWidget(self.subfolders)
+        self.folder_status = theme.Status(short=True)
+        row.addWidget(self.folder_status, 1)
+        box.addLayout(row)
+        self._show_folder()
+        return box
+
     def _build_choices(self) -> list:
         """What the images show: right of the line above them."""
         self.average = QtWidgets.QSpinBox()
@@ -426,6 +464,64 @@ class PlaybackPage(QtWidgets.QWidget):
         from ..engine.quests.newest import Newest
         return Newest("cells", lambda: self.player.busy() or self.player.gentle())
 
+    # ------------------------------------------------------------------ any folder
+    def _ask_folder(self):
+        folder = QtWidgets.QFileDialog.getExistingDirectory(self, "Folder with recordings", self.folder)
+        if folder:
+            self.choose_folder(folder)
+
+    def choose_folder(self, folder: str):
+        """Its recordings are listed in place of those of the setup; empty: those of the setup again. The recording on screen stays."""
+        folder = str(Path(folder.strip().strip('"'))) if folder.strip() else ""  # as Windows copies a path: in quotes
+        if folder != self.folder:
+            self.folder = folder
+            self._other_folder()
+        elif folder != self.folder_edit.text():
+            self._show_folder()
+
+    def _with_subfolders(self, on: bool):
+        self.below_too = on
+        self._other_folder()
+
+    def _other_folder(self):
+        self.listing.stop()
+        self._in_folder = []
+        self._show_folder()
+        self.refresh()
+        self._tell_folder()
+
+    def _show_folder(self):
+        self.folder_edit.setText(self.folder)
+        self.subfolders.blockSignals(True)
+        self.subfolders.setChecked(self.below_too)
+        self.subfolders.blockSignals(False)
+        self.folder_edit.setToolTip(self.folder or f"Now: {self.NO_FOLDER}. Choose any other one, or paste its path here")
+        for w in (self.subfolders, self.folder_status):
+            w.setVisible(bool(self.folder))
+        self.table.setColumnHidden(self.table.col("folder"), not self.folder)
+        self.which.setText(self.WHICH_IN if self.folder else self.WHICH)
+
+    def _tell_folder(self):
+        """How far the search is, whenever that has changed."""
+        listing, waits = self.listing, self.listing.busy()
+        if not self.folder:
+            now = "", ""
+        elif listing.looking():
+            now = ("idle", "Waits: something is recorded on this computer") if waits else \
+                ("busy", f"{listing.recordings:,} recordings in {listing.folders:,} folders so far")
+        elif listing.problem:
+            now = "error", listing.problem
+        else:
+            n = listing.recordings
+            words = f"{n:,} recording{'' if n == 1 else 's'}"
+            now = "ok" if n else "idle", f"The newest {MOST:,} of {words}" if n > MOST else words
+        if now != self._told:
+            self._told = now
+            self.folder_status.set(*now)
+            self.folder_status.setToolTip(now[1])
+            if self._rec is None and not self.player.opening:
+                self._say("idle", self._none_in(self.ephys.places()))
+
     # ------------------------------------------------------------------ recordings
     def showEvent(self, ev):
         super().showEvent(ev)
@@ -434,10 +530,10 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def look(self):
         """The page was chosen: the list as it is now, and a new recording."""
-        self.refresh()
-        if "cells" in self.engine.cfg:
-            self.newest_cells.look()
+        self.refresh(look=not self.folder)  # a chosen one is looked through when it is chosen, and with Refresh list
+        self.newest_cells.look()
         if self.engine.state not in ("recording", "calibrating"):
+            viewing.keep_or_say(self.engine.cfg)
             self._open_newest()
 
     def hideEvent(self, ev):
@@ -457,6 +553,8 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def _open_newest(self):
         """A new recording since the last visit is opened by itself. Not if there are linked computers: only what is clicked is worth its way through the network."""
+        if self.folder:
+            return  # the user looks for a recording there
         if self.ephys.with_linked and self.ephys.linked.known():
             if self._entries and self._rec is None and not self.player.opening:
                 self._say("idle", "Click a stack ID in the list to load its data, from this computer and from the linked ones")
@@ -470,6 +568,11 @@ class PlaybackPage(QtWidgets.QWidget):
         """look: also in the folders of other computers. What is found there comes a moment later."""
         folders = self.ephys.places()
         recording = self.engine.state == "recording"
+        if self.folder and not recording:
+            if look:
+                self.listing.look(self.folder, self.below_too)
+            self._entries = self._in_folder
+            return self._list([self.folder], False)
         # while recording only its own finished files are offered, and no folder is searched
         self._entries = self.engine.finished_files() if recording else self._with_others(find_recordings(folders, signals=True))
         if look and not recording and not self.ephys.others_record() and (others := self.ephys.others()):
@@ -506,6 +609,15 @@ class PlaybackPage(QtWidgets.QWidget):
             self._say("idle", self._none_in(folders))
 
     def _none_in(self, folders) -> str:
+        """In place of the images, as long as no recording is open."""
+        if self.folder:
+            if self.listing.looking():
+                return f"Looking for recordings in {self.folder}"
+            if self.listing.recordings:
+                return "Choose a recording in the list."
+            return f"No recordings in {self.folder}{' or its subfolders' if self.below_too else '. Its subfolders were left out'}."
+        if self._entries:
+            return "Choose a recording in the list, or use Open file."
         return f"No recordings in {' or '.join(map(str, folders))}. Use Open file for another folder."
 
     def _row_chosen(self):
@@ -521,7 +633,7 @@ class PlaybackPage(QtWidgets.QWidget):
             self.open(self._entries[row])
 
     def _choose_file(self):
-        folder = str(resolve_path(self.engine.cfg, self.engine.cfg["save_folder"]))
+        folder = self.folder or str(resolve_path(self.engine.cfg, self.engine.cfg["save_folder"]))
         path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Open recording", folder, FILTER)
         if path:
             self.table.clearSelection()
@@ -640,7 +752,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self._rec, self.chosen, self.alone = rec, None, False  # chosen: the number of an ROI on the recording before
         self._show_layer(rec)
         n = len(rec.movies)
-        known = self.engine.cfg.get("stack3d", {})  # sizes of a pixel, for files that do not say it
+        known = self.engine.cfg["stack3d"]  # sizes of a pixel, for files that do not say it
         self._layout = next((lay for m in rec.movies if (lay := layout_of(m, um_for(known, m))) is not None), None)
         for part in self.of_images:
             part.setVisible(n > 0)
@@ -688,12 +800,10 @@ class PlaybackPage(QtWidgets.QWidget):
         self._fold = self._fold and None  # opened: only for the recording before. Closed: also for this one
         self._set_average()
         self.stack_row.setVisible(self._layout is not None)
-        self.stack_btn.setVisible("stack3d" in self.engine.cfg)
-        self.scale_btn.setVisible("stack3d" in self.engine.cfg and self._layout is not None and not self._layout.known)
+        self.scale_btn.setVisible(self._layout is not None and not self._layout.known)
         if self.scale_window is not None:
             self.scale_window.close()  # of the recording before
-        self.hologram_btn.setVisible("hologram" in self.engine.cfg)
-        self.cells_btn.setVisible("cells" in self.engine.cfg and _is_series(rec, self._layout))
+        self.cells_btn.setVisible(_is_series(rec, self._layout))
         self.brain_btn.setVisible(n > 0 and rec.brain_regions is not None and rec.movies[0].sensor_region() is not None)
         if self._brain_names and not self._same_file:  # they were at other places in another recording
             self.regions = [r for r in self.regions if r.name not in self._brain_names]
@@ -762,7 +872,7 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def _find_cells(self, rec):
         """Of a time series that is shown now, by itself; None: this is none."""
-        self._cells_later, cfg = False, self.engine.cfg.get("cells", {})
+        self._cells_later, cfg = False, self.engine.cfg["cells"]
         if cfg.get("auto") and not self._same_file:
             self.regions = [r for r in self.regions if not _was_found(r)]  # cells of another recording
         if rec is None:
@@ -1430,7 +1540,9 @@ class PlaybackPage(QtWidgets.QWidget):
             was, self._was_busy = self._was_busy, busy
             if recording != self._was_recording or n_files != self._n_files:
                 self._was_recording, self._n_files = recording, n_files
-                self.refresh()  # a file finished in between is listed, never opened by itself
+                if ended and self.folder and self.engine.cfg["display"].get("playback_after_recording"):  # the new one is to be seen
+                    self.choose_folder("")
+                self.refresh(look=not self.folder)  # a file finished in between is listed, never opened by itself
             self._set_enabled()
             self._drawn_state = None
             self._waits_with = self._waiting_text(recording, n_files) if busy else ""
@@ -1438,6 +1550,8 @@ class PlaybackPage(QtWidgets.QWidget):
             if busy:
                 self._pause()
                 self.trace_status.set("idle", self._waits_with)
+            elif self._rec is None:
+                self.trace_status.set("idle", "Draw an ROI on the image to plot its activity.")
             if ended or (was and not busy and not recording):
                 self._open_newest()
         if self.files.words.busy() and self.ephys.look and self.ephys.look.done:
@@ -1460,6 +1574,11 @@ class PlaybackPage(QtWidgets.QWidget):
             if not recording:
                 self.refresh(look=False)
                 self._listed = True
+        if (found := self.listing.take()) is not None and self.folder:
+            self._in_folder = found
+            if not recording:
+                self.refresh(look=False)
+        self._tell_folder()
         rec = self.player.recording
         if rec is not None and rec is not self._rec:
             self._opened(rec)
