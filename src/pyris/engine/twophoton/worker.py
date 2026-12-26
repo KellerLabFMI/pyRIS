@@ -27,7 +27,8 @@ import numpy as np
 from ... import drivers
 from .. import savefile
 from ..lostframes import LostFrames
-from ..workers import Preview, _high_priority, _keep_awake, _program_gone, _queue_bytes
+from ..alone import Alone
+from ..workers import Preview, _high_priority, _keep_awake, _queue_bytes
 from .binfile import BinWriter, ini_time, write_frames_csv, write_ini
 from .scan import GALVOS
 
@@ -455,6 +456,15 @@ class Run:
             k, total, n = k + 1, None, 0
         self._mean = [k, total, n]
 
+    @property
+    def needs_nobody(self) -> bool:
+        """It records, and all that is missing is told already. In a z series the program moves the stage before each depth."""
+        return self.writer is not None and self.segment is not None and self.saved + self.segment[2] - max(self.next, self.segment[1]) >= self.total * self.plan.layers
+
+    @property
+    def seconds_left(self) -> float:
+        return max(0, self.segment[2] - self.next) / self.plan.frame_rate_hz
+
     def step(self) -> None:
         got, self.early = self.early or self.digitizer.read(0.2), None
         waiting = self.digitizer.waiting()
@@ -522,8 +532,11 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world, quic
     """steps: a queue of its own for finished segments and mean images, read by the thread that moves the stage. quick: see Display."""
     _high_priority()
 
+    alone = Alone("Scan", light=True)
+
     def tell(kind, data=None):
-        (steps if kind in ("segment_done", "grabbed", "mean") else status).put(("scan", kind, data))
+        if not alone.gone:
+            (steps if kind in ("segment_done", "grabbed", "mean") else status).put(("scan", kind, data))
     previews = [BinPreview(n, max_px, create=False) for n in preview_names]
     device: dict = {}
     looked = time.monotonic()
@@ -558,10 +571,13 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world, quic
         while True:
             if time.monotonic() - looked > 1:
                 looked = time.monotonic()
-                if _program_gone():  # the program is gone: nobody else closes the shutter
-                    for q in (status, steps):
-                        q.cancel_join_thread()
-                    break
+                if alone.look():  # nobody else closes the shutter. A recording that needs nothing more from the program goes on
+                    if run is None or not run.needs_nobody or alone.stop_asked:
+                        for q in (status, steps):
+                            q.cancel_join_thread()
+                        break
+                    run.display.tell({"on": False, "regions": [], "key": 0})
+                    alone.goes_on(run.seconds_left)
                 if "scanner" in device and device["scanner"].flicker_problem:  # the images go on, with light of the monitor in them
                     tell("flicker", {"error": device["scanner"].flicker_problem})
                     try:
@@ -635,4 +651,5 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world, quic
                     problems[kind] = str(error) or type(error).__name__
             for p in previews:
                 p.close()
+            alone.end()
             tell("closed", problems)

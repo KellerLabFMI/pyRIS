@@ -337,7 +337,7 @@ class BehaviourWindow(BaseWindow):
             self.format.addItem(f"Motion JPEG (.avi), quality {save['quality']}", format_of(save))
         self.format.activated.connect(self._format_chosen)
         g.body.addWidget(theme.form_field("File format", self.format))
-        g.body.addLayout(theme.side_by_side(theme.form_field("Saved are", self.what), self.every_field, theme.form_field("Exposure time", self.exposure)))
+        g.body.addLayout(theme.side_by_side(theme.form_field("Saved are", self.what), self.every_field, theme.form_field("Exposure", self.exposure)))
         self.few_note = theme.Status("warning", "Body parts cannot be followed again later in images that were not saved.")
         g.body.addWidget(self.few_note)
         g.body.addWidget(self._region_row("save"))

@@ -19,7 +19,7 @@ from ...drivers import is_simulated
 from ...engine.vr import tunnels
 from ...engine.vr.replica import LOOKS
 from ...engine.vr.settings import FLAT, FOLLOWS, LEAST, LONGEST_S, MOST, ON_DISPLAYS, ON_RING, analog_lines, check, digital_lines, flat_of, inputs, sees
-from .. import pages_part, theme
+from .. import pages_part, tables, theme
 from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
 from ..devices_page import _Card
@@ -61,11 +61,11 @@ class Conditions(QtWidgets.QTableWidget):
     """The conditions of gratings or patches, one in a row. An empty cell: the value above the table."""
 
     def __init__(self, settings: dict, names: tuple):
-        super().__init__(0, len(names))
+        super().__init__()
         self.settings, self.names = settings, names
-        self.setHorizontalHeaderLabels([COLUMNS[n] for n in names])
+        headings = [COLUMNS[n] for n in names]
+        tables.set_up(self, headings, headings)
         self.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.Stretch)
-        self.verticalHeader().hide()
         self.setMinimumHeight(220)
         self.setAccessibleName("Conditions")
         self.fill()
@@ -156,12 +156,13 @@ class GratingSettings(QtWidgets.QWidget):
         order.currentIndexChanged.connect(lambda i: g.update(order=order.itemData(i)))
         blank = self._value("blank", 0, 255, "", 1, 0, "0 is black, 255 is white")
         v.addLayout(theme.side_by_side(theme.form_field("Order", order), theme.form_field("Grey between two", blank)))
-        standing = QtWidgets.QCheckBox("Show the next grating standing still between two, instead of the grey")
+        standing = QtWidgets.QCheckBox("Next grating stands still between two")
+        standing.setToolTip("It is shown standing still between two gratings, instead of the grey.")
         standing.setChecked(bool(g["standing_between"]))
         standing.toggled.connect(lambda on: g.update(standing_between=on))
         v.addWidget(standing)
         if kind == "screen_gratings":
-            same = QtWidgets.QCheckBox("As many stripes over the height as over the width")
+            same = QtWidgets.QCheckBox("As many stripes in height as in width")
             same.setToolTip("As in the program VR_HAS. Oblique gratings are then at 45° only on a square display.\n"
                             "Off: stripes have the same distance in all directions; the height of the displays has to be entered.")
             same.setChecked(bool(g["same_over_height"]))
@@ -481,7 +482,7 @@ class VRWindow(BaseWindow):
             theme.form_field("Distance per volt", value(c, "units_per_volt", -1000, 1000, " units", 0.05, 3, "For each volt of the visual flow. Negative: a falling voltage is forward")),
             theme.form_field("Turning per volt", value(c, "right_deg_per_volt", -1000, 1000, "°", 0.05, 3, "To the right for each volt of the turning. Negative: to the left"))))
         r = c["training"]
-        self.training = QtWidgets.QCheckBox("Longer when the mouse gets its rewards faster than wanted")
+        self.training = QtWidgets.QCheckBox("Longer when rewards come too fast")
         self.training.setToolTip("The mean time between the last rewards is compared with the wanted one. The tunnel becomes longer by the same factor,\n"
                                  "by half at most, and up to the next multiple of 4. It never becomes shorter by itself.")
         self.training.setChecked(bool(r["on"]))
@@ -495,7 +496,8 @@ class VRWindow(BaseWindow):
         self.length_now = theme.label("", "numbers")
         t.addWidget(self.length_now)
         p = c["perturbation"]
-        self.perturb = QtWidgets.QCheckBox("Turn the view once in a run, to the left or right at random")
+        self.perturb = QtWidgets.QCheckBox("Turn the view once in a run")
+        self.perturb.setToolTip("To the left or to the right, at random.")
         self.perturb.setChecked(bool(p["on"]))
         self.perturb.toggled.connect(lambda on: p.update(on=on))
         t.addWidget(self.perturb)
@@ -563,7 +565,7 @@ class VRWindow(BaseWindow):
         self.way.valueChanged.connect(lambda x: s.update(cm_per_volt=x))
         self.apart = _spin(0.01, 1000, s["period_cm"], " cm", 0.1, 2, "From one stripe to the next, on the glass")
         self.apart.valueChanged.connect(lambda x: s.update(period_cm=x))
-        t.addLayout(theme.side_by_side(theme.form_field("Way per volt", self.way), theme.form_field("From stripe to stripe", self.apart)))
+        t.addLayout(theme.side_by_side(theme.form_field("Distance per volt", self.way), theme.form_field("From stripe to stripe", self.apart)))
         t.addStretch(1)
         return form
 
