@@ -9,7 +9,7 @@ from test_acquire_layout import window  # noqa: F401
 from test_ephys_traces import shown
 
 from pyris.engine.playback import Region
-from pyris.engine.spikes import DECAYS_S, SETTINGS, estimate, jumps, lowest_rate
+from pyris.engine.spikes import DECAYS_S, OF_THE_LAB_S, estimate, jumps, lowest_rate, usual
 from pyris.engine.widfile import WidWriter
 
 FPS = 20
@@ -63,25 +63,31 @@ def test_with_noise_it_is_closer_to_the_spikes_than_the_trace_is():
 
 
 # ------------------------------------------------------------------ the data viewer
-def movie(folder, base="S1-T5", n=1200, fps=FPS):
-    w = WidWriter(folder / f"{base}_ch525.wid")
-    c, _ = calcium(AT, n, fps, 0.7)
+def movie(folder, base="S1-T5", n=1200, fps=FPS, channel="ch525", at=AT, decay=0.7):
+    w = WidWriter(folder / f"{base}_{channel}.wid")
+    c, _ = calcium(at, n, fps, decay)
     for k in range(n):
         a = np.full((48, 64), 4000, np.uint16)
         a[18:24, 8:14] = round(4000 * (1 + 0.5 * c[k]))
         w.write(a)
     w.close()
-    (folder / f"{base}_ch525.wii").write_text(f"FrameRate = {fps}\n")
+    (folder / f"{base}_{channel}.wii").write_text(f"FrameRate = {fps}\n")
+
+
+def choose(choice, indicator):
+    choice.indicator.setCurrentText(indicator)
+    choice.indicator.activated.emit(choice.indicator.currentIndex())
 
 
 def test_the_data_viewer_shows_them(window, tmp_path):  # noqa: F811
     w, page, q = window, window.playback, window.playback.spikes
     movie(tmp_path)
     shown(w, page, lambda: page._frames)
-    assert (0, "spikes") not in page.plots and not q.row.isVisible() and page._step > 1  # made when they are wanted, and nothing changes before
+    assert (0, "spikes") not in page.plots and not q.row.isVisible() and page._step == 100  # made when they are wanted, and nothing changes before
+    assert q.button.isVisible() and not q.button.isChecked()
     page.regions[:] = [Region("R1", "rect", 10, 20, width=6, height=6), Region("R2", "rect", 45, 20, width=6, height=6)]
     page._regions_changed()
-    page.show_kind.setCurrentText("Estimated spikes")
+    q.button.click()
 
     def until(done):
         end = time.monotonic() + 20
@@ -91,36 +97,90 @@ def test_the_data_viewer_shows_them(window, tmp_path):  # noqa: F811
     until(lambda: q.status.text().startswith("Jumps of ΔF/F"))
     assert page._step == 1 and q.row.isVisible()  # every frame is used
     p = page.plots[0, "spikes"]
-    assert p.isVisible() and not page.plots[0, "dff"].isVisible() and p.getPlotItem().getAxis("left").labelText == "ch525 estimated spikes"
+    assert p.isVisible() and page.plots[0, "dff"].isVisible() and p.getPlotItem().getAxis("left").labelText == "ch525 estimated spikes"
     t, y = page.curves[0, 0, "spikes"].xData, page.curves[0, 0, "spikes"].yData
     assert set(np.round(t[y > 0.3] * FPS).astype(int)) == set(AT)
     assert page.curves[0, 1, "spikes"].yData.max() < 0.01  # a place without a cell
     assert np.allclose(p.getPlotItem().vb.viewRange()[0], page.plots[0, "dff"].getPlotItem().vb.viewRange()[0])
     # the decay of another indicator
-    assert q.indicator.currentText() == "GCaMP6f" and q.decay.value() == SETTINGS["decay_s"]
-    q.indicator.setCurrentText("GCaMP6s")
-    q.indicator.activated.emit(q.indicator.currentIndex())
-    assert q.decay.value() == DECAYS_S["GCaMP6s"] == w.cfg["display"]["spikes"]["decay_s"]
+    c = q.choices[0]
+    assert c.name.text() == "ch525" and c.indicator.currentText() == "GCaMP6f" and c.decay_s == 0.7 and q.choices[-1].isVisible() == (len(q.choices) == 1)
+    choose(c, "GCaMP6s")
+    assert c.decay_s == DECAYS_S["GCaMP6s"] and w.cfg["display"]["spikes"]["ch525"] == {"indicator": "GCaMP6s", "decay_s": DECAYS_S["GCaMP6s"]}
     until(lambda: not np.array_equal(page.curves[0, 0, "spikes"].yData, y))
-    q.decay.setValue(0.9)
-    assert q.indicator.currentText() == "Other"
+    c.decay.setValue(0.9)
+    assert c.indicator.currentText() == "Other"
     # too few frames
     page.keep.setCurrentIndex(page.keep.findData(100))
     until(lambda: "Downsample" in q.status.text())
     assert not len(page.curves[0, 0, "spikes"].xData if page.curves[0, 0, "spikes"].xData is not None else ())
     page.keep.setCurrentIndex(0)
-    q.decay.setValue(0.05)
-    until(lambda: q.status.text().startswith("A decay of 0.05 s needs 40 frames per second"))
-    q.decay.setValue(0.7)
-    page.show_kind.setCurrentText("ΔF/F and estimated spikes")
+    c.decay.setValue(0.05)
+    until(lambda: q.status.text().startswith("ch525: a decay of 0.05 s needs 40 frames per second"))
+    c.decay.setValue(0.7)
+    page.show_kind.setCurrentText("Mean")
     until(lambda: q.status.text().startswith("Jumps of ΔF/F"))
-    assert p.isVisible() and page.plots[0, "dff"].isVisible()
+    assert p.isVisible() and page.plots[0, "mean"].isVisible() and not page.plots[0, "dff"].isVisible()
     page._delete_all()
     until(lambda: q.status.text().startswith("Draw an ROI"))
-    page.show_kind.setCurrentText("ΔF/F")
-    assert not q.row.isVisible() and not p.isVisible()
+    q.button.click()
+    assert not q.row.isVisible() and not p.isVisible() and page._step == 100  # as before
+
+
+def test_the_next_recording_begins_without(window, tmp_path):  # noqa: F811
+    w, page, q = window, window.playback, window.playback.spikes
+    movie(tmp_path)
+    shown(w, page, lambda: page._frames)
+    before = page.keep.currentIndex()
+    q.button.click()
+    assert page._step == 1 and q.row.isVisible()
+    page._opened(page._rec)
+    assert not q.button.isChecked() and q.button.isVisible() and page.keep.currentIndex() == before > 0 and page._step == 100
+    assert not q.row.isVisible() and not page.plots[0, "spikes"].isVisible() and page.kinds() == ("dff",)
+    q.button.click()
+    page.keep.setCurrentIndex(1)  # the user's own choice stays
+    q.button.click()
+    assert page.keep.currentIndex() == 1
+
+
+def test_each_channel_has_its_own_indicator(window, tmp_path):  # noqa: F811
+    w, page, q = window, window.playback, window.playback.spikes
+    movie(tmp_path)
+    red = (200, 640, 900)
+    movie(tmp_path, channel="ch610", at=red, decay=2.0)
+    shown(w, page, lambda: len(page._frames) == 2)
+    page.regions[:] = [Region("R1", "rect", 10, 20, width=6, height=6)]
+    page._regions_changed()
+    q.button.click()
+    a, b = q.choices
+    assert [c.name.text() for c in (a, b)] == ["ch525", "ch610"] and (a.indicator.currentText(), b.indicator.currentText()) == ("GCaMP6f", "jRGECO1a")
+    choose(b, "jRCaMP1a")
+    assert a.decay_s == 0.7 and b.decay_s == 2.0
+
+    def until(done):
+        end = time.monotonic() + 20
+        while not done():
+            assert time.monotonic() < end, q.status.text()
+            w.pump(0.1)
+    until(lambda: q.status.text().startswith("Jumps of ΔF/F"))
+    for k, at in ((0, AT), (1, red)):
+        assert set(np.flatnonzero(page.curves[k, 0, "spikes"].yData > 0.3)) == set(at)
+    b.decay.setValue(0.05)  # too fast for this recording: the other channel is estimated all the same
+    until(lambda: q.status.text().startswith("ch610: a decay of 0.05 s"))
+    assert len(page.curves[0, 0, "spikes"].yData) == 1200
+    choose(b, "None")
+    until(lambda: q.status.text().startswith("Jumps of ΔF/F"))
+    left = page.curves[1, 0, "spikes"].yData
+    assert not b.decay.isEnabled() and (left is None or not len(left)) and w.cfg["display"]["spikes"]["ch610"]["indicator"] == "None"
+    choose(a, "None")
+    until(lambda: q.status.text().startswith("Choose the indicator"))
+
+
+def test_the_usual_indicator():
+    assert list(DECAYS_S)[:len(OF_THE_LAB_S)] == list(OF_THE_LAB_S)
+    assert [usual(c) for c in ("ch525", "ch470", "ch610", "red")] == ["GCaMP6f", "GCaMP6f", "jRGECO1a", "GCaMP6f"]
 
 
 @pytest.mark.parametrize("decay", DECAYS_S.values())
 def test_the_rate_that_is_needed(decay):
-    assert 1 < lowest_rate(decay) <= 10
+    assert 1 <= lowest_rate(decay) <= 10

@@ -685,11 +685,11 @@ after a restart because devices are opened at start.
 - "Auto contrast": 0.5 and 99.8 percentile of the image, averaged over about 0.5 s; the image always has these limits. Those drawn in the
   histogram stay until they are off by more than 8 % of its present axis, then they glide there (`_Follower` in `gui/image_panel.py`).
   They do not move while the mouse is on one of them; dragging one switches Auto contrast off. "Full range" goes back.
-- The data viewer opens with the ΔF/F traces; "Traces" also offers the mean, or both, and estimated spikes.
+- The data viewer opens with the ΔF/F traces; "Traces" also offers the mean, or both.
 - **Estimated spikes** (`engine/spikes.py`, `gui/spikes.py`, `display.spikes`): the trace divided by its median, less a slow baseline (smoothed with 0.5 s, of it the lowest value
   within 60 s, and of these the highest), then the best fit by jumps that are never negative and decay exponentially (OASIS, Friedrich et al. 2017). No penalty, no rise time
   and no fit of the decay for each cell, because none of them helped with recorded spikes (Pachitariu et al. 2018). It equals non-negative least squares (tested) and takes 16 ms for
-  12 min at 60 Hz. It is made when a trace has been read to its end, at most 50 ms at a time in the window. The plots are made when they are first wanted. Likeness to the true
+  12 min at 60 Hz. It is made when a trace has been read to its end, at most 50 ms at a time in the window. Only the button "Estimate spikes" makes them, for the open recording; it is not kept in the profile. Likeness to the true
   spikes of made-up cells (60 Hz, decay 0.7 s, in steps of about 0.1 s): 0.88 with noise of 10 % of a frame's light, against 0.39 for ΔF/F itself; 0.60 against 0.34 with 30 %.
 - ΔF/F in the data viewer is the mean of a region divided by its own median over the shown (downsampled) frames, so
   baseline is 1, as `act` in the metafiles. The camera's dark offset (about 100 counts) is not subtracted.

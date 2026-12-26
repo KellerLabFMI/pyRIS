@@ -18,12 +18,20 @@ import math
 import numpy as np
 from scipy import ndimage
 
-DECAYS_S = {"GCaMP6f": 0.7, "GCaMP6m": 1.0, "GCaMP6s": 1.3, "jGCaMP8f": 0.25, "jGCaMP8m": 0.3, "jGCaMP8s": 0.5, "jRGECO1a": 0.7}  # 1/e, in cells of mice
-SETTINGS = {"decay_s": 0.7}  # in display.spikes
+OF_THE_LAB_S = {"GCaMP6f": 0.7, "GCaMP6s": 1.3, "jGCaMP8s": 0.5, "jGCaMP8m": 0.3, "jGCaMP7f": 0.45, "jRGECO1a": 0.7,
+                "GCaMP5G": 1.2}  # those in the papers of the lab. GCaMP5G: 1.7 times that of GCaMP6f (Chen et al. 2013, Nature 499:295)
+DECAYS_S = {**OF_THE_LAB_S, "GCaMP6m": 1.0, "jGCaMP7s": 1.0, "jGCaMP8f": 0.25, "OGB-1": 1.25, "jRCaMP1a": 2.0}  # 1/e, as usual for cells of mice
+RED_NM = 570  # channels from here on
 SHORTEST_S, LONGEST_S = 0.05, 10.0
 BASELINE_S = 60.0  # the baseline does not change faster
 SMOOTH_S = 0.5  # sigma, before the lowest value is taken: else that is the noise
 PER_DECAY = 2.0  # frames in one decay time at least, else a jump cannot be told from noise
+
+
+def usual(channel: str) -> str:
+    """The indicator of a channel for which none was chosen yet. channel: with its wavelength, as ch525."""
+    nm = "".join(c for c in channel if c.isdigit())
+    return "jRGECO1a" if nm and int(nm) >= RED_NM else "GCaMP6f"
 
 
 def lowest_rate(decay_s: float) -> float:

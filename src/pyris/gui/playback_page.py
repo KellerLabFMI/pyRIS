@@ -39,7 +39,7 @@ from .recording_list import Lister, RecordingsPanel
 from .reset_view import ResetView
 from .responses import Responses
 from .regions import SHAPES, RoiHands, delete_buttons, dragged, next_name, reshaped, shape_buttons
-from .spikes import WORDS as SPIKES
+from .spikes import KIND as SPIKES
 from .spikes import Spikes
 from .stim_trace import EventSwitch, StimStrip, StimSwitch
 
@@ -264,12 +264,11 @@ class PlaybackPage(QtWidgets.QWidget):
         row.addWidget(self.show_images)
         row.addWidget(labels[1])
         self.show_kind = QtWidgets.QComboBox()
-        for text, kinds in (("ΔF/F", ("dff",)), ("Mean", ("mean",)), ("Mean and ΔF/F", ("mean", "dff")), (SPIKES, ("spikes",)),
-                            ("ΔF/F and estimated spikes", ("dff", "spikes"))):
+        for text, kinds in (("ΔF/F", ("dff",)), ("Mean", ("mean",)), ("Mean and ΔF/F", ("mean", "dff"))):
             self.show_kind.addItem(text, kinds)
         self.show_kind.setToolTip("ΔF/F: the mean of the ROI divided by its own median over the recording "
-                                  "(baseline is 1), as in the metafiles. Estimated spikes: when the cell was active, from the decay of the calcium indicator")
-        self.show_kind.currentIndexChanged.connect(self._kind_chosen)
+                                  "(baseline is 1), as in the metafiles")
+        self.show_kind.currentIndexChanged.connect(lambda _i: self.kind_chosen())
         row.addWidget(self.show_kind)
         self.stim_switch = StimSwitch(self.engine.cfg, self)
         self.event_switch = EventSwitch(self.engine.cfg, self)
@@ -280,6 +279,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.player.look = self.ephys.of_recording
         self.responses = Responses(self)
         self.spikes = Spikes(self)
+        row.addWidget(self.spikes.button)
         row.addWidget(self.responses.button)
         self.of_images = [self.rois, self.frame_label, self.frame_box, self.keep_label, self.keep, self.average_label, self.average, *labels, self.show_images, self.show_kind]
         row.addWidget(self.ephys.below_btn)
@@ -628,6 +628,7 @@ class PlaybackPage(QtWidgets.QWidget):
             self.keep.setCurrentIndex(max(fits, default=0))
 
     def _opened(self, rec):
+        self.spikes.close()
         self._rec, self.chosen, self.alone = rec, None, False  # chosen: the number of an ROI on the recording before
         self._show_layer(rec)
         n = len(rec.movies)
@@ -669,6 +670,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self._set_range()
         known = self.engine.cfg.get("stack3d", {})  # sizes of a pixel, for files that do not say it
         self._layout = next((lay for m in rec.movies if (lay := layout_of(m, um_for(known, m))) is not None), None)
+        self.spikes.offer()
         self._job, self._checked, self._moved = None, {}, None
         self._set_average()
         self.stack_row.setVisible(self._layout is not None)
@@ -882,7 +884,9 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def kinds(self) -> tuple:
         """Of the traces that are shown. Without images there is one column."""
-        return self.show_kind.currentData() if self._rec is None or self._rec.movies else ("dff",)
+        if self._rec is not None and not self._rec.movies:
+            return ("dff",)
+        return *self.show_kind.currentData(), *((SPIKES,) if self.spikes.on else ())
 
     def _whole_time(self):
         for plot in self.plots.values():
@@ -928,11 +932,9 @@ class PlaybackPage(QtWidgets.QWidget):
                 plot.setLabel("left", plot.part_name)
                 plot.showAxis("bottom", k == len(rec.movies) - 1)
 
-    def _kind_chosen(self, _i):
+    def kind_chosen(self):
         if self._rec is not None and self._rec.movies:
             self._need_plots()
-            if "spikes" in self.kinds() and self._step > 1 and not self.is_z_series:
-                self.keep.setCurrentIndex(0)  # every frame counts: each one that is left out makes the estimate worse
         self._show_plots()
         self.draw_again()
 
