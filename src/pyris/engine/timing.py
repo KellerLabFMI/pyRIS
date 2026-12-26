@@ -64,8 +64,9 @@ from __future__ import annotations
 import math
 from dataclasses import asdict, dataclass, field
 
-from .config import camera_timed, exposure_inputs
+from .config import camera_timed, exposure_inputs, leds_apart
 
+MAX_LEDS = 2  # that a Listener can switch in turn (ledswitch.py)
 MODES = ("simultaneous", "minimal_crosstalk", "sequential")
 
 
@@ -209,6 +210,7 @@ class AcqParams:
     led_settle_s: float = 100e-6  # LED switched on this long before the first row (sequential)
     camera_timed: bool = False  # the camera runs at its own rate and the board follows it
     exposure_wired: tuple = ()  # cameras whose exposure output comes to the board
+    leds_apart: bool = False  # a Listener's board switches the LEDs, and has the exposure output
     board_clock: bool = True  # False: the board sets its digital lines by software only (engine.plan)
 
     @classmethod
@@ -229,7 +231,7 @@ class AcqParams:
             led_min_on_s=float(cfg["led_limits"]["min_on_us"]) * 1e-6,
             led_min_off_s=float(cfg["led_limits"]["min_off_us"]) * 1e-6,
             led_settle_s=float(cfg["led_limits"].get("settle_us", 100)) * 1e-6,
-            camera_timed=camera_timed(cfg),
+            camera_timed=camera_timed(cfg), leds_apart=leds_apart(cfg),
             exposure_wired=tuple(i for i, term in enumerate(exposure_inputs(cfg)) if term),
         )
 
@@ -380,6 +382,8 @@ def _camera_timed_errors(params: AcqParams) -> list:
     if params.mode == "sequential":
         out.append("Sequential needs the LED on before the exposure starts, which cannot be known when the camera runs at "
                    "its own rate: use minimal crosstalk.")
+    if params.leds_apart:
+        return out + ([f"The Listener can switch {MAX_LEDS} LEDs in turn, not {len(active)}."] if len(active) > MAX_LEDS else [])
     if _leds_switched(params) and not params.board_clock:
         out.append("This board has no clock for its digital lines, so it cannot switch an LED with the frames. One LED that stays on is possible: "
                    "Channels, Single channel; Mode, Simultaneous, LEDs on continuously.")

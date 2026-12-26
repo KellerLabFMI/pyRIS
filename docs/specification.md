@@ -211,6 +211,22 @@ it. It is the exception to "the board is the only clock": the light within a fra
   either, and no frame depends on it: the LED is on before the camera starts and stays on until it has all its frames. The start signal may move by
   some milliseconds; no drop of it is left out or shorter than planned. Only the lines that are entered become outputs. An LED that is switched
   with the frames is refused there, never set by software: a late change would put the light of the wrong LED into a frame.
+- **The board of a Listener switches the LEDs** (`board.leds_by: listener`, only with frames started by the camera), if the board of the Main has no clock. No wire
+  and no message between the computers decides about a light: the exposure output of the camera goes to the Listener's board, and its counters do the rest.
+  - Settings of the Listener: `led_switch` (recorder and VR controller), device `hardware.led_switch`. A process of its own (`ledswitch.switch_worker`) holds the
+    board, so neither the window nor the recorder can delay it.
+  - Two LEDs take all four counters of an X Series board (`drivers/led_switch/ni.py`), because its only clock for digital outputs belongs to the stimulation. Counter 0
+    makes two short pulses for each exposure, counter 1 counts them and turns its output over once per exposure, counter 2 lights the first LED when that rises and
+    counter 3 the second when it falls. One LED that stays on is a static line.
+  - The two computers talk through small files beside `current_stack_id_file` (folder `..._leds`): what the Main asks for, and what the Listener answers. The Main asks
+    before each run and starts the camera only after "armed". Without an answer imaging is refused with the reason, and nothing is written. During a recording
+    nothing is sent that a light waits for: a slow or lost network changes nothing.
+  - Frames go to their channels by the camera's own image counter (`FrameAssigner.by_count`): image k belongs to channel k % 2. The Listener samples the exposure output and
+    copies of both LED signals at 20 kHz (`ledswitch.Watch`) and compares the light of every exposure with that rule. An exposure without its light is told once
+    during the recording, and stands in the result and in `_acq.json` (`board.leds_seen_by_listener`). It changes no frame and ends no recording.
+  - The Listener switches the LEDs off when the Main says so. An LED that stays on also goes off if no exposure came for 5 s (60 s before the first one).
+    Its window asks before it closes while the LEDs are in use, and a restarted Listener never lights an LED for an old request.
+  - With simulated devices the simulated board of the Main stands for both computers.
 - Refused, with the reason: sequential (its LED must be on before the exposure starts), two cameras, a switched LED without the exposure
   output, opto stimulation and galvo calibration (timed by the board's triggers).
 
