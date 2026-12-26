@@ -498,6 +498,11 @@ do not apply to the mode are hidden. Long texts end in an ellipsis with the whol
 The timing diagram gives way first when height is short (`_SettingsColumn`, 130 down to 72 px) and is
 hidden while the schedule is refused. Below about 940 px window height the column can still scroll.
 
+**No text on a page takes more than two lines** (`tests/test_short_texts.py`). `theme.label(…, wrap=True)` and `Status` are a `ShortText`: it shows the whole sentences that fit
+into two lines at its present width, or as many words, then the symbol "i"; the whole text is seen while the mouse is over it, and after a click. So the first sentence
+of a text has to say what matters. Errors are always shown whole, and what somebody has to read before going on (`whole=True`): the steps of the checklists, the question whose mouse
+it is. Titles of panels and tick boxes are a few words; what else there is to say is their tooltip.
+
 **Every window fits on a small screen** (gui/pages.py; `tests/test_small_screen.py` checks 1536 x 864 px, which is a 1080p screen at 125 %).
 
 - Qt never makes a window smaller than the largest of its pages needs, also of those that are not open. So the pages are in a `Room`, a scroll

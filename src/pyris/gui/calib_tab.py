@@ -63,7 +63,7 @@ class CalibTab(QtWidgets.QWidget):
         f.addRow(self.run)
         left.addWidget(g)
 
-        m = theme.Panel("Manual galvo control (laser closed unless ticked)")
+        m = theme.Panel("Manual galvo control")
         mf = theme.body_layout(m, QtWidgets.QFormLayout)
         self.gx = self._spin(0, -10, 10)
         self.gy = self._spin(0, -10, 10)

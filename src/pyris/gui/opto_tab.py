@@ -119,7 +119,7 @@ class OptoTab(QtWidgets.QWidget):
         rows = columns.add(Borders(UP, "rows"), share=2)
 
         # --- targets
-        tg = theme.Panel("Targets (click on the image to place; drag to move)")
+        tg = theme.Panel("Targets")
         tl = self.target_body = theme.body_layout(tg)
         self.target_panel = tg
         row = self.target_row = QtWidgets.QHBoxLayout()
@@ -148,10 +148,11 @@ class OptoTab(QtWidgets.QWidget):
         tg.setVisible(targets)
 
         # --- events
-        eg = theme.Panel("Stimulation sequence (times from the first frame)")
+        eg = theme.Panel("Stimulation sequence")
         el = self.event_body = theme.body_layout(eg)
         row = self.event_row = QtWidgets.QHBoxLayout()
         add = QtWidgets.QPushButton("Add event")
+        add.setToolTip("Times count from the first frame.")
         add.clicked.connect(self._add_event)
         dele = QtWidgets.QPushButton("Delete events")
         dele.clicked.connect(self._delete_events)
