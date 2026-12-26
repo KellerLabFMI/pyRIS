@@ -15,6 +15,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from labstyle import SIZE
 
 from ...engine.config import resolve_path
+from ...engine.ephys.drawing import FULL
 from ...engine.files import SPACE, FolderWatch
 from ...engine.twophoton.devices import locked
 from ...engine.twophoton.settings import check_channels, pmt_name
@@ -25,7 +26,7 @@ from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
 from ..detach import mark, seen
 from ..image_panel import ImagePanel, RoiThumbnail, view_flip
-from ..live_view import NoView
+from ..live_view import NoView, RegisterButton
 from ..playback_page import PlaybackPage
 from ..quests.place import Finished, QuestsPlace
 from ..session_page import SessionPage, details_on
@@ -47,6 +48,7 @@ from .settings import sections
 from .stage_panel import StagePanel
 from .tour_panel import TourPanel
 
+STAGE_MOVED = 1.0  # µm or degrees: farther, and registered images get a new reference
 PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
 PAGE_ICONS = ("camera", "ephys", "time-series", "mouse", "lightning", "virtual-reality", "play", "quests", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
 
@@ -55,6 +57,7 @@ class ScanPanel(ImagePanel):
     """One channel. live: (frame, region) that came last; the reference image can be shown in its place."""
 
     live = None
+    registered = None  # the image that is drawn in its place, with the lines of the flyback, if they are registered
     _whole = None  # that frame with the lines of the flyback, its region, and how many lines these are
     _over = None  # item with the reference image
 
@@ -88,15 +91,23 @@ class ScanPanel(ImagePanel):
         """frame: as recorded, with the lines of the flyback. They are drawn only while their button is on."""
         self.live = (frame[scan.flyback_lines:], scan.shown)
         self._whole = (frame, scan.roi, scan.flyback_lines)
+        self.registered = None
+        if shown:
+            self.draw_live(info)
+
+    def show_registered(self, frame, info, shown=True):
+        self.registered = frame
         if shown:
             self.draw_live(info)
 
     def draw_live(self, info=None):
+        frame, roi, skip = self._whole
+        if self.registered is not None:
+            frame = self.registered
         if self.flyback_btn.isChecked():
-            frame, roi, skip = self._whole
             self.show_frame(frame, roi, 1, info, skip)
         else:
-            self.show_frame(*self.live, 1, info)
+            self.show_frame(frame[skip:], self.live[1], 1, info)
 
     def place(self, scan):
         """Where the images of this scan lie. All places count from the first line of the scan, with or without the flyback on the screen."""
@@ -108,7 +119,7 @@ class ScanPanel(ImagePanel):
 
     def forget_live(self, shown=True):
         """The last frame is not kept; shown=False: the reference is on screen and stays."""
-        self.live = self._whole = None
+        self.live = self._whole = self.registered = None
         if shown:
             self.clear_frame()
 
@@ -242,6 +253,12 @@ class TwoPhotonWindow(BaseWindow):
                           "It cannot be changed during a recording.")
             cb.toggled.connect(self._saving_changed)
             self.show_row.addWidget(cb)
+        self.register_btn = RegisterButton(self.cfg, "The traces of ROIs follow slow movement. It waits while a reference lies over the images, a region "
+                                           "is drawn, or a closed loop needs the computer. A new start is made when the stage has moved.")
+        self.register_btn.toggled.connect(lambda _: self._register_ends())
+        self.show_row.addWidget(self.register_btn)
+        self._stood = {}  # where the stage was when the reference was taken
+        self._together = {}  # channel: the newest frame, until all channels of the same scan are there
         self.overlay_btn = QtWidgets.QPushButton("Overlay")
         self.overlay_btn.setCheckable(True)
         self.overlay_btn.setIcon(theme.own_icon("overlay"))
@@ -502,6 +519,52 @@ class TwoPhotonWindow(BaseWindow):
         self._clear_unsaved()
         self._settings_changed()  # size and data rate
 
+    # ---- registered images
+    def _registers(self, running) -> bool:
+        """Not where the user has to see how the image moves with the stage, or its place in the field."""
+        return self.register_btn.isChecked() and running is not None and running.zoom == 1 and not self.find.over.isChecked() \
+            and not (self.draw_btn and self.draw_btn.isChecked()) and self.live_view.level == FULL and not self.register_btn.images.error
+
+    def _register(self, running) -> None:
+        """Gives the newest frames to the registration, and draws what it has ready."""
+        on, images = self._registers(running), self.register_btn.images
+        if images.error and self.register_btn.isChecked():
+            self.register_btn.failed(self._problem)
+        if not on:
+            if self.engine.registering and running is not None:  # when the scan has ended, its last image stays as it is
+                self._register_ends()
+            return
+        self.engine.set_registered(True, self.engine.drift)
+        number = {info["frame"] for _, info in self._together.values()}
+        if len(self._together) == len(self.panels) and len(number) == 1:
+            now = {a: v for a, v in self.engine.position().items() if v is not None}
+            if now.keys() != self._stood.keys() or any(abs(v - self._stood[a]) > STAGE_MOVED for a, v in now.items()):
+                self._stood = now
+            key = (self.engine.job["run"], self.engine.layer, tuple(self._stood.items()))
+            self._info = {k: info for k, (_, info) in self._together.items()}
+            images.offer(0, key, {k: frame for k, (frame, _) in self._together.items()}, number.pop(), int(self.cfg["acquisition"]["average"]),
+                         running.flyback_lines)
+            self._together = {}
+        got = images.take(0)
+        if got is None or got.key[:2] != (self.engine.job["run"], self.engine.layer):
+            return
+        for k, image in got.images.items():
+            p = self.panels[k]
+            if p.live is not None and p._whole[0].shape == image.shape:
+                p.show_registered(image, {**self._info[k], "frame": got.number, "moved": got.clear and (-got.by[1], -got.by[0])},
+                                  shown=not self.find.alone.isChecked())
+        self.engine.set_registered(True, got.drift)
+
+    def _register_ends(self) -> None:
+        """The images as they come."""
+        self._together = {}
+        self.register_btn.images.forget()
+        self.engine.set_registered(False)
+        for p in self.panels:
+            p.registered = None
+            if p.live is not None and not self.find.alone.isChecked():
+                p.draw_live()
+
     def _clear_unsaved(self):
         """A channel that is not saved shows what comes from the scanner now, never an older frame."""
         for p in self.panels:
@@ -714,9 +777,15 @@ class TwoPhotonWindow(BaseWindow):
             info = {**got[1], "size": running.roi[2:]}
             self.psf.add_frame(got[0][running.flyback_lines:], running.shown, info, i)
             if running.zoom == 1:  # the small field for beads is only for the PSF page
-                p.show_live(got[0], running, info, shown=not self.find.alone.isChecked())
+                registers = self._registers(running)
+                kept = p.registered
+                p.show_live(got[0], running, info, shown=not registers and not self.find.alone.isChecked())
+                if registers:
+                    p.registered = kept  # stays on screen until this one is moved
+                    self._together[i] = got[0], info
                 if self.opto:
                     self.opto.add_frame(*p.live, 1, info, True, k=i)
+        self._register(running)
         self.locations.image_taken()
         if now - self._trace_t > 0.2:
             self._trace_t = now

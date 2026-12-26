@@ -315,6 +315,7 @@ TWOPHOTON: dict = {
         "windows": [],  # parts in windows of their own, and where (gui/detach.py)
         "borders": [],  # borders between panels that were dragged (gui/borders.py)
         "live_rate_hz": 10,
+        "register": False,  # Imaging: the movement of the animal is taken out of the images on screen (engine/registration.py)
         "trace": "dff",  # dff | mean
     },
     "simulation": {
@@ -331,6 +332,7 @@ TWOPHOTON: dict = {
         "bead_um": 0.2,  # of the simulated slide, which is there while the scan is zoomed
         "psf_um": [0.55, 0.60, 3.5],  # width of the simulated PSF in x, y and z (FWHM), without the size of the beads
         "speed": 1.0,  # faster than real time (tests)
+        "moves_px": 0,  # how far the animal moves (to try the registration of the live images)
     },
 }
 KINDS = ("scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "laser")

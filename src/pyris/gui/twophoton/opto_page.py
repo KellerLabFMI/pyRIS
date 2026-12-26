@@ -220,7 +220,7 @@ class OptoPage(OptoTab):
         if not self.engine.regions:
             self.problem("There are no ROIs. Draw them on the Imaging page first.")
             return
-        self.plan.targets += targets_from(self.engine.regions, self.aspect, [t.name for t in self.plan.targets])
+        self.plan.targets += targets_from(self.engine.regions_now(), self.aspect, [t.name for t in self.plan.targets])
         self.refresh()
 
     # ------------------------------------------------------------ calibration of the scan head
