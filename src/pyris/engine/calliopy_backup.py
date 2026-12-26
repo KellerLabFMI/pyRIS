@@ -2,12 +2,14 @@
 
 pyRIS only calls it, in a process of its own, and shows its log. Calliopy decides how files are copied, compared and named. What it gets:
 
-    calliopy.backup.primary_backup(data_paths, stacks, destinations, *, exp_log, who, whole, log, progress) -> {stack ID: is all of it in every destination?}
+    calliopy.backup.primary_backup(data_paths, stacks, destinations, *, files, exp_log, who, whole, log, progress) -> {stack ID: is all of it in every destination?}
     calliopy.backup.check_backup(...)                                                                          the same
 
   data_paths      the file with all folders of recorded data, data/recorded_data.json: data_paths.py. Read the programs with "here": true
   stacks          list of stack IDs that this computer has files of
   destinations    list of folders, backup_folders of Lab-Config. <destination>/<user>/<mouse>/<file>
+  files           {stack ID: paths of all its files on this computer}, with the details from the other folder (_stim.csv, _estim.csv, _rois.json ...). All of them belong
+                  into the backup: a recording is only complete with every one
   exp_log         a connection for calliopy.explog: only the stack IDs that are in it are copied, to the user and mouse that it says. None: without the ExpLog
   who             without the ExpLog: {stack ID: (user, mouse)}, as pyRIS knows them, for a mouse of another user already with that one
   whole           compare whole files by a checksum
@@ -195,13 +197,16 @@ class CalliopyJob(Job):
         self._say(f"{_count(len(found), 'recording')} on this computer, given to {WAYS[self.by]}")
         if not found:
             return "idle", f"No recordings to {'back up' if self.what == 'backup' else 'check'}"
-        who = {}
+        who, files = {}, {}
+        for r in found:
+            files.setdefault(r.stack, []).extend(str(path) for path, *_ in self._files(r))
         if self.by == "calliopy":  # the ExpLog knows it better
             self._owners(roots, found)
             who = {r.stack: r.place.parts for r in found}
         return self._follow(found, Call({
             "what": self.what, "with_explog": self.by == "explog", "explog_file": str(lab_settings().get("explog") or "").strip(), "data_paths": str(data_paths.FILE),
-            "stacks": sorted({r.stack for r in found}), "destinations": [str(r) for r in roots], "who": who, "whole": self.whole}))
+            "stacks": sorted({r.stack for r in found}), "destinations": [str(r) for r in roots],
+            "files": files, "who": who, "whole": self.whole}))
 
     def _follow(self, found, call: Call) -> tuple[str, str]:
         done, error = None, ""

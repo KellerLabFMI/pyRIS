@@ -422,10 +422,10 @@ def test_the_mouse_of_another_user(lab):
 # ------------------------------------------------------------------ Calliopy
 FAKE = """
 import json, pathlib, time
-def _do(what, data_paths, stacks, destinations, *, exp_log, who, whole, log, progress):
+def _do(what, data_paths, stacks, destinations, *, files, exp_log, who, whole, log, progress):
     print("not for pyRIS")
     here = [f["path"] for e in json.loads(pathlib.Path(data_paths).read_text())["programs"] if e["here"] for f in e["folders"]]
-    (pathlib.Path(destinations[0]) / "asked.json").write_text(json.dumps([what, stacks, destinations, exp_log, {str(k): list(v) for k, v in who.items()}, whole, here]))
+    (pathlib.Path(destinations[0]) / "asked.json").write_text(json.dumps([what, stacks, destinations, exp_log, {str(k): list(v) for k, v in who.items()}, whole, here, {str(k): v for k, v in files.items()}]))
     log("OK", "one is there")
     progress(0.5)
     if 9 in stacks:
@@ -465,10 +465,12 @@ def call(by, what, cfg, choice=None, **how):
 
 def test_calliopy_is_the_usual_way(calliopy):
     cfg, data, (a, b) = calliopy
+    put(data.parent / "records" / "350" / "S1-T350012_estim.csv", b"pulses")
     assert calliopy_backup.usual() == "explog" and calliopy_backup.missing("explog") == "" and calliopy_backup.missing("calliopy") == ""
     job = call("explog", "backup", cfg)
-    what, stacks, to, log, who, whole, here = json.loads((a / "asked.json").read_text())
+    what, stacks, to, log, who, whole, here, files = json.loads((a / "asked.json").read_text())
     assert (what, stacks, to, log, who, whole) == ("backup", [350012, 350013], [str(a), str(b)], "the ExpLog", {}, True) and str(data) in here, text(job)
+    assert [os.path.basename(f) for f in files["350012"]] == ["S1-T350012_ch525.wid", "S1-T350012_ch525.wii", "S1-T350012_estim.csv", "S1-T350012_stim.csv"]
     assert ("OK", "one is there") in [line[1:] for line in job.lines] and job.done == ["S1-T350012"] and job.part == 1
     assert job.result == ("warning", "1 of 2 recordings completely in the backup") and "S1-T350013" in job.lines[-1][2]
     job = call("calliopy", "check", cfg, Choice(stacks=[range(350012, 350013)]), whole=False)

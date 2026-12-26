@@ -165,7 +165,8 @@ A program that records along, a [listener](ephys.md#main-and-listener), finds th
 
 ## Backup
 
-The page *Backup*, in the windows of Main and Listeners. Choose who makes the backup and which recordings: made today, the last 7 days, all in the save folders, or
+The page *Backup*, in the windows of Main and Listeners. It includes the details from the other folder, such as
+`_stim.csv` and `_estim.csv` with the pulses that were given, in every way of backing up. Choose who makes the backup and which recordings: made today, the last 7 days, all in the save folders, or
 by stack ID (`350012, 350020-350031`).
 
 | Backup by | What is copied | Where to |

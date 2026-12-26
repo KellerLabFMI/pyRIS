@@ -56,7 +56,8 @@ def main() -> None:
             return
         log = connect(asks["explog_file"]) if asks["with_explog"] else None
         done = getattr(importlib.import_module(MODULE), FUNCTIONS[asks["what"]])(
-            asks["data_paths"], asks["stacks"], asks["destinations"], exp_log=log, who={int(k): tuple(v) for k, v in asks["who"].items()}, whole=asks["whole"],
+            asks["data_paths"], asks["stacks"], asks["destinations"], files={int(k): v for k, v in asks["files"].items()}, exp_log=log,
+            who={int(k): tuple(v) for k, v in asks["who"].items()}, whole=asks["whole"],
             log=lambda level, text: say(log=[str(level), str(text)]), progress=lambda part: say(part=float(part)))
         say(done={str(int(k)): bool(v) for k, v in dict(done).items()})
     except BaseException as error:
