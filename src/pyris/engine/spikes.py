@@ -1,0 +1,78 @@
+"""Estimated spikes from the calcium trace of an ROI, for the data viewer. Read only, no Qt.
+
+    s = estimate(values, fps, decay_s)      # values: mean of the ROI in each frame; s: in each frame by how much ΔF/F jumped up there
+
+The calcium jumps up with each spike and decays with the time constant of the indicator (1/e). Those jumps are looked for, none of them negative, whose sum of
+decays lies closest to the trace (OASIS, Friedrich, Zhou and Paninski 2017, PLoS Comput Biol 13:e1005423; written anew from the paper). There is no penalty for
+many small jumps, no rise time and no fit of the decay for each cell: compared with recorded spikes none of them helped, and a decay that is wrong by a factor of two
+hardly mattered (Pachitariu, Stringer and Harris 2018, J Neurosci 38:7976). Before that the slow baseline is taken off: the trace, smoothed, of it the lowest
+value within a minute, and of these the highest.
+
+What comes out is no number of spikes, and cannot be compared between cells: how much one spike gives is not known. Noise also gives small jumps.
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+from scipy import ndimage
+
+DECAYS_S = {"GCaMP6f": 0.7, "GCaMP6m": 1.0, "GCaMP6s": 1.3, "jGCaMP8f": 0.25, "jGCaMP8m": 0.3, "jGCaMP8s": 0.5, "jRGECO1a": 0.7}  # 1/e, in cells of mice
+SETTINGS = {"decay_s": 0.7}  # in display.spikes
+SHORTEST_S, LONGEST_S = 0.05, 10.0
+BASELINE_S = 60.0  # the baseline does not change faster
+SMOOTH_S = 0.5  # sigma, before the lowest value is taken: else that is the noise
+PER_DECAY = 2.0  # frames in one decay time at least, else a jump cannot be told from noise
+
+
+def lowest_rate(decay_s: float) -> float:
+    """Frames per second that are needed."""
+    return PER_DECAY / decay_s
+
+
+def baseline(y: np.ndarray, fps: float) -> np.ndarray:
+    smooth = ndimage.gaussian_filter1d(y, max(1.0, SMOOTH_S * fps), mode="nearest")
+    width = max(3, int(round(BASELINE_S * fps)))
+    return ndimage.maximum_filter1d(ndimage.minimum_filter1d(smooth, width, mode="nearest"), width, mode="nearest")
+
+
+def jumps(y: np.ndarray, keep: float) -> np.ndarray:
+    """keep: what is left of the calcium from one frame to the next, 0 to 1. Pools of frames in which it only decays; a pool that would begin below
+    the end of the one before it is put together with that one."""
+    value, weight, length = [], [], []  # of each pool: calcium in its first frame, sum of the squares of its decay, frames
+    power = np.power(keep, np.arange(len(y) + 1)).tolist()
+    square = keep * keep
+    for now in y.tolist():
+        v, w, n = now, 1.0, 1
+        while value and v < value[-1] * power[length[-1]]:
+            v0, w0, n0 = value.pop(), weight.pop(), length.pop()
+            down = power[n0]
+            total = w0 + down * down * w
+            v, w, n = (w0 * v0 + down * w * v) / total, total, n0 + n
+        if not value and v < 0:
+            v = 0.0
+        value.append(v)
+        weight.append(w)
+        length.append(n)
+    first = np.cumsum([0, *length[:-1]])
+    value, out = np.maximum(value, 0.0), np.zeros(len(y))
+    out[first] = value
+    out[first[1:]] -= value[:-1] * np.array(power)[length[:-1]]
+    out[0] = 0.0  # what was there before the recording began
+    return np.maximum(out, 0.0)
+
+
+def estimate(values: np.ndarray, fps: float, decay_s: float) -> np.ndarray:
+    """All NaN without a positive median. A blank frame (NaN) is NaN in the result; the line between its neighbours stands for it in the calculation."""
+    ok = np.isfinite(values)
+    median = float(np.median(values[ok])) if ok.any() else 0.0
+    if median <= 0:
+        return np.full(len(values), np.nan)
+    y = values / median
+    if not ok.all():
+        at = np.arange(len(y))
+        y = np.interp(at, at[ok], y[ok])
+    out = jumps(y - baseline(y, fps), math.exp(-1 / (fps * decay_s)))
+    out[~ok] = np.nan
+    return out

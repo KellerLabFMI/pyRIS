@@ -39,10 +39,12 @@ from .recording_list import Lister, RecordingsPanel
 from .reset_view import ResetView
 from .responses import Responses
 from .regions import SHAPES, RoiHands, delete_buttons, dragged, next_name, reshaped, shape_buttons
+from .spikes import WORDS as SPIKES
+from .spikes import Spikes
 from .stim_trace import EventSwitch, StimStrip, StimSwitch
 
 SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
-KINDS = ("mean", "dff")  # the two plots of every channel
+KINDS = {"mean": "mean", "dff": "ΔF/F", "spikes": "estimated spikes"}  # the plots of every channel, and their words. The last one is made when it is wanted
 FILTER = "Recordings (*.wid *.h5 *.bin *.tif *.oebin *.dat *.lvd *.avi *.eye *.eyeR);;All files of a recording (*)"
 DEPTHS_PER_S = 5  # Play goes through the averaged depths so quickly, at speed 1
 BELOW = 100  # row under the plots of all channels
@@ -262,11 +264,12 @@ class PlaybackPage(QtWidgets.QWidget):
         row.addWidget(self.show_images)
         row.addWidget(labels[1])
         self.show_kind = QtWidgets.QComboBox()
-        for text, kinds in (("ΔF/F", ("dff",)), ("Mean", ("mean",)), ("Mean and ΔF/F", KINDS)):
+        for text, kinds in (("ΔF/F", ("dff",)), ("Mean", ("mean",)), ("Mean and ΔF/F", ("mean", "dff")), (SPIKES, ("spikes",)),
+                            ("ΔF/F and estimated spikes", ("dff", "spikes"))):
             self.show_kind.addItem(text, kinds)
         self.show_kind.setToolTip("ΔF/F: the mean of the ROI divided by its own median over the recording "
-                                  "(baseline is 1), as in the metafiles")
-        self.show_kind.currentIndexChanged.connect(self._show_plots)
+                                  "(baseline is 1), as in the metafiles. Estimated spikes: when the cell was active, from the decay of the calcium indicator")
+        self.show_kind.currentIndexChanged.connect(self._kind_chosen)
         row.addWidget(self.show_kind)
         self.stim_switch = StimSwitch(self.engine.cfg, self)
         self.event_switch = EventSwitch(self.engine.cfg, self)
@@ -276,11 +279,13 @@ class PlaybackPage(QtWidgets.QWidget):
         self.ephys.found.connect(self._found)
         self.player.look = self.ephys.of_recording
         self.responses = Responses(self)
+        self.spikes = Spikes(self)
         row.addWidget(self.responses.button)
         self.of_images = [self.rois, self.frame_label, self.frame_box, self.keep_label, self.keep, self.average_label, self.average, *labels, self.show_images, self.show_kind]
         row.addWidget(self.ephys.below_btn)
         row.addWidget(self.ephys.over_btn)
         right.addLayout(row)
+        right.addWidget(self.spikes.row)
         right.addWidget(self.responses.row)
         self.plots_box = QtWidgets.QGridLayout()  # one row per channel: mean, ΔF/F
         self.plots_box.setSpacing(4)
@@ -638,10 +643,7 @@ class PlaybackPage(QtWidgets.QWidget):
             self.hands.add(panel)
             self.panels.append(panel)
             self.images.add(panel, share=1, at=len(self.panels) - 1)  # the behaviour cameras are on the right
-        for k in range(max(1, n)):  # the first ones carry the time axis of all others, also when they are hidden
-            for kind in KINDS:
-                if (k, kind) not in self.plots:
-                    self._add_plot(k, kind)
+        self._need_plots()
         for k, panel in enumerate(self.panels):
             panel.setVisible(k < n)
             if k < n:
@@ -654,10 +656,7 @@ class PlaybackPage(QtWidgets.QWidget):
                 self._place(panel, m)
                 panel.reset.reset()
                 panel.set_flip(*view_flip(self.engine.cfg))
-                for kind, words in zip(KINDS, ("mean", "ΔF/F")):
-                    self.plots[k, kind].setLabel("left", f"{m.suffix} {words}")
-                    self.plots[k, kind].part_name = f"{m.suffix} {words}"
-                    self.plots[k, kind].showAxis("bottom", k == n - 1)
+                self._name_plots(k)
         for strip in (*self.stim_strips.values(), *self.event_strips.values()):
             strip.set_rows([])
         self.files.set_files([], "Looking for them")
@@ -883,7 +882,7 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def kinds(self) -> tuple:
         """Of the traces that are shown. Without images there is one column."""
-        return self.show_kind.currentData() if self._rec is None or self._rec.movies else KINDS[-1:]
+        return self.show_kind.currentData() if self._rec is None or self._rec.movies else ("dff",)
 
     def _whole_time(self):
         for plot in self.plots.values():
@@ -904,6 +903,47 @@ class PlaybackPage(QtWidgets.QWidget):
             if not panel.reset.changed:
                 panel.reset.reset()
 
+    def _need_plots(self):
+        """Those that are not there yet. The first ones carry the time axis of all others, also when they are hidden."""
+        n, new = len(self._rec.movies), False
+        for k in range(max(1, n)):
+            for kind in KINDS:
+                if (k, kind) not in self.plots and (kind != "spikes" or "spikes" in self.kinds()):
+                    self._add_plot(k, kind)
+                    new = kind == "spikes"
+                    if new and k < n:
+                        self._name_plots(k)
+        if new:  # beside the others, which know all this already
+            for strips in (self.stim_strips, self.event_strips):
+                strips["spikes"].set_rows(strips["dff"].rows)
+            for c in self.cursors:
+                c.setValue(self.now())
+            self._range_changed(self.plots[0, "dff"].getPlotItem().vb, None)
+
+    def _name_plots(self, k):
+        rec = self._rec
+        for kind, words in KINDS.items():
+            if (plot := self.plots.get((k, kind))) is not None:
+                plot.part_name = f"{rec.movies[k].suffix} {words}"
+                plot.setLabel("left", plot.part_name)
+                plot.showAxis("bottom", k == len(rec.movies) - 1)
+
+    def _kind_chosen(self, _i):
+        if self._rec is not None and self._rec.movies:
+            self._need_plots()
+            if "spikes" in self.kinds() and self._step > 1 and not self.is_z_series:
+                self.keep.setCurrentIndex(0)  # every frame counts: each one that is left out makes the estimate worse
+        self._show_plots()
+        self.draw_again()
+
+    def draw_again(self):
+        self._drawn_state = None
+        self._draw_traces()
+
+    @property
+    def is_z_series(self) -> bool:
+        return self._layout is not None
+
     def _show_plots(self):
         n = len(self._rec.movies) if self._rec else 0
         for (k, kind), plot in self.plots.items():
@@ -913,6 +953,7 @@ class PlaybackPage(QtWidgets.QWidget):
                 if kind in strips:
                     strips[kind].allowed(kind in self.kinds())
             self.plots_box.setColumnStretch(c, 3 * int(kind in self.kinds()))
+        self.spikes.show()
         self.ephys.show()
 
     def _found(self, found):
@@ -931,6 +972,7 @@ class PlaybackPage(QtWidgets.QWidget):
         plot.setMinimumHeight(90)
         plot.setLabel("bottom", "Time (s)")
         plot.getPlotItem().getAxis("left").setWidth(70)
+        plot.getPlotItem().getAxis("left").enableAutoSIPrefix(kind == "mean")  # else 0.1 of ΔF/F becomes 100 (x0.001)
         plot.setClipToView(True)
         plot.setDownsampling(auto=True, mode="peak")
         plot.setMouseEnabled(x=True, y=False)
@@ -940,7 +982,7 @@ class PlaybackPage(QtWidgets.QWidget):
         plot.scene().sigMouseClicked.connect(lambda ev, p=plot: self._plot_clicked(ev, p))
         self.reset.add(plot)
         self.in_line(plot)
-        column = KINDS.index(kind)
+        column = list(KINDS).index(kind)
         if k == 0:
             below = self.ephys.add_plot(kind, plot)
             below.scene().sigMouseClicked.connect(lambda ev, p=below: self._plot_clicked(ev, p))
@@ -1278,16 +1320,21 @@ class PlaybackPage(QtWidgets.QWidget):
         if state == self._drawn_state:
             return
         self._drawn_state = state
+        spikes = self.spikes.of_traces(traces, self._step, rec.fps) if self.spikes.on else {}
+        if self.spikes.later:
+            self._drawn_state = None
         for key in [key for key in self.curves if key[:2] not in traces]:
             self.plots[key[0], key[2]].removeItem(self.curves.pop(key))
         for (k, i), t in traces.items():
             at = np.zeros(0, int) if t is None else np.flatnonzero(t.done[::self._step]) * self._step
             mean = t.values[at] if len(at) else np.zeros(0)
-            for kind, y in zip(KINDS, (mean, divide_by_median(mean))):
+            for kind, y in (("mean", mean), ("dff", divide_by_median(mean)), ("spikes", spikes.get((k, i), np.zeros(0)))):
+                if (k, kind) not in self.plots:
+                    continue
                 curve = self.curves.get((k, i, kind))
                 if curve is None:
                     curve = self.curves[k, i, kind] = theme.add_trace(self.plots[k, kind], plot_pen(i))
-                curve.setData(at / rec.fps, y)
+                curve.setData(at[:len(y)] / rec.fps, y)
         for plot in self.plots.values():
             plot.enableAutoRange(axis="y")
         self.ephys.images_changed()
