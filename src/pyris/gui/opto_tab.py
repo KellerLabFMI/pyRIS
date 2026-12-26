@@ -24,9 +24,12 @@ from .image_panel import TARGET_COLORS, ImagePanel
 from . import tables, theme
 from .reset_view import ResetView
 
-T_COLS = ["name", "shape", "x", "y", "radius", "width", "height", "fill", "spacing_px"]
-E_COLS = ["start_s", "targets", "pulse_ms", "freq_hz", "n_pulses", "power_mw", "repeats", "repeat_interval_s",
-          "dwell_us", "label"]
+# column of a plan: its heading
+T_HEADS = {"name": "Name", "shape": "Shape", "x": "x (px)", "y": "y (px)", "radius": "Radius (px)", "width": "Width (px)", "height": "Height (px)",
+           "fill": "Fill", "spacing_px": "Spacing (px)"}
+E_HEADS = {"start_s": "Start (s)", "targets": "Targets", "pulse_ms": "Pulse (ms)", "freq_hz": "Frequency (Hz)", "n_pulses": "Pulses",
+           "power_mw": "Power (mW)", "repeats": "Repeats", "repeat_interval_s": "Repeat every (s)", "dwell_us": "Dwell (µs)", "label": "Label"}
+T_COLS, E_COLS = list(T_HEADS), list(E_HEADS)
 
 
 def projection(frames, mode: str) -> np.ndarray:
@@ -140,7 +143,7 @@ class OptoTab(QtWidgets.QWidget):
         row.addWidget(self.test_btn)
         tl.addLayout(row)
         self.tt = QtWidgets.QTableWidget()
-        tables.set_up(self.tt, T_COLS, ("x", "y", "radius", "width", "height", "spacing_px"))
+        tables.set_up(self.tt, T_HEADS.values(), [T_HEADS[k] for k in T_COLS if k not in ("name", "shape", "fill")])
         self.tt.itemChanged.connect(self._targets_edited)
         self.tt.itemSelectionChanged.connect(self.changed.emit)
         tl.addWidget(self.tt)
@@ -168,7 +171,7 @@ class OptoTab(QtWidgets.QWidget):
             row.addWidget(b)
         el.addLayout(row)
         self.et = QtWidgets.QTableWidget()
-        tables.set_up(self.et, E_COLS, [k for k in E_COLS if k not in ("targets", "label")], count=True)
+        tables.set_up(self.et, E_HEADS.values(), [E_HEADS[k] for k in E_COLS if k not in ("targets", "label")], count=True)
         self.et.itemChanged.connect(self._events_edited)
         for table in (self.tt, self.et):  # every heading can be read in full
             table.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.ResizeToContents)
