@@ -43,7 +43,8 @@ def test_a_listener_has_all_modules(opened, name):
     assert {m for m in MODULES if m != "Backup"} <= set(shown)
     always = {"Playback", "Recordings", "Channels", "Devices", "Settings"}
     assert not always & set(w.page_list.locked) and "Acquire" in w.page_list.locked and "Log" not in shown
-    assert [p in w.page_list.locked for p in w.page_list.order()] == sorted(p in w.page_list.locked for p in w.page_list.order())  # locked ones below
+    above = [p in w.page_list.locked for p in w.page_list.order()[:-2]]
+    assert above == sorted(above) and shown[-2:] == ["Channels", "Settings"]  # locked ones below the others
     for page in always:
         w.show_page(page)
         QtWidgets.QApplication.processEvents()
@@ -58,3 +59,32 @@ def test_the_lines_of_an_imaging_setup_and_the_test_of_its_outputs_are_on_channe
     page = w.pages.currentWidget()
     assert page.table.rowCount() > 3 and page.tests is w.devices.tests and page.isAncestorOf(page.tests)
     assert "Training" in w.page_list.locked  # on Listener 1
+
+
+def test_channels_and_settings_are_at_the_lower_border_and_quests_is_last(opened):
+    from PySide6 import QtWidgets
+    w = opened("rig1-wf-2c")
+    QtWidgets.QApplication.processEvents()
+    order = w.page_list.order()
+    assert order[-2:] == ["Channels", "Settings"]
+    free = [p for p in order[:-2] if p not in w.page_list.locked]
+    assert free[-1] == "Quests" and "Optics" in free
+    last, border = (w.nav.visualItemRect(w.page_list.item(p)) for p in (order[-3], "Channels"))
+    end = w.nav.visualItemRect(w.page_list.item("Settings")).bottom()
+    assert border.top() - last.bottom() > 20 and 0 <= w.nav.viewport().height() - end < 12
+
+
+def test_quests_is_switched_off_for_a_setup_and_not_for_a_user(opened, tmp_path, monkeypatch):
+    from pyris.engine import profiles, quests_switch
+    monkeypatch.setattr(quests_switch, "_file", lambda cfg: tmp_path / "pages.yaml")
+    w = opened("rig1-wf-2c")
+    w.show_page("Settings")
+    from pyris.gui.quests.place import QuestsSwitch
+    box = w.settings.findChild(QuestsSwitch).box
+    kept = profiles.comparable(profiles.snapshot(w.cfg))
+    assert box.isChecked() and not w.page_list.item("Quests").isHidden()
+    box.setChecked(False)
+    assert w.page_list.item("Quests").isHidden() and profiles.comparable(profiles.snapshot(w.cfg)) == kept
+    assert opened("rig1-wf-2c").page_list.item("Quests").isHidden()  # at the next start
+    box.setChecked(True)
+    assert not w.page_list.item("Quests").isHidden()

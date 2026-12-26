@@ -96,7 +96,7 @@ def test_page_list_shows_icons_and_can_show_names(window):
     w.elsewhere.clear()  # as if the devices of all pages were on this computer
     for page in w.PAGES:
         w.page_list.lock(page, "")
-    items = [w.nav.item(i) for i in range(w.nav.count())]
+    items = [w.page_list.item(p) for p in w.page_list.order()]
     assert len(items) == len(PAGES) and not any(i.icon().isNull() for i in items)
     assert [i.text() for i in items] == [""] * len(PAGES) and [i.toolTip() for i in items] == titles
     narrow, before = w.page_list.width(), profiles.comparable(profiles.snapshot(w.cfg))
@@ -113,23 +113,26 @@ def test_page_list_shows_icons_and_can_show_names(window):
 def test_the_usual_order_is_that_of_the_modules_and_locked_ones_are_at_the_bottom(window):
     from PySide6 import QtCore, QtTest
 
-    from pyris.gui.page_list import MODULES
+    from pyris.gui.page_list import in_order
     w, left = window, QtCore.Qt.MouseButton.LeftButton
     w.elsewhere.clear()  # as if the devices of all pages were on this computer
     for page in w.PAGES:
         w.page_list.lock(page, "")
-    modules, more = [p for p in MODULES if p in w.PAGES], [p for p in w.PAGES if p not in MODULES]
-    assert w.page_list.order() == modules + more and modules[:4] == ["Acquire", "ePhys", "Stim", "VR"]
+    usual = ["Acquire", "ePhys", "Stim", "VR", "Behaviour", "Training", "Record", "Playback", "Recordings", "Devices", "Calibration", "Optics", "Quests",
+             "Channels", "Settings"]
+    assert w.page_list.order() == usual == in_order(w.PAGES)
     w.show_page("Playback")
     w.page_list.lock("Stim", "It is on Listener 1")
     w.page_list.lock("ePhys", "Nobody has it")
-    assert w.page_list.order()[-2:] == ["ePhys", "Stim"] and w.page_list.order()[:-2] == [p for p in modules + more if p not in ("ePhys", "Stim")]
+    assert w.page_list.order() == [*(p for p in usual[:-2] if p not in ("ePhys", "Stim")), "ePhys", "Stim", "Channels", "Settings"]
     assert w.pages.currentWidget() is w.playback and w.page_list.page_of(w.nav.currentItem()) == "Playback"  # it stays open
     w.page_list.item("Calibration").setHidden(True)
     w.page_list.lock("Stim", "")
     w.page_list.lock("ePhys", "")
-    assert w.page_list.order() == modules + more and w.page_list.item("Calibration").isHidden()
-    for page in modules:
+    assert w.page_list.order() == usual and w.page_list.item("Calibration").isHidden()
+    for page in usual:
+        if page == "Calibration":
+            continue
         QtTest.QTest.mouseClick(w.nav.viewport(), left, pos=w.nav.visualItemRect(w.page_list.item(page)).center())
         assert w.PAGES[w.pages.currentIndex()] == page
 
@@ -152,24 +155,25 @@ def test_pages_can_be_dragged_among_those_that_can_be_opened_and_the_profile_kee
         w.pump(0.05)
         QtTest.QTest.mouseRelease(port, left, pos=end)
         w.pump(0.05)
-    free = [p for p in usual if p not in ("Stim", "VR")]
+    border = ["Channels", "Settings"]
+    free = [p for p in usual if p not in ("Stim", "VR", *border)]
     before = profiles.comparable(profiles.snapshot(w.cfg))
     drag("Playback", "ePhys")
     now = ["Acquire", "Playback", "ePhys", *(p for p in free if p not in ("Acquire", "Playback", "ePhys"))]
-    assert w.page_list.order() == [*now, "Stim", "VR"]
+    assert w.page_list.order() == [*now, "Stim", "VR", *border]
     assert w.pages.currentWidget() is w.playback and w.nav.currentRow() == 1  # pressing the mouse opened it, and it stays open
     assert profiles.comparable(profiles.snapshot(w.cfg)) != before  # so the profile says that it can be updated
     drag("Acquire", "VR")  # not below those that cannot be opened
-    assert w.page_list.order() == [*now[1:], "Acquire", "Stim", "VR"]
+    assert w.page_list.order() == [*now[1:], "Acquire", "Stim", "VR", *border]
     drag("Stim", "VR")  # these change places only among themselves
-    assert w.page_list.order()[-2:] == ["VR", "Stim"] and w.page_list.order()[0] == "Playback"
+    assert w.page_list.order()[-4:] == ["VR", "Stim", *border] and w.page_list.order()[0] == "Playback"
     kept = list(w.cfg["display"]["page_order"])
     again = PageList(w.PAGES, w.PAGE_ICONS, True, kept)  # at the next start
     assert again.order() == kept and sorted(kept) == sorted(usual)
     for page in ("Stim", "VR"):
         w.page_list.lock(page, "")
         again.lock(page, "It is on Listener 1")
-    assert w.page_list.order() == kept and again.order() == [p for p in kept if p not in ("Stim", "VR")] + ["VR", "Stim"]
+    assert w.page_list.order() == kept and again.order() == [p for p in kept if p not in ("Stim", "VR", *border)] + ["VR", "Stim", *border]
     w.page_list.usual_order()
     assert w.page_list.order() == usual and w.cfg["display"]["page_order"] == []
     w.page_list.item("ePhys").setHidden(True)
@@ -181,7 +185,7 @@ def test_a_page_that_the_kept_order_does_not_know_stands_after_its_usual_neighbo
     from pyris.gui.page_list import in_order
     pages = ("Acquire", "ePhys", "Stim", "Playback", "Settings")
     assert in_order(pages) == list(pages)
-    assert in_order(pages, wanted=["Settings", "Playback", "Old", "Acquire", "Playback"]) == ["Settings", "Playback", "Acquire", "ePhys", "Stim"]
+    assert in_order(pages, wanted=["Settings", "Playback", "Old", "Acquire", "Playback"]) == ["Playback", "Acquire", "ePhys", "Stim", "Settings"]
 
 
 def test_contrast_strip_lies_under_the_image_and_its_handles_can_be_dragged(window):

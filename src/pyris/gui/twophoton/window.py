@@ -27,7 +27,7 @@ from ..detach import mark, seen
 from ..image_panel import ImagePanel, RoiThumbnail, view_flip
 from ..live_view import NoView
 from ..playback_page import PlaybackPage
-from ..quests.place import Finished, QuestsPlace
+from ..quests.place import Finished, QuestsPlace, QuestsSwitch
 from ..session_page import SessionPage, details_on
 from ..settings_page import SettingsPage
 from ..vr.page import VRPlace
@@ -278,7 +278,7 @@ class TwoPhotonWindow(BaseWindow):
         self.calibration = CalibrationPart(engine)
         self.settings = SettingsPage(engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
                                      sections=[*sections(self.cfg), computers.SECTION], check=check_channels, before_save=self._stage_control,
-                                     parts={"Stage": self.calibration, "Computers": computers.ComputersPart(self.cfg, self.HERE)})
+                                     parts={"Stage": self.calibration, "Computers": computers.ComputersPart(self.cfg, self.HERE), "Display": QuestsSwitch(self)})
         self.auxrec, self.behaviour = AuxRecPage(self), BehaviourPage(self)
         self.vr, self.quests, self.finished = VRPlace(self), QuestsPlace(self), Finished(engine)
         for w in (self.ephys, self.auxrec, self.behaviour, self.stim, self.vr, self.playback, self.quests, self.optics, self.sample_power, self.psf,

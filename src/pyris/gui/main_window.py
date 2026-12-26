@@ -38,7 +38,7 @@ from .playback_page import PlaybackPage
 from .session_page import MouseField, SessionPage, details_on
 from .device_menu import DeviceMenu
 from .settings_page import SettingsPage, default_sections
-from .quests.place import QuestsPlace
+from .quests.place import QuestsPlace, QuestsSwitch
 from .vr.page import VRPlace
 from .stim_trace import StimStrip, StimSwitch
 from labstyle import SIZE, plot_pen
@@ -194,7 +194,7 @@ class MainWindow(BaseWindow):
             self._build_calibration()
         else:
             self.pages.addWidget(QtWidgets.QWidget())  # an empty page keeps the numbers of the others
-            self.page_list.item(self.PAGES[self.pages.count() - 1]).setHidden(True)
+            self.page_list.hide_page(self.PAGES[self.pages.count() - 1], True)
         self.optics_place.built.connect(self._show_light)
         self.pages.addWidget(self.optics_place)
         self.session = SessionPage(engine)
@@ -229,7 +229,7 @@ class MainWindow(BaseWindow):
     def _settings_page(self, sections=None, **more) -> SettingsPage:
         return SettingsPage(self.engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
                             sections=[*(sections or default_sections(self.cfg)), computers.SECTION],
-                            parts={"Computers": computers.ComputersPart(self.cfg, self.HERE)}, **more)
+                            parts={"Computers": computers.ComputersPart(self.cfg, self.HERE), "Display": QuestsSwitch(self)}, **more)
 
     @property
     def optics(self) -> OpticsTab:

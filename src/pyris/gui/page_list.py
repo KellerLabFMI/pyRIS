@@ -14,6 +14,8 @@ from . import theme
 
 # The modules of a setup in their usual order. A window has some of them, and its other pages after them
 MODULES = ("Acquire", "ePhys", "Stim", "VR", "Behaviour", "Training", "Record", "Playback", "Recordings", "Backup", "Channels", "Devices", "Settings")
+LAST = "Quests"  # below all others that can be opened
+AT_THE_BORDER = ("Channels", "Settings")  # apart from the others, at the lower border of the window
 TITLES = {"Acquire": "Imaging", "ePhys": "Electrophysiology", "Record": "Auxiliary recorder", "Stim": "Stimulation",
           "VR": "VR controller", "Playback": "Data viewer"}
 SAME = {"Control": "VR", "Stimulus": "VR"}  # pages of the programs of the virtual reality that are this module
@@ -28,15 +30,20 @@ def module_of(page: str) -> str:
 
 
 def in_order(pages, locked=(), wanted=()) -> list[str]:
-    """Those that can be opened, then the locked ones; both as the user has put them (wanted), otherwise the modules in their order and then what else a
-    window has. A page that is not in wanted, such as a new one, comes after the page that it usually follows."""
+    """Those that can be opened, then the locked ones, then those AT_THE_BORDER; each as the user has put them (wanted), otherwise the modules in their order,
+    then what else a window has, then Quests. A page that is not in wanted, such as a new one, comes after the page that it usually follows."""
     pages = list(pages)
-    usual = sorted(pages, key=lambda p: MODULES.index(module_of(p)) if module_of(p) in MODULES else len(MODULES) + pages.index(p))
+    usual = sorted(pages, key=lambda p: MODULES.index(module_of(p)) if module_of(p) in MODULES else len(MODULES) + (len(pages) if p == LAST else pages.index(p)))
     out = [p for p in dict.fromkeys(wanted) if p in pages]
     for k, page in enumerate(usual):
         if page not in out:
             out.insert(out.index(usual[k - 1]) + 1 if k else 0, page)
-    return sorted(out, key=lambda p: p in locked)
+    return sorted(out, key=lambda p: group(p, locked))
+
+
+def group(page: str, locked) -> int:
+    """The pages of a group stand together."""
+    return 2 if page in AT_THE_BORDER else int(page in locked)
 
 
 class _Entry(QtWidgets.QStyledItemDelegate):
@@ -51,8 +58,8 @@ class _Entry(QtWidgets.QStyledItemDelegate):
 
 
 class _Pages(QtWidgets.QListWidget):
-    """A right click is for the menu (detach.py); it does not open the page. An entry can be dragged to another place among those that can be opened, or
-    among the locked ones. This is done here and not by Qt's drag and drop, which runs an event loop of its own while the mouse is down: the window goes on
+    """A right click is for the menu (detach.py); it does not open the page. An entry can be dragged to another place within its
+    group. This is done here and not by Qt's drag and drop, which runs an event loop of its own while the mouse is down: the window goes on
     as usual."""
 
     moved = QtCore.Signal()  # an entry is at its new place and the mouse is up
@@ -92,10 +99,11 @@ class _Pages(QtWidgets.QListWidget):
             self.moved.emit()
 
     def beside(self, item) -> list:
-        """The entries that are shown and can change places with this one: all that can be opened, or all locked ones."""
-        def opens(x):
-            return bool(x.flags() & QtCore.Qt.ItemFlag.ItemIsEnabled)
-        return [x for x in map(self.item, range(self.count())) if not x.isHidden() and opens(x) == opens(item)]
+        """The entries that are shown and can change places with this one: those of its group."""
+        def of(x):
+            page = x.data(QtCore.Qt.ItemDataRole.UserRole)
+            return page and group(page, () if x.flags() & QtCore.Qt.ItemFlag.ItemIsEnabled else (page,))
+        return [x for x in map(self.item, range(self.count())) if not x.isHidden() and of(x) == of(item)]
 
     def move(self, row: int, to: int) -> None:
         """The page that is open stays open."""
@@ -129,6 +137,10 @@ class PageList(QtWidgets.QFrame):
             item.setData(QtCore.Qt.ItemDataRole.UserRole, page)
             item.setData(QtCore.Qt.ItemDataRole.AccessibleTextRole, page_title(page))
             self.list.addItem(item)
+        self.room = QtWidgets.QListWidgetItem()  # between the pages and those at the lower border: no page
+        self.room.setFlags(QtCore.Qt.ItemFlag.NoItemFlags)
+        self.list.addItem(self.room)
+        self.list.installEventFilter(self)
         self.show_page(self.pages[0])
         self.list.currentItemChanged.connect(lambda now, _: now is not None and self.opened.emit(self.pages.index(self.page_of(now))))
         self.list.moved.connect(self._moved)
@@ -144,6 +156,25 @@ class PageList(QtWidgets.QFrame):
         lay.addWidget(self.button, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
         lay.addWidget(self.list, 1)
         self.show_names(names_shown)
+        self._arrange()
+
+    def eventFilter(self, w, ev) -> bool:
+        if w is self.list and ev.type() == QtCore.QEvent.Type.Resize:
+            QtCore.QTimer.singleShot(0, self, self._push_down)
+        return super().eventFilter(w, ev)
+
+    def _push_down(self) -> None:
+        """The room above the pages at the lower border: all that is left."""
+        rest = sum(self.list.sizeHintForRow(k) for k in range(self.list.count()) if self.list.item(k) is not self.room and not self.list.item(k).isHidden())
+        style = self.list.height() - self.list.viewport().height()
+        size = QtCore.QSize(0, max(SIZE["gap"], self.list.height() - style - rest - 1))
+        if self.room.sizeHint() != size:
+            self.room.setSizeHint(size)
+
+    def hide_page(self, page: str, hidden: bool) -> None:
+        """For what this setup does not have."""
+        self.items[page].setHidden(hidden)
+        self._push_down()
 
     def _switch(self, on):
         self.show_names(on)
@@ -183,19 +214,24 @@ class PageList(QtWidgets.QFrame):
         item.setData(QtCore.Qt.ItemDataRole.AccessibleDescriptionRole, why or "")
 
     def order(self) -> list[str]:
-        return [self.page_of(self.list.item(k)) for k in range(self.list.count())]
+        return [self.page_of(item) for k in range(self.list.count()) if (item := self.list.item(k)) is not self.room]
 
     def _arrange(self) -> None:
         """After a page was locked or can be opened again."""
+        self.list.move(self.list.row(self.room), self.list.count() - 1)
         for to, page in enumerate(in_order(self.pages, self.locked, self.wanted)):
             self.list.move(self.list.row(self.items[page]), to)
+        border = sum(p in AT_THE_BORDER for p in self.pages)
+        self.list.move(self.list.row(self.room), self.list.count() - 1 - border)
+        self._push_down()
 
     def _moved(self):
         """The pages that were moved change places among themselves: a locked one is where the user had it as soon as it can be opened again."""
         now = self.order()
-        for group in ([p for p in now if p not in self.locked], [p for p in now if p in self.locked]):
-            new = iter(group)
-            self.wanted = [next(new) if p in group else p for p in self.wanted]
+        for g in range(3):
+            some = [p for p in now if group(p, self.locked) == g]
+            new = iter(some)
+            self.wanted = [next(new) if p in some else p for p in self.wanted]
         self.ordered.emit([] if self.wanted == in_order(self.pages) else list(self.wanted))
 
     def move(self, page: str, by: int) -> None:
@@ -223,6 +259,7 @@ class PageList(QtWidgets.QFrame):
         self.names_shown = on
         for page in self.items:
             self._describe(page)
+        self._push_down()
         self.setFixedWidth(186 if on else 68)
         self.button.setFixedWidth(68)  # in line with the icons below
         text = "Show icons only" if on else "Show the page names"

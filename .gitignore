@@ -10,6 +10,7 @@ rigs/**/galvo_calibration.yaml
 rigs/*/opto_calibration*
 rigs/**/session.yaml
 rigs/**/settings.yaml
+rigs/**/pages.yaml
 rigs/**/profiles/
 rigs/*/stage*.yaml
 config/spectra/fpbase_*
