@@ -24,6 +24,7 @@ import threading
 import time
 from pathlib import Path
 
+from .alone import alive
 from .config import REPO_ROOT, rig_name
 from .words import in_words
 
@@ -170,7 +171,7 @@ AFTER = "switched_off.txt"  # what guard.py did after the end of such a program
 def _trace_crashes(path: Path) -> None:
     global _running
     _running = open(path, "w", encoding="utf-8")
-    if not faulthandler.is_enabled():  # the tests have one of their own
+    if "pytest" not in sys.modules:  # the tests have one of their own
         faulthandler.enable(_running)
 
 
@@ -188,33 +189,12 @@ def _no_crash() -> None:
         pass  # found, and told, at the next start
 
 
-def _alive(pid: int) -> bool:
-    if sys.platform == "win32":  # os.kill would end it
-        import ctypes
-        kernel = ctypes.windll.kernel32
-        kernel.OpenProcess.restype = ctypes.c_void_p
-        handle = kernel.OpenProcess(0x1000, False, pid)  # to ask for its state
-        if not handle:
-            return False
-        code = ctypes.c_ulong()
-        kernel.GetExitCodeProcess(ctypes.c_void_p(handle), ctypes.byref(code))
-        kernel.CloseHandle(ctypes.c_void_p(handle))
-        return code.value == 259  # still running
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except OSError:
-        pass
-    return True
-
-
 def _ended_without_a_word(folder: Path) -> list[str]:
     """What to say about each pyRIS that did not close, once."""
     out = []
     for file in sorted(folder.glob("pyris_*.running")):
         pid = file.stem.rpartition("_")[2]
-        if not pid.isdecimal() or _alive(int(pid)):
+        if not pid.isdecimal() or alive(int(pid)):
             continue
         text = f"pyRIS ended without closing before: a crash, the Task Manager or a power cut. What it did is in {file.stem}.log"
         try:

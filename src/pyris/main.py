@@ -95,12 +95,14 @@ def main(argv=None) -> int:
         steps("logo opened, modules of the windows loaded meanwhile")
         from .gui.actions import Actions
         from .gui.base_window import free_memory_between_events, tell_unexpected_errors
+        from .gui.alone_panel import wait_for_recordings
         from .gui.session_end import wait_for_us
         apply_style(app)  # the only place where the look is set
         apply_plot_style()
         Actions(app)
         tell_unexpected_errors()
         wait_for_us(app)
+        wait_for_recordings()  # of a pyRIS that crashed
         app.memory = free_memory_between_events()  # has to live as long as the program
         if name is None:
             from .gui.profile_dialog import ProfileDialog
