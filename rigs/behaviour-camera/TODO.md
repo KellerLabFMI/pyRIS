@@ -7,6 +7,8 @@ program eye_monitor stays in use until this list is done. How it works: `docs/be
 
 - [ ] On which computer the camera is, and its Windows name: `rig.computers` in the lab's private settings
 - [ ] Which camera it is (The Imaging Source DMK 22BUC03 on USB?) and its name in NI MAX: `camera.name`. Does NI MAX show it?
+      Seen in NI MAX on 26 December 2026: rig1-wf-1c-4x has four DMK 22BUC03, rig1-wf-optostim a FLIR Blackfly S BFS-U3-16S2M and a DMK 22BUC03,
+      the auxiliary computer of rig1-wf-2c a FLIR Blackfly BFLY-U3-23S6M, the auxiliary computer of rig2-2p two DMK 22BUC03 and a Logitech camera, that of rig2-wf-1c a DMK 22BUC03. The imaging computers of rig1-wf-2c, rig2-2p and rig2-wf-1c have none
 - [ ] Its present size and kind of image, and images per second, in NI MAX. They are used as they are set there
 - [ ] The name of its exposure in NI MAX, Camera Attributes: `camera.exposure_attribute`, and its unit
 - [ ] Board and digital input with the start signal: `trigger.device`, `trigger.line`. Without a signal, recordings are started by hand

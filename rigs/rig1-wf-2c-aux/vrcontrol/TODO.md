@@ -6,14 +6,14 @@ is done.
 **To find out**
 
 - [ ] Windows name of the PC: `rig.computers` in the lab's private settings
-- [ ] VISA name of the sensor at the ball into `ball.resource` (tab Hardware, MouseSensor in VR_controller.vi)
+- [ ] VISA name of the sensor at the ball into `ball.resource` (tab Hardware, MouseSensor in VR_controller.vi). NI MAX shows one, a Logitech G500,
+      `USB0::0x046D::0xC068::<serial number>::1::RAW`: enter it in Settings on the PC, because the serial number does not belong into this repository
 - [ ] Calibrate the ball (Control, *Calibrate the ball*): measure its diameter, and turn it by hand
 - [ ] Are the lines in `rig.yaml` still those in the settings file on the PC (GK_RIG01_2CX.ini), and those of the cables?
 - [ ] Dev1/port0/line15 is in the settings file twice: input of the perturbation gate, and **output** of the liquid reward. Which one is it?
-- [ ] Rotation is byte 5 of the sensor's report here and byte 4 on all other setups: another mouse, or a mistake? It has no effect while the
+- [ ] Rotation is byte 5 of the sensor's report here and byte 4 on all other setups: another mouse, or a mistake? It is another
+      model than on rig2-2p (G500, there G502 HERO), so both may be right: turn the ball about its vertical axis and look. It has no effect while the
       rotation gain is 0
-- [ ] The auxiliary recorder of this setup has no `rig.yaml` yet: which signal is on which input? Its settings file names the signals but not the
-      inputs. Each signal has a file `devices/signal-*.yaml`
 
 **To check with the real devices**
 

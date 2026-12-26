@@ -13,6 +13,8 @@
   - with a camera that runs at its own rate (board.frames_started_by: camera) the digital task is clocked by a counter
     instead: each rising edge of the camera's exposure output makes it give as many ticks as a frame's LED pattern has
     samples (NiBoard._hw_follow). The same way as the monitor flicker of the two-photon engine
+  - boards that set their digital lines only by software (USB-6001, USB-6009): with a camera that runs at its own rate, one
+    LED that stays on and the start signal. Only the lines that are entered are then outputs, the others are not touched
 """
 
 from __future__ import annotations
@@ -38,7 +40,7 @@ class NiBoard(Board):
 
     driver, title = "ni", "NI board"
     note = ("pyRIS sets all lines of port0 of this board as outputs, also those it does not use: nothing that sends a signal may be plugged "
-            "into port0.")
+            "into port0. On a board without a clock for its digital lines (USB-6001, USB-6009) only the lines entered here are outputs.")
     wiring = (
         Wire("board.device", "Name in NI MAX", "board"),
         Wire("board.frames_started_by", "Each frame is started by", "choice", start=True,
@@ -95,15 +97,41 @@ class NiBoard(Board):
         except Exception:
             fastest = 0.0  # boards such as USB-6001 or USB-6211 set their digital lines only by software
         if fastest < self.rate:
-            raise RuntimeError(f"NI {product} ({self.dev}) cannot play digital lines from a hardware clock at "
-                               f"{self.rate / 1000:g} kHz, which the triggers and LEDs need. X series boards can, "
-                               "for example USB-6343 or PCIe-6321.")
-        self.label = f"NI {product} ({self.dev})"
+            if not camera_timed(self.cfg) or self.opto or self.lines.marker is not None:
+                raise RuntimeError(f"NI {product} ({self.dev}) cannot play digital lines from a hardware clock at "
+                                   f"{self.rate / 1000:g} kHz, which the triggers and LEDs need. X series boards can, "
+                                   "for example USB-6343 or PCIe-6321.")
+            self.clocked = False
+        self.pulled_up = any(model in product for model in ("6008", "6009"))  # their lines are open collector outputs unless told otherwise
+        self.label = f"NI {product} ({self.dev})" + ("" if self.clocked else ", lines set by software: one LED that stays on")
 
     def _hw_close(self):
         pass
 
+    def _by_software(self):
+        """A task with the lines that are entered, and no others. Its write() takes one value for each."""
+        from nidaqmx.constants import DigitalDriveType, LineGrouping
+        do = self.nidaqmx.Task("pyris_lines")
+        try:
+            for bit in sorted(self.lines.used()):
+                channel = do.do_channels.add_do_chan(f"{self.dev}/port0/line{bit}", line_grouping=LineGrouping.CHAN_PER_LINE)
+                if self.pulled_up:  # otherwise only its resistor of 4.7 kOhm gives the high level, too little for some LED drivers
+                    channel.do_output_drive_type = DigitalDriveType.ACTIVE_DRIVE
+        except Exception:
+            do.close()
+            raise
+        return do
+
+    def _put(self, do, word: int) -> None:
+        values = [bool(word >> bit & 1) for bit in sorted(self.lines.used())]
+        do.write(values if len(values) > 1 else values[0], auto_start=True)
+
     def _hw_static(self, word, galvo):
+        if not self.clocked:
+            if self.lines.used():
+                with self._by_software() as do:
+                    self._put(do, word)
+            return
         nidaqmx = self.nidaqmx
         from nidaqmx.constants import LineGrouping
 
@@ -128,6 +156,10 @@ class NiBoard(Board):
         then()
 
     def _hw_play(self, gen: Generator) -> None:
+        if not self.clocked:
+            with self._by_software() as do:
+                self._play_by_software(gen, lambda word: self._put(do, word))
+            return
         nidaqmx = self.nidaqmx
         from nidaqmx.constants import AcquisitionType, LineGrouping, RegenerationMode
         from nidaqmx.stream_writers import AnalogMultiChannelWriter, DigitalSingleChannelWriter
@@ -240,6 +272,8 @@ class NiBoard(Board):
 
         CHECK on the rig with an oscilloscope: the first sample one tick after the edge (ExposureClocked.FIRST), and
         that the lines keep their state between the bursts and when the task starts."""
+        if not self.clocked:
+            raise RuntimeError("this board has no clock for its digital lines: it cannot switch an LED with the frames.")
         nidaqmx = self.nidaqmx
         from nidaqmx.constants import AcquisitionType, Edge, LineGrouping, RegenerationMode
         from nidaqmx.stream_writers import DigitalSingleChannelWriter

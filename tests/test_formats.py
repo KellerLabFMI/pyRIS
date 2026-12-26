@@ -1,0 +1,480 @@
+"""Files of other microscopes and NWB in the data viewer. All are made up here: tifffile writes TIFF, h5py Imaris and NWB, _czi() a small Zeiss file. A Nikon file
+cannot be written, so nd2 has a stand-in that says what the real package says."""
+
+import pickle
+import struct
+import subprocess
+import sys
+import time
+from types import SimpleNamespace as Some
+
+import h5py
+import numpy as np
+import pytest
+import tifffile
+
+from pyris.engine import formats, helpers
+from pyris.engine.formats import nwb, tiff
+from pyris.engine.playback import Player, Recording, Region, find_recordings
+from pyris.engine.recorded import everything, files_of, what_is
+from pyris.engine.twophoton.zlayout import layout_of
+from pyris.engine.listing import Listing
+from test_playback import _wait
+
+
+@pytest.fixture(autouse=True)
+def nobody_records(monkeypatch):
+    monkeypatch.setattr(helpers, "recording", lambda: False)
+
+
+def _images(*shape, dtype=np.uint16):
+    """Each image has other values, and so has each line and pixel of it."""
+    n = int(np.prod(shape[:-2]))
+    return (np.arange(n)[:, None, None] * 100 + np.arange(shape[-2])[:, None] * 10 + np.arange(shape[-1])).astype(dtype).reshape(shape)
+
+
+def _same(movie, images):
+    """All frames, as a whole and by lines, also after the way to another process."""
+    assert movie.n == len(images) and (movie.height, movie.width) == images.shape[1:]
+    away = pickle.loads(pickle.dumps(movie))
+    for i in range(movie.n):
+        assert np.array_equal(movie.frame(i), images[i]), i
+        assert movie.frame(i).dtype == movie.dtype
+        assert np.array_equal(next(away.rows([i], 1, 4)), images[i][1:4]), i
+
+
+# ---------------------------------------------------------------------- TIFF
+def test_imagej(tmp_path):
+    images = _images(7, 2, 12, 16)
+    tifffile.imwrite(tmp_path / "a.tif", images, imagej=True, resolution=(2.0, 4.0), metadata={"axes": "TCYX", "unit": "um", "finterval": 0.5})
+    green, red = formats.movies_of(tmp_path / "a.tif")
+    _same(green, images[:, 0])
+    _same(red, images[:, 1])
+    assert green.fps == 2 and green.layout is None and green.info["pyris.scan.um_per_px"] == "0.5 0.25" and green.aspect == 0.5
+    assert not green.whole_frames
+
+
+def test_imagej_calls_all_images_slices(tmp_path):
+    """Many, with no step in z: nobody has told ImageJ that they are times. A real recording was taken for 2,000 depths."""
+    images = _images(tiff.SLICES + 1, 4, 6)
+    for name, how, series in (("times", {}, False), ("spaced", {"spacing": 2.0, "unit": "um"}, True)):
+        tifffile.imwrite(tmp_path / f"{name}.tif", images, imagej=True, metadata={"axes": "ZYX", **how})
+        movie, = formats.movies_of(tmp_path / f"{name}.tif")
+        assert movie.n == len(images) and (movie.layout is not None) == series
+    tifffile.imwrite(tmp_path / "few.tif", images[:20], imagej=True, metadata={"axes": "ZYX"})
+    assert formats.movies_of(tmp_path / "few.tif")[0].layout is not None
+
+
+@pytest.mark.parametrize("compression", [None, "zlib", "lzw"])
+def test_z_series(tmp_path, compression):
+    images = _images(2, 5, 12, 16)
+    tifffile.imwrite(tmp_path / "z.ome.tif", images, ome=True, compression=compression,
+                     metadata={"axes": "TZYX", "PhysicalSizeX": 0.4, "PhysicalSizeY": 0.4, "PhysicalSizeZ": 2.0, "Channel": {"Name": ["GCaMP 525"]}})
+    movie, = formats.movies_of(tmp_path / "z.ome.tif")
+    _same(movie, images.reshape(-1, 12, 16))
+    assert movie.suffix == "GCaMP 525" and movie.layers == 1 and movie.whole_frames == (compression is not None)
+    layout = layout_of(movie)
+    assert (layout.frames, layout.stacks, layout.step_um, layout.known) == (1, 2, 2.0, True) and layout.um_per_px == pytest.approx((0.4, 0.4))
+
+
+def test_more_times_than_depths(tmp_path):
+    """As with a piezo: each depth is a time series that can be chosen."""
+    images = _images(20, 3, 12, 16)
+    tifffile.imwrite(tmp_path / "p.ome.tif", images, ome=True, metadata={"axes": "TZYX", "TimeIncrement": 0.1, "TimeIncrementUnit": "s"})
+    rec = Recording({**formats.entry_of(tmp_path / "p.ome.tif"), "layer": 2})
+    assert rec.layers == 3 and rec.layer_names[2] == "depth 3 of 3" and rec.fps == pytest.approx(10) and rec.movies[0].layout is None
+    _same(rec.movies[0], images[:, 2])
+
+
+def test_plain_stack_is_a_time_series(tmp_path):
+    images = _images(15, 12, 16, dtype=np.uint8)
+    tifffile.imwrite(tmp_path / "raw.tif", images, photometric="minisblack", metadata=None)
+    rec = Recording.from_file(tmp_path / "raw.tif")
+    _same(rec.movies[0], images)
+    assert rec.base == "raw.tif" and not rec.rate_known and rec.movies[0].dtype == np.uint8 and rec.movies[0].layout is None
+
+
+def test_scanimage(tmp_path, monkeypatch):
+    """Two channels and a fast z scan, of whose 5 images in a volume the last one is flyback."""
+    images = _images(4, 5, 2, 12, 16, dtype=np.int16) - 50
+    about = {"SI.hChannels.channelSave": [[1], [3]], "SI.hChannels.channelName": ["green", "none", "red", "none"], "SI.hFastZ.enable": True,
+             "SI.hFastZ.numFramesPerVolume": 5, "SI.hFastZ.discardFlybackFrames": True, "SI.hFastZ.numDiscardFlybackFrames": 1,
+             "SI.hRoiManager.scanFrameRate": 30.0, "SI.hStackManager.framesPerSlice": 20, "SI.hStackManager.numSlices": 1}
+    monkeypatch.setattr(tifffile.tifffile, "read_scanimage_metadata", lambda file: (about, {}, 4))  # it is before the first image, where tifffile cannot write
+    with tifffile.TiffWriter(tmp_path / "si.tif", bigtiff=True) as tif:
+        for k, image in enumerate(images.reshape(-1, 12, 16)):
+            tif.write(image, contiguous=False, software="SI.VERSION_MAJOR = 2020", metadata=None, description=f"frameNumbers = {k // 2 + 1}")
+    file = formats.open_file(tmp_path / "si.tif")
+    part, = file.parts
+    assert part.channels == ["green", "red"] and (part.times, part.depths) == (4, 4), part
+    movies = formats.movies_of(tmp_path / "si.tif")
+    _same(movies[1], images[:, :4, 1].reshape(-1, 12, 16))
+
+
+def test_numbered_files(tmp_path):
+    images = _images(12, 12, 16)
+    for k, image in enumerate(images):
+        tifffile.imwrite(tmp_path / f"run_{k + 1}.tif", image)  # run_10 comes after run_9
+    tifffile.imwrite(tmp_path / "figure.tif", images[0])
+    movie, = formats.movies_of(tmp_path / "run_4.tif")
+    _same(movie, images)
+    assert len(formats.movies_of(tmp_path / "figure.tif")[0].blank) == 1
+    names = [p.name for p in tmp_path.iterdir()]
+    assert [e["base"] for e in formats.found_in(tmp_path, names)] == ["run_1.tif"]
+    assert tiff.several_images(tmp_path / "figure.tif") == (False, True)
+
+
+def test_decimals_and_32_bits(tmp_path):
+    values = _images(12, 12, 16).astype(np.float32) / 1000
+    values[3, 0, 0] = np.nan
+    tifffile.imwrite(tmp_path / "f.tif", values, photometric="minisblack")
+    movie, = formats.movies_of(tmp_path / "f.tif")
+    assert movie.dtype == np.uint16 and movie.factor == 10_000 and movie.notes == ["values of channel 1 x 10000"]
+    assert np.abs(movie.frame(5) / movie.factor - values[5]).max() < 1e-4 and movie.frame(3)[0, 0] == 0
+    whole = _images(12, 12, 16).astype(np.int32) - 200
+    tifffile.imwrite(tmp_path / "i.tif", whole, photometric="minisblack")
+    movie, = formats.movies_of(tmp_path / "i.tif")
+    assert movie.dtype == np.int16 and movie.factor == 1 and not movie.notes
+    _same(movie, whole)
+
+
+def test_fibers_stay_fibers(tmp_path):
+    (tmp_path / "S1-T1.tif").write_bytes(b"")
+    (tmp_path / "S1-T1_config.h5").write_bytes(b"")
+    assert formats.kind_of(tmp_path / "S1-T1.tif") is None and formats.kind_of(tmp_path / "S1-T1_ch525.bin") is None
+    assert formats.found_in(tmp_path, ["S1-T1.tif", "S1-T1_config.h5"]) == []
+
+
+# ---------------------------------------------------------------------- microscopes
+def _segment(kind: bytes, data: bytes) -> bytes:
+    size = -(-len(data) // 32) * 32
+    return struct.pack("<16sqq", kind, size, len(data)) + data.ljust(size, b"\0")
+
+
+def _czi(path, images, step_um=2.0):
+    """images [scene, depth, channel, line, pixel]"""
+    out, entries = bytearray(_segment(b"ZISRAWFILE", bytes(512))), []
+    for at in np.ndindex(images.shape[:3]):
+        image = images[at]
+        h, w = image.shape
+        dims = [(b"X", at[0] * 100, w), (b"Y", 0, h), (b"C", at[2], 1), (b"Z", at[1], 1), (b"S", at[0], 1)]
+        entry = struct.pack("<2siqiiB5xi", b"DV", 1, len(out), 0, 0, 0, len(dims)) + b"".join(struct.pack("<4siifi", d, a, n, 0.0, n) for d, a, n in dims)
+        entries.append(entry)
+        out += _segment(b"ZISRAWSUBBLOCK", (struct.pack("<iiq", 0, 0, image.nbytes) + entry).ljust(256, b"\0") + image.tobytes())
+    directory = len(out)
+    out += _segment(b"ZISRAWDIRECTORY", struct.pack("<i124x", len(entries)) + b"".join(entries))
+    meta = len(out)
+    channels = "".join(f'<Channel Id="Channel:{k}" Name="Track{k}"><Fluor>{name}</Fluor><EmissionWavelength>{nm}</EmissionWavelength></Channel>'
+                       for k, (name, nm) in enumerate((("EGFP", 509), ("mCherry", 610))))
+    steps = "".join(f'<Distance Id="{a}"><Value>{um * 1e-6}</Value></Distance>' for a, um in (("X", 0.5), ("Y", 0.5), ("Z", step_um)))
+    xml = (f"<ImageDocument><Metadata><Information><Image><Dimensions><Channels>{channels}</Channels></Dimensions></Image></Information>"
+           f"<Scaling><Items>{steps}</Items></Scaling></Metadata></ImageDocument>").encode()
+    out += _segment(b"ZISRAWMETADATA", struct.pack("<ii248x", len(xml), 0) + xml)
+    out[32:32 + 80] = struct.pack("<iiii16s16siqqiq", 1, 0, 0, 0, bytes(16), bytes(16), 0, directory, meta, 0, 0).ljust(80, b"\0")
+    path.write_bytes(out)
+
+
+def test_zeiss(tmp_path):
+    images = _images(2, 5, 2, 12, 16)
+    _czi(tmp_path / "a.czi", images)
+    rec = Recording.from_file(tmp_path / "a.czi")
+    assert [m.suffix for m in rec.movies] == ["EGFP 509 nm", "mCherry 610 nm"] and rec.layer_names == ["scene 1", "scene 2"]
+    _same(rec.movies[1], images[0, :, 1])
+    layout = layout_of(rec.movies[0])
+    assert (len(layout.z_um), layout.step_um, layout.known) == (5, pytest.approx(2), True) and layout.um_per_px == pytest.approx((0.5, 0.5))
+    _same(formats.movie_of(rec.movies[1].source, 1), images[1, :, 1])
+
+
+def test_nikon(tmp_path, monkeypatch):
+    nikon = pytest.importorskip("pyris.engine.formats.nikon")
+    images = _images(3, 2, 2, 12, 16)  # time, position, channel; stopped before the last position
+
+    class File:
+        sizes, dtype, is_rgb = {"T": 3, "P": 2, "C": 2, "Y": 12, "X": 16}, np.dtype(np.uint16), False
+        experiment = [Some(type="TimeLoop", parameters=Some(periodMs=250.0, periodDiff=Some(avg=0))),
+                      Some(type="XYPosLoop", parameters=Some(points=[Some(name="left"), Some(name=None)]))]
+        metadata = Some(channels=[Some(channel=Some(name="GFP", emissionLambdaNm=525.0)), Some(channel=Some(name="Dye 610", emissionLambdaNm=610.0))])
+        loop_indices = tuple({"T": t, "P": p} for t in range(3) for p in range(2))[:5]
+
+        def __init__(self, path):
+            pass
+
+        def voxel_size(self):
+            return Some(x=0.3, y=0.3, z=1.0)
+
+        def read_frame(self, number):
+            return images.reshape(-1, 2, 12, 16)[number]
+
+        def close(self):
+            pass
+    monkeypatch.setattr(nikon.nd2, "ND2File", File)
+    (tmp_path / "a.nd2").write_bytes(b"")
+    rec = Recording({**formats.entry_of(tmp_path / "a.nd2"), "layer": 1})
+    assert rec.layer_names == ["left", "position 2"] and rec.fps == 4 and [m.suffix for m in rec.movies] == ["GFP 525 nm", "Dye 610"]
+    movie = rec.movies[1]
+    assert movie.blank.tolist() == [False, False, True] and not movie.frame(2).any() and np.array_equal(movie.frame(1), images[1, 1, 1])
+
+
+def test_leica_images_each_a_layer(tmp_path, monkeypatch):
+    leica = pytest.importorskip("pyris.engine.formats.leica")
+    images = _images(6, 4, 12, 16)
+
+    def image(name, k):
+        coords = {"T": np.arange(6) * 0.2, "X": np.arange(16) * 5e-7, "Y": np.arange(12) * 5e-7}
+        return Some(name=name, sizes={"T": 6, "Y": 12, "X": 16}, coords=coords, timestamps=None, dtype=np.dtype(np.uint16), frame=lambda T: images[T, k])
+    monkeypatch.setattr(leica, "LifFile", lambda path: Some(images=[image("Series 1", 0), image("Series 2", 1)], close=lambda: None))
+    (tmp_path / "a.lif").write_bytes(b"")
+    movie, = formats.movies_of(tmp_path / "a.lif", 1)
+    assert movie.layer_names == ["Series 1", "Series 2"] and movie.fps == pytest.approx(5) and movie.info["pyris.scan.um_per_px"] == "0.5 0.5"
+    assert np.array_equal(movie.frame(3), images[3, 1])
+
+
+def _bruker(folder, name="TSeries-1", cycles=3, frames=4, kind="TSeries ZSeries Element", pages=False, volts=False, trigger="Start with next scan (PFI0)", both_ways=False):
+    """The same values as _images(cycles, frames, 2 channels). pages: all images of a cycle and channel in one file."""
+    images = _images(cycles, frames, 2, 12, 16)
+    parts = []
+    for c in range(cycles):
+        depths = range(frames)[::-1] if both_ways and c % 2 else range(frames)
+        rows = []
+        for k, z in enumerate(depths):
+            files = ""
+            for ch in range(2):
+                file = f"{name}_Cycle{c + 1:05d}_Ch{ch + 1}_{1 if pages else k + 1:06d}.ome.tif"
+                if not pages:
+                    tifffile.imwrite(folder / file, images[c, z, ch])
+                elif not k:
+                    tifffile.imwrite(folder / file, images[c, list(depths), ch], photometric="minisblack")
+                files += f'<File channel="{ch + 1}" channelName="{("Red", "Green")[ch]}" page="{k + 1 if pages else 1}" filename="{file}" />'
+            where = f'<PVStateValue key="positionCurrent"><SubindexedValues index="ZAxis"><SubindexedValue subindex="1" value="{z * 2.5 if "ZSeries" in kind else 0}" /></SubindexedValues></PVStateValue>'
+            rows.append(f'<Frame relativeTime="{k * 0.1}" absoluteTime="{0.5 + (c * frames + k) * 0.1}" index="{k + 1}">{files}<PVStateShard>{where}</PVStateShard></Frame>')
+        volt = ""
+        if volts:
+            data = f"{name}_Cycle{c + 1:05d}_VoltageRecording_001"
+            (folder / f"{data}.csv").write_text("Time(ms), Lick, Speed\n" + "".join(f"{t}, {c}, {t / 10}\n" for t in range(100)))
+            (folder / f"{data}.xml").write_text("<VRecSessionEntry><VRecSignal><Name>Lick</Name><Unit><UnitName>Volt</UnitName></Unit></VRecSignal>"
+                                                "<VRecSignal><Name>Speed</Name><Unit><UnitName>cm/s</UnitName></Unit></VRecSignal></VRecSessionEntry>")
+            volt = f'<VoltageRecording triggerMode="{trigger}" configurationFile="{data}.xml" dataFile="{data}.csv" relativeTime="0" absoluteTime="{0.4 + c * frames * 0.1}" />'
+        parts.append(f'<Sequence type="{kind}" cycle="{c + 1}"><PVStateShard />{volt}{"".join(rows)}</Sequence>')
+    (folder / f"{name}.xml").write_text('<?xml version="1.0" encoding="utf-8"?>\n<PVScan version="5.4.64.700"><PVStateShard><PVStateValue key="micronsPerPixel"><IndexedValue index="XAxis" value="0.6" />'
+                                        '<IndexedValue index="YAxis" value="0.6" /><IndexedValue index="ZAxis" value="1" /></PVStateValue><PVStateValue key="positionCurrent">'
+                                        '<SubindexedValues index="ZAxis"><SubindexedValue subindex="0" value="-100" /></SubindexedValues></PVStateValue></PVStateShard>' + "".join(parts) + "</PVScan>")
+    return images
+
+
+@pytest.mark.parametrize("pages", [False, True])
+@pytest.mark.parametrize("both_ways", [False, True])
+def test_bruker_z_series(tmp_path, pages, both_ways):
+    images = _bruker(tmp_path, pages=pages, both_ways=both_ways)
+    rec = Recording.from_file(tmp_path / "TSeries-1_Cycle00002_Ch1_000001.ome.tif")  # any file of it
+    assert rec.base == "TSeries-1.xml" and [m.suffix for m in rec.movies] == ["Red", "Green"]
+    _same(rec.movies[1], images[:, :, 1].reshape(-1, 12, 16))
+    layout = layout_of(rec.movies[0])
+    assert (layout.stacks, len(layout.z_um), layout.step_um, layout.um_per_px, layout.known) == (3, 4, 2.5, (0.6, 0.6), True)
+
+
+@pytest.mark.parametrize("trigger", ["Start with next scan (PFI0)", "None"])
+def test_bruker_time_series_with_voltage(tmp_path, trigger):
+    images = _bruker(tmp_path, kind="TSeries Timed Element", volts=True, trigger=trigger)
+    (tmp_path / "TSeries-1_Cycle00002_Ch2_000003.ome.tif").unlink()
+    (tmp_path / "TSeries-1_Cycle00002_Ch1_000003.ome.tif").unlink()
+    rec = Recording.from_file(tmp_path / "TSeries-1_Cycle00001_VoltageRecording_001.csv")
+    movie = rec.movies[1]
+    assert rec.n == 12 and rec.fps == pytest.approx(10) and rec.movies[0].layout is None
+    assert np.flatnonzero(movie.blank).tolist() == [6] and rec.notes == ["1 image is missing"]
+    assert np.array_equal(movie.frame(11), images[2, 3, 1]) and not movie.frame(6).any()
+    found = everything(rec.base, [tmp_path], seconds=1.2, zero=movie.first_s)
+    volts, = found.sources
+    assert not found.problems and volts.channels == [("Lick", "V"), ("Speed", "")] and volts.exact == (trigger != "None")
+    assert volts.span[0] == pytest.approx(0 if volts.exact else -0.1)
+    at = volts.sample(0.45 if volts.exact else 0.35)  # 50 ms after the start of the second one
+    assert np.allclose(volts.data()[at], [1, 5]) and len(found.files) == 1 + 2 * 3
+
+
+def test_bruker_in_a_list(tmp_path):
+    _bruker(tmp_path, volts=True)
+    (tmp_path / "other.xml").write_text("<html></html>")
+    assert [e["base"] for e in formats.found_in(tmp_path, [p.name for p in tmp_path.iterdir()])] == ["TSeries-1.xml"]
+    assert formats.kind_of(tmp_path / "other.xml") is None
+    for path in tmp_path.glob("*.tif"):
+        path.unlink()
+    (tmp_path / "CYCLE_000001_RAWDATA_000001").write_bytes(b"")
+    with pytest.raises(ValueError, match="raw data"):
+        Recording.from_file(tmp_path / "TSeries-1.xml")
+
+
+def test_olympus(tmp_path):
+    images = _images(2, 5, 12, 16)  # channel, depth
+    (tmp_path / "a.oif.files").mkdir()
+    for c, z in np.ndindex(2, 4):  # stopped before the last depth
+        tifffile.imwrite(tmp_path / "a.oif.files" / f"a_C{c + 1:03d}Z{z + 1:03d}.tif", images[c, z])
+    text = ['[ProfileSaveInfo]', 'Name="a"', 'Version="1.2.6.0"', '[Axis Parameter Common]', 'AxisCount=4', 'AxisOrder="XYCZ"', '[Reference Image Parameter]', 'ValidBitCounts=12']
+    axes = {"X": (16, 0.0, 8.0, "um"), "Y": (12, 0.0, 6.0, "um"), "C": (2, 0.0, 0.0, ""), "Z": (5, 1000.0, 7000.0, "nm")}
+    for k in range(8):
+        code, (count, first, last, unit) = list(axes.items())[k] if k < 4 else ("", (0, 0.0, 0.0, ""))
+        text += [f"[Axis {k} Parameters Common]", f'AxisCode="{code}"', f"MaxSize={count}", f"StartPosition={first}", f"EndPosition={last}", f'UnitName="{unit}"']
+    for k, dye in enumerate(("EGFP", "Alexa 594")):
+        text += [f"[GUI Channel {k + 1} Parameters]", f'DyeName="{dye}"']
+    (tmp_path / "a.oif").write_text("\r\n".join(text), encoding="utf-16")
+    movies = formats.movies_of(tmp_path / "a.oif")
+    assert [m.suffix for m in movies] == ["EGFP", "Alexa 594"] and movies[0].blank.tolist() == [False] * 4 + [True]
+    assert np.array_equal(movies[1].frame(3), images[1, 3]) and not movies[1].frame(4).any()
+    layout = layout_of(movies[0])
+    assert layout.step_um == pytest.approx(1.5) and layout.um_per_px == pytest.approx((0.5, 0.5)) and layout.known
+    (tmp_path / "a.oif.files").rename(tmp_path / "gone")
+    (tmp_path / "b.oif").write_bytes((tmp_path / "a.oif").read_bytes())
+    with pytest.raises(ValueError, match="b.oif.files"):
+        formats.movies_of(tmp_path / "b.oif")
+
+
+def _letters(attrs, **values):
+    for key, value in values.items():
+        attrs[key] = np.array(list(str(value).encode()), np.uint8).view("S1")
+
+
+def test_imaris(tmp_path):
+    images = _images(2, 3, 6, 12, 16)  # time, channel, depth
+    with h5py.File(tmp_path / "a.ims", "w") as f:
+        _letters(f.create_group("DataSetInfo/Image").attrs, X=16, Y=12, Z=6, Unit="um", ExtMin0=0, ExtMin1=0, ExtMin2=0, ExtMax0=8, ExtMax1=6, ExtMax2=9)
+        for c in range(3):
+            _letters(f.create_group(f"DataSetInfo/Channel {c}").attrs, Name=f"dye {c}")
+        _letters(f.create_group("DataSetInfo/TimeInfo").attrs, TimePoint1="2026-01-01 10:00:00.000", TimePoint2="2026-01-01 10:00:20.000")
+        for t, c in np.ndindex(2, 3):
+            g = f.create_group(f"DataSet/ResolutionLevel 0/TimePoint {t}/Channel {c}")
+            _letters(g.attrs, ImageSizeX=16, ImageSizeY=12, ImageSizeZ=6)
+            g["Data"] = np.pad(images[t, c], ((0, 2), (0, 4), (0, 0)))  # whole chunks
+    movies = formats.movies_of(tmp_path / "a.ims")
+    _same(movies[1], images[:, 1].reshape(-1, 12, 16))
+    layout = layout_of(movies[2])
+    assert (layout.stacks, layout.step_um, layout.um_per_px) == (2, 1.5, (0.5, 0.5)) and movies[0].fps == pytest.approx(0.05 * 6)
+
+
+# ---------------------------------------------------------------------- NWB
+def _nwb(path, images=None, start=100.0):
+    with h5py.File(path, "w") as f:
+        f.attrs["nwb_version"] = "2.7.0"
+        f["general/subject/subject_id"] = "M7"
+
+        def series(name, kind, data, unit="", rate=None, at=None, conversion=1.0, first=start):
+            g = f.create_group(name)
+            g.attrs["neurodata_type"] = kind
+            g["data"] = data
+            g["data"].attrs.update(unit=unit, conversion=conversion)
+            if at is None:
+                g["starting_time"] = first
+                g["starting_time"].attrs["rate"] = rate
+            else:
+                g["timestamps"] = at
+            return g
+        if images is not None:
+            plane = f.create_group("general/optophysiology/plane")
+            plane["grid_spacing"] = [0.5e-6, 1e-6]
+            plane["grid_spacing"].attrs["unit"] = "meters"
+            light = plane.create_group("green")
+            light.attrs["neurodata_type"] = "OpticalChannel"
+            light["emission_lambda"] = 525.0
+            series("acquisition/movie", "TwoPhotonSeries", np.swapaxes(images, 1, 2), rate=10.0)["imaging_plane"] = plane
+        series("stimulus/presentation/screen", "ImageSeries", np.zeros((3, 4, 5), np.uint8), rate=1.0)
+        series("processing/ophys/rois", "RoiResponseSeries", np.arange(60.0).reshape(20, 3), rate=10.0)
+        series("processing/behavior/running", "TimeSeries", np.arange(200, dtype=np.int16), "cm/s", rate=100.0, conversion=0.1)
+        series("processing/behavior/licks", "TimeSeries", np.ones(4), at=start + np.array([0.1, 0.2, 0.9, 1.7]))
+        f["intervals/trials/start_time"], f["intervals/trials/stop_time"] = start + np.array([0.5, 1.0]), start + np.array([0.6, 1.1])
+
+
+def test_nwb(tmp_path):
+    images = _images(20, 12, 16)
+    _nwb(tmp_path / "a.nwb", images)
+    rec = Recording.from_file(tmp_path / "a.nwb")
+    movie, = rec.movies
+    _same(movie, images)  # NWB has them as [time, x, y]
+    assert rec.mouse == "M7" and rec.fps == 10 and movie.suffix == "green 525 nm" and movie.info["pyris.scan.um_per_px"] == "0.5 1"
+    found = everything(rec.base, [tmp_path], seconds=2.0, zero=movie.first_s)
+    assert not found.problems and [s.kind for s in found.sources] == ["rois", "licks", "running"]
+    rois, licks, running = found.sources
+    assert rois.count == 3 and rois.time(0) == 0 and rois.span[1] == 2 and np.array_equal(rois.data()[5:7], [[15, 16, 17], [18, 19, 20]])
+    assert running.dtype == np.int16 and running.per_bit[0] == 0.1 and running.channels == [("running", "cm/s")] and running.sample(1.0) == 100
+    assert licks.time(0) == pytest.approx(0.1) and licks.sample(0.8) == 2
+    trials, = found.events
+    assert trials.name == "trials" and np.allclose(trials.on, [0.5, 1.0]) and np.allclose(trials.off, [0.6, 1.1])
+    assert files_of("a.nwb", [tmp_path]) == [tmp_path / "a.nwb"]
+    assert what_is("a.nwb") == "Everything of the session, NWB" and what_is("a.czi") == "Images, Zeiss CZI"
+    assert what_is("S1-T1.tif", ["S1-T1_config.h5"]) == "Images of the fibers" and what_is("a.tif", ["a.tif"]) == "Images, TIFF"
+
+
+def test_nwb_without_images(tmp_path):
+    _nwb(tmp_path / "b.nwb")
+
+    def look(rec):
+        return everything(rec.base, [rec.folder])
+    rec = Recording.from_file(tmp_path / "b.nwb", look=look)
+    assert not rec.movies and rec.time(rec.n) == pytest.approx(102) and rec.mouse == "M7" and len(rec.found.sources) == 3
+
+
+def test_nwb_that_does_not_say_enough(tmp_path):
+    _nwb(tmp_path / "c.nwb")
+    with h5py.File(tmp_path / "c.nwb", "a") as f:
+        f["processing/behavior/running/starting_time"].attrs["rate"] = 0.0
+    sources, problems = nwb.signals_of(tmp_path / "c.nwb")
+    assert len(sources) == 2 and problems == ["running cannot be shown: it does not say when its samples were taken"]
+
+
+# ---------------------------------------------------------------------- in the data viewer
+@pytest.mark.parametrize("compression", [None, "zlib"])
+def test_traces_and_dff(tmp_path, compression):
+    images = np.random.default_rng(1).integers(100, 200, (60, 40, 50), np.uint16)
+    tifffile.imwrite(tmp_path / "a.tif", images, compression=compression, photometric="minisblack")
+    player = Player()
+    try:
+        player.open(tmp_path / "a.tif")
+        _wait(lambda: player.recording is not None)
+        assert not player.take_errors()
+        region = Region("R1", "rect", 20, 15, width=10, height=8)
+        player.set_regions([region])
+        _wait(lambda: (t := player.trace(0, region)) is not None and t.done.all())
+        assert np.allclose(player.trace(0, region).values, images[:, 11:19, 15:25].mean((1, 2)))
+        player.show_dff(True)
+        _wait(lambda: player.median_progress() is None and not player.take_errors())
+        assert np.allclose(player._medians[0], np.median(images, 0))
+    finally:
+        player.shutdown()
+
+
+def test_a_damaged_file_is_said(tmp_path):
+    for ending in formats.KINDS:
+        (tmp_path / f"bad{ending}").write_bytes(b"not at all what it should be" * 9)
+        with pytest.raises((OSError, ValueError)):
+            Recording.from_file(tmp_path / f"bad{ending}")
+
+
+def test_listed_in_any_folder_and_not_on_a_setup(tmp_path):
+    (tmp_path / "day 1").mkdir()
+    _czi(tmp_path / "day 1" / "S1-T350001_ch525.czi", _images(1, 2, 1, 12, 16))
+    tifffile.imwrite(tmp_path / "day 1" / "movie.tif", _images(5, 12, 16), photometric="minisblack")
+    tifffile.imwrite(tmp_path / "day 1" / "figure.tif", _images(1, 12, 16)[0])
+    _nwb(tmp_path / "session.nwb")
+    listing = Listing()
+    listing.look(tmp_path)
+    _wait(lambda: not listing.looking())
+    entries = listing.take()
+    assert sorted(e["base"] for e in entries) == ["S1-T350001_ch525.czi", "movie.tif", "session.nwb"] and not listing.problem
+    assert {e["base"]: e["where"] for e in entries}["movie.tif"] == "day 1"
+    assert [e["base"] for e in find_recordings(tmp_path / "day 1", signals=True) if ".czi" in e["base"]] == []
+
+
+def test_the_program_starts_without_them():
+    """The packages are loaded with the first file that needs them, and nd2 is used without the large ones that it asks for."""
+    code = ("import sys, pyris.engine.playback, pyris.engine.viewer, pyris.engine.recorded\n"
+            "names = 'czifile nd2 liffile oiffile tifffile imagecodecs h5py'.split()\n"
+            "assert not (there := [n for n in names if n in sys.modules]), there\n"
+            "import pyris.engine.formats.nikon, pyris.engine.formats.bruker, pyris.engine.formats.zeiss, pyris.engine.formats.leica, pyris.engine.formats.olympus\n"
+            "assert not (there := [n for n in ('dask', 'ome_types', 'pydantic', 'PIL', 'matplotlib') if n in sys.modules]), there\n")
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr
+
+
+def test_a_file_is_opened_once_and_closed(tmp_path):
+    tifffile.imwrite(tmp_path / "a.tif", _images(5, 2, 12, 16), imagej=True, metadata={"axes": "TCYX"})
+    movies = formats.movies_of(tmp_path / "a.tif")
+    assert movies[0].file is movies[1].file
+    del movies
+    time.sleep(0.05)
+    (tmp_path / "a.tif").unlink()  # Windows would refuse it if it was still open

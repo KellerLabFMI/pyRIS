@@ -17,7 +17,7 @@ Known, from the settings file of the LabVIEW programs (GK_RIG01_STM.ini, revisio
 - [ ] Board of the recorder (`analog_in.device`) and the input of each channel: `ai0` to `ai4` in `rig.yaml` only count up. An `.ach` file of an earlier
       photometry recording shows them
 - [ ] Which other channels should be recorded (visual flow, perturbation, camera exposure)? Each has a file `devices/signal-*.yaml`
-- [ ] Exact model of Dev4, as NI MAX shows it: its analog outputs need a clock
+- [x] Exact model of Dev4: USB-6211 (NI MAX, 26 December 2026). Its two analog outputs have a clock, up to 250 kS/s
 - [ ] Is power set in Coherent Connection, or should pyRIS set it? Then `device: obis-405` and `device: obis-561` with the `com_port` of each. A laser answers only
       one program at a time
 - [ ] Highest power of each laser that is allowed at the fibre (`max_power_mw`, now 50 mW)
