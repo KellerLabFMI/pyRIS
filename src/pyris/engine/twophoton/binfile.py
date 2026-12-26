@@ -133,6 +133,7 @@ def ini_values(cfg: dict, scan, suffix: str, started: float, extra: dict | None 
         "pyris.framerate_hz": round(scan.frame_rate_hz, 6),
         "pyris.framerate_per_layer_hz": round(scan.rate_hz, 6),
         "pyris.resonance_hz": float(cfg["scan"]["resonance_hz"]) if scan.mirrors == RESONANT else 0.0,
+        "pyris.piezo_movement": scan.piezo_movement if scan.layers > 1 else "none",
         "pyris.piezo_offset_v": float(cfg["acquisition"]["piezo_offset_v"]),
         "pyris.line_offset": int(cfg["acquisition"]["line_offset"]),
         "pyris.layer_distance_um": scan.layer_um if scan.layer_um or scan.layers == 1 else "not measured",
@@ -166,6 +167,7 @@ def scan_block(cfg: dict, scan, plan, saved, now: dict, um_per_px) -> dict:
         "frame_rate_per_layer_hz": float(scan.rate_hz),
         "line_offset": int(a["line_offset"]),
         "layers": scan.layers,
+        "piezo_movement": scan.piezo_movement if scan.layers > 1 else "none",
         "layer_piezo_v": [float(v) for v in scan.piezo_v],
         "layer_distance_um": scan.layer_um if scan.layer_um or scan.layers == 1 else "not measured",
         "channels": [c["suffix"] for c in cfg["channels"]],
@@ -177,6 +179,8 @@ def scan_block(cfg: dict, scan, plan, saved, now: dict, um_per_px) -> dict:
         "monitor_flicker": flicker["mode"],
         "monitor_flicker_us": flicker["lit_dark_lit_dark_us"],
     }
+    if (scan.line_average, scan.frame_average) != (1, 1):  # a file that does not say it has nothing averaged
+        out.update(line_average=scan.line_average, frame_average=scan.frame_average, scan_rate_hz=float(scan.scan_rate_hz))
     if scan.mirrors != RESONANT:  # a file that does not say it is from a resonant and a galvo mirror
         out.update(mirrors=scan.mirrors, pixel_us=scan.pixel_us, turn_us=scan.turn_px * scan.pixel_us,
                    mirror_lag_us=float(cfg["scan"]["mirror_lag_us"]))

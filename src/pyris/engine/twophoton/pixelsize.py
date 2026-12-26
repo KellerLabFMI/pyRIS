@@ -231,7 +231,7 @@ class PixelSize(PlaceImage):
 
     def _shot(self) -> tuple[Picture, dict]:
         """The mean image of one second, and where the stage was. It rests before, and is still there afterwards."""
-        frames = max(20, int(self._job["scan"].rate_hz))
+        frames = max(20, int(self._job["scan"].look_rate_hz))
         if not self.reads:
             return self._both(self._grab(frames)), {}
         at = self._rest(float("inf"))
