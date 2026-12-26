@@ -221,7 +221,7 @@ def test_both_record_at_once_on_separate_paths_beside_the_patch_clamp(window, ap
     assert wide.ephys.names == ["rig9-mix ephys"] and wide.auxrec.name and wide.behaviour.name and not two.ephys.names
     for x in (wide, two):
         x.engine.session["mouse_id"] = "M1"
-    assert len(w._ready_for("rec_btn")) == 2
+    until(app, lambda: len(w._ready_for("rec_btn")) == 2)  # the buttons follow a moment later
     w._press("rec_btn")
     until(app, lambda: wide.engine.state == two.engine.state == "recording")
     assert two.engine.still_needs() and wide.engine.other_needs()
