@@ -375,19 +375,8 @@ pyRIS runs a network of [DeepD3](https://github.com/ankilab/DeepD3) (Fernholz et
    differ; 0 if it was trained with several: the size in the window is used then). The tool compares the new file with the network.
 3. On the computer with pyRIS: `uv sync --extra spines` (with the other extras of the setup), then choose the file in the window.
 
-A network that was trained further is exported in the same way and takes the place of the old one.
-
-**Training with simulated images.** The public network was trained with images of brain slices, which are sharper and brighter than those of a living
-brain. `tools/deepd3/simulate.py` draws dendrites with known spines and records them as the microscope of the lab does (its focus, pixels, steps in z and
-light), so that nothing has to be labelled by hand; `tools/deepd3/train.py` trains a DeepD3 network further with them and writes the `.onnx` file. Such a network can look
-at three depths at once: a spine shows in more than one. How they are used is written at the top of each file.
-
-**How good is a network with real recordings?** The answers of a person tell: for single places in z series, whether each is a spine. New ones come from
-"Spine by me" on the page [Quests](quests.md#the-networks-learn). For places and answers that lie in files (`candidates.json`, `answers.json`), `tools/deepd3/candidates.py count`
-gives for each network how many of its marks are right and how many of the spines it finds, each with its uncertainty: with 150 places about 5 to 10 %.
-`second_look.py` learns from the answers which marks of the networks are spines, and writes a copy of the network with it (`--into`), which then takes a second look
-at each of its marks, as said below. `into_quests.py` puts such answers into the folder of Quests, as answered images of "Spine by me", so that its training learns
-from them, too.
+A network that was trained further is exported in the same way and takes the place of the old one. pyRIS trains it further itself, with the answers of
+"Spine by me" on the page [Quests](quests.md#the-networks-learn).
 
 DeepD3 itself looks at one plane at a time. pyRIS then joins the planes in 3D: a spine needs a clear peak of probability, two peaks that touch are divided, and
 what has no dendrite within 2 µm or does not stick out of it is left out and counted.
