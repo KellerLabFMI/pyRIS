@@ -9,6 +9,7 @@ from PySide6 import QtCore, QtWidgets
 
 from ..engine.ephys.drawing import BAR, FULL, LESS, LESS_S
 from ..engine.ephys.settings import latency_ms
+from ..engine.registration import OnlineRegistration
 from . import theme
 
 
@@ -46,6 +47,27 @@ class NoView(theme.Panel):
         self.raise_()
         for w in self.above:
             w.raise_()
+
+
+class RegisterButton(QtWidgets.QPushButton):
+    """The live images in line with each other (engine/registration.py). Only what is drawn changes."""
+
+    def __init__(self, cfg, tip: str):
+        super().__init__("Register")
+        self.setCheckable(True)
+        self.setIcon(theme.own_icon("register"))
+        self.setChecked(bool(cfg["display"]["register"]))
+        self.setToolTip("Take the movement of the animal out of the images on screen, in Live and while recording: each image is moved to lie on the "
+                        f"first ones. Display only: the files, snapshots and all other pages have the images as they come. {tip}")
+        self.images = OnlineRegistration()
+        self.toggled.connect(lambda on: cfg["display"].update(register=on))
+        self.toggled.connect(lambda _: self.images.forget())
+
+    def failed(self, problem) -> None:
+        """problem(words): the window shows them. Pressed again, it is tried again."""
+        problem(f"The images could not be registered and are shown as they come: {self.images.error}. The files are not affected.")
+        self.images.error = ""
+        self.setChecked(False)
 
 
 class LiveView:

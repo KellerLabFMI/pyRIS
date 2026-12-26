@@ -276,7 +276,7 @@ class Display:
             self._last.clear()
             self._sum = None
         if "regions" in d:
-            self.key, self.jobs = d["key"], []
+            same, self.key, self.jobs = d["key"] == self.key and len(d["regions"]) == len(self.jobs), d["key"], []  # moved with the animal: no gap
             h, w = self.plan.shape
             for region in d["regions"]:  # in pixels of the frame
                 y0, y1, mask = region.mask(h, w, stamp=0)
@@ -289,7 +289,8 @@ class Display:
                 x = slice(int(cols[0]), int(cols[-1]) + 1)
                 inside = mask[:, x]
                 self.jobs.append((min(region.layer, self.plan.layers - 1), slice(y0, y1), x, None if inside.all() else inside))
-            self._row = [[np.nan] * len(self.jobs) for _ in range(self.plan.channels)]
+            if not same:
+                self._row = [[np.nan] * len(self.jobs) for _ in range(self.plan.channels)]
 
     def frame(self, i: int, frame, came: float = 0.0) -> None:
         """came: when it was there (perf_counter)."""

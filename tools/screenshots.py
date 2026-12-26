@@ -414,6 +414,10 @@ def modes(p: Program) -> None:
     p.live()
     w._problem("Example: 3 frames of ch610 were lost")
     p.shot("problem")
+    w.problems.button.click()
+    until(lambda: w.problems.report.report is not None, "the report")
+    p.shot("report", w.problems.report)
+    w.problems.report.close()
     w.problems.clear()
 
     # a folder of its own for each camera

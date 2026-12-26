@@ -311,6 +311,7 @@ TWOPHOTON: dict = {
         "signals_keep_percent": 1,  # data viewer: share of the samples of EEG, LFP and so on that is drawn, lowest and highest value of each stretch
         "ephys_traces": {},  # data viewer: which signals are shown, and where (gui/ephys_traces.py)
         "responses": {},  # data viewer: the mean around each trigger, its baseline and times (engine/responses.py)
+        "spikes": {},  # data viewer: for each channel its indicator and decay time, for the estimated spikes (gui/spikes.py)
         "linked_computers": True,  # data viewer: also what Main and Listeners have saved on their own computers (engine/linked.py)
         "page_names": False,
         "page_order": [],  # as the user has put the pages. Empty: the usual order
@@ -318,6 +319,7 @@ TWOPHOTON: dict = {
         "windows": [],  # parts in windows of their own, and where (gui/detach.py)
         "borders": [],  # borders between panels that were dragged (gui/borders.py)
         "live_rate_hz": 10,
+        "register": False,  # Imaging: the movement of the animal is taken out of the images on screen (engine/registration.py)
         "trace": "dff",  # dff | mean
     },
     "simulation": {
@@ -334,6 +336,7 @@ TWOPHOTON: dict = {
         "bead_um": 0.2,  # of the simulated slide, which is there while the scan is zoomed
         "psf_um": [0.55, 0.60, 3.5],  # width of the simulated PSF in x, y and z (FWHM), without the size of the beads
         "speed": 1.0,  # faster than real time (tests)
+        "moves_px": 0,  # how far the animal moves (to try the registration of the live images)
     },
 }
 KINDS = ("scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "laser")
