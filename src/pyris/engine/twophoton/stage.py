@@ -87,9 +87,11 @@ class StageMap:
                             "rotation": float(rotation), "measured": time.strftime("%Y-%m-%d %H:%M")}
         self.save()
 
-    def set_pixel_size(self, um_per_px) -> None:
-        """x, y in µm, measured without knowing which way the stage went: the matrix for Find reference stays as it is."""
-        self.calibration = {**self.calibration, "um_per_px": [round(float(v), 5) for v in um_per_px], "size_measured": time.strftime("%Y-%m-%d %H:%M")}
+    def set_pixel_size(self, um_per_px, entered: bool = False) -> None:
+        """x, y in µm, entered by the user or measured without knowing which way the stage went: the matrix for Find reference stays as it is."""
+        kept = {k: v for k, v in self.calibration.items() if k not in ("size_measured", "size_entered")}
+        self.calibration = {**kept, "um_per_px": [round(float(v), 5) for v in um_per_px],
+                            "size_entered" if entered else "size_measured": time.strftime("%Y-%m-%d %H:%M")}
         self.save()
 
     def set_zero_z(self, z: float) -> None:

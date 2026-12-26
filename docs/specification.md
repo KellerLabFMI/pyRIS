@@ -1117,7 +1117,9 @@ nothing and so also works while the stage is locked. Each move is compared with 
 count. What is left at the start is shown; an error above 5 % is a warning. With positions the result is the same matrix that *Calibrate* gives, kept with the
 rotation. Without them the user enters the distance, the direction is not known, and only the size is kept (`calibration.um_per_px`): Find reference keeps its
 matrix. The size holds at every rotation. With a real resonant scanner it is also kept for files of Iris at the zoom of pyRIS (`zlayout.keep_for_zoom`): Iris
-writes the volts of the resonant scanner and the whole range of the y galvo.
+writes the volts of the resonant scanner and the whole range of the y galvo. `enter` takes the size from the user, width and height apart
+(`calibration.size_entered`), and leaves that matrix alone too; a later measurement replaces it. The Stage panel shows the size in use in one line, with where it
+comes from (`SizeLine`). The page PSF does not, because it measures at a zoom of its own.
 
 **Finding a reference again** (`register.py`, `finder.py`).
 

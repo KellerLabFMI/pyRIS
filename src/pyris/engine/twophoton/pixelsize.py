@@ -8,6 +8,7 @@ user enters how far it was moved.
   begin    the first image, at the start
   image    the stage has been moved as `wanted` says: the image there. If it cannot be used, the same move is still wanted
   use      the measured size is used from now on
+  enter    the user knows the size, x and y: it is used from now on
 
 z has no pixels: the position of the stage is the measure there. The move in z shows how far the image goes sideways with depth.
 `Calibrate` (finder.py) is a shorter way for x and y, for finding a reference again.
@@ -34,6 +35,7 @@ ENOUGH, HOME = 0.5, 0.25  # shares of the distance: so far at least, and so near
 ASIDE_UM = 5.0  # in z during the moves in x and y
 EXACT = 0.02  # error of the size, at least: the distances of the stage, and an image that is not equally large everywhere
 APART = 0.05  # an error above this is worth a warning
+MEASURED, ENTERED, SETUP = "measured", "entered", "setup"  # where the size in use comes from
 
 
 @dataclass(frozen=True)
@@ -62,7 +64,7 @@ class Result:
 @dataclass
 class Course:
     """One measurement."""
-    by_um: float
+    by_um: dict  # {"x", "y"}
     z_um: float  # 0: without z
     scan: tuple
     alone: bool = False  # pyRIS makes the moves
@@ -108,25 +110,27 @@ class PixelSize(PlaceImage):
         start = self.course.shots[0].at
         return {"x": at["x"] - start["x"], "y": at["y"] - start["y"], "z": depth(at) - depth(start)}
 
-    def in_use(self) -> tuple[list, bool]:
-        """(size of a pixel in x and y, it was measured)."""
+    def in_use(self) -> tuple[list, str]:
+        """(size of a pixel in x and y, where it comes from: MEASURED, ENTERED or SETUP)."""
         um = self.e.finder.um_per_px()
-        return (um, True) if um else ([float(v) for v in self.e.cfg["scan"]["um_per_px"]], False)
+        if not um:
+            return [float(v) for v in self.e.cfg["scan"]["um_per_px"]], SETUP
+        return um, ENTERED if "size_entered" in self.e.map.calibration else MEASURED
 
     # ------------------------------------------------------------------ what the user does
-    def begin(self, by_um: float, z_um: float = 0.0) -> None:
-        """by_um: how far the user will move the stage in x and in y. z_um: in z; 0: not at all."""
-        if by_um <= 0 or z_um < 0:
+    def begin(self, x_um: float, y_um: float, z_um: float = 0.0) -> None:
+        """How far the user will move the stage. z_um 0: not at all in z."""
+        if min(x_um, y_um) <= 0 or z_um < 0:
             raise ValueError("Enter how far the stage will be moved.")
         self._ready()
-        self.course, self.result, self.used = Course(float(by_um), float(z_um), self._scan_now()), None, False
+        self.course, self.result, self.used = Course({"x": float(x_um), "y": float(y_um)}, float(z_um), self._scan_now()), None, False
         self._start("Taking the image at the start", self._first)
 
-    def alone(self, by_um: float, z_um: float = 0.0) -> None:
+    def alone(self, x_um: float, y_um: float, z_um: float = 0.0) -> None:
         """pyRIS makes the moves: x and y to larger numbers, fine z up, away from the tissue. It ends where it began."""
-        if by_um <= 0 or z_um < 0:
+        if min(x_um, y_um) <= 0 or z_um < 0:
             raise ValueError("Enter how far the stage will be moved.")
-        e = self.e
+        e, by = self.e, {"x": float(x_um), "y": float(y_um)}
         e._stage_free()
         at, low = e.position(), e.cfg["stage"]["backlash_um"]
         if not {"x", "y"} <= set(at):
@@ -134,12 +138,12 @@ class PixelSize(PlaceImage):
         if z_um and "z_fine" not in at:
             raise RuntimeError("The stage has no fine z axis.")
         for a in ("x", "y"):  # refused before anything moves
-            e.links["stage"].driver.check({a: at[a] + by_um})
+            e.links["stage"].driver.check({a: at[a] + by[a]})
             e.links["stage"].driver.check({a: at[a] - float(low)})
         if z_um:
             e.links["stage"].driver.check({"z_fine": at["z_fine"] - z_um - float(low)})
         self._ready()
-        self.course, self.result, self.used = Course(float(by_um), float(z_um), self._scan_now(), True), None, False
+        self.course, self.result, self.used = Course(by, float(z_um), self._scan_now(), True), None, False
         self._start("Taking the image at the start", self._all)
 
     def image(self, far_um: float | None = None) -> None:
@@ -164,7 +168,7 @@ class PixelSize(PlaceImage):
 
     def use(self) -> None:
         """For everything that is recorded from now on, and for files of Iris at the zoom that pyRIS images with."""
-        r, cfg = self.result, self.e.cfg
+        r = self.result
         if r is None:
             raise RuntimeError("Nothing was measured yet.")
         if self.e.state == "recording":
@@ -173,12 +177,28 @@ class PixelSize(PlaceImage):
             self.e.map.set_calibration(r.px_per_um, r.rotation)
         else:
             self.e.map.set_pixel_size(r.um_per_px)
+        self._for_files(r.um_per_px)
+        self.used = True
+
+    def enter(self, x_um: float, y_um: float) -> None:
+        """The user knows the width and the height of a pixel. Find reference keeps what it has measured."""
+        if min(x_um, y_um) <= 0:
+            raise ValueError("Enter the width and the height of a pixel.")
+        if self.e.state == "recording":
+            raise RuntimeError("Not possible during a recording.")
+        if self.busy or self.wanted:
+            raise RuntimeError("The size is being measured: wait, or press Cancel.")
+        self.e.map.set_pixel_size((x_um, y_um), entered=True)
+        self._for_files((x_um, y_um))
+        self.used = False
+
+    def _for_files(self, um) -> None:
+        cfg = self.e.cfg
         s = cfg["scanner"]
         if cfg["scan"]["mirrors"] == RESONANT and not drivers.is_simulated(cfg, "scanner"):
             # Iris gives the same two numbers in its .ini: volts of the resonant scanner, and from the lowest to the highest of the y galvo
             volts = float(s["resonant_amplitude_v"]), abs(float(s["galvo_v"][1]) - float(s["galvo_v"][0]))
-            keep_for_zoom(cfg["stack3d"], (*volts, int(cfg["scan"]["pixels"]), int(cfg["scan"]["lines"])), r.um_per_px)
-        self.used = True
+            keep_for_zoom(cfg["stack3d"], (*volts, int(cfg["scan"]["pixels"]), int(cfg["scan"]["lines"])), um)
 
     # ------------------------------------------------------------------ images
     def _ready(self) -> None:
@@ -224,7 +244,7 @@ class PixelSize(PlaceImage):
             while move := self._next_move():
                 axis, back = move.split()[0], "back" in move
                 self.busy = f"Move {len(c.shots)} of {5 if c.z_um else 4}: " + (f"back to the start in {axis}" if back else f"along {axis}")
-                self._to({"z_fine": home["z_fine"] - c.z_um} if axis == "z" else {axis: home[axis] + (0 if back else c.by_um)})
+                self._to({"z_fine": home["z_fine"] - c.z_um} if axis == "z" else {axis: home[axis] + (0 if back else c.by_um[axis])})
                 self._next(0.0)
             if c.z_um:
                 self.busy = "Back to the start"
@@ -266,7 +286,7 @@ class PixelSize(PlaceImage):
         c.shots = shots
 
     def _check_place(self, move: str, at: dict) -> None:
-        by, d, start = self.course.by_um, self._from_start(at), self.course.shots[0].at
+        d, start = self._from_start(at), self.course.shots[0].at
         if abs(at.get("rotation", 0.0) - start.get("rotation", 0.0)) > 0.1:
             raise RuntimeError("The stage was turned since the first image. Turn it back, or start again.")
         if move == "z":
@@ -274,7 +294,7 @@ class PixelSize(PlaceImage):
                 raise RuntimeError(f"The stage has moved {abs(d['z']):.1f} µm in z: {self.course.z_um:g} µm are wanted.")
             return
         axis = move[0]
-        other = "y" if axis == "x" else "x"
+        other, by = "y" if axis == "x" else "x", self.course.by_um[axis]
         if abs(d["z"]) > ASIDE_UM:
             raise RuntimeError(f"The depth is not that of the first image: {abs(d['z']):.1f} µm {'deeper' if d['z'] > 0 else 'higher'}.")
         if abs(d[other]) > HOME * by:
