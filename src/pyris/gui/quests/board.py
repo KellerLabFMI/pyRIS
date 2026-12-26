@@ -300,7 +300,7 @@ def edges_of(mask: np.ndarray, dashed: bool = False) -> np.ndarray:
 
 class Board(QtWidgets.QWidget):
     clicked = QtCore.Signal(int, float, float)  # picture, line, pixel, all as in the question
-    drawn = QtCore.Signal(object)  # mask [line, pixel]
+    drawn = QtCore.Signal(object, int)  # mask [line, pixel], picture
     dragged = QtCore.Signal(int, int, int)  # lines and pixels by which a mark was moved, and its number
     resized = QtCore.Signal(int)  # by the wheel: 1 larger, -1 smaller
 
@@ -321,7 +321,7 @@ class Board(QtWidgets.QWidget):
         for v in self.views:
             v.clicked.connect(lambda x, y, v=v: self._clicked(v, x, y))
             v.moved.connect(lambda x, y, v=v: self._mouse(v, x, y))
-            v.drawn.connect(self._polygon)
+            v.drawn.connect(lambda corners, v=v: self._polygon(v, corners))
             v.turned.connect(self._turned)
         self.lut.changed.connect(self._recolor)
         self.which = Middle()
@@ -772,12 +772,30 @@ class Board(QtWidgets.QWidget):
             for v in (self.left, self.middle, self.right) if self.turn is None else (self.right,):
                 if v.picture >= 0:
                     self._ticks(v, x + 0.5, y + 0.5, theme.current().accent, 2.0, 0.09 * wide, 0.15 * wide)
+            if self.tools:
+                for v in self.views if self.turn is None else (self.middle, self.right):
+                    self._outline_spine(v, play.at, theme.current().accent, 1.5)
             return
         for number in play.numbers:
             (d, y, x), color, width = self._place_now(number), self._color(number), 2.0 if self._is_held(number) else 1.5
+            outlined = play.is_one(number) and (self.tools or number >= len(play.said))
             for v in self.views:
-                if v is self.around or round(d) == v.picture:
+                if outlined:
+                    self._outline_spine(v, number, color, width)
+                elif v is self.around or round(d) == v.picture:
                     self._ticks(v, x + 0.5, y + 0.5, color, width, 4.0, 7.0)
+
+    def _outline_spine(self, view: View, number: int, color: str, width: float) -> None:
+        """In a picture of one depth: its outline there. In one of all depths: around all of it."""
+        mask = self._outline_now(number)
+        from_above = self.turn is not None and view is self.middle
+        mask = mask.any(0) if from_above or view.picture == len(mask) else mask[view.picture] if 0 <= view.picture < len(mask) else None
+        if mask is None or not mask.any():
+            return
+        edges = np.reshape(edges_of(mask), (-1, 2))
+        if from_above:
+            edges = np.stack(self.turn.there(*self._in_um(0, edges[:, 1] - 0.5, edges[:, 0] - 0.5)[1:]), 1) + 0.5
+        self._add(view, pg.PlotDataItem(*edges.T, connect="pairs", pen=pg.mkPen(color, width=width)))
 
     def _mark_cells(self) -> None:
         play, q = self.play, self.play.q
@@ -896,10 +914,15 @@ class Board(QtWidgets.QWidget):
     def drawing(self) -> bool:
         return self.middle.vb.shape_to_draw is not None
 
-    def _polygon(self, corners) -> None:
+    def _polygon(self, view: View, corners) -> None:
         self.stop_drawing()
-        if self.play is None or len(corners) < 3:
+        if self.play is None or len(corners) < 3 or view.picture < 0:  # a view from the side shows no lines and pixels
             return
+        if self.play.q.game == "spines":
+            picture = self._at(view, *np.mean(corners, 0))[0]
+            corners = [(x + 0.5, y + 0.5) for _, y, x in (self._at(view, *at) for at in corners)]
+        else:
+            picture = view.picture
         h, w = self.play.q.image.shape[1:]
         area = QtGui.QImage(w, h, QtGui.QImage.Format.Format_Grayscale8)
         area.fill(0)
@@ -910,4 +933,4 @@ class Board(QtWidgets.QWidget):
         paint.end()
         mask = np.frombuffer(area.constBits(), np.uint8).reshape(h, area.bytesPerLine())[:, :w] > 127
         if mask.any():
-            self.drawn.emit(mask.copy())
+            self.drawn.emit(mask.copy(), picture)
