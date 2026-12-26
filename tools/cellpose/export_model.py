@@ -2,8 +2,8 @@
 
 On a computer with Cellpose 3, in its environment, with the packages onnx, onnxruntime and onnxscript added:
 
-    python export_model.py cyto3 --out networks/cyto3.onnx          one that comes with Cellpose: it is loaded from its site the first time
-    python export_model.py my_network --out networks/lab.onnx       one that was trained further
+    python export_model.py cyto3 --out models/cells/cyto3.onnx          one that comes with Cellpose: it is loaded from its site the first time
+    python export_model.py my_network --out models/cells/lab.onnx       one that was trained further
 
 A copy that can be trained further is put beside it, with the ending .pth: keep the two together. The program says how far the results of the new file are from
 those of Cellpose. The networks that come with Cellpose were trained with images under CC-BY-NC: not for commercial use, and not to be put into pyRIS.

@@ -18,7 +18,7 @@ from labstyle import SIZE, icon, plot_pen, set_kind
 from ...drivers import choices
 from ...engine.auxrec.settings import START_IN
 from ...engine.behaviour.engine import FREE
-from ...engine.behaviour.settings import FORMATS, LOOKS, METHODS, NETWORKS, format_of
+from ...engine.behaviour.settings import FOLDER, FORMATS, LOOKS, METHODS, NETWORKS, format_of, offered, present
 from ...engine.behaviour.small import part_of
 from ...engine.behaviour.trackers import PUPIL, SHAPE
 from ...engine.behaviour.training import set_name
@@ -367,7 +367,7 @@ class BehaviourWindow(BaseWindow):
         g.body.addWidget(theme.form_field("Method", self.method))
         self.model = theme.ShortCombo()
         self.model.addItem("None", "")
-        for file, words in NETWORKS.items():
+        for file, words in offered().items():
             self.model.addItem(words, file)
         self.model.activated.connect(lambda _i: self._use_network(self.model.currentData()))
         pick = theme.icon_button("folder-open", "Choose the file of a network of your own. It is made from one that was trained in DeepLabCut.",
@@ -667,6 +667,7 @@ class BehaviourWindow(BaseWindow):
 
     def _show_network(self, path: str):
         """One's own networks have the names of their files, and stay in the list while the window is open."""
+        path = present(path)
         if self.model.findData(path) < 0:
             self.model.addItem(Path(path).name, path)
         self.model.setCurrentIndex(self.model.findData(path))
@@ -678,7 +679,7 @@ class BehaviourWindow(BaseWindow):
             self._tracking(model=path, pupil_points=None)  # its body parts have other names
 
     def _choose_model(self):
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Network", str(self.cfg["tracking"]["model"]), "Networks for pyRIS (*.onnx)")
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Network", str(self.cfg["tracking"]["model"]) or str(FOLDER), "Networks for pyRIS (*.onnx)")
         if path:
             self._use_network(path)
 

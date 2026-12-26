@@ -262,7 +262,7 @@ area), `pupil_long_axis`, `pupil_short_axis` and `pupil_angle` (of the long axis
 
 ## Networks that come with pyRIS
 
-They are chosen by name in *Network*, and need no training. The folder button beside it takes a file of your own.
+They are chosen by name in *Network*, and need no training. The folder button beside it takes a file of your own. An `.onnx` file that you put into `models/behaviour/` is in the list too, by its name, the next time the window opens.
 
 | Network | Finds | Learned from |
 |---|---|---|
@@ -275,8 +275,8 @@ They are chosen by name in *Network*, and need no training. The folder button be
 - *Pupil*: [how exact it is](#pupil), against the method that needs no network.
 - *Mouse from the side*: in 331 other images of the same recordings snout, ear and eye were 0.2 to 0.5 pixels (median) from where a network with far more images saw
   them, and in 4 images kept back the root of the tail was 3 pixels from the click. The paw is mostly not found.
-- Both are a `cspnext_s` that began with nothing, not with weights of others, and have the licence of pyRIS. The files are in `networks/`, in a `rig.yaml` for
-  example `tracking.model: networks/pupil.onnx`.
+- Both are a `cspnext_s` that began with nothing, not with weights of others, and have the licence of pyRIS. The files are in `models/behaviour/`, in a `rig.yaml` for
+  example `tracking.model: models/behaviour/pupil.onnx`.
 
 ## Make a network
 
