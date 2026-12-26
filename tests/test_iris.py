@@ -32,10 +32,12 @@ def _picture(paint):
 def test_open_it_is_the_logo(app):
     from PySide6 import QtGui
 
+    from pyris.gui import theme
     from pyris.gui.iris import paint_logo
+    violet = theme.colors(theme.LOGO)
     logo = QtGui.QPixmap(str(ROOT / "docs" / "logo" / "pyris-icon.svg"), "SVG").toImage()
     assert (logo.width(), logo.height()) == (256, 256)
-    differ = np.abs(_picture(lambda p: paint_logo(p, 1.0)) - _picture(lambda p: p.drawImage(0, 0, logo))).max(axis=2)
+    differ = np.abs(_picture(lambda p: paint_logo(p, 1.0, violet)) - _picture(lambda p: p.drawImage(0, 0, logo))).max(axis=2)
     assert (differ > 60).mean() < 0.005  # only the smoothing of the edges is not the same
 
 
@@ -150,7 +152,7 @@ def test_the_program_plays_it_before_the_first_window_and_after_the_last(app, an
     from pyris import main, rigs
     from pyris.engine import journal, profiles
     from pyris.gui import actions, base_window, iris, profile_dialog, startup_panel, theme
-    order = []
+    order, colors_of = [], []
 
     class Dialog:
         def __init__(self, path, **_):
@@ -189,7 +191,8 @@ def test_the_program_plays_it_before_the_first_window_and_after_the_last(app, an
                          (profiles, "remember"), (rigs, "remember"), (journal, "start"), (actions, "Actions")):
         monkeypatch.setattr(module, name, lambda *_: None)
 
-    def play(closing=False, load=None, prepare=lambda: None):
+    def play(closing=False, load=None, prepare=lambda: None, colors=None):
+        colors_of.append(colors)
         order.append("iris closes" if closing else "iris opens")
         prepare()
     monkeypatch.setattr(iris, "play", play)
@@ -197,3 +200,4 @@ def test_the_program_plays_it_before_the_first_window_and_after_the_last(app, an
     monkeypatch.setattr(rigs, "load_class", lambda _name, window=False: Window if window else lambda cfg: None)
     assert main.main(["--rig", "rig1-wf-2c", "--simulate"]) == 0
     assert order == ["iris opens", "choice"] + (["window", "closed", "iris closes"] if answer != "cancel" else [])
+    assert colors_of == [theme.colors(theme.LOGO), None][:len(colors_of)]  # violet while nobody is chosen, then as the theme

@@ -119,7 +119,7 @@ class InputTests(theme.Panel):
         for r, (_, _, units) in enumerate(self._shown):
             for c, text in ((2, self._text(last[r], units)), (3, self._number(low[r], units)), (4, self._number(high[r], units))):
                 self.table.item(r, c).setText(text)
-        self.status.set("active", f"Reading. {self.changes}")
+        self.status.set("active", f"Listening. {self.changes}")
         r = self.table.currentRow()
         if r >= 0:
             t, trace = self.read(self.SHOWN_S, r)

@@ -367,7 +367,7 @@ def test_inputs_are_tested_beside_the_table_of_the_channels(window):
     w = window
     w.show_page("Channels")
     page, tests = w.channels, w.channels.inputs
-    w.until(lambda: tests.status.text().startswith("Reading"))
+    w.until(lambda: tests.status.text().startswith("Listening"))
     assert [tests.table.item(r, 1).text() for r in range(tests.table.rowCount())] == ["ai0", "ai1"]
     w.until(lambda: all(tests.table.item(r, c).text() != "–" for r in range(2) for c in (2, 3, 4)))
     assert float(tests.table.item(0, 3).text()) <= float(tests.table.item(0, 4).text())
