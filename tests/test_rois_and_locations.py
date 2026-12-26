@@ -107,7 +107,7 @@ def test_rois_on_playback(window, tmp_path):  # noqa: F811
     from pyris.gui.image_panel import ImagePanel
     page = window.playback
     window.show()
-    window.nav.setCurrentRow(window.PAGES.index("Playback"))
+    window.show_page("Playback")
     page.timer.stop()
     panel = ImagePanel("", (100, 100))
     page.hands.add(panel)

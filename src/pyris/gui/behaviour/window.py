@@ -210,7 +210,7 @@ class BehaviourWindow(BaseWindow):
         self.settings = SettingsPage(engine, sections=sections(self.cfg, host is not None), check=engine.check)
         for w in (page, self.log, self.settings):
             self.pages.addWidget(w)
-        self.nav.currentRowChanged.connect(self._page_changed)
+        self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
         self._show_saving()
         self._show_method()
@@ -591,7 +591,7 @@ class BehaviourWindow(BaseWindow):
 
     def _enter_input(self):
         """Where the copy of the stimulation comes in."""
-        self.nav.setCurrentRow(PAGES.index("Settings"))
+        self.show_page("Settings")
         self.settings.show_field(("stimulation", "inputs", 0, "line"))
 
     def _show_saving(self):

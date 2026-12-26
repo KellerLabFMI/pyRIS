@@ -88,7 +88,7 @@ def start(tmp_path, monkeypatch, copied_ephys_setups):
 
 
 def page(w, name):
-    w.nav.setCurrentRow(w.PAGES.index(name))
+    w.show_page(name)
 
 
 def says(dot) -> str:

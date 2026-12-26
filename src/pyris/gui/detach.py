@@ -328,8 +328,8 @@ class Detacher(QtCore.QObject):
                 return ev.ignore()
             page = here.page_of(item)
             if page in here.locked:
-                return self._menu(None, ev.globalPos(), lambda menu: (self.window.add_to_locked(menu, page), here.add_to(menu, page)))
-            return self._menu(self.page_parts[here.pages.index(page)], ev.globalPos(), lambda menu: here.add_to(menu, page))
+                return self._menu(None, ev.globalPos(), lambda menu: self.window.add_to_locked(menu, page))
+            return self._menu(self.page_parts[here.pages.index(page)], ev.globalPos())
         x = w
         while x is not None and not isinstance(x, pg.GraphicsView):
             x = x.parentWidget()
