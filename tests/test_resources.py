@@ -249,6 +249,9 @@ def test_every_kind_of_window_has_it_once(app, rig, monkeypatch, tmp_path):
                 cfg["save_folder"] = str(tmp_path / "data")
             if "vr_controller_file" in cfg:
                 cfg["vr_controller_file"] = str(tmp_path / path.parent.name / "vr_controller.json")
+            for key in ("stimulus_file", "vr_stimulus_file"):
+                if cfg.get(key):
+                    cfg[key] = str(tmp_path / path.parent.name / "vr_stimulus.json")
             cfg.update(_path=str(tmp_path / path.parent.name / "rig.yaml"),
                        records_folder=str(tmp_path / "records"), test_stack_id_folder=str(tmp_path / "ids"), lost_frames_folder=str(tmp_path / "lost"))
             return cfg

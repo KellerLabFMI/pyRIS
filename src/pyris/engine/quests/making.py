@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 from scipy import ndimage
 
-from . import files, sources
+from . import files, sources, upright
 from .files import Question
 from .sources import Source
 
@@ -35,6 +35,8 @@ SIDE_UM, DEEP_UM = 8.0, 20.0  # around an image, for the views from the side: to
 FINEST = 0.2, 1.0  # µm: smaller pixels and smaller steps in z are joined there
 GUESSED = 15  # rounds with a PSF that was guessed from the images
 LOW = 0.3  # how sure a network has to be of a spine to ask about it: the ones that it doubts teach the most
+AROUND_SPOT_UM = 2.5
+SPOT_UM = 0.45  # radius of the mark at a place where a spine may point straight up or down
 AT_EDGE = 4  # pixels: what is nearer to the edge of an image is not asked about
 BINNING = 2  # body parts: so many pixels of the camera become one, as for the live tracking
 PROPOSED = 0.3  # how sure a network has to be of a body part, so that its place is proposed
@@ -95,10 +97,41 @@ def spines(source: Source, networks: tuple, known: set, step):
         asked = np.flatnonzero((at[:, 0] >= 1) & (at[:, 0] <= 2 * AROUND - 1) & (at[:, 1:].min(1, initial=np.inf) >= AT_EDGE)
                                & (at[:, 1:].max(1, initial=0) <= TILE - 1 - AT_EDGE)) if len(at) else np.zeros(0, int)
         asked = asked[np.lexsort((at[asked, 2], at[asked, 1]))]
+        marks, there, how_sure = _renumbered(labels[box], asked + 1), at[asked], sure[asked]
+        spot = _upright(images, (d, y0, x0), size, at[:, 1:][np.abs(at[:, 0] - AROUND) <= AROUND])
+        if spot is not None:
+            marks[marks > len(asked)] += 1  # the numbers of those that are not asked about come after it
+            marks[_ball(spot, size, marks.shape) & (marks == 0)] = len(asked) + 1
+            there, how_sure = np.vstack([there, spot]), np.append(how_sure, np.nan)
         yield Question("spines", source.setup, source.base, whole[box], um=(size[1], size[2]), z_um=np.asarray(s.z_um[box[0]], np.float32),
-                       marks=_renumbered(labels[box], asked + 1), places=at[asked].astype(np.float32), sure=sure[asked].astype(np.float32), made=made,
+                       marks=marks, places=there.astype(np.float32), sure=how_sure.astype(np.float32), upright=np.arange(len(there)) >= len(asked), made=made,
                        name=files.name_for(source.base, number), **sides.around([(d + 0.5) * size[0], *((v + TILE / 2) * n for v, n in zip((y0, x0), size[1:]))],
                                                                                 [n / 2 * v for n, v in zip((2 * AROUND + 1, TILE, TILE), size)]))
+
+
+def _upright(images, corner, size, marks) -> np.ndarray | None:
+    """(depth, line, pixel) in the image with this corner (its middle depth, first line and pixel): the best place on a dendrite where a spine may point straight
+    up or down. marks: lines and pixels of what a network has marked in it."""
+    d, *first = corner
+    more = int(np.ceil(upright.MARGIN_UM / size[1]))
+    a = [max(0, v - more) for v in first]
+    cut = tuple(slice(s, v + TILE + more) for s, v in zip(a, first))
+    deep = int(np.ceil(4 / size[0]))  # depths above and below, in which something may cross
+    off = np.subtract(first, a)
+    found = upright.places(images[(slice(d - AROUND + 1, d + AROUND), *cut)], images[(slice(max(0, d - deep), d + deep + 1), *cut)], size[1], marks + off) - off
+    edge = AROUND_SPOT_UM / size[1]  # one has to see the dendrite on both sides
+    found = found[(found.min(1, initial=np.inf) >= edge) & (found.max(1, initial=0) <= TILE - 1 - edge)]
+    if not len(found):
+        return None
+    y, x = found[0].astype(int)
+    light = images[d - AROUND:d + AROUND + 1, first[0] + y - 1:first[0] + y + 2, first[1] + x - 1:first[1] + x + 2].mean((1, 2))
+    return np.array([1 + light[1:-1].argmax(), y, x], float)
+
+
+def _ball(at, size, shape) -> np.ndarray:
+    """What is so near to a place: in its depth, and in the plane."""
+    k, y, x = np.ogrid[tuple(slice(0, n) for n in shape)]
+    return (k == at[0]) & (np.hypot((y - at[1]) * size[1], (x - at[2]) * size[2]) <= SPOT_UM)
 
 
 class _Sides:

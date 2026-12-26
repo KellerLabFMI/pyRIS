@@ -61,7 +61,7 @@ def ach_lines(cfg: dict, mode: str, playback_file: str, ball: BallCalibration | 
     """The names that VR_controller.vi wrote, as far as pyRIS has the setting, and new ones with pyris in their names.
 
     ball: with it, the way of the ball is the change of the recorded running signal (which wraps at +-10 V) x cm per volt."""
-    p, b, o = cfg["perturbation"], cfg["feedback"], cfg["outputs"]
+    p, b, o, g = cfg["perturbation"], cfg["feedback"], cfg["outputs"], cfg["flow_gain"]
 
     def number(v):
         return f"{float(v):.6f}"
@@ -91,6 +91,12 @@ def ach_lines(cfg: dict, mode: str, playback_file: str, ball: BallCalibration | 
         vr + "EnableflexibleMMduration": bool(p["random_duration"]),
         vr + "PSrange[s]": number(p["range_s"]),
         vr + "PSdurations[s]": several(p["durations_s"]),
+        vr + "pyris_PS_started_by": p["started_by"],
+        vr + "pyris_PS_flow_left": f"{float(p['flow_left']):g}",  # x, of visual flow and rotation in number 1
+        vr + "pyris_flow_gain_on": bool(g["on"]),
+        vr + "pyris_flow_gain_factors": several(g["factors"]),
+        vr + "pyris_flow_gain_interval[s]": number(g["mean_interval_s"]),
+        vr + "pyris_flow_gain_range[s]": number(g["range_s"]),
         vr + "pyris_mode": mode,
         vr + "pyris_playback_file": Path(playback_file).name if mode in ("armed", "playback") else "",
         vr + "pyris_ball_calibrated": ball.date if ball else "",  # empty: running is only known in counts of the sensor

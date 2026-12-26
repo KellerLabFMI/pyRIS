@@ -19,7 +19,7 @@ from test_twophoton_stack3d import recording as z_series
 
 from pyris.engine import helpers
 from pyris.engine.behaviour.eyefile import EyeWriter
-from pyris.engine.quests import files, making, networks, sources
+from pyris.engine.quests import files, making, networks, sources, upright
 from pyris.engine.quests.desk import READY, START, Desk
 from pyris.engine.quests.files import UNSURE, YES
 from pyris.engine.quests.play import DONE, Play
@@ -168,6 +168,39 @@ def test_recordings_of_the_same_place_are_known_by_the_stage(tmp_path, monkeypat
         place, stage = making._place(tmp_path, s)
         files.write(tmp_path, files.Question("cells", "rig-b", base, np.zeros((1, 9, 9), np.int16), place=place, stage_um=stage, name=files.name_for(base, 0)))
     assert [files.read(e.file).place for _, e in sorted(files.look(tmp_path, "cells").items())] == ["S1", "S2", "S1", "S4"]
+
+
+def on_a_dendrite(*spots, um=0.135):
+    """Seven depths, 1 µm apart, of a dendrite from left to right, and other bright things: (depth, line, pixel, brightness)."""
+    z, y, x = np.ogrid[:7, :220, :220]
+
+    def light(dz, dy, dx=0):
+        return np.exp(-(dz ** 2 / 8 + ((dy * um) ** 2 + (dx * um) ** 2) / 0.32))
+    images = 10 * light(z - 3, y - 100, 0 * x)
+    for d, line, pixel, bright in spots:
+        images = images + bright * light(z - d, y - line, x - pixel)
+    return (100 + images + np.random.default_rng(3).normal(0, 0.15, images.shape)).astype(np.float32)
+
+
+@pytest.mark.parametrize("depth", (2, 4))
+def test_places_where_a_spine_may_point_straight_up_or_down_are_found(depth):
+    um = 0.135
+    images = on_a_dendrite((depth, 100, 120, 9), (3, 111, 70, 9))  # one on the dendrite, above or below it; and a spine at its side
+    found = upright.places(images[2:5], images, um, np.zeros((0, 2)))
+    assert len(found) == 1 and np.abs(found[0] - (100, 120)).max() <= 2
+    assert not len(upright.places(images[2:5], images, um, np.array([(101.0, 122.0)])))  # a network has marked it already
+    crossed = images + on_a_dendrite().transpose(0, 2, 1)[:, :, ::-1] - 100  # the same dendrite, across it
+    assert all(np.hypot(*(p - (100, 119))) > 10 for p in upright.places(crossed[2:5], crossed, um, np.zeros((0, 2))))
+    assert not len(upright.places(on_a_dendrite()[2:5], on_a_dendrite(), um, np.zeros((0, 2))))  # nothing on it
+
+
+def test_such_a_place_is_asked_about_as_the_last_mark():
+    images, size = on_a_dendrite((4, 100, 120, 9)), (1.0, 0.135, 0.135)
+    spot = making._upright(images, (3, 40, 50), size, np.zeros((0, 2)))
+    assert spot[0] in (2, 3) and np.abs(spot[1:] - (60, 70)).max() <= 2
+    ball = making._ball(spot, size, (5, making.TILE, making.TILE))
+    assert ball[tuple(spot.astype(int))] and ball.any((1, 2)).sum() == 1 and 20 < ball.sum() < 60
+    assert making._upright(on_a_dendrite(), (3, 40, 50), size, np.zeros((0, 2))) is None
 
 
 # ---------------------------------------------------------------------- the desk

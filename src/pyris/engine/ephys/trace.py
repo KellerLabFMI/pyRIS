@@ -20,8 +20,8 @@ itself, and its list of the pulses counts from its own start: from_start().
 A file is long (30 kHz, many channels), so the lowest and the highest value of each BIN samples are read first, of all channels together. Any
 stretch of the recording can then be drawn at once, without missing a spike; a short one is read from the file itself.
 
-Signals that are drawn filtered (filters.py) have such values of their own, for as many samples of the filtered signal. They are computed piece by piece, first
-those on the screen, then the others. No file is changed.
+Signals that are drawn filtered, or less a reference, (filters.py) have such values of their own, for as many samples of what is drawn. They are computed
+piece by piece, first those on the screen, then the others. No file is changed.
 """
 
 from __future__ import annotations
@@ -124,6 +124,10 @@ class Source:
 
     def together(self, channel: int) -> bool:
         """It is one of many electrodes, which are drawn on one scale."""
+        return False
+
+    def light(self, channel: int) -> bool:
+        """It is the brightness of something, of which a ΔF/F can be made."""
         return False
 
     def signals(self) -> dict[str, list[int]]:
@@ -287,6 +291,9 @@ class Fibers(Source):
     def line_up(self, seconds, of="") -> None:
         self.words = "The traces that were saved with the images"
 
+    def light(self, channel: int) -> bool:
+        return True
+
     def data(self):
         return self._values
 
@@ -379,6 +386,9 @@ class Lights(Timed):
         self.nm = {c: nm[k] for c, k in enumerate(order) if nm[k]}
         r = self._recorder
         self._fill(at[:, order] - (r.start / r.rate if r else 0.0), values, r and r.high_s)
+
+    def light(self, channel: int) -> bool:
+        return self.channels[channel][1] == "V"  # the others are ΔF/F already
 
     @staticmethod
     def _corrected(at, volts, k, control) -> np.ndarray:
@@ -653,7 +663,7 @@ class Reader:
             want = self._want
             if self.busy() or self._closing or want and f not in want[4].values():
                 raise _Later
-            x[:, k - a:k - a + some] = np.take(data[k:min(b, k + some)], channels, axis=1).T
+            x[:, k - a:k - a + some] = f.taken(s, data, k, min(b, k + some), channels)
         return np.pad(x, ((0, 0), (a - first, first + n - b)), "reflect", reflect_type="odd") if b - a < n else x
 
     # ------------------------------------------------------------------ what is drawn

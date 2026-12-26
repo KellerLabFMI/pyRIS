@@ -63,7 +63,8 @@ from .series import Series
 from .settings import COMMAND, board, check, electrodes, kind, uses_lines
 from .host import called, needs, source_of
 from .stim import EphysStim
-from .view import Held, Samples
+from .units import Numbers, Units
+from .view import Band, Held, Samples, usable
 
 SHOWN_S = 60.0  # kept for the display
 SWITCH_S = 1e-4  # so long another thread of the process of the board may go on when the one that reads wants to
@@ -138,6 +139,8 @@ class EphysEngine(StartsUp):
         self.given: list[Given] = []  # pulses that began since the start of listening, the last ones
         self._longest = 0  # of them, in samples
         self._came: deque[Came] = deque(maxlen=KEPT)  # events, spikes and pulses since the start of listening
+        self._units: dict[str, Units] = {}  # of each detector that sorts spikes, once its units are known
+        self.spike: tuple | None = None  # see look_at_spike
         self._last_on: dict[str, int] = {}  # of the pulses of each line
         self._look_at: tuple | None = None  # what look_around() wants
         self._looked: str | None = None  # what the means are of
@@ -425,6 +428,9 @@ class EphysEngine(StartsUp):
 
     def _on_now(self, content):
         self.now = content
+        for v in content["detectors"]:
+            if "sorting" in v:
+                self._count_units(v["name"], v["sorting"]["since"])
         if self._files and time.monotonic() - self._disk_at > self.DISK_S:
             self._check_disk()
         self._collect(content["pos"])
@@ -460,6 +466,11 @@ class EphysEngine(StartsUp):
     def _on_spikes(self, found):
         for name, sample, unit in found:
             self._happened(Came(name, sample, unit))
+            if name in self._units:
+                self._units[name].add(unit, sample)
+
+    def _on_wave(self, content):
+        self.spike = content
 
     def _on_given(self, began):
         self.given += began
@@ -760,6 +771,40 @@ class EphysEngine(StartsUp):
         if self._around is not None:
             self._around.came(c)
 
+    def _count_units(self, detector: str, since: int | None) -> None:
+        """since: from which sample on the spikes of this detector have a unit, None: none is known yet. Its numbers begin there."""
+        u = self._units.get(detector)
+        if since is None:
+            self._units.pop(detector, None)
+        elif u is None or u.since != since:
+            u = Units(self.rate, since)
+            for c in list(self._came):  # what was told since then
+                if c.name == detector:
+                    u.add(c.unit, c.at)
+            self._units[detector] = u
+
+    def numbers_of_units(self, detector: str) -> list[Numbers]:
+        """Since the units are known, or since the last Listen."""
+        u = self._units.get(detector)
+        return u.numbers(int(self._at[0])) if u is not None else []
+
+    def look_at_spike(self, detector: str, at: int) -> None:
+        """Its waveform comes as `spike`: (detector, at, [samples x channels] in one row, or None if it is not kept any more)."""
+        self._ask("spike", detector, at, wait=False)
+
+    def around_spike(self, channel: str, at: int, seconds: float, band) -> tuple[np.ndarray, np.ndarray, bool] | None:
+        """(s from the sample `at`, the signal as a detector with this band sees it, whether no more of it will come), so many seconds before and after.
+        None: that sample is not in the memory."""
+        end, n = self._newest(1e9)
+        around, oldest = round(seconds * self.rate), end - n
+        if not oldest < at < end:
+            return None
+        first, last, band = max(oldest, at - around), min(end, at + around), usable(band, self.rate)
+        if any(band) and not Band.ready():
+            return np.zeros(0), np.zeros(0), False
+        t, y, _ = Samples(self.cfg, self.rate, self.per_bit, self._read).picture(last, last - first, 0, self._columns([channel]), band, oldest)
+        return t + (last - at) / self.rate, y[:, 0], last == at + around or not self.listening
+
     def _collect(self, end: int) -> None:
         """end: the samples before it are there, and everything that was found in them was told."""
         if self._look_at is None:
@@ -868,7 +913,7 @@ class EphysEngine(StartsUp):
         self._ask("settings", {**{k: self.cfg[k] for k in LIVE if k in self.cfg}, "_folder": str(folder), "_records": str(records_folder(self.cfg))})
         self.follower.restart()
         self._protocols, self._leader, self.given, self._longest = [], None, [], 0
-        self._last_on = {}
+        self._last_on, self._units, self.spike = {}, {}, None
         self.forget_around()
         stops = self._stops
         about = self._ask("listen", self._loading or bool(self.stim.armed), within=self.LISTEN_S)
@@ -1424,7 +1469,7 @@ class EphysEngine(StartsUp):
     def _name(self, raw: Path, records: Path, temporary: str, name: str, files: list[str], ending: str, problems: list[str]) -> str:
         """All files of a recording get its stack ID. Returns the name that the raw data have then. They come first, and what fails with the others does
         not keep them from it."""
-        to, details = record_folder(records, name), [f"_{ending}_{k}.csv" for k in ("events", "estim")]
+        to, details = record_folder(records, name), [f"_{ending}_{k}.csv" for k in ("events", "estim", "units")]
         if any(p.exists() for p in [*(raw / f"{name}{e}" for e in files), *(f / f"{name}{e}" for f in (raw, to) for e in (*details, f"_{ending}_ephys.json"))]):
             problems.append(f"there are files of {name}_{ending} already, they were not touched")
             return temporary

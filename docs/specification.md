@@ -340,6 +340,10 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
   the lines low and `problem()` becomes an error; the recording goes on.
 - The tip about recording at such steps (`engine/sampling.py`, `gui/limit_tip.py`) is worked out from the board's own limits (`AnalogIn.limits`), the number of channels and the rate.
 - ECT is armed for one recording, has no preset for the duration of the shock, and gives one pulse. Its relay disconnects the EEG 200 ms before and after.
+- Opto on the auxiliary computer (`opto.py`): trains, or trials by chance. The trials are drawn before the recording (`Opto.plan`), so they are ordinary pulses for the board. How many trials have
+  the laser, and how often each kind and value comes, is exact; only the order and the intervals are by chance. So whether the settings can be played does not depend on the draw.
+  `Module.draws`: the auxiliary recorder adds `drawn_with` to the settings, another number after each recording, and it is written into the `.ach` file. Lines: laser (`trigger`), `control`, and
+  `mismatch`, 100 ms to `outputs.start` of the VR controller. Power needs an analog output; a digital one is refused, never rounded.
 - Photoconversion (`photoconversion.py`) is offered only on setups that name it in `stim_lines` (`Module.everywhere`). At fixed times it is played like the others.
   At events (`Module.on_events`) the board has one stimulus loaded, and `fire()` starts it: its length is timed by the board, its beginning by the program,
   one block of the inputs after the event. `events.py` finds them: speed is the way in 100 ms; presets from O'Toole, Oyibo and Keller 2023. Only during a
@@ -637,6 +641,13 @@ after a restart because devices are opened at start.
   that a program writes and the data viewer does not know. A recording without movies has positions at 100 Hz (`RATE_HZ`) from its first to its last signal or pulse.
   A table in which every line has a time of its own is a `Timed`: photometry (`Lights`) and behaviour camera (`Camera` in `engine/behaviour/film.py`). It is in memory,
   and a gap in it is a gap in the trace. Folders of other computers (`ephys_folders`) are listed in a thread too, so that one that does not answer never holds the window.
+- **Recordings on the linked computers** (`engine/linked.py`; issue #383): each window (`BaseWindow._say_where`) writes where it saves into a small file beside
+  `current_stack_id_file`, which Main and Listeners share anyway, so nothing else has to be entered or linked. The path for the others comes from the shared folders
+  in the registry of Windows, or from the network folder behind a drive letter. pyRIS shares no folder and opens no port. The data viewer takes only folders that
+  have answered, each tried in a thread of its own. The same file says that the computer records, at once when Record is pressed (`helpers.when_one_begins`)
+  and then every 2 s: `EphysTraces.waits` and `Player.hold` are true then, and nothing is read from any linked computer. No news for 10 s counts as recording.
+  Only a recording that was clicked is read (`PlaybackPage._open_newest`, `_by_itself`).
+  The viewer looks every 0.2 s, so a read that is under way ends within a few tenths of a second. Programs with simulated devices take no part.
 - **Without a setup** (`engine/viewer.py`, `gui/viewer_window.py`; issue #386): `ViewerWindow` has one page, `FolderPage`, a `PlaybackPage` with another list. What
   the page asks of an engine (`cfg`, `player`, `state`, `sensor`, `stim`, `recordings`, `finished_files`) `Viewer` gives, without devices: what is added to the page
   and needs more of the engine has to be added there, too. `Listing` looks through the folder in a thread and tells what it has after 1, 3, 7, ... s. `add`
@@ -647,7 +658,13 @@ after a restart because devices are opened at start.
   signal is multiplied by 1 / (1 + q⁴), with q = 1 at the limits and the frequencies scaled as in a digital filter. That is `filtfilt(butter(2, ...))`, compared in
   `tests/test_ephys_filters.py`. What is farther away than `Filter.lead_s` does not count, so `Reader` filters any piece by itself: first those on the screen,
   and at most `FILTERED` samples (about 0.1 s) before it looks whether a recording has begun or something else is wanted. Of a filtered signal it keeps the
-  lowest and highest value of each 256 samples, too. `Source.signals` says which channels can be filtered; the choice is `display.ephys_traces.filters`.
+  lowest and highest value of each 256 samples, too. `Source.signals` says which channels can be filtered; the choice is `display.ephys_traces.filters`. The reference (issue #372) is a part of the same choice:
+  `Filter.taken` reads the samples less the mean of the channels `less`, for `Reader` and for `responses.py`.
+- **Mean response around each trigger** in the data viewer (`engine/responses.py`, `gui/responses.py`; issue #369): the triggers are the pulses of a `Row` (stimulation, digital
+  inputs, events) that begin at least `interval_s` after the end of the one before. Each trigger has its own baseline: (F - F0) / F0 for light (`Source.light`, and all ROIs), as in
+  `fiber/aligned.py`, else the difference. The traces read the frames around the triggers beside every step-th one (`Player.set_also`). `SignalResponses` reads the samples in a
+  thread, waits like `Reader`, and filters each piece with `Filter.lead_s` around it. No mean of samples has some from before and some from after the trigger. The choices are in
+  `display.responses`.
 - The images of the behaviour camera in the data viewer (`film.py`, `gui/behaviour/film.py`): the last one that was taken until the time of the cursor. While it plays,
   they follow the time and not the frames, so all of them are shown, whatever *Downsample to* leaves out of the others. One thread for each camera reads the newest
   wish; 1 to 3 ms for an image. The file is closed after 2 s without
@@ -712,6 +729,28 @@ after a restart because devices are opened at start.
   process), which is shown in place of the frame of that channel until somebody plays or goes to another frame.
 - The Opto page has a single image and keeps the (grey) thumbnail in its corner; there it hides while something is
   drawn and when the mouse is over it.
+
+## Brain areas (engine/brainmap.py, engine/brainalign.py, gui/brain_window.py)
+
+Widefield only. It replaces the ROI templates of the LabVIEW program and its call of MATLAB (`imregtform`); pyRIS needs no MATLAB.
+
+- *Places* are in mm on the brain seen from above: to the right of the midline, and in front of lambda. `Placement` puts them on the sensor from two points on the
+  midline, lambda and bregma (4.2 mm) or the inferior cerebral vein (7.35 mm). Whether the image is mirrored cannot be known from them, so the user says it once
+  (`brain.mirrored`); until then there is no map.
+- *The map* is an image of lines with 25 µm per pixel, in the private settings (`brain-map/cortex_outlines.csv`): the terms of the Allen Institute allow
+  research only, which the GPL does not. Lambda is at line 371 and pixel 228, as in calliopy, bregma at line 203 and the ICV at line 77. The LabVIEW program had
+  lambda at line 361 and the ICV at line 72; with these, 86 % of the 818 regions of the lab's grid template lie in the area whose name they have, with the
+  points used here 98 %.
+- *Alignment.* Both images are averaged to at most 512 pixels, at places in sensor pixels, so region and binning may differ. `register.coarse` finds the shift
+  over angles of ±20°, then the correlation of the images without their slow background is made as high as possible over shift, angle and zoom (±10 %). It counts only
+  if the likeness is at least 0.2, the place is 1.4 times as good as the next one, and 30 % overlap. The LabVIEW program looked at the likeness alone, of images with
+  their background, which another animal can reach as well.
+- *First day:* a `_brain.json` with the points and an image, in the folder of the mouse (`mousefolder.py`, see "Places of a mouse"). One for each setup; saving again
+  makes a new file, and the newest counts. Later days are always compared with the first one, not with the day before, so errors do not add up.
+- *With a recording:* `BrainMap.record` gives what was made when the map last changed, so the start waits for nothing. It is written in a thread of its own; if
+  that fails there is a warning, and the recording goes on. A map of another mouse than the present one is not saved.
+- The outlines and regions are drawn once, in mm. A move of the points only changes the transform of the two items.
+- *Not taken over from LabVIEW:* the mean of every region during the recording, which it could calculate; the traces are in the data viewer afterwards.
 
 ## Files that are written anew, and unexpected errors
 
@@ -1072,6 +1111,14 @@ then gives no positions. The simulated stage shows them. What moves nothing stil
 Settings, Stage, *Move the stage with pyRIS* sets `shared_line: false`, after a window that says why it is dangerous, for the next start; taking the tick away
 stops and locks the stage at once. pyRIS never sends home (`Z`, through the whole travel) and never sets a new zero (`z`).
 
+**Size of a pixel, from moves of the stage** (`pixelsize.py`, `gui/twophoton/pixel_size.py`, in the Stage panel). Images at the start, after x, back, after y,
+back, and after z if wanted: by pyRIS (`alone`, only while it may move the stage; fine z goes up) or one by one while the user moves (`begin`, `image`), which moves
+nothing and so also works while the stage is locked. Each move is compared with the middle of the two images at the start around it, so an even drift does not
+count. What is left at the start is shown; an error above 5 % is a warning. With positions the result is the same matrix that *Calibrate* gives, kept with the
+rotation. Without them the user enters the distance, the direction is not known, and only the size is kept (`calibration.um_per_px`): Find reference keeps its
+matrix. The size holds at every rotation. With a real resonant scanner it is also kept for files of Iris at the zoom of pyRIS (`zlayout.keep_for_zoom`): Iris
+writes the volts of the resonant scanner and the whole range of the y galvo.
+
 **Finding a reference again** (`register.py`, `finder.py`).
 
 1. *Calibrate* (Settings, Stage; in Find reference only while there is no calibration for the present rotation): the stage moves by -30, 0
@@ -1248,8 +1295,10 @@ that thread for the first z series, and the 3D window when it is first opened: s
   judged together (`_path`). Those that clearly show another depth count there, and the images of the depths are made again from the pieces that show them, until
   nothing changes. A piece is never part of the image it is compared with: its own noise would decide. The 3D images use the frames where
   they belong (`read_stack(elsewhere=...)`), moved sideways like the depth at which they were recorded. With made-up tissue the images of such depths then
-  agreed to 0.93 to 0.99 with the true planes, and to 0.88 to 0.94 without this. If nearly all depths move all the time, only a part of it is found: there is
-  nothing that stands still to compare with. Cell bodies look so much alike 2 µm further that it is found only in bright images.
+  agreed to 0.93 to 0.99 with the true planes, and to 0.88 to 0.94 without this. At the end, pieces one after the other stay where they were recorded unless they
+  look, all together, more like the other depth than like their own and than like the one on the other side of it (`_really`): beside a dim depth, frames
+  that show both would else be put there, and in real recordings four of six runs of pieces were. If nearly all depths move all the time, only a part of it is
+  found: there is nothing that stands still to compare with. Cell bodies look so much alike 2 µm further that it is found only in bright images.
 - *Light* is measured by the noise between frames, for the level alone does not say where zero is.
 - With made-up tissue (20 depths, 2 µm apart, 60 frames, a tenth of the usual light and more) the depths lay within 0.35 µm of the truth. A
   field whose dendrites all run obliquely the same way is made upright: the images alone cannot tell this from a tilted axis. Made-up cell bodies that stood still
@@ -1370,6 +1419,27 @@ main program; files as before (`.lvd`). Song detection, playback, error handling
   keeps the shutter open, so it has one auxiliary file, under the number of its first file.
 - Not run on a real board: `rigs/rig4-2p-aux/TODO.md`.
 
+### Training with licks (engine/licks/, gui/auxrec/training_page.py, drivers/valves/)
+
+One general module in place of the many LabVIEW programs for licks, water and air puffs. [Training](training.md) says which settings stand for which program.
+
+- **Rules** (`task.py`): samples go in, events come out. The only clock are the samples of the recorder, so the result does not depend on the size of the blocks, and a test plays an hour
+  in a second. A signal has to stay in its voltages for 5 ms, so a level that is only passed on the way to a higher one starts no trial. What is there already at the start starts nothing.
+  Two licks are at least 50 ms apart.
+- **Way of an event** (`control.py`): reader thread of the recorder → rules → queue → valve thread, and → queue → file thread. The reader never waits for a valve or a disk, and an error in
+  the rules or at the valves ends the training, not the recording. Lines that a disk does not take are kept and written later.
+- **Delay**: a lick is seen at the end of its block (`analog_in.block_ms`, 50 ms), so water comes up to about 0.1 s after it. A lower value is possible.
+- **Valves** (`valves.py`, `drivers/valves/ni.py`): the board times each opening, with a counter or with port0 and its sample clock, so a program that stands still leaves no valve open.
+  If the program is ended by force, `last_resort.py` sets the lines low. *Stop*, an error, the end of listening and closing the program close all of them at once. An opening longer than
+  `valves.*.longest_ms` is refused, not made shorter. By hand a valve is open for 30 s at most.
+- **Lines** (`valves`) belong to the setup, the rules (`lick_training`) to the user. No line is preset in the program or in a setup, and nothing is opened before one is entered. A line belongs to
+  one part of the program: one that the Stimulation page or another output has is refused. port0 has one clock for all its lines, so its openings come one after the other, and a
+  stimulation that is armed on port0 of the same board excludes the training there.
+- **Files**: `training_<date>_<time>.csv` for the whole training, `<recording>_training.csv` for the part in a recording, with times from its start trigger, and the rule in the `.ach` file
+  (`pyris.training`). The first lines of the whole file have all settings.
+- **Left out**: the tones and beeps of the LabVIEW programs, which their computers played, and the switch that counts rewards while the valve stays closed.
+- **Not run on a board**: what to check is in `rigs/rig4-2p-aux/TODO.md`.
+
 ### Pages by device (engine/streams.py, engine/auxrec/host.py, gui/base_window.py)
 
 - **Which page is open** is asked per stream of data (`STREAMS`: imaging, ephys, auxrec, behaviour, vr). A stream is on this computer if the private settings name it
@@ -1437,6 +1507,9 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
   (`gui/behaviour/marks.py: Marks`). Any word can be in the names of its files, so a camera is known by its `.json`, `.avi` or `_points.csv`.
 - **As a page** (`gui/behaviour/page.py`) of the auxiliary recorder or of an imaging program it is the window and the engine of the program of its own, with a `host`
   (`engine/ephys/host.py`) that gives the stack ID, and with simulated devices the start signal. With a real camera the start signal comes over its own wire here too.
+- **Only the values** (`save.images: none`): the points are the raw data then. The camera process writes the time of each image (`eyefile.TimesWriter`) and gives every one of them away;
+  the tracking takes one after the other (`Frames.next`, `frames.MANY` places) and is not slowed down (`room.VALUES_STEPS`). Images without points are counted and are a problem of
+  the recording. While the tracking is not ready, the camera process is told to save the images (`BehaviourEngine._save_what`).
 - Not run with a real camera: `rigs/behaviour-camera/TODO.md`.
 
 ## Quests (engine/quests/, gui/quests/, tools/quests/)
@@ -1490,6 +1563,13 @@ to use it: `quests.md`.
   questions ahead, and the networks do not see them.
 - **The same in 3D** (`gui/quests/round.py`): the view of the 3D window, with the volume within 9 µm of the mark and 12 µm above and below, drawn in a thread of its own. It has the
   contrast strip of the page, so all pictures are read the same way. The four lines lie in the plane of the screen and not along x, y and z: along the line of sight one would cover the mark.
+- **The shape of a spine** (`engine/quests/shapes.py`, `gui/quests/shapes.py`) is said together with the yes, in one step: Q, W, E and R lie side by side under one hand, with F (none) and D
+  (cannot tell) below them. It stands in the answer beside the yes (`Answer.spine_shapes`), not as other answers than yes: the trainings, the second look and older answers stay as they are.
+  The places in the list `SPINE_SHAPES` are what is saved: new ones only at its end. The sizes below the drawings are measured in open electron microscopy of the cortex
+  (`tools/quests/cortex_spines.py`), because no table of sizes for each shape in the cortex was found that could be read. No published model was
+  taken over: those for shapes in 3D (SpineTool, NeuronStudio) are made for confocal images of 0.1 µm or finer in z. The answers are to show whether the lab's own images tell the shapes apart.
+- **The picture of the keyboard** (`gui/quests/keyboard.py`) stands above the contrast, takes no clicks, and names what each key does now. Nothing moves when it is hidden. Whether a user has
+  hidden it is kept on this computer (`users.last`).
 - **Outlines are put right only by who wants to** ("Feeling adventurous?", `gui/quests/page.py::Tools`): yes, no and cannot tell stay the whole game for everybody else, because many
   simple answers are worth more than a few perfect ones. What a person has done to an outline is saved with it (`Answer.how`, `clicks`), and the question still has the one that was
   proposed. So a training can use either, and other ways to find an outline can be tried with the same clicks.
@@ -1551,6 +1631,12 @@ ported; its sensor is (`drivers/ball/rotary_encoder.py`).
   resolution, distance and angle. The outputs stay in volts as in LabVIEW; new is cm per volt in the `.ach` file (-256 x cm per count / gain). It is kept in
   the setup's folder with the sensor it was made with, and not used with another. A simulated ball has its own file. The speed in the window comes from
   the raw counts of the last half second.
+- **Perturbations started by a signal** (`perturbation.started_by`, from VR_controller_PYS): timer, input or both. The input `outputs.start` is read in each round of the loop; a rising
+  edge starts one, and the random interval begins anew after it. An edge that does nothing (gate closed, one runs) is a warning in the log. High from the beginning is no edge.
+  `flow_left` is what number 1 leaves of visual flow and rotation (0 as before).
+- **Gain of the visual flow** (`flow_gain`, `signals.FlowGain`, from randomGain): a factor for the visual flow alone, in shuffled decks at random intervals, held during a perturbation.
+  `outputs.gain` gives the factor in volts (1 V without a change, 0 V without feedback).
+- **Light in the playback**: a fourth row of the played data. Its channel is read only if `outputs.light_playback` is entered, because older recordings have none.
 - **Perturbations**: the interval is drawn between mean - range and mean + range, from the end of one to the start of the next. If the gate
   is low when one is due, it is left out. They are timed by the computer, to some milliseconds; what counts is the recorded signal.
 - **Playback**: perturbation, visual flow and running of an `.lvd` file from the sample before its shutter opens, clocked by the board and
@@ -1604,6 +1690,9 @@ choices made for that.
   needs 28 µs for 8 samples, but only 55 µs for 150. When a file ends, all of them look first, so that what they find is written into the file it belongs to.
 - **Each *Listen* begins the detectors anew** (`Core._build(anew=True)`), because it counts the samples from 0 again. Kept from before, they found nothing for as long
   as the last listening had lasted. Only the units of the spikes stay (`sorter`).
+- **Numbers of the units** (`ephys/units.py`): counted twice from the same spikes, in the main program for the table (`EphysEngine.numbers_of_units`) and by the thread that writes
+  for `_units.csv`, so the process of the board has no more to do than before. They begin at `Sorter.since`, the sample from which on spikes get a unit, and again when units are
+  learned. The sorter keeps the waveforms of its newest 2000 spikes; one is sent only when it is asked for (`look_at_spike`). The signal around it comes from the memory for the display.
 - **Lowest acceptable delay 0.5 ms** (`LOWEST_MS`): its blocks are 0.125 ms long, and with them the process of the board, its simulation included, needs nearly
   a whole processor of the computer that was measured. To be looked at again with the measurement on a real board.
 - **What is left of the delay,** measured with a board that costs nothing and 1 ms asked for: 0.27 ms in which a block fills up, 0.10 ms until the operating system
@@ -1806,7 +1895,8 @@ the one of the lab's protocol (Jordan 2021): Luigs & Neumann Mini 25, SM-5.
 
 ## Virtual reality (engine/vr/, gui/vr/, drivers/vr_screen/, vr_position/, vr_marker/)
 
-In place of the Panda3D programs of the lab (revision 627), 2026-12-24: tunnel, gratings all around, round patches.
+In place of the Panda3D programs of the lab (revision 627), 2026-12-24: tunnel, gratings all around, round patches; 2026-12-25: 2D tunnel, LFM tunnel, patches on the walls and
+sparse noise.
 
 - **One shader** (`scene.py`): for each pixel the place on the ring, the direction seen by the animal, and the grey value there. The old
   programs drew 12 views of 256 x 256 pixels, put them on a 3D model of the ring and looked at that with a 13th camera.
@@ -1821,6 +1911,32 @@ In place of the Panda3D programs of the lab (revision 627), 2026-12-24: tunnel, 
 - **Different on purpose**: the tunnel has no end, where the old one had a grey opening behind the animal that came back every 320 units.
   A slow change of the voltage adds up, where the old program dropped changes below 0.05 V per picture. Stripes finer than a pixel fade to their
   mean. Not taken over because no settings use them: standing gratings mixed in at random, and grey mixed with standing gratings between two.
+- **2D tunnel** (`tunnels.Tunnel2D`, in place of `automated_tunnel_2d.py`) and **LFM tunnel** (`tunnels.LFMTunnel`, in place of `lfmVR.py`), only for the
+  ring. The pictures on their walls are those of the old programs (`patterns.npz`: dots, stripes, the dashes on the target, 90 pieces of random blocks),
+  and a test compares both with pictures of the old programs (`tests/data/vr_present_tunnels.npz`).
+  Different on purpose in the 2D tunnel: each run begins at the start of the tunnel as before, but in the middle between the walls, where the old program put the
+  mouse at one of them; it keeps its heading, as before. The old settings asked for a
+  perturbation in 80 % of the runs, but the program drew again with each picture until it came, so it came in all; `probability` is now per run and 1.
+  The program does not end itself after an hour (`AUTO_DISABLE`, which was off).
+  Different in the LFM tunnel: a movement below 0.5 V adds up and is not held back until it is 0.5 V, which made steps of 0.2 units; a patch does not
+  vanish while the mouse still sees it, also when it lasted long. The old program called the walls of the voltages 2 and 3 right and those of 4 and 5 left on the
+  command line, but drew them the other way round; here they are called as they are drawn.
+- **Length of the 2D tunnel** (`tunnels.Training`): the rule of `RewardController.vi` (aux-code, revision 687), which wrote the length into the `.vrd` file from which
+  the old program took it. After every 4 rewards, also those given by hand: factor = wanted interval (26 s) / mean of the last 4 intervals, not below 1 and not above 1.5;
+  the length times that, to a whole number and up to the next multiple of 4, 100 at most. So the tunnel never becomes shorter by itself. It counts from the next run on and
+  stays from recording to recording and after Stop; for another mouse the length is entered. Different: the old program counted the rewards from the opening of the
+  shutter, this one from Show, since it does not know the shutter. Which way the old one made whole numbers is not certain from the block diagram; here to the nearest.
+- **`.vrd` file** (`runs.py`): the virtual reality writes what it shows with the time into `stimulus_file`, by the process of the window, never by the one that draws. The auxiliary
+  recorder on the same computer (`vr_stimulus_file`) takes from it what falls into a recording and writes `S1-T<stack ID>.vrd` beside the `.lvd` file when that is
+  closed. Sections and names are the old ones: `Current_Length`, `Initial_Length`, `Target_IRI`, `n_Rewards`, `Curr_IRI`, `read(n)`, `traversal_time_in_s(n)`; callioPY's `parse_vrd`
+  reads it. A section begins with the recording and with each new length. A run stands in the section of the length that it had; `read(n)` has the date too.
+- **Outputs of the 2D tunnel**, as in the old program: x, y, heading and perturbation are analog, 0 to 5 V, each on a line of its own; the reward is a digital line.
+- **Patches on the walls** (`wall_patches`, in place of `movpatch_VR.py`): walls 3.5 from the animal, places and voltages as there: 1 V both walls, 2 and 3 V above and below on the
+  right, 4 and 5 V on the left. The old program showed its ring smaller by 23/25 than all others (its camera was farther away); here it is the ring of the setup.
+- **Sparse noise** (`noise.py`, in place of `noise_VR.py`): the same rule for the places, the same marker (for one picture 2 V + colour of the first dot + half the colour of
+  the second), and the same `.vrd` file with the places of all dots of the whole presentation, a line for each picture. The first line belongs to the first marker.
+  `tests/data/vr_present_patches.npz` has pictures of both old programs.
+- **Reward and ready** are digital outputs of the marker board, the reward for one picture. Both, and all analog outputs, go off with Stop, an error and the end.
 - **Units**: as in the old programs. Tunnel 12 wide, 12 high, eye at 4. Gratings on a cylinder of radius 20 over 270°, open behind the
   animal. The old speed in radians per second is now a frequency (14 rad/s are 2.23 Hz). In `patches` the radius is the old `diskScale`.
 - **Own process for drawing** (`display.py`): wait until `margin_ms` before the projector takes the next picture, read the position, draw,
@@ -1834,7 +1950,7 @@ In place of the Panda3D programs of the lab (revision 627), 2026-12-24: tunnel, 
   display. The page changes the screen of the computer only while nothing is shown, and refuses the one on which its own window is.
 - **Markers**: voltage of the condition while it is shown, 0 V otherwise. Set by software just after the first picture was taken.
 - **Closing** ends the process, which sets the marker outputs to 0 V; it says so if that failed.
-- Not run with a real projector or board: `rigs/rig4-2p-aux/vr/TODO.md`. Not there yet: patches on the walls, sparse noise, other tunnels.
+- Not run with a real projector or board: `rigs/rig4-2p-aux/vr/TODO.md`. Not there yet: patches that the VR controller asks for (`lfmSensoryMap.py`).
 - **Two flat displays in a V** (`screen.shape: flat`, `drivers/vr_screen/displays.py`, setup `rig1-wf-1c-4x-aux vr`): the shader takes the place of each pixel in
   cm and from it the direction from the eye; everything after that is the same as for the ring. One picture over both displays, so that they change
   together. The place of the displays is measured and entered (`screen.flat`); without it only the grey is shown. Simulated displays have a place of their own.

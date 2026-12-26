@@ -111,13 +111,14 @@ class Finder(StageJob):
     def px_per_um(self):
         """How the image moves with the stage; None: to be measured first."""
         c = self.e.map.calibration
-        if not c or abs(c.get("rotation", 0.0) - self.e.position().get("rotation", 0.0)) > 0.5:
+        if "px_per_um" not in c or abs(c.get("rotation", 0.0) - self.e.position().get("rotation", 0.0)) > 0.5:
             return None
         return np.array(c["px_per_um"], float)
 
     def um_per_px(self) -> list | None:
-        m = self.px_per_um
-        return None if m is None else pixel_um(m)
+        """Width and height of a pixel; None: never measured. It is the same at every rotation of the stage."""
+        c = self.e.map.calibration
+        return c.get("um_per_px") or (pixel_um(c["px_per_um"]) if "px_per_um" in c else None)
 
     # ------------------------------------------------------------------ places of the file
     def _other_files(self) -> list:

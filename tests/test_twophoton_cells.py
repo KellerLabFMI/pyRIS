@@ -978,9 +978,11 @@ def test_lines_are_closer_together_if_the_galvo_moved_less(tmp_path):
     w = BinWriter(path, (40, 75))
     w.write(np.zeros((40, 75), np.int16))
     w.close()
-    for volts, times in ("3.5", 1), ("3.0", 3.5 / 3), ("0", 1), ("?", 1):
-        path.with_suffix(".ini").write_text(f'CRS.FrameGalvoAmp = "{volts}"\n')
-        assert open_movie(path).aspect == pytest.approx(40 / 75 * times)
+    for along, volts, times in ("4.5", "3.5", 1), ("4.5", "3.0", 3.5 / 3), ("3.5", "2.0", 1), ("4", "2.0", 1), ("4.5", "0", 1), ("4.5", "?", 1):
+        path.with_suffix(".ini").write_text(f'CRS.amplitude = "{along}"\nCRS.FrameGalvoAmp = "{volts}"\n')
+        assert open_movie(path).aspect == pytest.approx(40 / 75 * times), (along, volts)  # a zoom in both directions keeps the shape
+    path.with_suffix(".ini").write_text('CRS.FrameGalvoAmp = "2.0"\n')
+    assert open_movie(path).aspect == pytest.approx(40 / 75)
     path.with_suffix(".ini").write_text('CRS.FrameGalvoAmp = "3.0"\npyris.full_width = "750"\npyris.full_height = "400"\n')
     assert open_movie(path).aspect == pytest.approx(400 / 750)  # said by the file
 

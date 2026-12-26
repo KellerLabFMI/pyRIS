@@ -302,7 +302,10 @@ class BehaviourWindow(BaseWindow):
         self.what = QtWidgets.QComboBox()
         self.what.addItem("All images", "all")
         self.what.addItem("A few images", "some")
-        self.what.setToolTip("The points of all images that were followed are saved in both cases.")
+        self.what.addItem("Only the values", "none")
+        self.what.setToolTip("The points of all images that were followed are saved in each case.\n"
+                             "Only the values: no images. The tracking then follows every image, and gives way to nothing.\n"
+                             "As long as it is not ready, or if it has failed, the images are saved all the same.")
         self.what.setCurrentIndex(self.what.findData(save["images"]))
         self.what.activated.connect(lambda _i: self._saving(images=self.what.currentData()))
         self.every = QtWidgets.QDoubleSpinBox()
@@ -592,11 +595,13 @@ class BehaviourWindow(BaseWindow):
         self.settings.show_field(("stimulation", "inputs", 0, "line"))
 
     def _show_saving(self):
-        few = self.cfg["save"]["images"] == "some"
+        images = self.cfg["save"]["images"]
         self.format.setCurrentIndex(self.format.findData(format_of(self.cfg["save"])))
-        self.what.setCurrentIndex(self.what.findData(self.cfg["save"]["images"]))
-        self.every_field.setVisible(few)
-        self.few_note.setVisible(few)
+        self.what.setCurrentIndex(self.what.findData(images))
+        self.every_field.setVisible(images == "some")
+        self.few_note.setVisible(images != "all")
+        self.few_note.set("warning", "No images are saved: what is not followed now is lost." if images == "none" else
+                          "Body parts cannot be followed again later in images that were not saved.")
 
     def _tracking(self, **settings):
         self._try(self.engine.set_tracking, **settings)
@@ -795,7 +800,7 @@ class BehaviourWindow(BaseWindow):
         self._show_state(*words.get(state, ("idle", "Not listening") if e.ready else ("error", "Camera or start signal not connected")))
         last = e.recordings[-1] if e.recordings else None
         if current:
-            number, name, saved = current["stack_id"], current["name"], f"{current['images']:,} images"
+            number, name, saved = current["stack_id"], current["name"], f"{current['images']:,} images" + (", only values" if current["values_only"] else "")
         elif last:
             number, name, saved = last["stack_id"], f"Last: {last['base']}", f"{last['images']:,} images"
         else:

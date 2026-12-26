@@ -90,8 +90,13 @@ def keep_um(settings: dict, movie, um) -> None:
     um = [float(v) for v in um]
     settings["um_per_px"] = um
     if (zoom := zoom_of(movie)) is not None:
-        others = [k for k in settings.get("um_by_zoom") or [] if tuple(k[:4]) != zoom]
-        settings["um_by_zoom"] = others + ([[*zoom, *um]] if min(um) > 0 else [])
+        keep_for_zoom(settings, zoom, um)
+
+
+def keep_for_zoom(settings: dict, zoom: tuple, um) -> None:
+    """zoom: as zoom_of gives it. um: x, y; 0: forgotten."""
+    others = [k for k in settings.get("um_by_zoom") or [] if tuple(k[:4]) != tuple(zoom)]
+    settings["um_by_zoom"] = others + ([[*zoom, *(float(v) for v in um)]] if min(um) > 0 else [])
 
 
 def layout_of(movie, um_per_px=(0.0, 0.0)) -> Layout | None:

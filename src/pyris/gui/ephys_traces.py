@@ -4,8 +4,8 @@ photometry, the channels of the auxiliary recorder, the body parts and the pupil
 The chosen signals are drawn below the image traces: one alone with its axis, several under each other. The first of them can also go over the image
 traces. Over a signal that is alone goes either the image traces or another signal, for example the injected current over the membrane potential. An icon
 button for each of these three; what is chosen is kept in display.ephys_traces, separately for recordings without images, where all signals are drawn at
-first. The signals of electrodes and of a cell can be drawn filtered (signal_filter.py). What there is, is looked for by engine/recorded.py, and the samples are
-read by engine/ephys/trace.py, each in threads of their own.
+first. The signals of electrodes and of a cell can be drawn filtered, those of electrodes less a reference, too (signal_filter.py). What there is, is looked
+for by engine/recorded.py, and the samples are read by engine/ephys/trace.py, each in threads of their own.
 """
 
 from __future__ import annotations
@@ -86,6 +86,7 @@ class EphysTraces(QtCore.QObject):
         """page: the PlaybackPage. guests: windows whose programs record on this computer too (the page ePhys)."""
         super().__init__(page)
         self.guests = guests
+        self.linked = None  # engine/linked.py: where the other computers of the setup save. The window sets it
         self.page, self.cfg = page, page.engine.cfg
         self.state = self.cfg["display"].setdefault("ephys_traces", {})
         for k, v in START.items():
@@ -109,12 +110,12 @@ class EphysTraces(QtCore.QObject):
         self.other.setAccessibleName("Over the signal")
         self.other.setMaximumWidth(220)
         self.other.activated.connect(lambda _i: self._chosen("other", self.other.currentData()))
-        self.filter, self.filter_words = FilterChoice(self.state["filters"]), theme.label("Filter")
+        self.filter = FilterChoice(self.state["filters"])
         self.filter.changed.connect(self._filtered)
         self.filter_keys: dict = {}  # (source, channel): the kind of signal that has one filter
         self.status = theme.Status()
         self.keep = Downsample(self.cfg["display"], self._want)
-        self.row = Row((theme.label("Signals"), self.channel, self.filter_words, self.filter, self.keep, theme.label("Over it"), self.other,
+        self.row = Row((theme.label("Signals"), self.channel, self.filter, self.keep, theme.label("Over it"), self.other,
                         self.back_btn), self.status)
         self.row.hide()
 
@@ -133,12 +134,22 @@ class EphysTraces(QtCore.QObject):
         return list(dict.fromkeys([*recording_folders(self.cfg), *own, *guests]))
 
     def others(self) -> list:
-        """Those entered in Settings. They may be on another computer, that does not answer."""
-        return [resolve_path(self.cfg, str(f)) for f in folders_of(self.cfg.get("ephys_folders", ""))]
+        """Those entered in Settings, which may be on another computer that does not answer, and those of the linked computers that do."""
+        entered = [resolve_path(self.cfg, str(f)) for f in folders_of(self.cfg.get("ephys_folders", ""))]
+        return list(dict.fromkeys([*entered, *(self.linked.folders() if self.with_linked else ())]))
+
+    @property
+    def with_linked(self) -> bool:
+        """The linked computers count: there can be some, and the user has not switched them off."""
+        return self.linked is not None and self.cfg["display"].get("linked_computers", True)
+
+    def others_record(self) -> bool:
+        """A linked computer records: its raw data need its disk."""
+        return self.with_linked and self.linked.recording()
 
     def waits(self) -> bool:
-        """While anything is recorded on this computer, no signals are read: its raw data need the disk."""
-        return self.page.player.busy() or self.page.player.gentle()
+        """While anything is recorded on this computer or on a linked one, no signals are read: its raw data need the disk."""
+        return self.page.player.busy() or self.page.player.gentle() or self.others_record()
 
     def _folders(self, rec) -> list:
         beside = [rec.entry["beside"]] if "beside" in rec.entry else []
@@ -192,11 +203,11 @@ class EphysTraces(QtCore.QObject):
                 key, of = f"{s.kind} {unit}", name_of(s)
                 alone = len(channels) == 1 and not s.together(channels[0])
                 words = s.channels[channels[0]][0] if alone else of if s.together(channels[0]) else f"{of} ({unit})"
-                kinds.append((key, words, s.rate))
+                electrodes = {s.channels[c][0]: c for c in channels} if s.together(channels[0]) and len(channels) > 1 else {}
+                kinds.append((key, words, s.rate, electrodes))
                 self.filter_keys.update({(k, c): key for c in channels})
         self.filter.set_groups(kinds)
-        for w in (self.filter_words, self.filter):
-            w.setVisible(bool(kinds))
+        self.filter.setVisible(bool(kinds))
 
     def _wanted(self) -> list:
         """Those that were chosen last. If this recording has none of them: the first one, or if there are no images all that a device shows at first."""
@@ -288,6 +299,7 @@ class EphysTraces(QtCore.QObject):
             p.setSizePolicy(EXPANDING, QtWidgets.QSizePolicy.Policy.Ignored if there and below else EXPANDING)
             p.showAxis("bottom", k == len(self.images) - 1 and not (there and below))
         self.page.share_room(there and below, len(self.chosen))
+        self.page.responses.show()
         over = there and (over_images or below and self._over)
         for p in (*self.page.plots.values(), *self.plots.values(), *self.page.stim_strips.values(), *self.page.event_strips.values()):
             if p in self.overlays:
@@ -345,7 +357,7 @@ class EphysTraces(QtCore.QObject):
         elif not self.names:
             base = self.page._rec.base if self.page._rec else "this recording"
             where = " or ".join(dict.fromkeys(map(str, self.searched)))
-            self.status.set("idle", f"No signals of {base} in {where}. Enter their folder in Settings, General: {SETTING}.")
+            self.status.set("idle", f"No signals of {base} in {where}. If they are on another computer: share their folder there, or enter it in Settings, General: {SETTING}.")
         elif not used:
             self.status.set("idle", "No signal is chosen.")
         elif reading:
@@ -439,10 +451,13 @@ class EphysTraces(QtCore.QObject):
         n = max(1, len(chosen))
         p.setLabel("left", "")
         p.setYRange(0.6 - n, 0.6, padding=0)
-        every = max(1, int(np.ceil(ROW * n / max(1.0, p.getPlotItem().vb.height()))))
+        p.getPlotItem().getAxis("left").setTicks(self.names_of_rows(chosen, p))
+
+    def names_of_rows(self, chosen, p) -> list:
+        """The ticks at the left of a plot of signals under each other, as many as there is room for."""
+        every = max(1, int(np.ceil(ROW * max(1, len(chosen)) / max(1.0, p.getPlotItem().vb.height()))))
         short = p.fontMetrics().elidedText
-        p.getPlotItem().getAxis("left").setTicks([[(-row, short(self.sources[k].channels[c][0], QtCore.Qt.TextElideMode.ElideMiddle, 62))
-                                                   for row, (k, c) in enumerate(chosen) if row % every == 0]])
+        return [[(-row, short(self.sources[k].channels[c][0], QtCore.Qt.TextElideMode.ElideMiddle, 62)) for row, (k, c) in enumerate(chosen) if row % every == 0]]
 
     def _measure(self, chosen) -> None:
         """The scale of each signal, from what is on the screen. That of electrodes is the same for all of them, and a single artefact does not
