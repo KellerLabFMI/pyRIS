@@ -262,7 +262,7 @@ TWOPHOTON: dict = {
         "network": "",  # .onnx file of a network that was trained in DeepD3: tools/deepd3/export_model.py. Empty: the newest of Quests
         "auto": True,  # dendrites and spines are looked for as soon as a z series is shown in 3D, if there is a network
         "network_um": [0.135, 0.135],  # x, y of the pixels that it gets, if its file does not say it; 0: as recorded
-        "dendrite": 0.5, "spine_peak": 0.4, "max_spine_um3": 40.0,  # see spines.Settings
+        "dendrite": 0.5, "spine_peak": 0.4, "spine_likely": 0.6, "max_spine_um3": 40.0,  # see spines.Settings
         "frames_in_line": True, "depths_in_line": True, "even_shift": True,  # moved onto each other before, by what the check has found (stackcheck.py)
         "um_per_px": [0.0, 0.0],  # x, y as entered last, for files that do not say it (Iris)
         "um_by_zoom": [],  # the same for each zoom of Iris: [volt of the resonant scanner, volt of the y galvo, pixels, lines, µm in x, µm in y] (zlayout.um_for)
@@ -276,7 +276,8 @@ TWOPHOTON: dict = {
     "hologram": {  # data viewer, any z series in 3D (gui/twophoton/hologram_window.py)
         "way": "brightest",  # see hologram.WAYS
         "corrected": True,  # movement in x and y is taken out; off: the plain mean of the frames of each depth
-        "low": {"brightest": 25, "through": 20, "solid": 40}, "high": 90,  # %: what is darker is left out, what is brighter has full light
+        "low": {"brightest": 25, "through": 20, "solid": 40}, "high": 90,  # %, Auto contrast: what is darker is left out, what is brighter has full light
+        "own": {},  # contrast that was set by hand: {"channel, way": [Auto contrast, low, high, gamma]}, 0 to 255
         "by_depth": False,  # colours from the top to the bottom of the stack in place of those of the channels
         "short_z": False,  # drawn without the spread in z of the focus (render.Z_DRAWN)
     },

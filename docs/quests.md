@@ -17,6 +17,8 @@ each kind for the whole lab.
 
 ## Play
 
+*Quests* opens with three buttons, one for each quest. *All quests* at the top left brings you back to them; a round that you have begun goes on where you left it.
+
 pyRIS marks what it believes to be a spine, a cell or a body part, and asks about one mark after the other. A round has 20 images, and ends with confetti.
 
 | Key | Answer |
@@ -26,17 +28,18 @@ pyRIS marks what it believes to be a spine, a cell or a body part, and asks abou
 | Arrow down | cannot tell. It is no mistake: such a mark is left out of the training |
 | Backspace | takes the last answer back |
 | T | hides the marks, until you press it again. Held down: as long as you hold it (H does it as well) |
-| 3 | *Spine by me*: between the three views and [3D](#in-3d) |
+| 3 | another view. *Spine by me*: between the three views and [3D](#in-3d). *Ring any cells?*: the picture in the middle, with mean, maximum and activity together, or only the maximum (N does it as well) |
+| Q | yes |
 | Q, W, E, R | *Spine by me*: yes, and its [shape](#the-shape-of-a-spine): stubby, thin, mushroom, filopodium |
-| F | *Spine by me*: no, this is none. At the end: none is missing |
-| D | *Spine by me*: cannot tell |
-| N | *Ring any cells?*: the picture in the middle: mean, maximum and activity together, or only the maximum |
+| F | no. At the end: none is missing |
+| D | cannot tell |
+| A | the tools of [Feeling adventurous?](#feeling-adventurous) |
 | Space | skips this image, without an answer (S does it as well) |
 
 After the last mark it asks whether one is missing. If so, click it; the arrow to the right says that none is. In *Spine by me* the mouse wheel turns through the depths.
 
-**A small keyboard** above the contrast shows in *Spine by me* what each key does at this moment; keys without a function are grey. The button with the keyboard at the
-top right hides it and brings it back, and pyRIS remembers that for you on this computer. In a small window there is no room for it.
+**A small keyboard** above the contrast shows what each key does at this moment; keys without a function are grey, and the keys can be clicked as well. It is there for 20 seconds when you
+are new to a quest. The button in its corner brings it back and hides it. In a small window there is no room for it. The keys do the same in all three quests, as far as they have a meaning there.
 
 In *Ring any cells?* you are asked about at most 8 cells of an image: the 5 clearest, and some of the others. The rest has a dashed outline at the end: click those that are cells.
 
@@ -45,8 +48,9 @@ In *Ring any cells?* you are asked about at most 8 cells of an image: the 5 clea
   picture of mean, maximum projection and activity together, with its ΔF/F over time. A small picture shows what is around.
 - **Mean, maximum and activity together** (*Ring any cells?*, in the middle): each of the three is made even first, which means: how far a pixel is above what is around it, in units of how
   much the brightness varies there. So a dim cell is seen beside a bright one, and a silent one beside an active one. The search for cells in the Data viewer uses the same picture.
-  *Only maximum* below it, or N, shows the maximum projection of the time series as it is.
-- **The gear** opens the rest: your name, whose images you see, how many images of each setup are answered, and when the next network comes.
+  *Only maximum* below it, or 3, shows the maximum projection of the time series as it is.
+- **Options**, at the top right, has the rest: your name, whose images you see, how many images of each setup are
+  answered, and when the next network comes.
 
 Your name stands in the names of your answers. You see each image once, first those that nobody has answered; every eighth is one that somebody else has answered, to see
 how often two people say the same.
@@ -75,19 +79,26 @@ Say *Cannot tell* if the two cuts and 3D do not show it: then nothing is learned
 
 ### In 3D
 
-Choose **3D** below the pictures, or press 3, to see what is around the mark from every side: drag to turn it, wheel to zoom, right button to move it, and a double click
-goes back to the first view. The four lines point at the mark from wherever you look. Question, answers and arrow keys stay the same, and the image of one depth stays
-at the right. It shows 9 µm to each side and 12 µm up and down, with the contrast and the colours of the other pictures.
+Choose **3D** below the pictures, or press 3, to see what is around the mark from every side. It is shown twice, side by side:
+
+- **Reconstruction:** the dendrites and the marks as solid shapes. The mark that is asked about is white, the others have the colour of spines. A mark to which you said no is left out.
+- **Hologram:** the images themselves, seen through, with the contrast and the colours of the other pictures.
+
+Drag to turn, wheel to zoom, right button to move, and a double click goes back to the first view. Both move together, whichever you take. The four lines point at the mark from
+wherever you look. Question, answers and arrow keys stay the same, and the image of one depth stays at the right. Both show 9 µm to each side and 12 µm up and down.
+
+pyRIS follows the bright lines in the images for the reconstruction, so an axon can be among the dendrites, and a dim dendrite can be missing. **If the two differ, believe the hologram.**
 
 **Control the z-spread** is on at first: z is drawn at 10.8 % of its length. Untick it to see how long everything really looks in z.
 
-*Deconvolved* and *Background removed* change this view too. Untick them to see what was recorded. They are only to look at: the network learns from the images as they were recorded, averaged over the frames of each depth.
+*Deconvolved* and *Background removed* change the hologram too. The reconstruction is always made from the clearest images. Untick them to see what was recorded. They are only to look at: the network learns from the images as they were recorded, averaged over the frames of each depth.
 Questions that were made before have no such views, and show the depth of the mark with the one before and the one after.
 
 ## The shape of a spine
 
 *Spine by me* asks in one step whether something is a spine and which shape it has. Click a drawing or press its letter. If it is a spine, but its shape is not clear, press the arrow to
-the right, or *Spine, shape unclear*. The drawings are all to one scale, with the sizes below.
+the right, or *Spine, shape unclear*. The drawings are all to one scale. Hold the mouse on one to see its usual sizes. When you are new, all are
+shown for 20 seconds:
 
 | | Stubby (Q) | Thin (W) | Mushroom (E) | Filopodium (R) |
 |---|---|---|---|---|
@@ -122,19 +133,26 @@ outline as it is drawn.
 
 | | Ring any cells? | Spine by me |
 |---|---|---|
-| Click | draws the outline from there | the spine is there: from above, or in the depth of the picture at the right |
-| Drag, or Shift and an arrow key | moves the outline | moves the four lines |
-| Mouse wheel, + and − | enlarges and shrinks it | |
-| **Draw** (D) | a new outline by hand: in one stroke, or corner by corner. A double click ends it, the right mouse button takes the last corner back, Esc gives up | |
-| **Reset** (Z) | the outline as it was proposed | the place as it was proposed |
+| Click | draws the outline from there | the same: from above, or in the depth of the picture at the right |
+| Drag, or Shift and an arrow key | moves the outline | the same |
+| V and C, or + and − | enlarges and shrinks it, by a pixel. The mouse wheel does it as well | the same, in each depth of the spine. The wheel shows the other depths |
+| **Draw** (B) | a new outline by hand: in one stroke, or corner by corner. A double click ends it, the right mouse button takes the last corner back, Esc gives up | the same. The spine then has this outline in each depth in which it is bright |
+| **Remove** (X) | this is no cell: its outline goes | this is no spine: its outline goes |
+| **Reset** (Z) | the outline as it was proposed | the same |
 | Backspace | takes the last change back | the same |
 
-At the end, a click on a cell that has an outline chooses it (blue) to be put right, and a click where none is adds one. In *Say cheese* a click puts a body part right anyway.
+The buttons have icons only; the mouse on one shows its name, and the [small keyboard](#play) has the words too.
 
-**After one click** the outline expands from there, until it comes to the edge of the cell. Where that is, the network has said when it looked for the cells: of each pixel,
+At the end, a click on a cell or spine that has an outline chooses it (blue) to be put right or removed, and a click where none is adds one. In *Say cheese* a click puts a body part right anyway.
+
+**After one click on a cell** the outline expands from there, until it comes to the edge of the cell. Where that is, the network has said when it looked for the cells: of each pixel,
 whether it belongs to a cell, and in which direction its middle is. The brightness and the usual size of the cells in this image count as well, so there is a sensible outline
 also where hardly anything can be seen. How well it fits was measured on public recordings in which people have outlined the cells: of the area that is in either outline, that of the
 person or this one, 68 % is in both (a circle of the usual size: 63 %; all pixels in a box above the best brightness limit: 52 %). If it is wrong, draw it.
+
+**After one click on a spine** the outline spreads from the brightest place there to all sides, up to 0.8 µm, until the light has gone down to 60 % or gets brighter again. So it ends in the
+dip before the dendrite, although the dendrite is brighter. Where nothing stands out it is a round one. On made-up spines of known size beside a dendrite, 64 % of the area that is in either
+was in both. On real spines it has not been compared with outlines of people yet: your corrected ones will show it.
 
 An outline takes nothing from another cell that has one already. It is saved as it is seen: a numbered mask, from which Cellpose learns.
 
@@ -215,6 +233,9 @@ It looks into the folder every minute. It trains a network as soon as 100 images
   network are compared there. So answers in at least two recordings are needed, and at least 30 spines, cells or points to find in those that are kept apart. A small difference
   can be chance: instead of 100 errors, it may make 86 at most. And it has to find at least nine tenths of what the old one finds: a network that marks hardly anything is seldom wrong.
 - It takes at least 5 spines and 5 marks that are none, or 10 images with body parts.
+- **Spines get [a second look](two-photon.md#the-network) as well.** Your answers also say which marks of a network are spines, and from that it is learned to weigh each mark
+  once more. It needs far fewer answers than a network. So each training compares three: the network in use, the same one with a second look learned from all answers, and
+  the new one with its own.
 - The newest answer to an image counts.
 - A cell whose outline a person has put right is learned with that outline. The answers also say how each one came about, so one can see what this work is worth:
   `python tools/cellpose/training.py LABELS OLD.onnx NEW --turns 4`, and the same with `--proposed`, which learns the outlines as they were before. `overlap` in the results says how
@@ -254,7 +275,7 @@ it renews only while it does not record, so a file server that is away stops not
 
 | Where | What it does |
 |---|---|
-| [3D view of a z series](two-photon.md#z-series-in-3d-experimental) | finds dendrites and spines as soon as the z series is shown |
+| [3D view of a z series](two-photon.md#spine3d-dendrites-and-spines-of-a-z-series) | finds dendrites and spines as soon as the z series is shown |
 | [Data viewer, time series](two-photon.md#rois-of-cells-found-by-themselves-experimental) | finds the cells, which become ROIs |
 | Quests | proposes the marks |
 | [Behaviour camera](behaviour-camera.md) | only when its file is chosen there |

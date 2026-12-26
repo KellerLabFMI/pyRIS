@@ -20,18 +20,19 @@ from pathlib import Path
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from labstyle import SIZE, SliderWithBox, icon
+from labstyle import SIZE, icon
 
 from ...engine import profiles
 from ...engine.config import resolve_path, rig_name
 from ...engine.files import record_folder
 from ...engine.quests.newest import Newest
-from ...engine.twophoton import corrected, dendrite, reconstruct, render, sharpen, solid, spines, stackcheck, zlayout
-from ...engine.twophoton.psf import offered, remarks
+from ...engine.twophoton import corrected, dendrite, reconstruct, render, secondlook, sharpen, solid, spines, stackcheck, zlayout
+from ...engine.twophoton.psf import log_for, offered, remarks
 from ...engine.twophoton.settings import channel_words
 from .. import tables, theme
 from ..borders import SIDE, UP, Borders
 from ..detach import fit
+from ..lut_strip import SceneLut
 from . import scale_window
 
 Qt = QtCore.Qt
@@ -119,7 +120,7 @@ def _draw(scene, turn, model, short, **how):
     """model: of what and how finely, for solid.draw; it gives (picture, what is seen at each pixel). None: the images."""
     if model is None or scene.solid is None:
         return render.draw(scene.seen(short), turn, **how)
-    return solid.draw(scene.solid, turn, {k: c for k, c in how["colors"].items() if k in render.SURFACES}, **model, flat=how["volume"], bright=1 / max(0.05, how["high"]),
+    return solid.draw(scene.solid, turn, {k: c for k, c in how["colors"].items() if k in render.SURFACES}, **model, flat=how["volume"], table=how["table"],
                       chosen=how["chosen"], chosen_color=how["chosen_color"])
 
 
@@ -319,6 +320,8 @@ class View(QtWidgets.QWidget):
             p.drawLine(at - QtCore.QPointF(min(0.0, end.x()), 0), at - QtCore.QPointF(min(0.0, end.x()), 0) + end)
             p.setPen(QtGui.QPen(p.pen().color()))
             at, words = at + QtCore.QPointF(abs(end.x()) + SIZE["gap"], 0), f"{BARS[k]:g} µm in z, which{words[1:]}"
+        if at.x() + p.fontMetrics().horizontalAdvance(words) > self.width() - 80:  # the axes are there
+            words = words.replace("which is drawn at", "at").replace("is drawn at", "at").replace(" of its length", "")
         p.drawText(at, words)
 
     def mousePressEvent(self, ev):
@@ -389,7 +392,7 @@ class View(QtWidgets.QWidget):
 class StackWindow(QtWidgets.QWidget):
     def __init__(self, page):
         super().__init__(page, Qt.WindowType.Window)
-        self.setWindowTitle("z series in 3D (experimental)")
+        self.setWindowTitle("Spine3D")
         self.resize(fit(QtCore.QRect(0, 0, 1280, 900), [page.screen().availableGeometry()]).size())  # not larger than the screen
         self.page, self.engine, self.player = page, page.engine, page.player
         self.cfg = self.engine.cfg["stack3d"]
@@ -399,7 +402,7 @@ class StackWindow(QtWidgets.QWidget):
         self._follows = False  # their ways are being looked for
         self._begun = {}  # points of a dendrite: how it was chosen, what was proposed, see corrected.lines_of
         self.ways = None
-        self._seen = None  # scene of the picture that is seen
+        self._seen = self._lut_of = None  # scene of the picture that is seen; that of the histogram
         self._there = None  # what is seen at each pixel of a picture of the model
         self._coarse = False  # it was drawn quickly, because the view was turning
         self._again = False  # it is to be shown in another way
@@ -611,7 +614,7 @@ class StackWindow(QtWidgets.QWidget):
                                             "that was trained with such images; others can take the changed noise for spines")
         form.addRow(self.sharp_network)
         self.psf_words = theme.label("", wrap=True)
-        form.addRow(self.psf_words)
+        p.body.addWidget(self.psf_words)
         return p
 
     def _build_network(self):
@@ -630,12 +633,13 @@ class StackWindow(QtWidgets.QWidget):
             w.setValue(float(v))
             w.valueChanged.connect(lambda _v: self.cfg.__setitem__("network_um", [w.value() for w in self.network_um]))
         form.addRow(theme.side_by_side(*(theme.form_field(f"Pixel {k} for it", w) for k, w in zip("xy", self.network_um))))
-        self.limits = {}
+        self.limits, self._limit = {}, "spine_peak"
         for key, words, tip in (("dendrite", "Dendrites from probability", "Lower: more and thicker dendrites"),
-                                ("spine_peak", "Spines from probability", "Of the brightest point of a spine. Lower: more spines, and more that are none")):
+                                ("spine_peak", "Spines from probability", "Of the brightest point of a spine, or of the second look at each mark if it comes with "
+                                 "the network. Lower: more spines, and more that are none")):
             w = self.limits[key] = self._spin(0.05, 0.99, 2, 0.05, "", tip, unknown="")
             w.setValue(float(self.cfg[key]))
-            w.valueChanged.connect(lambda v, k=key: self.cfg.__setitem__(k, v))
+            w.valueChanged.connect(lambda v, k=key: self.cfg.__setitem__(self._limit if k == "spine_peak" else k, v))
             form.addRow(words, w)
         w = self.limits["max_spine_um3"] = self._spin(0.5, 500, 1, 5, " µm³", "Of the image of a spine, which is several times longer in z than the spine. Larger "
                                                       "ones are left out and counted", unknown="")
@@ -650,8 +654,8 @@ class StackWindow(QtWidgets.QWidget):
         form.addRow(self.find_btn)
         self.numbers = theme.label("", "numbers", wrap=True)  # of the dendrites
         self.remarks = theme.label("", wrap=True)
-        form.addRow(self.numbers)
-        form.addRow(self.remarks)
+        for w in (self.numbers, self.remarks):  # not in the form: there a text that wraps gets too few lines (Qt), and is cut off
+            p.body.addWidget(w)
         return p
 
     def _build_bar(self):
@@ -664,15 +668,6 @@ class StackWindow(QtWidgets.QWidget):
             w.setChecked(True)
             w.toggled.connect(self._stale_now)
             row.addWidget(w)
-        row.addWidget(theme.label("Brightness"))
-        self.bright = SliderWithBox(0, 95, 20, 1, "%")
-        self.bright.setMinimumWidth(190)
-        self.bright.setMaximumWidth(300)
-        self.bright.setToolTip("With 20 %, all that is brighter than 80 % of the brightest place is white")
-        for w in (self.bright, *self.bright.findChildren(QtWidgets.QWidget)):
-            w.setAccessibleName("Brightness")
-        self.bright.value_changed.connect(self._stale_now)
-        row.addWidget(self.bright, 1)
         row.addStretch(1)
         rows.addLayout(row)
         row = QtWidgets.QHBoxLayout()
@@ -693,7 +688,22 @@ class StackWindow(QtWidgets.QWidget):
         self.save_btn.setToolTip("Stack, masks for more training in DeepD3 and tables, in a new folder beside the other records of this recording")
         self.save_btn.clicked.connect(self._save)
         row.addWidget(self.save_btn)
-        return rows
+        rows.addStretch(1)
+        self.lut = SceneLut(limits=(0.0, 204.0))  # contrast and colours of the images; a little brighter than they are
+        self.lut.setFixedWidth(320)
+        self.lut.changed.connect(self._stale_now)
+        self.lut.color_chosen.connect(self._color_chosen)
+        self._own_color = None  # chosen here
+        both = QtWidgets.QHBoxLayout()
+        both.setSpacing(SIZE["padding"])
+        both.addLayout(rows, 1)
+        both.addWidget(self.lut)
+        return both
+
+    def _color_chosen(self, _channel, name):
+        """Only here: beside the green dendrites and the pink spines the images are often better in another colour than that of their channel."""
+        self._own_color = name
+        self.lut.set_color(name)
 
     # ------------------------------------------------------------------ the recording
     def waits(self) -> bool:
@@ -713,7 +723,7 @@ class StackWindow(QtWidgets.QWidget):
         self.timer.start(33)
         if new:
             self._forget()
-            self.setWindowTitle(f"{rec.base}: z series in 3D (experimental)")
+            self.setWindowTitle(f"{rec.base}: Spine3D")
             self.movies = [m for m in rec.movies if layout_of(m, self.engine.cfg) is not None]
             self.channel.blockSignals(True)
             self.channel.clear()
@@ -983,7 +993,7 @@ class StackWindow(QtWidgets.QWidget):
         self.psf.blockSignals(True)
         self.psf.clear()
         self.psf.addItem("Not sharpened", None)
-        for d in offered(getattr(getattr(self.engine, "psf", None), "log", None), self._rec):
+        for d in offered(log_for(self.engine, self._rec), self._rec):
             if d is own:
                 self.psf.addItem(f"Of this recording, {d['measured'][:10]}", d)
             else:
@@ -1051,7 +1061,10 @@ class StackWindow(QtWidgets.QWidget):
 
         def run():
             try:
-                self._answer = path, spines.missing() or spines.Network(path, 1).um_per_px
+                if not (found := spines.missing()):
+                    network = spines.Network(path, 1)
+                    found = network.um_per_px, secondlook.KEY in network.about
+                self._answer = path, found
             except Exception as error:
                 self._answer = path, f"The network cannot be used: {error}"
         threading.Thread(target=run, name="open network", daemon=True).start()
@@ -1062,9 +1075,11 @@ class StackWindow(QtWidgets.QWidget):
         if isinstance(found, str):
             self._note = "error" if self.network.text().strip() else "idle", found
         else:
-            self._opened = path
-            for w, v in zip(self.network_um, found):
+            self._opened, (um, looks_again) = path, found
+            for w, v in zip(self.network_um, um):
                 w.setValue(v or w.value())  # a file that does not say it changes nothing
+            self._limit = "spine_likely" if looks_again else "spine_peak"  # each is kept, and comes back with such a network
+            self.limits["spine_peak"].setValue(float(self.cfg[self._limit]))
 
     # ------------------------------------------------------------------ calculating
     def _start(self, find: bool):
@@ -1089,8 +1104,7 @@ class StackWindow(QtWidgets.QWidget):
             str(m.path), str(m.records or ""), lay, self._rec.layer, int(self.stack.currentData()), self.region.currentData(),
             self.frames_line.isChecked(), self.depths_line.isChecked(), self.even_shift.isChecked(), psf_um, psf_name, self.sharp_network.isChecked(),
             self._path(), tuple(w.value() for w in self.network_um),
-            spines.Settings(dendrite=self.limits["dendrite"].value(), spine_peak=self.limits["spine_peak"].value(),
-                            max_spine_um3=self.limits["max_spine_um3"].value()),
+            spines.Settings(**{key: float(self.cfg[key]) for key in ("dendrite", "spine_peak", "spine_likely", "max_spine_um3")}),
             self.page._checked.get(int(self.stack.currentData())) if same else None, guess_psf=psf_name == INFERRED, flat=self.flat.isChecked())
         if self.whole.plan is not None and not plan.same_images(self.whole.plan):  # others than those in which the dendrite was chosen
             self._forget_one()
@@ -1146,8 +1160,9 @@ class StackWindow(QtWidgets.QWidget):
         if self._stale and not waits and self.job.has("shown"):
             self._stale = False
             colors = {k: QtGui.QColor(c).getRgb()[:3] for k, c in zip(render.SURFACES, (theme.SET2[0], theme.SET2[3])) if self.show_parts[k].isChecked()}
-            own = theme.rgb(theme.channel_color(self.engine.cfg, self.movies[self.channel.currentIndex()].suffix)) or (255, 255, 255)
-            colors["volume"] = own if not self.job.has("find") else (255, 255, 255)  # beside the colours of the surfaces: grey
+            channel = theme.channel_color(self.engine.cfg, self.movies[self.channel.currentIndex()].suffix)
+            self.lut.set_color(self._own_color or (theme.IMAGE_COLORMAP_DEFAULT if self.job.has("find") else channel))  # beside the colours of the surfaces: grey
+            self._stale = False  # the strip has said that it changed
             model = None
             if self.solid:
                 size, px_um, middle = self.view.asked()
@@ -1156,10 +1171,13 @@ class StackWindow(QtWidgets.QWidget):
                 model = {"size": tuple(max(1, round(v / rough)) for v in size), "px_um": px_um * rough, "middle_um": middle}
                 if not self._coarse:  # it can take seconds: a view that is turned again does not wait for it
                     model["stop"] = self.painter.not_needed
-            self.painter.draw(self.view.turn.copy(), model=model, short=self.short_z.isChecked(), colors=colors, volume=self.show_parts["volume"].isChecked(), high=1 - self.bright.value() / 100,
+            self.painter.draw(self.view.turn.copy(), model=model, short=self.short_z.isChecked(), colors=colors, volume=self.show_parts["volume"].isChecked(), table=self.lut.table(),
                               chosen=self._chosen, chosen_color=QtGui.QColor(theme.current().text).getRgb()[:3])
         got = self.painter.take()
         if got is not None and self.job.has("shown") and got[3].folder == self.job.folder:
+            if self._lut_of is not got[3]:
+                self._lut_of = got[3]
+                self.lut.show_values(got[3].values)
             scene = self._seen = got[3].seen(got[2]["short"])
             self.view.um_per_px, self.view.extent, self.view.z_drawn = scene.cube_um, (scene.extent_um[2], scene.extent_um[1]), scene.z_drawn
             model, self._there = got[2]["model"], None
@@ -1251,6 +1269,8 @@ class StackWindow(QtWidgets.QWidget):
         words = []
         if r and len(r["dendrites"]) > 5:
             words.append(f"and {len(r['dendrites']) - 5} more, in the saved table")
+        if r and r["answers"]:
+            words.append(f"The probability of a spine is that of a second look at each mark, learned from {r['answers']:,} answers of people.")
         if r and r["left_out"]:
             words.append("Left out: " + ", ".join(f"{n} x {why}" for why, n in r["left_out"].items()))
         if r:

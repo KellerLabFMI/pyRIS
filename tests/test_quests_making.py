@@ -24,6 +24,7 @@ from pyris.engine.quests.desk import READY, START, Desk
 from pyris.engine.quests.files import UNSURE, YES
 from pyris.engine.quests.play import DONE, Play
 from pyris.engine.quests.sources import Source
+from pyris.engine.twophoton.secondlook import LOW
 
 def nothing(*_):
     pass
@@ -77,7 +78,7 @@ def test_spines_are_asked_about_where_a_network_sees_them(recorded):
             here = np.argwhere(q.marks == k + 1)
             shown = q.sides[0][tuple(int((v + 0.5) * d / n + f / n) for v, d, f, n in zip((d, y, x), (1, *q.um), q.sides_from, q.sides_um))]
             assert shown > np.percentile(q.sides[0], 90)  # the same place in what is around it
-            assert np.abs(here.mean(0)[1:] - (y, x)).max() < 4 and 1 <= d <= 3 and min(y, x) >= making.AT_EDGE and max(y, x) <= 123 and q.sure[k] >= making.LOW
+            assert np.abs(here.mean(0)[1:] - (y, x)).max() < 4 and 1 <= d <= 3 and min(y, x) >= making.AT_EDGE and max(y, x) <= 123 and q.sure[k] >= LOW
         asked |= {(q.name, k) for k in range(len(q.places))}
     assert len(asked) >= len(places) - 3 and len({q.name for q in made}) == len(made)
     known = {int(q.name.rpartition("__")[2]) for q in made[:-1]}

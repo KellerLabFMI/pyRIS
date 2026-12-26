@@ -71,11 +71,10 @@ def test_each_setup_of_one_computer_is_a_step(app, monkeypatch):
     assert opened == list(known.units) and steps == [f"Setup {name}" for name in known.units]
 
 
-def test_the_data_viewer_says_that_it_looks_on_other_computers(app, monkeypatch):
-    from pyris.gui import playback_page
+def test_the_data_viewer_says_that_it_looks_on_other_computers(app):
+    from pyris.gui.recording_list import Lister
     go = threading.Event()
-    monkeypatch.setattr(playback_page, "find_recordings", lambda *a, **k: go.wait(30) and [])
-    e = playback_page._Elsewhere()
+    e = Lister(lambda folders: go.wait(30) and [])
     assert not e.looking()
     e.look(["far"])
     assert e.looking()
