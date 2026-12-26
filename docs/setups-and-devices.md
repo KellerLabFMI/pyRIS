@@ -113,6 +113,9 @@ machine has which modules. A Listener is told only where this folder is, and add
    folder when you make the setup, or in *Settings, Main and Listeners*. The same page says whether the folder can be reached and written to. Start pyRIS
    again after a change.
 
+- The Main knows its Listeners from the same folder: the page lists each with its computer, its modules and where it saves. A Listener that was made on its own computer
+  counts for the locked pages of the Main from its next start on. Of two that have the same number or module, the one that told last counts. To take one out, delete its file in
+  `data/shared/<setup>/setups/`.
 - Share only this folder, not all of pyRIS: the Listeners write into it, and nobody else should be able to change the program of the Main.
 - What is entered is kept on that computer, in `rigs/shared_folders.yaml`, which git ignores. For all Listeners of a Main it can be in the private settings of the Main,
   `rig: {shared_folder: ...}`.

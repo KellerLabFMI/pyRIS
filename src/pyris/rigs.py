@@ -23,7 +23,7 @@ from pathlib import Path
 
 import yaml
 
-from .engine import aliases, config, machines
+from .engine import aliases, config, shared
 from .engine.config import PARTS, REPO_ROOT, _merge, around_part, private_file, private_missing, read_rig, read_yaml, setup_id
 from .engine.renamed import carry_files, new_name
 
@@ -160,7 +160,17 @@ def rigs(folder: Path | None = None) -> dict:
 def setups(folder: Path | None = None) -> dict:
     """id of the Main -> Setup with its room, machines and modules (engine/machines.py)."""
     abouts = {name: r.about for name, r in rigs(folder).items() if not r.is_part}
-    return aliases.named(machines.combine(abouts), abouts)
+    joined = {} if folder else shared.joined_here()  # Listeners made on their own computer, if this one is their Main
+    return aliases.named(shared.join(abouts, {n: told["rig"] for n, told in joined.items() if told["rig"].get("machine")}), abouts)
+
+
+def computers_of(name: str) -> tuple:
+    """The Windows names of the computers of a setup, also of a Listener that is only known from the shared folder."""
+    known = rigs().get(name)
+    if known is not None and known.computers:
+        return known.computers
+    told = shared.joined_here().get(name)
+    return (told["computer"],) if told else ()
 
 
 def _read_all(folder: Path) -> dict:

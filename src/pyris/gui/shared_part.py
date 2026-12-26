@@ -22,6 +22,7 @@ SECTION = (NAME, (), "The Main has one shared folder with all that its Listeners
 
 class SharedPart(QtWidgets.QWidget):
     checked = QtCore.Signal(int, str, str)  # number of the question, status kind, words. From a thread
+    listed = QtCore.Signal(list)  # the Listeners of this Main
 
     def __init__(self, cfg: dict):
         super().__init__()
@@ -53,6 +54,9 @@ class SharedPart(QtWidgets.QWidget):
         lay.addWidget(self.own_field)
         self.note = theme.Status()
         lay.addWidget(self.note)
+        self.known = theme.StatusList()
+        lay.addWidget(self.known)
+        self.listed.connect(self.known.set_rows)
         self.checked.connect(self._answer)
         self.load()
 
@@ -88,8 +92,12 @@ class SharedPart(QtWidgets.QWidget):
         def run():
             try:
                 answer = do()
+                if self.where.own:
+                    self.listed.emit([("", "Listeners of this Main:"), *rows] if (rows := shared.listeners(self.where.main)) else [])
             except (OSError, ValueError) as error:
                 answer = "error", str(error)
+            except RuntimeError:  # the window is closed
+                return
             try:
                 self.checked.emit(number, *answer)
             except RuntimeError:  # the window is closed

@@ -1,5 +1,6 @@
 """The shared folder of the Main (engine/shared.py): a Listener needs to know nothing else."""
 
+import json
 import socket
 import time
 from pathlib import Path
@@ -9,7 +10,7 @@ import yaml
 from PySide6 import QtWidgets
 
 from pyris import rigs
-from pyris.engine import linked, profiles, shared, stackid
+from pyris.engine import linked, machines, profiles, shared, stackid
 from pyris.engine.config import REPO_ROOT, load_config
 from pyris.gui.shared_part import SharedPart
 
@@ -173,3 +174,48 @@ def test_no_page_asks_for_the_file_any_more(app):
                             (ephys.sections, "rig4-ephys"), (twophoton.sections, "rig4-2p")):
         found = sections(load_config(RIGS / setup / "rig.yaml", session=False))
         assert not [s for s in found if "current_stack_id_file" in s[1]]
+
+
+def join(folder, name="rig2-second", computer="NAS-AUX", number=2, modules=("training",)):
+    file = folder / MAIN / "setups" / f"{name}.yaml"
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(yaml.safe_dump({"setup": name, "computer": computer, "rig": {
+        "title": "Second", "engine": "auxrec", "machine": {"of": MAIN, "number": number, "modules": list(modules)}}}), encoding="utf-8")
+
+
+def test_the_main_knows_a_listener_that_was_made_on_its_own_computer(monkeypatch):
+    listener = {m.opens: m for m in rigs.setups()[MAIN].machines}[AUX]
+    monkeypatch.setattr(machines, "DEVICES", {**machines.DEVICES, "more": ("More", "More")})
+    join(shared.here(), modules=["more"])
+    found = rigs.setups()[MAIN]
+    assert [(m.opens, m.number) for m in found.machines] == [(MAIN, 0), (AUX, 1), ("rig2-second", 2)] and listener in found.machines
+    assert "Listener 2 (NAS-AUX)" in machines.lock_reasons(rigs.setups(), MAIN, rigs.computers_of)["More"]
+
+
+def test_a_listener_that_does_not_fit_stops_nothing():
+    before = rigs.setups()
+    join(shared.here(), number=1)
+    assert rigs.setups() == before
+    join(shared.here(), modules=["no such module"])
+    assert rigs.setups() == before
+
+
+def test_the_main_lists_its_listeners_and_where_they_save(app, monkeypatch):
+    folder = shared.here() / MAIN
+    monkeypatch.setattr(linked, "from_outside", lambda folder: "")
+    shared.tell(RIGS / MAIN / "rig.yaml", shared.place(RIGS / MAIN / "rig.yaml"))
+    assert shared.listeners(MAIN) == [("idle", f"Listener 1, {AUX}: has not connected yet")]
+    (folder / "setups" / f"{AUX}.yaml").write_text(yaml.safe_dump({"setup": AUX, "computer": "NAS", "rig": {}}), encoding="utf-8")
+    assert "Its save folder comes once" in shared.listeners(MAIN)[0][1]
+    (folder / "current_stackid_computers").mkdir()
+    (folder / "current_stackid_computers" / "x.json").write_text(json.dumps({"computer": "NAS", "setup": AUX, "folders": [
+        {"local": "D:\\Raw", "network": "\\\\NAS\\Raw", "records": False}, {"local": "E:\\x", "network": "", "records": False}]}), encoding="utf-8")
+    [(kind, words)] = shared.listeners(MAIN)
+    assert kind == "ok" and "on NAS." in words and "Auxiliary recorder" in words and "\\\\NAS\\Raw, E:\\x (not shared there)" in words
+    part = SharedPart(load_config(RIGS / MAIN / "rig.yaml", session=False))
+    shown = []
+    part.listed.connect(shown.append)
+    part.check()
+    until(app, lambda: shown)
+    assert shown[0][1] == (kind, words)
+    part.deleteLater()

@@ -18,6 +18,7 @@ private settings have for current_stack_id_file comes before it. An imaging prog
 
 from __future__ import annotations
 
+import json
 import os
 import socket
 import threading
@@ -178,17 +179,95 @@ def try_to_write(folder: str) -> None:
                          "folder on the Main.") from None
 
 
+def _told(folder: Path) -> dict:
+    """setup -> what it has written into this folder setups, the newest first."""
+    out = {}
+    try:
+        files = sorted(folder.glob("*.yaml"), key=lambda f: -f.stat().st_mtime)
+    except OSError:
+        return out
+    for file in files:
+        try:
+            told = yaml.safe_load(read_bytes(file).decode("utf-8"))
+            out[str(told["setup"])] = {"computer": str(told["computer"]), "rig": dict(told["rig"])}
+        except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):  # being written
+            continue
+    return out
+
+
 def setups_in(root: str) -> dict:
     """id -> Setup of all Mains in this shared folder, with the Listeners that have told about themselves."""
-    files = {}
+    files, joined = {}, {}
     for f in _mains(Path(root)):
-        for file in sorted(f.glob("*.yaml")):
-            try:
-                told = yaml.safe_load(read_bytes(file).decode("utf-8"))
-                files[str(told["setup"])] = dict(told["rig"])
-            except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):  # being written
-                continue
-    return machines.combine(files)
+        for name, told in _told(f).items():
+            (joined if told["rig"].get("machine") else files)[name] = told["rig"]
+    return join(files, joined)
+
+
+def join(files: dict, joined: dict) -> dict:
+    """machines.combine with the Listeners that have told about themselves, the newest first. One that does not fit to the others is left out: it was
+    given another number or other modules since, or is not used any more. It must not stop a program."""
+    out = machines.combine(files)
+    for name, rig in joined.items():
+        if name in files:
+            continue
+        try:
+            out = machines.combine({**files, name: rig})
+        except (ValueError, KeyError, TypeError):
+            continue
+        files = {**files, name: rig}
+    return out
+
+
+_joined: dict = {}  # folder -> (its files, the answer of joined_here)
+
+
+def joined_here() -> dict:
+    """setup -> {computer, rig} of all Listeners that have told this computer about themselves, if it is a Main. Quick: it is its own disk, and read again only
+    after a change."""
+    state = []
+    for folder in sorted(here().glob("*/setups")):
+        for e in os.scandir(folder):
+            if e.name.endswith(".yaml") and e.name != f"{folder.parent.name}.yaml":
+                try:
+                    state.append((e.path, e.stat().st_mtime_ns, e.stat().st_size))
+                except OSError:  # being written anew
+                    continue
+    state = tuple(sorted(state))
+    if _joined.get(here(), (None,))[0] != state:
+        found = {}
+        for folder in {Path(file).parent for file, *_ in state}:
+            found.update({n: told for n, told in _told(folder).items() if n != folder.parent.name})
+        _joined[here()] = state, found
+    return dict(_joined[here()][1])
+
+
+def listeners(main: str) -> list[tuple[str, str]]:
+    """(status kind, words) for each Listener of the Main on this computer: its computer, modules, and where it saves."""
+    from .. import rigs
+    folder, saves = here() / main, {}
+    for file in folder.glob("**/current_stackid_computers/*.json"):  # linked.py
+        try:
+            told = json.loads(read_bytes(file).decode("utf-8"))
+            saves.setdefault((str(told["computer"]).lower(), str(told["setup"])), []).extend(f for f in told["folders"] if not f["records"])
+        except (OSError, ValueError, KeyError, TypeError):  # being written
+            continue
+    told, setup = _told(folder / "setups"), rigs.setups().get(main)
+    told.pop(main, None)
+    of_setup = {m.opens: m for m in (setup.machines if setup else ()) if m.number}
+    rows = []
+    for name in dict.fromkeys((*of_setup, *sorted(told))):
+        m = of_setup.get(name)
+        what = f"{m.words}, {name}" if m else name
+        if name not in told:
+            rows.append(("idle", f"{what}: has not connected yet"))
+            continue
+        computer = told[name]["computer"]
+        modules = ", ".join(machines.DEVICES[x][1] for x in m.modules) if m else ""
+        places = dict.fromkeys(f["network"] or f"{f['local']} (not shared there)" for f in saves.get((computer.lower(), name), ()))
+        rows.append(("ok", f"{what}: on {computer}." + (f" {modules}." if modules else "") + (f" Saves to {', '.join(places)}" if places else
+                                                                                                " Its save folder comes once it runs with its hardware")))
+    return rows
 
 
 def tell(cfg_path: Path, where: Place) -> None:
