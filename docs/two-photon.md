@@ -282,7 +282,9 @@ For a microscope that nobody has measured, or files that do not say the size of 
 a pixel* in the 3D window, the hologram and the question of *Deconvolve*. It says what is known and which recordings would help most, step by step.
 
 - **From this z series:** an estimate, right within about 20 %. Only the step in z has to be right. The thinnest dendrites and axons show how long the focus is in z. Optics says how wide a
-  focus of this length is, and the same dendrites show how many pixels that is, along x and along y. It needs at least 12 thin, bright pieces that run in several directions.
+  focus of this length is, and the same dendrites show how many pixels that is. It needs at least 12 thin, bright pieces. How high a pixel is beside its width follows from
+  *The scanned field is a square* (on at first; the lines of the flyback count). Turn it off for a field of another shape: then the dendrites have to tell this too, on pieces that run in several
+  directions, and the result is right only within about 28 %.
 - **From a known move of the stage:** exact to a few per cent. On a setup with pyRIS, [the Stage panel](#measure-the-size-of-a-pixel) does this directly. Else record the same place, then again after a move along x, and after one along y. If the stage was moved along one axis only, the shape
   of a pixel is taken from the estimate, or from what was entered.
 - **Use this size** enters it. It is kept for all files that do not say it, for each zoom of Iris by itself (amplitude of the resonant scanner, that of the y galvo, pixels and lines). For a zoom

@@ -1322,7 +1322,8 @@ that thread for the first z series, and the 3D window when it is first opened: s
   proposed from it, and once the images (16 bit, about 10 MB for 25 depths of 400 x 750 pixels). It holds between two depths while anything is recorded. Without the shared folder the files wait
   in `data/quest_answers`.
 - **Size of a pixel** (`engine/twophoton/infer.py`, in a process of its own: `scale_job.py`): from a z series, the length of the focus is measured on the thinnest lines, its width follows from optics, and
-  the width of lines of all directions in pixels gives the size along x and y, in up to 6 rounds, because what counts as thin depends on the size. From moves of the stage, the shift between two averaged
+  the width of lines of all directions in pixels gives the size, in up to 6 rounds, because what counts as thin depends on the size. The ratio of x and y is that of a square field (`Movie.aspect`), unless the user
+  says otherwise. Measured on the lines it was wrong by 23 % in the median of 34 z series, and it scattered by 10 %. From moves of the stage, the shift between two averaged
   images; what stays within 3 pixels of its place is left out, because dirt does not move with the stage. The image may be turned against the stage. Each value has its error and what it came from, and
   `infer.RECORD` has the words on what to record, for all windows.
 - **Model** (`engine/twophoton/solid.py`): the middle of each run of voxels along z gives the depth, the distance to the edge within the plane the thickness; balls along these

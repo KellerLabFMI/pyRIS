@@ -89,6 +89,10 @@ class ScaleWindow(QtWidgets.QDialog):
         self.nm.setValue(round(infer.NM))
         self.nm.setToolTip("Of the laser")
         p.body.addLayout(theme.side_by_side(theme.form_field("Step in z", self.step), theme.form_field("Wavelength", self.nm)))
+        self.square = QtWidgets.QCheckBox("The scanned field is a square")
+        self.square.setChecked(True)
+        self.square.setToolTip("Then it is known how high a pixel is beside its width. Without it, the dendrites have to tell, which is much less sure.")
+        p.body.addWidget(self.square)
         self.estimate = QtWidgets.QPushButton("Estimate")
         self.estimate.clicked.connect(self._series)
         p.body.addWidget(self.estimate)
@@ -166,7 +170,8 @@ class ScaleWindow(QtWidgets.QDialog):
         lay = self.layout_
         if self.step.value() != round(lay.step_um, 3):
             lay = lay.changed(self.movie.n, lay.frames, self.step.value(), lay.um_per_px)
-        self._start(Series(str(self.movie.path), str(self.movie.records or ""), lay, self.layer, self.stack, self.nm.value()))
+        self._start(Series(str(self.movie.path), str(self.movie.records or ""), lay, self.layer, self.stack, self.nm.value(),
+                           self.movie.aspect if self.square.isChecked() else 0.0))
 
     def _moves(self) -> None:
         x, y = ((self.files[k].text(), self.far[k].value()) if self.files[k].text() else None for k in "xy")
