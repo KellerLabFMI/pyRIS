@@ -23,7 +23,7 @@ def make(tmp_path, monkeypatch):
     def start(**simulation):
         cfg = load_config(rigs.RIG_FOLDER / "rig1-wf-2c" / "rig.yaml")
         cfg.update(_simulate=True, save_folder=str(tmp_path / "raw"), records_folder=str(tmp_path / "records"), min_free_disk_gb=0.1,
-                   lost_frames_folder=str(tmp_path / "lost"))
+                   lost_frames_folder=str(tmp_path / "lost"), test_stack_id_folder=str(tmp_path / "ids"))
         for c in cfg["cameras"]:
             c.pop("save_folder", None)
         cfg["acquisition"].update(roi=SIZE, binning=1, fps=20.0)

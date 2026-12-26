@@ -13,6 +13,7 @@ import pytest
 
 from pyris.drivers.board.ni import NiBoard
 from pyris.drivers.board.simulated import SimulatedBoard
+from pyris.engine import alone
 from pyris.engine.board import hand_outputs
 from pyris.engine.config import REPO_ROOT, complete, load_config
 from pyris.engine.engine import Engine
@@ -332,7 +333,7 @@ def test_a_camera_without_frames_is_told_during_the_recording(tmp_path, start):
 
 
 def test_outputs_off_and_files_closed_when_the_program_is_killed(tmp_path):
-    """The camera and board processes must not go on alone."""
+    """The camera and board processes go on with the recording (test_alone.py), but only until they are told to stop."""
     script = tmp_path / "run.py"
     script.write_text(textwrap.dedent(f"""
         import os, sys, time
@@ -345,13 +346,17 @@ def test_outputs_off_and_files_closed_when_the_program_is_killed(tmp_path):
             e.start_recording(duration_s=60)
             t = time.time()
             while time.time() - t < 1.5: e.poll(); time.sleep(.02)
-            print(e.board_proc.pid, *[p.pid for p in e.cam_proc.values()], flush=True)
+            print(os.getpid(), e.board_proc.pid, *[p.pid for p in e.cam_proc.values()], flush=True)
             os._exit(1)
         """), encoding="utf-8")
-    out = subprocess.run([sys.executable, str(script)], stdout=subprocess.PIPE, timeout=60, text=True,
-                         env={**os.environ, "PYTHONPATH": str(REPO_ROOT / "src")}).stdout
-    pids = [int(x) for x in out.split()]
+    program = subprocess.Popen([sys.executable, str(script)], stdout=subprocess.PIPE, text=True, env={**os.environ, "PYTHONPATH": str(REPO_ROOT / "src")})
+    real, *pids = [int(x) for x in program.stdout.readline().split()]  # on Windows the python of a venv is only a starter
     assert len(pids) == 3
+    program.wait(60)
+    t = time.time()
+    while not alone.running(real) and time.time() - t < 20:
+        time.sleep(0.1)
+    alone.stop(real)
     t = time.time()
     while any(_alive(p) for p in pids) and time.time() - t < 20:
         time.sleep(0.2)

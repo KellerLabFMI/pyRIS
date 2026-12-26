@@ -558,9 +558,15 @@ after a restart because devices are opened at start.
   at the centre. The laser stays as it is, so off unless it is switched on by hand. Every change of an output during the
   test stops the sine and starts it again, so a light switched off is off at once. Afterwards the galvos are parked.
 - The test pulse of the Opto page is a board waveform (`pulse_generator`), so its length does not depend on the window.
-- If the program is killed, the camera and board processes notice it, switch the outputs off, close the files and end. PMTs, laser power, imaging
+- **If the program crashes or is killed, a recording goes on to its planned end** (`engine/alone.py`, `tests/test_alone.py`), because the cameras, the board and the two-photon
+  scan have processes of their own. They notice within a second that the window is gone. A small window (`gui/alone_panel.py`) then tells until when it records, and has a
+  button that stops it. Afterwards, and at once if nothing was recorded, the processes close the files, switch the outputs off and end. A pyRIS that is started meanwhile waits for it.
+  Not without the window: a two-photon z series (the program moves the stage) and the stack ID of a next file, so the recording goes on in the present file. `_acq.json` and
+  the reference image are then missing; the pulses of the stimulation are written as planned when each file begins. The ePhys core ends with its window, because its currents
+  need somebody who looks. A camera that gives no image for 10 s ends by itself.
+- PMTs, laser power, imaging
   laser, opto laser and the lights of the fibre photometry belong to the process of the window. `engine/guard.py` starts a small process that waits for the end
-  of the program. If the program did not say that all of them are off, it opens each with its driver and closes it again, which leaves it in its safe state, and
+  of the program, and of a recording that goes on. If the program did not say that all of them are off, it opens each with its driver and closes it again, which leaves it in its safe state, and
   tries again for 30 s if a device does not answer. It never touches a stage. What it did is told at the next start. Nothing is started for simulated devices.
 - **One device that fails does not end what the others record** (`tests/test_one_failure.py`). A camera that is lost, whose process dies or whose disk is full ends its own files;
   the other cameras go on to the planned end, and `_acq.json` names in `channels_not_recorded` what is missing in a file. When no camera is left, the recording ends. If the
@@ -743,7 +749,7 @@ after a restart because devices are opened at start.
   those without. pyqtgraph's own "A" button is hidden there.
 - ROIs of the data viewer: rectangle and circle by dragging, polygon by clicking its corners (double click finishes, right
   click takes back a corner). A pixel belongs to an ROI when its centre is inside; a polygon that crosses itself
-  follows the even-odd rule. The ROI row stands under the images, as on the two-photon Imaging page. *Move* is on while
+  follows the even-odd rule. The ROI row stands under the images, as on the two-photon Imaging page. *Move*, an icon without the word like the shapes and never in the accent colour, is on while
   nothing is drawn (`shape_buttons`, key None).
 - ROIs are a view for the moment, on Imaging and in the data viewer, and are never saved (`gui/regions.py`). A click selects the ROI under the mouse, the smallest if
   there are several; its line is thicker. The arrow keys move it by a pixel, with Shift by ten, to where they point on the screen, also in a flipped view; Delete
@@ -1390,7 +1396,7 @@ What can fail, and what then happens (`tests/test_twophoton_faults.py`):
 | The buffer of the FPGA card is full | the same: later pixels would be at wrong places |
 | Lost frames | written as blank ones, and left out of the reference image of their layer |
 | The acquisition process dies | laser shutter closed, scanner parked by the program; `_acq.json` is written from what is in the files |
-| The program dies | the acquisition process sees it within 1 s, closes the shutter and ends. PMTs, power, imaging laser and opto laser are switched off by `engine/guard.py` |
+| The program dies | a recording goes on to its planned end (section 8), a live view or a z series ends within 1 s with the shutter closed. Then PMTs, power, imaging laser and opto laser are switched off by `engine/guard.py` |
 | The live images fail | the recording goes on without them |
 | A device does not answer for 2 s | it counts as not connected; *Connect all* on the Devices page opens it again |
 | The opto laser does not answer at the start | no recording, no stack ID is used up |

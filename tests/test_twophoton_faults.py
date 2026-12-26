@@ -16,6 +16,7 @@ import pytest
 
 from pyris import drivers, rigs
 from pyris.drivers.digitizer.simulated import SimulatedDigitizer
+from pyris.engine import alone
 from pyris.engine.config import load_config
 from pyris.engine.twophoton import worker
 from pyris.engine.twophoton.binfile import BinReader
@@ -119,7 +120,7 @@ def test_lost_frames_are_known_after_the_process_died(start, tmp_path):
 def test_program_dies(tmp_path, monkeypatch):
     """The acquisition process is then alone, and has to close the shutter by itself."""
     alive = [True]
-    monkeypatch.setattr(worker, "_program_gone", lambda: not alive[0])
+    monkeypatch.setattr(alone.Alone, "look", lambda self: not alive[0])
     monkeypatch.setattr(worker, "_high_priority", lambda: None)
     cfg, w = make(tmp_path), [0.0] * len(WORLD)
     commands, status, steps = mp.Queue(), mp.Queue(), mp.Queue()
