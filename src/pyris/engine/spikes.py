@@ -16,7 +16,6 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from scipy import ndimage
 
 OF_THE_LAB_S = {"GCaMP6f": 0.7, "GCaMP6s": 1.3, "jGCaMP8s": 0.5, "jGCaMP8m": 0.3, "jGCaMP7f": 0.45, "jRGECO1a": 0.7,
                 "GCaMP5G": 1.2}  # those in the papers of the lab. GCaMP5G: 1.7 times that of GCaMP6f (Chen et al. 2013, Nature 499:295)
@@ -40,9 +39,22 @@ def lowest_rate(decay_s: float) -> float:
 
 
 def baseline(y: np.ndarray, fps: float) -> np.ndarray:
-    smooth = ndimage.gaussian_filter1d(y, max(1.0, SMOOTH_S * fps), mode="nearest")
-    width = max(3, int(round(BASELINE_S * fps)))
-    return ndimage.maximum_filter1d(ndimage.minimum_filter1d(smooth, width, mode="nearest"), width, mode="nearest")
+    """Without scipy: loading that would hold up the window when the button is pressed."""
+    sigma = max(1.0, SMOOTH_S * fps)
+    far = int(4 * sigma + 0.5)
+    bell = np.exp(-0.5 * (np.arange(-far, far + 1) / sigma) ** 2)
+    smooth = np.convolve(np.pad(y, far, mode="edge"), bell / bell.sum(), mode="valid")
+    half = max(1, int(round(BASELINE_S * fps / 2)))
+    return -_lowest(-_lowest(smooth, half), half)
+
+
+def _lowest(y: np.ndarray, half: int) -> np.ndarray:
+    """For each value the lowest among it and the half before and after it. From the lowest up to there and from there on, in blocks as long as the window."""
+    width, n = 2 * half + 1, len(y)
+    blocks = np.pad(y, (half, half + -(n + 2 * half) % width), mode="edge").reshape(-1, width)
+    until = np.minimum.accumulate(blocks, axis=1).ravel()
+    after = np.minimum.accumulate(blocks[:, ::-1], axis=1)[:, ::-1].ravel()
+    return np.minimum(after[:n], until[width - 1:width - 1 + n])
 
 
 def jumps(y: np.ndarray, keep: float) -> np.ndarray:

@@ -9,7 +9,7 @@ from test_acquire_layout import window  # noqa: F401
 from test_ephys_traces import shown
 
 from pyris.engine.playback import Region
-from pyris.engine.spikes import DECAYS_S, OF_THE_LAB_S, estimate, jumps, lowest_rate, usual
+from pyris.engine.spikes import DECAYS_S, OF_THE_LAB_S, baseline, estimate, jumps, lowest_rate, usual
 from pyris.engine.widfile import WidWriter
 
 FPS = 20
@@ -30,6 +30,13 @@ def test_it_is_the_best_fit_without_negative_jumps():
         best = optimize.nnls(np.tril(keep ** np.maximum(0, k[:, None] - k)), y)[0]
         assert np.allclose(jumps(y, keep)[1:], best[1:], atol=1e-9)
     assert not jumps(np.zeros(10), 0.9).any() and not jumps(-np.ones(10), 0.9).any() and jumps(np.ones(1), 0.9).tolist() == [0]
+
+
+@pytest.mark.parametrize("n", [1, 7, 599, 5000])
+def test_the_baseline_is_that_of_scipy(n):
+    y = np.random.default_rng(3).normal(1, 0.1, n)
+    smooth = ndimage.gaussian_filter1d(y, 5, mode="nearest")
+    assert np.allclose(baseline(y, 10), ndimage.maximum_filter1d(ndimage.minimum_filter1d(smooth, 601, mode="nearest"), 601, mode="nearest"))
 
 
 def test_spikes_are_found_where_they_were():
