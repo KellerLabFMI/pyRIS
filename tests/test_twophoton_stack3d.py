@@ -1073,6 +1073,10 @@ def test_the_window_in_playback(tmp_path):
         w.view.look(render.turned(0, 0))
         pump(lambda: w._there is not None and np.allclose(w.view._drawn, np.eye(3)) and not w._coarse)
         w.grab()
+        assert w.lut.color == "grey" and w.lut.levels() == (0, 204)
+        w.lut.color_chosen.emit("", "blue")  # of the flat picture, and of the images
+        pump(lambda: not w._stale and (w.view._data[w._there == 0][:, 2] > w.view._data[w._there == 0][:, 0] + 50).any())
+        w.lut.color_chosen.emit("", "grey")
         s = w.job.result["spines"][0]
         seen = np.argwhere(w._there == -s.number)
         assert len(seen)

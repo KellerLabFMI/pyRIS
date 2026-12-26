@@ -380,7 +380,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.corrected.setToolTip("The images and the ROIs of each depth are moved by what the check has found. Off: as recorded. The file is not changed")
         self.corrected.setChecked(True)
         self.corrected.toggled.connect(self._move_stack)
-        self.stack_btn = QtWidgets.QPushButton("3D (experimental)")
+        self.stack_btn = QtWidgets.QPushButton("Spine3D")
         self.stack_btn.setToolTip(STACK_TIP)
         self.stack_btn.clicked.connect(self._show_stack)
         self.hologram_btn = QtWidgets.QPushButton("Hologram")
