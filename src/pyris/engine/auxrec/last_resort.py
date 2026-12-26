@@ -63,12 +63,13 @@ def main(driver: str) -> None:
         lines = json.loads(line)
     if not lines or not any(lines):
         return
-    ends = time.monotonic() + TRY_S
+    ends = None
     while True:
         try:
             importlib.import_module(driver).set_low(lines)
             return
         except Exception:
+            ends = ends or time.monotonic() + TRY_S
             if time.monotonic() > ends:
                 raise
             time.sleep(0.2)
