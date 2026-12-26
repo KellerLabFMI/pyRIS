@@ -1119,6 +1119,13 @@ rotation. Without them the user enters the distance, the direction is not known,
 matrix. The size holds at every rotation. With a real resonant scanner it is also kept for files of Iris at the zoom of pyRIS (`zlayout.keep_for_zoom`): Iris
 writes the volts of the resonant scanner and the whole range of the y galvo.
 
+**Values of the axes, found by hand** (`stagevalues.py`, `gui/twophoton/stage_values.py`, in Settings, Stage x, y, rotation and Stage z). The user moves one axis, pyRIS
+reads the counts of all five motors (`Stage.counts`; `counts_once` if the stage is not open, which opens the port for this reading alone). It sends only `?8`. While the stage is
+locked, `begin` and `read` need `one_sender` for each reading: the user says that nothing else can send at that moment; the tick goes out after each. The lock stays as it is.
+Two readings have to agree within 3 counts. The motor is the one that counted most; if another moved by more than 5 % of it, the measurement is refused. The counts are the mean
+of the way there and the way back; more than 2 % between them is a warning. z has to be moved up, which gives its direction. The travel is what lies between the two ends that the
+user went to. New counts take out a travel that was entered for others, and without one the real stage is not opened. *Enter in the settings* saves for the next start.
+
 **Finding a reference again** (`register.py`, `finder.py`).
 
 1. *Calibrate* (Settings, Stage; in Find reference only while there is no calibration for the present rotation): the stage moves by -30, 0

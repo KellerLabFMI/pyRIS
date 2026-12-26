@@ -72,7 +72,7 @@ refuses to guess: the device then stays "not found", with the missing setting in
       must not be used together with the box either. Needed: a switch or a small filter device that lets only one of them send, first measured
       which pins the box uses and whether it needs the controller's answers. Then `shared_line: false`
 - [ ] MCM5000: motors 1, 2, 3 are x, y and z with 25.6 counts per µm (from Iris, entered in `stage.axes`). To be measured: direction and
-      allowed travel (`min`, `max`; without them the stage is not opened). Iris has `stage.z.invert` True. Try the direction of z first,
+      allowed travel (`min`, `max`; without them the stage is not opened), with Settings, *Stage x, y, rotation* and *Stage z*, *Measure by moving it by hand*. Iris has `stage.z.invert` True. Try the direction of z first,
       with small steps and nothing under the objective. Iris also knows motor 4 (rotation) and 5 (coarse z): are they on this rig?
 - [ ] Rotation stage: counts per degree and the angle with the least light (`power.zero_deg`). Iris uses neither: it moves by counts from
       where the plate is. When it starts and finds no valid position, it calls the present one 200000 (`/1z200000R`), so the zero is most

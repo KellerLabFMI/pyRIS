@@ -51,6 +51,7 @@ from .rois import LiveTraces, moved, save_rois
 from .scan import RESONANT, ScanPlan, chosen_roi, line_shift, make_plan, set_timing, snap_roi, waveforms
 from .settings import pmt_name
 from .stage import StageMap, depth, moves
+from .stagevalues import StageValues
 from .tour import Tour, present_settings
 from .worker import BinPreview, scan_worker
 
@@ -114,6 +115,7 @@ class TwoPhotonEngine(StartsUp):
         self.finder = Finder(self)
         self.place_image = PlaceImage(self)
         self.pixel_size = PixelSize(self)
+        self.stage_values = StageValues(self)
         self.mouse = MousePlaces(self, self.map)  # while a mouse is chosen, self.map is the one of the mouse
         self.psf = PsfMeasurement(self)
         self.tour = Tour(self)
@@ -407,7 +409,7 @@ class TwoPhotonEngine(StartsUp):
     def busy_with(self) -> str:
         """The job that has the stage or the live view for itself, in words."""
         return (self.finder.busy or self.place_image.busy or self.pixel_size.busy or self.psf.busy or self.head.busy or self.tour.busy
-                or self.sample_power.busy)
+                or self.sample_power.busy or self.stage_values.busy)
 
     def _cancel_jobs(self) -> None:
         for job in (self.finder, self.place_image, self.pixel_size, self.psf, self.tour, self.sample_power):

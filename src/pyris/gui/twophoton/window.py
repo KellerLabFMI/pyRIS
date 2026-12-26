@@ -45,6 +45,7 @@ from .psf_page import PsfPage
 from .roi_bar import LiveTraces, RoiBar
 from .settings import sections
 from .stage_panel import StagePanel
+from .stage_values import StageValuesPart
 from .tour_panel import TourPanel
 
 PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
@@ -276,9 +277,11 @@ class TwoPhotonWindow(BaseWindow):
         self.session = SessionPage(engine)
         self.devices = DevicesPage(engine)
         self.calibration = CalibrationPart(engine)
+        self.stage_values = [StageValuesPart(engine, axes, self._stage_values_entered) for axes in (("x", "y", "rotation"), ("z_fine", "z_coarse"))]
         self.settings = SettingsPage(engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
                                      sections=[*sections(self.cfg), computers.SECTION], check=check_channels, before_save=self._stage_control,
-                                     parts={"Stage": self.calibration, "Computers": computers.ComputersPart(self.cfg, self.HERE)})
+                                     parts={"Stage": self.calibration, "Stage x, y, rotation": self.stage_values[0], "Stage z": self.stage_values[1],
+                                            "Computers": computers.ComputersPart(self.cfg, self.HERE)})
         self.auxrec, self.behaviour = AuxRecPage(self), BehaviourPage(self)
         self.vr, self.quests, self.finished = VRPlace(self), QuestsPlace(self), Finished(engine)
         for w in (self.ephys, self.auxrec, self.behaviour, self.stim, self.vr, self.playback, self.quests, self.optics, self.sample_power, self.psf,
@@ -563,6 +566,11 @@ class TwoPhotonWindow(BaseWindow):
         box.exec()
         return box.clickedButton() is yes
 
+    def _stage_values_entered(self):
+        """Found by moving the stage by hand: the fields above show it."""
+        self.settings.load()
+        self.settings.msg.set("warning", "Entered. Restart the program to use it.")
+
     def _show_flyback(self, on):
         """In the images of all channels alike."""
         for p in self.panels:
@@ -733,6 +741,9 @@ class TwoPhotonWindow(BaseWindow):
             self.sample_power.update_state()
             if seen(self.calibration):
                 self.calibration.update_state()
+            for part in self.stage_values:
+                if seen(part):
+                    part.update_state()
             if seen(self.optics):
                 self.optics.update_live(self.engine.light_state())
         touring = bool(self.engine.tour.busy or self.engine.sample_power.busy)

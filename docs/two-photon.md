@@ -128,6 +128,36 @@ Once only one of the two can send, allow it in Settings, Stage, *Move the stage 
 **To put the objective back after adding water:** press *keep this z*, lift the objective with coarse z, add water, lower it roughly
 with coarse z, then *go to* the kept z.
 
+### Find motor, counts and travel by moving the stage by hand
+
+pyRIS has to know for each axis which motor it is, how much the motor counts per µm (rotation: per degree), and how far it may go. *Measure by moving it by hand*
+in Settings, *Stage x, y, rotation* and *Stage z*, finds this. You move the stage with the control box; pyRIS only reads what the motors count and moves nothing.
+
+> **Reading is sending too.** While moving the stage with pyRIS is locked, each reading needs your tick that only this computer can send: the A/B switch is on the
+> computer, or the control box is unplugged. Move with the box, wait until the stage stands still, switch over, read, switch back. Close Iris first.
+
+**Counts**
+
+1. Choose the axis and press *Measure counts*. This reads the start.
+2. Move only this axis, by a distance that you measure: with a dial gauge, a caliper, or the scale of a rotation. x and y: a few mm; fine z: 0.5 mm or more, **up**, away from
+   the sample; rotation: 10 degrees or more. Enter the distance and press *Read*.
+3. Go back to the start and press *Read*. If there and back differ by more than 2 %, measure again.
+4. *Enter in the settings*. It holds from the next start.
+
+**Travel:** press *Measure travel*, go to one end that is safe, *Read*, go to the other end, *Read*. An end is as far as nothing touches, not as far as the motor goes.
+
+**Zero after power off:** the travel and the saved places are only right if the controller keeps its count. *Check the zero* reads it before and after you switch the
+controller off and on. First raise the objective, because z may sink without power.
+
+| | Found this way? |
+| --- | --- |
+| Motor of an axis, counts per µm or degree | Yes. Not more exact than the distance that you measured |
+| Direction | z: yes. x, y and rotation: pyRIS keeps what is entered, because either direction can be the positive one |
+| Allowed travel | Yes, the ends that you choose |
+| Zero kept when switched off | Yes |
+| How the image moves with the stage | No: use *Calibrate* or [Size of a pixel](#measure-the-size-of-a-pixel) |
+| Speed, acceleration, play | No |
+
 ### Measure the size of a pixel
 
 *Size of a pixel* in the Stage panel finds how many µm a pixel is, along x and along y, from moves of the stage. Choose a place with much to see, and enter

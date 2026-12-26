@@ -1,0 +1,183 @@
+"""Motor, counts and travel of the stage, found while the user moves it by hand (engine/twophoton/stagevalues.py, gui/twophoton/stage_values.py)."""
+
+from pathlib import Path
+
+import pytest
+import yaml
+from test_twophoton_engine import make, until
+
+from pyris.engine.twophoton.engine import TwoPhotonEngine
+from pyris.engine.twophoton.stagevalues import scale
+
+
+@pytest.fixture
+def engine(tmp_path):
+    cfg = make(tmp_path)
+    cfg["stage"]["shared_line"] = True  # as in the rig files
+    for x in cfg["stage"]["axes"].values():
+        x.update(motor=None, counts=None, invert=False, min=None, max=None)
+    e = TwoPhotonEngine(cfg)
+    e.wait_ready()
+    until(e, lambda: e.position())
+    yield e
+    e.shutdown()
+
+
+def by_hand(e, **to):
+    e.links["stage"].do(lambda d: d._move(to)).result(timeout=5)
+    until(e, lambda: all(e.position()[a] == v for a, v in to.items()))
+
+
+def read(e, do, *args, **kw):
+    do(*args, **kw)
+    e.stage_values.join(20)
+    return e.stage_values.error
+
+
+def test_counts_are_worked_out():
+    start, away = {1: 0, 2: 50}, {1: -25600, 2: 52}
+    f = scale("x", [start, away, {1: 256, 2: 50}], 1000, True)
+    assert f.motor == 1 and f.invert and f.counts == pytest.approx(25.728) and f.error == pytest.approx(0.01, abs=1e-3)
+    assert not scale("z_fine", [start, away], 1000, True).invert and scale("z_fine", [away, start], 1000, False).invert  # up is to smaller numbers
+    with pytest.raises(ValueError, match="More than one motor"):
+        scale("x", [start, {1: 25600, 2: 5000}], 1000, False)
+    with pytest.raises(ValueError, match="farther"):
+        scale("x", [start, {1: 100, 2: 50}], 1000, False)
+    with pytest.raises(ValueError, match="not back"):
+        scale("x", [start, away, away], 1000, False)
+    with pytest.raises(ValueError, match="how far"):
+        scale("x", [start, away], 0, False)
+
+
+def test_counts_travel_and_zero_while_locked(engine):
+    e, j = engine, engine.stage_values
+    with pytest.raises(RuntimeError, match="only this computer"):
+        j.begin("z_fine", "counts")
+    with pytest.raises(RuntimeError, match="First measure the counts"):
+        j.begin("z_fine", "travel")
+    assert not read(e, j.begin, "z_fine", "counts", one_sender=True) and j.wanted == "away"
+    by_hand(e, z_fine=-350.0)
+    with pytest.raises(RuntimeError, match="only this computer"):  # each reading anew
+        j.read(500)
+    assert not read(e, j.read, 500, one_sender=True) and j.wanted == "back"
+    assert "not back" in read(e, j.read, one_sender=True) and j.wanted == "back"
+    by_hand(e, z_fine=150.0)
+    assert not read(e, j.read, one_sender=True) and not j.wanted
+    assert (j.found.motor, j.found.counts, j.found.invert, j.found.error) == (3, 25.6, True, 0)
+    j.use()
+    j.begin("z_fine", "travel")
+    by_hand(e, z_fine=1000.0)
+    assert not read(e, j.read, one_sender=True)
+    by_hand(e, z_fine=-2000.0)
+    assert not read(e, j.read, one_sender=True)
+    j.use()
+    saved = yaml.safe_load(Path(e.cfg["_path"]).with_name("settings.yaml").read_text(encoding="utf-8"))
+    assert saved["stage"]["axes"]["z_fine"] == {"motor": 3, "counts": 25.6, "invert": True, "min": -2000.0, "max": 1000.0}
+    assert e.cfg["stage"]["axes"]["z_fine"]["motor"] is None and e.stage_locked and saved["stage"]["shared_line"] is True  # nothing changes now
+
+    # the same motor for another axis
+    assert not read(e, j.begin, "z_coarse", "counts", one_sender=True)
+    by_hand(e, z_fine=-1000.0)
+    assert not read(e, j.read, 1000, one_sender=True)
+    by_hand(e, z_fine=-2000.0)
+    assert not read(e, j.read, one_sender=True)
+    with pytest.raises(RuntimeError, match="Motor 3 is entered for z fine"):
+        j.use()
+
+    assert not read(e, j.begin, "x", "zero", one_sender=True) and not read(e, j.read, one_sender=True) and j.zero == "same"
+    assert not read(e, j.begin, "x", "zero", one_sender=True)
+    by_hand(e, x=100.0)
+    assert not read(e, j.read, one_sender=True) and j.zero == "moved"
+
+
+def test_new_counts_take_out_the_old_travel(engine):
+    e, j = engine, engine.stage_values
+    e.cfg["stage"]["axes"]["x"].update(motor=1, counts=10.0, min=-5.0, max=5.0)
+    assert not read(e, j.begin, "x", "counts", one_sender=True)
+    by_hand(e, x=1000.0)
+    assert not read(e, j.read, 1000, one_sender=True)
+    by_hand(e, x=0.0)
+    assert not read(e, j.read, one_sender=True)
+    j.use()
+    assert e.cfg["_pending"]["stage"]["axes"]["x"] == {"motor": 1, "counts": 25.6, "invert": False, "min": None, "max": None}
+
+
+def test_moving_stage_is_not_read(engine, monkeypatch):
+    e, j = engine, engine.stage_values
+    answers = iter([{1: 0}, {1: 90}])
+    monkeypatch.setattr(j, "_counts", lambda: next(answers))
+    assert "did not agree" in read(e, j.begin, "x", "counts", one_sender=True) and j.wanted == "start"
+
+
+def test_closed_controller_is_only_asked_for_its_counts(tmp_path, monkeypatch):
+    import serial
+
+    from pyris import drivers
+    sent, open_ports = [], []
+
+    class Port:
+        def __init__(self, *_a, **_k):
+            open_ports.append(self)
+
+        def reset_input_buffer(self): ...
+
+        def write(self, data):
+            sent.append(data.decode())
+
+        def read_until(self, _end):
+            return {"1": b"/0-120R\r", "3": b"/077R\r", "4": b"/0a?R\r"}.get(sent[-1][1], b"")  # no motor 2 and 5, and a garbled answer
+
+        def close(self):
+            open_ports.remove(self)
+    monkeypatch.setattr(serial, "Serial", Port)
+    cfg = make(tmp_path)
+    cfg["stage"].update(shared_line=True, com_port="COM9")
+    cfg["hardware"]["stage"] = "mcm5000"
+    assert drivers.named(cfg, "stage").counts_once(cfg) == {1: -120, 3: 77}
+    assert sent == [f"/{m}?8R\r" for m in range(1, 6)] and not open_ports
+    cfg["stage"]["com_port"] = ""
+    with pytest.raises(RuntimeError, match="serial port"):
+        drivers.named(cfg, "stage").counts_once(cfg)
+
+
+def test_part_of_the_settings(engine):
+    from PySide6 import QtWidgets
+
+    from pyris.gui.twophoton.window import TwoPhotonWindow
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    e, j = engine, engine.stage_values
+    w = TwoPhotonWindow(e)
+    try:
+        w.resize(1920, 1080)
+        w.show()
+        w.settings.show_field(("stage", "axes", "z_fine", "motor"))
+        w.nav.setCurrentRow(w.PAGES.index("Settings"))
+        p = w.stage_values[1]
+        p.caret.click()
+        p.update_state()
+        app.processEvents()
+        assert not p.starts["counts"].isEnabled() and p.sole.isVisible() and not p.go.isVisible()
+        p.sole.click()
+        p.starts["counts"].click()
+        assert not p.sole.isChecked()  # for one reading
+        j.join(20)
+        by_hand(e, z_fine=-350.0)
+        p.update_state()
+        assert "up, away" in p.status.text() and p.by.isVisible() and not p.go.isEnabled()
+        p.by.setValue(500)
+        p.sole.click()
+        p.go.click()
+        j.join(20)
+        by_hand(e, z_fine=150.0)
+        p.sole.click()
+        p.go.click()
+        j.join(20)
+        p.update_state()
+        assert "motor 3, 25.6 counts per µm" in p.status.text() and p.use.isVisible() and not p.go.isVisible()
+        p.use.click()
+        fields = {f.path[-1]: f for f in w.settings.fields["Stage z"] if f.path[2] == "z_fine"}
+        assert fields["motor"].value() == 3 and fields["invert"].value() is True and not p.use.isEnabled()
+    finally:
+        w.close()
+        w.deleteLater()
+        app.processEvents()

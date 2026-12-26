@@ -19,6 +19,23 @@ from ...engine.device import Wire
 from ...engine.twophoton.devices import Stage, do_all
 
 
+MOTORS = (1, 2, 3, 4, 5)  # in Iris: x, y, fine z, rotation, coarse z
+
+
+def _counts_of(port, motor) -> tuple:
+    """(what the motor counts, or None if this is no valid answer; the answer)."""
+    port.reset_input_buffer()
+    port.write(f"/{motor}?8R\r".encode("ascii"))
+    answer = port.read_until(b"\r").decode("ascii", errors="replace").strip()
+    m = re.fullmatch(r"/0(-?\d+)R", answer)
+    return (int(m.group(1)) if m else None), answer
+
+
+def _all_counts(port) -> dict:
+    read = {m: _counts_of(port, m)[0] for m in MOTORS}
+    return {m: v for m, v in read.items() if v is not None}
+
+
 class Mcm5000(Stage):
     driver, title = "mcm5000", "Thorlabs MCM5000"
     wiring = (
@@ -67,12 +84,27 @@ class Mcm5000(Stage):
     def position(self):
         out = {}
         for a in self.axes:
-            answer = self._ask(a, "?8R")
-            m = re.fullmatch(r"/0(-?\d+)R", answer)
-            if m is None:
+            counts, answer = _counts_of(self.port, self.d["axes"][a]["motor"])
+            if counts is None:
                 raise RuntimeError(f"the stage answered {answer!r} to the position of {a}")
-            out[a] = int(m.group(1)) / self._factor(a)
+            out[a] = counts / self._factor(a)
         return out
+
+    def counts(self):
+        return _all_counts(self.port)
+
+    @classmethod
+    def counts_once(cls, cfg):
+        """Also while the stage is locked: the caller has asked the user that nothing else sends now. It only asks for positions."""
+        import serial
+        d = cfg["stage"]
+        if not d["com_port"]:
+            raise RuntimeError("The serial port of the stage is not entered (Settings, Stage).")
+        port = serial.Serial(d["com_port"], int(d["baud"]), timeout=0.3, write_timeout=1)
+        try:
+            return _all_counts(port)
+        finally:
+            port.close()
 
     def _move(self, target):
         for a in target:

@@ -58,7 +58,7 @@ refuses to guess: the device then stays "not found", with the missing setting in
       must not be used together with the box either. Needed: a switch or a small filter device that lets only one of them send, first measured
       which pins the box uses and whether it needs the controller's answers. Then `shared_line: false`
 - [ ] MCM5000: for each axis the motor number, counts per µm (rotation: per degree), direction and allowed travel
-      (`stage.axes`). Try the direction of z first, with small steps and nothing under the objective
+      (`stage.axes`), with Settings, *Stage x, y, rotation* and *Stage z*, *Measure by moving it by hand*. Try the direction of z first, with small steps and nothing under the objective
 - [ ] Rotation stage: counts per degree and the angle with the least light (`power.zero_deg`); whether it finds its zero again
       after it was switched off
 - [ ] Power at the sample: measure it on the Laser power page. Without it the program can only show and limit percent, not mW. The limit

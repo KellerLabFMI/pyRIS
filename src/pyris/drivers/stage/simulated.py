@@ -4,6 +4,7 @@ import time
 
 from ...engine.twophoton.devices import Stage
 
+MOTORS = {"x": (1, 25.6), "y": (2, 25.6), "z_fine": (3, -25.6), "rotation": (4, 1000.0), "z_coarse": (5, 10.0)}  # number, counts per µm or degree
 START = {"x": 0.0, "y": 0.0, "z_fine": 150.0, "z_coarse": 0.0, "rotation": 0.0}
 
 
@@ -33,6 +34,10 @@ class SimulatedStage(Stage):
     def position(self):
         self._go_on()
         return dict(self.at)
+
+    def counts(self):
+        at = self.position()
+        return {m: round(at[a] * per) for a, (m, per) in MOTORS.items() if a in at}
 
     def _stop(self):
         self._go_on()
