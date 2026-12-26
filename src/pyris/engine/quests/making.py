@@ -34,7 +34,6 @@ AROUND = 2  # depths before and after the one in the middle. The first and the l
 SIDE_UM, DEEP_UM = 8.0, 20.0  # around an image, for the views from the side: to each side, and above and below its middle
 FINEST = 0.2, 1.0  # µm: smaller pixels and smaller steps in z are joined there
 GUESSED = 15  # rounds with a PSF that was guessed from the images
-LOW = 0.3  # how sure a network has to be of a spine to ask about it: the ones that it doubts teach the most
 AROUND_SPOT_UM = 2.5
 SPOT_UM = 0.45  # radius of the mark at a place where a spine may point straight up or down
 AT_EDGE = 4  # pixels: what is nearer to the edge of an image is not asked about
@@ -82,7 +81,7 @@ def spines(source: Source, networks: tuple, known: set, step):
         for k, planes in enumerate(net.planes(images, size[0], part("Looking for spines"))):
             for a, p in zip(both, planes):
                 a[k] = p
-        got = s3.find(*both, images, size, s.z_um, s3.Settings(spine_peak=LOW))
+        got = s3.find(*both, images, size, s.z_um, s3.Settings(spine_peak=s3.LOW))  # also what it doubts, and what a second look turns down: that teaches most
         labels, made = got.spine_labels.astype(np.uint16), Path(networks[0]).name
         z = np.interp([x.z_um for x in got.spines], s.z_um, np.arange(len(s.z_um)))
         spots = np.column_stack([np.rint(z), [x.y_um / size[1] - 0.5 for x in got.spines], [x.x_um / size[2] - 0.5 for x in got.spines]]) if got.spines else spots
