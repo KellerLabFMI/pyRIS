@@ -12,9 +12,8 @@ from ..engine.profiles import split
 from labstyle import icon
 
 from . import theme
-from .backup_panel import BackupPanel
-from .borders import SIDE, UP, Borders
-from .recording_list import RecordingsPanel
+from .borders import SIDE, Borders
+from .recording_list import Lister, RecordingsPanel
 
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_\-\.]*$")
 DETAILS = ("experimenter", "project", "experiment", "state", "notes")
@@ -137,8 +136,11 @@ class SessionPage(QtWidgets.QWidget):
         self.awake.toggled.connect(self._dirty)
         self._today: list[dict] = []  # from the files
         self._extra = []  # failed starts, shown with the saved recordings
+        self._files = Lister(recordings_today)
+        self._waiting = QtCore.QTimer(self, interval=100)  # runs until the files have been looked at
+        self._waiting.timeout.connect(self._listed)
         self.load()
-        self.refresh()
+        self.refresh(look=True)
 
     def _all_settings(self) -> list[dict]:
         """BaseWindow.all_settings of the window that this page belongs to."""
@@ -229,13 +231,24 @@ class SessionPage(QtWidgets.QWidget):
                             "problems": [error]})
         self.refresh()
 
-    def refresh(self, running: dict | None = None):
+    def refresh(self, look: bool = False):
+        """The recordings since the start of the program are known. look: also in the save folder, for those made before or by another program. They come a
+        moment later. While recording no folder is searched."""
         self._dirty()  # it may be another mouse
-        if self.engine.state != "recording":  # while recording no folder is searched
-            self._today = recordings_today(self.cfg)
+        if look and (engine := self.engine).state != "recording":
+            self._files.look(self.cfg, lambda: engine.state == "recording")
+            self._waiting.start()
         rows = {r["base"]: r for r in self._today}
         for r in self.engine.recordings:
             rows[r["base"]] = r
-        items = [*rows.values(), *self._extra, *([running] if running else [])]
+        items = [*rows.values(), *self._extra]
         items.sort(key=lambda r: r.get("started", ""), reverse=True)
         self.table.set_recordings([{**r, "stack_id": stack_id_of(r["base"])} for r in items])
+
+    def _listed(self):
+        busy = self._files.looking()  # asked first: what comes after that is taken the next time
+        if (today := self._files.take()) is not None:
+            self._today = today
+            self.refresh()
+        if not busy:
+            self._waiting.stop()

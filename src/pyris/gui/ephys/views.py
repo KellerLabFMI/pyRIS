@@ -20,6 +20,7 @@ from ..downsample import Downsample
 from ..overlay import Overlay, reserve
 from ..stim_trace import ROW_PX, StimSwitch, draw
 from .pause import Pause
+from .units_view import UnitsView
 
 
 NAMES_PX = 112  # room for the names of the signals
@@ -278,7 +279,7 @@ class _Below(theme.Panel):
     """Two plots, for one view at a time. A subclass names the views, their axes and what draws them."""
 
     TITLE = ""
-    VIEWS: dict = {}  # name: (method that draws it, (x, y) of the left plot, (x, y) of the right one or None if there is only one)
+    VIEWS: dict = {}  # name: (method that draws it, (x, y) of the left plot, (x, y) of the right one). None: there is no such plot
     SPIKES, AROUND = "Spikes", "Around an event"
 
     def __init__(self, engine, tell):
@@ -305,11 +306,14 @@ class _Below(theme.Panel):
         top.addWidget(self.sorter)
         top.addWidget(self.learn_btn)
         self.what = AroundRow(engine)
-        self.own = {self.SPIKES: (self.sorter, self.learn_btn), self.AROUND: (self.what,)}  # view: what only it needs
+        self.units = UnitsView(engine)
+        self.own = {self.SPIKES: (self.sorter, self.learn_btn, self.units), self.AROUND: (self.what,)}  # view: what only it needs
+        self.plots = QtWidgets.QWidget()  # of the other views
         self.controls(top)
         self.body.addLayout(top)
         self.body.addWidget(self.what)
-        row = QtWidgets.QHBoxLayout()
+        row = QtWidgets.QHBoxLayout(self.plots)
+        row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(SIZE["gap"])
         self.left, self.right = pg.PlotWidget(), pg.PlotWidget()
         for p in (self.left, self.right):
@@ -317,13 +321,15 @@ class _Below(theme.Panel):
             p.getPlotItem().getAxis("left").setWidth(56)
             p.getPlotItem().getAxis("bottom").enableAutoSIPrefix(False)
             row.addWidget(p, 1)
-        self.body.addLayout(row, 1)
+        self.body.addWidget(self.plots, 1)
+        self.body.addWidget(self.units, 1)
         self._drawn = None
         self._changed(0)
 
     def _changed(self, i) -> None:
         name = self.tabs.tabText(i)
         axes = self.VIEWS[name][1:]
+        self.plots.setVisible(axes[0] is not None)
         self.right.setVisible(axes[1] is not None)
         for p, words in zip((self.left, self.right), axes):
             p.clear()
@@ -344,6 +350,7 @@ class _Below(theme.Panel):
     def _learn(self) -> None:
         try:
             self.engine.learn(self.sorter.currentText())
+            self.units.forget()
         except Exception as error:
             self.tell(error)
 
@@ -374,26 +381,8 @@ class _Below(theme.Panel):
         if view is None:
             self.words.setText("No detector for spikes is on" if self.engine.listening else "Not listening")
             return
-        s = view["sorting"]
-        self.words.setText(f"{view['count']:,} spikes, {s['state']}" if view["ready"] else "Learning the noise")
-        if not s["means"] or not len(s["points"]):
-            return
-        d = next(d for d in self.cfg["event_detectors"] if d["name"] == view["name"])
-        units = sorted(u for u in s["means"] if u)
-        channels = max(1, len(d["channel"].split(",")))
-        lines = []
-        for u in units:
-            wave = s["means"][u].reshape(-1, channels)
-            t = np.arange(len(wave)) / self.engine.rate * 1000 - float(d.get("before_ms", 0.4))
-            lines += [(t + c * (t[-1] - t[0] + 0.2), wave[:, c], u - 1) for c in range(channels)]
-        self._lines(self.left, lines)
-        if lines:
-            self.left.setXRange(float(lines[0][0][0]), float(lines[-1][0][-1]), padding=0)
-        self.right.clear()
-        for u in units:
-            points = s["points"][s["points"][:, 2] == u]
-            self.right.addItem(pg.ScatterPlotItem(points[:, 0], points[:, 1], size=4, pen=None, brush=plot_pen(u - 1).color()))
-        self.right.enableAutoRange()
+        self.words.setText(f"{view['count']:,} spikes, {view['sorting']['state']}" if view["ready"] else "Learning the noise")
+        self.units.draw(view)
 
     def _around(self) -> None:
         self.what.look()
@@ -430,7 +419,7 @@ class _Below(theme.Panel):
             plot.addItem(pg.InfiniteLine(0, angle=90, pen=pg.mkPen(theme.current().text2, width=1)), ignoreBounds=True)
 
 
-SPIKES = ("_spikes", ("Time (ms)", "Mean of each unit"), ("Component 1", "Component 2"))
+SPIKES = ("_spikes", None, None)  # it has plots of its own
 AROUND_EVENT = ("_around", ("Time (s)", "Mean"), ("Time (s)", "Per second"))
 MV, PA = ("Time (ms)", "Potential (mV)"), ("Time (ms)", "Current (pA)")
 

@@ -32,8 +32,9 @@ from ..stim_page import StimPage
 from ..vr.page import VRPlace
 from .channels_page import ChannelsPage
 from .page import as_page
+from .training_page import TrainingPage
 
-PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Quests", "Recordings", "Channels", "Log", "Settings")  # with those of the imaging program: page_lists.py
+PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Training", "Quests", "Recordings", "Channels", "Log", "Settings")  # with those of the imaging program: page_lists.py
 PAGE_ICONS = page_lists.icons(PAGES)
 OF_PROGRAM = ("Acquire", "ePhys", "Behaviour", "VR", "Quests", "Recordings")  # not there when the window is itself a page of an imaging program
 
@@ -61,11 +62,13 @@ class RateTip(LimitTip):
 
 def sections(cfg: dict) -> list[tuple]:
     return [
-        ("General", ("file_prefix", "current_stack_id_file", "vr_controller_file", "min_free_disk_gb"), RESTART, [
+        ("General", ("file_prefix", "current_stack_id_file", "vr_controller_file", "vr_stimulus_file", "min_free_disk_gb"), RESTART, [
             F(("current_stack_id_file",), "File with the stack ID, written by the main program",
               tip=f"The main program is the one that starts the recordings. It writes this file before {START_IN} rises. Usually on the NAS."),
              F(("vr_controller_file",), "File with the settings of the VR controller",
                tip="The VR controller on this computer writes it. The settings go into the .ach file. Empty: there is none."),
+            F(("vr_stimulus_file",), "File with what the virtual reality shows",
+              tip="The virtual reality on this computer writes it. A recording of the 2D tunnel or of sparse noise then gets a .vrd file. Empty: there is none."),
             F(("file_prefix",), "File name prefix"),
             F(("min_free_disk_gb",), "Tell when less is free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB")]),
         ("Stimulation", ("hardware", "pulse_out", "sound_out"), RESTART, [
@@ -77,6 +80,9 @@ def sections(cfg: dict) -> list[tuple]:
             F(("sound_out", "highest_v"), "Highest voltage of a sound", "float", lo=0, hi=10, suffix=" V",
               tip="More is refused. It has to be what the amplifier and the speaker can take."),
             F(("hardware", "opto"), "The line of the opto laser is on this computer", "bool")]),
+        ("Training", ("hardware",), RESTART, [
+            F(("hardware", "valves"), "Board with the valves for water and air puffs", "choice", choices("valves"),
+              tip="Lines, times and rules are on the Training page.")]),
         ("Board", ("hardware", "analog_in"), RESTART, [
             F(("hardware", "analog_in"), "Board", "choice", choices("analog_in")),
             F(("analog_in", "device"), "Name in NI MAX"),
@@ -121,6 +127,7 @@ class AuxRecWindow(BaseWindow):
         self.log = LogPanel(engine)
         self.stim = self.ephys.stim_page() if host is None else StimPage(engine)
         self.stim.parts_made.connect(self.detach.restore)
+        self.training = TrainingPage(engine)
         parts = self._sections()
         self.rate_tip = RateTip(engine, next(f for _, _, _, fields in parts for f in fields if f.path == RATE))
         below = {"Board": self.rate_tip, "General": theme.Status("idle", FILES_FOLLOW)}
@@ -132,7 +139,7 @@ class AuxRecWindow(BaseWindow):
             changed.connect(self.rate_tip.work_out)
         self.behaviour, self.vr, self.quests = (BehaviourPage(self), VRPlace(self), QuestsPlace(self)) if host is None else (None, None, None)
         self.recordings = ListenerRecordings(self.all_settings) if host is None else None
-        parts = {"ePhys": self.ephys if host is None else None, "Record": page, "Behaviour": self.behaviour, "Stim": self.stim, "VR": self.vr, "Quests": self.quests,
+        parts = {"ePhys": self.ephys if host is None else None, "Record": page, "Behaviour": self.behaviour, "Stim": self.stim, "VR": self.vr, "Training": self.training, "Quests": self.quests,
                  "Recordings": self.recordings, "Channels": ChannelsPage(engine, self._channels_changed), "Log": self.log, "Settings": self.settings}
         for name in self.PAGES:  # one that lives in another program is empty and locked, as the images
             self.pages.addWidget(parts[name] if name in parts else QtWidgets.QWidget())
@@ -275,6 +282,7 @@ class AuxRecWindow(BaseWindow):
     def _channels_changed(self, sections: dict | None):
         """The engine uses other channels now. sections: what was saved of them, None if that failed."""
         self._make_plots()
+        self.training.refresh()
         if sections and self.cfg.get("_profile"):  # they are in the profile already
             self._kept.update(copy.deepcopy(sections))
         self._show_profile()
@@ -370,6 +378,7 @@ class AuxRecWindow(BaseWindow):
             self._drawn = now
             self._draw(busy)
             self.stim.update_state()
+            self.training.update_state()
         if now - self._disk_t > 2:
             self._disk_t = now
             self._show_slow()

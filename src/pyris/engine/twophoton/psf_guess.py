@@ -68,6 +68,12 @@ def places(images: np.ndarray, size_um, count: int = PLACES, seed: int = 0) -> n
 
 def fit(images: np.ndarray, size_um, at, noise: float) -> tuple | str:
     """(width, length in z) in µm of the blurred line at a place, or why there is no clear one."""
+    got = line_at(images, size_um, at, noise)
+    return got if isinstance(got, str) else got[:2]
+
+
+def line_at(images: np.ndarray, size_um, at, noise: float) -> tuple | str:
+    """(width, length in z, turn from the x axis to the y axis in rad) of the blurred line at a place, or why there is no clear one."""
     n = [int(np.ceil(reach / d)) for reach, d in zip((DEEP_UM, SIDE_UM, SIDE_UM), size_um)]
     cut = tuple(slice(max(0, p - k), p + k + 1) for p, k in zip(at, n))
     part = images[cut].astype(np.float64)
@@ -117,7 +123,7 @@ def fit(images: np.ndarray, size_um, at, noise: float) -> tuple | str:
         return "unsure"
     if error[4] > SURE * got.x[4] or error[5] > SURE * got.x[5]:
         return "unsure"
-    return got.x[4] * FWHM, got.x[5] * FWHM
+    return got.x[4] * FWHM, got.x[5] * FWHM, got.x[2]
 
 
 def fits_in(images: np.ndarray, size_um, step=lambda done, of: None, lost: list | None = None) -> np.ndarray:

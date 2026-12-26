@@ -10,7 +10,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from labstyle import COLOR, SIZE
 
 from ...engine.ephys.device import GROUND, is_open
-from ...engine.ephys.settings import electrodes, reference
+from ...engine.ephys.settings import REFERENCES, electrodes, reference
 from .. import tables, theme
 from .fields import Fields, Item
 
@@ -72,9 +72,10 @@ class ElectrodePanel(QtWidgets.QWidget):
 
     def _reference(self):
         p = theme.Panel("Reference and view")
-        self.kind = Fields([Item("kind", "Taken off the electrodes", "choice", options=(
-            ("", "Nothing"), ("all", "The mean of all electrodes"), ("some", "The mean of these")),
-            tip="For the display and the detectors. The file always has what the headstage gives")])
+        self.kind = Fields([Item("kind", "Reference of the electrodes", "choice", options=tuple(REFERENCES.items()),
+                                 tip="A mean is taken off all electrodes for the display, the detectors and the closed loop. The file always has what the "
+                                     "headstage gives: each electrode against its reference input. That is a ground reference only if this input is "
+                                     "connected to ground")])
         self.kind.changed.connect(self._kind_changed)
         self.some = Fields([Item("names", "Electrodes, with commas between them", "text")], 1)
         self.some.changed.connect(lambda key, value: self._set(value))

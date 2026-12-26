@@ -19,11 +19,12 @@ from test_twophoton_stack3d import recording as z_series
 
 from pyris.engine import helpers
 from pyris.engine.behaviour.eyefile import EyeWriter
-from pyris.engine.quests import files, making, networks, sources
+from pyris.engine.quests import files, making, networks, sources, upright
 from pyris.engine.quests.desk import READY, START, Desk
 from pyris.engine.quests.files import UNSURE, YES
 from pyris.engine.quests.play import DONE, Play
 from pyris.engine.quests.sources import Source
+from pyris.engine.twophoton.secondlook import LOW
 
 def nothing(*_):
     pass
@@ -72,9 +73,12 @@ def test_spines_are_asked_about_where_a_network_sees_them(recorded):
     for q in made:
         assert q.image.shape == (5, 128, 128) == q.marks.shape and q.image.dtype == np.int16 and np.allclose(q.um, 0.135, rtol=0.01) and np.allclose(np.diff(q.z_um), 1)
         assert (q.setup, q.recording, q.made) == ("rig-a", "S1-T1_ch525", SPINES.name)
+        assert len(q.sides) == 2 and q.sides_made.startswith("PSF found in the images") and q.sides.dtype == np.int16 and np.allclose(q.sides_um, (1, 0.2, 0.2), rtol=0.01)
         for k, (d, y, x) in enumerate(q.places):
             here = np.argwhere(q.marks == k + 1)
-            assert np.abs(here.mean(0)[1:] - (y, x)).max() < 4 and 1 <= d <= 3 and min(y, x) >= making.AT_EDGE and max(y, x) <= 123 and q.sure[k] >= making.LOW
+            shown = q.sides[0][tuple(int((v + 0.5) * d / n + f / n) for v, d, f, n in zip((d, y, x), (1, *q.um), q.sides_from, q.sides_um))]
+            assert shown > np.percentile(q.sides[0], 90)  # the same place in what is around it
+            assert np.abs(here.mean(0)[1:] - (y, x)).max() < 4 and 1 <= d <= 3 and min(y, x) >= making.AT_EDGE and max(y, x) <= 123 and q.sure[k] >= LOW
         asked |= {(q.name, k) for k in range(len(q.places))}
     assert len(asked) >= len(places) - 3 and len({q.name for q in made}) == len(made)
     known = {int(q.name.rpartition("__")[2]) for q in made[:-1]}
@@ -87,7 +91,7 @@ def test_without_a_network_bright_places_and_active_cells_are_shown(recorded):
     q = next(making.spines(source(recorded, "spines"), (), set(), nothing))
     assert not len(q.places) and q.made == "without a network" and Play(q).stage == "missing"
     (q,) = making.cells(source(recorded, "cells"), (), set(), nothing)
-    assert q.kinds == ("max", "mean", "activity", "even_0.5", "even_1.5") and len(q.places) >= 5 and q.made == "without a network" and Play(q).stage == "mark"
+    assert q.kinds == ("max", "mean", "activity", "sum") and len(q.places) >= 5 and q.made == "without a network" and Play(q).stage == "mark"
 
 
 def test_cells_are_asked_about_with_their_brightness_over_time(recorded, monkeypatch):
@@ -95,7 +99,7 @@ def test_cells_are_asked_about_with_their_brightness_over_time(recorded, monkeyp
     monkeypatch.setattr(making, "CLEAREST", 99)
     path, truth = Path(source(recorded, "cells").path), drawn()[14:]  # the file does not say in how many lines the mirror goes back
     (q,) = making.cells(source(recorded, "cells"), (str(CELLS),), set(), nothing)
-    assert q.image.shape == (5, *truth.shape) and q.image.dtype == np.int16 and np.allclose(q.um, (0.8, 0.5)) and q.traces.shape[0] == len(q.places) > 5
+    assert q.image.shape == (4, *truth.shape) and q.image.dtype == np.int16 and np.allclose(q.um, (0.8, 0.5)) and q.traces.shape[0] == len(q.places) > 5
     assert q.trace_hz == pytest.approx(40) and q.name.startswith(path.stem) and q.made == CELLS.name
     whole = [k for k in np.unique(truth) if k and (truth == k).sum() > 0.8 * (drawn() == k).sum()]
     right, wrong = score(np.where(q.marks <= len(q.places), q.marks, 0).astype(int), truth)  # what is cut by the edge is not asked about
@@ -141,7 +145,7 @@ def test_body_parts_get_the_places_that_the_networks_propose(recorded, private_s
     assert contents(recorded) == before
 
 
-def test_what_cannot_be_used_is_said(tmp_path, recorded):
+def test_what_cannot_be_used_is_said(tmp_path, recorded, monkeypatch):
     said = []
 
     class News:
@@ -149,6 +153,12 @@ def test_what_cannot_be_used_is_said(tmp_path, recorded):
     file = Path(source(recorded, "cells").path)
     making.run(Source("spines", "rig-b", file.stem, str(file), str(file.parent)), str(tmp_path), (), News)
     assert said[-1] == ("failed", "it is no z series") and not list(tmp_path.rglob("*.npz"))
+    # a z series that does not say the size of a pixel: it is taken from the settings
+    asked = []
+    monkeypatch.setitem(making.MAKE, "spines", lambda s, *_: asked.append(s.um) or iter(()))
+    for scales in (None, {"um_per_px": [0.2, 0.4]}):
+        making.run(Source("spines", "rig-b", file.stem, str(file), str(file.parent)), str(tmp_path), (), News, None, scales)
+    assert asked == [(0.0, 0.0), (0.4, 0.2)]
 
 
 def test_recordings_of_the_same_place_are_known_by_the_stage(tmp_path, monkeypatch):
@@ -159,6 +169,39 @@ def test_recordings_of_the_same_place_are_known_by_the_stage(tmp_path, monkeypat
         place, stage = making._place(tmp_path, s)
         files.write(tmp_path, files.Question("cells", "rig-b", base, np.zeros((1, 9, 9), np.int16), place=place, stage_um=stage, name=files.name_for(base, 0)))
     assert [files.read(e.file).place for _, e in sorted(files.look(tmp_path, "cells").items())] == ["S1", "S2", "S1", "S4"]
+
+
+def on_a_dendrite(*spots, um=0.135):
+    """Seven depths, 1 µm apart, of a dendrite from left to right, and other bright things: (depth, line, pixel, brightness)."""
+    z, y, x = np.ogrid[:7, :220, :220]
+
+    def light(dz, dy, dx=0):
+        return np.exp(-(dz ** 2 / 8 + ((dy * um) ** 2 + (dx * um) ** 2) / 0.32))
+    images = 10 * light(z - 3, y - 100, 0 * x)
+    for d, line, pixel, bright in spots:
+        images = images + bright * light(z - d, y - line, x - pixel)
+    return (100 + images + np.random.default_rng(3).normal(0, 0.15, images.shape)).astype(np.float32)
+
+
+@pytest.mark.parametrize("depth", (2, 4))
+def test_places_where_a_spine_may_point_straight_up_or_down_are_found(depth):
+    um = 0.135
+    images = on_a_dendrite((depth, 100, 120, 9), (3, 111, 70, 9))  # one on the dendrite, above or below it; and a spine at its side
+    found = upright.places(images[2:5], images, um, np.zeros((0, 2)))
+    assert len(found) == 1 and np.abs(found[0] - (100, 120)).max() <= 2
+    assert not len(upright.places(images[2:5], images, um, np.array([(101.0, 122.0)])))  # a network has marked it already
+    crossed = images + on_a_dendrite().transpose(0, 2, 1)[:, :, ::-1] - 100  # the same dendrite, across it
+    assert all(np.hypot(*(p - (100, 119))) > 10 for p in upright.places(crossed[2:5], crossed, um, np.zeros((0, 2))))
+    assert not len(upright.places(on_a_dendrite()[2:5], on_a_dendrite(), um, np.zeros((0, 2))))  # nothing on it
+
+
+def test_such_a_place_is_asked_about_as_the_last_mark():
+    images, size = on_a_dendrite((4, 100, 120, 9)), (1.0, 0.135, 0.135)
+    spot = making._upright(images, (3, 40, 50), size, np.zeros((0, 2)))
+    assert spot[0] in (2, 3) and np.abs(spot[1:] - (60, 70)).max() <= 2
+    ball = making._ball(spot, size, (5, making.TILE, making.TILE))
+    assert ball[tuple(spot.astype(int))] and ball.any((1, 2)).sum() == 1 and 20 < ball.sum() < 60
+    assert making._upright(on_a_dendrite(), (3, 40, 50), size, np.zeros((0, 2))) is None
 
 
 # ---------------------------------------------------------------------- the desk

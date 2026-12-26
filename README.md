@@ -23,6 +23,8 @@ uv run pyris
 
 The program asks which setup to open. To go straight to one: `uv run pyris --rig rig2-2p --simulate`.
 
+To look at recordings in any folder, no setup is needed: press [Data viewer](docs/window.md#data-viewer-for-any-folder) in the start window.
+
 ## On the PC of a setup
 
 1. Install the drivers of the devices: NI-DAQmx on every setup, and those of the cameras
@@ -75,6 +77,7 @@ Each imaging setup is followed by its auxiliary computer (`-aux`) and by what el
 | Page | What is in it |
 |---|---|
 | [Two-photon](docs/two-photon.md) | the two-photon window: scanning, stage, saved locations, opto stimulation, laser power, PSF |
+| [Training](docs/training.md) | water and air puffs for licks: the Training page of the auxiliary recorder |
 | [Stimulation](docs/stimulation.md) | the Stimulation page: opto, ECT, TMS, DBS, transcranial, tTIS and tDCS stimulation, and which computer gives the pulses |
 | [Widefield](docs/widefield.md) | the widefield window: imaging modes, opto stimulation, optics, several setups in one window |
 | [Fiber photometry](docs/fiber.md) | the fiber window: fibers, fiber scan, stimulation protocols |

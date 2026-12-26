@@ -101,7 +101,8 @@ def _light(scene: Scene, turn, look: Look, side: int, far: float, half: float):
             z += b
         z = (z / np.maximum(light, 1e-6)).reshape(side, side)
         light = ndimage.gaussian_filter(light.reshape(side, side), 0.6)  # the rows of cubes would be seen as stripes
-        return 1 - np.exp(-light * scene.cube_um / CLOUDY_UM), z, None
+        real = float(np.linalg.norm(turn[2] / (1, 1, scene.z_drawn)))  # µm along the line of sight for one that is drawn
+        return 1 - np.exp(-light * scene.cube_um * real / CLOUDY_UM), z, None
     best = np.zeros(n, np.uint32)
     for a in done:
         np.maximum(best, a, out=best)
@@ -176,7 +177,7 @@ def clearer(scene: Scene) -> Scene:
     high = int(scene.values[max(0, int(k - BRIGHT * cubes) - 1)]) if k else 255
     values = np.clip((scene.values.astype(np.float32) - low) * (255 / max(high - low, 8)), 0, 255).astype(np.uint8)
     first = int(np.searchsorted(values, 1))
-    return Scene(scene.cube_um, scene.extent_um, scene.points[first:], values[first:])
+    return Scene(scene.cube_um, scene.extent_um, scene.points[first:], values[first:], z_drawn=scene.z_drawn, short=scene.short and clearer(scene.short))
 
 
 def load(folders) -> tuple[Scene, ...]:
@@ -208,4 +209,4 @@ def place_at(scenes, turn, look: Look, x: float, y: float, near: float = 2.5) ->
                 k = int(worth.argmax())
                 if worth[k] > best:
                     best, found = float(worth[k]), points[hit[k], ::-1] * scene.cube_um + scene.extent_um / 2
-    return None if found is None else np.clip(found, 0, scenes[0].extent_um)
+    return None if found is None else np.clip(found, 0, scenes[0].extent_um) / (scenes[0].z_drawn, 1, 1)

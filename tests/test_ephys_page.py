@@ -72,7 +72,8 @@ def start(tmp_path, monkeypatch, copied_ephys_setups):
         def until(done, seconds=30):
             end = time.monotonic() + seconds
             while not done():
-                assert time.monotonic() < end, "took too long"
+                assert time.monotonic() < end, f"took too long, {w.engine.state}: {[m[1:] for m in list(getattr(w.engine, 'log', ()))[-8:]]}, " \
+                                               f"cameras: {getattr(w.engine, 'cam_progress', None)}"
                 app.processEvents()
                 time.sleep(0.003)
         w.until = until

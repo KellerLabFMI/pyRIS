@@ -248,6 +248,33 @@ def acquire(p: Program) -> None:
     p.recorded()
 
 
+def brain_areas(p: Program) -> None:
+    """The map on the whole sensor. Without the outlines, which are not public."""
+    w = p.w
+    region, w.cfg["acquisition"]["roi"] = w.cfg["acquisition"]["roi"], None
+    w._update_timing()
+    p.live(2)
+    w._show_brain()
+    b = w.brain_window
+    b.map_note.hide()
+    until(lambda: b.shot is not None, "an image")
+    b.sides.setCurrentIndex(b.sides.findData(False))
+    b.mark_btn.click()
+    b._put(1024 + 1620j, 1036 + 800j)
+    b._show()
+    pump(0.3)
+    b.use.click()
+    b.status.set("", "")
+    if not b.image.auto.isChecked():
+        b.image.auto.click()
+    p.shot("brain_areas", b)
+    p.stop_live()
+    b.remove.click()
+    b.close()
+    w.cfg["acquisition"]["roi"] = region
+    w._update_timing()
+
+
 def playback(p: Program) -> None:
     page = p.w.playback
     until(lambda: page._rec is not None and page._rec.movies[0].n > 300, "the 12 s recording", 20)
@@ -332,7 +359,6 @@ def other_pages(p: Program) -> None:
         p.shot(name)
     fpbase(p)
     p.page("Recordings")
-    w.session.refresh()
     p.shot("recordings")
 
     p.page("Devices", 1.5)
@@ -973,6 +999,28 @@ def twophoton_scan_head(shots: Path) -> None:
         p.close()
 
 
+def _training(w, shots: Path) -> None:
+    """The page Training while a mouse learns to lick for one of two gratings. The lines are examples."""
+    from pyris.engine.licks.settings import KIND
+    cfg = w.engine.cfg
+    until(lambda: w.engine.state == "live", "the end of the recording", 20)
+    w.engine.use_channels([*cfg["channels"], {"name": "Lick", "input": "ai15"}], cfg["trigger"])
+    w._channels_changed(None)
+    s, valves = cfg["lick_training"], cfg["valves"]
+    s["licks"]["a"].update(channel="Lick", counts="above", threshold_v=2.0)
+    s.update(starts="time", pause_s=[0.5, 1.5], kinds=[{**KIND, "name": "Grating 90", "a": "water_a"}, {**KIND, "name": "Grating 0", "a": "puff"}])
+    for output, line, ms in (("water_a", "Dev1/ctr0", 40.0), ("puff", "Dev1/ctr1", 100.0)):
+        valves[output]["line"], s["outputs"][output]["ms"] = line, ms
+    w.training.refresh()
+    w.show_page("Training")
+    pump(0.3)
+    until(w.training.start_btn.isEnabled, "the start button")
+    w.training.start_btn.click()
+    until(lambda: w.engine.training.run.trials > 11, "the trials", 60)
+    w.grab().save(str(shots / "auxrec_training.png"))
+    w.training.stop_btn.click()
+
+
 def auxrec(shots: Path) -> None:
     """rig4-2p-aux: the auxiliary recorder during its third recording."""
     from pyris.engine.auxrec.engine import AuxRecEngine
@@ -995,6 +1043,7 @@ def auxrec(shots: Path) -> None:
         w.show_page("Channels")
         pump(0.5)
         w.grab().save(str(shots / "auxrec_channels.png"))
+        _training(w, shots)
     finally:
         w._may_close = True
         for k, one in enumerate((w, *w.guests)):
@@ -1281,6 +1330,51 @@ def playback_camera(shots: Path) -> None:
         p.close()
 
 
+def playback_responses(shots: Path) -> None:
+    """The mean response around each train of made-up TMS pulses, 2 s on and 8 s off, of two ROIs and four electrodes."""
+    from pyris.engine.ephys.oefile import StreamWriter
+    from pyris.engine.playback import Region
+    from pyris.engine.widfile import WidWriter
+    rng, rate, fps, seconds, trains = np.random.default_rng(5), 1000, 20, 125, np.arange(5, 125, 10.0)
+    p = Program(WORK / "rig2-wf-1c", shots)
+    page, folder = p.w.playback, WORK / "rig2-wf-1c"
+    try:
+        def since(t):  # s since the last train began
+            return t - np.r_[-1e3, trains][np.searchsorted(trains, t, side="right")]
+        s = since(np.arange(seconds * rate) / rate)
+        evoked = -60 * np.exp(-((s - 0.12) / 0.05) ** 2) + 35 * np.exp(-((s - 0.35) / 0.12) ** 2)
+        slow = np.stack([np.convolve(rng.normal(size=len(s)), np.ones(40) / 6, "same") * 12 for _ in range(4)], axis=1)
+        w = StreamWriter(folder / "S1-T10", "LFP", rate, [{"name": f"CH{k + 1}", "units": "uV", "per_bit": 0.195} for k in range(4)], 0, "made up", "LFP", rise=0)
+        w.write(((evoked[:, None] * [1, 0.7, 0.4, -0.3] + slow) / 0.195).round().astype(np.int16))
+        w.close(len(s))
+        on = (trains[:, None] + np.arange(20) / 10).ravel()
+        (folder / "S1-T10_estim.csv").write_text("module,signal,on_s,off_s,shape,volts,current_ua\n" + "".join(f"tms,trigger,{t:.3f},{t + 0.001:.3f},ttl,,\n" for t in on))
+        y, x = np.mgrid[:200, :200]
+        a, b = (np.exp(-((x - i) ** 2 + (y - j) ** 2) / 700.0) for i, j in ((90, 105), (150, 50)))
+        light, movie = 3000 + 1500 * np.exp(-((x - 100) ** 2 + (y - 100) ** 2) / 9000.0), WidWriter(folder / "S1-T10_ch525.wid")
+        for t in since(np.arange(seconds * fps) / fps):
+            up = (1 - np.exp(-t / 0.4)) * (np.exp(-(t - 2) / 1.2) if t > 2 else 1) if t < 20 else 0
+            movie.write((light * (1 + 0.06 * up * rng.uniform(0.7, 1.3) * a - 0.03 * up * b + 0.004 * rng.normal()) + rng.normal(0, 40, light.shape)).astype(np.uint16))
+        movie.close()
+        (folder / "S1-T10_ch525.wii").write_text(f"FrameRate = {fps}\n")
+        page.engine.cfg["display"]["responses"].update(on=True)
+        p.page("Playback", 2)
+        until(lambda: page._rec is not None and page._rec.base == "S1-T10" and page.ephys.names, "the made-up recording")
+        page.responses.button.setChecked(True)
+        page.keep.setCurrentIndex(0)
+        page.regions[:] = [Region("R1", "circle", 90, 105, radius=16), Region("R2", "circle", 150, 50, radius=16)]
+        page._regions_changed()
+        page.ephys.channel.choose(list(page.ephys.names))
+        page.ephys._chosen("channels", page.ephys.channel.chosen)
+        page._go(130)
+        p.auto_contrast(page.panels)
+        until(lambda: page.responses.status.text().startswith("Mean of"), "the responses")
+        pump(2)
+        p.shot("playback_responses")
+    finally:
+        p.close()
+
+
 def ephys_dbs(shots: Path) -> None:
     """xdaq-lfp: DBS at two places with frequencies of their own, and at a third one at the peak of theta, during a recording; then the rule for that."""
     from pyris.engine.config import load_config
@@ -1359,6 +1453,15 @@ def stim(shots: Path) -> None:
         box.close()
         for key in ("ect", "tms"):
             s.use(key, False)
+        s.use("opto", True)
+        s.set_lines("opto", "aux", trigger="Dev2/ao3", control="Dev2/port0/line11", mismatch="Dev2/port0/line12")
+        s.change("opto", when="trials", trials=30, durations_s="1, 2", powers="25, 50, 100", share_with=1, share_mismatch=1, seed=1)
+        s.arm("opto")
+        w.stim.select("opto")
+        w.stim.refresh()
+        pump(1)
+        w.grab().save(str(shots / "stim_opto_trials.png"))
+        s.use("opto", False)
         s.use("photoconversion", True)
         s.set_lines("photoconversion", "aux", trigger="Dev2/port0/line7", galvo_x="Dev2/ao0", galvo_y="Dev2/ao1")
         s.change("photoconversion", when="running", cm_per_v=10.0, x1_v=-0.8, x2_v=0.8)  # the calibration and the places are examples
@@ -1420,12 +1523,12 @@ def stim(shots: Path) -> None:
 
 
 def vr(shots: Path) -> None:
-    """rig4-2p-aux vr: gratings all around."""
+    """rig4-2p-aux vr: gratings all around, both tunnels, patches on the walls and sparse noise."""
     from pyris.engine.config import load_config
     from pyris.engine.vr.engine import VREngine
     from pyris.gui.vr.window import VRWindow
     cfg = load_config(ROOT / "rigs" / "rig4-2p-aux" / "vr" / "rig.yaml")
-    cfg.update(_simulate=True, stimulus="gratings")
+    cfg.update(_simulate=True, stimulus="gratings", stimulus_file=str(WORK / "vr_stimulus.json"))
     cfg["gratings"].update(gap_s=[0.2, 0.2], stimulus_s=[60.0, 60.0])
     w = VRWindow(VREngine(cfg))
     w.show()
@@ -1436,6 +1539,12 @@ def vr(shots: Path) -> None:
         w.setFocus()
         pump(0.2)
         w.grab().save(str(shots / "vr.png"))
+        cfg["wall_patches"].update(gap_s=[0.2, 0.2], stimulus_s=[60.0, 60.0])
+        for kind in ("tunnel_2d", "lfm", "wall_patches", "sparse_noise"):
+            w.kind.setCurrentIndex(w.kind.findData(kind))
+            w.rec_btn.click()
+            pump(3.2)
+            w.grab().save(str(shots / f"vr-{kind.replace('_', '-')}.png"))
     finally:
         w._may_close = True
         w.cfg["_path"] = str(WORK / "rig.yaml")  # no setting of this PC is touched
@@ -1623,6 +1732,52 @@ def train_models(shots: Path) -> None:
         w.close()
 
 
+def any_folder(shots: Path) -> None:
+    """The data viewer that belongs to no setup, with the recordings of two animals in folders of their own, and the button for it in the start window."""
+    from pyris.engine.viewer import Viewer
+    from pyris.gui.profile_dialog import ProfileDialog
+    from pyris.gui.viewer_window import ViewerWindow
+    dialog = ProfileDialog()
+    dialog.show()
+    pump(0.5)
+    dialog.grab().save(str(shots / "start_user.png"))
+    dialog.close()
+    root = WORK / "recordings"
+    p = TwoPhoton(shots)
+    try:
+        p.live(1)
+        p.w.acq.duration.setValue(10)
+        for animal in ("AB_261224_001", "AB_261224_002"):
+            before = set((WORK / "rig2-2p" / "data").glob("*"))
+            p.record(1)
+            p.idle()
+            (root / animal).mkdir(parents=True)
+            for f in set((WORK / "rig2-2p" / "data").glob("*")) - before:
+                shutil.copy(f, root / animal)
+    finally:
+        p.close()
+    w = ViewerWindow("", Viewer("", WORK / "viewer"))
+    try:
+        w.resize(1920, 1080)
+        w.show()
+        pump(0.5)
+        w.grab().save(str(shots / "viewer_no_folder.png"))
+        w.choose(str(root))
+        page = w.playback
+        until(lambda: page.table.rowCount() == 2, "the recordings")
+        page.table.selectRow(1)
+        until(lambda: 0 in page._frames, "the images")
+        m = page._rec.movies[0]
+        for x, y in ((0.4, 0.4), (0.6, 0.5)):
+            page._region_drawn("circle", x * m.width, y * m.height, x * m.width + 20, y * m.height)
+        page.keep.setCurrentIndex(page.keep.count() - 1)
+        until(lambda: page.trace_status._label.text().startswith("Mean raw"), "the traces", 60)
+        pump(1)
+        w.grab().save(str(shots / "viewer_any_folder.png"))
+    finally:
+        w.close()
+
+
 def quests(shots: Path) -> None:
     """The games with the images that come with pyRIS and with cells of a recording made here, and the tools for outlines."""
     from pyris.engine.quests import networks, sources
@@ -1713,11 +1868,11 @@ def triggered(rig: dict) -> None:
     rig["board"].update(frames_started_by="board", camera_exposure_in=["", ""], recording_trigger_line="")  # its line is that of the trigger
 
 
-PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
+PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, brain_areas, playback, other_pages, modes, files_and_profiles)),
             "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
-WINDOWS = {f.__name__: f for f in (auxrec, behaviour, hologram, stim, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, playback_camera, four_setups, manipulator, quests, train_models, twophoton, twophoton_images,
-                                   twophoton_locations, twophoton_power, twophoton_psf, twophoton_scan_head, twophoton_viewer, vr, vrcontrol)}
+WINDOWS = {f.__name__: f for f in (any_folder, auxrec, behaviour, hologram, stim, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, playback_camera, playback_responses, four_setups, manipulator, quests, train_models, twophoton,
+                                   twophoton_images, twophoton_locations, twophoton_power, twophoton_psf, twophoton_scan_head, twophoton_viewer, vr, vrcontrol)}
 PARTS = (*PROGRAMS, *WINDOWS)
 
 

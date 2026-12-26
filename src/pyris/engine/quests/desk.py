@@ -26,7 +26,7 @@ from . import files, making, networks, sources, turns
 from .files import NOT_ASKED, YES, Entry, Question
 
 START = REPO_ROOT / "quests"  # the first images, which come with pyRIS
-ROUND = 10  # images
+ROUND = 20  # images
 READY = 3  # so many are read ahead
 FEW = 2 * ROUND  # with fewer that nobody has answered, new ones are made
 LOOK_S = 60.0  # until the shared folder is looked through again
@@ -47,6 +47,7 @@ class Desk:
         self.folder, self.dummy = folder, dummy
         self.start_folder, self.rests, self.say, self.networks_here = Path(start), rests, say, Path(networks_here or networks.COPIES)
         self.kept = Path(kept or sources.KEPT)
+        self.scales: dict | None = None  # settings with the sizes of a pixel that were entered or found, for files that do not say it (zlayout.um_for)
         self.game, self.me, self.own_folder = "spines", "", ""
         self.error = ""
         self._away = ""  # why the shared folder cannot be used, as it was found the last time
@@ -311,6 +312,7 @@ class Desk:
             try:
                 q = files.read(e.file)
                 q.setup = e.setup
+                q.look_from_the_side()  # here, so that the page does not wait for it
             except (OSError, ValueError) as error:
                 self.say(str(error), "WARN")
                 q = None
@@ -356,7 +358,7 @@ class Desk:
         self._news = context.Queue()
         self._source = s
         self._scratch.append(tempfile.mkdtemp(prefix="pyris_quests_"))
-        process = context.Process(target=making.run, args=(s, str(self.folder), proposing, self._news, self._scratch[-1]), name="new questions", daemon=True)
+        process = context.Process(target=making.run, args=(s, str(self.folder), proposing, self._news, self._scratch[-1], self.scales), name="new questions", daemon=True)
         self._stopped = False
         process.start()
         self._process, self._made_for = process, what

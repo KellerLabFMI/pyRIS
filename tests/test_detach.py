@@ -378,6 +378,46 @@ def test_the_stim_page_is_made_when_it_is_needed(start):
     assert w.stim.made and w.stim.list_panel.isVisible()
 
 
+def test_settings_and_optics_are_made_when_they_are_needed(start):
+    """The same for these two: a window with four setups has each of them four times."""
+    w = start()
+    w.pump()
+    w._channels_changed()
+    assert w._store_profile("Anna")  # with the light path, although its page was never opened
+    assert not w.optics_place.made and not w.settings_place.made
+    w.show_page("Optics")
+    w.pump()
+    assert w.optics.isVisible() and w.optics.live_label.text() and w.optics.optics == w._optics_then
+    assert not w.settings_place.made
+    w._choose_device(("hardware", "camera"))
+    assert w.settings.isVisible() and w.pages.currentWidget() is w.settings_place
+    panel = next(p for key, p in w.detach.keys.items() if key.startswith("Optics, "))
+    w.detach.take_out(panel)
+    key = panel.part_key
+    assert w._store_profile("Anna")
+    w._may_close = True
+    w.close()
+    w = start("Anna")
+    w.pump()
+    assert w.pages.currentIndex() == 0 and w.detach.keys[key].isVisible() and w.detach.keys[key].window() is not w
+    assert not w.settings_place.made and not w._profile_changed()
+
+
+def test_a_light_path_is_kept_although_the_profile_was_deleted(start):
+    """Optics was not opened yet: the program still has what it read at the start."""
+    from pyris.engine import profiles
+    w = start()
+    w.optics.optics["sample"]["note"] = "mine"
+    assert w._store_profile("Anna")
+    w._may_close = True
+    w.close()
+    w = start("Anna")
+    path = w.cfg["_path"]
+    profiles.delete("Anna", path)
+    assert not w.optics_place.made and w._store_profile("Anna")
+    assert profiles.read("Anna", path)["optics"]["sample"]["note"] == "mine"
+
+
 def test_old_profile_and_spoiled_places(start):
     w = start()
     w.cfg["display"]["windows"] = [{"part": "Acquire, Image 1", "x": "left"}, 7, {"part": "No such part", "x": 1, "y": 1, "width": 9, "height": 9}]

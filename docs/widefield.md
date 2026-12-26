@@ -12,7 +12,7 @@ described in [Files](files.md#widefield).
 
 ![Imaging while recording](screenshots/acquire_rec.png)
 
-**On this page:** [Imaging](#imaging) · [Imaging modes](#imaging-modes) · [Lost frames](#lost-frames) · [Disk speed](#disk-speed) ·
+**On this page:** [Imaging](#imaging) · [Imaging modes](#imaging-modes) · [Brain areas](#brain-areas) · [Lost frames](#lost-frames) · [Disk speed](#disk-speed) ·
 [Opto stimulation](#opto-stimulation) · [Calibration](#calibration) · [Optics](#optics) · [Signals](#signals-for-other-devices) ·
 [Adapting to a rig](#adapting-to-a-rig) · [Several setups in one window](#several-setups-in-one-window)
 
@@ -24,7 +24,7 @@ The settings are on the left and all in view on a 1080p screen.
 |---|---|
 | Imaging timing | exposure, frame rate, binning (1x1, 2x2, 4x4), and the mode, with a timing diagram to scale. You enforce either exposure or frame rate; the other one is set to its computed maximum |
 | Channels | separate cameras with one channel each, a single channel, or one camera whose LEDs alternate frame by frame. That last one gives one `.wid` per channel, with a warning about the shared emission filter |
-| Recording region | the region to record, drawn on the live image and snapped to what the camera accepts. It fills the view; a grey thumbnail at the bottom right shows the full frame |
+| Recording region | the region to record, drawn on the live image and snapped to what the camera accepts. It fills the view; a grey thumbnail at the bottom right shows the full frame. *Brain areas* opens [its window](#brain-areas) |
 | Recording | duration, save folder, and whether the live view goes on while recording |
 
 - **Live** uses the real timing: triggered by the board, with alternating LEDs.
@@ -80,6 +80,35 @@ for that long. A lower ROI reads out faster and gives more light.
 
 The camera runs at its own rate, and its exposure output switches the LEDs through the board, frame by frame. Not possible with sequential
 mode or opto stimulation. Settings, Cameras, *Frames are started by* (`board.frames_started_by`).
+
+## Brain areas
+
+The map of the cortical areas on the image, and regions at known places of the brain that are found again on every later day. The button *Brain areas* is
+in the panel Recording region.
+
+![The window Brain areas with simulated images](screenshots/brain_areas.png)
+
+**The first day of a mouse**
+
+1. Enter the mouse ID, start Live, and open *Brain areas*.
+2. Say on which side of the image the right hemisphere is when the front of the brain is up. Two points on the midline cannot tell whether an image is
+   mirrored, so check this once for each setup, with something that is only on one side. pyRIS keeps the answer.
+3. *Mark the points*, then drag them to lambda, and to bregma or the inferior cerebral vein (ICV), whichever is easier to see. The map follows.
+4. *Use*: the areas are on the Imaging page, and every recording of this mouse gets the regions.
+5. *Save as the first day*: the image and the points go into the folder of the mouse.
+
+**Every later day:** the same, but only *Align with the first day*. pyRIS finds the shift, the turn (up to 20°) and the zoom (up to 10 %) from the blood
+vessels, and moves the points with them. It takes about a second. Look whether the vessels fit. If the vessels are not those of the first day, it says so and
+changes nothing; then mark the points by hand. The first day counts only for the setup on which it was saved.
+
+- **Regions:** 14 regions of the lab, with a diameter in mm. More sets are files in the lab's private settings,
+  `pyris/brain-map/regions_<name>.csv`.
+- **Outlines of the areas** are not part of pyRIS, because their terms (Allen Institute) do not allow it. They are in the private settings, too. Without
+  them everything else works.
+- **Two cameras:** the map is drawn at the same pixels of both. The points hold for the camera on whose image they were marked.
+- **Saved with every recording** as [`_brain.json`](files.md#widefield), never for another mouse than the one of the map.
+- **Data viewer:** *Brain regions* makes them ROIs of the recording, with their traces.
+- During a recording nothing can be changed, and a search for the first day ends when one starts.
 
 ## Lost frames
 

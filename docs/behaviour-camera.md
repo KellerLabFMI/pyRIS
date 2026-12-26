@@ -12,7 +12,7 @@ It takes the place of the LabVIEW program eye_monitor. **It has not run with a r
 What all windows share (top bar, contrast, profiles, settings) is described in [The window](window.md).
 
 **On this page:** [Try it](#try-it) · [Beside other recordings](#beside-other-recordings) · [Recording](#recording) · [Files](#files) · [In the data viewer](#in-the-data-viewer) ·
-[Motion JPEG or uncompressed](#motion-jpeg-or-uncompressed) · [Live tracking](#live-tracking) · [The recording goes first](#the-recording-goes-first) · [Click a body part](#click-a-body-part) · [Stimulation](#stimulation) · [Pupil](#pupil) ·
+[Motion JPEG or uncompressed](#motion-jpeg-or-uncompressed) · [Only the values](#only-the-values) · [Live tracking](#live-tracking) · [The recording goes first](#the-recording-goes-first) · [Click a body part](#click-a-body-part) · [Stimulation](#stimulation) · [Pupil](#pupil) ·
 [Networks that come with pyRIS](#networks-that-come-with-pyris) · [Make a network](#make-a-network) · [How fast is it?](#how-fast-is-it)
 
 ## Try it
@@ -51,8 +51,8 @@ files of the start signal are as long as those of the Main computer.
 - **Images are saved first.** The camera and the file have a process of their own. What comes after the file (tracking, picture, window) can
   be slow, stop or crash: no image is lost by that. If the window crashes, the recording goes on until the start signal falls. Its files then keep
   the names that they have meanwhile (`behaviour_` with date and time), and the camera is free for a new start of pyRIS only after that.
-- *Saved part*: draw a rectangle in the image, and only that is saved. *Saved are*: all images, or one every few seconds. The body parts are
-  followed in all of them, and saved.
+- *Saved part*: draw a rectangle in the image, and only that is saved. *Saved are*: all images, one every few seconds, or [only the values](#only-the-values). The body parts
+  are followed in each case, and saved.
 - The camera is used as it is set in NI MAX: size, kind of image, images per second. Only the exposure time can be changed here.
 - **The images follow the clock of the camera**, as its trigger input is not used. Each has the time at which it arrived, counted from the start signal.
 - **Contrast, gamma and colour** of the picture are set at its right, with the same histogram as for all other images ([how](window.md#images-and-contrast)).
@@ -65,14 +65,15 @@ All in the save folder, for the recording with stack ID 350000. `eye` is a setti
 | File | Content |
 |---|---|
 | `S1-T350000_eye.avi` | the images at full size, Motion JPEG |
-| `S1-T350000_eye_times.csv` | when each image of the video was taken, in ms since the start signal rose |
+| `S1-T350000_eye_times.csv` | when each image of the video was taken, in ms since the start signal rose. With [only the values](#only-the-values): of every image |
 | `S1-T350000_eye_points.csv` | the body parts of every image that was followed: x, y and likelihood of each |
 | `S1-T350000_eye_stim.csv` | the pulses of the [stimulation](#stimulation), if there were any |
 | `S1-T350000_eye.json` | camera, network, settings, lost images |
 | `S1-T350000.eye` | only if *Uncompressed* is chosen: images and times in one file, as from eye_monitor. It takes the place of the video and its times |
 
 - **x and y are pixels of the camera image**, whatever part and binning the tracking used. The center of the first pixel is 0, 0.
-- In the points, `saved` is the number of the image in the video, from 0. Images that the tracking left out have no line.
+- In the points, `saved` is the number of the image in the video, from 0. Images that the tracking left out have no line: `image` counts all
+  images of the recording, from 0.
 - `delay_ms` says how long after its arrival the points of an image were known.
 
 In Python: `pandas.read_csv(...)` for the points, and for the images
@@ -131,6 +132,20 @@ far stays, the window says in red that images are being lost, and only the next 
 
 **If the computer was cut off during a recording**, the video can be read up to the last image that was saved. It has no index then, so some players
 do not jump in it. `--repair` in place of `--to-eye` makes a copy with an index.
+
+## Only the values
+
+*Saved are*, *Only the values*: no images are kept, only the points of every image (`_points.csv`: place and diameter of the pupil, place and motion of the whisker pad, body
+parts), the time of every image (`_times.csv`) and the `.json`. That is some tens of MB per hour. **What was not followed, or followed wrongly, cannot be found again later.**
+So record both for a while first, with *All images*, and compare the points with those that are found in the video afterwards ([command](#live-tracking)).
+
+- **No image is left out.** With images, the tracking takes the newest one and leaves out what it has no time for. Here it takes one after the other, and can catch up by up to 128
+  images (4 s at 30 per second; fewer if they are very large). It does not pause either when [the recording goes first](#the-recording-goes-first). A *Highest rate* counts all the same.
+- **Images without values are counted.** Their number is in the `.json` (`images_without_values`), and the recording has the status *Problem*, unless a *Highest rate* was set.
+- **Is nothing followed when a recording begins**, because the tracking has failed or is still loading, its images are saved, in the chosen format, and the log says so.
+  If the tracking fails in the middle of a recording, or if pyRIS crashes, the values of that one end there.
+- The place of the whisker pad counts from a reference image: the first one after the start of pyRIS or after a changed setting of the method. Without images nobody can see
+  later how places from before and after that belong together. Its motion from one image to the next needs no reference.
 
 ## Live tracking
 

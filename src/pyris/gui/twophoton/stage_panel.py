@@ -16,6 +16,7 @@ from ...engine.twophoton.devices import LOCKED
 from ...engine.twophoton.stage import ABOVE, BELOW, StageMap, depth
 from .. import theme
 from ..image_panel import view_flip
+from .pixel_size import PixelSizePart
 
 NAMES = {"x": "x", "y": "y", "z_fine": "Fine z", "z_coarse": "Coarse z", "rotation": "Rotation"}
 
@@ -258,6 +259,9 @@ class StagePanel(theme.Panel):
         self.stop = theme.stop_motion_button("Stop stage", "Stop every axis of the stage now")
         self.stop.clicked.connect(lambda: self._try(engine.stop_stage))
         self.fold.body.addLayout(theme.side_by_side(theme.form_field("Step", self.step), theme.form_field("Turn by", self.turn)))
+        self.pixel = PixelSizePart(engine, problem) if with_image is not None else None  # not on the page PSF: it measures at a zoom of its own
+        if self.pixel is not None:
+            v.addWidget(self.pixel)
         self.control = QtWidgets.QPushButton("Take control")
         self.control.clicked.connect(self._change_control)
         self.who = theme.ElidedLabel()
@@ -369,3 +373,5 @@ class StagePanel(theme.Panel):
             w.setEnabled(not locked)
         theme.lock([*self.buttons, self.step, self.turn, *((self.back,) if "z" in self.values else ())], LOCKED if locked else "")
         self.fold.setToolTip(LOCKED if locked else "")
+        if self.pixel is not None:
+            self.pixel.update_state()

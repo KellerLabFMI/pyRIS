@@ -124,8 +124,8 @@ def sections(cfg: dict) -> list[tuple]:
               tip="Frame lists of recordings that lost frames, stimulation, ROIs, snapshots. The save folder gets only the movies with their settings. "
                   "Recordings made before a change are then found only without these."),
             F(("ephys_folders",), EPHYS_FOLDERS,
-              tip="Where the programs of other computers save: ePhys, auxiliary recorder, photometry, behaviour camera. Their save folders, and the folder of the "
-                  "ePhys program for events and settings, with ; between them. The data viewer then shows all of it in line with the images."),
+              tip="Only for folders that are not found by themselves. Those of the linked computers are, if they are shared in Windows. "
+                  "The save folders of ePhys, auxiliary recorder, photometry, behaviour camera, and the folder of the ePhys program for events and settings, with ; between them. The data viewer then shows all of it in line with the images."),
             F(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
             *(F(("hardware", k), NAMES[k], "choice", choices(k), off=_other_heads(cfg, k)) for k in kinds(cfg)),
             F(("hardware", "opto"), "An optogenetic laser is on this setup", "bool"),

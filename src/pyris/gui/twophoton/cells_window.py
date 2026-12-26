@@ -28,7 +28,7 @@ NAME = "C"  # C1, C2, ...: ROIs that were found; drawn ones are R1, R2, ... The 
 
 
 class CellsWindow(QtWidgets.QWidget):
-    found = QtCore.Signal(list)  # the ROIs
+    found = QtCore.Signal(list)  # the ROIs; whole_image() is there then, too
     followed = QtCore.Signal(object)  # how the animal has moved, see Region.moved; or None: they stay at one place
     said = QtCore.Signal(str)  # how far it is, or an empty text
 
@@ -59,7 +59,8 @@ class CellsWindow(QtWidgets.QWidget):
         for key, words in {"": "As the network was trained", **cells.PICTURES}.items():
             self.picture.addItem(words, key)
         self.picture.setCurrentIndex(max(0, self.picture.findData(self.cfg["picture"])))
-        self.picture.setToolTip("What the network sees. Cells that are silent are in the mean image only, cells that are dim at rest in that of the activity")
+        self.picture.setToolTip("What the network sees. Cells that are silent are in the mean image only, cells that are dim at rest in that of the activity. "
+                                "In the image of all three, dim cells stand out as much as bright ones")
         self.picture.currentIndexChanged.connect(lambda _i: self.cfg.__setitem__("picture", self.picture.currentData()))
         form.addRow("Image", self.picture)
         self.diameter = QtWidgets.QDoubleSpinBox()
@@ -86,8 +87,8 @@ class CellsWindow(QtWidgets.QWidget):
         for key, words in cells.FOUND_BY.items():
             self.found_by.addItem(words, key)
         self.found_by.setCurrentIndex(max(0, self.found_by.findData(self.cfg["found_by"])))
-        self.found_by.setToolTip("Each image is searched by itself, and the activity over time. What only the maximum or the search over time shows is mostly no cell, "
-                                 "nor is what is small and only in the image of the activity")
+        self.found_by.setToolTip("Each image is searched by itself, and the activity over time. What only the search over time shows is mostly no cell, "
+                                 "nor is what is small and not in the mean image, or darker than its surroundings in every image")
         self.found_by.currentIndexChanged.connect(lambda _i: self.cfg.__setitem__("found_by", self.found_by.currentData()))
         form.addRow("Found by", self.found_by)
         self.follow = QtWidgets.QCheckBox("ROIs follow the movement of the animal")
@@ -150,6 +151,14 @@ class CellsWindow(QtWidgets.QWidget):
         self.network.setPlaceholderText("The newest one of Quests" if self.newest.file else "Cellpose network (.onnx). Without one: only cells that are active")
         if look and self.cfg["auto"] and self._path():
             self._start()
+
+    def whole_image(self) -> tuple | None:
+        """(number of the channel that was searched, its image of the whole recording in which cells stand out best, what that is made of)"""
+        job = self.job
+        if job.result is None:
+            return None
+        channel = [str(m.path) for m in self._rec.movies].index(job.plan.movie)
+        return channel, job.picture(), "mean, maximum and activity together" if job.about["activity"] else "mean and maximum together"
 
     def _path(self) -> str:
         """Of the network that was chosen, or of the newest one. Empty: there is none."""
