@@ -93,6 +93,7 @@ for each PMT. The FPGA card of the present setups cannot read such a scan, and p
   - It begins anew when the stage has moved, with another layer, and when the images do not fit any more for about a second. With too little light it
     says "not registered: too little to see" and leaves the images where they are.
   - It waits while a reference lies over the images, because there you have to see how the image follows the stage.
+  - It helps when the animal moves by several pixels. With less than about one, the images look the same with and without it.
   - Only shifts are corrected, no turns, no stretching, and not a change of depth.
 - **Flip** (Settings, *Image view*) mirrors the images of both PMTs, left to right or top to bottom. **Only the view changes, never the
   saved files.** ROIs, thumbnail, data viewer, the map of the locations and the arrows of the stage follow the view, and "View flipped"

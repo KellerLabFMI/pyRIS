@@ -23,6 +23,8 @@ SLOW = 8.0  # of these pixels: width (sigma) of a blur, of which only what is fi
 FIRST = 20  # images that make the reference
 LOST = 20  # so many in a row that do not fit: a new reference
 DOUBT = 5  # so many in a row: it is said
+STEADY, STEADY_S = 3, 0.3  # each image is moved as the median of the last 3 says, if they came within this time: with few photons the place found
+# jumps by a pixel or two. In real recordings with little movement the images lay worse on each other without this, with much movement as well as with it
 DRIFT_S = 1.0  # the slow part of the movement: the median over this time
 IDLE_S = 5.0  # without an image: the thread ends, until the next one comes
 
@@ -216,9 +218,11 @@ class OnlineRegistration:
             g.key, g.reference, g.sums = (key, shapes), Reference(), None
             g.last.clear()
             g.path.clear()
-        by = tuple(int(v) for v in np.round(g.reference.find({c: a[top:] for c, a in images.items()})))
+        found = g.reference.find({c: a[top:] for c, a in images.items()})
         now = time.monotonic()
-        g.path.append((now, by))
+        g.path.append((now, found))
+        last = [at for t, at in list(g.path)[-STEADY:] if now - t <= STEADY_S]
+        by = tuple(int(v) for v in np.round(np.median(last, axis=0) if len(last) == STEADY else found))
         while now - g.path[0][0] > DRIFT_S:
             g.path.popleft()
         drift = tuple(int(v) for v in np.round(np.median([b for _, b in g.path], axis=0)))

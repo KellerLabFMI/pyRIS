@@ -89,7 +89,17 @@ def test_registered_images_lie_on_each_other_and_the_frames_stay_as_they_were():
     assert ready(o).by == (0, 0)  # a new reference
 
 
-def test_the_average_is_of_the_last_frames_after_they_were_moved():
+def test_one_image_whose_place_is_wrong_does_not_jump(monkeypatch):
+    places = iter([(0, 0), (0, 0), (0, 0), (7, -5), (0, 0), (0, 0), (2, 0), (2, 0)])
+    monkeypatch.setattr(Reference, "find", lambda *a: next(places))
+    monkeypatch.setattr(Reference, "lost", False)
+    monkeypatch.setattr(registration, "STEADY_S", 1e3)
+    g, a = registration._Group(), np.zeros((20, 20), np.int16)
+    assert [OnlineRegistration._register(g, 1, {0: a}, n, 1, 0).by for n in range(8)] == [(0, 0)] * 7 + [(2, 0)]
+
+
+def test_the_average_is_of_the_last_frames_after_they_were_moved(monkeypatch):
+    monkeypatch.setattr(registration, "STEADY_S", 0)  # each as it was found
     o = OnlineRegistration()
     frames = {n: seen((n % 3, 0), 5.0) for n in range(0, 40, 4)}  # not every frame comes to the screen
     for n, frame in frames.items():
