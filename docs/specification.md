@@ -206,6 +206,11 @@ it. It is the exception to "the board is the only clock": the light within a fra
 - One LED that stays on (simultaneous, continuous) also works without the exposure output. The time of a frame on the board's clock is
   then not known, and the drop of the start trigger between two files is only as exact as the two clocks agree. The start trigger rises before the
   first frame, because the board starts before the camera.
+- Boards without a clock for their digital lines (USB-6001, USB-6009; `Board.clocked` is false, asked from the board when it opens) can do only that: one
+  LED that stays on, and the start signal. The computer sets these lines (`Board._play_by_software`), so this is not "the board is the only clock"
+  either, and no frame depends on it: the LED is on before the camera starts and stays on until it has all its frames. The start signal may move by
+  some milliseconds; no drop of it is left out or shorter than planned. Only the lines that are entered become outputs. An LED that is switched
+  with the frames is refused there, never set by software: a late change would put the light of the wrong LED into a frame.
 - Refused, with the reason: sequential (its LED must be on before the exposure starts), two cameras, a switched LED without the exposure
   output, opto stimulation and galvo calibration (timed by the board's triggers).
 

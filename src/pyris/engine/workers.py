@@ -584,7 +584,7 @@ def board_worker(cfg, cmd_q, status_q, trigger_queues, static_state, exposure_qu
             board, label, device = connect(cfg, "board", trigger_queues=trigger_queues, static_state=static_state,
                                            exposure_queues=exposure_queues)
             board.on_sweep_error = sweep_failed
-            send("opened", {"label": label, "device": device})
+            send("opened", {"label": label, "device": device, "clock": board.clocked})
         except Exception as error:
             board = None
             send("open_failed", str(error))

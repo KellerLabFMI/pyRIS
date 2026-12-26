@@ -115,7 +115,8 @@ class SimulatedCamera(Camera):
             self._configure_world(x0, y0, w, h, b)
         self._expose(0.0)
         wired = [i for i, term in enumerate(exposure_inputs(self.cfg)) if term]
-        self._followed = mode == "internal" and self.index in wired and self.triggers is not None
+        follows = bool(self.cfg["simulation"].get("board_clock", True))  # the simulated board can follow a camera
+        self._followed = mode == "internal" and follows and self.index in wired and self.triggers is not None
         # simulation.camera_rate: how much faster than planned this camera runs, as no two clocks are the same (tests)
         self.period_s = 1.0 / (self.fps * float(self.cfg["simulation"].get("camera_rate", 1.0)))
 

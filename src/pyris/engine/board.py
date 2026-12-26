@@ -11,11 +11,14 @@ from __future__ import annotations
 import threading
 import time
 
+import numpy as np
+
 from .config import exposure_inputs
 from .device import Driver
 from .exposure_log import ExposureFollower, ExposureMatcher
 from .waveforms import Generator, OutputLines, SineGenerator
 
+LOOK_S = 0.002  # so often a board without a clock is given what has changed
 SINE_MAX_HZ = 100.0  # galvo test
 
 
@@ -67,6 +70,8 @@ class Board(Driver):
 
     def _closed_shutters(self) -> dict:
         return {n: False for n, sh in self.lines.shutters.items() if sh["mode"] == "manual"}
+
+    clocked = True  # False: its digital lines are set by software only (known after open)
 
     # --- common -----------------------------------------------------------
     def open(self) -> str:
@@ -325,6 +330,40 @@ class Board(Driver):
         word |= self.lines.shutter_word([n for n, sh in self.lines.shutters.items()
                                          if sh["mode"] == "auto" and on.intersection(sh["covers"])])
         return word
+
+    # --- boards without a clock for their digital lines ----------------------------
+    def _play_by_software(self, gen: Generator, put) -> None:
+        """For the drivers, with one LED that stays on (or none) and a camera that runs at its own rate: put(word) whenever a line changes. The
+        times are those of the computer. No frame depends on them: the LED is on before the camera starts and goes off when it has all its frames.
+        A change may come late, but none is left out and none is shorter than planned: the start signal drops before every file."""
+        s = gen.s
+        if gen.follows is not None or gen.stim or len(gen.table.laser_on) or any(b is not None for b in self.lines.camera_trigger) or \
+                gen.leds_enabled and any(self.lines.led[j] is not None and sum(b - a for a, b in w) < s.cycle_ticks for j, w in s.led_windows.items()):
+            raise RuntimeError("this board has no clock for its digital lines: it can only keep one LED on.")
+        total, pos, word = gen.total_ticks, 0, None
+        begin = time.perf_counter()
+        planned = written = 0.0  # when the last change was due, and when it came
+        while not self._stop.is_set():
+            n = int((time.perf_counter() - begin) * self.rate) + 1 - pos
+            n = min(n, int(self.rate)) if total is None else min(n, int(self.rate), total - pos)
+            if n > 0:
+                do, _ = gen.chunk(pos, n)
+                for i in np.flatnonzero(np.diff(do.astype(np.int64), prepend=-1 if word is None else word)):
+                    due = (pos + int(i)) / self.rate
+                    if word is not None:
+                        self._stop.wait(max(0.0, written + due - planned - (time.perf_counter() - begin)))
+                    if self._stop.is_set():
+                        return
+                    word = int(do[i])
+                    put(word)
+                    planned, written = due, time.perf_counter() - begin
+                pos += n
+                self.ticks_done = pos
+                if pos > gen.preroll:
+                    self.playing.set()
+            if total is not None and pos >= total:
+                return
+            self._stop.wait(LOOK_S)
 
     # --- hardware -------------------------------------------------------
     label = "board"

@@ -11,7 +11,7 @@ rig:
 hardware:
   camera: auto
   usual_camera: pco-panda-42  # tried first, and simulated
-  board: auto
+  board: ni-usb-6001  # NI MAX, 26 December 2026. Lines by software only, enough for one LED that stays on
   laser: auto
   opto: false
 cameras:

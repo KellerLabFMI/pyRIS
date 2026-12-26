@@ -8,7 +8,7 @@ rig:
 hardware:
   camera: auto
   usual_camera: pco-edge-42-cl  # tried first, and simulated
-  board: auto
+  board: ni-usb-6009  # NI MAX, 26 December 2026. Lines by software only: one LED that stays on (470 or 405 nm), not both in turn (TODO.md)
   laser: auto
   opto: false
 cameras:
