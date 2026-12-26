@@ -31,6 +31,8 @@
 | rig8-wf-2c-aux | auxiliary computer beside rig8-wf-2c, with the XDAQ of xdaq-lfp | none yet | planned; cannot be opened yet | [list](../rigs/rig8-wf-2c-aux/TODO.md) |
 | xdaq-lfp | electrodes with an XDAQ, 16-channel headstage, on rig8-wf-2c-aux | ePhys | planned; simulated only, records only so far | [list](../rigs/xdaq-lfp/TODO.md) |
 | rig8-fiber | [fiber photometry](fiber.md), one Photometrics Prime 95B, 595 nm LED, Coherent OBIS 473 nm with Thorlabs galvos | fiber | simulated only, wiring to be entered | [list](../rigs/rig8-fiber/TODO.md) |
+| surgery-wf-epi | widefield, the epifluorescence microscope of the surgery room, one Point Grey GS3-U3-32S4M-C, two LEDs switched by hand | widefield | simulated only, no driver for the camera yet | [list](../rigs/surgery-wf-epi/TODO.md) |
+| surgery-iron-maiden | one colour camera DFK 22AUC03 in the surgery room | widefield | simulated only, no driver for the camera yet | [list](../rigs/surgery-iron-maiden/TODO.md) |
 | behaviour-camera | the [behaviour camera](behaviour-camera.md): a USB camera on the auxiliary computer of an imaging setup | behaviour camera | simulated only, computer, camera and lines to be entered | [list](../rigs/behaviour-camera/TODO.md) |
 
 ## Installing and starting
