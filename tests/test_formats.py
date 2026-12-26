@@ -18,7 +18,7 @@ from pyris.engine.formats import nwb, tiff
 from pyris.engine.playback import Player, Recording, Region, find_recordings
 from pyris.engine.recorded import everything, files_of, what_is
 from pyris.engine.twophoton.zlayout import layout_of
-from pyris.engine.viewer import Listing
+from pyris.engine.listing import Listing
 from test_playback import _wait
 
 

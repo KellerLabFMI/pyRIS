@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from labstyle import SIZE, SliderWithBox, icon
+from labstyle import SIZE, icon
 
 from ...engine import profiles
 from ...engine.config import resolve_path, rig_name
@@ -28,11 +28,12 @@ from ...engine.files import record_folder
 from ...engine.formats import stem_of
 from ...engine.quests.newest import Newest
 from ...engine.twophoton import corrected, dendrite, reconstruct, render, secondlook, sharpen, solid, spines, stackcheck, zlayout
-from ...engine.twophoton.psf import offered, remarks
+from ...engine.twophoton.psf import log_for, offered, remarks
 from ...engine.twophoton.settings import channel_words
 from .. import tables, theme
 from ..borders import SIDE, UP, Borders
 from ..detach import fit
+from ..lut_strip import SceneLut
 from . import scale_window
 
 Qt = QtCore.Qt
@@ -120,7 +121,7 @@ def _draw(scene, turn, model, short, **how):
     """model: of what and how finely, for solid.draw; it gives (picture, what is seen at each pixel). None: the images."""
     if model is None or scene.solid is None:
         return render.draw(scene.seen(short), turn, **how)
-    return solid.draw(scene.solid, turn, {k: c for k, c in how["colors"].items() if k in render.SURFACES}, **model, flat=how["volume"], bright=1 / max(0.05, how["high"]),
+    return solid.draw(scene.solid, turn, {k: c for k, c in how["colors"].items() if k in render.SURFACES}, **model, flat=how["volume"], table=how["table"],
                       chosen=how["chosen"], chosen_color=how["chosen_color"])
 
 
@@ -320,6 +321,8 @@ class View(QtWidgets.QWidget):
             p.drawLine(at - QtCore.QPointF(min(0.0, end.x()), 0), at - QtCore.QPointF(min(0.0, end.x()), 0) + end)
             p.setPen(QtGui.QPen(p.pen().color()))
             at, words = at + QtCore.QPointF(abs(end.x()) + SIZE["gap"], 0), f"{BARS[k]:g} µm in z, which{words[1:]}"
+        if at.x() + p.fontMetrics().horizontalAdvance(words) > self.width() - 80:  # the axes are there
+            words = words.replace("which is drawn at", "at").replace("is drawn at", "at").replace(" of its length", "")
         p.drawText(at, words)
 
     def mousePressEvent(self, ev):
@@ -390,7 +393,7 @@ class View(QtWidgets.QWidget):
 class StackWindow(QtWidgets.QWidget):
     def __init__(self, page):
         super().__init__(page, Qt.WindowType.Window)
-        self.setWindowTitle("z series in 3D (experimental)")
+        self.setWindowTitle("Spine3D")
         self.resize(fit(QtCore.QRect(0, 0, 1280, 900), [page.screen().availableGeometry()]).size())  # not larger than the screen
         self.page, self.engine, self.player = page, page.engine, page.player
         self.cfg = self.engine.cfg["stack3d"]
@@ -400,7 +403,7 @@ class StackWindow(QtWidgets.QWidget):
         self._follows = False  # their ways are being looked for
         self._begun = {}  # points of a dendrite: how it was chosen, what was proposed, see corrected.lines_of
         self.ways = None
-        self._seen = None  # scene of the picture that is seen
+        self._seen = self._lut_of = None  # scene of the picture that is seen; that of the histogram
         self._there = None  # what is seen at each pixel of a picture of the model
         self._coarse = False  # it was drawn quickly, because the view was turning
         self._again = False  # it is to be shown in another way
@@ -666,15 +669,6 @@ class StackWindow(QtWidgets.QWidget):
             w.setChecked(True)
             w.toggled.connect(self._stale_now)
             row.addWidget(w)
-        row.addWidget(theme.label("Brightness"))
-        self.bright = SliderWithBox(0, 95, 20, 1, "%")
-        self.bright.setMinimumWidth(190)
-        self.bright.setMaximumWidth(300)
-        self.bright.setToolTip("With 20 %, all that is brighter than 80 % of the brightest place is white")
-        for w in (self.bright, *self.bright.findChildren(QtWidgets.QWidget)):
-            w.setAccessibleName("Brightness")
-        self.bright.value_changed.connect(self._stale_now)
-        row.addWidget(self.bright, 1)
         row.addStretch(1)
         rows.addLayout(row)
         row = QtWidgets.QHBoxLayout()
@@ -695,7 +689,22 @@ class StackWindow(QtWidgets.QWidget):
         self.save_btn.setToolTip("Stack, masks for more training in DeepD3 and tables, in a new folder beside the other records of this recording")
         self.save_btn.clicked.connect(self._save)
         row.addWidget(self.save_btn)
-        return rows
+        rows.addStretch(1)
+        self.lut = SceneLut(limits=(0.0, 204.0))  # contrast and colours of the images; a little brighter than they are
+        self.lut.setFixedWidth(320)
+        self.lut.changed.connect(self._stale_now)
+        self.lut.color_chosen.connect(self._color_chosen)
+        self._own_color = None  # chosen here
+        both = QtWidgets.QHBoxLayout()
+        both.setSpacing(SIZE["padding"])
+        both.addLayout(rows, 1)
+        both.addWidget(self.lut)
+        return both
+
+    def _color_chosen(self, _channel, name):
+        """Only here: beside the green dendrites and the pink spines the images are often better in another colour than that of their channel."""
+        self._own_color = name
+        self.lut.set_color(name)
 
     # ------------------------------------------------------------------ the recording
     def waits(self) -> bool:
@@ -715,7 +724,7 @@ class StackWindow(QtWidgets.QWidget):
         self.timer.start(33)
         if new:
             self._forget()
-            self.setWindowTitle(f"{rec.base}: z series in 3D (experimental)")
+            self.setWindowTitle(f"{rec.base}: Spine3D")
             self.movies = [m for m in rec.movies if layout_of(m, self.engine.cfg) is not None]
             self.channel.blockSignals(True)
             self.channel.clear()
@@ -985,7 +994,7 @@ class StackWindow(QtWidgets.QWidget):
         self.psf.blockSignals(True)
         self.psf.clear()
         self.psf.addItem("Not sharpened", None)
-        for d in offered(getattr(getattr(self.engine, "psf", None), "log", None), self._rec):
+        for d in offered(log_for(self.engine, self._rec), self._rec):
             if d is own:
                 self.psf.addItem(f"Of this recording, {d['measured'][:10]}", d)
             else:
@@ -1152,8 +1161,9 @@ class StackWindow(QtWidgets.QWidget):
         if self._stale and not waits and self.job.has("shown"):
             self._stale = False
             colors = {k: QtGui.QColor(c).getRgb()[:3] for k, c in zip(render.SURFACES, (theme.SET2[0], theme.SET2[3])) if self.show_parts[k].isChecked()}
-            own = theme.rgb(theme.channel_color(self.engine.cfg, self.movies[self.channel.currentIndex()].suffix)) or (255, 255, 255)
-            colors["volume"] = own if not self.job.has("find") else (255, 255, 255)  # beside the colours of the surfaces: grey
+            channel = theme.channel_color(self.engine.cfg, self.movies[self.channel.currentIndex()].suffix)
+            self.lut.set_color(self._own_color or (theme.IMAGE_COLORMAP_DEFAULT if self.job.has("find") else channel))  # beside the colours of the surfaces: grey
+            self._stale = False  # the strip has said that it changed
             model = None
             if self.solid:
                 size, px_um, middle = self.view.asked()
@@ -1162,10 +1172,13 @@ class StackWindow(QtWidgets.QWidget):
                 model = {"size": tuple(max(1, round(v / rough)) for v in size), "px_um": px_um * rough, "middle_um": middle}
                 if not self._coarse:  # it can take seconds: a view that is turned again does not wait for it
                     model["stop"] = self.painter.not_needed
-            self.painter.draw(self.view.turn.copy(), model=model, short=self.short_z.isChecked(), colors=colors, volume=self.show_parts["volume"].isChecked(), high=1 - self.bright.value() / 100,
+            self.painter.draw(self.view.turn.copy(), model=model, short=self.short_z.isChecked(), colors=colors, volume=self.show_parts["volume"].isChecked(), table=self.lut.table(),
                               chosen=self._chosen, chosen_color=QtGui.QColor(theme.current().text).getRgb()[:3])
         got = self.painter.take()
         if got is not None and self.job.has("shown") and got[3].folder == self.job.folder:
+            if self._lut_of is not got[3]:
+                self._lut_of = got[3]
+                self.lut.show_values(got[3].values)
             scene = self._seen = got[3].seen(got[2]["short"])
             self.view.um_per_px, self.view.extent, self.view.z_drawn = scene.cube_um, (scene.extent_um[2], scene.extent_um[1]), scene.z_drawn
             model, self._there = got[2]["model"], None

@@ -6,9 +6,12 @@ import threading
 import time
 
 import pytest
+from PySide6 import QtGui
 
-from pyris.engine import helpers, viewer
-from pyris.engine.viewer import Listing, Viewer
+from pyris.engine import helpers, listing as listing_module, viewing
+from pyris.engine.listing import Listing
+from pyris.engine.viewer import Viewer
+from test_ephys_traces import window  # noqa: F401
 from test_playback import _make, _wait
 
 
@@ -87,7 +90,7 @@ def test_a_folder_that_is_not_there(tmp_path):
 
 
 def test_only_the_newest_are_listed(folder, monkeypatch):
-    monkeypatch.setattr(viewer, "MOST", 1)
+    monkeypatch.setattr(listing_module, "MOST", 1)
     listing, found = listed(folder)
     assert len(found) == 1 and listing.recordings == 5
 
@@ -127,7 +130,7 @@ def open_window(app, tmp_path):
     windows = []
 
     def make(user="Anna"):
-        w = ViewerWindow(user, Viewer(user, tmp_path / "kept"))
+        w = ViewerWindow(user, Viewer(user, tmp_path / "viewer"))
         windows.append(w)
         w.show()
         w.until = lambda done: _wait(lambda: app.processEvents() or done())
@@ -138,14 +141,35 @@ def open_window(app, tmp_path):
         w.close()
 
 
+def test_it_opens_maximised_and_then_as_it_was_closed(app, tmp_path):
+    from pyris.gui.viewer_window import ViewerWindow
+
+    def opened():
+        w = ViewerWindow("Anna", Viewer("Anna", tmp_path / "kept"))
+        w.open_place()
+        w.show()
+        _wait(lambda: app.processEvents() or w.detach._ready)
+        return w
+    w = opened()
+    assert w.isMaximized()
+    w.showNormal()
+    w.setGeometry(50, 60, w.width() - 20, w.height() - 20)
+    app.processEvents()
+    place = w.geometry()
+    w.close()
+    w = opened()
+    assert not w.isMaximized() and w.geometry() == place
+    w.close()
+
+
 def test_a_chosen_folder_is_viewed(open_window, folder, monkeypatch):
     from PySide6 import QtWidgets
     w = open_window()
     page = w.playback
     assert "Choose a folder" in page.status._label.text() and page.table.rowCount() == 0
     monkeypatch.setattr(QtWidgets.QFileDialog, "getExistingDirectory", lambda *_: str(folder))
-    w.choose_btn.click()
-    w.until(lambda: "5 recordings" in w.found._label.text())
+    page.folder_edit.browse.click()
+    w.until(lambda: "5 recordings" in w.playback.folder_status._label.text())
     w.until(lambda: page.table.rowCount() == 5)
     w.until(lambda: not page.far_status.busy())  # it does not say any more that it looks
     assert page._rec is None and "Choose a recording" in page.status._label.text()  # none is opened by itself
@@ -158,8 +182,8 @@ def test_a_chosen_folder_is_viewed(open_window, folder, monkeypatch):
     page._region_drawn("rect", 10, 10, 30, 30)
     w.until(lambda: page.player.trace(0, page.regions[0]) is not None and page.player.trace(0, page.regions[0]).count)
     w.until(lambda: any("auxrec" in str(p) for p in page.ephys.searched))
-    w.below.setChecked(False)  # the recording on screen stays
-    w.until(lambda: "0 recordings" in w.found._label.text())
+    w.playback.subfolders.setChecked(False)  # the recording on screen stays
+    w.until(lambda: "0 recordings" in w.playback.folder_status._label.text())
     w.until(lambda: page.table.rowCount() == 0)
     assert page._rec.base == "S1-T350002"
 
@@ -189,14 +213,16 @@ def test_another_recording_after_one(open_window, folder):
     assert page.hint.text() == "" and "No recording" in page.trace_status._label.text()
     page.open(str(folder / "M1" / "S1-T350001_ch525.wid"))
     w.until(ready("S1-T350001"))
-    assert page.panels[0].isVisible() and any(p.isVisible() for p in page.plots.values())
+    assert page.panels[0].isVisible() and page.below.isHidden()
+    page._region_drawn("rect", 10, 10, 20, 20)
+    assert any(p.isVisible() for p in page.plots.values())
 
 
 def test_the_folder_of_each_is_in_view(open_window, folder):
     deep = folder / "a folder with a long name" / "and another one below it"
     shutil.copytree(folder / "M1", deep)
     w = open_window()
-    w.choose(str(folder))
+    w.playback.choose_folder(str(folder))
     table = w.playback.table
     w.until(lambda: table.rowCount() == 6)
     c = table.col("folder")
@@ -206,39 +232,39 @@ def test_the_folder_of_each_is_in_view(open_window, folder):
 
 def test_the_choices_are_kept_for_each_user(open_window, folder):
     w = open_window()
-    w.choose(f'"{folder / "M1"}"')  # as Windows copies a path
-    w.below.setChecked(False)
+    w.playback.choose_folder(f'"{folder / "M1"}"')  # as Windows copies a path
+    w.playback.subfolders.setChecked(False)
     w._color_chosen("ch525", "magenta")
     w.close()
     again = open_window()
     again.until(lambda: again.playback.table.rowCount() == 1)
-    assert again.folder.text() == str(folder / "M1") and not again.below.isChecked()
+    assert again.playback.folder_edit.text() == str(folder / "M1") and not again.playback.subfolders.isChecked()
     assert again.cfg["display"]["channel_colors"]["ch525"] == "magenta"
-    assert open_window("Bruno").folder.text() == ""
+    assert open_window("Bruno").playback.folder_edit.text() == ""
 
 
 def test_a_spoiled_file_of_choices_is_told(open_window, tmp_path):
-    (tmp_path / "kept").mkdir()
-    (tmp_path / "kept" / "Anna.yaml").write_text("folder: [\n")
+    (tmp_path / "viewer").mkdir()
+    (tmp_path / "viewer" / "Anna.yaml").write_text("folder: [\n")
     w = open_window()
     w.until(w.problems.isVisible)
-    assert "cannot be read" in w.problem_text() and w.folder.text() == ""
+    assert "cannot be read" in w.problem_text() and w.playback.folder_edit.text() == ""
 
 
 def test_it_waits_while_a_program_records(open_window, folder, monkeypatch):
     monkeypatch.setattr(helpers, "recording", lambda: True)
     w = open_window()
-    w.choose(str(folder))
-    w.until(lambda: "Waits" in w.found._label.text())
+    w.playback.choose_folder(str(folder))
+    w.until(lambda: "Waits" in w.playback.folder_status._label.text())
     w.until(lambda: "has finished" in w.playback.trace_status._label.text())
     assert w.playback.table.rowCount() == 0
-    w.engine.player.busy = w.engine.listing.busy = lambda: False
+    w.engine.player.busy = w.playback.listing.busy = lambda: False
     w.until(lambda: w.playback.table.rowCount() == 5 and "Draw an ROI" in w.playback.trace_status._label.text())
 
 
 def test_a_panel_in_a_window_of_its_own(open_window, folder):
     w = open_window()
-    w.choose(str(folder / "M1"))
+    w.playback.choose_folder(str(folder / "M1"))
     w.until(lambda: w.playback.table.rowCount() == 1)
     w.playback.table.selectRow(0)
     w.until(lambda: w.playback._rec is not None and w.detach.keys)
@@ -253,7 +279,7 @@ def test_a_panel_in_a_window_of_its_own(open_window, folder):
 def test_closing_leaves_no_thread(open_window, folder):
     before = set(threading.enumerate())
     w = open_window()
-    w.choose(str(folder))
+    w.playback.choose_folder(str(folder))
     w.until(lambda: w.playback.table.rowCount() == 5)
     w.close()
     _wait(lambda: not [t for t in set(threading.enumerate()) - before if t.name in ("list recordings", "playback", "traces", "median")])
@@ -321,3 +347,100 @@ def test_layers_of_another_microscope(open_window, tmp_path):
     w.until(lambda: page._rec.layer == 2 and 0 in page._frames)
     assert (page._frames[0] == images[0, 2]).all()
     assert page._step == 1  # so short: of 1 % of its frames there would be no trace
+
+
+# ------------------------------------------------------------------ the panel with the traces, and the buttons of the ROIs
+def test_traces_only_with_rois(open_window, folder):
+    """The images have all the room until there is something to plot. What the user has opened or closed stays so."""
+    w = open_window()
+    page = w.playback
+    page.open(str(folder / "M1" / "S1-T350001_ch525.wid"))
+    w.until(lambda: page._rec is not None and 0 in page._frames)
+    high = page.panels[0].height()
+    assert page.below.isHidden() and page.traces_btn.text() == "Show traces"
+    page._region_drawn("rect", 10, 10, 30, 30)
+    w.until(lambda: page.below.isVisible() and page.panels[0].height() < high)
+    assert page.traces_btn.text() == "Hide traces"
+    page.traces_btn.click()
+    page._region_drawn("circle", 30, 20, 34, 20)  # closed is closed, also with one more
+    w.until(lambda: page.panels[0].height() == high)
+    assert page.below.isHidden()
+    page.traces_btn.click()
+    assert page.below.isVisible()
+    page._delete_all()
+    assert page.below.isHidden()
+    page.traces_btn.click()  # without ROIs, for example for the stimulation
+    assert page.below.isVisible()
+    page.open(str(folder / "M2" / "S1-T350002_ch525.wid"))
+    w.until(lambda: page._rec is not None and page._rec.base == "S1-T350002" and 0 in page._frames)
+    assert page.below.isHidden()
+
+
+@pytest.mark.parametrize("stacks, shown", [(1, False), (3, True)])
+def test_traces_of_a_z_series_only_if_it_is_a_time_series_too(open_window, tmp_path, stacks, shown):
+    from test_twophoton_stack3d import recording
+    path, _ = recording(tmp_path / "z", "S1-T700007", stacks=stacks)
+    w = open_window()
+    page = w.playback
+    page.open(str(path))
+    w.until(lambda: page._rec is not None and 0 in page._frames)
+    assert page._layout is not None and page._layout.timed == shown
+    page._region_drawn("rect", 10, 10, 30, 30)
+    assert page.below.isHidden() != shown and page.regions
+
+
+def test_the_button_to_move_rois(open_window, folder):
+    w = open_window()
+    page = w.playback
+    page.open(str(folder / "M1" / "S1-T350001_ch525.wid"))
+    w.until(lambda: page._rec is not None and 0 in page._frames)
+    move, rect = page.shape_btns[None], page.shape_btns["rect"]
+    assert move.isChecked() and not rect.isChecked()
+    rect.click()
+    page._region_drawn("rect", 10, 10, 30, 30)
+    assert rect.isChecked() and not move.isChecked() and not page.panels[0].overlays[0].translatable
+    move.click()
+    assert move.isChecked() and not rect.isChecked() and page.panels[0].overlays[0].translatable
+    move.click()  # it stays on
+    assert move.isChecked()
+
+
+# ------------------------------------------------------------------ the same page in a window of a setup
+def test_any_folder_in_the_window_of_a_setup(window, folder, tmp_path):  # noqa: F811
+    from test_ephys_traces import images, shown
+    w, page = window, window.playback
+    images(tmp_path, "S1-T6")
+    shown(w, page, lambda: page._rec.base == "S1-T6")
+    folder_column = page.table.col("folder")
+    assert page.table.isColumnHidden(folder_column) and not page.subfolders.isVisible()
+    page.choose_folder(str(folder))
+    _wait(lambda: w.pump(0.02) or page.table.rowCount() == 5)
+    assert not page.table.isColumnHidden(folder_column) and page.subfolders.isVisible() and "5 recordings" in page.folder_status._label.text()
+    assert page._rec.base == "S1-T6"  # it stays on screen
+    page.table.selectRow([e["base"] for e in page._entries].index("S1-T350002"))
+    _wait(lambda: w.pump(0.02) or page._rec is not None and page._rec.base == "S1-T350002")
+    page.folder_edit.findChild(QtGui.QAction).trigger()  # its button to clear it
+    w.pump(0.1)
+    assert page.folder == "" and "S1-T6" in [e["base"] for e in page._entries] and page.table.isColumnHidden(folder_column)
+
+
+def test_a_widefield_setup_has_the_buttons_for_z_series(window, tmp_path):  # noqa: F811
+    from test_twophoton_stack3d import recording
+    w, page = window, window.playback
+    path, _ = recording(tmp_path / "z", "S1-T700007")
+    w.show()
+    w.show_page("Playback")
+    page.open(str(path))
+    _wait(lambda: w.pump(0.02) or page._rec is not None and 0 in page._frames)
+    assert page.stack_btn.isVisible() and page.hologram_btn.isVisible() and page.deconvolve.button.isVisible()
+
+
+def test_sizes_of_a_pixel_are_known_on_a_setup(open_window, app):
+    """Entered without a setup, used by the program of one."""
+    w = open_window()
+    w.cfg["stack3d"]["um_per_px"] = [0.24, 0.57]
+    w.close()
+    cfg = {**w.cfg, "display": dict(w.cfg["display"]), "_profile": "Anna"}
+    cfg.pop("stack3d")
+    viewing.take(cfg)
+    assert cfg["stack3d"]["um_per_px"] == [0.24, 0.57]
