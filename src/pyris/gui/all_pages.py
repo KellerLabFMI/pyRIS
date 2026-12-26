@@ -52,7 +52,9 @@ def make(window, page: str) -> QtWidgets.QWidget:
         return QtWidgets.QWidget()
     if page == "Playback":
         return Later(lambda: _viewer(window))
-    return {"Recordings": Recordings, "Channels": Channels, "Devices": Devices}[page](window)
+    if page == "Devices":
+        return Later(lambda: Devices(window))
+    return {"Recordings": Recordings, "Channels": Channels}[page](window)
 
 
 def _viewer(window) -> QtWidgets.QWidget:
@@ -101,7 +103,7 @@ class Channels(QtWidgets.QWidget):
         self.table = QtWidgets.QTableWidget()
         self.table.setAccessibleName("Lines and ports")
         tables.set_up(self.table, ("Device", "Signal", "Line or port"), read_only=True)
-        self._fill(window.cfg)
+        self._cfg = window.cfg  # until the table is filled
         self.table.horizontalHeader().setStretchLastSection(True)
         panel.body.addWidget(self.table, 1)
         columns.add(panel, share=1)
@@ -122,6 +124,13 @@ class Channels(QtWidgets.QWidget):
         lay.addWidget(self.tabs)
         lay.addWidget(stack, 1)
 
+    def showEvent(self, ev) -> None:
+        """What a device has for lines is in its driver, which is not loaded only to open the window."""
+        super().showEvent(ev)
+        if self._cfg is not None:
+            cfg, self._cfg = self._cfg, None
+            self._fill(cfg)
+
     def _fill(self, cfg: dict) -> None:
         places = catalogue.places(cfg)
         self.table.setRowCount(len(places))
@@ -130,9 +139,6 @@ class Channels(QtWidgets.QWidget):
             for c, text in enumerate((catalogue.kind_name(p.kind), p.label, "not entered" if value is None else str(value))):
                 self.table.setItem(r, c, QtWidgets.QTableWidgetItem(text))
         self.table.resizeColumnsToContents()
-
-    def refresh(self) -> None:
-        pass
 
 
 class Devices(QtWidgets.QWidget):

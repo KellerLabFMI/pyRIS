@@ -76,8 +76,8 @@ def test_channels_and_settings_are_at_the_lower_border_and_quests_is_last(opened
 
 
 def test_quests_is_switched_off_for_a_setup_and_not_for_a_user(opened, tmp_path, monkeypatch):
-    from pyris.engine import profiles, quests_switch
-    monkeypatch.setattr(quests_switch, "_file", lambda cfg: tmp_path / "pages.yaml")
+    from pyris.engine import profiles, page_switch
+    monkeypatch.setattr(page_switch, "_file", lambda cfg: tmp_path / "pages.yaml")
     w = opened("rig1-wf-2c")
     w.show_page("Settings")
     from pyris.gui.quests.place import QuestsSwitch

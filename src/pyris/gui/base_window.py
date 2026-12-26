@@ -17,7 +17,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
 from ..drivers import fixed_settings
-from ..engine import helpers, journal, profiles, quests_switch, users
+from ..engine import helpers, journal, profiles, page_switch, users
 from ..engine.config import rig_name
 from ..engine.files import SOURCES, raw_folder, recording_folders, records_folder, stack_id_of
 from ..engine.linked import Linked
@@ -170,6 +170,8 @@ class BaseWindow(QtWidgets.QMainWindow):
             from .ephys.starter import Starter
             self.ephys = EphysPage(self)
             self.elsewhere = lock_reasons(self.cfg, self.HERE)
+            if getattr(engine, "has_opto", False):  # its laser is on this computer, whatever the rig file says of the machines
+                self.elsewhere["Stim"] = ""
             if self.HERE == "imaging":
                 self.starter = Starter(self.ephys)
                 self.toolbar.layout().insertWidget(self.toolbar.layout().indexOf(self.snap_btn) + 1, self.starter)
@@ -188,7 +190,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.pace = Pace(f"Window {rig_name(self.cfg)}".strip(), self._how_it_goes)
         self.timer.timeout.connect(self._timed_tick)
         self.timer.start(33)
-        if "Quests" in self.PAGES and not quests_switch.is_on(self.cfg):
+        if "Quests" in self.PAGES and not page_switch.is_on(self.cfg):
             self.page_list.hide_page("Quests", True)
         self._params()
         self._kept = profiles.comparable(profiles.snapshot(self.cfg))  # to see what was changed since

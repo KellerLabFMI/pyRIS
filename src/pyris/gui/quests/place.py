@@ -7,7 +7,7 @@ from __future__ import annotations
 from PySide6 import QtCore, QtWidgets
 
 from ... import drivers
-from ...engine import helpers, profiles, quests_switch
+from ...engine import helpers, profiles, page_switch
 from ...engine.config import rig_name
 from .. import theme
 
@@ -22,7 +22,7 @@ class QuestsSwitch(QtWidgets.QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         self.box = QtWidgets.QCheckBox("Quests on this setup")
         self.box.setToolTip("The page with the labelling games. The choice is for all users of this setup on this computer, and counts at once.")
-        self.box.setChecked(quests_switch.is_on(win.cfg))
+        self.box.setChecked(page_switch.is_on(win.cfg))
         self.box.toggled.connect(self._switch)
         self.note = theme.Status()
         lay.addWidget(self.box)
@@ -30,7 +30,7 @@ class QuestsSwitch(QtWidgets.QWidget):
 
     def _switch(self, on: bool) -> None:
         try:
-            quests_switch.switch(self.win.cfg, on)
+            page_switch.switch(self.win.cfg, on)
         except OSError as error:
             self.note.set("error", f"It could not be saved: {error}")
             return
