@@ -282,8 +282,8 @@ class TwoPhotonWindow(BaseWindow):
         if self.resonance:
             below["Scanner"] = self.resonance
         self.settings = SettingsPage(engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
-                                     sections=[*sections(self.cfg), computers.SECTION], check=check_channels, before_save=self._stage_control,
-                                     parts=below)
+                                     sections=[*sections(self.cfg), computers.SECTION], check=check_channels, before_save=self._may_save,
+                                     parts=below, on_applied=self._applied)
         self.auxrec, self.behaviour = AuxRecPage(self), BehaviourPage(self)
         self.vr, self.quests, self.finished = VRPlace(self), QuestsPlace(self), Finished(engine)
         for w in (self.ephys, self.auxrec, self.behaviour, self.stim, self.vr, self.playback, self.quests, self.optics, self.sample_power, self.psf,
@@ -386,7 +386,8 @@ class TwoPhotonWindow(BaseWindow):
                 self.roi_label.setText(f"{w} x {h} at {x}, {y}", detail=f"{w} x {h} pixels at {x}, {y}, as in the .bin files. In the first {skip} "
                                        "lines the galvo flies back; the image shows them only with the button above it.")
                 self.thumb.set_roi((x, y, w, h - skip), (scan.full[0], scan.full[1] - skip), scan.aspect)  # it begins below the flyback
-            self.f_rate.setText(f"{scan.frame_rate_hz:.1f} Hz" + (f", {scan.rate_hz:.1f} Hz per layer" if scan.layers > 1 else ""))
+            self.f_rate.setText(f"{scan.frame_rate_hz:.1f} Hz" + (f", {scan.rate_hz:.1f} Hz per layer" if scan.layers > 1 else "")
+                                + (", averaged" if scan.line_average * scan.frame_average > 1 else ""))
             for p in self.panels:
                 p.offer_flyback(skip, p.flyback_btn.isChecked())
                 p.place(scan)
@@ -495,6 +496,11 @@ class TwoPhotonWindow(BaseWindow):
         for thumb in filter(None, (self.thumb, self.playback.thumb)):
             thumb.set_flip(*flip)
 
+    def _applied(self, changed: set):
+        if "averaging" in changed:
+            self.acq.show_averaging()
+            self._settings_changed()
+
     def _storage_settings_changed(self):
         self.acq.show_file_limit()
         self._settings_changed()
@@ -548,6 +554,12 @@ class TwoPhotonWindow(BaseWindow):
         """One colour per channel, the same on every page; kept for the next start."""
         self.cfg["display"].setdefault("channel_colors", {})[suffix] = color
         self._update_colors()
+
+    def _may_save(self, old, new) -> bool:
+        if new["averaging"] != old["averaging"] and (self.engine.state == "recording" or self.engine.tour.busy):
+            self._problem("Averaging cannot be changed during a recording.")
+            return False
+        return self._stage_control(old, new)
 
     def _stage_control(self, old, new) -> bool:
         """Before settings are saved: pyRIS moves the stage only if somebody has read why that is dangerous. Locked again: at once."""

@@ -126,7 +126,8 @@ class Digitizer(Device):
         raise NotImplementedError
 
     def read(self, timeout_s: float):
-        """(number of the frame since start, int16 array [channel, line, pixel]) or None. Lines of the way back are
+        """(number of the frame since start, int16 array [channel, line, pixel]) or None. Frames and lines as they are scanned
+        (plan.swept_lines, scan_rate_hz): what is averaged is averaged later. Lines of the way back are
         already turned round. A number that is left out is a lost frame."""
         raise NotImplementedError
 

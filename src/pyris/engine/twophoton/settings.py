@@ -52,7 +52,7 @@ TWOPHOTON: dict = {
     "scan": {
         "mirrors": "resonant_galvo",  # resonant_galvo | galvo_galvo: see scan.py. The scanner in devices/ says it
         "mirror_types": ["resonant_galvo", "galvo_galvo"],  # what the scan head of this setup can be; others are refused
-        "pixel_us": 2.0,  # two galvos: time for a pixel
+        "pixel_us": 2.0,  # two galvos: time for a pixel, until acquisition.pixel_us is chosen
         "turn_us": 200.0,  # two galvos: to turn round at the end of each line, where nothing is recorded
         "mirror_lag_us": 100.0,  # two galvos: by so much they follow their voltage late; brings the two directions in line
         "resonance_hz": 12000,  # 12000 or 8000: lines are recorded in both directions, so twice as many per second
@@ -120,7 +120,7 @@ TWOPHOTON: dict = {
         "cosine": [],  # coefficients of the 80 MHz filter
         "sine": [],
         # Detectors on analog inputs of the scanner's board, for two galvos. samples_per_pixel, sample_rate_mhz and start_delay follow from
-        # scan.pixel_us, input_rate_mhz and scan.mirror_lag_us (scan.set_timing)
+        # the time for a pixel, input_rate_mhz and scan.mirror_lag_us (scan.set_timing)
         "inputs": ["", ""],  # one per detector, for example ai0
         "input_range_v": 10.0,  # + and -
         "input_rate_mhz": 1.0,  # samples of each input; those of a pixel are averaged
@@ -216,14 +216,19 @@ TWOPHOTON: dict = {
         "piezo_offset_v": 0.0,  # where the movement begins; without layers the piezo stands there
         "line_offset": 0,  # samples added to digitizer.start_delay: brings the two scan directions in line
         "average": 4,  # frames averaged for the display
+        "pixel_us": None,  # two galvos: dwell time of a pixel; None: scan.pixel_us
+        "line_average": 1,  # resonant mirror: each line is scanned so many times, and the mean is shown and saved
+        "frame_average": 1,  # each frame that is shown and saved is the mean of so many of its layer
         "opto_turn_round": True,  # light of the opto laser only while the scanner turns round, where nothing is recorded
     },
+    # Which of the two the Acquisition panel offers; off: nothing is averaged, whatever acquisition says (scan.averages)
+    "averaging": {"lines": True, "frames": True},
     "zseries": {
         "start_um": None,  # fine + coarse z, as the stage counts them; only fine z moves
         "stop_um": None,
         "step_um": 5.0,
         "frames": 20,  # per depth
-        "settle_frames": 3,  # after each move
+        "settle_frames": 3,  # after each move; as they are scanned, before frames are averaged
         "order": "stacks",  # time_z: stacks (whole stacks, repeated) | depths (a time series at each depth)
         "repeats": 5,
         "interval_s": 60.0,  # from the start of one stack to the start of the next; 0: at once

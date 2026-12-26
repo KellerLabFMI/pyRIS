@@ -737,6 +737,14 @@ class TwoPhotonEngine(StartsUp):
                 plan.warnings += warnings
         return scan, plan
 
+    def set_averaging(self, lines: int, frames: int, pixel_us: float | None = None) -> None:
+        """For the next scan. pixel_us: dwell time, only with two galvos."""
+        self._not_recording("Averaging")
+        self.cfg["acquisition"].update(line_average=int(lines), frame_average=int(frames))
+        if pixel_us is not None and not self.resonant:
+            self.cfg["acquisition"]["pixel_us"] = float(pixel_us)
+            set_timing(self.cfg)
+
     def set_line_offset(self, samples: int) -> None:
         """Samples added to the start delay, so that the lines of both directions fit. At once in live view."""
         self._not_recording("The line offset")
@@ -748,6 +756,9 @@ class TwoPhotonEngine(StartsUp):
 
     def line_offset_from(self, images) -> int:
         """The offset at which the two directions would fit in these images: of the running live view, without the flyback."""
+        if self.job and self.job["scan"].line_average > 1:
+            raise RuntimeError("Each line on the screen is now the mean of both scan directions, so their offset cannot be seen. Set Line averaging to "
+                               "Off, measure, and set it again.")
         first = int(self.cfg["scan"]["flyback_lines"])
         shift, sure = max((line_shift(a, first) for a in images), key=lambda x: x[1], default=(0.0, 0.0))
         if sure < 0.25:
@@ -832,6 +843,10 @@ class TwoPhotonEngine(StartsUp):
         self._not_touring()
         self._not_measuring_power()
 
+    def _timing(self) -> dict:
+        """Two galvos: what follows from the dwell time of a pixel, for the devices in the acquisition process."""
+        return {} if self.resonant else {k: self.cfg["digitizer"][k] for k in ("samples_per_pixel", "sample_rate_mhz", "start_delay")}
+
     def _begin(self, scan, kind, **job) -> dict:
         self._run += 1
         self.job = {"kind": kind, "run": self._run, "scan": scan, "stop": threading.Event(), "errors": [], **job}
@@ -869,7 +884,7 @@ class TwoPhotonEngine(StartsUp):
                 self.job = None
                 raise
         self.state = "live"
-        self.commands.put(("start", {"run": job["run"], "plan": scan, "pulses": pulses, "means": list(means),
+        self.commands.put(("start", {"run": job["run"], "plan": scan, "pulses": pulses, "means": list(means), "timing": self._timing(),
                                      "line_offset": self.cfg["acquisition"]["line_offset"],
                                      "display": self._display(**self._traced(scan))}))
         return job
@@ -949,6 +964,7 @@ class TwoPhotonEngine(StartsUp):
                               session=dict(self.session), at_start=self._settings_now(), segments_done=0)
             part = self._add_part(job, names)
             start = {"run": job["run"], "plan": scan, "pulses": plan.pulses, "rounds": plan.rounds, "sizes": [n * scan.layers for n in plan.files],
+                     "timing": self._timing(),
                      "line_offset": self.cfg["acquisition"]["line_offset"], "part": self._part_spec(job, part),
                      "display": self._display(True, **self._traced(scan))}
             self.before_start()
@@ -1287,14 +1303,14 @@ class TwoPhotonEngine(StartsUp):
                                  "gain_percent": s.gains})
         opto = None
         if job["pulses"] is not None:
-            p, high = job["pulses"], scan.roi[3]
+            p = job["pulses"]
             opto = {"events": len(job["opto_plan"].events), "pulses": len(p.on), "pulses_in_this_file": None,
                     "laser": cfg["laser"]["name"], "wavelength_nm": cfg["laser"]["wavelength_nm"], "power_mw": p.power_mw,
                     "only_in_turn_round": p.turn_us is not None, "turn_round_us": p.turn_us, "mean_power_in_pulse_mw": p.mean_mw,
                     "lines_per_s": p.line_rate_hz,
                     "scan_head": self.has_scan_head, "calibration": self.calibration.summary() if self.calibration else None}
             try:
-                opto["pulses_in_this_file"] = write_stim(names["stim"], p, high, part["first"] * scan.layers, r["written"])
+                opto["pulses_in_this_file"] = write_stim(names["stim"], p, scan, part["first"] * scan.layers, r["written"])
                 job["opto_plan"].save(names["opto"])
                 if self.calibration:
                     self.calibration.save(names["calibration"])

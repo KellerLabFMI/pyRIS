@@ -930,11 +930,20 @@ in both directions, so files, display, ROIs and data viewer are the same. Never 
 - *Waveforms.* x is even while pixels are recorded and turns with an even acceleration in `scan.turn_us`; it goes beyond the field by a quarter of the
   turn, in pixels. y moves to the next line during the turn. The number of lines played is always even, so that the loop has no jump.
 - *Lag.* `scan.mirror_lag_us` takes the place of `digitizer.start_delay`, and `samples_per_pixel` and `sample_rate_mhz` follow from the time for a pixel
+  (`acquisition.pixel_us`, or `scan.pixel_us` until one is chosen; the engine sends them with each scan to the acquisition process)
   (`scan.set_timing`). Line offset, turn-round light of the opto laser and calibration of its scan head then work as with a resonant mirror.
 - *Shutter.* It opens once the board has given samples (`Scanner.moving`), during the first frame. The frames that began before are left out like those of
   `dark_ms`, and the opto pulses are moved by as many lines.
 - *Opto pulses* have one sample per pixel on the clock of the outputs (`PixelPulseOutput`), without counters.
 - *Numbers in the file* are the mean of the samples of a pixel in steps of the board (16 bit), with the sign of `digitizer.polarity`.
+
+**Averaging of lines and frames** (`scan.averages`, `worker.Averager`). `ScanPlan.line_average` scans are one line of the image, `frame_average` frames of a layer
+one frame. Files, display, traces, opto log and all numbers of frames count what is saved; `swept_lines`, `scan_rate_hz` and `look_rate_hz` what the scanner
+makes. The digitizer reads frames of `swept_lines` lines, so the program of the FPGA card stays the same; y galvo and piezo get one value for each swept
+line. The loop adds in whole numbers (int32) and rounds once. If the digitizer lost some scans, their frame is the mean of the others and the program says how
+many such frames there are; a frame of which nothing came is a lost one. Find reference and the size of a pixel use frames before they are averaged; the PSF page and the
+calibration of the opto scan head average nothing. `averaging.lines` and `averaging.frames` switch it off for a setup, whatever `acquisition` says; then plan,
+waveforms and `.ini` are the same as without this function. Never run on hardware.
 
 **The resonant scanner stays on.** The first scan turns it on; it goes off when the program closes, not between scans. So the animal does not
 hear when a scan starts, and the scanner is warm. Its exact frequency depends on the temperature and changes for minutes after it was turned on. *Resonant

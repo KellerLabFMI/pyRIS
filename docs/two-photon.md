@@ -58,6 +58,24 @@ The first scan turns the resonant scanner on, and it stays on until the program 
 Switched off on rig2-2p and rig4-2p, which always image and record the full field. With `scan.regions: true` in the `rig.yaml` the
 region is drawn on the image, and a thumbnail shows it in the full field. Fewer lines are faster.
 
+### Averaging and pixel dwell time
+
+These fields are on the Imaging page, under *Acquisition*. They hold for the live view and for recordings:
+
+| Field | Shown with | What it does |
+|---|---|---|
+| **Pixel dwell time** | two galvos | How long the beam stays on each pixel. A resonant mirror has a fixed speed, so there is no such field |
+| **Line averaging** | resonant x, galvo y | Each line is scanned up to 32 times in turn, and the mean is one line of the image |
+| **Frame averaging** | both | Up to 200 frames, one after the other (of the same piezo layer), become one |
+
+- The frame rate falls by as much: 60 Hz with 2 times for each line and 3 frames is 10 Hz. The rate on the page and in the `.ini` is that of the averaged frames.
+- **The files hold the averaged frames. The single scans are not kept.** The `.ini` then has `pyris.scan.line_average` and `pyris.scan.frame_average`.
+- *Frames per depth* counts averaged frames. *Frames left out after each move* counts them as the scanner makes them.
+- With line averaging the image is the mean of both scan directions, so the line offset cannot be measured meanwhile; pyRIS says so.
+- *Average* above the images is something else: only the images on the screen, the files keep every frame.
+- **Settings, *Averaging*,** has a tick box for line and one for frame averaging. Without it the field is not shown and nothing is averaged. On
+  rig2-2p and rig4-2p both are off at first.
+
 ## Scan mirrors
 
 | Mirrors | Speed | State |
@@ -71,7 +89,7 @@ rig2-2p and rig4-2p have no other mirrors, so two galvos are grey there (Setting
 digitizer. One NI board moves both mirrors and reads the PMTs, so it needs two analog outputs (a third one for a piezo) and one fast analog input
 for each PMT. The FPGA card of the present setups cannot read such a scan, and pyRIS says so if the two are combined.
 
-- **Enter for these galvos:** time for a pixel, time to turn round at the end of a line, and how late the mirrors follow their voltage. The
+- **Enter for these galvos:** time for a pixel (the start value of *Pixel dwell time*), time to turn round at the end of a line, and how late the mirrors follow their voltage. The
   start values are only a guess that has to be checked with an oscilloscope, first with the laser blocked.
 - **Shutter:** without a resonant mirror the beam stands still between scans. The shutter opens only when the mirrors move and closes before they stop.
   If the board fails, the scan ends, but for some tenths of a second the beam can stand on one place.

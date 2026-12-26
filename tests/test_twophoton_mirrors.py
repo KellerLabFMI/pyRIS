@@ -456,7 +456,7 @@ def test_settings_show_what_the_setup_can_have(tmp_path):
     assert can(field(new, "scan", "mirrors")) == {RESONANT: True, GALVOS: True}
     assert can(field(new, "hardware", "scanner"))["ni-galvos"]
     new["scan"]["mirrors"] = GALVOS
-    assert field(new, "scan", "pixel_us") and field(new, "digitizer", "inputs") and not field(new, "scan", "resonance_hz")
+    assert field(new, "scan", "turn_us") and field(new, "digitizer", "inputs") and not field(new, "scan", "resonance_hz")
 
 
 def test_rig_files_name_what_they_have():

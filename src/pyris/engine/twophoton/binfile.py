@@ -179,6 +179,8 @@ def scan_block(cfg: dict, scan, plan, saved, now: dict, um_per_px) -> dict:
         "monitor_flicker": flicker["mode"],
         "monitor_flicker_us": flicker["lit_dark_lit_dark_us"],
     }
+    if (scan.line_average, scan.frame_average) != (1, 1):  # a file that does not say it has nothing averaged
+        out.update(line_average=scan.line_average, frame_average=scan.frame_average, scan_rate_hz=float(scan.scan_rate_hz))
     if scan.mirrors != RESONANT:  # a file that does not say it is from a resonant and a galvo mirror
         out.update(mirrors=scan.mirrors, pixel_us=scan.pixel_us, turn_us=scan.turn_px * scan.pixel_us,
                    mirror_lag_us=float(cfg["scan"]["mirror_lag_us"]))

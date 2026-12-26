@@ -123,7 +123,7 @@ def plan_acquisition(cfg: dict, scan: ScanPlan, wavelength_nm: float = 0.0) -> A
     if len(at) > 2000:
         out.errors.append(f"{len(at)} depths: use a larger step.")
         return out
-    move = 0.3 + int(z["settle_frames"]) / rate  # about, for the estimate only
+    move = 0.3 + int(z["settle_frames"]) / scan.look_rate_hz + (scan.frame_average - 1) / 2 / scan.look_rate_hz  # and until the next frame begins  # about, for the estimate only
     frames = max(1, int(z["frames"]))
     time_at_depth = kind == "time_z" and z["order"] == "depths"
     if time_at_depth:
