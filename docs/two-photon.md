@@ -95,8 +95,8 @@ for each PMT. The FPGA card of the present setups cannot read such a scan, and p
   `pyris.flyback_lines` in the `.ini` says how many to leave out in an analysis.
 - **Size:** the size above the images and in the data viewer is that of the raw frames as acquired, with the lines of the flyback, for example
   750 x 400 px.
-- **ROIs** drawn on the images (Imaging and Data viewer) show the activity of cells. They are not saved. Click one to select it, move it
-  with the mouse or the arrow keys (Shift: by 10 pixels), and delete it with the button or the Delete key. In the data viewer, a double
+- **ROIs** drawn on the images (Imaging and Data viewer) show the activity of cells. They are not saved. *Move*, beside the shapes, ends drawing: then drag
+  an ROI to move it, or its handles to change its size. Click one to select it, move it with the mouse or the arrow keys (Shift: by 10 pixels), and delete it with the button or the Delete key. In the data viewer, a double
   click plots its trace alone.
 
 ## Stage and saved locations

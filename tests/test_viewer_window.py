@@ -189,7 +189,9 @@ def test_another_recording_after_one(open_window, folder):
     assert page.hint.text() == "" and "No recording" in page.trace_status._label.text()
     page.open(str(folder / "M1" / "S1-T350001_ch525.wid"))
     w.until(ready("S1-T350001"))
-    assert page.panels[0].isVisible() and any(p.isVisible() for p in page.plots.values())
+    assert page.panels[0].isVisible() and page.below.isHidden()
+    page._region_drawn("rect", 10, 10, 20, 20)
+    assert any(p.isVisible() for p in page.plots.values())
 
 
 def test_the_folder_of_each_is_in_view(open_window, folder):
@@ -268,3 +270,59 @@ def test_the_button_in_the_start_window(app):
     d = ProfileDialog(current="")
     assert d.view_btn.parent() is None or not d.view_btn.isVisibleTo(d)  # not while a setup is open
     d.deleteLater()
+
+
+# ------------------------------------------------------------------ the panel with the traces, and the buttons of the ROIs
+def test_traces_only_with_rois(open_window, folder):
+    """The images have all the room until there is something to plot. What the user has opened or closed stays so."""
+    w = open_window()
+    page = w.playback
+    page.open(str(folder / "M1" / "S1-T350001_ch525.wid"))
+    w.until(lambda: page._rec is not None and 0 in page._frames)
+    high = page.panels[0].height()
+    assert page.below.isHidden() and page.traces_btn.text() == "Show traces"
+    page._region_drawn("rect", 10, 10, 30, 30)
+    w.until(lambda: page.below.isVisible() and page.panels[0].height() < high)
+    assert page.traces_btn.text() == "Hide traces"
+    page.traces_btn.click()
+    page._region_drawn("circle", 30, 20, 34, 20)  # closed is closed, also with one more
+    w.until(lambda: page.panels[0].height() == high)
+    assert page.below.isHidden()
+    page.traces_btn.click()
+    assert page.below.isVisible()
+    page._delete_all()
+    assert page.below.isHidden()
+    page.traces_btn.click()  # without ROIs, for example for the stimulation
+    assert page.below.isVisible()
+    page.open(str(folder / "M2" / "S1-T350002_ch525.wid"))
+    w.until(lambda: page._rec is not None and page._rec.base == "S1-T350002" and 0 in page._frames)
+    assert page.below.isHidden()
+
+
+@pytest.mark.parametrize("stacks, shown", [(1, False), (3, True)])
+def test_traces_of_a_z_series_only_if_it_is_a_time_series_too(open_window, tmp_path, stacks, shown):
+    from test_twophoton_stack3d import recording
+    path, _ = recording(tmp_path / "z", "S1-T700007", stacks=stacks)
+    w = open_window()
+    page = w.playback
+    page.open(str(path))
+    w.until(lambda: page._rec is not None and 0 in page._frames)
+    assert page._layout is not None and page._layout.timed == shown
+    page._region_drawn("rect", 10, 10, 30, 30)
+    assert page.below.isHidden() != shown and page.regions
+
+
+def test_the_button_to_move_rois(open_window, folder):
+    w = open_window()
+    page = w.playback
+    page.open(str(folder / "M1" / "S1-T350001_ch525.wid"))
+    w.until(lambda: page._rec is not None and 0 in page._frames)
+    move, rect = page.shape_btns[None], page.shape_btns["rect"]
+    assert move.isChecked() and not rect.isChecked()
+    rect.click()
+    page._region_drawn("rect", 10, 10, 30, 30)
+    assert rect.isChecked() and not move.isChecked() and not page.panels[0].overlays[0].translatable
+    move.click()
+    assert move.isChecked() and not rect.isChecked() and page.panels[0].overlays[0].translatable
+    move.click()  # it stays on
+    assert move.isChecked()
