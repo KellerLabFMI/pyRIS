@@ -283,12 +283,12 @@ def test_the_pages_record_along_with_either_imaging_or_the_chosen_one(window, ap
     box.setCurrentIndex(box.findData("twophoton"))
     box.activated.emit(box.currentIndex())
     assert wide.cfg["follows"] == {"rig9-mix ephys": "twophoton"}
-    n = len(patch.engine.recordings)
+    until(app, lambda: len(patch.engine.recordings) == 3)  # its file is finished a little after the recording
     record(app, wide, (aux,))
     assert patch.engine.current_stack_id() is None and not patch.engine.host.running()
     end(app, wide)
     over(app, aux)
-    assert len(patch.engine.recordings) == n
+    assert len(patch.engine.recordings) == 3
     record(app, two, (patch, aux))
     end(app, two)
 
