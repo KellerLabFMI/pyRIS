@@ -498,7 +498,7 @@ Window, top to bottom (guidelines 5.4):
 | Main buttons | Record (the window's only primary button; from Live, too, which then stops first), Live, Stop, Snapshot, a tick per channel: save it or not |
 | Program icon | the pyRIS logo, for every window and the taskbar: `theme.set_program_icon`, picture in `gui/logo/pyris.ico` (its small sizes are drawn with fewer, thicker lines). The logo for documents is in `docs/logo/` |
 | Opening and closing film | the logo as an iris (`gui/iris.py`, about 1.3 s): its lines are straight, stiff blades, each on a pin on a ring. Before the first window they swing aside from the closed pupil until they are the logo, while the ring turns counter-clockwise; after the shutdown checklist has been closed the same film runs backwards, clockwise. Not when only the profile is changed. A click ends it. **The program is loaded while the logo opens** (`loader.py`, a thread of its own): first what the choice of user and setup needs, then, also during that choice, the modules of the selected setup. The logo stays open until the first part is done, and while the dialog is made. That thread only loads modules and makes no Qt object. So whatever comes before the logo in `main.py`, `gui/iris.py` and `gui/theme.py` must not load pyqtgraph or numpy. No device is open while it plays. The guidelines (5.6) want no animations: this is the only one, a deliberate exception (2026-12-24) |
-| Pages | `PageList` (gui/page_list.py) next to the page stack: icons only (names as tooltips), or icons with names; the button on top or Ctrl+B switches, kept as `display.page_names`. An entry can be dragged, or moved with its menu; `display.page_order` keeps the order, empty for the usual one (that of `PAGES`). A page keeps its name in `PAGES` in code and settings; `TITLES` has what the screen says (Acquire: Imaging, ePhys: Electrophysiology, Stim: Stimulation). So the row in the list is not the number of the page: `show_page(name)`, `page_list.item(name)`. Icons that labstyle does not have are in `gui/icons/`, drawn for this program in the same line style |
+| Pages | `PageList` (gui/page_list.py) next to the page stack: icons only (names as tooltips), or icons with names; the button on top or Ctrl+B switches, kept as `display.page_names`. The usual order is that of `MODULES` there, on every computer of every setup, then what else a window has, then Quests; Channels, Devices and Settings stand apart at the lower border (`AT_THE_BORDER`). The pages that a program does not make itself come from `gui/all_pages.py`. Quests and Optics can be on every machine of a setup, switched in *Settings, Pages* (`engine/page_switch.py`, kept in `pages.yaml` beside the rig file). Names that users give the machines: `engine/aliases.py`. An entry can be dragged, or moved with its menu; `display.page_order` keeps the order, empty for the usual one. Locked pages always stand below the others, and an entry is moved only among those of its kind (`in_order`). A page keeps its name in `PAGES` in code and settings; `TITLES` has what the screen says (Acquire: Imaging, ePhys: Electrophysiology, Stim: Stimulation). So the row in the list is not the number of the page: `show_page(name)`, `page_list.item(name)`. Icons that labstyle does not have are in `gui/icons/`, drawn for this program in the same line style |
 | Footer | frame count and thin progress bar, rate, write queue, dropped frames (missing in the camera counter or blank, counted while writing), free disk |
 
 Colour meaning (guidelines 4): blue = main action, selection, an activity running; green = as
@@ -702,14 +702,16 @@ after a restart because devices are opened at start.
 - `simulation.prerendered: true` lets the simulated cameras keep up with the full data rate for such tests.
 - Images start with Auto contrast on and the histogram over all possible values (ΔF/F images with fixed limits, see below).
   The histogram lies in a 92 px strip under the image; colour, Full range and Auto contrast are stacked to its right in a
-  column of the same height. In the overview of several units and for the behaviour camera it is a vertical column to the
+  column of the same height. In the data viewer, in the overview of several units and for the behaviour camera it is a vertical column to the
   right of the image (`ImagePanel(vertical_lut=True)`), so that a low panel keeps its height for the image.
   The histogram shows all possible values (counts 0 to 65,535, two-photon -4,000 to 32,767, ΔF/F 0 to 3, behaviour camera 0 to 255), or with the zoom
   button the part around the limits. Its bins are fixed, so that the curve does not jump from frame to frame.
 - "Auto contrast": 0.5 and 99.8 percentile of the image, averaged over about 0.5 s; the image always has these limits. Those drawn in the
   histogram stay until they are off by more than 8 % of its present axis, then they glide there (`_Follower` in `gui/image_panel.py`).
   They do not move while the mouse is on one of them; dragging one switches Auto contrast off. "Full range" goes back.
-- The data viewer opens with the ΔF/F traces; "Traces" also offers the mean, or both.
+- The data viewer opens with the ΔF/F traces; "Traces" also offers the mean, or both. The panel that holds them (`below`; issue #421) is there while `_wants_traces()`: ROIs on
+  images with a time series (`Layout.timed` for a z series), or no images at all. `_fold` is what the user wants instead; opened by hand holds for one recording, closed until
+  it is opened again. *Average* and *Images* are above the images, because they belong to them.
 - ΔF/F in the data viewer is the mean of a region divided by its own median over the shown (downsampled) frames, so
   baseline is 1, as `act` in the metafiles. The camera's dark offset (about 100 counts) is not subtracted.
 - Data viewer, Images "ΔF/F" (off by default): every pixel divided by its own median over the recording, baseline 1. The
@@ -744,7 +746,8 @@ after a restart because devices are opened at start.
   those without. pyqtgraph's own "A" button is hidden there.
 - ROIs of the data viewer: rectangle and circle by dragging, polygon by clicking its corners (double click finishes, right
   click takes back a corner). A pixel belongs to an ROI when its centre is inside; a polygon that crosses itself
-  follows the even-odd rule. The ROI row stands under the images, as on the two-photon Imaging page.
+  follows the even-odd rule. The ROI row stands under the images, as on the two-photon Imaging page. *Move* is on while
+  nothing is drawn (`shape_buttons`, key None).
 - ROIs are a view for the moment, on Imaging and in the data viewer, and are never saved (`gui/regions.py`). A click selects the ROI under the mouse, the smallest if
   there are several; its line is thicker. The arrow keys move it by a pixel, with Shift by ten, to where they point on the screen, also in a flipped view; Delete
   deletes it. The keys belong to the image that was clicked last, so they do nothing while something is typed. An ROI cannot be moved off the image.

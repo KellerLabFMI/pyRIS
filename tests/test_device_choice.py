@@ -55,7 +55,7 @@ def _choose(w, path, device):
     from pyris.gui.device_menu import named
     k = [p for _words, p in named(w.engine)].index(path)
     w.device_menu.names.actions()[k].trigger()
-    assert w.PAGES[w.nav.currentRow()] == "Settings"
+    assert w.PAGES[w.pages.currentIndex()] == "Settings"
     box = _field(w, path).widget
     assert box.findData(device) >= 0
     box.setCurrentIndex(box.findData(device))

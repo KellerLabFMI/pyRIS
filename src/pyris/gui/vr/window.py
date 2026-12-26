@@ -19,7 +19,7 @@ from ...drivers import is_simulated
 from ...engine.vr import tunnels
 from ...engine.vr.replica import LOOKS
 from ...engine.vr.settings import FLAT, FOLLOWS, LEAST, LONGEST_S, MOST, ON_DISPLAYS, ON_RING, analog_lines, check, digital_lines, flat_of, inputs, sees
-from .. import theme
+from .. import pages_part, theme
 from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
 from ..devices_page import _Card
@@ -27,7 +27,7 @@ from ..settings_page import SettingsPage
 from .page import problem_to_host, tell_host
 from .settings import sections
 
-PAGES, PAGE_ICONS = ("Stimulus", "Devices", "Settings"), ("play", "plug", "gear")
+PAGES, PAGE_ICONS = ("Stimulus", "Devices", "Settings"), ("virtual-reality", "plug", "gear")
 KINDS = {"tunnel": "Tunnel", "tunnel_2d": "2D tunnel, with turning and reward", "lfm": "LFM tunnel (local feedback mismatch)",
          "gratings": "Gratings all around", "patches": "Grating patches",
          "wall_patches": "Grating patches on the walls", "sparse_noise": "Sparse noise (black and white dots)",
@@ -391,10 +391,11 @@ class VRWindow(BaseWindow):
         page.add(self._build_picture(), share=1)
 
         self.devices = DevicesPage(engine)
-        self.settings = SettingsPage(engine, sections=sections(self.cfg), check=check)
+        self.settings = SettingsPage(engine, sections=[*sections(self.cfg), *([pages_part.SECTION] if host is None else [])], check=check,
+                                     parts={"Pages": pages_part.PagesPart(self)} if host is None else None)
         self.pages.addWidget(self.devices)
         self.pages.addWidget(self.settings)
-        self.nav.currentRowChanged.connect(self.pages.setCurrentIndex)
+        self.page_list.opened.connect(self.pages.setCurrentIndex)
         self.outer.addWidget(self._build_footer())
         self._start()
         self._tick()  # the buttons are right from the start

@@ -23,7 +23,7 @@ from ...engine.behaviour.small import part_of
 from ...engine.behaviour.trackers import PUPIL, SHAPE
 from ...engine.behaviour.training import set_name
 from ...engine.files import SPACE, FolderWatch
-from .. import tables, theme
+from .. import pages_part, tables, theme
 from ..auxrec.page import as_page
 from ..base_window import BaseWindow
 from ..detach import seen
@@ -172,6 +172,8 @@ class BehaviourWindow(BaseWindow):
 
     def __init__(self, engine, host=None):
         """host: the window with the page Behaviour camera (page.py) that shows this one."""
+        if host is None:  # the log is on the page Devices (all_pages.py)
+            self.PAGES, self.PAGE_ICONS = zip(*((p, i) for p, i in zip(PAGES, PAGE_ICONS) if p != "Log"))
         super().__init__(engine, host)
         self.resize(1600, 1000)
         self._auto = True  # listen as soon as the devices are connected
@@ -207,10 +209,11 @@ class BehaviourWindow(BaseWindow):
         right.addWidget(self._build_traces(), 2)
         row.addLayout(right, 1)
         self.log = LogPanel(engine)
-        self.settings = SettingsPage(engine, sections=sections(self.cfg, host is not None), check=engine.check)
-        for w in (page, self.log, self.settings):
+        self.settings = SettingsPage(engine, sections=[*sections(self.cfg, host is not None), *([pages_part.SECTION] if host is None else [])], check=engine.check,
+                                     parts={"Pages": pages_part.PagesPart(self)} if host is None else None)
+        for w in (page, *([self.log] if host is not None else []), self.settings):
             self.pages.addWidget(w)
-        self.nav.currentRowChanged.connect(self._page_changed)
+        self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
         self._show_saving()
         self._show_method()
@@ -591,7 +594,7 @@ class BehaviourWindow(BaseWindow):
 
     def _enter_input(self):
         """Where the copy of the stimulation comes in."""
-        self.nav.setCurrentRow(PAGES.index("Settings"))
+        self.show_page("Settings")
         self.settings.show_field(("stimulation", "inputs", 0, "line"))
 
     def _show_saving(self):

@@ -71,15 +71,19 @@ class ViewerWindow(QtWidgets.QMainWindow):
     PAGES = ("Playback",)
     open_windows = BaseWindow.open_windows  # errors that nobody expected are told in all of them
 
-    def __init__(self, user: str = "", viewer: Viewer | None = None):
+    def __init__(self, user: str = "", viewer: Viewer | None = None, host: BaseWindow | None = None):
+        """host: the window that this one is a page of (all_pages.py)."""
         super().__init__()
         self.setWindowTitle("pyRIS: data viewer")
         self.resize(1700, 1000)
         self.engine = viewer or Viewer(user)
         self.cfg, gap = self.engine.cfg, SIZE["gap"]
-        self.host, self.nav, self.page_list = None, QtWidgets.QWidget(self), SimpleNamespace(locked=())  # there is no list of pages
+        self.host, self.nav, self.page_list = host, QtWidgets.QWidget(self), SimpleNamespace(locked=())  # there is no list of pages
         self.nav.hide()
-        self.open_windows.add(self)
+        if host is None:
+            self.open_windows.add(self)
+        else:
+            self.setWindowFlags(QtCore.Qt.WindowType.Widget)
         self._told, self._last_problem = None, ""
         self.detach = Detacher(self)
         self.playback = FolderPage(self.engine)
@@ -92,7 +96,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         outer.addWidget(self._build_bar())
         body = QtWidgets.QWidget()
         lay = QtWidgets.QVBoxLayout(body)
-        lay.setContentsMargins(*4 * (gap,))
+        lay.setContentsMargins(*(4 * (gap,) if host is None else (0, gap, 0, 0)))
         lay.setSpacing(gap)
         lay.addWidget(self.problems)
         self.pages = QtWidgets.QStackedWidget()
@@ -101,12 +105,13 @@ class ViewerWindow(QtWidgets.QMainWindow):
         outer.addWidget(body, 1)
         self.playback.problem.connect(self._problem)
         self.playback.color_chosen.connect(self._color_chosen)
-        self.playback.opened.connect(self.detach.restore)
+        self.playback.opened.connect((host or self).detach.restore)
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self._tick)
         self.timer.start(200)
-        self.detach.place_main()
-        QtCore.QTimer.singleShot(0, self.detach, self.detach.restore)
+        if host is None:  # otherwise its parts are those of the window around it
+            self.detach.place_main()
+            QtCore.QTimer.singleShot(0, self.detach, self.detach.restore)
         self.choose_btn.setFocus()
         self.playback.refresh()
 
@@ -203,13 +208,17 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.playback.update_colors()
 
     def contextMenuEvent(self, ev: QtGui.QContextMenuEvent):
-        self.detach.context_menu(self, ev)
+        if self.host is None:
+            self.detach.context_menu(self, ev)
+        else:
+            ev.ignore()  # the window around it gets it
 
     def closeEvent(self, ev):
         self.timer.stop()
         self.playback.timer.stop()
-        self.detach.store()
-        self.detach.end()
+        if self.host is None:
+            self.detach.store()
+            self.detach.end()
         self.playback.close_all()
         try:
             self.engine.save()

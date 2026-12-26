@@ -3,6 +3,11 @@
 rig:
   title: "Widefield, one camera, 470 and 405 nm"
   engine: widefield
+  room: rig2
+  setup: Widefield single camera
+  machines:  # which modules are on which: src/pyris/engine/machines.py
+    main: [imaging]
+    1: {opens: rig2-wf-1c-aux, modules: [ephys, stim, vr, behaviour, training, auxrec]}
   computers: []  # Windows name of the setup's PC: in the lab's private settings
   ready: false  # true once the wiring is entered; until then only simulated devices
 hardware:
@@ -38,7 +43,10 @@ stim_lines:  # lines of the auxiliary computer in the LabVIEW settings (GK_RIG02
   tms: {from: aux, trigger: Dev1/ao3}  # not in the settings file: from the lab book and TMS_screen.vi
 
 # Setups for electrophysiology that record together with this one: on which computer the board is (imaging or aux). Page ePhys, Boards
-ephys: {rig2-wf-1c: imaging}  # its own part eeg, on the same computer (told on 25 December 2026)
+ephys: {rig2-wf-1c: aux}  # its part eeg, on Listener 1 (told on 26 December 2026)
+
+# The auxiliary recorder that records together with this one, and on which computer it is
+auxrec: {rig2-wf-1c-aux: aux}
 
 # The virtual reality and the VR controller that belong to this setup, and on which computer each is (imaging or aux). Page VR controller
 vr: {rig2-wf-1c-aux: aux}

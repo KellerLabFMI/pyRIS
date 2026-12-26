@@ -4,6 +4,10 @@
 rig:
   title: "Widefield, one camera, 470 and 530 nm, opto stimulation"
   engine: widefield
+  room: rig1
+  setup: Widefield optostim
+  machines:  # which modules are on which: src/pyris/engine/machines.py
+    main: [imaging, stim, vr, behaviour, training, auxrec]  # one computer has all
   computers: []  # Windows name of the setup's PC: in the lab's private settings
   ready: false  # true once the wiring is entered; until then only simulated devices
 hardware:
@@ -38,4 +42,4 @@ stim_lines:
   photoconversion: {from: aux}  # its laser and mirrors are on two boards of this computer now (LabVIEW: ccls.*)
 
 # The virtual reality and the VR controller that belong to this setup, and on which computer each is (imaging or aux). Page VR controller
-vr: {rig1-wf-optostim-aux: aux}
+vr: {rig1-wf-optostim-aux: imaging}

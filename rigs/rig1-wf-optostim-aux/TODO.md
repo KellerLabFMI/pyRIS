@@ -12,7 +12,8 @@ is done.
 - [ ] Calibrate the ball. A LabVIEW program had 25.42 cm/s per volt, which is not confirmed: 1000 counts here are 1 V for 1 s, so *Per 1000 counts*
       in the calibration should then show 25.42 cm
 - [ ] Are the lines in `rig.yaml` still those in the settings file on the PC (GK_RIG01_STM.ini), and those of the cables?
-- [ ] Does this program run on the imaging computer? Its settings file has the boards of both, and pyRIS plays the LEDs on Dev6 too
+- [ ] This program runs on the imaging computer (told on 26 December 2026). Its outputs are on Dev6, which also plays the LEDs of pyRIS: do the two
+      get in each other's way?
 - [ ] The auxiliary recorder of this setup has no `rig.yaml` yet: which signal is on which input? Its settings file names the signals but not the
       inputs. Each signal has a file `devices/signal-*.yaml`
 

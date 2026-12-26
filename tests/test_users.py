@@ -249,7 +249,7 @@ def test_start_window_user_first_then_setup(app, own_users, monkeypatch):
     assert d._value(d.user_list) == "Anna"
     d._next()
     assert d._value(d.list) == "Anna" and d.new_btn.isEnabled() and not d._is_new()
-    d.rig_box.setCurrentIndex(d.rig_box.findData("rig2-2p"))
+    d.choose("rig2-2p")
     assert d._is_new() and d.open_btn.isEnabled()
     d._back()
     d.user_list.setCurrentRow(0)

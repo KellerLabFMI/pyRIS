@@ -107,14 +107,14 @@ def test_rois_on_playback(window, tmp_path):  # noqa: F811
     from pyris.gui.image_panel import ImagePanel
     page = window.playback
     window.show()
-    window.nav.setCurrentRow(window.PAGES.index("Playback"))
+    window.show_page("Playback")
     page.timer.stop()
     panel = ImagePanel("", (100, 100))
     page.hands.add(panel)
     page.panels.append(panel)
     page.images.addWidget(panel)
     movie = SimpleNamespace(width=100, height=100, stamp=0, suffix="ch525", n=1, blank=np.zeros(1, bool))
-    page._rec = SimpleNamespace(movies=[movie], fps=1.0, n=1, layer=0)
+    page._rec = SimpleNamespace(movies=[movie], fps=1.0, n=1, layer=0, base="S1-T1")
     page._draw_traces = lambda: None
     try:
         page.regions[:] = [Region("R1", "circle", 30, 30, radius=8), Region("R2", "rect", 70, 60, width=20, height=20)]

@@ -313,7 +313,7 @@ def test_the_tip_is_in_the_settings_above_10_khz(tmp_path):
     w = AuxRecWindow(e)
     try:
         e.wait_ready()
-        w.nav.setCurrentRow(w.PAGES.index("Settings"))
+        w.show_page("Settings")
         rate, tip = w.rate_tip.rate, w.rate_tip
         w.settings.nav.setCurrentRow([s[0] for s in w.settings.sections].index("Board"))
         assert tip.isHidden()

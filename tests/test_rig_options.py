@@ -72,8 +72,8 @@ def test_opto_line_on_the_auxiliary_board(tmp_path, start):
     w = MainWindow(e)
     try:
         w.show()
-        assert w.nav.item(PAGES.index("Calibration")).isHidden() and not w.nav.item(PAGES.index("Stim")).isHidden()
-        w.nav.setCurrentRow(PAGES.index("Stim"))
+        assert w.page_list.item("Calibration").isHidden() and not w.page_list.item("Stim").isHidden()
+        w.show_page("Stim")
         w.stim.select("opto")
         for _ in range(10):
             app.processEvents()
