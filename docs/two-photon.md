@@ -249,7 +249,7 @@ What it can and cannot do is the same as in [the 3D window](#sharpening-with-the
 ## Hologram of a z series
 
 Press **Hologram** above the images in the data viewer to look at any z series in 3D, with all its channels in their colours. It opens in a window of its own and needs
-no network and no graphics card. To look for spines use [3D (experimental)](#z-series-in-3d-experimental).
+no network and no graphics card. To look for spines use [Spine3D](#spine3d-dendrites-and-spines-of-a-z-series).
 
 - **Turn it:** drag. Right button: move. Wheel: zoom. Double click: back to the first view. *Turn by itself* turns it slowly.
 - **Movement in x and y:** *Corrected* takes out the movement of the animal during each depth, and what the [check](#check-of-every-z-series) has found from one depth to
@@ -261,6 +261,8 @@ no network and no graphics card. To look for spines use [3D (experimental)](#z-s
   corrected one after 15 s (8 s of it for the check), and that of all frames took 43 s.
 - **Show:** *Brightest points* (thin and dim structures), *See-through* (everything along a line of sight adds up) or *Solid* (surfaces under a lamp; the front hides what
   is behind it). What is farther away is darker.
+- **Contrast and colours:** each channel has a strip with its histogram. Drag its two limits: what is darker than the lower one is left out, what is brighter than the upper one
+  has full light. The curve over it sets the gamma. *Auto contrast* gives the limits that suit most z series; each way of showing has its own, and what you set is kept for it.
 - **Colour by depth** gives each depth its colour, in place of those of the channels. **For red-cyan glasses** makes one picture for each eye.
 - **Cut into it:** *From the front*, or Shift and wheel, takes away what is nearest to you. *Keep the cut where it is*, then turn the stack to look at the cut from the
   side. *From depth* and *To depth* show only a part of the depths.
@@ -268,7 +270,7 @@ no network and no graphics card. To look for spines use [3D (experimental)](#z-s
   z at 10.8 % of its length: then dendrites look round, and the stack can be looked at from the side. The value was chosen by eye on z series of the lab; it is not
   measured. The picture says it, with a bar in real µm for z, and a clicked place is the same one. Cells are drawn flat like this: they are thicker than the blur.
 - Without it, thin structures are sharpest from above. In densely labelled tissue
-  *Solid* shows little more than a crust; use *Brightest points* there, or raise *Leave out below*.
+  *Solid* shows little more than a crust; use *Brightest points* there, or move the lower limit up.
 - **Click a place** to see where it is; the data viewer goes to its depth.
 - **Save picture** writes what you see as a `.png` file.
 
@@ -292,9 +294,9 @@ a pixel* in the 3D window, the hologram and the question of *Deconvolve*. It say
 
 Only beads tell the PSF exactly: page *PSF*.
 
-## z series in 3D (experimental)
+## Spine3D: dendrites and spines of a z series
 
-The data viewer shows the button **3D (experimental)** above the images when the open recording is a z series. It opens a window of its own.
+The data viewer shows the button **Spine3D** (experimental) above the images when the open recording is a z series. It opens a window of its own.
 
 1. **Images:** the frames of each depth are averaged, after they were moved onto each other in parts of a pixel, and shown in 3D. In dim recordings the
    way of the animal is found from many frames together. Drag to turn, right button to move, wheel to zoom. This needs nothing else.
@@ -316,7 +318,7 @@ The data viewer shows the button **3D (experimental)** above the images when the
 5. **Images or Model:** *Images* shows the images in 3D with what was found over them. *Model* shows only what was found, as solid shapes: green dendrites and pink spines
    above a flat grey picture of the brightest value of all depths. Everything lies at its real depth there, and is as thick in z as it is wide: its real thickness in z cannot
    be seen, because the focus is longer. The shapes are drawn anew for each zoom, coarsely while you turn. The ticks below the picture hide the grey picture, the
-   dendrites or the spines.
+   dendrites or the spines. The strip beside them sets the contrast, the gamma and the colours of the images in both.
 6. **Region:** to look for spines choose a small region: draw an ROI in the data viewer, then choose it here. A whole field at the fine pixels that the
    network needs is too much.
 7. **Dendrites and spines** are looked for by themselves as soon as the images are there, if there is a network: the one that you choose, or, while the
