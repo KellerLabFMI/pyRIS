@@ -147,6 +147,7 @@ class Engine(StartsUp):
                                                  [q for q in self.trigger_queues if q is not None], self.static_state,
                                                  self.exposure_queues))
         self.board_proc.start()
+        self.guard.follow(self.board_proc)
         self.board_cmd = journal.told(self, "board", commands)
 
     BOARD_AGAIN = 3  # not for ever: a board that ends its process each time is a matter for the user
@@ -735,7 +736,7 @@ class Engine(StartsUp):
                     "session": dict(self.session), "brain": self.brain.record(),
                     "led_sources": {self.cfg["leds"][j]["name"]: s.status() for j, s in self.led_sources.items()},
                     "per_file": per_file, "file_min": minutes, "led": led, "n_files": -(-n_cycles // per_file), "parts": [], "reserve": None,
-                    "failed": set(),  # cameras that gave up while the others went on
+                    "writing": threading.Lock(), "failed": set(),  # cameras that gave up while the others went on
                     # n_files gets smaller if a file goes on because there is no stack ID. numbers: the stack ID for each time that the start signal rises
                     "units": 0, "numbers": [], "wanted": None, "telling": threading.Lock()}
         part = self._add_part(self.job, stack, names)
@@ -759,6 +760,7 @@ class Engine(StartsUp):
             self.cam_cmd[c].put(("start", job))
         self.state = "recording"
         self._start_run(gen)
+        self._write_planned(self.job, part)
         if self.cfg["storage"]["online_compression"]:
             self._start_compressors(self.job, [e["channel"] for e in saved])
         files = f", in {self.job['n_files']} files" if self.job["n_files"] > 1 else ""
@@ -999,6 +1001,7 @@ class Engine(StartsUp):
         if part["index"] and not part["started"]:
             part["started"] = True
             job["names"], job["stack"] = part["names"], part["stack"]
+            self._write_planned(job, part)
             self._msg(f"Recording goes on in {part['names']['base']} (file {part['index'] + 1} of {job['n_files']})")
             for k, q in (job.get("compress") or {}).items():
                 if not any(e["channel"] == k and e["camera"] in job["failed"] for e in job["channels"]):
@@ -1331,16 +1334,10 @@ class Engine(StartsUp):
         rate = sched.sample_rate_hz
         start = part["first"] * sched.cycle_ticks  # ticks from the first trigger of the recording to this file
         end = start + part["frames"] * sched.cycle_ticks
-        if len(job["table"].laser_on):
-            # pulses that begin in this file, with times and frames counted from its first trigger
-            rows = [(on - start, off - start, *rest) for on, off, *rest in job["table"].log
-                    if start <= on and (on < end or part["index"] == job["n_files"] - 1)]
-            opto_mod.write_log(SimpleNamespace(log=rows), names["stim"], rate, frame_of=gen.frame_at,
-                               frame_names=[e["suffix"] for e in job["all_channels"]])
-            self._save_stimulation(names)
         played = (job.get("board_done") or {}).get("ticks") if ended else None  # after Stop not all pulses were given
-        given = write_given(names["estim"], job["stim"], rate, start, end if part["index"] < job["n_files"] - 1 else None,
-                            None if played is None else played - gen.preroll, gen.frame_at, [e["suffix"] for e in job["all_channels"]])
+        with job["writing"]:
+            part["given"] = True
+            given = self._write_pulses(job, part, end if part["index"] < job["n_files"] - 1 else None, None if played is None else played - gen.preroll)
         if job.get("brain") and job["channels"]:
             self.brain.write(names["brain"], job["brain"])
         started, there = job["t_start"] + start / rate, self._in_part(job, part)
@@ -1393,6 +1390,36 @@ class Engine(StartsUp):
         part["with_run"] = ended
         part["saved"] = time.time()
 
+    def _write_pulses(self, job, part, before: int | None, played: int | None = None) -> int:
+        """Pulses that begin in this file, with times and frames counted from its first trigger. before: the tick where the next file begins.
+        played: the tick where the board stopped; pulses after it were not given."""
+        names, gen, rate = part["names"], job["gen"], job["schedule"].sample_rate_hz
+        start, channels = part["first"] * job["schedule"].cycle_ticks, [e["suffix"] for e in job["all_channels"]]
+        if len(job["table"].laser_on):
+            rows = [(on - start, (off if played is None else min(off, played)) - start, *rest) for on, off, *rest in job["table"].log
+                    if start <= on and (before is None or on < before) and (played is None or on < played)]
+            opto_mod.write_log(SimpleNamespace(log=rows), names["stim"], rate, frame_of=gen.frame_at, frame_names=channels)
+            self._save_stimulation(names)
+        given = write_given(names["estim"], job["stim"], rate, start, before, played, gen.frame_at, channels)
+        if not given:
+            names["estim"].unlink(missing_ok=True)  # those that were planned
+        return given
+
+    def _write_planned(self, job, part) -> None:
+        """If the program crashes, nobody writes which pulses were given while the recording goes on without it (alone.py): so they are written as planned
+        when a file begins, all until the end of the recording, and anew when it is saved."""
+        if not len(job["table"].laser_on) and not job["stim"]:
+            return
+
+        def write():
+            try:
+                with job["writing"]:
+                    if not part.get("given"):
+                        self._write_pulses(job, part, None)
+            except OSError as error:
+                self._msg(f"The planned pulses are not written yet: {error}. They are written at the end of the file.", "WARN")
+        threading.Thread(target=write, name="planned pulses", daemon=True).start()
+
     def _save_stimulation(self, names) -> None:
         """The plan behind the pulses in the stimulation log."""
         self.opto_plan.save(names["opto"])
@@ -1420,7 +1447,7 @@ class Engine(StartsUp):
             o["line"] = "" if o["bit"] is None else f"port0/line{o['bit']}"
         if self.has_opto:
             axes = (st.get("sweep") or {}).get("axes") or {}
-            out += [{"key": f"galvo:{a}", "name": f"Galvo {a.upper()}", "bit": None, "kind": "galvo",
+            out += [{"key": f"galvo:{a}", "name": f"Galvo {a}", "bit": None, "kind": "galvo",
                      "line": self.cfg["board"][f"galvo_{a}"], "on": bool(axes.get(a))} for a in "xy"]
         return out
 

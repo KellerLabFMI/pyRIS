@@ -46,9 +46,7 @@ class FPbaseDialog(QtWidgets.QDialog):
         lay.addWidget(self.list, 1)
         self.status = theme.Status()
         lay.addWidget(self.status)
-        note = theme.label("Data from fpbase.org. Please cite the authors named on the page of the protein.")
-        note.setWordWrap(True)
-        lay.addWidget(note)
+        lay.addWidget(theme.label("Data from fpbase.org. Please cite the authors named on the page of the protein.", wrap=True))
         row = QtWidgets.QHBoxLayout()
         self.update_btn = QtWidgets.QPushButton("Update list")
         self.update_btn.setToolTip("Ask FPbase for the present list. It is kept for "
