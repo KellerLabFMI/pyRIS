@@ -28,6 +28,9 @@ The settings are on the left and all in view on a 1080p screen.
 | Recording | duration, save folder, and whether the live view goes on while recording |
 
 - **Live** uses the real timing: triggered by the board, with alternating LEDs.
+- **Register** (above the images) takes the movement of the animal out of the images on screen, as on the [two-photon setups](two-photon.md#images); each camera
+  by itself. Display only: the files, *Snapshot*, the traces and the brain areas use the images as they come. An image with opto targets is not registered, because the
+  laser goes to places on the sensor.
 - **Traces:** the strip shows the mean intensity of each channel over the last minute. It comes from the preview frames and is display only.
   During a recording the [stimulation](stimulation.md#beside-the-traces) is shown below it.
 - **Snapshot** saves the frames on screen as 16-bit PNG in `snapshots`, in the folder for the details of recordings.

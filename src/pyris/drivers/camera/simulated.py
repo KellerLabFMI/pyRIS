@@ -11,6 +11,7 @@ import numpy as np
 
 from ...engine.camera import Camera
 from ...engine.config import exposure_inputs, light_places
+from ...engine.registration import simulated_movement
 from ...engine.widfile import encode_pco_timestamp
 
 
@@ -42,6 +43,7 @@ class SimulatedCamera(Camera):
         # all but the first: slightly shifted, and every other one mirrored, as behind a dichroic splitter
         self.cam_shift = (6.0 * index, -4.0 * index)
         self.spot_sigma = float(sim["spot_sigma_px"])
+        self.moves = float(sim.get("moves_px", 0))
         self._rng = np.random.default_rng(index + 1)
         self.fibers = None
         if sim.get("fibers"):
@@ -203,6 +205,8 @@ class SimulatedCamera(Camera):
             img += np.float32(100.0)
             for m, (_, _, f) in zip(self._blob_maps, self._blobs):
                 img += m * np.float32(scale * gain_own * leds[own] * 0.08 * math.sin(2 * math.pi * f * t))
+        if self.moves and not self.target_mode:
+            img = np.roll(img, [round(v / self.binning) for v in simulated_movement(t, self.moves)], (0, 1))
         if light.get("laser", 0) > 0:
             vx, vy = light["galvo"]
             m = self.true_map
