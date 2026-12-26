@@ -195,7 +195,7 @@ uv run pyris-combine --restore S1-T350012.h5 --out <folder>
 - **One clock:** time 0 is the start trigger, by the clock of the images. Nothing is resampled: every signal keeps its samples, and gets a start and a rate in the time of
   the images, as in the data viewer. How it was found is in `general/pyris/clocks`.
 - **Where things are:** images, signals and digital inputs in `acquisition`, pulses in `stimulus`, the originals and all that NWB has no place for in `general/pyris`
-  (`engine/combine.py` says what is where).
+  (`engine/combine.py` says what is where). Images are [image, x, y], as NWB has them.
 - **Videos** (`.avi`) are compressed already. They stay a file of their own beside the `.h5`, which has their name, checksum and the time of every image.
 - **Something is missing:** it says so, also in the file (`general/pyris/about`). With `--again` the file is made anew, but never if it holds a file that is not in the folders any more.
 - **Two different files with one name,** or raw data that have changed since their program closed them: it stops.

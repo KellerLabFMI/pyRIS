@@ -194,10 +194,15 @@ def _numbers(data: np.ndarray, lay: Layout, n: int) -> np.ndarray:
     return out if lay.dtype == lay.kept else out.byteswap().view(lay.kept)  # no calculation: every bit stays, also those of a NaN
 
 
+def _turn(rows):
+    """NWB has its images as [image, x, y], the files as [image, line, pixel]. Signals [sample, channel] stay."""
+    return rows.swapaxes(1, 2) if rows.ndim == 3 else rows
+
+
 def put_together(data, rest: np.ndarray, lay: Layout, step: int, between=lambda: None):
     """The bytes of the original, piece by piece. data: the dataset with all its rows."""
     def back(a, b) -> np.ndarray:
-        rows = np.ascontiguousarray(data[a:b])
+        rows = np.ascontiguousarray(_turn(data[a:b]))
         return (rows if lay.dtype == lay.kept else rows.byteswap()).reshape(b - a, -1).view(np.uint8)
     if lay.offsets is None:
         yield rest[:lay.head].tobytes()
@@ -370,7 +375,7 @@ class _Build:
         chunk = min(lay.rows, max(1, (512 if images else 1024) * 1024 // lay.size))
         self.steps[name] = chunk if lay.offsets is not None else chunk * max(1, AT_ONCE // (chunk * lay.size))
         original.series, original.keep = f"acquisition/{name}/data", ARRAY
-        return H5DataIO(shape=(lay.rows, *lay.shape), dtype=lay.kept, chunks=(chunk, *lay.shape), **({**self.images, "allow_plugin_filters": True} if images else self.signals))
+        return H5DataIO(shape=(lay.rows, *lay.shape[::-1]), dtype=lay.kept, chunks=(chunk, *lay.shape[::-1]), **({**self.images, "allow_plugin_filters": True} if images else self.signals))
 
     def _small(self, values):
         from hdmf.backends.hdf5.h5_utils import H5DataIO
@@ -423,7 +428,7 @@ class _Build:
                 name=f"{called}_plane", device=self._device("microscope"), description=f"Channel {suffix or 'of the camera'}" + (f", light: {light}" if light else ""),
                 optical_channel=ophys.OpticalChannel(name=suffix or "camera", description="As in the name of the file", emission_lambda=float(nm[1]) if nm else np.nan),
                 excitation_lambda=np.nan, indicator="not known", location="not known")
-            words = "Images as they were recorded [image, line, pixel of a line]"
+            words = "Images as they were recorded [image, pixel of a line, line]"
             if layers > 1:
                 words += f". The images of {layers} layers follow each other: layer 1, 2, ... {layers}, 1, 2, ..."
             if skip:
@@ -433,7 +438,7 @@ class _Build:
                 where = {"data": self._empty(called, o, True)}
             else:
                 words += f". They are in {o.path.name}, not in this file"
-                where = {"format": "external", "external_file": [o.at], "starting_frame": [0], "dimension": list(o.layout.shape),
+                where = {"format": "external", "external_file": [o.at], "starting_frame": [0], "dimension": list(o.layout.shape[::-1]),  # width, height
                          **({"num_samples": o.layout.rows} if "rate" in times else {})}
             make = ophys.TwoPhotonSeries if end == ".bin" else ophys.OnePhotonSeries
             self.file.add_acquisition(make(name=called, description=words, imaging_plane=plane, unit="counts", **where, **times))
@@ -537,7 +542,7 @@ class _Build:
                                    "Behaviour camera. The video is beside this file" + (", and there are no times of its images" if at is None else ""))
             elif o.layout is not None:
                 at = open_eye(o.path)["meta"][:, 0] / 1000
-                self.file.add_acquisition(self.nwb.image.ImageSeries(name=name, unit="counts", description="Behaviour camera [image, line, pixel of a line]", format="raw",
+                self.file.add_acquisition(self.nwb.image.ImageSeries(name=name, unit="counts", description="Behaviour camera [image, pixel of a line, line]", format="raw",
                                                                      data=self._empty(name, o, True), timestamps=self._small(at * s.stretch)))
             self._clock(name, s)
             if at is not None:  # that of the source is the rate of the points
@@ -686,7 +691,7 @@ def _fill(f, files: Files, b: _Build, say) -> None:
             lay, g, data = o.layout, kept.create_group(name), f[o.series]
 
             def put(a, rows, data=data):
-                data[a:a + len(rows)] = rows
+                data[a:a + len(rows)] = _turn(rows)
             rest = take_apart(o.path, lay, put, b.steps[data.name.split("/")[-2]], wait)
             _bytes(g, "rest", rest)
             g.attrs.update(numbers=f"/{o.series}", dtype=lay.dtype.str, head=lay.head, lead=lay.lead)
@@ -729,7 +734,7 @@ def _pieces(f, g):
         yield g[()].tobytes()
         return
     data = f[g.attrs["numbers"]]
-    lay = Layout(np.dtype(g.attrs["dtype"]), data.shape[1:], len(data), int(g.attrs["head"]), int(g.attrs["lead"]), g["offsets"][()] if "offsets" in g else None)
+    lay = Layout(np.dtype(g.attrs["dtype"]), data.shape[:0:-1], len(data), int(g.attrs["head"]), int(g.attrs["lead"]), g["offsets"][()] if "offsets" in g else None)
     chunk = data.chunks[0]
     yield from put_together(data, g["rest"][()], lay, chunk * max(1, AT_ONCE // (chunk * lay.size)), wait)
 

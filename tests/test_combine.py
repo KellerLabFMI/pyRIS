@@ -89,7 +89,7 @@ def test_the_files_of_three_computers(recording, tmp_path):
         assert f.session_id == "350012" and f.subject.subject_id == "M7" and f.experimenter == ("somebody",)
         assert f.session_start_time.replace(tzinfo=None) == datetime.datetime(2026, 12, 25, 12)
         a = f.acquisition
-        assert np.array_equal(a["widefield_ch525"].data[:], movies["ch525"]) and np.array_equal(a["widefield_ch610"].data[:], movies["ch610"])
+        assert all(np.array_equal(a[f"widefield_{c}"].data[:].swapaxes(1, 2), movies[c]) for c in movies)  # [image, x, y] in NWB
         assert a["widefield_ch525"].rate == FPS and a["widefield_ch525"].imaging_plane.optical_channel[0].emission_lambda == 525
         assert np.array_equal(a["auxiliary"].data[:], aux, equal_nan=True) and np.array_equal(a["patch"].data[:], eeg)
         # the first and the last sample of the start trigger are at the beginning and the end of the images, whatever its own clock says
@@ -150,6 +150,22 @@ def test_the_way_to_images_in_another_folder(recording, tmp_path):
     with open(folders[0] / f"{BASE}_ch525.wid", "ab") as f:
         f.write(b"x")
     assert [n for n, right in combine.check(made).items() if not right] == [f"{BASE}_ch525.wid"]
+
+
+@pytest.mark.parametrize("images", [False, True])
+def test_the_reader_of_other_files_shows_it(recording, tmp_path, images):
+    """engine/formats/nwb.py knows nothing of this program."""
+    from pyris.engine.formats import nwb
+    folders, movies, aux, _ = recording
+    file = combine.combine(BASE, folders, say=quiet, images=images).rename(tmp_path / "other.nwb")
+    f = nwb.open_file(file)
+    assert f.mouse == "M7" and len(f.parts) == (2 if images else 0)
+    for part in f.parts:
+        assert part.hz == FPS and np.array_equal(f.plane(part, 0, 3, 0, 0, part.height), movies[part.channels[0]][3])
+    f.close()
+    sources, problems = nwb.signals_of(file)
+    s = next(s for s in sources if s.kind == "auxiliary")
+    assert not problems and np.array_equal(s.data()[:], aux, equal_nan=True) and abs(s.time(500)) < 1e-6
 
 
 def test_zstd_and_plain_gzip(recording):
@@ -217,7 +233,7 @@ def test_two_photon_layers(tmp_path):
     (tmp_path / f"{BASE}_ch525.ini").write_text('piezo.nbrlayers = "4"\npyris.framerate_per_layer_hz = "7.5"\n')
     with NWBHDF5IO(str(whole(BASE, [tmp_path], say=quiet)), "r") as io:
         s = io.read().acquisition["twophoton_ch525"]
-        assert np.array_equal(s.data[:], frames) and s.rate == 30 and "4 layers" in s.description
+        assert np.array_equal(s.data[:].swapaxes(1, 2), frames) and s.rate == 30 and "4 layers" in s.description
 
 
 # ------------------------------------------------------------------ recordings of the older programs
