@@ -27,10 +27,10 @@ import time
 from pathlib import Path
 
 from . import helpers, streams
-from .backup import Choice, Job, folders
+from .backup import BOX, Choice, Job, folders
+from .calliopy_backup import WAYS, make
 from .savefile import read_bytes, write_text
 
-BOX = ".pyris_backup"  # no user can have this name (backup.py, _folder_name)
 KEEP_DAYS = 7
 SILENT_S = 30.0  # after that a program that has not answered is not waited for any more
 TELL_S = 1.0  # how often a program says how far it is, and the one that has asked looks
@@ -71,25 +71,25 @@ def _clear(box: Path) -> None:
             Path(e.path).unlink(missing_ok=True)
 
 
-def job(what: str, cfgs, choice: Choice, whole: bool = True, combined: bool = False) -> Job | Together:
-    """For the buttons. Simulated programs do not ask real ones."""
+def job(what: str, cfgs, choice: Choice, whole: bool = True, combined: bool = False, by: str = "pyris") -> Job | Together:
+    """For the buttons. by: who copies and checks (WAYS). Simulated programs do not ask real ones."""
     cfgs = list(cfgs)
     if not cfgs[0].get("_simulate") and streams.linked(cfgs):
-        return Together(what, cfgs, choice, whole, combined)
-    return Job(what, cfgs, choice, whole, combined)
+        return Together(what, cfgs, choice, whole, combined, by)
+    return make(by, what, cfgs, choice, whole, combined)
 
 
 class Together:
     """The job of this computer, and what the others say about theirs. To be read like a Job."""
 
-    def __init__(self, what: str, cfgs, choice: Choice, whole: bool = True, combined: bool = False):
+    def __init__(self, what: str, cfgs, choice: Choice, whole: bool = True, combined: bool = False, by: str = "pyris"):
         cfgs = list(cfgs)
         self.others = streams.linked(cfgs)
-        self.own = Job(what, cfgs, choice, whole, combined, linked=True)
+        self.own = make(by, what, cfgs, choice, whole, combined, linked=True)
         self.what, self.lines = what, []
         self.over, self.result = False, ("", "")
         self.id = f"{time.strftime('%Y%m%d-%H%M%S')}-{_plain(socket.gethostname())}-{os.getpid()}-{next(_numbers)}"
-        self._asks = {"what": what, "to": self.others, "from": [n for n in dict.fromkeys(map(streams.setup_of, cfgs)) if n], "computer": socket.gethostname(),
+        self._asks = {"what": what, "by": by, "to": self.others, "from": [n for n in dict.fromkeys(map(streams.setup_of, cfgs)) if n], "computer": socket.gethostname(),
                       "whole": whole, "combined": combined, "since": choice.since,
                       "stacks": None if choice.stacks is None else [[r.start, r.stop - 1] for r in choice.stacks]}
         self.answers: dict[str, dict] = {}  # name of the setup: what its program has said last
@@ -257,7 +257,10 @@ class Listener:
             stacks = asks.get("stacks")
             choice = Choice(None if asks.get("since") is None else float(asks["since"]),
                             None if stacks is None else [range(int(a), int(b) + 1) for a, b in stacks])
-            job = Job(asks["what"], cfgs, choice, bool(asks.get("whole", True)), bool(asks.get("combined")), linked=True)
+            by = str(asks.get("by") or "pyris")
+            if by not in WAYS:
+                raise ValueError(f"{by} is not known here. Is this pyRIS older than the other one?")
+            job = make(by, asks["what"], cfgs, choice, bool(asks.get("whole", True)), bool(asks.get("combined")), linked=True)
         except (TypeError, ValueError) as error:
             self._tell(answer, name, cfgs, None, ("error", f"The request cannot be understood: {error}"))
             return

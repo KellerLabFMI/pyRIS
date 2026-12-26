@@ -18,6 +18,7 @@ from ...drivers import choices
 from ...engine.auxrec.settings import LONGEST_S, START_IN, check, saves
 from ...engine.sampling import SHORT_US, n_channels, what_to_know, whole
 from .. import computers, page_lists, theme
+from ..backup_panel import BackupPage
 from ..base_window import BaseWindow
 from ..behaviour.page import BehaviourPage
 from ..borders import SIDE, Borders
@@ -34,9 +35,9 @@ from .channels_page import ChannelsPage
 from .page import as_page
 from .training_page import TrainingPage
 
-PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Training", "Quests", "Recordings", "Channels", "Log", "Settings")  # with those of the imaging program: page_lists.py
+PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Training", "Quests", "Recordings", "Backup", "Channels", "Log", "Settings")  # with those of the imaging program: page_lists.py
 PAGE_ICONS = page_lists.icons(PAGES)
-OF_PROGRAM = ("Acquire", "ePhys", "Behaviour", "VR", "Quests", "Recordings")  # not there when the window is itself a page of an imaging program
+OF_PROGRAM = ("Acquire", "ePhys", "Behaviour", "VR", "Quests", "Recordings", "Backup")  # not there when the window is itself a page of an imaging program
 
 
 RATE = ("analog_in", "sample_rate_hz")
@@ -138,9 +139,10 @@ class AuxRecWindow(BaseWindow):
         for changed in (self.settings.nav.currentRowChanged, self.page_list.opened):
             changed.connect(self.rate_tip.work_out)
         self.behaviour, self.vr, self.quests = (BehaviourPage(self), VRPlace(self), QuestsPlace(self)) if host is None else (None, None, None)
-        self.recordings = ListenerRecordings(self.all_settings) if host is None else None
+        self.recordings = ListenerRecordings() if host is None else None
+        self.backup = BackupPage(self.all_settings) if host is None else None
         parts = {"ePhys": self.ephys if host is None else None, "Record": page, "Behaviour": self.behaviour, "Stim": self.stim, "VR": self.vr, "Training": self.training, "Quests": self.quests,
-                 "Recordings": self.recordings, "Channels": ChannelsPage(engine, self._channels_changed), "Log": self.log, "Settings": self.settings}
+                 "Recordings": self.recordings, "Backup": self.backup, "Channels": ChannelsPage(engine, self._channels_changed), "Log": self.log, "Settings": self.settings}
         for name in self.PAGES:  # one that lives in another program is empty and locked, as the images
             self.pages.addWidget(parts[name] if name in parts else QtWidgets.QWidget())
         self.page_list.opened.connect(self._page_changed)

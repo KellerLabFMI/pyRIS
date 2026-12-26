@@ -1,4 +1,6 @@
-"""Backup of recordings, and the check of it: primary_backup and check_backup of the lab's MATLAB code, for the Recordings page. No Qt.
+"""Backup of recordings by pyRIS alone, and the check of it, after primary_backup and check_backup of the lab's MATLAB code. No Qt.
+
+The usual way is Calliopy with the ExpLog (calliopy_backup.py). This is for who has only pyRIS.
 
   <backup folder>/<user>/<mouse>/S1-T350012_ch525.wid     all files of a recording beside each other, those of other computers too
 
@@ -12,6 +14,7 @@
 
 The MATLAB code looked up user and animal in the experiment database. Here the file of the stack ID says them, which all computers can read
 (stackid.py), else the files of the recording. Whether data should have been deleted is not checked: only that database knows it.
+A mouse that the backup has under another user stays there: Job._owners.
 The files that other computers have of the same recordings: backup_links.py.
 """
 
@@ -30,12 +33,13 @@ from pathlib import Path
 
 from . import helpers, journal, streams, users
 from .config import REPO_ROOT, private_file, read_yaml, resolve_path
-from .files import SOURCES, raw_folder, records_folder, recording_folders
-from .savefile import replace
+from .data_paths import own_folders
+from .savefile import replace, write_bytes
 from .stackid import PER_FOLDER, in_time
 
 COMBINED_IN_USE = False  # one .h5 for everything with the same stack ID. The window shows the choice, but locked, until that format is in use
 NO_USER, NO_MOUSE = "no_user", "no_mouse_ID"
+BOX = ".pyris_backup"  # in the first backup folder: see backup_links.py. No user can have this name (_folder_name)
 UNFINISHED = (".part", ".partial", ".tmp")
 CHUNK = 4 << 20
 SAMPLE = 64 << 10  # of the beginning, the middle and the end
@@ -48,9 +52,14 @@ class Stopped(Exception):
 
 
 # ------------------------------------------------------------------ where to, and what
+def lab_settings() -> dict:
+    """What holds for all setups: rigs/lab.yaml, and over it the file of the same name in the lab's private settings (Lab-Config)."""
+    return {**read_yaml(users.LAB_FILE), **read_yaml(private_file(users.LAB_FILE))}
+
+
 def folders() -> list[tuple[Path, bool]]:
     """(backup folder, whether it is only a dummy) from rigs/lab.yaml and the lab's private settings, as for the users (users.py)."""
-    text = {**read_yaml(users.LAB_FILE), **read_yaml(private_file(users.LAB_FILE))}.get("backup_folders") or []
+    text = lab_settings().get("backup_folders") or []
     paths = [Path(str(t).strip()) for t in ([text] if isinstance(text, str) else text) if str(t or "").strip()]
     return [(p, False) if p.is_absolute() else (REPO_ROOT / p, True) for p in paths]
 
@@ -87,13 +96,16 @@ class Found:
     stack: int
     files: dict[str, os.stat_result] = field(default_factory=dict)  # path: as it was found. Without the combined file
     combined: dict[str, os.stat_result] = field(default_factory=dict)
-    made: float = 0.0
+    made: float = 0.0  # when its data were written last
+    details: float = 0.0  # the same for what is beside them
     user: str = ""
     mouse: str = ""
 
+    at: Path | None = None  # the folder of its mouse, if the backup has one already (_owners)
+
     @property
     def place(self) -> Path:
-        return Path(_folder_name(self.user) or NO_USER, _folder_name(self.mouse) or NO_MOUSE)
+        return self.at or Path(_folder_name(self.user) or NO_USER, _folder_name(self.mouse) or NO_MOUSE)
 
 
 def _folder_name(text: str) -> str:
@@ -126,39 +138,53 @@ def _who(r: Found, id_folders) -> None:
     r.mouse = next((str(s["mouse"]) for s in said if s.get("mouse")), "")
 
 
+def _mice(roots) -> dict[str, dict[str, Path]]:
+    """{mouse: {user: <user>/<mouse>}} of the folders that the backup has, names in small letters."""
+    out: dict = {}
+    for root in roots:
+        for user in sorted(_entries(root), key=lambda e: e.name):
+            if user.name in (NO_USER, BOX) or not user.is_dir():
+                continue
+            for mouse in _entries(user.path):
+                if mouse.name != NO_MOUSE and mouse.is_dir():
+                    out.setdefault(mouse.name.lower(), {}).setdefault(user.name.lower(), Path(user.name, mouse.name))
+    return out
+
+
 def _reachable(folder: Path) -> Path:
     if not folder.is_dir():
         raise RuntimeError(f"The folder with the stack IDs cannot be reached, which says of which user and mouse a recording is: {folder}")
     return folder
 
 
-def find(cfgs, choice: Choice, look=lambda: None) -> list[Found]:
-    """The chosen recordings in the save folders of these programs, by stack ID. look() is called in between."""
+def _collect(cfgs, choice: Choice, look=lambda: None) -> dict[str, Found]:
+    """The chosen recordings by name, without user and mouse. Only the save folders are read."""
     out: dict[str, Found] = {}
-    beside: dict[str, float] = {}  # base: when its details were written last, for one that has nothing else
-    ids = []
     for cfg in cfgs:
         name = _name(cfg["file_prefix"])
-        own = [raw_folder(cfg, s) for s in SOURCES if str((cfg.get("save_folders") or {}).get(s) or "").strip()]
-        for folder in dict.fromkeys([*recording_folders(cfg), *own]):
-            _look_in(folder, name, choice, out, None, look)
+        for folder, holds in own_folders(cfg):
+            details = holds == "details"
+            inside = [e.path for e in _entries(folder) if e.name.isdecimal() and e.is_dir()] if details else ()
+            for f in (folder, *inside):
+                _look_in(f, name, choice, out, details, look)
+    return {base: r for base, r in out.items() if choice.since is None or (r.made or r.details) >= choice.since}
+
+
+def find(cfgs, choice: Choice, look=lambda: None) -> list[Found]:
+    """The chosen recordings in the save folders of these programs, by stack ID. look() is called in between."""
+    cfgs, ids = list(cfgs), []
+    found = _collect(cfgs, choice, look)
+    for cfg in cfgs:
         for key in ("stack_id_folder", "test_stack_id_folder"):
             if str(cfg.get(key) or "").strip():
                 folder = resolve_path(cfg, cfg[key])
                 ids.append(_reachable(folder) if key == "stack_id_folder" else folder)
         if not str(cfg.get("stack_id_folder") or "").strip():  # another program gives the numbers
             ids += [_reachable(folder) if real else folder for folder, real in streams.id_folders(cfg)]
-        if "records_folder" not in cfg:  # the auxiliary recorder and the behaviour camera have all of it in their save folder
-            continue
-        about = records_folder(cfg)
-        subfolders = [e.path for e in _entries(about) if e.name.isdecimal() and e.is_dir()]
-        for folder in (about, *subfolders):
-            _look_in(folder, name, choice, out, beside, look)
-    found = [r for r in out.values() if choice.since is None or (r.made or beside.get(r.base, 0)) >= choice.since]
-    for r in found:
+    for r in found.values():
         look()
         _who(r, dict.fromkeys(ids))
-    return sorted(found, key=lambda r: r.stack)
+    return sorted(found.values(), key=lambda r: r.stack)
 
 
 def _entries(folder) -> list:
@@ -168,7 +194,7 @@ def _entries(folder) -> list:
         return []  # nothing was recorded there yet
 
 
-def _look_in(folder, name, choice, out, beside, look) -> None:
+def _look_in(folder, name, choice, out, details, look) -> None:
     for e in _entries(folder):
         m = name.match(e.name)
         if not m or e.name.endswith(UNFINISHED) or not choice.has(int(m[2])) or not e.is_file():
@@ -180,10 +206,10 @@ def _look_in(folder, name, choice, out, beside, look) -> None:
             continue  # gone meanwhile, as a raw file that was compressed
         r = out.setdefault(m[1], Found(m[1], int(m[2])))
         (r.combined if e.name == f"{m[1]}.h5" else r.files)[e.path] = stat
-        if beside is None:
-            r.made = max(r.made, stat.st_mtime)
+        if details:
+            r.details = max(r.details, stat.st_mtime)
         else:
-            beside[m[1]] = max(beside.get(m[1], 0), stat.st_mtime)
+            r.made = max(r.made, stat.st_mtime)
 
 
 def size_words(n: float) -> str:
@@ -192,6 +218,28 @@ def size_words(n: float) -> str:
 
 def _count(n: int, word: str) -> str:
     return f"{n:,} {word}{'' if n == 1 else 's'}"
+
+
+# ------------------------------------------------------------------ what is backed up, for the question before closing
+DONE_FILE = REPO_ROOT / "data" / "backed_up.json"  # {recording: when its last backup began, seconds since 1970}
+ASK_DAYS = 7
+_noting = threading.Lock()
+
+
+def note_done(bases, when: float) -> None:
+    with _noting:
+        old = {b: t for b, t in _json(DONE_FILE).items() if isinstance(t, (int, float)) and time.time() - t < 10 * ASK_DAYS * 86400}
+        write_bytes(DONE_FILE, json.dumps({**old, **{b: round(when, 3) for b in bases}}, indent=0).encode())
+
+
+def not_done(cfgs) -> list[int]:
+    """Stack IDs of the recordings of the last days that no backup on this computer has finished, or that were changed since. Empty for simulated devices
+    and as long as no real backup folder is entered: then there is nothing to do about it."""
+    cfgs = [c for c in cfgs if c.get("file_prefix") and not c.get("_simulate")]
+    if not cfgs or not any(not dummy for _, dummy in folders()):
+        return []
+    done = _json(DONE_FILE)
+    return sorted({r.stack for r in _collect(cfgs, Choice(since=time.time() - ASK_DAYS * 86400)).values() if max(r.made, r.details) > done.get(r.base, 0)})
 
 
 # ------------------------------------------------------------------ the work
@@ -211,6 +259,7 @@ class Job:
         self.waiting = False  # for the end of a recording
         self.over = False
         self.result: tuple[str, str] = ("", "")  # status kind and words, once it is over
+        self.done: list[str] = []  # recordings whose files are all in the backup
         self._done = self._all = 0
         self._end = threading.Event()
 
@@ -226,7 +275,9 @@ class Job:
         return min(1.0, self._done / self._all) if self._all else 0.0
 
     def run(self) -> None:
+        began = time.time()
         try:
+            self._wait()
             self.result = self._backup() if self.what == "backup" else self._check()
         except Stopped:
             self._say("Stopped. What was copied completely stays; the next backup goes on from there." if self.what == "backup" else "Stopped.", "WARN")
@@ -234,7 +285,15 @@ class Job:
         except Exception as error:
             self._problem(str(error) or type(error).__name__)
             self.result = "error", str(error) or type(error).__name__
+        try:
+            self._note(began)
+        except OSError as error:
+            self._say(f"It could not be noted which recordings are backed up, so pyRIS may ask for them again: {error}", "WARN")
         self.now, self.over = "", True
+
+    def _note(self, began: float) -> None:
+        if self.what == "backup" and self.done and not any(dummy for _, dummy in folders()):
+            note_done(self.done, began)
 
     def _say(self, text: str, level: str = "INFO") -> None:
         self.lines.append((time.strftime("%H:%M:%S"), level, text))
@@ -277,11 +336,33 @@ class Job:
                   f"{size_words(sum(s.st_size for r in found for s in r.files.values()))}")
         if not self.combined and any(r.combined for r in found):
             self._say(f"{_count(sum(len(r.combined) for r in found), 'combined .h5 file')} left out: that format is not in use yet", "WARN")
+        self._owners([root for root, _ in roots], found)
         for r in found:
-            missing = [w for w, there in (("user", r.user), ("mouse ID", r.mouse)) if not there]
+            missing = [w for w, there in (("user", r.user or r.at), ("mouse ID", r.mouse)) if not there]
             if missing:
                 self._say(f"{r.base}: no {' and no '.join(missing)} was saved with it. Its folder is {r.place}", "WARN")
         return [root for root, _ in roots], found
+
+    def _owners(self, roots, found) -> None:
+        """The mouse may belong to somebody else than the user who recorded: its files go where the backup has that mouse already."""
+        mice = _mice(roots) if any(r.mouse for r in found) else {}
+        told = set()
+        for r in found:
+            own = r.place
+            has = mice.get(own.name.lower(), {}) if r.mouse else {}
+            if not has:
+                continue
+            if r.user and own.parent.name.lower() in has:
+                r.at = has[own.parent.name.lower()]
+            elif len(has) == 1:
+                (r.at,) = has.values()
+                if (own, r.at) not in told:
+                    told.add((own, r.at))
+                    self._say(f"{r.mouse} is a mouse of {r.at.parent.name} in the backup: files recorded by {r.user or 'an unknown user'} go to {r.at.as_posix()}")
+            elif own not in told:
+                told.add(own)
+                self._say(f"{r.mouse} is in the backup under {', '.join(p.parent.name for p in has.values())}, but not under {r.user or 'a known user'}. "
+                          f"Its files go to {own.as_posix()}", "WARN")
 
     def _files(self, r: Found) -> list[tuple[Path, os.stat_result, bool]]:
         """(file, as it was found, is it the combined one)"""
@@ -354,6 +435,8 @@ class Job:
                     moved += stat.st_size if done == 0 else 0
             copied, there, bad = copied + counts[0], there + counts[1], bad + counts[2]
             table.append((r, counts))
+            if not counts[2]:
+                self.done.append(r.base)
         self._say("Summary: recording, user/mouse, files copied, there already, with a problem")
         for r, (a, b, c) in table:
             self._say(f"{r.base}   {r.place.as_posix()}   {a}   {b}   {c}", "ERROR" if c else "OK")

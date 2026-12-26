@@ -17,7 +17,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
 from ..drivers import fixed_settings
-from ..engine import helpers, journal, profiles, users
+from ..engine import data_paths, helpers, journal, profiles, users
 from ..engine.config import rig_name
 from ..engine.files import SOURCES, raw_folder, recording_folders, records_folder, stack_id_of
 from ..engine.linked import Linked
@@ -36,7 +36,7 @@ from .session_page import details_on
 from .shutdown_panel import shut_down
 from labstyle import SIZE, ProblemStrip, icon, set_kind
 
-from . import theme
+from . import backup_panel, theme
 
 
 def tell_unexpected_errors() -> None:
@@ -161,6 +161,8 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._open_anyway = set()  # pages that the user wants to open without the device
         self._locks_t = 0.0
         self.linked = Linked(self.cfg, bool(getattr(engine, "simulated", False))) if host is None else None  # where the other computers save
+        self._data_paths = data_paths.Teller() if host is None else None
+        self._asked_others = 0.0
         self.starter = None  # of an imaging program: does it start the recordings, or a board of the page ePhys?
         if self.HERE and host is None:
             from .ephys.page import EphysPage
@@ -222,6 +224,10 @@ class BaseWindow(QtWidgets.QMainWindow):
             if "records_folder" in cfg:
                 records.append(records_folder(cfg))
         self.linked.saves_to(folders, dict.fromkeys(records))
+        if time.monotonic() - self._asked_others > data_paths.AGAIN_S:  # one that was opened later, or saves somewhere else now
+            self._asked_others = time.monotonic()
+            self.linked.folders()
+        self._data_paths.look(self.all_settings(), self.linked.places())
 
     def _doing(self) -> str:
         return getattr(self.engine, "mode", "") or self.engine.state  # the VR controller has modes
@@ -646,7 +652,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         """For the next recording. A note that is not shown is not saved."""
         return self.notes.text() if details_on(self.cfg) else ""
 
-    def may_close(self, recording_asked=False) -> bool:
+    def may_close(self, recording_asked=False, backup_asked=False) -> bool:
         """Ask what has to be asked before closing. False: stay open."""
         touring = getattr(getattr(self.engine, "tour", None), "busy", "")  # on the way between two recordings
         if (any(w.engine.state == "recording" for w in self.windows) or touring) and not recording_asked:
@@ -654,6 +660,8 @@ class BaseWindow(QtWidgets.QMainWindow):
                     QtWidgets.QMessageBox.StandardButton.Yes:
                 return False
         if not recording_asked and not all(ask_to_stop(w) for w in self.windows):
+            return False
+        if not backup_asked and self.next_profile is None and not backup_panel.may_close(self, [self]):
             return False
         self._may_close = not self.cfg.get("_profile") or self._keep_changes()
         return self._may_close

@@ -25,6 +25,7 @@ from ...engine.behaviour.training import set_name
 from ...engine.files import SPACE, FolderWatch
 from .. import page_lists, tables, theme
 from ..auxrec.page import as_page
+from ..backup_panel import BackupPage
 from ..base_window import BaseWindow
 from ..detach import seen
 from ..image_panel import ImagePanel
@@ -37,7 +38,7 @@ from ..stim_trace import StimStrip, StimSwitch
 from .marks import Marks, mark_icon, words_of
 from .points import PointsWindow, TrainingState
 
-PAGES = ("Behaviour", "Quests", "Recordings", "Log", "Settings")  # with those of the imaging program: page_lists.py
+PAGES = ("Behaviour", "Quests", "Recordings", "Backup", "Log", "Settings")  # with those of the imaging program: page_lists.py
 PAGE_ICONS = page_lists.icons(PAGES)
 CHANNEL = "behaviour camera"  # in display.channel_colors
 STIMULATION = "Stimulation"  # section of the settings
@@ -215,8 +216,9 @@ class BehaviourWindow(BaseWindow):
         row.addLayout(right, 1)
         self.log = LogPanel(engine)
         self.settings = SettingsPage(engine, sections=sections(self.cfg, host is not None), check=engine.check)
-        self.recordings = ListenerRecordings(self.all_settings) if host is None else None
-        parts = {"Behaviour": page, "Quests": QuestsPlace(self) if host is None else None, "Recordings": self.recordings, "Log": self.log, "Settings": self.settings}
+        self.recordings = ListenerRecordings() if host is None else None
+        self.backup = BackupPage(self.all_settings) if host is None else None
+        parts = {"Behaviour": page, "Quests": QuestsPlace(self) if host is None else None, "Recordings": self.recordings, "Backup": self.backup, "Log": self.log, "Settings": self.settings}
         for name in self.PAGES:  # one that lives in another program is empty and locked
             self.pages.addWidget(parts[name] if name in parts else QtWidgets.QWidget())
         self.nav.currentRowChanged.connect(self._page_changed)

@@ -249,7 +249,16 @@ to arrival order and says so.
 - Simulated devices never touch the lab's folder or the file for the auxiliary program.
 - Left for later: spare numbers on the computer for when the NAS is down.
 
-## 4b. Backup (engine/backup.py, engine/backup_links.py, gui/backup_panel.py)
+## 4b. Backup (engine/calliopy_backup.py, engine/backup.py, engine/backup_links.py, engine/data_paths.py, engine/lab_config.py, gui/backup_panel.py)
+
+- Calliopy makes the backup, with the ExpLog as the usual way. pyRIS only calls it: `engine/calliopy_call.py`, standard library only, is run by the Python that has Calliopy, and its log comes
+  back line by line. There is no silent change to another way: if Calliopy or its function is missing, the page says so and the user chooses.
+- While `helpers.recording()`, the whole process of Calliopy is suspended (Windows: `NtSuspendProcess`, else `SIGSTOP`), so Calliopy needs to know nothing about recordings. It ends
+  when pyRIS ends.
+- `data/recorded_data.json` is written in a thread, never while recording, by each window for its programs; what other computers save comes from `linked.py`.
+- Before closing: a recording of the last 7 days counts as not backed up if no backup of this computer has finished it (`data/backed_up.json`) or a file of it is newer than that backup.
+
+The following is the backup by pyRIS alone.
 
 - After `primary_backup` and `check_backup` of the lab's MATLAB code. The experiment database that they ask for user and animal is replaced by the file of the
   stack ID (`experimenter`, `mouse`): all computers read the same, so their files come into one folder. If that folder cannot be reached, nothing is copied.

@@ -23,6 +23,7 @@ from ..engine.optics import load_optics, wavelength_color
 from ..engine.stim.rows import rows_of_run
 from ..engine.timing import MODES, Roi, diagram, full_roi
 from . import computers, page_lists
+from .backup_panel import BackupPage
 from .auxrec.page import AuxRecPage
 from .behaviour.page import BehaviourPage
 from .base_window import BaseWindow
@@ -199,6 +200,8 @@ class MainWindow(BaseWindow):
         self.pages.addWidget(self.optics_place)
         self.session = SessionPage(engine)
         self.pages.addWidget(self.session)
+        self.backup = BackupPage(self.all_settings)
+        self.pages.addWidget(self.backup)
         self.devices = DevicesPage(engine)
         self.pages.addWidget(self.devices)
         self.pages.addWidget(self.settings_place)

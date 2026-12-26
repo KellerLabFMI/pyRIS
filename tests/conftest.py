@@ -88,6 +88,17 @@ def own_users(tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def own_backup_notes(tmp_path_factory):
+    """No test sees or changes which recordings of this computer are backed up, or the list of its folders."""
+    from pyris.engine import backup, data_paths
+    folder = tmp_path_factory.mktemp("backup_notes")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(backup, "DONE_FILE", folder / "backed_up.json")
+        patch.setattr(data_paths, "FILE", folder / "recorded_data.json")
+        yield folder
+
+
+@pytest.fixture(autouse=True)
 def own_quests(tmp_path_factory):
     """No test sees what this computer has from the page Quests, or the folder that all setups share. Gives an empty one instead."""
     from pyris.engine.quests import networks, sources

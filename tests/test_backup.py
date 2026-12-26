@@ -1,4 +1,4 @@
-"""Backup of recordings and its check (engine/backup.py), and their buttons on the Recordings page. The backup folders are folders of the test."""
+"""Backup of recordings and its check (engine/backup.py), and the page Backup. The backup folders are folders of the test."""
 
 import json
 import os
@@ -10,8 +10,10 @@ from test_acquire_layout import window  # noqa: F401
 
 from labstyle import COLOR
 from pyris import rigs
-from pyris.engine import backup, backup_links, helpers, streams, users
+from pyris.engine import backup, backup_links, calliopy_backup, data_paths, helpers, lab_config, streams, users
 from pyris.engine.backup import Choice, Job, find, stack_ids
+from pyris.engine.config import read_yaml
+from pyris.engine.linked import Place
 
 
 @pytest.fixture
@@ -224,11 +226,12 @@ def test_combined_files_are_locked(lab, monkeypatch):
     assert run("check", cfg, combined=True).result[0] == "ok"
 
 
-def test_buttons_and_log_on_the_recordings_page(window, tmp_path):  # noqa: F811
-    w, p = window, window.session.backup
+def test_buttons_and_log_on_the_page_backup(window, tmp_path):  # noqa: F811
+    w, p = window, window.backup.panel
     users.LAB_FILE.write_text(json.dumps({"backup_folders": [str(tmp_path / "nas")]}), encoding="utf-8")
     (tmp_path / "nas").mkdir()
-    w.show_page("Recordings")
+    p.by.setCurrentIndex(p.by.findData("pyris"))
+    w.show_page("Backup")
     put(tmp_path / "S1-T7_ch525.wid", b"images")
     put(tmp_path / "ids" / "0" / "7.json", b'{"experimenter": "Zoe", "mouse": "AB_1"}')
     w.pump(0.1)
@@ -249,7 +252,6 @@ def test_buttons_and_log_on_the_recordings_page(window, tmp_path):  # noqa: F811
     p.ids.setText("7")
     assert not p.ids_error.isVisible()
     assert "1 of 1" in press(p.check_btn)
-    assert len(w.session._all_settings()) == len(w.windows)
 
 
 def test_the_file_of_the_stack_id_says_the_mouse(window, tmp_path):  # noqa: F811
@@ -381,7 +383,7 @@ def test_only_real_programs_ask_others(two, lab):
 
 # ------------------------------------------------------------------ the log
 def test_dots_and_errors_at_the_end(window, tmp_path):  # noqa: F811
-    w, p = window, window.session.backup
+    w, p = window, window.backup.panel
     nas = tmp_path / "nas"
     nas.mkdir()
     users.LAB_FILE.write_text(json.dumps({"backup_folders": [str(nas)]}), encoding="utf-8")
@@ -390,7 +392,8 @@ def test_dots_and_errors_at_the_end(window, tmp_path):  # noqa: F811
     put(tmp_path / "ids" / "0" / "7.json", b'{"experimenter": "Zoe", "mouse": "AB_1"}')
     put(tmp_path / "ids" / "0" / "8.json", b'{"experimenter": "Zoe", "mouse": "AB_1"}')
     put(nas / "Zoe" / "AB_1" / "S1-T7_ch525.wid", b"other")
-    w.show_page("Recordings")
+    p.by.setCurrentIndex(p.by.findData("pyris"))
+    w.show_page("Backup")
     p.backup_btn.click()
     until(lambda: w.pump(0.05) or p.backup_btn.isEnabled())
     doc, lines = p.log.document(), p.log.toPlainText().splitlines()
@@ -399,3 +402,194 @@ def test_dots_and_errors_at_the_end(window, tmp_path):  # noqa: F811
     assert dots[next(i for i, line in enumerate(lines) if "S1-T8_ch525.wid   AB_1" in line)] == "ok"
     seen = p.log.viewport().grab().toImage()
     assert any(seen.pixelColor(x, y).name() == COLOR["error"].lower() for x in range(seen.width()) for y in range(seen.height()))
+    users.LAB_FILE.write_text("backup_folders: ''", encoding="utf-8")  # else closing the window asks about the one that failed
+
+
+# ------------------------------------------------------------------ a mouse of somebody else
+def test_the_mouse_of_another_user(lab):
+    cfg, data, (a, b) = lab
+    (a / "Kim" / "ab_1").mkdir(parents=True)  # as somebody else has written it
+    (a / "Kim" / "AB_2").mkdir()
+    (b / "Lou" / "AB_2").mkdir(parents=True)
+    job = run("backup", cfg)
+    for root in (a, b):
+        assert (root / "Kim" / "ab_1" / "S1-T350012_ch525.wid").exists() and not (root / "Zoe" / "AB_1").exists()
+        assert (root / "Zoe" / "AB_2" / "S1-T350013_ch525.wid").exists()  # nobody knows whose it is
+    assert "AB_1 is a mouse of Kim" in text(job) and "under Kim, Lou, but not under Zoe" in text(job) and job.result[0] == "ok"
+    assert run("check", cfg).result[0] == "ok"
+
+
+# ------------------------------------------------------------------ Calliopy
+FAKE = """
+import json, pathlib, time
+def _do(what, data_paths, stacks, destinations, *, exp_log, who, whole, log, progress):
+    print("not for pyRIS")
+    here = [f["path"] for e in json.loads(pathlib.Path(data_paths).read_text())["programs"] if e["here"] for f in e["folders"]]
+    (pathlib.Path(destinations[0]) / "asked.json").write_text(json.dumps([what, stacks, destinations, exp_log, {str(k): list(v) for k, v in who.items()}, whole, here]))
+    log("OK", "one is there")
+    progress(0.5)
+    if 9 in stacks:
+        raise RuntimeError("the server is full")
+    if 8 in stacks:
+        for i in range(400):
+            (pathlib.Path(destinations[0]) / "alive").write_text(str(i))
+            time.sleep(0.02)
+    if 350013 in stacks:
+        log("WARN", "350013 is not in the ExpLog")
+    return {n: n != 350013 for n in stacks}
+def primary_backup(*a, **k): return _do("backup", *a, **k)
+def check_backup(*a, **k): return _do("check", *a, **k)
+"""
+
+
+@pytest.fixture
+def calliopy(lab, tmp_path, monkeypatch):
+    """A Calliopy that writes down what it is asked, and an ExpLog that is only a word."""
+    cfg, data, roots = lab
+    put(tmp_path / "python" / "calliopy" / "__init__.py", b"")
+    put(tmp_path / "python" / "calliopy" / "backup.py", FAKE.encode())
+    put(tmp_path / "python" / "calliopy_config.py", b"def connect(): return 'the ExpLog'\n")
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path / "python"))
+    monkeypatch.setenv("LAB_CONFIG", str(tmp_path / "lab-config"))
+    rig = tmp_path / "rigs" / "rig9-wf" / "rig.yaml"
+    put(rig, b'{"rig": {"engine": "widefield"}}')
+    monkeypatch.setattr(rigs, "RIG_FOLDER", tmp_path / "rigs")
+    return {**cfg, "_path": str(rig), "rig": {"engine": "widefield"}}, data, roots
+
+
+def call(by, what, cfg, choice=None, **how):
+    job = calliopy_backup.make(by, what, [cfg], choice or Choice(), **how)
+    job.run()
+    return job
+
+
+def test_calliopy_is_the_usual_way(calliopy):
+    cfg, data, (a, b) = calliopy
+    assert calliopy_backup.usual() == "explog" and calliopy_backup.missing("explog") == "" and calliopy_backup.missing("calliopy") == ""
+    job = call("explog", "backup", cfg)
+    what, stacks, to, log, who, whole, here = json.loads((a / "asked.json").read_text())
+    assert (what, stacks, to, log, who, whole) == ("backup", [350012, 350013], [str(a), str(b)], "the ExpLog", {}, True) and str(data) in here, text(job)
+    assert ("OK", "one is there") in [line[1:] for line in job.lines] and job.done == ["S1-T350012"] and job.part == 1
+    assert job.result == ("warning", "1 of 2 recordings completely in the backup") and "S1-T350013" in job.lines[-1][2]
+    job = call("calliopy", "check", cfg, Choice(stacks=[range(350012, 350013)]), whole=False)
+    asked = json.loads((a / "asked.json").read_text())
+    assert asked[:2] == ["check", [350012]] and asked[3:6] == [None, {"350012": ["Zoe", "AB_1"]}, False] and job.result[0] == "ok"
+
+
+def test_calliopy_that_fails_or_is_not_there(calliopy, tmp_path, monkeypatch):
+    cfg, data, (a, _) = calliopy
+    put(data / "S1-T9_ch525.wid", b"images")
+    job = call("explog", "backup", cfg, Choice(stacks=[range(9, 10)]))
+    assert job.result[0] == "error" and "the server is full" in job.result[1] and not job.done
+    assert "simulated" in call("explog", "backup", {**cfg, "_simulate": True}).result[1]
+    (tmp_path / "python" / "calliopy_config.py").unlink()
+    assert "where the ExpLog is" in calliopy_backup.missing("explog") and not calliopy_backup.missing("calliopy")
+    (tmp_path / "python" / "calliopy" / "backup.py").unlink()
+    (a / "asked.json").unlink()
+    job = call("explog", "backup", cfg)
+    assert job.result[0] == "error" and "no primary_backup" in job.result[1] and not (a / "asked.json").exists() and not (a / "Zoe").exists()
+
+
+def test_calliopy_stands_still_while_something_is_recorded(calliopy, monkeypatch):
+    cfg, data, (a, _) = calliopy
+    put(data / "S1-T8_ch525.wid", b"images")
+    records = []
+    monkeypatch.setattr(helpers, "recording", lambda: bool(records))
+    job = calliopy_backup.make("calliopy", "backup", [cfg], Choice(stacks=[range(8, 9)])).start()
+    until(lambda: (a / "alive").exists())
+    records.append(1)
+    until(lambda: job.waiting)
+    time.sleep(0.1)
+    at = (a / "alive").read_text()
+    time.sleep(0.5)
+    assert (a / "alive").read_text() == at
+    records.clear()
+    until(lambda: (a / "alive").read_text() not in ("", at))
+    job.stop()
+    until(lambda: job.over)
+    assert job.result == ("warning", "Stopped before the end")
+    time.sleep(0.2)
+    at = (a / "alive").read_text()
+    time.sleep(0.3)
+    assert (a / "alive").read_text() == at  # the process has ended
+
+
+def test_the_way_is_asked_of_the_others_too(two):
+    main, _, _ = two
+    both = backup_links.job("backup", [main], Choice(), by="explog")
+    assert both._asks["by"] == "explog" and isinstance(both.own, calliopy_backup.CalliopyJob)
+
+
+# ------------------------------------------------------------------ where the data are
+def test_the_list_of_all_folders(two):
+    main, aux, _ = two
+    main = {**main, "rig": {"engine": "twophoton"}, "save_folders": {"eeg": main["save_folder"] + "_eeg"}}
+    far = [Place("PC2", "rig9-2p-aux", "D:/data", "", False)]
+    assert data_paths.write(data_paths.entries([main], far)) and not data_paths.write(data_paths.entries([main], far))
+    own, other = data_paths.read()
+    assert (own["setup"], own["role"], own["here"], own["records"]) == ("rig9-2p", "Main", True, "two-photon images")
+    assert [f["holds"] for f in own["folders"]] == ["recordings", "eeg", "details"] and own["stack_id_folders"] == [main["stack_id_folder"]]
+    assert (other["setup"], other["role"], other["here"], other["records"]) == ("rig9-2p-aux", "Listener", False, "auxiliary channels")
+    assert other["folders"] == [{"path": "", "holds": "recordings", "path_there": "D:/data"}]
+    data_paths.write(data_paths.entries([aux]))  # another program of this computer: the others stay
+    assert len(data_paths.read()) == 3
+    teller = data_paths.Teller()
+    teller.look([{**main, "_simulate": True, "save_folder": "elsewhere"}])
+    assert teller._thread is None
+
+
+def test_a_first_lab_config(tmp_path, monkeypatch):
+    monkeypatch.setenv("LAB_CONFIG", str(tmp_path / "lab"))
+    assert not lab_config.found()
+    with pytest.raises(ValueError, match="whole path"):
+        lab_config.make(["nas"])
+    file = lab_config.make([str(tmp_path / "nas"), "  "], "calliopy", str(tmp_path / "explog.sqlite"))
+    said = read_yaml(file)
+    assert said == {"backup_folders": [str(tmp_path / "nas")], "backup_by": "calliopy", "explog": str(tmp_path / "explog.sqlite"), "calliopy_python": ""}
+    assert lab_config.found() and (tmp_path / "lab" / "README.md").is_file()
+    with pytest.raises(FileExistsError):
+        lab_config.make([str(tmp_path / "other")])
+    assert read_yaml(file) == said
+
+
+# ------------------------------------------------------------------ before closing
+def test_what_is_not_backed_up_yet(lab):
+    cfg, data, _ = lab
+    assert backup.not_done([cfg]) == [350012, 350013] and backup.not_done([{**cfg, "_simulate": True}]) == []
+    run("check", cfg)
+    assert len(backup.not_done([cfg])) == 2
+    run("backup", cfg, Choice(stacks=[range(350012, 350013)]))
+    assert backup.not_done([cfg]) == [350013]
+    later = time.time() + 60
+    os.utime(data / "S1-T350012_ch525.wid", (later, later))
+    assert backup.not_done([cfg]) == [350012, 350013]
+    old = time.time() - 8 * 86400
+    for f in [*data.iterdir(), *(data.parent / "records" / "350").iterdir()]:
+        os.utime(f, (old, old))
+    assert backup.not_done([cfg]) == []
+    users.LAB_FILE.write_text("backup_folders: ''", encoding="utf-8")
+    assert backup.not_done([cfg]) == []
+
+
+@pytest.mark.parametrize("answer", ("Cancel", "Close without backup", "Back up, then close"))
+def test_the_question_before_closing(window, tmp_path, monkeypatch, answer):  # noqa: F811
+    from PySide6 import QtWidgets
+    w, nas, asked = window, tmp_path / "nas", []
+    nas.mkdir()
+    users.LAB_FILE.write_text(json.dumps({"backup_folders": [str(nas)], "backup_by": "pyris"}), encoding="utf-8")
+    w.backup.panel.by.setCurrentIndex(w.backup.panel.by.findData("pyris"))
+    put(tmp_path / "S1-T7_ch525.wid", b"images")
+    put(tmp_path / "ids" / "0" / "7.json", b'{"experimenter": "Zoe", "mouse": "AB_1"}')
+
+    def press(box):
+        asked.append(box.text())
+        monkeypatch.setattr(QtWidgets.QMessageBox, "clickedButton", lambda self: next(b for b in self.buttons() if b.text() == answer))
+        return 0
+    monkeypatch.setattr(QtWidgets.QMessageBox, "exec", press)
+    closed = w.may_close()
+    assert asked == ["1 recording is not backed up yet."] and closed is (answer == "Close without backup")
+    if answer == "Back up, then close":
+        ended = []
+        monkeypatch.setattr(w, "close", lambda: ended.append(w.may_close()))
+        until(lambda: w.pump(0.05) or ended)
+        assert ended == [True] and len(asked) == 1 and (nas / "Zoe" / "AB_1" / "S1-T7_ch525.wid").exists()

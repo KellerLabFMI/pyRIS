@@ -23,6 +23,7 @@ from ...engine.ephys.settings import LOWEST_MS, RECORDED, check, kind
 from ...engine.files import SOURCES, SPACE, FolderWatch
 from ...engine.manipulator import INWARD, NAMES
 from .. import page_lists, theme
+from ..backup_panel import BackupPage
 from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
 from ..detach import seen
@@ -45,7 +46,7 @@ from .starter import MAIN, ask_to_end, roles
 from .traces import Traces
 from .views import CellAnswers, ElectrodeAnswers, Signals
 
-PAGES = ("ePhys", "Stim", "Quests", "Recordings", "Channels", "Devices", "Settings")  # with those of the imaging program: page_lists.py
+PAGES = ("ePhys", "Stim", "Quests", "Recordings", "Backup", "Channels", "Devices", "Settings")  # with those of the imaging program: page_lists.py
 
 BY_HAND = "From the manual of the amplifier. Not used if the amplifier tells it"
 
@@ -165,7 +166,7 @@ class EphysWindow(BaseWindow):
 
     def __init__(self, engine, host=None):
         """host: the window with the page ePhys (page.py) that shows this one. Its page Stim has the stimulation then."""
-        own = tuple(p for p in PAGES if p not in ("Stim", "Quests", "Recordings") or host is None and (p != "Stim" or engine.stim.keys()))
+        own = tuple(p for p in PAGES if p not in ("Stim", "Quests", "Recordings", "Backup") or host is None and (p != "Stim" or engine.stim.keys()))
         self.PAGES, live = page_lists.listener(engine.cfg, own) if host is None else (own, {})
         self.PAGE_ICONS = page_lists.icons(self.PAGES)
         super().__init__(engine, host)
@@ -230,8 +231,9 @@ class EphysWindow(BaseWindow):
         if "Stim" in own:
             self.stim = StimPage(engine, self.stim_views, [(self.tip, tuple(self.stim_views))])
             self.stim.parts_made.connect(self.detach.restore)
-        self.recordings = ListenerRecordings(self.all_settings) if host is None else None  # else the window around it has them
-        views = {"ePhys": page, "Stim": self.stim, "Quests": QuestsPlace(self) if host is None else None, "Recordings": self.recordings,
+        self.recordings = ListenerRecordings() if host is None else None  # else the window around it has them
+        self.backup = BackupPage(self.all_settings) if host is None else None
+        views = {"ePhys": page, "Stim": self.stim, "Quests": QuestsPlace(self) if host is None else None, "Recordings": self.recordings, "Backup": self.backup,
                  "Channels": ChannelsPage(engine), "Devices": self.devices,
                  "Settings": SettingsPage(engine, sections=sections(self.cfg, host is not None and engine.host.here == "imaging"), check=check, on_applied=self._applied)}
         for name in self.PAGES:  # one that lives in another program is empty and locked

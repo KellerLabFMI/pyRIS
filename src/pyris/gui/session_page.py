@@ -1,4 +1,4 @@
-"""Recordings page: the recordings made today, their backup and, if it is switched on in Settings, Display, a form with the experimenter and the
+"""Recordings page: the recordings made today and, if it is switched on in Settings, Display, a form with the experimenter and the
 experiment, saved with every recording. The mouse is chosen on the Acquire page; it is never kept for the next start."""
 
 from __future__ import annotations
@@ -120,10 +120,7 @@ class SessionPage(QtWidgets.QWidget):
         p2 = RecordingsPanel(("name", "started", "duration", "mouse", "channels", "frames", "status"),
                              "Made today, newest first", kind="Recordings today")
         self.table = p2.table
-        rows = columns.add(Borders(UP, "rows"), share=1)
-        rows.add(p2, share=1)
-        self.backup = BackupPanel(self._all_settings)
-        rows.add(self.backup, share=1)
+        columns.add(p2, share=1)
 
         self.save_btn.setIcon(icon("floppy-disk"))
         self.save_btn.clicked.connect(self.save)
@@ -141,12 +138,6 @@ class SessionPage(QtWidgets.QWidget):
         self._waiting.timeout.connect(self._listed)
         self.load()
         self.refresh(look=True)
-
-    def _all_settings(self) -> list[dict]:
-        """BaseWindow.all_settings of the window that this page belongs to."""
-        from .base_window import BaseWindow  # it needs this file first
-        mine = next((w for w in BaseWindow.open_windows if getattr(w, "session", None) is self), None)  # not self.window(): this page can be in its own
-        return mine.all_settings() if mine is not None else [self.cfg]
 
     # ------------------------------------------------------------------ form
     def _form(self) -> dict:

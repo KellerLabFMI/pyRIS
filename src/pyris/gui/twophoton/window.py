@@ -19,6 +19,7 @@ from ...engine.files import SPACE, FolderWatch
 from ...engine.twophoton.devices import locked
 from ...engine.twophoton.settings import check_channels, pmt_name
 from .. import computers, page_lists, theme
+from ..backup_panel import BackupPage
 from ..auxrec.page import AuxRecPage
 from ..behaviour.page import BehaviourPage
 from ..base_window import BaseWindow
@@ -274,6 +275,7 @@ class TwoPhotonWindow(BaseWindow):
         self.psf.image.color_chosen.connect(self._color_chosen)
         self.psf.stage.origin_changed.connect(self.stage.origin_changed)
         self.session = SessionPage(engine)
+        self.backup = BackupPage(self.all_settings)
         self.devices = DevicesPage(engine)
         self.calibration = CalibrationPart(engine)
         self.settings = SettingsPage(engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
@@ -282,7 +284,7 @@ class TwoPhotonWindow(BaseWindow):
         self.auxrec, self.behaviour = AuxRecPage(self), BehaviourPage(self)
         self.vr, self.quests, self.finished = VRPlace(self), QuestsPlace(self), Finished(engine)
         for w in (self.ephys, self.auxrec, self.behaviour, self.stim, self.vr, self.playback, self.quests, self.optics, self.sample_power, self.psf,
-                  self.session, self.devices, self.settings):
+                  self.session, self.backup, self.devices, self.settings):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())

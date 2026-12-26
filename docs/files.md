@@ -165,8 +165,45 @@ A program that records along, a [listener](ephys.md#main-and-listener), finds th
 
 ## Backup
 
-Two buttons on the Recordings page, which the windows of the Listeners have too, after `primary_backup` and `check_backup` of the lab's MATLAB code. Choose the recordings first: made today, the last
-7 days, all in the save folders, or by stack ID (`350012, 350020-350031`).
+The page *Backup*, in the windows of Main and Listeners. Choose who makes the backup and which recordings: made today, the last 7 days, all in the save folders, or
+by stack ID (`350012, 350020-350031`).
+
+| Backup by | What is copied | Where to |
+|---|---|---|
+| Calliopy with ExpLog (usual) | only recordings that are in the ExpLog | user and mouse of the ExpLog |
+| Calliopy without ExpLog | all chosen recordings | user and mouse as pyRIS knows them |
+| pyRIS alone | all chosen recordings, for labs without Calliopy | the same |
+
+- The log shows what Calliopy or pyRIS does, with a dot after each line: green is done, yellow a warning, red an error. All errors are written once more at the end.
+- **A recording comes first:** while pyRIS records anything on this computer, all of it stands still.
+- **Before closing,** pyRIS asks if recordings of the last 7 days are not backed up: *Back up, then close*, *Close without backup*, or *Cancel*. It does not ask for simulated devices,
+  when only the profile is changed, or as long as no backup folder is entered.
+
+### Lab-Config
+
+Calliopy and pyRIS read the same settings of the lab: `pyris/rigs/lab.yaml` in Lab-Config, the private folder beside that of pyRIS.
+
+| Entry | Meaning |
+|---|---|
+| `backup_folders` | one or several folders on a server. They must exist |
+| `backup_by` | `explog` (usual), `calliopy` or `pyris`. A user can choose another one on the page |
+| `explog` | the ExpLog as an SQLite file. Empty: the Python package `calliopy_config` of Lab-Config connects to it |
+| `calliopy_python` | the Python that has Calliopy. Empty: `.venv` in Lab-Config, else that of pyRIS |
+
+If there is no such file, *Make Lab-Config…* on the page makes one from a template that explains every entry, with a `README.md` that lists what else can be entered.
+
+### Where the recorded data are
+
+`data/recorded_data.json` in the folder of pyRIS lists every program of the setup, Main and Listeners, with all folders it saves into and what is in them. pyRIS keeps it up to date;
+the page shows it. This is the one place where Calliopy looks. All files of a recording begin with `file_prefix` and the stack ID, whatever their format. `"here": false` is a
+program on another computer: each computer backs up its own files, because the other one may be recording.
+
+pyRIS calls `calliopy.backup.primary_backup` and `calliopy.backup.check_backup`; what they get is described in
+[calliopy_backup.py](../src/pyris/engine/calliopy_backup.py). As long as Calliopy does not have them, the page says so and only *pyRIS alone* can be used.
+
+### pyRIS alone
+
+After `primary_backup` and `check_backup` of the lab's MATLAB code.
 
 - **Primary backup** copies all files of these recordings on this computer, details included, to every backup folder, as `<user>/<mouse>/S1-T350012_ch525.wid`.
   The log says what is done while it runs. *Stop* ends it; the next backup goes on from there.
@@ -175,12 +212,12 @@ Two buttons on the Recordings page, which the windows of the Listeners have too,
   - Nothing in the backup is written over. If a file of that name has something else in it, the log says so in an ERROR line.
 - **Check backup** changes nothing. For every file it says whether it is missing in a backup folder, differs (size, content, time), is in the folder of
   another user or mouse, or is there more than once. For stack IDs that you enter it also lists what is only in the backup, and what has a single copy left.
-- **A recording comes first:** while pyRIS records anything on this computer, both wait.
 - **User and mouse** come from the file of the [stack ID](#stack-ids), which has had the mouse ID since these buttons exist, else from `_acq.json` or `_rois.json`.
   Without them the folder is `no_user` or `no_mouse_ID`, and the log warns. If the ePhys is main, the file of the stack ID does not have them.
-- **The log** has a dot after each line that says how something went: green is done, yellow a warning, red an error. All errors are written once more at the end.
+- **A mouse of somebody else:** if the backup has the folder of the mouse under another user, the files go there, and the log says so. If several other users have
+  a mouse of that name, they go to the user who recorded, with a warning.
 - **All computers of a setup, from any of them:** the button also asks the other computers that belong to the setup (Main and Listeners, see
-  [Pages and computers](setups-and-devices.md#pages-and-computers)) to do the same with their files, and its log shows what they do. Everything with the same stack
+  [Pages and computers](setups-and-devices.md#pages-and-computers)) to do the same with their files, in the same way (also with Calliopy), and its log shows what they do. Everything with the same stack
   ID comes to the same folder.
   - Each computer copies its own files, when it does not record. pyRIS has to be open there. If it is not, the log says so, and that
     part is done when it is opened within 7 days.
