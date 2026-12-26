@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pyRIS hologram</title>
+<!-- Served by headset.py, which fills in the colours of the theme. Everything is in this one file: the headset loads nothing from elsewhere. -->
+<style>
+:root { --window: /*window*/; --panel: /*panel*/; --control: /*control*/; --border: /*border*/; --text: /*text*/; --text2: /*text_secondary*/;
+        --accent: /*accent*/; --on-accent: /*on_accent*/; --error: /*error*/; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: var(--window); color: var(--text); font: 18px/1.45 "Source Sans 3", system-ui, sans-serif; }
+header { padding: 16px 24px; background: var(--panel); border-bottom: 1px solid var(--border); }
+h1 { margin: 0; font-size: 20px; }
+main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+#ask, #bar { padding: 24px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+#bar { padding: 16px 24px; background: var(--panel); border-top: 1px solid var(--border); }
+input, button { min-height: 52px; padding: 0 20px; font: inherit; color: var(--text); background: var(--control); border: 1px solid var(--border); border-radius: 4px; }
+input { width: 9em; font-family: "JetBrains Mono", ui-monospace, monospace; letter-spacing: .15em; }
+button.main { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+button:disabled { opacity: .45; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#say { color: var(--text2); flex-basis: 100%; margin: 0; }
+#say.error { color: var(--error); }
+canvas { flex: 1; width: 100%; min-height: 240px; touch-action: none; cursor: grab; background: #000; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header><h1 id="title">pyRIS hologram</h1></header>
+<main>
+  <form id="ask">
+    <label for="code">Code from the window of pyRIS</label>
+    <input id="code" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="000000">
+    <button class="main">Open</button>
+  </form>
+  <canvas id="view" hidden aria-label="Preview of the stack. Drag to turn it"></canvas>
+  <div id="bar">
+    <button id="room" class="main" hidden>Show it in the room</button>
+    <button id="dark" hidden>Show it in the dark</button>
+    <p id="say" role="status"></p>
+  </div>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const color = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const say = (words, error = false) => { $("say").textContent = words; $("say").className = error ? "error" : ""; };
+const WAYS = { brightest: "Brightest points", through: "See-through", solid: "Solid" };
+
+/* ---------------------------------------------------------------- vectors, turns (quaternions x, y, z, w), 4 x 4 matrices by columns */
+const add = (a, b) => a.map((v, k) => v + b[k]), sub = (a, b) => a.map((v, k) => v - b[k]), times = (a, s) => a.map(v => v * s);
+const dot = (a, b) => a.reduce((sum, v, k) => sum + v * b[k], 0), size = a => Math.hypot(...a), unit = a => times(a, 1 / (size(a) || 1));
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const qmul = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+                        a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+const back = q => [-q[0], -q[1], -q[2], q[3]];
+const turn = (q, v) => { const t = times(cross(q, v), 2); return add(add(v, times(t, q[3])), cross(q, t)); };
+const about = (axis, angle) => [...times(axis, Math.sin(angle / 2)), Math.cos(angle / 2)];
+const between = (a, b) => { const c = cross(a, b), w = 1 + dot(a, b); return w < 1e-4 ? [0, 0, 0, 1] : unit([...c, w]); };
+function fromRows(m) {  // 3 x 3
+  const [a, b, c, d, e, f, g, h, i] = m, s = a + e + i;
+  if (s > 0) { const r = 2 * Math.sqrt(1 + s); return [(h - f) / r, (c - g) / r, (d - b) / r, r / 4]; }
+  if (a > e && a > i) { const r = 2 * Math.sqrt(1 + a - e - i); return [r / 4, (b + d) / r, (c + g) / r, (h - f) / r]; }
+  if (e > i) { const r = 2 * Math.sqrt(1 + e - a - i); return [(b + d) / r, r / 4, (f + h) / r, (c - g) / r]; }
+  const r = 2 * Math.sqrt(1 + i - a - e); return [(c + g) / r, (f + h) / r, r / 4, (d - b) / r];
+}
+const place = (at, q, s) => { const x = turn(q, [s, 0, 0]), y = turn(q, [0, s, 0]), z = turn(q, [0, 0, s]); return [...x, 0, ...y, 0, ...z, 0, ...at, 1]; };
+const mul = (a, b) => { const o = new Array(16).fill(0); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k]; return o; };
+
+/* ---------------------------------------------------------------- the stack */
+let has = -1, what = null, code = "";          // number of the points that are shown; what the computer says about them
+let way = "brightest", computersWay = null;
+let coming = null;                             // points on their way to the graphics card, some slices for each picture
+const stack = { at: [0, 0, 0], q: [0, 0, 0, 1], scale: 1, cut: 0, cutAxis: [0, 0, 1] };   // place in metres; metres of a cube; what is cut away, 0 to 1
+let dirty = true;
+
+const canvas = $("view");
+const gl = canvas.getContext("webgl2", { xrCompatible: true, alpha: true, antialias: false });
+
+const VOLUME = [`#version 300 es
+uniform mat4 uTo; uniform vec3 uBox; in vec3 aAt; out vec3 vAt;
+void main() { vAt = aAt * uBox * 0.5; gl_Position = uTo * vec4(vAt, 1.0); }`, `#version 300 es
+precision highp float; precision highp int; precision mediump sampler3D;
+uniform sampler3D uPoints, uBlocks;
+uniform vec3 uBox, uEye, uForward, uLow, uHigh, uSize;
+uniform vec4 uCutA, uCutB;
+uniform float uHalf, uStep, uFade, uCloudy, uDrawn, uBlock;
+uniform int uWay;
+in vec3 vAt; out vec4 oColor;
+bool cut(vec3 d, vec4 c, inout float a, inout float b) {
+  float s = dot(d, c.xyz), h = c.w - dot(uEye, c.xyz);
+  if (s > 1e-5) a = max(a, h / s); else if (s < -1e-5) b = min(b, h / s); else return h <= 0.0;
+  return true;
+}
+void main() {
+  vec3 d = normalize(vAt - uEye);
+  d = mix(d, vec3(1e-6), lessThan(abs(d), vec3(1e-6)));
+  vec3 p = (uLow - uEye) / d, q = (uHigh - uEye) / d, lo = min(p, q), hi = max(p, q);
+  float a = max(max(max(lo.x, lo.y), lo.z), 0.0), b = min(min(hi.x, hi.y), hi.z);   // from the eye if it is inside
+  if (!cut(d, uCutA, a, b) || !cut(d, uCutB, a, b) || a >= b) discard;
+  vec3 o = (uEye / uBox + 0.5) * uSize, v = d / uBox * uSize, sum = vec3(0.0), most = floor((uSize - 1.0) / uBlock);
+  float t = a + 0.5 * uStep, leaves = -1.0, hit = -1.0;
+  for (int i = 0; i < 1200 && t < b; i++) {
+    vec3 at = o + v * t;
+    if (t >= leaves) {
+      vec3 cell = clamp(floor(at / uBlock), vec3(0.0), most), e = ((cell + step(0.0, v)) * uBlock - o) / v;
+      vec4 best = texelFetch(uBlocks, ivec3(cell), 0);
+      leaves = min(min(e.x, e.y), e.z);
+      if (uWay == 0 ? all(lessThanEqual(best.rgb, sum)) : best.a == 0.0) { t = max(leaves, t) + 0.02; continue; }
+    }
+    vec4 s = texture(uPoints, at / uSize);
+    float light = 1.0 - uFade * (0.5 + dot(uEye + d * t, uForward) / (2.0 * uHalf));
+    if (uWay == 0) sum = max(sum, s.rgb * light);
+    else if (uWay == 1) sum += s.rgb * light * uStep;
+    else if (s.a > 0.1) { hit = t; break; }
+    t += uStep;
+  }
+  if (uWay == 0) oColor = vec4(sum, max(max(sum.r, sum.g), sum.b));
+  else if (uWay == 1) { sum = 1.0 - exp(-sum * uCloudy * length(d / vec3(1.0, 1.0, uDrawn))); oColor = vec4(sum, max(max(sum.r, sum.g), sum.b)); }
+  else {
+    if (hit < 0.0) discard;
+    float front = max(a, hit - uStep);
+    for (int i = 0; i < 4; i++) { float m = 0.5 * (front + hit); if (texture(uPoints, (o + v * m) / uSize).a > 0.1) hit = m; else front = m; }
+    vec3 at = (o + v * hit) / uSize, e = 1.5 / uSize;
+    vec3 slope = vec3(texture(uPoints, at - vec3(e.x, 0, 0)).a - texture(uPoints, at + vec3(e.x, 0, 0)).a,
+                      texture(uPoints, at - vec3(0, e.y, 0)).a - texture(uPoints, at + vec3(0, e.y, 0)).a,
+                      texture(uPoints, at - vec3(0, 0, e.z)).a - texture(uPoints, at + vec3(0, 0, e.z)).a) * uSize / uBox;
+    vec3 faces = length(slope) > 1e-4 ? normalize(slope) : -d;
+    vec4 inside = texture(uPoints, at + v * 1.5 / uSize);
+    vec3 own = inside.rgb / max(max(max(inside.r, inside.g), inside.b), 0.02);
+    float lamp = 0.25 + 0.75 * clamp(dot(faces, normalize(-uForward + vec3(0.0, 0.0, -0.3))), 0.0, 1.0);
+    oColor = vec4(min(vec3(1.0), own * lamp * (0.75 + 0.25 * inside.a) * 1.15), 1.0);
+  }
+}`];
+const LINES = [`#version 300 es
+uniform mat4 uTo; uniform vec3 uBox; in vec3 aAt; void main() { gl_Position = uTo * vec4(aAt * uBox * 0.5, 1.0); }`, `#version 300 es
+precision mediump float; uniform vec4 uColor; out vec4 oColor; void main() { oColor = vec4(uColor.rgb * uColor.a, uColor.a); }`];
+const SIGN = [`#version 300 es
+uniform mat4 uTo; in vec3 aAt; out vec2 vAt; void main() { vAt = vec2(aAt.x, -aAt.y) * 0.5 + 0.5; gl_Position = uTo * vec4(aAt, 1.0); }`, `#version 300 es
+precision mediump float; uniform sampler2D uPicture; in vec2 vAt; out vec4 oColor; void main() { oColor = texture(uPicture, vAt); }`];
+
+function program([vertex, fragment]) {
+  const p = gl.createProgram();
+  for (const [kind, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+    const s = gl.createShader(kind);
+    gl.shaderSource(s, text); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    gl.attachShader(p, s);
+  }
+  gl.bindAttribLocation(p, 0, "aAt"); gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const at = {};
+  for (let k = 0; k < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); k++) { const n = gl.getActiveUniform(p, k).name; at[n] = gl.getUniformLocation(p, n); }
+  return { p, at };
+}
+function shape(numbers, index) {
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(numbers), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(index), gl.STATIC_DRAW);
+  return { vao, n: index.length };
+}
+let paint = null;
+function prepare() {
+  const corners = [0, 1, 2, 3, 4, 5, 6, 7].flatMap(k => [(k & 1) * 2 - 1, (k >> 1 & 1) * 2 - 1, (k >> 2 & 1) * 2 - 1]);
+  const edges = [];
+  for (let a = 0; a < 8; a++) for (const bit of [1, 2, 4]) if (!(a & bit)) edges.push(a, a | bit);
+  paint = {
+    volume: program(VOLUME), lines: program(LINES), sign: program(SIGN),
+    // seen from outside, the corners of each side run against the clock
+    box: shape(corners, [0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5]),
+    edges: shape(corners, edges), square: shape([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], [0, 1, 2, 2, 1, 3]),
+    picture: gl.createTexture(), words: "", points: null, blocks: null,
+  };
+}
+function texture3d(n, filter) {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_3D, t);
+  gl.texStorage3D(gl.TEXTURE_3D, 1, gl.RGBA8, ...n);
+  for (const [k, v] of [["MIN_FILTER", filter], ["MAG_FILTER", filter], ["WRAP_S", gl.CLAMP_TO_EDGE], ["WRAP_T", gl.CLAMP_TO_EDGE], ["WRAP_R", gl.CLAMP_TO_EDGE]])
+    gl.texParameteri(gl.TEXTURE_3D, gl["TEXTURE_" + k], v);
+  return t;
+}
+/* Some slices for each picture, so that the picture does not stand still while the points come. */
+function bring() {
+  if (!coming) return;
+  const { data, about: b } = coming, [w, h, deep] = b.size, slice = w * h * 4;
+  if (!coming.points) {
+    if (Math.max(...b.size) > gl.getParameter(gl.MAX_3D_TEXTURE_SIZE)) { coming = null; return say("This browser cannot hold a stack of this size.", true); }
+    coming.points = texture3d(b.size, gl.LINEAR); coming.z = 0;
+  }
+  const many = Math.min(deep - coming.z, Math.max(1, Math.floor(2e6 / slice)));
+  gl.bindTexture(gl.TEXTURE_3D, coming.points);
+  gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, coming.z, w, h, many, gl.RGBA, gl.UNSIGNED_BYTE, data, coming.z * slice);
+  coming.z += many;
+  if (coming.z < deep) return;
+  const blocks = texture3d(b.blocks, gl.NEAREST);
+  gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, ...b.blocks, gl.RGBA, gl.UNSIGNED_BYTE, data, deep * slice);
+  gl.deleteTexture(paint.points); gl.deleteTexture(paint.blocks);
+  const other = !what || !what.size || what.name !== b.name || String(what.box) !== String(b.box);
+  Object.assign(paint, { points: coming.points, blocks });
+  what = b; has = b.number; coming = null; dirty = true;
+  if (other) { first = true; if (!session) home([0, 0, 0], [0, 0, 0, 1]); }
+  ready();
+}
+
+/* ---------------------------------------------------------------- one eye */
+function draw(viewMatrix, projection, eyeAt) {
+  if (!what || !paint.points) return;
+  const to = mul(projection, mul(viewMatrix, place(stack.at, stack.q, stack.scale))), local = v => turn(back(stack.q), v);
+  const eye = times(local(sub(eyeAt, stack.at)), 1 / stack.scale), forward = unit(times(eye, -1)), half = size(what.box) / 2;
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST);
+  gl.useProgram(paint.lines.p);
+  gl.uniformMatrix4fv(paint.lines.at.uTo, false, to); gl.uniform3fv(paint.lines.at.uBox, what.box); gl.uniform4f(paint.lines.at.uColor, ...rgb(color("--text")), 0.45);
+  gl.bindVertexArray(paint.edges.vao); gl.drawElements(gl.LINES, paint.edges.n, gl.UNSIGNED_SHORT, 0);
+
+  const u = paint.volume.at, b = what.box.map(v => v / 2);
+  gl.useProgram(paint.volume.p);
+  gl.uniformMatrix4fv(u.uTo, false, to);
+  gl.uniform3fv(u.uBox, what.box); gl.uniform3fv(u.uEye, eye); gl.uniform3fv(u.uForward, forward); gl.uniform3fv(u.uSize, what.size);
+  gl.uniform3f(u.uLow, -b[0], -b[1], b[2] * (2 * what.depths[0] - 1)); gl.uniform3f(u.uHigh, b[0], b[1], b[2] * (2 * what.depths[1] - 1));
+  gl.uniform4fv(u.uCutA, what.cut || [0, 0, 1, -1e6]);
+  const far = dot(stack.cutAxis.map(Math.abs), b);
+  gl.uniform4fv(u.uCutB, stack.cut > 0 ? [...stack.cutAxis, (2 * stack.cut - 1) * far] : [0, 0, 1, -1e6]);
+  gl.uniform1f(u.uHalf, half); gl.uniform1f(u.uFade, what.fade); gl.uniform1f(u.uCloudy, what.cloudy); gl.uniform1f(u.uDrawn, what.z_drawn);
+  gl.uniform1f(u.uBlock, what.block); gl.uniform1f(u.uStep, LEVELS[level][0] * Math.max(1, what.box[0] / what.size[0]));
+  gl.uniform1i(u.uWay, Object.keys(WAYS).indexOf(way)); gl.uniform1i(u.uPoints, 0); gl.uniform1i(u.uBlocks, 1);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_3D, paint.blocks);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_3D, paint.points);
+  gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT);   // the far sides: they are there also when the eye is inside
+  gl.bindVertexArray(paint.box.vao); gl.drawElements(gl.TRIANGLES, paint.box.n, gl.UNSIGNED_SHORT, 0);
+  gl.disable(gl.CULL_FACE);
+}
+const rgb = hex => [1, 3, 5].map(k => parseInt(hex.slice(k, k + 2), 16) / 255);
+
+/* Below the stack: a scale bar that is right for its middle, and what the hands can do. */
+const WIDE = 0.62, PX = [1024, 400];
+function sign(viewMatrix, projection, eyeAt) {
+  const perUm = stack.scale / what.cube_um * PX[0] / WIDE, most = 0.45 * PX[0] / perUm;
+  let um = 10 ** Math.floor(Math.log10(most)); um *= most / um >= 5 ? 5 : most / um >= 2 ? 2 : 1;
+  const lines = [WAYS[way] + (stack.cut > 0 ? `, cut ${Math.round(stack.cut * 100)} %` : "") + (what.z_drawn < 1 ? `, z drawn at ${(what.z_drawn * 100).toFixed(1)} %` : ""),
+    "Trigger or pinch: hold and turn. Both hands: larger, smaller", "Stick: cut (up, down), turn (left, right)", "A or X: other look. B or Y: back to the start", note];
+  const words = JSON.stringify([um, perUm.toFixed(3), lines]);
+  gl.bindTexture(gl.TEXTURE_2D, paint.picture);
+  if (words !== paint.words) {
+    paint.words = words;
+    const c = document.createElement("canvas"), g = c.getContext("2d");
+    [c.width, c.height] = PX;
+    g.fillStyle = color("--text"); g.fillRect(0, 8, um * perUm, 8);
+    g.font = "600 40px system-ui, sans-serif"; g.fillText(`${um} µm`, 0, 62);
+    lines.forEach((line, k) => { g.fillStyle = color(k ? "--text2" : "--text"); g.font = `${k ? 34 : 40}px system-ui, sans-serif`; g.fillText(line, 0, 130 + 56 * k); });
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, c);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  }
+  const high = WIDE * PX[1] / PX[0], to = sub(stack.at, eyeAt), far = Math.hypot(to[0], to[2]) || 1, sides = [0, 1, 2].map(k => turn(stack.q, [0, 1, 2].map(j => +(j === k))));
+  const reach = way => sides.reduce((sum, side, k) => sum + Math.abs(dot(side, way)) * what.box[k] / 2, 0) * stack.scale;  // from the middle of the stack
+  const nearer = Math.min(1.6, far / Math.max(0.01, far - reach([to[0] / far, 0, to[2] / far])));  // a corner in front of the middle is seen lower than it is
+  const under = Math.min(to[1] - reach([0, 1, 0]), (to[1] - reach([0, 1, 0])) * nearer), at = [stack.at[0], eyeAt[1] + under - high / 2 - 0.03, stack.at[2]], aside = sub(eyeAt, at);
+  const m = place(at, about([0, 1, 0], Math.atan2(aside[0], aside[2])), 1);
+  for (let k = 0; k < 3; k++) { m[k] *= WIDE / 2; m[4 + k] *= high / 2; }
+  gl.useProgram(paint.sign.p); gl.uniformMatrix4fv(paint.sign.at.uTo, false, mul(projection, mul(viewMatrix, m))); gl.uniform1i(paint.sign.at.uPicture, 0);
+  gl.bindVertexArray(paint.square.vao); gl.drawElements(gl.TRIANGLES, paint.square.n, gl.UNSIGNED_SHORT, 0);
+}
+
+/* In front of the viewer, from the side from which the window of pyRIS shows it. x is to the right, y down, z away there; here y is up and z towards the viewer. */
+function home(head, q) {
+  const ahead = turn(q, [0, 0, -1]), yaw = Math.atan2(-ahead[0], -ahead[2]), t = what.turn, around = about([0, 1, 0], yaw);
+  stack.scale = 0.6 / Math.max(...what.box);
+  stack.q = unit(qmul(around, fromRows([t[0], t[1], t[2], -t[3], -t[4], -t[5], -t[6], -t[7], -t[8]])));
+  stack.at = add(add(head, turn(around, [0, 0, -0.9])), [0, session ? -0.1 : 0, 0]);
+  stack.cut = 0; dirty = true;
+}
+
+/* ---------------------------------------------------------------- in the headset */
+const LEVELS = [[1, 1], [1.25, 0.85], [1.5, 0.75], [2, 0.65], [2.5, 0.5]];  // length of a step in cubes; part of the pixels, if the browser can change it
+let session = null, space = null, first = true, note = "", level = 1, slow = 0, quick = 0, last = 0, wait = 3000;
+const hands = new Map();   // input: { holds, at, q, pressed }
+
+async function enter(mode) {
+  try {
+    const s = await navigator.xr.requestSession(mode, { optionalFeatures: ["hand-tracking"] });
+    await gl.makeXRCompatible();
+    const layer = new XRWebGLLayer(s, gl, { antialias: false, alpha: true, framebufferScaleFactor: 0.9 });
+    if ("fixedFoveation" in layer) layer.fixedFoveation = 0.7;
+    s.updateRenderState({ baseLayer: layer });
+    space = await s.requestReferenceSpace("local");
+    session = s; first = true; last = 0; level = 1; hands.clear();
+    const hold = on => ev => { const h = hand(ev.inputSource); h.holds += on ? 1 : -1; h.holds = Math.max(0, h.holds); h.at = null; };
+    s.addEventListener("selectstart", hold(true)); s.addEventListener("selectend", hold(false));
+    s.addEventListener("squeezestart", hold(true)); s.addEventListener("squeezeend", hold(false));
+    s.addEventListener("inputsourceschange", ev => ev.removed.forEach(i => hands.delete(i)));
+    s.addEventListener("end", () => { session = null; home([0, 0, 0], [0, 0, 0, 1]); ready(); requestAnimationFrame(preview); });
+    s.requestAnimationFrame(frame);
+  } catch (error) { say(`The headset did not start it: ${error.message}`, true); }
+}
+function hand(input) {
+  if (!hands.has(input)) hands.set(input, { holds: 0, at: null, q: null, pressed: [] });
+  return hands.get(input);
+}
+const list = p => [p.x, p.y, p.z], list4 = p => [p.x, p.y, p.z, p.w];
+
+function move(xr, head, dt) {
+  const held = [];
+  for (const input of session.inputSources) {
+    const h = hand(input), pose = xr.getPose(input.gripSpace || input.targetRaySpace, space), pad = input.gamepad;
+    if (pose) {
+      const at = list(pose.transform.position), q = list4(pose.transform.orientation);
+      if (h.holds && h.at) held.push([h.at, h.q, at, q]);
+      [h.at, h.q] = [at, q];
+    } else h.at = null;
+    if (!pad) continue;
+    const [x, y] = [pad.axes[2] || 0, pad.axes[3] || 0];
+    if (Math.abs(x) > 0.25 && Math.abs(x) > Math.abs(y)) stack.q = unit(qmul(about([0, 1, 0], x * dt * 1.2), stack.q));
+    if (Math.abs(y) > 0.25 && Math.abs(y) > Math.abs(x)) {
+      if (stack.cut === 0) stack.cutAxis = turn(back(stack.q), unit(sub(stack.at, head)));  // it faces the viewer, then stays in the stack
+      stack.cut = Math.min(0.98, Math.max(0, stack.cut - y * dt * 0.35));
+    }
+    [[4, () => { const all = Object.keys(WAYS); way = all[(all.indexOf(way) + 1) % 3]; }], [5, () => { first = true; }]].forEach(([k, act]) => {
+      const on = !!pad.buttons[k] && pad.buttons[k].pressed;
+      if (on && !h.pressed[k]) act();
+      h.pressed[k] = on;
+    });
+  }
+  if (held.length === 1) {  // around its own middle, so that it stays where one looks
+    const [at0, q0, at1, q1] = held[0];
+    stack.at = add(stack.at, times(sub(at1, at0), 1.5));
+    stack.q = unit(qmul(qmul(q1, back(q0)), stack.q));
+  } else if (held.length > 1) {
+    const [[a0, , a1], [b0, , b1]] = held, was = sub(b0, a0), is = sub(b1, a1), m0 = times(add(a0, b0), 0.5), m1 = times(add(a1, b1), 0.5);
+    const by = size(was) > 0.02 && size(is) > 0.02 ? size(is) / size(was) : 1, scale = Math.min(20, Math.max(0.05, stack.scale * Math.max(...what.box) * by)) / Math.max(...what.box);
+    stack.scale = scale;
+    stack.at = add(stack.at, times(sub(m1, m0), 1.5));
+    stack.q = unit(qmul(between(unit(was), unit(is)), stack.q));
+  }
+}
+/* A headset that shows fewer pictures than it should makes people sick. So the picture gets coarser until there are enough. */
+function judge(ms) {
+  const due = 1000 / (session.frameRate || 72);
+  slow += (+(ms > 1.4 * due) - slow) / 30;
+  quick = slow < 0.03 ? quick + ms : 0;
+  if (slow > 0.4 && level < LEVELS.length - 1) { level++; slow = quick = 0; wait = Math.min(120000, wait * 2); }
+  else if (quick > wait && level > 0) { level--; quick = 0; }
+}
+function frame(now, xr) {
+  if (!session) return;
+  session.requestAnimationFrame(frame);
+  bring();
+  const layer = session.renderState.baseLayer, pose = xr.getViewerPose(space), ms = last ? now - last : 0;
+  last = now;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
+  gl.clearColor(0, 0, 0, session.environmentBlendMode === "opaque" ? 1 : 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  if (!pose || !what) return;
+  if (ms && ms < 500 && !coming) judge(ms);
+  const head = list(pose.transform.position);
+  if (first) { home(head, list4(pose.transform.orientation)); first = false; }
+  move(xr, head, Math.min(ms, 100) / 1000);
+  for (const view of pose.views) {
+    if (view.requestViewportScale) view.requestViewportScale(LEVELS[level][1]);
+    const p = layer.getViewport(view), at = list(view.transform.position);
+    gl.viewport(p.x, p.y, p.width, p.height);
+    draw(view.transform.inverse.matrix, view.projectionMatrix, at);
+    sign(view.transform.inverse.matrix, view.projectionMatrix, head);
+  }
+}
+
+/* ---------------------------------------------------------------- the preview on the page */
+function preview() {
+  if (session) return;
+  requestAnimationFrame(preview);
+  bring();
+  const ratio = Math.min(devicePixelRatio, 1.5), w = Math.round(canvas.clientWidth * ratio), h = Math.round(canvas.clientHeight * ratio);
+  if (!what || !w || (!dirty && canvas.width === w && canvas.height === h)) return;
+  [canvas.width, canvas.height] = [w, h]; dirty = false;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  const f = 2.2 * Math.min(1, w / h), near = 0.01, far = 10;
+  draw(place([0, 0, 0], [0, 0, 0, 1], 1), [f * h / w, 0, 0, 0, 0, f, 0, 0, 0, 0, (near + far) / (near - far), -1, 0, 0, 2 * near * far / (near - far), 0], [0, 0, 0]);
+}
+canvas.addEventListener("pointerdown", ev => canvas.setPointerCapture(ev.pointerId));
+canvas.addEventListener("pointermove", ev => {
+  if (!ev.buttons || !what) return;
+  stack.q = unit(qmul(qmul(about([0, 1, 0], ev.movementX / 150), about([1, 0, 0], ev.movementY / 150)), stack.q)); dirty = true;
+});
+
+/* ---------------------------------------------------------------- the computer */
+const get = path => fetch(path, { headers: { "X-Code": code }, cache: "no-store" });
+function ready() {
+  if (!what || session) return;
+  $("title").textContent = what.name ? `${what.name}: hologram` : "pyRIS hologram";
+  say(can.length ? "Put it in front of you. Changes in the window of pyRIS are seen here too." :
+    "This browser has no VR. Open the same address in the browser of the headset.", false);
+}
+async function load() {
+  const r = await get("/points");
+  if (!r.ok) return;
+  const b = JSON.parse(r.headers.get("X-About")), data = new Uint8Array(await r.arrayBuffer()), n = v => v[0] * v[1] * v[2] * 4;
+  if (data.length !== n(b.size) + n(b.blocks)) return;   // it was broken off
+  coming = { about: { ...b, name: state.name }, data };
+}
+let state = null, running = false;
+async function follow() {
+  running = true;
+  try {
+    const r = await get(`/state?${has}`);
+    if (r.status === 403) {
+      const why = (await r.json()).error;
+      code = ""; running = false; $("ask").hidden = false;
+      return say(why === "blocked" ? "Too many wrong codes. Press New code in the window of pyRIS." : "This is not the code. The window of pyRIS shows it.", true);
+    }
+    const now = await r.json();
+    $("ask").hidden = true; canvas.hidden = false;
+    note = "";
+    if (now.waits) {
+      note = "Something is being recorded: changes come afterwards";
+      if (!what) say("Something is being recorded. The stack comes afterwards by itself.");
+    } else if (now.number !== undefined) {
+      state = now;
+      if (now.way !== computersWay) { way = computersWay = now.way; dirty = true; }
+      if (now.number !== has && !coming) { if (!what) say("Loading the stack"); await load(); }
+      else if (what && now.number === has && !coming) {
+        dirty = dirty || String(now.cut) !== String(what.cut) || String(now.depths) !== String(what.depths);
+        Object.assign(what, { cut: now.cut, depths: now.depths, turn: now.turn });
+      }
+    } else say("Open a z series as a hologram in pyRIS.");
+    if (what && !session) ready();
+  } catch (error) {
+    note = "No connection to the computer. The stack stays";
+    if (!session) say(what ? note + "." : "No connection to pyRIS. Is its window for the headset still open?", !what);
+  }
+  setTimeout(follow, 1000);
+}
+$("ask").addEventListener("submit", ev => { ev.preventDefault(); code = $("code").value.trim(); if (code && !running) follow(); });
+
+const can = [];
+(async () => {
+  if (!gl) return say("This browser cannot draw in 3D (WebGL 2 is missing).", true);
+  try { prepare(); } catch (error) { return say(`This browser cannot draw it: ${error.message}`, true); }
+  for (const [id, mode] of [["room", "immersive-ar"], ["dark", "immersive-vr"]])
+    if (navigator.xr && await navigator.xr.isSessionSupported(mode).catch(() => false)) {
+      can.push(mode); $(id).hidden = false; $(id).addEventListener("click", () => { if (what) enter(mode); });
+    }
+  if (can.length === 1) $("dark").classList.add("main");
+  requestAnimationFrame(preview);
+})();
+</script>
+</body>
+</html>

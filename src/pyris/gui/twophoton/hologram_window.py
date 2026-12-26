@@ -18,14 +18,14 @@ from labstyle import SIZE, SliderWithBox, icon
 
 from ...engine.config import resolve_path
 from ...engine.files import record_folder
-from ...engine.twophoton import hologram, reconstruct, render, stackcheck, zlayout
+from ...engine.twophoton import headset, hologram, reconstruct, render, stackcheck, zlayout
 from ...engine.twophoton.deconvolve import with_scale
 from ...engine.twophoton.settings import channel_words
 from .. import theme
 from ..borders import SIDE, Borders
 from ..detach import fit
 from ..lut_strip import SceneLut
-from . import scale_window
+from . import headset_window, scale_window
 from .stack_window import SEEN, SHORT_Z, SHORT_Z_TIP, View, _Painter, layout_of
 
 Qt = QtCore.Qt
@@ -114,12 +114,14 @@ class HologramWindow(QtWidgets.QWidget):
         self.player.beside.append(self)
         self.jobs: list[reconstruct.Reconstruction] = []  # one for each channel
         self.painter = None
+        self.headset_window, self._for_headset, self._told = None, False, None  # it has not been told of the newest look; the offer that was told
         self._rec, self._plan, self._at = None, None, 0  # what is shown; its first plan; the channel that is calculated
         self._kept: dict[reconstruct.Plan, tuple] = {}  # with and without the correction: (scenes, what the check has found)
         self._after: reconstruct.Plan | None = None  # comes next: the corrected images, while those as recorded are shown until the z series was checked
         self._awaits, self._own_check, self._checks = False, False, 0.0  # the check of the data viewer, which began when the recording was opened; one that the calculation makes
         self._loading = None  # the scenes of before, while the thread loads others
         self._stale, self._note, self._error = False, "", ""
+        self._colors_shown = None  # of the channels and by depth, in the newest picture
         self._cut_from, self._then, self._colors = None, 0.0, None  # the view that the cut faces; time of the last tick; colours of the depths
         outer = QtWidgets.QVBoxLayout(self)
         outer.setContentsMargins(*[SIZE["padding"]] * 4)
@@ -277,6 +279,10 @@ class HologramWindow(QtWidgets.QWidget):
         self.short_z.toggled.connect(self._short_chosen)
         row.addWidget(self.short_z)
         row.addStretch(1)
+        self.headset_btn = QtWidgets.QPushButton(headset_window.BUTTON)
+        self.headset_btn.setToolTip(headset_window.TIP)
+        self.headset_btn.clicked.connect(self._to_headset)
+        row.addWidget(self.headset_btn)
         self.save_btn = QtWidgets.QPushButton("Save picture")
         self.save_btn.setIcon(icon("floppy-disk"))
         self.save_btn.setToolTip("What you see here, as a .png file")
@@ -620,8 +626,9 @@ class HologramWindow(QtWidgets.QWidget):
             strip.set_color(theme.channel_color(self.engine.cfg, strip.channel))  # it may have been chosen elsewhere
             if self._luts_of is not scenes and k < len(scenes):
                 strip.show_values(scenes[k].values)
-        self._luts_of, self._stale = scenes, False
+        self._luts_of, self._stale, self._for_headset = scenes, False, True
         colors = [strip.colors(plain=by_depth is not None) if w.isChecked() else None for strip, w in zip(self.luts, self.channels)]
+        self._colors_shown = colors, by_depth
         self.painter.draw(self.view.turn.copy(), short=self.short_z.isChecked(), look=self._look(), colors=colors, by_depth=by_depth, limits=self._limits())
 
     def _part(self) -> float:
@@ -654,6 +661,7 @@ class HologramWindow(QtWidgets.QWidget):
             self.status.set("ok", "Drag to turn, wheel to zoom, Shift and wheel to cut into it. Click a place to see it in the data viewer.")
         part = self._part() if self.jobs and not waits else None
         self.working.set(part)
+        self._tell_headset(waits)
         self.view.show_loading("" if part is None else self.status.text(), part or 0)
         self.save_btn.setEnabled(self.view._image is not None and not waits)
         shown = next(((plan, found) for plan, (scenes, found) in self._kept.items() if scenes is self._scenes()), None)
@@ -664,6 +672,23 @@ class HologramWindow(QtWidgets.QWidget):
             used = len(range(0, each, -(-each // plan.samples))) if plan.samples else each
             self.checked.set(kind, f"Made from {used} of the {each} frames of each depth. {text}")
         self.checked.setVisible(shown is not None)
+
+    # ------------------------------------------------------------------ in a VR headset
+    def _to_headset(self):
+        if self.headset_window is None:
+            self.headset_window = headset_window.HeadsetWindow(self)
+        self.headset_window.open()
+
+    def _tell_headset(self, waits: bool):
+        w = self.headset_window
+        if w is None or not w.isVisible():
+            return
+        shown = None
+        if (self._for_headset or self._told is not w.offer) and w.offer is not None and not waits and self._scenes() and self._colors_shown is not None:
+            shown = headset.Shown(tuple(self._drawn()), self._look(), tuple(self._colors_shown[0]), self._colors_shown[1], tuple(self._limits()),
+                                  self.view.turn.copy(), self._rec.base)
+            self._for_headset, self._told = False, w.offer
+        w.follow(waits, shown)
 
     # ------------------------------------------------------------------ a place, a picture
     def _clicked(self, x, y):
@@ -694,8 +719,9 @@ class HologramWindow(QtWidgets.QWidget):
     def closeEvent(self, ev):
         super().closeEvent(ev)
         self.timer.stop()
-        if self.scale_window is not None:
-            self.scale_window.close()
+        for w in (self.scale_window, self.headset_window):
+            if w is not None:
+                w.close()
         self._forget()
 
     def shutdown(self):
@@ -703,5 +729,7 @@ class HologramWindow(QtWidgets.QWidget):
         self._close_jobs()
         if self.scale_window is not None:
             self.scale_window.job.stop()
+        if self.headset_window is not None:
+            self.headset_window.stop()
         if self.painter is not None:
             self.painter.close()

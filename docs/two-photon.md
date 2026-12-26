@@ -283,6 +283,38 @@ It shows the mean image of each depth, deconvolved if *Deconvolve* is on in the 
 what is nearer looks larger. Files of Iris do not say the size of a pixel: enter it on the left. Recordings are only read, and while anything is recorded nothing is
 calculated or drawn.
 
+### In a VR headset
+
+**VR headset**, below the hologram, shows the same stack in a Meta Quest 3: in front of you in the room, or in the dark. The browser of the headset draws it, so no app is needed, no
+graphics card in the computer, and nothing is sent to a server elsewhere.
+
+1. Open a z series as a hologram and press *VR headset*. A window shows an address and a code. The headset can load the stack only while this window is open.
+2. Connect the headset, in one of these ways:
+   - **Network:** headset and computer in the same network. It can also be a router of your own without internet, or a laptop outside the lab's network on which pyRIS opens a copy
+     of the recording (*Data viewer* in the start window needs no setup). A computer in several networks lists the address of each: use the one that begins like that of the headset.
+   - **USB cable:** press *Connect by USB cable*, then open `https://localhost:8443` in the headset. This needs no network, but the headset has to be in
+     [developer mode](https://developers.meta.com/vr/documentation/native/android/mobile-device-setup-quest/), for which Meta asks for a registered developer, and the program `adb`
+     (Android SDK Platform-Tools) on the PATH of the computer. Press the button again after the cable was unplugged.
+3. Open the address in the browser of the headset. It warns that it does not know this computer, because pyRIS makes its certificate itself: choose *Advanced*, then *Proceed*.
+4. Enter the code, then choose *Show it in the room* or *Show it in the dark*.
+
+| In the headset | |
+|---|---|
+| Hold and turn | trigger or grip of a controller, or pinch with a hand |
+| Larger, smaller | hold with both and move them apart or together |
+| Cut into it | stick up; the cut faces you when it begins, then stays in the stack. Stick down takes it back |
+| Look inside | lean your head into the stack |
+| Turn like a turntable | stick left, right |
+| Other way of showing | A or X |
+| Back to the start | B or Y |
+
+What you change in the hologram (channels, colours, contrast, way of showing, depths, cut) is seen in the headset about a second later; so one person can look while another sets the contrast.
+Large stacks are sent with at most 384 points along the longest side and 16 million in all. If the headset cannot keep up, its picture gets coarser until it is smooth.
+
+If the address does not open: Windows asks once whether Python may be reached from the network, and somebody with administrator rights has to allow it. Some networks keep Wi-Fi and cable apart.
+After ten wrong codes nobody is let in until you press *New code*. **While anything is recorded, nothing is calculated or sent**; the headset keeps what it has loaded. It was tried in an
+emulated headset only, not yet in a real one.
+
 ## Size of a pixel
 
 For a microscope that nobody has measured, or files that do not say the size of a pixel. The window opens with *Size of a pixel* beside the check of a z series, and with *Find the size of

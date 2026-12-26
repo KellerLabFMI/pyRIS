@@ -1373,6 +1373,11 @@ that thread for the first z series, and the 3D window when it is first opened: s
 - *Hologram* (`engine/twophoton/hologram.py`, `gui/twophoton/hologram_window.py`) runs the same first two steps for each channel, one after the other, then draws the
   points in a thread. No graphics card is used, because the computers of the setups have none of their own. Two channels with 1.8 million points each took 0.03 to 0.06 s
   for a picture on 4 cores. A picture is drawn only after the one before, and none while anything is recorded.
+- *VR headset* (`engine/twophoton/headset.py`, `headset.html`, `gui/twophoton/headset_window.py`): a small HTTPS server in threads of its own, only while its window is open. The page loads
+  all points once (colours of all channels in one volume, and the largest value of each block of 8 points, so that empty blocks are skipped) and draws them on the graphics chip of the
+  headset with WebXR; after that it asks once a second for the look, a few hundred bytes. HTTPS because browsers give a page the headset only then. The certificate is made with `cryptography` and kept for
+  the user on this computer, never on the file server. Port 8443, so that headset and firewall ask only once. `Offer.waits` is set in the timer of the hologram: while anything is recorded a
+  calculation or a transfer that has begun is broken off. By USB cable the same page is reached with `adb reverse`.
 - **Contrast in 3D** (`gui/lut_strip.py`): the strip of the image panels without an image. Its histogram is that of the points of the stack, its table of 256 colours goes to the thread that
   draws. In the hologram each channel has one; what was set by hand is kept in `hologram.own` for each channel and way of showing. *Auto contrast* takes the limits of `hologram.low` and `hologram.high`.
 
