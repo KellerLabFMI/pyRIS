@@ -114,6 +114,8 @@ class TogetherWindow(UnitsWindow):
         columns = math.ceil(math.sqrt(len(self.tiles)))
         for i, tile in enumerate(self.tiles.values()):
             grid.addWidget(tile, i // columns, i % columns)
+            grid.setRowStretch(i // columns, 1)  # all the same size, whatever each of them asks for
+            grid.setColumnStretch(i % columns, 1)
         lay.addLayout(grid, 1)
         return w
 

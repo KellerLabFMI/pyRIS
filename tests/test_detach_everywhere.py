@@ -125,14 +125,18 @@ def test_everything_on_every_page_can_be_detached(app, start, name):
 
 
 def out_and_back(app, detach, part):
-    """Into its own window, which is closed again."""
+    """Into its own window, which is made larger and closed again."""
     around = part.parentWidget()
+    before = part.geometry()
     detach.take_out(part)
     app.settle(0.05)
     assert detach.is_out(part) and part.isVisible() and part.window() is not around.window()
-    part.window().close()
+    part.window().resize(part.window().width() + 300, part.window().height() + 100)
     app.settle(0.05)
+    part.window().close()
+    app.settle()
     assert not detach.is_out(part) and part.parentWidget() is around
+    assert part.geometry() == before, part.part_key
 
 
 def test_panels_of_the_vr_page_come_back_with_their_setup(app, start):
@@ -225,6 +229,9 @@ def test_several_setups_in_one_window(app, tmp_path, monkeypatch):
     w = window()
     try:
         assert not left_out(w)
+        w.showNormal()
+        w.resize(1700, 1000)  # with more room than the setups need, they share it
+        app.settle()
         for name in ("A", "D"):
             out_and_back(app, w.detach, w.tiles[name])
         w.detach.take_out(w.tiles["B"])
@@ -235,6 +242,7 @@ def test_several_setups_in_one_window(app, tmp_path, monkeypatch):
         w.wins["B"].show_page("VR")
         app.until(lambda: w.vr_page is not None and w.vr_page.parts[0].name)
         whole = w.vr_page.parts[0].whole
+        app.until(lambda: all(x.engine.state != "starting" for x in w.guests))
         whole.tabs.setCurrentIndex(0)
         app.settle()
         out_and_back(app, w.detach, whole.tiles["C"])

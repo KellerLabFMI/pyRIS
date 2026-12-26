@@ -565,7 +565,7 @@ class Detacher(QtCore.QObject):
         old, corner = there.size(), there.mapToGlobal(QtCore.QPoint(0, 0))
         lay = parent.layout()
         in_row = parent.orientation() == SIDE if isinstance(parent, QtWidgets.QSplitter) else (
-            isinstance(self._row_of(lay, part), QtWidgets.QHBoxLayout))
+            isinstance(self._row_of(lay, part), (QtWidgets.QHBoxLayout, QtWidgets.QGridLayout)))
         place = _Place(self, part, in_row)
         if stack is not None:
             place = self._page_place(place)

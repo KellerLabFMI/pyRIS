@@ -280,6 +280,8 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
             tile.box.toggled.connect(self._show_disk)
             tile.panel.color_chosen.connect(lambda suffix, color, n=tile.name: self.wins[n]._color_chosen(suffix, color))
             grid.addWidget(tile, i // columns, i % columns)
+            grid.setRowStretch(i // columns, 1)  # all the same size, whatever each of them asks for
+            grid.setColumnStretch(i % columns, 1)
         lay.addLayout(grid, 1)
         return w
 
