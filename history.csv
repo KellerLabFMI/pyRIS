@@ -1085,3 +1085,22 @@ date,pull request,commit,fixed version,measurement,unit,before,now,fixed
 2026-12-25,392,ac4fea4,e7ebe2e1,write 200 frames .bin,ms,28.07,27.2,27.98
 2026-12-25,392,ac4fea4,e7ebe2e1,"Playback, 20 frames",ms,19.96,18.66,16.81
 2026-12-25,392,ac4fea4,e7ebe2e1,"Playback, trace of a ROI",ms,2.291,2.324,2.259
+2026-12-26,405,eb866a4,e7ebe2e1,open rig1-wf-2c,s,1.773,1.696,2.016
+2026-12-26,405,eb866a4,e7ebe2e1,live images rig1-wf-2c,ms,19.65,19.53,19.04
+2026-12-26,405,eb866a4,e7ebe2e1,memory rig1-wf-2c,MB,211.8,210.8,204.3
+2026-12-26,405,eb866a4,e7ebe2e1,open rig2-2p,s,2.957,2.87,2.697
+2026-12-26,405,eb866a4,e7ebe2e1,live images rig2-2p,ms,19.77,20.44,18.89
+2026-12-26,405,eb866a4,e7ebe2e1,memory rig2-2p,MB,260.7,261.3,272.6
+2026-12-26,405,eb866a4,e7ebe2e1,start to logo,s,0.4106,0.4028,0.6897
+2026-12-26,405,eb866a4,e7ebe2e1,start to choice of user,s,1.782,1.766,2.082
+2026-12-26,405,eb866a4,e7ebe2e1,start to window,s,2.78,2.744,3.265
+2026-12-26,405,eb866a4,e7ebe2e1,open rig1-wf-1c-4x,s,4.589,4.693,5.179
+2026-12-26,405,eb866a4,e7ebe2e1,open behaviour-camera,s,1.443,1.444,
+2026-12-26,405,eb866a4,e7ebe2e1,live images behaviour-camera,ms,12.62,12.5,
+2026-12-26,405,eb866a4,e7ebe2e1,points of an image behaviour-camera,ms,4.405,4.408,
+2026-12-26,405,eb866a4,e7ebe2e1,memory behaviour-camera,MB,163.2,162.9,
+2026-12-26,405,eb866a4,e7ebe2e1,"Find reference, one image",ms,797,798.8,769.5
+2026-12-26,405,eb866a4,e7ebe2e1,write 100 frames .wid,ms,66.04,64.86,64.14
+2026-12-26,405,eb866a4,e7ebe2e1,write 200 frames .bin,ms,38.94,41.18,41.14
+2026-12-26,405,eb866a4,e7ebe2e1,"Playback, 20 frames",ms,25.74,26.88,26.13
+2026-12-26,405,eb866a4,e7ebe2e1,"Playback, trace of a ROI",ms,4.152,4.173,4.288
