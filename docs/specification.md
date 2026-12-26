@@ -373,7 +373,7 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
 
 Microscope set-ups live in `optics.yaml` in the folder of the setup, which is made at the first change: components (band-pass, multi-band, long-pass,
 short-pass, dichroic with an edge, or measured transmission from a CSV), the excitation filter
-for each LED, the main dichroic, and for each camera an optional splitter dichroic (transmit or
+for each LED, the primary dichroic, and for each camera an optional splitter dichroic (transmit or
 reflect) and an emission filter. LED spectra are Gaussians from `leds[].center_nm` / `fwhm_nm`.
 For each channel the tab plots the delivered LED light, the detection band, and the chosen
 fluorophore's excitation and emission, plus the opsin's activation and the laser line, and
@@ -398,7 +398,7 @@ drawn again, until the program is closed. Only the display changes, not the asse
 Three more views in the Optics tab (gui/lightpath.py, gui/spectrum_view.py):
 
 - Light path: a diagram drawn from the current set-up (LEDs and excitation filters, combiner,
-  main dichroic, objective and sample, laser and galvo scan head, camera splitter, emission
+  primary dichroic, objective and sample, laser and galvo scan head, camera splitter, emission
   filters, cameras). Beams are drawn in the colour of the light they carry (solid when used by the
   current channels, dashed otherwise) and every element shows its transmission curve. Clicking
   an element opens it in the spectrum explorer. The diagram is drawn upright (all lab microscopes
@@ -498,6 +498,11 @@ do not apply to the mode are hidden. Long texts end in an ellipsis with the whol
 The timing diagram gives way first when height is short (`_SettingsColumn`, 130 down to 72 px) and is
 hidden while the schedule is refused. Below about 940 px window height the column can still scroll.
 
+**No text on a page takes more than two lines** (`tests/test_short_texts.py`). `theme.label(…, wrap=True)` and `Status` are a `ShortText`: it shows the whole sentences that fit
+into two lines at its present width, or as many words, then the symbol "i"; the whole text is seen while the mouse is over it, and after a click. So the first sentence
+of a text has to say what matters. Errors are always shown whole, and what somebody has to read before going on (`whole=True`): the steps of the checklists, the question whose mouse
+it is. Titles of panels and tick boxes are a few words; what else there is to say is their tooltip.
+
 **Every window fits on a small screen** (gui/pages.py; `tests/test_small_screen.py` checks 1536 x 864 px, which is a 1080p screen at 125 %).
 
 - Qt never makes a window smaller than the largest of its pages needs, also of those that are not open. So the pages are in a `Room`, a scroll
@@ -553,9 +558,15 @@ after a restart because devices are opened at start.
   at the centre. The laser stays as it is, so off unless it is switched on by hand. Every change of an output during the
   test stops the sine and starts it again, so a light switched off is off at once. Afterwards the galvos are parked.
 - The test pulse of the Opto page is a board waveform (`pulse_generator`), so its length does not depend on the window.
-- If the program is killed, the camera and board processes notice it, switch the outputs off, close the files and end. PMTs, laser power, imaging
+- **If the program crashes or is killed, a recording goes on to its planned end** (`engine/alone.py`, `tests/test_alone.py`), because the cameras, the board and the two-photon
+  scan have processes of their own. They notice within a second that the window is gone. A small window (`gui/alone_panel.py`) then tells until when it records, and has a
+  button that stops it. Afterwards, and at once if nothing was recorded, the processes close the files, switch the outputs off and end. A pyRIS that is started meanwhile waits for it.
+  Not without the window: a two-photon z series (the program moves the stage) and the stack ID of a next file, so the recording goes on in the present file. `_acq.json` and
+  the reference image are then missing; the pulses of the stimulation are written as planned when each file begins. The ePhys core ends with its window, because its currents
+  need somebody who looks. A camera that gives no image for 10 s ends by itself.
+- PMTs, laser power, imaging
   laser, opto laser and the lights of the fibre photometry belong to the process of the window. `engine/guard.py` starts a small process that waits for the end
-  of the program. If the program did not say that all of them are off, it opens each with its driver and closes it again, which leaves it in its safe state, and
+  of the program, and of a recording that goes on. If the program did not say that all of them are off, it opens each with its driver and closes it again, which leaves it in its safe state, and
   tries again for 30 s if a device does not answer. It never touches a stage. What it did is told at the next start. Nothing is started for simulated devices.
 - **One device that fails does not end what the others record** (`tests/test_one_failure.py`). A camera that is lost, whose process dies or whose disk is full ends its own files;
   the other cameras go on to the planned end, and `_acq.json` names in `channels_not_recorded` what is missing in a file. When no camera is left, the recording ends. If the
@@ -1383,7 +1394,7 @@ What can fail, and what then happens (`tests/test_twophoton_faults.py`):
 | The buffer of the FPGA card is full | the same: later pixels would be at wrong places |
 | Lost frames | written as blank ones, and left out of the reference image of their layer |
 | The acquisition process dies | laser shutter closed, scanner parked by the program; `_acq.json` is written from what is in the files |
-| The program dies | the acquisition process sees it within 1 s, closes the shutter and ends. PMTs, power, imaging laser and opto laser are switched off by `engine/guard.py` |
+| The program dies | a recording goes on to its planned end (section 8), a live view or a z series ends within 1 s with the shutter closed. Then PMTs, power, imaging laser and opto laser are switched off by `engine/guard.py` |
 | The live images fail | the recording goes on without them |
 | A device does not answer for 2 s | it counts as not connected; *Connect all* on the Devices page opens it again |
 | The opto laser does not answer at the start | no recording, no stack ID is used up |

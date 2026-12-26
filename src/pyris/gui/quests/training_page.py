@@ -64,8 +64,7 @@ class GamePanel(theme.Panel):
         self.detachable = False
         self.game, self.work = game, work
         self.body.addWidget(theme.label(ABOUT[game], wrap=True))
-        self.answered = QtWidgets.QLabel()
-        self.answered.setWordWrap(True)
+        self.answered = theme.label("", "", wrap=True)
         self.body.addWidget(self.answered)
         self.state = theme.Status()
         self.body.addWidget(self.state)
