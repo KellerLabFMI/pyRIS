@@ -14,7 +14,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy import ndimage, optimize
 
-from .sharpen import FWHM, noise_of
+from .sharpen import BEAM, FWHM, noise_of
 
 PLACES, ENOUGH = 600, 100  # that are looked at, until there are so many fits
 LEAST = 12  # fits that are needed
@@ -95,7 +95,8 @@ def line_at(images: np.ndarray, size_um, at, noise: float) -> tuple | str:
     def shape(p):
         across, along = y * np.cos(p[2]) - x * np.sin(p[2]) - p[1], y * np.sin(p[2]) + x * np.cos(p[2])
         length = p[5] ** 2 + (p[3] * p[4]) ** 2  # of a line that goes up or down
-        return np.exp(-across ** 2 / (2 * p[4] ** 2) - (z - p[0] - p[3] * along) ** 2 / (2 * length))
+        wider = 1 + (z - p[0] - p[3] * along) ** 2 / (length * (FWHM / BEAM) ** 2)  # out of focus it is wide and dim (sharpen.py)
+        return np.exp(-across ** 2 / (2 * p[4] ** 2 * wider)) / wider ** 1.5
 
     def both(p):
         """The best brightness and background for this shape are found at once."""

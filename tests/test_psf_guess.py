@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from scipy import ndimage
+from scipy import ndimage, signal
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -13,6 +13,14 @@ from pyris.engine.twophoton import psf_guess, reconstruct, sharpen, zlayout
 
 PSF = 3.7, 0.95  # µm, z and sideways, as in the lab's z series of November 2026
 FINE = np.array((0.5, 0.2, 0.2))
+
+
+def beam(long, wide):
+    """What two photons excite in a focused beam, on the fine grid: the square of its light. It gets wider out of focus."""
+    z, y, x = np.meshgrid(*(np.arange(-round(r / d), round(r / d) + 1) * d for r, d in zip((3 * long, 4 * wide + 3, 4 * wide + 3), FINE)), indexing="ij", sparse=True)
+    waist2 = wide ** 2 / np.log(2) * (1 + (z / (long / 1.287)) ** 2)
+    light = np.exp(-4 * (y ** 2 + x ** 2) / waist2) / waist2 ** 2
+    return (light / light.sum()).astype(np.float32)
 
 
 def tissue(step_um, processes=50, cells=2, thick=(0.3, 1.2), psf=PSF, photons=80, seed=1, extent=(36, 80, 80)):
@@ -27,7 +35,7 @@ def tissue(step_um, processes=50, cells=2, thick=(0.3, 1.2), psf=PSF, photons=80
         ball *= rng.random((n, 8, 1)) ** (1 / 3) * rng.uniform(*thick) / 2 / np.linalg.norm(ball, axis=2, keepdims=True)
         at = ((middle[:, None] + ball) / FINE).round().astype(int).reshape(-1, 3)
         np.add.at(light, tuple(at[((at >= 0) & (at < shape)).all(1)].T), rng.uniform(0.3, 1))
-    light = ndimage.gaussian_filter(light, np.array((psf[0], psf[1], psf[1])) / sharpen.FWHM / FINE)
+    light = np.maximum(signal.fftconvolve(light, beam(*psf), mode="same"), 0)
     light /= max(float(np.percentile(light.max(0), 97)), 1e-6)
     z, y, x = np.meshgrid(*(np.arange(n) * d for n, d in zip(shape, FINE)), indexing="ij", sparse=True)
     for a, b, c in rng.uniform((0, 0, 0), extent, (cells, 3)):
@@ -121,3 +129,13 @@ def test_what_the_data_viewer_says_of_each_channel():
 def test_an_inferred_psf_is_used_for_fewer_rounds():
     images, size = tissue(2.0)
     assert sharpen.sharpen(images, size, (PSF[0], PSF[1], PSF[1]), at_most=2)[1] == 2 and 2 < sharpen.MOST_GUESSED < sharpen.MOST
+
+
+def test_what_is_out_of_focus_is_taken_away():
+    """A thin line 6 µm above a depth looks wide and dim there. With a PSF that is as wide at every depth four fifths of it stayed."""
+    z, x = np.meshgrid((np.arange(41) - 20) * 2.0, (np.arange(221) - 110) * 0.27, indexing="ij")
+    wider = 1 + (z / (6.5 / 1.287)) ** 2  # of a line along y: the light of all its points
+    images = np.repeat((1000 * np.exp(-4 * np.log(2) * x ** 2 / 0.8 ** 2 / wider) / wider ** 1.5)[:, None], 40, 1).astype(np.float32) + 100
+    sharp, _ = sharpen.sharpen(images, (2.0, 0.54, 0.27), (6.5, 0.8, 0.8), 20)
+    plain, away = images[23, 20] - 100, sharp[23, 20] - 100
+    assert away.max() < 0.6 * plain.max() and away[110] == away.max() and sharp[20, 20, 110] > 3 * images[20, 20, 110]
