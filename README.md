@@ -55,19 +55,19 @@ Each imaging setup is followed by its auxiliary computer (`-aux`) and by what el
 | rig1-wf-2c | widefield, two cameras | [list](rigs/rig1-wf-2c/TODO.md) |
 | rig1-wf-2c-aux | auxiliary computer beside rig1-wf-2c: auxiliary recorder, VR controller | [recorder](rigs/rig1-wf-2c-aux/TODO.md), [VR controller](rigs/rig1-wf-2c-aux/vrcontrol/TODO.md) |
 | rig1-wf-optostim | widefield with opto stimulation | [list](rigs/rig1-wf-optostim/TODO.md) |
-| rig1-wf-optostim-aux | auxiliary computer beside rig1-wf-optostim: VR controller | [list](rigs/rig1-wf-optostim-aux/TODO.md) |
+| rig1-wf-optostim-aux | VR controller beside rig1-wf-optostim, on the same computer | [list](rigs/rig1-wf-optostim-aux/TODO.md) |
 | rig1-wf-optostim-photometry | fibre photometry with a detector, beside rig1-wf-optostim | [list](rigs/rig1-wf-optostim-photometry/TODO.md) |
 | rig1-wf-1c-4x | four widefield setups on one PC | [list](rigs/rig1-wf-1c-4x/TODO.md) |
 | rig1-wf-1c-4x-aux | auxiliary computer beside rig1-wf-1c-4x: four VR controllers and the displays, one for each setup | [VR controllers](rigs/rig1-wf-1c-4x-aux/TODO.md), [displays](rigs/rig1-wf-1c-4x-aux/vr/TODO.md) |
 | rig2-wf-1c | widefield, one camera, with EEG | [imaging](rigs/rig2-wf-1c/TODO.md), [EEG](rigs/rig2-wf-1c/eeg/TODO.md) |
-| rig2-wf-1c-aux | auxiliary computer beside rig2-wf-1c: VR controller | [list](rigs/rig2-wf-1c-aux/TODO.md) |
+| rig2-wf-1c-aux | auxiliary computer beside rig2-wf-1c: EEG, auxiliary recorder, VR controller | [recorder](rigs/rig2-wf-1c-aux/TODO.md), [VR controller](rigs/rig2-wf-1c-aux/vrcontrol/TODO.md) |
 | rig2-2p | two-photon | [list](rigs/rig2-2p/TODO.md) |
 | rig2-2p-aux | auxiliary computer beside rig2-2p: VR controller | [list](rigs/rig2-2p-aux/TODO.md) |
 | rig4-2p | two-photon | [list](rigs/rig4-2p/TODO.md) |
 | rig4-2p-aux | auxiliary computer beside rig4-2p: auxiliary recorder, VR controller, dome display | [recorder](rigs/rig4-2p-aux/TODO.md), [VR controller](rigs/rig4-2p-aux/vrcontrol/TODO.md), [display](rigs/rig4-2p-aux/vr/TODO.md) |
-| rig4-ephys | patch clamp with closed loop beside rig4-2p | [list](rigs/rig4-ephys/TODO.md) |
+| rig4-ephys | patch clamp with closed loop beside rig4-2p, planned, not installed yet | [list](rigs/rig4-ephys/TODO.md) |
 | rig8-wf-2c | widefield, two channels on one camera (planned) | [list](rigs/rig8-wf-2c/TODO.md) |
-| rig8-wf-2c-aux | auxiliary computer beside rig8-wf-2c, with the XDAQ (planned, cannot be opened yet) | [list](rigs/rig8-wf-2c-aux/TODO.md) |
+| rig8-wf-2c-aux | auxiliary computer beside rig8-wf-2c, with the XDAQ: electrodes, auxiliary recorder (planned) | [list](rigs/rig8-wf-2c-aux/TODO.md) |
 | xdaq-lfp | electrodes with an XDAQ, on rig8-wf-2c-aux (planned) | [list](rigs/xdaq-lfp/TODO.md) |
 | rig8-fiber | fiber photometry | [list](rigs/rig8-fiber/TODO.md) |
 | behaviour-camera | camera at the eye, face or body of the mouse | [list](rigs/behaviour-camera/TODO.md) |
@@ -90,6 +90,7 @@ Each imaging setup is followed by its auxiliary computer (`-aux`) and by what el
 | [Files](docs/files.md) | every output file, compression, stack IDs |
 | [Setups and devices](docs/setups-and-devices.md) | hardware of each setup, private settings, how to add or swap a device |
 | [Hardware of the lab](docs/lab-hardware.md) | what the lab has, on which setup, and what pyRIS can use of it |
+| [NI DAQ cards](docs/ni-cards.md) | to-do list: every NI card of the setups, its model and its limits |
 | [Specification](docs/specification.md) | design and the reasons for it |
 | [Screenshot library](https://claude.ai/artifact/5m3kWZwCQPbDZN8vHnHeM8) | pictures of every page and feature |
 

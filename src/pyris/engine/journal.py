@@ -34,6 +34,8 @@ KEPT_MB, KEPT_DAYS = 500, 90  # of all files; older ones are deleted at the star
 AGAIN_S = 0.5  # the same command again within this time (a slider): only the last one is written
 _NAME = re.compile(r"pyris_\d{8}_\d{6}_\d+((_\d+)?\.log|\.crash)")
 
+crashes: list = []  # (log file, file with where it was or None) of each pyRIS that was found not to have closed: see report.py
+_file = None  # that is written now
 _writers: list[_Writer] = []
 _inside = threading.local()
 
@@ -138,13 +140,14 @@ def _delete_old(folder: Path) -> None:
 
 def start(debug: bool = False, folder: Path | None = None) -> Path | None:
     """Gives the log file; None if it cannot be written, which must not keep anybody from recording."""
+    global _file
     stop()
     folder, path, why = Path(folder or FOLDER), None, ""
     try:
         folder.mkdir(parents=True, exist_ok=True)
         _delete_old(folder)
         file = _File(folder)
-        path = file.path
+        path, _file = file.path, file
         _writers.append(_Writer("log file", file.write, file.close))
         before = _ended_without_a_word(folder)
         _trace_crashes(path.with_suffix(".running"))
@@ -175,6 +178,21 @@ def _trace_crashes(path: Path) -> None:
         faulthandler.enable(_running)
 
 
+def ended_by(trace: str) -> None:
+    """An error ends the program. It is kept like a crash, so that the next start tells it and offers to report it: now the devices come first."""
+    global _running
+    file, _running = _running, None
+    if file is None:
+        return
+    if "pytest" not in sys.modules:
+        faulthandler.disable()
+    try:
+        with file:
+            file.write(trace)
+    except OSError:
+        pass
+
+
 def _no_crash() -> None:
     global _running
     file, _running = _running, None
@@ -196,6 +214,7 @@ def _ended_without_a_word(folder: Path) -> list[str]:
         pid = file.stem.rpartition("_")[2]
         if not pid.isdecimal() or alive(int(pid)):
             continue
+        trace = None
         text = f"pyRIS ended without closing before: a crash, the Task Manager or a power cut. What it did is in {file.stem}.log"
         try:
             if file.stat().st_size:
@@ -207,6 +226,8 @@ def _ended_without_a_word(folder: Path) -> list[str]:
         except OSError:
             continue
         out.append(text)
+        log = max(folder.glob(f"{file.stem}*.log"), key=lambda p: p.stat().st_mtime, default=None)
+        crashes.append((log, trace))
     try:
         out += (folder / AFTER).read_text(encoding="utf-8").splitlines()
         (folder / AFTER).unlink()
@@ -228,6 +249,11 @@ def stop() -> None:
             continue
     for w in ending:
         w.join(timeout=2)
+
+
+def log_file() -> Path | None:
+    """That this program writes."""
+    return _file.path if _file is not None and _writers else None
 
 
 def running() -> bool:

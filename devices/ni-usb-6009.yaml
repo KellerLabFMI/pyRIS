@@ -1,0 +1,7 @@
+name: NI USB-6009
+what: "Small USB board, digital lines set by software only (port0/line0 to 7, each with 4.7 kOhm to 5 V: high until a program sets it). For one LED that stays on and the start signal, with a camera that runs at its own rate; not for LEDs that take turns, camera triggers or galvos"
+kind: board
+driver: ni
+match: USB-6009
+automatic: false  # used only where a rig file names it
+settings: {}

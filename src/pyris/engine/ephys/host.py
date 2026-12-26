@@ -91,6 +91,8 @@ def why_not(rig, simulate: bool) -> str:
     """Why this ePhys setup cannot be opened, or an empty text. Never simulated devices in the place of missing ones."""
     if simulate:
         return ""
+    if rig.about.get("planned"):
+        return f"{rig.title}: planned, its devices are not installed yet. With simulated devices it can be tried."
     if missing := private_missing(rig.path):
         return missing
     return "" if rig.ready else f"{rig.id} is not checked with its devices yet, see {rig.folder}/TODO.md. With simulated devices it can be tried."

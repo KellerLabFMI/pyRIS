@@ -17,18 +17,17 @@ Known, from the settings files of the LabVIEW programs:
 
 **To find out**
 
-- [ ] **Are the boards of the VR controllers in the imaging computer, or in an auxiliary one?** Not confirmed (24 December 2026). The settings files of
-      the LabVIEW programs point to the imaging computer, and pyRIS assumes it (`vr` in `../rig1-wf-1c-4x/rig.yaml`):
+- [x] **Are the boards of the VR controllers in the imaging computer, or in an auxiliary one?** In the imaging computer: NI MAX lists Dev1 to Dev8 there (26 December 2026). The settings files of
+      the LabVIEW programs had pointed to it (`vr` in `../rig1-wf-1c-4x/rig.yaml`):
       - This rig has one settings file for everything. Rigs with an auxiliary computer (rig1-wf-2c, rig2-wf-1c) have two, one for each computer
       - In it, Dev1 (Dev3, Dev5, Dev7) has the LED and the start signal of the imaging and also the encoder and two outputs of the VR controller
       - The stack ID is read from a local drive. The files of the auxiliary computers read it over the network
       - The old LabVIEW project has the imaging, the VR controllers and the auxiliary recorders together
-
-      To check: open NI MAX on the imaging computer. If Dev1 to Dev8 are all listed there, tick this. If not, find the computer that lists them and
-      write `aux` instead of `imaging` in `vr`. Then the imaging computer needs its own lines for the LEDs and the start signal
 - [ ] Windows name of the PC: `rig.computers` in the lab's private settings
-- [ ] Do Dev1 and Dev2 belong to A, Dev3 and Dev4 to B, and so on, in NI MAX and at the cables too?
-- [ ] Can these boards give two analog outputs each, while the recorder samples the inputs of the second one? Their exact model is not known
+- [ ] Do Dev1 and Dev2 belong to A, Dev3 and Dev4 to B, and so on, at the cables too?
+- [ ] The boards are USB-6001: 2 analog outputs and 8 inputs each, so the lines fit. Its data sheet does not say whether outputs can be set while the inputs are sampled: try it
+- [ ] Limits of a USB-6001: a playback is given out at no more than 5000 samples per second, so a recording with a higher rate cannot be played; the 7 inputs of a recorder can have
+      2800 samples per second each
 - [ ] Voltage of each encoder with the ball at rest, for `ball.dead_band_v` in `A/rig.yaml` to `D/rig.yaml` (now 0.02 V, a guess), and whether a running
       animal gives a positive voltage
 - [ ] Calibrate each of the four balls, each on its own page

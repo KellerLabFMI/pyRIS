@@ -26,7 +26,7 @@ from pyris.engine.behaviour.eyefile import EyeWriter, PointsWriter, read_eye
 from pyris.engine.behaviour.film import FilmReader
 from pyris.engine.behaviour.frames import MANY, PLACES, Frames, many
 from pyris.engine.behaviour.model import PoseModel
-from pyris.engine.behaviour.settings import BEHAVIOUR, NETWORKS, check
+from pyris.engine.behaviour.settings import BEHAVIOUR, NETWORKS, check, offered, present
 from pyris.engine.behaviour.small import in_the_image, part_of, small
 from pyris.engine.config import REPO_ROOT
 from pyris.engine.playback import find_recordings
@@ -181,8 +181,24 @@ def test_what_cannot_be_used_is_said(tmp_path, monkeypatch):
 
 
 # ------------------------------------------------------------------ networks that come with pyRIS
+def test_a_network_that_was_put_beside_them_is_offered_by_its_name(only_the_networks_of_pyris):
+    assert offered() == NETWORKS
+    (only_the_networks_of_pyris / "behaviour").mkdir()
+    for name in ("lab-eye.onnx", "pupil.onnx", "notes.txt"):
+        (only_the_networks_of_pyris / "behaviour" / name).touch()
+    assert offered() == {**NETWORKS, "models/behaviour/lab-eye.onnx": "lab-eye.onnx"}
+
+
+def test_settings_that_name_the_old_folder_still_find_the_network(tmp_path):
+    for old in ("networks/pupil.onnx", str(REPO_ROOT / "networks" / "pupil.onnx")):
+        assert present(old) == "models/behaviour/pupil.onnx" and PoseModel(old, 1).name == "pupil.onnx"
+    for other in ("", "example", "models/behaviour/pupil.onnx", "networks/own.onnx", str(tmp_path / "pupil.onnx")):
+        assert present(other) == other
+
+
 def test_every_network_that_comes_with_pyris_is_offered_and_can_be_used():
-    assert set(NETWORKS) == {f.relative_to(REPO_ROOT).as_posix() for f in (REPO_ROOT / "networks").iterdir()}
+    kept = {line[1:] for line in (REPO_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines() if line.startswith("!/models/") and line.endswith(".onnx")}
+    assert {f"/{file}" for file in NETWORKS} == kept and all((REPO_ROOT / file).is_file() for file in NETWORKS)
     for file in NETWORKS:
         net = PoseModel(file, 1)
         width, height = net.trained_on
@@ -198,7 +214,7 @@ def test_the_pupil_network_finds_the_pupil_in_a_drawn_eye(x, y, diameter):
         inside = np.clip((1 - np.hypot((xx - cx) / a, (yy - cy) / b)) / (2 * soft) + 0.5, 0, 1)
         image += (grey - image) * inside
     image += np.random.default_rng(0).normal(0, 2, image.shape)
-    tracker = trackers.load(settings(model="networks/pupil.onnx", binning=2, cores=1)["tracking"], 322, 431)
+    tracker = trackers.load(settings(model="models/behaviour/pupil.onnx", binning=2, cores=1)["tracking"], 322, 431)
     points, others = tracker.find(image.round().astype(np.uint8))
     assert tracker.parts[0] == "pupil" and np.abs(points[0, :2] - (x, y)).max() < 7 and others[0] == pytest.approx(diameter, rel=0.12)
 
@@ -464,14 +480,21 @@ def test_a_disk_that_fails_is_told_and_the_rest_goes_on(tmp_path, monkeypatch):
 
 
 def test_a_disk_that_is_too_slow_costs_images_and_not_the_recording(tmp_path, monkeypatch):
-    write, read, taken = EyeWriter.write, Camera.read, [0]
+    write, read, taken, written = EyeWriter.write, Camera.read, [0], []
 
     def slow(self, image, *times):
         if image[0, 0] == 10:
             until(lambda: taken[-1] >= 35)
         write(self, image, *times)
+        written.append(1)
+
+    def quick(self):
+        taken.append(self.n)
+        if self.n == 40:
+            until(lambda: len(written) >= 7)  # the disk has caught up, also on a slow computer: the last images are saved
+        return read(self)
     monkeypatch.setattr(EyeWriter, "write", slow)
-    monkeypatch.setattr(Camera, "read", lambda self: taken.append(self.n) or read(self))
+    monkeypatch.setattr(Camera, "read", quick)
     monkeypatch.setattr(Recorder, "WAITING_BYTES", 5 * 32)  # five images
     began, ended, given, told = record(tmp_path, [(10.5, 50.5)])
     saved = list(read_eye(tmp_path / f"{began[0]['base']}.eye")[1][:, 0, 0])
