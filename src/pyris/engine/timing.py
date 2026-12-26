@@ -82,7 +82,8 @@ def channels_from_config(cfg: dict) -> list[dict]:
     if mode == "single":
         sc = a.get("single", {})
         c, j = int(sc.get("camera", 0)), int(sc.get("led", cams[int(sc.get("camera", 0))]["led"]))
-        return [{"camera": c, "led": j, "suffix": cams[c]["suffix"]}]
+        by_hand = leds[j].get("do_line") == ""  # one camera behind lights that the user switches: the light names the channel
+        return [{"camera": c, "led": j, "suffix": led_suffix(j) if by_hand else cams[c]["suffix"]}]
     if mode == "multiplexed":
         mc = a.get("multiplexed", {})
         c = int(mc.get("camera", 0))

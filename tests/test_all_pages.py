@@ -112,3 +112,24 @@ def test_a_part_can_be_on_another_computer_than_its_setup(tmp_path, monkeypatch)
 def test_a_planned_listener_opens_with_its_electrodes(opened):
     w = opened("rig8-wf-2c-aux")
     assert w.ephys.names == ["xdaq-lfp"] and not {"ePhys", "Stim", "Record"} & set(w.page_list.locked)
+
+
+def test_the_led_switched_by_hand_names_the_file():
+    from pyris.engine.config import load_config
+    from pyris.engine.timing import channels_from_config
+
+    def name(rig, led):
+        cfg = load_config(rigs.rigs()[rig].path)
+        cfg["acquisition"].update(channel_mode="single", single={"camera": 0, "led": led})
+        return channels_from_config(cfg)[0]["suffix"]
+    assert [name("surgery-wf-epi", led) for led in (0, 1)] == ["ch525", "ch610"]
+    assert name("surgery-iron-maiden", 0) == "cam"
+    assert name("rig1-wf-2c", 1) == name("rig1-wf-2c", 0)  # a camera of its own for each channel: its filter names the file
+
+
+def test_choosing_the_led_in_the_window_changes_the_channel(opened):
+    from pyris.engine.timing import channels_from_config
+    w = opened("surgery-wf-epi")
+    assert w.ch_led.isVisibleTo(w._led_cell.parentWidget())
+    w.ch_led.setCurrentIndex(w.ch_led.findText("LED green"))
+    assert channels_from_config(w.engine.cfg)[0]["suffix"] == "ch610"
