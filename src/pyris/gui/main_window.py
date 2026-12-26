@@ -961,7 +961,8 @@ class MainWindow(BaseWindow):
         if not self.REGISTER or not self.register_btn.isChecked() or self.engine.state not in ("live", "recording"):
             return False
         aims = bool(i == self.ref and self.opto and (self._placing or self.engine.opto_plan.targets or self.calib.click_aim.isChecked()))
-        return not aims and not self.draw_btn.isChecked() and self.live_view.level == FULL and not self.register_btn.images.error
+        images = self.register_btn.images
+        return not aims and not self.draw_btn.isChecked() and self.live_view.level == FULL and not images.error and images.ready()
 
     def _show_registered(self) -> None:
         """What the registration has ready."""

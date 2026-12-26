@@ -142,7 +142,21 @@ class OnlineRegistration:
         self._lock, self._wake = threading.Lock(), threading.Event()
         self._thread: threading.Thread | None = None
         self.error = ""
+        self._loading: threading.Thread | None = None
         self.took = 0.0  # s, for the last image
+
+    def ready(self) -> bool:
+        """The first time, the program parts that it needs are loaded in a thread, which takes seconds on some computers. The images are shown as they come until then."""
+        if self._loading is None:
+            self._loading = threading.Thread(target=self._load, name="load the registration", daemon=True)
+            self._loading.start()
+        return not self._loading.is_alive()
+
+    def _load(self) -> None:
+        try:
+            Reference().find({0: np.zeros((64, 64), np.int16)})
+        except Exception as error:
+            self.error = f"{type(error).__name__}: {error}"
 
     def offer(self, group, key, images: dict, number: int, average: int = 1, top: int = 0) -> None:
         """images: {channel: frame}, taken at the same time. number: of the frame; the images of the last `average` numbers are averaged. top: first lines that

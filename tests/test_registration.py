@@ -1,6 +1,7 @@
 """The live images without the movement of the animal (engine/registration.py), and the button "Register" of the windows."""
 
 import os
+import threading
 import time
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -134,6 +135,22 @@ def test_lost_images_get_a_new_reference():
     assert got.clear and max(map(abs, got.by)) <= 4
 
 
+def test_images_are_shown_as_they_come_until_it_is_loaded(monkeypatch):
+    go = threading.Event()
+    monkeypatch.setattr(Reference, "find", lambda *a: go.wait(20))
+    o = OnlineRegistration()
+    began = time.time()
+    assert not o.ready() and not o.ready() and time.time() - began < 5
+    go.set()
+    o._loading.join(20)
+    assert o.ready() and not o.error
+    monkeypatch.setattr(Reference, "find", lambda *a: 1 / 0)
+    o = OnlineRegistration()
+    o.ready()
+    o._loading.join(20)
+    assert "ZeroDivisionError" in o.error
+
+
 def test_an_error_is_told_and_the_thread_ends(monkeypatch):
     o = OnlineRegistration()
     monkeypatch.setattr(registration, "shifted", lambda *a: 1 / 0)
@@ -153,11 +170,22 @@ def app():
     return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 
+def true_movement(drawn, rate, most, still):
+    return np.array([registration.simulated_movement((i["frame"] - still) / rate, most)[::-1] for _, i in drawn])
+
+
+def registered(app, w, panel, rate, most, still):
+    """Drawn images after the first 30 registered ones: at least 25, and until the animal has moved, however few images this computer draws in a second."""
+    got = []
+    while len(got) < 55 or np.ptp(true_movement(got[30:], rate, most, still), axis=0).min() <= 4:
+        got += [x for x in collect(app, w, panel, 5) if "moved" in x[1]]
+    return got[30:]
+
+
 def off(drawn, rate, most, still) -> float:
     """How far, in 9 of 10 images, the movement that is said is from the one that the simulated animal made."""
-    true = np.array([registration.simulated_movement((i["frame"] - still) / rate, most)[::-1] for _, i in drawn])
+    true = true_movement(drawn, rate, most, still)
     said = np.array([i["moved"] for _, i in drawn])
-    assert np.ptp(true, axis=0).min() > 3  # it did move
     apart = said - true
     return float(np.percentile(np.abs(apart - np.median(apart, axis=0)).max(axis=1), 90))
 
@@ -233,8 +261,8 @@ def test_two_photon_window_registers_what_it_draws_and_nothing_else(tmp_path, ap
         raw = collect(app, w, p, 25)
         assert all("moved" not in i for _, i in raw)
         w.register_btn.click()
-        got = [x for x in collect(app, w, p, 60) if "moved" in x[1]][30:]
-        assert len(got) > 20 and all(i["moved"] for _, i in got) and "moved" in p.info.text()
+        got = registered(app, w, p, e.plan()[0].rate_hz, 8, 0)
+        assert all(i["moved"] for _, i in got) and "moved" in p.info.text()
         assert max(max(map(abs, i["moved"])) for _, i in got) >= 3
         assert off(got, e.plan()[0].rate_hz, 8, 0) <= 1
         assert p.live[0].shape == p.registered[14:].shape and not np.array_equal(p.live[0], p.registered[14:])  # snapshots have it as it came
@@ -264,6 +292,7 @@ def test_two_photon_files_are_the_same_with_and_without_registration(tmp_path, a
         files = []
         for on in (False, True):
             w.register_btn.setChecked(on)
+            until(app, w.register_btn.images.ready)
             w.rec_btn.click()
             until(app, lambda: e.state == "recording")
             until(app, lambda: e.state == "idle")
@@ -333,8 +362,8 @@ def test_widefield_window(tmp_path, app):
         w.live_btn.click()
         raw = collect(app, w, p, 25)
         w.register_btn.click()
-        got = [x for x in collect(app, w, p, 60) if "moved" in x[1]][30:]
-        assert len(got) > 20 and all(i["moved"] for _, i in got)
+        got = registered(app, w, p, e.plan().fps, 10, 1)
+        assert all(i["moved"] for _, i in got)
         assert off(got, e.plan().fps, 10, 1) <= 2  # the simulated camera goes by the clock, not by the number of the frame
         assert not np.array_equal(w._last_frames[0], p._frame)  # snapshots and the other pages have it as it came
         if w.opto:  # the laser goes to a place on the sensor, so the user has to see what is there now

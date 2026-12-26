@@ -523,7 +523,8 @@ class TwoPhotonWindow(BaseWindow):
     def _registers(self, running) -> bool:
         """Not where the user has to see how the image moves with the stage, or its place in the field."""
         return self.register_btn.isChecked() and running is not None and running.zoom == 1 and not self.find.over.isChecked() \
-            and not (self.draw_btn and self.draw_btn.isChecked()) and self.live_view.level == FULL and not self.register_btn.images.error
+            and not (self.draw_btn and self.draw_btn.isChecked()) and self.live_view.level == FULL \
+            and not self.register_btn.images.error and self.register_btn.images.ready()
 
     def _register(self, running) -> None:
         """Gives the newest frames to the registration, and draws what it has ready."""
