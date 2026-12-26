@@ -161,7 +161,8 @@ def test_every_setup_records_with_simulated_devices(name, tmp_path):
     cfg.update(_simulate=True, save_folder=str(tmp_path), test_stack_id_folder=str(tmp_path / "ids"), lost_frames_folder=str(tmp_path / "lost"), records_folder=str(tmp_path / "records"), min_free_disk_gb=0,
                optics_file=str(tmp_path / "optics.yaml"))
     cfg["calibration"]["file"] = str(tmp_path / "cal.yaml")
-    cfg["acquisition"].update(roi=[896, 960, 256, 128], exposure_ms=5.0)
+    roi = [896, 960, 256, 128] if cfg["sensor"]["height"] > 1100 else [200, 160, 256, 128]  # on the sensor of a small camera as well
+    cfg["acquisition"].update(roi=roi, exposure_ms=5.0)
     cfg["simulation"]["prerendered"] = True
     cfg["storage"]["save_details"] = True
     e = Engine(cfg)
