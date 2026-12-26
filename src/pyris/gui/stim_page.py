@@ -25,6 +25,7 @@ from .stim_timing import TimingBar
 from .stim_trace import draw
 from .triggers.fields import TriggerFields
 
+AXIS, LINE = 36, 18  # height of the time axis of the plot, and of one line in it
 INFO = "Add module: the list has every module that this setup can have, and Make my own for an output with a function generator.\n" \
        "Press a name to look at a module. Lit: this experiment uses it. Leave out keeps it in the list, the cross takes it off; its settings stay in both cases.\n" \
        "Several modules can be used together, each with a start of its own."
@@ -227,6 +228,28 @@ class ModuleView(QtWidgets.QWidget):
         self.arm.refresh(key, self._refused)
 
 
+class _Shown(QtWidgets.QWidget):
+    """One module at a time. A stack of Qt would be as high as the highest of all; the rest of the page is for the pulses."""
+
+    def __init__(self):
+        super().__init__()
+        self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Maximum)
+        self.every = []
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+
+    def add(self, w: QtWidgets.QWidget) -> None:
+        w.hide()
+        self.every.append(w)
+        self.layout().addWidget(w)
+
+    def show_only(self, shown: QtWidgets.QWidget) -> None:
+        for w in self.every:
+            if w is not shown:
+                w.hide()  # first, so that the window never needs room for two
+        shown.show()
+
+
 class StimPage(QtWidgets.QWidget):
     """Its contents are made when it is opened for the first time: most windows have this page, and it would make each of them open later."""
     parts_made = QtCore.Signal()
@@ -295,16 +318,15 @@ class StimPage(QtWidgets.QWidget):
         right.setContentsMargins(0, 0, 0, 0)
         right.setSpacing(SIZE["gap"])
         self.views: dict[str, ModuleView] = {}  # made when they are shown for the first time
-        self.common_stack = QtWidgets.QStackedWidget()
-        self.common_stack.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Maximum)
+        self.common = _Shown()
         self.generator = GeneratorView(self.stim)  # of all modules that were made here
         self.generator.changed.connect(self.refresh)
         self.generator.removed.connect(lambda _: self._modules_changed())
-        self.common_stack.addWidget(self.generator)
+        self.common.add(self.generator)
         self.nothing = theme.Panel("No module")
         self.nothing.body.addWidget(theme.label("Press Add module at the left to begin.", "", wrap=True))
-        self.common_stack.addWidget(self.nothing)
-        right.addWidget(self.common_stack)
+        self.common.add(self.nothing)
+        right.addWidget(self.common)
         self.trigger = TriggerFields(self.engine, self._put_trigger, self.stim)
         self.trigger.changed.connect(self.refresh)
         right.addWidget(self.trigger)
@@ -337,7 +359,7 @@ class StimPage(QtWidgets.QWidget):
         if key not in self.views:
             v = self.views[key] = ModuleView(self.stim, key)
             v.changed.connect(self.refresh)
-            self.common_stack.addWidget(v)
+            self.common.add(v)
             v.refresh()
         return self.views[key]
 
@@ -431,11 +453,8 @@ class StimPage(QtWidgets.QWidget):
             shown = self.view(key)
             if shown is self.generator:
                 self.generator.show_module(key)
-            self.common_stack.setCurrentWidget(shown)
+            self.common.show_only(shown)
             self._show_trigger()
-            for v in (*self.views.values(), self.generator, self.nothing):  # the page is as high as the module that is shown
-                ignored = QtWidgets.QSizePolicy.Policy.Preferred if v is shown else QtWidgets.QSizePolicy.Policy.Ignored
-                v.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, ignored)
             self._draw()
         if key:
             self.timing.refresh(key)
@@ -542,6 +561,7 @@ class StimPage(QtWidgets.QWidget):
         self.plot.setLabel("bottom", "Time from the start of the recording" + (", or from the trigger" if waits else "") + " (s)")
         axis = self.plot.getAxis("left")
         axis.setTicks([[(-k - 0.6, row.name) for k, row in enumerate(rows)]])
+        self.plot.setMinimumHeight(AXIS + LINE * min(max(len(rows), 1), 6))  # so that the names are apart
         end = max([1.0, *(float(row.off[-1]) for row in rows)]) * 1.02
         draw(self.plot, rows, 0.0, end)
         self._end = end

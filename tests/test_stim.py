@@ -388,6 +388,34 @@ def test_the_page_shows_controls_only_for_lines_of_this_computer(tmp_path, start
         p.deleteLater()
 
 
+def test_the_pulses_get_the_room_that_the_module_does_not_need(tmp_path, start):  # noqa: F811
+    from PySide6 import QtWidgets
+
+    from pyris.gui.stim_page import LINE, StimPage
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    e = start(widefield(tmp_path))
+    e.stim.set_lines("ect", "imaging", trigger="port0/line22", eeg_off="port0/line23")
+    e.stim.set_lines("tms", "imaging", trigger="port0/line24")
+    for key in ("ect", "tms"):
+        e.stim.add(key)
+    e.stim.change("ect", pulse_ms=500.0)
+    p = StimPage(e)
+    try:
+        p.resize(1300, 900)
+        p.show()
+        for key in ("ect", "tms"):
+            p.select(key)
+            for _ in range(5):
+                app.processEvents()
+            assert p.common.height() <= p.views[key].sizeHint().height() and [w for w in p.common.every if w.isVisible()] == [p.views[key]]
+            assert p.plot.height() > 150
+        names = p.plot.getAxis("left")._tickLevels[0]
+        assert len(names) == 4 and p.plot.minimumHeight() >= 4 * LINE  # of Opto, ECT with its relay, and TMS; their names stay apart when the window is small
+    finally:
+        p.close()
+        p.deleteLater()
+
+
 def test_a_panel_of_a_device_is_shown_with_its_modules(tmp_path, start):  # noqa: F811
     from PySide6 import QtWidgets
 
