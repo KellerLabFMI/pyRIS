@@ -330,7 +330,7 @@ class FewPages:
         """As in BaseWindow."""
 
     def contextMenuEvent(self, ev) -> None:
-        self.detach.context_menu(self, ev)
+        self.detach.context_menu(self, ev) if self.isWindow() else ev.ignore()  # as a page of another window: that one gets it
 
 
 class Detacher(QtCore.QObject):

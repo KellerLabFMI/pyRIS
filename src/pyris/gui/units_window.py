@@ -217,9 +217,6 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
         if self.isWindow():  # otherwise its parts are those of the window around it
             self.detach.restore()
 
-    def contextMenuEvent(self, ev) -> None:
-        super().contextMenuEvent(ev) if self.isWindow() else ev.ignore()
-
     def problem_text(self) -> str:
         return "" if self.problems.isHidden() else self._last_problem
 
