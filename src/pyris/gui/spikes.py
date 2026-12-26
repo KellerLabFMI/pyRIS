@@ -97,6 +97,7 @@ class Spikes(QtCore.QObject):
         self.later = False  # some are still to be made
         self._share_before = None  # of the frames, at "Downsample to", if the button has changed it
         self.button = QtWidgets.QPushButton(WORDS)
+        self.button.setIcon(theme.own_icon("spikes"))  # in the accent colour while it is on
         self.button.setCheckable(True)
         self.button.setToolTip("When the cells were active, from the decay of the calcium indicator, beside the traces. It needs every frame, so Downsample "
                                "goes to 100% and a long recording takes a while to read. Off again for the next recording")
