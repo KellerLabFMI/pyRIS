@@ -77,6 +77,8 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
   only (serial number, cooling, trigger delay, name, wavelength, port) is cleared with it.
 - A setup made in the window for setups (`rig.made_in_pyris`) does not start its hardware when a device of the user's settings lacks an entry
   (`newrig.refusal`), and never falls back to simulated ones. One that is not the checked device is named in the log.
+- **Recommended computer** (`engine/computer.py`): cores, memory and disk for the chosen devices, shown on the page Devices of the window for a new setup beside what
+  this computer has, and written into `TODO.md`. It never refuses anything. Rules and sources: [The computer](setups-and-devices.md#the-computer).
 
 ### Cameras
 
