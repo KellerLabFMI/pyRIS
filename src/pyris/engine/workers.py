@@ -29,6 +29,7 @@ from multiprocessing import shared_memory
 import numpy as np
 
 from .alone import QUIET_S, Alone
+from .resources import share_of_memory
 from .widfile import MAX_COUNTS
 
 PREVIEW_HEADER = 8  # int64 values: seq, n_lines, line_length, counter, frame_no, saturated, 0, 0
@@ -68,19 +69,7 @@ def _keep_awake(on: bool) -> None:
 def _queue_bytes() -> float:
     """How much may wait in memory for the disk, per camera: 4 GB, but never so much that Windows starts to move memory
     to the disk (up to four cameras can record at once, and Windows itself keeps written files in memory for a while)."""
-    if sys.platform == "win32":
-        try:
-            import ctypes
-
-            class Status(ctypes.Structure):
-                _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
-                    (n, ctypes.c_ulonglong) for n in ("total", "free", "p1", "p2", "v1", "v2", "x")]
-            s = Status(length=ctypes.sizeof(Status))
-            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s)):
-                return min(4e9, 0.15 * s.free)
-        except Exception:
-            pass
-    return 4e9
+    return min(4e9, share_of_memory())
 
 
 class Preview:

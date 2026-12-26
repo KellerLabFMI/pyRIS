@@ -7,6 +7,8 @@ Known:
 - Camera: pco.edge 4.2 CLHS (Camera Link HS, fibre optic cable; confirmed 22 December 2026)
 - Light: 470 nm and 530 nm
 - Laser: Coherent OBIS, aimed by a Thorlabs galvo scan head
+- The computer (NI MAX, 26 December 2026): NI USB-6001 Dev1, Dev2 and Dev3, USB-6211 Dev4, PCIe-6363 Dev6, no Dev5; behaviour cameras FLIR Blackfly S BFS-U3-16S2M and
+  DMK 22BUC03
 - One computer has everything, there is no Listener (told on 26 December 2026). Where a line below speaks of an auxiliary computer, it is the
   same computer
 
@@ -39,8 +41,14 @@ To do:
       counted from the board's camera triggers. It needs a design of its own, together with the boards (below)
 - [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers` in the lab's private settings
 - [ ] Laser: wavelength and highest power, then a file in `devices/` if it is not the OBIS 594. Until then the program refuses any other OBIS
-- [ ] **One board for all.** pyRIS plays camera, LEDs, galvos and laser from one board; here they are on Dev2, Dev3 and Dev6. Either rewire
-      to one board (Dev6 has its analog outputs in use for the virtual reality), or pyRIS learns to use several boards on one clock
+- [ ] **One board for all.** pyRIS plays camera, LEDs, galvos and laser from one board; here they are on Dev2, Dev3 and Dev6. Several boards on one clock are not possible: a USB-6001
+      (Dev2, Dev3) cannot take the clock of another board, and has none for its digital lines. So these cables have to move. **Proposal**, without buying anything:
+      - Dev6 (PCIe-6363): galvo X on ao0, galvo Y on ao1, laser power on ao2, laser trigger on a line of port0, beside the LEDs
+      - Dev2: visual flow on ao0, perturbation on ao1, playback trigger on PFI0; the rotary encoder stays on ai0
+      - Dev3: running on ao0
+
+      The signals of the VR controller are set by software, so a USB-6001 is enough for them; a playback runs there at up to 5000 samples per second.
+      Until this is decided `rig.yaml` has the present lines
 - [ ] pyRIS sets all lines of port0 as outputs: line1 and line9 of Dev6 are inputs now, so move their signals first. pyRIS's own default
       for LED 530 also meets a line in use: line3
 - [ ] **pyRIS start trigger out**: pyRIS sends it on line0, high during a recording, and the auxiliary recorder follows (told on 24 December 2026;
@@ -58,8 +66,8 @@ To do:
 - [ ] Measure the laser power at the sample for a few settings
 - [ ] LEDs: is port0/line2 the 470 or the 530 nm one, and what switches the other (the Arduino on COM5?); highest switching rate
 - [ ] Filters and dichroics (Optics page, saved as `optics.yaml` here)
-- [ ] **NI boards: exact models of Dev2, Dev3 and Dev6**, as NI MAX shows them under "Devices and Interfaces". They follow later
-      (told on 24 December 2026). They decide whether the three boards can share one clock (see "One board for all")
+- [x] **NI boards: exact models of Dev2, Dev3 and Dev6**: USB-6001, USB-6001 and PCIe-6363. The three cannot share one clock (see "One board for all")
+- [ ] Dev1 (USB-6001) is not in the LabVIEW settings: what is connected to it?
 - [ ] Save folder, and `stack_id_folder` (the lab's folder on the NAS), in the lab's private settings
 - [ ] `ready: true` in `rig.yaml`, start with hardware, and go through Test outputs on the Devices page
 - [ ] First recording: compare frame count, brightness and `.wid` file with the program used until now
@@ -88,8 +96,8 @@ enough, started by the start trigger of the recording; then the times are exact 
 - [ ] The auxiliary computer has no auxiliary recorder in pyRIS yet (like that of `rig4-2p-aux`): its inputs, stack ID file and stimulation lines have to be entered before
       its Stim page can be used
 - [ ] Sound: on which computer is the sound card (NI PCI-6738, amplifier TDT SA1, speaker TDT MF1)? The LabVIEW programs name `Dev4/ao14`,
-      but no setup. Here Dev4 has the lasers of the fibre photometry (ao0, ao1): is it the same
-      card? **Placeholder** until then. It needs a start trigger on a PFI input of the card (`sound_out.start_in`)
+      but no setup. Not in this one: here Dev4 is a USB-6211
+      with the lasers of the fibre photometry. **Placeholder** until then. It needs a start trigger on a PFI input of the card (`sound_out.start_in`)
 - [ ] Sound: volts of each tone at the wanted level. The calibration tables (`FIR_tonotopy.csv`, 2022) have three levels, but do not say which. Calibrate with the
       microphone (PCB 378C01), and set `sound_out.highest_v` to what amplifier and speaker take
 - [ ] Sound: T junction from the sound output to an input of the auxiliary recorder (which one?). At 1000 samples per second 4, 8, 16 and 32 kHz can look like a flat

@@ -97,7 +97,8 @@ git ignores. For all computers it can be entered in the private settings of the 
 ### Log files
 
 Each start of the program writes a file in `logs/` of the pyRIS folder: what was pressed, each command with its result or error, what was sent
-to the devices, and all messages. **Send it along when something went wrong.** Old files are deleted.
+to the devices, and all messages. Old files are deleted. When something went wrong, use
+[*Report…*](window.md#reporting-an-error); the file itself has folders and names in it, so never attach it to an issue.
 
 The command line shows in short what is done (`Stage: moving to a location`). With `--debug` it shows everything that goes into the log file.
 
@@ -172,7 +173,7 @@ the devices in `devices/` one after the other at the start, takes the first that
 - **Only a line, without a program of its own** (an LED, a sensor on an analog input): a file in `devices/` with `kind: led` or `kind: signal` and
   an `entry`, which a setup gets in this list of its `rig.yaml`.
 
-What the lab has, and what of it is in `devices/`: [Hardware of the lab](lab-hardware.md).
+What the lab has, and what of it is in `devices/`: [Hardware of the lab](lab-hardware.md). The NI cards one by one, with what is still to be looked up: [NI DAQ cards](ni-cards.md).
 
 **Two-photon scan heads:** the scanner says which mirrors it has (`scan.mirrors` in its file), and the digitizer has to fit it. See
 [Scan mirrors](two-photon.md#scan-mirrors).

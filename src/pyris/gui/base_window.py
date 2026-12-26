@@ -17,7 +17,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
 from ..drivers import fixed_settings
-from ..engine import helpers, journal, page_switch, profiles, users, viewing
+from ..engine import helpers, journal, page_switch, profiles, report, users, viewing
 from ..engine.config import rig_name
 from ..engine.files import SOURCES, raw_folder, recording_folders, records_folder, stack_id_of
 from ..engine.ledswitch import LedSwitchHost, switches
@@ -32,19 +32,42 @@ from .devices_page import StopDialog
 from .live_view import LiveView
 from .page_list import PageList
 from .pages import Room
+from .problem_strip import ProblemStrip
 from .profile_dialog import NewUser, ProfileDialog, ask_name
 from .resources_bar import ResourcesBar
 from .session_page import details_on
 from .shutdown_panel import shut_down
-from labstyle import SIZE, ProblemStrip, icon, set_kind
+from labstyle import SIZE, icon, set_kind
 
 from . import theme
 
 
+class _Unseen(QtCore.QObject):
+    """Errors while no window with a problem strip is open, as at the choice of user and setup, or in Train models. They can come from any thread."""
+
+    came = QtCore.Signal(str)
+
+    def __init__(self):
+        super().__init__(QtWidgets.QApplication.instance())
+        self._busy = False
+        self.came.connect(self._show, QtCore.Qt.ConnectionType.QueuedConnection)
+
+    def _show(self, text: str) -> None:
+        at = QtWidgets.QApplication.activeModalWidget() or QtWidgets.QApplication.activeWindow()
+        if self._busy or at is None or BaseWindow.open_windows:  # None: the program is just opening or closing
+            return
+        from .report_window import offer
+        self._busy = True
+        try:
+            offer("An error that pyRIS did not expect.", text.removesuffix(" Please report it."), at, messages=[text])
+        finally:
+            self._busy = False
+
+
 def tell_unexpected_errors() -> None:
     """An error that no code expected goes to the problem strip of every window as well: a program that was not started from
-    a console shows it nowhere else."""
-    before, last = sys.excepthook, {}
+    a console shows it nowhere else. From there it can be reported."""
+    before, last, unseen = sys.excepthook, {}, _Unseen()
 
     def tell(kind, error, trace):
         try:
@@ -59,9 +82,13 @@ def tell_unexpected_errors() -> None:
         if time.monotonic() - last.get(text, -60.0) < 60:  # from a timer it can come many times a second
             return
         last[text] = time.monotonic()
-        journal.write("TRACE", "".join(traceback.format_exception(kind, error, trace)))
+        words = "".join(traceback.format_exception(kind, error, trace))
+        report.remember(text, words)
+        journal.write("TRACE", words)
         for w in list(BaseWindow.open_windows):
             w.engine._msg(text, "ERROR")
+        if not BaseWindow.open_windows:
+            unseen.came.emit(text)
     sys.excepthook = tell
     threading.excepthook = lambda a: tell(a.exc_type, a.exc_value, a.exc_traceback)
 
