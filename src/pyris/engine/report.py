@@ -54,7 +54,8 @@ _RULES = [(re.compile(rule), put) for rule, put in (
     (r"(?<![A-Za-z0-9])[A-Za-z]{1,4}\d*_\d{6}(?:_\d+)?(?![0-9])", "<recording>"),  # initials and the day
 )]
 # stack IDs, serial numbers, days. Not a number after a point, not one that Windows or a driver gives an error (-200088, 0x80070005)
-_NUMBER = re.compile(r"0x[0-9A-Fa-f]+|(?<![\d.-])\d{6,}(?!\.?\d)")
+VERSION = "Version of pyRIS: "
+_NUMBER = re.compile(rf"(?P<stays>0x[0-9A-Fa-f]+|(?<={VERSION})[0-9a-f]+\b)|" r"(?<![\d.-])\d{6,}(?!\.?\d)")
 # names that are also words of the program or of every computer
 _ORDINARY = {"user", "admin", "administrator", "root", "runner", "ubuntu", "localhost", "pyris", "standard", "default", "none", "test", "true", "false", "error",
              "line", "file", "path", "computer", "recording", "number", "address", "link", "name"}
@@ -68,7 +69,7 @@ def clean(text: str, names=()) -> str:
     if names:
         words = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
         text = re.sub(rf"(?i)(?<![A-Za-z0-9<])(?:{words})(?![A-Za-z0-9>])", "<name>", text)
-    return _NUMBER.sub(lambda m: m[0] if m[0].startswith("0x") else "<number>", text)
+    return _NUMBER.sub(lambda m: m["stays"] or "<number>", text)
 
 
 def _is_name(n: str) -> bool:
@@ -317,7 +318,7 @@ def _block(text: str) -> str:
 
 def _versions(setup: str) -> list[str]:
     qt = sys.modules.get("PySide6")
-    return [f"Version of pyRIS: {commit() or 'unknown'}", *([f"Setup: {setup}"] if setup else []),
+    return [f"{VERSION}{commit() or 'unknown'}", *([f"Setup: {setup}"] if setup else []),
             f"Python {platform.python_version()}" + (f", PySide6 {qt.__version__}" if qt else "") + f", {platform.platform()}"]
 
 

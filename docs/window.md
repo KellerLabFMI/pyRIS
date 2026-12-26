@@ -61,6 +61,8 @@ drive of the save folder, and below it the MB/s that all programs together write
 - **While something is recorded** the report can be written, but the browser opens only when the recording has ended.
 - On a computer without a browser or GitHub account, *Copy* takes the text along.
 
+![The report of a problem](screenshots/report.png)
+
 ## Users, profiles and themes
 
 Choose the user first, then the setup. That opens the profile this user has on this setup.

@@ -40,7 +40,7 @@ def nobody(monkeypatch):
     ("USB VID_1313&PID_8070&MI_00#7&1a2b&0", "USB VID_1313&PID_8070"),
     # what helps to find the error stays
     ("DAQmx error -200088, 0x80070005, 0.1234567 s", None), ("rig1-wf-2c and rig4-2p-aux", None), ("MCM5000 on COM4, 9.76 us", None),
-    ("rate 100.5 / 50 Hz, PySide6 6.7.3", None), ("see https://github.com/KellerLabFMI/pyRIS/issues/1", None)])
+    (report.VERSION + "c2c0906712", None), (report.VERSION + "1234567890", None), ("rate 100.5 / 50 Hz, PySide6 6.7.3", None), ("see https://github.com/KellerLabFMI/pyRIS/issues/1", None)])
 def test_what_is_taken_out(text, left):
     once = report.clean(text, {"Zelda7", "3", "error"})
     assert once == (text if left is None else left)
