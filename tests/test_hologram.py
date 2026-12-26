@@ -98,6 +98,20 @@ def test_colours_by_depth_and_for_glasses():
     assert np.array_equal(image[..., 1], image[..., 2]) and not np.array_equal(image[..., 0], image[..., 1])
 
 
+def test_contrast_and_colours_of_each_channel():
+    upper, lower = balls((8, 30, 20)), balls((32, 30, 60))
+    blue = np.stack([np.zeros(256), np.zeros(256), np.sqrt(np.arange(256) / 255) * 255], 1)  # with a gamma
+    for way in hologram.WAYS:
+        plain, other = (hologram.draw([upper, lower], ABOVE, Look(way, 0.3), [GREEN, color]).astype(int) for color in ((0, 0, 255), blue))
+        assert np.array_equal(plain[..., 1], other[..., 1]) and other[..., 2].sum() > 1.05 * plain[..., 2].sum()
+        assert not other[0, 0].any()  # where nothing is, it stays black
+        dim = hologram.draw([upper, lower], ABOVE, Look(way), [GREEN, RED], limits=[(0.3, 1.0), (0.3, 3.0)])
+        assert 0 < dim[..., 0].max() < 0.85 * hologram.draw([upper, lower], ABOVE, Look(way, 0.3), [GREEN, RED])[..., 0].max()
+    x, y = middle(hologram.draw([upper], ABOVE, Look(low=0.3), [GREEN]))
+    assert hologram.place_at([upper], ABOVE, Look(), x, y, limits=[(0.3, 1.0)]) is not None
+    assert hologram.place_at([upper], ABOVE, Look(), x, y, limits=[(1.1, 1.2)]) is None
+
+
 def test_the_same_settings_suit_a_dim_channel():
     noise = np.random.default_rng(1).normal(100, 10, (20, 60, 80)).astype(np.float32)
     noise[8:12, 20:30, 20:30] += 200
@@ -181,7 +195,28 @@ def test_the_window_of_a_z_series_with_two_channels(tmp_path, viewer):
     pump(lambda: not w.view._data[..., 0].any())
     for k in (1, 2):
         another(lambda k=k: w.way.setCurrentIndex(k))
-    assert viewer.engine.cfg["hologram"]["way"] == "solid" and w.low.value() == 40
+    assert viewer.engine.cfg["hologram"]["way"] == "solid" and w.luts[0].levels() == pytest.approx((102, 229.5))
+    # the strip of each channel: what is set by hand is kept for this way of showing, and the colour for all pages
+    own, strip = viewer.engine.cfg["hologram"]["own"], w.luts[0]
+    assert strip.isVisible() and not w.luts[1].isVisible() and not own  # the other channel is switched off
+    strip.auto.setChecked(False)
+    another(lambda: strip._set_levels(150.0, 200.0))
+    another(lambda: strip.set_gamma(0.5))
+    assert own == {"ch525, solid": [False, 150.0, 200.0, 0.5]}
+    another(lambda: w.way.setCurrentIndex(0))
+    assert strip.auto.isChecked() and strip.levels() == pytest.approx((63.75, 229.5)) and strip.curve.gamma == 1
+    another(lambda: w.way.setCurrentIndex(2))
+    assert not strip.auto.isChecked() and strip.levels() == (150, 200) and strip.curve.gamma == 0.5
+    chosen = []
+    page.color_chosen.connect(lambda *what: chosen.append(what))
+    another(lambda: strip.color_chosen.emit(strip.channel, "blue"))
+    pump(lambda: not w._stale and w.view._data[..., 2].any() and not w.view._data[..., 1].any())
+    assert chosen == [("ch525", "blue")] and strip.color == "blue"
+    another(lambda: strip.color_chosen.emit(strip.channel, "green"))
+    strip.auto.click()
+    strip.set_gamma(1)
+    pump(lambda: not w._stale)
+    assert not own
     another(w.by_depth.click)
     assert w.view.scale is not None and w.view.scale[2] == "16 µm deeper"
     w.view.cuts.emit(1)  # Shift and wheel
