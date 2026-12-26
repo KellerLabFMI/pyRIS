@@ -17,7 +17,7 @@ From top to bottom:
 | Top bar, right | how busy the computer is, see below |
 | Problem strip | every error and every data problem, in red, until you press Acknowledge: lost frames, a refused start, a device error, settings that could not be saved |
 | Main buttons | Record (also possible during Live, which it ends first), Live, Stop, Snapshot |
-| Page list, left | the pages as icons. Rest the mouse on one for its name; the button above them or Ctrl+B shows all names. Drag a page up or down to put it elsewhere (or right click, *Move up*, *Move down*, *Usual order*); the order is kept in your profile |
+| Page list, left | the pages as icons. Rest the mouse on one for its name; the button above them or Ctrl+B shows all names. The usual order is the same on every computer. Drag a page up or down to put it elsewhere (or right click, *Move up*, *Move down*, *Usual order*); the order is kept in your profile. A page whose device is not here is locked and always stands below the others; the mouse shows on which machine it is. *Channels*, *Devices* and *Settings* are apart, at the lower border. *Quests* and *Optics* can be on every machine of a setup, and are switched on or off for each machine in *Settings, Pages*; *Quests* waits while its computer records |
 | Footer | frames, rate, write queue, dropped frames (counted while recording), free disk |
 
 Red means an error or data at risk, nothing else. A text that ends in "…" is shown in full when the mouse rests on it.
@@ -127,6 +127,9 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
   default). Everything else that was recorded with the same stack ID is shown in line with the images: EEG, LFP, patch clamp, the traces of fibers and of
   the photometry, the channels of the auxiliary recorder, pupil and body parts, digital inputs, events, spikes and stimulation. See [In line with the
   images](ephys.md#in-line-with-the-images). *Files of this recording* lists every file with this stack ID, and what it is.
+- **Traces in the data viewer:** the panel under the images opens with the first ROI and goes with the last one, so that the images have the room. *Hide traces* and
+  *Show traces* close and open it at any time, for example to see the stimulation without an ROI. It stays closed for a z series without a time series, and is lower
+  for one with. A recording without images always has it.
 - **Brain regions in the data viewer:** the regions that were saved with a widefield recording, as ROIs. See [Brain areas](widefield.md#brain-areas).
 - **Responses in the data viewer:** if a recording has stimulation, digital inputs or events, a button beside the traces shows the
   [mean response around each trigger](stimulation.md#mean-response-around-each-trigger), for the ROIs and for all other signals.
@@ -173,19 +176,21 @@ page or start Live or a recording.
 ## Data viewer for any folder
 
 Start pyRIS, choose who you are, and press **Data viewer** in place of *Next*. No setup is needed, and no device is used, so it also works on a computer
-that belongs to no setup.
+that belongs to no setup. The page *Data viewer* of every imaging setup is the same one, with the same functions, for images of any kind of setup.
 
-- **Choose folder,** or paste a path into the field. The list shows its recordings and those in all folders below it, newest first, with the folder that each
+- **Folder,** above the list: choose one, or paste its path. On a setup the field is empty at the start, which means the folders of that setup; the x in the field goes
+  back to them. The list shows its recordings and those in all folders below it, newest first, with the folder that each
   is in. *With subfolders* leaves the ones below out. A large folder fills the list while it is looked through; the newest 1,000 are shown.
-- Click a recording to open it. Everything else is as on the page *Data viewer* of the imaging programs: images, ROIs, traces, signals and stimulation, z series
-  in 3D, windows of their own.
+- Click a recording to open it. On a setup the newest recording of its own folders opens by itself; in a chosen folder nothing does.
+- **Your choices** for the 3D view, the hologram, the search for cells, the signals and the size of a pixel are the same on every setup and here, and follow you to other
+  computers with your profiles. Older profiles have the size of a pixel of each setup: these are taken over once.
 - What belongs to one stack ID is put together, also when images, auxiliary recorder and records are in different folders below the chosen one. Choose a folder
   above all of them. A copy of a recording is listed as a recording of its own.
 - Files that only end like a recording are left out of the list: masks of cells, results of DeepLabCut, videos without the files of the behaviour camera.
   *Open file* tries to open any file.
-- The folder is only read. Folder, colours and the other choices are kept for each user on this computer.
-- Images are shown as in the files: flips that are set on a setup are not known here.
-- While a program on the same computer records, the viewer waits.
+- The folder is only read. Without a setup, the folder and the colours are kept for each user on this computer.
+- What only a setup has: its flips of the view (without a setup images are shown as in the files) and the recordings of linked computers.
+- While a program on the same computer records, the viewer waits. On a setup, finished files of the running recording can be seen meanwhile.
 
 ## Borders between panels
 

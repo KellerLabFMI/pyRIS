@@ -51,14 +51,21 @@ def next_name(regions) -> str:
 
 
 def shape_buttons(chosen) -> dict:
-    """{shape: checkable button}. chosen(shape or None) is called on a click."""
-    out = {}
+    """{shape: checkable button}, and as None the one to move ROIs, which is on while nothing is drawn. chosen(shape or None) is called on a click."""
+    move = QtWidgets.QPushButton()
+    move.setIcon(theme.own_icon("arrows-out-cardinal", on="text"))  # it is on nearly always: only a shape that is drawn has the accent colour
+    move.setCheckable(True)
+    move.setChecked(True)
+    move.setAccessibleName("Move ROIs")
+    move.setToolTip("Move: drag an ROI, or one of its handles to change its size. Also ends drawing.")
+    move.clicked.connect(lambda: chosen(None))
+    out = {None: move}
     for shape, words in SHAPES.items():
         b = out[shape] = QtWidgets.QPushButton()
         b.setIcon(theme.shape_icon(shape))
         b.setCheckable(True)
         b.setAccessibleName(f"Draw {words.lower()}")
-        b.setToolTip(f"Draw {words.lower()} ROIs. Stays on for several; click again to stop drawing.")
+        b.setToolTip(f"Draw {words.lower()} ROIs. Stays on for several, until you choose Move.")
         b.clicked.connect(lambda on, s=shape: chosen(s if on else None))
     return out
 

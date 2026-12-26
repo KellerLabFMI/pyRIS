@@ -377,12 +377,13 @@ def test_what_nobody_has_judged_stays_as_it_was():
     assert float(t.error(more, before, kind)) < float(t.error(before, before, kind)) < float(t.error(fewer, before, kind))  # what was judged counts, not what was there before
 
 
-def test_a_network_for_spines_is_trained_further(tmp_path):
+@pytest.mark.parametrize("joined", (False, True))
+def test_a_network_for_spines_is_trained_further(tmp_path, joined):
     pytest.importorskip("torch")
     pytest.importorskip("onnx")
     t = tool("quests", "train_spines")
     network = tool("deepd3", "network")
-    net = network.Network(4, 3)
+    net = network.Joined(network.Network(4, 1), network.Network(4, 3)) if joined else network.Network(4, 3)
     network.save(net, tmp_path / "old" / "network", {"um_per_px": UM, "um_per_z": 1.0})
     for k in range(4):
         judged(tmp_path, spines(f"S{k}__000", place=f"place {k}"), YES, NO, YES)
@@ -425,7 +426,8 @@ def test_check_says_what_is_installed(computer, monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["trainer.py", "--check"])
     program.main()
     got = json.loads(capsys.readouterr().out.splitlines()[-1])
-    assert set(got["missing"]) == set(files.GAMES) and "deeplabcut" in got["missing"]["pose"] and not got["card"] and got["no_card"]
+    assert set(got["missing"]) == set(files.GAMES) and "deeplabcut" in got["missing"]["pose"]
+    assert bool(got["card"]) != bool(got["no_card"])  # one of them, on a PC with a card and on one without
 
 
 def test_an_interrupted_training_keeps_the_words_about_the_one_before(computer):

@@ -161,7 +161,8 @@ def test_every_setup_records_with_simulated_devices(name, tmp_path):
     cfg.update(_simulate=True, save_folder=str(tmp_path), test_stack_id_folder=str(tmp_path / "ids"), lost_frames_folder=str(tmp_path / "lost"), records_folder=str(tmp_path / "records"), min_free_disk_gb=0,
                optics_file=str(tmp_path / "optics.yaml"))
     cfg["calibration"]["file"] = str(tmp_path / "cal.yaml")
-    cfg["acquisition"].update(roi=[896, 960, 256, 128], exposure_ms=5.0)
+    roi = [896, 960, 256, 128] if cfg["sensor"]["height"] > 1100 else [200, 160, 256, 128]  # on the sensor of a small camera as well
+    cfg["acquisition"].update(roi=roi, exposure_ms=5.0)
     cfg["simulation"]["prerendered"] = True
     cfg["storage"]["save_details"] = True
     e = Engine(cfg)
@@ -191,15 +192,15 @@ def test_start_dialog_offers_setups_and_refuses_what_is_not_there(tmp_path, priv
     known["rig1-wf-2c"] = replace(known["rig1-wf-2c"], ready=True)  # whatever its file says at present
     d = ProfileDialog(known["rig1-wf-2c"].path, rigs=known.values(), simulate=False)
     assert d.open_btn.isEnabled() and not d.simulate and d.cfg_path == known["rig1-wf-2c"].path
-    d.rig_box.setCurrentIndex(d.rig_box.findData("rig2-wf-1c"))
+    d.choose("rig2-wf-1c")
     assert d.simulate and not d.sim_box.isEnabled() and d.open_btn.isEnabled()  # wiring not entered
-    d.rig_box.setCurrentIndex(d.rig_box.findData("rig2-2p"))
+    d.choose("rig2-2p")
     assert d.simulate and not d.sim_box.isEnabled() and d.open_btn.isEnabled()
-    d.rig_box.setCurrentIndex(d.rig_box.findData("rig8-fiber"))
+    d.choose("rig8-fiber")
     assert d.simulate and not d.sim_box.isEnabled() and d.open_btn.isEnabled()
     monkeypatch.setitem(rigs.ENGINES, "fiber", None)  # a setup whose window is not written yet
-    d.rig_box.setCurrentIndex(d.rig_box.findData("rig2-2p"))
-    d.rig_box.setCurrentIndex(d.rig_box.findData("rig8-fiber"))
+    d.choose("rig2-2p")
+    d.choose("rig8-fiber")
     assert not d.open_btn.isEnabled() and "photometry engine" in d.info._label.text()
     d.deleteLater()
     app.processEvents()

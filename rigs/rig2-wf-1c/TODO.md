@@ -39,8 +39,8 @@ Other lines of the auxiliary computer's board Dev1, which stay as they are:
 
 To do:
 
-- [ ] **Is the auxiliary recorder on this computer too?** The EEG is ([its own list](eeg/TODO.md)), told on 25 December 2026. The settings files above speak of
-      two computers. How to check: first point of [rig2-wf-1c-aux](../rig2-wf-1c-aux/TODO.md)
+- [x] The auxiliary recorder, the EEG and the behaviour camera are on the auxiliary computer, [rig2-wf-1c-aux](../rig2-wf-1c-aux/TODO.md); this one has only the
+      imaging (told on 26 December 2026)
 - [ ] **LEDs in turn:** go through the [list of the auxiliary computer](../rig2-wf-1c-aux/TODO.md#leds-of-the-imaging-computer)
 - [ ] Only if one LED is connected to Dev3: its lines are inputs with a resistor to 5 V until pyRIS opens, so the LED can be on before. And they give 2 to 3.5 V when high: is
       this enough for the LED driver?

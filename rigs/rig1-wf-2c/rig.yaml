@@ -8,6 +8,11 @@
 rig:
   title: Widefield, two cameras
   engine: widefield
+  room: rig1
+  setup: Widefield dual camera
+  machines:  # which modules are on which: src/pyris/engine/machines.py
+    main: [imaging]
+    1: {opens: rig1-wf-2c-aux, modules: [stim, vr, behaviour, training, auxrec]}
   computers: []  # Windows name of the setup's PC: in the lab's private settings
   ready: false  # the lines below are NOT yet plugged in like this: TODO.md. true once rewired; until then only simulated devices
 save_folder: data

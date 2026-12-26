@@ -32,6 +32,7 @@ from .config import (START_OUT, board_simulated, camera_timed, check_save_folder
                      save_session, save_overrides)
 from .journal import commands
 from .files import camera_folder, check_disks, file_minutes, recording_folders, recording_names, records_folder
+from .guard import Guard
 from .laser import MissingLaser, NoLaser
 from .optics import laser_label
 from .playback import Player
@@ -105,6 +106,7 @@ class Engine(StartsUp):
         self.led_sources: dict = {}  # LED number: its current source, for LEDs that name a driver
         self._led_lock = threading.Lock()
         self.led_answers: dict[int, tuple] = {}  # LED number: ("answer" | "failed", words) of its source, the last one
+        self.guard = Guard(cfg)  # switches the laser off if this process is gone
         self._open_laser()  # before the board process starts, which reads the laser's settings
         sim = drivers.is_simulated(cfg, "camera") or drivers.is_simulated(cfg, "board")
         self.trigger_queues = [self.ctx.Queue() for _ in range(self.n_cams)] if sim else [None] * self.n_cams
@@ -117,20 +119,9 @@ class Engine(StartsUp):
         self.cam_cmd = [self.ctx.Queue() for _ in range(self.n_cams)]
         self.cam_proc = {}  # camera number: process, of the installed cameras
         for i in self.installed:
-            p = self.ctx.Process(target=camera_worker, name=f"pyris-cam{i}", daemon=True,
-                                 args=(cfg, i, self.cam_cmd[i], self.status_q, self.previews[i].name, max_px,
-                                       self.trigger_queues[i], self.static_state, self.exposure_queues[i]))
-            p.start()
-            self.cam_proc[i] = p
-        self.board_cmd = self.ctx.Queue()
-        self.board_proc = self.ctx.Process(target=board_worker, name="pyris-board", daemon=True,
-                                           args=(cfg, self.board_cmd, self.status_q,
-                                                 self.trigger_queues if sim else [], self.static_state,
-                                                 self.exposure_queues))
-        self.board_proc.start()
-        # from here on what is sent to them is in the log file
-        self.cam_cmd = [journal.told(self, f"camera {i}", q) for i, q in enumerate(self.cam_cmd)]
-        self.board_cmd = journal.told(self, "board", self.board_cmd)
+            self._run_camera(i)
+        self._board_again = 0  # how often its process was started again
+        self._run_board_process()
 
         self.compressors = []
         self._compress_queues = []  # kept: a process that is still starting cannot open a queue that has gone with its job
@@ -139,6 +130,38 @@ class Engine(StartsUp):
         self._closed: dict[str, str] = {}  # process that has closed its device: what went wrong, or ""
         self._disk_hold = self.ctx.Value("d", 0.0, lock=False)  # compression leaves the disk alone until this time
         self._check_lines()
+
+    # what is sent to the processes is in the log file. One that has ended can be started again
+    def _run_camera(self, i: int) -> None:
+        commands = self.ctx.Queue()
+        p = self.ctx.Process(target=camera_worker, name=f"pyris-cam{i}", daemon=True,
+                             args=(self.cfg, i, commands, self.status_q, self.previews[i].name, self.previews[i].max_pixels,
+                                   self.trigger_queues[i], self.static_state, self.exposure_queues[i]))
+        p.start()
+        self.cam_proc[i], self.cam_cmd[i] = p, journal.told(self, f"camera {i}", commands)
+
+    def _run_board_process(self) -> None:
+        commands = self.ctx.Queue()
+        self.board_proc = self.ctx.Process(target=board_worker, name="pyris-board", daemon=True,
+                                           args=(self.cfg, commands, self.status_q,
+                                                 [q for q in self.trigger_queues if q is not None], self.static_state,
+                                                 self.exposure_queues))
+        self.board_proc.start()
+        self.guard.follow(self.board_proc)
+        self.board_cmd = journal.told(self, "board", commands)
+
+    BOARD_AGAIN = 3  # not for ever: a board that ends its process each time is a matter for the user
+
+    def _board_ended(self) -> None:
+        """Its process has ended without a word, and an output keeps its last level: a new one opens the board, which switches everything off."""
+        self.board_ok, self.board_error = False, "its process ended"
+        if self._board_again >= self.BOARD_AGAIN or self._ending:
+            self._msg("The board process ended unexpectedly. Check that LEDs and laser are off, then restart the program.", "ERROR")
+            return
+        self._board_again += 1
+        self._msg("The board process ended unexpectedly. The board is opened again, which switches all its lines off. "
+                  "Check that LEDs and laser are off.", "ERROR")
+        self._run_board_process()
 
     def _open_laser(self) -> bool:
         if not self.has_opto:
@@ -154,6 +177,7 @@ class Engine(StartsUp):
             return False
         self.laser = journal.device("opto laser", self.laser)
         drivers.apply(self.cfg, device)
+        self.guard.add("laser", self._msg)
         if hasattr(self, "board_proc") and wired != {k: self.cfg["laser"].get(k) for k in wired}:
             self._msg("This laser has another power control than the board was started with: restart the program.",
                       "ERROR")
@@ -256,6 +280,8 @@ class Engine(StartsUp):
         out = self._read_messages()
         if self.state == "starting":
             self._check_start()
+        if self.board_ok and self.job is None and not self._ending and not self.board_proc.is_alive():
+            self._board_ended()
         self._check_job()
         return out
 
@@ -342,7 +368,9 @@ class Engine(StartsUp):
                 self._msg(str(data), "WARN")
             elif kind == "error":
                 self._msg(str(data), "ERROR")
-                if self.job is not None and i in self.job.get("cams", ()):
+                if self.job is not None and i in self.job.get("cams", ()) and self._goes_on_without(i):
+                    pass
+                elif self.job is not None and i in self.job.get("cams", ()):
                     self.job["error"] = str(data)
                     self.job["armed"].add(i)  # its failure result counts
                     if not self.job.get("stop_requested"):
@@ -395,6 +423,20 @@ class Engine(StartsUp):
             self._msg(data["message"], "INFO" if data.get("ok", True) else "ERROR")
             if not data.get("ok", True):
                 self._compression_failed.append(data["message"])
+
+    def _goes_on_without(self, i: int) -> bool:
+        """Camera i has failed. While another one records nothing else ends: neither its files, nor the triggers, lights and stimulation, nor what other
+        programs record with the start signal. What the camera has saved until then is kept."""
+        job = self.job
+        if job["kind"] != "record" or not job.get("running_since") or job.get("stop_requested") or camera_timed(self.cfg):
+            return False  # camera_timed: the lights follow the camera, so nothing is left to go on
+        new = i not in job["failed"]
+        job["failed"].add(i)
+        rest = [c for c in job["cams"] if c not in job["failed"]]
+        if rest and new:
+            names = " and ".join(f"camera {c} ({self.cfg['cameras'][c]['suffix']})" for c in rest)
+            self._msg(f"The recording goes on with {names}. Camera {i} saves nothing more; its frames until now are kept.", "ERROR")
+        return bool(rest)
 
     def wait_ready(self, timeout_s: float = 60) -> None:
         t = time.time()
@@ -719,6 +761,7 @@ class Engine(StartsUp):
                     "session": dict(self.session), "brain": self.brain.record(),
                     "led_sources": {self.cfg["leds"][j]["name"]: s.status() for j, s in self.led_sources.items()},
                     "per_file": per_file, "file_min": minutes, "led": led, "n_files": -(-n_cycles // per_file), "parts": [], "reserve": None,
+                    "writing": threading.Lock(), "failed": set(),  # cameras that gave up while the others went on
                     # n_files gets smaller if a file goes on because there is no stack ID. numbers: the stack ID for each time that the start signal rises
                     "units": 0, "numbers": [], "wanted": None, "telling": threading.Lock()}
         part = self._add_part(self.job, stack, names)
@@ -742,6 +785,7 @@ class Engine(StartsUp):
             self.cam_cmd[c].put(("start", job))
         self.state = "recording"
         self._start_run(gen)
+        self._write_planned(self.job, part)
         if self.cfg["storage"]["online_compression"]:
             self._start_compressors(self.job, [e["channel"] for e in saved])
         files = f", in {self.job['n_files']} files" if self.job["n_files"] > 1 else ""
@@ -896,7 +940,8 @@ class Engine(StartsUp):
             part = self._add_part(job, *r["files"])
             self._tell_numbers(job, r["leads"])
             for c, spec in self._part_specs(job, part).items():
-                self.cam_cmd[c].put(("part", spec))
+                if c not in job["failed"]:
+                    self.cam_cmd[c].put(("part", spec))
             return
         if wanted and (stopping or time.time() - wanted > self.LATE_S):
             self._stay_in_file(job)
@@ -935,7 +980,8 @@ class Engine(StartsUp):
         job["n_files"] -= 1
         job["numbers"].append(part["stack"])  # the start signal has its short drop all the same
         for c, spec in self._part_specs(job, part).items():
-            self.cam_cmd[c].put(("part", {"index": part["index"], "unit": unit, "goes_on": True, "outputs": spec["outputs"]}))
+            if c not in job["failed"]:
+                self.cam_cmd[c].put(("part", {"index": part["index"], "unit": unit, "goes_on": True, "outputs": spec["outputs"]}))
         if job.get("stop_requested"):
             return
         self._msg(f"There is no stack ID for the next file. The recording goes on in {part['names']['base']}.", "WARN")
@@ -978,9 +1024,11 @@ class Engine(StartsUp):
         if part["index"] and not part["started"]:
             part["started"] = True
             job["names"], job["stack"] = part["names"], part["stack"]
+            self._write_planned(job, part)
             self._msg(f"Recording goes on in {part['names']['base']} (file {part['index'] + 1} of {job['n_files']})")
             for k, q in (job.get("compress") or {}).items():
-                q.put(str(part["names"][f"wid{k}"]))
+                if not any(e["channel"] == k and e["camera"] in job["failed"] for e in job["channels"]):
+                    q.put(str(part["names"][f"wid{k}"]))
 
     def _part_checked(self, job, cam, data) -> None:
         """A camera has gone on to the next file: is the last one good enough to continue?"""
@@ -993,12 +1041,13 @@ class Engine(StartsUp):
     def _part_done(self, job, cam, data) -> None:
         part = job["parts"][data["index"]]
         part["results"][cam] = data
-        if data.get("write_error"):
+        if data.get("write_error") and not self._goes_on_without(cam):
             self._end_after(job, part, f"write error: {data['write_error']}")
         by_cam = self.channels_by_camera(job["channels"])
         # complete files are ready at once; what ends with the recording is saved in _finish_recording
-        if part["index"] < job["n_files"] - 1 and set(part["results"]) >= set(job["cams"]) and all(
-                r["written_per_channel"] == [part["frames"]] * len(by_cam[c]) for c, r in part["results"].items()):
+        gone = job["failed"] & set(job.get("results", ()))  # they have said all that they will say
+        if part["index"] < job["n_files"] - 1 and set(part["results"]) | gone >= set(job["cams"]) and all(
+                r["written_per_channel"] == [part["frames"]] * len(by_cam[c]) for c, r in part["results"].items() if c not in gone):
             try:
                 self._save_part(job, part)
             except Exception as error:
@@ -1022,7 +1071,7 @@ class Engine(StartsUp):
                 n = part["names"]
                 out.append({"base": n["base"], "folder": str(n["folder"]), "modified": part["saved"],
                             "meta": str(n["json"]),
-                            "channels": {e["suffix"]: str(n[f"wid{e['channel']}"]) for e in job["channels"]}})
+                            "channels": {e["suffix"]: str(n[f"wid{e['channel']}"]) for e in self._in_part(job, part)}})
         return out
 
     def _playback_waits(self) -> bool:
@@ -1033,7 +1082,7 @@ class Engine(StartsUp):
         if job is None or job.get("stop_requested") or now < self._no_reading_until \
                 or not any(p["saved"] for p in job["parts"]):
             return True
-        return any(now - self.cam_progress[c].get("time", 0) > 1 for c in job["cams"])
+        return any(now - self.cam_progress[c].get("time", 0) > 1 for c in job["cams"] if c not in job["failed"])
 
     def _wait_armed(self) -> None:
         self._wait_for(lambda job: job["armed"] >= {*job["cams"], *job.get("shown", ())}, "The cameras did not get ready.")
@@ -1100,11 +1149,9 @@ class Engine(StartsUp):
             return
         results = job.setdefault("results", {})
         if not job.get("board_done") and not job.get("stop_requested") and not self.board_proc.is_alive():
-            self.board_ok, self.board_error = False, "its process ended"
             job["error"] = "the board process ended"
             job["board_done"] = {"error": job["error"], "ticks": 0, "total": None, "exposures": {}}
-            self._msg("The board process ended unexpectedly. Check that LEDs and laser are off, then restart the "
-                      "program.", "ERROR")
+            self._board_ended()
             self.stop()
         elif job["kind"] == "live" and job.get("board_done"):
             self.stop()  # the board has stopped by itself (error): no more frames
@@ -1113,8 +1160,9 @@ class Engine(StartsUp):
         for c in job.get("cams", []):
             if c not in results and not self.cam_proc[c].is_alive():
                 results[c] = {"error": "the camera process ended", "received": 0, "written": 0, "spots": []}
-                self._msg(f"Camera {c}: its process ended unexpectedly. Restart the program.", "ERROR")
-                if not job.get("stop_requested"):
+                self.cam_info[c], self.cam_error[c] = None, "its process ended"
+                self._msg(f"Camera {c}: its process ended unexpectedly. Connect all on the Devices page starts it again.", "ERROR")
+                if not job.get("stop_requested") and not self._goes_on_without(c):
                     self.stop()
         job = self.job
         if job is None:
@@ -1278,6 +1326,11 @@ class Engine(StartsUp):
                 problems.append(f"camera {c}: {rep['unexpected']} exposures without a trigger")
         return problems, exposures
 
+    @staticmethod
+    def _in_part(job, part) -> list[dict]:
+        """The channels that have a file in this part: not those of a camera that gave up before it began."""
+        return [e for e in job["channels"] if e["camera"] not in job["failed"] or part["names"][f"wid{e['channel']}"].exists()]
+
     def _save_part(self, job, part, run_problems=None, exposures=None) -> None:
         """_acq.json and stimulation files of one finished file. run_problems: given for files saved
         after the recording has ended."""
@@ -1313,19 +1366,13 @@ class Engine(StartsUp):
         rate = sched.sample_rate_hz
         start = part["first"] * sched.cycle_ticks  # ticks from the first trigger of the recording to this file
         end = start + part["frames"] * sched.cycle_ticks
-        if len(job["table"].laser_on):
-            # pulses that begin in this file, with times and frames counted from its first trigger
-            rows = [(on - start, off - start, *rest) for on, off, *rest in job["table"].log
-                    if start <= on and (on < end or part["index"] == job["n_files"] - 1)]
-            opto_mod.write_log(SimpleNamespace(log=rows), names["stim"], rate, frame_of=gen.frame_at,
-                               frame_names=[e["suffix"] for e in job["all_channels"]])
-            self._save_stimulation(names)
         played = (job.get("board_done") or {}).get("ticks") if ended else None  # after Stop not all pulses were given
-        given = write_given(names["estim"], job["stim"], rate, start, end if part["index"] < job["n_files"] - 1 else None,
-                            None if played is None else played - gen.preroll, gen.frame_at, [e["suffix"] for e in job["all_channels"]])
+        with job["writing"]:
+            part["given"] = True
+            given = self._write_pulses(job, part, end if part["index"] < job["n_files"] - 1 else None, None if played is None else played - gen.preroll)
         if job.get("brain") and job["channels"]:
             self.brain.write(names["brain"], job["brain"])
-        started = job["t_start"] + start / rate
+        started, there = job["t_start"] + start / rate, self._in_part(job, part)
         meta = {
             "rig": rig_name(cfg), "devices": dict(cfg.get("_devices") or {}),
             "simulated": [k for k in drivers.kinds(cfg) if drivers.is_simulated(cfg, k) and (k != "laser" or self.has_opto)],
@@ -1339,9 +1386,9 @@ class Engine(StartsUp):
                 "first_frame": part["first"], "start_s": start / rate, "duration_s": job["duration_s"],
                 "frames_per_channel": job["n_frames"]},
             "channel_mode": cfg["acquisition"].get("channel_mode", "separate"),
-            "channels": [{k: v for k, v in e.items() if k != "slot"} for e in job["channels"]],
-            "files": {e["suffix"]: str(names[f"wid{e['channel']}"]) for e in job["channels"]},
-            "channels_not_recorded": [e["suffix"] for e in job["all_channels"] if e not in job["channels"]],  # ticked off
+            "channels": [{k: v for k, v in e.items() if k != "slot"} for e in there],
+            "files": {e["suffix"]: str(names[f"wid{e['channel']}"]) for e in there},
+            "channels_not_recorded": [e["suffix"] for e in job["all_channels"] if e not in there],  # ticked off, or its camera had failed before
             "schedule": sched.to_dict(), "schedule_text": sched.describe(),
             "board": {"label": self.board_label, "sample_rate_hz": rate,
                       "acquisition_active_line": cfg["board"].get("acquisition_active_line", ""),
@@ -1377,6 +1424,36 @@ class Engine(StartsUp):
         part["with_run"] = ended
         part["saved"] = time.time()
 
+    def _write_pulses(self, job, part, before: int | None, played: int | None = None) -> int:
+        """Pulses that begin in this file, with times and frames counted from its first trigger. before: the tick where the next file begins.
+        played: the tick where the board stopped; pulses after it were not given."""
+        names, gen, rate = part["names"], job["gen"], job["schedule"].sample_rate_hz
+        start, channels = part["first"] * job["schedule"].cycle_ticks, [e["suffix"] for e in job["all_channels"]]
+        if len(job["table"].laser_on):
+            rows = [(on - start, (off if played is None else min(off, played)) - start, *rest) for on, off, *rest in job["table"].log
+                    if start <= on and (before is None or on < before) and (played is None or on < played)]
+            opto_mod.write_log(SimpleNamespace(log=rows), names["stim"], rate, frame_of=gen.frame_at, frame_names=channels)
+            self._save_stimulation(names)
+        given = write_given(names["estim"], job["stim"], rate, start, before, played, gen.frame_at, channels)
+        if not given:
+            names["estim"].unlink(missing_ok=True)  # those that were planned
+        return given
+
+    def _write_planned(self, job, part) -> None:
+        """If the program crashes, nobody writes which pulses were given while the recording goes on without it (alone.py): so they are written as planned
+        when a file begins, all until the end of the recording, and anew when it is saved."""
+        if not len(job["table"].laser_on) and not job["stim"]:
+            return
+
+        def write():
+            try:
+                with job["writing"]:
+                    if not part.get("given"):
+                        self._write_pulses(job, part, None)
+            except OSError as error:
+                self._msg(f"The planned pulses are not written yet: {error}. They are written at the end of the file.", "WARN")
+        threading.Thread(target=write, name="planned pulses", daemon=True).start()
+
     def _save_stimulation(self, names) -> None:
         """The plan behind the pulses in the stimulation log."""
         self.opto_plan.save(names["opto"])
@@ -1404,7 +1481,7 @@ class Engine(StartsUp):
             o["line"] = "" if o["bit"] is None else f"port0/line{o['bit']}"
         if self.has_opto:
             axes = (st.get("sweep") or {}).get("axes") or {}
-            out += [{"key": f"galvo:{a}", "name": f"Galvo {a.upper()}", "bit": None, "kind": "galvo",
+            out += [{"key": f"galvo:{a}", "name": f"Galvo {a}", "bit": None, "kind": "galvo",
                      "line": self.cfg["board"][f"galvo_{a}"], "on": bool(axes.get(a))} for a in "xy"]
         return out
 
@@ -1722,26 +1799,37 @@ class Engine(StartsUp):
     def connect_devices(self) -> None:
         """Try again to open what is not connected; the results go to the log."""
         self._require_idle()
-        missing = [i for i in self.installed if not self.cam_info[i]]
-        dead = [f"camera {i}" for i in self.installed if not self.cam_proc[i].is_alive()]
-        if not self.board_proc.is_alive():
-            dead.append("board")
-        if dead:
-            self._msg(f"The process of {' and '.join(dead)} has ended: restart the program.", "ERROR")
+        missing = [i for i in self.installed if not self.cam_info[i] or not self.cam_proc[i].is_alive()]
+        dead = [i for i in missing if not self.cam_proc[i].is_alive()]
+        if dead:  # it may have kept the lock of what the board sends to it: both get a new connection, for which the board starts again
+            for q in (self.trigger_queues, self.exposure_queues):
+                for i in dead:
+                    q[i] = q[i] and self.ctx.Queue()
+            self.board_cmd.put(("quit",))
+            end_process(self.board_proc, self.CLOSING_S, self._read_messages)
+            wait_for(lambda: "board" in self._closed, 1, self._read_messages)
+            self._closed.pop("board", None)
+            self.board_ok = False
         for i in missing:
+            self.cam_error.pop(i, None)
+            self.cam_info[i] = None
             if self.cam_proc[i].is_alive():
-                self.cam_error.pop(i, None)
                 self.cam_cmd[i].put(("open",))
-                self.state = "starting"
-        if not self.board_ok and self.board_proc.is_alive():
+            else:
+                self._run_camera(i)  # it opens its camera by itself
+            self.state = "starting"
+        if not self.board_ok:
             self.board_error = ""
-            self.board_cmd.put(("open",))
+            if self.board_proc.is_alive():
+                self.board_cmd.put(("open",))
+            else:
+                self._run_board_process()
             self.state = "starting"
         leds = [j for j, s in self.led_sources.items() if not s.connected]
         if leds and self.board_ok:
             self._open_leds()
         if not self.has_opto or self.laser.connected:
-            if not leds and self.state == "idle" and not dead:
+            if not leds and self.state == "idle":
                 self._msg("All devices already connected.")
             return
         if self._open_laser():
@@ -1845,6 +1933,8 @@ class Engine(StartsUp):
         if self.compressors:
             steps.append(("Compression", lambda item: self._end_compression(item, c.restart)))
         c.work(*steps, ("Processes and memory", self._end_processes))
+        if not c.failed:
+            self.guard.close()
         for item in c.failed:
             self._msg(f"Closing, {item.name}: {item.text}", "ERROR")
         return c

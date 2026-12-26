@@ -18,30 +18,30 @@ def test_each_computer_of_a_setup_has_the_pages_of_its_own_devices(monkeypatch):
     monkeypatch.setattr(streams, "this_computer", lambda: "bench")
     imaging, aux = reasons("rig1-wf-2c", "imaging"), reasons("rig1-wf-2c-aux", "aux")
     assert imaging["Acquire"] == "" and aux["Record"] == ""
-    assert imaging["Record"] == "Expects NI board Dev1 of rig1-wf-2c-aux, on the auxiliary computer. You are on the imaging computer BENCH."
-    assert aux["Acquire"] == "Expects pco.edge 4.2 CL of rig1-wf-2c, on the imaging computer. You are on the auxiliary computer BENCH."
-    assert "No setup for electrophysiology belongs to rig1-wf-2c yet" in imaging["ePhys"]
-    assert reasons("rig4-2p-aux", "aux")["ePhys"] == "" and "rig4-ephys" in reasons("rig4-2p", "imaging")["ePhys"]
+    assert imaging["Record"] == "It is on Listener 1 of Widefield dual camera. You are on Main. Its device: NI board Dev1."
+    assert aux["Acquire"] == "It is on Main of Widefield dual camera. You are on Listener 1. Its device: pco.edge 4.2 CL."
+    assert imaging["ePhys"] == "No machine of Widefield dual camera has Electrophysiology. You are on Main."
+    assert "Listener 1" in imaging["Stim"] and "Listener 1" in imaging["Training"] and not {"Stim", "Training"} & set(aux)
+    assert reasons("rig4-2p-aux", "aux")["ePhys"] == "" and "on Listener 1" in reasons("rig4-2p", "imaging")["ePhys"]
 
 
 def test_the_names_of_the_computers_decide_if_they_are_known(monkeypatch):
     known = rigs.rigs()
     named = {**known, "rig4-2p-aux": rigs.Rig(**{**known["rig4-2p-aux"].__dict__, "computers": ("one", "two")})}
-    monkeypatch.setattr(streams.rigs, "rigs", lambda: named)
+    monkeypatch.setattr(streams.rigs, "rigs", lambda *_: named)
     monkeypatch.setattr(streams, "this_computer", lambda: "Two")
     assert reasons("rig4-2p", "imaging")["Record"] == ""  # although the rig file says aux
     monkeypatch.setattr(streams, "this_computer", lambda: "three")
     assert reasons("rig4-2p", "imaging")["Record"] == \
-        "Expects NI board Dev2 of rig4-2p-aux, on the auxiliary computer ONE or TWO. You are on the imaging computer THREE."
-    here = reasons("rig4-2p", "imaging", auxrec={"rig4-2p-aux": "imaging"})["Record"]
-    assert here == "Expects NI board Dev2 of rig4-2p-aux, on the computer ONE or TWO. You are on the imaging computer THREE."
+        "It is on Listener 1 (ONE or TWO) of 2p_optostim. You are on Main. Its device: NI board Dev2."
+    assert "ONE or TWO" in reasons("rig4-2p", "imaging", auxrec={"rig4-2p-aux": "imaging"})["Record"]
     assert reasons("rig4-2p", "imaging", auxrec={"rig4-2p-aux": "imaging"}, _simulate=True)["Record"] == ""  # to try it anywhere
 
 
 def test_wrong_settings_lock_the_page_and_stop_nothing():
     assert "somewhere" in reasons("rig4-2p", "imaging", auxrec={"rig4-2p-aux": "somewhere"})["Record"]
     assert "There is no setup nobody" in reasons("rig4-2p", "imaging", auxrec={"nobody": "aux"})["Record"]
-    assert "belongs to rig4-2p yet" in reasons("rig4-2p", "imaging", auxrec={"rig4-2p-aux": None})["Record"]
+    assert "on Listener 1" in reasons("rig4-2p", "imaging", auxrec={"rig4-2p-aux": None})["Record"]
 
 
 def test_every_driver_tells_its_title_without_being_loaded():
@@ -209,7 +209,7 @@ def test_the_recorder_of_rig4_opens_with_the_electrophysiology_of_its_computer(t
     w = AuxRecWindow(AuxRecEngine(cfg))
     try:
         assert set(w.page_list.locked) == {"Acquire", "Behaviour"} and w.ephys.names == ["rig4-ephys"]
-        assert "rig4-2p" in w.page_list.item("Acquire").toolTip()
+        assert "It is on Main of 2p_optostim" in w.page_list.item("Acquire").toolTip()
         end = time.monotonic() + 30
         while not (w.engine.state == "recording" and w.guests[0].engine.state == "recording"):
             assert time.monotonic() < end, "took too long"

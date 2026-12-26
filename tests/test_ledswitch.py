@@ -277,15 +277,11 @@ def test_lines_of_the_listener_are_none_of_the_main():
 
 
 def test_rig2_main_and_listener_fit_together():
-    known = rigs.rigs()
-    main, aux = (load_config(known[n].config) if hasattr(known[n], "config") else None for n in ("rig2-wf-1c", "rig2-wf-1c-aux"))
-    if main is None:
-        main = load_config(rigs.RIG_FOLDER / "rig2-wf-1c" / "rig.yaml")
-        aux = load_config(rigs.RIG_FOLDER / "rig2-wf-1c-aux" / "rig.yaml")
+    main, aux, vr = (load_config(rigs.RIG_FOLDER / n / "rig.yaml") for n in ("rig2-wf-1c", "rig2-wf-1c-aux", "rig2-wf-1c-aux/vrcontrol"))
     s = aux["led_switch"]
     assert main["board"]["leds_by"] == "listener" and list(s["leds"]) == list(s["watch"]["leds"]) == [x["name"] for x in main["leds"]]
-    assert not {s["exposure_in"], *s["leds"].values()} & {str(v).rsplit("/", 1)[-1] for v in aux["outputs"].values()}
-    assert not {s["watch"]["exposure"], *s["watch"]["leds"].values()} & {str(v).split("/", 1)[-1] for v in aux["outputs"].values()}
+    assert not {s["exposure_in"], *s["leds"].values()} & {str(v).rsplit("/", 1)[-1] for v in vr["outputs"].values()}
+    assert not {s["watch"]["exposure"], *s["watch"]["leds"].values()} & {str(v).split("/", 1)[-1] for v in vr["outputs"].values()}
 
 
 # ---------------------------------------------------------------------------- the driver
