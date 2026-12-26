@@ -29,7 +29,8 @@ DEFAULTS: dict = {
     "stack_id_folder": "",
     "test_stack_id_folder": "data/stackid_test",
     "stack_id_first": 350000,  # where an empty folder starts
-    "current_stack_id_file": "data/current_stackid.json",  # for an auxiliary program that records along
+    # For an auxiliary program that records along. Only for a settings file outside rigs/: setups have it in the shared folder of the Main (shared.py)
+    "current_stack_id_file": "data/current_stackid.json",
     # Everything about a recording that is not the movie or its .wii / .ini: frame lists, stimulation, ROIs, snapshots (files.py).
     "records_folder": "data/records",
     # The first day of every mouse: its image with the points on the brain (brainmap.py). A folder with one folder per user, and in it one per mouse; the same
@@ -396,11 +397,15 @@ LAB_KEYS = ("stack_id_folder", "current_stack_id_file", "mouse_folder")  # not t
 
 
 def apply_lab(cfg: dict, path: Path) -> dict:
-    """What the private settings say about LAB_KEYS comes before saved settings and profiles, which may hold an older value."""
+    """What the private settings say about LAB_KEYS comes before saved settings and profiles, which may hold an older value. The file with the running stack ID
+    is never a user's choice: it is in the shared folder of the Main."""
+    from . import shared
     files = [read_yaml(private_file(p)) for p in (whole_setup(path), path) if p is not None]
     cfg["_lab"] = [k for k in LAB_KEYS if any(k in f for f in files)]
     rig = read_rig(path)
     cfg.update({k: rig[k] for k in cfg["_lab"]})
+    if "current_stack_id_file" in rig and (file := shared.stack_id_file(path)) is not None:
+        cfg["current_stack_id_file"] = file
     return cfg
 
 

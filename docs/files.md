@@ -149,8 +149,8 @@ Every setup takes its numbers from one folder on the NAS, `stack_id_folder` in t
 
 ### For an auxiliary program
 
-A program that records along, a [listener](ephys.md#main-and-listener), finds the stack IDs of the running recording in `current_stack_id_file` (by default
-`data/current_stackid.json`, one per setup), one for each file so far:
+A program that records along, a [listener](ephys.md#main-and-listener), finds the stack IDs of the running recording in `current_stackid.json` in the
+[shared folder of the Main](setups-and-devices.md#main-and-listeners-on-several-computers) (`data/shared/<setup>/`), one for each file so far:
 
 ```
 {"stack_ids": [350000, 350001], "recording": "S1-T350000", "setup": "rig1-wf-2c", "file_min": 5.0, "written": "2026-12-22T22:31:04.512+01:00"}

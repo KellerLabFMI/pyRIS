@@ -18,7 +18,7 @@ AUXREC: dict = {
     "file_prefix": "S1-T",
     "min_free_disk_gb": 5,  # less is an error message; the recording is made all the same
     # Written by the main program (the computer that starts the recordings) before the shutter signal rises: see
-    # engine/stackid.py, write_current. Usually on the NAS. Its path does not belong into the repository.
+    # engine/stackid.py, write_current. In the shared folder of the Main, worked out by shared.py.
     "current_stack_id_file": "",
     "vr_stimulus_file": "",  # written by the virtual reality on this computer (vr/runs.py): with it a recording of the 2D tunnel or of sparse noise gets a .vrd file
     "vr_controller_file": "",  # written by the VR controller on this computer (vrcontrol/status.py). Empty: there is none

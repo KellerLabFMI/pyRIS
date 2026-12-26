@@ -73,6 +73,17 @@ def last_settings_stay():
         yield
 
 
+@pytest.fixture(autouse=True)
+def own_shared_folder(tmp_path_factory):
+    """No test sees or changes the folder that this computer shares with its Listeners, or what was entered about that of a Main."""
+    from pyris.engine import shared
+    folder = tmp_path_factory.mktemp("main")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(shared, "here", lambda: folder / "shared")
+        patch.setattr(shared, "_file", lambda: folder / "shared_folders.yaml")
+        yield folder / "shared"
+
+
 @pytest.fixture
 def copied_ephys_setups(tmp_path, monkeypatch):
     """The page ePhys of a window opens copies of the ePhys setups, so that the last settings beside the real ones stay as they are."""

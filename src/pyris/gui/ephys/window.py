@@ -22,7 +22,7 @@ from ...engine.ephys.host import called
 from ...engine.ephys.settings import LOWEST_MS, RECORDED, check, kind
 from ...engine.files import SOURCES, SPACE, FolderWatch
 from ...engine.manipulator import INWARD, NAMES
-from .. import pages_part, theme
+from .. import pages_part, shared_part, theme
 from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
 from ..detach import seen
@@ -51,9 +51,7 @@ BY_HAND = "From the manual of the amplifier. Not used if the amplifier tells it"
 def sections(cfg: dict, imaging: bool = False) -> list[tuple]:
     """imaging: as a page of an imaging program, whose own page Settings has what counts for all its recordings."""
     return [
-        ("General", ("file_prefix", "records_folder", "current_stack_id_file", "stack_id_folder", "min_free_disk_gb"), RESTART, [
-            F(("current_stack_id_file",), "File with the stack ID of the running recording",
-              tip="Written by the main program, the one that starts the recordings, and read by the listeners. Usually on the NAS"),
+        ("General", ("file_prefix", "records_folder", "stack_id_folder", "min_free_disk_gb"), RESTART, [
             F(("stack_id_folder",), "Folder with the stack IDs", tip="Only needed if this is the main program, the one that starts the recordings"),
             F(("records_folder",), "Folder for events and settings of the recordings", tip="The save folder gets only the raw data"),
             F(("file_prefix",), "File name prefix"),
@@ -227,8 +225,9 @@ class EphysWindow(BaseWindow):
             self.stim = StimPage(engine, self.stim_views, [(self.tip, tuple(self.stim_views))])
             self.stim.parts_made.connect(self.detach.restore)
         for w in (page, *([self.stim] if self.stim else []), ChannelsPage(engine), self.devices,
-                  SettingsPage(engine, sections=[*sections(self.cfg, host is not None and engine.host.here == "imaging"), *([pages_part.SECTION] if host is None else [])],
-                               check=check, parts={"Pages": pages_part.PagesPart(self)} if host is None else None,
+                  SettingsPage(engine, sections=[*sections(self.cfg, host is not None and engine.host.here == "imaging"),
+                                                 *([shared_part.SECTION, pages_part.SECTION] if host is None else [])],
+                               check=check, parts={shared_part.NAME: shared_part.SharedPart(self.cfg), "Pages": pages_part.PagesPart(self)} if host is None else None,
                                on_applied=self._applied)):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)

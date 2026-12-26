@@ -14,8 +14,6 @@ hardware:
   pulse_out: ni  # stimulation lines; touched only when a module of the Stimulation page is armed
   opto: false
 
-# current_stack_id_file: a path in the lab's network, so it is in the lab's private settings, not here.
-
 trigger:
   channel: Shutter
   threshold_v: 2.0  # preset of AuxRec

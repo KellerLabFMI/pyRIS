@@ -20,7 +20,7 @@ from ...engine.files import SPACE, FolderWatch
 from ...engine.optics import load_optics
 from ...engine.twophoton.devices import locked
 from ...engine.twophoton.settings import check_channels, pmt_name
-from .. import computers, pages_part, theme
+from .. import computers, pages_part, shared_part, theme
 from ..auxrec.page import AuxRecPage
 from ..behaviour.page import BehaviourPage
 from ..base_window import BaseWindow
@@ -336,8 +336,10 @@ class TwoPhotonWindow(BaseWindow):
     def _settings_page(self) -> SettingsPage:
         self.calibration = CalibrationPart(self.engine)
         return SettingsPage(self.engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
-                            sections=[*sections(self.cfg), computers.SECTION, pages_part.SECTION], check=check_channels, before_save=self._stage_control,
-                            parts={"Stage": self.calibration, "Computers": computers.ComputersPart(self.cfg, self.HERE), "Pages": pages_part.PagesPart(self)})
+                            sections=[*sections(self.cfg), shared_part.SECTION, computers.SECTION, pages_part.SECTION],
+                            check=check_channels, before_save=self._stage_control,
+                            parts={"Stage": self.calibration, shared_part.NAME: shared_part.SharedPart(self.cfg),
+                                   "Computers": computers.ComputersPart(self.cfg, self.HERE), "Pages": pages_part.PagesPart(self)})
 
     def _profile_optics(self):
         return self.optics.optics if self.optics_place.made else self._optics_then

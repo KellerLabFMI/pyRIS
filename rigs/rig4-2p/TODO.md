@@ -121,7 +121,7 @@ refuses to guess: the device then stays "not found", with the missing setting in
       and without a scan, lit after the program was closed. Not while Iris runs its flicker: both would use counter 2 and the same line
 - [ ] `load_bin` and `readini` read a new recording
 - [ ] Auxiliary program: it reads the stack ID from `TempData\ExpIDlocal\ExpID.txt` now; pyRIS writes
-      `current_stack_id_file` (json) and stack IDs from the lab's new folder
+      it into the shared folder of the Main (docs/setups-and-devices.md), and takes stack IDs from the lab's new folder
 
 - [ ] `stack_id_folder`: `StackIDs` on the lab's NAS. It is empty (2026-12-23), the first number is 350000. Enter it in the lab's private settings when the full setup
       passed its tests; until then pyRIS uses test numbers

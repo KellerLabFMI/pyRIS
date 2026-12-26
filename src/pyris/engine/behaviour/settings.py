@@ -15,7 +15,7 @@ BEHAVIOUR: dict = {
     # A longer recording by hand goes on in a new file. The files of the start signal are as long as those of the Main computer
     "storage": {"limit_file": True, "max_file_min": 5.0},
     # Written by the Main computer (the one that starts the recordings) before the start signal rises: see engine/stackid.py,
-    # write_current. Usually on the NAS. Its path does not belong into the repository.
+    # write_current. In the shared folder of the Main, worked out by shared.py.
     "current_stack_id_file": "",
     "test_stack_id_folder": "data/stackid_test",  # a simulated start signal takes its numbers here
     "rig": {},  # title, engine, computers, ready: see pyris/rigs.py

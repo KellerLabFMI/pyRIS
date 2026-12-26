@@ -181,7 +181,7 @@ class AuxRecEngine(StartsUp):
         if self.simulated:
             return self.device.leader()
         if self.leader_file is None:
-            raise RuntimeError("no file with the stack ID is set")
+            raise RuntimeError("the shared folder of the Main is not known")
         return stackid.read_current(self.leader_file)
 
     def leader_state(self) -> tuple[str, str]:
@@ -191,7 +191,7 @@ class AuxRecEngine(StartsUp):
         if self.simulated:
             return "ok", "Listener: simulated main program, test stack IDs"
         if self.leader_file is None:
-            return "warning", "No file with the stack ID is set"
+            return "warning", "The shared folder of the Main is not known"
         if self.follower.error:
             return "error", f"Stack ID of the main program cannot be read: {self.follower.error}"
         return ("ok", "Listener: has the stack ID of the main program") if self.follower.known else ("idle", "Not read yet")
@@ -222,7 +222,7 @@ class AuxRecEngine(StartsUp):
         self._saves_to = folder
         self._check_disk()
         if not self.simulated and self.leader_file is None and self.host is None:
-            self._msg("No file with the stack ID is set: recordings will only get temporary names.", "WARN")
+            self._msg("The shared folder of the Main is not known (Settings, Main and Listeners): recordings will only get temporary names.", "WARN")
         self.device.start()
         rate = self.device.rate
         self.follower.restart()

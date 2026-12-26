@@ -16,7 +16,7 @@ from labstyle import SIZE, Panel, set_kind
 
 from .. import rigs as rigs_mod
 from ..drivers import NONE, OPTIONAL, SIMULATED, catalogue, devices, found
-from ..engine import newrig
+from ..engine import newrig, shared
 from ..engine.config import installed_cameras
 from . import theme
 from .machine_panel import MachinePanel
@@ -500,6 +500,9 @@ class RigDialog(QtWidgets.QDialog):
             newrig.write(path, cfg)
             self.path = path  # saved: another try after an error below changes it
             newrig.write_private(path, self.here_box.isEnabled() and self.here_box.isChecked())
+            if self.machine.listener and self.machine.root:
+                shared.enter(cfg["rig"]["machine"]["of"], self.machine.root)
+                shared.tell_in_thread(path)
         except (OSError, ValueError) as error:
             self.msg.set("error", f"Not everything could be saved: {error}")
             return

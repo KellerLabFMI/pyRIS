@@ -662,8 +662,12 @@ after a restart because devices are opened at start.
   that a program writes and the data viewer does not know. A recording without movies has positions at 100 Hz (`RATE_HZ`) from its first to its last signal or pulse.
   A table in which every line has a time of its own is a `Timed`: photometry (`Lights`) and behaviour camera (`Camera` in `engine/behaviour/film.py`). It is in memory,
   and a gap in it is a gap in the trace. Folders of other computers (`ephys_folders`) are listed in a thread too, so that one that does not answer never holds the window.
+- **Shared folder of the Main** (`engine/shared.py`, `gui/shared_part.py`; issue #489): `data/shared/<setup>/` on the Main has the running stack ID, the save folders
+  (`linked.py`) and `setups/`, the section `rig` of each machine. `config.apply_lab` works out `current_stack_id_file` from it, only from settings: no server is asked while
+  a program starts. A Listener finds the folder from what was entered (`rigs/shared_folders.yaml`), from `rig.shared_folder` in the private settings of the Main, or from the name of its
+  computer. Only the Main makes it. An imaging program always uses its own. A path for `current_stack_id_file` in a rig file or its private file comes before all this; profiles never count.
 - **Recordings on the linked computers** (`engine/linked.py`; issue #383): each window (`BaseWindow._say_where`) writes where it saves into a small file beside
-  `current_stack_id_file`, which Main and Listeners share anyway, so nothing else has to be entered or linked. The path for the others comes from the shared folders
+  the one with the running stack ID, in the shared folder of the Main, so nothing else has to be entered or linked. The path for the others comes from the shared folders
   in the registry of Windows, or from the network folder behind a drive letter. pyRIS shares no folder and opens no port. The data viewer takes only folders that
   have answered, each tried in a thread of its own. The same file says that the computer records, at once when Record is pressed (`helpers.when_one_begins`)
   and then every 2 s: `EphysTraces.waits` and `Player.hold` are true then, and nothing is read from any linked computer. No news for 10 s counts as recording.

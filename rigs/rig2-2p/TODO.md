@@ -100,7 +100,7 @@ refuses to guess: the device then stays "not found", with the missing setting in
       and without a scan, lit after the program was closed. Not while Iris runs its flicker: both would use counter 2 and the same line
 - [ ] `load_bin` and `readini` read a new recording
 - [ ] Auxiliary program: it reads the stack ID from `ExpIDlocal\ExpID.txt` now; pyRIS writes
-      `current_stack_id_file` (json) and stack IDs from the lab's new folder
+      it into the shared folder of the Main (docs/setups-and-devices.md), and takes stack IDs from the lab's new folder
 
 - [ ] `scanner.resonant_start_ms` (500, a guess): how long the resonant scanner needs to swing fully, before the shutter opens
 - [ ] `scanner.shutter_open_ms` (20, a guess): how long the blade needs to open and to close
