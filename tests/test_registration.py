@@ -99,7 +99,7 @@ def test_one_image_whose_place_is_wrong_does_not_jump(monkeypatch):
 
 
 def test_the_average_is_of_the_last_frames_after_they_were_moved(monkeypatch):
-    monkeypatch.setattr(registration, "STEADY_S", 0)  # each as it was found
+    monkeypatch.setattr(registration, "STEADY_S", -1)  # each as it was found. Not 0: the clock of Windows stands still for 16 ms
     o = OnlineRegistration()
     frames = {n: seen((n % 3, 0), 5.0) for n in range(0, 40, 4)}  # not every frame comes to the screen
     for n, frame in frames.items():
