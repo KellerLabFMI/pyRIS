@@ -11,10 +11,11 @@ import math
 
 from PySide6 import QtCore, QtWidgets
 
-from labstyle import SIZE, ProblemStrip, icon, set_kind
+from labstyle import SIZE, icon, set_kind
 
 from . import theme
 from .detach import mark, seen
+from .problem_strip import ProblemStrip
 from .units_window import UnitsWindow
 
 
