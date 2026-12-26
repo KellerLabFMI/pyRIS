@@ -516,7 +516,7 @@ def test_quests_and_tools_find_what_the_data_viewer_finds(series):
     assert plan.settings == cells.Settings() and plan.um_per_px == UM
 
     class Iris:  # a file that does not say how large a pixel is
-        path, records, aspect, info = movie.path, None, 1.6, {}
+        path, source, records, aspect, info = movie.path, movie.source, None, 1.6, {}
     in_pixels = celljob.plan_for(Iris, str(NETWORK), TWOPHOTON["cells"], 2)
     assert in_pixels.settings == cells.Settings(diameter=0.0, guess=cells.GUESS_PX) and in_pixels.um_per_px == (1 / 1.6, 1.0) and in_pixels.layer == 2
     assert celljob.plan_for(Iris, str(NETWORK), TWOPHOTON["cells"], um=UM).settings == cells.Settings()
