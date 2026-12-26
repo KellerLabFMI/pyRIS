@@ -12,11 +12,13 @@ data/
 __pycache__/
 *.pyc
 rigs/this_computer.yaml
+rigs/aliases.yaml
 # also of the units and parts of a setup (rigs/<setup>/A, rigs/<setup>/vr/A)
 rigs/**/galvo_calibration.yaml
 rigs/*/opto_calibration*
 rigs/**/session.yaml
 rigs/**/settings.yaml
+rigs/**/pages.yaml
 rigs/**/profiles/
 rigs/*/stage*.yaml
 config/spectra/fpbase_*

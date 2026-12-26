@@ -480,14 +480,21 @@ def test_a_disk_that_fails_is_told_and_the_rest_goes_on(tmp_path, monkeypatch):
 
 
 def test_a_disk_that_is_too_slow_costs_images_and_not_the_recording(tmp_path, monkeypatch):
-    write, read, taken = EyeWriter.write, Camera.read, [0]
+    write, read, taken, written = EyeWriter.write, Camera.read, [0], []
 
     def slow(self, image, *times):
         if image[0, 0] == 10:
             until(lambda: taken[-1] >= 35)
         write(self, image, *times)
+        written.append(1)
+
+    def quick(self):
+        taken.append(self.n)
+        if self.n == 40:
+            until(lambda: len(written) >= 7)  # the disk has caught up, also on a slow computer: the last images are saved
+        return read(self)
     monkeypatch.setattr(EyeWriter, "write", slow)
-    monkeypatch.setattr(Camera, "read", lambda self: taken.append(self.n) or read(self))
+    monkeypatch.setattr(Camera, "read", quick)
     monkeypatch.setattr(Recorder, "WAITING_BYTES", 5 * 32)  # five images
     began, ended, given, told = record(tmp_path, [(10.5, 50.5)])
     saved = list(read_eye(tmp_path / f"{began[0]['base']}.eye")[1][:, 0, 0])
@@ -914,7 +921,7 @@ def test_the_images_are_saved_as_long_as_nothing_gives_the_values(make, tmp_path
     images = read_eye(tmp_path / "data" / "S1-T1.eye")[1]
     assert len(images) == e.recordings[0]["images"] > 20 and any("so the images are saved too" in text for _, _, text in e.log)
     e.set_tracking()  # it is started again
-    until(lambda: e.tracking_status == "ready" and e.state == "live")
+    until(lambda: e.tracking_status == "ready" and e.state == "live" and not e._files)  # one that began before is in the list
     done = len(e.recordings)
     until(lambda: len(e.recordings) > done)
     assert not e.recordings[-1]["problems"] and not (tmp_path / "data" / f"{e.recordings[-1]['base']}.eye").exists()

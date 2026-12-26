@@ -4,6 +4,7 @@
 rig:
   title: Electrodes with the XDAQ
   engine: electrodes
+  planned: true  # not installed yet; take this line out when it is
   computers: []  # Windows name of the PC: in the lab's private settings
   ready: false  # true once everything is checked; until then only simulated devices
 
