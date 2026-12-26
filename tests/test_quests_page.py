@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import numpy as np
 import pyqtgraph as pg
 import pytest
-from test_quests import cells, pose, spines
+from test_quests import MISSED, cells, pose, spines
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -22,6 +22,7 @@ from pyris.engine.quests import files, look, sources
 from pyris.engine.quests.desk import ROUND, Desk
 from pyris.engine.quests.files import NO, NOT_ASKED, UNSURE, YES
 from pyris.engine.quests.shapes import SIZES, SPINE_SHAPES
+from pyris.engine.twophoton import sideviews
 from pyris.gui import theme
 from pyris.gui.quests import confetti
 from pyris.gui.quests.keyboard import BACK, SPACE
@@ -805,7 +806,11 @@ def test_the_place_of_a_spine_is_put_right_in_the_pictures(app, opened):
     page = opened("spines")
     page.tools.open(True)
     d, y, x = map(float, page.play.q.places[0])
-    assert not any(b.isVisible() for b in (page.tools.draw_btn, page.tools.shrink_btn, page.tools.enlarge_btn)) and page.tools.reset_btn.isVisible()
+    before = page.play.outline_of(0)
+    QTest.keyClick(page, Key.Key_V)
+    larger = page.play.outline_of(0).sum()
+    QTest.keyClick(page, Key.Key_C)
+    assert larger > before.sum() and np.array_equal(page.play.outline_of(0), before)
     assert page.board.middle.picture == d
     click(app, page.board.right, y + 1, x - 2)  # one depth after
     assert page.play.place_of(0) == pytest.approx((d + 1, y + 1, x - 2), abs=0.6) and page.play.at == 0
@@ -815,6 +820,45 @@ def test_the_place_of_a_spine_is_put_right_in_the_pictures(app, opened):
     confirm(page, 3)
     drag(app, page.board.around, (y + 5, x - 2), (y + 5, x + 3))  # at the end, any of them
     assert page.play.place_of(0) == pytest.approx((d + 1, y + 5, x + 3), abs=1) and not page.play.added
+
+
+def outlines(page, view) -> list:
+    return [item for v, item in page.board._items if v is view and isinstance(item, pg.PlotDataItem) and item.opts["connect"] == "pairs" and item.opts["shadowPen"] is None]
+
+
+def test_a_spine_that_is_missing_is_clicked_drawn_and_removed(app, opened):
+    page = opened("spines")
+    b = page.board
+    assert not outlines(page, b.middle)  # nobody has asked for the tools
+    page.tools.open(True)
+    assert outlines(page, b.middle)
+    confirm(page, 3)
+    d, y, x = MISSED
+    click(app, b.around, y, x)
+    assert [abs(at[0] - d) <= 1 for at, _ in page.play.added] == [True] and page.play.corrected == 3 and len(outlines(page, b.around)) == 4
+    page.tools.open(False)
+    assert len(outlines(page, b.around)) == 1  # what was added keeps its outline
+    page.tools.open(True)
+    QTest.keyClick(page, Key.Key_X)
+    assert not page.play.added and len(outlines(page, b.around)) == 3
+    QTest.keyClick(page, Key.Key_B)
+    drag(app, b.right, (y - 3, x - 3), (y - 3, x + 3), (y + 3, x + 3), (y + 3, x - 3), (y - 2, x - 3))  # in one stroke, in the next depth
+    ((at, mask),) = page.play.added
+    assert at == pytest.approx((b.right.picture, y, x), abs=1) and mask[b.right.picture].sum() == pytest.approx(36, rel=0.4)
+
+
+def test_an_outline_is_put_right_in_the_view_from_above(app, opened, sided):
+    page = opened("spines")
+    b = page.board
+    page.tools.open(True)
+    (item,) = outlines(page, b.middle)
+    across, along = lines_at(page, b.middle)
+    assert abs(item.xData.mean() - across) < 3 and abs(item.yData.mean() - along) < 3  # it is turned with the view
+    page.tools.draw_btn.click()
+    drag(app, b.middle, *((along + j, across + i) for j, i in ((-6, -6), (-6, 6), (6, 6), (6, -6), (-5, -6))))
+    q, (d, y, x) = page.play.q, page.play.place_of(0)
+    mask = page.play.outline_of(0)[round(d)]
+    assert (y, x) == pytest.approx(q.places[0][1:], abs=1.5) and mask.sum() * q.um[0] * q.um[1] == pytest.approx((12 * sideviews.GRID) ** 2, rel=0.35)
 
 
 def test_a_recording_that_starts_ends_the_drawing(app, opened):
@@ -917,11 +961,11 @@ def test_nothing_moves_when_the_tools_open_and_there_is_room_for_them(opened, ga
     page.tools.open(True)
     assert places(page) == before
     tools = [b for b in page.tools.currentWidget().findChildren(QtWidgets.QPushButton) if b.isVisible()]
-    assert len(tools) == (5 if game == "cells" else 2)
+    assert len(tools) == 6
     rects = [QtCore.QRect(b.mapTo(page, QtCore.QPoint(0, 0)), b.size()) for b in tools]
     for b, r in zip(tools, rects):
         assert page.board.geometry().contains(r) and (not b.text() or b.width() >= b.minimumSizeHint().width()), (b.text(), r, size)
-        assert not any(r.intersects(other) for other in before), (b.text(), r, before)
+        assert not any(r.intersects(other) for other in before), (b.accessibleName(), r, [o for o in before if r.intersects(o)])
     assert not any(a.intersects(b) for a, b in zip(rects, rects[1:]))
 
 

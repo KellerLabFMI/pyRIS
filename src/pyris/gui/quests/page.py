@@ -144,9 +144,12 @@ class Options(QtWidgets.QFrame):
         self.show()
 
 
+TOOL = 28  # pixels: width of a tool; six of them stand beside three other buttons
+
+
 class Tools(QtWidgets.QStackedWidget):
-    """To put an outline or the place of a spine right: closed one button, open some more in its place, so that nothing else moves. Most of it is done in the
-    pictures (board.py): a click draws an outline from there, a drag moves it, the wheel shrinks and enlarges it."""
+    """To put an outline right: closed one button, open some more in its place, so that nothing else moves. Most of it is done in the
+    pictures (board.py): a click draws an outline from there, a drag moves it, and for cells the wheel shrinks and enlarges it."""
 
     opened = QtCore.Signal(bool)
 
@@ -155,14 +158,15 @@ class Tools(QtWidgets.QStackedWidget):
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed)
         self.open_btn = QtWidgets.QPushButton("Feeling adventurous?")
         self.open_btn.clicked.connect(lambda: self.open(True))
-        self.draw_btn = self._button("Draw", "A new outline, by hand (B)")
-        self.draw_btn.setIcon(theme.own_icon("pencil-simple"))
-        self.draw_btn.setCheckable(True)  # its pencil shows whether one can draw now
-        self.shrink_btn = self._button("Shrink", "")
-        self.enlarge_btn = self._button("Enlarge", "")
-        self.reset_btn = self._button("Reset", "As it was proposed (Z)")
-        self.remove_btn = self._button("Remove", "")
+        self.draw_btn = self._button("pencil-simple", "Draw")
+        self.draw_btn.setToolTip("Draw a new outline by hand (B)")
+        self.draw_btn.setCheckable(True)
+        self.shrink_btn, self.enlarge_btn = self._button("minus", "Shrink"), self._button("plus", "Enlarge")
+        self.reset_btn = self._button("rotate-left", "Reset")
+        self.reset_btn.setToolTip("Reset: as it was proposed (Z)")
+        self.remove_btn = self._button("trash", "Remove")
         self.close_btn = theme.icon_button("x", "Close: only yes, no and cannot tell (A)", lambda: self.open(False), own=False)
+        self.close_btn.setFixedWidth(TOOL)
         for buttons in ((self.open_btn,), (self.draw_btn, self.shrink_btn, self.enlarge_btn, self.reset_btn, self.remove_btn, self.close_btn)):
             page = QtWidgets.QWidget()
             row = QtWidgets.QHBoxLayout(page)
@@ -175,9 +179,12 @@ class Tools(QtWidgets.QStackedWidget):
             self.addWidget(page)
 
     @staticmethod
-    def _button(words: str, tip: str) -> QtWidgets.QPushButton:
-        b = QtWidgets.QPushButton(words)
-        b.setToolTip(tip)
+    def _button(icon: str, name: str) -> QtWidgets.QPushButton:
+        """Without a word: there is no room for six of them. The picture of the keyboard has the words."""
+        b = QtWidgets.QPushButton()
+        b.setIcon(theme.own_icon(icon))
+        b.setAccessibleName(name)
+        b.setFixedWidth(TOOL)
         set_kind(b, "quiet")
         return b
 
@@ -194,9 +201,9 @@ class Tools(QtWidgets.QStackedWidget):
         self.setVisible(game != "pose")
         cells = game == "cells"
         more = ", or the wheel" if cells else ""  # there it shows the other depths
-        self.shrink_btn.setToolTip(f"The outline goes in by a pixel (C, minus{more})")
-        self.enlarge_btn.setToolTip(f"The outline goes out by a pixel, but not over another {'cell' if cells else 'spine'} (V, plus{more})")
-        self.remove_btn.setToolTip(f"This is no {'cell' if cells else 'spine'}: its outline goes (X)")
+        self.shrink_btn.setToolTip(f"Shrink the outline by a pixel (C, minus{more})")
+        self.enlarge_btn.setToolTip(f"Enlarge the outline by a pixel, but not over another {'cell' if cells else 'spine'} (V, plus{more})")
+        self.remove_btn.setToolTip(f"Remove it: this is no {'cell' if cells else 'spine'} (X)")
         self.open_btn.setToolTip("Put outlines right as well: draw, move, shrink, enlarge, remove (A)")
 
     def allow(self, can_change: bool, can_reset: bool) -> None:
@@ -706,9 +713,9 @@ class QuestsPage(QtWidgets.QWidget):
                 on_it = q.game == "spines" and q.upright[list(play.asked)].any()  # no network has found it
                 helps = ("Click: draws the outline from there. Drag: moves it. Wheel: shrinks and enlarges it. Then answer as always." if cells and tools else
                          "Its outline is drawn." if cells else
-                         "Click it in the picture of one depth: the outline spreads from there. Drag: moves it. Then answer as always." if tools and self.board.in_3d else
-                         "Click it, from above or in one depth: the outline spreads from there. Drag: moves it. Then answer as always." if tools and sides else
-                         "Click it, in the depth before or after as well: the outline spreads from there. Drag: moves it. Then answer as always." if tools else
+                         "Click it in the picture of one depth: the outline spreads from there. Drag: moves it." if tools and self.board.in_3d else
+                         "Click it: the outline spreads from there. Drag: moves it." if tools and sides else
+                         "Click it, in any of the depths: the outline spreads from there. Drag: moves it." if tools else
                          "A spine straight up or down, or only a bright swelling of the dendrite? Turn it to see." if on_it and self.board.in_3d else
                          "A spine straight up or down, or only a bright swelling of the dendrite? Look from the side, or press 3." if on_it and sides else
                          "It is between the four lines. Turn it to see whether it stands out. A swelling without a dendrite is not a spine." if self.board.in_3d else

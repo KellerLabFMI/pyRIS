@@ -133,19 +133,26 @@ outline as it is drawn.
 
 | | Ring any cells? | Spine by me |
 |---|---|---|
-| Click | draws the outline from there | the spine is there: from above, or in the depth of the picture at the right |
-| Drag, or Shift and an arrow key | moves the outline | moves the four lines |
-| Mouse wheel, V and C, + and − | enlarges and shrinks it | |
-| **Draw** (B) | a new outline by hand: in one stroke, or corner by corner. A double click ends it, the right mouse button takes the last corner back, Esc gives up | |
-| **Reset** (Z) | the outline as it was proposed | the place as it was proposed |
+| Click | draws the outline from there | the same: from above, or in the depth of the picture at the right |
+| Drag, or Shift and an arrow key | moves the outline | the same |
+| V and C, or + and − | enlarges and shrinks it, by a pixel. The mouse wheel does it as well | the same, in each depth of the spine. The wheel shows the other depths |
+| **Draw** (B) | a new outline by hand: in one stroke, or corner by corner. A double click ends it, the right mouse button takes the last corner back, Esc gives up | the same. The spine then has this outline in each depth in which it is bright |
+| **Remove** (X) | this is no cell: its outline goes | this is no spine: its outline goes |
+| **Reset** (Z) | the outline as it was proposed | the same |
 | Backspace | takes the last change back | the same |
 
-At the end, a click on a cell that has an outline chooses it (blue) to be put right, and a click where none is adds one. In *Say cheese* a click puts a body part right anyway.
+The buttons have icons only; the mouse on one shows its name, and the [small keyboard](#play) has the words too.
 
-**After one click** the outline expands from there, until it comes to the edge of the cell. Where that is, the network has said when it looked for the cells: of each pixel,
+At the end, a click on a cell or spine that has an outline chooses it (blue) to be put right or removed, and a click where none is adds one. In *Say cheese* a click puts a body part right anyway.
+
+**After one click on a cell** the outline expands from there, until it comes to the edge of the cell. Where that is, the network has said when it looked for the cells: of each pixel,
 whether it belongs to a cell, and in which direction its middle is. The brightness and the usual size of the cells in this image count as well, so there is a sensible outline
 also where hardly anything can be seen. How well it fits was measured on public recordings in which people have outlined the cells: of the area that is in either outline, that of the
 person or this one, 68 % is in both (a circle of the usual size: 63 %; all pixels in a box above the best brightness limit: 52 %). If it is wrong, draw it.
+
+**After one click on a spine** the outline spreads from the brightest place there to all sides, up to 0.8 µm, until the light has gone down to 60 % or gets brighter again. So it ends in the
+dip before the dendrite, although the dendrite is brighter. Where nothing stands out it is a round one. On made-up spines of known size beside a dendrite, 64 % of the area that is in either
+was in both. On real spines it has not been compared with outlines of people yet: your corrected ones will show it.
 
 An outline takes nothing from another cell that has one already. It is saved as it is seen: a numbered mask, from which Cellpose learns.
 

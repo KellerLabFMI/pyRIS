@@ -1595,6 +1595,10 @@ to use it: `quests.md`.
   brightness, and how far it is from the usual size. On 19 public recordings with outlines of people (Neurofinder, 40 cells of each, mean over its five sets): overlap 0.68, or 0.63 with the
   images alone; a circle of the usual size 0.63; the pixels in a box above a limit, as in RoiQuest, 0.35 with the limit of the cell before and 0.52 with the best one for each cell. The
   cells there are 9 to 16 pixels wide. Not compared yet with outlines of people on the lab's own recordings, where they are 24 to 34 pixels wide.
+- **An outline of a spine after one click** (`play.py::_bright`) spreads as well, but pixel by pixel and through the depths: a spine is 4 to 8 pixels wide, too few for rays (overlap 0.55 on the
+  made-up spines below). It never goes to a pixel that is brighter than the one it comes from (2 % are allowed), so it stops in the dip before a dendrite, where all that is bright and connected runs on.
+  150 made-up spines, 0.4 to 0.84 µm wide, 0 to 0.9 µm from a dendrite, blurred and noisy: overlap 0.64, before 0.49; closer than 0.35 µm to the dendrite 0.55, before 0.32. Not compared yet with
+  outlines of people. Drawn and resized ones have the same line in each depth, because the focus is longer than a spine.
 - **Confetti at the end of a round** (`gui/quests/confetti.py`), a wish of the lab, although its guidelines for GUIs have no animations (5.6). It tells nothing that the page does not
   say in words, lets the mouse through, and is over after 3.4 s. When something is recorded it is gone with the game. One picture of it takes 2 to 3 ms, with the page below it.
 - **Brightness** (`look.py`): each picture has its own black and white, on a common scale with one strip for the contrast. What is asked about is drawn at a set brightness; a dendrite
