@@ -179,10 +179,17 @@ class StagePanel(theme.Panel):
             for c, a in enumerate(row):
                 value = self.values[a] = theme.label("–", "numbers")
                 if a != "z":
-                    grid.addWidget(theme.form_field(NAMES[a], value), r, c)
+                    grid.addWidget(theme.form_field("z" if a == "z_fine" else NAMES[a], value), r, c)
         for c in range(3):
             grid.setColumnStretch(c, 1)
-        v.addLayout(grid)
+        fine = QtWidgets.QVBoxLayout()  # x, y and z of the first row are the fine motors: said once above them
+        fine.setSpacing(4)
+        self.fine = theme.label("Fine", "")
+        self.fine.setToolTip("The fine motors of x, y and z")
+        self.fine.setVisible(bool(rows[0]))
+        fine.addWidget(self.fine)
+        fine.addLayout(grid)
+        v.addLayout(fine)
         self.depth = theme.ElidedLabel()  # how far the kept z is from here; or that there is no stage
         self.connecting = theme.Spinner(12)
         self.connecting.hide()
