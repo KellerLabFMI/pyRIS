@@ -342,6 +342,9 @@ def test_the_button_to_move_rois(open_window, folder):
     page.open(str(folder / "M1" / "S1-T350001_ch525.wid"))
     w.until(lambda: page._rec is not None and 0 in page._frames)
     move, rect = page.shape_btns[None], page.shape_btns["rect"]
+    assert not move.text() and not move.icon().isNull() and move.toolTip().startswith("Move")
+    on, off = (move.icon().pixmap(18, 18, QtGui.QIcon.Mode.Normal, s).toImage() for s in (QtGui.QIcon.State.On, QtGui.QIcon.State.Off))
+    assert on == off  # as white as when it is off
     assert move.isChecked() and not rect.isChecked()
     rect.click()
     page._region_drawn("rect", 10, 10, 30, 30)
