@@ -27,6 +27,7 @@ from ..config import check_save_folder, on_aux, plays_opto, resolve_path, rig_na
 from ..calibration import GalvoCalibration
 from ..journal import commands
 from ..files import check_disks, record_folder, recording_folders, records_folder, write_png16
+from ..guard import SWITCHED, Guard
 from ..lostframes import LostFrames, remove
 from ..opto import OptoPlan
 from ..stim.control import NoBoardStim
@@ -149,6 +150,8 @@ class TwoPhotonEngine(StartsUp):
                                          max_px, self.world))
         self.process.start()
         self.commands = journal.told(self, "scanner and digitizer", self.commands, but=("display", "grab"))
+        self.guard = Guard(cfg)  # switches PMTs, power and lasers off if this process is gone
+        self.guard.follow(self.process)
         self.nm_range = (float(cfg["imaging_laser"]["min_nm"]), float(cfg["imaging_laser"]["max_nm"]))
         self.links = {k: self._link(k) for k in self.kinds if k not in ("scanner", "digitizer")}
 
@@ -158,6 +161,8 @@ class TwoPhotonEngine(StartsUp):
             links = {} if kind == "laser" else {"world": self.world}
             dev, _, found = drivers.connect(self.cfg, kind, **links)
             drivers.apply(self.cfg, found)
+            if kind in SWITCHED:
+                self.guard.add(kind, self._msg)
             if kind == "stage":  # connected again: whoever had it still has it
                 dev.released = dev.released or self._released
             if kind == "imaging_laser":  # the range that the laser itself gave
@@ -961,7 +966,7 @@ class TwoPhotonEngine(StartsUp):
                 place = {**place, "first_stack_id": place["first_stack_id"] or names["stack"]}
             job = self._begin(scan, "record", plan=plan, cfg=cfg, channels=saved, notes=notes, parts=[], started=time.time(), changes=[], pulses=plan.pulses,
                               opto_plan=copy.deepcopy(self.opto_plan), place=place, led=led, reserve=None, units=0, wanted=None,
-                              session=dict(self.session), at_start=self._settings_now(), segments_done=0)
+                              session=dict(self.session), at_start=self._settings_now(), segments_done=0, writing=threading.Lock())
             part = self._add_part(job, names)
             start = {"run": job["run"], "plan": scan, "pulses": plan.pulses, "rounds": plan.rounds, "sizes": [n * scan.layers for n in plan.files],
                      "timing": self._timing(),
@@ -1272,6 +1277,29 @@ class TwoPhotonEngine(StartsUp):
         out["monitor_flicker"] = {"mode": self.flicker["mode"], "lit_dark_lit_dark_us": list(self.flicker["times"])}
         return out
 
+    def _write_pulses(self, job, part, frames: int) -> int:
+        """Those that began in this file with so many frames, and the plan behind them."""
+        names, scan = part["names"], job["scan"]
+        n = write_stim(names["stim"], job["pulses"], scan, part["first"] * scan.layers, frames)
+        job["opto_plan"].save(names["opto"])
+        if self.calibration:
+            self.calibration.save(names["calibration"])
+        return n
+
+    def _write_planned(self, job, part) -> None:
+        """As planned, when a file begins: for the case that the program crashes and the recording goes on without it (../alone.py). Anew when it is saved."""
+        if job["pulses"] is None:
+            return
+
+        def write():
+            try:
+                with job["writing"]:
+                    if not part.get("given"):
+                        self._write_pulses(job, part, (job["plan"].rounds - part["first"]) * job["scan"].layers)
+            except OSError as error:
+                self._msg(f"The planned pulses are not written yet: {error}. They are written at the end of the file.", "WARN")
+        threading.Thread(target=write, name="planned pulses", daemon=True).start()
+
     def _save_part(self, job, part, ended: bool) -> None:
         cfg, scan, plan, names, r = job["cfg"], job["scan"], job["plan"], part["names"], part["result"]
         written = r["written"] // scan.layers
@@ -1310,10 +1338,9 @@ class TwoPhotonEngine(StartsUp):
                     "lines_per_s": p.line_rate_hz,
                     "scan_head": self.has_scan_head, "calibration": self.calibration.summary() if self.calibration else None}
             try:
-                opto["pulses_in_this_file"] = write_stim(names["stim"], p, scan, part["first"] * scan.layers, r["written"])
-                job["opto_plan"].save(names["opto"])
-                if self.calibration:
-                    self.calibration.save(names["calibration"])
+                with job["writing"]:
+                    part["given"] = True
+                    opto["pulses_in_this_file"] = self._write_pulses(job, part, r["written"])
             except OSError as error:
                 problems.append(f"times of the opto pulses: {error}")
         meta = {
@@ -1483,6 +1510,7 @@ class TwoPhotonEngine(StartsUp):
         elif kind == "part_started" and job is not None:
             part = job["parts"][data["index"]]
             part["started"] = time.time()
+            self._write_planned(job, part)
             if part["index"]:
                 self._msg(f"Recording goes on in {part['names']['base']} (file {part['index'] + 1} of {len(job['plan'].files)})")
                 if len(job["parts"]) < len(job["plan"].files):
@@ -1670,6 +1698,8 @@ class TwoPhotonEngine(StartsUp):
         c.work(*steps)
         for item in c.failed:
             self._msg(f"Closing, {item.name}: {item.text}", "ERROR")
+        if not c.failed:
+            self.guard.close()
         return c
 
     def _end_scan(self, item) -> str:

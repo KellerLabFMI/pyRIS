@@ -105,3 +105,26 @@ def test_after_an_error_of_the_board_it_counts_as_on(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError):
         s.resonance(False)
     assert s.swings
+
+
+def test_button_is_on_the_settings_page_and_follows_the_scanner(tmp_path):
+    from pyris.gui.twophoton.window import TwoPhotonWindow
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    e = TwoPhotonEngine(make(tmp_path))
+    e.wait_ready()
+    w = TwoPhotonWindow(e)
+    try:
+        w.show()
+        w._tick()  # the page is not made yet
+        w.pages.setCurrentWidget(w.settings_place)
+        w.settings.nav.setCurrentRow(next(i for i in range(w.settings.nav.count()) if w.settings.nav.item(i).text() == "Scanner"))
+        app.processEvents()
+        assert w.resonance.isVisible()
+        e.set_resonance(True)
+        w._trace_t = 0
+        w._tick()
+        assert w.resonance.button.isChecked() and w.resonance.button.lit and w.resonance.button.text() == "Resonant scanner on"
+    finally:
+        w.timer.stop()
+        e.shutdown()
+        w.deleteLater()
