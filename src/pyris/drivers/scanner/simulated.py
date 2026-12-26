@@ -9,6 +9,7 @@ class SimulatedScanner(Scanner):
     driver, title, simulated = "simulated", "Simulated scanner", True
 
     mirrors = (RESONANT, GALVOS)
+    swings = False
 
     def open(self):
         self.check_mirrors()
@@ -18,6 +19,7 @@ class SimulatedScanner(Scanner):
 
     def start(self, plan, pulses=None):
         waveforms(plan, self.cfg["scanner"], self.cfg["piezo"])
+        self.resonance(True)
 
     def set_shutter(self, is_open):
         self._tell(shutter=is_open)
@@ -26,8 +28,10 @@ class SimulatedScanner(Scanner):
         self._tell(shutter=0)
 
     def resonance(self, is_on):
-        pass
+        self.swings = bool(is_on) and self.cfg["scan"]["mirrors"] == RESONANT
 
     def set_flicker(self, mode, times=()):
         if is_timed(mode, self.cfg) and problem(times, self.cfg):
             raise ValueError(problem(times, self.cfg))
+        if is_timed(mode, self.cfg):
+            self.resonance(True)  # its pulses are the clock

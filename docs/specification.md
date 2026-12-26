@@ -936,7 +936,9 @@ in both directions, so files, display, ROIs and data viewer are the same. Never 
 - *Numbers in the file* are the mean of the samples of a pixel in steps of the board (16 bit), with the sign of `digitizer.polarity`.
 
 **The resonant scanner stays on.** The first scan turns it on; it goes off when the program closes, not between scans. So the animal does not
-hear when a scan starts, and the scanner is warm. A control of its own in the window is still to come.
+hear when a scan starts, and the scanner is warm. Its exact frequency depends on the temperature and changes for minutes after it was turned on. *Resonant
+scanner* in Settings, Scanner, below its amplitude, turns it on before the first scan, and off (not while images are taken or the monitor flickers), and says for
+how long it has been on.
 
 **Start of a scan.** The first frame has come 1.94 s after the start of the FPGA card (rig4, 2026-12-23, two bitfiles), and until then the y galvo most likely gets
 no line pulse. The beam must not stand on one line of the sample, so the shutter opens when the first frame has come. The
@@ -976,10 +978,13 @@ arrows for x, y and rotation: "right" is to the right on the screen. The curves 
 Nothing that is saved is flipped: `.bin`, ROI and reference files, snapshots. The words "View flipped" stand above each image, and the
 `.ini` notes it (`pyris.view_only_flip_x`, `pyris.view_only_flip_y`).
 
-**Piezo.** Layer k of n stands at offset + amplitude x k / (n - 1) volts, 1 to 4 layers. In the first `piezo.retrace_lines` lines of
-each frame it moves there from the layer before; these lines are not at one depth. With one layer it is off and stands at the offset. After a
-stop it goes back to the first layer. `piezo.um_per_v` is only for showing µm. That the amplitude of the present program is the
-whole way, too, is an assumption.
+**Piezo.** 1 to 4 layers (n). `acquisition.piezo_movement: steady` (default, decided 2026-12-26: less vibration and distortion, and the tilt is smaller
+than that of the cortical surface): it moves from the offset at a speed of amplitude per round, and goes back in the last `piezo.retrace_lines`
+lines of the last layer, as Iris does on rig4 (`AO_LineFrame.vi`). It gets to offset + amplitude x (1 - retrace_lines / lines of the round), which has
+to be inside `piezo.limit_v`. `steps`: it stands still at each layer and moves there in the first `retrace_lines` lines of each frame. Both have layer k (from 0) at
+offset + amplitude x (k + 0.5) / n, for the steady movement in the middle of the frame, so they can be compared at the same depths. With one
+layer it is off and stands at the offset; it also goes back there after a stop. `piezo.um_per_v` is only for showing µm. The movement is saved
+(`pyris.piezo_movement` in the `.ini`, `_acq.json`). That the piezo follows its voltage a little late is not corrected.
 
 **FPGA card.** The values that belong to a bitfile are in `devices/ni5772-*.yaml` with its signature; another bitfile is refused. They
 were read from the source of Iris (r289, June 2020; for rig4 the files of its PC). On the card of rig4, dark frames came at 60.12 per

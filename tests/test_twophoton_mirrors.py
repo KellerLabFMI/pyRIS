@@ -62,11 +62,11 @@ def test_timing_that_is_not_possible(cfg, change, words):
         make_plan(cfg)
 
 
-@pytest.mark.parametrize("layers, lines", [(1, 40), (3, 40), (1, 41), (3, 41)])
-def test_waveforms_of_two_galvos(cfg, layers, lines):
+@pytest.mark.parametrize("layers, lines, movement", [(1, 40, "steady"), (3, 40, "steady"), (3, 40, "steps"), (1, 41, "steady"), (3, 41, "steady"), (3, 41, "steps")])
+def test_waveforms_of_two_galvos(cfg, layers, lines, movement):
     cfg["scan"].update(lines=lines)
     cfg["piezo"]["retrace_lines"] = 10
-    cfg["acquisition"].update(layers=layers)
+    cfg["acquisition"].update(layers=layers, piezo_movement=movement)
     plan = make_plan(cfg)
     wave = waveforms(plan, cfg["scanner"], cfg["piezo"])
     x, y = wave["galvo_x"], wave["galvo_y"]
@@ -84,8 +84,11 @@ def test_waveforms_of_two_galvos(cfg, layers, lines):
     assert ("piezo" in wave) == (layers > 1)
     if layers > 1:
         v = wave["piezo"].reshape(-1, layers, lines, 80)
-        for k in range(layers):
-            assert np.allclose(v[:, k, 11:], plan.piezo_v[k])
+        if movement == "steps":
+            for k in range(layers):
+                assert np.allclose(v[:, k, 11:], plan.piezo_v[k])
+        else:
+            assert np.allclose(np.diff(v.reshape(-1, total * 80)[:, 80:-11 * 80]), cfg["acquisition"]["piezo_amplitude_v"] / total / 80)
         assert np.abs(np.diff(np.append(wave["piezo"], wave["piezo"][0]))).max() < 0.02
 
 

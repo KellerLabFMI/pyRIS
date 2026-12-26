@@ -45,17 +45,20 @@ def _scanner(cfg: dict) -> list:
                    F(("scanner", "galvo_x_v"), "X galvo at the first and last pixel (V)", "pair"),
                    F(("scanner", "galvo_v"), "Y galvo at the first and last line (V)", "pair")]
     else:
-        outputs = [F(("scanner", "galvo_y"), "Y galvo output"), F(("scanner", "resonant_amplitude"), "Resonant amplitude output"),
-                   F(("scanner", "resonant_amplitude_v"), "Resonant amplitude", "float", lo=0, hi=5, suffix=" V"),
+        outputs = [F(("scanner", "galvo_y"), "Y galvo output"),
                    F(("scanner", "galvo_v"), "Y galvo at the first and last line (V)", "pair"),
                    F(("scanner", "line_clock_in"), "Line pulses from the FPGA", tip="Terminal of the board; it clocks galvo and piezo")]
+    # last, because its on/off button follows them on the page
+    last = [] if galvos else [F(("scanner", "resonant_amplitude"), "Resonant amplitude output"),
+                              F(("scanner", "resonant_amplitude_v"), "Resonant amplitude", "float", lo=0, hi=5, suffix=" V")]
     return [*first, *middle, *outputs,
             F(("scanner", "opto_line"), "Opto laser: digital line of the pulses"),
             F(("scanner", "shutter_line"), "Shutter line"),
             F(("scanner", "shutter_open_ms"), "Shutter opens in", "float", lo=0, hi=1000, suffix=" ms"),
             F(("scanner", "piezo"), "Piezo output"), F(("piezo", "um_per_v"), "Piezo µm per volt", "number"),
             F(("piezo", "limit_v"), "Piezo lowest and highest voltage (refused outside)", "pair"),
-            F(("piezo", "retrace_lines"), "Piezo moves within", "int", lo=1, hi=1000, suffix=" lines")]
+            F(("piezo", "retrace_lines"), "Piezo goes back, or to the next layer, within", "int", lo=1, hi=1000, suffix=" lines"),
+            *last]
 
 
 def _digitizer(cfg: dict) -> list:

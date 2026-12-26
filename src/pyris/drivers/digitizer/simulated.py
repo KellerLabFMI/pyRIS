@@ -6,7 +6,7 @@ import numpy as np
 
 from ...engine.twophoton.devices import WORLD, Digitizer
 from ...engine.twophoton.head import simulated_head
-from ...engine.twophoton.scan import GALVOS, RESONANT
+from ...engine.twophoton.scan import GALVOS, RESONANT, piezo_lines
 
 PER_UM3 = 1 / 45_000  # cells in the tissue
 BOX = 1200.0  # the tissue repeats itself after this many µm
@@ -46,6 +46,9 @@ class SimulatedDigitizer(Digitizer):
     def start(self, plan):
         self.plan, self.n = plan, 0
         seed = self.cfg["simulation"]["noise"]
+        self.per_v = self.cfg["piezo"]["um_per_v"] or UM_PER_V
+        lines = piezo_lines(plan, self.cfg["piezo"]).reshape(plan.layers, -1) if plan.layers > 1 else np.zeros((1, plan.roi[3]))
+        self.tilt = (lines - np.array(plan.piezo_v)[:, None]) * self.per_v if plan.layers > 1 else lines  # µm of each line from the depth of its layer
         self.seed = int(np.random.default_rng().integers(2 ** 31)) if seed is None else seed
         self._seen, self._driven = {}, np.zeros(len(self.cells))
         self.slide = np.ones(plan.shape, np.float32)  # what the opto laser has not bleached of it
@@ -81,7 +84,7 @@ class SimulatedDigitizer(Digitizer):
         tx, ty, tz, turn = self.cfg["simulation"]["tissue_at"]
         if self.plan.zoom != 1:
             return self._look_at_beads(w, layer)
-        depth = w["z_fine"] + w["z_coarse"] + self.plan.piezo_v[layer] * (self.cfg["piezo"]["um_per_v"] or UM_PER_V) - tz
+        depth = w["z_fine"] + w["z_coarse"] + self.plan.piezo_v[layer] * self.per_v - tz
         key = (round(w["x"], 1), round(w["y"], 1), round(depth, 1), round(w["rotation"], 1))
         if self._seen.get(layer, (None,))[0] == key:
             return self._seen[layer][1:]
@@ -94,6 +97,8 @@ class SimulatedDigitizer(Digitizer):
         dz = self.cells[:, 2] - depth
         fx, fy = self.plan.full
         px, py = d[:, 0] / um[0] + fx / 2 - x0, d[:, 1] / um[1] + fy / 2 - y0
+        tilt = self.tilt[layer]
+        dz = dz - tilt[np.clip(py, 0, high - 1).astype(int)]
         near = np.flatnonzero((np.abs(dz) < 2.2 * self.size) & (px > -20) & (px < wide + 20) & (py > -20) & (py < high + 20))
         cells = []
         for c in near:

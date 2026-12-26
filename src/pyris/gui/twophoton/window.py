@@ -42,6 +42,7 @@ from .opto_page import OptoPage
 from .piezo_panel import PiezoPanel
 from .power_page import PowerPage
 from .psf_page import PsfPage
+from .resonance_part import ResonancePart
 from .roi_bar import LiveTraces, RoiBar
 from .settings import sections
 from .stage_panel import StagePanel
@@ -276,9 +277,13 @@ class TwoPhotonWindow(BaseWindow):
         self.session = SessionPage(engine)
         self.devices = DevicesPage(engine)
         self.calibration = CalibrationPart(engine)
+        below = {"Stage": self.calibration, "Computers": computers.ComputersPart(self.cfg, self.HERE)}
+        self.resonance = ResonancePart(engine, self._problem) if engine.resonant else None
+        if self.resonance:
+            below["Scanner"] = self.resonance
         self.settings = SettingsPage(engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
                                      sections=[*sections(self.cfg), computers.SECTION], check=check_channels, before_save=self._stage_control,
-                                     parts={"Stage": self.calibration, "Computers": computers.ComputersPart(self.cfg, self.HERE)})
+                                     parts=below)
         self.auxrec, self.behaviour = AuxRecPage(self), BehaviourPage(self)
         self.vr, self.quests, self.finished = VRPlace(self), QuestsPlace(self), Finished(engine)
         for w in (self.ephys, self.auxrec, self.behaviour, self.stim, self.vr, self.playback, self.quests, self.optics, self.sample_power, self.psf,
@@ -733,6 +738,8 @@ class TwoPhotonWindow(BaseWindow):
             self.sample_power.update_state()
             if seen(self.calibration):
                 self.calibration.update_state()
+            if self.resonance and seen(self.resonance):
+                self.resonance.update_state()
             if seen(self.optics):
                 self.optics.update_live(self.engine.light_state())
         touring = bool(self.engine.tour.busy or self.engine.sample_power.busy)
