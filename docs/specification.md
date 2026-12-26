@@ -553,7 +553,17 @@ after a restart because devices are opened at start.
   at the centre. The laser stays as it is, so off unless it is switched on by hand. Every change of an output during the
   test stops the sine and starts it again, so a light switched off is off at once. Afterwards the galvos are parked.
 - The test pulse of the Opto page is a board waveform (`pulse_generator`), so its length does not depend on the window.
-- If the program is killed, the camera and board processes notice it, switch the outputs off, close the files and end.
+- If the program is killed, the camera and board processes notice it, switch the outputs off, close the files and end. PMTs, laser power, imaging
+  laser, opto laser and the lights of the fibre photometry belong to the process of the window. `engine/guard.py` starts a small process that waits for the end
+  of the program. If the program did not say that all of them are off, it opens each with its driver and closes it again, which leaves it in its safe state, and
+  tries again for 30 s if a device does not answer. It never touches a stage. What it did is told at the next start. Nothing is started for simulated devices.
+- **One device that fails does not end what the others record** (`tests/test_one_failure.py`). A camera that is lost, whose process dies or whose disk is full ends its own files;
+  the other cameras go on to the planned end, and `_acq.json` names in `channels_not_recorded` what is missing in a file. When no camera is left, the recording ends. If the
+  process of the board dies, it is started again (three times at most), and that switches all its lines off; a recording cannot go on without it.
+  *Connect all* starts the process of a lost camera again.
+- **Windows signs out or restarts:** it is asked to wait (`gui/session_end.py`), while something is recorded until the user has stopped it, otherwise until the
+  window has gone through its shutdown checklist.
+- **A crash leaves a trace:** `logs/pyris_….crash` says where every thread was, and the next start tells that the program had not been closed.
   Windows cuts nothing off by itself: when the PC loses power, the board's power-up state decides, so set all lines
   low in NI MAX.
 - **Shutdown checklist** (Shreyas, 2026-12-23; `engine/shutdown.py`, `gui/shutdown_panel.py`). Closing the main window hides it and shows
@@ -1368,7 +1378,7 @@ What can fail, and what then happens (`tests/test_twophoton_faults.py`):
 | The buffer of the FPGA card is full | the same: later pixels would be at wrong places |
 | Lost frames | written as blank ones, and left out of the reference image of their layer |
 | The acquisition process dies | laser shutter closed, scanner parked by the program; `_acq.json` is written from what is in the files |
-| The program dies | the acquisition process sees it within 1 s, closes the shutter and ends. PMTs, power and laser stay as they were |
+| The program dies | the acquisition process sees it within 1 s, closes the shutter and ends. PMTs, power, imaging laser and opto laser are switched off by `engine/guard.py` |
 | The live images fail | the recording goes on without them |
 | A device does not answer for 2 s | it counts as not connected; *Connect all* on the Devices page opens it again |
 | The opto laser does not answer at the start | no recording, no stack ID is used up |

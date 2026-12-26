@@ -260,6 +260,8 @@ class SimulatedCamera(Camera):
         else:
             frame = self._render(light)
         self.counter += 1
+        if self.counter == (self.cfg["simulation"].get("fails_at") or {}).get(self.index):
+            raise RuntimeError("simulated: the connection is lost")
         if self.counter in (self.cfg["simulation"].get("lose_frames") or ()):
             return None
         return frame, self.counter
