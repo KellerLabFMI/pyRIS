@@ -36,8 +36,8 @@ canvas { flex: 1; width: 100%; min-height: 240px; touch-action: none; cursor: gr
   </form>
   <canvas id="view" hidden aria-label="Preview of the stack. Drag to turn it"></canvas>
   <div id="bar">
-    <button id="room" class="main" hidden>Show it in the room</button>
-    <button id="dark" hidden>Show it in the dark</button>
+    <button id="black" class="main" hidden>Show it on black</button>
+    <button id="room" hidden>Show it in the room</button>
     <p id="say" role="status"></p>
   </div>
 </main>
@@ -70,28 +70,47 @@ const mul = (a, b) => { const o = new Array(16).fill(0); for (let c = 0; c < 4; 
 
 /* ---------------------------------------------------------------- the stack */
 let has = -1, what = null, code = "";          // number of the points that are shown; what the computer says about them
-let way = "brightest", computersWay = null;
 let coming = null;                             // points on their way to the graphics card, some slices for each picture
+/* Contrast and colours. They are put on the points here, so whatever is set is seen at once. The window of pyRIS is told, and does the same. */
+let way = "brightest", channels = [], tables = null, look = -1;   // channels: { key, name, low, high, gamma, auto, own }, own: the gamma that is in its table
+let sent = 0, wish = null, dim = 0.75;        // number of the newest wish; what the computer has not been told yet; how dark the room is
 const stack = { at: [0, 0, 0], q: [0, 0, 0, 1], scale: 1, cut: 0, cutAxis: [0, 0, 1] };   // place in metres; metres of a cube; what is cut away, 0 to 1
 let dirty = true;
 
 const canvas = $("view");
 const gl = canvas.getContext("webgl2", { xrCompatible: true, alpha: true, antialias: false });
 
-const VOLUME = [`#version 300 es
+const VOLUME = many => [`#version 300 es
 uniform mat4 uTo; uniform vec3 uBox; in vec3 aAt; out vec3 vAt;
 void main() { vAt = aAt * uBox * 0.5; gl_Position = uTo * vec4(vAt, 1.0); }`, `#version 300 es
-precision highp float; precision highp int; precision mediump sampler3D;
-uniform sampler3D uPoints, uBlocks;
+#define MANY ${many}
+precision highp float; precision highp int; precision mediump sampler3D; precision mediump sampler2D;
+uniform sampler3D uPoints[MANY], uBlocks[MANY];
+uniform sampler2D uTables;       // a row of colours for each channel, the last one by depth
+uniform vec4 uLeast[MANY], uGain[MANY], uBend[MANY];
 uniform vec3 uBox, uEye, uForward, uLow, uHigh, uSize;
 uniform vec4 uCutA, uCutB;
 uniform float uHalf, uStep, uFade, uCloudy, uDrawn, uBlock;
-uniform int uWay;
+uniform int uWay; uniform bool uDeep;
 in vec3 vAt; out vec4 oColor;
 bool cut(vec3 d, vec4 c, inout float a, inout float b) {
   float s = dot(d, c.xyz), h = c.w - dot(uEye, c.xyz);
   if (s > 1e-5) a = max(a, h / s); else if (s < -1e-5) b = min(b, h / s); else return h <= 0.0;
   return true;
+}
+vec4 light(vec4 s, int k) { return clamp((s - uLeast[k]) * uGain[k], 0.0, 1.0); }
+float largest(vec4 v) { return max(max(v.x, v.y), max(v.z, v.w)); }
+float most(vec3 at) {
+  float m = largest(light(texture(uPoints[0], at), 0));
+#if MANY > 1
+  m = max(m, largest(light(texture(uPoints[1], at), 1)));
+#endif
+  return m;
+}
+vec3 painted(float l, int channel, float bend, float z) {
+  if (l <= 0.0) return vec3(0.0);
+  vec3 c = texture(uTables, vec2((pow(l, bend) * 255.0 + 0.5) / 256.0, (float(channel) + 0.5) / 9.0)).rgb;
+  return uDeep ? max(max(c.r, c.g), c.b) * texture(uTables, vec2((z * 255.0 + 0.5) / 256.0, 8.5 / 9.0)).rgb : c;
 }
 void main() {
   vec3 d = normalize(vAt - uEye);
@@ -99,39 +118,68 @@ void main() {
   vec3 p = (uLow - uEye) / d, q = (uHigh - uEye) / d, lo = min(p, q), hi = max(p, q);
   float a = max(max(max(lo.x, lo.y), lo.z), 0.0), b = min(min(hi.x, hi.y), hi.z);   // from the eye if it is inside
   if (!cut(d, uCutA, a, b) || !cut(d, uCutB, a, b) || a >= b) discard;
-  vec3 o = (uEye / uBox + 0.5) * uSize, v = d / uBox * uSize, sum = vec3(0.0), most = floor((uSize - 1.0) / uBlock);
+  vec3 o = (uEye / uBox + 0.5) * uSize, v = d / uBox * uSize, last = floor((uSize - 1.0) / uBlock);
+  vec4 sum[MANY], deep[MANY];
+  for (int k = 0; k < MANY; k++) { sum[k] = vec4(0.0); deep[k] = vec4(0.0); }
   float t = a + 0.5 * uStep, leaves = -1.0, hit = -1.0;
   for (int i = 0; i < 1200 && t < b; i++) {
     vec3 at = o + v * t;
     if (t >= leaves) {
-      vec3 cell = clamp(floor(at / uBlock), vec3(0.0), most), e = ((cell + step(0.0, v)) * uBlock - o) / v;
-      vec4 best = texelFetch(uBlocks, ivec3(cell), 0);
+      vec3 cell = clamp(floor(at / uBlock), vec3(0.0), last), e = ((cell + step(0.0, v)) * uBlock - o) / v;
       leaves = min(min(e.x, e.y), e.z);
-      if (uWay == 0 ? all(lessThanEqual(best.rgb, sum)) : best.a == 0.0) { t = max(leaves, t) + 0.02; continue; }
+      vec4 best = light(texelFetch(uBlocks[0], ivec3(cell), 0), 0);
+      bool nothing = uWay == 0 ? all(lessThanEqual(best, sum[0])) : largest(best) == 0.0;
+#if MANY > 1
+      best = light(texelFetch(uBlocks[1], ivec3(cell), 0), 1);
+      nothing = nothing && (uWay == 0 ? all(lessThanEqual(best, sum[1])) : largest(best) == 0.0);
+#endif
+      if (nothing) { t = max(leaves, t) + 0.02; continue; }
     }
-    vec4 s = texture(uPoints, at / uSize);
-    float light = 1.0 - uFade * (0.5 + dot(uEye + d * t, uForward) / (2.0 * uHalf));
-    if (uWay == 0) sum = max(sum, s.rgb * light);
-    else if (uWay == 1) sum += s.rgb * light * uStep;
-    else if (s.a > 0.1) { hit = t; break; }
+    vec3 where = at / uSize;
+    float near = 1.0 - uFade * (0.5 + dot(uEye + d * t, uForward) / (2.0 * uHalf));
+    vec4 s = light(texture(uPoints[0], where), 0) * near;
+    if (uWay == 0) { deep[0] = mix(deep[0], vec4(where.z), greaterThan(s, sum[0])); sum[0] = max(sum[0], s); }
+    else if (uWay == 1) { sum[0] += s * uStep; deep[0] += s * uStep * where.z; }
+    else if (largest(s) > 0.1 * near) { hit = t; break; }
+#if MANY > 1
+    s = light(texture(uPoints[1], where), 1) * near;
+    if (uWay == 0) { deep[1] = mix(deep[1], vec4(where.z), greaterThan(s, sum[1])); sum[1] = max(sum[1], s); }
+    else if (uWay == 1) { sum[1] += s * uStep; deep[1] += s * uStep * where.z; }
+    else if (largest(s) > 0.1 * near) { hit = t; break; }
+#endif
     t += uStep;
   }
-  if (uWay == 0) oColor = vec4(sum, max(max(sum.r, sum.g), sum.b));
-  else if (uWay == 1) { sum = 1.0 - exp(-sum * uCloudy * length(d / vec3(1.0, 1.0, uDrawn))); oColor = vec4(sum, max(max(sum.r, sum.g), sum.b)); }
-  else {
-    if (hit < 0.0) discard;
-    float front = max(a, hit - uStep);
-    for (int i = 0; i < 4; i++) { float m = 0.5 * (front + hit); if (texture(uPoints, (o + v * m) / uSize).a > 0.1) hit = m; else front = m; }
-    vec3 at = (o + v * hit) / uSize, e = 1.5 / uSize;
-    vec3 slope = vec3(texture(uPoints, at - vec3(e.x, 0, 0)).a - texture(uPoints, at + vec3(e.x, 0, 0)).a,
-                      texture(uPoints, at - vec3(0, e.y, 0)).a - texture(uPoints, at + vec3(0, e.y, 0)).a,
-                      texture(uPoints, at - vec3(0, 0, e.z)).a - texture(uPoints, at + vec3(0, 0, e.z)).a) * uSize / uBox;
-    vec3 faces = length(slope) > 1e-4 ? normalize(slope) : -d;
-    vec4 inside = texture(uPoints, at + v * 1.5 / uSize);
-    vec3 own = inside.rgb / max(max(max(inside.r, inside.g), inside.b), 0.02);
-    float lamp = 0.25 + 0.75 * clamp(dot(faces, normalize(-uForward + vec3(0.0, 0.0, -0.3))), 0.0, 1.0);
-    oColor = vec4(min(vec3(1.0), own * lamp * (0.75 + 0.25 * inside.a) * 1.15), 1.0);
+  vec3 color = vec3(0.0);
+  if (uWay < 2) {
+    float cloud = uCloudy * length(d / vec3(1.0, 1.0, uDrawn));
+    for (int k = 0; k < MANY; k++) for (int c = 0; c < 4; c++) {
+      float l = sum[k][c], z = deep[k][c];
+      if (uWay == 1) { z /= max(l, 1e-6); l = 1.0 - exp(-l * cloud); }
+      color += painted(l, 4 * k + c, uBend[k][c], z);
+    }
+    color = min(color, 1.0);
+    oColor = vec4(color, max(max(color.r, color.g), color.b));
+    return;
   }
+  if (hit < 0.0) discard;
+  float front = max(a, hit - uStep);
+  for (int i = 0; i < 4; i++) { float m = 0.5 * (front + hit); if (most((o + v * m) / uSize) > 0.1) hit = m; else front = m; }
+  vec3 at = (o + v * hit) / uSize, e = 1.5 / uSize, inside = at + v * 0.75 / uSize;
+  vec3 slope = vec3(most(at - vec3(e.x, 0, 0)) - most(at + vec3(e.x, 0, 0)), most(at - vec3(0, e.y, 0)) - most(at + vec3(0, e.y, 0)),
+                    most(at - vec3(0, 0, e.z)) - most(at + vec3(0, 0, e.z))) * uSize / uBox;
+  vec3 faces = length(slope) > 1e-4 ? normalize(slope) : -d;
+  float lamp = 0.25 + 0.75 * clamp(dot(faces, normalize(-uForward + vec3(0.0, 0.0, -0.3))), 0.0, 1.0), own = -1.0;
+  lamp *= 1.35 * (1.0 - 0.7 * uFade * (0.5 + dot(uEye + d * hit, uForward) / (2.0 * uHalf)));
+  for (int k = 0; k < MANY; k++) {   // the channel that is brightest there gives the colour
+    vec4 l = k == 0 ? light(texture(uPoints[0], inside), 0) :
+#if MANY > 1
+      light(texture(uPoints[1], inside), 1);
+#else
+      vec4(0.0);
+#endif
+    for (int c = 0; c < 4; c++) if (l[c] > own) { own = l[c]; color = painted(min(1.0, lamp * (0.6 + 0.4 * l[c])), 4 * k + c, uBend[k][c], at.z); }
+  }
+  oColor = vec4(color, 1.0);
 }`];
 const LINES = [`#version 300 es
 uniform mat4 uTo; uniform vec3 uBox; in vec3 aAt; void main() { gl_Position = uTo * vec4(aAt * uBox * 0.5, 1.0); }`, `#version 300 es
@@ -168,11 +216,11 @@ function prepare() {
   const edges = [];
   for (let a = 0; a < 8; a++) for (const bit of [1, 2, 4]) if (!(a & bit)) edges.push(a, a | bit);
   paint = {
-    volume: program(VOLUME), lines: program(LINES), sign: program(SIGN),
+    volumes: [], lines: program(LINES), sign: program(SIGN),
     // seen from outside, the corners of each side run against the clock
     box: shape(corners, [0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5]),
     edges: shape(corners, edges), square: shape([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], [0, 1, 2, 2, 1, 3]),
-    picture: gl.createTexture(), words: "", points: null, blocks: null,
+    picture: gl.createTexture(), words: "", points: [], blocks: [], tables: gl.createTexture(), panel: gl.createTexture(),
   };
 }
 function texture3d(n, filter) {
@@ -189,35 +237,61 @@ function bring() {
   const { data, about: b } = coming, [w, h, deep] = b.size, slice = w * h * 4;
   if (!coming.points) {
     if (Math.max(...b.size) > gl.getParameter(gl.MAX_3D_TEXTURE_SIZE)) { coming = null; return say("This browser cannot hold a stack of this size.", true); }
-    coming.points = texture3d(b.size, gl.LINEAR); coming.z = 0;
+    coming.points = Array.from({ length: b.many }, () => texture3d(b.size, gl.LINEAR)); coming.z = 0;
   }
-  const many = Math.min(deep - coming.z, Math.max(1, Math.floor(2e6 / slice)));
-  gl.bindTexture(gl.TEXTURE_3D, coming.points);
-  gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, coming.z, w, h, many, gl.RGBA, gl.UNSIGNED_BYTE, data, coming.z * slice);
-  coming.z += many;
-  if (coming.z < deep) return;
-  const blocks = texture3d(b.blocks, gl.NEAREST);
-  gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, ...b.blocks, gl.RGBA, gl.UNSIGNED_BYTE, data, deep * slice);
-  gl.deleteTexture(paint.points); gl.deleteTexture(paint.blocks);
-  const other = !what || !what.size || what.name !== b.name || String(what.box) !== String(b.box);
+  const k = Math.floor(coming.z / deep), z = coming.z % deep, slices = Math.min(deep - z, Math.max(1, Math.floor(2e6 / slice)));
+  gl.bindTexture(gl.TEXTURE_3D, coming.points[k]);
+  gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, z, w, h, slices, gl.RGBA, gl.UNSIGNED_BYTE, data, coming.z * slice);
+  coming.z += slices;
+  if (coming.z < deep * b.many) return;
+  const block = b.blocks[0] * b.blocks[1] * b.blocks[2] * 4, blocks = coming.points.map((_, k) => {
+    const t = texture3d(b.blocks, gl.NEAREST);
+    gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, ...b.blocks, gl.RGBA, gl.UNSIGNED_BYTE, data, deep * b.many * slice + k * block);
+    return t;
+  });
+  [...paint.points, ...paint.blocks].forEach(t => gl.deleteTexture(t));
+  const other = b.box && (!what || !what.box || what.name !== b.name || String(what.box) !== String(b.box));
+  paint.volumes[b.many] = paint.volumes[b.many] || program(VOLUME(b.many));
   Object.assign(paint, { points: coming.points, blocks });
-  what = b; has = b.number; coming = null; dirty = true;
+  what = b; has = b.number; channels = []; coming = null; dirty = panel.stale = true;
+  if (state && state.number === has) adopt(state);
   if (other) { first = true; if (!session) home([0, 0, 0], [0, 0, 0, 1]); }
   ready();
+}
+/* What the computer says about the look. Not while it does not yet know what was set here. */
+function adopt(now) {
+  if (now.tables) {
+    const all = Uint8Array.from(atob(now.tables), c => c.charCodeAt(0)), rows = new Uint8Array(9 * 256 * 4).fill(255), put = (from, row) => {
+      for (let k = 0; k < 256; k++) for (let c = 0; c < 3; c++) rows[(row * 256 + k) * 4 + c] = all[(from * 256 + k) * 3 + c];
+    };
+    const many = now.channels.length;
+    for (let k = 0; k < many; k++) put(k, k);
+    if (now.by_depth) put(many, 8);
+    tables = rows; look = now.look;
+    gl.bindTexture(gl.TEXTURE_2D, paint.tables);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, 9, 0, gl.RGBA, gl.UNSIGNED_BYTE, rows);
+    for (const [k, v] of [["MIN_FILTER", gl.LINEAR], ["MAG_FILTER", gl.LINEAR], ["WRAP_S", gl.CLAMP_TO_EDGE], ["WRAP_T", gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, gl["TEXTURE_" + k], v);
+    dirty = panel.stale = true;
+  }
+  const mine = new Map(channels.map(c => [c.key, c])), later = now.done < sent;
+  const newest = now.channels.map(c => ({ ...c, own: c.gamma, ...(later && mine.has(c.key) ? (({ low, high, gamma, auto }) => ({ low, high, gamma, auto }))(mine.get(c.key)) : {}) }));
+  if (JSON.stringify(newest) !== JSON.stringify(channels)) { channels = newest; dirty = panel.stale = true; }
+  if (!later && now.way !== way) { way = now.way; dirty = panel.stale = true; }
+  if (what) for (const k of ["cut", "depths", "turn", "by_depth"]) if (String(what[k]) !== String(now[k])) { what[k] = now[k]; dirty = true; }
 }
 
 /* ---------------------------------------------------------------- one eye */
 function draw(viewMatrix, projection, eyeAt) {
-  if (!what || !paint.points) return;
-  const to = mul(projection, mul(viewMatrix, place(stack.at, stack.q, stack.scale))), local = v => turn(back(stack.q), v);
+  if (!what || !what.box || !channels.length || !tables) return;
+  const many = paint.points.length, volume = paint.volumes[many], to = mul(projection, mul(viewMatrix, place(stack.at, stack.q, stack.scale))), local = v => turn(back(stack.q), v);
   const eye = times(local(sub(eyeAt, stack.at)), 1 / stack.scale), forward = unit(times(eye, -1)), half = size(what.box) / 2;
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST);
   gl.useProgram(paint.lines.p);
   gl.uniformMatrix4fv(paint.lines.at.uTo, false, to); gl.uniform3fv(paint.lines.at.uBox, what.box); gl.uniform4f(paint.lines.at.uColor, ...rgb(color("--text")), 0.45);
   gl.bindVertexArray(paint.edges.vao); gl.drawElements(gl.LINES, paint.edges.n, gl.UNSIGNED_SHORT, 0);
 
-  const u = paint.volume.at, b = what.box.map(v => v / 2);
-  gl.useProgram(paint.volume.p);
+  const u = volume.at, b = what.box.map(v => v / 2);
+  gl.useProgram(volume.p);
   gl.uniformMatrix4fv(u.uTo, false, to);
   gl.uniform3fv(u.uBox, what.box); gl.uniform3fv(u.uEye, eye); gl.uniform3fv(u.uForward, forward); gl.uniform3fv(u.uSize, what.size);
   gl.uniform3f(u.uLow, -b[0], -b[1], b[2] * (2 * what.depths[0] - 1)); gl.uniform3f(u.uHigh, b[0], b[1], b[2] * (2 * what.depths[1] - 1));
@@ -226,9 +300,14 @@ function draw(viewMatrix, projection, eyeAt) {
   gl.uniform4fv(u.uCutB, stack.cut > 0 ? [...stack.cutAxis, (2 * stack.cut - 1) * far] : [0, 0, 1, -1e6]);
   gl.uniform1f(u.uHalf, half); gl.uniform1f(u.uFade, what.fade); gl.uniform1f(u.uCloudy, what.cloudy); gl.uniform1f(u.uDrawn, what.z_drawn);
   gl.uniform1f(u.uBlock, what.block); gl.uniform1f(u.uStep, LEVELS[level][0] * Math.max(1, what.box[0] / what.size[0]));
-  gl.uniform1i(u.uWay, Object.keys(WAYS).indexOf(way)); gl.uniform1i(u.uPoints, 0); gl.uniform1i(u.uBlocks, 1);
-  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_3D, paint.blocks);
-  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_3D, paint.points);
+  gl.uniform1i(u.uWay, Object.keys(WAYS).indexOf(way)); gl.uniform1i(u.uDeep, +what.by_depth);
+  const each = (of, none) => new Float32Array(4 * many).map((_, k) => channels[k] ? of(channels[k]) : none);
+  gl.uniform4fv(u["uLeast[0]"], each(c => c.low, 1)); gl.uniform4fv(u["uGain[0]"], each(c => 1 / Math.max(c.high - c.low, 0.02), 0));
+  gl.uniform4fv(u["uBend[0]"], each(c => c.gamma / c.own, 1));
+  const solids = [...paint.points, ...paint.blocks], places = [...solids.keys()].map(k => k + 1);
+  solids.forEach((t, k) => { gl.activeTexture(gl.TEXTURE1 + k); gl.bindTexture(gl.TEXTURE_3D, t); });
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, paint.tables);
+  gl.uniform1i(u.uTables, 0); gl.uniform1iv(u["uPoints[0]"], places.slice(0, many)); gl.uniform1iv(u["uBlocks[0]"], places.slice(many));
   gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT);   // the far sides: they are there also when the eye is inside
   gl.bindVertexArray(paint.box.vao); gl.drawElements(gl.TRIANGLES, paint.box.n, gl.UNSIGNED_SHORT, 0);
   gl.disable(gl.CULL_FACE);
@@ -236,12 +315,12 @@ function draw(viewMatrix, projection, eyeAt) {
 const rgb = hex => [1, 3, 5].map(k => parseInt(hex.slice(k, k + 2), 16) / 255);
 
 /* Below the stack: a scale bar that is right for its middle, and what the hands can do. */
-const WIDE = 0.62, PX = [1024, 400];
+const WIDE = 0.62, PX = [1024, 450];
 function sign(viewMatrix, projection, eyeAt) {
   const perUm = stack.scale / what.cube_um * PX[0] / WIDE, most = 0.45 * PX[0] / perUm;
   let um = 10 ** Math.floor(Math.log10(most)); um *= most / um >= 5 ? 5 : most / um >= 2 ? 2 : 1;
   const lines = [WAYS[way] + (stack.cut > 0 ? `, cut ${Math.round(stack.cut * 100)} %` : "") + (what.z_drawn < 1 ? `, z drawn at ${(what.z_drawn * 100).toFixed(1)} %` : ""),
-    "Trigger or pinch: hold and turn. Both hands: larger, smaller", "Stick: cut (up, down), turn (left, right)", "A or X: other look. B or Y: back to the start", note];
+    "Trigger or pinch: hold and turn. Both hands: larger, smaller", "Stick: cut (up, down), turn (left, right)", "A or X: other look. B or Y: back to the start", "Contrast: point at the panel on the right", note];
   const words = JSON.stringify([um, perUm.toFixed(3), lines]);
   gl.bindTexture(gl.TEXTURE_2D, paint.picture);
   if (words !== paint.words) {
@@ -251,20 +330,127 @@ function sign(viewMatrix, projection, eyeAt) {
     g.fillStyle = color("--text"); g.fillRect(0, 8, um * perUm, 8);
     g.font = "600 40px system-ui, sans-serif"; g.fillText(`${um} µm`, 0, 62);
     lines.forEach((line, k) => { g.fillStyle = color(k ? "--text2" : "--text"); g.font = `${k ? 34 : 40}px system-ui, sans-serif`; g.fillText(line, 0, 130 + 56 * k); });
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, c);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.generateMipmap(gl.TEXTURE_2D);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    show(c);
   }
   const high = WIDE * PX[1] / PX[0], to = sub(stack.at, eyeAt), far = Math.hypot(to[0], to[2]) || 1, sides = [0, 1, 2].map(k => turn(stack.q, [0, 1, 2].map(j => +(j === k))));
   const reach = way => sides.reduce((sum, side, k) => sum + Math.abs(dot(side, way)) * what.box[k] / 2, 0) * stack.scale;  // from the middle of the stack
   const nearer = Math.min(1.6, far / Math.max(0.01, far - reach([to[0] / far, 0, to[2] / far])));  // a corner in front of the middle is seen lower than it is
   const under = Math.min(to[1] - reach([0, 1, 0]), (to[1] - reach([0, 1, 0])) * nearer), at = [stack.at[0], eyeAt[1] + under - high / 2 - 0.03, stack.at[2]], aside = sub(eyeAt, at);
   const m = place(at, about([0, 1, 0], Math.atan2(aside[0], aside[2])), 1);
-  for (let k = 0; k < 3; k++) { m[k] *= WIDE / 2; m[4 + k] *= high / 2; }
-  gl.useProgram(paint.sign.p); gl.uniformMatrix4fv(paint.sign.at.uTo, false, mul(projection, mul(viewMatrix, m))); gl.uniform1i(paint.sign.at.uPicture, 0);
+  board(mul(projection, mul(viewMatrix, m)), WIDE, high);
+}
+/* A canvas into the texture that is bound. */
+function show(c) {
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, c);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  for (const k of ["TEXTURE_WRAP_S", "TEXTURE_WRAP_T"]) gl.texParameteri(gl.TEXTURE_2D, gl[k], gl.CLAMP_TO_EDGE);
+}
+/* The texture that is bound, wide and high in metres. */
+function board(to, wide, high) {
+  for (let r = 0; r < 4; r++) { to[r] *= wide / 2; to[4 + r] *= high / 2; }
+  gl.useProgram(paint.sign.p); gl.uniformMatrix4fv(paint.sign.at.uTo, false, to); gl.uniform1i(paint.sign.at.uPicture, 0);
   gl.bindVertexArray(paint.square.vao); gl.drawElements(gl.TRIANGLES, paint.square.n, gl.UNSIGNED_SHORT, 0);
+}
+
+/* ---------------------------------------------------------------- the panel: contrast of each channel, way of showing, how dark the room is */
+const panel = { wide: 0.42, px: 900, high: 100, at: [0, 0, 0], q: [0, 0, 0, 1], open: true, parts: [], stale: true, drawn: 0, canvas: document.createElement("canvas") };
+function paintPanel(now) {
+  gl.bindTexture(gl.TEXTURE_2D, paint.panel);
+  if (!panel.stale || now - panel.drawn < 40) return;
+  panel.stale = false; panel.drawn = now;
+  const room = session && session.environmentBlendMode !== "opaque", W = panel.px, c = panel.canvas, left = 36, wide = W - 2 * left, parts = panel.parts = [];
+  const H = panel.open ? 96 + channels.length * 212 + 96 + (room ? 96 : 0) + 12 : 96;
+  if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+  panel.high = H;
+  const g = c.getContext("2d"), box = (x, y, w, h, fill, line) => {
+    g.beginPath(); g.roundRect(x, y, w, h, 8); g.fillStyle = fill; g.fill();
+    if (line) { g.strokeStyle = line; g.lineWidth = 2; g.stroke(); }
+  };
+  const text = (words, x, y, role = "--text", size = 32, align = "left", most) => { g.fillStyle = color(role); g.font = `${size}px system-ui, sans-serif`; g.textAlign = align; g.fillText(words, x, y, most); };
+  const button = (words, x, y, w, on, act) => {
+    box(x, y, w, 60, color(on ? "--accent" : "--control"), color(on ? "--accent" : "--border"));
+    text(words, x + w / 2, y + 41, on ? "--on-accent" : "--text", 30, "center", w - 16);
+    parts.push({ x, y, w, h: 60, act });
+  };
+  const slider = (x, y, w, part, act) => {
+    box(x, y + 19, w, 10, color("--control"), color("--border")); box(x, y + 19, Math.max(8, w * part), 10, color("--accent"));
+    g.beginPath(); g.arc(x + w * part, y + 24, 18, 0, 7); g.fillStyle = color("--text"); g.fill();
+    parts.push({ x: x - 20, y: y - 6, w: w + 40, h: 60, drags: true, act: u => act(Math.min(1, Math.max(0, (u - x) / w))) });
+  };
+  g.clearRect(0, 0, W, H);
+  box(1, 1, W - 2, H - 2, color("--panel"), color("--border"));
+  text("Contrast", left, 60, "--text", 38);
+  button(panel.open ? "Hide" : "Show", W - left - 150, 18, 150, false, () => { panel.open = !panel.open; });
+  if (!panel.open) return show(c);
+  let y = 96;
+  channels.forEach((ch, k) => {
+    const bars = (what && what.histograms && what.histograms[k]) || [], at = v => left + v * wide, top = y + 72, foot = top + 66, own = u => tables ? `rgb(${[0, 1, 2].map(c => tables[(k * 256 + Math.round(255 * u)) * 4 + c])})` : "";
+    g.fillStyle = own(1); g.fillRect(left, y + 14, 36, 36);
+    text(ch.name, left + 52, y + 44, "--text", 32, "left", wide - 230);
+    button("Auto", W - left - 150, y + 2, 150, ch.auto, () => set(ch, null));
+    box(left, top, wide, 66, color("--window"));
+    g.fillStyle = color("--text2");
+    bars.forEach((v, j) => g.fillRect(at(j / bars.length), foot - v * 0.62, wide / bars.length - 1, v * 0.62));
+    for (let j = 0; j < 128; j++) {   // what each brightness looks like
+      const l = Math.min(1, Math.max(0, ((j + 0.5) / 128 - ch.low) / Math.max(0.02, ch.high - ch.low)));
+      g.fillStyle = own(l ** (ch.gamma / ch.own)); g.fillRect(at(j / 128), foot, wide / 128 + 1, 14);
+    }
+    g.fillStyle = color("--accent");
+    for (const v of [ch.low, ch.high]) { g.fillRect(at(v) - 3, top - 6, 6, 92); g.beginPath(); g.arc(at(v), top - 6, 12, 0, 7); g.fill(); }
+    parts.push({ x: left - 20, y: top - 20, w: wide + 40, h: 104, drags: true, act: (u, h) => {
+      const v = Math.min(1, Math.max(0, (u - left) / wide));
+      if (h.limit === undefined) h.limit = Math.abs(v - ch.low) < Math.abs(v - ch.high) || v < ch.low ? "low" : "high";
+      set(ch, h.limit === "low" ? { low: Math.min(v, ch.high - 0.02, 0.98) } : { high: Math.max(v, ch.low + 0.02) });
+    } });
+    text(`Gamma ${ch.gamma.toFixed(2)}`, left, top + 122, "--text2", 28);
+    slider(left + 220, top + 88, wide - 240, Math.log(ch.gamma * 5) / Math.log(25), u => set(ch, { gamma: Math.abs(u - 0.5) < 0.02 ? 1 : 25 ** u / 5 }));   // 0.2 to 5
+    y += 212;
+  });
+  Object.entries(WAYS).forEach(([key, words], k) => button(words, left + k * (wide + 12) / 3, y + 16, (wide - 24) / 3, way === key, () => choose(key)));
+  y += 96;
+  if (room) {
+    text(`Room ${Math.round(100 - 100 * dim)} %`, left, y + 42, "--text2", 28);
+    slider(left + 220, y + 8, wide - 240, 1 - dim, u => { dim = 1 - u; });
+  }
+  show(c);
+}
+/* The channels are made anew with each look of the computer: so it is found again by its key. */
+function set(channel, change) {
+  const ch = channels.find(c => c.key === channel.key);
+  if (!ch) return;
+  if (change) Object.assign(ch, change, { auto: false }); else ch.auto = true;   // the computer knows the limits of Auto contrast
+  ask({ channels: { [ch.key]: change ? [ch.low, ch.high, ch.gamma] : null } });
+}
+function choose(key) { way = key; ask({ way: key }); }
+function ask(what) {
+  dirty = panel.stale = true; sent = Math.max(Date.now(), sent + 1);
+  wish = { ...wish, ...what, done: sent, channels: { ...(wish || {}).channels, ...what.channels } };
+  soon(80);
+}
+function drawPanel(viewMatrix, projection) {
+  const high = panel.wide * panel.high / panel.px, view = mul(projection, viewMatrix);
+  gl.bindTexture(gl.TEXTURE_2D, paint.panel);
+  board(mul(view, place(add(panel.at, turn(panel.q, [0, -high / 2, 0])), panel.q, 1)), panel.wide, high);
+  gl.useProgram(paint.lines.p); gl.bindVertexArray(paint.edges.vao);
+  for (const h of hands.values()) if (h.hit) {   // a beam to the panel, and a square where it ends
+    const [from, to] = h.hit.beam, long = size(sub(to, from));
+    for (const [at, q, box, light] of [[times(add(from, to), 0.5), between([0, 0, 1], unit(sub(to, from))), [0.001, 0.001, long], 0.5], [to, panel.q, [0.012, 0.012, 0.001], 1]]) {
+      gl.uniformMatrix4fv(paint.lines.at.uTo, false, mul(view, place(at, q, 1))); gl.uniform3fv(paint.lines.at.uBox, box); gl.uniform4f(paint.lines.at.uColor, ...rgb(color("--accent")), light);
+      gl.drawElements(gl.LINES, paint.edges.n, gl.UNSIGNED_SHORT, 0);
+    }
+  }
+}
+/* Where this hand points at the panel. at: in its pixels, from the upper left. null: beside it. */
+function aim(xr, input) {
+  const pose = xr.getPose(input.targetRaySpace, space);
+  if (!pose || !channels.length) return null;
+  const from = list(pose.transform.position), way = turn(list4(pose.transform.orientation), [0, 0, -1]), o = turn(back(panel.q), sub(from, panel.at)), d = turn(back(panel.q), way), t = -o[2] / d[2];
+  if (!(o[2] > 0 && t > 0 && t < 5)) return null;
+  const k = panel.px / panel.wide, x = (o[0] + d[0] * t + panel.wide / 2) * k, y = -(o[1] + d[1] * t) * k;
+  return { at: [x, y], beam: [from, add(from, times(way, t))], inside: x >= 0 && x <= panel.px && y >= 0 && y <= panel.high };
 }
 
 /* In front of the viewer, from the side from which the window of pyRIS shows it. x is to the right, y down, z away there; here y is up and z towards the viewer. */
@@ -273,13 +459,16 @@ function home(head, q) {
   stack.scale = 0.6 / Math.max(...what.box);
   stack.q = unit(qmul(around, fromRows([t[0], t[1], t[2], -t[3], -t[4], -t[5], -t[6], -t[7], -t[8]])));
   stack.at = add(add(head, turn(around, [0, 0, -0.9])), [0, session ? -0.1 : 0, 0]);
-  stack.cut = 0; dirty = true;
+  stack.cut = 0; dirty = panel.stale = true;
+  panel.at = add(head, turn(around, [0.5, 0.1, -0.7]));   // its upper edge, to the right of the stack
+  const aside = sub(head, panel.at);
+  panel.q = about([0, 1, 0], Math.atan2(aside[0], aside[2]));
 }
 
 /* ---------------------------------------------------------------- in the headset */
 const LEVELS = [[1, 1], [1.25, 0.85], [1.5, 0.75], [2, 0.65], [2.5, 0.5]];  // length of a step in cubes; part of the pixels, if the browser can change it
 let session = null, space = null, first = true, note = "", level = 1, slow = 0, quick = 0, last = 0, wait = 3000;
-const hands = new Map();   // input: { holds, at, q, pressed }
+const hands = new Map();   // input: { picks and grips: it holds the stack, carries: the panel, part: of the panel that it uses, hit: where it points at it, at, q, pressed }
 
 async function enter(mode) {
   try {
@@ -290,16 +479,26 @@ async function enter(mode) {
     s.updateRenderState({ baseLayer: layer });
     space = await s.requestReferenceSpace("local");
     session = s; first = true; last = 0; level = 1; hands.clear();
-    const hold = on => ev => { const h = hand(ev.inputSource); h.holds += on ? 1 : -1; h.holds = Math.max(0, h.holds); h.at = null; };
-    s.addEventListener("selectstart", hold(true)); s.addEventListener("selectend", hold(false));
-    s.addEventListener("squeezestart", hold(true)); s.addEventListener("squeezeend", hold(false));
+    /* What points at the panel uses it, or carries it with the grip. Everything else holds the stack. */
+    const begin = grip => ev => {
+      const h = hand(ev.inputSource), hit = aim(ev.frame, ev.inputSource), on = hit && hit.inside;
+      h.at = null;
+      if (on && grip) h.carries = true;
+      else if (on) {
+        h.part = panel.parts.find(p => hit.at[0] >= p.x && hit.at[0] <= p.x + p.w && hit.at[1] >= p.y && hit.at[1] <= p.y + p.h) || { act: () => {} };
+        h.limit = undefined;
+        h.part.act(hit.at[0], h); panel.stale = true;
+      } else h[grip ? "grips" : "picks"] = true;
+    };
+    s.addEventListener("selectstart", begin(false)); s.addEventListener("selectend", ev => Object.assign(hand(ev.inputSource), { picks: false, part: null, at: null }));
+    s.addEventListener("squeezestart", begin(true)); s.addEventListener("squeezeend", ev => Object.assign(hand(ev.inputSource), { grips: false, carries: false, at: null }));
     s.addEventListener("inputsourceschange", ev => ev.removed.forEach(i => hands.delete(i)));
     s.addEventListener("end", () => { session = null; home([0, 0, 0], [0, 0, 0, 1]); ready(); requestAnimationFrame(preview); });
     s.requestAnimationFrame(frame);
   } catch (error) { say(`The headset did not start it: ${error.message}`, true); }
 }
 function hand(input) {
-  if (!hands.has(input)) hands.set(input, { holds: 0, at: null, q: null, pressed: [] });
+  if (!hands.has(input)) hands.set(input, { picks: false, grips: false, carries: false, part: null, hit: null, at: null, q: null, pressed: [] });
   return hands.get(input);
 }
 const list = p => [p.x, p.y, p.z], list4 = p => [p.x, p.y, p.z, p.w];
@@ -308,9 +507,17 @@ function move(xr, head, dt) {
   const held = [];
   for (const input of session.inputSources) {
     const h = hand(input), pose = xr.getPose(input.gripSpace || input.targetRaySpace, space), pad = input.gamepad;
+    const hit = aim(xr, input);
+    h.hit = h.picks || h.grips || !hit || !(hit.inside || h.part) ? null : hit;
+    if (h.part && h.part.drags && hit) { h.part.act(hit.at[0], h); panel.stale = true; }
     if (pose) {
       const at = list(pose.transform.position), q = list4(pose.transform.orientation);
-      if (h.holds && h.at) held.push([h.at, h.q, at, q]);
+      if ((h.picks || h.grips) && h.at) held.push([h.at, h.q, at, q]);
+      if (h.carries && h.at) {
+        panel.at = add(panel.at, times(sub(at, h.at), 1.5));
+        const aside = sub(head, panel.at);
+        panel.q = about([0, 1, 0], Math.atan2(aside[0], aside[2]));
+      }
       [h.at, h.q] = [at, q];
     } else h.at = null;
     if (!pad) continue;
@@ -320,7 +527,7 @@ function move(xr, head, dt) {
       if (stack.cut === 0) stack.cutAxis = turn(back(stack.q), unit(sub(stack.at, head)));  // it faces the viewer, then stays in the stack
       stack.cut = Math.min(0.98, Math.max(0, stack.cut - y * dt * 0.35));
     }
-    [[4, () => { const all = Object.keys(WAYS); way = all[(all.indexOf(way) + 1) % 3]; }], [5, () => { first = true; }]].forEach(([k, act]) => {
+    [[4, () => { const all = Object.keys(WAYS); choose(all[(all.indexOf(way) + 1) % 3]); }], [5, () => { first = true; }]].forEach(([k, act]) => {
       const on = !!pad.buttons[k] && pad.buttons[k].pressed;
       if (on && !h.pressed[k]) act();
       h.pressed[k] = on;
@@ -353,18 +560,20 @@ function frame(now, xr) {
   const layer = session.renderState.baseLayer, pose = xr.getViewerPose(space), ms = last ? now - last : 0;
   last = now;
   gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
-  gl.clearColor(0, 0, 0, session.environmentBlendMode === "opaque" ? 1 : 0); gl.clear(gl.COLOR_BUFFER_BIT);
-  if (!pose || !what) return;
+  gl.clearColor(0, 0, 0, session.environmentBlendMode === "opaque" ? 1 : dim); gl.clear(gl.COLOR_BUFFER_BIT);
+  if (!pose || !what || !what.box) return;
   if (ms && ms < 500 && !coming) judge(ms);
   const head = list(pose.transform.position);
   if (first) { home(head, list4(pose.transform.orientation)); first = false; }
   move(xr, head, Math.min(ms, 100) / 1000);
+  paintPanel(now);
   for (const view of pose.views) {
     if (view.requestViewportScale) view.requestViewportScale(LEVELS[level][1]);
     const p = layer.getViewport(view), at = list(view.transform.position);
     gl.viewport(p.x, p.y, p.width, p.height);
     draw(view.transform.inverse.matrix, view.projectionMatrix, at);
     sign(view.transform.inverse.matrix, view.projectionMatrix, head);
+    drawPanel(view.transform.inverse.matrix, view.projectionMatrix);
   }
 }
 
@@ -388,7 +597,7 @@ canvas.addEventListener("pointermove", ev => {
 });
 
 /* ---------------------------------------------------------------- the computer */
-const get = path => fetch(path, { headers: { "X-Code": code }, cache: "no-store" });
+const get = (path, more) => fetch(path, { headers: { "X-Code": code }, cache: "no-store", ...more });
 function ready() {
   if (!what || session) return;
   $("title").textContent = what.name ? `${what.name}: hologram` : "pyRIS hologram";
@@ -399,17 +608,24 @@ async function load() {
   const r = await get("/points");
   if (!r.ok) return;
   const b = JSON.parse(r.headers.get("X-About")), data = new Uint8Array(await r.arrayBuffer()), n = v => v[0] * v[1] * v[2] * 4;
-  if (data.length !== n(b.size) + n(b.blocks)) return;   // it was broken off
+  if (data.length !== b.many * (n(b.size) + n(b.blocks))) return;   // it was broken off
   coming = { about: { ...b, name: state.name }, data };
 }
-let state = null, running = false;
+let state = null, running = false, timer = 0, asking = false;
+function soon(ms) { if (running && !asking) { clearTimeout(timer); timer = setTimeout(follow, ms); } }
 async function follow() {
-  running = true;
+  running = asking = true;
   try {
-    const r = await get(`/state?${has}`);
+    if (wish) {   // the newest of everything that was set since the last time. Kept until the computer takes it
+      const mine = wish; wish = null;
+      let taken = false;
+      try { const r = await get("/wish", { method: "POST", body: JSON.stringify(mine) }); taken = r.ok || r.status === 400; if (r.status === 400) sent = 0; }
+      finally { if (!taken) wish = { ...mine, ...wish, channels: { ...mine.channels, ...(wish || {}).channels } }; }
+    }
+    const r = await get(`/state?${has}.${look}`);
     if (r.status === 403) {
       const why = (await r.json()).error;
-      code = ""; running = false; $("ask").hidden = false;
+      code = ""; running = asking = false; $("ask").hidden = false;
       return say(why === "blocked" ? "Too many wrong codes. Press New code in the window of pyRIS." : "This is not the code. The window of pyRIS shows it.", true);
     }
     const now = await r.json();
@@ -420,19 +636,16 @@ async function follow() {
       if (!what) say("Something is being recorded. The stack comes afterwards by itself.");
     } else if (now.number !== undefined) {
       state = now;
-      if (now.way !== computersWay) { way = computersWay = now.way; dirty = true; }
       if (now.number !== has && !coming) { if (!what) say("Loading the stack"); await load(); }
-      else if (what && now.number === has && !coming) {
-        dirty = dirty || String(now.cut) !== String(what.cut) || String(now.depths) !== String(what.depths);
-        Object.assign(what, { cut: now.cut, depths: now.depths, turn: now.turn });
-      }
+      else if (what && !coming) adopt(now);
     } else say("Open a z series as a hologram in pyRIS.");
     if (what && !session) ready();
   } catch (error) {
     note = "No connection to the computer. The stack stays";
     if (!session) say(what ? note + "." : "No connection to pyRIS. Is its window for the headset still open?", !what);
   }
-  setTimeout(follow, 1000);
+  asking = false;
+  soon(wish || (state && state.done < sent && !note) ? 150 : 1000);
 }
 $("ask").addEventListener("submit", ev => { ev.preventDefault(); code = $("code").value.trim(); if (code && !running) follow(); });
 
@@ -440,11 +653,10 @@ const can = [];
 (async () => {
   if (!gl) return say("This browser cannot draw in 3D (WebGL 2 is missing).", true);
   try { prepare(); } catch (error) { return say(`This browser cannot draw it: ${error.message}`, true); }
-  for (const [id, mode] of [["room", "immersive-ar"], ["dark", "immersive-vr"]])
+  for (const [id, mode] of [["black", "immersive-vr"], ["room", "immersive-ar"]])
     if (navigator.xr && await navigator.xr.isSessionSupported(mode).catch(() => false)) {
       can.push(mode); $(id).hidden = false; $(id).addEventListener("click", () => { if (what) enter(mode); });
     }
-  if (can.length === 1) $("dark").classList.add("main");
   requestAnimationFrame(preview);
 })();
 </script>

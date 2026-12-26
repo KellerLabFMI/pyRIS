@@ -1374,8 +1374,10 @@ that thread for the first z series, and the 3D window when it is first opened: s
   points in a thread. No graphics card is used, because the computers of the setups have none of their own. Two channels with 1.8 million points each took 0.03 to 0.06 s
   for a picture on 4 cores. A picture is drawn only after the one before, and none while anything is recorded.
 - *VR headset* (`engine/twophoton/headset.py`, `headset.html`, `gui/twophoton/headset_window.py`): a small HTTPS server in threads of its own, only while its window is open. The page loads
-  all points once (colours of all channels in one volume, and the largest value of each block of 8 points, so that empty blocks are skipped) and draws them on the graphics chip of the
-  headset with WebXR; after that it asks once a second for the look, a few hundred bytes. HTTPS because browsers give a page the headset only then. The certificate is made with `cryptography` and kept for
+  the points of all channels once, as they are (four channels in one volume, and the largest value of each block of 8 points, so that empty blocks are skipped), and draws them on the
+  graphics chip of the headset with WebXR; it puts contrast and colours on them itself, so a limit that is moved there is seen at once. After that it asks once a second for the look, a few hundred
+  bytes, and for the tables of colours if they are others. What is set in the headset comes back as a numbered wish (`/wish`, `Offer.take_wishes`): the hologram window does it as if it had been set
+  there and tells the number with the next look (`Shown.done`); until then the headset keeps its own values, so that nothing jumps back. HTTPS because browsers give a page the headset only then. The certificate is made with `cryptography` and kept for
   the user on this computer, never on the file server. Port 8443, so that headset and firewall ask only once. `Offer.waits` is set in the timer of the hologram: while anything is recorded a
   calculation or a transfer that has begun is broken off. By USB cable the same page is reached with `adb reverse`.
 - **Contrast in 3D** (`gui/lut_strip.py`): the strip of the image panels without an image. Its histogram is that of the points of the stack, its table of 256 colours goes to the thread that

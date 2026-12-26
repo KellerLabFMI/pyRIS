@@ -1,6 +1,9 @@
 """The hologram in a VR headset (Meta Quest 3): this computer offers one page, the browser of the headset opens it, loads the stack once and draws it itself
 (WebXR, headset.html). So no app has to be installed on the headset, nothing goes to a server elsewhere, and this computer needs no graphics card.
 
+The points are sent as they are, and the headset puts contrast and colours on them. So these change at once, here and there: what somebody sets in the headset comes
+back as a wish (take_wishes), the window does it, and both show the same again.
+
 A browser gives a page the headset only over an encrypted connection. The certificate for it is made here, once for each computer: nobody else vouches for
 it, so the headset warns the first time. Who opens the page needs the code that the window shows.
 
@@ -9,8 +12,10 @@ Raw data come first: while `waits` is set nothing is calculated or sent, and wha
 
 from __future__ import annotations
 
+import base64
 import datetime
 import json
+import math
 import os
 import secrets
 import shutil
@@ -26,12 +31,15 @@ from pathlib import Path
 
 import numpy as np
 
-from .hologram import CLOUDY_UM, FADE, PART
+from .hologram import CLOUDY_UM, FADE, PART, WAYS
 
 PORT = 8443  # the first one that is tried. Always the same, so that the headset and the firewall ask only once
 PORTS = 10
 LONGEST = 384  # points along the longest side in the headset
-MOST = 16_000_000  # points: 64 MB in its memory
+MOST = 16_000_000  # points: 64 MB in its memory. Half as many from the fifth channel on
+CHANNELS = 8  # at once
+BARS = 64  # of a histogram
+WISH = 8192  # bytes, more is nothing that the page sends
 BLOCK = 8  # points along a block; what is empty is skipped a block at a time
 WRONG = 10  # codes, then a new one is needed
 SEEN_S = 5.0  # the headset asks every second; after so long without a question it is gone
@@ -45,56 +53,63 @@ class Waits(Exception):
 
 
 @dataclass(frozen=True)
+class Channel:
+    key: str
+    name: str
+    scene: object  # render.Scene
+    colors: object  # (r, g, b), or [256, 3] from the lower limit to the upper one, with the gamma
+    limits: tuple  # from 0 to 1
+    gamma: float = 1.0
+    auto: bool = True  # the limits are those of Auto contrast
+
+    @property
+    def table(self) -> np.ndarray:
+        color = np.asarray(self.colors, np.float32)
+        if color.ndim == 1:
+            color = np.arange(256)[:, None] / 255 * color
+        return np.rint(color).astype(np.uint8)
+
+
+@dataclass(frozen=True)
 class Shown:
-    """What the window shows. colors and limits as for hologram.draw."""
-    scenes: tuple
+    """What the window shows."""
+    channels: tuple  # those that are ticked
     look: object  # hologram.Look
-    colors: tuple
-    by_depth: object
-    limits: tuple
+    by_depth: object  # 256 colours from the top of the stack to its bottom, or None
     turn: object  # 3 x 3, the side from which it is seen
     name: str = ""
+    done: int = 0  # number of the last wish that is in it
 
-    def same_volume(self, other) -> bool:
-        """Only then does the headset not need new points."""
-        def alike(a, b):
-            return a is b or a is not None and b is not None and np.array_equal(a, b)
-        return (other is not None and len(self.scenes) == len(other.scenes) and all(a is b for a, b in zip(self.scenes, other.scenes))
-                and self.limits == other.limits and all(map(alike, self.colors, other.colors)) and alike(self.by_depth, other.by_depth))
+    @property
+    def tables(self) -> bytes:
+        """[channel, 256, 3], then the colours by depth, if there are any."""
+        rows = [c.table for c in self.channels[:CHANNELS]] + ([] if self.by_depth is None else [np.asarray(self.by_depth).astype(np.uint8)])
+        return b"".join(row.tobytes() for row in rows)
+
+    def same_points(self, other) -> bool:
+        """Only then does the headset not need new ones."""
+        return other is not None and len(self.channels) == len(other.channels) and all(a.scene is b.scene for a, b in zip(self.channels, other.channels))
 
 
-def volume(shown: Shown, go_on=lambda: None) -> tuple[np.ndarray, np.ndarray]:
-    """uint8 [z, y, x, 4]: the colours of all channels together, and how much light there is. And the largest values in and around each block of it.
+def points(shown: Shown, go_on=lambda: None) -> tuple[list[np.ndarray], list[np.ndarray]]:
+    """uint8 [z, y, x, 4] for each four channels: how bright each point is. And the largest values in and around each block of them.
     go_on: called again and again, may raise Waits."""
-    first = shown.scenes[0]
+    channels = shown.channels[:CHANNELS]
+    if not channels:
+        return [np.zeros((1, 1, 1, 4), np.uint8)], [np.zeros((1, 1, 1, 4), np.uint8)]
+    first, many = channels[0].scene, (len(channels) + 3) // 4
     full = np.maximum(1, np.rint(first.extent_um[::-1] / first.cube_um)).astype(int)  # x, y, z
-    part = min(1.0, LONGEST / full.max(), (MOST / full.prod()) ** (1 / 3))
+    part = min(1.0, LONGEST / full.max(), (MOST / many / full.prod()) ** (1 / 3))
     n = np.maximum(1, np.floor(full * part)).astype(int)
-    out = np.zeros((int(n.prod()), 4), np.uint8)
-    for scene, color, (low, high) in zip(shown.scenes, shown.colors, shown.limits, strict=True):
-        if color is None:
-            continue
-        light = np.zeros(len(out), np.uint8)
-        begin = int(np.searchsorted(scene.values, max(1, round(low * 255))))
-        for a in range(begin, len(scene.points), PART):  # the darkest first: a brighter one at the same place replaces it
+    out = [np.zeros((int(n.prod()), 4), np.uint8) for _ in range(many)]
+    for c, channel in enumerate(channels):
+        scene = channel.scene
+        for a in range(0, len(scene.points), PART):  # the darkest first: a brighter one at the same place replaces it
             go_on()
             at = np.clip(((scene.points[a:a + PART] + full / 2) * (n / full)).astype(np.int32), 0, n - 1)
-            of = np.clip((scene.values[a:a + PART] / 255 - low) / max(high - low, 1e-3), 0, 1)
-            light[(at[:, 2] * n[1] + at[:, 1]) * n[0] + at[:, 0]] = np.rint(of * 255)
-        there = np.flatnonzero(light)
-        color = np.asarray(color, np.float32)
-        table = np.arange(256)[:, None] / 255 * color if color.ndim == 1 else color
-        for a in range(0, len(there), PART):
-            go_on()
-            k = there[a:a + PART]
-            rgb = table[light[k]]
-            if shown.by_depth is not None:
-                deep = k // (n[0] * n[1]) * 255 // max(n[2] - 1, 1)
-                rgb = rgb.max(1, keepdims=True) / 255 * np.asarray(shown.by_depth, np.float32)[deep]
-            out[k, :3] = np.minimum(255, out[k, :3] + rgb)
-            out[k, 3] = np.maximum(out[k, 3], light[k])
-    out = out.reshape(*n[::-1], 4)
-    return out, _blocks(out, go_on)
+            out[c // 4][(at[:, 2] * n[1] + at[:, 1]) * n[0] + at[:, 0], c % 4] = scene.values[a:a + PART]
+    out = [o.reshape(*n[::-1], 4) for o in out]
+    return out, [_blocks(o, go_on) for o in out]
 
 
 def _blocks(out: np.ndarray, go_on) -> np.ndarray:
@@ -108,13 +123,49 @@ def _blocks(out: np.ndarray, go_on) -> np.ndarray:
     return np.ascontiguousarray(out)
 
 
+def histogram(scene) -> list[int]:
+    """0 to 100 for each bar. Roots, or nothing but the dark background would be seen."""
+    many = np.sqrt(np.bincount(scene.values, minlength=256).reshape(BARS, -1).sum(axis=1))
+    return np.rint(100 * many / max(many.max(), 1)).astype(int).tolist()
+
+
 def about(shown: Shown) -> dict:
     """What the page needs beside the points, as numbers."""
-    first, look = shown.scenes[0], shown.look
-    turn = np.asarray(shown.turn, float)
-    return {"name": shown.name, "way": look.way, "depths": list(look.depths), "cut": None if look.cut is None else list(look.cut),
-            "turn": turn.ravel().tolist(), "box": (first.extent_um[::-1] / first.cube_um).tolist(),
-            "cube_um": float(first.cube_um), "z_drawn": float(first.z_drawn), "fade": FADE, "cloudy": float(first.cube_um / CLOUDY_UM), "block": BLOCK}
+    look = shown.look
+    out = {"name": shown.name, "way": look.way, "depths": list(look.depths), "cut": None if look.cut is None else list(look.cut), "done": shown.done,
+           "turn": np.asarray(shown.turn, float).ravel().tolist(), "by_depth": shown.by_depth is not None, "fade": FADE, "block": BLOCK,
+           "channels": [{"key": c.key, "name": c.name, "low": float(c.limits[0]), "high": float(c.limits[1]), "gamma": float(c.gamma), "auto": bool(c.auto)}
+                        for c in shown.channels[:CHANNELS]]}
+    if shown.channels:
+        first = shown.channels[0].scene
+        out |= {"box": (first.extent_um[::-1] / first.cube_um).tolist(), "cube_um": float(first.cube_um), "z_drawn": float(first.z_drawn),
+                "cloudy": float(first.cube_um / CLOUDY_UM)}
+    return out
+
+
+def wish_in(data: bytes) -> dict:
+    """{"done": number, "way": one of WAYS, "channels": {key: (low, high, gamma), None for Auto contrast}}, the last two only if they are wished.
+    ValueError: it is not one."""
+    said = json.loads(data)
+    if not isinstance(said, dict) or type(said.get("done")) is not int:
+        raise ValueError("no wish")
+    out = {"done": said["done"]}
+    if "way" in said:
+        if said["way"] not in WAYS:
+            raise ValueError("no such way")
+        out["way"] = said["way"]
+    channels = said.get("channels", {})
+    if not isinstance(channels, dict) or len(channels) > 4 * CHANNELS:
+        raise ValueError("no channels")
+    out["channels"] = {}
+    for key, value in channels.items():
+        if value is not None:
+            if not isinstance(value, list) or len(value) != 3 or not all(type(v) in (int, float) and math.isfinite(v) for v in value):
+                raise ValueError("no limits")
+            low = min(max(float(value[0]), 0.0), 0.98)
+            value = low, min(max(float(value[1]), low + 0.02), 1.0), min(max(float(value[2]), 0.1), 10.0)
+        out["channels"][key] = value
+    return out
 
 
 # ---------------------------------------------------------------------- the connection
@@ -208,6 +259,7 @@ class Offer:
         self.code = f"{secrets.randbelow(10 ** 6):06d}"
         self.waits, self.wrong, self.seen, self.has = False, 0, 0.0, -1  # seen: when the headset last asked; has: which points it shows
         self._shown, self._number, self._closed = None, 0, False
+        self._tables, self._look, self._wishes = b"", 0, None  # the colours, their number
         self._lock, self._making = threading.Lock(), threading.Lock()
         self._made = None  # (number, what they are, the points compressed)
         page = PAGE.read_text(encoding="utf-8")
@@ -228,10 +280,19 @@ class Offer:
         threading.Thread(target=self._server.serve_forever, kwargs={"poll_interval": 0.2}, name="headset", daemon=True).start()
 
     def show(self, shown: Shown) -> None:
+        tables = shown.tables
         with self._lock:
-            if not shown.same_volume(self._shown):
+            if not shown.same_points(self._shown):
                 self._number += 1
+            if tables != self._tables:
+                self._tables, self._look = tables, self._look + 1
             self._shown = shown
+
+    def take_wishes(self) -> dict | None:
+        """What was set in the headset since the last call, see wish_in."""
+        with self._lock:
+            wishes, self._wishes = self._wishes, None
+        return wishes
 
     def connected(self) -> bool:
         return time.monotonic() - self.seen < SEEN_S if self.seen else False
@@ -252,12 +313,23 @@ class Offer:
         if self.waits or self._closed:
             raise Waits
 
-    def _state(self) -> dict:
+    def _state(self, look: int) -> dict:
+        """look: number of the colours that the page has."""
         with self._lock:
-            shown, number = self._shown, self._number
+            shown, number, tables, newest = self._shown, self._number, self._tables, self._look
         if self.waits or shown is None:
             return {"waits": self.waits}
-        return {"waits": False, "number": number, **about(shown)}
+        return {"waits": False, "number": number, **about(shown), "look": newest, **({} if look == newest else {"tables": base64.b64encode(tables).decode()})}
+
+    def _wish(self, data: bytes) -> bool:
+        """False: not now."""
+        new = wish_in(data)
+        if self.waits:
+            return False
+        with self._lock:
+            before = self._wishes or {"channels": {}}
+            self._wishes = {**before, **new, "channels": before["channels"] | new["channels"]}
+        return True
 
     def _points(self) -> tuple[dict, bytes]:
         """(what they are, all points and then the blocks, compressed). Made once for each change, however often it is asked for."""
@@ -268,15 +340,16 @@ class Offer:
                 raise Waits
             if self._made is None or self._made[0] != number:
                 self._made = None
-                points, blocks = volume(shown, self._go_on)
+                there, blocks = points(shown, self._go_on)
                 pack, packed = zlib.compressobj(1, zlib.DEFLATED, 31), []
-                for data in (points, blocks):
+                for data in (*there, *blocks):
                     data = memoryview(data).cast("B")
                     for a in range(0, len(data), SENT * 4):
                         self._go_on()
                         packed.append(pack.compress(data[a:a + SENT * 4]))
                 packed.append(pack.flush())
-                what = {**about(shown), "number": number, "size": [int(v) for v in points.shape[2::-1]], "blocks": [int(v) for v in blocks.shape[2::-1]]}
+                what = {**about(shown), "number": number, "many": len(there), "size": [int(v) for v in there[0].shape[2::-1]],
+                        "blocks": [int(v) for v in blocks[0].shape[2::-1]], "histograms": [histogram(c.scene) for c in shown.channels[:CHANNELS]]}
                 self._made = number, what, b"".join(packed)
             return self._made[1], self._made[2]
 
@@ -334,10 +407,28 @@ class Offer:
                 elif self._allowed():
                     offer.seen = time.monotonic()
                     if path == "/state":
-                        offer.has = int(asked) if asked.isdecimal() else -1
-                        self._tell(200, offer._state())
+                        has, _, look = asked.partition(".")
+                        offer.has = int(has) if has.isdecimal() else -1
+                        self._tell(200, offer._state(int(look) if look.isdecimal() else -1))
                     else:
                         self._send_points()
+
+            def do_POST(self):
+                length = self.headers.get("Content-Length", "")
+                if self.path != "/wish" or not length.isdecimal() or int(length) > WISH:
+                    self.close_connection = True  # what it still sends is not read
+                    self._head(404, "text/plain", 0)
+                    return
+                data = self.rfile.read(int(length))
+                if not self._allowed():
+                    return
+                offer.seen = time.monotonic()
+                try:
+                    now = offer._wish(data)
+                except ValueError:
+                    self._tell(400, {"error": "wish"})
+                    return
+                self._tell(200 if now else 503, {"waits": not now})
 
             def _send_points(self):
                 try:
@@ -346,7 +437,7 @@ class Offer:
                 except Waits:
                     self._tell(503, {"waits": True})
                     return
-                self._head(200, "application/octet-stream", len(data), **{"Content-Encoding": "gzip", "X-About": json.dumps({**what, "name": ""})})
+                self._head(200, "application/octet-stream", len(data), **{"Content-Encoding": "gzip", "X-About": json.dumps({**what, "name": "", "channels": []})})
                 for a in range(0, len(data), SENT):
                     if offer.waits or offer._closed:
                         self.close_connection = True  # the page sees that something is missing, and asks again

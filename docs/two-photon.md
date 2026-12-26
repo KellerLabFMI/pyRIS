@@ -285,8 +285,8 @@ calculated or drawn.
 
 ### In a VR headset
 
-**VR headset**, below the hologram, shows the same stack in a Meta Quest 3: in front of you in the room, or in the dark. The browser of the headset draws it, so no app is needed, no
-graphics card in the computer, and nothing is sent to a server elsewhere.
+**VR headset**, below the hologram, shows the same stack in a Meta Quest 3, on black or in the room around you. The browser of the headset draws it, so no app is needed, no graphics
+card in the computer, and nothing is sent to a server elsewhere.
 
 1. Open a z series as a hologram and press *VR headset*. A window shows an address and a code. The headset can load the stack only while this window is open.
 2. Connect the headset, in one of these ways:
@@ -296,7 +296,7 @@ graphics card in the computer, and nothing is sent to a server elsewhere.
      [developer mode](https://developers.meta.com/vr/documentation/native/android/mobile-device-setup-quest/), for which Meta asks for a registered developer, and the program `adb`
      (Android SDK Platform-Tools) on the PATH of the computer. Press the button again after the cable was unplugged.
 3. Open the address in the browser of the headset. It warns that it does not know this computer, because pyRIS makes its certificate itself: choose *Advanced*, then *Proceed*.
-4. Enter the code, then choose *Show it in the room* or *Show it in the dark*.
+4. Enter the code, then choose *Show it on black*. *Show it in the room* leaves the room visible, dimmed to a quarter; the panel in the headset has a slider for it.
 
 | In the headset | |
 |---|---|
@@ -305,15 +305,19 @@ graphics card in the computer, and nothing is sent to a server elsewhere.
 | Cut into it | stick up; the cut faces you when it begins, then stays in the stack. Stick down takes it back |
 | Look inside | lean your head into the stack |
 | Turn like a turntable | stick left, right |
-| Other way of showing | A or X |
+| Contrast of a channel | point at the panel on the right and pull with the trigger or a pinch: lower and upper limit in the histogram, gamma, *Auto* |
+| Move the panel, put it away | grip while you point at it; *Hide* |
+| Other way of showing | A or X, or the panel |
 | Back to the start | B or Y |
 
-What you change in the hologram (channels, colours, contrast, way of showing, depths, cut) is seen in the headset about a second later; so one person can look while another sets the contrast.
-Large stacks are sent with at most 384 points along the longest side and 16 million in all. If the headset cannot keep up, its picture gets coarser until it is smooth.
+Contrast and way of showing are the same in the hologram and in the headset: what you set in one is set in the other, and pyRIS keeps it like any contrast that is set by hand. Channels, colours,
+depths and a cut of the hologram are seen in the headset about a second later. It shows at most eight channels.
+Large stacks are sent with at most 384 points along the longest side and 16 million in all, half as many with more than four channels. If the headset cannot keep up, its picture gets coarser
+until it is smooth.
 
 If the address does not open: Windows asks once whether Python may be reached from the network, and somebody with administrator rights has to allow it. Some networks keep Wi-Fi and cable apart.
-After ten wrong codes nobody is let in until you press *New code*. **While anything is recorded, nothing is calculated or sent**; the headset keeps what it has loaded. It was tried in an
-emulated headset only, not yet in a real one.
+After ten wrong codes nobody is let in until you press *New code*. **While anything is recorded, nothing is calculated or sent**; the headset keeps what it has loaded,
+and its contrast still works there. The hologram follows after the recording. It was tried in an emulated headset only, not yet in a real one.
 
 ## Size of a pixel
 

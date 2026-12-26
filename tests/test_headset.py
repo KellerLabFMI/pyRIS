@@ -1,5 +1,6 @@
 """The hologram for a VR headset: the points that are sent, the connection, and the window. The page itself was tried in an emulated headset only."""
 
+import base64
 import gzip
 import http.client
 import json
@@ -18,31 +19,32 @@ from pyris.engine.twophoton.hologram import Look
 from test_hologram import ABOVE, GREEN, RED, balls, recording, viewer  # noqa: F401
 
 
-def shown(*scenes, colors=None, limits=None, look=Look(), by_depth=None):
-    return headset.Shown(scenes, look, tuple(colors or [GREEN, RED][:len(scenes)]), by_depth, tuple(limits or [(0.3, 1.0)] * len(scenes)), ABOVE, "S1")
+def shown(*scenes, colors=(GREEN, RED), look=Look(), by_depth=None, **more):
+    channels = (headset.Channel(f"ch{k}", f"PMT {k + 1}", scene, colors[k % len(colors)], (0.3, 1.0)) for k, scene in enumerate(scenes))
+    return headset.Shown(tuple(channels), look, by_depth, ABOVE, "S1", **more)
 
 
-def where(points, channel) -> np.ndarray:
-    """(x, y, z) of the middle of what has this colour, as parts of the stack."""
-    z, y, x = np.nonzero(points[..., channel] > 40)
-    return (np.array([x.mean(), y.mean(), z.mean()]) + 0.5) / points.shape[2::-1]
+def where(points) -> np.ndarray:
+    """(x, y, z) of the middle of what is bright, as parts of the stack."""
+    z, y, x = np.nonzero(points > 40)
+    return (np.array([x.mean(), y.mean(), z.mean()]) + 0.5) / points.shape[::-1]
 
 
 def test_the_points_are_where_the_channels_have_them():
-    two = shown(balls((8, 20, 60)), balls((32, 45, 20)))
-    points, blocks = headset.volume(two)
-    assert points.shape == (40, 60, 80, 4) and points.dtype == np.uint8
-    assert np.allclose(where(points, 1), (0.75, 1 / 3, 0.2), atol=0.03) and np.allclose(where(points, 0), (0.25, 0.75, 0.8), atol=0.03)
-    assert not points[..., 2].any() and np.array_equal(points[..., 3], points[..., :2].max(3))
-    assert not headset.volume(replace(two, colors=(GREEN, None)))[0][..., 0].any()
-    # by depth: the colour of the depth, in place of those of the channels
-    ramp = np.stack([np.arange(256), 255 - np.arange(256), np.zeros(256)], 1)
-    deep = headset.volume(replace(two, by_depth=ramp))[0].astype(int).sum(axis=(1, 2))
-    assert deep[8, 1] > 2 * deep[8, 0] and deep[32, 0] > 2 * deep[32, 1]
+    upper, lower = balls((8, 20, 60)), balls((32, 45, 20))
+    (points,), _ = headset.points(shown(upper, lower))
+    assert points.shape == (40, 60, 80, 4) and points.dtype == np.uint8 and not points[..., 2:].any()
+    assert np.allclose(where(points[..., 0]), (0.75, 1 / 3, 0.2), atol=0.03) and np.allclose(where(points[..., 1]), (0.25, 0.75, 0.8), atol=0.03)
+    z, y, x = (upper.points[-1][::-1] + np.array(points.shape[:3]) / 2).astype(int)
+    assert points[z, y, x, 0] == upper.values[-1]  # as they are: contrast comes in the headset
+    # from the fifth channel on there is a second volume
+    (one, two), blocks = headset.points(shown(*[upper] * 4, lower))
+    assert len(blocks) == 2 and np.array_equal(one[..., 3], points[..., 0]) and np.array_equal(two[..., 0], points[..., 1]) and not two[..., 1:].any()
+    assert headset.points(shown())[0][0].shape == (1, 1, 1, 4)  # no channel is ticked
 
 
 def test_a_block_knows_the_brightest_point_in_and_right_beside_it():
-    points, blocks = headset.volume(shown(balls((8, 20, 60))))
+    (points,), (blocks,) = headset.points(shown(balls((8, 20, 60))))
     b, padded = headset.BLOCK, np.pad(points, [(1, 1)] * 3 + [(0, 0)])
     assert blocks.shape == (5, 8, 10, 4) and blocks.flags.c_contiguous
     for z, y, x in np.ndindex(blocks.shape[:3]):
@@ -50,22 +52,40 @@ def test_a_block_knows_the_brightest_point_in_and_right_beside_it():
 
 
 def test_a_large_stack_gets_coarser(monkeypatch):
-    whole = balls((8, 20, 60), (32, 45, 20))
+    whole = shown(balls((8, 20, 60), (32, 45, 20)))
     monkeypatch.setattr(headset, "LONGEST", 40)
-    points, _ = headset.volume(shown(whole))
+    (points,), _ = headset.points(whole)
     assert points.shape == (20, 30, 40, 4)
     monkeypatch.setattr(headset, "MOST", 3000)
-    small, _ = headset.volume(shown(whole))
+    (small,), _ = headset.points(whole)
     assert small[..., 0].size <= 3000 and small.any()
-    assert np.allclose(where(small, 1), where(points, 1), atol=0.05)
+    assert np.allclose(where(small[..., 0]), where(points[..., 0]), atol=0.05)
 
 
-def test_new_points_only_when_they_change():
-    one = shown(balls((8, 20, 60)))
-    table = np.zeros((256, 3), np.uint8)
-    assert one.same_volume(replace(one, look=Look("solid"), turn=render.turned(10, 0))) and not one.same_volume(None)
-    assert not one.same_volume(replace(one, limits=((0.2, 1.0),))) and not one.same_volume(replace(one, colors=(None,)))
-    assert replace(one, colors=(table,)).same_volume(replace(one, colors=(table.copy(),)))
+def test_new_points_only_for_other_channels():
+    one = shown(balls((8, 20, 60)), balls((32, 45, 20)))
+    other = replace(one, look=Look("solid"), turn=render.turned(10, 0), channels=tuple(replace(c, limits=(0.1, 0.5), colors=RED) for c in one.channels))
+    assert one.same_points(other) and one.tables != other.tables
+    assert not one.same_points(None) and not one.same_points(replace(one, channels=one.channels[:1]))
+    ramp = np.zeros((256, 3))
+    assert len(one.tables) == 2 * 768 and len(replace(one, by_depth=ramp).tables) == 3 * 768 and one.tables[255 * 3:768] == bytes(GREEN)
+    bars = headset.histogram(one.channels[0].scene)
+    assert len(bars) == headset.BARS and max(bars) == 100
+
+
+def test_a_wish_is_looked_at_before_it_is_taken():
+    def of(**what):
+        return headset.wish_in(json.dumps(what).encode())
+    assert of(done=3, way="solid", channels={"a": [0.2, 0.7, 1.5], "b": None}) == {"done": 3, "way": "solid", "channels": {"a": (0.2, 0.7, 1.5), "b": None}}
+    assert of(done=3) == {"done": 3, "channels": {}}
+    assert of(done=1, channels={"a": [0.9, 0.1, 1000]})["channels"]["a"] == pytest.approx((0.9, 0.92, 10))
+    for bad in ({}, {"done": "1"}, {"done": 1, "way": "other"}, {"done": 1, "channels": [1]}, {"done": 1, "channels": {"a": [1, 2]}},
+                {"done": 1, "channels": {"a": ["x", 1, 1]}}, {"done": 1, "channels": {"a": [float("nan"), 1, 1]}}):
+        with pytest.raises(ValueError):
+            of(**bad)
+    for bad in (b"", b"[1]", b"\xff"):
+        with pytest.raises(ValueError):
+            headset.wish_in(bad)
 
 
 # ---------------------------------------------------------------------- the connection
@@ -76,9 +96,9 @@ def offer(tmp_path):
     o.close()
 
 
-def ask(o, path, code=None, read=True):
+def ask(o, path, code=None, body=None):
     c = http.client.HTTPSConnection("127.0.0.1", o.port, timeout=20, context=ssl._create_unverified_context())
-    c.request("GET", path, headers={"X-Code": o.code if code is None else code})
+    c.request("GET" if body is None else "POST", path, body, headers={"X-Code": o.code if code is None else code})
     r = c.getresponse()
     try:
         return r, r.read()
@@ -95,7 +115,8 @@ def test_the_page_and_the_code(offer, tmp_path):
     for path in ("/state", "/points"):
         r, said = ask(offer, path, wrong)
         assert r.status == 403 and json.loads(said) == {"error": "code"}
-    assert not offer.connected() and offer.wrong == 2 and ask(offer, "/../rig.yaml")[0].status == 404
+    assert ask(offer, "/wish", wrong, '{"done": 1}')[0].status == 403 and offer.take_wishes() is None
+    assert not offer.connected() and offer.wrong == 3 and ask(offer, "/../rig.yaml")[0].status == 404
     for _ in range(headset.WRONG):
         ask(offer, "/state", wrong)
     assert offer.blocked() and ask(offer, "/state")[0].status == 403  # the right one does not help any more
@@ -108,31 +129,50 @@ def test_the_page_and_the_code(offer, tmp_path):
 
 
 def test_the_points_arrive_and_the_look_follows(offer):
-    assert json.loads(ask(offer, "/state?-1")[1]) == {"waits": False}  # nothing is shown yet
-    scene = balls((8, 20, 60))
-    first = shown(scene, look=Look("through", depths=(0.0, 0.5), cut=(0.0, 0.0, 1.0, 3.0)))
+    def state(has):
+        return json.loads(ask(offer, f"/state?{has}")[1])
+    assert state("-1.-1") == {"waits": False}  # nothing is shown yet
+    first = shown(balls((8, 20, 60)), look=Look("through", depths=(0.0, 0.5), cut=(0.0, 0.0, 1.0, 3.0)))
     offer.show(first)
-    state = json.loads(ask(offer, "/state?-1")[1])
-    assert state["way"] == "through" and state["depths"] == [0, 0.5] and state["cut"] == [0, 0, 1, 3] and state["name"] == "S1" and state["box"] == [80, 60, 40]
+    now = state("-1.-1")
+    assert now["way"] == "through" and now["depths"] == [0, 0.5] and now["cut"] == [0, 0, 1, 3] and now["name"] == "S1" and now["box"] == [80, 60, 40]
+    assert now["channels"] == [{"key": "ch0", "name": "PMT 1", "low": 0.3, "high": 1, "gamma": 1, "auto": True}] and base64.b64decode(now["tables"]) == first.tables
     assert offer.connected() and not offer.loaded()
     r, data = ask(offer, "/points")
-    about, points, data = json.loads(r.headers["X-About"]), headset.volume(first), gzip.decompress(data)
-    assert about["number"] == state["number"] and about["size"] == [80, 60, 40] and about["blocks"] == [10, 8, 5] and about["name"] == ""
-    assert data == points[0].tobytes() + points[1].tobytes()
-    ask(offer, f"/state?{about['number']}")
-    assert offer.loaded()
-    offer.show(replace(first, look=Look("solid")))
-    state = json.loads(ask(offer, f"/state?{about['number']}")[1])
-    assert state["way"] == "solid" and state["number"] == about["number"] and offer.loaded()
-    offer.show(replace(first, limits=((0.5, 1.0),)))
-    assert json.loads(ask(offer, f"/state?{about['number']}")[1])["number"] == about["number"] + 1 and not offer.loaded()
+    about, (points, blocks), data = json.loads(r.headers["X-About"]), headset.points(first), gzip.decompress(data)
+    assert about["number"] == now["number"] and about["size"] == [80, 60, 40] and about["blocks"] == [10, 8, 5] and about["many"] == 1 and about["name"] == ""
+    assert data == points[0].tobytes() + blocks[0].tobytes() and len(about["histograms"][0]) == headset.BARS
+    has = f"{now['number']}.{now['look']}"
+    assert "tables" not in state(has) and offer.loaded()
+    offer.show(replace(first, look=Look("solid"), channels=(replace(first.channels[0], limits=(0.5, 0.9)),), done=7))
+    now = state(has)
+    assert now["way"] == "solid" and now["channels"][0]["low"] == 0.5 and now["done"] == 7 and "tables" not in now and offer.loaded()  # no new points
+    offer.show(replace(first, channels=(replace(first.channels[0], colors=RED),)))
+    assert "tables" in state(has) and offer.loaded()
+    offer.show(shown(balls((8, 20, 60))))
+    assert state(has)["number"] == about["number"] + 1 and not offer.loaded()
+
+
+def test_what_is_set_in_the_headset_comes_back(offer):
+    def wish(**what):
+        return ask(offer, "/wish", body=json.dumps(what))[0].status
+    assert wish(done=1, way="solid", channels={"a": [0.2, 0.7, 1]}) == 200 and wish(done=2, channels={"b": None, "a": [0.3, 0.7, 1]}) == 200
+    assert offer.take_wishes() == {"done": 2, "way": "solid", "channels": {"a": (0.3, 0.7, 1), "b": None}} and offer.take_wishes() is None
+    assert wish(done=1, way="other") == 400
+    try:
+        assert ask(offer, "/wish", body="x" * (headset.WISH + 1))[0].status == 404
+    except ConnectionError:
+        pass  # closed before all of it was sent
+    assert offer.take_wishes() is None
+    offer.waits = True
+    assert wish(done=3) == 503 and offer.take_wishes() is None  # the headset asks again
 
 
 def test_nothing_is_calculated_or_sent_while_something_is_recorded(offer, monkeypatch):
     offer.show(shown(balls((8, 20, 60))))
     offer.waits = True
     made = []
-    monkeypatch.setattr(headset, "volume", lambda *what, whole=headset.volume: made.append(1) or whole(*what))
+    monkeypatch.setattr(headset, "points", lambda *what, whole=headset.points: made.append(1) or whole(*what))
     assert json.loads(ask(offer, "/state?-1")[1]) == {"waits": True} and ask(offer, "/points")[0].status == 503 and not made
     offer.waits = False
     # it begins during the calculation
@@ -192,20 +232,28 @@ def test_the_window_offers_what_the_hologram_shows(tmp_path, viewer, monkeypatch
     h.cable.click()
     pump(lambda: "https://localhost" in h.cable_says.text() and h.cable.isEnabled())
 
-    def state(has=-1):
+    def state(has="-1.-1"):
         return json.loads(ask(offer, f"/state?{has}")[1])
     number = state()["number"]
     pump(lambda: "loading" in h.status.text())
-    data = gzip.decompress(ask(offer, "/points")[1])
-    assert any(data)
+    assert any(gzip.decompress(ask(offer, "/points")[1]))
     state(number)
     pump(lambda: "shows this stack" in h.status.text())
     w.way.setCurrentIndex(1)  # it has limits of its own
-    pump(lambda: state()["way"] == "through" and state()["number"] > number)
-    number = state()["number"]
+    pump(lambda: state()["way"] == "through" and state()["channels"][0]["low"] == pytest.approx(0.2))
     w.view.look(render.turned(10, 0))
     pump(lambda: np.allclose(state()["turn"], render.turned(10, 0).ravel()))
-    assert state()["number"] == number
+    # what is set in the headset is set here too, and kept as if it had been set here
+    strip = w.luts[0]
+    ask(offer, "/wish", body=json.dumps({"done": 5, "way": "solid", "channels": {strip.channel: [0.5, 0.75, 2]}}))
+    pump(lambda: state()["done"] == 5)
+    now = state()
+    assert now["way"] == w.way.currentData() == "solid" and strip.levels() == pytest.approx((127.5, 191.25)) and strip.curve.gamma == 2 and not strip.auto.isChecked()
+    assert now["channels"][0] == {"key": strip.channel, "name": w.channels[0].text(), "low": 0.5, "high": 0.75, "gamma": 2, "auto": False}
+    assert viewer.engine.cfg["hologram"]["own"] == {f"{strip.channel}, solid": [False, 127.5, 191.2, 2]}
+    ask(offer, "/wish", body=json.dumps({"done": 6, "channels": {strip.channel: None}}))
+    pump(lambda: state()["done"] == 6)
+    assert strip.auto.isChecked() and state()["channels"][0]["low"] == pytest.approx(0.4) and state()["number"] == number  # the points were never sent again
     viewer.held[0] = True
     pump(lambda: h.status.text().startswith("Waits"))
     assert state() == {"waits": True} and not h.cable.isEnabled()

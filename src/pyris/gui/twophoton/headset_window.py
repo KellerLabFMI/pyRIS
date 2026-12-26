@@ -17,7 +17,7 @@ BUTTON = "VR headset"
 TIP = "Look at this stack in a VR headset (Meta Quest 3): walk around it, hold it in your hands, lean into it. The browser of the headset shows it, no app is needed"
 STEPS = ("Connect the headset: to the same network as this computer, or by a USB cable with the button below.",
          "Open the address in the browser of the headset. It warns that it does not know this computer: choose Advanced, then Proceed. It asks only the first time.",
-         "Enter the code, then choose Show it in the room, or in the dark.")
+         "Enter the code, then choose Show it on black. Contrast and colours can be set here, and in the headset on the panel to the right of the stack.")
 FIREWALL = ("If the address does not open: Windows asks once whether Python may be reached from the network, and somebody with administrator rights has to allow it. "
             "Some networks keep Wi-Fi and cable apart; then use a router of your own.")
 CABLE_TIP = ("Without any network. The headset has to be in developer mode, and the program adb has to be on this computer. Press it again when the cable was unplugged")

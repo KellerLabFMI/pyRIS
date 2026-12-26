@@ -114,7 +114,7 @@ class HologramWindow(QtWidgets.QWidget):
         self.player.beside.append(self)
         self.jobs: list[reconstruct.Reconstruction] = []  # one for each channel
         self.painter = None
-        self.headset_window, self._for_headset, self._told = None, False, None  # it has not been told of the newest look; the offer that was told
+        self.headset_window, self._for_headset, self._told, self._done = None, False, None, 0  # it has not been told of the newest look; the offer that was told; the last wish from there
         self._rec, self._plan, self._at = None, None, 0  # what is shown; its first plan; the channel that is calculated
         self._kept: dict[reconstruct.Plan, tuple] = {}  # with and without the correction: (scenes, what the check has found)
         self._after: reconstruct.Plan | None = None  # comes next: the corrected images, while those as recorded are shown until the z series was checked
@@ -684,11 +684,27 @@ class HologramWindow(QtWidgets.QWidget):
         if w is None or not w.isVisible():
             return
         shown = None
-        if (self._for_headset or self._told is not w.offer) and w.offer is not None and not waits and self._scenes() and self._colors_shown is not None:
-            shown = headset.Shown(tuple(self._drawn()), self._look(), tuple(self._colors_shown[0]), self._colors_shown[1], tuple(self._limits()),
-                                  self.view.turn.copy(), self._rec.base)
-            self._for_headset, self._told = False, w.offer
+        if w.offer is not None and not waits and self._scenes():
+            wishes = w.offer.take_wishes()
+            if wishes is not None:
+                self._from_headset(wishes)
+            elif (self._for_headset or self._told is not w.offer) and not self._stale and self._colors_shown is not None:
+                colors, by_depth = self._colors_shown
+                shown = headset.Shown(tuple(headset.Channel(strip.channel, box.text(), scene, color, limits, strip.curve.gamma, strip.auto.isChecked())
+                                            for strip, box, scene, color, limits in zip(self.luts, self.channels, self._drawn(), colors, self._limits()) if color is not None),
+                                      self._look(), by_depth, self.view.turn.copy(), self._rec.base, self._done)
+                self._for_headset, self._told = False, w.offer
         w.follow(waits, shown)
+
+    def _from_headset(self, wishes: dict):
+        """What was set there, as if it had been set here."""
+        if "way" in wishes:
+            self.way.setCurrentIndex(self.way.findData(wishes["way"]))  # first: each way has limits of its own
+        for strip in self.luts:
+            if strip.channel in wishes["channels"]:
+                limits = wishes["channels"][strip.channel]
+                strip.put(None if limits is None else [False, 255 * limits[0], 255 * limits[1], limits[2]])
+        self._done, self._stale = wishes["done"], True
 
     # ------------------------------------------------------------------ a place, a picture
     def _clicked(self, x, y):
