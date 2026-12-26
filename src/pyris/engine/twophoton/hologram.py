@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import os
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -125,32 +125,46 @@ def _lit(near: np.ndarray, own: np.ndarray, half: float) -> np.ndarray:
     return there * np.minimum(1, 1.35 * (1 - 0.7 * FADE * (1 - near)) * (0.6 + 0.4 * own) * (0.25 + 0.75 * np.clip(facing, 0, 1)))
 
 
-def draw(scenes, turn, look: Look, colors, by_depth=None) -> np.ndarray:
-    """uint8 [side, side, 3]. colors: (r, g, b) for each scene, None: it is not shown. by_depth: 256 colours from the top of the stack to its bottom, in place of them."""
+def with_limits(look: Look, scenes, limits) -> list[Look]:
+    """One for each scene. limits: (low, high) of each, None: those of the look."""
+    return [look] * len(scenes) if limits is None else [replace(look, low=low, high=high) for low, high in limits]
+
+
+def draw(scenes, turn, look: Look, colors, by_depth=None, limits=None) -> np.ndarray:
+    """uint8 [side, side, 3]. colors: for each scene (r, g, b), or [256, 3] from no light to full light, None: it is not shown. by_depth: 256 colours from
+    the top of the stack to its bottom, in place of them; how bright they are still follows colors. limits: see with_limits."""
     if not scenes:
         return np.zeros((8, 8, 3), np.uint8)
     side, half = side_of(scenes), reach(scenes)
     far = FAR * 2 * half
-    turn = np.asarray(turn, np.float32)
+    turn, looks = np.asarray(turn, np.float32), with_limits(look, scenes, limits)
 
     def eye(turn):
         out, front = np.zeros((side, side, 3), np.float32), None
-        for scene, color in zip(scenes, colors, strict=True):
+        for scene, look, color in zip(scenes, looks, colors, strict=True):
             if color is None:
                 continue
             light, z, near = _light(scene, turn, look, side, far, half)
-            paint = np.asarray(color, np.float32) if by_depth is None else np.asarray(by_depth, np.float32)[z.astype(np.uint8)]
+            shown = _shown(light, np.asarray(color, np.float32))
+            if by_depth is not None:
+                shown = shown.max(axis=2, keepdims=True) / 255 * np.asarray(by_depth, np.float32)[z.astype(np.uint8)]
             if near is None:
-                out += light[..., None] * paint
+                out += shown
                 continue
             before = near > 0 if front is None else near > front  # what is solid hides the other channel behind it
-            out = np.where(before[..., None], light[..., None] * paint, out)
+            out = np.where(before[..., None], shown, out)
             front = near if front is None else np.maximum(front, near)
         return np.minimum(out, 255)
     if not look.glasses:
         return eye(turn).astype(np.uint8)
     left, right = (eye(turned(by, 0).astype(np.float32) @ turn).max(axis=2) for by in (EYES / 2, -EYES / 2))
     return np.stack([left, right, right], 2).astype(np.uint8)
+
+
+def _shown(light: np.ndarray, color: np.ndarray) -> np.ndarray:
+    if color.ndim == 1:
+        return light[..., None] * color
+    return color[np.rint(light * 255).astype(np.uint8)] * (light > 0)[..., None]  # where nothing is, it stays black
 
 
 def pixel_um(scenes) -> float:
@@ -194,11 +208,11 @@ def cut_from_front(scenes, turn, part: float) -> tuple | None:
     return *(float(v) for v in way), float((2 * part - 1) * half)
 
 
-def place_at(scenes, turn, look: Look, x: float, y: float, near: float = 2.5) -> np.ndarray | None:
+def place_at(scenes, turn, look: Look, x: float, y: float, near: float = 2.5, limits=None) -> np.ndarray | None:
     """(z, y, x) in µm from the corner of the stack, of what is seen at this pixel of the picture. None: nothing."""
     side, half = side_of(scenes), reach(scenes)
     far, turn, best, found = FAR * 2 * half, np.asarray(turn, np.float32), -1.0, None
-    for scene in scenes:
+    for scene, look in zip(scenes, with_limits(look, scenes, limits), strict=True):
         for points, values in _parts(scene, look):
             at, nearness = _seen(points, turn, side, far, half)
             beside = np.hypot(at % side - x, at // side - y)

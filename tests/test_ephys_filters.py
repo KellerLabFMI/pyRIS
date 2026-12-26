@@ -296,6 +296,7 @@ def test_the_filters_on_the_page(window, tmp_path):  # noqa: F811
     ephys(tmp_path)
     before = {p.name: p.read_bytes() for p in tmp_path.iterdir() if p.is_file()}
     shown(w, page, lambda: e.data)
+    page.traces_btn.click()
     assert f.isVisible() and f.text() == "Reference and filter" and w.cfg["display"]["ephys_traces"]["filters"] == {}
     assert [r.words for r in f.rows.values()] == ["EEG", "Vm", "Im"] or [r.words for r in f.rows.values()] == ["Vm", "Im", "EEG"]
     e.channel.choose(["EEG CH2", "EEG CH8", "patch Vm"])
@@ -360,6 +361,8 @@ def test_the_reference_on_the_page(window, tmp_path):  # noqa: F811
     ephys(tmp_path)
     before = {p.name: p.read_bytes() for p in tmp_path.iterdir() if p.is_file()}
     shown(w, page, lambda: e.data)
+    page.traces_btn.click()
+    w.pump(0.1)
     e.channel.choose(["EEG CH2", "EEG CH8", "patch Vm"])
     e.channel._tell()
     page.plots[0, "mean"].getPlotItem().vb.setXRange(2, 2.3, padding=0)  # single samples
