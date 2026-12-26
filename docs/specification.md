@@ -513,7 +513,8 @@ hidden while the schedule is refused. Below about 940 px window height the colum
 Panels that several windows have are one class with one title: the list of recordings (gui/recording_list.py: Recordings page, data viewer,
 auxiliary recorder; each shows the columns it knows, and `part_kind` keeps the names under which profiles store detached windows), the log
 (gui/log_panel.py) and the row for a folder (`theme.folder_row`). The data viewer shows when a file was written ("Saved"), not when the recording
-started: only the folder is read for its list. Every table is set up by `tables.set_up` (gui/tables.py): no grid, text under its
+started: only the folder is read for its list. The page Recordings asks the engine for what was recorded since the start of the program; the files in the save folder are
+looked at in a thread (`Lister` in gui/recording_list.py) when the page is opened, never while something is recorded. Every table is set up by `tables.set_up` (gui/tables.py): no grid, text under its
 header, numbers at the right; rows are numbered only where messages name them by number.
 
 Pages (gui/main_window.py): Imaging, Electrophysiology (gui/ephys/page.py), Stimulation (gui/stim_page.py), Data viewer
@@ -1316,6 +1317,13 @@ that thread for the first z series, and the 3D window when it is first opened: s
   measurements, and gives way to one. It is used for 15 rounds at most, a measured one for 40: further ones only drew dark lines beside
   the dendrites. Rather too wide than too narrow: 20 % too narrow brought much less in made-up images, 40 % too wide did no harm to them as a whole.
   On 42 real z series (2 µm steps, no beads to compare with) 35 gave one, 7.1 to 9.4 µm in z and 0.9 to 1.2 µm sideways; the others had 6 to 11 good fits of the 12 that are needed.
+- *A second look at each mark* (`secondlook.py`). In the lab's z series the public network is as sure of many an edge of a dendrite as of a spine. What tells them apart is what it says
+  there in mirror images and in the depths above and below, and how near a dendrite is: five numbers, weighed by a logistic regression, because a few hundred answers bear no
+  more. How bright, round or wide the mark is in the image, and whether it stands apart, added nothing. In 200 places of recordings that it had not learned from, it put the spine before
+  the mark that is none in 86 of 100 pairs (77 to 94 in nine of ten repetitions with other places), the network alone in 72. That was the public network for the spines, and for the
+  dendrites also one trained with z series of the lab. A second look is learned for one network and lies in its .onnx file (`metadata_props`), so it is copied, used and taken back
+  with it. The network still decides where a spine may be: only marks of at least 0.3 are looked at again, once each, and only those with the size of a spine and a dendrite beside them.
+  It is asked about a piece of 64 × 64 pixels around the mark. Pieces of 128 × 128 told spines no better (82 against 81 of 100 pairs, 312 marks) and took 3.4 times as long.
 - The 3D view (`reconstruct.py`, a process of its own) takes over what the check has found, or does it first. The process is ended when a recording begins,
   not only held: some of its steps take seconds and gigabytes. Afterwards it goes on with the step that it was at. Results are not saved meanwhile either.
 - **Chosen dendrites** (`engine/twophoton/dendrite.py`, `Plan.ways`): a second job with a folder of its own cuts them out of the images of the first one, so both stay and nothing is read
@@ -1327,7 +1335,8 @@ that thread for the first z series, and the 3D window when it is first opened: s
   proposed from it, and once the images (16 bit, about 10 MB for 25 depths of 400 x 750 pixels). It holds between two depths while anything is recorded. Without the shared folder the files wait
   in `data/quest_answers`.
 - **Size of a pixel** (`engine/twophoton/infer.py`, in a process of its own: `scale_job.py`): from a z series, the length of the focus is measured on the thinnest lines, its width follows from optics, and
-  the width of lines of all directions in pixels gives the size along x and y, in up to 6 rounds, because what counts as thin depends on the size. From moves of the stage, the shift between two averaged
+  the width of lines of all directions in pixels gives the size, in up to 6 rounds, because what counts as thin depends on the size. The ratio of x and y is that of a square field (`Movie.aspect`), unless the user
+  says otherwise. Measured on the lines it was wrong by 23 % in the median of 34 z series, and it scattered by 10 %. From moves of the stage, the shift between two averaged
   images; what stays within 3 pixels of its place is left out, because dirt does not move with the stage. The image may be turned against the stage. Each value has its error and what it came from, and
   `infer.RECORD` has the words on what to record, for all windows.
 - **Model** (`engine/twophoton/solid.py`): the middle of each run of voxels along z gives the depth, the distance to the edge within the plane the thickness; balls along these
@@ -1593,6 +1602,9 @@ to use it: `quests.md`.
   taken the place of one that found 17, because it was seldom wrong. The first training with a person's answers (84 images, 15 minutes on a GTX 1080) found 5 of 14 spines instead of 7.
   It was free to change whatever nobody had judged, so it could forget what it knew there. Since it has to see that as before (`train_spines.error`), the same answers give a
   network that finds 9 of 14, with 5 wrong marks instead of 4. That is not more than chance gives yet, so the one before stays.
+- **A second look at the marks of spines** (`train_spines.look_again`) is learned in each training from the marks of the network itself, not from the ones that were asked about when an older
+  network was in use: what people have said tells of each mark if it is a spine. Marks where nobody could tell are left out, and so is a second one on the same spine. *Quests* asks about
+  all marks from 0.3 on without it. Otherwise nobody would ever be asked about what it turns down, and it could not learn that this was wrong.
 - **The newest network, everywhere** (`newest.py`, `networks.fetch`): its `.json` comes last and makes it count. Each computer keeps a copy, renewed by a thread while nothing is recorded: a
   server that hangs holds up nothing. Deleting the `.json` takes a network back on all computers.
 - **After how many images** (`networks.enough`): one number for all games and computers, in `settings.json` in the shared folder, 100 if there is none. So the pages on all setups say the

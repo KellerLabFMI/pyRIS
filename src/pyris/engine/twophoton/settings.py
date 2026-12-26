@@ -262,7 +262,7 @@ TWOPHOTON: dict = {
         "network": "",  # .onnx file of a network that was trained in DeepD3: tools/deepd3/export_model.py. Empty: the newest of Quests
         "auto": True,  # dendrites and spines are looked for as soon as a z series is shown in 3D, if there is a network
         "network_um": [0.135, 0.135],  # x, y of the pixels that it gets, if its file does not say it; 0: as recorded
-        "dendrite": 0.5, "spine_peak": 0.4, "max_spine_um3": 40.0,  # see spines.Settings
+        "dendrite": 0.5, "spine_peak": 0.4, "spine_likely": 0.6, "max_spine_um3": 40.0,  # see spines.Settings
         "frames_in_line": True, "depths_in_line": True, "even_shift": True,  # moved onto each other before, by what the check has found (stackcheck.py)
         "um_per_px": [0.0, 0.0],  # x, y as entered last, for files that do not say it (Iris)
         "um_by_zoom": [],  # the same for each zoom of Iris: [volt of the resonant scanner, volt of the y galvo, pixels, lines, µm in x, µm in y] (zlayout.um_for)

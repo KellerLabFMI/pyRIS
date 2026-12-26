@@ -8,7 +8,7 @@ other thresholds do not need the network again:
   view     these, sharpened with the PSF if it is given or can be guessed from them, without the background, and the volume for the view. If this takes
            long, the plain images are shown before ("shown")
   network  the two probabilities of every voxel
-  find     dendrites, spines and their measures, and the surfaces for the view
+  find     dendrites, spines and their measures, and the surfaces for the view; with a second look at each mark if it comes with the network
 
 Chosen dendrites alone (Plan.ways) are cut out of what another job has read: a second one, with a folder of its own, that needs no recording.
 
@@ -30,7 +30,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import dendrite, psf_guess, render, sharpen, solid, spines, stackcheck, stacklook, zstack
+from . import dendrite, psf_guess, render, secondlook, sharpen, solid, spines, stackcheck, stacklook, zstack
 from .sideviews import background
 
 THREADS = max(1, min(4, (os.cpu_count() or 2) // 2))  # that take the background away
@@ -236,6 +236,8 @@ def _scenes(images: np.ndarray, size, folder: Path, limits=None) -> None:
 
 def _ask_network(plan: Plan, folder: Path, step) -> None:
     network = spines.Network(plan.network)
+    second = secondlook.of(network) is not None
+    (folder / "again.npz").unlink(missing_ok=True)
     with np.load(folder / "images.npz") as f:
         plain, size = f["images"], tuple(f["size_um"])
     um = tuple(to or own for to, own in zip(reversed(plan.network_um), size[1:]))
@@ -249,19 +251,25 @@ def _ask_network(plan: Plan, folder: Path, step) -> None:
     for k, planes in enumerate(network.planes(images, size[0], step)):
         for a, p in zip(out, planes):
             a[k] = p
-    np.savez(folder / "network.npz", images=images, plain=plain, size_um=size, dendrite=out[0], spine=out[1])
+    np.savez(folder / "network.npz", images=images, plain=plain, size_um=size, dendrite=out[0], spine=out[1], second=second)
 
 
 def _find(plan: Plan, folder: Path, step) -> dict:
+    again = None
     with np.load(folder / "network.npz") as f:
         images, size, dendrites, spine = f["plain"], tuple(f["size_um"]), f["dendrite"], f["spine"]
+        if f["second"]:
+            network = spines.Network(plan.network)
+            again = secondlook.Again(network, secondlook.of(network), f["images"] if plan.sharp_network and plan.sharpened else images, size, folder / "again.npz")
     with np.load(folder / "images.npz") as f:
         z_um, corner = f["z_um"], f["corner_um"]
     mask = _recorded(folder, images.shape, size)
     if plan.ways:
         mask = _mask(plan, folder, images.shape, size) * mask
     dendrites, spine = ((a * mask).astype(np.uint8) for a in (dendrites, spine))
-    found = spines.find(dendrites, spine, images, size, z_um, plan.settings, step)
+    found = spines.find(dendrites, spine, images, size, z_um, plan.settings, step, again)
+    if again:
+        again.save()
     for scene, z_drawn in SCENES.items():
         with np.load(folder / f"{scene}.npz") as f:
             cube = float(f["cube_um"])
@@ -276,7 +284,7 @@ def _find(plan: Plan, folder: Path, step) -> dict:
     np.savez(folder / "labels.npz", dendrites=found.dendrite_labels.astype(np.uint16), spines=found.spine_labels.astype(np.uint16))
     for s in found.spines:  # from the corner of the region, also if this is only a part of it
         s.y_um, s.x_um = s.y_um + float(corner[1]), s.x_um + float(corner[2])
-    return {"dendrites": found.dendrites, "spines": found.spines, "left_out": found.left_out}
+    return {"dendrites": found.dendrites, "spines": found.spines, "left_out": found.left_out, "answers": again.look.answers if again else 0}
 
 
 # ---------------------------------------------------------------------- in the program
@@ -448,7 +456,7 @@ def save(folder: Path, to: Path, plan: Plan, result: dict | None, waits=lambda: 
         save_tif(out / "training_dendrites.tif", (dendrites > 0).astype(np.uint8) * 255, size)
         save_tif(out / "training_spines.tif", (numbers > 0).astype(np.uint8) * 255, size)
         save_tif(out / "spine_numbers.tif", numbers, size)
-        about["left_out"] = result["left_out"]
+        about["left_out"], about["second_look_answers"] = result["left_out"], result["answers"]
         spines.save_tables(out, spines.Found(result["dendrites"], result["spines"]), about)
     else:
         spines.save_tables(out, spines.Found(), about)

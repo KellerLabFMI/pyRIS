@@ -291,7 +291,9 @@ For a microscope that nobody has measured, or files that do not say the size of 
 a pixel* in the 3D window, the hologram and the question of *Deconvolve*. It says what is known and which recordings would help most, step by step.
 
 - **From this z series:** an estimate, right within about 20 %. Only the step in z has to be right. The thinnest dendrites and axons show how long the focus is in z. Optics says how wide a
-  focus of this length is, and the same dendrites show how many pixels that is, along x and along y. It needs at least 12 thin, bright pieces that run in several directions.
+  focus of this length is, and the same dendrites show how many pixels that is. It needs at least 12 thin, bright pieces. How high a pixel is beside its width follows from
+  *The scanned field is a square* (on at first; the lines of the flyback count). Turn it off for a field of another shape: then the dendrites have to tell this too, on pieces that run in several
+  directions, and the result is right only within about 28 %.
 - **From a known move of the stage:** exact to a few per cent. On a setup with pyRIS, [the Stage panel](#measure-the-size-of-a-pixel) does this directly. Else record the same place, then again after a move along x, and after one along y. If the stage was moved along one axis only, the shape
   of a pixel is taken from the estimate, or from what was entered.
 - **Use this size** enters it. It is kept for all files that do not say it, for each zoom of Iris by itself (amplitude of the resonant scanner, that of the y galvo, pixels and lines). For a zoom
@@ -379,6 +381,13 @@ A network that was trained further is exported in the same way and takes the pla
 
 DeepD3 looks at one plane at a time. pyRIS then joins the planes in 3D: a spine needs a clear peak of probability, two peaks that touch are divided, and
 what has no dendrite within 2 µm or does not stick out of it is left out and counted.
+
+**A second look at each mark** is taken if one comes with the network, as with those that were trained with the answers of [Quests](quests.md#the-networks-learn).
+The network is then asked again at each of its marks, also where it is only 0.3 sure: in the mirror images of the plane, and in the depths above and below. What it says
+there, and how near a dendrite is, together tell how likely a person would call it a spine. *Spines from probability* is then the limit for that: 0.6 at first, and kept apart
+from the limit of other networks. The text below the numbers says how many answers it was learned from.
+With many marks the search takes about a third longer. One person judged 636 places in 27 z series of the lab. Learned from all tissue but one piece and tried on that piece, each
+in turn: of a spine and a mark that is none, the second look was more sure of the spine in 79 of 100 cases, the network alone in 66.
 
 ## ROIs of cells, found by themselves (experimental)
 
