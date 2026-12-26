@@ -196,9 +196,25 @@ const LAID = [`#version 300 es
 uniform mat4 uTo; uniform vec3 uBox; in vec3 aAt; void main() { gl_Position = uTo * vec4(aAt * uBox * 0.5, 1.0); }`, `#version 300 es
 precision highp float; uniform mediump sampler2D uPicture; uniform vec4 uFrom, uPart; out mediump vec4 oColor;
 void main() { oColor = texture(uPicture, (uPart.xy + clamp((gl_FragCoord.xy - uFrom.xy) * uFrom.zw, vec2(0.5), uPart.zw - 0.5)) / vec2(textureSize(uPicture, 0))); }`];
+/* Lines as narrow strips that face the viewer and fade out over a pixel at each side: a line of WebGL is one pixel wide and has steps. uBits: which of the lines are drawn. */
 const LINES = [`#version 300 es
-uniform mat4 uTo; uniform vec3 uBox; in vec3 aAt; void main() { gl_Position = uTo * vec4(aAt * uBox * 0.5, 1.0); }`, `#version 300 es
-precision mediump float; uniform vec4 uColor; out vec4 oColor; void main() { oColor = vec4(uColor.rgb * uColor.a, uColor.a); }`];
+precision highp float; precision highp int;
+uniform mat4 uTo; uniform vec3 uBox; uniform vec2 uView; uniform float uWide; uniform int uBits; in vec3 aAt, aEnd; out vec2 vSide;
+void main() {
+  vec4 a = uTo * vec4(aAt * uBox * 0.5, 1.0), b = uTo * vec4(aEnd * uBox * 0.5, 1.0);
+  const float near = 0.01;
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vSide = vec2(0.0);
+  if ((uBits >> gl_InstanceID & 1) == 0 || (a.w < near && b.w < near)) return;
+  if (a.w < near) a = mix(a, b, (near - a.w) / (b.w - a.w)); else if (b.w < near) b = mix(b, a, (near - b.w) / (a.w - b.w));   // the end behind the viewer
+  vec2 along = (b.xy / b.w - a.xy / a.w) * uView;
+  along = dot(along, along) > 1e-6 ? normalize(along) : vec2(1.0, 0.0);
+  float side = float(gl_VertexID & 1) * 2.0 - 1.0, half_ = 0.5 * uWide + 1.0;
+  vec4 p = gl_VertexID < 2 ? a : b;
+  p.xy += vec2(-along.y, along.x) * side * half_ * 2.0 / uView * p.w;
+  gl_Position = p; vSide = vec2(side * half_ * p.w, p.w);   // divided again there: else it would be bent where a line comes towards the viewer
+}`, `#version 300 es
+precision highp float; uniform vec4 uColor; uniform float uWide; in vec2 vSide; out vec4 oColor;
+void main() { float a = uColor.a * clamp(0.5 * uWide + 0.5 - abs(vSide.x / vSide.y), 0.0, 1.0); oColor = vec4(uColor.rgb * a, a); }`];
 const SIGN = [`#version 300 es
 uniform mat4 uTo; in vec3 aAt; out vec2 vAt; void main() { vAt = vec2(aAt.x, -aAt.y) * 0.5 + 0.5; gl_Position = uTo * vec4(aAt, 1.0); }`, `#version 300 es
 precision mediump float; uniform sampler2D uPicture; in vec2 vAt; out vec4 oColor; void main() { oColor = texture(uPicture, vAt); }`];
@@ -210,7 +226,7 @@ function begin([vertex, fragment]) {
     gl.shaderSource(s, text); gl.compileShader(s); gl.attachShader(p, s);
     return s;
   });
-  gl.bindAttribLocation(p, 0, "aAt"); gl.linkProgram(p);
+  gl.bindAttribLocation(p, 0, "aAt"); gl.bindAttribLocation(p, 1, "aEnd"); gl.linkProgram(p);
   return { p, shaders, at: null };
 }
 function finish(program) {
@@ -235,6 +251,21 @@ function shape(numbers, index) {
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(index), gl.STATIC_DRAW);
   return { vao, buffer, n: index.length };
 }
+/* Lines: the two ends of each, one after the other. */
+function strips(numbers) {
+  const vao = gl.createVertexArray(), buffer = gl.createBuffer();
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(numbers), gl.DYNAMIC_DRAW);
+  for (const k of [0, 1]) { gl.enableVertexAttribArray(k); gl.vertexAttribPointer(k, 3, gl.FLOAT, false, 24, 12 * k); gl.vertexAttribDivisor(k, 1); }
+  return { vao, buffer, n: numbers.length / 6 };
+}
+function stroke(e, to, box, lines, name, light, wide = LINE, bits = -1, n = lines.n) {
+  const u = paint.lines.at, [r, g, b] = rgb(name);
+  gl.useProgram(paint.lines.p); gl.bindVertexArray(lines.vao);
+  gl.uniformMatrix4fv(u.uTo, false, to); gl.uniform3fv(u.uBox, box); gl.uniform2f(u.uView, e.w, e.h); gl.uniform1f(u.uWide, wide * Math.max(1, e.h / 1100)); gl.uniform1i(u.uBits, bits);
+  gl.uniform4f(u.uColor, r, g, b, light);
+  gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
+}
 let paint = null;
 function prepare() {
   const corners = [0, 1, 2, 3, 4, 5, 6, 7].flatMap(k => [(k & 1) * 2 - 1, (k >> 1 & 1) * 2 - 1, (k >> 2 & 1) * 2 - 1]);
@@ -242,11 +273,11 @@ function prepare() {
   for (let a = 0; a < 8; a++) for (const bit of [1, 2, 4]) if (!(a & bit)) edges.push(a, a | bit);
   paint = {
     volumes: {}, last: null, parallel: gl.getExtension("KHR_parallel_shader_compile"), lines: finish(begin(LINES)), laid: finish(begin(LAID)), sign: finish(begin(SIGN)),
-    slanted: gl.getExtension("EXT_texture_filter_anisotropic"),
+    one: strips([0, 0, 0, 0, 0, 0]), slanted: gl.getExtension("EXT_texture_filter_anisotropic"),
     // seen from outside, the corners of each side run against the clock
     box: shape(corners, [0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5]),
-    edges: shape(corners, edges), square: shape([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], [0, 1, 2, 2, 1, 3]), pairs: edges,
-    limbs: shape(new Array(LIMBS * 3).fill(0), []), points: [], blocks: [], tables: gl.createTexture(), casts: {},
+    edges: strips(edges.flatMap(k => corners.slice(3 * k, 3 * k + 3))), square: shape([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], [0, 1, 2, 2, 1, 3]), pairs: edges,
+    limbs: strips(new Array(LIMBS * 3).fill(0)), points: [], blocks: [], tables: gl.createTexture(), casts: {},
   };
 }
 function texture3d(n, filter, parts) {
@@ -386,12 +417,15 @@ function cast(eyes, head, ahead) {
   gl.disable(gl.CULL_FACE);
   return true;
 }
-function outline(to, box, name, light, which = null) {
-  const u = paint.lines.at, [r, g, b] = rgb(name);
-  gl.useProgram(paint.lines.p); gl.bindVertexArray(paint.edges.vao);
-  gl.uniformMatrix4fv(u.uTo, false, to); gl.uniform3fv(u.uBox, box); gl.uniform4f(u.uColor, r, g, b, light);
-  if (!which) gl.drawElements(gl.LINES, paint.edges.n, gl.UNSIGNED_SHORT, 0);
-  else for (let k = 0; k < paint.edges.n; k += 2) if (which(paint.pairs[k], paint.pairs[k + 1])) gl.drawElements(gl.LINES, 2, gl.UNSIGNED_SHORT, 2 * k);
+function outline(e, to, box, name, light, which = null) {
+  let bits = 0;
+  for (let k = 0; k < paint.edges.n; k++) if (!which || which(paint.pairs[2 * k], paint.pairs[2 * k + 1])) bits |= 1 << k;
+  stroke(e, to, box, paint.edges, name, light, LINE, bits);
+}
+/* From one place to another one. */
+function line(e, from, to, name, light, wide = LINE) {
+  gl.bindBuffer(gl.ARRAY_BUFFER, paint.one.buffer); gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array([...from, ...to]));
+  stroke(e, e.both, [2, 2, 2], paint.one, name, light, wide);
 }
 /* The frame of the stack and its picture: over the edges behind it, below those in front of it. Else both eyes together see a near edge behind a far cell. */
 function draw(e) {
@@ -399,9 +433,9 @@ function draw(e) {
   if (!e.to) return;
   const from = times(turn(back(stack.q), sub(e.at, stack.at)), 1 / stack.scale), side = [0, 1, 2].map(k => Math.abs(from[k]) * 2 > what.box[k] ? Math.sign(from[k]) : 0);
   const front = (a, b) => [0, 1, 2].some(k => side[k] && (a >> k & 1) === (b >> k & 1) && ((a >> k & 1) ? 1 : -1) === side[k]);   // it belongs to a side that faces the viewer
-  outline(e.to, what.box, "--text", 0.4, (a, b) => !front(a, b));
+  outline(e, e.to, what.box, "--text", 0.4, (a, b) => !front(a, b));
   if (e.picture) lay(e);
-  outline(e.to, what.box, "--text", 0.4, front);
+  outline(e, e.to, what.box, "--text", 0.4, front);
 }
 function lay(e) {
   const u = paint.laid.at;
@@ -595,17 +629,18 @@ function feel(xr) {
 }
 function drawHands(e) {
   for (const h of hands.values()) if (h.hit) {   // a beam to the panel, and a square where it ends
-    const [from, to] = h.hit.beam, long = sub(to, from);
-    outline(mul(e.both, place(times(add(from, to), 0.5), between([0, 0, 1], unit(long)), 1)), [0.001, 0.001, size(long)], "--accent", 0.5);
-    outline(mul(e.both, place(to, panel.q, 1)), [0.012, 0.012, 0.001], "--accent", 1);
+    const [from, to] = h.hit.beam;
+    line(e, from, to, "--accent", 0.6);
+    outline(e, mul(e.both, place(to, panel.q, 1)), [0.012, 0.012, 0.001], "--accent", 1);
     const p = h.over, k = panel.wide / panel.px;
-    if (p) outline(mul(e.both, place(add(panel.at, turn(panel.q, [(p.x + p.w / 2) * k - panel.wide / 2, -(p.y + p.h / 2) * k, 0.002])), panel.q, 1)), [(p.w + 10) * k, (p.h + 10) * k, 0.001], "--accent", 1);
+    if (p) outline(e, mul(e.both, place(add(panel.at, turn(panel.q, [(p.x + p.w / 2) * k - panel.wide / 2, -(p.y + p.h / 2) * k, 0.002])), panel.q, 1)), [(p.w + 10) * k, (p.h + 10) * k, 0.001], "--accent", 1);
   }
   if (!limb) return;
-  const u = paint.lines.at, [r, g, b] = rgb("--text2");
-  gl.useProgram(paint.lines.p); gl.bindVertexArray(paint.limbs.vao);
-  gl.uniformMatrix4fv(u.uTo, false, e.both); gl.uniform3f(u.uBox, 2, 2, 2); gl.uniform4f(u.uColor, r, g, b, 0.8);
-  gl.drawArrays(gl.LINES, 0, limb);
+  for (let k = 0; k < limb / 2; k += 32) {   // so many lines have a bit
+    gl.bindVertexArray(paint.limbs.vao); gl.bindBuffer(gl.ARRAY_BUFFER, paint.limbs.buffer);
+    for (const j of [0, 1]) gl.vertexAttribPointer(j, 3, gl.FLOAT, false, 24, 24 * k + 12 * j);
+    stroke(e, e.both, [2, 2, 2], paint.limbs, "--text2", 0.8, LINE, -1, Math.min(32, limb / 2 - k));
+  }
 }
 const under = at => panel.done.flatMap(part => part.areas).find(p => at[0] >= p.x && at[0] <= p.x + p.w && at[1] >= p.y && at[1] <= p.y + p.h) || null;
 /* Where this hand points at the panel. at: in its pixels, from the upper left. null: beside it. */
@@ -632,6 +667,7 @@ function home(head, q) {
 
 /* ---------------------------------------------------------------- in the headset */
 const LEVELS = [[1, 480], [1, 340], [1, 240], [1, 160], [1, 110], [1.25, 75], [1.5, 50], [2, 32]];  // length of a step in cubes; millions of points that a picture for both eyes may look at if no block is empty
+const LINE = 1.8;   // pixels of the display (more on a finer one): width of a line
 const CLOSE = 0.22;   // metres: what is nearer to the eyes gets darker, and is gone at less than half of it
 const RATE = 72;   // pictures a second: the least that all of these headsets have. An even 72 is easier on the eyes than 90 of which some are missing
 let viewer = [0, 0, 0];   // where the head is
