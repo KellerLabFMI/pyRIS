@@ -67,7 +67,7 @@ class SpectrumExplorer(QtWidgets.QWidget):
         right = QtWidgets.QVBoxLayout()
         right.setSpacing(4)
         self.plot = pg.PlotWidget()
-        self.plot.setLabel("bottom", "wavelength (nm)")
+        self.plot.setLabel("bottom", "Wavelength (nm)")
         self.plot.setXRange(*self.PLOT_NM)
         self.legend = ToggleLegend(self.plot)
         self.reset = ResetView(self._whole)
@@ -247,7 +247,7 @@ class SpectrumExplorer(QtWidgets.QWidget):
                 it.setForeground(0, QtGui.QBrush(QtGui.QColor(t.text)))
         self.tree.blockSignals(False)
         self.plot.setLogMode(False, log)
-        self.plot.setLabel("left", "relative / transmission" + (" (log)" if log else ""))
+        self.plot.setLabel("left", "Relative / transmission" + (" (log)" if log else ""))
         if log:
             self.plot.setYRange(np.log10(FLOOR), 0.05)
         else:

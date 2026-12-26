@@ -332,7 +332,7 @@ class DevicesPage(QtWidgets.QWidget):
             c = self.cards.get(f"sh:{name}")
             if c is not None:
                 c.set("ok" if sh["open"] else "idle", "Open" if sh["open"] else "Closed",
-                      "covers " + ", ".join(sh["covers"]))
+                      "Covers " + ", ".join("the opto laser" if c == "laser" else self.cfg["leds"][int(c.split(":")[1])]["name"] for c in sh["covers"]))
 
 
 class StopDialog(QtWidgets.QDialog):

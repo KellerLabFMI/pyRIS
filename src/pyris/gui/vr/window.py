@@ -19,7 +19,7 @@ from ...drivers import is_simulated
 from ...engine.vr import tunnels
 from ...engine.vr.replica import LOOKS
 from ...engine.vr.settings import FLAT, FOLLOWS, LEAST, LONGEST_S, MOST, ON_DISPLAYS, ON_RING, analog_lines, check, digital_lines, flat_of, inputs, sees
-from .. import theme
+from .. import tables, theme
 from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
 from ..devices_page import _Card
@@ -60,11 +60,11 @@ class Conditions(QtWidgets.QTableWidget):
     """The conditions of gratings or patches, one in a row. An empty cell: the value above the table."""
 
     def __init__(self, settings: dict, names: tuple):
-        super().__init__(0, len(names))
+        super().__init__()
         self.settings, self.names = settings, names
-        self.setHorizontalHeaderLabels([COLUMNS[n] for n in names])
+        headings = [COLUMNS[n] for n in names]
+        tables.set_up(self, headings, headings)
         self.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.Stretch)
-        self.verticalHeader().hide()
         self.setMinimumHeight(220)
         self.setAccessibleName("Conditions")
         self.fill()
