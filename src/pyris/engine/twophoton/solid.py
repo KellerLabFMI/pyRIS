@@ -23,6 +23,7 @@ LIGHT = np.array([-0.40, -0.52, -0.75], np.float32)  # from above on the left, t
 CLOSE = 0.25  # of their radius: of balls that are nearer to each other than this one is enough
 MOST = 18_000_000  # points of balls in one picture
 AT_ONCE = 500_000  # of them
+GREY = np.repeat(np.arange(256)[:, None], 3, 1)
 
 
 @dataclass
@@ -102,17 +103,18 @@ def make(dendrites: np.ndarray, spines: np.ndarray, size_um, flat: np.ndarray, t
     return Solid(extent, np.column_stack([places, balls[:, 3]]).astype(np.float32), np.concatenate([na, -nb]), flat)
 
 
-def draw(solid: Solid, turn: np.ndarray, colors: dict, size: tuple, px_um: float, middle_um=(0.0, 0.0), flat: bool = True, bright: float = 1.0, background=(0, 0, 0),
+def draw(solid: Solid, turn: np.ndarray, colors: dict, size: tuple, px_um: float, middle_um=(0.0, 0.0), flat: bool = True, table: np.ndarray | None = None, background=(0, 0, 0),
          chosen: int = 0, chosen_color=(255, 255, 255), stop=lambda: False) -> tuple[np.ndarray, np.ndarray] | None:
     """(uint8 [height, width, 3], number at each pixel: of a dendrite, or minus that of a spine, or 0). size: (width, height); px_um: of a pixel; middle_um: what
-    lies in the middle of the picture, in µm to the right and down from the middle of the stack. colors: "dendrites" and "spines", if they are shown. None if stop()
+    lies in the middle of the picture, in µm to the right and down from the middle of the stack. colors: "dendrites" and "spines", if they are shown. table: [256, 3], the colours of
+    the flat picture from dark to bright, None: grey. None if stop()
     said on the way that the picture is not needed any more."""
     w, h = size
     turn = np.asarray(turn, np.float32)
     out = np.empty((h, w, 3), np.float32)
     out[:] = background
     if flat and turn[2, 2] > 0.02:  # from below it would hide everything
-        _put_flat(out, solid, turn, px_um, middle_um, bright)
+        _put_flat(out, solid, turn, px_um, middle_um, GREY if table is None else table)
     seen, number = np.zeros((h, w), bool), np.zeros(h * w, np.int32)
     keep = np.zeros(len(solid.balls), bool)
     for name, part in (("dendrites", solid.numbers > 0), ("spines", solid.numbers < 0)):
@@ -209,7 +211,7 @@ def _put_shapes(out, depth, normal, number, seen, colors, chosen, chosen_color, 
     out[:] = out * (1 - share) + solid_ * share
 
 
-def _put_flat(out, solid, turn, px_um, middle_um, bright):
+def _put_flat(out, solid, turn, px_um, middle_um, table):
     h, w = out.shape[:2]
     a = solid.flat
     ty, tx = (n / e for n, e in zip(a.shape, solid.extent_um[1:]))
@@ -221,4 +223,4 @@ def _put_flat(out, solid, turn, px_um, middle_um, bright):
     y = (back[1, 0] * sx + back[1, 1] * sy + solid.extent_um[1] / 2) * ty - 0.5
     inside = (x > -0.5) & (x < a.shape[1] - 0.5) & (y > -0.5) & (y < a.shape[0] - 0.5)
     v = ndimage.map_coordinates(a.astype(np.float32), [y[inside], x[inside]], order=1, mode="nearest")
-    out[inside] = (14 + 0.75 * np.clip(v * bright, 0, 255))[:, None]
+    out[inside] = 14 + 0.75 * table[np.clip(np.rint(v), 0, 255).astype(np.uint8)]

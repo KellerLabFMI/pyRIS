@@ -22,8 +22,8 @@ MEASURE = "Measuring the PSF with beads is recommended."
 FIND_SIZE = "Find the size of a pixel"
 WAITS_TIP = "Can be used when nothing is recorded any more"
 SIZE_QUESTION = "How large is a pixel of this z series?"
-SIZE_WORDS = "This file does not say the size of a pixel. Enter it here once: it is kept for further files, and can be changed in the window 3D (experimental)."
-NO_SIZE = "This file does not say the size of a pixel or the step in z. Enter them in the window 3D (experimental), then press Deconvolve again."
+SIZE_WORDS = "This file does not say the size of a pixel. Enter it here once: it is kept for further files, and can be changed in the window Spine3D."
+NO_SIZE = "This file does not say the size of a pixel or the step in z. Enter them in the window Spine3D, then press Deconvolve again."
 
 
 class Question(QtWidgets.QDialog):

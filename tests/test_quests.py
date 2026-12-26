@@ -5,10 +5,12 @@ import json
 import os
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pytest
+from scipy import ndimage
 
 from pyris.engine.quests import files, look, networks, sources, turns
 from pyris.engine.quests.files import CLICKED, DRAWN, MOVED, NO, NOT_ASKED, RESIZED, UNSURE, YES, Answer, Entry, Question
@@ -267,10 +269,11 @@ def test_an_outline_by_hand_takes_the_place_of_the_mark():
     assert np.array_equal(a.marks == 1, mask) and np.array_equal(a.marks == 3, better) and len(a.added) == 1 and (other & ~better).any()
     assert a.how.tolist() == [DRAWN, 0, DRAWN] and np.isnan(a.clicks).all()
     p = Play(q := spines())
-    p.draw(flat := q.marks[2] == 1, 2)  # in one depth
+    p.draw(flat := q.marks[2] == 1, 2)  # in one depth, and it is there in the others in which it is bright
     p.say(YES)
     a = p.answer("Anna")
-    assert np.array_equal(a.marks[2] == 1, flat) and not (a.marks[3] == 1).any()
+    deep = (q.marks == 1).any((1, 2))
+    assert all(np.array_equal(a.marks[d] == 1, flat & deep[d]) for d in range(5)) and 1 < deep.sum() < 5
 
 
 def test_an_outline_is_drawn_from_a_click_moved_and_resized_before_it_is_confirmed():
@@ -360,7 +363,6 @@ def test_the_place_of_a_spine_is_put_right():
     p.put(int(d) + 1, y + 1, x)  # in the next depth
     assert p.place_of(0) == (d + 1, y + 1, x) and p.outline_of(0)[int(d) + 1, round(y) + 1, round(x)]
     p.shift(0, 2)
-    p.resize(1)  # only for cells
     assert p.place_of(0) == (d + 1, y + 1, x + 2) and p.near(d + 1, y, x) == -1
     p.say(YES)
     assert p.near(d + 1, y + 2, x + 3) == 0
@@ -369,6 +371,54 @@ def test_the_place_of_a_spine_is_put_right():
     p.put(*MISSED)
     a = answered(p, YES)
     assert a.how.tolist() == [CLICKED | MOVED, 0, 0, CLICKED] and np.allclose(a.clicks[3], MISSED)
+
+
+def test_a_spine_is_drawn_from_a_click_enlarged_shrunk_moved_and_removed():
+    p = Play(q := spines())
+    p.put(*q.places[0])
+    first = p.outline_of(0)
+    assert (first & (q.marks == 1)).sum() / (first | (q.marks == 1)).sum() > 0.6
+    p.resize(1)
+    larger = p.outline_of(0)
+    assert (larger & first).sum() == first.sum() < larger.sum() and np.array_equal(larger.any((1, 2)), first.any((1, 2)))  # in its own depths only
+    p.shift(0, 3)
+    assert np.array_equal(p.outline_of(0)[:, :, 3:], larger[:, :, :-3])  # it keeps its size
+    p.back(), p.resize(-1)
+    assert np.array_equal(p.outline_of(0), first)
+    p.resize(-30)
+    assert np.array_equal(p.outline_of(0), first)  # something is always left
+    p.resize(1)
+    p.say(YES)
+    p.remove()  # while it is asked about: no
+    p.say(YES)
+    assert p.stage == MISSING and p.said == [YES, NO, YES]
+    p.remove()  # nothing is chosen
+    p.put(*MISSED), p.put(2, 100, 30), p.put(2, 100, 60)
+    p.put(*MISSED), p.remove()  # one that was added
+    assert [at for at, _ in p.added] == [(2, 100, 30), (2, 100, 60)] and p.numbers == [0, 1, 2, 3, 4] and p.corrected == -1
+    p.put(2, 60, 100)
+    assert len(p.added) == 3
+    p.put(*p.place_of(2)), p.remove()  # one that was confirmed
+    assert p.said == [YES, NO, NO]
+    p.back()
+    assert p.said == [YES, NO, YES]
+    p.remove()
+    a = answered(p, YES)
+    assert a.said.tolist() == [YES, NO, NO] and len(a.added) == 3 and set(np.unique(a.marks)) == {0, 1, 4, 5, 6} and a.how[0] & RESIZED
+
+
+def test_a_click_on_a_spine_does_not_run_into_the_dendrite_beside_it():
+    y, x = np.mgrid[:80, :80]
+    rng, share = np.random.default_rng(5), []
+    for gap in (5.0, 6.0, 7.0):  # pixels from the middle of the spine to the edge of a dendrite that is brighter
+        head = np.hypot(y - 40, x - 40) < 2.5
+        light = ndimage.gaussian_filter(np.where(y > 40 + gap, 420.0, 0) * (y < 48 + gap) + 500.0 * head, 1.2)
+        q = replace(spines(), image=np.clip(light * np.array([0.2, 0.7, 1, 0.7, 0.2])[:, None, None] + 100 + rng.normal(0, 6, (5, 80, 80)), 0, None).astype(np.int16), marks=np.zeros((5, 80, 80), np.uint16),
+                    places=np.zeros((0, 3), np.float32), sure=np.zeros(0, np.float32))
+        found = Play(q).grown(2, 40, 41)[2]
+        assert not (found & (y > 40 + gap)).any()
+        share.append((found & head).sum() / (found | head).sum())
+    assert min(share) > 0.5, share
 
 
 def test_the_shape_of_a_spine_is_said_with_the_yes(tmp_path):
