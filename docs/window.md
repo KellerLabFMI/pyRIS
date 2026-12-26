@@ -133,6 +133,16 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 - **Brain regions in the data viewer:** the regions that were saved with a widefield recording, as ROIs. See [Brain areas](widefield.md#brain-areas).
 - **Responses in the data viewer:** if a recording has stimulation, digital inputs or events, a button beside the traces shows the
   [mean response around each trigger](stimulation.md#mean-response-around-each-trigger), for the ROIs and for all other signals.
+- **Estimated spikes in the data viewer** (button *Estimate spikes* beside the traces): when each ROI was active, from its calcium trace. They are only made when
+  you press it, and the next recording begins without them. Draw an ROI on a cell and choose the *Indicator* of each channel, which sets its decay time. The
+  channels can have different ones, for example GCaMP6f and jRGECO1a. Those the lab has used come first. *None* is for a channel without calcium, and
+  *Other* for a decay time of your own.
+  - A spike makes the light jump up, and it decays with a known time. The plot shows the jumps that explain the trace best (OASIS, without any penalty).
+  - Every frame counts, so *Downsample to* goes to 100 % while the button is on, and back afterwards. Long recordings then take a while to read.
+  - The decay need not be exact: a factor of two hardly changes the result. Two frames per decay time are the least it needs.
+  - **It is no count of spikes.** How much light one spike gives is not known, so do not compare the height between cells. Noise also gives small jumps.
+  - Light from around the cell (neuropil) is not taken off. In widefield an ROI holds many cells, and the plot shows their activity together.
+  - The button is there for time series, not for z series. It is for the screen only, nothing is saved.
 - **Average in the data viewer:** the images are the mean of so many frames (1 to 200), up to the one that is chosen, as in the live view of the two-photon. For
   widefield, two-photon and fiber recordings, all channels alike, also as ΔF/F. Every frame of the file counts, whatever *Downsample to* leaves out. The file and
   the traces keep every frame.
