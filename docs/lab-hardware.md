@@ -23,7 +23,7 @@ with the real device yet.
 | Camera at the eye, face or body | `camera-ni-max` | settings files of four setups; which camera is where is not known | [Behaviour camera](behaviour-camera.md) |
 | Signals of the auxiliary recorder | `signal-*` | settings files of all setups | 37 signals with the names that the analysis looks for: running, lick, air puff, reward, photodiode, ECT, TMS, EEG and others |
 
-Cameras, boards, scanners, PMTs, stage, power control and the other lasers and LEDs were there before.
+Cameras, boards, scanners, PMTs, stage, power control and the other lasers and LEDs were there before. The NI cards have a list of their own: [NI DAQ cards](ni-cards.md).
 
 ## Running sensor of each setup
 

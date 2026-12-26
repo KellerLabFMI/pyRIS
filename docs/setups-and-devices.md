@@ -158,7 +158,7 @@ the devices in `devices/` one after the other at the start, takes the first that
 - **Only a line, without a program of its own** (an LED, a sensor on an analog input): a file in `devices/` with `kind: led` or `kind: signal` and
   an `entry`, which a setup gets in this list of its `rig.yaml`.
 
-What the lab has, and what of it is in `devices/`: [Hardware of the lab](lab-hardware.md).
+What the lab has, and what of it is in `devices/`: [Hardware of the lab](lab-hardware.md). The NI cards one by one, with what is still to be looked up: [NI DAQ cards](ni-cards.md).
 
 **Two-photon scan heads:** the scanner says which mirrors it has (`scan.mirrors` in its file), and the digitizer has to fit it. See
 [Scan mirrors](two-photon.md#scan-mirrors).
