@@ -89,3 +89,21 @@ def test_quests_is_switched_off_for_a_setup_and_not_for_a_user(opened, tmp_path,
     assert opened("rig1-wf-2c").page_list.item("Quests").isHidden()  # at the next start
     box.setChecked(True)
     assert not w.page_list.item("Quests").isHidden()
+
+
+def test_the_eeg_of_the_rig_2_widefield_is_on_its_listener(opened):
+    w = opened("rig2-wf-1c-aux")  # its inputs are not entered yet
+    assert w.ephys.names == ["rig2-wf-1c eeg"] and not {"ePhys", "VR", "Record", "Stim"} & set(w.page_list.locked)
+    w.show_page("ePhys")
+    assert w.ephys.isVisible()
+    assert "ePhys" in opened("rig2-wf-1c").page_list.locked
+
+
+def test_a_part_can_be_on_another_computer_than_its_setup(tmp_path, monkeypatch):
+    monkeypatch.setenv("LAB_CONFIG", str(tmp_path))
+    for name, pc in (("rig2-wf-1c", "PC-ONE"), ("rig2-wf-1c-aux", "PC-TWO")):
+        own = tmp_path / "pyris" / "rigs" / name / "rig.yaml"
+        own.parent.mkdir(parents=True)
+        own.write_text(f"rig: {{computers: [{pc}]}}\n", encoding="utf-8")
+    known = rigs.rigs()
+    assert known["rig2-wf-1c eeg"].computers == known["rig2-wf-1c-aux vrcontrol"].computers == ("pc-two",)

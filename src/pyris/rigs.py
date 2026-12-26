@@ -99,7 +99,9 @@ def read(path: Path) -> Rig:
         raise ValueError(f"{path}: there is no engine {engine!r}.")
     made = bool(data.get("made_in_pyris"))
     if (whole_path := around_part(path)) and not data.get("computers"):
-        data = {**data, "computers": read(whole_path).computers}
+        # a part goes with its setup, unless it names another one: the EEG of a Main can be on its Listener
+        there = whole_path.parent.parent / data["computers_of"] / "rig.yaml" if data.get("computers_of") else whole_path
+        data = {**data, "computers": read(there).computers}
     return Rig(id=setup_id(path), path=path, title=data.get("title", ""), engine=engine,
                computers=tuple(str(c).lower() for c in data.get("computers") or ()), made=made,
                auxrec=tuple((whole.get("auxrec") or {}).items()), vr=tuple((whole.get("vr") or {}).items()),

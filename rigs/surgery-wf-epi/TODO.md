@@ -10,3 +10,7 @@ hand: a Prizmatix green LED for RFP and a blue one for GFP. Until this list is w
 - [ ] The user has to say which LED is on, so that the file gets the right channel
 - [ ] Windows name of the PC into `rig.computers` in the lab's private settings
 - [ ] Is it the same PC as that of [surgery-iron-maiden](../surgery-iron-maiden/TODO.md)?
+
+**Stimulation (Stim page)**
+
+No stimulation is planned on this setup: the list of the lab names only its camera and light. All modules stay placeholders, never driven.
