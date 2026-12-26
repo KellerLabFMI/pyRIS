@@ -350,13 +350,13 @@ def test_outputs_off_and_files_closed_when_the_program_is_killed(tmp_path):
             os._exit(1)
         """), encoding="utf-8")
     program = subprocess.Popen([sys.executable, str(script)], stdout=subprocess.PIPE, text=True, env={**os.environ, "PYTHONPATH": str(REPO_ROOT / "src")})
-    pids = [int(x) for x in program.stdout.readline().split()][1:]
+    real, *pids = [int(x) for x in program.stdout.readline().split()]  # on Windows the python of a venv is only a starter
     assert len(pids) == 3
     program.wait(60)
     t = time.time()
-    while not alone.running(program.pid) and time.time() - t < 20:
+    while not alone.running(real) and time.time() - t < 20:
         time.sleep(0.1)
-    alone.stop(program.pid)
+    alone.stop(real)
     t = time.time()
     while any(_alive(p) for p in pids) and time.time() - t < 20:
         time.sleep(0.2)

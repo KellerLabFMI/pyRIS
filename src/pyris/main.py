@@ -27,6 +27,7 @@ def main(argv=None) -> int:
     # As soon as other programs calculate, a small product then takes 30 times as long (300 x 300: 8 in place of 0.25 ms), and the processor from those that record.
     os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
     os.environ.setdefault("PYTHONFAULTHANDLER", "1")  # a crash in a driver, in one of the processes, tells on the command line where it was
+    os.environ.setdefault("PYRIS_ALONE_WINDOW", "pyris.gui.alone_panel")  # engine/alone.py: opened if this program is gone and a recording goes on
     p = argparse.ArgumentParser(description="pyRIS, the acquisition program of the lab's setups")
     p.add_argument("--rig", default=None, help="setup: a folder in rigs/ (default: the one of this computer)")
     p.add_argument("--simulate", action="store_true", help="no hardware: every device is simulated")

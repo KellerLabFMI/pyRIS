@@ -16,12 +16,13 @@ from pyris.engine import alone
 from pyris.engine.widfile import WidReader
 
 PROGRAM = """
-import sys, time
+import os, sys, time
 from pathlib import Path
 from pyris import rigs
 from pyris.engine.config import load_config
 
 def main(kind, folder, seconds):
+    print(os.getpid(), flush=True)  # on Windows the python of a venv is only a starter, with another number
     folder = Path(folder)
     two = kind.startswith("2p")
     cfg = load_config(rigs.RIG_FOLDER / ("rig2-2p" if two else "rig1-wf-2c") / "rig.yaml")
@@ -63,16 +64,17 @@ def run(tmp_path, monkeypatch):
 
     def start(kind, seconds):
         p = subprocess.Popen([sys.executable, str(tmp_path / "program.py"), kind, str(tmp_path), str(seconds)], stdout=subprocess.PIPE, text=True, env=env)
+        p.real = int(p.stdout.readline())
         programs.append(p)
         return p, json.loads(p.stdout.readline())
     yield start
     for p in programs:
         p.kill()
-        alone.stop(p.pid)
+        alone.stop(p.real)
 
 
 def kill(program):
-    program.send_signal(getattr(signal, "SIGKILL", signal.SIGTERM))
+    os.kill(program.real, getattr(signal, "SIGKILL", signal.SIGTERM))
     program.wait(10)
 
 
@@ -87,9 +89,9 @@ def test_widefield_goes_on_to_the_planned_end(run):
     program, got = run("wf", 8)
     time.sleep(2)
     kill(program)
-    until(lambda: any(p["light"] for p in alone.running(program.pid).get(program.pid, ())))
-    assert {p["name"] for p in alone.running(program.pid)[program.pid]} >= {"Board"}
-    until(lambda: not alone.running(program.pid))
+    until(lambda: any(p["light"] for p in alone.running(program.real).get(program.real, ())))
+    assert {p["name"] for p in alone.running(program.real)[program.real]} >= {"Board"}
+    until(lambda: not alone.running(program.real))
     movies = [v for k, v in got["names"].items() if k.startswith("wid")]
     assert len(movies) == 2
     for path in movies:
@@ -101,10 +103,10 @@ def test_it_can_be_stopped(run):
     program, got = run("wf", 300)
     time.sleep(2)
     kill(program)
-    until(lambda: alone.running(program.pid))
+    until(lambda: alone.running(program.real))
     time.sleep(2)
-    alone.stop(program.pid)
-    until(lambda: not alone.running(program.pid))
+    alone.stop(program.real)
+    until(lambda: not alone.running(program.real))
     n = [len(WidReader(v)) for k, v in got["names"].items() if k.startswith("wid")]
     assert all(20 < k < got["frames"] / 2 for k in n)
 
@@ -113,8 +115,8 @@ def test_two_photon_goes_on_to_the_planned_end(run, tmp_path):
     program, got = run("2p", 8)
     time.sleep(2)
     kill(program)
-    until(lambda: alone.running(program.pid))
-    until(lambda: not alone.running(program.pid))
+    until(lambda: alone.running(program.real))
+    until(lambda: not alone.running(program.real))
     movies = list(tmp_path.rglob("*.bin"))
     assert movies
     from pyris.engine.twophoton.binfile import BinReader
@@ -124,11 +126,11 @@ def test_two_photon_goes_on_to_the_planned_end(run, tmp_path):
 @pytest.mark.parametrize("kind", ["wf live", "2p live"])
 def test_live_images_end(run, kind):
     program, _ = run(kind, 0)
-    children = [int(pid) for pid in subprocess.run(["ps", "-o", "pid=", "--ppid", str(program.pid)], capture_output=True, text=True).stdout.split()] \
+    children = [int(pid) for pid in subprocess.run(["ps", "-o", "pid=", "--ppid", str(program.real)], capture_output=True, text=True).stdout.split()] \
         if sys.platform != "win32" else []
     kill(program)
     until(lambda: not any(alone.alive(pid) for pid in children), 15)
-    assert not alone.running(program.pid)
+    assert not alone.running(program.real)
 
 
 def test_files_of_processes_that_are_gone(tmp_path, monkeypatch):
@@ -191,3 +193,12 @@ def test_pulses_after_stop_are_not_in_the_log(tmp_path):
         assert len(file.read_text().splitlines()) == 3, got
     finally:
         e.shutdown()
+
+
+def test_the_program_names_the_window_that_exists():
+    import importlib.util
+    import re
+
+    from pyris import main
+    name, module = re.search(r'setdefault\("(PYRIS_ALONE_WINDOW)", "([\w.]+)"\)', open(main.__file__, encoding="utf-8").read()).groups()
+    assert name == alone.WINDOW and importlib.util.find_spec(module)

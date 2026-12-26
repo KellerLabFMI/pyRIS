@@ -2,7 +2,7 @@
 
 Camera, board and scan have processes of their own. Each asks its Alone once a second whether the program is still there. If it is not, live images end at once,
 and a recording runs on: each process that takes part keeps a small file up to date in FOLDER, the one that has the light opens a small window with a button that
-stops the recording (gui/alone_panel.py), and all end by themselves after the last frame. What only the window can do (move the stage of a z series, take
+stops the recording (gui/alone_panel.py, named by main.py), and all end by themselves after the last frame. What only the window can do (move the stage of a z series, take
 the stack ID of a next file) does not happen any more: a z series ends, and a recording in several files goes on in its present file.
 
 While a recording runs on, guard.py leaves laser and PMTs on, and a pyRIS that is started waits.
@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 
 FOLDER = Path(tempfile.gettempdir()) / "pyris_alone"
+WINDOW = "PYRIS_ALONE_WINDOW"  # environment: the module that shows it, set by main.py; without it no window opens
 LOOK_S = 1.0
 STALE_S = 60.0  # a file that nobody has touched for so long is of a process that has gone, whatever has its number now
 QUIET_S = 10.0  # nobody else notices that no image comes any more
@@ -76,8 +77,8 @@ class Alone:
             FOLDER.mkdir(exist_ok=True)
             self._file.write_text(json.dumps({"name": self.name, "light": self.light,
                                               "ends": None if seconds_left is None else time.time() + seconds_left}), encoding="utf-8")
-            if self.light:
-                subprocess.Popen([sys.executable, "-m", "pyris.gui.alone_panel", str(self._parent.pid)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            if self.light and os.environ.get(WINDOW):
+                subprocess.Popen([sys.executable, "-m", os.environ[WINDOW], str(self._parent.pid)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                  stderr=subprocess.DEVNULL, start_new_session=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except OSError:
             pass  # it records all the same
