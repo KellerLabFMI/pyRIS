@@ -43,9 +43,10 @@ def main(argv=None) -> int:
     from labstyle import apply_plot_style, apply_style
 
     from . import rigs
-    from .engine import journal, newrig, profiles, users
+    from .engine import journal, lab_shared, newrig, profiles, users
     from .engine.config import load_config, private_missing, setup_id
 
+    lab_shared.start()  # the common lab-config, before anything reads it
     try:
         known = {} if a.config else rigs.rigs()
     except ValueError as error:
@@ -67,6 +68,8 @@ def main(argv=None) -> int:
     steps("Qt and the setups loaded")
     journal.start(a.debug)
     rigs.carry_old_settings()
+    if lab_shared.state()[0] == "warning":
+        journal.write("WARN", lab_shared.state()[1].replace("\n", " "))
     from .gui import iris, theme
     from .loader import Loader
     users.start(journal.write)  # looks for newer profiles on the NAS while the logo is shown

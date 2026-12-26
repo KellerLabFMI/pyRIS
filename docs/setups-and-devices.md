@@ -93,6 +93,16 @@ pyRIS holds nothing that could not be public. What belongs to the lab is in the 
 [lab-config](https://github.com/KellerLabFMI/lab-config). Clone it beside the pyRIS folder, or name its folder in the environment variable
 `LAB_CONFIG`. Its README says how to do that without a login.
 
+**One folder for all computers:** press *Choose lab-config* in the start window and choose the folder on the file server. No clone on each computer is needed.
+
+- Each computer keeps a copy in `data/lab-config`, brought up to date when pyRIS starts. If the server does not answer within 3 s, the copy is used and the
+  start window says so.
+- Enter everything in the common folder, never in the copy. A change counts from the next start of pyRIS on, never during a recording.
+- `LAB_CONFIG` comes before the chosen folder, and that before a clone beside pyRIS.
+
+**A lab without one:** choose a folder there and press *Make a template here*. It gets a README that says what belongs where, `lab.yaml`, and a file for each
+setup with examples behind a `#`. Existing files are never changed. A file counts as missing until its line `template: true` is deleted.
+
 It has a `pyris/rigs/<setup>/rig.yaml` for each setup, which is merged over the file of the same name here and may have any of its settings.
 
 | Private repository | Here |
