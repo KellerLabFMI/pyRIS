@@ -78,6 +78,16 @@ def choices(stream: str) -> dict:
     return {name: known[name] for name in dict.fromkeys(r.setup for r in known.values() if r.engine in STREAMS[stream].engines)}
 
 
+def offered(stream: str, cfg: dict) -> dict:
+    """The choices that make sense for these settings. The behaviour camera in the folder of another setup is on the computer of that one, so it is
+    left out, and a setup that uses its own needs no other. What the settings name is always there, so that it can be taken out again."""
+    found, named = choices(stream), cfg.get(stream) or {}
+    if stream != "behaviour":
+        return found
+    own = any(place and name in found and found[name].engine != stream for name, place in named.items())
+    return {name: r for name, r in found.items() if name in named or (r.engine == stream and not own)}
+
+
 def title(stream: str, name: str) -> str:
     """What a setup named in the settings stands for here, in words: a widefield setup whose part is the EEG is that EEG."""
     known = rigs.rigs()

@@ -30,3 +30,14 @@ def test_each_camera_has_its_name_from_its_own_private_file(tmp_path, monkeypatc
     for aux in SETUPS.values():
         cfg = load_config(rigs.RIG_FOLDER / aux / "behaviour" / "rig.yaml")
         assert cfg["camera"]["name"] == f"of {aux}" and cfg["trigger"]["line"] == "" and cfg["rig"]["engine"] == "behaviour"
+
+
+def test_a_camera_in_the_folder_of_a_setup_is_offered_only_there():
+    known = rigs.rigs()
+
+    def offered(name, **more):
+        return list(streams.offered("behaviour", {**load_config(known[name].path), **more}))
+    assert offered("rig4-2p") == ["behaviour-camera"]
+    assert offered("rig1-wf-2c") == ["rig1-wf-2c-aux"]
+    assert set(offered("rig1-wf-2c", behaviour={"rig1-wf-2c-aux": None})) == {"rig1-wf-2c-aux", "behaviour-camera"}  # taken out: another can be chosen
+    assert set(streams.offered("vr", load_config(known["rig4-2p"].path))) == set(streams.choices("vr"))
