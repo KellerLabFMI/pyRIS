@@ -53,8 +53,11 @@ def depths(folder, name, count):
 
 
 def marked(game, at):
-    """[depth, line, pixel] with the number of the place to which each voxel belongs: what a click there would give, and of two places the nearer one."""
+    """[depth, line, pixel] with the number of the place to which each voxel belongs: what a click there would give, and of two places the nearer one.
+    The voxel that was judged belongs to its place too, also when the outline ends beside it: that one follows the brightest light near the click."""
     whose = np.stack([game.grown(*one) for one in at])
+    for mask, one in zip(whose, at):
+        mask[tuple(np.rint(one).astype(int))] = True
     away = np.stack([sum(((v - c) / r) ** 2 for v, c, r in zip(np.ogrid[tuple(slice(0, n) for n in SHAPE)], one, game.reach())) for one in at])
     return np.where(whose.any(0), np.where(whose, away, np.inf).argmin(0) + 1, 0).astype(np.uint16)
 
