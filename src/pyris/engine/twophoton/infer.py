@@ -2,7 +2,8 @@
 
 From one z series with averaged depths (`from_series`). The only length that is known is the step in z. So the focus is measured along z, on dendrites and
 axons that are thinner than it. How wide it is then follows from optics: a focus of a certain length has a certain width. That width, counted in pixels along
-both axes of the image, gives the size of a pixel. Lines in all directions tell apart how wide a pixel is and how high.
+both axes of the image, gives the size of a pixel. How wide a pixel is beside its height is usually known, because the scanned field is a square. If it is not,
+lines in all directions tell it, but much less well.
 
 From two images between which the stage has moved by a known distance (`from_moves`): this is a real length in the plane, and much more exact.
 
@@ -25,7 +26,7 @@ ROUNDS, PLACES, LEAST = 6, 300, 12
 THIN = 0.2  # share of the lines, in each direction, that are thinner than the width that counts
 SAME = 0.01  # change of a round after which it has ended
 OPTICS = 0.2  # error of a size that comes from the length of the focus: how the light fills the objective, and the tissue
-SHAPE = 0.08  # of the shape of a pixel
+SHAPE = 0.2  # and of its shape, if that comes from the lines: in 34 z series of one microscope they made a pixel 1.6 to 6.6 times as high as wide, where it is 1.9
 SMALLEST, LARGEST = 0.02, 5.0  # µm of a pixel
 MOVE = 0.02  # error of a size that comes from a move of the stage, at least
 STILL = 3  # pixels: an image that has moved by no more than this has not moved
@@ -39,6 +40,7 @@ class Scale:
     error: float = 0.0
     focus_um: tuple = (0.0, 0.0)
     how: str = ""  # "z series", "stage"
+    square: bool = False  # the shape of a pixel was not measured: the scanned field was taken for a square
     why: str = ""  # nothing was found
 
     def __bool__(self) -> bool:
@@ -63,14 +65,16 @@ def width_for(length_um: float, nm: float = NM, index: float = WATER) -> float:
     return focus(optimize.brentq(lambda na: focus(na, nm, index)[0] - length_um, low, high), nm, index)[1]
 
 
-def from_series(images: np.ndarray, step_um: float, nm: float = NM, index: float = WATER, step=lambda done, of: None) -> Scale:
-    """images [depth, line, pixel], averaged and in line with each other."""
+def from_series(images: np.ndarray, step_um: float, nm: float = NM, index: float = WATER, step=lambda done, of: None, aspect: float = 0.0) -> Scale:
+    """images [depth, line, pixel], averaged and in line with each other. aspect: width / height of a pixel; 0: not known."""
     if step_um <= 0:
         return Scale(why="Enter the step in z.")
     if len(images) < 8 or step_um * len(images) < 12:
         return Scale(why="The z series has too few depths: at least 8, over at least 12 µm.")
     noise = noise_of(images)
     dx, dy = (0.9 / px for px in _small(images))  # to begin with
+    if aspect > 0:
+        dx, dy = (dx * dy * aspect) ** 0.5, (dx * dy / aspect) ** 0.5
     last = None
     for k in range(ROUNDS):
         size = step_um, dy, dx
@@ -87,7 +91,7 @@ def from_series(images: np.ndarray, step_um: float, nm: float = NM, index: float
                 continue
             return Scale(why=f"It shows too few thin, bright dendrites or axons ({len(lines)} of the {LEAST} that are needed).")
         lines = np.array(lines)
-        wide_x, wide_y = _widths(lines)
+        wide_x, wide_y = _widths(lines) if aspect <= 0 else (float(np.quantile(lines[:, 0], THIN)),) * 2
         thin = np.argsort(lines[:, 0])[:max(8, int(0.4 * len(lines)))]
         long_ = float(np.median(lines[thin, 1]))
         true = np.hypot(width_for(long_, nm, index), THICK_UM2 ** 0.5)
@@ -95,7 +99,7 @@ def from_series(images: np.ndarray, step_um: float, nm: float = NM, index: float
         dx, dy = dx * by_x, dy * by_y
         if not (SMALLEST < dx < LARGEST and SMALLEST < dy < LARGEST):
             return Scale(why="The lines in it do not look like those of a two-photon microscope.")
-        last = Scale((float(dx), float(dy)), OPTICS, (long_, float(width_for(long_, nm, index))), "z series")
+        last = Scale((float(dx), float(dy)), OPTICS if aspect > 0 else float(np.hypot(OPTICS, SHAPE)), (long_, float(width_for(long_, nm, index))), "z series", square=aspect > 0)
         if max(abs(by_x - 1), abs(by_y - 1)) < SAME:
             break
     return last or Scale(why="It shows too few thin, bright dendrites or axons.")
@@ -220,4 +224,5 @@ def words(scale: Scale) -> str:
         return f"{out}. It comes from how far the image moved with the stage."
     long_, wide = scale.focus_um
     return (f"{out}. This is an estimate: the thinnest dendrites are {long_:.1f} µm long in z, a focus of this length is about {wide:.2g} µm wide by the laws of optics, "
-            "and the size of a pixel follows from how many pixels that is.")
+            "and the size of a pixel follows from how many pixels that is. "
+            + ("The scanned field was taken for a square." if scale.square else "Its height beside its width is the least sure."))

@@ -136,6 +136,7 @@ def test_only_the_movies_and_their_settings_are_saved_unless_the_details_are_wan
             assert {p.suffix for p in (tmp_path / "rec").iterdir()} == {".wid", ".wii"} | ({".json"} if details else set())
         today = recordings_today(e.cfg)  # one from its movies, one from its _acq.json
         assert [r["base"] for r in today] == [r["base"] for r in e.recordings] and len(today) == 2
+        assert recordings_today(e.cfg, stop=lambda: True) is None  # a recording has begun meanwhile
         for a, b in zip(today, e.recordings):
             assert {k: a[k] for k in ("frames", "frames_planned", "status")} == {k: b[k] for k in ("frames", "frames_planned", "status")}
     finally:
