@@ -43,7 +43,7 @@ from .starter import MAIN, ask_to_end, roles
 from .traces import Traces
 from .views import CellAnswers, ElectrodeAnswers, Signals
 
-PAGES = {"ePhys": "ephys", "Stim": "lightning", "Channels": "channels", "Devices": "plug", "Settings": "gear"}  # name: icon
+PAGES = {"ePhys": "ephys", "Stim": "lightning", "Channels": "bnc", "Devices": "plug", "Settings": "gear"}  # name: icon
 
 BY_HAND = "From the manual of the amplifier. Not used if the amplifier tells it"
 
@@ -219,14 +219,15 @@ class EphysWindow(BaseWindow):
         right.add(self.signals, share=5)
         right.add(self.answers, share=3)
         self.live_view.cover = NoView(page, (self.signals, self.answers))
-        self.devices = DevicesPage(engine, self._connect_all)
+        self.devices, self.channels = DevicesPage(engine, self._connect_all), ChannelsPage(engine)
+        self._tested_on = None  # the page of these two on which an output was switched on by hand
         self.stim_views, self.tip, self.stim = {}, None, None
         if engine.stim.keys():
             self._build_stim_views()
         if "Stim" in self.PAGES:
             self.stim = StimPage(engine, self.stim_views, [(self.tip, tuple(self.stim_views))])
             self.stim.parts_made.connect(self.detach.restore)
-        for w in (page, *([self.stim] if self.stim else []), ChannelsPage(engine), self.devices,
+        for w in (page, *([self.stim] if self.stim else []), self.channels, self.devices,
                   SettingsPage(engine, sections=[*sections(self.cfg, host is not None and engine.host.here == "imaging"), *([pages_part.SECTION] if host is None else [])],
                                check=check, parts={"Pages": pages_part.PagesPart(self)} if host is None else None,
                                on_applied=self._applied)):
@@ -548,8 +549,12 @@ class EphysWindow(BaseWindow):
             w.setEnabled(state != "recording")
         if self._new_log_entries():
             self.devices.log.refresh()
-        if e.testing and not seen(self.devices):
-            self._do(e.tests_off)  # nothing stays on behind the user's back
+        if not e.testing:
+            self._tested_on = None
+        else:
+            self._tested_on = self._tested_on or next((p for p in (self.devices, self.channels) if seen(p)), None)
+            if self._tested_on is None or not seen(self._tested_on):
+                self._do(e.tests_off)  # nothing stays on behind the user's back
         self._show_list()
         words = {"starting": ("busy", "Connecting"), "live": ("idle", "Listening, not saving"), "recording": ("active", "Recording")}
         if e.measuring:
@@ -577,6 +582,8 @@ class EphysWindow(BaseWindow):
                 self.stim.update_state()
             if seen(self.devices):
                 self.devices.update_status()
+            if seen(self.channels) and self.live_view.due("channels"):
+                self.channels.update_state()
             for w in (*self.stim_views.values(), *([self.tip] if self.tip else [])):
                 if w.isVisible():
                     w.update_state()

@@ -54,16 +54,17 @@ def _line(outwards: float) -> QtGui.QPainterPath:
     return path
 
 
-def paint_logo(p: QtGui.QPainter, opening: float) -> None:
-    """The logo on its tile, in units of the tile. opening: 0 closed, 1 the logo."""
+def paint_logo(p: QtGui.QPainter, opening: float, colors: dict | None = None) -> None:
+    """The logo on its tile, in units of the tile. opening: 0 closed, 1 the logo. colors: colour roles, None: those of the theme that is worn."""
+    colors = colors or COLOR
     p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
     p.setPen(QtCore.Qt.PenStyle.NoPen)
-    p.setBrush(QtGui.QColor(COLOR["window"]))
+    p.setBrush(QtGui.QColor(colors["window"]))
     p.drawRoundedRect(QtCore.QRectF(0, 0, TILE, TILE), CORNER, CORNER)
     p.translate(TILE / 2, TILE / 2)
     slant, turned = SLANT * opening, TURN * (1 - opening)
-    p.setPen(QtGui.QPen(QtGui.QColor(COLOR["window"]), EDGE))
-    brushes = [QtGui.QBrush(QtGui.QColor(COLOR[role])) for role in ("accent_pressed", "accent")]
+    p.setPen(QtGui.QPen(QtGui.QColor(colors["window"]), EDGE))
+    brushes = [QtGui.QBrush(QtGui.QColor(colors[role])) for role in ("accent_pressed", "accent")]
     placed = []
     for pin, outwards, bright in lines():
         path = QtGui.QTransform().rotate(pin + turned).translate(PINS, 0).rotate(-slant).map(_line(outwards))
@@ -80,12 +81,12 @@ def paint_logo(p: QtGui.QPainter, opening: float) -> None:
                 p.drawPath(path)
 
 
-def record(opening: float) -> QtGui.QPicture:
+def record(opening: float, colors: dict | None = None) -> QtGui.QPicture:
     """The painting of paint_logo, to be repeated by Qt in one go. Each call to Qt gives other threads a turn: with the hundreds of calls
     of paint_logo the film would jerk while modules are loaded, and the loading take three times as long."""
     picture = QtGui.QPicture()
     p = QtGui.QPainter(picture)
-    paint_logo(p, opening)
+    paint_logo(p, opening, colors)
     p.end()
     return picture
 
@@ -97,7 +98,7 @@ class Iris(QtWidgets.QWidget):
 
     finished = QtCore.Signal()
 
-    def __init__(self, closing: bool = False):
+    def __init__(self, closing: bool = False, colors: dict | None = None):
         super().__init__(None, QtCore.Qt.WindowType.SplashScreen | QtCore.Qt.WindowType.FramelessWindowHint)
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_QuitOnClose, False)  # the program goes on after it
@@ -109,7 +110,7 @@ class Iris(QtWidgets.QWidget):
         # otherwise it seems to turn the other way.
         self.curve = QtCore.QEasingCurve(QtCore.QEasingCurve.Type.InOutSine)
         times = [*range(0, OPENING, PICTURE), OPENING]
-        self.pictures = [record(self.curve.valueForProgress(t / OPENING)) for t in times]
+        self.pictures = [record(self.curve.valueForProgress(t / OPENING), colors) for t in times]
         self.shown = 0  # which of the times of the film, one for each PICTURE
         self.resize(SIDE, SIDE)
         screen = QtGui.QGuiApplication.screenAt(QtGui.QCursor.pos()) or QtGui.QGuiApplication.primaryScreen()
@@ -170,12 +171,12 @@ class Iris(QtWidgets.QWidget):
         p.drawPicture(0, 0, self.pictures[self.picture])
 
 
-def play(closing: bool = False, load=None, prepare=lambda: None) -> None:
-    """Show the film and return when it is over.
+def play(closing: bool = False, load=None, prepare=lambda: None, colors: dict | None = None) -> None:
+    """Show the film and return when it is over. colors: of the logo, None: those of the theme that is worn.
 
     load() is called as soon as the logo is there, and gives a function: the logo stays open until that gives True. Then prepare() is
     called, which may take a moment: the logo stands still. If the film was ended by a click, both are still waited for."""
-    iris, loop = Iris(closing), QtCore.QEventLoop()
+    iris, loop = Iris(closing, colors), QtCore.QEventLoop()
     iris.waiting = load is not None
     iris.play()
     if load:
