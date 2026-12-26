@@ -173,7 +173,7 @@ def test_tdcs_is_armed_for_one_recording_and_an_early_end_is_told(still):  # noq
 def test_the_imaging_board_cannot(tmp_path, start):  # noqa: F811
     e = start(widefield(tmp_path))
     e.stim.set_lines("ttis", "imaging")
-    assert "auxiliary computer" in e.stim.problems("ttis")[0] and "digital" not in e.stim.problems("ttis")[0]
+    assert "on the Listener" in e.stim.problems("ttis")[0] and "digital" not in e.stim.problems("ttis")[0]
 
 
 # ------------------------------------------------------------------ the program is gone

@@ -7,8 +7,8 @@ import copy
 from .modules import MODULES
 
 STIM_LINES = {
-    # Where the lines of a module are. from: imaging (the computer that images) or aux (an auxiliary computer that follows the start
-    # trigger). Only the program on that computer drives them and shows the controls. An empty line is a placeholder: never driven.
+    # Where the lines of a module are. from: imaging (the computer that images) or aux (the one with the auxiliary recorder, which follows the start
+    # trigger), or the number of another Listener. Only the program on that computer drives them and shows the controls. An empty line is a placeholder: never driven.
     # Lines of the widefield board: port0/line8. Of an auxiliary computer with the board: Dev1/port0/line8 or Dev1/ao3 (0 or 5 V).
     # opto: only for the auxiliary computer; where it is, is hardware.opto_from
     # trigger: the laser. control: the light in its place in some trials. mismatch: to outputs.start of the VR controller

@@ -22,10 +22,11 @@ from ..journal import commands
 from ..triggers.settings import check_values, complete, waits
 from .modules import MODULES
 from .own import PREFIX, check_module, own_modules
+from .places import AUX, Places, valid
 from .precision import STIMULATOR, Need, Precision
 
-EVENTS_ELSEWHERE = "Triggers are found in the traces of the auxiliary recorder: put the line on the auxiliary computer."
-SOUND_ELSEWHERE = "Sound comes from a card of its own: put the line on the auxiliary computer."
+EVENTS_ELSEWHERE = "Triggers are found by the auxiliary recorder: put the line on {there}."
+SOUND_ELSEWHERE = "Sound comes from a card of its own: put the line on {there}."
 PLACES = {"imaging": "the imaging computer", "aux": "the auxiliary computer"}
 
 
@@ -40,16 +41,16 @@ class Play:
     forms: tuple = ()  # of an analog output: (number of pulses, shape, volts) in turn; empty: TTL
 
 
-def place_of(cfg: dict, key: str) -> str:
-    """imaging | aux: the computer with the lines of this module."""
+def place_of(cfg: dict, key: str) -> str | int:
+    """imaging | aux | number of another Listener: the computer with the lines of this module (places.py)."""
     place = cfg["hardware"].get("opto_from", "imaging") if key == "opto" else (cfg["stim_lines"].get(key) or {}).get("from", "aux")
-    if place not in PLACES:
+    if not valid(place) or key == "opto" and place not in PLACES:
         name = "hardware.opto_from" if key == "opto" else f"stim_lines.{key}.from"
         raise ValueError(f"{name}: {place!r} is not one of {', '.join(PLACES)}.")
     return place
 
 
-@commands(but=("keys", "chosen", "uses", "place", "is_here", "lines", "settings", "rate", "cannot", "own_page", "line_problem", "problems", "edges",
+@commands(but=("keys", "chosen", "uses", "place", "is_here", "lines", "settings", "rate", "places", "where", "cannot", "own_page", "line_problem", "problems", "edges",
                "state", "plays", "busy", "own_refused", "precision", "look_around", "connected", "added", "trigger", "waits", "one", "traces", "only_recording", "shapes"), name="stim")
 class StimControl:
     here = "imaging"
@@ -59,6 +60,7 @@ class StimControl:
         self.e = engine
         self.cfg = engine.cfg
         self.armed: set[str] = set()
+        self._places: Places | None = None  # read when somebody asks
         self._find_modules()
 
     # ------------------------------------------------------------------ what there is
@@ -75,8 +77,22 @@ class StimControl:
     def _find_modules(self) -> None:
         self.modules = {**MODULES, **own_modules(self.cfg)}  # with those that a user has made on this computer
 
-    def place(self, key: str) -> str:
+    def place(self, key: str) -> str | int:
         return place_of(self.cfg, key)
+
+    def places(self) -> Places:
+        """The computers of this setup, for the page and for messages."""
+        if self._places is None:
+            self._places = Places(self.cfg, self.here)
+        return self._places
+
+    def where(self, key: str) -> str:
+        """The computer with the lines of this module, in a sentence."""
+        return self.places().said(self.place(key))
+
+    def _to_aux(self, words: str) -> str:
+        """A message that sends the user to the computer with the auxiliary recorder."""
+        return words.format(there=self.places().said(AUX))
 
     def is_here(self, key: str) -> bool:
         return self.place(key) == self.here
@@ -167,7 +183,7 @@ class StimControl:
         """Choose this module for the experiment, or leave it out."""
         self._free(key)
         if on and not self.is_here(key):
-            raise RuntimeError(f"{self.modules[key].name} is controlled on {PLACES[self.place(key)]}.")
+            raise RuntimeError(f"{self.modules[key].name} is controlled on {self.where(key)}.")
         self._disarm(key)
         use = [k for k in self.cfg["stim"]["use"] if k != key]
         self.cfg["stim"]["use"] = [*use, key] if on else use
@@ -194,7 +210,7 @@ class StimControl:
 
     def only_recording(self, key: str) -> str:
         """Why nothing but the recording can start this module as it is set, or an empty text."""
-        return self.modules[key].not_with_triggers(self.settings(key)) if self.finds_triggers else EVENTS_ELSEWHERE
+        return self.modules[key].not_with_triggers(self.settings(key)) if self.finds_triggers else self._to_aux(EVENTS_ELSEWHERE)
 
     def set_trigger(self, key: str, **values) -> None:
         """What starts its pulses. It has to be armed again."""
@@ -225,8 +241,8 @@ class StimControl:
         self._free(key)
         if key == "opto" and place != self.place(key):
             raise ValueError("Where the opto line is, is set in Settings, General.")
-        if place not in PLACES:
-            raise ValueError(f"{place!r} is not one of {', '.join(PLACES)}.")
+        if not valid(place):
+            raise ValueError(f"There is no computer {place!r} in this setup.")
         module = self.modules[key]
         old = {**self.lines(key), **self.connected(key)} if place == self.place(key) else {}
         new = {s: str(lines.get(s, old.get(s, "")) or "").strip() for s in module.signals}
@@ -319,7 +335,7 @@ class StimControl:
     def problems(self, key: str) -> list[str]:
         """Why this module cannot be armed as it is set."""
         if not self.is_here(key):
-            return [f"It is controlled on {PLACES[self.place(key)]}."]
+            return [f"It is controlled on {self.where(key)}."]
         cannot = self.cannot(key)
         if cannot:
             return [cannot]
@@ -393,7 +409,7 @@ class StimControl:
     def state(self, key: str) -> tuple[str, str]:
         """(status kind, words) for the page."""
         if not self.is_here(key):
-            return "idle", f"On {PLACES[self.place(key)]}"
+            return "idle", f"On {self.where(key)}"
         if self.own_page(key):
             return ("ok", "Used") if self.uses(key) else ("idle", "Not used")
         if not self.uses(key):
@@ -417,17 +433,17 @@ class ImagingStim(StimControl):
     def cannot(self, key):
         module, s = self.modules[key], self.settings(key)
         if module.board != "pulse_out":
-            return SOUND_ELSEWHERE
+            return self._to_aux(SOUND_ELSEWHERE)
         if self.waits(key):
-            return EVENTS_ELSEWHERE
+            return self._to_aux(EVENTS_ELSEWHERE)
         if {"trigger", *self.lines(key)} & set(module.forms(s)):
-            return "The analog outputs of this board belong to the galvos. " + (
-                "Make this output digital, or use the auxiliary computer." if key.startswith(PREFIX) else "Put the lines on the auxiliary computer.")
-        return "The camera of this setup runs at its own rate, without a common clock with the board. Pulses are not possible yet: " \
-               "put the line on the auxiliary computer." if self.e.camera_timed and not self.own_page(key) else ""
+            return "The analog outputs of this board belong to the galvos. " + self._to_aux(
+                "Make this output digital, or use {there}." if key.startswith(PREFIX) else "Put the lines on {there}.")
+        return self._to_aux("The camera of this setup runs at its own rate, without a common clock with the board. Pulses are not possible yet: "
+                            "put the line on {there}.") if self.e.camera_timed and not self.own_page(key) else ""
 
     def own_refused(self):
-        return "The camera of this setup runs at its own rate: make modules on the auxiliary computer." if self.e.camera_timed else ""
+        return self._to_aux("The camera of this setup runs at its own rate: make modules on {there}.") if self.e.camera_timed else ""
 
     def line_problem(self, key, signal, line):
         from ..waveforms import OutputLines, line_bit
@@ -469,14 +485,14 @@ class NoBoardStim(StimControl):
         cannot = self.cannot(key)
         return Precision(1e6 / self.rate(), after_start="none, the pulses are counted in lines of the scanner",
                          needs=(Need("A line on this computer", False, cannot),) if cannot else (STIMULATOR,),
-                         limit="A pulse begins and ends with a line of the scanner. For steps of 10 µs put the line of the laser on the auxiliary computer.")
+                         limit=self._to_aux("A pulse begins and ends with a line of the scanner. For steps of 10 µs put the line of the laser on {there}."))
 
     def cannot(self, key):
         return "" if self.own_page(key) else \
-            "The board of the scanner cannot give these pulses yet. Put the line on the auxiliary computer."
+            self._to_aux("The board of the scanner cannot give these pulses yet. Put the line on {there}.")
 
     def own_refused(self):
-        return "The board of the scanner plays only opto: make modules on the auxiliary computer."
+        return self._to_aux("The board of the scanner plays only opto: make modules on {there}.")
 
     def for_recording(self, seconds: float = 0) -> list[Play]:
         keys = [k for k in self.chosen() if not self.own_page(k)]

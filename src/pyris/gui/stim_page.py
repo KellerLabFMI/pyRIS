@@ -14,7 +14,6 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE, set_kind
 
-from ..engine.stim.control import PLACES
 from ..engine.stim.modules import MODULES
 from ..engine.stim.rows import Row, line_name, source_nm
 from . import theme
@@ -78,9 +77,10 @@ class ModuleView(QtWidgets.QWidget):
         lay.addWidget(self.wiring, 2)
         b = self.wiring.body
         self.place = QtWidgets.QComboBox()
-        for where, words in PLACES.items():
-            self.place.addItem(words[4].upper() + words[5:] + (" (this one)" if where == stim.here else ""), where)
-        self.place.setToolTip("The computer whose board has the lines. Only the program on that computer controls this stimulation")
+        for words, where, about in stim.places().choices(stim.place(key)):
+            self.place.addItem(words, where)
+            self.place.setItemData(self.place.count() - 1, about, QtCore.Qt.ItemDataRole.ToolTipRole)
+        self.place.setToolTip("The computer of this setup whose board has the lines. Only pyRIS on that computer controls this stimulation")
         self.place_field = theme.form_field("The lines are on", self.place)
         self.place_field.setVisible(key != "opto")
         b.addWidget(self.place_field)
@@ -198,7 +198,7 @@ class ModuleView(QtWidgets.QWidget):
         self.controls.setVisible(here)
         self.elsewhere.setVisible(not here)
         if not here:
-            where, lines = PLACES[s.place(key)], s.lines(key)
+            where, lines = s.where(key), s.lines(key)
             text = f"The {self.module.name} line is on {where}: control it there."
             if lines and s.here == "imaging":
                 text += " " + ", ".join(f"{self.module.signals[k]} {line}" for k, line in lines.items()) + " of that computer."
@@ -375,7 +375,7 @@ class StimPage(QtWidgets.QWidget):
         self.add_menu.clear()
         for key in s.keys():
             if key not in self.keys:
-                place = "" if s.is_here(key) else f" ({PLACES[s.place(key)].removeprefix('the ')})"
+                place = "" if s.is_here(key) else f" ({s.places().find(s.place(key)).words})"
                 self.add_menu.addAction(s.modules[key].name + place, lambda k=key: self._add(k)).setToolTip(s.modules[key].about)
         if self.add_menu.actions():
             self.add_menu.addSeparator()

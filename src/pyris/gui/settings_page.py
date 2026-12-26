@@ -222,8 +222,8 @@ def default_sections(cfg):
                    tip="Off: the program works without laser and galvos, hides their pages, and does not use the "
                        "board's analog outputs."),
             _Field(("hardware", "opto_from"), "The opto stimulation line is on", "choice",
-                   [("imaging", "Imaging board, controlled by pyRIS"), ("aux", "Auxiliary board, controlled by the auxiliary computer")],
-                   tip="On the auxiliary board: pyRIS leaves the laser alone, and only the Stimulation page says so."),
+                   [("imaging", "Main: the board of the imaging"), ("aux", "Listener: the board of the auxiliary recorder")],
+                   tip="On the Listener: pyRIS leaves the laser alone here, and only the Stimulation page says so."),
         ]),
         ("Mouse folder", ("mouse_folder", "mouse_folder_local", "mouse_folder_keep_days"), RESTART, [
             _Field(("mouse_folder",), "Folder of the mice on the server",
