@@ -8,6 +8,7 @@ import time
 import numpy as np
 
 from ...engine.board import Board
+from ...engine.config import light_places
 from ...engine.waveforms import Generator
 
 
@@ -41,8 +42,8 @@ class SimulatedBoard(Board):
                         laser = 0
                     elif int(c.split(":")[1]) < len(leds):
                         leds[int(c.split(":")[1])] = 0
-            self.static_state[0] = float(leds[0]) if leds else 0.0
-            self.static_state[1] = float(leds[1]) if len(leds) > 1 else 0.0
+            for at, on in zip(light_places(self.cfg), leds):
+                self.static_state[at] = float(on)
             self.static_state[2] = float(laser)
             self.static_state[3] = float(galvo[0])
             self.static_state[4] = float(galvo[1])
