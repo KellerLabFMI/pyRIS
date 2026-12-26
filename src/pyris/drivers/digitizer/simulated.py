@@ -4,6 +4,7 @@ import time
 
 import numpy as np
 
+from ...engine.registration import simulated_movement
 from ...engine.twophoton.devices import WORLD, Digitizer
 from ...engine.twophoton.head import simulated_head
 from ...engine.twophoton.scan import GALVOS, RESONANT
@@ -50,6 +51,7 @@ class SimulatedDigitizer(Digitizer):
         self._seen, self._driven = {}, np.zeros(len(self.cells))
         self.slide = np.ones(plan.shape, np.float32)  # what the opto laser has not bleached of it
         self.speed = float(self.cfg["simulation"]["speed"])
+        self.moves = float(self.cfg["simulation"]["moves_px"])
         self.lost = set(self.cfg["simulation"]["lose_frames"])
         self.last = self.cfg["simulation"]["stops_at_frame"]
         self.t0 = time.perf_counter()
@@ -166,13 +168,17 @@ class SimulatedDigitizer(Digitizer):
             f *= np.float32(900 * light * gain * tuned)
             if lit is not None and lit.any():
                 f[lit] += np.float32(gain * self.pulses.power_mw * ((4, 60)[pmt] if self.pulses.turn_us is None else (0.001, 0.01)[pmt]))
+            if self.moves:
+                f = np.roll(f, simulated_movement(t, self.moves), (0, 1))
             if self.line_offset != self.cfg["simulation"]["line_offset"]:
                 f = self._out_of_line(f)
             f[:plan.flyback_lines] = f[:plan.flyback_lines][::-1] * 0.6
             h, v = plan.shape
             chance = np.random.default_rng((self.seed, i, c))  # never the same in two images that are compared: that would make them more alike
             noise = self.noise[chance.integers(6)]
-            if noise.shape[0] > h and noise.shape[1] > v:
+            if self.moves:  # new each time: the same noise at another place would look like a movement
+                noise = chance.standard_normal((h, v), np.float32)
+            elif noise.shape[0] > h and noise.shape[1] > v:
                 y, x = chance.integers(noise.shape[0] - h), chance.integers(noise.shape[1] - v)
                 noise = noise[y:y + h, x:x + v]
             else:

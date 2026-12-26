@@ -217,6 +217,7 @@ DEFAULTS: dict = {
         "windows": [],  # parts in windows of their own, and where (gui/detach.py)
         "borders": [],  # borders between panels that were dragged (gui/borders.py)
         "live_rate_hz": 10,  # at most, per channel while recording; lowered when the recording is behind
+        "register": False,  # Imaging: the movement of the animal is taken out of the images on screen (engine/registration.py)
     },
     "simulation": {
         "prerendered": False,  # hand out copies of a few drawn frames: keeps up with the full data rate
@@ -226,6 +227,7 @@ DEFAULTS: dict = {
         "missed_triggers": {},  # {camera: [trigger numbers]} the simulated camera ignores (tests)
         "true_volts_to_px": [[180.0, 8.0, 1024.0], [-6.0, 175.0, 1024.0]],
         "spot_sigma_px": 6.0,
+        "moves_px": 0,  # how far the animal moves (to try the registration of the live images)
     },
 }
 
