@@ -224,6 +224,11 @@ def test_the_keys_and_the_sizes_are_shown_for_twenty_seconds_to_somebody_new(ope
     b, k = page.board, page.board.keyboard
     assert k.isVisible() and b.keys_btn.isChecked() and all(w.isVisible() for w in page.shapes.sizes)
     before = [w.geometry() for w in (*b.views, b.ask, b.lut, b.keys_btn)]
+
+    def point(widget, at):
+        QtGui.QCursor.setPos(widget.mapToGlobal(at)), QTest.mouseMove(page.window().windowHandle(), widget.mapTo(page.window(), at))
+        QtWidgets.QApplication.processEvents()
+    point(k, k.rect().center())  # another test may have left it anywhere
     clock = SimpleNamespace(now=time.monotonic())
     monkeypatch.setattr("pyris.gui.quests.page.time", SimpleNamespace(monotonic=lambda: clock.now))
     page._tick()
@@ -240,6 +245,9 @@ def test_the_keys_and_the_sizes_are_shown_for_twenty_seconds_to_somebody_new(ope
     page._tick()
     assert k.isVisible()
     after(3)
+    assert k.isVisible() and k.underMouse()  # nothing goes away below the mouse
+    point(page, QtCore.QPoint(1, 1))
+    after(1)
     assert not k.isVisible() and not b.keys_btn.isChecked() and b.keys_btn.isVisible() and not any(w.isVisible() for w in page.shapes.sizes)
     assert [w.geometry() for w in (*b.views, b.ask, b.lut, b.keys_btn)] == before  # nothing moves
     b.keys_btn.click()
