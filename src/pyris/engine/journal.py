@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import atexit
 import dataclasses
+import faulthandler
 import functools
 import os
 import platform
@@ -23,6 +24,7 @@ import threading
 import time
 from pathlib import Path
 
+from .alone import alive
 from .config import REPO_ROOT, rig_name
 from .words import in_words
 
@@ -30,7 +32,7 @@ FOLDER = REPO_ROOT / "logs"
 FILE_MB = 20  # then the next file
 KEPT_MB, KEPT_DAYS = 500, 90  # of all files; older ones are deleted at the start
 AGAIN_S = 0.5  # the same command again within this time (a slider): only the last one is written
-_NAME = re.compile(r"pyris_\d{8}_\d{6}_\d+(_\d+)?\.log")
+_NAME = re.compile(r"pyris_\d{8}_\d{6}_\d+((_\d+)?\.log|\.crash)")
 
 _writers: list[_Writer] = []
 _inside = threading.local()
@@ -144,8 +146,10 @@ def start(debug: bool = False, folder: Path | None = None) -> Path | None:
         file = _File(folder)
         path = file.path
         _writers.append(_Writer("log file", file.write, file.close))
+        before = _ended_without_a_word(folder)
+        _trace_crashes(path.with_suffix(".running"))
     except OSError as error:
-        why = str(error)
+        why, before = str(error), []
     if sys.stdout is not None:  # None: started without a command line
         _writers.append(_Writer("log on the command line", _on_command_line, short=not debug))
     for w in _writers:
@@ -153,12 +157,68 @@ def start(debug: bool = False, folder: Path | None = None) -> Path | None:
     atexit.register(stop)
     write("INFO", f"pyRIS started, Python {platform.python_version()}, {platform.platform()}")
     write("INFO", f"Log file: {path}") if path else write("WARN", f"There is no log file: {why}")
+    for text in before:
+        write("WARN", text)
     return path
+
+
+# A crash inside Qt or a driver ends the program at once, without an error of Python. Then Python itself writes where every thread was into the file
+# "<log>.running", which is there as long as the program runs: one that is found at the next start tells that it did not close.
+_running = None  # that file
+AFTER = "switched_off.txt"  # what guard.py did after the end of such a program
+
+
+def _trace_crashes(path: Path) -> None:
+    global _running
+    _running = open(path, "w", encoding="utf-8")
+    if "pytest" not in sys.modules:  # the tests have one of their own
+        faulthandler.enable(_running)
+
+
+def _no_crash() -> None:
+    global _running
+    file, _running = _running, None
+    if file is None:
+        return
+    if "pytest" not in sys.modules:
+        faulthandler.disable()
+    file.close()
+    try:
+        os.unlink(file.name)
+    except OSError:
+        pass  # found, and told, at the next start
+
+
+def _ended_without_a_word(folder: Path) -> list[str]:
+    """What to say about each pyRIS that did not close, once."""
+    out = []
+    for file in sorted(folder.glob("pyris_*.running")):
+        pid = file.stem.rpartition("_")[2]
+        if not pid.isdecimal() or alive(int(pid)):
+            continue
+        text = f"pyRIS ended without closing before: a crash, the Task Manager or a power cut. What it did is in {file.stem}.log"
+        try:
+            if file.stat().st_size:
+                trace = file.with_suffix(".crash")
+                file.replace(trace)
+                text += f", and where it was in {trace.name}"
+            else:
+                file.unlink()
+        except OSError:
+            continue
+        out.append(text)
+    try:
+        out += (folder / AFTER).read_text(encoding="utf-8").splitlines()
+        (folder / AFTER).unlink()
+    except OSError:
+        pass  # there is none
+    return out
 
 
 def stop() -> None:
     """Writes what is still waiting."""
     atexit.unregister(stop)
+    _no_crash()
     ending = _writers[:]
     _writers.clear()
     for w in ending:

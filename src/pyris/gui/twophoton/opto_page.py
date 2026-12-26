@@ -145,7 +145,7 @@ class OptoPage(OptoTab):
         self.turn.toggled.connect(self._turn)
         self.event_body.insertLayout(1, theme.side_by_side((self.turn, 0), (self.laser, 1)))
         self.laser_name = f"{cfg['laser']['name']}" + (f", {nm:g} nm" if nm else "")
-        self.plot.setLabel("bottom", "time from the first frame (s)")
+        self.plot.setLabel("bottom", "Time from the first frame (s)")
         self.changed.connect(self._changed)
         self._changed()
 

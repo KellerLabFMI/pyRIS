@@ -1,4 +1,4 @@
-# Setup rig1-wf-optostim-aux: the VR controller beside the widefield setup rig1-wf-optostim, on its auxiliary computer.
+# Setup rig1-wf-optostim-aux: the VR controller beside the widefield setup rig1-wf-optostim, on the same computer.
 # An auxiliary recorder is missing: its inputs are not known.
 # It runs with simulated devices until TODO.md beside this file is worked through.
 # Every setting with its explanation: src/pyris/engine/vrcontrol/settings.py; what is not said here has its value there.

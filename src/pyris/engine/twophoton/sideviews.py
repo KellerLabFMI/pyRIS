@@ -148,14 +148,22 @@ class Sides:
 
     def scene(self, at_um, name: str, flat: bool, short: bool, limits: tuple) -> tuple[Scene, np.ndarray]:
         """What is around a place in 3D, and z, y, x in µm of the corner of that from the corner of the images. limits: brightness that is black, and the highest."""
-        light, size = self.light(name, flat), np.array(self.size_um)
-        reach = np.array((ROUND[0], ROUND[1], ROUND[1]))
-        low = np.clip(((at_um - reach) / size).astype(int), 0, np.array(light.shape) - 2)
-        high = np.clip(np.ceil((at_um + reach) / size).astype(int), low + 2, light.shape)
+        box, corner = self.box(at_um, name, flat, limits[0])
+        return make_scene(box, self.size_um, Z_DRAWN if short else 1.0, CUBE[0 if short else 1], limits), corner
+
+    def box(self, at_um, name: str, flat: bool, black: float) -> tuple[np.ndarray, np.ndarray]:
+        """The images around a place, as `scene` shows them, and z, y, x in µm of its corner."""
+        light, size, (low, high) = self.light(name, flat), np.array(self.size_um), self.reach(at_um)
         box = light[tuple(slice(a, b) for a, b in zip(low, high))]
         y, x = ((np.arange(a, b) + 0.5) * d - v for a, b, d, v in zip(low[1:], high[1:], size[1:], at_um[1:]))
-        box = limits[0] + np.clip((ROUND[1] - np.hypot(y[:, None], x)) / 1.0, 0, 1) * (box - limits[0])  # round, and darker towards its edge
-        return make_scene(box, self.size_um, Z_DRAWN if short else 1.0, CUBE[0 if short else 1], limits), low * size
+        return black + np.clip((ROUND[1] - np.hypot(y[:, None], x)) / 1.0, 0, 1) * (box - black), low * size  # round, and darker towards its edge
+
+    def reach(self, at_um) -> tuple[np.ndarray, np.ndarray]:
+        """First and last voxel of what is around a place in 3D."""
+        size, reach = np.array(self.size_um), np.array((ROUND[0], ROUND[1], ROUND[1]))
+        shape = np.array(next(iter(self.images.values())).shape)
+        low = np.clip(((at_um - reach) / size).astype(int), 0, shape - 2)
+        return low, np.clip(np.ceil((at_um + reach) / size).astype(int), low + 2, shape)
 
     def _in_z(self, a: np.ndarray) -> np.ndarray:
         """Rows are depths: as many as are drawn."""

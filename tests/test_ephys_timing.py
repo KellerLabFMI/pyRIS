@@ -355,7 +355,7 @@ def test_the_bar_in_the_window(make_window, monkeypatch):  # noqa: F811
     monkeypatch.setattr(Needs, "exec", lambda self: (asked.append((self.windowTitle(), [x.text() for x in self.rows.findChildren(QtWidgets.QLabel) if x.text()])),
                                                      answers.pop(0))[1])
     page = w.stim
-    w.nav.setCurrentRow(w.PAGES.index("Stim"))
+    w.show_page("Stim")
     w.until(lambda: page.made and page.timing.isVisible())
     bar = page.timing
     assert [bar.step.itemText(i) for i in range(bar.step.count())] == ["10 µs", "50 µs"] and bar.step.currentText() == "50 µs"

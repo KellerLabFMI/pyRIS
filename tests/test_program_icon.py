@@ -58,9 +58,12 @@ def test_every_page_has_an_icon():
     from PySide6 import QtWidgets
 
     from pyris.gui import theme
+    from pyris.gui.all_pages import ICONS
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])  # noqa: F841
     for name in ("main_window", "twophoton.window", "fiber.window", "auxrec.window"):
         w = import_module(f"pyris.gui.{name}")
         icons = dict(zip(w.PAGES, w.PAGE_ICONS, strict=True))
         assert icons["Record"] == "channels" and icons.get("Playback", "film-strip") == "film-strip" and icons.get("Channels", "bnc") == "bnc"
         assert not any(theme.page_icon(i).isNull() for i in icons.values())
+        assert all(ICONS[p] == i for p, i in icons.items() if p in ICONS)  # the same on every machine of a setup
+    assert not any(theme.page_icon(i).isNull() for i in ICONS.values())

@@ -1,6 +1,6 @@
-"""Spine by me: a small keyboard that shows what each key does now. Only the left half, because all keys but the arrows and Backspace are there.
+"""A small keyboard that shows what each key does now. Only the left half, because all keys but the arrows and Backspace are there.
 
-It is painted, and takes no clicks: the buttons beside it do the same. A key without a function has only a faint edge.
+Its keys can be clicked as well. A key without a function has only a faint edge.
 """
 
 from __future__ import annotations
@@ -20,6 +20,8 @@ LOWEST, HIGHEST = 27, 36  # its height
 
 
 class KeyboardPicture(QtWidgets.QWidget):
+    clicked = QtCore.Signal(str)  # the key
+
     def __init__(self):
         super().__init__()
         self.names: dict[str, str] = {}
@@ -28,7 +30,8 @@ class KeyboardPicture(QtWidgets.QWidget):
             w.setParent(self)
             w.hide()
         self.setAccessibleName("Keys")
-        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setMouseTracking(True)
+        self._below: str | None = None  # the key below the mouse
 
     def set_names(self, names: dict[str, str]) -> None:
         """What each key does now."""
@@ -36,6 +39,31 @@ class KeyboardPicture(QtWidgets.QWidget):
             self.names = dict(names)
             self.setAccessibleDescription(", ".join(f"{key}: {name}" for key, name in names.items()))
             self.update()
+
+    def key_at(self, at: QtCore.QPointF) -> str | None:
+        """Only one that does something."""
+        return next((key for key, r in self.places().items() if key in self.names and r.contains(at)), None)
+
+    def _point_at(self, key: str | None) -> None:
+        if key != self._below:
+            self._below = key
+            self.setCursor(QtCore.Qt.CursorShape.PointingHandCursor if key else QtCore.Qt.CursorShape.ArrowCursor)
+            self.update()
+
+    def mouseMoveEvent(self, ev) -> None:
+        self._point_at(self.key_at(ev.position()))
+
+    def leaveEvent(self, ev) -> None:
+        self._point_at(None)
+
+    def mousePressEvent(self, ev) -> None:
+        key = self.key_at(ev.position())
+        if key and ev.button() == QtCore.Qt.MouseButton.LeftButton:
+            self.clicked.emit(key)
+
+    @staticmethod
+    def least_height() -> int:
+        return LOWEST * len(ROWS)
 
     @staticmethod
     def size_in(width: int, height: int) -> QtCore.QSize | None:
@@ -57,7 +85,7 @@ class KeyboardPicture(QtWidgets.QWidget):
         for key, r in self.places().items():
             name = self.names.get(key, "")
             p.setPen(QtGui.QPen(QtGui.QColor(c["accent" if name else "border"]), 1))
-            p.setBrush(QtGui.QColor(c["control"]) if name else QtCore.Qt.BrushStyle.NoBrush)
+            p.setBrush(QtGui.QColor(c["border" if key == self._below else "control"]) if name else QtCore.Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(r, SIZE["radius"], SIZE["radius"])
             p.setFont(letters)
             p.setPen(QtGui.QColor(c["accent" if name else "text_disabled"]))

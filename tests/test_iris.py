@@ -152,7 +152,7 @@ def test_the_program_plays_it_before_the_first_window_and_after_the_last(app, an
     import labstyle
     from pyris import main, rigs
     from pyris.engine import journal, profiles
-    from pyris.gui import actions, base_window, iris, profile_dialog, startup_panel, theme
+    from pyris.gui import actions, base_window, iris, profile_dialog, session_end, startup_panel, theme
     order, colors_of = [], []
 
     class Dialog:
@@ -193,7 +193,8 @@ def test_the_program_plays_it_before_the_first_window_and_after_the_last(app, an
     for module, name in ((theme, "set_program_icon"), (labstyle, "apply_style"), (labstyle, "apply_plot_style"),
                          (base_window, "tell_unexpected_errors"), (base_window, "free_memory_between_events"),
                          (startup_panel, "start_up"), (startup_panel, "opened"),
-                         (profiles, "remember"), (rigs, "remember"), (journal, "start"), (actions, "Actions")):
+                         (session_end, "wait_for_us"), (profiles, "remember"), (rigs, "remember"), (journal, "start"),
+                         (actions, "Actions")):
         monkeypatch.setattr(module, name, lambda *_: None)
 
     def play(closing=False, load=None, prepare=lambda: None, colors=None):
