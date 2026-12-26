@@ -3,6 +3,7 @@
 import os
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -168,9 +169,13 @@ def test_the_program_plays_it_before_the_first_window_and_after_the_last(app, an
 
         def __init__(self, engine):
             order.append("window")
+            self.detach = SimpleNamespace(open_main=self.open_place)
+
+        def open_place(self):
+            order.append("place")
 
         def show(self):
-            pass
+            order.append("shown")
 
     class App:
         def __init__(self, *_):
@@ -199,5 +204,5 @@ def test_the_program_plays_it_before_the_first_window_and_after_the_last(app, an
     monkeypatch.setattr(profile_dialog, "ProfileDialog", Dialog)
     monkeypatch.setattr(rigs, "load_class", lambda _name, window=False: Window if window else lambda cfg: None)
     assert main.main(["--rig", "rig1-wf-2c", "--simulate"]) == 0
-    assert order == ["iris opens", "choice"] + (["window", "closed", "iris closes"] if answer != "cancel" else [])
+    assert order == ["iris opens", "choice"] + (["window", "place", "shown", "closed", "iris closes"] if answer != "cancel" else [])
     assert colors_of == [theme.colors(theme.LOGO), None][:len(colors_of)]  # violet while nobody is chosen, then as the theme

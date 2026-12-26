@@ -47,6 +47,9 @@ drive of the save folder, and below it the MB/s that all programs together write
 - Both close by themselves after 2 s if all is well, and stay open if a step failed.
 - The iris of the logo opens at the start and closes at the end, for about a second. A click skips it. It is violet until a user is chosen,
   and closes in the accent colour of that user's theme.
+- **Size of the window:** the first time you use a window it fills the screen (maximised). Make it smaller, or move it, and update your profile: it
+  then opens like that, on the same monitor. *Train models*, the *Data viewer* for any folder and several setups in one window belong to no profile; they
+  open as you last closed them on this computer.
 
 ## Users, profiles and themes
 
@@ -55,7 +58,7 @@ Choose the user first, then the setup. That opens the profile this user has on t
 | Belongs to | What |
 |---|---|
 | the user, on every setup | the theme |
-| the user on one setup (the profile) | everything else: imaging, channels, folders, colours, devices, optics, order of the pages, detached windows |
+| the user on one setup (the profile) | everything else: imaging, channels, folders, colours, devices, optics, order of the pages, place of the window, detached windows |
 | the animal or experiment, in no profile | mouse ID, notes, stimulation plan |
 
 - **New user:** enter a name and choose a theme: Graphite (default, the look of the lab), Carbon or Chalk.
