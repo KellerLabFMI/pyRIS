@@ -154,8 +154,8 @@ Inputs, as they are entered on the page *Channels*:
 2. Put the calibration of the probe, which imec sends with it (`<serial number>_gainCalValues.csv`, for 1.0 and Opto also `_ADCCalibration.csv`, for Opto also
    `_optoCalibration.csv`), into the folder `CalibrationInfo/<serial number>` of Open Ephys, or enter its folder in *Settings*. Without these files
    pyRIS does not use the probe, unless *Use it without calibration* is ticked.
-3. Choose the board when you make a [new setup](setups-and-devices.md), or in *Settings*, *Board*. A new setup gets all 384 channels; in one that is there already, use *Usual channels* on
-   the page *Channels*. If only one probe is connected, nothing else has to be entered.
+3. Choose the board when you make a [new setup](setups-and-devices.md), or in *Settings*, *Board*. A new setup gets all 384 channels; in one that is there
+   already, use *Usual channels* on the page *Channels*. If only one probe is connected, nothing else has to be entered.
 
 - **Electrodes:** the probe has more of them than channels. *Settings*, *Neuropixels probe* takes ranges, counted from 0 at the tip: `384-767`, or for four shanks
   `1:0-95, 2:0-95, 3:0-95, 4:0-95`. Two electrodes with the same channel cannot be recorded together; pyRIS then names them.

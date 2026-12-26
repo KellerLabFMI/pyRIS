@@ -251,7 +251,7 @@ class EphysWindow(BaseWindow):
         self.stim_views, self.tip, self.stim = {}, None, None
         if engine.stim.keys():
             self._build_stim_views()
-        if "Stim" in self.PAGES:
+        if "Stim" in self.PAGES and "Stim" not in self.added:  # else a locked page: this board cannot stimulate
             self.stim = StimPage(engine, self.stim_views, [(self.tip, tuple(self.stim_views))])
             self.stim.parts_made.connect(self.detach.restore)
         for w in (page, *([self.stim] if self.stim else []), ChannelsPage(engine), self.devices,

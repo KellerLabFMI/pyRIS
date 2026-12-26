@@ -540,3 +540,13 @@ def test_the_fields_for_a_neuropixels_probe_are_only_there_with_one(make):
     assert port.value() is None and site.value() == 0
     port.widget.setCurrentIndex(2)
     assert port.value() == 2
+
+
+def test_a_board_that_cannot_stimulate_has_no_page_for_it_and_all_others_are_in_their_place(make):
+    from pyris.gui.ephys.channels_page import ChannelsPage
+    from pyris.gui.settings_page import SettingsPage
+    w = make({**ELECTRODES, "hardware": {**ELECTRODES["hardware"], "electrodes": "openephys-board"}}, _simulate=True)
+    assert w.stim is None and "Stim" in w.page_list.locked
+    for page, cls in (("Channels", ChannelsPage), ("Settings", SettingsPage)):
+        w.show_page(page)
+        assert isinstance(w.pages.currentWidget(), cls)
