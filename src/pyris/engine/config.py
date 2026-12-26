@@ -225,6 +225,7 @@ DEFAULTS: dict = {
         "lose_frames": [],  # image numbers the simulated cameras do not deliver (tests)
         "fails_at": {},  # {camera: image number} with which the simulated camera gives up (tests)
         "not_connected": [],  # "camera 1", "board": a simulated device that cannot be opened (tests)
+        "board_clock": True,  # False: the simulated board sets its lines by software only, like a USB-6009 (tests)
         "missed_triggers": {},  # {camera: [trigger numbers]} the simulated camera ignores (tests)
         "true_volts_to_px": [[180.0, 8.0, 1024.0], [-6.0, 175.0, 1024.0]],
         "spot_sigma_px": 6.0,

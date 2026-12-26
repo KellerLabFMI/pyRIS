@@ -84,6 +84,10 @@ for that long. A lower ROI reads out faster and gives more light.
 The camera runs at its own rate, and its exposure output switches the LEDs through the board, frame by frame. Not possible with sequential
 mode or opto stimulation. Settings, Cameras, *Frames are started by* (`board.frames_started_by`).
 
+Only one LED, on during the whole recording: Channels, *Single channel*, choose the LED, and Mode *Simultaneous* with *LEDs on continuously*. This needs
+no exposure output, and it also works with small boards such as USB-6001 and USB-6009, which cannot switch LEDs with the frames. With one camera
+for several LEDs the file has the suffix of the LED, for example `ch405`.
+
 ## Brain areas
 
 The map of the cortical areas on the image, and regions at known places of the brain that are found again on every later day. The button *Brain areas* is
