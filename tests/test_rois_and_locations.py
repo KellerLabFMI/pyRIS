@@ -60,7 +60,8 @@ def handled(w, view, regions, name, delete_all):
 def test_calibrate_is_shown_when_it_is_needed(twophoton_window):  # noqa: F811
     """In Find reference only while there is no calibration; always in Settings, Stage."""
     w, e = twophoton_window, twophoton_window.engine
-    part, page = w.calibration, w.settings
+    page = w.settings  # made when it is opened, with the part
+    part = w.calibration
     e.wait_ready()
     e.cfg["stage"]["shared_line"] = True
     part.update_state()
