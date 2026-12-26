@@ -26,7 +26,7 @@ class _View(QtWidgets.QWidget):
         self.display, self.reader, self.shown = page.engine.cfg["display"], None, None
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        self.panel = p = ImagePanel("", (640, 480), kind="bytes")
+        self.panel = p = ImagePanel("", (640, 480), vertical_lut=True, kind="bytes")
         p.detachable = False  # all of this is
         p.set_channel(CHANNEL, theme.channel_color(page.engine.cfg, CHANNEL))
         p.color_chosen.connect(page.color_chosen)

@@ -221,6 +221,7 @@ DEFAULTS: dict = {
     "simulation": {
         "prerendered": False,  # hand out copies of a few drawn frames: keeps up with the full data rate
         "lose_frames": [],  # image numbers the simulated cameras do not deliver (tests)
+        "fails_at": {},  # {camera: image number} with which the simulated camera gives up (tests)
         "not_connected": [],  # "camera 1", "board": a simulated device that cannot be opened (tests)
         "board_clock": True,  # False: the simulated board sets its lines by software only, like a USB-6009 (tests)
         "missed_triggers": {},  # {camera: [trigger numbers]} the simulated camera ignores (tests)

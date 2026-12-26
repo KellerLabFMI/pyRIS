@@ -37,8 +37,8 @@ class ScanPage(QtWidgets.QWidget):
         self.map = pg.PlotWidget()
         self.map.setAspectLocked(True)
         self.map.setMenuEnabled(False)
-        self.map.setLabel("bottom", "Galvo X (V)")
-        self.map.setLabel("left", "Galvo Y (V)")
+        self.map.setLabel("bottom", "Galvo x (V)")
+        self.map.setLabel("left", "Galvo y (V)")
         for side in ("bottom", "left"):
             self.map.getAxis(side).enableAutoSIPrefix(False)  # always volts
         self.map_img = pg.ImageItem()
@@ -86,7 +86,7 @@ class ScanPage(QtWidgets.QWidget):
         return p
 
     def _build_by_hand(self):
-        p = theme.Panel("Mirrors by hand")
+        p = theme.Panel("Galvos by hand")
         limit = float(self.engine.cfg["galvo"]["limit_v"])
         self.at = theme.label("", "numbers")
         p.body.addWidget(theme.form_field("Now (x, y)", self.at))
