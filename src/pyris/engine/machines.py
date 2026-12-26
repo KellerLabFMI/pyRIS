@@ -15,7 +15,9 @@ The rig file of the Main says which machine has what, and which rig file each Li
 A machine that was added in the start window says it in its own rig file, because that of the Main can be on another computer:
 
     rig:
-      machine: {of: rig5-wf-1c, number: 2, modules: [ephys]}
+      machine: {of: rig5-wf-1c, number: 2, modules: [ephys], room: rig5, setup: Widefield, others: {main: {opens: rig5-wf-1c, modules: [imaging]}}}
+
+others is what was known of the other machines when it was made. It counts only while their own files are not here.
 
 Which computer is which is told by the Windows names in the private settings (rig.computers), as for all rig files."""
 
@@ -79,14 +81,19 @@ def _main(name: str, rig: dict) -> Setup | None:
     """What the rig file of a Main says about its setup. None: the file says nothing about a room."""
     if not rig.get("room"):
         return None
+    return Setup(name, str(rig["room"]), str(rig.get("setup") or rig.get("title") or name), _machines(name, name, rig.get("machines") or {"main": []}))
+
+
+def _machines(name: str, main: str, entries: dict) -> tuple:
+    """main: what the Main opens. name: of the file, for messages."""
     found = []
-    for key, entry in (rig.get("machines") or {"main": []}).items():
+    for key, entry in entries.items():
         entry = entry if isinstance(entry, dict) else {"modules": entry}
         number = MAIN if key == "main" else key
         if not isinstance(number, int) or number < MAIN or key == MAIN:
             raise ValueError(f"{name}: a machine is main or the number of a Listener, not {key!r}.")
-        found.append(Machine(number, name if number == MAIN else str(entry.get("opens") or ""), _modules(entry.get("modules"), name)))
-    return Setup(name, str(rig["room"]), str(rig.get("setup") or rig.get("title") or name), tuple(sorted(found, key=lambda m: m.number)))
+        found.append(Machine(number, main if number == MAIN else str(entry.get("opens") or ""), _modules(entry.get("modules"), name)))
+    return tuple(sorted(found, key=lambda m: m.number))
 
 
 def read(folder: Path) -> dict[str, Setup]:
@@ -104,8 +111,10 @@ def combine(files: dict) -> dict[str, Setup]:
         if not own:
             continue
         machine = Machine(int(own["number"]), name, _modules(own.get("modules"), name))
-        main = out.get(own.get("of")) or Setup(str(own.get("of") or ""), str(own.get("room") or ""), str(own.get("setup") or own.get("of") or ""), ())
-        out[main.id] = Setup(main.id, main.room, main.title, tuple(sorted((*main.machines, machine), key=lambda m: m.number)))
+        main = out.get(own.get("of")) or Setup(str(own.get("of") or ""), str(own.get("room") or ""), str(own.get("setup") or own.get("of") or ""),
+                                               _machines(name, str(own.get("of") or ""), own.get("others") or {}))
+        others = [m for m in main.machines if m.opens != name]  # the file of the machine itself is newer than what another one says about it
+        out[main.id] = Setup(main.id, main.room, main.title, tuple(sorted((*others, machine), key=lambda m: m.number)))
     for s in out.values():
         if problem := clash(s):
             raise ValueError(problem)
