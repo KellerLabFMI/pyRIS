@@ -231,7 +231,7 @@ def test_page(tmp_path):
         until(lambda: e.state == "idle")
         light(e)
         p = w.psf
-        w.nav.setCurrentRow(PAGES.index("PSF"))
+        w.show_page("PSF")
         until(lambda: p.stage.buttons[0].isEnabled())
         until(lambda: not p.measure.isEnabled())
         assert "diameter" in p.words.text() and "No PSF" in p.last.text()
@@ -255,7 +255,7 @@ def test_page(tmp_path):
         w.nav.setCurrentRow(0)
         until(lambda: e.state == "idle")  # nobody looks at the beads any more
         e.psf.log.set_usable(e.psf.result["id"], False, "test")
-        w.nav.setCurrentRow(PAGES.index("PSF"))
+        w.show_page("PSF")
         assert p.table.item(0, 9).text() == "Not used: test" and p.use.text() == "Use again"
         p.use.click()
         assert e.psf.log.last() is not None

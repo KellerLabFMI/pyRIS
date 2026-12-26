@@ -22,15 +22,12 @@ from ...engine.ephys.host import called
 from ...engine.ephys.settings import LOWEST_MS, RECORDED, check, kind
 from ...engine.files import SOURCES, SPACE, FolderWatch
 from ...engine.manipulator import INWARD, NAMES
-from .. import page_lists, theme
-from ..backup_panel import BackupPage
+from .. import pages_part, theme
 from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
 from ..detach import seen
 from ..live_view import NoView
 from ..manipulator_panel import ManipulatorPanel
-from ..listener_page import ListenerRecordings
-from ..quests.place import QuestsPlace
 from ..recording_list import RecordingsPanel
 from ..settings_page import RESTART, SettingsPage, _Field as F, file_limit
 from ..stim_page import StimPage
@@ -46,7 +43,7 @@ from .starter import MAIN, ask_to_end, roles
 from .traces import Traces
 from .views import CellAnswers, ElectrodeAnswers, Signals
 
-PAGES = ("ePhys", "Stim", "Quests", "Recordings", "Backup", "Channels", "Devices", "Settings")  # with those of the imaging program: page_lists.py
+PAGES = {"ePhys": "ephys", "Stim": "lightning", "Channels": "channels", "Devices": "plug", "Settings": "gear"}  # name: icon
 
 BY_HAND = "From the manual of the amplifier. Not used if the amplifier tells it"
 
@@ -166,11 +163,9 @@ class EphysWindow(BaseWindow):
 
     def __init__(self, engine, host=None):
         """host: the window with the page ePhys (page.py) that shows this one. Its page Stim has the stimulation then."""
-        own = tuple(p for p in PAGES if p not in ("Stim", "Quests", "Recordings", "Backup") or host is None and (p != "Stim" or engine.stim.keys()))
-        self.PAGES, live = page_lists.listener(engine.cfg, own) if host is None else (own, {})
-        self.PAGE_ICONS = page_lists.icons(self.PAGES)
+        self.PAGES = tuple(p for p in PAGES if p != "Stim" or engine.stim.keys() and host is None)
+        self.PAGE_ICONS = tuple(PAGES[p] for p in self.PAGES)
         super().__init__(engine, host)
-        self.elsewhere.update(live)
         self.resize(1700, 1050)
         if not self.engine.cell:
             self.DRAWN_S = 0.1  # many lines
@@ -228,16 +223,14 @@ class EphysWindow(BaseWindow):
         self.stim_views, self.tip, self.stim = {}, None, None
         if engine.stim.keys():
             self._build_stim_views()
-        if "Stim" in own:
+        if "Stim" in self.PAGES:
             self.stim = StimPage(engine, self.stim_views, [(self.tip, tuple(self.stim_views))])
             self.stim.parts_made.connect(self.detach.restore)
-        self.recordings = ListenerRecordings() if host is None else None  # else the window around it has them
-        self.backup = BackupPage(self.all_settings) if host is None else None
-        views = {"ePhys": page, "Stim": self.stim, "Quests": QuestsPlace(self) if host is None else None, "Recordings": self.recordings, "Backup": self.backup,
-                 "Channels": ChannelsPage(engine), "Devices": self.devices,
-                 "Settings": SettingsPage(engine, sections=sections(self.cfg, host is not None and engine.host.here == "imaging"), check=check, on_applied=self._applied)}
-        for name in self.PAGES:  # one that lives in another program is empty and locked
-            self.pages.addWidget(views.get(name) or QtWidgets.QWidget())
+        for w in (page, *([self.stim] if self.stim else []), ChannelsPage(engine), self.devices,
+                  SettingsPage(engine, sections=[*sections(self.cfg, host is not None and engine.host.here == "imaging"), *([pages_part.SECTION] if host is None else [])],
+                               check=check, parts={"Pages": pages_part.PagesPart(self)} if host is None else None,
+                               on_applied=self._applied)):
+            self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
         self._start()
@@ -633,8 +626,7 @@ class EphysWindow(BaseWindow):
         done = self.engine.recordings
         if len(done) != self._listed:
             self._listed = len(done)
-            for table in (self.table, *([self.recordings.table] if self.recordings else [])):
-                table.set_recordings([{**r, "duration_s": r["seconds"]} for r in reversed(done)])
+            self.table.set_recordings([{**r, "duration_s": r["seconds"]} for r in reversed(done)])
 
     def _show_slow(self):
         e = self.engine

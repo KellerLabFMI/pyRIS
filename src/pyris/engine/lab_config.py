@@ -76,7 +76,7 @@ rig:
 """
 MARK = "  template: true  # delete this line when the file is filled in. Until then {until}\n"
 COMPUTERS = """  computers: []  # Windows names of the computers that start with this setup, for example [PC-NAME] (hostname in a terminal)
-  # aliases: {main: 'Microscope PC', 1: 'Dome PC'}  # names of the machines in the start window, in versions of pyRIS that have rooms
+  # aliases: {main: 'Microscope PC', 1: 'Dome PC'}  # names of the machines in the start window
 """
 
 # (setting, explanation, example): written into the file of a setup that has this setting

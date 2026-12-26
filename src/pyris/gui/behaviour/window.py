@@ -23,23 +23,21 @@ from ...engine.behaviour.small import part_of
 from ...engine.behaviour.trackers import PUPIL, SHAPE
 from ...engine.behaviour.training import set_name
 from ...engine.files import SPACE, FolderWatch
-from .. import page_lists, tables, theme
+from .. import pages_part, tables, theme
 from ..auxrec.page import as_page
-from ..backup_panel import BackupPage
 from ..base_window import BaseWindow
 from ..detach import seen
 from ..image_panel import ImagePanel
-from ..listener_page import ListenerRecordings
 from ..log_panel import LogPanel
-from ..quests.place import Finished, QuestsPlace
+from ..quests.place import Finished
 from ..recording_list import RecordingsPanel
 from ..settings_page import LIVE, RESTART, SettingsPage, _Field as F, file_limit
 from ..stim_trace import StimStrip, StimSwitch
 from .marks import Marks, mark_icon, words_of
 from .points import PointsWindow, TrainingState
 
-PAGES = ("Behaviour", "Quests", "Recordings", "Backup", "Log", "Settings")  # with those of the imaging program: page_lists.py
-PAGE_ICONS = page_lists.icons(PAGES)
+PAGES = ("Behaviour", "Log", "Settings")
+PAGE_ICONS = ("mouse", "log", "gear")
 CHANNEL = "behaviour camera"  # in display.channel_colors
 STIMULATION = "Stimulation"  # section of the settings
 WITH_SIGNAL = "With the start signal, the files are as long as those of the Main computer."
@@ -174,13 +172,9 @@ class BehaviourWindow(BaseWindow):
 
     def __init__(self, engine, host=None):
         """host: the window with the page Behaviour camera (page.py) that shows this one."""
-        if host is not None:  # which has the others
-            self.PAGES, live = ("Behaviour", "Log", "Settings"), {}
-        else:
-            self.PAGES, live = page_lists.listener(engine.cfg, PAGES)
-        self.PAGE_ICONS = page_lists.icons(self.PAGES)
+        if host is None:  # the log is on the page Devices (all_pages.py)
+            self.PAGES, self.PAGE_ICONS = zip(*((p, i) for p, i in zip(PAGES, PAGE_ICONS) if p != "Log"))
         super().__init__(engine, host)
-        self.elsewhere.update(live)
         self.resize(1600, 1000)
         self._auto = True  # listen as soon as the devices are connected
         self._drawn = self._imaged = self._traced = 0.0
@@ -215,13 +209,11 @@ class BehaviourWindow(BaseWindow):
         right.addWidget(self._build_traces(), 2)
         row.addLayout(right, 1)
         self.log = LogPanel(engine)
-        self.settings = SettingsPage(engine, sections=sections(self.cfg, host is not None), check=engine.check)
-        self.recordings = ListenerRecordings() if host is None else None
-        self.backup = BackupPage(self.all_settings) if host is None else None
-        parts = {"Behaviour": page, "Quests": QuestsPlace(self) if host is None else None, "Recordings": self.recordings, "Backup": self.backup, "Log": self.log, "Settings": self.settings}
-        for name in self.PAGES:  # one that lives in another program is empty and locked
-            self.pages.addWidget(parts[name] if name in parts else QtWidgets.QWidget())
-        self.nav.currentRowChanged.connect(self._page_changed)
+        self.settings = SettingsPage(engine, sections=[*sections(self.cfg, host is not None), *([pages_part.SECTION] if host is None else [])], check=engine.check,
+                                     parts={"Pages": pages_part.PagesPart(self)} if host is None else None)
+        for w in (page, *([self.log] if host is not None else []), self.settings):
+            self.pages.addWidget(w)
+        self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
         self._show_saving()
         self._show_method()
@@ -919,8 +911,7 @@ class BehaviourWindow(BaseWindow):
         done = self.engine.recordings
         if len(done) != self._listed:
             self._listed = len(done)
-            for table in (self.table, *([self.recordings.table] if self.recordings else [])):
-                table.set_recordings([{**r, "duration_s": r["seconds"]} for r in reversed(done)])
+            self.table.set_recordings([{**r, "duration_s": r["seconds"]} for r in reversed(done)])
 
     def _show_slow(self):
         e = self.engine

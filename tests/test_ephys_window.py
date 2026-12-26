@@ -112,7 +112,7 @@ def test_seal_test_and_mode(make):
     w.until(lambda: not w.engine.now.get("sealing"))
     choose(w.source.mode, "mode", "voltage")
     assert w.cfg["command"]["mode"] == "voltage"
-    w.nav.setCurrentRow(1)
+    w.show_page("Stim")
     w.until(lambda: w.stim_views["patch"].shape.inputs["first"].suffix() == " mV")
     w.nav.setCurrentRow(0)
     w.source.holding["voltage"].inputs["holding_mv"].setValue(-70)
@@ -190,7 +190,7 @@ def test_the_gain_is_kept_for_the_next_start(make, tmp_path):
 
 def test_channels_page(make, tmp_path):
     w = make(started_by="here")
-    page = w.pages.widget(w.PAGES.index("Channels"))
+    page = w.pages.widget(2)
     page.table.item(0, 3).setText("abc")
     page.apply()
     assert "abc is not a number" in page.msg.text()
@@ -395,8 +395,8 @@ def test_channels_page_of_electrodes(make):
 
 def test_the_stim_page_has_the_protocol_and_the_micromanipulator(make):
     w = make(started_by="here", hardware={"patch": "simulated", "manipulator": "simulated"})
-    assert w.PAGES == ("ePhys", "Stim", "Quests", "Recordings", "Backup", "Channels", "Devices", "Settings")
-    w.nav.setCurrentRow(1)
+    assert w.PAGES[:5] == ("ePhys", "Stim", "Channels", "Devices", "Settings")
+    w.show_page("Stim")
     view = w.stim_views["patch"]
     w.until(lambda: view.run.button.isEnabled() and w.tip.state.text() == "Moved by the hand control")
     assert w.tip.isVisible() and len(view.plot.getPlotItem().listDataItems()) == 9
@@ -413,7 +413,7 @@ def test_the_stim_page_has_the_protocol_and_the_micromanipulator(make):
 def test_the_stim_page_has_dbs_and_transcranial_for_electrodes(make):
     w = make(ELECTRODES, started_by="here", hardware={"electrodes": "simulated", "lines": "simulated", "manipulator": "simulated"},
              recorder={"pre_s": 0.0, "post_s": 0.1, "longest_s": 0.0})
-    w.nav.setCurrentRow(w.PAGES.index("Stim"))
+    w.show_page("Stim")
     s, view = w.engine.stim, w.stim_views["dbs"]
     assert list(w.stim.buttons) == ["dbs", "transcranial"] and w.tip.isVisible() and not view.isEnabled()
     w.stim.use_btns["dbs"].click()
@@ -480,7 +480,7 @@ def test_an_electrode_that_starts_at_events_is_an_output_of_the_rules(make):
              lines={**ELECTRODES["lines"], "sync": "Dev2/port0/line0"}, sync={"shortest_s": 0.05, "longest_s": 0.1})
     s, view, r = w.engine.stim, w.stim_views["dbs"], w.rules
     assert not r.add_btn.isEnabled() and "No output yet" in r.state.text()
-    w.nav.setCurrentRow(w.PAGES.index("Stim"))
+    w.show_page("Stim")
     w.stim.use_btns["dbs"].click()
     view.add_btn.click()
     w.until(lambda: view.table.rowCount() == 1)
@@ -500,7 +500,7 @@ def test_an_electrode_that_starts_at_events_is_an_output_of_the_rules(make):
     assert any("set on the page Stimulation" in x.text() for x in r.fields.findChildren(QtWidgets.QLabel))
     r.fields.inputs["wait_s"].setValue(0)
     w.until(lambda: w.cfg["closed_loop"]["rules"][0]["wait_s"] == 0)
-    w.nav.setCurrentRow(w.PAGES.index("Stim"))
+    w.show_page("Stim")
     w.until(lambda: "The rule Rule starts it. The rule is off now" in view.words.text())
     s.e.apply({"closed_loop": {**w.cfg["closed_loop"], "rules": [{**w.cfg["closed_loop"]["rules"][0], "on": True}]}})
     w.until(lambda: "The closed loop is off now" in view.words.text())

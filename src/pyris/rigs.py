@@ -18,12 +18,12 @@ from __future__ import annotations
 
 import os
 import socket
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
 
-from .engine import config
+from .engine import aliases, config, machines
 from .engine.config import PARTS, REPO_ROOT, _merge, around_part, private_file, private_missing, read_rig, read_yaml, setup_id
 from .engine.renamed import carry_files, new_name
 
@@ -64,6 +64,7 @@ class Rig:
     linked: tuple = ()  # all setups that its file names, for electrophysiology and the behaviour camera too
     made: bool = False  # in the start window, where it can be changed (engine/newrig.py)
     missing: str = ""  # its private settings are not on this computer: what to do about it. Then no hardware either
+    about: dict = field(default_factory=dict, compare=False, repr=False)  # the section rig of its file: room, machines, modules (engine/machines.py)
 
     @property
     def units(self) -> dict:
@@ -98,12 +99,14 @@ def read(path: Path) -> Rig:
         raise ValueError(f"{path}: there is no engine {engine!r}.")
     made = bool(data.get("made_in_pyris"))
     if (whole_path := around_part(path)) and not data.get("computers"):
-        data = {**data, "computers": read(whole_path).computers}
+        # a part goes with its setup, unless it names another one: the EEG of a Main can be on its Listener
+        there = whole_path.parent.parent / data["computers_of"] / "rig.yaml" if data.get("computers_of") else whole_path
+        data = {**data, "computers": read(there).computers}
     return Rig(id=setup_id(path), path=path, title=data.get("title", ""), engine=engine,
                computers=tuple(str(c).lower() for c in data.get("computers") or ()), made=made,
                auxrec=tuple((whole.get("auxrec") or {}).items()), vr=tuple((whole.get("vr") or {}).items()),
                linked=tuple(name for key in LINKS for name, place in (whole.get(key) or {}).items() if place),
-               ready=bool(data.get("ready")) and not (made and _incomplete(path)), missing=private_missing(path))
+               ready=bool(data.get("ready")) and not (made and _incomplete(path)), missing=private_missing(path), about=data)
 
 
 def _incomplete(path: Path) -> bool:
@@ -150,6 +153,12 @@ def rigs(folder: Path | None = None) -> dict:
     if folder not in _known or _known[folder][0] != state:
         _known[folder] = state, _read_all(folder)
     return dict(_known[folder][1])
+
+
+def setups(folder: Path | None = None) -> dict:
+    """id of the Main -> Setup with its room, machines and modules (engine/machines.py)."""
+    abouts = {name: r.about for name, r in rigs(folder).items() if not r.is_part}
+    return aliases.named(machines.combine(abouts), abouts)
 
 
 def _read_all(folder: Path) -> dict:

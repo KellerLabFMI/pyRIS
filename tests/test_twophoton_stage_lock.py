@@ -61,10 +61,10 @@ def test_window_locks_and_unlocks(tmp_path, monkeypatch):
         w.show()
         e.save_location("A")
         w.locations.fill(select=0)
-        w.nav.setCurrentRow(w.PAGES.index("PSF"))
+        w.show_page("PSF")
         for p in (w.stage, w.psf.stage, w.locations, w.acq, w.tour, w.psf):
             p.update_state()
-        w.nav.setCurrentRow(w.PAGES.index("Acquire"))
+        w.show_page("Acquire")
         app.processEvents()
         for p in (w.stage, w.psf.stage):
             assert not p.fold.caret.isChecked() and p.fold.content.isHidden() and p.fold.toolTip() == LOCKED

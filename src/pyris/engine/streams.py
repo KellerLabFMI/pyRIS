@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .. import drivers, rigs
-from . import renamed
+from . import machines, renamed
 from .config import around_part, load_config, resolve_path, rig_name, setup_id, whole_setup
 from .stim.control import PLACES
 
@@ -114,32 +114,40 @@ def _computer(place: str, names=()) -> str:
     return PLACES[place] + (f" {' or '.join(n.upper() for n in names)}" if names else "")
 
 
-def _role(rig, main: str) -> str:
-    """main: the setup that starts the recordings."""
-    return "Main" if main in (rig.id, rig.setup) else "Listener"
-
-
-def elsewhere(rig, place: str, here: str, main: str = "") -> str:
-    """What the locked page says: on which device it lives (Main or Listener), what it expects there, and where the user is."""
+def _device_of(rig) -> str:
     try:
-        device = device_words(load_config(rig.path))
+        return device_words(load_config(rig.path))
     except (OSError, ValueError, KeyError):  # a page must not fail because the file of another setup is wrong
-        device = "the device"
-    if place == here:  # the names of the computers say something else than the place, or another program on this computer has it
-        there = f"the computer {' or '.join(n.upper() for n in rig.computers)}" if rig.computers else f"this computer, in the program of {rig.id}"
+        return "the device"
+
+
+def _with_device(there: str, found) -> str:
+    return f"{there} Its device: {', '.join(_device_of(r) for r in found)}." if there else ""
+
+
+def elsewhere(rig, place: str, here: str) -> str:
+    """What the locked page says of a setup that belongs to no room: which device it expects, and where the user is."""
+    device = _device_of(rig)
+    if place == here:  # the names of the computers say something else than the place
+        there = f"the computer {' or '.join(n.upper() for n in rig.computers)}"
     else:
         there = _computer(place, rig.computers)
-    return f"Lives on the {_role(rig, main)} device. Expects {device} of {rig.setup}, on {there}. You are on {_computer(here, (this_computer(),))}."
+    return f"Expects {device} of {rig.setup}, on {there}. You are on {_computer(here, (this_computer(),))}."
 
 
 def lock_reasons(cfg: dict, here: str) -> dict:
     """page -> why the program for this computer (here: imaging | aux) cannot show it, or an empty text. Only from the settings; if the device answers
     is another question."""
     known = rigs.rigs()
-    return {s.page: _lock_reason(cfg, stream, here, known) for stream, s in STREAMS.items()}
+    path = Path(cfg.get("_path") or "")
+    own = setup_id(whole_setup(path) or path) if rig_name(cfg) else ""
+    there = machines.lock_reasons(rigs.setups(), own, lambda opens: known[opens].computers if opens in known else ())
+    return {**there, **{s.page: _lock_reason(cfg, stream, here, known, there.get(s.page, "")) for stream, s in STREAMS.items()}}
 
 
-def _lock_reason(cfg: dict, stream: str, here: str, known: dict) -> str:
+def _lock_reason(cfg: dict, stream: str, here: str, known: dict, there: str) -> str:
+    """there: on which machine of the setup the module is, if not on this one (machines.py). A device that the settings, or the names of the computers,
+    put here opens the page all the same."""
     s, own = STREAMS[stream], rig_name(cfg) or "these settings"
     you = f"You are on {_computer(here, (this_computer(),))}."
     if stream == {"imaging": "imaging", "aux": "auxrec"}[here]:
@@ -150,42 +158,19 @@ def _lock_reason(cfg: dict, stream: str, here: str, known: dict) -> str:
             return f"Expects a camera or a scanner. No imaging setup names {own} as its auxiliary recorder (auxrec in its rig.yaml). {you}"
         if "imaging" in found.values():
             return f"The images are recorded by the program of {', '.join(found)}, on this computer too. Open that setup: this recorder is a page there."
-        return " ".join(elsewhere(known[name], "imaging", here, name) for name in found)
+        return _with_device(there, (known[name] for name in found)) or " ".join(elsewhere(known[name], "imaging", here) for name in found)
     try:
         wanted = places(cfg, stream)
     except ValueError as error:
         return str(error)
     if not wanted:
-        return f"No setup for {s.words} belongs to {own} yet. Choose it in Settings, Computers. {you}"
+        return there or f"No setup for {s.words} belongs to {own} yet. Choose it in Settings, Computers. {you}"
     if missing := [name for name in wanted if name not in known]:
         return f"There is no setup {', '.join(missing)} for {s.words}."
     simulate = bool(cfg.get("_simulate"))
     if any(is_here(known[name], place, here, simulate) for name, place in wanted.items()):
         return ""
-    return " ".join(elsewhere(known[name], place, here, cfg.get("started_by") or own) for name, place in wanted.items())
-
-
-def main_of(cfg: dict):
-    """The Rig of the imaging setup that these settings of another program belong to, or None."""
-    known, own = rigs.rigs(), setup_of(cfg)
-    return next((known[n] for n in _together(cfg) if n != own and n in known and known[n].engine in STREAMS["imaging"].engines), None) if own else None
-
-
-def live_on(cfg: dict, main, pages) -> dict:
-    """page -> where it lives, for those pages of the imaging setup main that the program with these settings does not have."""
-    known, names, out = rigs.rigs(), {rig_name(cfg), setup_of(cfg)}, {}
-    links = load_config(main.path, session=False)
-    here = next((place for stream in rigs.LINKS for name, place in (links.get(stream) or {}).items() if place and names & {name, *members(stream, name, known)}), "aux")
-    you = f"You are on {_computer(here, (this_computer(),))}."
-    for page in pages:
-        stream = next((key for key, s in STREAMS.items() if s.page == page and key != "imaging"), "")
-        if not stream:  # the images, and all that is done with them
-            out[page] = f"Lives on the Main device: {_computer('imaging', main.computers)}, in the program of {main.id}. {you}"
-            continue
-        found = {n: place for n, place in places(links, stream).items() if n in known}
-        out[page] = " ".join(elsewhere(known[n], place, here, main.id) for n, place in found.items()) or \
-            f"No setup for {STREAMS[stream].words} belongs to {main.id} yet. {you}"
-    return out
+    return _with_device(there, map(known.get, wanted)) or " ".join(elsewhere(known[name], place, here) for name, place in wanted.items())
 
 
 # ------------------------------------------------------------------ all setups that record together
@@ -228,3 +213,9 @@ def id_folders(cfg: dict) -> list[tuple[Path, bool]]:
             main = load_config(known[name].path, session=False)
             out += [(resolve_path(main, main[key]), key == "stack_id_folder") for key in ("stack_id_folder", "test_stack_id_folder") if str(main.get(key) or "").strip()]
     return list(dict.fromkeys(out))
+
+
+def main_of(cfg: dict):
+    """The Rig of the imaging setup that these settings of another program belong to, or None."""
+    known, own = rigs.rigs(), setup_of(cfg)
+    return next((known[n] for n in _together(cfg) if n != own and n in known and known[n].engine in STREAMS["imaging"].engines), None) if own else None

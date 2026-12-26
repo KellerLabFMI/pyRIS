@@ -22,8 +22,7 @@ from ..engine.files import drive_use, file_minutes, recording_folders
 from ..engine.optics import load_optics, wavelength_color
 from ..engine.stim.rows import rows_of_run
 from ..engine.timing import MODES, Roi, diagram, full_roi
-from . import computers, page_lists
-from .backup_panel import BackupPage
+from . import computers
 from .auxrec.page import AuxRecPage
 from .behaviour.page import BehaviourPage
 from .base_window import BaseWindow
@@ -44,7 +43,7 @@ from .vr.page import VRPlace
 from .stim_trace import StimStrip, StimSwitch
 from labstyle import SIZE, plot_pen
 
-from . import theme
+from . import pages_part, theme
 from .reset_view import ResetView
 
 CHANNEL_LABELS = {"separate": "Separate cameras (one channel per camera)", "single": "Single channel",
@@ -52,8 +51,8 @@ CHANNEL_LABELS = {"separate": "Separate cameras (one channel per camera)", "sing
 MODE_LABELS = {"simultaneous": "Simultaneous",
                "minimal_crosstalk": "Minimal crosstalk (alternating + guard)",
                "sequential": "Sequential (LED from before the first row to after the last)"}
-PAGES = page_lists.MAIN["widefield"]
-PAGE_ICONS = page_lists.icons(PAGES)
+PAGE_ICONS = ("camera", "ephys", "time-series", "mouse", "lightning", "virtual-reality", "play", "quests", "crosshair", "prism", "clipboard", "plug", "gear")
+PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Calibration", "Optics", "Recordings", "Devices", "Settings")
 TRACE_WINDOW_S = 60.0
 
 
@@ -195,19 +194,17 @@ class MainWindow(BaseWindow):
             self._build_calibration()
         else:
             self.pages.addWidget(QtWidgets.QWidget())  # an empty page keeps the numbers of the others
-            self.page_list.item(self.PAGES[self.pages.count() - 1]).setHidden(True)
+            self.page_list.hide_page(self.PAGES[self.pages.count() - 1], True)
         self.optics_place.built.connect(self._show_light)
         self.pages.addWidget(self.optics_place)
         self.session = SessionPage(engine)
         self.pages.addWidget(self.session)
-        self.backup = BackupPage(self.all_settings)
-        self.pages.addWidget(self.backup)
         self.devices = DevicesPage(engine)
         self.pages.addWidget(self.devices)
         self.pages.addWidget(self.settings_place)
         for place in (self.optics_place, self.settings_place):
             place.built.connect(self.detach.restore)  # its panels may have been in windows of their own
-        self._devices_out = False
+        self._tests_out = False
         self.page_list.opened.connect(self._page_changed)
         self.detach.changed.connect(self._parts_changed)
         self.outer.addWidget(self._build_footer())
@@ -231,8 +228,8 @@ class MainWindow(BaseWindow):
 
     def _settings_page(self, sections=None, **more) -> SettingsPage:
         return SettingsPage(self.engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
-                            sections=[*(sections or default_sections(self.cfg)), computers.SECTION],
-                            parts={"Computers": computers.ComputersPart(self.cfg, self.HERE)}, **more)
+                            sections=[*(sections or default_sections(self.cfg)), computers.SECTION, pages_part.SECTION],
+                            parts={"Computers": computers.ComputersPart(self.cfg, self.HERE), "Pages": pages_part.PagesPart(self)}, **more)
 
     @property
     def optics(self) -> OpticsTab:
@@ -313,15 +310,16 @@ class MainWindow(BaseWindow):
         self.compression_note.setVisible(on)
 
     def _page_changed(self, i):
-        at = self.PAGES.index("Devices")
-        if self.pages.currentIndex() == at and i != at and not self._devices_out:
+        at = self.PAGES.index("Channels")  # with the test outputs
+        if self.pages.currentIndex() == at and i != at and not self._tests_out:
             self.devices.tests.all_off()  # nothing stays lit behind the user's back
         super()._page_changed(i)
 
     def _parts_changed(self):
-        """The same when the Devices page goes back from its own window while another page is open."""
-        was, self._devices_out = self._devices_out, self.detach.is_out(self.devices)
-        if was and not self._devices_out and self.pages.currentWidget() is not self.devices:
+        """The same when the Channels page goes back from its own window while another page is open."""
+        page = self.added_pages["Channels"]
+        was, self._tests_out = self._tests_out, self.detach.is_out(page)
+        if was and not self._tests_out and self.pages.currentWidget() is not page:
             self.devices.tests.all_off()
 
     def page_opened(self, i):

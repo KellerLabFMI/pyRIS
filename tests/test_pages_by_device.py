@@ -18,30 +18,30 @@ def test_each_computer_of_a_setup_has_the_pages_of_its_own_devices(monkeypatch):
     monkeypatch.setattr(streams, "this_computer", lambda: "bench")
     imaging, aux = reasons("rig1-wf-2c", "imaging"), reasons("rig1-wf-2c-aux", "aux")
     assert imaging["Acquire"] == "" and aux["Record"] == ""
-    assert imaging["Record"] == "Lives on the Listener device. Expects NI board Dev1 of rig1-wf-2c-aux, on the auxiliary computer. You are on the imaging computer BENCH."
-    assert aux["Acquire"] == "Lives on the Main device. Expects pco.edge 4.2 CL of rig1-wf-2c, on the imaging computer. You are on the auxiliary computer BENCH."
-    assert "No setup for electrophysiology belongs to rig1-wf-2c yet" in imaging["ePhys"]
-    assert reasons("rig4-2p-aux", "aux")["ePhys"] == "" and "rig4-ephys" in reasons("rig4-2p", "imaging")["ePhys"]
+    assert imaging["Record"] == "It is on Listener 1 of Widefield dual camera. You are on Main. Its device: NI board Dev1."
+    assert aux["Acquire"] == "It is on Main of Widefield dual camera. You are on Listener 1. Its device: pco.edge 4.2 CL."
+    assert imaging["ePhys"] == "No machine of Widefield dual camera has Electrophysiology. You are on Main."
+    assert "Listener 1" in imaging["Stim"] and "Listener 1" in imaging["Training"] and not {"Stim", "Training"} & set(aux)
+    assert reasons("rig4-2p-aux", "aux")["ePhys"] == "" and "on Listener 1" in reasons("rig4-2p", "imaging")["ePhys"]
 
 
 def test_the_names_of_the_computers_decide_if_they_are_known(monkeypatch):
     known = rigs.rigs()
     named = {**known, "rig4-2p-aux": rigs.Rig(**{**known["rig4-2p-aux"].__dict__, "computers": ("one", "two")})}
-    monkeypatch.setattr(streams.rigs, "rigs", lambda: named)
+    monkeypatch.setattr(streams.rigs, "rigs", lambda *_: named)
     monkeypatch.setattr(streams, "this_computer", lambda: "Two")
     assert reasons("rig4-2p", "imaging")["Record"] == ""  # although the rig file says aux
     monkeypatch.setattr(streams, "this_computer", lambda: "three")
     assert reasons("rig4-2p", "imaging")["Record"] == \
-        "Lives on the Listener device. Expects NI board Dev2 of rig4-2p-aux, on the auxiliary computer ONE or TWO. You are on the imaging computer THREE."
-    here = reasons("rig4-2p", "imaging", auxrec={"rig4-2p-aux": "imaging"})["Record"]
-    assert here == "Lives on the Listener device. Expects NI board Dev2 of rig4-2p-aux, on the computer ONE or TWO. You are on the imaging computer THREE."
+        "It is on Listener 1 (ONE or TWO) of 2p_optostim. You are on Main. Its device: NI board Dev2."
+    assert "ONE or TWO" in reasons("rig4-2p", "imaging", auxrec={"rig4-2p-aux": "imaging"})["Record"]
     assert reasons("rig4-2p", "imaging", auxrec={"rig4-2p-aux": "imaging"}, _simulate=True)["Record"] == ""  # to try it anywhere
 
 
 def test_wrong_settings_lock_the_page_and_stop_nothing():
     assert "somewhere" in reasons("rig4-2p", "imaging", auxrec={"rig4-2p-aux": "somewhere"})["Record"]
     assert "There is no setup nobody" in reasons("rig4-2p", "imaging", auxrec={"nobody": "aux"})["Record"]
-    assert "belongs to rig4-2p yet" in reasons("rig4-2p", "imaging", auxrec={"rig4-2p-aux": None})["Record"]
+    assert "on Listener 1" in reasons("rig4-2p", "imaging", auxrec={"rig4-2p-aux": None})["Record"]
 
 
 def test_every_driver_tells_its_title_without_being_loaded():
@@ -103,7 +103,7 @@ def test_a_locked_page_does_not_open_and_says_why(start):
     assert not w.guests and not item.flags() & QtCore.Qt.ItemFlag.ItemIsEnabled
     for names in (False, True):
         w.page_list.show_names(names)
-        assert item.toolTip().startswith("Auxiliary recorder. Lives on the Listener device. Expects NI board Dev1 of rig1-wf-2c-aux, on the auxiliary computer")
+        assert item.toolTip().startswith("Auxiliary recorder. Expects NI board Dev1 of rig1-wf-2c-aux, on the auxiliary computer")
         QtTest.QTest.mouseClick(w.nav.viewport(), QtCore.Qt.MouseButton.LeftButton, pos=w.nav.visualItemRect(item).center())
         assert w.pages.currentIndex() == 0
     w.show_page("Record")
@@ -208,8 +208,8 @@ def test_the_recorder_of_rig4_opens_with_the_electrophysiology_of_its_computer(t
     cfg.update(_simulate=True, _path=str(tmp_path / "rig4-2p-aux" / "rig.yaml"), save_folder=str(tmp_path / "aux_data"), test_stack_id_folder=str(tmp_path / "ids"))
     w = AuxRecWindow(AuxRecEngine(cfg))
     try:
-        assert set(w.page_list.locked) == {"Acquire", "Behaviour", "Playback", "Optics", "Laser power", "PSF", "Devices"} and w.ephys.names == ["rig4-ephys"]
-        assert "rig4-2p" in w.page_list.item("Acquire").toolTip()
+        assert set(w.page_list.locked) == {"Acquire", "Behaviour"} and w.ephys.names == ["rig4-ephys"]
+        assert "It is on Main of 2p_optostim" in w.page_list.item("Acquire").toolTip()
         end = time.monotonic() + 30
         while not (w.engine.state == "recording" and w.guests[0].engine.state == "recording"):
             assert time.monotonic() < end, "took too long"
@@ -220,25 +220,3 @@ def test_the_recorder_of_rig4_opens_with_the_electrophysiology_of_its_computer(t
         w.close()
         w.deleteLater()
         app.processEvents()
-
-
-@pytest.mark.parametrize("rig, main", (("rig4-2p-aux", "rig4-2p"), ("rig4-ephys", "rig4-2p"), ("rig1-wf-2c-aux", "rig1-wf-2c")))
-def test_a_listener_has_the_pages_of_its_main_window(rig, main):
-    """The same list in the same order. What it does not have is locked and says on which device it lives."""
-    from pyris.gui import page_lists
-    from pyris.gui.auxrec.window import PAGES as AUX
-    from pyris.gui.ephys.window import PAGES as EPHYS
-    cfg, own = load_config(rigs.rigs()[rig].path), EPHYS if rig == "rig4-ephys" else AUX
-    pages, live = page_lists.listener(cfg, own)
-    of_main = page_lists.MAIN[rigs.rigs()[main].engine]
-    assert [p for p in pages if p in of_main] == list(of_main) and set(pages) == {*of_main, *own}
-    assert set(live) == set(of_main) - set(own) and "Recordings" not in live and "Quests" not in live
-    assert live["Playback"].startswith("Lives on the Main device: the imaging computer") and f"in the program of {main}" in live["Playback"]
-    if rig == "rig4-ephys":
-        assert live["Record"].startswith("Lives on the Listener device. ") and "this computer, in the program of rig4-2p-aux" in live["Record"]
-    assert len(page_lists.icons(pages)) == len(pages)
-
-
-def test_without_an_imaging_setup_there_are_only_its_own_pages():
-    from pyris.gui import page_lists
-    assert page_lists.listener({"_path": ""}, ("ePhys", "Settings")) == (("ePhys", "Settings"), {})

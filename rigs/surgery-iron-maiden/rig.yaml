@@ -1,0 +1,30 @@
+# Setup surgery-iron-maiden: one colour camera, without a light source of its own. It runs with a simulated camera until TODO.md beside this file is worked
+# through. rigs/rig1-wf-2c/rig.yaml shows every setting with its explanation; what is not said here has the program's default.
+rig:
+  title: "Iron Maiden, surgery room"
+  engine: widefield
+  room: surgery
+  setup: Iron Maiden
+  machines:  # which modules are on which: src/pyris/engine/machines.py
+    main: [imaging]
+  computers: []  # Windows name of the setup's PC: in the lab's private settings
+  ready: false  # there is no driver for its camera yet
+hardware:
+  camera: simulated  # The Imaging Source DFK 22AUC03
+  board: simulated  # none is known there
+  laser: simulated
+  opto: false
+sensor:
+  width: 744
+  height: 480
+cameras:
+- {suffix: cam, serial: 0, led: 0, installed: true}
+- {suffix: cam2, serial: 0, led: 1, installed: false}  # this setup has one camera
+board:
+  frames_started_by: camera
+leds:  # it has none of its own. The engine wants to know what light a channel is of: that of the room
+- {name: Room light, do_line: '', suffix: cam, center_nm: 550, fwhm_nm: 300}
+acquisition:
+  channel_mode: single
+  mode: simultaneous
+  simultaneous_led: continuous  # nothing here switches the light
