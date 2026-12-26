@@ -1873,10 +1873,11 @@ def quests(shots: Path) -> None:
         def shot(name):  # it is not there while another program on this computer records, which may be a second run of this one
             until(lambda: page.play is not None and page.board.isVisible(), f"an image for {page.game}", 180)
             p.shot(f"quests_{name}")
-        for k, name in enumerate(("spines", "cells", "body_parts")):
+        p.shot("quests_start")
+        for game, name in (("spines", "spines"), ("cells", "cells"), ("pose", "body_parts")):
             page.options.folder.setText(str(WORK / "rig2-2p" / "data"))
             (page.options.of_mine if name == "cells" else page.options.of_all).setChecked(True)
-            page.tabs.setCurrentIndex(k)
+            page.choose(game)
             shot(name)
             if name != "body_parts":
                 page.tools.open_btn.click()
