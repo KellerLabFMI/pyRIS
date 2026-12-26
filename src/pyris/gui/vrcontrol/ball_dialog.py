@@ -10,7 +10,7 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import icon
 
 from ...engine.vrcontrol.calibration import CROSSTALK, FORWARD, ROTATION, SPREAD_PERCENT, measure, together
-from .. import theme
+from .. import tables, theme
 
 UNITS = {FORWARD: "cm", ROTATION: "degrees"}
 TITLES = {FORWARD: "Forward", ROTATION: "Rotation"}
@@ -50,10 +50,8 @@ class BallDialog(QtWidgets.QDialog):
             row.addWidget(w)
         row.addStretch(1)
         v.addLayout(row)
-        self.table = QtWidgets.QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(["Direction", "Per 1000 counts", "Note"])
-        self.table.verticalHeader().hide()
-        self.table.setEditTriggers(QtWidgets.QTableWidget.EditTrigger.NoEditTriggers)
+        self.table = QtWidgets.QTableWidget()
+        tables.set_up(self.table, ("Direction", "Per 1000 counts", "Note"), ("Per 1000 counts",), read_only=True)
         self.table.setSelectionMode(QtWidgets.QTableWidget.SelectionMode.NoSelection)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setMinimumHeight(150)

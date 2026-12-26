@@ -70,7 +70,7 @@ class OpticsTab(QtWidgets.QWidget):
             b = QtWidgets.QPushButton(text)
             b.clicked.connect(fn)
             row.addWidget(b)
-        f.addRow("Set-up", row)
+        f.addRow("Setup", row)
         self._add_laser_rows(f)
         self.laser_nm = QtWidgets.QDoubleSpinBox()
         self.laser_nm.setRange(0, 1100)
@@ -84,11 +84,8 @@ class OpticsTab(QtWidgets.QWidget):
         # --- components
         p = theme.Panel("Filters and dichroics")
         v = theme.body_layout(p)
-        hint = QtWidgets.QLabel("Bands as 500-550 or 525/50, several separated by commas. A dichroic transmits "
-                                "above its edge and reflects below. OD is the blocking outside the bands.")
-        hint.setWordWrap(True)
-        hint.setProperty("kind", "secondary")
-        v.addWidget(hint)
+        v.addWidget(theme.label("Bands as 500-550 or 525/50, several separated by commas. A dichroic transmits "
+                                "above its edge and reflects below. OD is the blocking outside the bands.", wrap=True))
         self.table = QtWidgets.QTableWidget()
         tables.set_up(self.table, ("Name", "Type", "Bands / edge (nm)", "T max", "OD"), ("T max", "OD"), count=True)
         hh = self.table.horizontalHeader()
@@ -125,8 +122,8 @@ class OpticsTab(QtWidgets.QWidget):
         rl.setContentsMargins(0, 0, 0, 0)
         rl.setSpacing(8)
         self.plot = pg.PlotWidget()
-        self.plot.setLabel("bottom", "wavelength (nm)")
-        self.plot.setLabel("left", "relative")
+        self.plot.setLabel("bottom", "Wavelength (nm)")
+        self.plot.setLabel("left", "Relative")
         self.plot.setMouseEnabled(y=False)
         self.reset = ResetView(self._whole)
         self.reset.add(self.plot)
@@ -433,7 +430,7 @@ class OpticsTab(QtWidgets.QWidget):
             self.led_boxes[j] = b
             self.paths_form.addRow(f"{led['name']} excitation filter", b)
         self.main_box = self._combo(s.get("main_dichroic"), names)
-        self.paths_form.addRow("Main dichroic", self.main_box)
+        self.paths_form.addRow("Primary dichroic", self.main_box)
         self.cam_boxes = {}
         for i in installed_cameras(self.cfg):
             cam = self.cfg["cameras"][i]
