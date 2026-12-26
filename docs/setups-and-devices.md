@@ -83,7 +83,8 @@ each can be opened only on the computer that has its device. On a locked page th
 ### Log files
 
 Each start of the program writes a file in `logs/` of the pyRIS folder: what was pressed, each command with its result or error, what was sent
-to the devices, and all messages. **Send it along when something went wrong.** Old files are deleted.
+to the devices, and all messages. Old files are deleted. When something went wrong, use
+[*Report…*](window.md#reporting-an-error); the file itself has folders and names in it, so never attach it to an issue.
 
 The command line shows in short what is done (`Stage: moving to a location`). With `--debug` it shows everything that goes into the log file.
 

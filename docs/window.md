@@ -2,7 +2,7 @@
 
 What the two-photon and the widefield window have in common. The auxiliary recorder and the VR controller have fewer pages.
 
-**On this page:** [Parts of the window](#parts-of-the-window) · [Starting and closing](#starting-and-closing) · [Profiles](#profiles) ·
+**On this page:** [Parts of the window](#parts-of-the-window) · [Starting and closing](#starting-and-closing) · [Reporting an error](#reporting-an-error) · [Profiles](#profiles) ·
 [Images and contrast](#images-and-contrast) · [Which channels are saved](#which-channels-are-saved) · [Recording](#recording) ·
 [Mouse ID and notes](#mouse-id-and-notes) · [Devices and test outputs](#devices-and-test-outputs) · [Settings](#settings) ·
 [Data viewer for any folder](#data-viewer-for-any-folder) · [Borders between panels](#borders-between-panels) · [Windows of their own](#windows-of-their-own) · [Look](#look)
@@ -49,6 +49,17 @@ drive of the save folder, and below it the MB/s that all programs together write
 - **Size of the window:** the first time you use a window it fills the screen (maximised). Make it smaller, or move it, and update your profile: it
   then opens like that, on the same monitor. *Train models*, the *Data viewer* for any folder and several setups in one window belong to no profile; they
   open as you last closed them on this computer.
+
+## Reporting an error
+
+- **After an error:** press *Report…* in the red problem strip. **After a crash:** the next start of pyRIS asks whether you want to report it.
+- A window shows the report: the error, where in the program it happened, the last steps, the versions and the setup. Say what you did, change what you like, and
+  press *Open on GitHub*. The browser opens with the report as a new issue; it is sent when you press *Create* there, with your own GitHub account. pyRIS sends
+  nothing by itself.
+- **Everybody can read the issues.** Folders, servers, computers, users, mice, recordings, stack IDs and serial numbers are taken out before you see the text, and
+  once more from what you write. Look through it all the same: pyRIS cannot know every name.
+- **While something is recorded** the report can be written, but the browser opens only when the recording has ended.
+- On a computer without a browser or GitHub account, *Copy* takes the text along.
 
 ## Users, profiles and themes
 

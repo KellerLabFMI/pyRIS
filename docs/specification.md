@@ -805,6 +805,21 @@ Widefield only. It replaces the ROI templates of the LabVIEW program and its cal
 - The caller only puts a line into a queue. A thread each writes the file and the command line, so that neither a slow disk nor a Windows
   command line in which text is marked holds up the program. The camera and scan processes write no log; their messages come from the engine.
 
+## Reports of errors (engine/report.py, gui/report_window.py, gui/problem_strip.py)
+
+- Shreyas, 2026-12-26: after a crash or an error there is a way to make an issue on GitHub directly. It is a link to GitHub's form with the text filled in, so the
+  person sends it with their own account, and no token lies on the computers.
+- `gui/problem_strip.py` is the strip of `labstyle` with the button; use it in every window. An error that nobody expected keeps its traceback (`report.remember`).
+  Where no window with a strip is open, a box asks.
+- A crash (`journal.crashes`: a `.running` file without its program) is offered once at the next start. An error that ends the program, or its shutdown, is kept
+  the same way (`journal.ended_by`): at that moment the devices come first, so no window holds up the end.
+- **Nothing private:** a report is made only of what `report.py` chooses. From the log file it takes names of buttons and commands, never values. `clean()` then takes out
+  paths, servers, addresses, computers, recordings, numbers of six digits and more, and the names that the settings, the users, the private settings and the
+  typed fields of the log have. What the person writes goes through it as well before the link is opened. Rather too much is taken out than too little.
+- **Length:** GitHub refuses links over about 8,200 characters, and forgets the text of those over about 5,500 if the person has to sign in first
+  (tried on 2026-12-26). The oldest steps are left out first. Windows Server 2022 opens links of 12,000 characters.
+- The text is made in a thread, the window blocks nothing, and no browser is started while anything is recorded on the computer.
+
 ## Speed (tools/performance.py)
 
 - Compares two versions on one computer, in turns, with simulated devices: the start of the program (logo, choice of user, window), opening the windows, live images, Find reference, writing files,
