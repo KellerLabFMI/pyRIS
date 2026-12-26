@@ -446,7 +446,7 @@ class StimPage(QtWidgets.QWidget):
         rate, lines, forms = self.stim.rate(), self.stim.lines(key), m.forms(self.stim.settings(key))
         if m.device:  # the volts are not known before the device is; the plot shows the shape in any case
             forms = {signal: tuple((count, shape, volts or 1.0) for count, shape, volts in form) for signal, form in forms.items()}
-        return [Row(line_name(m, signal), on / rate, off / rate, forms.get(signal, ()), source_nm(self.engine.cfg, key, m.name))
+        return [Row(line_name(m, signal), on / rate, off / rate, forms.get(signal, ()), source_nm(self.engine.cfg, key, m.name, signal))
                 for signal, (on, off) in self.stim.edges(key).items() if signal == "trigger" or signal in lines or m.device]
 
     def _draw(self) -> None:

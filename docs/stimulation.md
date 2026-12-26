@@ -7,7 +7,7 @@ Like every page it can be [detached](window.md) into a window of its own.
 
 | Module | What pyRIS gives | Offered |
 |---|---|---|
-| Opto | pulses for the laser; on the imaging computer also targets, power and a sequence | on setups with an opto laser (`hardware.opto`), also rig8-fiber |
+| Opto | pulses for the laser, or [trials by chance](#opto-trials-by-chance) with a control light and mismatches; on the imaging computer also targets, power and a sequence | on setups with an opto laser (`hardware.opto`), also rig8-fiber |
 | [Photoconversion](#photoconversion) | violet light at fixed times, or at running onset, visual onset or mismatch; two mirrors, if the setup has them | on setups that name it in `stim_lines`: rig4, rig2-wf-1c, rig1-wf-optostim |
 | ECT | one trigger for the shock generator, and a relay that disconnects the EEG from 200 ms before to 200 ms after | everywhere |
 | TMS | one trigger per pulse, in bursts and trains | everywhere |
@@ -100,6 +100,26 @@ of your own computer, as they are measured with each start and each answer of th
   need it.
 
 ![What steps of 10 µs need](screenshots/stim_timing.png)
+
+## Opto trials by chance
+
+On the auxiliary computer. Choose *Trials by chance* at *Light*: trials then come at random intervals, some with the laser, the others with a control light.
+
+![Opto trials by chance](screenshots/stim_opto_trials.png)
+
+- **Drawn before the recording:** the plot shows all trials, and the board plays them by its own clock. Nothing is decided while they run.
+- **Laser or control light:** *Laser in* 50 % of 100 trials is exactly 50. Only the order is by chance. Without a line for the control light the other trials have no light at all.
+- **Durations, pulse rates, powers:** lists with commas. Each value comes equally often, in random order. A rate of 0 is steady light.
+- **Power:** needs an analog output that sets the power of the laser, for example `Dev1/ao3`. *Volts for 100 %* is what the laser takes at its full power: see its manual. On a digital line
+  every trial has the power that is set at the laser.
+- **Mismatches:** enter the line that goes to the VR controller, and there the input (`outputs.start`), see [Mismatches started by a signal](auxiliary-and-vr.md#mismatches-started-by-a-signal). The four
+  shares say how often each kind comes: light alone, light with a mismatch, light before a mismatch, mismatch alone. How long a mismatch lasts is set in the VR controller, so make the
+  interval between trials longer than that.
+- **Another order for each recording:** with *Order* at *New each time*. The number it was drawn with is in the `.ach` file (`drawn_with`); enter it at *Order* to get the same trials again.
+- **What was given:** `_estim.csv` has every pulse of `trigger` (laser), `control` and `mismatch`. A power below 100 % is seen in the volts. A mismatch that the VR controller really gave is
+  there as module `vr`, if the recorder has the perturbation signal.
+
+Not there: light at the onset of running or of a grating, air puffs, and trains with a random number of pulses. A masking light can be [a module of your own](#your-own-module).
 
 ## Photoconversion
 

@@ -16,7 +16,7 @@ from ...engine.device import Wire
 from ...engine.vrcontrol.device import Outputs
 from ...engine.vrcontrol.signals import LIMIT_V
 
-SIGNALS = ("running", "visual_flow", "rotation", "perturbation", "running_playback")
+SIGNALS = ("running", "visual_flow", "rotation", "perturbation", "running_playback", "gain", "light_playback")
 
 
 class NiOutputs(Outputs):
@@ -29,12 +29,16 @@ class NiOutputs(Outputs):
         Wire("outputs.running_playback", "Running in the playback", "ao", needed=False, full=True),
         Wire("outputs.playback_trigger", "Start of the playback", "terminal", needed=False, full=True),
         Wire("outputs.gate", "Gate of the perturbations", "di", needed=False, full=True, hint="Perturbations only while it is high"),
+        Wire("outputs.start", "Signal that starts a perturbation", "di", needed=False, full=True, hint="Its rising edge; high for 50 ms or longer"),
+        Wire("outputs.gain", "Factor of the visual flow", "ao", needed=False, full=True, hint="1 V for the usual gain"),
+        Wire("outputs.light_playback", "Light in the playback", "ao", needed=False, full=True, hint="As it was recorded"),
     )
 
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)
         self._tasks: list = []  # (task, its signals), one for each board
-        self._gate = self._play = None
+        self._inputs: dict = {}  # gate and start: their tasks
+        self._play = None
 
     def open(self) -> str:
         import nidaqmx
@@ -48,10 +52,11 @@ class NiOutputs(Outputs):
             product = nidaqmx.system.Device(dev).product_type
             self.check_identity(product)
             products.append(f"NI {product} ({dev})")
-        if self.line("gate"):
-            self._gate = nidaqmx.Task()
-            self._gate.di_channels.add_di_chan(self.line("gate"))
-            self._gate.start()
+        for name in ("gate", "start"):
+            if self.line(name):
+                task = self._inputs[name] = nidaqmx.Task()
+                task.di_channels.add_di_chan(self.line(name))
+                task.start()
         self.end()  # 0 V from the start
         self.label = ", ".join(products)
         return self.label
@@ -84,7 +89,10 @@ class NiOutputs(Outputs):
             task.write(values if len(values) > 1 else values[0])
 
     def gate(self) -> bool:
-        return bool(self._gate.read())
+        return bool(self._inputs["gate"].read())
+
+    def start_level(self) -> bool:
+        return bool(self._inputs["start"].read())
 
     def arm(self, data: np.ndarray, rate: float) -> None:
         from nidaqmx.constants import AcquisitionType, Edge
@@ -132,6 +140,6 @@ class NiOutputs(Outputs):
         try:
             self.end()
         finally:
-            gate, self._gate = self._gate, None
-            if gate is not None:
-                gate.close()
+            inputs, self._inputs = self._inputs, {}
+            for task in inputs.values():
+                task.close()

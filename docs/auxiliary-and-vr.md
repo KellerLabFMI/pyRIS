@@ -77,6 +77,27 @@ The signals are made in a process of their own, so that they go on evenly whatev
   (`vr_controller_file`).
 - **Sensor:** an optical USB mouse that looks at the ball, or a rotary encoder at its axis that gives the speed as a voltage (Settings, General).
 
+### Mismatches started by a signal
+
+*Started by* in the panel *Perturbations* says what starts a mismatch: the random timer, a signal at an input (`outputs.start`), or both.
+
+- **The signal:** its rising edge starts a mismatch. It has to be high for 50 ms or longer, because the program looks at it every few milliseconds. The delay is as long.
+- **Ignored:** a signal while a mismatch runs, or while the gate is closed. The window says so.
+- **With opto:** the Opto module of the auxiliary recorder can give this signal, with or without light: [Opto trials by chance](stimulation.md#opto-trials-by-chance).
+- **Flow left in number 1:** 0 stops the visual flow, as always; 0.5 halves it for the time of the mismatch.
+- **Negative numbers** are possible, but the recorder marks only mismatches above 0 V.
+
+### Changing gain
+
+*Gain of the visual flow* multiplies the speed gain with a factor that changes at random intervals during feedback.
+
+- Each factor comes once, in random order, before the first comes again. It never changes during a mismatch.
+- Running and rotation keep their gain, so the recorded running signal stays right.
+- The present factor is in the footer and, with a line for it (`outputs.gain`), a voltage: 1 V for a factor of 1. **Record this output,** otherwise the factor is only known from the ratio
+  of visual flow and running.
+
+A playback can also give the light of the recording again (`outputs.light_playback`), as the voltage that was recorded.
+
 ### Several controllers on one computer
 
 rig1-wf-1c-4x has four setups, each with a mouse, a ball and a virtual reality of its own. Their controllers open in one window:

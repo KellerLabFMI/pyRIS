@@ -14,6 +14,7 @@ import numpy as np
 LIMIT_V = 10.0
 COUNTS_PER_V = 256.0  # counts of the sensor per volt at a gain of 1
 HALTS = 1  # the perturbation with this number stops the visual flow; others are only given as a voltage
+TIMER, INPUT, BOTH = STARTED_BY = ("timer", "input", "both")  # what starts a perturbation
 
 
 def signed(byte: int) -> int:
@@ -71,7 +72,8 @@ class Motion:
 
 class Perturbations:
     """When a perturbation starts and ends (PSX.vi): waits a random time, gives one of the numbers for its duration, and
-    draws again. While the gate is closed the one that is due is left out.
+    draws again. While the gate is closed the one that is due is left out. A signal from outside can start them too, or alone
+    (as in VR_controller_PYS.vi); after it the random time begins anew.
 
     p: section `perturbation` of the settings; looked at every time, so a change counts at once."""
 
@@ -91,24 +93,67 @@ class Perturbations:
         wait = float(p["mean_interval_s"]) + float(p["range_s"]) * self.rng.uniform(-1, 1)
         self._next = (now + wait, self.rng.choice(p["numbers"]).item())
 
-    def __call__(self, now: float, p: dict, gate: bool = True) -> float:
-        """The number of the perturbation at this moment, 0 for none."""
+    def _begin(self, now: float, p: dict, number: float) -> None:
+        duration = self.rng.choice(p["durations_s"]).item() if p["random_duration"] else float(p["duration_s"])
+        self.number, self._end = number, now + duration
+
+    def __call__(self, now: float, p: dict, gate: bool = True, start: bool = False) -> float:
+        """The number of the perturbation at this moment, 0 for none. start: the signal from outside has come. It does nothing while
+        a perturbation runs or the gate is closed."""
         longest = max(p["durations_s"]) if p["random_duration"] else float(p["duration_s"])
         if self.number:
             if now < self._end and self._end - now <= longest + self.MARGIN_S:
                 return self.number
             self.number, self._next = 0, None
-        if self._next is None:
+        if start and gate and p["started_by"] != TIMER:
+            self._begin(now, p, self.rng.choice(p["numbers"]).item())
+        elif p["started_by"] == INPUT:
+            self._next = None
+        elif self._next is None:
             self._draw(now, p)
         elif now > self._next[0]:
             if gate:
-                duration = self.rng.choice(p["durations_s"]).item() if p["random_duration"] else float(p["duration_s"])
-                self.number, self._end = self._next[1], now + duration
+                self._begin(now, p, self._next[1])
             else:
                 self._draw(now, p)
         elif self._next[0] - now > float(p["mean_interval_s"]) + float(p["range_s"]) + self.MARGIN_S:
             self._draw(now, p)
         return self.number
+
+
+class FlowGain:
+    """The factor of the visual flow, which changes at random intervals (randomGain.vi). Each factor comes once, in random order, before
+    the first comes again, and none comes twice in turn.
+
+    g: section `flow_gain` of the settings; looked at every time, so a change counts at once."""
+
+    MARGIN_S = Perturbations.MARGIN_S
+
+    def __init__(self, rng=None):
+        self.rng = rng or np.random.default_rng()
+        self.factor = 1.0
+        self._of = None  # the factors that the deck was made of
+        self._deck: list[float] = []
+        self._next = 0.0
+
+    def _draw(self, now: float, g: dict) -> None:
+        if not self._deck:
+            self._deck = self.rng.permutation(np.unique(np.array(self._of, float))).tolist()
+            if self._deck[0] == self.factor:
+                self._deck.append(self._deck.pop(0))
+        self.factor = self._deck.pop(0)
+        self._next = now + float(g["mean_interval_s"]) + float(g["range_s"]) * self.rng.uniform(-1, 1)
+
+    def __call__(self, now: float, g: dict, hold: bool = False) -> float:
+        """The factor at this moment. hold: no change now, as during a perturbation."""
+        if hold:
+            return self.factor
+        if g["factors"] != self._of:
+            self._of, self._deck = list(g["factors"]), []
+            self._draw(now, g)
+        elif now > self._next or self._next - now > float(g["mean_interval_s"]) + float(g["range_s"]) + self.MARGIN_S:
+            self._draw(now, g)
+        return self.factor
 
 
 def read_playback(file, names: dict, threshold_v: float = 2.5, zeros: int = 1000) -> tuple[np.ndarray, float]:
