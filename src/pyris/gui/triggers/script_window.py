@@ -150,6 +150,7 @@ class ScriptWindow(QtWidgets.QDialog):
     def showEvent(self, event) -> None:
         super().showEvent(event)
         self._timer.start()
+        QtCore.QTimer.singleShot(0, self.table.resizeRowsToContents)  # the words wrap in the width that the column has now
 
     def hideEvent(self, event) -> None:
         super().hideEvent(event)

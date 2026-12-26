@@ -427,7 +427,10 @@ def own_icon(name: str, role: str = "text") -> QtGui.QIcon:
 def icon_button(name: str, words: str, clicked, own: bool = True) -> QtWidgets.QPushButton:
     """A square button with only an icon: what it does is its tooltip and its accessible name."""
     b = QtWidgets.QPushButton()
-    b.setIcon(own_icon(name) if own else icon(name))
+    its = own_icon(name) if own else icon(name)
+    if not own:
+        its.addPixmap(icon(name, "text_disabled").pixmap(64), QtGui.QIcon.Mode.Disabled)
+    b.setIcon(its)
     b.setIconSize(QtCore.QSize(18, 18))
     b.setToolTip(words)
     b.setAccessibleName(words.split(".")[0])

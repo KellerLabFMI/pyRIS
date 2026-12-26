@@ -1548,8 +1548,16 @@ def triggers(shots: Path) -> None:
         w.stim._fill_menu()
         w.stim.add_menu.popup(w.stim.add_btn.mapToGlobal(w.stim.add_btn.rect().bottomLeft()))
         pump(0.5)
-        w.stim.add_menu.grab().save(str(shots / "stim_add_module.png"))
+        page = w.grab()  # the list is a window of its own: drawn where it opens
+        with QtGui.QPainter(page) as paint:
+            paint.drawPixmap(w.stim.add_btn.mapTo(w, w.stim.add_btn.rect().bottomLeft()), w.stim.add_menu.grab())
+        page.save(str(shots / "stim_add_module.png"))
         w.stim.add_menu.close()
+        w.show_page("Settings")
+        w.settings.nav.setCurrentRow(next(i for i in range(w.settings.nav.count()) if w.settings.nav.item(i).text() == "Triggers"))
+        pump(0.5)
+        w.grab().save(str(shots / "settings_triggers.png"))
+        w.show_page("Stim")
         s.disarm("tms")
         w.stim.refresh()
         fields = w.stim.trigger
@@ -1571,7 +1579,7 @@ def trigger(Lick, Running, new, time_s):
         pump(0.5)
         window.grab().save(str(shots / "trigger_script.png"))
         window.close()
-        s.set_trigger("tms", starts="recording")
+        s.take_off("tms")
         for key, line, ms, t in (("puff", "Dev1/ctr0", 100.0, {"channel": "Perturbation", "level_v": 0.5, "gap_s": 5.0}), ("water_a", "Dev1/ctr1", 40.0, {"channel": "Lick", "gap_s": 2.0})):
             v.add(key)
             v.set_line(key, line)

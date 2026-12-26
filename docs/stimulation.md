@@ -6,6 +6,8 @@ Like every page it can be [detached](window.md) into a window of its own.
 Each setup begins with the modules that belong to it. *Add module* opens the list of all others, and *Make my own…* for [a new one](#your-own-module). The cross beside a module takes it off the page; its
 settings and lines stay.
 
+![The list of Add module](screenshots/stim_add_module.png)
+
 ![The Stimulation page of the auxiliary recorder](screenshots/stim.png)
 
 | Module | What pyRIS gives | Offered |
