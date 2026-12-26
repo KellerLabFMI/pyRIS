@@ -55,7 +55,7 @@ Each imaging setup is followed by its auxiliary computer (`-aux`) and by what el
 | rig1-wf-2c | widefield, two cameras | [list](rigs/rig1-wf-2c/TODO.md) |
 | rig1-wf-2c-aux | auxiliary computer beside rig1-wf-2c: auxiliary recorder, VR controller | [recorder](rigs/rig1-wf-2c-aux/TODO.md), [VR controller](rigs/rig1-wf-2c-aux/vrcontrol/TODO.md) |
 | rig1-wf-optostim | widefield with opto stimulation | [list](rigs/rig1-wf-optostim/TODO.md) |
-| rig1-wf-optostim-aux | auxiliary computer beside rig1-wf-optostim: VR controller | [list](rigs/rig1-wf-optostim-aux/TODO.md) |
+| rig1-wf-optostim-aux | VR controller beside rig1-wf-optostim, on the same computer | [list](rigs/rig1-wf-optostim-aux/TODO.md) |
 | rig1-wf-optostim-photometry | fibre photometry with a detector, beside rig1-wf-optostim | [list](rigs/rig1-wf-optostim-photometry/TODO.md) |
 | rig1-wf-1c-4x | four widefield setups on one PC | [list](rigs/rig1-wf-1c-4x/TODO.md) |
 | rig1-wf-1c-4x-aux | auxiliary computer beside rig1-wf-1c-4x: four VR controllers and the displays, one for each setup | [VR controllers](rigs/rig1-wf-1c-4x-aux/TODO.md), [displays](rigs/rig1-wf-1c-4x-aux/vr/TODO.md) |
