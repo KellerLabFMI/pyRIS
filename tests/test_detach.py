@@ -95,7 +95,7 @@ def start(tmp_path):
     """start(profile) opens the window of the setup, like main.py."""
     app, opened = _app(), []
 
-    def go(profile="", two_photon=False):
+    def go(profile="", two_photon=False, as_program=False):
         from pyris.engine import profiles
         from pyris.engine.config import load_config
         path = tmp_path / "none.yaml"
@@ -112,7 +112,9 @@ def start(tmp_path):
             from pyris.gui.main_window import MainWindow as Window
             cfg["calibration"]["file"] = str(tmp_path / "cal.yaml")
         w = Window(Engine(cfg))
-        if not cfg["display"]["windows"]:
+        if as_program:
+            w.detach.open_main()
+        elif not cfg["display"]["windows"]:
             w.resize(1700, 1000)
         w.show()
         w.pump = lambda s=0.2: _pump(app, s)
@@ -426,6 +428,79 @@ def test_old_profile_and_spoiled_places(start):
     assert not w.detach.out
     w.detach.store()
     assert [x["part"] for x in w.cfg["display"]["windows"]] == ["main", "No such part"]  # kept: its page may not be there yet
+
+
+def _close(w):
+    w._may_close = True
+    w.close()
+
+
+def test_the_first_time_it_fills_the_screen_and_then_opens_as_the_profile_was_saved(start):
+    from PySide6 import QtCore
+    w = start()
+    assert w._store_profile("Anna")  # as one that was made before: it has no place for the window
+    _close(w)
+    w = start("Anna", as_program=True)
+    assert w.isMaximized() and not w._profile_changed()  # so closing asks nothing
+    small = QtCore.QRect(60, 70, *(x - 1 for x in w.normalGeometry().size().toTuple()))
+    w.showNormal()
+    w.setGeometry(small)
+    w.pump()
+    assert w._profile_changed()
+    _close(w)  # not saved: the next time as before
+    w = start("Anna", as_program=True)
+    assert w.isMaximized()
+    w.showNormal()
+    w.setGeometry(small)
+    w.pump()
+    small = w.geometry()  # it may need more room
+    assert w._store_profile("Anna") and not w._profile_changed()
+    _close(w)
+    w = start("Anna", as_program=True)
+    assert not w.isMaximized() and w.geometry() == small and not w._profile_changed()
+    w.showMaximized()
+    w.pump()
+    assert w._store_profile("Anna")
+    _close(w)
+    w = start("Anna", as_program=True)
+    assert w.isMaximized() and not w._profile_changed()
+
+
+def test_a_window_without_a_profile_keeps_its_place_for_each_user(tmp_path):
+    from PySide6 import QtCore, QtWidgets
+
+    from pyris.engine import users
+    from pyris.gui.detach import OwnPlace
+    app, made = _app(), []
+
+    def opened(user, shown=True):
+        w = QtWidgets.QWidget()
+        made.append(w)
+        w.resize(500, 300)
+        w.place = OwnPlace(w, "Train models", user, tmp_path)
+        if shown:
+            w.place.open()
+        w.show()
+        _pump(app, 0.05)
+        return w
+    opened("Anna", shown=False).place.keep()  # not opened by the program: nothing is written
+    assert not (tmp_path / "this_computer.json").exists()
+    w = opened("Anna")
+    assert w.isMaximized()
+    w.showNormal()
+    w.setGeometry(QtCore.QRect(80, 90, 420, 310))
+    _pump(app, 0.05)
+    w.place.keep()
+    w = opened("Anna")
+    assert not w.isMaximized() and w.geometry() == QtCore.QRect(80, 90, 420, 310)
+    assert opened("Ben").isMaximized()
+    data = users.last(tmp_path)
+    data["windows"]["Anna"]["Train models"] = {"x": "left"}  # a hand edit gone wrong
+    users.remember(tmp_path, data)
+    assert opened("Anna").isMaximized()
+    for w in made:  # as in the fixture start: not left to Python's search for unused objects
+        w.deleteLater()
+    _pump(app, 0.05)
 
 
 def test_playback_goes_on_in_its_own_window(start):

@@ -141,6 +141,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
         row.addWidget(self.found)
         return bar
 
+    def open_place(self) -> None:
+        self.detach.open_main()
+
     # ------------------------------------------------------------------ the folder
     def _ask(self):
         folder = QtWidgets.QFileDialog.getExistingDirectory(self, "Folder with recordings", self.cfg["folder"])
