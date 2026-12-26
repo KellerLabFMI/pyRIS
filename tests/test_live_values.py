@@ -224,6 +224,18 @@ def test_two_programs_of_a_computer_and_its_own(fake):
         g.close()
 
 
+def test_a_port_is_free_again_after_closing():
+    first = Giver(0, hub=Hub())
+    first.close()
+    until(lambda: "traces for others" not in [t.name for t in threading.enumerate()])
+    second = Giver(first.port, hub=Hub())
+    assert second.port == first.port
+    third = Giver(first.port, hub=Hub())  # another program of the same computer
+    assert first.port < third.port < first.port + PORTS
+    second.close()
+    third.close()
+
+
 def test_a_name_is_tried_with_all_ports_and_told_once():
     port = 47311
     said = []
@@ -248,6 +260,28 @@ def test_only_one_of_two_givers_of_a_program_has_the_values(fake):
     assert len(here.series()) == 1
     for x in (*takers, first, second):
         x.close()
+
+
+def test_values_past_the_window():
+    import multiprocessing as mp
+
+    from pyris.engine.triggers.quick import ROOM, Quick
+    q = Quick(mp.get_context("spawn"))
+    q.offer(1)
+    assert q.take() == []  # nobody wanted it
+    q.offer(2)
+    got = []
+    until(lambda: got.extend(q.take()) or got)
+    assert got == [(2,)]
+    for k in range(ROOM + 50):  # nobody takes them for a while: it never waits, and there is an end
+        q.offer(k)
+    got.clear()
+    until(lambda: got.extend(q.take()) or len(got) == ROOM)
+    assert got[-1] == (ROOM - 1,)
+    q.offer(7)
+    time.sleep(0.1)
+    q._until.value = 0.0  # for longer than WANTED_S
+    assert q.take() == []
 
 
 # ---------------------------------------------------------------------- the engines
@@ -320,7 +354,7 @@ def test_every_frame_of_the_fibers(tmp_path, shown):
         e.wait_ready()
         e.set_fibers([Roi(f"f{i}", *CENTRES[i], 20, number=i + 1) for i in (0, 2)])
         e.start_live()
-        s = shown(e, poll=e.poll)
+        s = shown(e)  # without the window: nobody polls
         assert names(s) == ["f0", "f2"]
     finally:
         e.shutdown()
@@ -335,7 +369,7 @@ def test_the_rois_of_a_two_photon_setup(tmp_path, shown):
         e.wait_ready()
         light(e)
         e.start_live()
-        s = shown(e, poll=e.poll)
+        s = shown(e)  # without the window: nobody polls
         assert names(s) == [f"Whole image {c}" for c in e.channels]
         assert (s.since(0)[1] > 0).any()
     finally:
@@ -436,6 +470,8 @@ def test_a_window_gives_its_values_if_that_is_wanted(window):  # noqa: F811
     w.engine.start()
     until(lambda: here.want() or here.series()[0].count > 10)
     assert [c["name"] for c in here.channels()][0] == "VR controller: running" and here.series()[0].there
+    w.engine.stop()
+    w._may_close = True
     w.close()
     until(lambda: not live.hub.own() and not live.hub.givers and not here.series()[0].there)
     others.close()

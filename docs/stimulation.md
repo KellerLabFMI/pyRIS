@@ -8,19 +8,19 @@ settings and lines stay.
 
 ![The list of Add module](screenshots/stim_add_module.png)
 
-![The Stimulation page of the auxiliary recorder](screenshots/stim.png)
+![The Stimulation page](screenshots/stim.png)
 
 | Module | What pyRIS gives | Offered |
 |---|---|---|
-| Opto | pulses for the laser, or [trials by chance](#opto-trials-by-chance) with a control light and mismatches; on the imaging computer also targets, power and a sequence | on setups with an opto laser (`hardware.opto`), also rig8-fiber |
+| Opto | pulses for the laser, or [trials by chance](#opto-trials-by-chance) with a control light and mismatches; on Main also targets, power and a sequence | on setups with an opto laser (`hardware.opto`), also rig8-fiber |
 | [Photoconversion](#photoconversion) | violet light at fixed times, or at running onset, visual onset or mismatch; two mirrors, if the setup has them | on setups that name it in `stim_lines`: rig4, rig2-wf-1c, rig1-wf-optostim |
 | ECT | one trigger for the shock generator, and a relay that disconnects the EEG from 200 ms before to 200 ms after | everywhere |
 | TMS | one trigger per pulse, in bursts and trains | everywhere |
 | DBS | the same; or [current through electrodes](ephys.md#stimulation-through-electrodes) | everywhere; the current in the ePhys program with an XDAQ |
 | Transcranial | as DBS | as DBS |
-| [tTIS](#ttis-and-tdcs) | temporal interference: two sines of slightly different frequency for two current stimulators | everywhere, on the auxiliary computer |
-| [tDCS](#ttis-and-tdcs) | a steady voltage with ramps for a current stimulator | everywhere, on the auxiliary computer |
-| [Sound](#sound) | tones or white noise from a sound card | everywhere, on the auxiliary computer with the card |
+| [tTIS](#ttis-and-tdcs) | temporal interference: two sines of slightly different frequency for two current stimulators | everywhere, on the Listener |
+| [tDCS](#ttis-and-tdcs) | a steady voltage with ramps for a current stimulator | everywhere, on the Listener |
+| [Sound](#sound) | tones or white noise from a sound card | everywhere, on the Listener with the card |
 | Patch clamp | current or voltage through the pipette, in sweeps | in the [ePhys program](ephys.md#patch-clamp), which has the amplifier |
 | [Your own](#your-own-module) | what you program: square pulses on a digital line, or waves in volts on an analog output | where the line can be driven, see there |
 
@@ -32,44 +32,47 @@ stimulator for DBS and transcranial: there the page sets the current of each ele
 
 ## Where the line is
 
-Each module has its line on the board of one computer, and only pyRIS on that computer controls it. On the other computer the page says where it is
+**Main** is the computer that images, a **Listener** one that waits for its start signal and has the auxiliary recorder. *The lines are on* lists all computers of the setup, with the names that
+you gave them. A setup with one computer has both boards on Main.
+
+Each module has its line on the board of one computer, and only pyRIS on that computer controls it. On the other computers the page says where it is
 controlled, and shows no controls.
 
-- **ECT, TMS, DBS, transcranial:** choose the computer and enter the line in the panel *Lines*, then *Apply*. Do it on both computers. The line
+- **ECT, TMS, DBS, transcranial:** choose the computer and enter the line in the panel *Lines*, then *Apply*. Do it on all computers of the setup. The line
   belongs to one board, so it has to be entered again after a change of the computer.
-- **Opto:** the computer is chosen in Settings, *The opto stimulation line is on*. pyRIS on the imaging computer then leaves the laser alone, and
+- **Opto:** the computer is chosen in Settings, *The opto stimulation line is on*. pyRIS on Main then leaves the laser alone, and
   hides its other opto controls.
 - **Line not set:** a placeholder. The module can be looked at but not armed, and no output is touched.
 
 | Where | Good for | Lines |
 |---|---|---|
-| Imaging computer | pulses at a known place in a frame, such as opto between two frames | a free line of port0, for example `port0/line8` |
-| Auxiliary computer | everything else. The start trigger of the recording starts the pulses, which then run on the clock of that board | on the board with the start trigger: `Dev1/port0/line8`, or `Dev1/ao3` for a pulse of 5 V |
+| Main | pulses at a known place in a frame, such as opto between two frames | a free line of port0, for example `port0/line8` |
+| Listener | everything else. The start trigger of the recording starts the pulses, which then run on the clock of that board | on the board with the start trigger: `Dev1/port0/line8`, or `Dev1/ao3` for a pulse of 5 V |
 
-On the imaging computer ECT, TMS, DBS and transcranial pulses are possible only on widefield setups whose cameras the board triggers. On the
-two-photon setups, and with a camera that runs at its own rate, use the auxiliary computer. tTIS and tDCS need analog outputs, so they are always there.
+On Main ECT, TMS, DBS and transcranial pulses are possible only on widefield setups whose cameras the board triggers. On the
+two-photon setups, and with a camera that runs at its own rate, use the Listener. tTIS and tDCS need analog outputs, so they are always there.
 
 ## Giving pulses
 
 1. *Add module*, if it is not in the list. Its name is lit while the experiment uses it. *Leave out* takes it out for a while, *Use* takes it in again.
    To look at a module, press its name: that never switches it on, off or disarms it. The plot marks its pulses *not used*.
 2. Set its times. They count from the start of the recording. The plot shows the pulses of all used modules together.
-   On the auxiliary computer it can also wait for [a trigger](triggers.md): any recorded trace, running onset, visual onset, mismatch, or a script of your own. Then the times count from the trigger.
-3. Press *Arm*. On the auxiliary computer *Listen* has to be on, and the start trigger low.
-4. Start the recording on the imaging computer.
+   On the Listener it can also wait for [a trigger](triggers.md): any recorded trace, running onset, visual onset, mismatch, or a script of your own. Then the times count from the trigger.
+3. Press *Arm*. On the Listener *Listen* has to be on, and the start trigger low.
+4. Start the recording on Main.
 
 - **Armed until you change something:** a new setting or line, *Disarm*, or a restart disarms the module. TMS, DBS, transcranial, tTIS and opto stay armed
   for the next recordings.
 - **ECT is armed for one recording,** and so is tDCS. ECT gives one shock. Its duration has no preset: enter it.
-- **Used but not armed:** the imaging computer refuses to record. The auxiliary computer cannot refuse, so it reports an error.
+- **Used but not armed:** Main refuses to record. The Listener cannot refuse, so it reports an error.
 - **Recording in several files:** the pulses go through. A new file does not start them again.
-- **To stop:** on the auxiliary computer *Stop stimulation* sets all lines low, and the recording goes on. On the imaging computer the pulses are
+- **To stop:** on the Listener *Stop stimulation* sets all lines low, and the recording goes on. On Main the pulses are
   part of the recording, so *Stop recording* ends both.
 
 Patch clamp is not armed either: *Run protocol* starts it, at once or with the next recording. Beside it is the panel of the
 [micromanipulator](ephys.md#micromanipulator).
 
-Opto on the imaging computer is not armed. It follows its own plan: see [Widefield](widefield.md#opto-stimulation),
+Opto on Main is not armed. It follows its own plan: see [Widefield](widefield.md#opto-stimulation),
 [Two-photon](two-photon.md#opto-stimulation) and, with protocols for single fibers, [Fiber photometry](fiber.md#protocols).
 
 ## Steps and delays
@@ -79,9 +82,9 @@ ends, and the **delay** before the first pulse.
 
 | Line on | Step | Delay after the start trigger |
 |---|---|---|
-| Auxiliary computer | 10 µs; 0.1 ms can be chosen for a board that cannot | less than one step: the trigger starts the board itself |
-| Imaging computer, widefield and fiber photometry | 10 µs, one sample of its board | none: the pulses are played with the triggers of the cameras |
-| Imaging computer, two-photon (opto) | 42 µs at 12 kHz, one line of the scanner | none: counted in lines of the scanner |
+| Listener | 10 µs; 0.1 ms can be chosen for a board that cannot | less than one step: the trigger starts the board itself |
+| Main, widefield and fiber photometry | 10 µs, one sample of its board | none: the pulses are played with the triggers of the cameras |
+| Main, two-photon (opto) | 42 µs at 12 kHz, one line of the scanner | none: counted in lines of the scanner |
 | [ePhys](ephys.md), patch clamp | 10 µs, or one sample of the inputs (50 µs at 20 kHz) | about 0.4 ms: the program sees the trigger and starts the command |
 | ePhys, DBS and transcranial through electrodes (XDAQ) | 33.3 µs at 30 kHz, one sample of the headstage; shorter is not possible | about 0.4 ms, in the same way |
 
@@ -92,7 +95,7 @@ of your own computer, as they are measured with each start and each answer of th
 
 - **Requirements:** *Requirements and limits…* lists what the step needs. pyRIS asks the connected board and marks each point as met, not met, or to be checked by you.
   The list also opens before a shorter step is used.
-- **Current through electrodes in steps of 10 µs:** not with the headstage. Use a stimulator of its own and give its trigger from the auxiliary computer.
+- **Current through electrodes in steps of 10 µs:** not with the headstage. Use a stimulator of its own and give its trigger from the Listener.
 - **What only makes the delay longer is never refused:** a board at a USB cable, a busy computer or a slow detector. The list says it.
 - **What the board cannot do is refused when you arm,** with the reason. For steps of 10 µs on digital lines it needs a clock for them, as NI X Series boards (63xx) have.
   M Series boards (62xx) have none; their analog outputs can be used in place of it.
@@ -109,7 +112,7 @@ of your own computer, as they are measured with each start and each answer of th
 
 ## Opto trials by chance
 
-On the auxiliary computer. Choose *Trials by chance* at *Light*: trials then come at random intervals, some with the laser, the others with a control light.
+On the Listener. Choose *Trials by chance* at *Light*: trials then come at random intervals, some with the laser, the others with a control light.
 
 ![Opto trials by chance](screenshots/stim_opto_trials.png)
 
@@ -159,8 +162,8 @@ times is [your own module](#your-own-module).
 
 ## Sound
 
-Tones or white noise from a sound card of its own, through an amplifier to a speaker (in the lab an NI PCI-6738, TDT SA1 and MF1). The card is on the auxiliary
-computer; choose it in Settings, *Stimulation*, with the input that gets the start trigger.
+Tones or white noise from a sound card of its own, through an amplifier to a speaker (in the lab an NI PCI-6738, TDT SA1 and MF1). The card is on the
+Listener; choose it in Settings, *Stimulation*, with the input that gets the start trigger.
 
 ![Sound on the Stimulation page](screenshots/stim_sound.png)
 
@@ -266,9 +269,9 @@ from one to the next: 100 ms at 10 Hz.
 
 | Computer | Digital | Analog |
 |---|---|---|
-| Auxiliary | port0 of the board with the start trigger | its analog outputs, for example `Dev2/ao1`, -10 to 10 V at most |
-| Imaging, widefield with cameras triggered by the board | a free line of port0 | no: the analog outputs belong to the galvos |
-| Imaging, two-photon or a camera at its own rate | no | no |
+| Listener | port0 of the board with the start trigger | its analog outputs, for example `Dev2/ao1`, -10 to 10 V at most |
+| Main, widefield with cameras triggered by the board | a free line of port0 | no: the analog outputs belong to the galvos |
+| Main, two-photon or a camera at its own rate | no | no |
 
 The line is at 0 V before, between and after the pulses. A module belongs to the computer on which it was made. Its steps are kept with the settings, or with your
 user profile. *Delete module…* removes it for good.
@@ -277,7 +280,7 @@ user profile. *Delete module…* removes it for good.
 
 The stimulation is shown in line with the traces of the images, below them, with the same time axis:
 
-- **Imaging:** during a recording, for everything that this computer gives. What the auxiliary computer gives is not known here.
+- **Imaging:** during a recording, for everything that this computer gives. What the Listener gives is not known here.
 - **Data viewer:** what was given, from `_stim.csv` and `_estim.csv` of the recording. Also what the [ePhys program](ephys.md#in-line-with-the-images) gave, if its folder
   is entered.
 - **ePhys window:** the pulses of the last seconds, below the signals.
@@ -313,7 +316,7 @@ has stimulation, digital inputs or events.
 ## What is saved
 
 The pulses that were given are in `<recording>_estim.csv`, beside the recording of the computer that gave them: module, line, begin and end, shape and volts (`ttl` for a trigger). On
-the imaging computer the frame of each channel is there too. What waited for a trigger has the time of its trigger (`event_s`). A sound has its frequency as the shape. The auxiliary recorder also writes the settings into its `.ach` file. These are the
+Main the frame of each channel is there too. What waited for a trigger has the time of its trigger (`event_s`). A sound has its frequency as the shape. The auxiliary recorder also writes the settings into its `.ach` file. These are the
 times the board was told to play. To know what reached the animal, record the trigger on an input of the auxiliary recorder.
 
 ## Adding a module

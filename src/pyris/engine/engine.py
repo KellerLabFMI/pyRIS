@@ -41,6 +41,7 @@ from .startup import StartsUp
 from .timing import (AcqParams, Roi, SensorModel, Schedule, build_schedule, channels_from_config, full_roi,
                      snap_roi, solve)
 from .waveforms import ExposureClocked, Generator, OutputLines, calibration_generator, line_bit, pulse_generator
+from .triggers.quick import Quick
 from .workers import Preview, board_worker, camera_worker
 
 
@@ -48,11 +49,13 @@ from .workers import Preview, board_worker, camera_worker
                "channels_by_camera", "still_needs", "finished_files", "outputs", "shutters", "light_state", "wait_ready",
                "wait_idle", "ask_cooling", "aim_known"))
 class Engine(StartsUp):
+    QUICK = False  # True: its cameras send the means of their regions past the window, for triggers
     CLOSING_S = 10  # at the end of the program: for a process to close its device
 
     def __init__(self, cfg: dict):
         self.cfg = cfg
         self.ctx = mp.get_context("spawn")
+        self.quick = Quick(self.ctx) if self.QUICK else None
         self.status_q = self.ctx.Queue()
         for kind in drivers.kinds(cfg):  # settings of the devices that the rig names; found ones follow when they open
             for i in range(len(cfg["cameras"]) if kind == "camera" else 1):
@@ -115,7 +118,7 @@ class Engine(StartsUp):
         for i in self.installed:
             p = self.ctx.Process(target=camera_worker, name=f"pyris-cam{i}", daemon=True,
                                  args=(cfg, i, self.cam_cmd[i], self.status_q, self.previews[i].name, max_px,
-                                       self.trigger_queues[i], self.static_state, self.exposure_queues[i]))
+                                       self.trigger_queues[i], self.static_state, self.exposure_queues[i], self.quick))
             p.start()
             self.cam_proc[i] = p
         self.board_cmd = self.ctx.Queue()

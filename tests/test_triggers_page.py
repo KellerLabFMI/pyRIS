@@ -222,10 +222,15 @@ def test_everything_that_is_recorded_can_be_used(w, monkeypatch):
         assert (d.table.item(row, 2).text(), d.table.item(row, 3).text()) == ("\u00b5V", "12.50")
         lines = [label.text() for k, r in enumerate(d.rows) if r is None for label in d.table.cellWidget(k, 0).findChildren(type(d.heads[0][0]))]
         assert "VR, on this computer: no values yet" in lines and "Behaviour camera, on Main: not connected" in lines and not any(x.startswith("Imaging, on Main") for x in lines)
+        assert [d.which.itemText(k) for k in range(d.which.count())] == ["All sources", "Auxiliary recorder, on this computer", "Imaging, on this computer", "Electrophysiology, on Main", "Given by pyRIS", "Not connected"]
+        d.which.setCurrentIndex(3)
+        d.which.activated.emit(3)
+        assert [r.name for k, r in enumerate(d.rows) if r is not None and not d.table.isRowHidden(k)] == ["Electrophysiology_ECoG"]
         d.edit.setPlainText("def trigger(Imaging_ROI_2):\n    return Imaging_ROI_2[-1] > 600\n")
         assert d.status.text() == "Can be used. It needs Imaging_ROI_2"
         imaging.names = ["ROI 1"]  # while the window is open
         w.until(lambda: "Imaging_ROI_2" in d.status.text() and "Can be used" not in d.status.text())
+        assert d.which.currentText() == "Electrophysiology, on Main" and d.table.isRowHidden(1)  # the choice stays when the table is made anew
         d.close()
     finally:
         hub.withdraw(imaging)

@@ -1,12 +1,12 @@
 # Triggers and behaviour events
 
-A stimulation module, an air puff, water or an event of your own can wait for a **trigger**: something that happens in the recorded traces.
+A stimulation module, an air puff, water or an event of your own can wait for a **trigger**: something that happens in what is recorded.
 
 - **Stimulation:** choose it on the page [Stimulation](stimulation.md), panel *Starts with*.
 - **Behaviour events:** choose it on the page *Training*, view [Behaviour events](#behaviour-events), panel *Given when*.
 
-Triggers are found by the [auxiliary recorder](auxiliary-and-vr.md#auxiliary-recorder), so the line has to be on the auxiliary computer. pyRIS on the imaging computer does not see the
-traces: there everything starts with the recording.
+Triggers are found by the program with the [auxiliary recorder](auxiliary-and-vr.md#auxiliary-recorder), so the line has to be on that computer, usually the Listener. In the other programs
+everything starts with the recording. What they record can be used all the same, see [What can be used](#what-can-be-used).
 
 > **Tried with simulated devices only.** Look at each trigger with an oscilloscope before an animal is connected. What to check is in the `TODO.md` of each setup.
 
@@ -18,7 +18,7 @@ traces: there everything starts with the recording.
 |---|---|
 | The recording | the start trigger rises. The board starts itself, so this is exact |
 | At fixed times (behaviour events) | a time after the start is reached, then at equal intervals |
-| A trace | any trace of the auxiliary recorder goes above or below a voltage, or comes between two, and stays there for some ms |
+| A trace | any trace of the auxiliary recorder, or a value of another [source](#what-can-be-used), goes above or below a level, or comes between two, and stays there for some ms |
 | Running onset, visual onset, mismatch | as for [Photoconversion](stimulation.md#photoconversion). The setup names their inputs |
 | Make my own | [your script](#your-own-trigger) says so |
 
@@ -27,6 +27,27 @@ traces: there everything starts with the recording.
 - **Several modules** can wait at once, each for its own trigger. If two use the same part of a board (its digital lines, or its analog outputs), only one plays at a time.
 - **Digital lines and analog outputs have one clock each.** So on one part of a board all modules either start with the recording or wait for triggers. If they do not fit, pyRIS says it when you arm.
 - **ECT and tDCS** are armed for one recording and come once in it, also with a trigger.
+
+## What can be used
+
+Beside the traces of the auxiliary recorder, each program gives its newest values:
+
+| Source | Values | How often |
+|---|---|---|
+| Imaging, widefield | mean of the image of each channel | up to 30 per second: the images on the screen. None while the display pauses for the recording |
+| Imaging, two-photon | mean of each ROI, for each channel; without ROIs that of the whole image | every frame |
+| Imaging, fibers | mean of each fiber | every frame |
+| [Electrophysiology](ephys.md) and patch clamp | every channel as the mean of 1 ms; how often each detector has found something | 1000 per second |
+| [Behaviour camera](behaviour-camera.md) | x, y and how sure the tracking is, for each body part, and what follows from them, such as the pupil | every image that is tracked |
+| [VR controller](auxiliary-and-vr.md) | running, visual flow, rotation, perturbation, in volts | about 80 per second |
+| Virtual reality | stimulus on, condition, position, and so on | every picture |
+| Photometry | the detector for each light | every pulse of a light |
+
+- **The program must be open:** a page in the same window, or a program on [another computer](#data-of-other-computers). Its values are then in the list *Trace*, and in the table of the script.
+- **How late each source is** stands in its line of the table, measured while you look. See [How late](#how-late).
+- **A value stays until the next one comes.** So a level is found when the first value beyond it arrives.
+- **Not a number (nan)** means that there is no value yet, or that the camera found nothing. A level never counts then.
+- **Only the newest values** come this way, for triggers. The files are written as always, and nothing here can slow them down. Nothing is read unless a trigger, or a window that shows them, needs it.
 
 ## Your own trigger
 
@@ -44,9 +65,11 @@ def trigger(Lick, Running, new):
     return licks and rests
 ```
 
-- **Names:** the table at the right has everything that is recorded, with the name for the script, what it is, and its value now. The names are those of your *Channels* page.
-  Write what you need into the brackets of `trigger(...)`.
-- **Each trace** is a numpy array in volts, with the last second (or `SECONDS`). The newest sample is the last one.
+- **Names:** the table at the right has everything that is recorded, one source after the other, with the name for the script, what it is, its unit, and its value now. The traces have the names of your
+  *Channels* page. Write what you need into the brackets of `trigger(...)`.
+- **Sources that are missing** are listed below, with the reason: a page that is not open, or a computer that is not connected.
+- **Each trace** is a numpy array with the last second (or `SECONDS`). The newest sample is the last one. All of them have the samples of the auxiliary recorder, so they are equally long: a value of
+  another source is repeated until the next one is there.
 - **The trigger comes when the answer changes from `False` to `True`.** pyRIS calls the function whenever new samples were read, about every 5 ms.
 - **`Lick[-new:]`, not `Lick[-1]`:** a short pulse can lie between two calls. `new` says how many samples were not there at the last call.
 - **`memory`** is a dict for what you want to keep from call to call. It is empty again with each recording.
@@ -79,7 +102,8 @@ times of both are in the file.
 |---|---|
 | Waiting for the next samples | up to 5 ms: while something waits for a trigger, the inputs are read every 5 ms (`analog_in.trigger_block_ms`), otherwise every 50 ms |
 | Your own script | about 0.2 ms, if it only looks at a few traces |
-| Traces of another computer | about 0.3 ms, if the network is free |
+| Another computer | about 0.3 ms, if the network is free |
+| A value of another source | how old it is when it comes, see below |
 | The board starts | not measured yet |
 
 Measured with 600 licks for each case, from the lick in the trace to the order to the board. Simulated boards on Linux; for "another computer" two programs that talk over the network inside one
@@ -92,23 +116,45 @@ computer, so a cable and a switch come on top. Two computers and real boards hav
 | Script, own recorder | 3.7 ms | 5.8 ms | 7.2 ms |
 | Script, recorder of another program | 4.0 ms | 6.2 ms | 6.9 ms |
 
+How old the values of the other sources are when they can be used, each for 15 s, with the same simulated devices. "From another program" is again the network inside one computer.
+
+| Source | Median | 95 % within | Slowest | Median, from another program |
+|---|---|---|---|---|
+| VR controller | 2.7 ms | 5.0 ms | 7.0 ms | 3.0 ms |
+| Widefield | 3.0 ms | 5.3 ms | 6.6 ms | 3.2 ms |
+| Electrophysiology | 5.1 ms | 8.7 ms | 12.0 ms | 5.3 ms |
+| Fibers | 6.4 ms | 31.0 ms | 34.6 ms | 6.6 ms |
+| Behaviour camera | 6.4 ms | 9.4 ms | 25.2 ms | 6.7 ms |
+| Photometry | 6.9 ms | 14.1 ms | 15.7 ms | 7.2 ms |
+| Two-photon ROIs | 14.0 ms | 25.9 ms | 32.9 ms | 14.2 ms |
+
+- **From when it counts:** for images, from when pyRIS gets them from the camera or the board. The exposure and the transfer come on top.
+- **Electrophysiology and photometry** only have the count of their samples: the quickest one of the last 10 s counts as not late.
+- **Behaviour camera:** the simulated tracking takes hardly any time. A real network takes longer, and the table shows how long.
+- **Virtual reality** needs a display and has not been measured.
+- The wait for the next samples of the recorder, up to 5 ms, comes on top for all of them.
+
 With a script the page counts from the newest sample that the script had, because only the script knows what made it say yes. The event itself can be up to 5 ms older.
 
 If 5 ms is too late, use the closed loop of the [ePhys program](ephys.md#closed-loop), about 0.5 ms.
 
-## Traces of another computer
+## Data of other computers
 
-The recorder can be on another computer than the line. Both need the start trigger, and a network cable to the same network.
+What is recorded on Main or on another Listener can start something here. The computers need a network cable to the same network.
 
-1. At the recorder: *Settings, Triggers*, *Give the traces of this recorder to another computer*.
-2. At the computer with the line: enter the name of the first computer in *Computer whose traces can start something here*. Restart both programs.
-3. The line below says whether the traces come, and how long the network takes. The firewalls have to let the port through.
-4. In *Starts with* choose *Traces of: Another computer*.
+1. In each program that has the data: *Settings, Triggers*, *Give the data of this program to other computers*.
+2. At the computer with the line: enter the names of the others in *Computers whose data can start something here*, with `;` between them. `localhost` stands for other pyRIS programs on this computer.
+   Restart the programs.
+3. The line below says whether each computer answers, and how long the network takes. The firewalls have to let the port through, and the next two: several programs of one computer take one each.
+4. The values are now in the list *Trace*, and in the table of the script, with the computer that they come from.
 
-- **The recorder never waits for the network.** If the other computer does not keep up, the connection is ended and made anew.
-- **It only reads.** Nothing can be changed at the recorder. Any computer of the network that asks gets the traces, so this is off until you switch it on.
-- **If the connection is lost,** no trigger comes, and an error says so.
-- **Two clocks:** time 0 is the start trigger at both computers. Their clocks can differ by about 0.1 s after an hour, which matters for *Not before* and for times in the files, not for how
+For the traces of an **auxiliary recorder** on another computer choose *Traces of: Another computer* in *Starts with*. Then its samples are looked through in place of those of the recorder here, so both
+need the start trigger.
+
+- **No recording waits for the network.** If the other computer does not keep up, it gets no values for a while, or has to connect again.
+- **It only reads.** Nothing can be changed through it. Any computer of the network that asks gets the data, so this is off until you switch it on.
+- **If the connection is lost,** no trigger comes from there, and an error says so.
+- **Two clocks,** only with *Traces of: Another computer*: time 0 is the start trigger at both computers. Their clocks can differ by about 0.1 s after an hour, which matters for *Not before* and for times in the files, not for how
   late a trigger is.
 
 ## Files

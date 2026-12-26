@@ -238,7 +238,8 @@ class PreviewFeeder:
 
 
 def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger_queue=None, static_state=None,
-                  exposure_queue=None):
+                  exposure_queue=None, quick=None):
+    """quick: gets the means of the regions of each frame at once, for triggers (engine/triggers/quick.py)."""
     from .calibration import find_spot, image_to_sensor
     from .widfile import check_counters
     from ..drivers import connect
@@ -294,7 +295,7 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
                 gc.freeze()
                 gc.disable()
             _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, check_counters,
-                     exposure_queue, static_state)
+                     exposure_queue, static_state, quick)
         except Exception as error:
             send("error", f"Camera {index}: {error}\n{traceback.format_exc()}")
             # the engine waits for a result from every camera: tell it this one has ended
@@ -323,7 +324,7 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
 
 
 def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, check_counters,
-             exposure_queue=None, static_state=None):
+             exposure_queue=None, static_state=None, quick=None):
     from .exposure_log import FrameAssigner, first_image
     from .recorder import Recorder, info_writer
 
@@ -373,7 +374,7 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
     tap = None
     if "rois" in job:
         from .fiber.tap import RoiTap
-        tap = RoiTap(*job["rois"], send, every_s=job.get("rois_every_s", RoiTap.EVERY_S))
+        tap = RoiTap(*job["rois"], send, every_s=job.get("rois_every_s", RoiTap.EVERY_S), quick=quick)
     # frames of this run so far, for what must not wait for messages: the last places of static_state, one per camera
     seen_at = None if static_state is None else len(static_state) - len(cam.cfg["cameras"]) + index
     if seen_at is not None:

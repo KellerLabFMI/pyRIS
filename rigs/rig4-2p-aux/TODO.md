@@ -100,4 +100,5 @@ The pulses are played by Dev2 and started by the start trigger. The driver (`dri
 - [ ] The same module again and again, 1000 times: is each trigger followed by its pulses, and is the line low in between?
 - [ ] Behaviour events: which lines have the air puff and the water spouts (same question as for the training)? None is entered until somebody knows
 - [ ] Behaviour events: *Give once*, *Stop all events* and closing the program, with the valve connected and by eye
-- [ ] Is there a second computer that needs the traces? Then which network connects them, and does its firewall let port 46711 through? Measure the delay with an oscilloscope there as well
+- [ ] Values of Main as triggers (Settings, *Triggers*, on both computers): which network connects them, and do the firewalls let the ports 46711 to 46713 through? Then a ROI as trigger: measure the
+      delay from a flash on the detectors to the pulse with an oscilloscope, and compare it with what the table of the script says

@@ -205,11 +205,10 @@ class Display:
     MAX_WAITING = 6  # frames to be read or written: above it the display pauses
     MIN_HZ, HOLD_S, RECOVER_S = 0.5, 5.0, 10.0
     ROOM = 30  # frames that may wait for this thread; more are left out here, never in the file
-    TRACES_S = 0.02  # so often the newest values of the ROIs are told: triggers can wait for them
 
-    def __init__(self, plan, previews, failed=lambda text: None, traced=lambda: None):
-        """traced(): there are new values of the ROIs, see take_traces."""
-        self.plan, self.previews, self.failed, self.traced, self._told = plan, previews, failed, traced, 0.0
+    def __init__(self, plan, previews, failed=lambda text: None, quick=None):
+        """quick: gets the ROIs of each volume at once, for triggers (engine/triggers/quick.py)."""
+        self.plan, self.previews, self.failed, self.quick = plan, previews, failed, quick
         self.on, self.hz, self.average, self.layer = True, 20.0, 1, 0
         self.key, self.jobs, self.trace, self._t, self._last = 0, [], deque(), 0.0, deque()
         self._sum = None
@@ -300,10 +299,10 @@ class Display:
                 for c in range(len(cut)):
                     self._row[c][k] = float(cut[c].mean() if job[3] is None else cut[c][job[3]].mean())
         if self.jobs and layer == self.plan.layers - 1:
-            self.trace.append((self.key, (i // self.plan.layers / self.plan.rate_hz, [list(r) for r in self._row]), came))
-            if came - self._told >= self.TRACES_S:
-                self._told = came
-                self.traced()
+            row = [list(r) for r in self._row]
+            self.trace.append((self.key, (i // self.plan.layers / self.plan.rate_hz, row)))
+            if self.quick is not None:
+                self.quick.offer(self.key, came, row)
         if not self.on or layer != self.layer:
             return
         if i - self._i > 3 * self.plan.layers:  # after a pause: not together with images from before
@@ -324,13 +323,11 @@ class Display:
                 preview.put(channel, i, i // self.plan.layers)
 
     def take_traces(self) -> dict:
-        """key -> (rows, when their frames were there), since the last call."""
+        """key -> rows, since the last call."""
         out: dict = {}
         for _ in range(len(self.trace)):
-            key, row, came = self.trace.popleft()
-            both = out.setdefault(key, ([], []))
-            both[0].append(row)
-            both[1].append(came)
+            key, row = self.trace.popleft()
+            out.setdefault(key, []).append(row)
         return out
 
 
@@ -343,11 +340,10 @@ class Run:
 
     MOVES_S = 0.2  # two galvos: from the start until they surely move
 
-    def __init__(self, job, scanner, digitizer, previews, tell):
+    def __init__(self, job, scanner, digitizer, previews, tell, quick=None):
         self.plan, self.job, self.tell = job["plan"], job, tell
         self.scanner, self.digitizer = scanner, digitizer
-        self._tracing = threading.Lock()
-        self.display = Display(self.plan, previews, lambda text: tell("display_failed", text), self.traces)
+        self.display = Display(self.plan, previews, lambda text: tell("display_failed", text), quick)
         self.display.set(job.get("display", {}))
         self.total = job.get("rounds")  # to be saved; None: live view
         self.writer = Writer(self.plan, tell, job.get("sizes") or [self.total]) if self.total else None
@@ -492,13 +488,8 @@ class Run:
         self.tell("progress", {"frames": self.next, "saved": w.written if w else 0, "lost": self.lost,
                                "queue": (w.q.qsize() if w else 0) + waiting, "behind": self.display.paused,
                                "saving": self.segment is not None and self.next > self.segment[1]})
-        self.traces()
-
-    def traces(self) -> None:
-        """Told by the display thread, and what is left by the loop. One at a time, or they could come in the wrong order."""
-        with self._tracing:
-            for key, (rows, came) in self.display.take_traces().items():
-                self.tell("traces", {"key": key, "rows": rows, "came": came})
+        for key, rows in self.display.take_traces().items():
+            self.tell("traces", {"key": key, "rows": rows})
 
     def _save(self, i, frame):
         if self.segment is None or not self.segment[1] <= i < self.segment[2]:
@@ -527,8 +518,8 @@ class Run:
             self.tell("error", f"The scan did not stop as it should: {p}. Check that the shutter is closed.")
 
 
-def scan_worker(cfg, commands, status, steps, preview_names, max_px, world):
-    """steps: a queue of its own for finished segments and mean images, read by the thread that moves the stage."""
+def scan_worker(cfg, commands, status, steps, preview_names, max_px, world, quick=None):
+    """steps: a queue of its own for finished segments and mean images, read by the thread that moves the stage. quick: see Display."""
     _high_priority()
 
     def tell(kind, data=None):
@@ -598,7 +589,7 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world):
                     elif kind == "start":
                         end()
                         starting = data["run"]
-                        run = Run(data, device["scanner"], device["digitizer"], previews, tell)
+                        run = Run(data, device["scanner"], device["digitizer"], previews, tell, quick)
                         starting = None
                         if run.writer is not None:
                             _keep_awake(True)

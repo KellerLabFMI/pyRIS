@@ -231,6 +231,10 @@ class Giver:
     def close(self) -> None:
         if self in self._hub.givers:
             self._hub.givers.remove(self)
+        try:
+            self._socket.shutdown(socket.SHUT_RDWR)  # on Linux only this ends the waiting for the next computer, and frees the port
+        except OSError:
+            pass
         self._socket.close()
         with self._lock:
             clients, self._clients = self._clients, []

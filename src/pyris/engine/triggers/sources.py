@@ -116,25 +116,16 @@ class Widefield(Source):
 class Fiber(Source):
     title, kind = "Imaging", "imaging"
 
-    def begin(self):
-        self._at = 0
-
     def signals(self, e):
         return [Signal(r.name, "Mean of this fiber in every frame" + (", the background" if r.is_background else ""), "counts") for r in e.fibers]
 
     def new(self, e):
-        got = [x for x in list(e.newest) if x[0] > self._at]
-        if not got:
-            return None
-        self._at = got[-1][0]
-        return np.concatenate([m for _, _, m in got]), np.concatenate([t for _, t, _ in got])
+        got = [x for x in e.quick.take() if x[0] == e.rois_version]
+        return ([means for _, _, means in got], [t for _, t, _ in got]) if got and e.state != "calibrating" else None
 
 
 class TwoPhoton(Source):
     title, kind = "Imaging", "imaging"
-
-    def begin(self):
-        self._at = 0
 
     def _regions(self, e):
         return [r.name for r in e.regions] or ["Whole image"]
@@ -144,11 +135,8 @@ class TwoPhoton(Source):
                 for channel in e.channels for roi in self._regions(e)]
 
     def new(self, e):
-        got = [x for x in list(e.traces.newest) if x[0] > self._at]
-        if not got:
-            return None
-        self._at = got[-1][0]
-        return [np.ravel(v) for _, _, v in got], [t for _, t, _ in got]
+        got = [x for x in e.quick.take() if x[0] == e.traces.key]
+        return ([np.ravel(v) for _, _, v in got], [t for _, t, _ in got]) if got else None
 
 
 class Ephys(Source):
@@ -192,11 +180,12 @@ class Behaviour(Source):
         self._t = -math.inf
 
     def signals(self, e):
+        from ..behaviour.film import UNITS
         t = e.tracker
         return [*(Signal(f"{part} {axis}", words.format(part), unit) for part in t.get("parts", ()) for axis, words, unit in
                   (("x", "Place of {} in the camera image", "px"), ("y", "Place of {} in the camera image, from the top", "px"),
                    ("likelihood", "How sure the tracking is of {}, 0 to 1", ""))),
-                *(Signal(str(o).replace("_", " "), "Follows from the same image", "") for o in t.get("others", ()))]
+                *(Signal(name := str(o).replace("_", " "), f"{name.capitalize()}, from the same image", UNITS.get(o, "")) for o in t.get("others", ()))]
 
     def new(self, e):
         points, got = e._points, []

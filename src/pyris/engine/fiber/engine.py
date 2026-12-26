@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import threading
 import time
-from collections import deque
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -40,6 +39,7 @@ from .scan import FiberScan, moved, result_for_config
 @commands(but=("poll", "plan", "expand_opto", "light_state", "region", "in_image", "new_samples", "new_stim_events", "protocol_problems",
                "fibers_outside", "scan_moved", "trial_words", "fiber_volts", "aim_known"))
 class FiberEngine(Engine):
+    QUICK = True
     WATCH_S = 1.0  # the laser is asked for its state this often
     RECONNECT_S = 5.0
     LIVE_BUFFER_S = 0.3  # aiming by hand reaches the mirrors after this time
@@ -64,7 +64,6 @@ class FiberEngine(Engine):
         self._steps = None  # of a fiber scan with a camera at its own rate: the points, and where it is
         self._waiting_scan = None  # until when the emission must have come on
         self._samples, self._stim_events, self._stim_left = [], [], []
-        self.newest: deque = deque(maxlen=50)  # (number, when they came, means): the last ones, for triggers (engine/triggers/sources.py)
         self._watch_over = threading.Event()
         super().__init__(cfg)
         if cfg["fiber"]["set"]:
@@ -156,7 +155,7 @@ class FiberEngine(Engine):
 
     def _handle(self, src, kind, data) -> None:
         if kind == "traces":
-            version, numbers, means, came = data
+            version, numbers, means = data
             if version != self.rois_version:
                 return  # of the ROIs before a change
             if self.state == "calibrating":
@@ -167,7 +166,6 @@ class FiberEngine(Engine):
                     self.scan.add(number - 2, [row])
                 return
             self._samples.append((numbers, means))
-            self.newest.append((self.newest[-1][0] + 1 if self.newest else 1, came, means))
             while self._stim_left and self._stim_left[0][0] <= numbers[-1] and not self.stim_error:
                 self._stim_events.append(self._stim_left.pop(0))
             return

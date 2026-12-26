@@ -373,7 +373,7 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
 
 For users: [Triggers](triggers.md).
 
-- **Where:** only the program with the auxiliary recorder sees the traces (`StimControl.finds_triggers`). On an imaging computer a trigger is refused with these words, not ignored. A board that
+- **Where:** only the program with the auxiliary recorder finds triggers (`StimControl.finds_triggers`). In an imaging program a trigger is refused with these words, not ignored. A board that
   plays the triggers of the cameras could not start a pulse in between either.
 - **A trigger** (`settings.py`) is a dict: what starts it, a trace with a level, after_s, gap_s, most, or the text of a script. `stim.triggers.<module>` and `behaviour_events.set.<event>.trigger`
   have the same one, the panel `TriggerFields` the same fields.
@@ -386,9 +386,15 @@ For users: [Triggers](triggers.md).
 - **Scripts** (`script.py`) run in a process of their own, spawned when the module is armed. The reader lays each block into a queue and never waits. Samples that a slow script has not
   fetched come in one piece, so none is missed; no answer for 5 s ends the script, disarms the module and is an error. `look_at` checks names and brackets without running it;
   `tried` runs it on the last seconds, in a process as well. The script is written beside each recording that it was used in.
-- **Traces of another computer** (`link.py`): a TCP connection. The recorder gives (`traces.give`, off by default), the other program takes (`traces.from`). Messages are JSON and raw float32, nothing
+- **Everything else that is recorded** (`live.py`, `sources.py`): each window offers its engine to the `Hub` of the program. For each kind of engine a `Source` says which signals there are, and takes
+  what is new from what the engine keeps for its display. This happens in a thread of its own, every 5 ms, and only while somebody asks (`want`): a trigger that is armed, a window, another computer. No
+  engine waits for it, and none of it comes from a file. A `Series` keeps the values with the time at which they came, and how old they were. `Beside` lays them over the next block of the recorder in
+  their order, so none is missed; the last one stays. So finders and scripts have one kind of block, and the clock of the recorder counts. nan until there is a value; nothing begins with nan.
+- **Data of other computers** (`link.py`): a TCP connection. A program gives (`traces.give`, off by default), the one with the auxiliary recorder takes (`traces.from`, several names). Up to three programs of
+  a computer give, each at its own port; of two givers in one program only the first has the live values. Values are sent only while the other side wants them for itself, so two programs that give
+  to each other do not keep each other awake, and a program does not take its own. Messages are JSON and raw float32, nothing
   is unpickled, and the giver only answers pings: nothing can be changed through it. The reader lays blocks into a queue; who is more than 2 s behind is let go. Both sides count from the start
-  trigger, which each sees at its own input. The delay that is shown is the age of the sample at the other computer, plus half of the way there and back, measured every second.
+  trigger, which each sees at its own input. The delay that is shown is the age of the sample at the other computer, plus half of the way there and back, measured every second; a live value brings its age in the same way.
 - **Behaviour events** (`engine/events/control.py`): lines of `valves` (air puff, water) and of `own_events`, opened by a `Valves` driver of their own for a time that the board counts. A line that
   the training, a module or another output has is refused. The reader puts an event into a queue; a thread of its own opens the valve. The file is written with those of the recording, by the thread that ends them.
 - **Not run on a board.** What to check: `rigs/rig4-2p-aux/TODO.md`.

@@ -20,6 +20,7 @@ from .. import tables, theme
 from ..stim_generator import number_box
 
 HEADERS = ("Name in the script", "What it is", "Unit", "Now")
+ALL, MISSING = "All sources", "Not connected"
 LAST = Field("", "", " s", lo=1, hi=60, decimals=0, start=20)
 BLOCK_S = 0.005
 MOST_BYTES = 200_000
@@ -54,7 +55,7 @@ class ScriptWindow(QtWidgets.QDialog):
         super().__init__(fields)
         self.fields = fields
         self.setModal(False)
-        self.resize(1180, 720)
+        self.resize(1280, 800)
         self._trying = False
         lay = QtWidgets.QVBoxLayout(self)
         lay.setSpacing(SIZE["gap"])
@@ -97,17 +98,22 @@ class ScriptWindow(QtWidgets.QDialog):
 
         # ---- the data
         data = theme.Panel("Data that you can use")
-        data.body.addWidget(theme.label("Double-click a name to put it into the script", wrap=True))
+        self.which = theme.ShortCombo(18)
+        self.which.setAccessibleName("Source")
+        self.which.help = "Only this source in the table"
+        self.which.activated.connect(lambda _: self._show_source())
+        data.body.addLayout(theme.side_by_side((theme.label("Double-click a name to put it into the script", wrap=True), 1), (self.which, 1)))
         self.table = QtWidgets.QTableWidget()
         tables.set_up(self.table, HEADERS, ("Now",), read_only=True)
         head = self.table.horizontalHeader()
         head.setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.ResizeToContents)
         head.setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeMode.Stretch)
-        self.table.setWordWrap(True)
+        self.table.setWordWrap(False)  # one line for each, so that all sources are seen; all of the words are in the tooltip
+        self.table.setTextElideMode(QtCore.Qt.TextElideMode.ElideRight)
         self.table.cellDoubleClicked.connect(lambda r, _: self._insert(self.rows[r].name if self.rows[r] is not None else ""))
         data.body.addWidget(self.table, 1)
         columns.addWidget(data)
-        columns.setSizes([640, 540])
+        columns.setSizes([590, 690])
 
         self.cancel_btn, self.use_btn = QtWidgets.QPushButton("Cancel"), QtWidgets.QPushButton("Use this script")
         set_kind(self.use_btn, "primary")
@@ -156,11 +162,13 @@ class ScriptWindow(QtWidgets.QDialog):
             groups.setdefault(d.group if d.trace else None, []).append(d)
         self.rows: list = []  # Data of each row, None: it is a line about a source
         self.heads: list = []  # (label, title of its source)
+        self._part: list = []  # of each row, the words of the source that it belongs to
         table = self.table
         table.setUpdatesEnabled(False)
         table.clearSpans()
         table.setRowCount(0)
         for title in [*(g for g in groups if g is not None), None]:
+            self._part_now = "Given by pyRIS" if title is None else self._where(title)
             self._head(title)
             for d in groups[title]:
                 r = self._row(d)
@@ -168,20 +176,32 @@ class ScriptWindow(QtWidgets.QDialog):
                     item = QtWidgets.QTableWidgetItem(text)
                     item.setToolTip(f"{d.trace}: {d.what}" if d.trace else d.what)
                     table.setItem(r, c, item)
+        self._part_now = MISSING
         for s in hub.series():
             if not s.signals:
-                self._head(None, f"{s.title}, on {s.place or 'this computer'}: no values yet", "They are listed here once there are some: fibers that were found, or a network that tracks body parts, for example")
+                self._head(None, f"{self._where(s.title)}: no values yet", "They are listed here once there are some: fibers that were found, or a network that tracks body parts, for example")
         for title, place in absent(self.fields.engine.cfg, {s.kind for s in hub.series()}):
             self._head(None, f"{title}, on {place}: not connected" if place else f"{title}: not open", CONNECT.format(place) if place else
                        "Open its page on this computer, then its values are listed here")
+        chosen = self.which.currentText()
+        self.which.clear()
+        self.which.addItems([ALL, *dict.fromkeys(self._part)])
+        self.which.setCurrentIndex(max(0, self.which.findText(chosen)))
+        self._show_source()
         table.setUpdatesEnabled(True)
-        table.resizeRowsToContents()
+
+    def _show_source(self) -> None:
+        """The rows of the chosen source."""
+        only = self.which.currentText()
+        for r, part in enumerate(self._part):
+            self.table.setRowHidden(r, only != ALL and part != only)
 
     def _there(self) -> tuple:
         return self.names, tuple(s.title for s in hub.series())
 
     def _row(self, d) -> int:
         self.rows.append(d)
+        self._part.append(self._part_now)
         self.table.insertRow(len(self.rows) - 1)
         return len(self.rows) - 1
 
@@ -200,21 +220,21 @@ class ScriptWindow(QtWidgets.QDialog):
         if title is not None:
             self.heads.append((label, title))
 
-    def _source(self, title: str) -> str:
-        """Where the values of this source come from, and how late."""
+    def _where(self, title: str) -> str:
+        """The source and its computer. Without a title: the recorder."""
         if not title:
             link = self.fields.engine.link if self.fields.t["source"] == LINK else None
             return f"Auxiliary recorder, on {link.words() if link is not None else 'this computer'}"
-        s = next((s for s in hub.series() if s.title == title), None)
-        if s is None:
-            return title
-        where = f"{title}, on {s.place or 'this computer'}"
-        return f"{where}: does not answer" if not s.there else f"{where}: about {in_ms(s.late[0])} later" if s.late else where
+        return f"{title}, on {next((s.place for s in hub.series() if s.title == title), '') or 'this computer'}"
+
+    def _source(self, title: str) -> str:
+        """Where the values of this source come from, and how late."""
+        s, where = next((s for s in hub.series() if s.title == title), None), self._where(title)
+        return where if s is None else f"{where}: does not answer" if not s.there else f"{where}: about {in_ms(s.late[0])} later" if s.late else where
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
         self._timer.start()
-        QtCore.QTimer.singleShot(0, self.table.resizeRowsToContents)  # the words wrap in the width that the column has now
 
     def hideEvent(self, event) -> None:
         super().hideEvent(event)

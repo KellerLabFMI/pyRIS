@@ -1522,15 +1522,56 @@ def stim(shots: Path) -> None:
         w.deleteLater()
 
 
+def _imaging_of_main():
+    """(engine of rig4-2p with three ROIs, what gives its data to other computers): as on Main, over the network of this computer."""
+    from pyris.engine.config import load_config
+    from pyris.engine.playback import Region
+    from pyris.engine.triggers.link import Giver
+    from pyris.engine.triggers.live import Hub
+    from pyris.engine.twophoton.engine import TwoPhotonEngine
+    cfg = load_config(ROOT / "rigs" / "rig4-2p" / "rig.yaml")
+    folders = {k: str(WORK / "triggers_main" / k) for k in ("save_folder", "records_folder", "lost_frames_folder", "test_stack_id_folder")}
+    cfg.update(_simulate=True, _path=str(WORK / "rig4-2p" / "rig.yaml"), min_free_disk_gb=0, **folders)
+    e = TwoPhotonEngine(cfg)
+    e.wait_ready()
+    e.set_laser_shutter(True)
+    e.set_power(15)
+    for k in range(len(e.channels)):
+        e.set_pmt(k, True)
+    e.set_regions([Region(f"ROI {k + 1}", "circle", x, y, radius=9) for k, (x, y) in enumerate(((250, 130), (330, 220), (180, 300)))])
+    e.start_live()
+    hub = Hub()  # of its own, as in another program
+    hub.offer(e)
+    return e, Giver(0, place="Main", hub=hub)
+
+
 def triggers(shots: Path) -> None:
     """The Stim page with TMS that waits for a lick, the list of modules to add, the window for a script, and the behaviour events. The lines are examples."""
+    from pyris.engine.behaviour.engine import BehaviourEngine
+    from pyris.engine.triggers.live import hub
     from pyris.engine.auxrec.engine import AuxRecEngine
     from pyris.engine.config import load_config
     from pyris.gui.auxrec.window import AuxRecWindow
     cfg = load_config(ROOT / "rigs" / "rig4-2p-aux" / "rig.yaml")
-    cfg.update(_simulate=True, _path=str(WORK / "triggers.yaml"), save_folder=str(WORK / "triggers"), test_stack_id_folder=str(WORK / "triggers_ids"))
+    for name in ("rig4-2p", "rig4-2p-aux"):  # their names say which setup it is
+        (WORK / name).mkdir(parents=True, exist_ok=True)
+    main, giver = _imaging_of_main()
+    polls = QtCore.QTimer(interval=30)  # in place of its window
+    polls.timeout.connect(main.poll)
+    polls.start()
+    cfg.update(_simulate=True, _path=str(WORK / "rig4-2p-aux" / "rig.yaml"), save_folder=str(WORK / "triggers"), test_stack_id_folder=str(WORK / "triggers_ids"))
+    cfg["traces"]["from"] = f"127.0.0.1:{giver.port}"
     cfg["channels"].append({"name": "Lick", "input": "ai15", "values": "[0 5]", "key": "[off, on]", "description": "Lick detector at the spout"})
     cfg["simulation"].update(first_s=75, high_s=60)
+    eye = load_config(ROOT / "rigs" / "behaviour-camera" / "rig.yaml")
+    eye.update(_simulate=True, save_folder=str(WORK / "behaviour"), test_stack_id_folder=str(WORK / "behaviour_ids"))
+    eye["tracking"].update(method="pupil", region=[150, 20, 450, 420])
+    eye["tracking"]["pupil"]["pad"] = [20, 290, 160, 160]
+    eye["training"]["labels_folder"] = str(WORK / "behaviour_labels")
+    camera = BehaviourEngine(eye)
+    camera.wait_ready()
+    camera.listen()
+    hub.offer(camera)
     w = AuxRecWindow(AuxRecEngine(cfg))
     w.show()
     try:
@@ -1567,13 +1608,14 @@ def triggers(shots: Path) -> None:
         window.edit.setPlainText("""SECONDS = 1.0  # so much of each trace
 
 
-def trigger(Lick, Running, new, time_s):
-    "A lick while the mouse stands still."
+def trigger(Lick, Imaging_ROI_2_ch525, new, time_s):
+    "A lick while the second cell is active."
     licks = Lick[-new:].max() > 2.0
-    rests = abs(Running[-1] - Running[0]) < 0.05
-    return licks and rests and time_s[-1] > 0
+    cell = Imaging_ROI_2_ch525
+    active = cell[-1] > 1.02 * cell.mean()
+    return licks and active and time_s[-1] > 0
 """)
-        pump(1)
+        pump(12)  # so much is tried
         window.try_btn.click()
         until(lambda: not window._trying, "the try", 60)
         pump(0.5)
@@ -1595,6 +1637,11 @@ def trigger(Lick, Running, new, time_s):
         w._may_close = True
         w.close()
         w.deleteLater()
+        hub.withdraw(camera)
+        polls.stop()
+        giver.close()
+        camera.shutdown()
+        main.shutdown()
 
 
 def vr(shots: Path) -> None:

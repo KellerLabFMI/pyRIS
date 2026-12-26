@@ -75,14 +75,14 @@ class TriggerFields(theme.Panel):
         self.grid.setSpacing(SIZE["gap"])
         for c in range(COLUMNS):
             self.grid.setColumnStretch(c, 1)
-        self.starts, self.source, self.channel = QtWidgets.QComboBox(), QtWidgets.QComboBox(), QtWidgets.QComboBox()
+        self.starts, self.source, self.channel = QtWidgets.QComboBox(), QtWidgets.QComboBox(), theme.ShortCombo(14)  # the names of some sources are long
         for box, items in ((self.starts, starts), (self.source, SOURCES)):
             for value, words in items.items():
                 box.addItem(words + ("…" if value == SCRIPT else ""), value)
         self.starts.activated.connect(lambda _: self._start_chosen())
         self.source.activated.connect(lambda _: self._put(source=self.source.currentData()))
         self.channel.activated.connect(lambda _: self._put(channel=self.channel.currentData()))
-        self.channel.setToolTip("Any trace of the auxiliary recorder (Channels page), or a value of another source: imaging, electrophysiology, behaviour camera, VR")
+        self.channel.help = "Any trace of the auxiliary recorder (Channels page), or a value of another source: imaging, electrophysiology, behaviour camera, VR"
         self.boxes, self.form = {}, {"starts": theme.form_field("What starts it", self.starts), "source": theme.form_field("Traces of", self.source),
                                      "channel": theme.form_field("Trace", self.channel)}
         for f in (*FIELDS, *LIMITS):
