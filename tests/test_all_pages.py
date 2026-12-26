@@ -10,8 +10,8 @@ from pyris.gui.page_list import MODULES, module_of
 def opened(tmp_path, monkeypatch):
     from PySide6 import QtWidgets
 
-    from pyris.engine import viewer
-    monkeypatch.setattr(viewer, "KEPT", tmp_path / "kept")
+    from pyris.engine import viewing
+    monkeypatch.setattr(viewing, "KEPT", tmp_path / "kept")
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     made = []
 
@@ -219,3 +219,10 @@ def test_the_name_is_given_in_the_start_window(private, opened, monkeypatch):
     assert box.itemData(box.currentIndex(), QtCore.Qt.ItemDataRole.ToolTipRole).startswith("Listener 1: ") and box.toolTip().startswith("Listener 1: ")
     d.deleteLater()
     assert s.machines[1].alias == ""  # the old answer is not changed
+
+
+def test_the_data_viewer_of_a_listener_has_the_choices_of_the_user(opened):
+    from pyris.engine import users, viewing
+    w = opened("rig1-wf-2c-aux")
+    view = w.added_pages["Playback"].page
+    assert viewing.file_of(view.cfg) == users.folder(w.cfg["_path"]) / ".viewer" / "choices.yaml"

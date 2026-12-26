@@ -91,10 +91,12 @@ def test_the_files_of_both_go_on_together(make, tmp_path):  # noqa: F811
     e = make(started_by="here", simulation=LATER, lines=LINES, storage=SECOND, recorder={"post_s": 0.5})
     begin(e)
     goes_on(e, "S1-T4", 3.8)
+    until(lambda: e.now["images"])  # those of the fourth file have begun, also on a slow computer
     ended(e, 4)
     later = []
     for k in (1, 2, 3, 4):
         d, r, images = began(tmp_path, k)
+        assert images, (k, d)
         later.append((images["high_at_sample"] - d["start_trigger_at_sample"]) / RATE)
         if k < 4:
             assert images["low_at_sample"] - images["high_at_sample"] == 0.99 * RATE  # all of the images are in the file with their number

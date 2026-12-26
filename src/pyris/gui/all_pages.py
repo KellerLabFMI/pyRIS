@@ -14,7 +14,7 @@ from labstyle import SIZE, icon
 
 from .. import rigs
 from ..drivers import NONE, catalogue, is_simulated, title
-from ..engine import machines, profiles
+from ..engine import machines, profiles, users
 from ..engine.config import has_opto, load_config, rig_name, setup_id, whole_setup
 from . import tables, theme
 from .borders import SIDE, Borders
@@ -109,12 +109,14 @@ def _optics(window) -> QtWidgets.QWidget:
 
 def _viewer(window) -> QtWidgets.QWidget:
     """As in the start window: any folder, at first the one where this program saves."""
-    from ..engine import viewer
+    from ..engine import viewer, viewing
     from .viewer_window import ViewerWindow
-    kept = viewer.KEPT / (rig_name(window.cfg) or "no setup")  # the folder of the start window is another one
-    view = ViewerWindow(viewer=viewer.Viewer(profiles.split(window.cfg.get("_profile") or "")[0], kept), host=window)
+    kept = viewing.KEPT / (rig_name(window.cfg) or "no setup")  # the folder of the start window is another one
+    own = viewer.Viewer(profiles.split(window.cfg.get("_profile") or "")[0], kept)
+    own.cfg["_users"] = str(window.cfg.get("_users") or users.folder(window.cfg.get("_path")))  # the other choices are those of the user on every setup
+    view = ViewerWindow(viewer=own, host=window)
     if not view.cfg["folder"] and str(window.cfg.get("save_folder") or "").strip():
-        view.choose(str(window.cfg["save_folder"]))
+        view.playback.choose_folder(str(window.cfg["save_folder"]))
     view.playback.ephys.linked = window.linked
     window.closed.connect(view.close)
     return view

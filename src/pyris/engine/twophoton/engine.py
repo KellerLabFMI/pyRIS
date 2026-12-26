@@ -27,6 +27,7 @@ from ..config import check_save_folder, on_aux, plays_opto, resolve_path, rig_na
 from ..calibration import GalvoCalibration
 from ..journal import commands
 from ..files import check_disks, record_folder, recording_folders, records_folder, write_png16
+from ..guard import SWITCHED, Guard
 from ..lostframes import LostFrames, remove
 from ..opto import OptoPlan
 from ..stim.control import NoBoardStim
@@ -152,6 +153,7 @@ class TwoPhotonEngine(StartsUp):
                                          max_px, self.world))
         self.process.start()
         self.commands = journal.told(self, "scanner and digitizer", self.commands, but=("display", "grab"))
+        self.guard = Guard(cfg)  # switches PMTs, power and lasers off if this process is gone
         self.nm_range = (float(cfg["imaging_laser"]["min_nm"]), float(cfg["imaging_laser"]["max_nm"]))
         self.links = {k: self._link(k) for k in self.kinds if k not in ("scanner", "digitizer")}
 
@@ -161,6 +163,8 @@ class TwoPhotonEngine(StartsUp):
             links = {} if kind == "laser" else {"world": self.world}
             dev, _, found = drivers.connect(self.cfg, kind, **links)
             drivers.apply(self.cfg, found)
+            if kind in SWITCHED:
+                self.guard.add(kind, self._msg)
             if kind == "stage":  # connected again: whoever had it still has it
                 dev.released = dev.released or self._released
             if kind == "imaging_laser":  # the range that the laser itself gave
@@ -1670,6 +1674,8 @@ class TwoPhotonEngine(StartsUp):
         c.work(*steps)
         for item in c.failed:
             self._msg(f"Closing, {item.name}: {item.text}", "ERROR")
+        if not c.failed:
+            self.guard.close()
         return c
 
     def _end_scan(self, item) -> str:
