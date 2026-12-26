@@ -255,7 +255,7 @@ def expand(plan: OptoPlan, calibration, rate_hz: float, galvo_cfg: dict, laser_c
             dwell = (plen - n * settle) // n
         if dwell < 1:
             errors.append(f"{tag}: {n} points do not fit in a {ev.pulse_ms} ms pulse "
-                          f"({galvo_cfg['settle_us']} us settle per point). Use fewer points or longer pulses.")
+                          f"({galvo_cfg['settle_us']} µs settle per point). Use fewer points or longer pulses.")
             continue
         powers.add(ev.power_mw)
         # points that fit in one pulse; with a fixed dwell that is too long for all of them, the next

@@ -59,6 +59,11 @@ refuses to guess: the device then stays "not found", with the missing setting in
       which pins the box uses and whether it needs the controller's answers. Then `shared_line: false`
 - [ ] MCM5000: for each axis the motor number, counts per µm (rotation: per degree), direction and allowed travel
       (`stage.axes`), with Settings, *Stage x, y, rotation* and *Stage z*, *Measure by moving it by hand*. Try the direction of z first, with small steps and nothing under the objective
+      Motors, from their labels (2026-12-26): three Lin Engineering 4418S-51D-02RO, 1 A (likely x, y, fine z), one 5718L-01P-RO, 2.8 A (likely coarse z), one Lin
+      Engineering motor on a 7:1 gearbox, label not readable (likely the rotation). Both types have 200 full steps per turn. Expected, not measured: x, y,
+      fine z 25.6 steps per µm (Thorlabs' list of commands gives `µm * 100 * 256 / 1000` for the objective on motor 3; that is 256 microsteps and 2 mm per turn).
+      Coarse z: 51200 steps per turn if it has 256 microsteps too, the pitch of its screw is not known. Rotation: 996 steps per degree if nothing
+      but the gearbox is between motor and axis, else more. Whether the encoder counts in steps is not known: the measurement checks it
 - [ ] Rotation stage: counts per degree and the angle with the least light (`power.zero_deg`); whether it finds its zero again
       after it was switched off
 - [ ] Power at the sample: measure it on the Laser power page. Without it the program can only show and limit percent, not mW. The limit

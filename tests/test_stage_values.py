@@ -7,7 +7,7 @@ import yaml
 from test_twophoton_engine import make, until
 
 from pyris.engine.twophoton.engine import TwoPhotonEngine
-from pyris.engine.twophoton.stagevalues import scale
+from pyris.engine.twophoton.stagevalues import check_steps, scale
 
 
 @pytest.fixture
@@ -47,6 +47,19 @@ def test_counts_are_worked_out():
         scale("x", [start, away, away], 1000, False)
     with pytest.raises(ValueError, match="how far"):
         scale("x", [start, away], 0, False)
+
+
+def test_encoder_and_steps_have_to_agree():
+    zero = ({1: 0, 5: 0}, {1: 0, 5: 0})
+    check_steps(1, zero, ({1: 1000, 5: 0}, {1: 1010, 5: 0}))
+    check_steps(1, ({1: 0}, {1: None}), ({1: 1000}, {1: None}))  # it does not tell its steps
+    for steps in (2560, -1000):
+        with pytest.raises(ValueError, match="somewhere else"):
+            check_steps(1, zero, ({1: 1000, 5: 0}, {1: steps, 5: 0}))
+    with pytest.raises(ValueError, match="knob"):
+        check_steps(1, zero, ({1: 1000, 5: 0}, {1: 0, 5: 0}))
+    with pytest.raises(ValueError, match="Motor 5 .* counts nothing"):
+        check_steps(None, zero, ({1: 0, 5: 1}, {1: 0, 5: 5000}))
 
 
 def test_counts_travel_and_zero_while_locked(engine):
@@ -104,7 +117,7 @@ def test_new_counts_take_out_the_old_travel(engine):
 
 def test_moving_stage_is_not_read(engine, monkeypatch):
     e, j = engine, engine.stage_values
-    answers = iter([{1: 0}, {1: 90}])
+    answers = iter([{1: (0, 0)}, {1: (90, 90)}])
     monkeypatch.setattr(j, "_counts", lambda: next(answers))
     assert "did not agree" in read(e, j.begin, "x", "counts", one_sender=True) and j.wanted == "start"
 
@@ -125,6 +138,8 @@ def test_closed_controller_is_only_asked_for_its_counts(tmp_path, monkeypatch):
             sent.append(data.decode())
 
         def read_until(self, _end):
+            if sent[-1][2:4] == "?0":
+                return {"1": b"/0-118R\r"}.get(sent[-1][1], b"")
             return {"1": b"/0-120R\r", "3": b"/077R\r", "4": b"/0a?R\r"}.get(sent[-1][1], b"")  # no motor 2 and 5, and a garbled answer
 
         def close(self):
@@ -133,8 +148,8 @@ def test_closed_controller_is_only_asked_for_its_counts(tmp_path, monkeypatch):
     cfg = make(tmp_path)
     cfg["stage"].update(shared_line=True, com_port="COM9")
     cfg["hardware"]["stage"] = "mcm5000"
-    assert drivers.named(cfg, "stage").counts_once(cfg) == {1: -120, 3: 77}
-    assert sent == [f"/{m}?8R\r" for m in range(1, 6)] and not open_ports
+    assert drivers.named(cfg, "stage").counts_once(cfg) == {1: (-120, -118), 3: (77, None)}
+    assert sorted(sent) == ["/1?0R\r", "/1?8R\r", "/2?8R\r", "/3?0R\r", "/3?8R\r", "/4?8R\r", "/5?8R\r"] and not open_ports  # only questions
     cfg["stage"]["com_port"] = ""
     with pytest.raises(RuntimeError, match="serial port"):
         drivers.named(cfg, "stage").counts_once(cfg)

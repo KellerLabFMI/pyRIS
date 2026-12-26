@@ -27,6 +27,7 @@ LEAST = 200  # counts: a move that is shorter says too little
 STILL = 3  # counts, between two readings of a stage that stands
 ALONE = 0.05  # share of the move: another motor that moved by more was moved too
 GOOD = 0.02  # way there and way back differ by less
+AGREE = 0.02  # share: encoder and steps of a move differ by less
 SAME = 250  # counts: after the controller was off
 NEXT = {"counts": ("start", "away", "back"), "travel": ("one end", "other end"), "zero": ("before", "after")}
 ONE_SENDER = ("Reading sends to the controller too. First make sure that only this computer can send: the switch is on this computer, or the control box "
@@ -48,7 +49,8 @@ class Found:
 class Course:
     axis: str
     kind: str  # NEXT
-    readings: list = field(default_factory=list)  # motor: counts
+    readings: list = field(default_factory=list)  # motor: counts of the encoder
+    steps: list = field(default_factory=list)  # of the same readings, motor: steps that were ordered, or None
     by: float = 0.0  # µm or degrees, as the user measured it
 
 
@@ -73,6 +75,25 @@ def scale(axis: str, readings: list[dict], by: float, invert: bool) -> Found:
             raise ValueError("It is not back at the start yet.")
     mean = sum(ways) / len(ways)
     return Found(motor, round(mean / by, 4), invert, (max(ways) - min(ways)) / mean)
+
+
+def check_steps(motor: int | None, start: tuple, away: tuple) -> None:
+    """pyRIS reads the encoder and orders steps, with one number of counts for both. An error if this motor does not count them alike: then a go-to would
+    end somewhere else. start, away: (counts of the encoders, steps). motor None: none was found by its encoder."""
+    went = {m: away[1][m] - start[1][m] for m in start[1] if start[1][m] is not None and away[1].get(m) is not None}
+    if motor is None:
+        blind = [m for m, v in went.items() if abs(v) >= LEAST and abs(away[0][m] - start[0][m]) < LEAST]
+        if blind:
+            raise ValueError(f"Motor {blind[0]} moved by {abs(went[blind[0]])} steps, but its encoder counts nothing. pyRIS cannot use this axis yet.")
+        return
+    if motor not in went:
+        return
+    counted, ordered = away[0][motor] - start[0][motor], went[motor]
+    if abs(ordered) < STILL:
+        raise ValueError(f"Motor {motor} was turned, but not by the controller. Move it with the control box, not at its knob.")
+    if abs(counted - ordered) > AGREE * abs(counted):
+        raise ValueError(f"The encoder of motor {motor} counted {counted}, but it was moved by {ordered} steps. pyRIS uses one number for both, so do not enter "
+                         "this axis: a go-to would end somewhere else.")
 
 
 @commands(name="stage_values", but=("entered", "travel"))
@@ -170,7 +191,7 @@ class StageValues:
 
     def _run(self) -> None:
         try:
-            self._take(self._still())
+            self._take(*self._still())
         except Exception as error:
             self.error = str(error) or type(error).__name__
         finally:
@@ -182,22 +203,26 @@ class StageValues:
             return link.do(lambda d: d.counts(), quiet=True).result(timeout=20)
         return drivers.named(self.e.cfg, "stage").counts_once(self.e.cfg)
 
-    def _still(self) -> dict:
-        """Two readings that agree: the stage stands, and no answer was garbled."""
+    def _still(self) -> tuple[dict, dict]:
+        """(encoders, steps). Two readings that agree: the stage stands, and no answer was garbled."""
         first, second = self._counts(), self._counts()
         if not first or not second:
             raise RuntimeError("No motor answered. Is the controller on, and connected to this computer?")
-        if first.keys() != second.keys() or any(abs(first[m] - second[m]) > STILL for m in first):
+        if first.keys() != second.keys() or any(abs(first[m][0] - second[m][0]) > STILL for m in first):
             raise RuntimeError("Two readings did not agree: the stage moves, or something else is sending. Wait until it stands still, then read again.")
-        return second
+        return tuple({m: v[k] for m, v in second.items()} for k in (0, 1))
 
-    def _take(self, now: dict) -> None:
+    def _take(self, now: dict, steps: dict) -> None:
         c = self.course
         if c.readings and now.keys() != c.readings[0].keys():
             raise RuntimeError("Not the same motors answered as before. Read again.")
         readings = [*c.readings, now]
         if c.kind == "counts" and len(readings) > 1:
-            self.found = scale(c.axis, readings, c.by, bool(self.entered(c.axis).get("invert")))
+            here = (c.readings[0], c.steps[0]), (readings[1], [*c.steps, steps][1])
+            check_steps(None, *here)
+            found = scale(c.axis, readings, c.by, bool(self.entered(c.axis).get("invert")))
+            check_steps(found.motor, *here)
+            self.found = found
         elif c.kind == "travel":
             motor, counts, invert = self.travel(c.axis)
             if motor not in now:
@@ -210,4 +235,4 @@ class StageValues:
                 self.found = Found(motor, counts, invert, low=round(low, 2), high=round(high, 2))
         elif c.kind == "zero" and len(readings) > 1:
             self.zero = "same" if all(abs(now[m] - readings[0][m]) <= SAME for m in now) else "moved"
-        c.readings = readings
+        c.readings, c.steps = readings, [*c.steps, steps]

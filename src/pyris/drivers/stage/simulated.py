@@ -37,7 +37,7 @@ class SimulatedStage(Stage):
 
     def counts(self):
         at = self.position()
-        return {m: round(at[a] * per) for a, (m, per) in MOTORS.items() if a in at}
+        return {m: (round(at[a] * per),) * 2 for a, (m, per) in MOTORS.items() if a in at}
 
     def _stop(self):
         self._go_on()

@@ -410,7 +410,8 @@ class Stage(Device):
         raise NotImplementedError
 
     def counts(self) -> dict:
-        """What every motor of the controller counts, also one that is entered for no axis: motor -> counts. Moves nothing."""
+        """What every motor of the controller counts, also one that is entered for no axis: motor -> (encoder, steps that were ordered, or None if it
+        does not tell them). Moves nothing."""
         raise NotImplementedError("This stage does not tell what its motors count.")
 
     @classmethod

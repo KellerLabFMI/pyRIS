@@ -125,6 +125,7 @@ WORDS = {
     "stage_values.read": "Stage: reading what the motors count",
     "stage_values.give_up": "Stage: measuring by hand ended",
     "stage_values.use": "Stage: what was measured is entered, for the next start",
+    "pixel_size.enter": "Size of a pixel: entered",
     "psf.show": "PSF: live view",
     "psf.measure": "PSF: measuring",
     "psf.load": None,

@@ -22,10 +22,10 @@ from ...engine.twophoton.devices import Stage, do_all
 MOTORS = (1, 2, 3, 4, 5)  # in Iris: x, y, fine z, rotation, coarse z
 
 
-def _counts_of(port, motor) -> tuple:
-    """(what the motor counts, or None if this is no valid answer; the answer)."""
+def _counts_of(port, motor, what=8) -> tuple:
+    """(what the motor counts, or None if this is no valid answer; the answer). what: 8 encoder, 0 the steps that were ordered."""
     port.reset_input_buffer()
-    port.write(f"/{motor}?8R\r".encode("ascii"))
+    port.write(f"/{motor}?{what}R\r".encode("ascii"))
     answer = port.read_until(b"\r").decode("ascii", errors="replace").strip()
     m = re.fullmatch(r"/0(-?\d+)R", answer)
     return (int(m.group(1)) if m else None), answer
@@ -33,7 +33,7 @@ def _counts_of(port, motor) -> tuple:
 
 def _all_counts(port) -> dict:
     read = {m: _counts_of(port, m)[0] for m in MOTORS}
-    return {m: v for m, v in read.items() if v is not None}
+    return {m: (v, _counts_of(port, m, 0)[0]) for m, v in read.items() if v is not None}
 
 
 class Mcm5000(Stage):
