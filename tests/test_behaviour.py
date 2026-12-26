@@ -905,7 +905,7 @@ def test_the_images_are_saved_as_long_as_nothing_gives_the_values(make, tmp_path
     images = read_eye(tmp_path / "data" / "S1-T1.eye")[1]
     assert len(images) == e.recordings[0]["images"] > 20 and any("so the images are saved too" in text for _, _, text in e.log)
     e.set_tracking()  # it is started again
-    until(lambda: e.tracking_status == "ready" and e.state == "live")
+    until(lambda: e.tracking_status == "ready" and e.state == "live" and not e._files)  # one that began before is in the list
     done = len(e.recordings)
     until(lambda: len(e.recordings) > done)
     assert not e.recordings[-1]["problems"] and not (tmp_path / "data" / f"{e.recordings[-1]['base']}.eye").exists()
