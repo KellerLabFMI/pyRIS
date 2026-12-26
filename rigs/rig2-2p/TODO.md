@@ -51,8 +51,8 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Opto pulses: a hardware timed digital line of the scanner's board to the TTL input of the OBIS (`scanner.opto_line`), and two
       free counters (`scanner.opto_counters`) for light in the turn-round only. Present flicker unit: Dev2,
       counter 2, lines 10 to 12; the present auxiliary program gives its opto signal on Dev2/ao0
-- [ ] Piezo: µm per volt (`piezo.um_per_v`) and its limits (`piezo.limit_v`, now 0 to 10 V). Is the amplitude of the present
-      program (9 V) the way from the first to the last layer, as pyRIS takes it? Its code does not say. It has no offset
+- [ ] Piezo: µm per volt (`piezo.um_per_v`) and its limits (`piezo.limit_v`, now 0 to 10 V). pyRIS takes the amplitude of the
+      present program (9 V) as that of rig 4 does: the volts of a steady movement over one whole round of layers. Is it the same here? It has no offset
 - [ ] **MCM5000: the control box sends on the same serial line as this PC** (confirmed 2026-12-24). Two that send at once garble each other's
       commands, which have no checksum. pyRIS therefore does not open the stage (`stage.shared_line: true`), and the lab's present program
       must not be used together with the box either. Needed: a switch or a small filter device that lets only one of them send, first measured

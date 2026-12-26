@@ -257,7 +257,7 @@ class NiResonant(Scanner):
         self.s = cfg["scanner"]
         self.task = self.output = None
         self.piezo_at = None  # V, None: not known
-        self.first_layer_v, self.layered = 0.0, False
+        self.piezo_rest_v, self.layered = 0.0, False
         self.is_open = True  # the shutter; not known at first
         self.swinging_v = None  # amplitude of the resonant scanner, None: not known
         self.monitor = MonitorOutput(cfg)
@@ -342,7 +342,7 @@ class NiResonant(Scanner):
         n = len(wave["galvo_y"])
         data = np.stack([wave.get(k, np.full(n, amplitude)) for k in names])
         if "piezo" in wave:
-            self.first_layer_v, self.layered, self.piezo_at = plan.piezo_v[0], True, None
+            self.piezo_rest_v, self.layered, self.piezo_at = plan.piezo_offset_v, True, None
         t = self.task = nidaqmx.Task()
         for k, row in zip(names, data):
             top = max(1.0, float(np.abs(row).max()))
@@ -362,6 +362,10 @@ class NiResonant(Scanner):
         if not 0 <= volts <= float(self.s["resonant_limit_v"]):
             raise RuntimeError("scanner.resonant_amplitude_v is outside 0 to scanner.resonant_limit_v.")
         self._swing(volts)
+
+    @property
+    def swings(self):
+        return self.swinging_v != 0  # not known, after an error: it may be on
 
     def set_flicker(self, mode, times=()):
         if not is_timed(mode, self.cfg):
@@ -425,6 +429,6 @@ class NiResonant(Scanner):
             task.close()
 
     def _piezo_back(self):
-        if self.layered:  # from somewhere between the layers back to the first one
+        if self.layered:  # from somewhere between the layers back to where they begin
             self.layered = False
-            self._put_piezo(self.first_layer_v)
+            self._put_piezo(self.piezo_rest_v)

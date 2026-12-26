@@ -6,6 +6,7 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE
 
+from ...engine.twophoton.scan import STEADY, STEPS
 from .. import theme
 
 
@@ -37,12 +38,21 @@ class PiezoPanel(theme.Panel):
         self.layers = _spin(1, int(piezo["max_layers"]), int(a["layers"]), "", 1, 0,
                             "Planes that the piezo visits in turn, frame by frame. Each is seen at the frame rate divided by "
                             "their number. 1: the piezo is off.")
-        self.amplitude = _spin(0, high - low, float(a["piezo_amplitude_v"]), " V", 0.1, 2,
-                               "Volts from the first to the last layer. The others are evenly between.")
+        self.amplitude = _spin(0, 2 * (high - low), float(a["piezo_amplitude_v"]), " V", 0.1, 2,
+                               "Volts by which the piezo would move in one whole round of layers, as in the LabVIEW program. The layers are "
+                               "this divided by their number apart. Volts outside the limits of the setup are refused.")
         self.offset = _spin(low, high, float(a["piezo_offset_v"]), " V", 0.1, 2,
-                            "Volts of the first layer. With one layer the piezo stands there.")
+                            "Volts where the movement through the layers begins. With one layer the piezo stands there.")
         v.addLayout(theme.side_by_side(theme.form_field("Piezo layers", self.layers), theme.form_field("Amplitude", self.amplitude),
                                        theme.form_field("Offset", self.offset)))
+        self.steps = QtWidgets.QCheckBox("Stand still at each layer")
+        self.steps.setChecked(a["piezo_movement"] == STEPS)
+        lines = int(piezo["retrace_lines"])
+        self.steps.setToolTip(f"Off: the piezo moves at one speed through all layers and goes back in the last {lines} lines of the last layer, so "
+                              "the images are slightly tilted in z. "
+                              f"On: it goes to the next layer in the first {lines} lines of each image and then stands still. "
+                              "The layers are at the same depths, on and off.")
+        v.addWidget(self.steps)
         self.words = theme.ElidedLabel()
         v.addWidget(self.words)
         self.line = _spin(-1000, 1000, int(a["line_offset"]), " samples", 1, 0,
@@ -56,13 +66,16 @@ class PiezoPanel(theme.Panel):
                                        (theme.form_field("From the live image", self.auto), 1)))
         for w in (self.layers, self.amplitude, self.offset):
             w.valueChanged.connect(self._changed)
+        self.steps.toggled.connect(self._changed)
         self.line.valueChanged.connect(self._line)
         self.store()
 
     def store(self) -> None:
         self.engine.cfg["acquisition"].update(layers=self.layers.value(), piezo_amplitude_v=self.amplitude.value(),
-                                              piezo_offset_v=self.offset.value())
-        self.amplitude.setEnabled(self.layers.value() > 1)
+                                              piezo_offset_v=self.offset.value(),
+                                              piezo_movement=STEPS if self.steps.isChecked() else STEADY)
+        for w in (self.amplitude, self.steps):
+            w.setEnabled(self.layers.value() > 1)
 
     def _changed(self, *_):
         self.store()
@@ -90,7 +103,8 @@ class PiezoPanel(theme.Panel):
             self.words.setText(f"Piezo off, it stands at {scan.piezo_v[0]:g} V. {scan.rate_hz:.4g} Hz")
         else:
             apart = f", {scan.layer_um:.1f} µm apart" if scan.layer_um else ", µm not measured"
-            self.words.setText("Layers at " + ", ".join(f"{x:.2f}".rstrip("0").rstrip(".") for x in scan.piezo_v) + f" V{apart}. {scan.rate_hz:.4g} Hz each", detail="Layers at " + ", ".join(f"{x:g}" for x in scan.piezo_v) + f" V{apart}. "
+            at = "Middle of the layers at " if scan.piezo_movement == STEADY else "Layers at "
+            self.words.setText("Layers at " + ", ".join(f"{x:.2f}".rstrip("0").rstrip(".") for x in scan.piezo_v) + f" V{apart}. {scan.rate_hz:.4g} Hz each", detail=at + ", ".join(f"{x:g}" for x in scan.piezo_v) + f" V{apart}. "
                                f"{scan.frame_rate_hz:.4g} frames per second, {scan.rate_hz:.4g} of each layer")
 
     def update_state(self):
@@ -98,5 +112,6 @@ class PiezoPanel(theme.Panel):
         free = e.state != "recording" and not e.busy_with
         for w in (self.layers, self.offset, self.line):
             w.setEnabled(free)
-        self.amplitude.setEnabled(free and self.layers.value() > 1)
+        for w in (self.amplitude, self.steps):
+            w.setEnabled(free and self.layers.value() > 1)
         self.auto.setEnabled(free and e.state == "live")

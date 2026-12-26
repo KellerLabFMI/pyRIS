@@ -20,6 +20,7 @@ from .settings import check_channels
 MAX_ZOOM = 20.0
 RESONANT, GALVOS = "resonant_galvo", "galvo_galvo"
 MIRRORS = {RESONANT: "Resonant x, galvo y", GALVOS: "Two galvos"}
+STEADY, STEPS = "steady", "steps"  # acquisition.piezo_movement: how the piezo goes through the layers
 
 
 @dataclass(frozen=True)
@@ -29,13 +30,16 @@ class ScanPlan:
     line_rate_hz: float
     flyback_lines: int
     layers: int = 1
-    piezo_v: tuple = (0.0,)  # of each layer
+    piezo_v: tuple = (0.0,)  # of each layer; if the piezo moves steadily, where it is in the middle of the layer's frame
     layer_um: float = 0.0  # distance of the layers, 0: not known
     channels: int = 2
     zoom: float = 1.0  # the same pixels and lines on a field that is smaller by this factor, around the same middle
     mirrors: str = RESONANT
     pixel_us: float = 0.0  # two galvos: time for a pixel
     turn_px: int = 0  # two galvos: the turn at the end of each line takes as long as so many pixels
+    piezo_movement: str = STEADY
+    piezo_offset_v: float = 0.0  # where the movement begins; without layers and after a stop the piezo stands there
+    piezo_amplitude_v: float = 0.0  # as far as the steady movement would get in one whole round of layers
 
     @property
     def shape(self) -> tuple[int, int]:
@@ -151,26 +155,41 @@ def make_plan(cfg: dict) -> ScanPlan:
         if roi[3] <= int(piezo["retrace_lines"]):
             raise ValueError(f"With piezo layers the region needs more than {piezo['retrace_lines']} lines: the piezo "
                              "moves during these.")
-    levels = piezo_levels(layers, float(a["piezo_amplitude_v"]), float(a["piezo_offset_v"]), piezo)
-    apart = (levels[1] - levels[0]) * float(piezo["um_per_v"]) if layers > 1 and piezo.get("um_per_v") else 0.0
+    offset, amplitude, movement = float(a["piezo_offset_v"]), float(a["piezo_amplitude_v"]), a["piezo_movement"]
+    levels = piezo_levels(layers, amplitude, offset, movement)
+    apart = amplitude / layers * float(piezo["um_per_v"]) if layers > 1 and piezo.get("um_per_v") else 0.0
+    moves = {"piezo_movement": movement, "piezo_offset_v": offset, "piezo_amplitude_v": amplitude if layers > 1 else 0.0}
     rest = (int(scan["flyback_lines"]), layers, levels, round(apart, 3), len(cfg["channels"]))
     if scan["mirrors"] == GALVOS:
         _check_galvos(cfg)
         pixel, turn = float(scan["pixel_us"]), turn_pixels(cfg)
-        return ScanPlan(full, roi, 1e6 / (pixel * (roi[2] + turn)), *rest, mirrors=GALVOS, pixel_us=pixel, turn_px=turn)
-    return ScanPlan(full, roi, 2 * float(scan["resonance_hz"]), *rest)
+        plan = ScanPlan(full, roi, 1e6 / (pixel * (roi[2] + turn)), *rest, mirrors=GALVOS, pixel_us=pixel, turn_px=turn, **moves)
+    else:
+        plan = ScanPlan(full, roi, 2 * float(scan["resonance_hz"]), *rest, **moves)
+    _check_piezo(plan, piezo)
+    return plan
 
 
-def piezo_levels(layers: int, amplitude_v: float, offset_v: float, piezo: dict) -> tuple:
-    """Volts of each layer: the first at the offset, the last at offset + amplitude, the others evenly between."""
-    if layers > 1 and amplitude_v <= 0:
+def piezo_levels(layers: int, amplitude_v: float, offset_v: float, movement: str) -> tuple:
+    """Volts of each layer: evenly apart by amplitude / layers. The same for both movements, so that they can be compared at the same depths:
+    where the piezo stands (steps), or where it is in the middle of each frame (steady)."""
+    if movement not in (STEADY, STEPS):
+        raise ValueError(f"acquisition.piezo_movement: {movement!r} is not {STEADY} or {STEPS}.")
+    if layers == 1:
+        return (offset_v,)
+    if amplitude_v <= 0:
         raise ValueError("With piezo layers the piezo amplitude has to be more than 0 V.")
-    out = tuple(round(offset_v + (amplitude_v * k / (layers - 1) if layers > 1 else 0.0), 6) for k in range(layers))
+    return tuple(round(offset_v + amplitude_v * (k + 0.5) / layers, 6) for k in range(layers))
+
+
+def _check_piezo(plan: ScanPlan, piezo: dict) -> None:
+    v = piezo_lines(plan, piezo) if plan.layers > 1 else np.array(plan.piezo_v)
     lo, hi = (float(v) for v in piezo["limit_v"])
-    if min(out) < lo or max(out) > hi:
-        what = "Piezo offset + amplitude reach" if layers > 1 else "The piezo offset is"
-        raise ValueError(f"{what} {max(out) if max(out) > hi else min(out):g} V; {lo:g} to {hi:g} V are allowed (piezo.limit_v).")
-    return out
+    # the piezo stands at the offset before and after the layers
+    least, most = min(v.min(), plan.piezo_offset_v), max(v.max(), plan.piezo_offset_v)
+    if least < lo or most > hi:
+        what = "Piezo offset + amplitude reach" if plan.layers > 1 else "The piezo offset is"
+        raise ValueError(f"{what} {round(most if most > hi else least, 3):g} V; {lo:g} to {hi:g} V are allowed (piezo.limit_v).")
 
 
 def _ease(n: int) -> np.ndarray:
@@ -195,13 +214,21 @@ def waveforms(plan: ScanPlan, scanner: dict, piezo: dict) -> dict:
         raise ValueError(f"scanner.galvo_delay_lines has to be 0 to {n}, the lines of the flyback.")
     out = {"galvo_y": np.roll(np.tile(galvo, plan.layers), -delay)}
     if plan.layers > 1:
-        out["piezo"] = _piezo_lines(plan, piezo)
+        out["piezo"] = piezo_lines(plan, piezo)
     return out
 
 
-def _piezo_lines(plan: ScanPlan, piezo: dict) -> np.ndarray:
-    h, level = plan.roi[3], np.array(plan.piezo_v)
-    v, r = np.repeat(level, h), int(piezo["retrace_lines"])
+def piezo_lines(plan: ScanPlan, piezo: dict) -> np.ndarray:
+    """Volts for every line of one round of all layers. Steady: at one speed through all layers, and back in the last piezo.retrace_lines lines
+    of the last one, as the lab's LabVIEW program does it. Steps: it moves in the first retrace_lines lines of each layer, then it stands."""
+    h, r = plan.roi[3], int(piezo["retrace_lines"])
+    n = h * plan.layers
+    if plan.piezo_movement == STEADY:
+        v = plan.piezo_offset_v + plan.piezo_amplitude_v * np.arange(n) / n
+        v[n - r:] = v[n - r - 1] + (v[0] - v[n - r - 1]) * _ease(r + 1)[:-1]  # it is back at the first line of the next round
+        return v
+    level = np.array(plan.piezo_v)
+    v = np.repeat(level, h)
     for k in range(plan.layers):
         v[k * h:k * h + r] = level[k - 1] + (level[k] - level[k - 1]) * _ease(r)
     return v
@@ -230,7 +257,7 @@ def pixel_waveforms(plan: ScanPlan, scanner: dict, piezo: dict) -> dict:
         if np.abs(v).max() > float(scanner["galvo_limit_v"]):
             raise ValueError(f"The {name[-1]} galvo would leave its limit (scanner.galvo_limit_v).")
     if plan.layers > 1:
-        v = np.tile(_piezo_lines(plan, piezo), rounds)
+        v = np.tile(piezo_lines(plan, piezo), rounds)
         out["piezo"] = np.interp(np.arange(1, len(v) * a_line + 1) / a_line, np.arange(len(v) + 1), np.append(v[-1], v))
     return out
 

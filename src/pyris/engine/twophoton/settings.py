@@ -100,7 +100,7 @@ TWOPHOTON: dict = {
         "max_layers": 4,
         "um_per_v": None,  # only to show the distance of the layers in µm
         "limit_v": [0.0, 10.0],  # refused outside
-        "retrace_lines": 150,  # it reaches the next layer within this many lines
+        "retrace_lines": 150,  # steady: it goes back within this many lines, the last of a round; steps: it reaches each layer within so many
         "settle_ms": 50,  # before the scan starts, after the piezo was somewhere else
     },
     "digitizer": {
@@ -211,8 +211,9 @@ TWOPHOTON: dict = {
         "duration_s": 300.0,
         "roi": None,  # [x0, y0, width, height] in pixels of the full field; ignored without scan.regions
         "layers": 1,  # planes that the piezo visits in turn, frame by frame
-        "piezo_amplitude_v": 4.0,  # from the first to the last layer
-        "piezo_offset_v": 0.0,  # first layer; without layers the piezo stands there
+        "piezo_movement": "steady",  # steady: at one speed through all layers | steps: it stands still at each layer
+        "piezo_amplitude_v": 4.0,  # of the steady movement in one round; the layers are this / layers apart, with steps too
+        "piezo_offset_v": 0.0,  # where the movement begins; without layers the piezo stands there
         "line_offset": 0,  # samples added to digitizer.start_delay: brings the two scan directions in line
         "average": 4,  # frames averaged for the display
         "opto_turn_round": True,  # light of the opto laser only while the scanner turns round, where nothing is recorded

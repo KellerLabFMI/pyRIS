@@ -83,6 +83,7 @@ class TwoPhotonEngine(StartsUp):
         self.layer = 0  # on screen
         self.live_limit: float | None = None  # see limit_live
         self.flicker = {"mode": "off", "times": []}  # of the monitor; off at every start
+        self.resonance_since: float | None = None  # time.monotonic() when the resonant scanner went on; None: it is off
         self.opto_plan = OptoPlan()  # pulses of the opto laser in the next recording; never kept for the next start
         self.has_opto, self.opto_on_aux = plays_opto(cfg), on_aux(cfg)  # by pyRIS; by the auxiliary computer
         self.kinds = tuple(k for k in drivers.kinds(cfg) if k != "power_meter" and (k != "laser" or self.has_opto))
@@ -307,6 +308,23 @@ class TwoPhotonEngine(StartsUp):
         if self.calibration_outdated and any(ev.targets for ev in plan.events):
             return None, ["the settings of the scanner have changed since the scan head was calibrated. Calibrate it again."], []
         return make_pulses(plan, self.cfg, scan.line_rate_hz, duration_s, self.calibration)
+
+    def set_resonance(self, on: bool) -> None:
+        """The resonant scanner alone. It stays on until this or the end of the program; a scan and the monitor flicker turn it on, too."""
+        self._need("scanner")
+        if not self.resonant:
+            raise ValueError("This setup has no resonant scanner.")
+        if not on:
+            if self.job is not None or self.state != "idle":
+                raise RuntimeError("The resonant scanner cannot be turned off while images are taken. Press Stop first.")
+            if flicker.is_timed(self.flicker["mode"], self.cfg):
+                raise RuntimeError("The pulses of the resonant scanner are the clock of the monitor flicker. Turn the flicker off first.")
+        self._swings(on)  # corrected when the board refuses
+        self.commands.put(("resonance", on))
+        self._note(f"Resonant scanner {'on' if on else 'off'}")
+
+    def _swings(self, on: bool) -> None:
+        self.resonance_since = (self.resonance_since or time.monotonic()) if on else None
 
     def set_flicker(self, mode: str) -> None:
         """Of the monitor: off (lit all the time), flicker or dark. It goes on between the scans."""
@@ -1437,6 +1455,8 @@ class TwoPhotonEngine(StartsUp):
                 job["errors"].append(data)
                 job["stop"].set()
                 self.make_safe()
+        elif kind == "resonance":
+            self._swings(data)
         elif kind == "flicker":
             if data["error"]:
                 self.flicker = {"mode": "off", "times": []}

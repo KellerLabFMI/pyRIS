@@ -9,7 +9,7 @@ off while a recording runs. Only the display may skip frames. A frame that the d
 their time; blank frames are marked in <file>_frames.csv (../lostframes.py).
 
 Commands: ("open",) ("start", job) ("segment", {...}) ("part", {...}) ("grab", {...}) ("line_offset", samples)
-("display", {...}) ("flicker", (mode, times)) ("stop",) ("quit",)
+("display", {...}) ("flicker", (mode, times)) ("resonance", on) ("stop",) ("quit",)
 """
 
 from __future__ import annotations
@@ -523,6 +523,7 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world):
     device: dict = {}
     looked = time.monotonic()
     run = starting = None
+    swings = False  # the resonant scanner, as it was last told
 
     def open_devices():
         errors = {}
@@ -563,6 +564,9 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world):
                         device["scanner"].set_flicker("off")
                     except Exception as error:
                         tell("flicker", {"error": str(error)})
+            if "scanner" in device and device["scanner"].swings != swings:
+                swings = not swings
+                tell("resonance", swings)
             try:
                 cmd = commands.get(timeout=0.2) if run is None else commands.get_nowait()
             except queue.Empty:
@@ -579,6 +583,12 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world):
                             device["scanner"].set_flicker(*data)
                         except Exception as error:  # a scan goes on
                             tell("flicker", {"error": str(error) or type(error).__name__})
+                    elif kind == "resonance":
+                        try:
+                            device["scanner"].resonance(data)
+                        finally:  # the engine took it for done
+                            swings = device["scanner"].swings
+                            tell("resonance", swings)
                     elif kind == "stop" and run is not None:
                         end()
                     elif kind == "start":

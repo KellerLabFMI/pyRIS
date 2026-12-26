@@ -86,6 +86,11 @@ class Scanner(Device):
     def set_shutter(self, is_open: bool) -> None:
         raise NotImplementedError
 
+    @property
+    def swings(self) -> bool:
+        """Is the resonant scanner on?"""
+        return False
+
     def moving(self) -> bool:
         """Only asked with two galvos, after the digitizer has started: does the beam move, so that the shutter may open?"""
         return True

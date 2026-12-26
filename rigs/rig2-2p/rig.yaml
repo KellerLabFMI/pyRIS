@@ -50,7 +50,7 @@ piezo:
   retrace_lines: 150
 
 acquisition:
-  piezo_amplitude_v: 9.0  # first to last layer, as in the present program
+  piezo_amplitude_v: 9.0  # as in the present program
   piezo_offset_v: 0.0
 
 digitizer:
