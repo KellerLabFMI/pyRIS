@@ -17,7 +17,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
 from ..drivers import fixed_settings
-from ..engine import helpers, journal, profiles, users
+from ..engine import helpers, journal, profiles, users, viewing
 from ..engine.config import rig_name
 from ..engine.files import SOURCES, raw_folder, recording_folders, records_folder, stack_id_of
 from ..engine.linked import Linked
@@ -666,6 +666,8 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.timer.stop()
         self.detach.store()
         self.detach.end()
+        if hasattr(self, "playback"):
+            viewing.keep_or_say(self.cfg)
         checklist = Checklist(rig_name(self.cfg), restart=self.next_profile is not None)
         name = self.cfg.get("_profile")
         checklist.work((f"Profile {profiles.title(name)}", lambda item: self._profile_told) if name else ("Settings", self._keep_settings))

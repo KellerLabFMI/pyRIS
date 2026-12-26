@@ -105,8 +105,8 @@ for each PMT. The FPGA card of the present setups cannot read such a scan, and p
   `pyris.flyback_lines` in the `.ini` says how many to leave out in an analysis.
 - **Size:** the size above the images and in the data viewer is that of the raw frames as acquired, with the lines of the flyback, for example
   750 x 400 px.
-- **ROIs** drawn on the images (Imaging and Data viewer) show the activity of cells. They are not saved. Click one to select it, move it
-  with the mouse or the arrow keys (Shift: by 10 pixels), and delete it with the button or the Delete key. In the data viewer, a double
+- **ROIs** drawn on the images (Imaging and Data viewer) show the activity of cells. They are not saved. The button with four arrows (*Move*), beside the shapes, ends drawing: then drag
+  an ROI to move it, or its handles to change its size. Click one to select it, move it with the mouse or the arrow keys (Shift: by 10 pixels), and delete it with the button or the Delete key. In the data viewer, a double
   click plots its trace alone.
 
 ## Stage and saved locations
@@ -140,8 +140,13 @@ with coarse z, then *go to* the kept z.
 
 ### Measure the size of a pixel
 
-*Size of a pixel* in the Stage panel finds how many µm a pixel is, along x and along y, from moves of the stage. Choose a place with much to see, and enter
-how far the stage goes: a tenth to a third of the image, for example 50 µm.
+The Stage panel always shows in one line how many µm a pixel is, along x and along y, for example *Size of a pixel: x 0.500, y 0.750 µm*, and where that comes from:
+measured, entered, or an estimate (from the settings of the setup). x and y can differ.
+
+**If you know the size,** click this line, enter *Pixel width (x)* and *Pixel height (y)*, one number each, and press *Save*.
+
+**If not,** measure it there with moves of the stage. Choose a place with much to see, and enter how far the stage goes: *Move in x*, *Move in y* and *Move in z*.
+A tenth to a third of the image is good for x and y, for example 50 µm.
 
 - **Let pyRIS move:** if pyRIS has control of the stage, it goes along x and back, along y and back, takes an image at each place, and ends where it began.
 - **Move by hand:** you make the same moves, with the control box or the arrows. pyRIS says which one comes next and shows how far the stage has gone. Press
@@ -149,8 +154,8 @@ how far the stage goes: a tenth to a third of the image, for example 50 µm.
   gives no position: enter how far you moved it.
 - **Back at the start,** image and stage should agree. If they do not, the stage has play or the tissue moved, and pyRIS says so. Arrive from the same side
   each time.
-- **z has no pixels:** there the position of the stage is the measure. The move in z shows how far the image goes sideways with depth. It cannot show whether
-  the µm of the stage are right in z.
+- **z has no pixels:** there the position of the stage is the measure. The move in z shows how far the image slides sideways with depth, for example
+  *Sideways shift: x +1.3, y -0.2 µm per 10 µm deeper*, because the objective is tilted against the stage. It cannot show whether the µm of the stage are right in z.
 - **Use this size:** from then on it is saved with every recording, and used for the map of the locations. Files of Iris at the same zoom get it too
   (see [Size of a pixel](#size-of-a-pixel)). Recordings that exist are not changed.
 
@@ -259,7 +264,7 @@ What it can and cannot do is the same as in [the 3D window](#sharpening-with-the
 ## Hologram of a z series
 
 Press **Hologram** above the images in the data viewer to look at any z series in 3D, with all its channels in their colours. It opens in a window of its own and needs
-no network and no graphics card. To look for spines use [3D (experimental)](#z-series-in-3d-experimental).
+no network and no graphics card. To look for spines use [Spine3D](#spine3d-dendrites-and-spines-of-a-z-series).
 
 - **Turn it:** drag. Right button: move. Wheel: zoom. Double click: back to the first view. *Turn by itself* turns it slowly.
 - **Movement in x and y:** *Corrected* takes out the movement of the animal during each depth, and what the [check](#check-of-every-z-series) has found from one depth to
@@ -271,6 +276,8 @@ no network and no graphics card. To look for spines use [3D (experimental)](#z-s
   corrected one after 15 s (8 s of it for the check), and that of all frames took 43 s.
 - **Show:** *Brightest points* (thin and dim structures), *See-through* (everything along a line of sight adds up) or *Solid* (surfaces under a lamp; the front hides what
   is behind it). What is farther away is darker.
+- **Contrast and colours:** each channel has a strip with its histogram. Drag its two limits: what is darker than the lower one is left out, what is brighter than the upper one
+  has full light. The curve over it sets the gamma. *Auto contrast* gives the limits that suit most z series; each way of showing has its own, and what you set is kept for it.
 - **Colour by depth** gives each depth its colour, in place of those of the channels. **For red-cyan glasses** makes one picture for each eye.
 - **Cut into it:** *From the front*, or Shift and wheel, takes away what is nearest to you. *Keep the cut where it is*, then turn the stack to look at the cut from the
   side. *From depth* and *To depth* show only a part of the depths.
@@ -278,7 +285,7 @@ no network and no graphics card. To look for spines use [3D (experimental)](#z-s
   z at 10.8 % of its length: then dendrites look round, and the stack can be looked at from the side. The value was chosen by eye on z series of the lab; it is not
   measured. The picture says it, with a bar in real µm for z, and a clicked place is the same one. Cells are drawn flat like this: they are thicker than the blur.
 - Without it, thin structures are sharpest from above. In densely labelled tissue
-  *Solid* shows little more than a crust; use *Brightest points* there, or raise *Leave out below*.
+  *Solid* shows little more than a crust; use *Brightest points* there, or move the lower limit up.
 - **Click a place** to see where it is; the data viewer goes to its depth.
 - **Save picture** writes what you see as a `.png` file.
 
@@ -302,9 +309,9 @@ a pixel* in the 3D window, the hologram and the question of *Deconvolve*. It say
 
 Only beads tell the PSF exactly: page *PSF*.
 
-## z series in 3D (experimental)
+## Spine3D: dendrites and spines of a z series
 
-The data viewer shows the button **3D (experimental)** above the images when the open recording is a z series. It opens a window of its own.
+The data viewer shows the button **Spine3D** (experimental) above the images when the open recording is a z series. It opens a window of its own.
 
 1. **Images:** the frames of each depth are averaged, after they were moved onto each other in parts of a pixel, and shown in 3D. In dim recordings the
    way of the animal is found from many frames together. Drag to turn, right button to move, wheel to zoom. This needs nothing else.
@@ -326,7 +333,7 @@ The data viewer shows the button **3D (experimental)** above the images when the
 5. **Images or Model:** *Images* shows the images in 3D with what was found over them. *Model* shows only what was found, as solid shapes: green dendrites and pink spines
    above a flat grey picture of the brightest value of all depths. Everything lies at its real depth there, and is as thick in z as it is wide: its real thickness in z cannot
    be seen, because the focus is longer. The shapes are drawn anew for each zoom, coarsely while you turn. The ticks below the picture hide the grey picture, the
-   dendrites or the spines.
+   dendrites or the spines. The strip beside them sets the contrast, the gamma and the colours of the images in both.
 6. **Region:** to look for spines choose a small region: draw an ROI in the data viewer, then choose it here. A whole field at the fine pixels that the
    network needs is too much.
 7. **Dendrites and spines** are looked for by themselves as soon as the images are there, if there is a network: the one that you choose, or, while the
@@ -380,7 +387,20 @@ pyRIS runs a network of [DeepD3](https://github.com/ankilab/DeepD3) (Fernholz et
 
 A network that was trained further is exported in the same way and takes the place of the old one.
 
-DeepD3 looks at one plane at a time. pyRIS then joins the planes in 3D: a spine needs a clear peak of probability, two peaks that touch are divided, and
+**Training with simulated images.** The public network was trained with images of brain slices, which are sharper and brighter than those of a living
+brain. `tools/deepd3/simulate.py` draws dendrites with known spines and records them as the microscope of the lab does (its focus, pixels, steps in z and
+light), so that nothing has to be labelled by hand; `tools/deepd3/train.py` trains a DeepD3 network further with them and writes the `.onnx` file. Such a network can look
+at three depths at once: a spine shows in more than one. How they are used is written at the top of each file.
+
+**How good is a network with real recordings?** `tools/deepd3/candidates.py choose` draws places by lot from z series: what the networks take for spines,
+what they are not sure of, and dots beside dendrites that they do not mark. It writes a page on which a person says for each place *spine*, *not a
+spine* or *cannot tell*, without seeing what the networks think. `candidates.py count` then gives for each network how many of its marks are right and how many of
+the spines it finds, each with its uncertainty: with 150 places about 5 to 10 %. `second_look.py` learns from the answers which marks of the networks are
+spines, and writes a copy of the network with it (`--into`), which then takes a second look at each of its marks, as said below. `pick.py` picks for the next page the
+places where an answer teaches it most. `into_quests.py` puts the answers into the folder of [Quests](quests.md#the-networks-learn), as answered images of
+"Spine by me", so that its training learns from them, too.
+
+DeepD3 itself looks at one plane at a time. pyRIS then joins the planes in 3D: a spine needs a clear peak of probability, two peaks that touch are divided, and
 what has no dendrite within 2 µm or does not stick out of it is left out and counted.
 
 **A second look at each mark** is taken if one comes with the network, as with those that were trained with the answers of [Quests](quests.md#the-networks-learn).

@@ -26,7 +26,7 @@ import numpy as np
 import tifffile
 
 from ... import drivers
-from ..config import resolve_path, rig_name
+from ..config import REPO_ROOT, resolve_path, rig_name
 from ..files import check_disks
 from ..journal import commands
 from ..savefile import replace as replace_file, write_text
@@ -34,7 +34,7 @@ from . import beads
 from .binfile import BinWriter, write_ini
 from .register import Picture
 from .scan import zoomed_plan
-from .settings import pmt_name
+from .settings import TWOPHOTON, pmt_name
 from .stagejob import Cancelled, StageJob, pixel_um
 
 MAX_DEPTHS = 201
@@ -134,6 +134,23 @@ class PsfLog:
         return {"id": d["id"], "folder": str((self.folder / d["id"]).resolve()), "measured": d["measured"], "days_before": round(days, 1),
                 "fwhm_um": d["fwhm_um"], "wavelength_nm": d["wavelength_nm"], "objective": d["objective"], "bead_um": d["bead_um"],
                 "simulated": d["simulated"]}
+
+
+def log_for(engine, rec) -> PsfLog | None:
+    """The measurements that can be of a recording: those of the setup that is open, or in a program without a PSF page those on this computer of the setup that the recording
+    names. If it names none: of the only setup that has some here."""
+    own = getattr(getattr(engine, "psf", None), "log", None)
+    if own is not None:
+        return own
+    folder = REPO_ROOT / str(TWOPHOTON["psf"]["folder"])
+    rigs = set()
+    for p in folder.glob("*/psf.json"):
+        try:
+            rigs.add(str(json.loads(p.read_text(encoding="utf-8"))["rig"]))
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    rig = str(rec.meta.get("setup") or "") or (rigs.pop() if len(rigs) == 1 else "")
+    return PsfLog(folder, rig) if rig else None
 
 
 def offered(log: PsfLog | None, rec) -> list[dict]:
