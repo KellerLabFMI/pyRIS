@@ -11,7 +11,7 @@ from PySide6 import QtCore, QtWidgets
 
 from .. import rigs as rigs_mod
 from ..engine import optics as om
-from ..engine import machines, profiles, users
+from ..engine import aliases, machines, profiles, users
 from ..engine.config import load_config
 from ..engine.renamed import new_name
 from labstyle import SIZE, icon, set_kind
@@ -65,6 +65,28 @@ def ask_name(parent, title: str, cfg_path, user: str) -> str:
     _name_field(edit, problem, ok, lambda name: profiles.check_name(name) or (
         f"{user} already has a profile {name} here." if profiles.exists(f"{user}/{name}", cfg_path) else ""))
     return profiles.full_name(user, edit.text().strip()) if d.exec() == QtWidgets.QDialog.DialogCode.Accepted else ""
+
+
+def ask_alias(parent, setup, machine) -> bool:
+    """Another name for this machine of the setup. False when cancelled."""
+    d = QtWidgets.QDialog(parent)
+    d.setWindowTitle("Name of the machine")
+    lay = QtWidgets.QVBoxLayout(d)
+    lay.setSpacing(SIZE["gap"])
+    edit = QtWidgets.QLineEdit(machine.alias)
+    edit.setPlaceholderText(machine.role)
+    edit.setMinimumWidth(380)
+    problem = theme.Status()
+    lay.addWidget(theme.form_field(f"{machine.role} of {setup.title} is called", edit))
+    lay.addWidget(problem)
+    lay.addWidget(theme.label(f"Leave it empty for {machine.role}. The name is kept on this computer and is for all its users.", wrap=True))
+    row, ok = _buttons(d, "Save name")
+    lay.addLayout(row)
+    _name_field(edit, problem, ok, lambda name: aliases.wrong(setup, machine, name))
+    if d.exec() != QtWidgets.QDialog.DialogCode.Accepted:
+        return False
+    aliases.give(setup, machine, edit.text().strip())
+    return True
 
 
 class NewUser(QtWidgets.QDialog):
@@ -304,11 +326,14 @@ class ProfileDialog(QtWidgets.QDialog):
             self.new_rig_btn.clicked.connect(lambda: self._rig_window())
             self.change_rig_btn = QtWidgets.QPushButton("Change setup")
             self.change_rig_btn.clicked.connect(lambda: self._rig_window(self.rig.path))
+            self.name_btn = QtWidgets.QPushButton("Name machine")
+            self.name_btn.setToolTip("Give this machine a name of your own, instead of Main or Listener 1")
+            self.name_btn.clicked.connect(self._name_machine)
             lay.addLayout(theme.side_by_side((theme.form_field("Room", self.room_box), 1), (theme.form_field("Setup", self.setup_box), 2),
                                              (theme.form_field("This machine", self.machine_box), 1)))
             self.modules = theme.label("", wrap=True)
             lay.addWidget(self.modules)
-            lay.addLayout(theme.side_by_side((self.new_rig_btn, 0), (self.change_rig_btn, 0), (QtWidgets.QWidget(), 1)))
+            lay.addLayout(theme.side_by_side((self.new_rig_btn, 0), (self.change_rig_btn, 0), (self.name_btn, 0), (QtWidgets.QWidget(), 1)))
             lay.addWidget(self.sim_box)
             self.private = theme.Status()  # the private settings of the setup are missing
             lay.addWidget(self.private)
@@ -373,13 +398,30 @@ class ProfileDialog(QtWidgets.QDialog):
         inside = {name for r in self.rigs.values() if machines.find(everything, r.id) for name in r.linked}
         return rig.id in inside
 
-    @staticmethod
-    def _refill(box, entries) -> None:
+    def _refill(self, box, entries) -> None:
         box.blockSignals(True)
         box.clear()
         for words, value in entries:
             box.addItem(words, value)
+            if box is self.machine_box:
+                box.setItemData(box.count() - 1, self._computer_of(value), QtCore.Qt.ItemDataRole.ToolTipRole)
         box.blockSignals(False)
+
+    def _computer_of(self, opens: str) -> str:
+        """What the name of a machine stands for: its role, and the Windows name of the computer."""
+        found = machines.find(rigs_mod.setups(), opens)
+        names = " or ".join(c.upper() for c in self.rigs[opens].computers)
+        return f"{found[1].role if found else 'Main'}: " + (f"computer {names}" if names else "the name of its computer is not in the lab's private settings yet")
+
+    def _name_machine(self) -> None:
+        found = machines.find(rigs_mod.setups(), self.rig.id)
+        try:
+            if not ask_alias(self, *found):
+                return
+        except OSError as error:
+            QtWidgets.QMessageBox.warning(self, "Name of the machine", f"It could not be saved: {error}")
+            return
+        self._fill_rooms(self.rig.id)
 
     def choose(self, rig: str) -> None:
         """Select the machine that opens this one; one that is not offered: the first."""
@@ -422,6 +464,8 @@ class ProfileDialog(QtWidgets.QDialog):
         rig = self.rig
         self.on_rig(rig)
         self._say_modules(rig)
+        self.machine_box.setToolTip(self._computer_of(rig.id))
+        self.name_btn.setEnabled(machines.find(rigs_mod.setups(), rig.id) is not None)
         self.change_rig_btn.setEnabled(rig.made)
         self.change_rig_btn.setToolTip("Devices, lines and ports of this setup" if rig.made else
                                        f"This setup was written by hand: change {rig.folder}/rig.yaml")

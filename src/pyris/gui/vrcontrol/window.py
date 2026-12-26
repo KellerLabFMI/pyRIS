@@ -20,7 +20,7 @@ from ...engine.config import resolve_path
 from ...engine.vrcontrol.engine import FEEDBACK, SHOWN
 from ...engine.vrcontrol.settings import LONGEST_S, MOST_FACTOR, check
 from ...engine.vrcontrol.signals import BOTH, INPUT, LIMIT_V, TIMER
-from .. import theme
+from .. import pages_part, theme
 from ..base_window import BaseWindow
 from ..borders import SIDE, Borders
 from ..devices_page import _Card
@@ -194,7 +194,8 @@ class VRControlWindow(BaseWindow):
         page.add(self.signals, share=1)
 
         self.devices = DevicesPage(engine)
-        self.settings = SettingsPage(engine, sections=sections(self.cfg), check=check)
+        self.settings = SettingsPage(engine, sections=[*sections(self.cfg), *([pages_part.SECTION] if host is None else [])], check=check,
+                                     parts={"Pages": pages_part.PagesPart(self)} if host is None else None)
         self.pages.addWidget(self.devices)
         self.pages.addWidget(self.settings)
         self.page_list.opened.connect(self.pages.setCurrentIndex)

@@ -38,12 +38,12 @@ from .playback_page import PlaybackPage
 from .session_page import MouseField, SessionPage, details_on
 from .device_menu import DeviceMenu
 from .settings_page import SettingsPage, default_sections
-from .quests.place import QuestsPlace, QuestsSwitch
+from .quests.place import QuestsPlace
 from .vr.page import VRPlace
 from .stim_trace import StimStrip, StimSwitch
 from labstyle import SIZE, plot_pen
 
-from . import theme
+from . import pages_part, theme
 from .reset_view import ResetView
 
 CHANNEL_LABELS = {"separate": "Separate cameras (one channel per camera)", "single": "Single channel",
@@ -228,8 +228,8 @@ class MainWindow(BaseWindow):
 
     def _settings_page(self, sections=None, **more) -> SettingsPage:
         return SettingsPage(self.engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
-                            sections=[*(sections or default_sections(self.cfg)), computers.SECTION],
-                            parts={"Computers": computers.ComputersPart(self.cfg, self.HERE), "Display": QuestsSwitch(self)}, **more)
+                            sections=[*(sections or default_sections(self.cfg)), computers.SECTION, pages_part.SECTION],
+                            parts={"Computers": computers.ComputersPart(self.cfg, self.HERE), "Pages": pages_part.PagesPart(self)}, **more)
 
     @property
     def optics(self) -> OpticsTab:

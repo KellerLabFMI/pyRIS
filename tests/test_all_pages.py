@@ -44,8 +44,8 @@ def test_a_listener_has_all_modules(opened, name):
     assert {m for m in MODULES if m != "Backup"} <= set(shown)
     always = {"Playback", "Recordings", "Channels", "Devices", "Settings"}
     assert not always & set(w.page_list.locked) and "Acquire" in w.page_list.locked and "Log" not in shown
-    above = [p in w.page_list.locked for p in w.page_list.order()[:-2]]
-    assert above == sorted(above) and shown[-2:] == ["Channels", "Settings"]  # locked ones below the others
+    above = [p in w.page_list.locked for p in w.page_list.order()[:-3]]
+    assert above == sorted(above) and shown[-3:] == ["Channels", "Devices", "Settings"]  # locked ones below the others
     for page in always:
         w.show_page(page)
         QtWidgets.QApplication.processEvents()
@@ -62,15 +62,15 @@ def test_the_lines_of_an_imaging_setup_and_the_test_of_its_outputs_are_on_channe
     assert "Training" in w.page_list.locked  # on Listener 1
 
 
-def test_channels_and_settings_are_at_the_lower_border_and_quests_is_last(opened):
+def test_channels_devices_and_settings_are_at_the_lower_border_and_quests_is_last(opened):
     from PySide6 import QtWidgets
     w = opened("rig1-wf-2c")
     QtWidgets.QApplication.processEvents()
     order = w.page_list.order()
-    assert order[-2:] == ["Channels", "Settings"]
-    free = [p for p in order[:-2] if p not in w.page_list.locked]
+    assert order[-3:] == ["Channels", "Devices", "Settings"]
+    free = [p for p in order[:-3] if p not in w.page_list.locked]
     assert free[-1] == "Quests" and "Optics" in free
-    last, border = (w.nav.visualItemRect(w.page_list.item(p)) for p in (order[-3], "Channels"))
+    last, border = (w.nav.visualItemRect(w.page_list.item(p)) for p in (order[-4], "Channels"))
     end = w.nav.visualItemRect(w.page_list.item("Settings")).bottom()
     assert border.top() - last.bottom() > 20 and 0 <= w.nav.viewport().height() - end < 12
 
@@ -80,8 +80,8 @@ def test_quests_is_switched_off_for_a_setup_and_not_for_a_user(opened, tmp_path,
     monkeypatch.setattr(page_switch, "_file", lambda cfg: tmp_path / "pages.yaml")
     w = opened("rig1-wf-2c")
     w.show_page("Settings")
-    from pyris.gui.quests.place import QuestsSwitch
-    box = w.settings.findChild(QuestsSwitch).box
+    from pyris.gui.pages_part import PagesPart
+    box = w.settings.findChild(PagesPart).boxes["Quests"]
     kept = profiles.comparable(profiles.snapshot(w.cfg))
     assert box.isChecked() and not w.page_list.item("Quests").isHidden()
     box.setChecked(False)
@@ -133,3 +133,89 @@ def test_choosing_the_led_in_the_window_changes_the_channel(opened):
     assert w.ch_led.isVisibleTo(w._led_cell.parentWidget())
     w.ch_led.setCurrentIndex(w.ch_led.findText("LED green"))
     assert channels_from_config(w.engine.cfg)[0]["suffix"] == "ch610"
+
+
+@pytest.fixture
+def private(tmp_path, monkeypatch):
+    """The names that somebody gives in a test are not kept in rigs/."""
+    from pyris.engine import aliases
+    monkeypatch.setattr(aliases, "_file", lambda: tmp_path / "aliases.yaml")
+
+
+@pytest.mark.parametrize("name, like", [("rig1-wf-2c-aux", "OpticsTab"), ("rig2-2p-aux", "OpticsPage")])
+def test_quests_and_optics_are_on_a_listener_too(opened, name, like, tmp_path, monkeypatch):
+    from PySide6 import QtWidgets
+
+    from pyris.engine import page_switch
+    from pyris.gui.pages_part import PagesPart
+    monkeypatch.setattr(page_switch, "_file", lambda cfg: tmp_path / "pages.yaml")
+    w = opened(name)
+    assert not {"Quests", "Optics"} & set(w.page_list.locked)
+    free = [p for p in w.page_list.order() if p not in w.page_list.locked]
+    assert free[-4] == "Quests"  # then Channels, Devices, Settings
+    w.show_page("Optics")
+    QtWidgets.QApplication.processEvents()
+    page = w.added_pages["Optics"].page
+    assert type(page).__name__ == like and page.live_box.isHidden() and len(page.channels()) == 2
+    w.show_page("Quests")
+    QtWidgets.QApplication.processEvents()
+    boxes = w.settings.findChild(PagesPart).boxes
+    boxes["Optics"].setChecked(False)
+    assert w.page_list.item("Optics").isHidden() and not w.page_list.item("Quests").isHidden()
+    boxes["Quests"].setChecked(False)
+    again = opened(name)
+    assert again.page_list.item("Optics").isHidden() and again.page_list.item("Quests").isHidden()
+
+
+def test_quests_waits_on_a_listener_that_records(opened, monkeypatch):
+    from PySide6 import QtWidgets
+
+    from pyris.engine import helpers
+    w = opened("rig1-wf-2c-aux")
+    monkeypatch.setattr(helpers, "recording", lambda: True)
+    w.show_page("Quests")
+    for _ in range(5):
+        QtWidgets.QApplication.processEvents()
+    assert w.added_pages["Quests"].page is None and w.added_pages["Quests"].why is not None
+
+
+def test_a_page_without_a_microscope_in_its_setup_has_no_optics(opened):
+    w = opened("behaviour-camera")
+    assert "Optics" not in w.PAGES and "Quests" in w.PAGES
+
+
+def test_a_machine_has_the_name_that_the_users_give_it(private):
+    from pyris.engine import aliases, machines
+    s = rigs.setups()["rig1-wf-2c"]
+    aliases.give(s, s.machines[1], "Dome")
+    s = rigs.setups()["rig1-wf-2c"]
+    assert [m.words for m in s.machines] == ["Main", "Dome"] and s.machines[1].role == "Listener 1"
+    why = machines.lock_reasons(rigs.setups(), "rig1-wf-2c", lambda opens: ["pc-9"])["VR"]
+    assert why.startswith("It is on Dome (Listener 1, PC-9) of ") and why.endswith("You are on Main.")
+    assert aliases.wrong(s, s.machines[0], "dome") and aliases.wrong(s, s.machines[0], "Listener 2") and aliases.wrong(s, s.machines[0], "x" * 25)
+    aliases.give(s, s.machines[1], "")
+    assert rigs.setups()["rig1-wf-2c"].machines[1].words == "Listener 1"
+
+
+def test_names_of_machines_in_the_private_settings(private):
+    from pyris.engine import aliases, machines
+    abouts = {"rig1-wf-2c": {**rigs.rigs()["rig1-wf-2c"].about, "aliases": {"main": "Microscope", 1: "Dome"}}}
+    s = aliases.named(machines.combine(abouts), abouts)["rig1-wf-2c"]
+    assert [m.words for m in s.machines] == ["Microscope", "Dome"]
+
+
+def test_the_name_is_given_in_the_start_window(private, opened, monkeypatch):
+    from PySide6 import QtCore
+
+    from pyris.engine import aliases
+    from pyris.gui import profile_dialog
+    s = rigs.setups()["rig1-wf-2c"]
+    known = rigs.rigs()
+    d = profile_dialog.ProfileDialog(known["rig1-wf-2c-aux"].path, None, None, [r for r in known.values() if not r.is_part], True)
+    monkeypatch.setattr(profile_dialog, "ask_alias", lambda parent, setup, machine: aliases.give(setup, machine, "Dome") or True)
+    d.name_btn.click()
+    box = d.machine_box
+    assert box.currentText() == "Dome" and box.currentData() == "rig1-wf-2c-aux"
+    assert box.itemData(box.currentIndex(), QtCore.Qt.ItemDataRole.ToolTipRole).startswith("Listener 1: ") and box.toolTip().startswith("Listener 1: ")
+    d.deleteLater()
+    assert s.machines[1].alias == ""  # the old answer is not changed

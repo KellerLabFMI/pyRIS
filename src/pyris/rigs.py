@@ -23,7 +23,7 @@ from pathlib import Path
 
 import yaml
 
-from .engine import config, machines
+from .engine import aliases, config, machines
 from .engine.config import PARTS, REPO_ROOT, _merge, around_part, private_file, private_missing, read_rig, read_yaml, setup_id
 from .engine.renamed import carry_files, new_name
 
@@ -157,7 +157,8 @@ def rigs(folder: Path | None = None) -> dict:
 
 def setups(folder: Path | None = None) -> dict:
     """id of the Main -> Setup with its room, machines and modules (engine/machines.py)."""
-    return machines.combine({name: r.about for name, r in rigs(folder).items() if not r.is_part})
+    abouts = {name: r.about for name, r in rigs(folder).items() if not r.is_part}
+    return aliases.named(machines.combine(abouts), abouts)
 
 
 def _read_all(folder: Path) -> dict:

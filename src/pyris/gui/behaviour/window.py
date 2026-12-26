@@ -23,7 +23,7 @@ from ...engine.behaviour.small import part_of
 from ...engine.behaviour.trackers import PUPIL, SHAPE
 from ...engine.behaviour.training import set_name
 from ...engine.files import SPACE, FolderWatch
-from .. import tables, theme
+from .. import pages_part, tables, theme
 from ..auxrec.page import as_page
 from ..base_window import BaseWindow
 from ..detach import seen
@@ -209,7 +209,8 @@ class BehaviourWindow(BaseWindow):
         right.addWidget(self._build_traces(), 2)
         row.addLayout(right, 1)
         self.log = LogPanel(engine)
-        self.settings = SettingsPage(engine, sections=sections(self.cfg, host is not None), check=engine.check)
+        self.settings = SettingsPage(engine, sections=[*sections(self.cfg, host is not None), *([pages_part.SECTION] if host is None else [])], check=engine.check,
+                                     parts={"Pages": pages_part.PagesPart(self)} if host is None else None)
         for w in (page, *([self.log] if host is not None else []), self.settings):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)

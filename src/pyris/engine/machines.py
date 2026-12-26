@@ -41,10 +41,22 @@ class Machine:
     number: int
     opens: str  # the setup (its folder in rigs/) that pyRIS opens there; it can be missing here
     modules: tuple
+    alias: str = ""  # that the users have given it (aliases.py)
+
+    @property
+    def role(self) -> str:
+        return f"Listener {self.number}" if self.number else "Main"
 
     @property
     def words(self) -> str:
-        return f"Listener {self.number}" if self.number else "Main"
+        """What it is called on the screen."""
+        return self.alias or self.role
+
+    def described(self, computers=()) -> str:
+        """With what is behind its name. computers: the Windows names."""
+        more = [*([self.role] if self.alias else []), " or ".join(c.upper() for c in computers)]
+        more = ", ".join(filter(None, more))
+        return f"{self.words} ({more})" if more else self.words
 
 
 @dataclass(frozen=True)
@@ -154,6 +166,5 @@ def lock_reasons(setups: dict, name: str, computers=lambda opens: ()) -> dict:
         if holder is None:
             out[page] = f"No machine of {s.title} has {words}. You are on {own.words}."
             continue
-        names = " or ".join(n.upper() for n in computers(holder.opens))
-        out[page] = f"It is on {holder.words}{f' ({names})' if names else ''} of {s.title}. You are on {own.words}."
+        out[page] = f"It is on {holder.described(computers(holder.opens))} of {s.title}. You are on {own.words}."
     return out

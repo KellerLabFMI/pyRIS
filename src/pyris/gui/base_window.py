@@ -107,7 +107,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         super().__init__()
         self.open_windows.add(self)
         self.host = host
-        self.added = all_pages.missing(self.PAGES) if host is None else ()  # pages that every window has, and this one does not make itself
+        self.added = all_pages.missing(self.PAGES, engine.cfg) if host is None else ()  # pages that every window has, and this one does not make itself
         self.PAGES, self.PAGE_ICONS = (*self.PAGES, *self.added), (*self.PAGE_ICONS, *(all_pages.ICONS[p] for p in self.added))
         self.guests: list[BaseWindow] = []  # windows that are pages of this one, each with its own engine
         self.engine = engine
@@ -190,8 +190,9 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.pace = Pace(f"Window {rig_name(self.cfg)}".strip(), self._how_it_goes)
         self.timer.timeout.connect(self._timed_tick)
         self.timer.start(33)
-        if "Quests" in self.PAGES and not page_switch.is_on(self.cfg):
-            self.page_list.hide_page("Quests", True)
+        for page in page_switch.PAGES:
+            if page in self.PAGES and self.host is None and not page_switch.is_on(self.cfg, page):
+                self.page_list.hide_page(page, True)
         self._params()
         self._kept = profiles.comparable(profiles.snapshot(self.cfg))  # to see what was changed since
         self._show_profile()
@@ -370,7 +371,11 @@ class BaseWindow(QtWidgets.QMainWindow):
         h.setProperty("kind", "bar")
         lay = QtWidgets.QHBoxLayout(h)
         simulated = " (simulated)" if self.cfg.get("_simulate") else ""
-        lay.addWidget(QtWidgets.QLabel(f"pyRIS {rig_name(self.cfg)}".strip() + simulated))
+        machine = all_pages.machine_of(self.cfg)
+        alias = f", {machine.alias}" if machine and machine.alias else ""
+        name = QtWidgets.QLabel(f"pyRIS {rig_name(self.cfg)}{alias}".strip() + simulated)
+        name.setToolTip(f"{machine.role if machine else 'This machine'}: computer {this_computer().upper()}")
+        lay.addWidget(name)
         self.state_dot = theme.StateDot("idle", "Idle")
         lay.addWidget(self.state_dot)
         self.rec_name = theme.RecordingName()

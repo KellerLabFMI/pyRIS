@@ -71,8 +71,14 @@ start window asks for the room, the setup and which of its machines this is.
 
 The modules of a setup are *Imaging*, *Electrophysiology*, *Stimulation*, *VR controller*, *Behaviour*, *Training* and *Auxiliary recorder*. Each is on one machine only. All
 machines show all modules: those of another machine are locked and stand below the others, and the mouse shows on which machine they are. *Data viewer*, *Recordings*,
-*Channels*, *Devices* and *Settings* can be opened on every machine. `rig.room`, `rig.setup` and `rig.machines` in the `rig.yaml` of the Main say which machine has which
+*Channels*, *Devices* and *Settings* can be opened on every machine. *Quests* and *Optics* need no device, so every machine of a setup can have them: they are switched on or
+off for each machine in *Settings, Pages*. On a Listener, *Optics* has the filters and dyes of the setup from the files on that computer (not those in a user profile of the Main),
+and does not show what is lit at the moment. `rig.room`, `rig.setup` and `rig.machines` in the `rig.yaml` of the Main say which machine has which
 modules (`engine/machines.py`).
+
+**A name for a machine:** *Name machine* in the start window gives a machine a name of your own instead of *Main* or *Listener 1*. It is then used in the start window, in the top bar
+and where a locked page says on which machine it is; resting the mouse on it shows the role and the name of the computer. The name is kept on that computer in `rigs/aliases.yaml`, which
+git ignores. For all computers it can be entered in the private settings of the Main: `rig: {aliases: {main: ..., 1: ...}}`.
 
 - **The auxiliary computer of a setup** is one setup, named after it with `-aux`: rig4-2p and rig4-2p-aux. Its `rig.yaml` is the auxiliary recorder. The VR controller and
   the virtual reality on the same computer are its parts, in the folders `vrcontrol` and `vr`, and a page of the recorder. Where the inputs of the recorder are not known yet,

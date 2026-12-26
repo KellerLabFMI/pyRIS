@@ -192,7 +192,7 @@ class MachinePanel(QtWidgets.QWidget):
         if self.of.currentData() is None:
             return "Make the setup of the Main machine first, or enter the pyRIS folder of the Main."
         if m := next((m for m in self.others() if m.number == self.number.value()), None):
-            return f"There is a {m.words} already: {m.opens}. Choose another number."
+            return f"There is a {m.role} already: {m.opens}. Choose another number."
         return ""
 
     def about(self) -> dict:

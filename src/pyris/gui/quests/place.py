@@ -7,37 +7,9 @@ from __future__ import annotations
 from PySide6 import QtCore, QtWidgets
 
 from ... import drivers
-from ...engine import helpers, profiles, page_switch
+from ...engine import helpers, profiles
 from ...engine.config import rig_name
 from .. import theme
-
-
-class QuestsSwitch(QtWidgets.QWidget):
-    """In Settings, Display: does this setup have the page? It counts at once and for all users of the setup."""
-
-    def __init__(self, win):
-        super().__init__()
-        self.win = win
-        lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        self.box = QtWidgets.QCheckBox("Quests on this setup")
-        self.box.setToolTip("The page with the labelling games. The choice is for all users of this setup on this computer, and counts at once.")
-        self.box.setChecked(page_switch.is_on(win.cfg))
-        self.box.toggled.connect(self._switch)
-        self.note = theme.Status()
-        lay.addWidget(self.box)
-        lay.addWidget(self.note)
-
-    def _switch(self, on: bool) -> None:
-        try:
-            page_switch.switch(self.win.cfg, on)
-        except OSError as error:
-            self.note.set("error", f"It could not be saved: {error}")
-            return
-        self.note.clear()
-        if not on and self.win.detach.is_out(self.win.quests):
-            self.win.detach.put_back(self.win.quests)
-        self.win.page_list.hide_page("Quests", not on)
 
 
 class QuestsPlace(QtWidgets.QWidget):

@@ -17,7 +17,7 @@ from ...engine.files import SPACE, FolderWatch
 from ...drivers import choices
 from ...engine.auxrec.settings import LONGEST_S, START_IN, check, saves
 from ...engine.sampling import SHORT_US, n_channels, what_to_know, whole
-from .. import computers, theme
+from .. import computers, pages_part, theme
 from ..base_window import BaseWindow
 from ..behaviour.page import BehaviourPage
 from ..borders import SIDE, Borders
@@ -127,7 +127,8 @@ class AuxRecWindow(BaseWindow):
         self.rate_tip = RateTip(engine, next(f for _, _, _, fields in parts for f in fields if f.path == RATE))
         below = {"Board": self.rate_tip, "General": theme.Status("idle", FILES_FOLLOW)}
         if host is None:
-            parts = [*parts, computers.SECTION]
+            parts = [*parts, computers.SECTION, pages_part.SECTION]
+            below["Pages"] = pages_part.PagesPart(self)
             below["Computers"] = computers.ComputersPart(self.cfg, self.HERE)
         self.settings = SettingsPage(engine, sections=parts, check=self._check, parts=below)
         for changed in (self.settings.nav.currentRowChanged, self.page_list.opened):

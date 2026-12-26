@@ -17,7 +17,7 @@ From top to bottom:
 | Top bar, right | how busy the computer is, see below |
 | Problem strip | every error and every data problem, in red, until you press Acknowledge: lost frames, a refused start, a device error, settings that could not be saved |
 | Main buttons | Record (also possible during Live, which it ends first), Live, Stop, Snapshot |
-| Page list, left | the pages as icons. Rest the mouse on one for its name; the button above them or Ctrl+B shows all names. The usual order is the same on every computer. Drag a page up or down to put it elsewhere (or right click, *Move up*, *Move down*, *Usual order*); the order is kept in your profile. A page whose device is not here is locked and always stands below the others; the mouse shows on which machine it is. *Channels* and *Settings* are apart, at the lower border. *Quests* can be switched off for a setup in *Settings, Display* |
+| Page list, left | the pages as icons. Rest the mouse on one for its name; the button above them or Ctrl+B shows all names. The usual order is the same on every computer. Drag a page up or down to put it elsewhere (or right click, *Move up*, *Move down*, *Usual order*); the order is kept in your profile. A page whose device is not here is locked and always stands below the others; the mouse shows on which machine it is. *Channels*, *Devices* and *Settings* are apart, at the lower border. *Quests* and *Optics* can be on every machine of a setup, and are switched on or off for each machine in *Settings, Pages*; *Quests* waits while its computer records |
 | Footer | frames, rate, write queue, dropped frames (counted while recording), free disk |
 
 Red means an error or data at risk, nothing else. A text that ends in "…" is shown in full when the mouse rests on it.

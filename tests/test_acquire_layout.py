@@ -118,13 +118,13 @@ def test_the_usual_order_is_that_of_the_modules_and_locked_ones_are_at_the_botto
     w.elsewhere.clear()  # as if the devices of all pages were on this computer
     for page in w.PAGES:
         w.page_list.lock(page, "")
-    usual = ["Acquire", "ePhys", "Stim", "VR", "Behaviour", "Training", "Record", "Playback", "Recordings", "Devices", "Calibration", "Optics", "Quests",
-             "Channels", "Settings"]
+    usual = ["Acquire", "ePhys", "Stim", "VR", "Behaviour", "Training", "Record", "Playback", "Recordings", "Calibration", "Optics", "Quests",
+             "Channels", "Devices", "Settings"]
     assert w.page_list.order() == usual == in_order(w.PAGES)
     w.show_page("Playback")
     w.page_list.lock("Stim", "It is on Listener 1")
     w.page_list.lock("ePhys", "Nobody has it")
-    assert w.page_list.order() == [*(p for p in usual[:-2] if p not in ("ePhys", "Stim")), "ePhys", "Stim", "Channels", "Settings"]
+    assert w.page_list.order() == [*(p for p in usual[:-3] if p not in ("ePhys", "Stim")), "ePhys", "Stim", "Channels", "Devices", "Settings"]
     assert w.pages.currentWidget() is w.playback and w.page_list.page_of(w.nav.currentItem()) == "Playback"  # it stays open
     w.page_list.item("Calibration").setHidden(True)
     w.page_list.lock("Stim", "")
@@ -155,7 +155,7 @@ def test_pages_can_be_dragged_among_those_that_can_be_opened_and_the_profile_kee
         w.pump(0.05)
         QtTest.QTest.mouseRelease(port, left, pos=end)
         w.pump(0.05)
-    border = ["Channels", "Settings"]
+    border = ["Channels", "Devices", "Settings"]
     free = [p for p in usual if p not in ("Stim", "VR", *border)]
     before = profiles.comparable(profiles.snapshot(w.cfg))
     drag("Playback", "ePhys")
@@ -166,7 +166,7 @@ def test_pages_can_be_dragged_among_those_that_can_be_opened_and_the_profile_kee
     drag("Acquire", "VR")  # not below those that cannot be opened
     assert w.page_list.order() == [*now[1:], "Acquire", "Stim", "VR", *border]
     drag("Stim", "VR")  # these change places only among themselves
-    assert w.page_list.order()[-4:] == ["VR", "Stim", *border] and w.page_list.order()[0] == "Playback"
+    assert w.page_list.order()[-5:] == ["VR", "Stim", *border] and w.page_list.order()[0] == "Playback"
     kept = list(w.cfg["display"]["page_order"])
     again = PageList(w.PAGES, w.PAGE_ICONS, True, kept)  # at the next start
     assert again.order() == kept and sorted(kept) == sorted(usual)

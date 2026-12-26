@@ -1,5 +1,6 @@
 """The pages that a program does not have itself. Every machine shows all modules of a setup in the same order (page_list.py): those of another machine are
-empty and locked, and the Data viewer, Recordings, Channels, Devices and Settings are there on each of them (engine/machines.py).
+empty and locked, and the Data viewer, Recordings, Channels, Devices and Settings are there on each of them (engine/machines.py). Optics and Quests need no device,
+so every machine can have them too (engine/page_switch.py).
 
 BaseWindow adds them after the pages of the window. A window that has such a page of its own, made for its devices, keeps it."""
 
@@ -14,7 +15,7 @@ from labstyle import SIZE, icon
 from .. import rigs
 from ..drivers import NONE, catalogue, is_simulated, title
 from ..engine import machines, profiles
-from ..engine.config import rig_name, setup_id, whole_setup
+from ..engine.config import has_opto, load_config, rig_name, setup_id, whole_setup
 from . import tables, theme
 from .borders import SIDE, Borders
 from .devices_page import _Card
@@ -24,21 +25,40 @@ from .page_list import MODULES, module_of
 from .recording_list import RecordingsPanel
 
 ICONS = {"Acquire": "camera", "ePhys": "ephys", "Stim": "lightning", "VR": "virtual-reality", "Behaviour": "mouse", "Training": "drop", "Record": "time-series",
-         "Playback": "play", "Recordings": "clipboard", "Channels": "channels", "Devices": "plug", "Settings": "gear"}
+         "Playback": "play", "Recordings": "clipboard", "Channels": "channels", "Devices": "plug", "Settings": "gear",
+         "Optics": "prism", "Quests": "quests"}
 
 
-def missing(own) -> tuple:
+def missing(own, cfg: dict) -> tuple:
     """Of the pages that every window has, those that this one does not make itself."""
     have = {module_of(p) for p in own}
-    return tuple(p for p in MODULES if p in ICONS and p not in have)
+    more = ("Optics", "Quests") if _microscope(cfg) else ("Quests",)
+    return tuple(p for p in (*MODULES, *more) if p in ICONS and p not in have)
+
+
+def _own_setup(cfg: dict) -> str:
+    """The setup of this machine, also for a part of it."""
+    path = Path(cfg.get("_path") or "")
+    return setup_id(whole_setup(path) or path) if rig_name(cfg) else ""
+
+
+def machine_of(cfg: dict):
+    """This machine of its setup (engine/machines.py), None if it belongs to no room."""
+    found = machines.find(rigs.setups(), _own_setup(cfg))
+    return found and found[1]
+
+
+def _microscope(cfg: dict):
+    """The rig of the machine of this setup that has the imaging. None: there is none, or its file is not here."""
+    found = machines.find(rigs.setups(), _own_setup(cfg))
+    holder = found[0].holder("imaging") if found else None
+    return rigs.rigs().get(holder.opens) if holder else None
 
 
 def reasons(window) -> dict:
     """page -> why it is locked: on which machine of the setup it is."""
-    path = Path(window.cfg.get("_path") or "")
-    own = setup_id(whole_setup(path) or path) if rig_name(window.cfg) else ""
     known = rigs.rigs()
-    return machines.lock_reasons(rigs.setups(), own, lambda opens: known[opens].computers if opens in known else ())
+    return machines.lock_reasons(rigs.setups(), _own_setup(window.cfg), lambda opens: known[opens].computers if opens in known else ())
 
 
 def make(window, page: str) -> QtWidgets.QWidget:
@@ -54,7 +74,37 @@ def make(window, page: str) -> QtWidgets.QWidget:
         return Later(lambda: _viewer(window))
     if page == "Devices":
         return Later(lambda: Devices(window))
+    if page == "Optics":
+        return Later(lambda: _optics(window))
+    if page == "Quests":
+        from .quests.place import QuestsPlace
+        return QuestsPlace(window)
     return {"Recordings": Recordings, "Channels": Channels}[page](window)
+
+
+class _Planned:
+    """For the page Optics on another machine than that of the microscope: its settings as in its rig file, and no devices."""
+
+    opto_on_aux = False
+
+    def __init__(self, cfg: dict):
+        self.cfg, self.has_opto = cfg, has_opto(cfg)
+
+    def shutters(self) -> dict:
+        return {}
+
+
+def _optics(window) -> QtWidgets.QWidget:
+    """Filters, dyes and light path of the setup, from its files on this computer. What is lit now is known on the machine with the microscope only."""
+    rig = _microscope(window.cfg)
+    if rig.engine == "twophoton":
+        from .twophoton.optics_page import OpticsPage as Page
+    else:
+        from .optics_tab import OpticsTab as Page
+    page = Page(_Planned(load_config(rig.path)))
+    page.live_box.setChecked(False)
+    page.live_box.hide()
+    return page
 
 
 def _viewer(window) -> QtWidgets.QWidget:

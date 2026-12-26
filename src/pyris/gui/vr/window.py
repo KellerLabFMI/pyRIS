@@ -19,7 +19,7 @@ from ...drivers import is_simulated
 from ...engine.vr import tunnels
 from ...engine.vr.replica import LOOKS
 from ...engine.vr.settings import FLAT, FOLLOWS, LEAST, LONGEST_S, MOST, ON_DISPLAYS, ON_RING, analog_lines, check, digital_lines, flat_of, inputs, sees
-from .. import theme
+from .. import pages_part, theme
 from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
 from ..devices_page import _Card
@@ -391,7 +391,8 @@ class VRWindow(BaseWindow):
         page.add(self._build_picture(), share=1)
 
         self.devices = DevicesPage(engine)
-        self.settings = SettingsPage(engine, sections=sections(self.cfg), check=check)
+        self.settings = SettingsPage(engine, sections=[*sections(self.cfg), *([pages_part.SECTION] if host is None else [])], check=check,
+                                     parts={"Pages": pages_part.PagesPart(self)} if host is None else None)
         self.pages.addWidget(self.devices)
         self.pages.addWidget(self.settings)
         self.page_list.opened.connect(self.pages.setCurrentIndex)
