@@ -191,15 +191,15 @@ def test_start_dialog_offers_setups_and_refuses_what_is_not_there(tmp_path, priv
     known["rig1-wf-2c"] = replace(known["rig1-wf-2c"], ready=True)  # whatever its file says at present
     d = ProfileDialog(known["rig1-wf-2c"].path, rigs=known.values(), simulate=False)
     assert d.open_btn.isEnabled() and not d.simulate and d.cfg_path == known["rig1-wf-2c"].path
-    d.rig_box.setCurrentIndex(d.rig_box.findData("rig2-wf-1c"))
+    d.choose("rig2-wf-1c")
     assert d.simulate and not d.sim_box.isEnabled() and d.open_btn.isEnabled()  # wiring not entered
-    d.rig_box.setCurrentIndex(d.rig_box.findData("rig2-2p"))
+    d.choose("rig2-2p")
     assert d.simulate and not d.sim_box.isEnabled() and d.open_btn.isEnabled()
-    d.rig_box.setCurrentIndex(d.rig_box.findData("rig8-fiber"))
+    d.choose("rig8-fiber")
     assert d.simulate and not d.sim_box.isEnabled() and d.open_btn.isEnabled()
     monkeypatch.setitem(rigs.ENGINES, "fiber", None)  # a setup whose window is not written yet
-    d.rig_box.setCurrentIndex(d.rig_box.findData("rig2-2p"))
-    d.rig_box.setCurrentIndex(d.rig_box.findData("rig8-fiber"))
+    d.choose("rig2-2p")
+    d.choose("rig8-fiber")
     assert not d.open_btn.isEnabled() and "photometry engine" in d.info._label.text()
     d.deleteLater()
     app.processEvents()

@@ -11,7 +11,7 @@ from PySide6 import QtCore, QtWidgets
 
 from .. import rigs as rigs_mod
 from ..engine import optics as om
-from ..engine import profiles, users
+from ..engine import machines, profiles, users
 from ..engine.config import load_config
 from ..engine.renamed import new_name
 from labstyle import SIZE, icon, set_kind
@@ -295,23 +295,26 @@ class ProfileDialog(QtWidgets.QDialog):
         self.heading = QtWidgets.QLabel()
         lay.addWidget(self.heading)
         if self.rigs:
-            self.rig_box = QtWidgets.QComboBox()
-            for r in self.rigs.values():
-                self.rig_box.addItem(f"{r.id}: {r.title}", r.id)
-            now = self.rig_box.findData(Path(self.cfg_path).parent.name) if self.cfg_path else 0
-            self.rig_box.setCurrentIndex(max(0, now))
+            self.room_box, self.setup_box, self.machine_box = (QtWidgets.QComboBox() for _ in range(3))
+            self._fill_rooms(Path(self.cfg_path).parent.name if self.cfg_path else "")
             self.sim_box = QtWidgets.QCheckBox("Simulated devices (no hardware is used)")
             self.sim_box.setChecked(self.simulate)
             self.new_rig_btn = QtWidgets.QPushButton("New setup")
             self.new_rig_btn.setToolTip("Put a setup together from the devices that pyRIS supports")
             self.new_rig_btn.clicked.connect(lambda: self._rig_window())
             self.change_rig_btn = QtWidgets.QPushButton("Change setup")
-            self.change_rig_btn.clicked.connect(lambda: self._rig_window(self.rigs[self.rig_box.currentData()].path))
-            lay.addLayout(theme.side_by_side((theme.form_field("Setup", self.rig_box), 1), (self.new_rig_btn, 0), (self.change_rig_btn, 0)))
+            self.change_rig_btn.clicked.connect(lambda: self._rig_window(self.rig.path))
+            lay.addLayout(theme.side_by_side((theme.form_field("Room", self.room_box), 1), (theme.form_field("Setup", self.setup_box), 2),
+                                             (theme.form_field("This machine", self.machine_box), 1)))
+            self.modules = theme.label("", wrap=True)
+            lay.addWidget(self.modules)
+            lay.addLayout(theme.side_by_side((self.new_rig_btn, 0), (self.change_rig_btn, 0), (QtWidgets.QWidget(), 1)))
             lay.addWidget(self.sim_box)
             self.private = theme.Status()  # the private settings of the setup are missing
             lay.addWidget(self.private)
-            self.rig_box.currentIndexChanged.connect(self._rig_chosen)
+            self.room_box.currentIndexChanged.connect(self._room_chosen)
+            self.setup_box.currentIndexChanged.connect(self._setup_chosen)
+            self.machine_box.currentIndexChanged.connect(self._rig_chosen)
             self.sim_box.clicked.connect(self._rig_chosen)
         lay.addWidget(theme.label("A profile holds all settings on this setup: imaging, channels, folders, colours, devices and optics. "
                                   "Mouse ID, notes and stimulation plan are not part of it.", wrap=True))
@@ -344,6 +347,65 @@ class ProfileDialog(QtWidgets.QDialog):
         lay.addLayout(row)
         return w
 
+    # the rooms, the setups in the chosen room, the machines of the chosen setup
+    @property
+    def rig(self):
+        """The Rig that the chosen machine opens; None if there are no setups to choose."""
+        return self.rigs[self.machine_box.currentData()] if self.rigs else None
+
+    def _fill_rooms(self, select: str) -> None:
+        """select: the setup (its folder in rigs/) to begin with."""
+        everything, self._rooms, placed = rigs_mod.setups(), {}, set()
+        for s in everything.values():
+            here = [(m.words, m.opens) for m in s.machines if m.opens in self.rigs]
+            if here:
+                self._rooms.setdefault(s.room, {})[s.id] = (s.title, here)
+                placed.update(opens for _, opens in here)
+        for r in self.rigs.values():  # programs of their own, and setups from before there were rooms
+            if r.id not in placed and (r.made or not self._in_a_room(r, everything)):
+                self._rooms.setdefault("", {})[r.id] = (r.title or r.id, [("Main", r.id)])
+        rooms = sorted(self._rooms, key=lambda room: (not room, list(machines.ROOMS).index(room) if room in machines.ROOMS else len(machines.ROOMS), room))
+        self._refill(self.room_box, [(machines.room_title(room) or "Other", room) for room in rooms])
+        self.choose(select)
+
+    def _in_a_room(self, rig, everything: dict) -> bool:
+        """Is it a page of a machine that is offered here, as the electrophysiology of rig 4?"""
+        inside = {name for r in self.rigs.values() if machines.find(everything, r.id) for name in r.linked}
+        return rig.id in inside
+
+    @staticmethod
+    def _refill(box, entries) -> None:
+        box.blockSignals(True)
+        box.clear()
+        for words, value in entries:
+            box.addItem(words, value)
+        box.blockSignals(False)
+
+    def choose(self, rig: str) -> None:
+        """Select the machine that opens this one; one that is not offered: the first."""
+        at = next(((room, s) for room, found in self._rooms.items() for s, (_, here) in found.items() if rig in [opens for _, opens in here]), None)
+        for box, value in ((self.room_box, at and at[0]), (self.setup_box, at and at[1]), (self.machine_box, rig)):
+            if box is self.setup_box:
+                self._refill(box, [(title, s) for s, (title, _) in self._rooms[self.room_box.currentData()].items()])
+            elif box is self.machine_box:
+                self._refill(box, self._rooms[self.room_box.currentData()][self.setup_box.currentData()][1])
+            box.blockSignals(True)
+            box.setCurrentIndex(max(0, box.findData(value)) if at else 0)
+            box.blockSignals(False)
+        if self.steps.count() > 1:  # else the window is still being made
+            self._rig_chosen()
+
+    def _room_chosen(self, *_) -> None:
+        self.choose(next(iter(self._rooms[self.room_box.currentData()].values()))[1][0][1])
+
+    def _setup_chosen(self, *_) -> None:
+        self.choose(self._rooms[self.room_box.currentData()][self.setup_box.currentData()][1][0][1])
+
+    def _say_modules(self, rig) -> None:
+        found = machines.find(rigs_mod.setups(), rig.id)
+        words = ", ".join(machines.DEVICES[m][1] for m in found[1].modules) if found else ""
+        self.modules.setText(f"{rig.id}: {words or rig.title}")
+
     def _rig_window(self, path=None):
         """Make a setup, or change one that was made here."""
         from .rig_dialog import RigDialog
@@ -353,20 +415,13 @@ class ProfileDialog(QtWidgets.QDialog):
         d.deleteLater()
         if not saved:
             return
-        rig = self.rigs[name] = rigs_mod.rigs()[name]
-        self.rig_box.blockSignals(True)
-        i = self.rig_box.findData(name)
-        if i < 0:
-            self.rig_box.addItem("", name)
-            i = self.rig_box.count() - 1
-        self.rig_box.setItemText(i, f"{rig.id}: {rig.title}")
-        self.rig_box.setCurrentIndex(i)
-        self.rig_box.blockSignals(False)
-        self._rig_chosen()
+        self.rigs[name] = rigs_mod.rigs()[name]
+        self._fill_rooms(name)
 
     def _rig_chosen(self, *_):
-        rig = self.rigs[self.rig_box.currentData()]
+        rig = self.rig
         self.on_rig(rig)
+        self._say_modules(rig)
         self.change_rig_btn.setEnabled(rig.made)
         self.change_rig_btn.setToolTip("Devices, lines and ports of this setup" if rig.made else
                                        f"This setup was written by hand: change {rig.folder}/rig.yaml")
@@ -400,7 +455,7 @@ class ProfileDialog(QtWidgets.QDialog):
 
     def _units(self) -> dict:
         """The units, if the chosen setup consists of several."""
-        return self.rigs[self.rig_box.currentData()].units if self.rigs else {}
+        return self.rig.units if self.rigs else {}
 
     def _is_new(self) -> bool:
         """The user has no profile on this setup yet."""
@@ -412,7 +467,7 @@ class ProfileDialog(QtWidgets.QDialog):
         new = self._is_new()
         self.delete_btn.setEnabled(bool(name) and not new and not self._units() and name != self.open_now)
         self.open_btn.setEnabled(True)
-        rig = self.rigs[self.rig_box.currentData()] if self.rigs else None
+        rig = self.rig
         self.new_btn.setEnabled(bool(name) and not new and (rig is None or rig.available))
         if rig is not None and not rig.available:
             self.info.set("warning", rigs_mod.why_not(rig))

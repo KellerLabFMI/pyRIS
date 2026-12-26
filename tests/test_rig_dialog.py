@@ -181,7 +181,7 @@ def test_start_window_shows_the_new_setup(folder, app, monkeypatch):
         return self.result()
     monkeypatch.setattr(RigDialog, "exec", use)
     d.new_rig_btn.click()
-    assert d.rig_box.currentText() == "second: Second" and d.cfg_path == folder / "second" / "rig.yaml"
+    assert d.setup_box.currentText() == "Second" and d.room_box.currentText() == "Other" and d.cfg_path == folder / "second" / "rig.yaml"
     assert d.change_rig_btn.isEnabled() and d.simulate and not d.sim_box.isEnabled() and d.open_btn.isEnabled()
     d.open_btn.click()  # the user is new there and gets a profile
     assert d.chosen == "Anna" and profiles.names(d.cfg_path) == ["Anna"]

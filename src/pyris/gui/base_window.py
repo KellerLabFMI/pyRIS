@@ -263,6 +263,8 @@ class BaseWindow(QtWidgets.QMainWindow):
     def _lock_pages(self) -> None:
         """A page whose device is not on this computer, or does not answer, cannot be opened. The mouse finds the reason on it."""
         for page, why in self.elsewhere.items():
+            if page not in self.PAGES:  # a module that this program has no page for
+                continue
             self.page_list.lock(page, why or self._not_found(page))
         if self.page_list.page_of(self.nav.currentItem()) in self.page_list.locked:
             free = [p for p in (self.FIRST_PAGE, "Devices", *self.PAGES) if p in self.PAGES and p not in self.page_list.locked]
