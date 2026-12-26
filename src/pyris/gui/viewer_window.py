@@ -95,6 +95,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.playback.folder_edit.browse.setFocus()
         self.playback.refresh()
 
+    def open_place(self) -> None:
+        self.detach.open_main()
+
     def _tick(self):
         for text, level in self.engine.take_messages():
             if level in ("ERROR", "WARN"):
