@@ -320,6 +320,8 @@ class View(QtWidgets.QWidget):
             p.drawLine(at - QtCore.QPointF(min(0.0, end.x()), 0), at - QtCore.QPointF(min(0.0, end.x()), 0) + end)
             p.setPen(QtGui.QPen(p.pen().color()))
             at, words = at + QtCore.QPointF(abs(end.x()) + SIZE["gap"], 0), f"{BARS[k]:g} µm in z, which{words[1:]}"
+        if at.x() + p.fontMetrics().horizontalAdvance(words) > self.width() - 80:  # the axes are there
+            words = words.replace("which is drawn at", "at").replace("is drawn at", "at").replace(" of its length", "")
         p.drawText(at, words)
 
     def mousePressEvent(self, ev):

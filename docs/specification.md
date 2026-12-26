@@ -1576,6 +1576,9 @@ to use it: `quests.md`.
   questions ahead, and the networks do not see them.
 - **The same in 3D** (`gui/quests/round.py`): the view of the 3D window, with the volume within 9 µm of the mark and 12 µm above and below, drawn in a thread of its own. It has the
   contrast strip of the page, so all pictures are read the same way. The four lines lie in the plane of the screen and not along x, y and z: along the line of sight one would cover the mark.
+  Beside it stands the same place as solid shapes (`ModelView`, `engine/quests/model.py`): `dendrite.Finder` of the 3D window follows the dendrite of the mark and up to seven others from the
+  brightest places around it, and what does not stand out from what lies beside it is dropped. That takes 0.3 to 1.2 s for each mark, in the thread, where a network for dendrites would have to
+  run on the whole surroundings. The spines are the marks as they are now, also those that were put right. Turn, zoom and place of the two views are one (`round.together`).
 - **The shape of a spine** (`engine/quests/shapes.py`, `gui/quests/shapes.py`) is said together with the yes, in one step: Q, W, E and R lie side by side under one hand, with F (none) and D
   (cannot tell) below them. It stands in the answer beside the yes (`Answer.spine_shapes`), not as other answers than yes: the trainings, the second look and older answers stay as they are.
   The places in the list `SPINE_SHAPES` are what is saved: new ones only at its end. The sizes below the drawings are measured in open electron microscopy of the cortex

@@ -515,7 +515,7 @@ def test_the_views_have_room_in_large_and_small_windows(opened, sided, size):
         b.switches.turn()
         QtWidgets.QApplication.processEvents()
         assert b.in_3d == solid and page.help.height() >= page.help.heightForWidth(page.help.width()), size
-        shown = [w.geometry() for w in ((b.round, b.round_words, b.right) if solid else b.views) if w.isVisible()] + [w.geometry() for w in (b.switches, b.ask, b.lut, b.keyboard) if w.isVisible()]
+        shown = [w.geometry() for w in ((b.model, b.model_words, b.round, b.round_words, b.right) if solid else b.views) if w.isVisible()] + [w.geometry() for w in (b.switches, b.ask, b.lut, b.keyboard) if w.isVisible()]
         assert not any(r.intersects(other) for k, r in enumerate(shown) for other in shown[k + 1:]) and all(b.rect().contains(r) for r in shown), size
         boxes = [w for w in b.switches.findChildren(QtWidgets.QAbstractButton) if w.isVisible()]
         assert len(boxes) == (5 if solid else 4) and all(w.width() >= w.sizeHint().width() and w.height() >= w.sizeHint().height() for w in boxes), size
@@ -581,6 +581,45 @@ def test_3d_has_the_contrast_of_the_page_and_rests_with_it(opened, sided):
     page.wait(lambda: page.resting)
     page._show()
     assert not b.round.isVisible() and not b.round.timer.isActive()
+
+
+def test_the_reconstruction_and_the_hologram_move_as_one(opened, sided):
+    page = opened("spines")
+    b = page.board
+    b.switches.solid.click()
+    m, r = b.model, b.round
+    page.wait(lambda: m._image is not None and r._image is not None and b.model_words.text() == "Reconstruction")
+
+    def same():
+        ends = [(v._on_screen(v.turn[:2] @ v.place) - v.rect().center().toPointF()) for v in (m, r)]  # the spine is at the same place of both
+        return m.isVisible() and m.size() == r.size() and np.array_equal(m.turn, r.turn) and m.zoom == r.zoom and m.moved == r.moved and (ends[0] - ends[1]).manhattanLength() < 2
+    assert same()
+    white = QtGui.QColor(theme.current().text).getRgb()[:3]
+
+    def asked_at():
+        """The colour of what is asked about, near its place."""
+        x, y = m._on_screen(m._drawn[:2] @ m.place).toTuple()
+        there = m._data[max(0, int(y) - 12):int(y) + 13, max(0, int(x) - 12):int(x) + 13].astype(int)
+        return (np.ptp(there, axis=2) < 25) & (there.max(2) > 0.4 * max(white))
+    assert asked_at().any()
+    left, right = QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.MouseButton.RightButton
+    for one, button in ((m, left), (r, left), (m, right), (r, right)):
+        before = m.turn.copy(), QtCore.QPointF(m.moved)
+        QTest.mousePress(one, button, pos=QtCore.QPoint(100, 100))
+        one.mouseMoveEvent(SimpleNamespace(position=lambda: QtCore.QPointF(130, 112), buttons=lambda button=button: button))
+        QTest.mouseRelease(one, button, pos=QtCore.QPoint(130, 112))
+        assert same() and (not np.array_equal(m.turn, before[0]) if button == left else m.moved != before[1])
+    for one, by in ((m, 240), (r, 360)):
+        before = m.zoom
+        one.wheelEvent(SimpleNamespace(angleDelta=lambda by=by: QtCore.QPoint(0, by), position=lambda: m._on_screen(m.turn[:2] @ m.place), accept=lambda: None))
+        assert same() and m.zoom > before
+    page.wait(lambda: np.array_equal(m._drawn, m.turn) and m._fine == pytest.approx(m.zoom * 0.92 * min(m.width() / m.extent[0], m.height() / m.extent[1])))
+    assert asked_at().any()  # drawn anew, as fine as the screen shows it
+    QTest.mouseDClick(r, left)
+    assert same() and m.zoom < 1.5
+    b.switches.short_z.click()
+    page.wait(lambda: m.z_drawn == r.z_drawn == 1)
+    assert same()
 
 
 def test_an_older_question_and_the_other_games_have_no_3d(opened):

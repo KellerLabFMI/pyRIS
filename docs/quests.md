@@ -79,13 +79,19 @@ Say *Cannot tell* if the two cuts and 3D do not show it: then nothing is learned
 
 ### In 3D
 
-Choose **3D** below the pictures, or press 3, to see what is around the mark from every side: drag to turn it, wheel to zoom, right button to move it, and a double click
-goes back to the first view. The four lines point at the mark from wherever you look. Question, answers and arrow keys stay the same, and the image of one depth stays
-at the right. It shows 9 µm to each side and 12 µm up and down, with the contrast and the colours of the other pictures.
+Choose **3D** below the pictures, or press 3, to see what is around the mark from every side. It is shown twice, side by side:
+
+- **Reconstruction:** the dendrites and the marks as solid shapes. The mark that is asked about is white, the others have the colour of spines. A mark to which you said no is left out.
+- **Hologram:** the images themselves, seen through, with the contrast and the colours of the other pictures.
+
+Drag to turn, wheel to zoom, right button to move, and a double click goes back to the first view. Both move together, whichever you take. The four lines point at the mark from
+wherever you look. Question, answers and arrow keys stay the same, and the image of one depth stays at the right. Both show 9 µm to each side and 12 µm up and down.
+
+pyRIS follows the bright lines in the images for the reconstruction, so an axon can be among the dendrites, and a dim dendrite can be missing. **If the two differ, believe the hologram.**
 
 **Control the z-spread** is on at first: z is drawn at 10.8 % of its length. Untick it to see how long everything really looks in z.
 
-*Deconvolved* and *Background removed* change this view too. Untick them to see what was recorded. They are only to look at: the network learns from the images as they were recorded, averaged over the frames of each depth.
+*Deconvolved* and *Background removed* change the hologram too. The reconstruction is always made from the clearest images. Untick them to see what was recorded. They are only to look at: the network learns from the images as they were recorded, averaged over the frames of each depth.
 Questions that were made before have no such views, and show the depth of the mark with the one before and the one after.
 
 ## The shape of a spine
