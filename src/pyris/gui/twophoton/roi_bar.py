@@ -31,6 +31,7 @@ class RoiBar(QtWidgets.QWidget):
         lay.setSpacing(SIZE["gap"])
         lay.addWidget(theme.label("ROI"))
         self.shapes = shape_buttons(self.draw)
+        self.shapes[None].setText("")  # its sign alone: this row has to fit beside the panels on a small screen
         for b in self.shapes.values():
             lay.addWidget(b)
         self.delete, self.delete_all = delete_buttons(self._delete, lambda: self.set_regions([]))
@@ -77,7 +78,7 @@ class RoiBar(QtWidgets.QWidget):
         if shape == "polygon":
             self.flash("Click the corners, double click the last one. Right click takes back a corner.")
         elif shape:
-            self.flash("Drag on an image, as often as you like. Move ends drawing.")
+            self.flash("Drag on an image, as often as you like. Click the button again to stop drawing.")
 
     def _drawn(self, shape, x0, y0, x1, y1):
         self._add(dragged(next_name(self.engine.regions), shape, x0, y0, x1, y1, self.engine.layer, self.panels[0].aspect))
