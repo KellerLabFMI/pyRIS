@@ -528,7 +528,9 @@ class ProfileDialog(QtWidgets.QDialog):
             self.new_btn.setEnabled(False)
             whose = "your profile there; where you have none yet, one is made from the settings of the setup" if self.user \
                 else "its own settings"
-            self.info.set("idle", f"Setups {', '.join(self._units())} open in one window, each with {whose}. "
+            rig = self.rig
+            names = ", ".join(rigs_mod.program_words(n, rigs_mod.read(p).about) for n, p in rig.programs.items()) if rig.beside else f"Setups {', '.join(self._units())}"
+            self.info.set("idle", f"{names} open in one window, each with {whose}. "
                                   "Profiles are changed on the page of each setup.")
             return
         if not name:

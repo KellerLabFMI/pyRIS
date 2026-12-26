@@ -366,6 +366,8 @@ def test_the_same_kind_twice(folder, app, tmp_path):  # noqa: F811
     again = RigDialog(path=rig.path)
     assert set(again.cfgs) == {"widefield", "ephys", second, third} and again._called(second) == "Left microscope"
     assert again.add_again("widefield") == "widefield-3"
+    start = ProfileDialog(rig.path, rigs=[rig], simulate=True)
+    assert start.info.text().startswith("Widefield, Left microscope open in one window")
     from pyris.gui.units_window import window_of
     w = window_of(rig)(rig, True, "")
     try:
