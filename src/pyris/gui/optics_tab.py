@@ -17,6 +17,7 @@ from ..engine.config import has_opto, installed_cameras, resolve_path
 from ..engine.timing import channels_from_config
 from . import tables, theme
 from .borders import SIDE, UP, Borders
+from .detach import mark
 from .legend import ToggleLegend
 from .lightpath import LightPathView
 from .ray_view import RayDiagram
@@ -117,7 +118,7 @@ class OpticsTab(QtWidgets.QWidget):
 
         # --- right: spectra and assessment
         rows = columns.add(Borders(UP, "rows"), share=1)
-        upper = rows.add(QtWidgets.QWidget(), share=3)
+        upper = rows.add(mark(QtWidgets.QWidget(), "Light path and spectra"), share=3)
         rl = QtWidgets.QVBoxLayout(upper)
         rl.setContentsMargins(0, 0, 0, 0)
         rl.setSpacing(8)

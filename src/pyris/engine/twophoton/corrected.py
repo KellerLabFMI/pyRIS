@@ -27,6 +27,7 @@ import numpy as np
 
 from .. import helpers
 from ..quests import sources
+from ..formats import stem_of
 from ..quests.files import person_name
 from ..savefile import write_bytes
 
@@ -47,7 +48,7 @@ def lines_of(ways: dict, begun: dict) -> list[dict]:
 def name_of(plan) -> str:
     """The same for the same images: another region, or depths that were lined up otherwise, are other ones."""
     others = hashlib.sha256(repr((plan.layer, plan.region, plan.frames_in_line, plan.depths_in_line, plan.even_shift, plan.samples)).encode()).hexdigest()[:8]
-    movie = re.sub(r"[^\w-]+", "-", Path(plan.movie).stem)[:80]  # not inside the f-string: the trainings run with Python 3.11
+    movie = re.sub(r"[^\w-]+", "-", stem_of(plan.movie))[:80]  # not inside the f-string: the trainings run with Python 3.11
     return f"{movie}__{plan.stack:03d}-{others}"
 
 
