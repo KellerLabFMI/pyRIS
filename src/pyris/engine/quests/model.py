@@ -72,11 +72,19 @@ class Model:
         parts, n = ndimage.label(stands_out)
         return [(way[p], radius[p]) for p, in ndimage.find_objects(parts) if dendrite.length_um(way[p] * (0, 1, 1)) >= SHORTEST_UM / 2]
 
+    def _reach(self) -> tuple[np.ndarray, np.ndarray]:
+        """z, y, x in µm of the corner of what is shown, and how large it is."""
+        low, high = self.views.reach(self.at_um)
+        return low * self.size, (high - low) * self.size
+
+    def place(self, at_um, short: bool) -> np.ndarray:
+        """x, y, z in µm from the middle of what is shown, for a place in the views."""
+        corner, extent = self._reach()
+        return ((np.asarray(at_um) - corner - extent / 2) * (Z_DRAWN if short else 1, 1, 1))[::-1]
+
     def solid(self, short: bool, spines) -> solid.Solid:
         """What is around the mark, as large as the scene of `Sides.scene` that belongs to it. short: z is drawn short. spines: [(number, mask [depth, line, pixel], µm of a voxel,
         µm from the corner of the views to that of the mask)]"""
-        low, high = self.views.reach(self.at_um)
-        corner, extent = low * self.size, (high - low) * self.size
         balls, numbers = [np.zeros((0, 4))], [np.zeros(0, int)]
         for k, (way, radius) in enumerate(zip(self.ways, self.widths)):
             n = max(2, int(len(way) * dendrite.EVERY / EVERY))
@@ -94,11 +102,10 @@ class Model:
         balls, numbers = np.concatenate(balls), np.concatenate(numbers)
         near = np.hypot(*(balls[:, 1:3] - self.at_um[1:]).T) < ROUND[1]
         near &= np.abs(balls[:, 0] - self.at_um[0]) < ROUND[0] + MORE_UM
-        places = (balls[near, :3] - corner - extent / 2)[:, ::-1]
-        if short:
-            places[:, 2] *= Z_DRAWN
-            extent = extent * (Z_DRAWN, 1, 1)
-        return solid.Solid(extent, np.column_stack([places, balls[near, 3]]).astype(np.float32), numbers[near].astype(np.int32), np.zeros((2, 2), np.uint8))
+        corner, extent = self._reach()
+        drawn = np.array((Z_DRAWN if short else 1, 1, 1))
+        places = ((balls[near, :3] - corner - extent / 2) * drawn)[:, ::-1]
+        return solid.Solid(extent * drawn, np.column_stack([places, balls[near, 3]]).astype(np.float32), numbers[near].astype(np.int32), np.zeros((2, 2), np.uint8))
 
 
 def _ways(finder, first, middle) -> list[np.ndarray]:

@@ -332,9 +332,11 @@ class Board(QtWidgets.QWidget):
         self.switches.changed.connect(self.show_marks)
         self.switches.hide()
         self.round = None  # RoundView, once somebody wants to see it in 3D
-        self.round_words = theme.label("", "secondary")
-        self.round_words.setParent(self)
-        self.round_words.hide()
+        self.model = None  # ModelView, beside it: the same as solid shapes
+        self.model_words, self.round_words = theme.label("", "secondary"), theme.label("", "secondary")
+        for label in (self.model_words, self.round_words):
+            label.setParent(self)
+            label.hide()
         self.turn: sideviews.Turn | None = None  # of the views from the side; None: they are not shown
         self._three = None  # these views, on one scale
         self._items: list = []
@@ -435,8 +437,10 @@ class Board(QtWidgets.QWidget):
         self.left.setGeometry(x + wide + gap, 0, deep, high + WORDS)
         self.around.setGeometry(x, high + WORDS + gap, wide, deep + WORDS)
         if self.round is not None:
-            self.round.setGeometry(0, 0, width, height - WORDS)
-            self.round_words.setGeometry(0, height - WORDS, width, WORDS)
+            each = (width - self.apart) // 2
+            for k, (view, words) in enumerate(((self.model, self.model_words), (self.round, self.round_words))):
+                view.setGeometry(k * (each + self.apart), 0, each, height - WORDS)
+                words.setGeometry(k * (each + self.apart), height - WORDS, each, WORDS)
 
     # ------------------------------------------------------------------ the pictures
     def set_play(self, play: p.Play | None) -> None:
@@ -497,24 +501,31 @@ class Board(QtWidgets.QWidget):
         """In 3D, in place of the views from the side."""
         play, on = self.play, self.in_3d
         if on and self.round is None:
-            from .round import RoundView
-            self.round = RoundView(self.lut)
-            self.round.setParent(self)
-            self.round.failed.connect(lambda why: self.round_words.setText(f"This cannot be shown in 3D: {why}"))
+            from .round import ModelView, RoundView, together
+            self.model, self.round = ModelView(), RoundView(self.lut)
+            for view, words in ((self.model, self.model_words), (self.round, self.round_words)):
+                view.setParent(self)
+                view.failed.connect(lambda why, words=words: words.setText(f"This cannot be shown in 3D: {why}"))
+            self.model.found.connect(lambda n: self.model_words.setText("Reconstruction" if n > 0 else "Following the dendrites ..." if n < 0 else "Reconstruction: no dendrite was found here"))
+            together(self.model, self.round)
             self.lay_out()
         for v in (self.left, self.middle, self.around):
             v.setVisible(not on and (v is self.middle or not play.pose))
-        for w in (self.round, self.round_words):
+        for w in (self.model, self.model_words, self.round, self.round_words):
             if w is not None:
                 w.setVisible(on)
         if on:
             q, s = play.q, self.switches
             views, name, flat, short = q.views, s.name, s.flat.isChecked(), s.short_z.isChecked()
             at, (black, white) = self._in_um(*q.places[play.at]), self._ends
-            self.round.plain = self.hidden
-            self.round_words.setText("Drag: turn. Wheel: zoom. Double click: as at first")
-            self.round.show_place(((q.name, play.at), name, flat, short), lambda: views.scene(at, name, flat, short, (black, black + SPAN * (white - black))),
-                                  self.turn.angle, self._in_um(*self._place_now(play.at)))
+            self.model.plain = self.round.plain = self.hidden
+            self.model.chosen = play.at + 1
+            self.round_words.setText("Hologram")
+            mark, now = (q.name, play.at), self._in_um(*self._place_now(play.at))
+            ones = [k for k in play.numbers if k == play.at or k >= len(play.said) or play.said[k] != NO]
+            shapes = [(k + 1, play.outline_of(k), (self._step_um(), *q.um), q.sides_from) for k in ones]
+            self.model.show_place((mark, short, tuple((k, hash(play.outline_of(k).tobytes()) if play.is_changed(k) else 0) for k in ones)), (views, at, short, shapes), self.turn.angle, now)
+            self.round.show_place((mark, name, flat, short), (lambda: views.scene(at, name, flat, short, (black, black + SPAN * (white - black))),), self.turn.angle, now)
 
     @property
     def in_3d(self) -> bool:
@@ -529,13 +540,18 @@ class Board(QtWidgets.QWidget):
 
     def close_3d(self) -> None:
         if self.round is not None:
+            self.model.close_painter()
             self.round.close_painter()
 
     def _in_um(self, d: float, y: float, x: float) -> tuple:
         """z, y, x of a place of the question, from the corner of what is around it."""
         q = self.play.q
-        step = float(np.ptp(q.z_um)) / max(1, len(q.z_um) - 1)
-        return tuple((v + 0.5) * n + first for v, n, first in zip((d, y, x), (step, *q.um), q.sides_from))
+        return tuple((v + 0.5) * n + first for v, n, first in zip((d, y, x), (self._step_um(), *q.um), q.sides_from))
+
+    def _step_um(self) -> float:
+        """Between two depths of the question."""
+        z = self.play.q.z_um
+        return float(np.ptp(z)) / max(1, len(z) - 1)
 
     def _recolor(self) -> None:
         for v in self.views:
