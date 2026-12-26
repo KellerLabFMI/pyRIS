@@ -10,7 +10,7 @@ from labstyle import SIZE, set_kind
 from ...engine import journal, users
 from ...engine.quests.desk import Desk
 from ...engine.quests.training import Training
-from ..detach import OwnPlace
+from ..detach import Detacher, FewPages, OwnPlace
 from .page import QuestsPage
 from .training_page import TrainingPage
 
@@ -19,7 +19,9 @@ def _say(text: str, level: str = "INFO") -> None:
     journal.write(level, text)
 
 
-class TrainWindow(QtWidgets.QMainWindow):
+class TrainWindow(FewPages, QtWidgets.QMainWindow):
+    PAGES = ("Quests", "Training")
+
     def __init__(self, user: str = "", desk: Desk | None = None, work: Training | None = None):
         super().__init__()
         self.setWindowTitle("pyRIS: train models")
@@ -52,10 +54,16 @@ class TrainWindow(QtWidgets.QMainWindow):
         lay = QtWidgets.QVBoxLayout(around)
         lay.setContentsMargins(*4 * (SIZE["gap"],))
         lay.addWidget(self.quests)
-        for title, page in (("Quests", around), ("Training", self.training)):
+        for title, page in zip(self.PAGES, (around, self.training)):
             self.pages.addWidget(page)
             self.tabs.addTab(title)
-        self.tabs.currentChanged.connect(self.pages.setCurrentIndex)
+        self.detach = Detacher(self, self.place.display)
+        self.tabs.currentChanged.connect(self._page_chosen)
+        QtCore.QTimer.singleShot(0, self.detach, self.detach.restore)
+
+    def _page_chosen(self, i: int) -> None:
+        self.pages.setCurrentIndex(i)
+        self.detach.page_chosen(i)
 
     def open_place(self) -> None:
         self.place.open()
@@ -64,6 +72,8 @@ class TrainWindow(QtWidgets.QMainWindow):
         if self.work.busy and not self._sure():
             ev.ignore()
             return
+        self.detach.store()
+        self.detach.end()
         self.place.keep()
         self.quests.end()
         self.training.timer.stop()

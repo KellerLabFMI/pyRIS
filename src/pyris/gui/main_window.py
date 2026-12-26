@@ -18,6 +18,7 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..engine.config import resolve_path
+from ..engine.ephys.drawing import FULL
 from ..engine.files import drive_use, file_minutes, recording_folders
 from ..engine.optics import load_optics, wavelength_color
 from ..engine.stim.rows import rows_of_run
@@ -32,7 +33,7 @@ from .devices_page import DevicesPage, StopDialog  # noqa: F401
 from ..engine.files import SPACE, FolderWatch
 from .image_panel import ImagePanel, RoiThumbnail
 from .later import Later
-from .live_view import NoView
+from .live_view import NoView, RegisterButton
 from .optics_tab import OpticsTab
 from .playback_page import PlaybackPage
 from .session_page import MouseField, SessionPage, details_on
@@ -110,6 +111,7 @@ class MainWindow(BaseWindow):
     LOST_TEXT = "The _frames.csv files in {folder} show where: a blank frame, or a gap in the numbers of the camera counter."
     LIVE_TIP = "Live view with the real timing (board triggers, LEDs); nothing is saved"
     BRAIN = True  # the window Brain areas
+    REGISTER = True  # the button that takes the movement of the animal out of the images on screen
     CHOOSE_SAVED = True  # ticks for the channels that a recording saves
 
     def __init__(self, engine):
@@ -211,6 +213,12 @@ class MainWindow(BaseWindow):
 
         self._update_colors()
         self._last_frames = {}
+        self._offered = {}  # number of a panel: (key, info) of the newest image that was given to the registration
+        self.register_btn = RegisterButton(self.cfg, "Each camera by itself. It waits while a region is drawn or a closed loop needs the computer, and "
+                                           "does not register an image on which opto targets are placed: the laser goes to places on the sensor.")
+        self.register_btn.toggled.connect(self._register_switched)
+        self.register_btn.setVisible(self.REGISTER)
+        self.show_row.addWidget(self.register_btn)
         self._moving = None  # the region while it is being moved in the overview of several setups
         self._dev_t = 0.0
         self._update_timing()
@@ -311,7 +319,7 @@ class MainWindow(BaseWindow):
 
     def _page_changed(self, i):
         at = self.PAGES.index("Channels")  # with the test outputs
-        if self.pages.currentIndex() == at and i != at and not self._tests_out:
+        if self.pages.currentIndex() == at and i != at and not self._tests_out and not self.detach.is_out(self.devices.tests):
             self.devices.tests.all_off()  # nothing stays lit behind the user's back
         super()._page_changed(i)
 
@@ -787,7 +795,7 @@ class MainWindow(BaseWindow):
                               "Without any tick Record starts everything else: ePhys, auxiliary recorder, stimulation. "
                               "It cannot be changed during a recording.")
                 cb.toggled.connect(self._saving_changed)
-                self.show_row.addWidget(cb)
+                self.show_row.insertWidget(len(self.save_boxes), cb)
                 self.save_boxes[i] = cb
         for i, p in enumerate(self.panels):
             e = by_slot.get(i)
@@ -947,6 +955,36 @@ class MainWindow(BaseWindow):
         """Place with the next click, on the Opto page image (or on the first camera on Acquire)."""
         self._placing = shape
         self.opto.hint.setText(f"Click on the image to place the {shape}.")
+
+    # ---- registered images
+    def _registers(self, i: int) -> bool:
+        """Not where the user has to see which place of the sensor something is on."""
+        if not self.REGISTER or not self.register_btn.isChecked() or self.engine.state not in ("live", "recording"):
+            return False
+        aims = bool(i == self.ref and self.opto and (self._placing or self.engine.opto_plan.targets or self.calib.click_aim.isChecked()))
+        images = self.register_btn.images
+        return not aims and not self.draw_btn.isChecked() and self.live_view.level == FULL and not images.error and images.ready()
+
+    def _show_registered(self) -> None:
+        """What the registration has ready."""
+        images = self.register_btn.images
+        if images.error and self.register_btn.isChecked():
+            self.register_btn.failed(self._problem)
+        for i, (key, info) in list(self._offered.items()):
+            got = images.take(i)
+            if got is not None and got.key == key and i in self._last_frames:
+                roi, binning = self._live_region()
+                if got.images[0].shape == (roi[3] // binning, roi[2] // binning):
+                    self.panels[i].show_frame(got.images[0], roi, binning, {**info, "frame": got.number,
+                                                                            "moved": got.clear and (-got.by[1] * binning, -got.by[0] * binning)})
+
+    def _register_switched(self, on: bool) -> None:
+        if not on:  # the images as they come
+            self._offered = {}
+            roi, binning = self._live_region()
+            for i, frame in self._last_frames.items():
+                if frame.shape == (roi[3] // binning, roi[2] // binning):
+                    self.panels[i].show_frame(frame, roi, binning)
 
     def _image_clicked(self, x, y):
         if not self.opto:
@@ -1115,13 +1153,20 @@ class MainWindow(BaseWindow):
                 if frame.shape != (roi[3] // binning, roi[2] // binning):
                     continue  # from before the region or binning was changed
                 self._last_frames[i] = frame
-                p.show_frame(frame, roi, binning, info)
+                if self._registers(i):
+                    key = (self.engine.job or {}).get("run"), tuple(roi), binning, p.channel
+                    self.register_btn.images.offer(i, key, {0: frame}, info["frame"])
+                    self._offered[i] = key, info
+                else:
+                    self._offered.pop(i, None)
+                    p.show_frame(frame, roi, binning, info)
                 self._frame_shown(i, frame, roi, binning, info)
                 if state in ("live", "recording"):
                     d = self._trace.setdefault(i, deque())
                     d.append(((info["frame"] - 1) * self._frame_s(), float(frame[::8, ::8].mean())))
                     while d and d[-1][0] - d[0][0] > TRACE_WINDOW_S:
                         d.popleft()
+        self._show_registered()
         self._clear_unsaved()
         if now - self._trace_t > 0.2:
             self._trace_t = now

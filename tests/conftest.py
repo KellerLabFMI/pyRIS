@@ -50,6 +50,20 @@ def private_settings(tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def only_the_networks_of_pyris(tmp_path_factory):
+    """No test uses the lab's networks, which may be in models/ of this computer. Gives the folder that is used instead."""
+    from pyris.engine.behaviour import settings
+    from pyris.engine.quests import networks
+    folder = tmp_path_factory.mktemp("models")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(networks, "MODELS", folder)
+        patch.setattr(networks, "COPIES", folder / "from_quests")
+        patch.setattr(networks, "BEFORE", folder / "before")
+        patch.setattr(settings, "FOLDER", folder / "behaviour")
+        yield folder
+
+
+@pytest.fixture(autouse=True)
 def last_settings_stay():
     """A window that a test opens from rigs/ does not write its last settings there: they may be those of the setup of this computer."""
     from pyris.engine import config

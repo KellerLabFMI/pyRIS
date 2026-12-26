@@ -24,7 +24,7 @@ import numpy as np
 
 from ..config import REPO_ROOT
 from .frames import MOST_PARTS
-from .settings import EXAMPLE
+from .settings import EXAMPLE, present
 
 MISSING = "ONNX Runtime is not installed. In the folder of pyRIS: uv sync --extra behaviour"
 KEPT = 2  # cores that are left to the camera and to all other programs
@@ -43,7 +43,7 @@ class PoseModel:
             import onnxruntime
         except ImportError as error:
             raise RuntimeError(f"{MISSING} ({error})") from None
-        file = Path(__file__).with_name("example.onnx") if path == EXAMPLE else REPO_ROOT / path
+        file = Path(__file__).with_name("example.onnx") if path == EXAMPLE else REPO_ROOT / present(path)
         if not file.is_file():
             raise RuntimeError(f"There is no file {file}.")
         self.at_a_time = cores = cores_for(cores)  # images that it works on at the same time, each in the thread that calls find()

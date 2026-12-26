@@ -23,7 +23,7 @@ min_free_disk_gb: 20
 hardware:  # auto: the first device of devices/ that answers. Or the name of a file there, or simulated
   camera: auto
   usual_camera: pco-edge-42-cl
-  board: auto
+  board: ni-pcie-6363  # Dev1; any other model is refused
   laser: auto
   # Laser and galvos are not on this rig for now: their pages are hidden and their lines and analog outputs are not used.
   # Their settings below (board: laser_line, galvo_x, galvo_y; galvo; laser; calibration) stay for later.
@@ -173,3 +173,6 @@ auxrec: {rig1-wf-2c-aux: aux}
 
 # The virtual reality and the VR controller that belong to this setup, and on which computer each is (imaging or aux). Page VR controller
 vr: {rig1-wf-2c-aux: aux}
+
+# Its behaviour camera, on the auxiliary computer. Page Behaviour
+behaviour: {rig1-wf-2c-aux: aux}

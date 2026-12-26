@@ -13,7 +13,7 @@ rig:
 hardware:
   camera: auto
   usual_camera: pco-edge-42-cl  # tried first, and simulated
-  board: auto
+  board: ni-usb-6009  # NI MAX, 26 December 2026. Lines by software only: one LED that stays on (470 or 405 nm), not both in turn (TODO.md)
   laser: auto
   opto: false
 cameras:
@@ -47,3 +47,6 @@ auxrec: {rig2-wf-1c-aux: aux}
 
 # The virtual reality and the VR controller that belong to this setup, and on which computer each is (imaging or aux). Page VR controller
 vr: {rig2-wf-1c-aux: aux}
+
+# Its behaviour camera, on the auxiliary computer. Page Behaviour
+behaviour: {rig2-wf-1c-aux: aux}

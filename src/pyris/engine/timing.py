@@ -82,8 +82,11 @@ def channels_from_config(cfg: dict) -> list[dict]:
     if mode == "single":
         sc = a.get("single", {})
         c, j = int(sc.get("camera", 0)), int(sc.get("led", cams[int(sc.get("camera", 0))]["led"]))
-        by_hand = leds[j].get("do_line") == ""  # one camera behind lights that the user switches: the light names the channel
-        return [{"camera": c, "led": j, "suffix": led_suffix(j) if by_hand else cams[c]["suffix"]}]
+        # with one camera for several LEDs the light tells the channels apart, also one that the user switches by hand; with several cameras the
+        # filter in front of each
+        one = sum(bool(x.get("installed", True)) for x in cams) == 1 and j != int(cams[c]["led"])
+        by_light = one or leds[j].get("do_line") == ""
+        return [{"camera": c, "led": j, "suffix": led_suffix(j) if by_light else cams[c]["suffix"]}]
     if mode == "multiplexed":
         mc = a.get("multiplexed", {})
         c = int(mc.get("camera", 0))
@@ -208,6 +211,7 @@ class AcqParams:
     led_settle_s: float = 100e-6  # LED switched on this long before the first row (sequential)
     camera_timed: bool = False  # the camera runs at its own rate and the board follows it
     exposure_wired: tuple = ()  # cameras whose exposure output comes to the board
+    board_clock: bool = True  # False: the board sets its digital lines by software only (engine.plan)
 
     @classmethod
     def from_config(cls, cfg: dict) -> "AcqParams":
@@ -378,7 +382,10 @@ def _camera_timed_errors(params: AcqParams) -> list:
     if params.mode == "sequential":
         out.append("Sequential needs the LED on before the exposure starts, which cannot be known when the camera runs at "
                    "its own rate: use minimal crosstalk.")
-    if _leds_switched(params) and any(c not in params.exposure_wired for c in cams):
+    if _leds_switched(params) and not params.board_clock:
+        out.append("This board has no clock for its digital lines, so it cannot switch an LED with the frames. One LED that stays on is possible: "
+                   "Channels, Single channel; Mode, Simultaneous, LEDs on continuously.")
+    elif _leds_switched(params) and any(c not in params.exposure_wired for c in cams):
         out.append("The camera runs at its own rate, so its exposure output must switch the LED: wire it to a PFI input of "
                    "the board and enter it (Settings, Board). Without it only one LED that stays on is possible: "
                    "simultaneous, LED continuous.")

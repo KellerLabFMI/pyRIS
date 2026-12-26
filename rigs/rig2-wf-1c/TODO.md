@@ -65,7 +65,11 @@ To do:
 - [ ] 405 nm for the hemodynamic response: is no other emission filter needed?
 - [ ] LEDs: highest switching rate (TTL)
 - [ ] Filters and dichroics (Optics page, saved as `optics.yaml` here)
-- [ ] NI board of the imaging computer: exact model, and is it Dev3 in NI MAX?
+- [x] NI board of the imaging computer: Dev3 is a USB-6009 (NI MAX, 26 December 2026). Dev1 (USB-6002) and Dev2 (USB-6001) have a red mark there: usually boards that are entered but not found
+- [x] The USB-6009 cannot switch the two LEDs in turn: all its digital lines are set by software only, and its one counter only counts. One LED that stays on is possible with it (pull request
+      453). For both in turn the PCIe-6363 of the auxiliary computer switches them, timed by the exposures of the camera (pull request 458, with the list of the cables)
+- [ ] What makes the two LEDs change with the frames today? The settings file of the auxiliary computer has the lines, and there is an Arduino program of the lab for it (`Widefield/LED_driver/LED_driver.ino`
+      in the Iris repository: exposure output in, LEDs out). Look where the cables of the two LED drivers go
 - [ ] Save folder, and `stack_id_folder` (the lab's folder on the NAS), in the lab's private settings
 - [ ] `ready: true` in `rig.yaml`, start with hardware, and go through Test outputs on the Devices page
 - [ ] First recording: compare frame count, brightness and `.wid` file with the program used until now
