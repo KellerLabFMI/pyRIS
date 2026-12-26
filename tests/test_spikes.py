@@ -91,9 +91,9 @@ def test_the_data_viewer_shows_them(window, tmp_path):  # noqa: F811
     movie(tmp_path)
     shown(w, page, lambda: page._frames)
     assert (0, "spikes") not in page.plots and not q.row.isVisible() and page._step == 100  # made when they are wanted, and nothing changes before
-    assert q.button.isVisible() and not q.button.isChecked()
     page.regions[:] = [Region("R1", "rect", 10, 20, width=6, height=6), Region("R2", "rect", 45, 20, width=6, height=6)]
     page._regions_changed()
+    assert q.button.isVisible() and not q.button.isChecked()
     q.button.click()
 
     def until(done):
@@ -130,6 +130,7 @@ def test_the_data_viewer_shows_them(window, tmp_path):  # noqa: F811
     assert p.isVisible() and page.plots[0, "mean"].isVisible() and not page.plots[0, "dff"].isVisible()
     page._delete_all()
     until(lambda: q.status.text().startswith("Draw an ROI"))
+    page.traces_btn.click()  # they are closed without an ROI
     q.button.click()
     assert not q.row.isVisible() and not p.isVisible() and page._step == 100  # as before
 
@@ -138,6 +139,8 @@ def test_the_next_recording_begins_without(window, tmp_path):  # noqa: F811
     w, page, q = window, window.playback, window.playback.spikes
     movie(tmp_path)
     shown(w, page, lambda: page._frames)
+    page.regions[:] = [Region("R1", "rect", 10, 20, width=6, height=6)]
+    page._regions_changed()
     before = page.keep.currentIndex()
     q.button.click()
     assert page._step == 1 and q.row.isVisible()

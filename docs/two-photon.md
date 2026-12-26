@@ -95,8 +95,8 @@ for each PMT. The FPGA card of the present setups cannot read such a scan, and p
   `pyris.flyback_lines` in the `.ini` says how many to leave out in an analysis.
 - **Size:** the size above the images and in the data viewer is that of the raw frames as acquired, with the lines of the flyback, for example
   750 x 400 px.
-- **ROIs** drawn on the images (Imaging and Data viewer) show the activity of cells. They are not saved. Click one to select it, move it
-  with the mouse or the arrow keys (Shift: by 10 pixels), and delete it with the button or the Delete key. In the data viewer, a double
+- **ROIs** drawn on the images (Imaging and Data viewer) show the activity of cells. They are not saved. *Move* (on the Imaging page only its sign, four arrows), beside the shapes, ends drawing: then drag
+  an ROI to move it, or its handles to change its size. Click one to select it, move it with the mouse or the arrow keys (Shift: by 10 pixels), and delete it with the button or the Delete key. In the data viewer, a double
   click plots its trace alone.
 
 ## Stage and saved locations
@@ -372,7 +372,20 @@ pyRIS runs a network of [DeepD3](https://github.com/ankilab/DeepD3) (Fernholz et
 
 A network that was trained further is exported in the same way and takes the place of the old one.
 
-DeepD3 looks at one plane at a time. pyRIS then joins the planes in 3D: a spine needs a clear peak of probability, two peaks that touch are divided, and
+**Training with simulated images.** The public network was trained with images of brain slices, which are sharper and brighter than those of a living
+brain. `tools/deepd3/simulate.py` draws dendrites with known spines and records them as the microscope of the lab does (its focus, pixels, steps in z and
+light), so that nothing has to be labelled by hand; `tools/deepd3/train.py` trains a DeepD3 network further with them and writes the `.onnx` file. Such a network can look
+at three depths at once: a spine shows in more than one. How they are used is written at the top of each file.
+
+**How good is a network with real recordings?** `tools/deepd3/candidates.py choose` draws places by lot from z series: what the networks take for spines,
+what they are not sure of, and dots beside dendrites that they do not mark. It writes a page on which a person says for each place *spine*, *not a
+spine* or *cannot tell*, without seeing what the networks think. `candidates.py count` then gives for each network how many of its marks are right and how many of
+the spines it finds, each with its uncertainty: with 150 places about 5 to 10 %. `second_look.py` learns from the answers which marks of the networks are
+spines, and writes a copy of the network with it (`--into`), which then takes a second look at each of its marks, as said below. `pick.py` picks for the next page the
+places where an answer teaches it most. `into_quests.py` puts the answers into the folder of [Quests](quests.md#the-networks-learn), as answered images of
+"Spine by me", so that its training learns from them, too.
+
+DeepD3 itself looks at one plane at a time. pyRIS then joins the planes in 3D: a spine needs a clear peak of probability, two peaks that touch are divided, and
 what has no dendrite within 2 µm or does not stick out of it is left out and counted.
 
 **A second look at each mark** is taken if one comes with the network, as with those that were trained with the answers of [Quests](quests.md#the-networks-learn).

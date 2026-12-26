@@ -102,6 +102,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self._entries: list[dict] = []
         self._newest = None
         self._by_itself = False  # the recording on screen was opened without a click: nothing of it is fetched from a linked computer
+        self._fold: bool | None = None  # the panel with the traces is open (True) or closed because the user wants it; None: as _with_time says
         self._index = 0
         self._play_from = None  # (time, frame) while playing
         self._flyback = False  # its lines are shown
@@ -109,6 +110,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self._was_recording = False
         self._n_files = 0  # finished files of the running recording
         self._drawn_state = None
+        self._waits_with = ""  # why nothing can be done just now
         self._plot_t = 0.0
         self._frames, self._loaded = {}, 0  # channel number -> frame, and which one it is: on screen, or behind the image of the whole recording
         self._pictures: dict[int, tuple] = {}  # layer -> (channel number, image of the whole recording, what it is made of), once its cells were looked for
@@ -168,6 +170,13 @@ class PlaybackPage(QtWidgets.QWidget):
         row.setSpacing(gap)
         row.addWidget(self.name, 0, QtCore.Qt.AlignmentFlag.AlignTop)
         row.addWidget(self.status, 1)
+        of_images = self._build_choices()
+        choices = QtWidgets.QHBoxLayout()
+        choices.setSpacing(gap)
+        for w in of_images:
+            choices.addWidget(w)
+        row.addLayout(choices)
+        row.setAlignment(choices, QtCore.Qt.AlignmentFlag.AlignTop)
         right.addLayout(row)
         right.addWidget(self._build_stack())
         self._say("idle", "No recording open. Choose one in the list, or use Open file.")
@@ -242,27 +251,8 @@ class PlaybackPage(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(gap)
         row.addWidget(self.trace_status, 1)
-        self.average_label = theme.label("Average")
-        row.addWidget(self.average_label)
-        self.average = QtWidgets.QSpinBox()
-        self.average.setRange(1, 200)
-        self.average.setAccessibleName("Average")
-        self.average.setToolTip("Mean of so many frames, up to the one that is chosen, for the images on screen. Every frame of the file counts, also with "
-                                "Downsample. In a z series only frames of the same depth. The file and the traces keep every frame.")
-        self.average.setKeyboardTracking(False)
-        self.average.valueChanged.connect(self._average_chosen)
-        row.addWidget(self.average)
-        labels = [theme.label("Images"), theme.label("Traces")]
-        row.addWidget(labels[0])
-        self.show_images = QtWidgets.QComboBox()
-        self.show_images.addItem("Counts", False)
-        self.show_images.addItem("ΔF/F", True)
-        self.show_images.setAccessibleName("Images")
-        self.show_images.setToolTip("ΔF/F: every pixel divided by its own median over the recording (baseline is 1), "
-                                    f"from {MEDIAN_FRAMES} frames spread over it. The files are not changed.")
-        self.show_images.currentIndexChanged.connect(self._images_chosen)
-        row.addWidget(self.show_images)
-        row.addWidget(labels[1])
+        kind_label = theme.label("Traces")
+        row.addWidget(kind_label)
         self.show_kind = QtWidgets.QComboBox()
         for text, kinds in (("ΔF/F", ("dff",)), ("Mean", ("mean",)), ("Mean and ΔF/F", ("mean", "dff"))):
             self.show_kind.addItem(text, kinds)
@@ -281,7 +271,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.spikes = Spikes(self)
         row.addWidget(self.spikes.button)
         row.addWidget(self.responses.button)
-        self.of_images = [self.rois, self.frame_label, self.frame_box, self.keep_label, self.keep, self.average_label, self.average, *labels, self.show_images, self.show_kind]
+        self.of_images = [self.rois, self.frame_label, self.frame_box, self.keep_label, self.keep, *of_images, kind_label, self.show_kind]
         row.addWidget(self.ephys.below_btn)
         row.addWidget(self.ephys.over_btn)
         right.addLayout(row)
@@ -309,10 +299,29 @@ class PlaybackPage(QtWidgets.QWidget):
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self._tick)
         self._show_plots()
+        self._place_traces()
         self._name_keep()
         self.keep.setCurrentIndex(KEEP_PERCENT.index(1))
         self._keep_changed()
         self._set_enabled()
+
+    def _build_choices(self) -> list:
+        """What the images show: right of the line above them."""
+        self.average = QtWidgets.QSpinBox()
+        self.average.setRange(1, 200)
+        self.average.setAccessibleName("Average")
+        self.average.setToolTip("Mean of so many frames, up to the one that is chosen, for the images on screen. Every frame of the file counts, also with "
+                                "Downsample. In a z series only frames of the same depth. The file and the traces keep every frame.")
+        self.average.setKeyboardTracking(False)
+        self.average.valueChanged.connect(self._average_chosen)
+        self.show_images = QtWidgets.QComboBox()
+        self.show_images.addItem("Counts", False)
+        self.show_images.addItem("ΔF/F", True)
+        self.show_images.setAccessibleName("Images")
+        self.show_images.setToolTip("ΔF/F: every pixel divided by its own median over the recording (baseline is 1), "
+                                    f"from {MEDIAN_FRAMES} frames spread over it. The files are not changed.")
+        self.show_images.currentIndexChanged.connect(self._images_chosen)
+        return [theme.label("Average"), self.average, theme.label("Images"), self.show_images]
 
     def _build_stack(self):
         """The line of a z series: what its check has found."""
@@ -398,6 +407,11 @@ class PlaybackPage(QtWidgets.QWidget):
         row.addWidget(self.picture_btn)
         self.hint = theme.ElidedLabel()
         row.addWidget(self.hint, 1)
+        self.traces_btn = _switch("Show traces", "Hide traces")
+        self.traces_btn.setToolTip("The panel under the images with the traces of the ROIs, the signals of the other devices and the stimulation. It opens by itself "
+                                   "with the first ROI, but not for a z series without a time series")
+        self.traces_btn.clicked.connect(self._traces_wanted)
+        row.addWidget(self.traces_btn)
         return box
 
     def update_colors(self):
@@ -632,11 +646,13 @@ class PlaybackPage(QtWidgets.QWidget):
         self._rec, self.chosen, self.alone = rec, None, False  # chosen: the number of an ROI on the recording before
         self._show_layer(rec)
         n = len(rec.movies)
+        known = self.engine.cfg.get("stack3d", {})  # sizes of a pixel, for files that do not say it
+        self._layout = next((lay for m in rec.movies if (lay := layout_of(m, um_for(known, m))) is not None), None)
         for part in self.of_images:
             part.setVisible(n > 0)
         w, h = (rec.movies[0].width, rec.movies[0].height) if n else (0, 0)
         while len(self.panels) < n:
-            panel = ImagePanel("", (w, h))
+            panel = ImagePanel("", (w, h), vertical_lut=True)
             panel.roi_drawn.connect(self._region_drawn)
             panel.polygon_drawn.connect(self._polygon_drawn)
             panel.color_chosen.connect(self.color_chosen)
@@ -668,10 +684,9 @@ class PlaybackPage(QtWidgets.QWidget):
         if n and any(not (0 <= r.x < w and 0 <= r.y < h) for r in self.regions):
             self.regions = []  # drawn on a recording with a larger frame
         self._set_range()
-        known = self.engine.cfg.get("stack3d", {})  # sizes of a pixel, for files that do not say it
-        self._layout = next((lay for m in rec.movies if (lay := layout_of(m, um_for(known, m))) is not None), None)
         self.spikes.offer()
         self._job, self._checked, self._moved = None, {}, None
+        self._fold = self._fold and None  # opened: only for the recording before. Closed: also for this one
         self._set_average()
         self.stack_row.setVisible(self._layout is not None)
         self.stack_btn.setVisible("stack3d" in self.engine.cfg)
@@ -712,6 +727,7 @@ class PlaybackPage(QtWidgets.QWidget):
             strip.set_rows([])
         self.ephys.leave()
         self._show_plots()
+        self._place_traces()
 
     def _offer(self, button, window, tip):
         """The button of a window that is loaded when it is opened for the first time. That takes a moment, in which this thread would not look after the
@@ -968,6 +984,7 @@ class PlaybackPage(QtWidgets.QWidget):
         if found.files:
             self.files.set_files(found.files)
         self._say_what()
+        self._show_hint()
 
     def _add_plot(self, k, kind):
         plot = pg.PlotWidget(enableMenu=False)
@@ -1022,7 +1039,7 @@ class PlaybackPage(QtWidgets.QWidget):
         """Between images, their traces and the other signals. signals: they are shown, as so many lines."""
         n = len(self._rec.movies) if self._rec else 0
         self.rows.set_share(self.upper, 3 if n or self.cameras.cameras or not signals else 0)
-        self.rows.set_share(self.below, (3 if signals else 2) if n or signals else 0)
+        self.rows.set_share(self.below, (3 if signals else 1 if self._layout is not None else 2) if n or signals else 0)
         for k in {k for k, _ in self.plots}:
             self.plots_box.setRowStretch(k, int(k < n))
         self.plots_box.setRowStretch(BELOW + 3, (1 if lines < 4 else 2 if lines < 12 else 3) if signals else 0)
@@ -1174,12 +1191,14 @@ class PlaybackPage(QtWidgets.QWidget):
     def _show_hint(self):
         if self._rec is None or not self._rec.movies:
             text = ""
+        elif self._waits_with:
+            text = self._waits_with
         elif self._drawing == "polygon":
             text = ("Click the corners on an image, double click the last one to finish. Right click takes back a "
-                    "corner. Click the button again to stop drawing.")
+                    "corner. Move ends drawing.")
         elif self._drawing:
             how = "from corner to corner" if self._drawing == "rect" else "from the centre outwards"
-            text = f"Drag on an image {how}, as often as you like. Click the button again to stop drawing."
+            text = f"Drag on an image {how}, as often as you like. Move ends drawing."
         elif self.regions and self.outlines_btn.isChecked():
             text = "The outlines are hidden. The ROIs are still there, with their traces."
         elif self.chosen is not None:
@@ -1192,6 +1211,8 @@ class PlaybackPage(QtWidgets.QWidget):
             text = "Click an ROI to select it, double click it to plot its trace alone. ROIs apply to every channel and are not saved."
         else:
             text = "Choose a shape and draw one or more ROIs on an image. They apply to every channel and are not saved."
+            if self.below.isHidden() and (self.ephys.names or any(s.rows for s in (*self.stim_strips.values(), *self.event_strips.values()))):
+                text = f"There are other signals and stimulation of this recording: Show traces. {text}"
         self.hint.setText(text)
 
     def _region_drawn(self, shape, x0, y0, x1, y1):
@@ -1300,6 +1321,30 @@ class PlaybackPage(QtWidgets.QWidget):
         self.player.set_regions([Region(**vars(r)) for r in self.regions if not self._waits(r)])
         self._drawn_state = None
         self._draw_traces()
+        self._place_traces()
+
+    # ------------------------------------------------------------------ the panel under the images
+    def _wants_traces(self) -> bool:
+        """There is something to plot: ROIs that were drawn or found on images with a time series, or a recording without images, which is nothing but signals."""
+        if self._rec is None:
+            return False
+        return not self._rec.movies or bool(self.regions) and (self._layout is None or self._layout.timed)
+
+    def _traces_wanted(self, on: bool):
+        self._fold = None if on == self._wants_traces() else on
+        self._place_traces()
+
+    def _place_traces(self):
+        """Without its traces the images have all the room."""
+        on = self._wants_traces()
+        if self._rec is not None and self._rec.movies and self._fold is not None:
+            on = self._fold
+        self.traces_btn.setChecked(on)
+        if on == self.below.isHidden():
+            self.below.setVisible(on)
+            self.ephys.show()
+            QtCore.QTimer.singleShot(0, self, self.ephys._want)  # once its plots have their size: as many samples as fit into it
+            self._show_hint()
 
     def _draw_regions(self, *_):
         regions = [] if self.outlines_btn.isChecked() else self.regions
@@ -1437,9 +1482,11 @@ class PlaybackPage(QtWidgets.QWidget):
                 self.refresh()  # a file finished in between is listed, never opened by itself
             self._set_enabled()
             self._drawn_state = None
+            self._waits_with = self._waiting_text(recording, n_files) if busy else ""
+            self._show_hint()
             if busy:
                 self._pause()
-                self.trace_status.set("idle", self._waiting_text(recording, n_files))
+                self.trace_status.set("idle", self._waits_with)
             if ended or (was and not busy and not recording):
                 self._open_newest()
         if self.files.words.busy() and self.ephys.look and self.ephys.look.done:
