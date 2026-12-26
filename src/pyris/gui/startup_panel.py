@@ -6,6 +6,7 @@ window can be used beside it.
 
 from __future__ import annotations
 
+import sys
 import threading
 
 from PySide6 import QtCore, QtWidgets
@@ -59,6 +60,7 @@ def _work(engine, checklist) -> None:
         engine.startup(checklist, poll=lambda: None)  # the window polls the engine
     except Exception as error:  # an error in the program; the steps themselves never raise
         checklist.add_failure("Program", f"{type(error).__name__}: {error}. Check that everything is off, and report this.")
+        sys.excepthook(*sys.exc_info())  # to the log, and to the problem strip, where it can be reported
 
 
 def opened(window: QtWidgets.QWidget, steps) -> None:

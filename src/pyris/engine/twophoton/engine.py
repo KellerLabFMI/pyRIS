@@ -61,9 +61,10 @@ NAMES = {"scanner": "Scanner", "digitizer": "Digitizer", "detector": "PMTs", "im
 
 
 @commands(but=("poll", "read_leader", "latest_frame", "device_state", "power_mw", "opto_pulses", "light_state", "position",
-               "shown_position", "way_to", "plan", "roi_from_drawing", "update_display", "bytes_of",
+               "shown_position", "way_to", "plan", "roi_from_drawing", "update_display", "set_registered", "regions_now", "bytes_of",
                "check_depths", "check_channels", "check_space", "need_stage_control", "finished_files", "wait_ready", "wait_idle"))
 class TwoPhotonEngine(StartsUp):
+    DRIFT_EVERY_S = 0.5  # at most so often the ROIs are told where the animal is
     SILENT_S = 30  # at the end of the program: the acquisition process gives no sign of life
     READING_MAX_WAITING = 10  # frames waiting: playback pauses
 
@@ -142,6 +143,7 @@ class TwoPhotonEngine(StartsUp):
         ctx = mp.get_context("spawn")
         max_px = int(cfg["scan"]["pixels"]) * int(cfg["scan"]["lines"])
         self.previews = [BinPreview(None, max_px, create=True) for _ in self.channels]
+        self.registering, self.drift, self._drift_told = False, (0, 0), 0.0  # set_registered
         self._seq = [-1] * len(self.previews)
         self.world = ctx.Array("d", len(WORLD), lock=False)
         self.commands, self.status_q, self._steps = ctx.Queue(), ctx.Queue(), ctx.Queue()
@@ -783,13 +785,31 @@ class TwoPhotonEngine(StartsUp):
         if self.state == "recording" if recording is None else recording:
             on, hz = bool(d["live_during_recording"]) and self.live_limit != 0, float(d["live_rate_hz"])
             hz = min(hz, self.live_limit or hz)
-        return {"on": on, "hz": hz, "average": int(self.cfg["acquisition"]["average"]), "layer": self.layer, **extra}
+        average = int(self.cfg["acquisition"]["average"])
+        if self.registering and self.job:  # the rest is averaged after the images were moved; of one image on screen to the next the animal hardly moves
+            average = min(average, max(1, round(self.job["scan"].rate_hz / max(hz, 0.1))))
+        return {"on": on, "hz": hz, "average": average, "layer": self.layer, **extra}
 
     def update_display(self) -> None:
         """After a change of the averaging, the layer on screen, or the live view during recording."""
         if self.job:
             more = {} if self.regions else self._traced(self.job["scan"])
             self.commands.put(("display", self._display(**more)))
+
+    def set_registered(self, on: bool, drift=(0, 0)) -> None:
+        """The images on screen are registered (engine/registration.py). drift: (lines, pixels) by which they are moved, without what is fast: the ROIs, which are
+        drawn on them, read their live traces there. Called again and again."""
+        drift = tuple(drift) if on else (0, 0)
+        now = time.monotonic()
+        if (bool(on), drift) == (self.registering, self.drift) or on == self.registering and now - self._drift_told < self.DRIFT_EVERY_S:
+            return
+        self.registering, self.drift, self._drift_told = bool(on), drift, now
+        if self.job:
+            self.commands.put(("display", self._display(**self._traced(self.job["scan"]))))
+
+    def regions_now(self) -> list:
+        """The ROIs where their cells are in the images as they come."""
+        return [moved(r, -self.drift[1], -self.drift[0]) for r in self.regions] if any(self.drift) else self.regions
 
     def set_live_during_recording(self, on: bool) -> None:
         self.cfg["display"]["live_during_recording"] = bool(on)
@@ -810,7 +830,7 @@ class TwoPhotonEngine(StartsUp):
 
     def _in_frame(self, scan) -> list:
         _, _, w, h = scan.roi
-        return [moved(r, -scan.roi[0], -scan.roi[1]) for r in self.regions] or \
+        return [moved(r, -scan.roi[0], -scan.roi[1]) for r in self.regions_now()] or \
             [Region("Whole image", "rect", w / 2, h / 2, width=w, height=h, layer=self.layer)]
 
     def _traced(self, scan) -> dict:
