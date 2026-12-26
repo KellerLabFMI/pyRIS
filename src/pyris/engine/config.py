@@ -336,7 +336,7 @@ def complete(cfg: dict) -> dict:
     return cfg
 
 
-PARTS = ("vrcontrol", "vr", "eeg", "behaviour")  # folders in that of a setup: programs with settings of their own that belong to it (rigs.py)
+PARTS = ("vrcontrol", "vr", "eeg", "photometry", "behaviour")  # folders in that of a setup: programs with settings of their own that belong to it (rigs.py)
 
 
 def _above(path: Path) -> Path | None:
@@ -397,9 +397,71 @@ def private_file(path: Path) -> Path | None:
     if not own.is_relative_to(REPO_ROOT / "rigs"):
         return None
     file = folder / own.relative_to(REPO_ROOT)
-    if not file.is_file() and (old := renamed.old_file(file, folder / "rigs")) is not None and old.is_file():
-        return old
+    if not file.is_file():
+        return next((old for old in renamed.old_files(file, folder / "rigs") if old.is_file()), file)
     return file
+
+
+def on_computer_of(path: Path) -> Path:
+    """The rig file whose private file also speaks for this one, because both run on the same computer: that of the setup around a unit or a part, or that of
+    the setup in `rig.computers_of`. The path itself if this is the setup that the computer opens."""
+    top = path
+    while True:
+        named, above = (read_yaml(top).get("rig") or {}).get("computers_of"), _above(top)
+        if named or above is None:
+            break
+        top = above
+    if not named:
+        return top
+    while (above := _above(top)) is not None:
+        top = above
+    host = top.parent.parent / str(named) / "rig.yaml"
+    return host if host.exists() else path
+
+
+def place_in(path: Path, host: Path) -> str:
+    """What this rig file is called under `parts` in the private file of its computer: vrcontrol, A or vrcontrol/A in the folder of the setup itself,
+    otherwise its whole place in rigs/, such as rig2-wf-1c/eeg."""
+    folder = path.parent
+    return folder.relative_to(host.parent if folder.is_relative_to(host.parent) else host.parent.parent).as_posix()
+
+
+def read_private(path: Path) -> dict:
+    """The private settings of this rig file. A computer has one private file, that of the setup it opens, with the name of the computer once and a section
+    under `parts` for whatever else runs there:
+
+        rig: {computers: [PC-NAME]}
+        parts:
+          vrcontrol: {ball: {resource: ...}}
+
+    A private file of its own, as all had before, still counts and comes over its section."""
+    file, host = private_file(path), on_computer_of(path)
+    own = {k: v for k, v in read_yaml(file).items() if k != "parts"}
+    if host == path or file is None:
+        return own
+    section = private_parts(host).get(place_in(path, host)) or {}
+    if not isinstance(section, dict):
+        raise ValueError(f"{private_file(host)} cannot be read: {place_in(path, host)} under parts has no settings in it.")
+    return _merge(section, own)
+
+
+def private_parts(path: Path) -> dict:
+    """The sections under `parts` in the private file of the setup that a computer opens."""
+    parts = read_yaml(private_file(path)).get("parts") or {}
+    if not isinstance(parts, dict):
+        raise ValueError(f"{private_file(path)} cannot be read: parts has no sections in it.")
+    return parts
+
+
+def unknown_parts(path: Path) -> list[str]:
+    """Sections there that belong to nothing which runs on this computer, for example because of a typing mistake. They would be ignored in silence."""
+    def known(name: str) -> bool:
+        for folder in (path.parent, path.parent.parent):
+            file = folder / name / "rig.yaml"
+            if file.exists() and file != path and on_computer_of(file) == path and place_in(file, path) == name:
+                return True
+        return False
+    return [str(name) for name in private_parts(path) if not known(str(name))]
 
 
 def private_missing(path: Path) -> str:
@@ -411,8 +473,8 @@ def private_missing(path: Path) -> str:
     empty = file.is_file() and bool((read_yaml(file).get("rig") or {}).get("template"))  # from lab_config.py, and nobody has filled it in
     if file.is_file() and not empty:
         return ""
-    if around_part(whole):  # what is said about the computer holds for all that runs on it
-        return private_missing(around_part(whole))
+    if (host := on_computer_of(whole)) != whole:  # what is said about the computer holds for all that runs on it
+        return private_missing(host)
     if shared_lab():  # name the one in which something can be entered
         file = Path(shared_lab()) / "pyris" / file.relative_to(folder)
     if empty:
@@ -428,7 +490,7 @@ LAB_KEYS = ("stack_id_folder", "current_stack_id_file", "mouse_folder")  # not t
 
 def apply_lab(cfg: dict, path: Path) -> dict:
     """What the private settings say about LAB_KEYS comes before saved settings and profiles, which may hold an older value."""
-    files = [read_yaml(private_file(p)) for p in (whole_setup(path), path) if p is not None]
+    files = [read_private(p) for p in (whole_setup(path), path) if p is not None]
     cfg["_lab"] = [k for k in LAB_KEYS if any(k in f for f in files)]
     rig = read_rig(path)
     cfg.update({k: rig[k] for k in cfg["_lab"]})
@@ -455,11 +517,11 @@ def read_yaml(path: Path | None) -> dict:
 def read_rig(path: Path) -> dict:
     """Defaults and rig file. Files of a setup are in its own folder unless the rig file says otherwise.
     A unit of a larger setup has what the rig file above says, and over it what its own file says.
-    Over each of them comes its private file."""
+    Over each of them come its private settings."""
     data = {}
     for p in (whole_setup(path), path):
         if p is not None:
-            data = _merge(_merge(data, read_yaml(p)), read_yaml(private_file(p)))
+            data = _merge(_merge(data, read_yaml(p)), read_private(p))
     rig = data.get("rig") or {}
     base = defaults(rig.get("engine", "widefield"))
     if rig.get("made_in_pyris"):  # newrig.py: a line that nobody has entered is empty, also one that a later version of the program adds

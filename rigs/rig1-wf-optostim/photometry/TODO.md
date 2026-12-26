@@ -1,4 +1,4 @@
-# rig1-wf-optostim-photometry: to do
+# rig1-wf-optostim, fibre photometry: to do
 
 Fibre photometry with two lasers in turn and one detector (`engine: photometry`). It has only run with simulated devices.
 
@@ -12,7 +12,7 @@ Known, from the settings file of the LabVIEW programs (GK_RIG01_STM.ini, revisio
 
 **To find out**
 
-- [ ] Is this photometry still in use?
+- [x] Is this photometry still in use? It stays (told on 27 December 2026). Who does not need it takes it out in *Settings, Computers*
 - [ ] How long was each laser on, how long dark, and in which order? No program or note with it was found. `on_ms: 10` and `gap_ms: 5` are start values
 - [ ] Board of the recorder (`analog_in.device`) and the input of each channel: `ai0` to `ai4` in `rig.yaml` only count up. An `.ach` file of an earlier
       photometry recording shows them
@@ -21,7 +21,7 @@ Known, from the settings file of the LabVIEW programs (GK_RIG01_STM.ini, revisio
 - [ ] Is power set in Coherent Connection, or should pyRIS set it? Then `device: obis-405` and `device: obis-561` with the `com_port` of each. A laser answers only
       one program at a time
 - [ ] Highest power of each laser that is allowed at the fibre (`max_power_mw`, now 50 mW)
-- [ ] Windows name of the PC: `rig.computers` in the lab's private settings, and there also `current_stack_id_file`
+- [ ] `current_stack_id_file` in the lab's private settings of rig1-wf-optostim, below `parts:` under `photometry:`
 
 **To check with the real devices**
 

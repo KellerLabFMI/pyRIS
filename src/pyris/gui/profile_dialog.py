@@ -505,9 +505,12 @@ class ProfileDialog(QtWidgets.QDialog):
                                                      + ("Change setup" if rig.made else f"{rig.folder}/TODO.md"))
         self.simulate = self.sim_box.isChecked()
         self.cfg_path = rig.path
-        self.private.setVisible(bool(rig.missing))
+        unused = "" if rig.missing else rigs_mod.not_used(rig)
+        self.private.setVisible(bool(rig.missing or unused))
         if rig.missing:
             self.private.set("warning" if self.simulate else "error", rig.missing)
+        elif unused:
+            self.private.set("warning", unused)
         self._fill(self._usual())
 
     def _usual(self) -> str:

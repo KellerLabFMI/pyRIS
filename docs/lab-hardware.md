@@ -33,8 +33,8 @@ Cameras, boards, scanners, PMTs, stage, power control and the other lasers and L
 | rig2-2p | optical mouse | [rig2-2p-aux](../rigs/rig2-2p-aux/TODO.md) |
 | rig2-wf-1c | rotary encoder | [the VR controller of rig2-wf-1c-aux](../rigs/rig2-wf-1c-aux/vrcontrol/TODO.md) |
 | rig1-wf-2c | optical mouse | [the VR controller of rig1-wf-2c-aux](../rigs/rig1-wf-2c-aux/vrcontrol/TODO.md) |
-| rig1-wf-optostim | rotary encoder | [rig1-wf-optostim-aux](../rigs/rig1-wf-optostim-aux/TODO.md) |
-| rig1-wf-1c-4x | four rotary encoders | [rig1-wf-1c-4x-aux](../rigs/rig1-wf-1c-4x-aux/TODO.md), four independent ones |
+| rig1-wf-optostim | rotary encoder | [its part vrcontrol](../rigs/rig1-wf-optostim/vrcontrol/TODO.md) |
+| rig1-wf-1c-4x | four rotary encoders | [its part vrcontrol](../rigs/rig1-wf-1c-4x/vrcontrol/TODO.md), four independent ones |
 
 ## Not in pyRIS
 

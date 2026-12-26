@@ -1,4 +1,4 @@
-# rig1-wf-1c-4x-aux: the virtual reality of the four setups A to D of rig1-wf-1c-4x. In front of each mouse stand two flat LCD displays that
+# Part of rig1-wf-1c-4x: the virtual reality of its four setups A to D. In front of each mouse stand two flat LCD displays that
 # meet in a V, not a dome (told on 24 December 2026). One window for the four; each is drawn in a process of its own.
 # The inputs, outputs and the stimuli are those of the present program, VR_HAS (state of September 2025).
 # It runs with simulated devices until TODO.md beside this file is worked through.
@@ -7,7 +7,7 @@
 rig:
   title: "Virtual reality of rig 1, four setups A to D, two flat displays each"
   engine: vr
-  computers: []  # Windows name of the PC: in the lab's private settings
+  computers: []  # that of rig1-wf-1c-4x, unless another one is found to draw (TODO.md): then its name goes under parts, vr in the private settings
   ready: false  # true once everything is checked; until then only simulated devices
 
 hardware:

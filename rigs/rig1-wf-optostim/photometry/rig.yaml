@@ -1,4 +1,5 @@
-# Setup rig1-wf-optostim-photometry: fibre photometry beside the widefield setup rig1-wf-optostim. Two lasers in turn, one detector.
+# Part of rig1-wf-optostim: fibre photometry on the same computer, two lasers in turn, one detector (until 27 December 2026 the setup
+# rig1-wf-optostim-photometry).
 # It runs with simulated devices until TODO.md beside this file is worked through.
 # Every setting with its explanation: src/pyris/engine/photometry/settings.py; what is not said here has its value there.
 # Outputs, names and descriptions of the channels are those of the lab's settings file (GK_RIG01_STM.ini, revision 687). It does not say
@@ -6,7 +7,7 @@
 rig:
   title: Fibre photometry of rig 1 (detector)
   engine: photometry
-  computers: []  # Windows name of the PC: in the lab's private settings
+  computers: []  # that of rig1-wf-optostim
   ready: false  # true once everything is checked; until then only simulated devices
 
 hardware:

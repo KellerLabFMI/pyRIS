@@ -53,7 +53,7 @@ def test_every_driver_tells_its_title_without_being_loaded():
 
 def test_the_rig_files_name_only_recorders_that_exist():
     for rig in rigs.rigs().values():
-        assert {name for name, _ in rig.auxrec} <= set(streams.setups("auxrec")), rig.id
+        assert {name for name, _ in rig.auxrec} <= set(streams.choices("auxrec")), rig.id
 
 
 @pytest.fixture
@@ -141,7 +141,7 @@ def test_electrophysiology_and_recorder_on_the_imaging_computer_record_together(
     monkeypatch.setattr(host, "own_settings", lambda *a: {**settings(*a), "save_folder": str(tmp_path / "aux_data"),
                                                              "_path": str(tmp_path / "photometry" / "rig.yaml")})
     (tmp_path / "photometry").mkdir()
-    w = start(ephys={"rig2-wf-1c eeg": "imaging"}, auxrec={"rig1-wf-optostim-photometry": "imaging"})
+    w = start(ephys={"rig2-wf-1c eeg": "imaging"}, auxrec={"rig1-wf-optostim": "imaging"})
     eeg, aux = w.guests
     assert w.ephys.guests == [eeg] and isinstance(aux, PhotometryWindow) and set(w.page_list.locked) == {"Behaviour", "VR"}
     w.until(lambda: eeg.engine.listening and aux.engine.listening)
@@ -153,6 +153,22 @@ def test_electrophysiology_and_recorder_on_the_imaging_computer_record_together(
     w._record(asked=True)
     w.until(lambda: w.engine.state == "idle" and eeg.engine.recordings and aux.engine.recordings)
     assert aux.engine.recordings[0]["base"] == "S1-T1" and w.problem_text() == ""
+
+
+def test_the_photometry_of_a_setup_can_be_taken_out_in_the_window(app, tmp_path, monkeypatch):
+    """rig1-wf-optostim has it as a part. A user who does not need it needs no file for that."""
+    from pyris.gui import computers
+    saved = []
+    monkeypatch.setattr(computers, "save_overrides", lambda cfg, sections: saved.append(sections))
+    cfg = load_config(rigs.rigs()["rig1-wf-optostim"].path, session=False)
+    assert streams.places(cfg, "auxrec") == {"rig1-wf-optostim photometry": "imaging"}
+    part = computers.ComputersPart(cfg, "imaging")
+    box = part.boxes["auxrec", "rig1-wf-optostim"]
+    box.setCurrentIndex(box.findData(None))
+    box.activated.emit(box.currentIndex())
+    assert saved == [{"auxrec": {"rig1-wf-optostim": None}}] and streams.places(cfg, "auxrec") == {}
+    assert ("auxrec", "rig1-wf-optostim") in computers.ComputersPart(cfg, "imaging").boxes  # it can be put back
+    part.deleteLater()
 
 
 def test_a_device_that_does_not_answer_locks_its_page_until_it_does(start, monkeypatch):

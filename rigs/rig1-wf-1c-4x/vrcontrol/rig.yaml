@@ -1,5 +1,5 @@
-# Setup rig1-wf-1c-4x-aux: the VR controllers of the four setups A to D of rig1-wf-1c-4x, in one window. Each runs in a process of its own.
-# What the mice see is in the folder vr beside this file. An auxiliary recorder is missing: its inputs are not known.
+# Part of rig1-wf-1c-4x: the VR controllers of its four setups A to D, in one window (until 27 December 2026 the setup rig1-wf-1c-4x-aux). Each runs in a process of its own.
+# What the mice see is in the folder ../vr. An auxiliary recorder is missing: its inputs are not known.
 # It runs with simulated devices until TODO.md beside this file is worked through.
 # Every setting with its explanation: src/pyris/engine/vrcontrol/settings.py; what is not said here has its value there.
 # This file holds what the four share; <A to D>/rig.yaml what differs. Lines are those of the settings file of the LabVIEW programs for this
@@ -7,7 +7,7 @@
 rig:
   title: "VR controllers of rig 1, four setups A to D"
   engine: vrcontrol
-  computers: []  # Windows name of the PC: in the lab's private settings
+  computers: []  # that of rig1-wf-1c-4x
   ready: false  # true once everything is checked; until then only simulated devices
 
 hardware:

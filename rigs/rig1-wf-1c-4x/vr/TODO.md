@@ -1,4 +1,4 @@
-# rig1-wf-1c-4x-aux, virtual reality: to do
+# rig1-wf-1c-4x, virtual reality: to do
 
 The virtual reality (`engine: vr`, units A to D) has only run with simulated devices. The present program stays in use until this list is done.
 
@@ -35,7 +35,7 @@ As in the present program unless it is changed (decided on 24 December 2026):
   - [ ] Count the displays in the display settings of Windows: eight (or four wide ones) are separate, two (or one wide one) are shared
   - [ ] Follow the cables from the graphics card to the displays, and look for a splitter
   - [ ] Let *Identify* of Windows show its numbers: is any number on more than one setup?
-- [ ] Name of the computer that draws: `rig.computers` in the lab's private settings, not here
+- [ ] If another computer than that of the cameras draws: its name in the lab's private settings of rig1-wf-1c-4x, `parts: {vr: {rig: {computers: [...]}}}`, not here
 - [ ] Gap where the two displays meet, both frames together (`screen.flat.gap_cm`), for A, B, C and D. The present program says 0.5 cm in a comment but uses 1.7 cm
 - [ ] Width of the visible part of a display: is it 21.6 cm in A, B, C and D (`screen.flat.width_cm`)?
 
