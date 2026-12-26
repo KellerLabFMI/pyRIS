@@ -1,8 +1,11 @@
 """Windows wants to sign out while pyRIS is open."""
 
+import os
 import types
 
 import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6 import QtWidgets
 
 from pyris.gui import session_end

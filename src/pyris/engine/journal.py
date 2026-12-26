@@ -170,7 +170,7 @@ AFTER = "switched_off.txt"  # what guard.py did after the end of such a program
 def _trace_crashes(path: Path) -> None:
     global _running
     _running = open(path, "w", encoding="utf-8")
-    if not faulthandler.is_enabled():  # the tests have one of their own
+    if "pytest" not in sys.modules:  # the tests have one of their own
         faulthandler.enable(_running)
 
 
