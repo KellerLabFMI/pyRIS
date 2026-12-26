@@ -28,6 +28,7 @@ def opened(tmp_path, monkeypatch):
         return w
     yield open_it
     for w in made:
+        w.timer.stop()  # it asks the engine for images
         w._may_close = True
         w.ended = True
         w.engine.shutdown()
