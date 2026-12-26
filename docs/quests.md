@@ -36,7 +36,8 @@ pyRIS marks what it believes to be a spine, a cell or a body part, and asks abou
 | A | the tools of [Feeling adventurous?](#feeling-adventurous) |
 | Space | skips this image, without an answer (S does it as well) |
 
-After the last mark it asks whether one is missing. If so, click it; the arrow to the right says that none is. In *Spine by me* the mouse wheel turns through the depths.
+After the last mark it asks whether one is missing. If so, click it; the arrow to the right says that none is. In *Spine by me* you can then choose the shape of the spine that you clicked, and
+the mouse wheel turns through the depths. The choices *Deconvolved*, *Background removed* and *3D* stay there; in 3D, click in the picture of one depth to the right.
 
 **A small keyboard** above the contrast shows what each key does at this moment; keys without a function are grey, and the keys can be clicked as well. It is there for 20 seconds when you
 are new to a quest. The button in its corner brings it back and hides it. In a small window there is no room for it. The keys do the same in all three quests, as far as they have a meaning there.
@@ -123,7 +124,7 @@ which shape a spine has, so usual rules decide:
 several µm long in z, so volumes, surfaces and small heads look much larger than they are. In the cortex the shapes also run into each other
 ([Ofer et al. 2021](https://doi.org/10.1002/dneu.22829), in the same tissue): if you cannot decide, say so.
 
-A missing spine that you click at the end is not asked for its shape. The shapes are saved with your answer. No network learns from them yet: the training of the spine network uses yes, no and
+A missing spine that you click at the end can get its shape too: the four drawings are for the one that you clicked last. The shapes are saved with your answer. No network learns from them yet: the training of the spine network uses yes, no and
 cannot tell, as before.
 
 ## Feeling adventurous?

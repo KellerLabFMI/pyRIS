@@ -149,6 +149,10 @@ class Play:
         """The mask of a mark or of an added one, as it is now."""
         return self._s.shapes[number].mask if number in self._s.shapes else self.q.marks == number + 1
 
+    def shape_of(self, number: int) -> int:
+        """Of a spine: its place in SPINE_SHAPES, UNSURE, or NOT_ASKED."""
+        return self._s.spine_shapes.get(number, NOT_ASKED)
+
     def place_of(self, number: int) -> tuple:
         """Picture, line and pixel of a mark or of an added one, as it is now."""
         return self._s.shapes[number].at if number in self._s.shapes else tuple(map(float, self.q.places[number]))
@@ -306,11 +310,19 @@ class Play:
         self._step(chosen=-1)
         s = self._s
         s.shapes.pop(number, None)
+        s.spine_shapes.pop(number, None)
         if number < n:
             s.said[number] = NO
-            s.spine_shapes.pop(number, None)
         else:  # the numbers of those that were added later move up
             s.shapes = {k - (k > number): shape for k, shape in s.shapes.items()}
+            s.spine_shapes = {k - (k > number): shape for k, shape in s.spine_shapes.items()}
+
+    def name_shape(self, shape: int) -> None:
+        """While one looks for what is missing: the spine that was clicked last has this shape (its place in SPINE_SHAPES)."""
+        number = self.corrected
+        if self._ask_shape and self.stage == MISSING and number >= 0:
+            self._step(f"shape {number}")
+            self._s.spine_shapes[number] = shape
 
     def as_proposed(self) -> None:
         """The outline or place of the mark, as it was before anybody corrected it."""
