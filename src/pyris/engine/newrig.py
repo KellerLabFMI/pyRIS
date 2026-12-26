@@ -18,8 +18,9 @@ from pathlib import Path
 
 import yaml
 
+from . import computer
 from ..drivers import NONE, SIMULATED, catalogue
-from . import computer, profiles, users
+from . import profiles, users
 from .config import LAB_KEYS, LAB_REPO, _merge, camera_timed, complete, defaults, installed_cameras, load_config, private_file, read_rig, read_yaml
 from .savefile import write_text
 
