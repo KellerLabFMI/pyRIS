@@ -1,32 +1,24 @@
-"""Spines that a person judges one by one: how good a network is with real recordings, and places for its further training.
+"""Places in z series of which a person has said if they show a spine: how good a network is with real recordings.
 
     python candidates.py read stacks_folder recording.bin [more.bin ...] [--um 0.27 0.54] [--processes 4]
-    python candidates.py choose out_folder recording.bin [more.bin ...] --networks one.onnx [other.onnx] [--um 0.27 0.54] [--count 150]
-                                [--test name [name ...]] [--squares 3] [--stacks stacks_folder] [--dendrites other.onnx]
-    python candidates.py count out_folder answers.json [--networks more.onnx ... --stacks stacks_folder --marks marks_folder]
+    python candidates.py count folder answers.json [--networks more.onnx ... --stacks stacks_folder --marks marks_folder]
 
-choose: reads each z series as the 3D view of pyRIS does (checked and corrected; the recordings are only read), asks the networks, and draws places by
-lot. In every recording they come from several kinds: all networks are sure of a spine, only one of them is, none is sure, and bright dots beside a
-dendrite that no network marks. How many there are of each kind is kept, so that the answers count for all places and not only for those shown.
---um: size of a pixel (x, y) for files that do not say it. --test: recordings that are never used for training get a third of the places.
---squares: the networks look only at so many squares of 60 µm of each recording, chosen by lot: a whole field takes them many minutes.
---stacks: where read has put the z series, or where they are put now.
---dendrites: a network whose dendrites count too, beside those of the networks: a spine is looked for only near a dendrite.
-Written: page.html with the images, but without a word on where they are from and what the networks say; candidates.json, which knows it.
+read: reads each z series as the 3D view of pyRIS does (checked and corrected; the recordings are only read) and keeps it as name.stack, for the other tools
+here. --um: size of a pixel (x, y) for files that do not say it.
 
-page.html works as a file in a browser, which saves answers.json, and as a private page of claude.ai with a database (collection "answers").
-One place in ten comes a second time, as in a mirror: that tells how sure a person is.
-
-count: for each network and several limits, the share of its marks that are right and the share of the spines that it finds, with the range in which nine
-of ten repetitions with other places would lie. Places of which the person cannot tell are left out, and counted. --networks: others than those that
-the places were chosen with; what they give for the whole field is kept in marks_folder, as for again.py. Their marks at places that were no
-candidates (beside a dendrite that the first networks do not see) are not judged.
+count: folder has candidates.json (the places) and the images they are in (name.npy); answers.json: {place: "yes", "no" or "unsure"}. The places were drawn by
+lot from several kinds: all networks are sure of a spine, only one of them is, none is sure, and bright dots beside a dendrite that no network marks. How many
+there were of each kind was kept, so that the answers count for all places and not only for those shown. "-again" behind the name of a place: it was shown a
+second time, which tells how sure the person is. Printed for each network and several limits: the share of its marks that are right and the share of the spines
+that it finds, with the range in which nine of ten repetitions with other places would lie. Places of which the person could not tell are left out, and counted.
+--networks: others than those that the places were chosen with; what they give for the whole field is kept in marks_folder, as for again.py. Their marks at
+places that were no candidates (beside a dendrite that the first networks do not see) are not judged.
+New answers come from "Spine by me" on the page Quests.
 
 Run it in the environment of pyRIS: uv run --extra spines python tools/deepd3/candidates.py ...
 """
 
 import argparse
-import base64
 import json
 import pickle
 from concurrent.futures import ProcessPoolExecutor
@@ -35,8 +27,6 @@ from pathlib import Path
 
 import again
 import numpy as np
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice
-from PySide6.QtGui import QImage
 from scipy import ndimage
 
 from pyris.engine.playback import open_movie
@@ -45,12 +35,9 @@ from pyris.engine.twophoton import spines, stackcheck, stacklook, zlayout, zstac
 PX = 0.135  # µm, of the images that the networks get
 LOW = 0.3  # less certain marks of a network are not looked at
 NEAR_UM = 0.7  # marks of two networks that are not farther from each other are one place
-SQUARE_UM = 60.0
-CROP_UM, WIDE_UM, SEEN = 10.0, 30.0, 240  # what is shown, and with how many pixels
-KINDS = {"sure": 0.55, "unsure": 0.25, "dot": 0.20}  # shares of the places
 
 
-# ---------------------------------------------------------------------- places
+# ---------------------------------------------------------------------- recordings
 def read(path, um, folder=None):
     """The z series, corrected by what the check finds. folder: it is kept there, and taken from there the next time."""
     kept = folder and Path(folder) / f"{Path(path).stem}.stack"
@@ -76,16 +63,6 @@ def read_all(a):
             print(f"{Path(path).name}: {len(stack.images)} depths in {a.out}", flush=True)
 
 
-def squares(shape, count, rng):
-    """Slices of (y, x): the whole field, or some squares of it that do not overlap."""
-    side = int(SQUARE_UM / PX)
-    rows, cols = (max(1, n // side) for n in shape)
-    if not count or count >= rows * cols:
-        return [(slice(0, shape[0]), slice(0, shape[1]))]
-    y0, x0 = (int(rng.integers(0, max(1, n - m * side + 1))) for n, m in zip(shape, (rows, cols)))
-    return [(slice(y0 + k // cols * side, y0 + (k // cols + 1) * side), slice(x0 + k % cols * side, x0 + (k % cols + 1) * side)) for k in rng.permutation(rows * cols)[:count]]
-
-
 def dots(images, dendrite, size):
     """Bright dots beside a dendrite: rows (depth, y, x), numbers of the voxels."""
     fine = ndimage.gaussian_filter(images, (0, 1.5, 1.5)) - ndimage.gaussian_filter(images, (0, 5, 5))
@@ -96,136 +73,7 @@ def dots(images, dendrite, size):
     return np.argwhere(top & (away > 0.2) & (away < 2.5))
 
 
-def places_in(images, size, networks, more=None, say=print):
-    """[(depth, y, x) as numbers of voxels, probability of each network (0: not a spine for it)] of all places, and of dots that no network marks.
-    more: a network whose dendrites count too."""
-    places, dendrite = [], np.zeros(images.shape, bool)
-    also = np.stack([planes[0] for planes in more.planes(images, size[0])]) if more else np.zeros(1, np.uint8)
-    near = NEAR_UM / PX
-    for i, network in enumerate(networks):
-        got = [np.empty(images.shape, np.uint8) for _ in range(2)]
-        for k, planes in enumerate(network.planes(images, size[0])):
-            for a, p in zip(got, planes):
-                a[k] = p
-        found = spines.find(np.maximum(got[0], also), got[1], images, size, np.arange(len(images)), spines.Settings(spine_peak=LOW))
-        dendrite |= found.dendrite_labels > 0
-        say(f"  {network.path.name}: {len(found.spines)} places with at least {LOW}")
-        mine = []
-        for s in sorted(found.spines, key=lambda s: -s.probability):
-            at = np.array([s.z_um, s.y_um / size[1] - 0.5, s.x_um / size[2] - 0.5])  # z: counted in depths here
-            same = [p for p in places if p["p"][i] == 0 and abs(p["at"][0] - at[0]) <= 1.5 and np.hypot(*(p["at"][1:] - at[1:])) < near]
-            if same:
-                min(same, key=lambda p: np.hypot(*(p["at"][1:] - at[1:])))["p"][i] = s.probability
-            else:
-                mine.append({"at": at, "p": [0.0] * i + [s.probability] + [0.0] * (len(networks) - i - 1)})
-        places += mine
-    taken = np.array([p["at"] for p in places]).reshape(-1, 3)
-    others = [d for d in dots(images, dendrite, size).astype(float)
-              if not ((np.abs(taken[:, 0] - d[0]) <= 1.5) & (np.hypot(taken[:, 1] - d[1], taken[:, 2] - d[2]) < near)).any()]
-    return places + [{"at": d, "p": [0.0] * len(networks)} for d in others]
-
-
-def kind(place, sure):
-    """dot, unsure, or which of the networks are sure: sure 1, sure 2, sure 1 2"""
-    if not any(place["p"]):
-        return "dot"
-    who = [str(i + 1) for i, (p, limit) in enumerate(zip(place["p"], sure)) if p >= limit]
-    return " ".join(["sure", *who]) if who else "unsure"
-
-
-def drawn(places, count, rng):
-    """count places by lot, of each kind its share; what a kind lacks goes to the others. Each gets `stands_for`: so many places of its kind."""
-    groups = {}
-    for p in places:
-        groups.setdefault(p["kind"], []).append(p)
-    many = sum(k.startswith("sure") for k in groups)
-    share = {k: KINDS[k.split()[0]] / (many if k.startswith("sure") else 1) for k in groups}
-    take = dict.fromkeys(groups, 0)
-    for _ in range(min(count, len(places))):  # one by one to the kind that is most behind
-        k = min((k for k in groups if take[k] < len(groups[k])), key=lambda k: (take[k] + 0.5) / share[k])
-        take[k] += 1
-    out = []
-    for k, some in groups.items():
-        for i in rng.permutation(len(some))[:take[k]]:
-            out.append({**some[i], "stands_for": len(some) / take[k]})
-    return out
-
-
-# ---------------------------------------------------------------------- page
-def cut(plane, y, x, um):
-    """A square around a place, with SEEN x SEEN pixels."""
-    at = (np.arange(SEEN) + 0.5) / SEEN * um / PX - um / PX / 2
-    return ndimage.map_coordinates(plane, np.meshgrid(y + at, x + at, indexing="ij"), order=1 if um > CROP_UM else 3, mode="constant", cval=float(np.median(plane)))
-
-
-def picture(images, at, more=lambda low, high: ()):
-    """This depth, the one above, the one below, and this one in a wider view, side by side, as a JPEG in text. The same brightness in all.
-    more: gets what is black and what is white in them, and gives further squares with 0 as black and 1 as white."""
-    k, (y, x) = int(round(at[0])), at[1:]
-    parts = [cut(images[int(np.clip(n, 0, len(images) - 1))], y, x, um) for n, um in ((k, CROP_UM), (k - 1, CROP_UM), (k + 1, CROP_UM), (k, WIDE_UM))]
-    low, high = np.percentile(parts[3], 2), max(np.percentile(p, 99.8) for p in parts[:3])
-    grey = np.clip(np.concatenate([(np.concatenate(parts, 1) - low) / max(high - low, 1e-6), *more(low, high)], 1), 0, 1) ** 0.8
-    grey = np.ascontiguousarray((255 * grey).astype(np.uint8))
-    data = QByteArray()
-    buffer = QBuffer(data)
-    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
-    if not QImage(grey.data, grey.shape[1], grey.shape[0], grey.shape[1], QImage.Format.Format_Grayscale8).save(buffer, "JPG", 88):
-        raise RuntimeError("The picture could not be made")
-    return "data:image/jpeg;base64," + base64.b64encode(bytes(data)).decode()
-
-
-def choose(a):
-    a.out.mkdir(parents=True, exist_ok=True)
-    if (a.out / "candidates.json").exists():
-        raise SystemExit(f"{a.out} already has candidates.json: take another folder, the answers belong to it")
-    networks, more = [spines.Network(p) for p in a.networks], a.dendrites and spines.Network(a.dendrites)
-    sure = a.sure + [a.sure[-1]] * (len(networks) - len(a.sure))
-    rng = np.random.default_rng(a.seed)
-    names = [Path(p).stem for p in a.recordings]
-    test = [any(part in n for part in a.test) for n in names]
-    share = [a.count / 3 / sum(test) if t else a.count * (2 / 3 if any(test) else 1) / max(1, len(test) - sum(test)) for t in test]
-    chosen, all_kinds = [], {}
-    for path, name, is_test, n in zip(a.recordings, names, test, share):
-        print(name, flush=True)
-        stack = read(path, tuple(a.um), a.stacks)
-        images, size = spines.resampled(stack.images, stack.size_um, (PX, PX))
-        places = [{**p, "at": p["at"] + (0, y.start, x.start)} for y, x in squares(images.shape[1:], a.squares, rng) for p in places_in(images[:, y, x], size, networks, more)]
-        edge = np.array([1.0, 1.0]) if stack.shifts is None else 1 + np.abs(stack.shifts).max(0) * stack.size_um[1:]  # µm: there not every depth has an image
-        inside = [p for p in places if all(e / d < v < m - e / d for v, e, d, m in zip(p["at"][1:], edge, size[1:], images.shape[1:]))]
-        for p in inside:
-            p["kind"] = kind(p, sure)
-        kinds = {k: sum(p["kind"] == k for p in inside) for k in sorted({p["kind"] for p in inside})}
-        all_kinds[name] = kinds
-        print("  places of each kind:", kinds, flush=True)
-        for p in drawn(inside, int(round(n)), rng):
-            chosen.append({"recording": name, "test": is_test, "kind": p["kind"], "stands_for": p["stands_for"], "p": [round(float(v), 3) for v in p["p"]],
-                           "voxel": [round(float(v), 2) for v in p["at"]], "z_um": float(stack.z_um[int(round(p["at"][0]))]), "y_um": round((p["at"][1] + 0.5) * size[1], 2),
-                           "x_um": round((p["at"][2] + 0.5) * size[2], 2), "picture": picture(images, p["at"])})
-        np.save(a.out / f"{name}.npy", images.astype(np.float16) if np.abs(images).max() < 6e4 else images)  # for training at these places
-    written(a.out, chosen, {"networks": [Path(p).name for p in a.networks], "sure": sure, "um_per_px": PX, "kinds": all_kinds}, len(chosen) // 10, rng)
-
-
-def written(out, chosen, about, twice, rng, letter="p"):
-    """The page and candidates.json. chosen: places, each with its `picture`. twice: so many come a second time. letter: of their numbers on the page.
-    If a place has a `way`, the line along its dendrite in the picture, four views from the side follow in its picture (upright.py)."""
-    order = rng.permutation(len(chosen))
-    pictures = {}
-    for number, i in enumerate(order, 1):
-        chosen[i]["id"] = f"{letter}{number:03d}"
-        pictures[chosen[i]["id"]] = chosen[i].pop("picture")
-    shown = sorted(pictures)
-    again = [str(v) for v in rng.permutation(shown[:len(shown) * 2 // 3])[:twice]]
-    for one in again:  # far from the first time
-        first = shown.index(one)
-        shown.insert(int(rng.integers(min(first + 30, len(shown)), len(shown) + 1)), one + "-again")
-    page = (Path(__file__).parent / "judge.html").read_text(encoding="utf-8")
-    page = page.replace("{}/*PICTURES*/", json.dumps(pictures)).replace("[]/*ORDER*/", json.dumps(shown))
-    page = page.replace("{}/*WAYS*/", json.dumps({c["id"]: c["way"] for c in chosen if "way" in c}))
-    (out / "page.html").write_text(page, encoding="utf-8")
-    (out / "candidates.json").write_text(json.dumps({**about, "places": sorted(chosen, key=lambda c: c["id"])}, indent=1), encoding="utf-8")
-    print(f"{len(chosen)} places, {len(again)} of them twice: {out / 'page.html'}")
-
-
+# ---------------------------------------------------------------------- answers
 def counts_for(some, told):
     """[weight of each] of places of one kind: so many each stands for, and what those stand for of which the person could not tell is shared among the others.
     told: whether the person could tell, for each."""
@@ -233,7 +81,6 @@ def counts_for(some, told):
     return each * (sum(p["stands_for"] for p in some) / max(each.sum(), 1e-9))
 
 
-# ---------------------------------------------------------------------- answers
 def by_limit(name, p, yes, weight):
     """Prints from several limits on how many of the marks are right, and how many of the spines are found. p: how sure of each place."""
     chance = np.vstack([np.ones(len(p)), np.random.default_rng(0).exponential(size=(2000, len(p)))]) * weight  # the first row: as they are
@@ -303,19 +150,6 @@ def main():
     c.add_argument("--um", nargs=2, type=float, default=(0.0, 0.0))
     c.add_argument("--processes", type=int, default=4, help="so many recordings at the same time")
     c.set_defaults(do=read_all)
-    c = parts.add_parser("choose")
-    c.add_argument("out", type=Path)
-    c.add_argument("recordings", nargs="+", help=".bin of one channel each")
-    c.add_argument("--networks", nargs="+", type=Path, required=True)
-    c.add_argument("--dendrites", type=Path, help="a network whose dendrites count too")
-    c.add_argument("--sure", nargs="+", type=float, default=[0.6], help="from this probability on a network is sure, for each of them")
-    c.add_argument("--um", nargs=2, type=float, default=(0.0, 0.0))
-    c.add_argument("--count", type=int, default=150)
-    c.add_argument("--squares", type=int, default=0, help="0: the whole field")
-    c.add_argument("--stacks", type=Path)
-    c.add_argument("--test", nargs="*", default=[], help="parts of the names of recordings that are not used for training")
-    c.add_argument("--seed", type=int, default=1)
-    c.set_defaults(do=choose)
     c = parts.add_parser("count")
     c.add_argument("out", type=Path)
     c.add_argument("answers", type=Path)

@@ -1,5 +1,5 @@
-"""Puts what a person has said on the pages of candidates.py into the folder of Quests, as answered images of "Spine by me": so the training of Quests
-(tools/quests) learns from it, too.
+"""Puts what a person has said of single places (files as those of candidates.py) into the folder of Quests, as answered images of "Spine by me": so the
+training of Quests (tools/quests) learns from it, too.
 
     python into_quests.py SHARED --setup SETUP --by NAME --judged folder answers.json [--judged folder answers.json ...]
                           [--same 1001 1004 1009] [--same ...] [--leave-out 1010 ...]
@@ -10,7 +10,7 @@ and the answers of NAME to them. Nobody has looked there if something is missing
 --same: parts of the names of recordings of one place of the tissue; Quests never compares two networks where one of them has learned from another day.
 --leave-out: parts of the names of recordings that are kept for a test of one's own.
 
-All pages have to be given at once, because places of two pages that lie together come into one image. Questions are never changed, as somebody may have
+All folders have to be given at once, because places of two of them that lie together come into one image. Questions are never changed, as somebody may have
 answered them; so if there are any of an earlier run, the program stops.
 
 Run it in the environment of pyRIS: uv run python tools/deepd3/into_quests.py ...

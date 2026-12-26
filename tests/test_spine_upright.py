@@ -1,4 +1,4 @@
-"""tools/deepd3/upright.py: at what depth the light of a bright spot on a dendrite lies, and the page with views from the side. All images are made up."""
+"""tools/deepd3/upright.py: how far above or below a dendrite the light of a bright spot on it lies. All images are made up."""
 
 import json
 import os
@@ -81,53 +81,6 @@ def test_other_dendrites_around_do_not_move_the_light():
     assert upright.where(among, 0.15) in ("above or below", "third process") and among["shift"] == pytest.approx(alone["shift"], abs=0.15)
 
 
-def test_sharpened_images_from_the_side():
-    images, places = images_of(("up", "thick"), 2.0, noise=0.004, slope=0.0)
-    cuts = []
-    for at in places:
-        some, z, spot = upright.piece(images, at, 2.0)
-        light, to = upright.sharpened(some, z, PSF)
-        along, _ = upright.courses(numbers_of(images, at, 2.0), spot)
-        cuts.append([upright.from_the_side(a, d, along, 0.0) for a, d in ((some, z), (light, to))])
-    n = upright.candidates.SEEN
-    um = upright.candidates.CROP_UM / n
-    height = (np.arange(n) + 0.5) * um - upright.candidates.CROP_UM / 2
-
-    def middle_and_length(cut, columns):
-        v = cut[:, columns].mean(1) - np.median(cut[:n // 12])
-        middle = (v * height).sum() / v.sum()
-        return middle, np.sum(v > v.max() / 2) * um
-    beside, there = np.r_[:n // 5], np.r_[n // 2 - 5:n // 2 + 5]
-    (up, up_sharp), (thick, thick_sharp) = cuts
-    assert middle_and_length(up, beside)[1] == pytest.approx(PSF[0], abs=0.6) and middle_and_length(up_sharp, beside)[1] < 0.65 * PSF[0]
-    for cut, least, most in ((up, -0.6, -0.15), (up_sharp, -0.9, -0.2), (thick, -0.12, 0.12), (thick_sharp, -0.12, 0.12)):  # the depths before are at the top
-        assert least < middle_and_length(cut, there)[0] - middle_and_length(cut, beside)[0] < most
-
-
-def test_without_the_light_of_the_dendrite_a_spine_that_points_up_is_above_it():
-    kinds = {"up": -1.3, "down": 1.3, "thick": 0.0, "crossing": 4.0}  # µm below the dendrite
-    images, places = images_of(kinds, 2.0, noise=0.004, slope=0.0)
-    um = upright.candidates.CROP_UM / upright.candidates.SEEN
-    for at, true in zip(places, kinds.values()):
-        some, z, spot = upright.piece(images, at, 2.0)
-        light, to = upright.sharpened(some, z, PSF)
-        cut, dendrite = upright.without_dendrite(upright.from_the_side(light, to, upright.courses(numbers_of(images, at, 2.0), spot)[0], 0.0))
-        there = np.clip(cut[:, 110:130].mean(1), 0, None)
-        height = (np.arange(len(there)) + 0.5) * um - upright.candidates.CROP_UM / 2
-        assert (there * height).sum() / there.sum() == pytest.approx(true, abs=0.35 + 0.2 * abs(true)) and there.max() > 0.2 * dendrite
-
-
-def test_the_cut_along_a_bent_dendrite_stays_on_it():
-    images, (at,) = images_of(("bent",), 1.0, slope=0.0)
-    some, z, spot = upright.piece(images, at, 1.0)
-    along, across = upright.courses(numbers_of(images, at, 1.0), spot)
-    n, um = upright.candidates.SEEN, upright.candidates.CROP_UM
-    straight = np.linspace(-um / 2, um / 2, n) / upright.PX * (along[0][:, n // 2 + 6] - along[0][:, n // 2 - 6])[:, None] / (12 * um / n / upright.PX) + along[0][:, n // 2, None]
-    bent, left = (upright.from_the_side(some, z, (line, along[1]), 0.0)[n // 2] - 100 for line in (along[0], straight))
-    assert bent[10:-10].min() > 0.75 * np.median(bent) and left[10:-10].min() < 0.2 * np.median(bent)
-    assert np.hypot(*(across[0][:, 0] - across[0][:, -1])) * upright.PX == pytest.approx(um, rel=0.02)
-
-
 @pytest.mark.parametrize("step_um", (2.0, 1.0))
 def test_the_psf_comes_from_thin_dendrites_laid_over_each_other(step_um):
     images, places = images_of(("plain",) * 12, step_um, noise=0.03)
@@ -158,7 +111,7 @@ def judged(tmp_path):
     return tmp_path
 
 
-def test_from_the_answers_to_the_page_and_back(judged, monkeypatch, capsys):
+def test_what_the_judged_places_stand_on(judged, monkeypatch, capsys):
     def run(*words):
         monkeypatch.setattr(sys, "argv", ["upright.py", *map(str, words)])
         upright.main()
@@ -174,23 +127,4 @@ def test_from_the_answers_to_the_page_and_back(judged, monkeypatch, capsys):
     assert (where["up"] + where["down"]).count("above or below") >= 11 and where["thick"].count("same depth") >= 5
     assert set(where["side"]) == {"beside a dendrite"} and set(where["branch"]) == {"third process"} and set(where["dot"]) == {"no clear dendrite"}
     assert re.search(r"cannot tell +0\.\d\d 0\.2\d 0\.\d\d +1[1-3] of 18", said), said
-    out = judged / "page"
-    run("page", out, numbers, "--count", 20, "--known", 4, "--twice", 2)
-    text, about = (out / "page.html").read_text(encoding="utf-8"), json.loads((out / "candidates.json").read_text(encoding="utf-8"))
-    places = {p["id"]: p for p in about["places"]}
-    ways = json.loads(re.search(r"WAYS = (\{.*?\});", text)[1])
-    assert set(ways) == set(places) and all(np.hypot(*(np.array(w) - 50).T).min() < 6 for w in ways.values())
-    assert [sum(p["was"]["answer"] == "unsure" and (p["was"]["where"] in upright.ON_IT) == on for p in places.values()) for on in (True, False)] == [18, 2]  # those on a dendrite first
-    assert sum(p["was"]["answer"] == "no" for p in places.values()) == 2 and len(places) == 22  # of those that were known, only what is on a dendrite
-    assert not any(word in text for word in ("rec-1001", "stands_for", '"was"')) and "above or below" not in text[text.index("<script>"):]
-    answers = {k: {"answer": "yes" if p["was"]["where"] == "above or below" else "no" if p["was"]["where"] == "same depth" else "unsure"} for k, p in places.items()}
-    answers["s001-again"] = answers["s001"]
-    (out / "answers.json").write_text(json.dumps(answers), encoding="utf-8")
-    said = run("count", out, out / "answers.json")
-    assert "shown twice: 1, the same answer 1 times" in said and re.search(r"cannot tell +above or below +1[1-3] +0 +0", said) and re.search(r"in (9\d|100) of 100 pairs", said), said
-    run("take", out, out / "answers.json", judged / "new")
-    before_that, now = (upright.answers_in(f) for f in (judged / "answers.json", judged / "new" / f"{judged.name}.json"))
-    assert set(now) == set(before_that) and {k for k in now if now[k] != before_that[k]} == {p["was"]["id"] for k, p in places.items() if p["was"]["answer"] == "unsure" and answers[k]["answer"] != "unsure"}
-    with pytest.raises(SystemExit, match="already has"):
-        run("page", out, numbers)
     assert {name: (judged / name).read_bytes() for name in before} == before

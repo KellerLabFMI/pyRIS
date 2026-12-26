@@ -1,9 +1,6 @@
 """Spines that point straight up or down: do the other depths tell what an image of one depth cannot?
 
     python upright.py measure numbers.json --judged folder answers.json [--judged folder answers.json ...] [--psf 6 1] [--plain 150] [--processes 4]
-    python upright.py page page_folder numbers.json [--count 120] [--known 12] [--twice 10]
-    python upright.py count page_folder answers.json
-    python upright.py take page_folder answers.json new_folder
 
 In one depth such a spine is only a bright spot on its dendrite, and so is a thick part, a crossing or a branch point. A person has to say "cannot tell".
 But its light comes from another depth than that of the dendrite on both sides of it. The PSF is too long in z for two spots there, but not for the middle
@@ -18,11 +15,6 @@ measure: folder is one of candidates.py, with candidates.json and the images (na
          places that are as bright, by the error of most.
   PSF    how long (z) and wide (sideways) the image of a small thing is: that of the thin dendrites at the plain places of each recording, many laid over each
          other, so that what lies around each of them becomes an even background. --psf: another one for all, at half height in µm.
-page: the places of which the person could not tell, first those on a dendrite, now with views from the side: along the dendrite, around its bends, as it was
-recorded, sharpened with the PSF (Richardson-Lucy, onto depths 0.5 µm apart), and without the light of the dendrite; and across it. --known: so many of which
-the person was sure come among them, to see if the answers stay the same.
-count: what became of "cannot tell", and how that fits to the depth of the light.
-take: the answers files of measure once more, with what the person can tell now in place of "cannot tell".
 
 All in µm, for any distance from one depth to the next. Needs no recording and no graphics card. Run it in the environment of pyRIS:
 uv run --extra spines python tools/deepd3/upright.py ...
@@ -42,16 +34,13 @@ FWHM = 2 * np.sqrt(2 * np.log(2))  # of a Gaussian with sigma 1
 AROUND_UM = 7.5  # of the image around a place, to each side
 SOFT_UM = 0.35  # sigma of a smoothing sideways, less than the PSF
 THICK_UM = 1.2  # what is thicker than twice this is no dendrite, and taken off
-FAR = np.arange(0.6, 5.01, 0.2)  # µm from the spot: so far a way outwards is followed for the views from the side
-REACH = FAR[FAR < 3.1]  # and so far to tell what is a dendrite
+REACH = np.arange(0.6, 3.01, 0.2)  # µm from the spot: so far a way outwards is followed
 ARMS = (REACH > 1.25) & (REACH < 2.75)  # there its light is looked at
 TURNS = np.deg2rad(np.arange(0, 360, 5))
 BESIDE_UM = 1.35  # from the middle of a dendrite to its side
 ACROSS = np.arange(-1.35, 1.36, PX)
 PASSES_UM = 4.0  # a third process is looked for so far above and below: its light still reaches the dendrite
-FINE_UM, ROUNDS = 0.5, 20  # sharpened: from one depth to the next, and so often
 WHERE = ("no clear dendrite", "at an end", "beside a dendrite", "third process", "above or below", "same depth")
-ON_IT = WHERE[3:]
 _far = int(np.ceil(THICK_UM / PX))
 DISK = np.hypot(*np.mgrid[-_far:_far + 1, -_far:_far + 1]) * PX <= THICK_UM
 
@@ -122,8 +111,8 @@ def measure(images, z, at, psf_um):
     part = here[y0:y + r + 1, x0:x + r + 1]
     y, x = (int(a + b) for a, b in zip(np.unravel_index(part.argmax(), part.shape), (y0, x0)))
 
-    def rays(flat, reach=REACH):
-        return ndimage.map_coordinates(flat, (y + np.outer(reach, np.sin(TURNS)) / PX, x + np.outer(reach, np.cos(TURNS)) / PX), order=1, mode="nearest")
+    def rays(flat):
+        return ndimage.map_coordinates(flat, (y + np.outer(REACH, np.sin(TURNS)) / PX, x + np.outer(REACH, np.cos(TURNS)) / PX), order=1, mode="nearest")
     bright, mean, way = ways(rays(here))
     mid, one = int(np.abs(REACH - 1.5).argmin()), int((bright + mean).argmax())
     opposite = np.minimum(turned(np.arange(len(TURNS)), one), turned(way[mid], way[mid][one])) >= 100
@@ -133,12 +122,6 @@ def measure(images, z, at, psf_um):
     third = max(ways(rays(seen_at(d))[outer], (a[outer], b[outer]))[0].max() for d in (-PASSES_UM, 0.0, PASSES_UM) if z.min() <= d <= z.max())
     ahead = [sum(sign * f(TURNS[w[ARMS]]).mean() for sign, w in ((1, a), (-1, b))) for f in (np.sin, np.cos)]
     turn = float(np.arctan2(*ahead))
-
-    def farther(w):
-        some = rays(here, FAR)
-        some[:len(w)][turned(np.arange(len(TURNS)), w[:, None]) > 0] = -np.inf  # as far as it is known
-        _, mean, way = ways(some)
-        return way[:, mean.argmax()].tolist()
 
     def light(points, aside):
         """Through the depths: that of some points of a dendrite, less that of its darker side. aside: the direction there."""
@@ -162,7 +145,7 @@ def measure(images, z, at, psf_um):
     out = {"spot": here[y, x], "noise": np.percentile(here, 75), "one": bright[one], "other": bright[other] if opposite.any() else 0.0, "third": third,
            "corner": turned(a[mid], b[mid]), "turn": np.rad2deg(turn), "line": y - at[0], "pixel": x - at[1], "dendrite": high, "depth": depth, "climb": depth_b - depth_a,
            "shift": spot[1] - depth, "ratio": spot[0] / high, "extra_dz": np.clip((spot[0] * spot[1] - high * depth) / extra - depth, -6, 6) if extra > 0.1 * high else 0.0}
-    return {**{k: float(v) for k, v in out.items()}, "ways": [farther(a), farther(b)], "profiles": (sum(profiles) / 2, *across)}
+    return {**{k: float(v) for k, v in out.items()}, "profiles": (sum(profiles) / 2, *across)}
 
 
 def where(n, beyond):
@@ -177,68 +160,6 @@ def where(n, beyond):
     if n["third"] > max(0.6 * n["other"], clear):
         return "third process"
     return "above or below" if abs(n["shift"]) > beyond else "same depth"
-
-
-# ---------------------------------------------------------------------- sharper, and from the side
-def sharpened(images, z, psf_um, rounds=ROUNDS, beyond_um=2.0):
-    """Richardson-Lucy deconvolution onto depths FINE_UM apart: the light there that, blurred by the PSF, gives the images at the depths that were recorded.
-    Gives it and its depths, from beyond_um before the first image to as much after the last."""
-    sigma, side = psf_um[0] / FWHM, psf_um[1] / FWHM / PX
-    to = np.arange(z.min() - beyond_um, z.max() + beyond_um + 1e-6, FINE_UM)
-    seen_from = np.exp(-(z[:, None] - to) ** 2 / (2 * sigma ** 2)).astype(np.float32)
-    seen_from /= seen_from.sum(1).max()
-    whole = seen_from.sum(0)[:, None, None]
-
-    def blurred(a):
-        return ndimage.gaussian_filter(a, (0, side, side), mode="nearest")
-    seen = np.maximum(images - np.percentile(images, 1), 0) + 1e-3 * images.std()
-    light = np.tensordot(seen_from.T, blurred(seen), 1) / whole
-    for _ in range(rounds):
-        light *= blurred(np.tensordot(seen_from.T, seen / np.maximum(np.tensordot(seen_from, blurred(light), 1), 1e-9), 1)) / whole
-    return light, to
-
-
-def courses(n, at, um=candidates.CROP_UM, count=candidates.SEEN):
-    """Two lines through the spot of a place, um long: along its dendrite, around its bends and then straight on, and across it. Each is [line or pixel, count] and
-    the direction to its side there. n: from measure(), at: line and pixel of the place."""
-    spot, along = np.array([at[0] + n["line"], at[1] + n["pixel"]]), ((np.arange(count) + 0.5) / count - 0.5) * um
-    corners = [spot[:, None]]
-    for w, at_end in zip(n["ways"], (True, False)):
-        t = TURNS[np.array(w)]
-        out = np.stack([np.sin(t), np.cos(t)]) * FAR / PX
-        last = out[:, -1] - out[:, -5]
-        out = spot[:, None] + np.column_stack([out, out[:, -1] + last / np.hypot(*last) * um / PX])
-        corners = [*corners, out] if at_end else [out[:, ::-1], *corners]
-    corners = np.concatenate(corners, 1)
-    far = np.r_[0, np.cumsum(np.hypot(*np.diff(corners, axis=1)))] * PX
-    far -= far[len(FAR) + 1]  # 0 at the spot
-    line = np.stack([np.interp(along, far, c) for c in corners])
-    line = np.stack([ndimage.gaussian_filter1d(c, 0.3 / um * count, mode="nearest") for c in line])
-    step = np.gradient(line, axis=1)
-    aside = np.stack([step[1], -step[0]]) / np.maximum(np.hypot(*step), 1e-6)
-    middle = aside[:, count // 2, None]
-    return (line, aside), (spot[:, None] - middle * along / PX, np.repeat(np.stack([middle[1], -middle[0]]), count, 1))
-
-
-def from_the_side(images, z, course, depth, um=candidates.CROP_UM):
-    """[depth, along]: a cut through a place along one of courses(), 0.5 µm thick, `depth` in the middle, with the same µm for a pixel both ways. The first
-    depths are at the top."""
-    line, aside = course
-    count = line.shape[1]
-    down = depth + ((np.arange(count) + 0.5) / count - 0.5) * um
-    rows = np.mean([[ndimage.map_coordinates(a, line + o / PX * aside, order=1, mode="nearest") for a in images] for o in (-0.25, 0.0, 0.25)], 0)
-    cut = ndimage.map_coordinates(rows, np.meshgrid(np.interp(down, z, np.arange(len(z))), np.arange(count), indexing="ij"), order=1)
-    cut[(down < z.min()) | (down > z.max())] = 0  # nothing was recorded there
-    return cut
-
-
-def without_dendrite(cut, um=candidates.CROP_UM):
-    """What is left of a cut along a dendrite if the light of the dendrite on both sides of the spot is taken off, and how bright that is.
-    A spine that points up or down is then alone, above or below the middle; a thick part is in the middle."""
-    along = ((np.arange(cut.shape[1]) + 0.5) / cut.shape[1] - 0.5) * um
-    left, right = (cut[:, (side * along > REACH[ARMS][0]) & (side * along < REACH[ARMS][-1])].mean(1, keepdims=True) for side in (-1, 1))
-    share = np.clip(0.5 + along / 4, 0, 1)
-    return cut - (1 - share) * left - share * right, float(np.ptp((left + right) / 2))
 
 
 # ---------------------------------------------------------------------- many places
@@ -378,78 +299,6 @@ def table(places, rest):
     print(f"  {'plain places':<30}{three([abs(r['shift']) for r in rest])}   {sum(abs(r['shift']) > r['limit'] for r in rest)} of {len(rest)}")
 
 
-# ---------------------------------------------------------------------- the page
-def page(a):
-    if (a.out / "candidates.json").exists():
-        raise SystemExit(f"{a.out} already has candidates.json: take another folder, the answers belong to it")
-    a.out.mkdir(parents=True, exist_ok=True)
-    known, rng = kept(a.numbers), np.random.default_rng(a.seed)
-
-    def lot(some, count):
-        return [some[i] for i in rng.permutation(len(some))[:count]]
-    chosen = lot([p for p in known["places"] if p["answer"] == "unsure" and p["where"] in ON_IT], a.count)
-    chosen += lot([p for p in known["places"] if p["answer"] == "unsure" and p["where"] not in ON_IT], a.count - len(chosen))
-    for k in ("yes", "no"):
-        chosen += lot([p for p in known["places"] if p["answer"] == k and p["where"] in ON_IT], a.known // 2)
-    out = []
-    for p in sorted(chosen, key=lambda p: p["recording"]):
-        images, about, n = np.load(Path(p["folder"]) / f"{p['recording']}.npy", mmap_mode="r"), known["about"][p["recording"]], p["numbers"]
-        some, z, at = piece(images, p["voxel"], about["step_um"])
-        both, depth = courses(n, at), n["depth"] if p["where"] in ON_IT else 0.0
-        light, to = sharpened(some, z, about["psf_um"])
-
-        def sides(low, high):
-            along, across = (from_the_side(light, to, course, depth) for course in both)
-            dark, white = np.percentile(light, 20), np.percentile(along, 99.8)
-            raw = from_the_side(some, z, both[0], depth)
-            more, dendrite = without_dendrite(along)
-            middle = more[:, candidates.SEEN * 2 // 5:candidates.SEEN * 3 // 5]
-            return [(along - dark) / max(white - dark, 1e-6), more / max(np.percentile(middle, 99), 0.2 * dendrite, 1e-6), (raw - low) / max(high - low, 1e-6),
-                    (across - dark) / max(white - dark, 1e-6)]
-        k = int(round(p["voxel"][0]))
-        near = np.asarray(images[max(0, k - 1):k + 2], np.float32)
-        way = 50 + 100 * PX / candidates.CROP_UM * (both[0][0][::-1, ::8] - np.array(at)[::-1, None])  # x and y in the picture, in hundredths of it
-        out.append({**{key: p[key] for key in ("recording", "test", "kind", "stands_for", "p", "voxel", "z_um", "y_um", "x_um")}, "way": way.T.round(1).tolist(),
-                    "was": {"folder": p["folder"], "answers": p["answers"], "id": p["id"], "answer": p["answer"], "where": p["where"], "shift": n["shift"], "limit": p["limit"]},
-                    "picture": candidates.picture(near, (min(k, 1), *p["voxel"][1:]), sides)})
-    about = {"networks": kept(Path(chosen[0]["folder"]) / "candidates.json")["networks"], "um_per_px": PX, "kinds": {}}
-    candidates.written(a.out, out, about, a.twice, rng, a.letter)
-
-
-def counted(a):
-    places, said = {p["id"]: p for p in kept(a.page / "candidates.json")["places"]}, answers_in(a.answers)
-    twice = [(said[k[:-6]], v) for k, v in said.items() if k.endswith("-again") and k[:-6] in said]
-    if twice:
-        print(f"shown twice: {len(twice)}, the same answer {sum(x == y for x, y in twice)} times, spine and no spine {sum({x, y} == {'yes', 'no'} for x, y in twice)} times")
-    print(f"{'before':<14}{'what it stands on':<22}{'spine':>8}{'none':>8}{'cannot tell':>14}")
-    for before, word in (("unsure", "cannot tell"), ("yes", "spine"), ("no", "none")):
-        for one in WHERE:
-            now = [said[k] for k, p in places.items() if k in said and p["was"]["answer"] == before and p["was"]["where"] == one]
-            if now:
-                print(f"{word:<14}{one:<22}{now.count('yes'):>8}{now.count('no'):>8}{now.count('unsure'):>14}")
-    told = [(said[k] == "yes", abs(p["was"]["shift"]) / p["was"]["limit"]) for k, p in places.items()
-            if k in said and p["was"]["answer"] == "unsure" and said[k] != "unsure" and p["was"]["where"] in WHERE[4:]]
-    yes, no = ([v for y, v in told if y == want] for want in (True, False))
-    if yes and no:
-        pairs = np.mean([(a > b) + (a == b) / 2 for a in yes for b in no])
-        print(f"told now, {len(yes)} spines and {len(no)} that are none: the light of the spine is farther from the depth of the dendrite in {100 * pairs:.0f} of 100 pairs (50: by chance)")
-
-
-def taken(a):
-    places, said, files = {p["id"]: p["was"] for p in kept(a.page / "candidates.json")["places"]}, answers_in(a.answers), {}
-    a.out.mkdir(parents=True, exist_ok=True)
-    for k, was in places.items():
-        old = files.setdefault((was["folder"], was["answers"]), kept(was["answers"]))
-        if was["answer"] == "unsure" and said.get(k) in ("yes", "no"):
-            old[was["id"]] = {"answer": said[k], "from the side": True}
-    for (folder, answers), old in files.items():
-        file = a.out / f"{Path(folder).name}.json"
-        if file.exists():
-            raise SystemExit(f"{file} is there already: take another folder")
-        file.write_text(json.dumps(old, indent=1), encoding="utf-8")
-        print(f"{file}: {sum(isinstance(v, dict) and 'from the side' in v for v in old.values())} new answers in place of \"cannot tell\", for {folder}")
-
-
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parts = p.add_subparsers(required=True)
@@ -461,24 +310,6 @@ def main():
     c.add_argument("--plain", type=int, default=150, help="so many places on dendrites where nothing is, in each recording")
     c.add_argument("--processes", type=int, default=4)
     c.set_defaults(do=measured)
-    c = parts.add_parser("page")
-    c.add_argument("out", type=Path)
-    c.add_argument("numbers", type=Path, help="of measure")
-    c.add_argument("--count", type=int, default=120)
-    c.add_argument("--known", type=int, default=12, help="so many of which the person was sure, half of them spines")
-    c.add_argument("--twice", type=int, default=10, help="so many come a second time")
-    c.add_argument("--letter", default="s")
-    c.add_argument("--seed", type=int, default=1)
-    c.set_defaults(do=page)
-    c = parts.add_parser("count")
-    c.add_argument("page", type=Path)
-    c.add_argument("answers", type=Path)
-    c.set_defaults(do=counted)
-    c = parts.add_parser("take")
-    c.add_argument("page", type=Path)
-    c.add_argument("answers", type=Path)
-    c.add_argument("out", type=Path, help="new folder")
-    c.set_defaults(do=taken)
     a = p.parse_args()
     a.do(a)
 
