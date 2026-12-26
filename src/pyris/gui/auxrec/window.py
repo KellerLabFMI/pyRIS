@@ -34,7 +34,7 @@ from .page import as_page
 from .training_page import TrainingPage
 
 PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Training", "Channels", "Log", "Settings")
-PAGE_ICONS = ("camera", "ephys", "time-series", "mouse", "lightning", "virtual-reality", "drop", "channels", "log", "gear")
+PAGE_ICONS = ("camera", "ephys", "channels", "mouse", "lightning", "virtual-reality", "drop", "bnc", "log", "gear")
 OF_PROGRAM = ("Acquire", "ePhys", "Behaviour", "VR", "Training", "Channels")  # not there when the window is itself a page of an imaging program, which shows
 # Training and Channels as pages of its own (all_pages.py)
 
@@ -383,6 +383,8 @@ class AuxRecWindow(BaseWindow):
             self._draw(busy)
             self.stim.update_state()
             self.training.update_state()
+            if seen(self.channels) and self.live_view.due("channels"):
+                self.channels.update_state()
         if now - self._disk_t > 2:
             self._disk_t = now
             self._show_slow()

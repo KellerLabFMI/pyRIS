@@ -50,8 +50,8 @@ from .workers import Preview, board_worker, camera_worker
                "channels_by_camera", "still_needs", "finished_files", "outputs", "shutters", "light_state", "wait_ready",
                "wait_idle", "ask_cooling", "aim_known"))
 class Engine(StartsUp):
-    QUICK = False  # True: its only camera sends the means of its regions past the window, for triggers
     CLOSING_S = 10  # at the end of the program: for a process to close its device
+    QUICK = False  # True: its only camera sends the means of its regions past the window, for triggers
 
     def __init__(self, cfg: dict):
         self.cfg = cfg
