@@ -405,6 +405,12 @@ class PlaybackPage(QtWidgets.QWidget):
         self.cells_btn.clicked.connect(self._show_cells)
         self.cells_btn.hide()
         row.addWidget(self.cells_btn)
+        self._brain_names: set[str] = set()
+        self.brain_btn = QtWidgets.QPushButton("Brain regions")
+        self.brain_btn.setToolTip("The regions on the brain that were saved with this recording, as ROIs")
+        self.brain_btn.clicked.connect(self._take_brain_regions)
+        self.brain_btn.hide()
+        row.addWidget(self.brain_btn)
         self.picture_btn = _switch("Show ROI image", "Hide ROI image")
         self.picture_btn.setToolTip(PICTURE_TIP)
         self.picture_btn.clicked.connect(self._show_picture)
@@ -697,6 +703,10 @@ class PlaybackPage(QtWidgets.QWidget):
             self.scale_window.close()  # of the recording before
         self.hologram_btn.setVisible("hologram" in self.engine.cfg)
         self.cells_btn.setVisible("cells" in self.engine.cfg and _is_series(rec, self._layout))
+        self.brain_btn.setVisible(n > 0 and rec.brain_regions is not None and rec.movies[0].sensor_region() is not None)
+        if self._brain_names and not self._same_file:  # they were at other places in another recording
+            self.regions = [r for r in self.regions if r.name not in self._brain_names]
+            self._brain_names = set()
         self._find_cells(rec if self.cells_btn.isVisibleTo(self.rois) else None)
         self._set_drawing(self._drawing)  # also on new images; a polygon begun on the old ones is dropped
         self._name_keep()
@@ -1167,6 +1177,25 @@ class PlaybackPage(QtWidgets.QWidget):
     def _region_drawn(self, shape, x0, y0, x1, y1):
         self._add_region(dragged(self._next_name(), shape, x0, y0, x1, y1, self._rec.layer, self._rec.movies[0].aspect))
 
+    def _take_brain_regions(self):
+        """In place of those that were taken before."""
+        from ..engine.brainmap import regions_of_file
+        m = self._rec.movies[0]
+        roi = m.sensor_region()
+        try:
+            found = regions_of_file(self._rec.brain_regions, roi, roi[2] / m.width)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            self.problem.emit(f"The regions on the brain cannot be read: {error}")
+            return
+        names = {r.name for r in found}
+        inside = [r for r in found if self._n_pixels(r)]
+        self.regions = [r for r in self.regions if r.name not in names] + inside
+        self._brain_names = names
+        self.outlines_btn.setChecked(False)
+        self._regions_changed()
+        if len(inside) < len(found):
+            self.hint.setText(f"{len(found) - len(inside)} of {len(found)} regions are outside of the recorded region.")
+
     def _next_name(self):
         return next_name([r for rs in (self.regions, *self._other_layers.values()) for r in rs if not _was_found(r)])
 
@@ -1233,9 +1262,9 @@ class PlaybackPage(QtWidgets.QWidget):
             return [self.chosen]
         if len(self.regions) <= MANY:
             return list(range(len(self.regions)))
-        found = [i for i, r in enumerate(self.regions) if _was_found(r)]
+        found = [i for i, r in enumerate(self.regions) if _was_found(r) or r.name in self._brain_names]
         some = found[:MANY // 2] if self.chosen is None else []
-        return [i for i in range(len(self.regions)) if i == self.chosen or i in some or not _was_found(self.regions[i])]
+        return [i for i in range(len(self.regions)) if i == self.chosen or i in some or i not in found]
 
     def _delete_region(self):
         if self.chosen is not None:

@@ -729,6 +729,28 @@ after a restart because devices are opened at start.
 - The Opto page has a single image and keeps the (grey) thumbnail in its corner; there it hides while something is
   drawn and when the mouse is over it.
 
+## Brain areas (engine/brainmap.py, engine/brainalign.py, gui/brain_window.py)
+
+Widefield only. It replaces the ROI templates of the LabVIEW program and its call of MATLAB (`imregtform`); pyRIS needs no MATLAB.
+
+- *Places* are in mm on the brain seen from above: to the right of the midline, and in front of lambda. `Placement` puts them on the sensor from two points on the
+  midline, lambda and bregma (4.2 mm) or the inferior cerebral vein (7.35 mm). Whether the image is mirrored cannot be known from them, so the user says it once
+  (`brain.mirrored`); until then there is no map.
+- *The map* is an image of lines with 25 µm per pixel, in the private settings (`brain-map/cortex_outlines.csv`): the terms of the Allen Institute allow
+  research only, which the GPL does not. Lambda is at line 371 and pixel 228, as in calliopy, bregma at line 203 and the ICV at line 77. The LabVIEW program had
+  lambda at line 361 and the ICV at line 72; with these, 86 % of the 818 regions of the lab's grid template lie in the area whose name they have, with the
+  points used here 98 %.
+- *Alignment.* Both images are averaged to at most 512 pixels, at places in sensor pixels, so region and binning may differ. `register.coarse` finds the shift
+  over angles of ±20°, then the correlation of the images without their slow background is made as high as possible over shift, angle and zoom (±10 %). It counts only
+  if the likeness is at least 0.2, the place is 1.4 times as good as the next one, and 30 % overlap. The LabVIEW program looked at the likeness alone, of images with
+  their background, which another animal can reach as well.
+- *First day:* a `_brain.json` with the points and an image, in the folder of the mouse (`mousefolder.py`, see "Places of a mouse"). One for each setup; saving again
+  makes a new file, and the newest counts. Later days are always compared with the first one, not with the day before, so errors do not add up.
+- *With a recording:* `BrainMap.record` gives what was made when the map last changed, so the start waits for nothing. It is written in a thread of its own; if
+  that fails there is a warning, and the recording goes on. A map of another mouse than the present one is not saved.
+- The outlines and regions are drawn once, in mm. A move of the points only changes the transform of the two items.
+- *Not taken over from LabVIEW:* the mean of every region during the recording, which it could calculate; the traces are in the data viewer afterwards.
+
 ## Files that are written anew, and unexpected errors
 
 - Settings, profiles, optics, calibrations, the map of the stage, the logs of power and PSF and the file for auxiliary programs go through

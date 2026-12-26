@@ -109,6 +109,7 @@ class MainWindow(BaseWindow):
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
     LOST_TEXT = "The _frames.csv files in {folder} show where: a blank frame, or a gap in the numbers of the camera counter."
     LIVE_TIP = "Live view with the real timing (board triggers, LEDs); nothing is saved"
+    BRAIN = True  # the window Brain areas
     CHOOSE_SAVED = True  # ticks for the channels that a recording saves
 
     def __init__(self, engine):
@@ -490,6 +491,30 @@ class MainWindow(BaseWindow):
                                  "sensor middle (dual readout).\nA shorter region reads out faster.")
         row.addWidget(self.draw_btn)
         row.addWidget(full)
+        self.brain_window, self._brain_overlays = None, []
+        if self.BRAIN:
+            brain = QtWidgets.QPushButton("Brain areas")
+            brain.setToolTip("The map of the cortex and regions at known places of the brain, on the image. They are saved with every recording, and\n"
+                             "found again on later days with the image of the first day")
+            brain.clicked.connect(self._show_brain)
+            row.addWidget(brain)
+
+    def _show_brain(self):
+        """Made at the first use: with what it needs the program would start more slowly."""
+        if self.brain_window is None:
+            from .brain_window import BrainOverlay, BrainWindow
+            self._brain_overlays = [BrainOverlay(p) for p in self.panels]
+            self.brain_window = BrainWindow(self)
+            self.brain_window.changed.connect(self._draw_brain)
+        self.brain_window.show()
+        self.brain_window.raise_()
+
+    def _draw_brain(self):
+        """What the recordings get, on the images of this page."""
+        if self.brain_window is not None:
+            at = self.engine.brain.placement if self.engine.brain.applies else None
+            for overlay in self._brain_overlays:
+                overlay.show(at, *self.brain_window.shown())
 
     def _build_recording(self):
         a = self.cfg["acquisition"]
@@ -541,6 +566,7 @@ class MainWindow(BaseWindow):
         self.notes.setPlaceholderText("saved with it")
         self.notes.setToolTip("A note that is saved with this recording")
         self.mouse = MouseField(self.engine)
+        self.mouse.changed.connect(self._draw_brain)
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
         for w in (theme.form_field("Duration", self.duration), self.mouse):

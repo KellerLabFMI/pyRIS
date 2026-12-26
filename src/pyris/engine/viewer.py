@@ -126,7 +126,7 @@ class Listing:
             for head in {m[1] for name in names if (m := _HEAD.match(name))}:
                 heads.setdefault(head, []).append(folder)
             for name in names:
-                if name.endswith(("_frames.csv", "_rois.json")) and (m := _HEAD.match(name)):
+                if name.endswith(("_frames.csv", "_rois.json", "_brain.json")) and (m := _HEAD.match(name)):
                     records.setdefault(m[1], folder)
             if names:
                 there = set(names)

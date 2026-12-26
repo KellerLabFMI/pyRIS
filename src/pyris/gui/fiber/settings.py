@@ -11,6 +11,8 @@ NOT_HERE = ("online_compression", "codec", "level", "delete_raw_after_verify")
 def sections(cfg) -> list:
     out = []
     for name, keys, note, fields in settings_page.default_sections(cfg):
+        if name == "Mouse folder":
+            continue
         if name == "Storage":
             fields = [f for f in fields if f.path[-1] not in NOT_HERE]
         elif name == "Cameras":
