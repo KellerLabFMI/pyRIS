@@ -84,11 +84,8 @@ class OpticsTab(QtWidgets.QWidget):
         # --- components
         p = theme.Panel("Filters and dichroics")
         v = theme.body_layout(p)
-        hint = QtWidgets.QLabel("Bands as 500-550 or 525/50, several separated by commas. A dichroic transmits "
-                                "above its edge and reflects below. OD is the blocking outside the bands.")
-        hint.setWordWrap(True)
-        hint.setProperty("kind", "secondary")
-        v.addWidget(hint)
+        v.addWidget(theme.label("Bands as 500-550 or 525/50, several separated by commas. A dichroic transmits "
+                                "above its edge and reflects below. OD is the blocking outside the bands.", wrap=True))
         self.table = QtWidgets.QTableWidget()
         tables.set_up(self.table, ("Name", "Type", "Bands / edge (nm)", "T max", "OD"), ("T max", "OD"), count=True)
         hh = self.table.horizontalHeader()

@@ -27,13 +27,10 @@ class CalibTab(QtWidgets.QWidget):
 
         g = theme.TextPanel("Automatic calibration")
         f = theme.body_layout(g, QtWidgets.QFormLayout)
-        intro = QtWidgets.QLabel(
+        f.addRow(theme.label(
             "Put a thin fluorescent slide in the imaging plane and focus on it. The galvos step over a grid, the "
             "laser flashes once per frame, and the cameras find the spot. Positions are stored in sensor pixels, "
-            "so the calibration holds for any ROI and binning.")
-        intro.setWordWrap(True)
-        intro.setProperty("kind", "secondary")
-        f.addRow(intro)
+            "so the calibration holds for any ROI and binning.", wrap=True))
         self.camera = QtWidgets.QComboBox()
         for i in engine.installed:
             self.camera.addItem(engine.cfg["cameras"][i]["suffix"], i)

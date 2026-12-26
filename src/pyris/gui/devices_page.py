@@ -234,12 +234,8 @@ class DevicesPage(QtWidgets.QWidget):
         row.addStretch(1)
         v.addLayout(row)
         if sim:
-            note = QtWidgets.QLabel("Simulated: " + ", ".join(sim) + ". "
-                                    + ("Chosen at the start of the program." if self.cfg.get("_simulate")
-                                       else "Change in Settings → General."))
-            note.setProperty("kind", "secondary")
-            note.setWordWrap(True)
-            v.addWidget(note)
+            v.addWidget(theme.label("Simulated: " + ", ".join(sim) + ". " + ("Chosen at the start of the program." if self.cfg.get("_simulate")
+                                                                             else "Change in Settings → General."), wrap=True))
         v.addStretch(1)
         columns.add(p, 440)
 

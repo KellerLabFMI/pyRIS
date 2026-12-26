@@ -106,10 +106,8 @@ class OptoTab(QtWidgets.QWidget):
         self.image = self.images[0]
         for k, w in enumerate(self.images):
             il.addWidget(w, 1 if k == 0 else 0)
-        self.hint = QtWidgets.QLabel("Start Live, then add a target and click on the image. Drag targets to "
-                                     "move them." if targets else "No scan head: the opto laser lights the whole field.")
-        self.hint.setProperty("kind", "secondary")
-        self.hint.setWordWrap(True)
+        self.hint = theme.label("Start Live, then add a target and click on the image. Drag targets to move them." if targets else
+                                "No scan head: the opto laser lights the whole field.", wrap=True)
         il.addWidget(self.hint)
         columns.add(ip, share=3)
         self._stacks = [deque() for _ in self.images]  # (time, frame) of recent preview frames
