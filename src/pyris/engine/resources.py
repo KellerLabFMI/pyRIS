@@ -155,6 +155,24 @@ class Watcher:
 WATCHER = Watcher()
 
 
+def share_of_memory() -> float:
+    """Bytes that one camera may take for one of its stores: 15 % of what is free now, so that four cameras with two stores each leave some of it.
+    No limit if the system does not say (it is asked on Windows only)."""
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            class Status(ctypes.Structure):
+                _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
+                    (n, ctypes.c_ulonglong) for n in ("total", "free", "p1", "p2", "v1", "v2", "x")]
+            s = Status(length=ctypes.sizeof(Status))
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s)):
+                return 0.15 * s.free
+        except Exception:
+            pass
+    return float("inf")
+
+
 def _free(folder: str) -> tuple[int, int] | None:
     there = Path(folder)
     while not there.exists() and there != there.parent:
