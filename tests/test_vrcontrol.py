@@ -20,7 +20,7 @@ from pyris.engine.vrcontrol import status
 from pyris.engine.vrcontrol.calibration import FORWARD, ROTATION, BallCalibration, Measurement, Turned, calibration, measure
 from pyris.engine.vrcontrol.engine import VRControlEngine
 from pyris.engine.vrcontrol.settings import VRCONTROL, check
-from pyris.engine.vrcontrol.signals import Deglitch, Perturbations, advance, read_playback, signed
+from pyris.engine.vrcontrol.signals import Deglitch, FlowGain, Perturbations, advance, read_playback, signed
 
 
 # ------------------------------------------------------------------ signals
@@ -37,7 +37,7 @@ def test_a_sudden_large_value_counts_half():
 
 
 P = {"on": True, "mean_interval_s": 10.0, "range_s": 5.0, "duration_s": 1.0, "random_duration": False,
-     "durations_s": [0.5, 2.0], "numbers": [1], "external_gate": False}
+     "durations_s": [0.5, 2.0], "numbers": [1], "external_gate": False, "started_by": "timer"}
 
 
 def runs(p, seconds, gate=lambda t: True, step=0.004, seed=1):
@@ -95,7 +95,7 @@ def recording(folder, name="S1-T5", rise=300, n=1200, rate=1000.0):
     return folder / f"{name}.lvd", data
 
 
-NAMES = VRCONTROL["playback"]["channels"]
+NAMES = {k: v for k, v in VRCONTROL["playback"]["channels"].items() if k != "light_playback"}
 
 
 def test_playback_starts_with_the_shutter_and_ends_with_zeros(tmp_path):
@@ -425,6 +425,105 @@ def test_rotary_encoder_gives_the_way(monkeypatch):
     assert asked["line"] == "Dev3/ai0" and asked["closed"]
 
 
+# ------------------------------------------------------------------ perturbations from outside, and gain of the visual flow
+def test_a_signal_starts_a_perturbation():
+    p, make = {**P, "started_by": "input"}, Perturbations(np.random.default_rng(1))
+    assert not any(make(t, p) for t in np.arange(0, 100, 0.5)) and not make.waiting  # no timer
+    assert make(100, p, start=True) == 1 and make(100.5, p, start=True) == 1 and not make(101.1, p)  # not longer by a second signal
+    assert not make(102, p, gate=False, start=True) and not make(103, p)
+    assert not Perturbations()(0, P, start=True)  # started by the timer alone
+    both, make = {**P, "started_by": "both", "range_s": 0.0}, Perturbations(np.random.default_rng(1))
+    make(0, both)
+    assert make(5, both, start=True) and not make(6.1, both) and not make(15.9, both) and make(16.2, both)  # 10 s after the last one
+
+
+def test_the_gain_changes_in_a_balanced_random_order():
+    g, make = {"on": True, "factors": [0.5, 1.0, 2.0], "mean_interval_s": 10.0, "range_s": 5.0}, FlowGain(np.random.default_rng(1))
+    seen, at = [make(0.0, g)], [0.0]
+    for t in np.arange(0, 3000, 0.05):
+        if make(t, g) != seen[-1]:
+            seen.append(make.factor)
+            at.append(t)
+    waits = np.diff(at)
+    assert waits.min() >= 4.95 and waits.max() <= 15.1 and len(seen) > 250
+    assert all(sorted(seen[i:i + 3]) == [0.5, 1.0, 2.0] for i in range(0, len(seen) - 3, 3))
+    make = FlowGain(np.random.default_rng(1))
+    first = make(0.0, g)
+    assert make(1000.0, g, hold=True) == first != make(1000.1, g)
+    assert make(1001.0, {**g, "factors": [3.0]}) == 3.0  # a new list counts at once
+
+
+def test_the_input_starts_a_perturbation_that_halves_the_flow(make):
+    e = make(perturbation={"on": True, "started_by": "input", "duration_s": 60.0, "flow_left": 0.5}, outputs={"start": "Dev1/port0/line1"})
+    e.outputs.high = True  # from the beginning: no edge
+    left = script(e, [])
+    e.start()
+    until(lambda: e.mode == "feedback")
+    time.sleep(0.05)
+    assert not e.number
+    e.outputs.high = False
+    time.sleep(0.05)
+    e.outputs.high = True
+    until(lambda: e.number == 1)
+    left.extend([(3, 3)] * 10)
+    until(lambda: not left)
+    time.sleep(0.05)
+    v = e.outputs.volts
+    assert v["running"] == pytest.approx(2 * v["visual_flow"]) and v["running"] and v["perturbation"] == 1 and v["gain"] == 1
+    e.outputs.high = False
+    time.sleep(0.05)
+    e.outputs.high = True
+    until(lambda: any(level == "WARN" and "did nothing: the one before" in text for _, level, text in e.log))
+    assert e.perturbations == 1
+
+
+def test_the_gain_moves_only_the_visual_flow_and_is_given_out(make):
+    e = make(flow_gain={"on": True, "factors": [2.0]})
+    left = script(e, [(3, 3)] * 10)
+    e.start()
+    until(lambda: not left)
+    time.sleep(0.05)
+    v = e.outputs.volts
+    assert v["visual_flow"] == pytest.approx(2 * v["running"]) and v["rotation"] == pytest.approx(1.2 * v["running"])
+    assert v["gain"] == e.flow_gain == 2
+    e.cfg["flow_gain"]["on"] = False
+    until(lambda: e.outputs.volts["gain"] == 1)
+    lines = status.ach_lines(e.cfg, "feedback", "")
+    assert lines["VR_controller.pyris_flow_gain_factors"] == " 2" and lines["VR_controller.pyris_PS_started_by"] == "timer"
+    e.stop()
+    assert e.outputs.volts["gain"] == 0
+
+
+def test_the_light_of_a_recording_is_played_only_with_a_line(make, tmp_path):
+    path, rows = recording(tmp_path)
+    e = make()
+    (volts, _), _ = e.load_playback(path)
+    light = e.outputs.PLAYED.index("light_playback")
+    assert len(volts) == 4 and not volts[light].any()
+    e.cfg["outputs"]["light_playback"] = "Dev1/ao3"
+    with pytest.raises(ValueError, match="no channel Opto"):
+        e.load_playback(path)
+    e.cfg["playback"]["channels"]["light_playback"] = "Running"
+    (volts, _), _ = e.load_playback(path)
+    assert volts[light].any() and np.array_equal(volts[light], volts[e.outputs.PLAYED.index("running_playback")])
+
+
+@pytest.mark.parametrize("change, words", [
+    ({"perturbation": {"on": True, "started_by": "input"}}, "no input line"), ({"perturbation": {"started_by": "x"}}, "not one of"),
+    ({"perturbation": {"numbers": [0]}}, "cannot be 0"), ({"perturbation": {"flow_left": -1}}, "leaves of the visual flow"),
+    ({"flow_gain": {"factors": []}}, "missing"), ({"flow_gain": {"factors": [11]}}, "between 0 and 10"),
+    ({"flow_gain": {"mean_interval_s": 5.0, "range_s": 6.0}}, "range"), ({"outputs": {"gain": "Dev1/ao0", "running": "dev1/ao0"}}, "same output")])
+def test_wrong_starts_and_gains_are_refused(change, words):
+    cfg = copy.deepcopy(VRCONTROL)
+    for section, values in change.items():
+        cfg[section].update(values)
+    with pytest.raises(ValueError, match=words):
+        check(cfg)
+    ok = copy.deepcopy(VRCONTROL)
+    ok["perturbation"]["numbers"] = [-1, 1]
+    check(ok)
+
+
 # ------------------------------------------------------------------ window
 @pytest.fixture
 def window(make, tmp_path):
@@ -510,6 +609,23 @@ def test_panels_never_store_unusable_settings(window):
         assert p["numbers"] == stored
     check(e.cfg)
     assert w.gated.isEnabled() is False  # no gate line
+
+
+def test_the_panels_of_starts_and_gains(window):
+    w, e, _ = window(outputs={"start": "Dev1/port0/line1"})
+    assert w.started_by.isEnabled() and w.interval.isEnabled()
+    w.started_by.setCurrentIndex(1)
+    w.started_by.activated.emit(1)
+    assert e.cfg["perturbation"]["started_by"] == "input" and not w.interval.isEnabled() and w.duration.isEnabled()
+    w.gain_on.click()
+    w.factors.setText("0.2, 0.4")
+    w.factors.textEdited.emit("0.2, 0.4")
+    w.gain_interval.setValue(10)
+    assert e.cfg["flow_gain"] == {"on": True, "factors": [0.2, 0.4], "mean_interval_s": 10.0, "range_s": 10.0}
+    w.numbers.textEdited.emit("0")
+    assert e.cfg["perturbation"]["numbers"] == [1]
+    w.numbers.textEdited.emit("-1, 1")
+    assert e.cfg["perturbation"]["numbers"] == [-1.0, 1.0]
 
 
 def test_every_setting_of_the_settings_page_can_be_applied(window):

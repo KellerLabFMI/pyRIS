@@ -27,13 +27,18 @@ def sections(cfg: dict) -> list[tuple]:
             F(("outputs", "perturbation"), "Perturbation (empty: not wired)"),
             F(("outputs", "running_playback"), "Running of the played recording (empty: not wired)"),
             F(("outputs", "playback_trigger"), "Trigger input that starts a playback"),
-            F(("outputs", "gate"), "Gate input for perturbations (empty: none)")]),
+            F(("outputs", "gate"), "Gate input for perturbations (empty: none)"),
+            F(("outputs", "start"), "Input that starts perturbations (empty: none)", tip="Its rising edge starts one. It has to be high for 50 ms or longer"),
+            F(("outputs", "gain"), "Factor of the visual flow (empty: not wired)", tip="1 V for the usual gain, 0 V without feedback"),
+            F(("outputs", "light_playback"), "Light of the played recording (empty: not wired)",
+              tip="Gives the recorded voltage of the light again. Only for a light that this voltage may drive")]),
         ("Playback", ("playback",), LIVE, [
             F(("playback", "channels", "shutter"), "Channel of the shutter",
               tip="Names as in the .ach file of the recording. A playback starts where this channel goes up."),
             F(("playback", "channels", "visual_flow"), "Channel of the visual flow"),
             F(("playback", "channels", "running_playback"), "Channel of running"),
-            F(("playback", "channels", "perturbation"), "Channel of the perturbations")]),
+            F(("playback", "channels", "perturbation"), "Channel of the perturbations"),
+            F(("playback", "channels", "light_playback"), "Channel of the light", tip="Read only if the output for it is entered (Board)")]),
         ("Display", ("display",), LIVE, [
             F(("display", "seconds"), "Time shown", "float", lo=1, hi=60, decimals=0, suffix=" s")]),
     ]

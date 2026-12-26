@@ -63,6 +63,11 @@ class MouseMap(StageMap):
         super().set_calibration(px_per_um, rotation)
         self.owner.calibrated()
 
+    def set_pixel_size(self, um_per_px) -> None:
+        super().set_pixel_size(um_per_px)
+        self.owner.own.calibration = copy.deepcopy(self.calibration)
+        self.owner.own.save()
+
     def rename(self, i: int, name: str) -> None:
         if self.locations[i].kept.get("origin") or name.strip().lower() == ORIGIN.lower():
             raise ValueError("The origin keeps its name.")

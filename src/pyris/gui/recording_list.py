@@ -8,15 +8,16 @@ from __future__ import annotations
 
 import datetime
 
-from PySide6 import QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE, StatusDot
 
 from . import tables, theme
 
 # key: (header, is it a number). The data viewer only knows when a file was written last, which is not when the recording started.
-COLUMNS = {"name": ("Recording", False), "started": ("Started", True), "saved": ("Saved", True), "duration": ("Duration", True),
+COLUMNS = {"name": ("Recording", False), "folder": ("Folder", False), "started": ("Started", True), "saved": ("Saved", True), "duration": ("Duration", True),
            "mouse": ("Mouse ID", False), "channels": ("Channels", False), "frames": ("Frames", True), "status": ("Status", False)}
+FOLDER_PX = 170  # at most, at first: the columns behind it shall be seen, too
 STATUS = {"Saved": "ok", "No images": "idle", "Problem": "error", "Failed": "error", "Recording": "active"}
 
 
@@ -47,6 +48,9 @@ class RecordingList(QtWidgets.QTableWidget):
             self.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.NoSelection)
         self.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.ResizeToContents)
         self.horizontalHeader().setStretchLastSection(True)
+        if "folder" in self.keys:
+            self.horizontalHeader().setSectionResizeMode(self.col("folder"), QtWidgets.QHeaderView.ResizeMode.Interactive)
+            self.setTextElideMode(QtCore.Qt.TextElideMode.ElideMiddle)
 
     def col(self, key: str) -> int:
         return self.keys.index(key)
@@ -56,7 +60,7 @@ class RecordingList(QtWidgets.QTableWidget):
 
     def set_recordings(self, rows: list[dict]) -> None:
         """Newest first. Each: base, stack_id (None: nothing to copy) and what the columns show: started, saved, duration_s, mouse,
-        channels, frames and frames_planned, status; problems are the tooltip of the row."""
+        channels, folder, frames and frames_planned, status; problems are the tooltip of the row."""
         self.rows = rows
         self.setRowCount(len(rows))
         for i, r in enumerate(rows):
@@ -69,9 +73,12 @@ class RecordingList(QtWidgets.QTableWidget):
                     self.setCellWidget(i, c, dot)
                     continue
                 item = QtWidgets.QTableWidgetItem(self._words(r, k))
-                item.setToolTip(tip)
+                item.setToolTip(tip or (item.text() if k == "folder" else ""))
                 self.setItem(i, c, item)
             theme.copy_in_cell(self, i, 0, r["stack_id"], tables.SPACE)
+        if "folder" in self.keys:
+            c = self.col("folder")
+            self.setColumnWidth(c, min(max(self.sizeHintForColumn(c), self.horizontalHeader().sectionSizeHint(c)), FOLDER_PX))
 
     @staticmethod
     def _words(r: dict, key: str) -> str:

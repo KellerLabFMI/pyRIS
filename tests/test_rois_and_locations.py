@@ -126,6 +126,24 @@ def test_rois_on_playback(window, tmp_path):  # noqa: F811
         page.panels.remove(panel)
 
 
+def test_only_the_selected_polygon_has_corners_to_drag(window):  # noqa: F811
+    """With those of 40 cells the window stood still for 2 s at every click."""
+    import pyqtgraph as pg
+
+    from pyris.gui.image_panel import ImagePanel
+    panel, moved = ImagePanel("", (100, 100)), []
+    some = [*(Region.polygon(f"R{k}", [(20 * k, 10), (20 * k + 10, 10), (20 * k + 5, 20)]) for k in (1, 2, 3)), Region("R4", "circle", 80, 80, radius=5)]
+
+    def with_corners(selected):
+        panel.set_targets(some, selected, editable=True, on_moved=lambda *a: moved.append(a))
+        assert [i.toPlainText() for i in panel.overlays if isinstance(i, pg.TextItem)] == ["R1", "R2", "R3", "R4"]
+        return [i for i in panel.overlays if isinstance(i, pg.PolyLineROI)]
+    assert with_corners(None) == with_corners(3) == []
+    item, = with_corners(1)
+    item.translate(3, 0)
+    assert moved[-1][0] == 1 and moved[-1][3] == [(43, 10), (53, 10), (48, 20)]
+
+
 def test_locations_without_a_mouse_have_images_too(twophoton_window):  # noqa: F811
     """And the list is as high as the chosen row until it is opened."""
     from PySide6 import QtCore, QtWidgets

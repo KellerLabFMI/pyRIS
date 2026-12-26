@@ -212,8 +212,8 @@ def default_sections(cfg):
                    tip="Frame lists of recordings that lost frames, stimulation, ROIs, snapshots. The save folder gets only the movies with their settings. "
                        "Recordings made before a change are then found only without these."),
             _Field(("ephys_folders",), EPHYS_FOLDERS,
-                   tip="Where the programs of other computers save: ePhys, auxiliary recorder, photometry, behaviour camera. Their save folders, and the folder of the "
-                       "ePhys program for events and settings, with ; between them. The data viewer then shows all of it in line with the images."),
+                   tip="Only for folders that are not found by themselves. Those of the linked computers are, if they are shared in Windows. "
+                       "The save folders of ePhys, auxiliary recorder, photometry, behaviour camera, and the folder of the ePhys program for events and settings, with ; between them. The data viewer then shows all of it in line with the images."),
             _Field(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
             _Field(("hardware", "camera"), "Cameras", "choice", choices("camera")),
             _Field(("hardware", "board"), "Board", "choice", choices("board")),
@@ -225,6 +225,13 @@ def default_sections(cfg):
                    [("imaging", "Imaging board, controlled by pyRIS"), ("aux", "Auxiliary board, controlled by the auxiliary computer")],
                    tip="On the auxiliary board: pyRIS leaves the laser alone, and only the Stimulation page says so."),
         ]),
+        ("Mouse folder", ("mouse_folder", "mouse_folder_local", "mouse_folder_keep_days"), RESTART, [
+            _Field(("mouse_folder",), "Folder of the mice on the server",
+                   tip="It has a folder for each user, and in it one for each mouse. The same for all setups. Empty: the image of the first day with the brain "
+                       "areas stays on this computer."),
+            _Field(("mouse_folder_local",), "Folder on this computer", tip="Everything is written here first and then copied to the server"),
+            _Field(("mouse_folder_keep_days",), "Delete on this computer when not used for", "int", lo=1, hi=3650, suffix=" days",
+                   tip="Only what is on the server with the same content")]),
         ("Cameras", ("cameras", "sensor", "board"), RESTART, cams),
         ("LEDs", ("leds", "led_limits"), RESTART, leds + limits),
         ("Laser", ("laser", "board"), RESTART, [

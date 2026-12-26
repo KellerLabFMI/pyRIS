@@ -1,5 +1,7 @@
 """The window for a new setup, used with its real widgets."""
 
+import time
+
 import pytest
 import yaml
 from PySide6 import QtWidgets
@@ -137,6 +139,11 @@ def test_look_on_this_computer_chooses_nothing(folder, app, monkeypatch):
     monkeypatch.setattr(found, "here", lambda: {"board": ["Dev1", "Dev7"], "com": []})
     d = widefield()
     d.look_btn.click()
+    assert d.found.busy() and not d.look_btn.isEnabled()
+    end = time.monotonic() + 20
+    while d.found.busy() and time.monotonic() < end:
+        app.processEvents()
+    assert d.look_btn.isEnabled()
     box = field(d, "board", "device")
     assert [box.itemText(i) for i in range(box.count())] == ["Dev1", "Dev7"] and box.currentText() == ""
     assert d.cfg["board"]["device"] == "" and "Dev7" in d.found.text()

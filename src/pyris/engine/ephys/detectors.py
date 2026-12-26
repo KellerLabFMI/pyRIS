@@ -363,7 +363,7 @@ class Spikes:
                 self._free = at + self.dead
                 wave = have[i - self.before:i + self.after].copy()
                 channel = int(np.argmin(have[i] / self.noise.sigma))
-                self.found.append((at, channel, self.sorter.add(aligned(wave, self.before, channel)), wave))
+                self.found.append((at, channel, self.sorter.add(aligned(wave, self.before, channel), at), wave))
         self._have = have[-(self.before + 2 * max(self.after, self.dead)):].copy()
         if self.ready:
             done = start + len(y) - max(self.after, self.dead)  # peaks before it are decided, whatever the blocks were

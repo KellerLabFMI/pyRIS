@@ -1,0 +1,6 @@
+name: NI board, water and air puffs
+what: Any NI board with a free counter, or an X Series board (63xx) with a free line of port0, for the valves of the Training page of the auxiliary recorder
+kind: valves
+driver: ni
+automatic: false
+settings: {}

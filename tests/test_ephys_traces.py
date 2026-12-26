@@ -287,7 +287,7 @@ def test_playback_with_the_ephys_recording(window, tmp_path):  # noqa: F811
     t, y = e.overlays[below].lines[0].getData()
     assert below.getPlotItem().getAxis("right").labelText == "Im (pA)" and np.allclose(y, 50 * np.sin(2 * np.pi * t), atol=0.1) and len(t) > 300
     assert w.cfg["display"]["ephys_traces"] == {"below": True, "over_images": True, "over_ephys": True, "channels": None, "alone": None,
-                                                    "other": "patch Im"}
+                                                    "other": "patch Im", "filters": {}}
     # and all of it away again
     for b in (e.back_btn, e.over_btn, e.below_btn):
         b.click()

@@ -50,6 +50,9 @@ class SimulatedAnalogIn(AnalogIn):
         for c, channel in enumerate(self.cfg["channels"]):
             if (volts := self._wires(channel["name"], i / self.rate)) is not None:
                 out[:, c] = volts
+            elif channel["name"].lower().startswith("lick"):  # bouts of licks, 7 per second
+                at = i / self.rate + 1.3 * c
+                out[:, c] = 5.0 * ((at % 3 < 1.2) & (at * 7 % 1 < 0.3))
             elif "analog" in str(channel.get("key", "")):
                 period = 0.7 + 0.45 * c
                 out[:, c] = 20 * ((i / self.rate / period) % 1) - 10

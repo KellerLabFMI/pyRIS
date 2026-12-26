@@ -81,14 +81,14 @@ class DevicesPage(QtWidgets.QWidget):
         e = self.engine
         if kind == "amplifier":
             a = e.amplifier
-            return ("ok", "Connected", f"{a.label}: {amplifier.words(a.told)}") if a.told else ("idle", "Connecting", "") if a.starting else \
+            return ("ok", "Connected", f"{a.label}: {amplifier.words(a.told)}") if a.told else ("busy", "Connecting", "") if a.starting else \
                 ("error", "No answer", f"{a.error}\nIt is looked for again every {a.AGAIN_S:g} s.")
         if kind == "manipulator":
             m = e.manipulator
             return ("ok", "Moved by pyRIS" if m.taken else "Moved by the hand control", m.label) if m.connected else \
-                ("idle", "Connecting", "") if m.starting else ("error", "Not found", m.error)
+                ("busy", "Connecting", "") if m.starting else ("error", "Not found", m.error)
         if e.starting:
-            return "idle", "Connecting", ""
+            return "busy", "Connecting", ""
         if e.device_error:
             return "error", "Not found", e.device_error  # it names the one of two boards that is missing
         about = "" if kind == "lines" else f"{e.label}, {e.rate:,.0f} Hz" + "".join(f"\n{h}" for h in e.about.get("headstages", ()))

@@ -11,12 +11,12 @@ import math
 
 from PySide6 import QtCore, QtWidgets
 
-from labstyle import SIZE, Panel, StatusDot
+from labstyle import SIZE, Panel
 
 from ..engine.shutdown import DONE, FAILED, RUNNING, UNUSED, WAITING
 from . import theme
 
-SHOWN = {WAITING: ("idle", "Waiting"), RUNNING: ("active", "Running"), DONE: ("ok", "Done"), FAILED: ("error", "Failed"),
+SHOWN = {WAITING: ("idle", "Waiting"), RUNNING: ("busy", "Running"), DONE: ("ok", "Done"), FAILED: ("error", "Failed"),
          UNUSED: ("idle", "Not used")}
 
 
@@ -40,7 +40,7 @@ class _List(QtWidgets.QWidget):
         for i, item in enumerate(self.checklist.items):
             state, text = item.state, item.text
             if i == len(self.rows):
-                dot, words = StatusDot(*SHOWN[WAITING]), theme.label("", "", wrap=True)
+                dot, words = theme.StateDot(*SHOWN[WAITING]), theme.label("", "", wrap=True)
                 words.setMinimumWidth(300)
                 words.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
                 for column, w in enumerate((dot, QtWidgets.QLabel(item.name), words)):
@@ -68,7 +68,7 @@ class ChecklistPanel(QtWidgets.QWidget):
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(*[SIZE["padding"]] * 4)
         lay.setSpacing(SIZE["padding"])
-        self.head = theme.Status("active", self.WORKING)
+        self.head = theme.Status("busy", self.WORKING)
         lay.addWidget(self.head)
         self.lists, grid = [_List(c) for c in checklists], QtWidgets.QGridLayout()
         grid.setSpacing(SIZE["gap"])

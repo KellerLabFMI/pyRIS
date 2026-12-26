@@ -161,6 +161,6 @@ class CellPanel(QtWidgets.QWidget):
         if (self.cfg["command"]["mode"], [ch["gain"] for ch in self.cfg["channels"]]) != self._loaded:
             self.load()
         if a.told is None:
-            self.told.set("error" if a.error else "idle", a.error or "Waiting for the amplifier")
+            self.told.set("error" if a.error else "busy", a.error or "Waiting for the amplifier")
         else:
             self.told.set("error" if e.amplifier_wrong else "ok", e.amplifier_wrong or f"{a.label}: {told_words(a.told)}")

@@ -45,7 +45,7 @@ class Question:
     setup: str
     recording: str  # its name, without its folder
     image: np.ndarray  # [picture, line, pixel]. spines: the depths, one after the other; cells: see kinds; pose: one image of the camera
-    kinds: tuple = ()  # what each picture is. cells: max, mean, activity; those of cells.FOR_THE_EYE: max as a person may see cells better, not to be learned from
+    kinds: tuple = ()  # what each picture is. cells: max, mean, activity; sum: all three in one (cells.picture)
     um: tuple = (0.0, 0.0)  # height and width of a pixel; 0: not known
     aspect: float = 1.0  # width / height of a pixel on the screen
     z_um: np.ndarray = _none(0)  # spines: the depth of each picture
@@ -54,7 +54,14 @@ class Question:
     marks: np.ndarray = _none(0, 0, kind=np.uint16)
     places: np.ndarray = _none(0, 3)  # of each mark, or of each body part: picture, line, pixel. NaN: nothing is proposed
     sure: np.ndarray = _none(0)  # how sure the network is of each, 0 to 1
+    upright: np.ndarray = _none(0, kind=bool)  # spines: of each mark, whether it is a bright spot on a dendrite (upright.py) and not what a network has found
     parts: tuple = ()  # pose: the body parts
+    # spines: what is around the image, more depths and more to each side, for the views from the side (twophoton/sideviews.py). [averaged, deconvolved; depth,
+    # line, pixel]; without the second one if it could not be made. Only to look at: no network learns from it
+    sides: np.ndarray = _none(0, 0, 0, 0, kind=np.int16)
+    sides_um: tuple = ()  # z, y, x of a voxel of it
+    sides_from: tuple = ()  # µm in z, y, x from its corner to that of the image
+    sides_made: str = ""  # how it was deconvolved, or why not
     # cells: what a network said about each pixel, [direction to the middle of its cell along lines, along pixels, how likely it belongs to one; line, pixel],
     # 127 is 1. For the outline after a click (outline.py)
     hints: np.ndarray = _none(0, 0, 0, kind=np.int8)
@@ -71,10 +78,21 @@ class Question:
         n = len(self.places)
         if len(self.sure) != n:
             self.sure = np.full(n, np.nan, np.float32)
+        if len(self.upright) != n:
+            self.upright = np.zeros(n, bool)
         if self.game == "pose" and len(self.parts) != n:
             raise ValueError("There is not one place for each body part.")
         if self.game != "pose" and self.marks.shape != (self.image.shape if self.game == "spines" else self.image.shape[1:]):
             self.marks = np.zeros(self.image.shape if self.game == "spines" else self.image.shape[1:], np.uint16)
+
+    views = None  # spines: sideviews.Sides, once desk.py or the page has made it. Not written
+
+    def look_from_the_side(self):
+        """The views from the side, or None. Takes a few tenths of a second at first."""
+        if self.views is None and self.sides.size:
+            from ..twophoton import sideviews
+            self.views = sideviews.Sides(dict(zip(("averaged", "deconvolved"), self.sides)), self.sides_um)
+        return self.views
 
     def picture(self, kind: str) -> np.ndarray:
         """One of the pictures, or the mean of all if there is none of this kind."""
@@ -96,6 +114,8 @@ class Answer:
     clicks: np.ndarray = _none(0, 3)
     places: np.ndarray = _none(0, 2)  # pose: line and pixel of each body part. NaN: it cannot be seen
     parts: tuple = ()
+    # spines: which shape each number in `marks` has: place in shapes.SPINE_SHAPES, UNSURE or NOT_ASKED. Empty in answers from before it was asked
+    spine_shapes: np.ndarray = _none(0, kind=np.int8)
     by: str = ""
     at: str = ""  # when
     seconds: float = 0.0  # it took
@@ -123,7 +143,7 @@ def _unpack(kind, file):
     try:
         with np.load(io.BytesIO(file.read_bytes()), allow_pickle=False) as f:
             got = {key: f[key] for key in f.files if key in kind.__dataclass_fields__}
-        for key in ("kinds", "parts", "um", "stage_um"):
+        for key in ("kinds", "parts", "um", "stage_um", "sides_um", "sides_from"):
             if key in got:
                 got[key] = tuple(v.item() for v in got[key])
         return kind(**{key: value.item() if isinstance(value, np.ndarray) and value.ndim == 0 else value for key, value in got.items()})

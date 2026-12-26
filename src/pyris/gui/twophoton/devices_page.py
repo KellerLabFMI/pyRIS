@@ -83,7 +83,7 @@ class DevicesPage(QtWidgets.QWidget):
         for k, c in self.cards.items():
             d = self.engine.device_state(k)
             if d["connected"] is None:
-                c.set("idle", "Starting")
+                c.set("busy", "Starting")
             elif d["connected"]:
                 c.set(*self._detail(k))
             else:

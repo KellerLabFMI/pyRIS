@@ -6,7 +6,8 @@
 The page Training in pyRIS (start window, Train models) starts this program with --once --now --with-window, so nothing has to be typed.
 
 FOLDER is the one that all setups share; without it, the one that is entered in pyRIS (quest_folder in rigs/lab.yaml). The program looks there every
-minute. After 20 newly answered images it trains the network of this game, later after a quarter more each time (engine/quests/networks.py). A new network
+minute. After 100 newly answered images it trains the network of this game, later after a quarter more each time (engine/quests/networks.py). The page Training
+in pyRIS sets another number, for all computers that look at this folder. A new network
 goes into the shared folder only if it does clearly better than the one before in recordings that were kept out of the training. Every pyRIS uses it from
 then on. The page Quests says how far a training is. It goes on until Ctrl+C. With --once it ends when nothing is left to do, for example as a job of a cluster. --now trains once with the answers that there are,
 however few are new.
@@ -106,7 +107,7 @@ class Trainer:
             if time.monotonic() - since < SILENT_S:
                 return 0
         answered = sum(bool(e.by) for e in files.look(self.folder, game).values())
-        if answered < (1 if game in self._now else networks.next_at(networks.learned_from(told))):
+        if answered < (1 if game in self._now else networks.next_at(networks.learned_from(told), networks.enough(self.folder))):
             self._once(game, "")
             return 0
         if game != "pose" and networks.newest(self.folder, game) is None:

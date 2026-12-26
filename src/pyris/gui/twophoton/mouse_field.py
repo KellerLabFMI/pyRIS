@@ -224,7 +224,7 @@ class MouseId(QtWidgets.QWidget):
         self.id.setToolTip(f"{about}. Press Enter to open the places and reference images of another mouse. Empty: no mouse")
         typed = self.id.text().strip()
         if self._work is not None:
-            kind, words = "active", self._work["words"]
+            kind, words = "busy", self._work["words"]
         elif typed != m.mouse:
             kind, words = "warning", f"Press Enter to {'open' if typed else 'close'} {typed or m.mouse}"
         elif not m.mouse:

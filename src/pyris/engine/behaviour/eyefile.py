@@ -11,6 +11,7 @@
     Another ending than eye (save.ending) has the same format; eyeR is the right eye.
 
 _eye.avi and _eye_times.csv: the images as Motion JPEG and their times, instead of .eye, see video.py.
+_eye_times.csv alone: no images were saved, only the values (save.images: none), see TimesWriter.
 _eye_points.csv: one line per image that was followed, see PointsWriter. Not every image is: compare the column `image`.
 _eye_stim.csv: one line per pulse at the inputs for the stimulation, see PulseWriter. Not there if there was none.
 _eye.json: the settings, the camera, what followed the body parts, what was lost, and problems.
@@ -34,10 +35,14 @@ POINT = ("x", "y", "likelihood")
 
 def ends(save: dict) -> dict[str, str]:
     """What follows the name of the recording in its files: images, points, pulses of the stimulation, everything about it, and the times if the
-    images are a video. save: cfg["save"]"""
+    images are a video or are not saved. save: cfg["save"]"""
     e = save["ending"]
+    times = {"times": f"_{e}_times.csv"}
     names = {"images": f".{e}", "points": f"_{e}_points.csv", "stim": f"_{e}_stim.csv", "about": f"_{e}.json"}
-    return {**names, "images": f"_{e}.avi", "times": f"_{e}_times.csv"} if save["format"] == "avi" else names
+    if save["images"] == "none":
+        del names["images"]
+        return {**names, **times}
+    return {**names, **times, "images": f"_{e}.avi"} if save["format"] == "avi" else names
 
 
 class _File:
@@ -77,6 +82,23 @@ class EyeWriter(_File):
         h, w = image.shape
         self._put(np.array([ms, clock_ms, -1, -1, w, h, -1, -1, -1], "<f8"), np.ascontiguousarray(image))
         self.images += 1
+
+
+class TimesWriter(_File):
+    """In place of the images, if only the values are saved: when each image was taken, with the columns of the times of a video (video.py). So the images
+    without values are known. The column `saved` stays empty."""
+    images = 0  # that are in a file
+
+    def __init__(self, path):
+        super().__init__(path)
+        self._put(b"saved,image,ms,clock_ms\r\n")
+
+    @property
+    def bytes(self) -> int:
+        return self._file.tell()
+
+    def write(self, image: np.ndarray, ms: float, clock_ms: float, index: int) -> None:
+        self._put(f",{index},{ms:.3f},{clock_ms:.3f}\r\n".encode())
 
 
 class PointsWriter(_File):

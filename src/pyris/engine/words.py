@@ -6,7 +6,7 @@ belongs to another command, or it changes only what is on the screen. {0}, {1}: 
 
 from __future__ import annotations
 
-OWNERS = {"finder": "Reference", "psf": "PSF", "psf.log": "PSF", "tour": "Several locations", "sample_power": "Laser power",
+OWNERS = {"finder": "Reference", "pixel_size": "Size of a pixel", "psf": "PSF", "psf.log": "PSF", "tour": "Several locations", "sample_power": "Laser power",
           "power.log": "Laser power", "head": "Opto scan head", "map": "Stage", "mouse": "Mouse", "job": "Stage", "playback": "Data viewer",
           "stim": "Stimulation", "manipulator": "Micromanipulator"}
 
@@ -27,6 +27,7 @@ WORDS = {
     "set_seal": "Seal test: {on:on|off}",
     "stop_protocol": "Protocol: stop",
     "give": "By hand: {rule}",
+    "look_at_spike": None,
     "learn": "Spike sorting: units of {detector} are learned again",
     "set_loop": "Closed loop: {on:on|off}",
     "apply": "Settings: changed",
@@ -115,6 +116,11 @@ WORDS = {
     "finder.calibrate": "Reference: measuring how the image moves with the stage",
     "finder.measure": "Reference: looking for it",
     "finder.move": "Reference: moving to it",
+    "pixel_size.alone": "Size of a pixel: measuring, with moves of the stage",
+    "pixel_size.begin": "Size of a pixel: image at the start",
+    "pixel_size.image": "Size of a pixel: image after a move of the stage",
+    "pixel_size.give_up": "Size of a pixel: ended",
+    "pixel_size.use": "Size of a pixel: the measured one is in use",
     "psf.show": "PSF: live view",
     "psf.measure": "PSF: measuring",
     "psf.load": None,

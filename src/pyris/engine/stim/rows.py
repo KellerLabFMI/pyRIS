@@ -26,9 +26,11 @@ class Row(NamedTuple):
     nm: float | None = None
 
 
-def source_nm(cfg: dict, key: str, name: str = "") -> float | None:
+def source_nm(cfg: dict, key: str, name: str = "", signal: str = "trigger") -> float | None:
     """The wavelength of the light that a module gives: of opto that of the laser on the Optics page, of an own module the one in its name (LED 595)."""
     if key == "opto":
+        if signal != "trigger":  # the control light, whose wavelength is not known, and the signal to the VR controller
+            return None
         return laser_nm(cfg, microscope(load_optics(cfg))) if cfg.get("laser") else None
     if key in MODULES and MODULES[key].nm:
         return MODULES[key].nm
@@ -57,7 +59,7 @@ def rows_of_run(engine) -> list[Row]:
     rate = stim.rate() if job.get("stim") else 1.0
     for p in job.get("stim") or ():
         name = line_name(stim.modules[p.module], p.signal)
-        out.append(Row(name, p.on / rate, p.off / rate, p.forms, source_nm(engine.cfg, p.module, name)))
+        out.append(Row(name, p.on / rate, p.off / rate, p.forms, source_nm(engine.cfg, p.module, name, p.signal)))
     return out
 
 
@@ -99,7 +101,7 @@ def rows_of_files(folders, base: str, modules=MODULES, cfg: dict | None = None) 
                 on, off = (np.array([float(r[k]) for r in rs]) for k in ("on_s", "off_s"))
                 forms = forms_of((r.get("shape", "ttl"), float(r.get("volts") or r.get("current_ua") or 0)) for r in rs)
                 name = name_of(key, signal, modules)
-                out.append(Row(name, on, off, forms, source_nm(cfg or {}, key, name)))
+                out.append(Row(name, on, off, forms, source_nm(cfg or {}, key, name, signal)))
             except (KeyError, TypeError) as error:
                 raise ValueError(f"{path.name} has no {error}") from error
     return out

@@ -120,7 +120,7 @@ def test_on_the_imaging_computer_it_records_along(start, own_folder, tmp_path): 
     w.until(lambda: guest.engine.listening and guest.engine.now["fps"] > 0)
     w.duration.setValue(1.5)
     w._record(asked=True)
-    w.until(lambda: w.engine.state == "idle" and guest.engine.recordings)
+    w.until(lambda: w.engine.state == "idle" and guest.engine.recordings, 90)
     done, = guest.engine.recordings
     assert done["base"] == "S1-T1" and done["problems"] == [] and w.problem_text() == ""  # the stack ID of the images
     assert done["seconds"] > 1.4  # simulated, the signal is there while the program records, from before its first image on

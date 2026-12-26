@@ -816,15 +816,15 @@ class TwoPhotonWindow(BaseWindow):
             self.show_page("Playback")
 
     def _update_header(self, state):
-        kinds = {"recording": ("active", "Recording"), "live": ("idle", "Live, not saving"), "starting": ("idle", "Starting"),
+        kinds = {"recording": ("active", "Recording"), "live": ("idle", "Live, not saving"), "starting": ("busy", "Starting"),
                  "idle": self._final or ("idle", "Idle")}
         if self.engine.tour.busy:
-            kinds["idle"] = ("active", self.engine.tour.busy)
+            kinds["idle"] = ("busy", self.engine.tour.busy)
             kinds["recording"] = ("active", self.engine.tour.busy)
         if self.engine.psf.busy:
-            kinds["live"] = ("active", "Measuring the PSF")
+            kinds["live"] = ("busy", "Measuring the PSF")
         if self.engine.sample_power.busy:
-            kinds["live"] = kinds["idle"] = ("active", "Measuring the laser power")
+            kinds["live"] = kinds["idle"] = ("busy", "Measuring the laser power")
         if state == "recording" and self.engine.job["plan"].uses_z and not self.engine.progress.get("saving"):
             kinds["recording"] = ("active", f"{kinds['recording'][1]}, moving to the next depth")
         self._show_state(*kinds[state])

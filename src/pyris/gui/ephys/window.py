@@ -550,11 +550,11 @@ class EphysWindow(BaseWindow):
         if e.testing and not seen(self.devices):
             self._do(e.tests_off)  # nothing stays on behind the user's back
         self._show_list()
-        words = {"starting": ("idle", "Connecting"), "live": ("idle", "Listening, not saving"), "recording": ("active", "Recording")}
+        words = {"starting": ("busy", "Connecting"), "live": ("idle", "Listening, not saving"), "recording": ("active", "Recording")}
         if e.measuring:
-            words["idle"] = ("active", "Measuring the impedances")
+            words["idle"] = ("busy", "Measuring the impedances")
         elif self._auto and e.amplifier and e.amplifier.told is None:
-            words["idle"] = ("idle", "Waiting for the amplifier")
+            words["idle"] = ("busy", "Waiting for the amplifier")
         self._show_state(*words.get(state, ("error", "Board not connected") if e.device_error else ("idle", "Not listening")))
         self._watch_host(state, now)
         last, total = e.recordings[-1] if e.recordings else None, e.now.get("total_s", 0.0)  # of all files of the recording

@@ -9,13 +9,14 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
 
-from labstyle import SIZE, StatusDot
+from labstyle import SIZE
 
 from ... import rigs
 from ...engine import streams
 from ...engine.auxrec import host
 from ...engine.config import whole_setup
 from ...engine.ephys.host import Host
+from .. import theme
 
 
 class AuxRecPage(QtWidgets.QWidget):
@@ -54,7 +55,7 @@ class AuxRecPage(QtWidgets.QWidget):
             return
         engine = host.open_engine(Host(win.engine, win.HERE), known[name], simulate, win.cfg.get("_profile", ""))
         self.name, self.guest = name, rigs.load_class(known[name].engine, window=True)(engine, win)
-        self.guest.host_state = StatusDot("idle", "")
+        self.guest.host_state = theme.StateDot("idle", "")
         win.guest_states.addWidget(self.guest.host_state)
         win.guests.append(self.guest)
         self.guest.as_page()

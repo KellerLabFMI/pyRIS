@@ -7,7 +7,7 @@ Like every page it can be [detached](window.md) into a window of its own.
 
 | Module | What pyRIS gives | Offered |
 |---|---|---|
-| Opto | pulses for the laser; on the imaging computer also targets, power and a sequence | on setups with an opto laser (`hardware.opto`), also rig8-fiber |
+| Opto | pulses for the laser, or [trials by chance](#opto-trials-by-chance) with a control light and mismatches; on the imaging computer also targets, power and a sequence | on setups with an opto laser (`hardware.opto`), also rig8-fiber |
 | [Photoconversion](#photoconversion) | violet light at fixed times, or at running onset, visual onset or mismatch; two mirrors, if the setup has them | on setups that name it in `stim_lines`: rig4, rig2-wf-1c, rig1-wf-optostim |
 | ECT | one trigger for the shock generator, and a relay that disconnects the EEG from 200 ms before to 200 ms after | everywhere |
 | TMS | one trigger per pulse, in bursts and trains | everywhere |
@@ -100,6 +100,26 @@ of your own computer, as they are measured with each start and each answer of th
   need it.
 
 ![What steps of 10 µs need](screenshots/stim_timing.png)
+
+## Opto trials by chance
+
+On the auxiliary computer. Choose *Trials by chance* at *Light*: trials then come at random intervals, some with the laser, the others with a control light.
+
+![Opto trials by chance](screenshots/stim_opto_trials.png)
+
+- **Drawn before the recording:** the plot shows all trials, and the board plays them by its own clock. Nothing is decided while they run.
+- **Laser or control light:** *Laser in* 50 % of 100 trials is exactly 50. Only the order is by chance. Without a line for the control light the other trials have no light at all.
+- **Durations, pulse rates, powers:** lists with commas. Each value comes equally often, in random order. A rate of 0 is steady light.
+- **Power:** needs an analog output that sets the power of the laser, for example `Dev1/ao3`. *Volts for 100 %* is what the laser takes at its full power: see its manual. On a digital line
+  every trial has the power that is set at the laser.
+- **Mismatches:** enter the line that goes to the VR controller, and there the input (`outputs.start`), see [Mismatches started by a signal](auxiliary-and-vr.md#mismatches-started-by-a-signal). The four
+  shares say how often each kind comes: light alone, light with a mismatch, light before a mismatch, mismatch alone. How long a mismatch lasts is set in the VR controller, so make the
+  interval between trials longer than that.
+- **Another order for each recording:** with *Order* at *New each time*. The number it was drawn with is in the `.ach` file (`drawn_with`); enter it at *Order* to get the same trials again.
+- **What was given:** `_estim.csv` has every pulse of `trigger` (laser), `control` and `mismatch`. A power below 100 % is seen in the volts. A mismatch that the VR controller really gave is
+  there as module `vr`, if the recorder has the perturbation signal.
+
+Not there: light at the onset of running or of a grating, air puffs, and trains with a random number of pulses. A masking light can be [a module of your own](#your-own-module).
 
 ## Photoconversion
 
@@ -262,6 +282,27 @@ controlled in the VR controller, not on this page.
 The button with the lightning shows or hides it. Without stimulation there is nothing below the traces.
 
 Light is drawn in the colour of its wavelength: photoconversion violet, opto in that of the laser on the *Optics* page, your own module if its name says it, such as *LED 595*.
+
+## Mean response around each trigger
+
+In the *Data viewer*, the button right of the lightning and the wave (a line with a response after it) shows the mean response beside the traces: one plot for the ROIs of each
+channel, and one for the signals of the other devices that are chosen (EEG, LFP, patch clamp, fibers, auxiliary recorder and so on). It is there if the recording
+has stimulation, digital inputs or events.
+
+| Field | What it sets |
+|---|---|
+| Around | which stimulation, digital input or event is the trigger |
+| Baseline | from when to when before each trigger. It is shaded in the plots |
+| Shown | how much before and after the trigger is drawn |
+| Min. interval | a pulse is a trigger only if so much time has passed since the end of the one before it, 2 s at first. TMS that is on for 2 s and off for 8 s counts once for each train, from its first pulse on. With a shorter interval than between two pulses each pulse counts |
+
+- **Each trigger is compared with its own baseline.** ROIs, fibers and the lights of the photometry become ΔF/F = (F − F0) / F0, where F0 is the mean in the baseline: here the
+  baseline is 0, while it is 1 in the traces beside them. From potentials, currents and all other signals the mean in the baseline is subtracted.
+- **The line is the mean over all triggers, the band its standard error.** The line above the plots says how many triggers are in it, how many were left out because the
+  recording does not have all of the time around them, and if pulses of the train before are still in the baseline.
+- **Every frame and every sample around the triggers is used,** whatever *Downsample to* says. A signal that is drawn filtered has a filtered response.
+- The frame in which the trigger comes is at 0 s. The frames of the baseline were taken before it.
+- Only for the view: nothing is saved, and nothing is read while something is recorded.
 
 ## What is saved
 

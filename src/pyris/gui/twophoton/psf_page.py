@@ -365,7 +365,7 @@ class PsfPage(QtWidgets.QWidget):
         self.bar.setMaximum(max(1, of))
         self.bar.setValue(done)
         if psf.busy:
-            shown = ("active", psf.busy)
+            shown = ("busy", psf.busy)
         elif psf.error:
             shown = ("warning" if psf.error == "Stopped." else "error", psf.error)
         elif e.state == "live":

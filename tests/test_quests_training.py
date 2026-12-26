@@ -100,7 +100,7 @@ def test_a_training_is_started_and_its_network_is_there(computer):
     work = computer()
     assert work.programs == ("warning", "Not installed: cellpose")
     until(lambda: work.known["pose"].answered == 3)
-    assert work.known["pose"].people == {"Anna": 3} and work.known["pose"].missing == networks.MORE - 3 and work.why_not("pose") == ""
+    assert work.known["pose"].people == {"Anna": 3} and work.known["pose"].missing(work.enough) == 97 and work.why_not("pose") == ""
     assert "cellpose" in work.why_not("cells") and "No image" in work.why_not("spines")
     work.train("pose")
     until(lambda: work.part("pose") == 0.25)
@@ -153,17 +153,44 @@ def test_a_recording_ends_the_training_and_it_begins_anew_afterwards(computer):
 
 def test_it_trains_by_itself_once_there_are_enough_answers(computer):
     (computer.tool / "go on").touch()
-    answer(computer.folder, networks.MORE - 1)
+    networks.set_enough(computer.folder, 20)
+    answer(computer.folder, 19)
     work = computer()
     work.set_by_itself(True)
-    until(lambda: work.known["pose"].answered == networks.MORE - 1)
+    until(lambda: work.known["pose"].answered == 19)
     time.sleep(0.5)
     assert not work.known["pose"].networks
-    answer(computer.folder, networks.MORE)
+    answer(computer.folder, 20)
     until(lambda: work.known["pose"].networks and not work.busy)
     time.sleep(0.6)
     assert len(networks.all_of(computer.folder, "pose")) == 1  # not again with the same answers
     assert computer().by_itself  # kept on this computer
+
+
+def test_the_number_of_images_before_a_training_counts_for_the_whole_lab(computer, monkeypatch):
+    work, other = computer(), computer()
+    assert work.enough == other.enough == 100
+    (computer.tool / "records").touch()
+    until(lambda: work.resting)
+    work.set_enough(40)
+    time.sleep(0.5)
+    assert work.enough == 40 and networks.enough(computer.folder) == 100  # nothing is written while this computer records
+    (computer.tool / "records").unlink()
+    until(lambda: other.enough == 40)
+    assert networks.enough(computer.folder) == 40
+    answer(computer.folder, 1)
+    until(lambda: not work.why_not("pose"))
+    work.train("pose")
+    until(lambda: work.part("pose") == 0.25)
+    work.set_enough(60)  # also while something is trained
+    until(lambda: other.enough == 60)
+    assert work.busy == "train" and work.enough == 60
+
+    def full(*a):
+        raise OSError("the disk is full")
+    monkeypatch.setattr(networks, "set_enough", full)
+    work.set_enough(80)
+    until(lambda: work.enough == 60 and any("the disk is full" in words for words in work.lines))  # what it shows is what counts
 
 
 REAL = f"""import importlib.util, sys
@@ -261,6 +288,8 @@ def app():
 
 
 def test_the_window_has_quests_and_the_training(app, computer, tmp_path):
+    from PySide6 import QtCore, QtGui
+
     from pyris.engine.quests.desk import Desk
     from pyris.gui.quests.window import TrainWindow
 
@@ -277,6 +306,15 @@ def test_the_window_has_quests_and_the_training(app, computer, tmp_path):
     assert page.isVisible() and not win.quests.isVisible()
     shown(pose.train_btn.isEnabled)
     assert "2 images answered: Anna 2" in pose.answered.text() and not page.games["cells"].train_btn.isEnabled()
+    assert page.enough.value() == 100 and "after 98 more images" in pose.state.text()
+    at = QtCore.QPointF(5, 5)
+    app.sendEvent(page.enough, QtGui.QWheelEvent(at, page.enough.mapToGlobal(at), QtCore.QPoint(), QtCore.QPoint(0, 120), QtCore.Qt.MouseButton.NoButton,
+                                                 QtCore.Qt.KeyboardModifier.NoModifier, QtCore.Qt.ScrollPhase.NoScrollPhase, False))
+    assert page.enough.value() == 100  # it counts for the whole lab, so not in passing
+    page.enough.setValue(50)
+    shown(lambda: "after 48 more images" in pose.state.text() and networks.enough(computer.folder) == 50)
+    networks.set_enough(computer.folder, 30)  # on another computer
+    shown(lambda: page.enough.value() == 30 and "after 28 more images" in pose.state.text())
     assert page.minimumSizeHint().width() <= 1536 and page.minimumSizeHint().height() <= 740
     pose.train_btn.click()
     shown(lambda: pose.bar.value() == 25)
