@@ -9,7 +9,7 @@ of each one is:
     vr: {rig4-2p-aux: aux}
     behaviour: {behaviour-camera: aux}
 
-A setup named there stands for its parts too (rigs.py): the VR controller and the virtual reality of rig4-2p-aux.
+A setup named there stands for its parts too (rigs.py): the VR controller and the virtual reality of rig4-2p-aux, the behaviour camera of rig2-wf-1c-aux.
 The setup of an auxiliary recorder needs no such line about the images: it is found from the other side, in the rig files. If the private settings name the computers
 of a setup (`rig.computers`), these count and not the word imaging or aux. The window locks the page of a stream whose device is not here, and shows
 the reason (page_list.py)."""

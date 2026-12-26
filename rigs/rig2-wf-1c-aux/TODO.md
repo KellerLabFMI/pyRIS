@@ -14,7 +14,7 @@ Boards in NI MAX of this computer (picture of 26 December 2026): NI PCIe-6363 De
       the running speed without an input, so that only simulated devices can be used
 - [ ] The channel EEGsync, which gets the sync pulse of the EEG, is missing in `rig.yaml`
 - [ ] `current_stack_id_file` in the lab's private settings: the same path as for the other programs of rig 2
-- [ ] Behaviour camera: enter its settings, then name its setup under `behaviour` in `rig.yaml` here and in `../rig2-wf-1c`
+- [ ] Behaviour camera: [its own list](behaviour/TODO.md)
 
 **Stimulation (Stim page)**
 
