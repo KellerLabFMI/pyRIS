@@ -6,6 +6,7 @@ other values to the colour roles there, for everything that is made afterwards. 
 
 from __future__ import annotations
 
+import html
 import re
 import sys
 import time
@@ -94,11 +95,194 @@ def alarm(text: str) -> str:
     return f"<span style='color:{COLOR['error']}'>{text}</span>"
 
 
-def label(text: str = "", kind: str = "secondary", wrap: bool = False) -> QtWidgets.QLabel:
+def label(text: str = "", kind: str = "secondary", wrap: bool = False, whole: bool = False) -> QtWidgets.QLabel:
+    """wrap: at most two lines, see ShortText. whole: all of them, for what has to be read before going on."""
+    if wrap and not whole:
+        return ShortText(text, kind)
     lab = QtWidgets.QLabel(text)
     set_kind(lab, kind)
     lab.setWordWrap(wrap)
     return lab
+
+
+class ShortText(QtWidgets.QLabel):
+    """A text that takes at most two lines, whatever the width. If it needs more, the sentences that fit are shown (or the words, if the first sentence is longer
+    than that), then the symbol "i": the whole text is seen while the mouse is over it, or after a click. text() is always the whole text."""
+
+    LINES = 2
+    _END = re.compile(r"(?<=[.!?])\s+|\n+")  # between two sentences
+
+    def __init__(self, text: str = "", kind: str = "secondary"):
+        super().__init__()
+        self._full = self._plain = self._own_tip = ""
+        self._whole, self._rich, self._format, self._fits, self._i_at = False, False, QtCore.Qt.TextFormat.AutoText, {}, None
+        self.setWordWrap(True)
+        set_kind(self, kind)
+        self.setText(text)
+
+    # ---- as with any label
+    def setText(self, text: str) -> None:
+        text = str(text)
+        if text == self._full:
+            return
+        self._full, self._fits = text, {}
+        self._rich = self._format == QtCore.Qt.TextFormat.RichText or self._format == QtCore.Qt.TextFormat.AutoText and QtGui.Qt.mightBeRichText(text)
+        self._plain = QtGui.QTextDocumentFragment.fromHtml(text).toPlainText() if self._rich else text
+        self._show()
+        self.updateGeometry()
+
+    def text(self) -> str:
+        return self._full
+
+    def clear(self) -> None:
+        self.setText("")
+
+    def setTextFormat(self, form) -> None:
+        text, self._format, self._full = self._full, form, None
+        self.setText(text)
+
+    def setToolTip(self, text: str) -> None:
+        self._own_tip = text
+        self._tell()
+
+    def show_whole(self, on: bool) -> None:
+        """All of it, for an error."""
+        if on != self._whole:
+            self._whole, self._fits = on, {}
+            self._show()
+            self.updateGeometry()
+
+    @property
+    def shortened(self) -> bool:
+        return self._i_at is not None
+
+    # ---- what fits
+    def _lines(self, text: str, width: int) -> tuple[int, float]:
+        """(lines, width of the last one)"""
+        n, last, option = 0, 0.0, QtGui.QTextOption()
+        option.setWrapMode(QtGui.QTextOption.WrapMode.WordWrap)
+        for paragraph in text.split("\n"):
+            layout = QtGui.QTextLayout(paragraph, self.font())
+            layout.setTextOption(option)
+            layout.beginLayout()
+            while (line := layout.createLine()).isValid():
+                line.setLineWidth(max(1, width))
+                n, last = n + 1, line.naturalTextWidth()
+            layout.endLayout()
+        return n, last
+
+    def _side(self) -> int:
+        """Of the symbol."""
+        return self.fontMetrics().height()
+
+    def _fit(self, width: int) -> tuple[str | None, int]:
+        """(what is shown at this width, or None for the whole text; lines)"""
+        if width not in self._fits:
+            if len(self._fits) > 20:
+                self._fits.clear()
+            self._fits[width] = self._cut(width)
+        return self._fits[width]
+
+    def _cut(self, width: int) -> tuple[str | None, int]:
+        n = self._lines(self._plain, width)[0]
+        if n <= self.LINES or self._whole or "<a " in self._full:  # a link has to be seen
+            return None, n
+        room = width - self._side() - SIZE["gap"] // 2
+
+        def fits(text):
+            lines, last = self._lines(text, width)
+            return lines < self.LINES or lines == self.LINES and last <= room
+        ends = [m.start() for m in self._END.finditer(self._plain)]
+        for end in reversed(ends):
+            if fits(self._plain[:end]):
+                cut = self._plain[:end]
+                if self._lines(cut, width)[0] == self.LINES or end > len(self._plain) / 4:
+                    return cut, self._lines(cut, width)[0]
+                break  # so little of it: rather more words
+        low, words = 0, [m.start() for m in re.finditer(r"\s+", self._plain)]
+        high = len(words)
+        while low < high:  # how many words fit
+            k = (low + high) // 2
+            if fits(self._plain[:words[k]] + "…"):
+                low = k + 1
+            else:
+                high = k
+        cut = (self._plain[:words[low - 1]] if low else self._plain[:1]).rstrip(" ,;:.\n") + "…"
+        return cut, self._lines(cut, width)[0]
+
+    def _show(self) -> None:
+        width = self.contentsRect().width()
+        cut, n = self._fit(width)
+        shown = self._full if cut is None else cut
+        if super().text() != shown or cut is not None:
+            super().setTextFormat(QtCore.Qt.TextFormat.PlainText if cut is not None or not self._rich else QtCore.Qt.TextFormat.RichText)
+            super().setText(shown)
+        self._i_at = None if cut is None else self._lines(cut, width)
+        self.setCursor(QtCore.Qt.CursorShape.WhatsThisCursor) if cut is not None else self.unsetCursor()
+        self._tell()
+        self.update()
+
+    def _tell(self) -> None:
+        whole = self._full if self._rich else html.escape(self._full).replace("\n", "<br>")
+        super().setToolTip(self._own_tip if self._i_at is None else "<p>" + whole + "</p>" + (f"<p>{html.escape(self._own_tip)}</p>" if self._own_tip else ""))
+
+    # ---- size, place
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, width: int) -> int:
+        m = self.contentsMargins()
+        if self._rich and self._fit(width - m.left() - m.right())[0] is None:
+            return super().heightForWidth(width) if super().text() == self._full else self.fontMetrics().lineSpacing() * self.LINES
+        lines = self._fit(width - m.left() - m.right())[1] if self._full else 0
+        return self._high(lines) + m.top() + m.bottom()
+
+    def _high(self, lines: int) -> int:
+        f = self.fontMetrics()
+        return f.height() + max(0, lines - 1) * f.lineSpacing()
+
+    def sizeHint(self) -> QtCore.QSize:
+        f, m = self.fontMetrics(), self.contentsMargins()
+        widest = max((f.horizontalAdvance(t) for t in self._plain.split("\n")), default=0) + 2
+        width = min(widest, max(80 * f.averageCharWidth(), widest // self.LINES)) if self._full else 0
+        width = min(width, 80 * f.averageCharWidth()) + m.left() + m.right()
+        return QtCore.QSize(width, self.heightForWidth(width))
+
+    def minimumSizeHint(self) -> QtCore.QSize:
+        f, m = self.fontMetrics(), self.contentsMargins()
+        word = max((f.horizontalAdvance(w) for w in self._plain.split()), default=0)
+        return QtCore.QSize(min(word, 24 * f.averageCharWidth()) + m.left() + m.right(), f.height() + m.top() + m.bottom())
+
+    def resizeEvent(self, ev) -> None:
+        super().resizeEvent(ev)
+        if ev.size().width() != ev.oldSize().width():
+            self._show()
+
+    def changeEvent(self, ev) -> None:  # the style sheet sets the font later
+        super().changeEvent(ev)
+        if ev.type() in (QtCore.QEvent.Type.FontChange, QtCore.QEvent.Type.StyleChange) and hasattr(self, "_fits"):
+            self._fits = {}
+            self._show()
+
+    def paintEvent(self, ev) -> None:
+        super().paintEvent(ev)
+        if self._i_at is None:
+            return
+        (lines, last), f, area, side = self._i_at, self.fontMetrics(), self.contentsRect(), self._side()
+        high, align = self._high(lines), self.alignment()
+        top = area.top() if align & QtCore.Qt.AlignmentFlag.AlignTop else area.bottom() + 1 - high if align & QtCore.Qt.AlignmentFlag.AlignBottom \
+            else area.top() + (area.height() - high) // 2
+        left = area.left() + round(last) + SIZE["gap"] // 2
+        if align & QtCore.Qt.AlignmentFlag.AlignHCenter:
+            left += round((area.width() - last) / 2)
+        p = QtGui.QPainter(self)
+        icon("info", "text_secondary").paint(p, QtCore.QRect(min(left, area.right() - side), top + (lines - 1) * f.lineSpacing(), side, side))
+        p.end()
+
+    def mousePressEvent(self, ev) -> None:
+        if self._i_at is not None:
+            QtWidgets.QToolTip.showText(ev.globalPosition().toPoint(), super().toolTip(), self)
+        super().mousePressEvent(ev)
 
 
 class ElidedLabel(QtWidgets.QLabel):
@@ -115,7 +299,10 @@ class ElidedLabel(QtWidgets.QLabel):
         self.setText(text)
 
     def setText(self, text: str, detail: str = "") -> None:
-        self._full, self._detail = str(text), detail
+        text = str(text)
+        if (text, detail) == (self._full, self._detail):  # most are set again with every step of a window
+            return
+        self._full, self._detail = text, detail
         self._elide()
         self.updateGeometry()
 
@@ -411,6 +598,13 @@ def own_icon(name: str, role: str = "text", on: str = "accent") -> QtGui.QIcon:
     out.addPixmap(_own_pixmap(name, "text_disabled"), QtGui.QIcon.Mode.Disabled)
     out.addPixmap(_own_pixmap(name, on), QtGui.QIcon.Mode.Normal, QtGui.QIcon.State.On)
     return out
+
+
+def show_icon(button: QtWidgets.QAbstractButton, name: str) -> None:
+    """For an icon that says what the button does now, set at every step of a window: it is drawn from its file only when it is another one."""
+    if button.property("shown_icon") != name:
+        button.setProperty("shown_icon", name)
+        button.setIcon(icon(name))
 
 
 def icon_button(name: str, words: str, clicked, own: bool = True) -> QtWidgets.QPushButton:
@@ -732,10 +926,14 @@ class Spinner(QtWidgets.QWidget):
 
 class StateDot(StatusDot):
     """The lab StatusDot with one kind more: "busy", for whatever makes the user wait. The loading symbol then turns in place of the dot."""
-    _spinner = None  # few of them ever need one
+    _spinner = _said = None  # few of them ever need a spinner
 
     def set_status(self, status: str, text: str) -> None:
         busy = status == "busy"
+        said = status, text, COLOR["active" if busy else status]
+        if said == self._said:  # a window sets it at every step
+            return
+        self._said = said
         super().set_status("active" if busy else status, text)
         if busy and self._spinner is None:
             self._spinner = Spinner(12)
@@ -792,20 +990,21 @@ class Working(QtWidgets.QWidget):
 
 
 class Status(QtWidgets.QWidget):
-    """A status or message line that wraps: the lab StatusDot plus words.
+    """A status or message line that wraps: the lab StatusDot plus words, at most two lines of them (ShortText).
 
     set(kind, text) with kind ok, warning, error, idle or active shows the dot; setText(text) shows
     a plain note without a dot. kind "busy", or busy=True: in place of the dot a symbol turns, for whatever makes the user wait. With short=True it is one line that ends in an ellipsis (whole text as
-    tooltip); an error is always shown in full.
+    tooltip); an error is always shown in full. A window may set it at every step: nothing is done if it says that already.
     """
+
+    _said = None
 
     def __init__(self, kind: str = "", text: str = "", short: bool = False):
         super().__init__()
         self._dot = StatusDot("idle", "")
         self._dot.setSizePolicy(QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Fixed)
         self._short = short
-        self._label = ElidedLabel(kind="") if short else QtWidgets.QLabel()
-        self._label.setWordWrap(not short)
+        self._label = ElidedLabel(kind="") if short else ShortText(kind="")
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
@@ -817,6 +1016,10 @@ class Status(QtWidgets.QWidget):
     def set(self, kind: str, text: str, busy: bool = False) -> None:
         if kind == "busy":
             kind, busy = "active", True
+        said = kind, str(text), busy, COLOR.get(kind)
+        if said == self._said:
+            return
+        restyled, self._said = self._said is None or said[0] != self._said[0], said
         if busy and self._spinner is None:
             self._spinner = Spinner(gap=8)
             self.layout().insertWidget(1, self._spinner)
@@ -825,9 +1028,12 @@ class Status(QtWidgets.QWidget):
         self._dot.setVisible(kind in STATUS_KINDS and not busy)
         if kind in STATUS_KINDS:
             self._dot.set_status(kind, "")
-        set_kind(self._label, "" if kind in STATUS_KINDS else "secondary")
+        if restyled:
+            set_kind(self._label, "" if kind in STATUS_KINDS else "secondary")
         if self._short:
             self._label.wrap(kind == "error")
+        else:
+            self._label.show_whole(kind == "error")
         self._label.setText(str(text))
 
     def setText(self, text: str) -> None:

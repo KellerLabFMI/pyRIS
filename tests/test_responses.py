@@ -217,7 +217,7 @@ def test_responses_beside_the_traces(window, tmp_path):  # noqa: F811
     def ready():
         w.pump(0.3)
         return q.status.text().startswith("Mean of")
-    until(ready)
+    until(lambda: ready() and "left out" not in q.status.text())  # traces are read step by step: at first some triggers are still without them
     assert q.row.isVisible() and q.plots[0].isVisible() and q.signals.isVisible()
     assert [q.around.itemText(k) for k in range(q.around.count())] == [page.stim_strips["dff"].rows[0].name, "TMS"]
     assert q.status.text() == ("Mean of 9 triggers and its standard error, compared with the baseline (shaded); 27 pulses in 9 trains.")
