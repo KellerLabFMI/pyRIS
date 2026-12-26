@@ -235,10 +235,12 @@ def test_what_is_wrong_in_the_filter_table_stays_on_screen(window):  # noqa: F81
 
 def test_no_nan_and_no_wrong_file_in_the_stimulation_plan(window, tmp_path, monkeypatch):  # noqa: F811
     from PySide6 import QtWidgets
+
+    from pyris.gui.opto_tab import E_COLS
     o = window.opto
     o.add_target("point", 100, 100)
     o._add_event()
-    col = [o.et.horizontalHeaderItem(c).text() for c in range(o.et.columnCount())].index("power_mw")
+    col = E_COLS.index("power_mw")
     before = o.plan.events[0].power_mw
     o.et.item(0, col).setText("nan")
     assert o.plan.events[0].power_mw == before
