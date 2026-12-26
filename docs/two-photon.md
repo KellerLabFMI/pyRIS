@@ -130,8 +130,13 @@ with coarse z, then *go to* the kept z.
 
 ### Measure the size of a pixel
 
-*Size of a pixel* in the Stage panel finds how many µm a pixel is, along x and along y, from moves of the stage. Choose a place with much to see, and enter
-how far the stage goes: a tenth to a third of the image, for example 50 µm.
+The Stage panel always shows in one line how many µm a pixel is, along x and along y, for example *Size of a pixel: x 0.500, y 0.750 µm*, and where that comes from:
+measured, entered, or an estimate (from the settings of the setup). x and y can differ.
+
+**If you know the size,** click this line, enter *Pixel width (x)* and *Pixel height (y)*, one number each, and press *Save*.
+
+**If not,** measure it there with moves of the stage. Choose a place with much to see, and enter how far the stage goes: *Move in x*, *Move in y* and *Move in z*.
+A tenth to a third of the image is good for x and y, for example 50 µm.
 
 - **Let pyRIS move:** if pyRIS has control of the stage, it goes along x and back, along y and back, takes an image at each place, and ends where it began.
 - **Move by hand:** you make the same moves, with the control box or the arrows. pyRIS says which one comes next and shows how far the stage has gone. Press
@@ -139,8 +144,8 @@ how far the stage goes: a tenth to a third of the image, for example 50 µm.
   gives no position: enter how far you moved it.
 - **Back at the start,** image and stage should agree. If they do not, the stage has play or the tissue moved, and pyRIS says so. Arrive from the same side
   each time.
-- **z has no pixels:** there the position of the stage is the measure. The move in z shows how far the image goes sideways with depth. It cannot show whether
-  the µm of the stage are right in z.
+- **z has no pixels:** there the position of the stage is the measure. The move in z shows how far the image slides sideways with depth, for example
+  *Sideways shift: x +1.3, y -0.2 µm per 10 µm deeper*, because the objective is tilted against the stage. It cannot show whether the µm of the stage are right in z.
 - **Use this size:** from then on it is saved with every recording, and used for the map of the locations. Files of Iris at the same zoom get it too
   (see [Size of a pixel](#size-of-a-pixel)). Recordings that exist are not changed.
 
