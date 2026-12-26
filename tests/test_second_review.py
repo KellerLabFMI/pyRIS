@@ -269,7 +269,7 @@ def test_nan_power_is_refused():
     assert np.isnan(plan.events[0].power_mw)
 
 
-def test_the_text_of_the_calibration_dialog_is_not_cut_off():
+def test_the_text_of_the_calibration_dialog_is_short_and_the_rest_can_be_read():
     from PySide6 import QtWidgets
 
     from labstyle import apply_style
@@ -279,7 +279,8 @@ def test_the_text_of_the_calibration_dialog_is_not_cut_off():
     d = CalibrationDialog(copy.deepcopy(TWOPHOTON))
     d.show()
     app.processEvents()
-    assert d.about.height() >= d.about.heightForWidth(d.about.width()) > 60
+    assert d.about.height() >= d.about.heightForWidth(d.about.width()) >= 2 * d.about.fontMetrics().height() - 2
+    assert "Not on tissue" in d.about.toolTip()
     d.close()
 
 

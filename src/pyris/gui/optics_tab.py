@@ -70,7 +70,7 @@ class OpticsTab(QtWidgets.QWidget):
             b = QtWidgets.QPushButton(text)
             b.clicked.connect(fn)
             row.addWidget(b)
-        f.addRow("Set-up", row)
+        f.addRow("Setup", row)
         self._add_laser_rows(f)
         self.laser_nm = QtWidgets.QDoubleSpinBox()
         self.laser_nm.setRange(0, 1100)
@@ -430,7 +430,7 @@ class OpticsTab(QtWidgets.QWidget):
             self.led_boxes[j] = b
             self.paths_form.addRow(f"{led['name']} excitation filter", b)
         self.main_box = self._combo(s.get("main_dichroic"), names)
-        self.paths_form.addRow("Main dichroic", self.main_box)
+        self.paths_form.addRow("Primary dichroic", self.main_box)
         self.cam_boxes = {}
         for i in installed_cameras(self.cfg):
             cam = self.cfg["cameras"][i]

@@ -1348,7 +1348,7 @@ class Engine(StartsUp):
             o["line"] = "" if o["bit"] is None else f"port0/line{o['bit']}"
         if self.has_opto:
             axes = (st.get("sweep") or {}).get("axes") or {}
-            out += [{"key": f"galvo:{a}", "name": f"Galvo {a.upper()}", "bit": None, "kind": "galvo",
+            out += [{"key": f"galvo:{a}", "name": f"Galvo {a}", "bit": None, "kind": "galvo",
                      "line": self.cfg["board"][f"galvo_{a}"], "on": bool(axes.get(a))} for a in "xy"]
         return out
 

@@ -373,7 +373,7 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
 
 Microscope set-ups live in `optics.yaml` in the folder of the setup, which is made at the first change: components (band-pass, multi-band, long-pass,
 short-pass, dichroic with an edge, or measured transmission from a CSV), the excitation filter
-for each LED, the main dichroic, and for each camera an optional splitter dichroic (transmit or
+for each LED, the primary dichroic, and for each camera an optional splitter dichroic (transmit or
 reflect) and an emission filter. LED spectra are Gaussians from `leds[].center_nm` / `fwhm_nm`.
 For each channel the tab plots the delivered LED light, the detection band, and the chosen
 fluorophore's excitation and emission, plus the opsin's activation and the laser line, and
@@ -398,7 +398,7 @@ drawn again, until the program is closed. Only the display changes, not the asse
 Three more views in the Optics tab (gui/lightpath.py, gui/spectrum_view.py):
 
 - Light path: a diagram drawn from the current set-up (LEDs and excitation filters, combiner,
-  main dichroic, objective and sample, laser and galvo scan head, camera splitter, emission
+  primary dichroic, objective and sample, laser and galvo scan head, camera splitter, emission
   filters, cameras). Beams are drawn in the colour of the light they carry (solid when used by the
   current channels, dashed otherwise) and every element shows its transmission curve. Clicking
   an element opens it in the spectrum explorer. The diagram is drawn upright (all lab microscopes

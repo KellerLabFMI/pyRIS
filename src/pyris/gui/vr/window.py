@@ -563,7 +563,7 @@ class VRWindow(BaseWindow):
         self.way.valueChanged.connect(lambda x: s.update(cm_per_volt=x))
         self.apart = _spin(0.01, 1000, s["period_cm"], " cm", 0.1, 2, "From one stripe to the next, on the glass")
         self.apart.valueChanged.connect(lambda x: s.update(period_cm=x))
-        t.addLayout(theme.side_by_side(theme.form_field("Way per volt", self.way), theme.form_field("From stripe to stripe", self.apart)))
+        t.addLayout(theme.side_by_side(theme.form_field("Distance per volt", self.way), theme.form_field("From stripe to stripe", self.apart)))
         t.addStretch(1)
         return form
 
