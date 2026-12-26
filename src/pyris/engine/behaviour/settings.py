@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+from ..config import REPO_ROOT
+
 EXAMPLE = "example"  # as tracking.model: a network that nobody trained and that finds the brightest spot, to try the program
 
 BEHAVIOUR: dict = {
@@ -32,7 +36,8 @@ BEHAVIOUR: dict = {
         "inputs": [{"name": "Stimulation", "line": ""}, *({"name": f"Stimulation {n}", "line": ""} for n in (2, 3, 4))],
     },
     "save": {
-        "images": "all",  # all | some: only one image every some_every_s. The points of every image that was followed are saved all the same
+        "images": "all",  # all | some: only one image every some_every_s. The points of every image that was followed are saved all the same |
+        # none: only the values. Then the tracking leaves no image out, and as long as it is not ready the images are saved as with all
         "some_every_s": 10.0,
         "region": None,  # [x, y, width, height] in pixels of the camera image. None: the whole image
         "format": "avi",  # avi: Motion JPEG, see video.py | eye: uncompressed, the file of LabVIEW's eye_monitor, about 10 times larger
@@ -84,13 +89,32 @@ SMALLER = {"avi 1": 4, "avi 2": 10, "avi 5": 20, "eye": 1}  # so many times, abo
 METHODS = {"network": "Network from DeepLabCut", "pupil": "Pupil and whisker pad, without a network"}
 LOOKS = {"bright": "Bright (two-photon laser)", "dark": "Dark (infrared lamp)"}  # of a pupil
 # As tracking.model: those that come with pyRIS. What they find, from what they learned it and how exact they are: docs/behaviour-camera.md
-NETWORKS = {"networks/pupil.onnx": "Pupil, dark or bright", "networks/mouse_from_the_side.onnx": "Mouse from the side: snout, ear, eye, tail, paw"}
+NETWORKS = {"models/behaviour/pupil.onnx": "Pupil, dark or bright", "models/behaviour/mouse_from_the_side.onnx": "Mouse from the side: snout, ear, eye, tail, paw"}
+FOLDER = REPO_ROOT / "models" / "behaviour"  # also for those that were trained with clicked images
 SMALLEST = 32  # pixels of a region, after binning
+
+
+def offered() -> dict[str, str]:
+    """{tracking.model: words}: those that come with pyRIS, and others that somebody has put into the same folder, by the names of their files."""
+    own = (f"models/behaviour/{f.name}" for f in sorted(FOLDER.glob("*.onnx")))
+    return {**NETWORKS, **{f: Path(f).name for f in own if f not in NETWORKS}}
+
+
+def present(model: str) -> str:
+    """tracking.model as it is now: until 26 December 2026 the networks that come with pyRIS were in networks/, and saved settings still say so."""
+    old, file = REPO_ROOT / "networks", REPO_ROOT / model
+    now = f"models/behaviour/{file.name}"
+    return now if now in NETWORKS and file.parent == old and not file.is_file() else model
 
 
 def format_of(save: dict) -> str:
     """Format and quality in cfg["save"], as the keys of FORMATS."""
     return f"avi {save['quality']}" if save["format"] == "avi" else save["format"]
+
+
+def follows(tracking: dict) -> bool:
+    """Is there anything to follow with these settings?"""
+    return bool(tracking["on"] and (tracking["method"] != "network" or str(tracking["model"]).strip() or tracking["clicked"]))
 
 
 def pulse_inputs(cfg: dict, simulated: bool = False) -> list[dict]:
@@ -127,8 +151,10 @@ def check(cfg: dict) -> None:
     for name, region, pixels in (("tracking", t["region"], least), ("whisker pad", t["pupil"]["pad"], least), ("saved image", save["region"], 16)):
         if region is not None and (len(region) != 4 or min(region[:2]) < 0 or min(region[2:]) < pixels):
             raise ValueError(f"The region for the {name} has to be inside the image and at least {pixels} pixels wide and high.")
-    if save["images"] not in ("all", "some"):
-        raise ValueError(f"save.images is all or some, not {save['images']!r}.")
+    if save["images"] not in ("all", "some", "none"):
+        raise ValueError(f"save.images is all, some or none, not {save['images']!r}.")
+    if save["images"] == "none" and not follows(t):
+        raise ValueError("Without images only the values are saved, so something has to be followed. Save the images, or keep the tracking on.")
     if save["format"] not in ("avi", "eye"):
         raise ValueError(f"save.format is avi or eye, not {save['format']!r}.")
     if not 1 <= int(save["quality"]) <= 31:

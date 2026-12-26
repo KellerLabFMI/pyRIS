@@ -24,6 +24,7 @@ def test_the_ephys_setups_and_where_their_boards_are():
         host.places({"ephys": {"rig2-wf-1c eeg": "somewhere"}})
     assert not host.why_not(known["rig2-wf-1c eeg"], simulate=True)
     assert host.why_not(known["rig2-wf-1c eeg"], simulate=False)  # its devices are not there: never simulated ones instead
+    assert "planned, its devices are not installed yet" in host.why_not(known["rig4-ephys"], simulate=False) and not host.why_not(known["rig4-ephys"], simulate=True)
     assert host.source_of(load_config(known["rig2-wf-1c eeg"].path)) == "eeg" and host.source_of(load_config(known["rig4-ephys"].path)) == "patch"
 
 
@@ -72,7 +73,8 @@ def start(tmp_path, monkeypatch, copied_ephys_setups):
         def until(done, seconds=30):
             end = time.monotonic() + seconds
             while not done():
-                assert time.monotonic() < end, "took too long"
+                assert time.monotonic() < end, f"took too long, {w.engine.state}: {[m[1:] for m in list(getattr(w.engine, 'log', ()))[-8:]]}, " \
+                                               f"cameras: {getattr(w.engine, 'cam_progress', None)}"
                 app.processEvents()
                 time.sleep(0.003)
         w.until = until
@@ -87,7 +89,7 @@ def start(tmp_path, monkeypatch, copied_ephys_setups):
 
 
 def page(w, name):
-    w.nav.setCurrentRow(w.PAGES.index(name))
+    w.show_page(name)
 
 
 def says(dot) -> str:

@@ -18,8 +18,9 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..engine.config import resolve_path
+from ..engine.ephys.drawing import FULL
 from ..engine.files import drive_use, file_minutes, recording_folders
-from ..engine.optics import wavelength_color
+from ..engine.optics import load_optics, wavelength_color
 from ..engine.stim.rows import rows_of_run
 from ..engine.timing import MODES, Roi, diagram, full_roi
 from . import computers
@@ -31,7 +32,8 @@ from .detach import mark, seen
 from .devices_page import DevicesPage, StopDialog  # noqa: F401
 from ..engine.files import SPACE, FolderWatch
 from .image_panel import ImagePanel, RoiThumbnail
-from .live_view import NoView
+from .later import Later
+from .live_view import NoView, RegisterButton
 from .optics_tab import OpticsTab
 from .playback_page import PlaybackPage
 from .session_page import MouseField, SessionPage, details_on
@@ -42,7 +44,7 @@ from .vr.page import VRPlace
 from .stim_trace import StimStrip, StimSwitch
 from labstyle import SIZE, plot_pen
 
-from . import theme
+from . import pages_part, theme
 from .reset_view import ResetView
 
 CHANNEL_LABELS = {"separate": "Separate cameras (one channel per camera)", "single": "Single channel",
@@ -108,6 +110,8 @@ class MainWindow(BaseWindow):
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
     LOST_TEXT = "The _frames.csv files in {folder} show where: a blank frame, or a gap in the numbers of the camera counter."
     LIVE_TIP = "Live view with the real timing (board triggers, LEDs); nothing is saved"
+    BRAIN = True  # the window Brain areas
+    REGISTER = True  # the button that takes the movement of the animal out of the images on screen
     CHOOSE_SAVED = True  # ticks for the channels that a recording saves
 
     def __init__(self, engine):
@@ -121,6 +125,8 @@ class MainWindow(BaseWindow):
         self._rec_base = "Recording"
         self._files_done = 0  # finished files of the running recording
         self._record_pending = None  # Record was pressed during Live: with these arguments, once Live has stopped
+        self._optics_then = load_optics(self.cfg)  # read now: the profile can be deleted or damaged before the page is opened
+        self.optics_place, self.settings_place = Later(lambda: OpticsTab(engine, optics=self._optics_then)), Later(self._settings_page)
 
         # ---- Acquire: settings panels on the left, toolbar, images and traces on the right
         split = Borders(SIDE, "columns")
@@ -190,22 +196,29 @@ class MainWindow(BaseWindow):
             self._build_calibration()
         else:
             self.pages.addWidget(QtWidgets.QWidget())  # an empty page keeps the numbers of the others
-            self.page_list.item(self.PAGES[self.pages.count() - 1]).setHidden(True)
-        self.optics = OpticsTab(engine)
-        self.pages.addWidget(self.optics)
+            self.page_list.hide_page(self.PAGES[self.pages.count() - 1], True)
+        self.optics_place.built.connect(self._show_light)
+        self.pages.addWidget(self.optics_place)
         self.session = SessionPage(engine)
         self.pages.addWidget(self.session)
         self.devices = DevicesPage(engine)
         self.pages.addWidget(self.devices)
-        self.settings = self._settings_page()
-        self.pages.addWidget(self.settings)
-        self._devices_out = False
+        self.pages.addWidget(self.settings_place)
+        for place in (self.optics_place, self.settings_place):
+            place.built.connect(self.detach.restore)  # its panels may have been in windows of their own
+        self._tests_out = False
         self.page_list.opened.connect(self._page_changed)
         self.detach.changed.connect(self._parts_changed)
         self.outer.addWidget(self._build_footer())
 
         self._update_colors()
         self._last_frames = {}
+        self._offered = {}  # number of a panel: (key, info) of the newest image that was given to the registration
+        self.register_btn = RegisterButton(self.cfg, "Each camera by itself. It waits while a region is drawn or a closed loop needs the computer, and "
+                                           "does not register an image on which opto targets are placed: the laser goes to places on the sensor.")
+        self.register_btn.toggled.connect(self._register_switched)
+        self.register_btn.setVisible(self.REGISTER)
+        self.show_row.addWidget(self.register_btn)
         self._moving = None  # the region while it is being moved in the overview of several setups
         self._dev_t = 0.0
         self._update_timing()
@@ -223,11 +236,30 @@ class MainWindow(BaseWindow):
 
     def _settings_page(self, sections=None, **more) -> SettingsPage:
         return SettingsPage(self.engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
-                            sections=[*(sections or default_sections(self.cfg)), computers.SECTION],
-                            parts={"Computers": computers.ComputersPart(self.cfg, self.HERE)}, **more)
+                            sections=[*(sections or default_sections(self.cfg)), computers.SECTION, pages_part.SECTION],
+                            parts={"Computers": computers.ComputersPart(self.cfg, self.HERE), "Pages": pages_part.PagesPart(self)}, **more)
+
+    @property
+    def optics(self) -> OpticsTab:
+        """Asking for it builds it."""
+        return self.optics_place.page
+
+    @property
+    def settings(self) -> SettingsPage:
+        """Asking for it builds it."""
+        return self.settings_place.page
 
     def _profile_optics(self):
-        return self.optics.optics
+        return self.optics.optics if self.optics_place.made else self._optics_then
+
+    def _show_light(self) -> None:
+        """The light path as it is lit now, on the page Optics."""
+        if not self.optics_place.made:
+            return
+        try:
+            self.optics.update_live(self.engine.light_state())
+        except Exception as error:  # the display must never stop the acquisition loop
+            self._problem(f"Light path: {error}")
 
     def _opto_view(self) -> QtWidgets.QWidget | None:
         """What the Stim page shows for the module opto; none if this computer does not control it."""
@@ -254,12 +286,11 @@ class MainWindow(BaseWindow):
     # ------------------------------------------------------------------ header, toolbar, footer
     def _build_traces(self):
         """Mean intensity of each channel over the last minute (display only, from the preview frames)."""
-        self.traces = pg.PlotWidget()
+        self.traces = pg.PlotWidget(enableMenu=False)
         self.traces.setMinimumHeight(80)
         self.traces.hideAxis("bottom")
         self.traces.getPlotItem().getAxis("left").setWidth(48)
         self.traces.setMouseEnabled(x=False, y=False)
-        self.traces.setMenuEnabled(False)
         self.traces.hideButtons()
         self._trace = {}
         self._trace_curves = {}
@@ -287,15 +318,16 @@ class MainWindow(BaseWindow):
         self.compression_note.setVisible(on)
 
     def _page_changed(self, i):
-        at = self.PAGES.index("Devices")
-        if self.pages.currentIndex() == at and i != at and not self._devices_out:
+        at = self.PAGES.index("Channels")  # with the test outputs
+        if self.pages.currentIndex() == at and i != at and not self._tests_out:
             self.devices.tests.all_off()  # nothing stays lit behind the user's back
         super()._page_changed(i)
 
     def _parts_changed(self):
-        """The same when the Devices page goes back from its own window while another page is open."""
-        was, self._devices_out = self._devices_out, self.detach.is_out(self.devices)
-        if was and not self._devices_out and self.pages.currentWidget() is not self.devices:
+        """The same when the Channels page goes back from its own window while another page is open."""
+        page = self.added_pages["Channels"]
+        was, self._tests_out = self._tests_out, self.detach.is_out(page)
+        if was and not self._tests_out and self.pages.currentWidget() is not page:
             self.devices.tests.all_off()
 
     def page_opened(self, i):
@@ -303,7 +335,7 @@ class MainWindow(BaseWindow):
             self.devices.update_status()
             self.devices.log.refresh()
         elif self.PAGES[i] == "Recordings":
-            self.session.refresh()
+            self.session.refresh(look=True)
         elif self.PAGES[i] == "Playback" and self.detach.is_out(self.playback):  # otherwise it sees that it is shown
             self.playback.look()
 
@@ -447,7 +479,7 @@ class MainWindow(BaseWindow):
 
     def _channels_changed(self, *_):
         self._update_timing()
-        if hasattr(self, "optics"):
+        if self.optics_place.made:
             self.optics.channels_changed()
 
     def _build_roi(self):
@@ -468,6 +500,30 @@ class MainWindow(BaseWindow):
                                  "sensor middle (dual readout).\nA shorter region reads out faster.")
         row.addWidget(self.draw_btn)
         row.addWidget(full)
+        self.brain_window, self._brain_overlays = None, []
+        if self.BRAIN:
+            brain = QtWidgets.QPushButton("Brain areas")
+            brain.setToolTip("The map of the cortex and regions at known places of the brain, on the image. They are saved with every recording, and\n"
+                             "found again on later days with the image of the first day")
+            brain.clicked.connect(self._show_brain)
+            row.addWidget(brain)
+
+    def _show_brain(self):
+        """Made at the first use: with what it needs the program would start more slowly."""
+        if self.brain_window is None:
+            from .brain_window import BrainOverlay, BrainWindow
+            self._brain_overlays = [BrainOverlay(p) for p in self.panels]
+            self.brain_window = BrainWindow(self)
+            self.brain_window.changed.connect(self._draw_brain)
+        self.brain_window.show()
+        self.brain_window.raise_()
+
+    def _draw_brain(self):
+        """What the recordings get, on the images of this page."""
+        if self.brain_window is not None:
+            at = self.engine.brain.placement if self.engine.brain.applies else None
+            for overlay in self._brain_overlays:
+                overlay.show(at, *self.brain_window.shown())
 
     def _build_recording(self):
         a = self.cfg["acquisition"]
@@ -519,6 +575,7 @@ class MainWindow(BaseWindow):
         self.notes.setPlaceholderText("saved with it")
         self.notes.setToolTip("A note that is saved with this recording")
         self.mouse = MouseField(self.engine)
+        self.mouse.changed.connect(self._draw_brain)
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
         for w in (theme.form_field("Duration", self.duration), self.mouse):
@@ -738,7 +795,7 @@ class MainWindow(BaseWindow):
                               "Without any tick Record starts everything else: ePhys, auxiliary recorder, stimulation. "
                               "It cannot be changed during a recording.")
                 cb.toggled.connect(self._saving_changed)
-                self.show_row.addWidget(cb)
+                self.show_row.insertWidget(len(self.save_boxes), cb)
                 self.save_boxes[i] = cb
         for i, p in enumerate(self.panels):
             e = by_slot.get(i)
@@ -899,6 +956,36 @@ class MainWindow(BaseWindow):
         self._placing = shape
         self.opto.hint.setText(f"Click on the image to place the {shape}.")
 
+    # ---- registered images
+    def _registers(self, i: int) -> bool:
+        """Not where the user has to see which place of the sensor something is on."""
+        if not self.REGISTER or not self.register_btn.isChecked() or self.engine.state not in ("live", "recording"):
+            return False
+        aims = bool(i == self.ref and self.opto and (self._placing or self.engine.opto_plan.targets or self.calib.click_aim.isChecked()))
+        images = self.register_btn.images
+        return not aims and not self.draw_btn.isChecked() and self.live_view.level == FULL and not images.error and images.ready()
+
+    def _show_registered(self) -> None:
+        """What the registration has ready."""
+        images = self.register_btn.images
+        if images.error and self.register_btn.isChecked():
+            self.register_btn.failed(self._problem)
+        for i, (key, info) in list(self._offered.items()):
+            got = images.take(i)
+            if got is not None and got.key == key and i in self._last_frames:
+                roi, binning = self._live_region()
+                if got.images[0].shape == (roi[3] // binning, roi[2] // binning):
+                    self.panels[i].show_frame(got.images[0], roi, binning, {**info, "frame": got.number,
+                                                                            "moved": got.clear and (-got.by[1] * binning, -got.by[0] * binning)})
+
+    def _register_switched(self, on: bool) -> None:
+        if not on:  # the images as they come
+            self._offered = {}
+            roi, binning = self._live_region()
+            for i, frame in self._last_frames.items():
+                if frame.shape == (roi[3] // binning, roi[2] // binning):
+                    self.panels[i].show_frame(frame, roi, binning)
+
     def _image_clicked(self, x, y):
         if not self.opto:
             return
@@ -1043,10 +1130,7 @@ class MainWindow(BaseWindow):
                repr(sorted((static.get("shutters") or {}).items())))
         if key != getattr(self, "_light_key", None):
             self._light_key = key
-            try:
-                self.optics.update_live(self.engine.light_state())
-            except Exception as error:  # the display must never stop the acquisition loop
-                self._problem(f"Light path: {error}")
+            self._show_light()
         now = time.time()
         running = state in ("live", "recording")
         if running != getattr(self, "_opto_running", None):
@@ -1069,13 +1153,20 @@ class MainWindow(BaseWindow):
                 if frame.shape != (roi[3] // binning, roi[2] // binning):
                     continue  # from before the region or binning was changed
                 self._last_frames[i] = frame
-                p.show_frame(frame, roi, binning, info)
+                if self._registers(i):
+                    key = (self.engine.job or {}).get("run"), tuple(roi), binning, p.channel
+                    self.register_btn.images.offer(i, key, {0: frame}, info["frame"])
+                    self._offered[i] = key, info
+                else:
+                    self._offered.pop(i, None)
+                    p.show_frame(frame, roi, binning, info)
                 self._frame_shown(i, frame, roi, binning, info)
                 if state in ("live", "recording"):
                     d = self._trace.setdefault(i, deque())
                     d.append(((info["frame"] - 1) * self._frame_s(), float(frame[::8, ::8].mean())))
                     while d and d[-1][0] - d[0][0] > TRACE_WINDOW_S:
                         d.popleft()
+        self._show_registered()
         self._clear_unsaved()
         if now - self._trace_t > 0.2:
             self._trace_t = now

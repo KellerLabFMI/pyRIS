@@ -18,12 +18,15 @@ from labstyle import SIZE, SliderWithBox, icon
 
 from ...engine.config import resolve_path
 from ...engine.files import record_folder
-from ...engine.twophoton import hologram, reconstruct, render, stackcheck
+from ...engine.twophoton import hologram, reconstruct, render, stackcheck, zlayout
+from ...engine.twophoton.deconvolve import with_scale
 from ...engine.twophoton.settings import channel_words
 from .. import theme
 from ..borders import SIDE, Borders
 from ..detach import fit
-from .stack_window import SEEN, View, _Painter, layout_of
+from ..lut_strip import SceneLut
+from . import scale_window
+from .stack_window import SEEN, SHORT_Z, SHORT_Z_TIP, View, _Painter, layout_of
 
 Qt = QtCore.Qt
 WAYS = {"brightest": ("Brightest points", "Along each line of sight the brightest point is seen. Shows thin and dim structures best"),
@@ -196,6 +199,11 @@ class HologramWindow(QtWidgets.QWidget):
         self.um_btn = QtWidgets.QPushButton("Show with these pixels")
         self.um_btn.clicked.connect(self._um_entered)
         form.addRow(self.um_row)
+        self.scale_btn = QtWidgets.QPushButton(scale_window.BUTTON)
+        self.scale_btn.setToolTip(scale_window.TIP)
+        self.scale_btn.clicked.connect(self._find_scale)
+        self.scale_window = None
+        form.addRow(self.scale_btn)
         form.addRow(self.um_btn)
         return p
 
@@ -209,8 +217,13 @@ class HologramWindow(QtWidgets.QWidget):
         self.way.setCurrentIndex(max(0, self.way.findData(self.cfg["way"])))
         self.way.currentIndexChanged.connect(self._way_chosen)
         form.addRow("Show", self.way)
-        self.low = self._slider(0, 95, self.cfg["low"][self.way.currentData()], "%", "Leave out below", "What is darker than this is left out", form)
-        self.high = self._slider(5, 100, self.cfg["high"], "%", "Full light from", "What is brighter than this is shown with full light", form)
+        box = QtWidgets.QWidget()
+        self._strips = QtWidgets.QVBoxLayout(box)
+        self._strips.setContentsMargins(0, 0, 0, 0)
+        self._strips.setSpacing(SIZE["gap"])
+        form.addRow(box)
+        self.luts: list[SceneLut] = []  # one for each channel: what is darker than the lower limit is left out
+        self._offers = False
         self.by_depth = self._tick_box("Colour by depth", "Colours from the top to the bottom of the stack, in place of those of the channels", form, self.cfg["by_depth"])
         self.glasses = self._tick_box("For red-cyan glasses", "One picture for each eye: with red-cyan glasses (red on the left) the stack stands in front of you. "
                                       "Without colours of its own", form)
@@ -258,6 +271,11 @@ class HologramWindow(QtWidgets.QWidget):
         self.turning = QtWidgets.QCheckBox("Turn by itself")
         self.turning.setToolTip("Slowly around the axis from top to bottom, until you untick it. It waits while you drag")
         row.addWidget(self.turning)
+        self.short_z = QtWidgets.QCheckBox(SHORT_Z)
+        self.short_z.setToolTip(SHORT_Z_TIP)
+        self.short_z.setChecked(self.cfg["short_z"])
+        self.short_z.toggled.connect(self._short_chosen)
+        row.addWidget(self.short_z)
         row.addStretch(1)
         self.save_btn = QtWidgets.QPushButton("Save picture")
         self.save_btn.setIcon(icon("floppy-disk"))
@@ -274,7 +292,8 @@ class HologramWindow(QtWidgets.QWidget):
     def open(self, rec):
         """A finished recording, deconvolved if the data viewer shows it so."""
         if self.painter is None:
-            self.painter = _Painter(lambda *folders: hologram.load(folders), hologram.draw)
+            self.painter = _Painter(lambda *folders: hologram.load(folders),
+                                    lambda scenes, turn, short, **how: hologram.draw([s.seen(short) for s in scenes], turn, **how))
         self.show()
         self.raise_()
         self.activateWindow()
@@ -293,15 +312,23 @@ class HologramWindow(QtWidgets.QWidget):
         self._start()
 
     def _fill(self, rec):
-        for w in self.channels:
+        for w in (*self.channels, *self.luts):
             w.deleteLater()
-        self.channels = []
+        self.channels, self.luts, self._luts_of = [], [], None
         for m in self.movies:
             w = QtWidgets.QCheckBox(channel_words(self.engine.cfg, m.suffix))
             w.setChecked(True)
             w.toggled.connect(self._changed)
             self._channels.addWidget(w)
             self.channels.append(w)
+            strip = SceneLut(w.text() if len(self.movies) > 1 else "")
+            strip.set_channel(m.suffix, theme.channel_color(self.engine.cfg, m.suffix))
+            strip.changed.connect(self._lut_changed)
+            strip.color_chosen.connect(self._color_chosen)
+            w.toggled.connect(strip.setVisible)
+            self._strips.addWidget(strip)
+            self.luts.append(strip)
+        self._offer_limits()
         lay = layout_of(self.movies[0], self.engine.cfg)
         self.stack.clear()
         for s in lay.stacks_in(self.movies[0].n):
@@ -310,7 +337,7 @@ class HologramWindow(QtWidgets.QWidget):
         self.form.setRowVisible(self.stack, self.stack.count() > 1)
         for w, v in zip(self.um, lay.um_per_px):
             w.setValue(v)
-        for w in (self.um_row, self.um_btn):
+        for w in (self.um_row, self.scale_btn, self.um_btn):
             self.form.setRowVisible(w, not lay.known)
         self._uncut()
 
@@ -322,9 +349,22 @@ class HologramWindow(QtWidgets.QWidget):
         if self._rec is not None and self._plan is not None:
             self._start()  # the other picture stays until this one is there
 
+    def _find_scale(self):
+        if self.stack.count() == 0:
+            return
+        m = self.movies[0]
+        lay = with_scale(layout_of(m, self.engine.cfg), [w.value() for w in self.um])
+        self.scale_window = scale_window.show(self, self.scale_window, m, self._rec.layer, lay, int(self.stack.currentData()), self.waits, self.page.deconvolve.psf is not None)
+        self.scale_window.found.connect(self._scale_found)
+
+    def _scale_found(self, x, y):
+        for w, v in zip(self.um, (x, y)):
+            w.setValue(v)
+        self._um_entered()
+
     def _um_entered(self):
         """Kept for the next file that does not say it, as in the 3D window."""
-        self.engine.cfg["stack3d"]["um_per_px"] = [w.value() for w in self.um]
+        zlayout.keep_um(self.engine.cfg["stack3d"], self.movies[0], [w.value() for w in self.um])
         self._start()
 
     def _first_plan(self) -> reconstruct.Plan | None:
@@ -444,15 +484,42 @@ class HologramWindow(QtWidgets.QWidget):
         self._changed()
 
     def _way_chosen(self, *_):
-        """Each has a limit of its own: surfaces need a higher one, or noise is a crust around everything."""
-        self.cfg["way"] = self.way.currentData()
-        self.low._box.setValue(self.cfg["low"][self.cfg["way"]])
         self._look_changed()
+        self._offer_limits()
+
+    def _offer_limits(self):
+        """Each way has limits of its own: surfaces need a higher one, or noise is a crust around everything."""
+        self._offers = True
+        way = self.way.currentData()
+        for strip in self.luts:
+            strip.offer((2.55 * self.cfg["low"][way], 2.55 * self.cfg["high"]))
+            strip.put(self.cfg["own"].get(f"{strip.channel}, {way}"))
+        self._offers = False
+
+    def _lut_changed(self):
+        self._stale = True
+        if self._offers:
+            return
+        for strip in self.luts:
+            key, state = f"{strip.channel}, {self.way.currentData()}", strip.state()
+            if state is None:
+                self.cfg["own"].pop(key, None)
+            else:
+                self.cfg["own"][key] = state
+
+    def _color_chosen(self, suffix, color):
+        """One colour per channel, the same on every page."""
+        self.engine.cfg["display"].setdefault("channel_colors", {})[suffix] = color
+        self.page.color_chosen.emit(suffix, color)
+        self._changed()
 
     def _look_changed(self, *_):
-        self.cfg["low"][self.way.currentData()] = int(self.low.value())
-        self.cfg.update(way=self.way.currentData(), high=int(self.high.value()), by_depth=self.by_depth.isChecked())
+        self.cfg.update(way=self.way.currentData(), by_depth=self.by_depth.isChecked())
         self.way.setToolTip(WAYS[self.way.currentData()][1])
+        self._changed()
+
+    def _short_chosen(self, on):
+        self.cfg["short_z"] = on
         self._changed()
 
     def _changed(self, *_):
@@ -460,15 +527,22 @@ class HologramWindow(QtWidgets.QWidget):
 
     def _look(self) -> hologram.Look:
         n = max(1, self.bottom.maximum())
-        scenes = self._scenes()
+        scenes = self._drawn()
         if self._cut_from is None or not self.hold.isChecked():
             self._cut_from = self.view.turn.copy()
         cut = hologram.cut_from_front(scenes, self._cut_from, self.front.value() / 100)
-        low, high = self.low.value() / 100, self.high.value() / 100
-        return hologram.Look(self.way.currentData(), low, max(high, low + 0.02), ((self.top.value() - 1) / n, self.bottom.value() / n), cut, self.glasses.isChecked())
+        return hologram.Look(self.way.currentData(), depths=((self.top.value() - 1) / n, self.bottom.value() / n), cut=cut, glasses=self.glasses.isChecked())
+
+    def _limits(self) -> list[tuple[float, float]]:
+        """For each channel, from 0 to 1."""
+        levels = [strip.levels() for strip in self.luts]
+        return [(low / 255, max(high, low + 5) / 255) for low, high in levels]
 
     def _scenes(self):
         return self.painter.scene or ()
+
+    def _drawn(self):
+        return [s.seen(self.short_z.isChecked()) for s in self._scenes()]
 
     # ------------------------------------------------------------------ in the timer
     def _tick(self):
@@ -485,8 +559,8 @@ class HologramWindow(QtWidgets.QWidget):
             self._ask()
         got = self.painter.take()
         if got is not None and self._scenes():
-            scenes = self._scenes()
-            self.view.um_per_px, self.view.extent = hologram.pixel_um(scenes), self._room(scenes)
+            scenes = [s.seen(got[2]["short"]) for s in self._scenes()]
+            self.view.um_per_px, self.view.extent, self.view.z_drawn = hologram.pixel_um(scenes), self._room(scenes), scenes[0].z_drawn
             self.view.edges = hologram.edges(scenes, got[1])
             self.view.set_picture(got[0])
         self._say(waits)
@@ -535,14 +609,20 @@ class HologramWindow(QtWidgets.QWidget):
                 self.painter.load(*(j.folder for j in self.jobs))
 
     def _ask(self):
-        colors = [(theme.rgb(theme.channel_color(self.engine.cfg, m.suffix)) or (255, 255, 255)) if w.isChecked() else None for m, w in zip(self.movies, self.channels)]
         by_depth = None
         if self.by_depth.isChecked() and not self.glasses.isChecked():
             if self._colors is None:
                 self._colors = theme.colormap(theme.IMAGE_COLORMAP_ALTERNATIVE).getLookupTable(1.0, 0.35, 256)[:, :3]
             by_depth = self._colors
-        self.view.scale = None if by_depth is None else (by_depth, "top", f"{self._scenes()[0].extent_um[0]:.0f} µm deeper")
-        self.painter.draw(self.view.turn.copy(), look=self._look(), colors=colors, by_depth=by_depth)
+        self.view.scale = None if by_depth is None else (by_depth, "top", f"{self._scenes()[0].deep_um:.0f} µm deeper")
+        scenes = self._scenes()
+        for k, strip in enumerate(self.luts):
+            strip.set_color(theme.channel_color(self.engine.cfg, strip.channel))  # it may have been chosen elsewhere
+            if self._luts_of is not scenes and k < len(scenes):
+                strip.show_values(scenes[k].values)
+        self._luts_of, self._stale = scenes, False
+        colors = [strip.colors(plain=by_depth is not None) if w.isChecked() else None for strip, w in zip(self.luts, self.channels)]
+        self.painter.draw(self.view.turn.copy(), short=self.short_z.isChecked(), look=self._look(), colors=colors, by_depth=by_depth, limits=self._limits())
 
     def _part(self) -> float:
         """Of the whole calculation, 0 to 1. It never goes back."""
@@ -589,7 +669,8 @@ class HologramWindow(QtWidgets.QWidget):
     def _clicked(self, x, y):
         if self.waits() or not self._scenes() or self._plan is None:
             return
-        at = hologram.place_at([s for s, w in zip(self._scenes(), self.channels) if w.isChecked()], self.view.turn, self._look(), x, y)
+        shown = [(s, limits) for s, limits, w in zip(self._drawn(), self._limits(), self.channels) if w.isChecked()]
+        at = hologram.place_at([s for s, _ in shown], self.view.turn, self._look(), x, y, limits=[limits for _, limits in shown])
         if at is None:
             return
         plan, page = self._plan, self.page
@@ -613,10 +694,14 @@ class HologramWindow(QtWidgets.QWidget):
     def closeEvent(self, ev):
         super().closeEvent(ev)
         self.timer.stop()
+        if self.scale_window is not None:
+            self.scale_window.close()
         self._forget()
 
     def shutdown(self):
         """With the program: no process and no folder is left behind. Called from another thread: nothing of the window is touched."""
         self._close_jobs()
+        if self.scale_window is not None:
+            self.scale_window.job.stop()
         if self.painter is not None:
             self.painter.close()

@@ -81,6 +81,7 @@ def test_image_click_and_names_in_a_flipped_view(app, flip):
     class Click:
         button = staticmethod(lambda: QtCore.Qt.MouseButton.LeftButton)
         scenePos = staticmethod(lambda: at)
+        double = staticmethod(lambda: False)
     p._on_click(Click)
     assert np.allclose(got[0], (60, 50), atol=1)  # the pixel of the scan, wherever it is shown
     name = p.vb.mapViewToScene(p.overlays[1].pos())

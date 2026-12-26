@@ -26,7 +26,7 @@ from . import files, making, networks, sources, turns
 from .files import NOT_ASKED, YES, Entry, Question
 
 START = REPO_ROOT / "quests"  # the first images, which come with pyRIS
-ROUND = 10  # images
+ROUND = 20  # images
 READY = 3  # so many are read ahead
 FEW = 2 * ROUND  # with fewer that nobody has answered, new ones are made
 LOOK_S = 60.0  # until the shared folder is looked through again
@@ -47,6 +47,8 @@ class Desk:
         self.folder, self.dummy = folder, dummy
         self.start_folder, self.rests, self.say, self.networks_here = Path(start), rests, say, Path(networks_here or networks.COPIES)
         self.kept = Path(kept or sources.KEPT)
+        networks.bring_over()
+        self.scales: dict | None = None  # settings with the sizes of a pixel that were entered or found, for files that do not say it (zlayout.um_for)
         self.game, self.me, self.own_folder = "spines", "", ""
         self.error = ""
         self._away = ""  # why the shared folder cannot be used, as it was found the last time
@@ -148,6 +150,8 @@ class Desk:
         network = self.network
         if network:
             return f"Proposals by the network of {network[1].get('at') or 'the lab'}"
+        if own := networks.at_hand(self.networks_here, self.game):
+            return f"Proposals by the network {own.stem} on this computer"
         return "Proposals by the networks that come with pyRIS" if networks.WITH_PYRIS.get(self.game) else "No network yet: nothing is proposed"
 
     def shares(self) -> dict:
@@ -311,6 +315,7 @@ class Desk:
             try:
                 q = files.read(e.file)
                 q.setup = e.setup
+                q.look_from_the_side()  # here, so that the page does not wait for it
             except (OSError, ValueError) as error:
                 self.say(str(error), "WARN")
                 q = None
@@ -351,12 +356,12 @@ class Desk:
         if not found or self.rests():  # to look them up may have taken long
             return
         s = min(reversed(found), key=lambda s: (count[s.setup, files.recording_of(files.name_for(s.base, 0))], of_setup[s.setup]))
-        proposing = networks.with_those_of_pyris(self.network[0] if self.network else networks.here(self.networks_here, self.game), self.game)
+        proposing = networks.with_those_of_pyris(self.network[0] if self.network else networks.at_hand(self.networks_here, self.game), self.game)
         context = mp.get_context("spawn")
         self._news = context.Queue()
         self._source = s
         self._scratch.append(tempfile.mkdtemp(prefix="pyris_quests_"))
-        process = context.Process(target=making.run, args=(s, str(self.folder), proposing, self._news, self._scratch[-1]), name="new questions", daemon=True)
+        process = context.Process(target=making.run, args=(s, str(self.folder), proposing, self._news, self._scratch[-1], self.scales), name="new questions", daemon=True)
         self._stopped = False
         process.start()
         self._process, self._made_for = process, what

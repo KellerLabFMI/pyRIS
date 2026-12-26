@@ -8,6 +8,11 @@
 rig:
   title: Widefield, two cameras
   engine: widefield
+  room: rig1
+  setup: Widefield dual camera
+  machines:  # which modules are on which: src/pyris/engine/machines.py
+    main: [imaging]
+    1: {opens: rig1-wf-2c-aux, modules: [stim, vr, behaviour, training, auxrec]}
   computers: []  # Windows name of the setup's PC: in the lab's private settings
   ready: false  # the lines below are NOT yet plugged in like this: TODO.md. true once rewired; until then only simulated devices
 save_folder: data
@@ -18,7 +23,7 @@ min_free_disk_gb: 20
 hardware:  # auto: the first device of devices/ that answers. Or the name of a file there, or simulated
   camera: auto
   usual_camera: pco-edge-42-cl
-  board: auto
+  board: ni-pcie-6363  # Dev1; any other model is refused
   laser: auto
   # Laser and galvos are not on this rig for now: their pages are hidden and their lines and analog outputs are not used.
   # Their settings below (board: laser_line, galvo_x, galvo_y; galvo; laser; calibration) stay for later.

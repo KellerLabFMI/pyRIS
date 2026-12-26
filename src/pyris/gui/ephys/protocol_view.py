@@ -5,7 +5,7 @@ from __future__ import annotations
 import pyqtgraph as pg
 from PySide6 import QtWidgets
 
-from labstyle import SIZE, icon, plot_pen
+from labstyle import SIZE, plot_pen
 
 from ...engine.ephys.protocol import about, command_hz, outline
 from ...engine.ephys.settings import MODES
@@ -24,7 +24,7 @@ class RunProtocol(QtWidgets.QWidget):
         super().__init__()
         self.engine, self.tell = engine, tell
         self.button = QtWidgets.QPushButton("Run protocol")
-        self.button.setIcon(icon("play"))
+        theme.show_icon(self.button, "play")
         self.button.clicked.connect(self._run)
         self.words = theme.Status()
         row = theme.side_by_side((self.button, 0), (self.words, 1))
@@ -44,7 +44,7 @@ class RunProtocol(QtWidgets.QWidget):
         self.button.setEnabled(e.listening and e.stim.uses("patch"))
         self.button.setToolTip("" if e.stim.uses("patch") else "Patch clamp is not used in this experiment: page Stimulation")
         self.button.setText("Stop protocol" if busy or armed else "Run protocol")
-        self.button.setIcon(icon("stop" if busy or armed else "play"))
+        theme.show_icon(self.button, "stop" if busy or armed else "play")
         self.words.set(*(("active", "Running") if busy else ("active", "Waits for the next recording") if armed else ("", "")))
 
 

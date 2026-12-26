@@ -42,7 +42,7 @@ class StageMap:
     locations: list = field(default_factory=list)
     kept_z: float | None = None  # fine + coarse, to come back to
     zero_z: float | None = None  # fine + coarse: where the relative z is 0; has nothing to do with the origin
-    calibration: dict = field(default_factory=dict)  # {"px_per_um": 2 x 2, "rotation", "measured"}, see finder.py
+    calibration: dict = field(default_factory=dict)  # {"px_per_um": 2 x 2, "rotation", "measured"}, see finder.py; "um_per_px" if only the size was measured (pixelsize.py)
 
     @classmethod
     def load(cls, path) -> "StageMap":
@@ -84,7 +84,20 @@ class StageMap:
 
     def set_calibration(self, px_per_um, rotation: float) -> None:
         self.calibration = {"px_per_um": [[round(float(v), 6) for v in row] for row in px_per_um],
-                            "rotation": float(rotation), "measured": time.strftime("%Y-%m-%d %H:%M")}
+                            "rotation": float(rotation), "measured": time.strftime("%Y-%m-%d %H:%M"),
+                            **{k: v for k, v in self.calibration.items() if k == "sideways"}}
+        self.save()
+
+    def set_sideways(self, um_per_um) -> None:
+        """How far the image goes in x and y for 1 µm deeper, see pixelsize.py. It stays until it is measured again."""
+        self.calibration = {**self.calibration, "sideways": [round(float(v), 4) for v in um_per_um]}
+        self.save()
+
+    def set_pixel_size(self, um_per_px, entered: bool = False) -> None:
+        """x, y in µm, entered by the user or measured without knowing which way the stage went: the matrix for Find reference stays as it is."""
+        kept = {k: v for k, v in self.calibration.items() if k not in ("size_measured", "size_entered")}
+        self.calibration = {**kept, "um_per_px": [round(float(v), 5) for v in um_per_px],
+                            "size_entered" if entered else "size_measured": time.strftime("%Y-%m-%d %H:%M")}
         self.save()
 
     def set_zero_z(self, z: float) -> None:

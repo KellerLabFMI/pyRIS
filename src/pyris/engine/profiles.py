@@ -26,7 +26,7 @@ from .users import check_name  # noqa: F401  of one part of the name
 DEVICE_KEYS = ("hardware", "cameras", "sensor", "leds", "led_limits", "board", "laser", "galvo", "shutters",
                "calibration", "channels", "scan", "scanner", "piezo", "digitizer", "detectors", "detector",
                 "flicker", "imaging_laser", "power", "stage", "analog_in", "trigger", "ball", "outputs", "stim_modules", "stim_lines",
-                "pulse_out", "sound_out", "lights", "modulation", "patch", "amplifier", "pulse_outputs", "electrodes", "lines", "manipulator",
+                "pulse_out", "sound_out", "valves", "lights", "modulation", "patch", "amplifier", "pulse_outputs", "electrodes", "lines", "manipulator",
                 "stimulator", "ephys", "auxrec", "behaviour", "vr", "camera")
 NOT_KEPT = {"mouse_id": "", "notes": ""}  # of session_info
 MAIN = "Standard"
@@ -120,7 +120,8 @@ def snapshot(cfg: dict) -> dict:
     for key in cfg.get("_lab", ()):
         out.pop(key, None)
     out["session_info"] = {**(out.get("session_info") or {}), **NOT_KEPT}
-    return out
+    from .viewing import without
+    return without(out, cfg)
 
 
 def comparable(settings: dict) -> dict:

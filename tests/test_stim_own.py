@@ -201,7 +201,7 @@ def test_light_has_the_colour_of_its_wavelength(tmp_path, app):
     cfg.update(optics_file=str(tmp_path / "optics.yaml"))
     cfg["laser"]["wavelength_nm"] = 0
     (tmp_path / "optics.yaml").write_text("current: x\nmicroscopes: [{name: x, laser_nm: 638}]\n", encoding="utf-8")
-    assert source_nm(cfg, "opto") == 638
+    assert source_nm(cfg, "opto") == 638 and source_nm(cfg, "opto", signal="control") is None
     red, blue = (color_of(Row("Opto", np.zeros(1), np.ones(1), nm=nm)) for nm in (638, 470))
     assert red == wavelength_color(638) and int(red[1:3], 16) > 2 * int(red[5:7], 16) and int(blue[5:7], 16) > 2 * int(blue[1:3], 16)
     assert color_of(Row("ECT", np.zeros(1), np.ones(1)), 1) != color_of(Row("ECT", np.zeros(1), np.ones(1)), 0)

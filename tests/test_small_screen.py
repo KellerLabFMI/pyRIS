@@ -7,6 +7,7 @@ import pytest
 from pyris import rigs
 from pyris.engine.config import load_config
 from pyris.engine.ephys.engine import EphysEngine
+from pyris.gui.later import Later
 from pyris.gui.pages import Room, Wheel
 
 LARGE, SMALL = (1920, 1010), (1536, 793)  # a maximised window, less title and task bar
@@ -152,13 +153,19 @@ def setup(request, app, tmp_path, monkeypatch, copied_ephys_setups):
     settle(app)
 
 
+def opened(w):
+    """The open page, also one that was built just now."""
+    page = w.pages.currentWidget()
+    return page.page if isinstance(page, Later) else page
+
+
 def places(w):
     """Opens every page that can be opened, each with its own pages (ePhys) or sections (Settings). Gives its name and the places that scroll."""
     for name in w.PAGES:
         if name in w.page_list.locked:
             continue
         w.show_page(name)
-        page = w.pages.currentWidget()
+        page = opened(w)
         inner = [g for g in w.guests if page.isAncestorOf(g.pages)]
         for g in inner:
             for sub in g.PAGES:
@@ -197,7 +204,7 @@ def test_the_window_of_a_setup_fits(app, setup):
     for size in (LARGE, SMALL):
         w.resize(*size)
         for name, stacks in places(w):
-            page, rooms = w.pages.currentWidget(), [room_of(s) for s in stacks]
+            page, rooms = opened(w), [room_of(s) for s in stacks]
             bars = [r.horizontalScrollBar() for r in rooms]
             if size == LARGE or name in (first, "Playback"):  # also in a small window nothing scrolls where one watches a recording
                 bars += [r.verticalScrollBar() for r in rooms]

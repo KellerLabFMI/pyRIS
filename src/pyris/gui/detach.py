@@ -2,7 +2,8 @@
 
 A part is every Panel and every ImagePanel of the pages, what mark() names, and every page as a whole. The widget itself moves, so all that works
 on it goes on working; a note with a button to put it back keeps its place. cfg["display"]["windows"] says which parts are out and
-where, cfg["display"]["borders"] which borders between them were dragged (borders.py); it is kept with the other settings, so every user profile has its own.
+where, and where the main window is; cfg["display"]["borders"] which borders between them were dragged (borders.py). It is kept with the other settings, so
+every user profile has its own. A main window without a saved place opens maximised (fill). One that has no profile: OwnPlace.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from shiboken6 import isValid
 
 from labstyle import SIZE, Panel, set_kind
 
+from ..engine import users
 from . import theme
 from .borders import SIDE, Borders
 from .image_panel import ImagePanel
@@ -123,6 +125,31 @@ def put_window(w, g: QtCore.QRect, shown: str) -> None:
         w.setWindowState(state)
 
 
+def read_place(x) -> dict | None:
+    """One saved place, None if a hand edit has spoiled it. Without a monitor: the place alone."""
+    try:
+        place = {"part": str(x["part"]), **{k: int(x[k]) for k in ("x", "y", "width", "height")}, "shown": str(x.get("shown", "normal"))}
+        if x.get("monitor"):
+            m = x["monitor"]
+            place["monitor"] = {"name": str(m["name"]), "x": int(m["x"]), "y": int(m["y"])}
+        return place
+    except (TypeError, KeyError, ValueError):
+        return None
+
+
+def places_now(saved: list) -> list:
+    return new_places(saved, [(monitor_name(s), s.geometry(), s.availableGeometry()) for s in QtGui.QGuiApplication.screens()])
+
+
+def fill(w) -> dict:
+    """Maximised, before it is shown: the window has no saved place. Returns the monitor, as in place_of. Made smaller, it is in the middle."""
+    area = w.screen().availableGeometry()
+    g = QtCore.QRect(QtCore.QPoint(0, 0), w.size())
+    g.moveCenter(area.center())
+    put_window(w, fit(g, [area]), "maximised")
+    return place_of(w)["monitor"]
+
+
 class _Kept:
     """The saved place of a window counts until the user moves it, also where another screen gave it another place."""
 
@@ -144,6 +171,29 @@ class _Kept:
                 return dict(self.saved)
             self.saved = None
         return now
+
+
+class OwnPlace:
+    """Of a window that belongs to no profile: kept for each user on this computer when it closes."""
+
+    def __init__(self, window, name: str, user: str, root):
+        """name: of the window in the file. root: the folder of the users."""
+        self.window, self.name, self.user, self.root = window, name, user, root
+        self._kept = None
+
+    def open(self) -> None:
+        """Before it is shown."""
+        saved = read_place({"part": "main", **((users.last(self.root)["windows"].get(self.user) or {}).get(self.name) or {})})
+        if saved is None:
+            fill(self.window)
+        self._kept = _Kept(self.window, saved, places_now([saved])[0] if saved else None)
+
+    def keep(self) -> None:
+        if self._kept is None:  # not opened by the program
+            return
+        data = users.last(self.root)
+        data["windows"].setdefault(self.user, {})[self.name] = self._kept.place()
+        users.remember(self.root, data)
 
 
 class PartWindow(QtWidgets.QWidget):
@@ -222,7 +272,8 @@ class _Place(QtWidgets.QFrame):
         lay.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
         lay.setSpacing(SIZE["gap"])
         words = f"{part_name(part)}: in its own window"
-        lay.addWidget(theme.label(words, wrap=True) if narrow else theme.ElidedLabel(words), 0 if narrow else 1)
+        told = theme.label(words, wrap=True) if narrow else theme.ElidedLabel(words)
+        lay.addWidget(told, 0 if narrow else 1)
         show = QtWidgets.QPushButton("Show")
         back = theme.icon_button("put-back", "Put back into the main window", lambda: detacher.put_back(part))
         show.setToolTip("Bring its window to the front")
@@ -235,6 +286,7 @@ class _Place(QtWidgets.QFrame):
         fixed, wide = QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Preferred
         if narrow:  # one of several side by side: the others get the space
             lay.addStretch(1)
+            told.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, told.sizePolicy().verticalPolicy())
             self.setMinimumWidth(150)
             self.setSizePolicy(wide, wide)
         else:
@@ -258,6 +310,7 @@ class Detacher(QtCore.QObject):
         self.keys = {}  # key in the settings: part
         self.borders = {}  # key in the settings: Borders
         self._main = None  # _Kept of the main window
+        self._filled = None  # the monitor that it fills, if it was opened without a saved place
         self._at = {}  # part: where its saved window goes now
         self._waiting = []  # saved ones that are not there (yet)
         self._ready = False
@@ -539,17 +592,7 @@ class Detacher(QtCore.QObject):
     # ------------------------------------------------------------------ settings
     def _saved(self) -> list:
         """What the settings say, without what a hand edit has spoiled."""
-        ok = []
-        for x in self.window.cfg["display"].get("windows") or []:
-            try:
-                ok.append({"part": str(x["part"]), **{k: int(x[k]) for k in ("x", "y", "width", "height")},
-                           "shown": str(x.get("shown", "normal"))})
-                if x.get("monitor"):
-                    m = x["monitor"]
-                    ok[-1]["monitor"] = {"name": str(m["name"]), "x": int(m["x"]), "y": int(m["y"])}
-            except (TypeError, KeyError, ValueError):  # without a monitor: the place alone
-                pass
-        return ok
+        return [p for x in self.window.cfg["display"].get("windows") or [] if (p := read_place(x))]
 
     def place_main(self):
         """Before the main window is shown."""
@@ -558,6 +601,12 @@ class Detacher(QtCore.QObject):
         for x in self._saved():
             if x["part"] == "main":
                 self._main = _Kept(self.window, x, self._at["main"])
+
+    def open_main(self):
+        """The program is about to show the main window: maximised, unless the profile has a place for it."""
+        if self._main is None:
+            self._filled = fill(self.window)
+            self._main = _Kept(self.window)
 
     def place_borders(self):
         """Of the pages as they are now; a page may be made only when it is opened."""
@@ -579,14 +628,14 @@ class Detacher(QtCore.QObject):
 
     def _store_borders(self):
         self.place_borders()
-        old = [x for x in self.window.cfg["display"].get("borders") or [] if isinstance(x, dict) and x.get("border") not in self.borders]
+        old = [x for x in self.window.cfg["display"].get("borders") or []
+               if isinstance(x, dict) and isinstance(x.get("sizes"), list) and x.get("border") not in self.borders]
         now = [{"border": key, "sizes": b.moved()} for key, b in self.borders.items() if b.moved()]
         self.window.cfg["display"]["borders"] = sorted(old + now, key=lambda x: str(x.get("border")))
 
     def _plan(self):
         saved = self._saved()
-        there = [(monitor_name(s), s.geometry(), s.availableGeometry()) for s in QtGui.QGuiApplication.screens()]
-        self._at = dict(zip((x["part"] for x in saved), new_places(saved, there)))
+        self._at = dict(zip((x["part"] for x in saved), places_now(saved)))
 
     def restore(self):
         """Once the main window is on the screen, and again when a page has new parts."""
@@ -616,9 +665,11 @@ class Detacher(QtCore.QObject):
         out = [{"part": p.part_key, **v[3].place()} for p, v in self.out.items()]
         out += self._waiting
         out.sort(key=lambda x: x["part"])
-        if out and self.window.isWindow():  # of several setups in one window none has it for itself
+        if (out or self._main) and self.window.isWindow():  # of several setups in one window none has it for itself
             self._main = self._main or _Kept(self.window)
-            out.insert(0, {"part": "main", **self._main.place()})
+            place = self._main.place()
+            if out or (place["shown"], place.get("monitor")) != ("maximised", self._filled):  # as it opened: no change of the profile
+                out.insert(0, {"part": "main", **place})
         self.window.cfg["display"]["windows"] = out
 
     def end(self):

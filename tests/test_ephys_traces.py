@@ -237,7 +237,7 @@ def edges(plot):
 
 
 def shown(w, page, wait=lambda: True):
-    w.nav.setCurrentRow(w.PAGES.index("Playback"))
+    w.show_page("Playback")
     end = time.monotonic() + 15
     while page._rec is None or not wait():
         assert time.monotonic() < end, "took too long"
@@ -287,7 +287,7 @@ def test_playback_with_the_ephys_recording(window, tmp_path):  # noqa: F811
     t, y = e.overlays[below].lines[0].getData()
     assert below.getPlotItem().getAxis("right").labelText == "Im (pA)" and np.allclose(y, 50 * np.sin(2 * np.pi * t), atol=0.1) and len(t) > 300
     assert w.cfg["display"]["ephys_traces"] == {"below": True, "over_images": True, "over_ephys": True, "channels": None, "alone": None,
-                                                    "other": "patch Im"}
+                                                    "other": "patch Im", "filters": {}}
     # and all of it away again
     for b in (e.back_btn, e.over_btn, e.below_btn):
         b.click()
@@ -302,6 +302,8 @@ def test_playback_without_an_ephys_recording(window, tmp_path):  # noqa: F811
     later = time.time() + 5
     os.utime(tmp_path / "S1-T6_ch525.wid", (later, later))  # Playback opens the newest recording, and the ePhys one alone can be opened, too
     shown(w, page, lambda: page._rec.base == "S1-T6")
+    assert page.below.isHidden()  # no ROI, and no signals either
+    page.traces_btn.click()
     assert not e.row.isVisible() and not e.plots["dff"].isVisible() and page.plots[0, "dff"].getPlotItem().getAxis("bottom").isVisible()
     e.over_btn.click()
     assert e.row.isVisible() and e.status.text().startswith("No signals of S1-T6 in ") and "Folders with ePhys and auxiliary recordings" in e.status.text()
@@ -418,7 +420,9 @@ def test_a_recording_without_images_is_played(window, tmp_path):  # noqa: F811
         assert time.monotonic() < end
         w.pump(0.05)
     w.pump(0.3)
-    assert page.rois.isVisible() and page.keep.isVisible() and e.channel.text() == "Running" and page.plots[0, "dff"].isVisible()
+    assert page.rois.isVisible() and page.keep.isVisible() and e.channel.text() == "Running" and page.below.isHidden()
+    page.traces_btn.click()
+    assert page.plots[0, "dff"].isVisible()
 
 
 def test_many_lines_are_gone_through_with_the_wheel(window):  # noqa: F811

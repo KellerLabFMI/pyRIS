@@ -1,7 +1,7 @@
 # rig2-wf-1c, part eeg: to do
 
-EEG on the same computer as the imaging of rig2-wf-1c, not on an auxiliary one (told on 25 December 2026). Before, it was a
-setup of its own here, rig2-eeg.
+EEG on Listener 1 of rig2-wf-1c (rig2-wf-1c-aux), not on the computer with the images (told on 26 December 2026; it replaces what was told the day
+before). Earlier it was a setup of its own here, rig2-eeg.
 
 EEG with the present Open Ephys acquisition board, without Open Ephys (`engine: electrodes`). It has only run with simulated devices. The driver
 gives the same numbers as the Open Ephys plugin when both talk to the same imitation of the board; a real board has not been tried.
@@ -17,10 +17,8 @@ Known, from pictures of Open Ephys 0.6.7 and HACER-MAN and from the LabVIEW sett
 
 **To find out**
 
-- [ ] **The NI lines of the EEG.** `lines` in `rig.yaml` has Dev2/port0/line0 and line1 from the settings file GK_RIG02_WFX.ini, and in a recording of
-      8 December 2026 the EEG file and the auxiliary recorder's file name the same computer, the one of that settings file. The imaging has Dev3 in a
-      file of its own (GK_RIG02_WFI.ini). To check in NI MAX on the PC with the camera: are Dev1, Dev2 and Dev3 all there? If Dev2 is not, enter the lines
-      that the sync pulse and the start trigger have on this PC
+- [ ] **The NI lines of the EEG.** `lines` in `rig.yaml` has Dev2/port0/line0 and line1 from the settings file GK_RIG02_WFX.ini, and Dev2 is there in NI MAX of
+      Listener 1 (USB-6001, picture of 26 December 2026). To check: are the two cables still on these lines?
 - [ ] The cable for the start trigger: best to the first digital input of the board (then `trigger.channel: TTL1`), because it is read there on the clock of
       the samples. Entered now is the line `eeg.trigger_line` of the LabVIEW settings (Dev2/port0/line1); they also have `eeg.trigger` (Dev1/port0/line10)
 - [ ] Nothing else uses Dev2/port0/line0 and line1 while pyRIS runs (HACER-MAN is closed)
@@ -32,7 +30,7 @@ Known, from pictures of Open Ephys 0.6.7 and HACER-MAN and from the LabVIEW sett
 
 **In line with the images**
 
-- The data viewer of rig2-wf-1c finds the files of this part by itself, because both are on the same computer
+- [ ] The files are on another computer than the images: enter its folder for the data viewer of rig2-wf-1c (`ephys_folders`)
 - [ ] A light that is seen by the camera and by an input of this board, at the start and at the end of a long recording: are both at the same time in the data viewer?
       Once with the imaging as main, and once with this program (*Main: EEG, listener: Imaging*). The cable of the start trigger is needed
       in both cases

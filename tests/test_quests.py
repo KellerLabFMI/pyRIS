@@ -5,15 +5,19 @@ import json
 import os
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pytest
+from scipy import ndimage
 
 from pyris.engine.quests import files, look, networks, sources, turns
+from pyris.engine.quests.desk import Desk
 from pyris.engine.quests.files import CLICKED, DRAWN, MOVED, NO, NOT_ASKED, RESIZED, UNSURE, YES, Answer, Entry, Question
 from pyris.engine.quests.newest import Newest
 from pyris.engine.quests.play import CLICK, DONE, MARK, MISSING, Play, on_ellipse
+from pyris.engine.quests.shapes import SIZES, SPINE_SHAPES
 from pyris.engine.quests.sources import Source
 
 UM = 0.135  # of a pixel
@@ -266,10 +270,11 @@ def test_an_outline_by_hand_takes_the_place_of_the_mark():
     assert np.array_equal(a.marks == 1, mask) and np.array_equal(a.marks == 3, better) and len(a.added) == 1 and (other & ~better).any()
     assert a.how.tolist() == [DRAWN, 0, DRAWN] and np.isnan(a.clicks).all()
     p = Play(q := spines())
-    p.draw(flat := q.marks[2] == 1, 2)  # in one depth
+    p.draw(flat := q.marks[2] == 1, 2)  # in one depth, and it is there in the others in which it is bright
     p.say(YES)
     a = p.answer("Anna")
-    assert np.array_equal(a.marks[2] == 1, flat) and not (a.marks[3] == 1).any()
+    deep = (q.marks == 1).any((1, 2))
+    assert all(np.array_equal(a.marks[d] == 1, flat & deep[d]) for d in range(5)) and 1 < deep.sum() < 5
 
 
 def test_an_outline_is_drawn_from_a_click_moved_and_resized_before_it_is_confirmed():
@@ -359,7 +364,6 @@ def test_the_place_of_a_spine_is_put_right():
     p.put(int(d) + 1, y + 1, x)  # in the next depth
     assert p.place_of(0) == (d + 1, y + 1, x) and p.outline_of(0)[int(d) + 1, round(y) + 1, round(x)]
     p.shift(0, 2)
-    p.resize(1)  # only for cells
     assert p.place_of(0) == (d + 1, y + 1, x + 2) and p.near(d + 1, y, x) == -1
     p.say(YES)
     assert p.near(d + 1, y + 2, x + 3) == 0
@@ -368,6 +372,90 @@ def test_the_place_of_a_spine_is_put_right():
     p.put(*MISSED)
     a = answered(p, YES)
     assert a.how.tolist() == [CLICKED | MOVED, 0, 0, CLICKED] and np.allclose(a.clicks[3], MISSED)
+
+
+def test_a_spine_is_drawn_from_a_click_enlarged_shrunk_moved_and_removed():
+    p = Play(q := spines())
+    p.put(*q.places[0])
+    first = p.outline_of(0)
+    assert (first & (q.marks == 1)).sum() / (first | (q.marks == 1)).sum() > 0.6
+    p.resize(1)
+    larger = p.outline_of(0)
+    assert (larger & first).sum() == first.sum() < larger.sum() and np.array_equal(larger.any((1, 2)), first.any((1, 2)))  # in its own depths only
+    p.shift(0, 3)
+    assert np.array_equal(p.outline_of(0)[:, :, 3:], larger[:, :, :-3])  # it keeps its size
+    p.back(), p.resize(-1)
+    assert np.array_equal(p.outline_of(0), first)
+    p.resize(-30)
+    assert np.array_equal(p.outline_of(0), first)  # something is always left
+    p.resize(1)
+    p.say(YES)
+    p.remove()  # while it is asked about: no
+    p.say(YES)
+    assert p.stage == MISSING and p.said == [YES, NO, YES]
+    p.remove()  # nothing is chosen
+    p.put(*MISSED), p.put(2, 100, 30), p.put(2, 100, 60)
+    p.put(*MISSED), p.remove()  # one that was added
+    assert [at for at, _ in p.added] == [(2, 100, 30), (2, 100, 60)] and p.numbers == [0, 1, 2, 3, 4] and p.corrected == -1
+    p.put(2, 60, 100)
+    assert len(p.added) == 3
+    p.put(*p.place_of(2)), p.remove()  # one that was confirmed
+    assert p.said == [YES, NO, NO]
+    p.back()
+    assert p.said == [YES, NO, YES]
+    p.remove()
+    a = answered(p, YES)
+    assert a.said.tolist() == [YES, NO, NO] and len(a.added) == 3 and set(np.unique(a.marks)) == {0, 1, 4, 5, 6} and a.how[0] & RESIZED
+
+
+def test_a_click_on_a_spine_does_not_run_into_the_dendrite_beside_it():
+    y, x = np.mgrid[:80, :80]
+    rng, share = np.random.default_rng(5), []
+    for gap in (5.0, 6.0, 7.0):  # pixels from the middle of the spine to the edge of a dendrite that is brighter
+        head = np.hypot(y - 40, x - 40) < 2.5
+        light = ndimage.gaussian_filter(np.where(y > 40 + gap, 420.0, 0) * (y < 48 + gap) + 500.0 * head, 1.2)
+        q = replace(spines(), image=np.clip(light * np.array([0.2, 0.7, 1, 0.7, 0.2])[:, None, None] + 100 + rng.normal(0, 6, (5, 80, 80)), 0, None).astype(np.int16), marks=np.zeros((5, 80, 80), np.uint16),
+                    places=np.zeros((0, 3), np.float32), sure=np.zeros(0, np.float32))
+        found = Play(q).grown(2, 40, 41)[2]
+        assert not (found & (y > 40 + gap)).any()
+        share.append((found & head).sum() / (found | head).sum())
+    assert min(share) > 0.5, share
+
+
+def test_the_shape_of_a_spine_is_said_with_the_yes(tmp_path):
+    p = Play(q := spines(), ask_shape=True)
+    p.say(YES, 3)
+    assert p.stage == MARK and p.at == 1 and p.progress()[0] == 1
+    assert p.answer("Anna").spine_shapes[0] == 3
+    p.back()
+    assert p.at == 0 and p.said[0] == NOT_ASKED and p.answer("Anna").spine_shapes[0] == NOT_ASKED
+    p.say(YES, 1), p.say(NO, 2), p.say(YES)
+    assert p.stage == MISSING
+    p.click(2, *MISSED[1:]), p.say(YES, 1)
+    a = files.read_answer(files.write_answer(tmp_path, q, p.answer("Anna")))
+    assert a.said.tolist() == [YES, NO, YES] and len(a.added) == 1
+    assert a.spine_shapes.tolist() == [1, NOT_ASKED, UNSURE, NOT_ASKED]
+
+
+def test_only_spines_are_asked_for_a_shape_and_older_answers_have_none(tmp_path):
+    p = Play(cells(), ask_shape=True)
+    p.say(YES, 2)
+    assert p.stage == MARK and p.at == 1 and not len(p.answer("Anna").spine_shapes)
+    q = spines()
+    file = files.write_answer(tmp_path, q, answered(Play(q), YES, YES, YES, YES))
+    with np.load(file) as z:
+        older = {k: z[k] for k in z.files if k != "spine_shapes"}
+    np.savez(file, **older)
+    assert files.read_answer(file).spine_shapes.shape == (0,)
+
+
+def test_each_shape_has_a_drawing_a_key_and_usual_sizes():
+    keys = [s.key for s in SPINE_SHAPES]
+    assert [s.name for s in SPINE_SHAPES] == ["Stubby", "Thin", "Mushroom", "Filopodium"]  # the numbers in the answers
+    assert "".join(keys) == "QWER"
+    for s in SPINE_SHAPES:
+        assert len(s.usual) == len(s.more) == len(SIZES)
+        assert (Path(files.__file__).parents[2] / "gui" / "icons" / f"spine-{s.name.lower()}.svg").exists()
 
 
 def test_everything_can_be_taken_back():
@@ -535,6 +623,42 @@ def test_the_last_network_counts_whatever_the_clock_says(tmp_path, monkeypatch):
         made.write_bytes(b"network %d" % k)
         file = networks.put(tmp_path, "cells", made, {"k": k})
         assert networks.newest(tmp_path, "cells") == (file, {"at": "2026-01-01_120000", "k": k})
+
+
+def test_a_network_in_the_folder_of_pyris_is_used_until_the_shared_folder_has_one(tmp_path, only_the_networks_of_pyris):
+    own, nas, here = only_the_networks_of_pyris / "spines", tmp_path / "nas", tmp_path / "here"
+    (own / "other").mkdir(parents=True)
+    for name in ("2026-01-01_120000.onnx", "2026-01-02_120000.onnx", "2026-01-02_120000.pt", "other/2026-01-03_120000.onnx"):
+        (own / name).write_bytes(name.encode())
+    n = Newest("spines", lambda: False, nas, here)
+    n.LOOK_S = 0.0
+
+    def look():
+        n.look()
+        n._thread.join(10)
+        return n.file
+    assert n.file == own / "2026-01-02_120000.onnx" == look() and Newest("cells", folder=nas, here=here).file is None
+    assert Desk(nas, networks_here=here, kept=tmp_path / "kept").proposed_by() == "Proposals by the network 2026-01-02_120000 on this computer"
+    made = tmp_path / "made.onnx"
+    made.write_bytes(b"of the lab")
+    shared = networks.put(nas, "spines", made, {})
+    assert look().read_bytes() == b"of the lab"
+    shared.with_suffix(".json").unlink()  # it is taken back
+    assert look() == own / "2026-01-02_120000.onnx" and len(list(own.iterdir())) == 4  # nothing is deleted there
+
+
+def test_networks_in_the_old_folder_are_brought_over_and_never_lost(tmp_path, only_the_networks_of_pyris):
+    old, now = networks.BEFORE / "cells", only_the_networks_of_pyris / "cells"
+    old.mkdir(parents=True), now.mkdir()
+    for name in ("a.onnx", "a.pth", "b.onnx", "b.onnx.tmp"):
+        (old / name).write_bytes(b"old " + name.encode())
+    (now / "a.onnx").write_bytes(b"another one")
+    (tmp_path / "nas" / "cells" / "networks").mkdir(parents=True)  # a shared folder without a network: copies of it would be deleted
+    n = Newest("cells", lambda: False, tmp_path / "nas")
+    assert n.file == now / "b.onnx" and (now / "a.onnx").read_bytes() == b"another one" and (old / "a.onnx").read_bytes() == b"old a.onnx"
+    n.look()
+    n._thread.join(10)
+    assert n.file == now / "b.onnx" and {f.name for f in now.iterdir()} == {"a.onnx", "a.pth", "b.onnx"}
 
 
 def test_the_windows_have_the_newest_network_without_waiting(tmp_path):

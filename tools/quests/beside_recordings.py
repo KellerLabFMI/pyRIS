@@ -151,8 +151,7 @@ class Player:
         self.timer.timeout.connect(self._press)
 
     def _open(self, page) -> None:
-        from pyris.gui.quests.page import GAMES
-        page.tabs.setCurrentIndex(list(GAMES).index("cells"))
+        page.choose("cells")
         end = page.desk._end_making
 
         def ends():  # in the thread of the desk: the window is busy with Record at this moment
@@ -273,7 +272,7 @@ def record(setup: str, way: str, seconds: float, folder: Path, shared: Path, lar
             at["record"] = now()
             window._record(asked=True)
             if engine.state == "idle":
-                raise SystemExit(f"{setup}: the recording did not start: {[m for m in engine.messages][-3:]}")
+                raise SystemExit(f"{setup}: the recording did not start: {getattr(engine, 'messages', [])[-3:]}")
             at["runs"] = now()
             return False
         if engine.recordings and engine.state == "idle":

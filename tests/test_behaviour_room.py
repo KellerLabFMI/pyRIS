@@ -245,3 +245,27 @@ def test_a_tracker_that_fails_is_told_and_the_others_images_are_forgotten():
         t.end_threads()
         images.close()
         results.close()
+
+
+def test_without_images_the_tracking_catches_up_and_does_not_give_way():
+    images, results, new, told = Frames(64, places=32), Frames(64), threading.Semaphore(0), queue.Queue()
+    t = tracking._Tracking(images, results, new, told)
+    t.tracker, t.threads, t.every = Slow(), tracking.ThreadPoolExecutor(4), True
+    try:
+        for n in range(20):  # all at once
+            images.put(np.full((8, 8), n, np.uint8), n, time.perf_counter(), 1, n)
+        end = time.monotonic() + 30
+        while (len(t.tracker.placed) < 20 or t.work) and time.monotonic() < end:
+            t.begin()
+            new.acquire(timeout=0.05)
+            t.finish()
+        assert t.tracker.placed == list(range(20)) == [told.get()[1][1] for _ in range(told.qsize())]
+    finally:
+        t.end_threads()
+        images.close()
+        results.close()
+    room = Room(lambda *_: None)
+    room.values_only = True
+    for level in range(4):
+        room.level = level
+        assert room.step.tracking_hz == math.inf and "tracking 5 times" not in room.step.words

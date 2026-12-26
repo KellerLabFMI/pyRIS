@@ -31,9 +31,11 @@ from .. import journal, savefile, stackid
 from ..config import check_save_folder, resolve_path, save_session
 from ..files import check_folders
 from ..journal import commands
+from ..licks.control import LickTraining
 from ..notes import Notes, are_tests
 from ..shutdown import Checklist, NotUsed
 from ..startup import StartsUp
+from ..vr import runs
 from ..vrcontrol import status
 from .device import input_problem
 from .follower import Follower
@@ -64,6 +66,7 @@ class _File:
         self.failed = False  # writing: the rest is not tried any more
         self.missing = 0  # samples that could not be written
         self.base = ""
+        self.training = None  # licks/control.py, Journal
         self.vr: dict | str = {}  # lines of the VR controller at the start, or why there are none
         self.vr_look: threading.Thread | None = None
         self.started = datetime.datetime.now()
@@ -120,8 +123,11 @@ class AuxRecEngine(StartsUp):
             else resolve_path(cfg, cfg["current_stack_id_file"])
         self.follower = Follower(self.read_leader)
         self.stim = AuxStim(self, FOLLOWS_S)  # the modules of the Stim page
+        self.training = LickTraining(self)  # the Training page
         vr = str(cfg["vr_controller_file"]).strip()
         self.vr_file = status.file_for(resolve_path(cfg, vr), self.simulated) if vr else None
+        shown = str(cfg["vr_stimulus_file"]).strip()
+        self.vr_shown = status.file_for(resolve_path(cfg, shown), self.simulated) if shown else None
         self._opener = threading.Thread(target=self._open, name="open board", daemon=True)
         self._opener.start()
 
@@ -223,6 +229,7 @@ class AuxRecEngine(StartsUp):
         rate = self.device.rate
         self.follower.restart()
         self.stim.listen()
+        self.training.listen()
         with self._lock:
             self._bin = max(1, round(2 * rate / SHOWN_HZ))
             self._shown_rate = 2 * rate / self._bin if self._bin > 1 else rate
@@ -300,8 +307,11 @@ class AuxRecEngine(StartsUp):
             self.device.use(sections)
 
     def make_safe(self) -> None:
-        """The only outputs are the lines of the stimulation."""
-        self.stim.abort()
+        """The only outputs are the lines of the stimulation and the valves of the training."""
+        try:
+            self.stim.abort()
+        finally:
+            self.training.stop()
 
     def folder(self) -> Path:
         """As entered now. While it listens, the recordings go to the one that was checked at the start of it, _saves_to."""
@@ -372,9 +382,17 @@ class AuxRecEngine(StartsUp):
         if self._opener.is_alive():
             raise RuntimeError("The board does not answer.")
         try:
+            self.training.close()
+        except Exception as error:
+            valves = f"The valves may be open: {error}. Close the water and the air by hand."
+        else:
+            valves = ""
+        try:
             self.stim.close()
         except Exception as error:
-            raise RuntimeError(f"Stimulation lines may be high: {error}. Switch the stimulator off.") from error
+            raise RuntimeError(f"Stimulation lines may be high: {error}. Switch the stimulator off. {valves}".strip()) from error
+        if valves:
+            raise RuntimeError(valves)
         if self.device is None:
             raise NotUsed("Not connected")
         self.device.close()
@@ -391,6 +409,7 @@ class AuxRecEngine(StartsUp):
                     self.device.led = self.host.running()  # in place of the wire
                 block = self.device.read()
                 self.stim.feed(block[:, k] > float(trigger["threshold_v"]), self.device.rate, block)  # before the disk, which may be slow
+                self.training.feed(block)
                 blocks.put(block, timeout=5)
                 self._show(block)
         except queue.Full:
@@ -404,6 +423,7 @@ class AuxRecEngine(StartsUp):
                 reason = reason or f"The board could not be stopped: {error}"
             halt.set()
             self.stim.ended()
+            self.training.ended()
             blocks.put(reason)  # what was read before is still written
             if reason:
                 self._msg(f"Not listening any more: {reason}", "ERROR")
@@ -474,6 +494,7 @@ class AuxRecEngine(StartsUp):
 
     def _begin(self, part, rate):
         f = self._files[part] = _File(part, rate, self.cfg)
+        f.training = self.training.journal
         self._recording += 1
         f.look = self.follower.rise(part.follows, part.whole)
         self.notes.sign_in(self.cfg, f.look, "", are_tests(self), role="listener")
@@ -576,6 +597,18 @@ class AuxRecEngine(StartsUp):
         What is wrong with it goes into f.problems."""
         return {}
 
+    def _write_vrd(self, f, folder: Path) -> None:
+        """What the virtual reality showed during the recording, if it was the 2D tunnel or the sparse noise."""
+        if self.vr_shown is None or f.writer is None:
+            return
+        began = f.started.timestamp()
+        ended = time.time() if f.part.fall is None else began + (f.part.fall - f.part.rise) / f.rate
+        try:
+            for file in runs.save_vrd(self.vr_shown, folder / f.base, began, ended, {"hostname": socket.gethostname().lower(), "file": f"{f.base}.vrd"}):
+                self._msg(f"{file.name}: what the virtual reality showed.")
+        except Exception as error:
+            f.problems.append(f"the .vrd file of the virtual reality could not be written: {error}")
+
     def _complete(self, f):
         vr, vr_start = self._vr_lines(f)
         folder, temporary, samples = self._saves_to, f.base, 0
@@ -602,7 +635,17 @@ class AuxRecEngine(StartsUp):
                 except OSError as error:
                     (folder / f"{name}.ach").unlink(missing_ok=True)
                     f.problems.append(f"could not be renamed to {name}: {error}")
+        self._write_vrd(f, folder)
         trigger, stim = f.trigger, self.stim.of_file(f.part.rise)
+        if f.writer is not None and f.training is not None:
+            try:
+                rule = self.training.save_part(f.training, folder / f.base, f.part.first, f.part.first + samples + f.missing, f.part.rise, f.rate)
+            except OSError as error:
+                rule = ""
+                f.problems.append(f"the events of the training could not be written: {error}")
+            trained = {"training": rule} if rule else {}
+        else:
+            trained = {}
         if f.writer is not None:
             try:
                 more = self._describe(f, folder)
@@ -616,7 +659,7 @@ class AuxRecEngine(StartsUp):
                     "samples_trigger_high": "" if f.part.fall is None else f.part.fall - f.part.rise,
                     "started": f.started.isoformat(timespec="milliseconds"), "recorded_as": temporary,
                     "problems": "; ".join(f.problems),
-                    **({"channels_not_saved": ", ".join(f.left_out)} if f.left_out else {}), **more, **vr_start,
+                    **({"channels_not_saved": ", ".join(f.left_out)} if f.left_out else {}), **more, **trained, **vr_start,
                     **{f"stim.{k}": words for k, words in (stim.settings if stim else {}).items()}}, vr)
             except OSError as error:
                 f.problems.append(f"the .ach file could not be written: {error}")

@@ -16,9 +16,10 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE, icon, set_kind
 
 from ...drivers import is_simulated
+from ...engine.vr import tunnels
 from ...engine.vr.replica import LOOKS
-from ...engine.vr.settings import FLAT, FOLLOWS, LONGEST_S, ON_DISPLAYS, check, flat_of, sees
-from .. import theme
+from ...engine.vr.settings import FLAT, FOLLOWS, LEAST, LONGEST_S, MOST, ON_DISPLAYS, ON_RING, analog_lines, check, digital_lines, flat_of, inputs, sees
+from .. import pages_part, tables, theme
 from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
 from ..devices_page import _Card
@@ -26,13 +27,18 @@ from ..settings_page import SettingsPage
 from .page import problem_to_host, tell_host
 from .settings import sections
 
-PAGES, PAGE_ICONS = ("Stimulus", "Devices", "Settings"), ("play", "plug", "gear")
-KINDS = {"tunnel": "Tunnel", "gratings": "Gratings all around", "patches": "Grating patches",
+PAGES, PAGE_ICONS = ("Stimulus", "Devices", "Settings"), ("virtual-reality", "plug", "gear")
+KINDS = {"tunnel": "Tunnel", "tunnel_2d": "2D tunnel, with turning and reward", "lfm": "LFM tunnel (local feedback mismatch)",
+         "gratings": "Gratings all around", "patches": "Grating patches",
+         "wall_patches": "Grating patches on the walls", "sparse_noise": "Sparse noise (black and white dots)",
          "stripes": "Stripes on the displays", "screen_gratings": "Gratings on the displays"}
 STATES = {"": ("idle", "Idle, grey screen"), "tunnel": ("active", "Tunnel, not saving"),
+          "tunnel_2d": ("active", "2D tunnel, not saving"), "lfm": ("active", "LFM tunnel, not saving"),
           "gratings": ("active", "Gratings, not saving"), "patches": ("active", "Patches, not saving"),
+          "wall_patches": ("active", "Patches on the walls, not saving"), "sparse_noise": ("active", "Sparse noise, not saving"),
           "stripes": ("active", "Stripes, not saving"), "screen_gratings": ("active", "Gratings, not saving")}
 PER = {"gratings": "Stripes over the 270° of the wall, when they are upright", "patches": "Stripes per unit; the patch is 3 units away",
+       "wall_patches": "Stripes over the length of a patch",
        "screen_gratings": "Stripes over the width of one display, when they are upright"}
 # condition: heading, unit of the columns
 COLUMNS = {"direction_deg": "Direction (°)", "volts": "Marker (V)", "right_deg": "Right (°)", "up_deg": "Up (°)", "radius": "Radius"}
@@ -54,11 +60,11 @@ class Conditions(QtWidgets.QTableWidget):
     """The conditions of gratings or patches, one in a row. An empty cell: the value above the table."""
 
     def __init__(self, settings: dict, names: tuple):
-        super().__init__(0, len(names))
+        super().__init__()
         self.settings, self.names = settings, names
-        self.setHorizontalHeaderLabels([COLUMNS[n] for n in names])
+        headings = [COLUMNS[n] for n in names]
+        tables.set_up(self, headings, headings)
         self.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.Stretch)
-        self.verticalHeader().hide()
         self.setMinimumHeight(220)
         self.setAccessibleName("Conditions")
         self.fill()
@@ -149,17 +155,22 @@ class GratingSettings(QtWidgets.QWidget):
         order.currentIndexChanged.connect(lambda i: g.update(order=order.itemData(i)))
         blank = self._value("blank", 0, 255, "", 1, 0, "0 is black, 255 is white")
         v.addLayout(theme.side_by_side(theme.form_field("Order", order), theme.form_field("Grey between two", blank)))
-        standing = QtWidgets.QCheckBox("Show the next grating standing still between two, instead of the grey")
+        standing = QtWidgets.QCheckBox("Next grating stands still between two")
+        standing.setToolTip("It is shown standing still between two gratings, instead of the grey.")
         standing.setChecked(bool(g["standing_between"]))
         standing.toggled.connect(lambda on: g.update(standing_between=on))
         v.addWidget(standing)
         if kind == "screen_gratings":
-            same = QtWidgets.QCheckBox("As many stripes over the height as over the width")
+            same = QtWidgets.QCheckBox("As many stripes in height as in width")
             same.setToolTip("As in the program VR_HAS. Oblique gratings are then at 45° only on a square display.\n"
                             "Off: stripes have the same distance in all directions; the height of the displays has to be entered.")
             same.setChecked(bool(g["same_over_height"]))
             same.toggled.connect(lambda on: g.update(same_over_height=on))
             v.addWidget(same)
+        if kind == "wall_patches":
+            v.addWidget(theme.label("Marker voltage and patch, one is shown each time:\n" + "\n".join(
+                f"{x['volts']:g} V: " + tunnels.words({**g, **x}) for x in g["conditions"])))
+            return
         v.addWidget(theme.label("Conditions: one is shown each time" + (
             ". 0° moves down, 90° left, 180° up, 270° right" if kind == "screen_gratings" else ""), wrap=True))
         names = ("direction_deg", "volts", "right_deg", "up_deg", "radius") if kind == "patches" else ("direction_deg", "volts")
@@ -315,8 +326,8 @@ class DevicesPage(QtWidgets.QWidget):
         number = " and ".join(str(n) for n in ((s["left_monitor"], s["right_monitor"]) if flat else (s["monitor"],)) if n)
         self.cards = {}
         for kind, title, address in (("vr_screen", "Displays" if flat else "Projector", f"screen {number}" if number else ""),
-                                     ("vr_position", "Input for the position", cfg["position"]["input"]),
-                                     ("vr_marker", "Marker outputs", ", ".join(map(str, cfg["marker"]["lines"])))):
+                                     ("vr_position", "Input for the position", ", ".join(x for x in inputs(cfg).values() if x)),
+                                     ("vr_marker", "Marker outputs", ", ".join((*analog_lines(cfg), *digital_lines(cfg))))):
             c = self.cards[kind] = _Card(title, "simulated" if is_simulated(cfg, kind) else address or "not entered")
             v.addWidget(c)
         self.connect_btn = QtWidgets.QPushButton("Connect all")
@@ -381,10 +392,11 @@ class VRWindow(BaseWindow):
         page.add(self._build_picture(), share=1)
 
         self.devices = DevicesPage(engine)
-        self.settings = SettingsPage(engine, sections=sections(self.cfg), check=check)
+        self.settings = SettingsPage(engine, sections=[*sections(self.cfg), *([pages_part.SECTION] if host is None else [])], check=check,
+                                     parts={"Pages": pages_part.PagesPart(self)} if host is None else None)
         self.pages.addWidget(self.devices)
         self.pages.addWidget(self.settings)
-        self.nav.currentRowChanged.connect(self.pages.setCurrentIndex)
+        self.page_list.opened.connect(self.pages.setCurrentIndex)
         self.outer.addWidget(self._build_footer())
         self._start()
         self._tick()  # the buttons are right from the start
@@ -394,7 +406,7 @@ class VRWindow(BaseWindow):
         v = self._group("Stimulus").body
         self.kind = QtWidgets.QComboBox()
         self.kind.setAccessibleName("Stimulus")
-        kinds = [k for k in KINDS if k not in ON_DISPLAYS or self.cfg["screen"]["shape"] == "flat"]
+        kinds = [k for k in KINDS if k not in (ON_RING if self.cfg["screen"]["shape"] == "flat" else ON_DISPLAYS)]
         for key in kinds:
             self.kind.addItem(KINDS[key], key)
         v.addWidget(self.kind)
@@ -412,9 +424,15 @@ class VRWindow(BaseWindow):
         t.addLayout(theme.side_by_side(theme.form_field("Distance per volt", self.gain), theme.form_field("Length of a stripe", self.period)))
         t.addStretch(1)
         self.forms.addWidget(tunnel)
+        if "lfm" in kinds:
+            self.forms.addWidget(self._tunnel_2d_form())
+            self.forms.addWidget(self._lfm_form())
         self.gratings, self.patches = GratingSettings(self.cfg, "gratings"), GratingSettings(self.cfg, "patches")
         self.forms.addWidget(self.gratings)
         self.forms.addWidget(self.patches)
+        if "lfm" in kinds:
+            self.forms.addWidget(GratingSettings(self.cfg, "wall_patches"))
+            self.forms.addWidget(self._noise_form())
         if "stripes" in kinds:
             self.forms.addWidget(self._stripes_form())
             self.screen_gratings = GratingSettings(self.cfg, "screen_gratings")
@@ -445,6 +463,98 @@ class VRWindow(BaseWindow):
             self.forms.insertWidget(at, getattr(self, kind))
             self._choose(self.kind.currentIndex())
 
+    def _tunnel_2d_form(self):
+        c, form = self.cfg["tunnel_2d"], QtWidgets.QWidget()
+        t = QtWidgets.QVBoxLayout(form)
+        t.setContentsMargins(0, 0, 0, 0)
+
+        def value(settings, key, *a):
+            w = _spin(a[0], a[1], settings[key], *a[2:])
+            w.valueChanged.connect(lambda x: settings.update({key: x}))
+            return w
+        self.length = _spin(3, 1000, c["length"], " units", 1, 0, "From the start to the target. The tunnel is 8 units wide.\nAnother value counts from the next run on, "
+                            "and the tunnel does not become shorter than it by itself.\nEnter it for each mouse: the last length stays here")
+        self.length.valueChanged.connect(self.engine.set_length)
+        t.addLayout(theme.side_by_side(theme.form_field("Length", self.length),
+                                       theme.form_field("Pause after a reward", value(c, "pause_s", 0, LONGEST_S, " s", 0.5, 1, "Grey screen, then the next run begins"))))
+        t.addLayout(theme.side_by_side(
+            theme.form_field("Distance per volt", value(c, "units_per_volt", -1000, 1000, " units", 0.05, 3, "For each volt of the visual flow. Negative: a falling voltage is forward")),
+            theme.form_field("Turning per volt", value(c, "right_deg_per_volt", -1000, 1000, "°", 0.05, 3, "To the right for each volt of the turning. Negative: to the left"))))
+        r = c["training"]
+        self.training = QtWidgets.QCheckBox("Longer when rewards come too fast")
+        self.training.setToolTip("The mean time between the last rewards is compared with the wanted one. The tunnel becomes longer by the same factor,\n"
+                                 "by half at most, and up to the next multiple of 4. It never becomes shorter by itself.")
+        self.training.setChecked(bool(r["on"]))
+        self.training.toggled.connect(lambda on: r.update(on=on))
+        t.addWidget(self.training)
+        every = value(r, "every", 1, 1000, " rewards", 1, 0, "Their mean interval counts")
+        every.valueChanged.connect(lambda x: r.update(every=int(x)))
+        t.addLayout(theme.side_by_side(
+            theme.form_field("Wanted: one every", value(r, "interval_s", 0.1, LONGEST_S, " s", 1, 1, "Rewards given by hand count too")),
+            theme.form_field("Look after", every), theme.form_field("At most", value(r, "longest", 3, 1000, " units", 1, 0, "The greatest length"))))
+        self.length_now = theme.label("", "numbers")
+        t.addWidget(self.length_now)
+        p = c["perturbation"]
+        self.perturb = QtWidgets.QCheckBox("Turn the view once in a run")
+        self.perturb.setToolTip("To the left or to the right, at random.")
+        self.perturb.setChecked(bool(p["on"]))
+        self.perturb.toggled.connect(lambda on: p.update(on=on))
+        t.addWidget(self.perturb)
+        percent = [_spin(0, 100, 100 * float(p[key]), " %", 5, 0, tip) for key, tip in (
+            ("from", "Of the length: not before this place"), ("to", "Of the length: not after this place"), ("probability", "In how many of the runs"))]
+        for key, w in zip(("from", "to", "probability"), percent):
+            w.valueChanged.connect(lambda x, key=key: p.update({key: x / 100}))
+        cells = theme.side_by_side(*(theme.form_field(words, w) for words, w in zip(
+            ("By", "From", "To", "Runs"), (value(p, "degrees", 0, 180, "°", 5, 1, "At once, not slowly"), *percent))))
+        t.addLayout(cells)
+        self.reward_btn, self.again_btn = QtWidgets.QPushButton("Give a reward"), QtWidgets.QPushButton("Back to the start")
+        self.again_btn.setToolTip("Straight ahead, without a reward")
+        self.reward_btn.clicked.connect(lambda: self._to_engine(self.engine.reward))
+        self.again_btn.clicked.connect(lambda: self._to_engine(self.engine.begin_again))
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(self.reward_btn)
+        row.addWidget(self.again_btn)
+        row.addStretch(1)
+        t.addLayout(row)
+        t.addStretch(1)
+        return form
+
+    def _noise_form(self):
+        c, form = self.cfg["sparse_noise"], QtWidgets.QWidget()
+        t = QtWidgets.QVBoxLayout(form)
+        t.setContentsMargins(0, 0, 0, 0)
+        cells = {}
+        for key, low, high, unit, step, decimals, tip in (
+                ("frame_s", 0.05, LONGEST_S, " s", 0.05, 2, "Then come other dots"), ("total_s", 1, 24 * LONGEST_S, " s", 10, 0, "Then the screen is grey"),
+                ("size", LEAST, MOST, "", 1, 0, "256 is the whole wall around the animal, 270°"), ("blank", 0, 255, "", 1, 0, "0 is black, 255 is white")):
+            w = cells[key] = _spin(low, high, c[key], unit, step, decimals, tip)
+            w.valueChanged.connect(lambda x, key=key: c.update({key: int(x) if key == "size" else x}))
+        t.addLayout(theme.side_by_side(theme.form_field("Each picture", cells["frame_s"]), theme.form_field("In all", cells["total_s"])))
+        t.addLayout(theme.side_by_side(theme.form_field("Size of a dot", cells["size"]), theme.form_field("Grey", cells["blank"])))
+        t.addWidget(theme.label("The places of the dots go into the .vrd file of the recording."))
+        t.addStretch(1)
+        return form
+
+    def _to_engine(self, command) -> None:
+        try:
+            command()
+        except RuntimeError as error:
+            self._flash(str(error))
+
+    def _lfm_form(self):
+        c, form = self.cfg["lfm"], QtWidgets.QWidget()
+        t = QtWidgets.QVBoxLayout(form)
+        t.setContentsMargins(0, 0, 0, 0)
+        gain = _spin(-1000, 1000, c["units_per_volt"], " units", 0.05, 3, "How far the mouse moves for each volt of the visual flow. Negative: backwards")
+        gain.valueChanged.connect(lambda x: c.update(units_per_volt=x))
+        after = _spin(0, 10000, c["next_after"], " units", 1, 0, "From the beginning of one patch. By then the mouse has passed it")
+        after.valueChanged.connect(lambda x: c.update(next_after=x))
+        t.addLayout(theme.side_by_side(theme.form_field("Distance per volt", gain), theme.form_field("Next patch after", after)))
+        lines = "\n".join(f"{x['volts']:g} V: {tunnels.words(x)}" for x in c["conditions"])
+        t.addWidget(theme.label("A patch of the wall stands still for the mouse as long as\nthe VR controller asks for it. Voltage of its input:\n" + lines))
+        t.addStretch(1)
+        return form
+
     def _stripes_form(self):
         s, form = self.cfg["stripes"], QtWidgets.QWidget()
         t = QtWidgets.QVBoxLayout(form)
@@ -454,7 +564,7 @@ class VRWindow(BaseWindow):
         self.way.valueChanged.connect(lambda x: s.update(cm_per_volt=x))
         self.apart = _spin(0.01, 1000, s["period_cm"], " cm", 0.1, 2, "From one stripe to the next, on the glass")
         self.apart.valueChanged.connect(lambda x: s.update(period_cm=x))
-        t.addLayout(theme.side_by_side(theme.form_field("Way per volt", self.way), theme.form_field("From stripe to stripe", self.apart)))
+        t.addLayout(theme.side_by_side(theme.form_field("Distance per volt", self.way), theme.form_field("From stripe to stripe", self.apart)))
         t.addStretch(1)
         return form
 
@@ -602,7 +712,7 @@ class VRWindow(BaseWindow):
                                             "projector or display itself is not in it."),
                           ("Position", "Of the animal in the tunnel, or of the stripes on the displays, since the start"), ("Input", "Voltage of the visual flow, and how much it varied in the last 5 s. While the ball stands still that is "
                                     "the noise: compare it with the noise on the Settings page, Tunnel."),
-                          ("Shown", "Gratings since the start")):
+                          ("Shown", "Since the start: gratings, patches, pictures of the sparse noise, or completed runs of the 2D tunnel")):
             lay.addWidget(theme.label(name))
             self.f[name] = theme.label("–", "numbers")
             self.f[name].setToolTip(tip)
@@ -632,7 +742,17 @@ class VRWindow(BaseWindow):
         self.f["Pictures"].setText(f"{n['rate_hz']:.1f} Hz" if ready else "–")
         self.f["Late"].setText(f"{n['late']:.0f}" if showing else "–")
         self.f["Longest delay"].setText(f"{n['slowest_ms']:.1f} ms" if showing else "–")
-        self.f["Position"].setText(f"{n['units']:.1f} {'units' if showing == 'tunnel' else 'cm'}" if showing in FOLLOWS else "–")
+        turned = f", {abs(n['heading_deg']):.0f}° {'left' if n['heading_deg'] > 0 else 'right'}" if showing == "tunnel_2d" else ""
+        self.f["Position"].setText(f"{n['units']:.1f} {'cm' if showing == 'stripes' else 'units'}{turned}" if showing in FOLLOWS else "–")
         self.f["Input"].setText(f"{n['volts']:.3f} V, varied by {n['spread_v']:.3f} V" if showing in FOLLOWS else "–")
-        self.f["Shown"].setText(f"{n['shown']:.0f}" if showing and showing not in FOLLOWS else "–")
+        self.f["Shown"].setText(f"{n['shown']:.0f}" if showing and (showing not in FOLLOWS or showing in ON_RING) else "–")
+        if not self.flat:
+            self.reward_btn.setEnabled(showing == "tunnel_2d")
+            self.again_btn.setEnabled(showing == "tunnel_2d")
+            now = f"Next run: {n['length']:g} units" + (f", a reward every {n['interval_s']:.1f} s" if n["interval_s"] else "")
+            self.length_now.setText(now if showing == "tunnel_2d" and n["length"] else "")
+            if not self.length.hasFocus() and self.length.value() != self.cfg["tunnel_2d"]["length"]:
+                self.length.blockSignals(True)  # it is the engine's own value
+                self.length.setValue(self.cfg["tunnel_2d"]["length"])
+                self.length.blockSignals(False)
         self._show_profile()

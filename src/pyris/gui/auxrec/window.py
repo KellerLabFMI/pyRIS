@@ -17,7 +17,7 @@ from ...engine.files import SPACE, FolderWatch
 from ...drivers import choices
 from ...engine.auxrec.settings import LONGEST_S, START_IN, check, saves
 from ...engine.sampling import SHORT_US, n_channels, what_to_know, whole
-from .. import computers, theme
+from .. import computers, pages_part, theme
 from ..base_window import BaseWindow
 from ..behaviour.page import BehaviourPage
 from ..borders import SIDE, Borders
@@ -30,10 +30,12 @@ from ..stim_page import StimPage
 from ..vr.page import VRPlace
 from .channels_page import ChannelsPage
 from .page import as_page
+from .training_page import TrainingPage
 
-PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Channels", "Log", "Settings")
-PAGE_ICONS = ("camera", "ephys", "time-series", "mouse", "lightning", "virtual-reality", "channels", "log", "gear")
-OF_PROGRAM = ("Acquire", "ePhys", "Behaviour", "VR")  # not there when the window is itself a page of an imaging program
+PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Training", "Channels", "Log", "Settings")
+PAGE_ICONS = ("camera", "ephys", "time-series", "mouse", "lightning", "virtual-reality", "drop", "channels", "log", "gear")
+OF_PROGRAM = ("Acquire", "ePhys", "Behaviour", "VR", "Training", "Channels")  # not there when the window is itself a page of an imaging program, which shows
+# Training and Channels as pages of its own (all_pages.py)
 
 
 RATE = ("analog_in", "sample_rate_hz")
@@ -59,11 +61,13 @@ class RateTip(LimitTip):
 
 def sections(cfg: dict) -> list[tuple]:
     return [
-        ("General", ("file_prefix", "current_stack_id_file", "vr_controller_file", "min_free_disk_gb"), RESTART, [
+        ("General", ("file_prefix", "current_stack_id_file", "vr_controller_file", "vr_stimulus_file", "min_free_disk_gb"), RESTART, [
             F(("current_stack_id_file",), "File with the stack ID, written by the main program",
               tip=f"The main program is the one that starts the recordings. It writes this file before {START_IN} rises. Usually on the NAS."),
              F(("vr_controller_file",), "File with the settings of the VR controller",
                tip="The VR controller on this computer writes it. The settings go into the .ach file. Empty: there is none."),
+            F(("vr_stimulus_file",), "File with what the virtual reality shows",
+              tip="The virtual reality on this computer writes it. A recording of the 2D tunnel or of sparse noise then gets a .vrd file. Empty: there is none."),
             F(("file_prefix",), "File name prefix"),
             F(("min_free_disk_gb",), "Tell when less is free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB")]),
         ("Stimulation", ("hardware", "pulse_out", "sound_out"), RESTART, [
@@ -75,6 +79,9 @@ def sections(cfg: dict) -> list[tuple]:
             F(("sound_out", "highest_v"), "Highest voltage of a sound", "float", lo=0, hi=10, suffix=" V",
               tip="More is refused. It has to be what the amplifier and the speaker can take."),
             F(("hardware", "opto"), "The line of the opto laser is on this computer", "bool")]),
+        ("Training", ("hardware",), RESTART, [
+            F(("hardware", "valves"), "Board with the valves for water and air puffs", "choice", choices("valves"),
+              tip="Lines, times and rules are on the Training page.")]),
         ("Board", ("hardware", "analog_in"), RESTART, [
             F(("hardware", "analog_in"), "Board", "choice", choices("analog_in")),
             F(("analog_in", "device"), "Name in NI MAX"),
@@ -96,8 +103,8 @@ class AuxRecWindow(BaseWindow):
 
     def __init__(self, engine, host=None):
         """host: the window with the page Auxiliary recorder (page.py) that shows this one."""
-        if host is not None:
-            self.PAGES, self.PAGE_ICONS = zip(*((p, i) for p, i in zip(PAGES, PAGE_ICONS) if p not in OF_PROGRAM))
+        leave_out = ("Log",) if host is None else OF_PROGRAM  # the log is on the page Devices
+        self.PAGES, self.PAGE_ICONS = zip(*((p, i) for p, i in zip(PAGES, PAGE_ICONS) if p not in leave_out))
         super().__init__(engine, host)
         self.resize(1400, 900)
         self._auto = True  # listen as soon as the board is connected
@@ -115,20 +122,23 @@ class AuxRecWindow(BaseWindow):
         self.log = LogPanel(engine)
         self.stim = self.ephys.stim_page() if host is None else StimPage(engine)
         self.stim.parts_made.connect(self.detach.restore)
+        self.training = TrainingPage(engine)
         parts = self._sections()
         self.rate_tip = RateTip(engine, next(f for _, _, _, fields in parts for f in fields if f.path == RATE))
         below = {"Board": self.rate_tip, "General": theme.Status("idle", FILES_FOLLOW)}
         if host is None:
-            parts = [*parts, computers.SECTION]
+            parts = [*parts, computers.SECTION, pages_part.SECTION]
+            below["Pages"] = pages_part.PagesPart(self)
             below["Computers"] = computers.ComputersPart(self.cfg, self.HERE)
         self.settings = SettingsPage(engine, sections=parts, check=self._check, parts=below)
         for changed in (self.settings.nav.currentRowChanged, self.page_list.opened):
             changed.connect(self.rate_tip.work_out)
         before = (QtWidgets.QWidget(), self.ephys) if host is None else ()  # images: never on this computer, so the page is empty and locked
         self.behaviour, self.vr = (BehaviourPage(self), VRPlace(self)) if host is None else (None, None)
-        for w in (*before, page, self.behaviour, self.stim, self.vr, ChannelsPage(engine, self._channels_changed), self.log, self.settings):
-            if w is not None:
-                self.pages.addWidget(w)
+        self.channels = ChannelsPage(engine, self._channels_changed)
+        own = (self.behaviour, self.stim, self.vr, self.training, self.channels) if host is None else (self.stim, self.log)
+        for w in (*before, page, *own, self.settings):
+            self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
         self._start()
@@ -268,6 +278,7 @@ class AuxRecWindow(BaseWindow):
     def _channels_changed(self, sections: dict | None):
         """The engine uses other channels now. sections: what was saved of them, None if that failed."""
         self._make_plots()
+        self.training.refresh()
         if sections and self.cfg.get("_profile"):  # they are in the profile already
             self._kept.update(copy.deepcopy(sections))
         self._show_profile()
@@ -363,6 +374,7 @@ class AuxRecWindow(BaseWindow):
             self._drawn = now
             self._draw(busy)
             self.stim.update_state()
+            self.training.update_state()
         if now - self._disk_t > 2:
             self._disk_t = now
             self._show_slow()

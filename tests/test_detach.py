@@ -95,7 +95,7 @@ def start(tmp_path):
     """start(profile) opens the window of the setup, like main.py."""
     app, opened = _app(), []
 
-    def go(profile="", two_photon=False):
+    def go(profile="", two_photon=False, as_program=False):
         from pyris.engine import profiles
         from pyris.engine.config import load_config
         path = tmp_path / "none.yaml"
@@ -112,7 +112,9 @@ def start(tmp_path):
             from pyris.gui.main_window import MainWindow as Window
             cfg["calibration"]["file"] = str(tmp_path / "cal.yaml")
         w = Window(Engine(cfg))
-        if not cfg["display"]["windows"]:
+        if as_program:
+            w.detach.open_main()
+        elif not cfg["display"]["windows"]:
             w.resize(1700, 1000)
         w.show()
         w.pump = lambda s=0.2: _pump(app, s)
@@ -160,7 +162,7 @@ def test_detached_image_is_live_on_every_page_and_says_what_the_program_does(sta
     a, b = w.panels
     w.detach.take_out(a)
     w.detach.take_out(b)
-    w.nav.setCurrentRow(w.PAGES.index("Recordings"))
+    w.show_page("Recordings")
     w._live()
     until = time.time() + 20
     while a._frame is None or b._frame is None:
@@ -228,7 +230,7 @@ def test_right_click_offers_to_detach(start):
 
 def _click_page(w, name, button):
     from PySide6 import QtCore, QtGui, QtTest, QtWidgets
-    at = w.nav.visualItemRect(w.nav.item(w.PAGES.index(name))).center()
+    at = w.nav.visualItemRect(w.page_list.item(name)).center()
     QtTest.QTest.mouseClick(w.nav.viewport(), button, pos=at)
     if button == QtCore.Qt.MouseButton.RightButton:
         QtWidgets.QApplication.sendEvent(w.nav.viewport(), QtGui.QContextMenuEvent(
@@ -245,7 +247,7 @@ def test_every_page_goes_into_its_own_window_from_the_list(start, two_photon):
     w.elsewhere.clear()  # as if the devices of all pages were on this computer
     for page in w.PAGES:
         w.page_list.lock(page, "")
-    names = [n for i, n in enumerate(w.PAGES) if not w.nav.item(i).isHidden()]
+    names = [n for n in w.PAGES if not w.page_list.item(n).isHidden()]
     pages = {n: w.pages.widget(w.PAGES.index(n)) for n in names}
     for name in names:
         _click_page(w, name, QtCore.Qt.MouseButton.RightButton)
@@ -294,18 +296,18 @@ def test_page_and_a_part_of_it_in_two_windows_come_back_with_the_profile(start):
 
 def test_light_tests_go_off_when_their_window_closes(start):
     w = start()
-    calls = []
+    calls, page = [], w.added_pages["Channels"]  # with the outputs to try
     w.devices.tests.all_off = lambda: calls.append(1)
-    w.detach.take_out(w.devices)
-    w.nav.setCurrentRow(w.PAGES.index("Recordings"))
-    w.nav.setCurrentRow(w.PAGES.index("Devices"))
+    w.detach.take_out(page)
+    w.show_page("Recordings")
+    w.show_page("Channels")
     w.nav.setCurrentRow(0)
-    assert not calls and w.devices.isVisible()  # still on the screen
-    w.devices.window().close()
+    assert not calls and page.isVisible()  # still on the screen
+    page.window().close()
     assert len(calls) == 1
-    w.nav.setCurrentRow(w.PAGES.index("Devices"))
-    w.detach.take_out(w.devices)
-    w.detach.put_back(w.devices)
+    w.show_page("Channels")
+    w.detach.take_out(page)
+    w.detach.put_back(page)
     assert len(calls) == 1  # the page is open here
     w.nav.setCurrentRow(0)
     assert len(calls) == 2
@@ -359,7 +361,7 @@ def test_the_stim_page_is_made_when_it_is_needed(start):
     w = start()
     w.pump()
     assert not w.stim.made and "Stim, Modules 1" not in w.detach.keys
-    w.nav.setCurrentRow(w.PAGES.index("Stim"))
+    w.show_page("Stim")
     assert w.stim.made and w.stim.list_panel.isVisible() and w.stim.shown == w.stim.keys[0]
     w.detach.take_out(w.stim.list_panel)
     assert w._store_profile("Anna")
@@ -378,6 +380,46 @@ def test_the_stim_page_is_made_when_it_is_needed(start):
     assert w.stim.made and w.stim.list_panel.isVisible()
 
 
+def test_settings_and_optics_are_made_when_they_are_needed(start):
+    """The same for these two: a window with four setups has each of them four times."""
+    w = start()
+    w.pump()
+    w._channels_changed()
+    assert w._store_profile("Anna")  # with the light path, although its page was never opened
+    assert not w.optics_place.made and not w.settings_place.made
+    w.show_page("Optics")
+    w.pump()
+    assert w.optics.isVisible() and w.optics.live_label.text() and w.optics.optics == w._optics_then
+    assert not w.settings_place.made
+    w._choose_device(("hardware", "camera"))
+    assert w.settings.isVisible() and w.pages.currentWidget() is w.settings_place
+    panel = next(p for key, p in w.detach.keys.items() if key.startswith("Optics, "))
+    w.detach.take_out(panel)
+    key = panel.part_key
+    assert w._store_profile("Anna")
+    w._may_close = True
+    w.close()
+    w = start("Anna")
+    w.pump()
+    assert w.pages.currentIndex() == 0 and w.detach.keys[key].isVisible() and w.detach.keys[key].window() is not w
+    assert not w.settings_place.made and not w._profile_changed()
+
+
+def test_a_light_path_is_kept_although_the_profile_was_deleted(start):
+    """Optics was not opened yet: the program still has what it read at the start."""
+    from pyris.engine import profiles
+    w = start()
+    w.optics.optics["sample"]["note"] = "mine"
+    assert w._store_profile("Anna")
+    w._may_close = True
+    w.close()
+    w = start("Anna")
+    path = w.cfg["_path"]
+    profiles.delete("Anna", path)
+    assert not w.optics_place.made and w._store_profile("Anna")
+    assert profiles.read("Anna", path)["optics"]["sample"]["note"] == "mine"
+
+
 def test_old_profile_and_spoiled_places(start):
     w = start()
     w.cfg["display"]["windows"] = [{"part": "Acquire, Image 1", "x": "left"}, 7, {"part": "No such part", "x": 1, "y": 1, "width": 9, "height": 9}]
@@ -386,6 +428,79 @@ def test_old_profile_and_spoiled_places(start):
     assert not w.detach.out
     w.detach.store()
     assert [x["part"] for x in w.cfg["display"]["windows"]] == ["main", "No such part"]  # kept: its page may not be there yet
+
+
+def _close(w):
+    w._may_close = True
+    w.close()
+
+
+def test_the_first_time_it_fills_the_screen_and_then_opens_as_the_profile_was_saved(start):
+    from PySide6 import QtCore
+    w = start()
+    assert w._store_profile("Anna")  # as one that was made before: it has no place for the window
+    _close(w)
+    w = start("Anna", as_program=True)
+    assert w.isMaximized() and not w._profile_changed()  # so closing asks nothing
+    small = QtCore.QRect(60, 70, *(x - 1 for x in w.normalGeometry().size().toTuple()))
+    w.showNormal()
+    w.setGeometry(small)
+    w.pump()
+    assert w._profile_changed()
+    _close(w)  # not saved: the next time as before
+    w = start("Anna", as_program=True)
+    assert w.isMaximized()
+    w.showNormal()
+    w.setGeometry(small)
+    w.pump()
+    small = w.geometry()  # it may need more room
+    assert w._store_profile("Anna") and not w._profile_changed()
+    _close(w)
+    w = start("Anna", as_program=True)
+    assert not w.isMaximized() and w.geometry() == small and not w._profile_changed()
+    w.showMaximized()
+    w.pump()
+    assert w._store_profile("Anna")
+    _close(w)
+    w = start("Anna", as_program=True)
+    assert w.isMaximized() and not w._profile_changed()
+
+
+def test_a_window_without_a_profile_keeps_its_place_for_each_user(tmp_path):
+    from PySide6 import QtCore, QtWidgets
+
+    from pyris.engine import users
+    from pyris.gui.detach import OwnPlace
+    app, made = _app(), []
+
+    def opened(user, shown=True):
+        w = QtWidgets.QWidget()
+        made.append(w)
+        w.resize(500, 300)
+        w.place = OwnPlace(w, "Train models", user, tmp_path)
+        if shown:
+            w.place.open()
+        w.show()
+        _pump(app, 0.05)
+        return w
+    opened("Anna", shown=False).place.keep()  # not opened by the program: nothing is written
+    assert not (tmp_path / "this_computer.json").exists()
+    w = opened("Anna")
+    assert w.isMaximized()
+    w.showNormal()
+    w.setGeometry(QtCore.QRect(80, 90, 420, 310))
+    _pump(app, 0.05)
+    w.place.keep()
+    w = opened("Anna")
+    assert not w.isMaximized() and w.geometry() == QtCore.QRect(80, 90, 420, 310)
+    assert opened("Ben").isMaximized()
+    data = users.last(tmp_path)
+    data["windows"]["Anna"]["Train models"] = {"x": "left"}  # a hand edit gone wrong
+    users.remember(tmp_path, data)
+    assert opened("Anna").isMaximized()
+    for w in made:  # as in the fixture start: not left to Python's search for unused objects
+        w.deleteLater()
+    _pump(app, 0.05)
 
 
 def test_playback_goes_on_in_its_own_window(start):

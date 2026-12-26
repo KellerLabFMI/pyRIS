@@ -5,7 +5,7 @@ slow runs in the GUI thread:
   frames  the newest requested frame of every channel (requests that come too fast are skipped)
   traces  the mean of the pixels in each region, for every frame: first about 500 frames spread
           over the recording, then all the others; all regions are read in one pass.
-          With step > 1 only every step-th frame is read (kept as recorded, not averaged)
+          With step > 1 only every step-th frame is read (kept as recorded, not averaged), and those of set_also()
   median  with show_dff(True): the median image of every channel, once per recording, from MEDIAN_FRAMES
           frames spread over it; the frames are then given as ΔF/F (float32): divided by it, baseline 1
 The rest of the traces and the median images are computed on all cores, by processes with a low priority (helpers.py), but only while
@@ -38,11 +38,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
+import numpy.ma  # noqa: F401  otherwise the first np.median loads it: in the thread of the window, after Record has been pressed
 
 from . import helpers
 from .files import record_folder
 from .journal import commands
 from .recorded import base_of
+from .runningmean import RunningMean
 from .widfile import HEADER, WidReader, read_wii
 
 STAMP_PIXELS = 14
@@ -54,7 +56,8 @@ GENTLE_BYTES_S = 80e6
 MANY_FRAMES = 1000  # from here on the traces are read by several processes: for fewer it is not worth to start them
 STRIP_BYTES = 32e6  # of the movie, for the median images
 MEDIAN_FRAMES = 101  # enough for the median of a pixel, and read in seconds from a long recording
-FULL_FIELD_V = 3.5  # of Iris: usual amplitude of the y galvo, on both setups
+FULL_FIELD_V = {4.5: 3.5, 3.5: 2.0}  # of Iris: amplitude of the resonant scanner, and that of the y galvo with which the field has the usual shape. The second
+#                                    pair is for z series: they are zoomed in both directions. In their images a pixel is 1.9 to 2 times as high as wide
 
 
 # ------------------------------------------------------------------ files
@@ -167,7 +170,10 @@ class Movie:
             import h5py
             import hdf5plugin  # noqa: F401  registers the zstd filter
             with h5py.File(self.path, "r") as f:
-                self.n, self.height, self.width = f["frames"].shape
+                frames = f.get("frames")
+                if len(getattr(frames, "shape", ())) != 3:
+                    raise ValueError(f"{self.path.name} holds no images of a recording.")
+                self.n, self.height, self.width = frames.shape
                 self.info = {k: str(v) for k, v in f.attrs.items()}
             self._wid = None
         else:
@@ -303,14 +309,14 @@ class BinMovie(Movie):
     @property
     def aspect(self) -> float:
         """As ScanPlan.aspect: the scanned field, with the flyback, is a square. A file that does not say its field (Iris) counts as the
-        whole of it; if the y galvo moved less than usual, the lines are closer together."""
+        whole of it; if the y galvo moved less than usual beside the resonant scanner, the lines are closer together."""
         if field_ := self.full_field():
             return field_[1] / field_[0]
         try:
-            volts = float(self.info.get("CRS.FrameGalvoAmp", 0))
+            along, across = (float(self.info.get(f"CRS.{k}", 0)) for k in ("amplitude", "FrameGalvoAmp"))
         except ValueError:
-            volts = 0.0
-        return (self.height + self.skip) / self.width * (FULL_FIELD_V / volts if volts > 0 else 1.0)
+            along = across = 0.0
+        return (self.height + self.skip) / self.width * (FULL_FIELD_V.get(along, across) / across if across > 0 else 1.0)
 
     def frame(self, i: int, whole: bool = False) -> np.ndarray:
         return self._bin.frame(i)[0 if whole else self.skip:]
@@ -390,7 +396,7 @@ class Recording:
         self.folder = Path(entry["folder"])
         self.layer = int(entry.get("layer", 0))
         meta = Path(entry.get("meta") or self.folder / f"{self.base}_acq.json")
-        self.records = record_folder(records, self.base) if records else self.folder  # its frame lists and ROIs
+        self.records = Path(entry["records"]) if entry.get("records") else record_folder(records, self.base) if records else self.folder  # its frame lists and ROIs
         self.movies = [open_movie(p, self.layer, self.records) for p in entry["channels"].values()]
         self.layers = max((getattr(m, "layers", 1) for m in self.movies), default=1)
         self.entry = entry
@@ -448,6 +454,11 @@ class Recording:
         return next((p for f in (self.folder, self.records) if (p := f / f"{self.base}_rois.json").exists()), None)
 
     @property
+    def brain_regions(self) -> Path | None:
+        """The regions on the brain that were saved with it (brainmap.py)."""
+        return next((p for f in (self.folder, self.records) if (p := f / f"{self.base}_brain.json").exists()), None)
+
+    @property
     def mouse(self) -> str:
         return (self.meta.get("session") or {}).get("mouse_id") or ""
 
@@ -498,9 +509,9 @@ class Region:
     def points(self):
         return []
 
-    def beside(self, frame: int) -> tuple[int, int]:
-        """(lines, pixels) from its place to where it is in this frame as recorded."""
-        if self.moved is None:
+    def beside(self, frame: int | None) -> tuple[int, int]:
+        """(lines, pixels) from its place to where it is in this frame as recorded. None: in an image of all frames, in which the movement is corrected."""
+        if self.moved is None or frame is None:
             return 0, 0
         lines, pixels = self.moved[min(max(0, frame), len(self.moved) - 1)]
         return -int(lines), -int(pixels)
@@ -621,6 +632,11 @@ class Trace:
     def complete(self) -> bool:
         return self.count >= len(self.done)
 
+    def share(self, frames: np.ndarray) -> float:
+        """Of these frames, how much is computed."""
+        done = self.done[frames[frames < len(self.done)]]
+        return float(done.mean()) if len(done) else 1.0
+
 
 # ------------------------------------------------------------------ player
 @dataclass
@@ -629,12 +645,13 @@ class _Shown:
     frames: dict = field(default_factory=dict)  # channel number -> frame
 
 
-@commands(name="playback", but=("median_progress", "request", "take_frames", "trace", "take_errors", "set_moved"))
+@commands(name="playback", but=("median_progress", "request", "take_frames", "trace", "take_errors", "set_moved", "set_also"))
 class Player:
     def __init__(self, busy=None, folders=None, gentle=None, records=None):
         """look: set by who shows it, for recordings without movies: see Recording."""
         self.look = None
         self.busy = busy or (lambda: False)
+        self.hold = lambda: False  # set by who shows it: what is opened or on screen must not be read now, another recording can be opened
         own = gentle or (lambda: False)
         self.gentle = lambda: own() or helpers.recording()  # here, or in another window or program
         self._pool: helpers.Pool | None = None
@@ -645,6 +662,7 @@ class Player:
         self.recording: Recording | None = None
         self.regions: list[Region] = []
         self.step = 1  # traces use every step-th frame
+        self.also = np.zeros(0, int)  # and these
         self.errors: list[str] = []  # taken by the GUI with take_errors()
         self._lock = threading.Lock()
         self._generation = 0  # goes up when another recording is opened
@@ -655,6 +673,10 @@ class Player:
         self._medians: dict[int, np.ndarray] = {}  # channel number -> median image with the lines of the flyback, of this recording
         self._median_part = 0.0  # share that is computed
         self._last_index = 0  # frame on screen
+        self._average, self._per_depth = 1, None  # see set_average
+        self._sums: dict[int, RunningMean] = {}  # channel number: only for the thread that reads the frames
+        self._average_part: float | None = None
+        self._left = False  # an average was left for a frame far away; the next one is finished, so that something is seen while the slider is drawn
         self._wake_median = threading.Event()
         self._wake_frame = threading.Event()
         self._wake_trace = threading.Event()
@@ -676,6 +698,9 @@ class Player:
             self._opening = source
         self._start()
         self._wake_frame.set()
+
+    def _waits(self) -> bool:
+        return self.busy() or self.hold()
 
     def _helpers(self) -> helpers.Pool:
         with self._pool_lock:
@@ -704,7 +729,7 @@ class Player:
                 if not waiting:
                     return True
                 done, _ = wait(waiting, 0.02, FIRST_COMPLETED)
-                if self._closing or self.busy() or self.gentle() or not still():
+                if self._closing or self._waits() or self.gentle() or not still():
                     return False
                 for future in done:
                     take(waiting.pop(future), future.result())
@@ -729,9 +754,12 @@ class Player:
             self._shown = None
             self._traces = {}
             self._moved = None
+            self.also = np.zeros(0, int)
             self._medians = {}
             self._median_part = 0.0
             self._last_index = 0
+            self._per_depth = None
+        self._sums = {}
 
     def show_dff(self, on: bool) -> None:
         """Give the frames as ΔF/F. Until the median image is ready they still come as counts."""
@@ -743,6 +771,57 @@ class Player:
         """Give the frames with their first movie.skip lines."""
         self._whole = bool(on)
         self._again()
+
+    def set_average(self, frames: int, per_depth: tuple | None = None) -> None:
+        """Give the mean of so many frames, up to and with the one that is asked for. The traces keep every frame. per_depth: of a z series, frames of a
+        depth and number of its first frame (zlayout.Layout); then only frames of the same depth are averaged."""
+        if (frames, per_depth) != (self._average, self._per_depth):
+            self._average, self._per_depth = max(1, int(frames)), per_depth
+            self._again()
+
+    def averaged_from(self, index: int) -> int:
+        """The first of the frames that are averaged for this one."""
+        first = max(0, index - self._average + 1)
+        if self._per_depth is not None:
+            frames, start = self._per_depth
+            first = max(first, index - (index + start) % frames)
+        return first
+
+    def average_progress(self) -> float | None:
+        """Share of the frames for the image that is averaged just now."""
+        return self._average_part
+
+    def _frame(self, k: int, movie: Movie, index: int, whole: bool, gen: int) -> np.ndarray | None:
+        """One image: of a frame, or the mean of some, with decimals. None: something else comes first."""
+        first = self.averaged_from(index)
+        if first == index:
+            self._sums.pop(k, None)
+            image = movie.frame(index, whole)
+            self._pace(image.nbytes)
+            return image
+        known = self._sums.get(k)
+        if known is None or known.movie is not movie or known.whole != whole:
+            known = self._sums[k] = RunningMean(movie, whole)
+
+        def go_on(n_bytes, part):
+            self._average_part = part
+            self._pace(n_bytes)
+            want = self._want
+            far = want is not None and not first <= want <= index + self._average
+            if far and not self._left:
+                self._left = True
+                return False
+            return not (self._closing or self._waits() or gen != self._generation)
+        try:
+            image = known.of(first, index, go_on)
+        finally:
+            self._average_part = None
+        if image is None:
+            return movie.frame(index, whole) if known.blank else None
+        self._left = False
+        if movie.stamp:
+            image[0, :movie.stamp] = next(movie.rows([index], 0, 1))[0, :movie.stamp]
+        return image
 
     def _again(self) -> None:
         """Load the frame on screen once more, unless another one is already asked for."""
@@ -785,6 +864,16 @@ class Player:
         """Use every step-th frame for the traces. Values already read are kept."""
         with self._lock:
             self.step = max(1, int(step))
+            self._new_regions = True
+        self._wake_trace.set()
+
+    def set_also(self, frames) -> None:
+        """Numbers of frames that the traces need whatever the step is: those around the triggers (responses.py). They are read after the others."""
+        frames = np.unique(np.asarray(frames, int))
+        with self._lock:
+            if np.array_equal(frames, self.also):
+                return
+            self.also = frames
             self._new_regions = True
         self._wake_trace.set()
 
@@ -838,7 +927,7 @@ class Player:
         while not self._closing:
             self._wake_frame.wait(0.5)
             self._wake_frame.clear()
-            if self._closing or self.busy():
+            if self._closing or self._waits():
                 continue
             with self._lock:
                 source, gen = self._opening, self._generation
@@ -868,17 +957,19 @@ class Player:
             if rec is None or want is None or not rec.movies:
                 continue
             try:
-                frames = {k: m.frame(want, whole) for k, m in enumerate(rec.movies) if want < m.n}
-                n_read = sum(f.nbytes for f in frames.values())
+                frames = {k: self._frame(k, m, want, whole, gen) for k, m in enumerate(rec.movies) if want < m.n}
+                if any(f is None for f in frames.values()):
+                    continue
                 if len(medians) == len(rec.movies):  # all channels change together
                     frames = {k: dff_image(f, medians[k][-len(f):], rec.movies[k].stamp) for k, f in frames.items()}
+                else:  # counts are whole numbers, also when they are a mean
+                    frames = {k: f if f.dtype.kind != "f" else np.round(f).astype(rec.movies[k].dtype) for k, f in frames.items()}
             except Exception as error:
                 self._error(f"Cannot read frame {want} of {rec.base}: {error}")
                 continue
             with self._lock:
                 if gen == self._generation:
                     self._shown = _Shown(want, frames)
-            self._pace(n_read)
 
     def _median_loop(self):
         while not self._closing:
@@ -886,7 +977,7 @@ class Player:
                 rec, gen = self.recording, self._generation
                 todo = [] if rec is None or not self._dff else [k for k in range(len(rec.movies))
                                                                 if k not in self._medians]
-            if not todo or self.busy():
+            if not todo or self._waits():
                 self._wake_median.wait(0.5)
                 self._wake_median.clear()
                 continue
@@ -929,7 +1020,7 @@ class Player:
         for y0, y1 in strips:
             stack = np.empty((len(use), y1 - y0, movie.width), dtype=movie.dtype)
             for j, part in enumerate(movie.rows(use, y0, y1)):
-                if self._closing or self.busy() or gen != self._generation or not self._dff:
+                if self._closing or self._waits() or gen != self._generation or not self._dff:
                     return None
                 stack[j] = part
                 self._pace(part.nbytes)
@@ -944,7 +1035,7 @@ class Player:
             rec = self.recording
             if rec is None:
                 return None
-            step = self.step
+            step, also = self.step, self.also
             open_traces = []
             for k, m in enumerate(rec.movies):
                 todo = []
@@ -953,13 +1044,13 @@ class Player:
                     t = self._traces.get(key)
                     if t is None:
                         t = self._traces[key] = Trace(np.full(m.n, np.nan), np.zeros(m.n, dtype=bool), 0)
-                    if not t.error and t.missing(step):
+                    if not t.error and (t.missing(step) or not t.done[also[also < m.n]].all()):
                         todo.append((key, region, t))
                 open_traces.append((m, todo))
-        for overview in (True, False):
+        for part in ("overview", "step", "also"):
             for m, todo in open_traces:
-                frames = np.arange(0, m.n, step)
-                if overview:
+                frames = np.arange(0, m.n, step) if part != "also" else also[also < m.n]
+                if part == "overview":
                     frames = frames[::max(1, len(frames) // FIRST_PASS)]
                 waiting = [x for x in todo if not x[2].done[frames].all()]
                 if waiting:
@@ -969,9 +1060,9 @@ class Player:
 
     def _trace_loop(self):
         while not self._closing:
-            if self._pool is not None and (self.busy() or self.gentle()):
+            if self._pool is not None and (self._waits() or self.gentle()):
                 self._without_helpers()  # they also need memory
-            job = None if self.busy() else self._next_traces()
+            job = None if self._waits() else self._next_traces()
             if job is None:
                 self._wake_trace.wait(0.5)
                 self._wake_trace.clear()
@@ -1030,13 +1121,13 @@ class Player:
             self._compute_in_parallel(movie, frames, jobs, top, bottom, ways)
             return
         for block in np.array_split(frames, max(1, len(frames) // 50)):
-            if self._closing or self.busy() or self._changed(jobs):
+            if self._closing or self._waits() or self._changed(jobs):
                 return
             for i, lines in zip(block, movie.rows(block, top, bottom)):
                 if self.gentle():
                     # the compressed copy is read in whole frames
                     self._pace(lines.nbytes if movie.path.suffix != ".h5" else 2 * movie.width * movie.height)
-                    if self.busy():
+                    if self._waits():
                         return
                 for _, t, y0, y1, x0, x1, inside, way in jobs:
                     if t.done[i]:

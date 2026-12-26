@@ -342,7 +342,7 @@ class _Shown:
             before, shows = shows, np.concatenate([_path(a, d) for d, a in enumerate(more)])
             if (shows == before).all():
                 break
-        return np.where(shows == before, shows, own).reshape(self.depths, -1)
+        return _really(np.where(shows == before, shows, own).reshape(self.depths, -1), product.reshape(self.depths, self.pieces, -1), np.isfinite(means[:, 0]))
 
     def _evidence(self, product: np.ndarray, of: np.ndarray, clear: np.ndarray, means: np.ndarray) -> np.ndarray:
         """[piece, depth]: the logarithm of by how much it is more likely that a piece shows this depth than that it shows its own. It is told by which of the two
@@ -390,6 +390,19 @@ def _path(more: np.ndarray, own: int) -> np.ndarray:
     for came in back[:0:-1]:
         path.append(int(came[path[-1]]))
     return np.array(path[::-1])
+
+
+def _really(shows: np.ndarray, product: np.ndarray, known: np.ndarray) -> np.ndarray:
+    """Pieces are put to another depth only if they look more like that one than like their own, and than like the one on the other side of their own. To be less
+    like their own than the other pieces are is not enough: a movement within the image, or a cell that lights up, does that too. shows: [depth, piece] the depth
+    that they seem to show. product: [depth, piece, image of a depth]. known: which depths have an image."""
+    for d, row in enumerate(shows):
+        for some in np.split(np.arange(len(row)), np.flatnonzero(np.diff(row)) + 1):  # pieces one after the other are judged together
+            there = row[some[0]]
+            around = [k for k in (d, 2 * d - there) if k != there and 0 <= k < len(known) and known[k]]
+            if any(product[d, some, there].sum() <= product[d, some, k].sum() for k in around):
+                row[some] = d
+    return shows
 
 
 def _product(smooth: np.ndarray, other: np.ndarray, noise: float) -> tuple[float, float]:

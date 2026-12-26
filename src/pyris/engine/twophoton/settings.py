@@ -261,17 +261,24 @@ TWOPHOTON: dict = {
         "network": "",  # .onnx file of a network that was trained in DeepD3: tools/deepd3/export_model.py. Empty: the newest of Quests
         "auto": True,  # dendrites and spines are looked for as soon as a z series is shown in 3D, if there is a network
         "network_um": [0.135, 0.135],  # x, y of the pixels that it gets, if its file does not say it; 0: as recorded
-        "dendrite": 0.5, "spine_peak": 0.4, "max_spine_um3": 40.0,  # see spines.Settings
+        "dendrite": 0.5, "spine_peak": 0.4, "spine_likely": 0.6, "max_spine_um3": 40.0,  # see spines.Settings
         "frames_in_line": True, "depths_in_line": True, "even_shift": True,  # moved onto each other before, by what the check has found (stackcheck.py)
         "um_per_px": [0.0, 0.0],  # x, y as entered last, for files that do not say it (Iris)
-        "sharpen": True,  # with the PSF of the recording or of the setup, if one was measured (sharpen.py)
+        "um_by_zoom": [],  # the same for each zoom of Iris: [volt of the resonant scanner, volt of the y galvo, pixels, lines, µm in x, µm in y] (zlayout.um_for)
+        "sharpen": True,  # with the PSF of the recording or of the setup, if one was measured (sharpen.py), else guessed (psf_guess.py)
+        "flat": True,  # shown without the background (sideviews.background)
+        "around_um": 3.0,  # to each side of the dendrites that are shown alone (dendrite.py)
         "sharp_network": False,  # the network sees the sharpened images: only for one that was trained with such
+        "short_z": True,  # drawn without the spread in z of the focus (render.Z_DRAWN)
+        "solid": False,  # what was found as solid shapes above a flat grey picture (solid.py), in place of the images in 3D
     },
     "hologram": {  # data viewer, any z series in 3D (gui/twophoton/hologram_window.py)
         "way": "brightest",  # see hologram.WAYS
         "corrected": True,  # movement in x and y is taken out; off: the plain mean of the frames of each depth
-        "low": {"brightest": 25, "through": 20, "solid": 40}, "high": 90,  # %: what is darker is left out, what is brighter has full light
+        "low": {"brightest": 25, "through": 20, "solid": 40}, "high": 90,  # %, Auto contrast: what is darker is left out, what is brighter has full light
+        "own": {},  # contrast that was set by hand: {"channel, way": [Auto contrast, low, high, gamma]}, 0 to 255
         "by_depth": False,  # colours from the top to the bottom of the stack in place of those of the channels
+        "short_z": False,  # drawn without the spread in z of the focus (render.Z_DRAWN)
     },
     "cells": {  # data viewer, cells of a time series (gui/twophoton/cells_window.py, experimental)
         "network": "",  # .onnx file of a network of Cellpose: tools/cellpose/export_model.py. Empty: the newest that was trained with the labels
@@ -301,12 +308,16 @@ TWOPHOTON: dict = {
         "event_trace": True,  # data viewer: digital inputs, events and spikes in line with the traces
         "signals_keep_percent": 1,  # data viewer: share of the samples of EEG, LFP and so on that is drawn, lowest and highest value of each stretch
         "ephys_traces": {},  # data viewer: which signals are shown, and where (gui/ephys_traces.py)
+        "responses": {},  # data viewer: the mean around each trigger, its baseline and times (engine/responses.py)
+        "spikes": {},  # data viewer: for each channel its indicator and decay time, for the estimated spikes (gui/spikes.py)
+        "linked_computers": True,  # data viewer: also what Main and Listeners have saved on their own computers (engine/linked.py)
         "page_names": False,
         "page_order": [],  # as the user has put the pages. Empty: the usual order
         "session_details": False,  # the form on the Recordings page and the note of a recording. Off: the user profile is the experimenter
         "windows": [],  # parts in windows of their own, and where (gui/detach.py)
         "borders": [],  # borders between panels that were dragged (gui/borders.py)
         "live_rate_hz": 10,
+        "register": False,  # Imaging: the movement of the animal is taken out of the images on screen (engine/registration.py)
         "trace": "dff",  # dff | mean
     },
     "simulation": {
@@ -323,6 +334,7 @@ TWOPHOTON: dict = {
         "bead_um": 0.2,  # of the simulated slide, which is there while the scan is zoomed
         "psf_um": [0.55, 0.60, 3.5],  # width of the simulated PSF in x, y and z (FWHM), without the size of the beads
         "speed": 1.0,  # faster than real time (tests)
+        "moves_px": 0,  # how far the animal moves (to try the registration of the live images)
     },
 }
 KINDS = ("scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "laser")

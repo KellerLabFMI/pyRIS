@@ -23,6 +23,7 @@ class Layout:
     first: int = 0  # number of the first frame of this file in the recording
     um_per_px: tuple = (0.0, 0.0)  # x, y; 0: not known
     known: bool = True  # False: the file does not say it all
+    timed: bool = False  # a time series, too: stack after stack, or one at each depth
 
     @property
     def step_um(self) -> float:
@@ -65,6 +66,40 @@ def _numbers(text) -> list[float]:
         return []
 
 
+def zoom_of(movie) -> tuple | None:
+    """(volt of the resonant scanner, volt of the y galvo, pixels, lines) of a file of Iris, which decide the size of a pixel. None: it does not say them."""
+    info = getattr(movie, "info", None) or {}
+    volts = [(_numbers(info.get(f"CRS.{k}")) or [0.0])[0] for k in ("amplitude", "FrameGalvoAmp")]
+    return (*volts, int(movie.width), int(movie.height)) if min(volts) > 0 else None
+
+
+def um_for(settings: dict, movie) -> tuple:
+    """Size of a pixel (x, y) for a file that does not say it: as it was entered or found for its zoom. For another zoom it follows from the size that was entered last, because
+    the field is as large as the voltage of the scanners. settings: cfg["stack3d"]. (0, 0): not known."""
+    zoom, known = zoom_of(movie), settings.get("um_by_zoom") or []
+    if zoom is not None and known:
+        for *of, x, y in known:
+            if tuple(of) == zoom:
+                return float(x), float(y)
+        *of, x, y = known[-1]
+        return x * zoom[0] / of[0] * of[2] / zoom[2], y * zoom[1] / of[1] * of[3] / zoom[3]
+    return tuple(float(v) for v in settings.get("um_per_px") or (0.0, 0.0))
+
+
+def keep_um(settings: dict, movie, um) -> None:
+    """For this file and others that do not say it. um: x, y."""
+    um = [float(v) for v in um]
+    settings["um_per_px"] = um
+    if (zoom := zoom_of(movie)) is not None:
+        keep_for_zoom(settings, zoom, um)
+
+
+def keep_for_zoom(settings: dict, zoom: tuple, um) -> None:
+    """zoom: as zoom_of gives it. um: x, y; 0: forgotten."""
+    others = [k for k in settings.get("um_by_zoom") or [] if tuple(k[:4]) != tuple(zoom)]
+    settings["um_by_zoom"] = others + ([[*zoom, *(float(v) for v in um)]] if min(um) > 0 else [])
+
+
 def layout_of(movie, um_per_px=(0.0, 0.0)) -> Layout | None:
     """Of a channel of a two-photon recording (playback.BinMovie). None: it is no z series. um_per_px: x, y for a file that does not say it."""
     info = getattr(movie, "info", None)
@@ -82,7 +117,8 @@ def layout_of(movie, um_per_px=(0.0, 0.0)) -> Layout | None:
         frames = int(one("pyris.scan.z_frames_per_depth"))
         if kind == "time" or len(z) < 2 or frames < 1:
             return None
-        return Layout(frames, tuple(z), max(1, int(one("pyris.scan.z_stacks", 1))), int(one("pyris.first_frame_in_recording")), um)
+        return Layout(frames, tuple(z), max(1, int(one("pyris.scan.z_stacks", 1))), int(one("pyris.first_frame_in_recording")), um,
+                      timed=kind == "time_z")
     # framesperzstep > 0 says that it is a z series; the frames of a depth are framesperlayer (so does calliope, and the images agree)
     frames, step = int(one("FPGA.framesperzstep")), one("FPGA.zstep")
     if frames > 0:

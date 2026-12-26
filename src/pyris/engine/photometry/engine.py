@@ -25,6 +25,7 @@ from pathlib import Path
 import numpy as np
 
 from ..auxrec.engine import SHOWN_S, AuxRecEngine
+from ..guard import LIGHTS, Guard
 from ..journal import commands
 from ..savefile import write_text
 from ..shutdown import NotUsed
@@ -41,7 +42,7 @@ class PhotometryEngine(AuxRecEngine):
     check = staticmethod(check)
 
     def __init__(self, cfg: dict, host=None):
-        self.lights = Lights(cfg)
+        self.lights, self._guard = Lights(cfg), Guard(cfg)
         self._demux: Demultiplexer | None = None
         self._seen: list[deque] = [deque() for _ in cfg["lights"]]  # (sample, volts) of each light
         self._last: list[int] = []  # newest pulse of each light
@@ -55,6 +56,7 @@ class PhotometryEngine(AuxRecEngine):
         if not self.lights.ready:
             try:
                 self._msg(f"{self.lights.open()} is connected, all lights are off.")
+                self._guard.add(LIGHTS, self._msg)
             except Exception as error:
                 self._msg(f"The lights cannot be used: {error}", "ERROR")
         self.links = {"wires": self.lights.wires}
@@ -87,6 +89,7 @@ class PhotometryEngine(AuxRecEngine):
             raise NotUsed("Not connected")
         self._lit = {}
         self.lights.close()
+        self._guard.close()
         return "All off"
 
     # ------------------------------------------------------------------ commands

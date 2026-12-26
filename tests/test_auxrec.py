@@ -523,12 +523,21 @@ def test_other_channels_without_a_restart(run, tmp_path):
     e = run(config(tmp_path, period_s=26.0))  # 1.15 s between two recordings: time for the change also on a busy computer
     until(lambda: e.recordings)
     assert "pyris.channels_not_saved" not in ach(tmp_path / "data" / "S1-T1.ach")
-    until(lambda: e.state == "live")
     more = four({"channels": copy.deepcopy(e.cfg["channels"])})["channels"]
-    e.use_channels(more, dict(e.cfg["trigger"]))
+
+    def changed():
+        """A slow computer may come so late that the next recording runs already, and then it is refused."""
+        try:
+            e.use_channels(more, dict(e.cfg["trigger"]))
+        except RuntimeError as error:
+            assert "Not during a recording" in str(error)
+            return False
+        return True
+    until(changed)
     assert e.listening
-    until(lambda: len(e.recordings) >= 2)
-    assert e.recordings[1]["problems"] == [] and read_lvd(tmp_path / "data" / "S1-T2.lvd")[1].shape == (5000, 4)
+    until(lambda: any(len(r["problems"]) or read_lvd(tmp_path / "data" / f"{r['base']}.lvd")[1].shape[1] == 4 for r in list(e.recordings)))
+    shapes = [read_lvd(tmp_path / "data" / f"{r['base']}.lvd")[1].shape for r in list(e.recordings)]
+    assert not any(r["problems"] for r in e.recordings) and shapes == sorted(shapes) and shapes[0] == (5000, 2) and shapes[-1] == (5000, 4)
     assert e.latest(1)[1].shape[1] == 4
 
 
@@ -593,3 +602,23 @@ def test_a_pulse_of_one_sample_is_shown_at_a_high_rate():
     t, shown = m.AuxRecEngine.latest(e, 10)
     assert len(t) == 2000 and t[-1] == 0 and shown[:, 0].max() == 0
     assert t[shown[:, 1] == 5.0] == pytest.approx(0.4321 - 1, abs=0.002) and t[shown[:, 1] == -3.0] == pytest.approx(0.70001 - 1, abs=0.002)
+
+
+def test_a_recording_of_the_2d_tunnel_gets_a_vrd_file(run, tmp_path):
+    cfg, file = config(tmp_path), tmp_path / "shown_simulated.json"
+    cfg["vr_stimulus_file"] = str(tmp_path / "shown.json")
+    now = time.time()
+    file.write_text(json.dumps({"written": now, "shows": [{"kind": "tunnel_2d", "since": now - 9, "until": now + 999, "length": 24, "units_per_volt": -0.2,
+                                                         "right_deg_per_volt": 0.1, "target_interval_s": 26, "events": []}]}))
+    e = run(cfg)
+    until(lambda: e.recordings)
+    assert "Current_Length = 24" in (tmp_path / "data" / "S1-T1.vrd").read_text() and not e.recordings[0]["problems"]
+
+
+def test_a_vrd_file_that_cannot_be_written_is_told(run, tmp_path):
+    cfg = config(tmp_path)
+    cfg["vr_stimulus_file"] = str(tmp_path / "shown.json")
+    (tmp_path / "shown_simulated.json").write_text("not json")
+    e = run(cfg)
+    until(lambda: e.recordings)
+    assert any(".vrd" in p for p in e.recordings[0]["problems"]) and (tmp_path / "data" / "S1-T1.lvd").exists()

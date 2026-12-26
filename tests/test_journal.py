@@ -1,6 +1,8 @@
 """The log file, and what is shown on the command line with and without --debug."""
 
 import os
+import subprocess
+import sys
 import threading
 import time
 
@@ -151,11 +153,11 @@ def test_words_belong_to_commands():
     from pyris.engine.photometry.engine import PhotometryEngine
     from pyris.engine.playback import Player
     from pyris.engine.stim.control import ImagingStim
-    from pyris.engine.twophoton import finder, head, mouse, powerlog, psf, stage, stagejob, tour
+    from pyris.engine.twophoton import finder, head, mouse, pixelsize, powerlog, psf, stage, stagejob, tour
     from pyris.engine.twophoton.engine import TwoPhotonEngine
     from pyris.engine.vrcontrol.engine import VRControlEngine
     owners = {"": (Engine, FiberEngine, TwoPhotonEngine, AuxRecEngine, VRControlEngine, PhotometryEngine, EphysEngine, BehaviourEngine),
-              "finder": (finder.Finder,), "psf": (psf.PsfMeasurement,),
+              "finder": (finder.Finder,), "pixel_size": (pixelsize.PixelSize,), "psf": (psf.PsfMeasurement,),
               "tour": (tour.Tour,), "sample_power": (powerlog.PowerMeasurement,), "head": (head.HeadCalibration,),
               "map": (stage.StageMap,), "mouse": (mouse.MousePlaces,), "job": (stagejob.StageJob,), "playback": (Player,),
               "stim": (AuxStim, ImagingStim), "manipulator": (Manipulator,)}
@@ -208,3 +210,25 @@ def test_what_is_pressed_and_typed(log):
     assert pressed < done and has(file, "Live: pressed") == 1
     assert has(file, at + "Auto: pressed -> on") == 1 and has(file, at + "Mouse: = 'M7'") == 1 and has(file, at + "Mode: = one") == 1
     assert not has(file, "Exposure")
+
+
+# ------------------------------------------------------------------ a program that did not close
+def test_a_crash_is_told_at_the_next_start(tmp_path):
+    crash = ("import faulthandler, pathlib, sys\nfrom pyris.engine import journal\n"
+             "journal.start(folder=pathlib.Path(sys.argv[1]))\nfaulthandler._sigsegv()")
+    subprocess.run([sys.executable, "-c", crash, str(tmp_path)], capture_output=True, timeout=60)
+    assert len(list(tmp_path.glob("*.running"))) == 1
+    (tmp_path / journal.AFTER).write_text("Switched off after the end of the program: PMTs\n", encoding="utf-8")
+    text = journal._ended_without_a_word(tmp_path)
+    assert len(text) == 2 and "ended without closing" in text[0] and "PMTs" in text[1]
+    trace, = tmp_path.glob("*.crash")
+    assert trace.name in text[0] and "most recent call first" in trace.read_text(encoding="utf-8")
+    assert not journal._ended_without_a_word(tmp_path)  # once
+    assert journal._NAME.fullmatch(trace.name)  # deleted with the old logs
+
+
+def test_a_program_that_closes_leaves_no_trace(tmp_path):
+    good = ("import pathlib, sys\nfrom pyris.engine import journal\nfolder = pathlib.Path(sys.argv[1])\njournal.start(folder=folder)\n"
+            "assert len(list(folder.glob('*.running'))) == 1\nassert not journal._ended_without_a_word(folder)  # it still runs\njournal.stop()")
+    subprocess.run([sys.executable, "-c", good, str(tmp_path)], check=True, capture_output=True, timeout=60)
+    assert [p.suffix for p in tmp_path.iterdir()] == [".log"]

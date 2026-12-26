@@ -25,6 +25,27 @@ All files of one recording share the name `S1-T<stackID>`.
 - The data viewer finds the details from the name of the recording, and lists all of its files, also those in the folders of other computers.
 - Older recordings have these files beside the movies and are read as they are.
 
+### Recordings on the linked computers
+
+The data viewer also shows what Main and Listeners have saved on their own computers: images, ePhys, auxiliary recordings with their trigger channels,
+stimulation, behaviour camera. Files with the same stack ID are shown together, whichever computer has them; a channel that both have is taken
+from this one. The programs find each other through the *File with the running stack ID*, which they share already.
+
+**Only the stack ID that you click is loaded**, from all computers. For the list only the names of the files are read, and with `_acq.json` which files belong
+together. With linked computers nothing is opened by itself. A click on another stack ID ends what is still being read of the one before.
+
+*Include linked computers*, below the list of recordings, switches this on and off. The choice is kept with your profile. Folders that you
+entered yourself in Settings are read in both cases.
+
+**To do once on each computer:** share its save folder in Windows (right click on the folder, *Properties*, *Sharing*). Permission to read is enough. For
+the details of the recordings (events, ROIs, frame lists) share the folder for the details too. Folders on a file server need nothing.
+
+- The line beside the box says which computers are read, and what is wrong: a folder that is not shared, or a computer that does not answer. Hold the mouse over it for details.
+- pyRIS must have been started once on the other computer since this version. Later it can be closed there; the computer has to be on.
+- **A recording comes first:** while one of the linked computers records, nothing is read from any of them: no images, no signals, no lists. The line beside the box says so, and a recording that
+  is opened then waits. *Record* tells it to the others as soon as it is pressed. What is being read at that moment ends within a few tenths of a second.
+- Files on the other computer are only read, never changed.
+
 ## Widefield
 
 | File | Content |
@@ -35,6 +56,8 @@ All files of one recording share the name `S1-T<stackID>`.
 | `.h5` | optional: a lossless compressed copy beside the `.wid`, verified against it. The Imaging page says when it is on |
 | `_chXXX_frames.csv` | only when frames were lost. Per frame: camera counter (gaps are lost frames), arrival time, and whether it is a blank one in the place of a lost frame |
 | `_stim.csv` | every laser pulse: time, target, galvo volts, power, and the frame of each camera |
+| `_brain.json` | only with [Brain areas](widefield.md#brain-areas) in use: name, place and size of every region in pixels of the sensor (x to the right, y down, from the corner of the first pixel), lambda and bregma or ICV, µm per pixel, and how the first day was found |
+| `_training.csv` | events of the [training](training.md#files) during a recording of the auxiliary recorder: trials, licks, water, air puffs |
 | `_estim.csv` | pulses of ECT, TMS, DBS, transcranial, tTIS and tDCS stimulation and your own modules: module, line, begin and end, shape, volts (µA through an electrode), frame. See [Stimulation](stimulation.md#what-is-saved) |
 | `_opto.yaml`, `_galvo_calibration.yaml` | the stimulation plan and the calibration used |
 

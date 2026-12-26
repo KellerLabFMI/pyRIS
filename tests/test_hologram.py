@@ -60,6 +60,20 @@ def test_the_front_hides_what_is_behind_only_if_it_is_solid():
     assert seen[:, :seen.shape[1] // 2].max() > 1.15 * seen[:, seen.shape[1] // 2:].max()
 
 
+def test_without_the_spread_in_z_a_place_is_the_same_one():
+    place, volume = (30.0, 20.0, 50.0), np.zeros((20, 60, 80), np.float32)
+    volume[15, 20, 50] = 1000
+    volume = ndimage.gaussian_filter(volume, (2, 1.5, 1.5))
+    for z_drawn in (1.0, render.Z_DRAWN):
+        scene = hologram.clearer(render.make_scene(volume, (2.0, 1.0, 1.0), z_drawn))
+        for turn in (np.eye(3), render.turned(20, -70)):
+            x, y = middle(hologram.draw([scene], turn, hologram.Look(low=0.5), [(255, 255, 255)]))
+            found = hologram.place_at([scene], turn, hologram.Look(low=0.5), x, y)
+            assert np.allclose(found, place, atol=(8, 3, 3)), (z_drawn, found)
+        through = hologram.draw([scene], np.eye(3), hologram.Look("through"), [(255, 255, 255)]).max()
+        assert through > 100  # from above as bright as before: what lies behind a point is really as thick
+
+
 def test_cuts_take_away_the_front_and_other_depths():
     scene = balls((8, 30, 20), (32, 30, 60))
     left = middle(hologram.draw([balls((8, 30, 20))], ABOVE, Look("solid", 0.3), [GREEN]))[0]
@@ -82,6 +96,20 @@ def test_colours_by_depth_and_for_glasses():
     assert image[:, :half, 1].max() > 2 * image[:, :half, 0].max() and image[:, half:, 0].max() > 2 * image[:, half:, 1].max()
     image = hologram.draw([scene], ABOVE, Look("solid", 0.3, glasses=True), [GREEN])
     assert np.array_equal(image[..., 1], image[..., 2]) and not np.array_equal(image[..., 0], image[..., 1])
+
+
+def test_contrast_and_colours_of_each_channel():
+    upper, lower = balls((8, 30, 20)), balls((32, 30, 60))
+    blue = np.stack([np.zeros(256), np.zeros(256), np.sqrt(np.arange(256) / 255) * 255], 1)  # with a gamma
+    for way in hologram.WAYS:
+        plain, other = (hologram.draw([upper, lower], ABOVE, Look(way, 0.3), [GREEN, color]).astype(int) for color in ((0, 0, 255), blue))
+        assert np.array_equal(plain[..., 1], other[..., 1]) and other[..., 2].sum() > 1.05 * plain[..., 2].sum()
+        assert not other[0, 0].any()  # where nothing is, it stays black
+        dim = hologram.draw([upper, lower], ABOVE, Look(way), [GREEN, RED], limits=[(0.3, 1.0), (0.3, 3.0)])
+        assert 0 < dim[..., 0].max() < 0.85 * hologram.draw([upper, lower], ABOVE, Look(way, 0.3), [GREEN, RED])[..., 0].max()
+    x, y = middle(hologram.draw([upper], ABOVE, Look(low=0.3), [GREEN]))
+    assert hologram.place_at([upper], ABOVE, Look(), x, y, limits=[(0.3, 1.0)]) is not None
+    assert hologram.place_at([upper], ABOVE, Look(), x, y, limits=[(1.1, 1.2)]) is None
 
 
 def test_the_same_settings_suit_a_dim_channel():
@@ -167,7 +195,28 @@ def test_the_window_of_a_z_series_with_two_channels(tmp_path, viewer):
     pump(lambda: not w.view._data[..., 0].any())
     for k in (1, 2):
         another(lambda k=k: w.way.setCurrentIndex(k))
-    assert viewer.engine.cfg["hologram"]["way"] == "solid" and w.low.value() == 40
+    assert viewer.engine.cfg["hologram"]["way"] == "solid" and w.luts[0].levels() == pytest.approx((102, 229.5))
+    # the strip of each channel: what is set by hand is kept for this way of showing, and the colour for all pages
+    own, strip = viewer.engine.cfg["hologram"]["own"], w.luts[0]
+    assert strip.isVisible() and not w.luts[1].isVisible() and not own  # the other channel is switched off
+    strip.auto.setChecked(False)
+    another(lambda: strip._set_levels(150.0, 200.0))
+    another(lambda: strip.set_gamma(0.5))
+    assert own == {"ch525, solid": [False, 150.0, 200.0, 0.5]}
+    another(lambda: w.way.setCurrentIndex(0))
+    assert strip.auto.isChecked() and strip.levels() == pytest.approx((63.75, 229.5)) and strip.curve.gamma == 1
+    another(lambda: w.way.setCurrentIndex(2))
+    assert not strip.auto.isChecked() and strip.levels() == (150, 200) and strip.curve.gamma == 0.5
+    chosen = []
+    page.color_chosen.connect(lambda *what: chosen.append(what))
+    another(lambda: strip.color_chosen.emit(strip.channel, "blue"))
+    pump(lambda: not w._stale and w.view._data[..., 2].any() and not w.view._data[..., 1].any())
+    assert chosen == [("ch525", "blue")] and strip.color == "blue"
+    another(lambda: strip.color_chosen.emit(strip.channel, "green"))
+    strip.auto.click()
+    strip.set_gamma(1)
+    pump(lambda: not w._stale)
+    assert not own
     another(w.by_depth.click)
     assert w.view.scale is not None and w.view.scale[2] == "16 µm deeper"
     w.view.cuts.emit(1)  # Shift and wheel
@@ -191,6 +240,16 @@ def test_the_window_of_a_z_series_with_two_channels(tmp_path, viewer):
     w._look_from(ABOVE)
     pump(lambda: not w._stale and np.array_equal(w.view.turn, ABOVE))
     assert not w.turning.isChecked()
+
+    assert not w.short_z.isChecked() and w.view.z_drawn == 1
+    w.short_z.click()  # at once, nothing is calculated again
+    pump(lambda: w.view.z_drawn == render.Z_DRAWN)
+    assert not w.jobs and viewer.engine.cfg["hologram"]["short_z"] and w.view.scale[2] == "16 µm deeper"
+    another(lambda: w._look_from(render.turned(0, -90)))
+    w.grab()
+    w._look_from(ABOVE)
+    w.short_z.click()
+    pump(lambda: w.view.z_drawn == 1)
 
     # a click on the dendrite: the data viewer goes to its depth
     scene = w._scenes()[0]
@@ -224,9 +283,11 @@ def test_a_file_that_does_not_say_its_pixels(tmp_path, viewer):
     w = viewer.open(path)
     viewer.pump(lambda: "Enter it on the left" in w.status.text())
     assert w.um[0].isVisible() and not w.jobs
-    for box in w.um:
-        box.setValue(0.1)
-    w.um_btn.click()
+    w.scale_btn.click()
+    assert w.scale_window.isVisible() and "does not say the size" in w.scale_window.known.text()
+    w.scale_window.found.emit(0.1, 0.1)
+    w.scale_window.close()
+    assert [box.value() for box in w.um] == [0.1, 0.1]
     viewer.pump(lambda: w.working.isVisible())
     w.working.stop_btn.click()
     viewer.pump(lambda: w.status.text().startswith("Stopped"))

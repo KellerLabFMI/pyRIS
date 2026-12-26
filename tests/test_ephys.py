@@ -133,6 +133,7 @@ def test_one_cell_is_one_unit_and_what_fits_none_gets_none():
     waves = wave * rng.uniform(0.8, 1.2, (400, 1)) + rng.normal(0, 6, (400, 28))  # its height changes, as in life
     assert max(g[0] for g in fit(waves, 6)[2]) == 1
     s = Sorter(400)
+    s.times = list(range(400))
     s._fit(waves, s.waves)
     assert s.add(wave) == 1 and s.add(-wave) == 0
     s.learn()
@@ -456,7 +457,8 @@ def test_stop_in_the_middle_keeps_what_there_is(make, tmp_path):
 def test_files_that_are_there_are_never_written_over(make, tmp_path):
     (tmp_path / "raw").mkdir()
     (tmp_path / "raw" / "S1-T1_patch.dat").write_bytes(b"precious")
-    e = make(simulation={**EPHYS["simulation"], "first_s": 1.0, "high_s": 1.0, "period_s": 50.0, "speed": 2.5})
+    # 2 s long: the stack ID is looked for only until the signal falls, and on a slow disk its file comes late
+    e = make(simulation={**EPHYS["simulation"], "first_s": 1.0, "high_s": 5.0, "period_s": 50.0, "speed": 2.5})
     e.listen()
     until(lambda: e.recordings)
     assert (tmp_path / "raw" / "S1-T1_patch.dat").read_bytes() == b"precious"

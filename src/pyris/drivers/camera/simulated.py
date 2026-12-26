@@ -11,6 +11,7 @@ import numpy as np
 
 from ...engine.camera import Camera
 from ...engine.config import exposure_inputs
+from ...engine.registration import simulated_movement
 from ...engine.widfile import encode_pco_timestamp
 
 
@@ -44,6 +45,7 @@ class SimulatedCamera(Camera):
         else:
             self.cam_shift = (0.0, 0.0)
         self.spot_sigma = float(sim["spot_sigma_px"])
+        self.moves = float(sim.get("moves_px", 0))
         self._rng = np.random.default_rng(index + 1)
         self.fibers = None
         if sim.get("fibers"):
@@ -115,7 +117,8 @@ class SimulatedCamera(Camera):
             self._configure_world(x0, y0, w, h, b)
         self._expose(0.0)
         wired = [i for i, term in enumerate(exposure_inputs(self.cfg)) if term]
-        self._followed = mode == "internal" and self.index in wired and self.triggers is not None
+        follows = bool(self.cfg["simulation"].get("board_clock", True))  # the simulated board can follow a camera
+        self._followed = mode == "internal" and follows and self.index in wired and self.triggers is not None
         # simulation.camera_rate: how much faster than planned this camera runs, as no two clocks are the same (tests)
         self.period_s = 1.0 / (self.fps * float(self.cfg["simulation"].get("camera_rate", 1.0)))
 
@@ -205,6 +208,8 @@ class SimulatedCamera(Camera):
             img += np.float32(100.0)
             for m, (_, _, f) in zip(self._blob_maps, self._blobs):
                 img += m * np.float32(scale * gain_own * leds[own] * 0.08 * math.sin(2 * math.pi * f * t))
+        if self.moves and not self.target_mode:
+            img = np.roll(img, [round(v / self.binning) for v in simulated_movement(t, self.moves)], (0, 1))
         if light.get("laser", 0) > 0:
             vx, vy = light["galvo"]
             m = self.true_map
@@ -260,6 +265,8 @@ class SimulatedCamera(Camera):
         else:
             frame = self._render(light)
         self.counter += 1
+        if self.counter == (self.cfg["simulation"].get("fails_at") or {}).get(self.index):
+            raise RuntimeError("simulated: the connection is lost")
         if self.counter in (self.cfg["simulation"].get("lose_frames") or ()):
             return None
         return frame, self.counter

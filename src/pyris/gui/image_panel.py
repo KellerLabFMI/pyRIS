@@ -165,6 +165,34 @@ class _RoundRoi(pg.EllipseROI):
         self.addScaleHandle([0.5 * 2 ** -0.5 + 0.5] * 2, [0.5, 0.5], lockAspect=True)
 
 
+class _PolygonRoi(pg.PolyLineROI):
+    """A click on an edge adds a corner, but not the second one of a double click. pyqtgraph also takes clicks inside for one on an edge, which would bend the
+    outline to there."""
+
+    NEAR = 6  # pixels on the screen
+    MANY, SMALL = 12, 2  # with more corners than that, those of a cell, they are smaller: they would hide the cell
+
+    def setPoints(self, points, closed=None):
+        self.handleSize = self.SMALL if len(points) > self.MANY else self.handleSize
+        super().setPoints(points, closed)
+
+    def segmentClicked(self, segment, ev=None, pos=None):
+        if ev.double():
+            return
+        def on_screen(at):
+            at = self.mapToScene(at)
+            return np.array((at.x(), at.y()))
+        pos = segment.mapToParent(ev.pos())
+        here, far = on_screen(pos), []
+        for s in self.segments:
+            a, b = (on_screen(h["item"].pos()) for h in s.handles)
+            along = np.clip(np.dot(here - a, b - a) / max(np.dot(b - a, b - a), 1e-9), 0, 1)
+            far.append(np.hypot(*(a + along * (b - a) - here)))
+        nearest = int(np.argmin(far))
+        if far[nearest] <= self.NEAR:
+            super().segmentClicked(self.segments[nearest], None, pos)
+
+
 class RoiThumbnail(QtWidgets.QWidget):
     """Small map of the whole sensor with the recorded region on it, always in grey: the region is the same
     for every channel. One for all images of a page (feed_from), or in the corner of a single image.
@@ -296,6 +324,21 @@ class _Follower:
         return bool(self.moving or np.abs(self.target - self.aim).max() > 0.01 * np.ptp(self.aim))
 
 
+class _Image(pg.ImageItem):
+    """Images of the two-photon can be below 0 (int16). For those pyqtgraph has only its slow way, twice as slow as for counts from 0:
+    so it gets the image and its limits, both shifted by the same number."""
+
+    def render(self):
+        image, levels = self.image, self.levels
+        if image is None or image.dtype != np.int16 or levels is None:
+            return super().render()
+        self.image, self.levels = image.view(np.uint16) ^ np.uint16(0x8000), np.asarray(levels, float) + 0x8000
+        try:
+            super().render()
+        finally:
+            self.image, self.levels = image, levels
+
+
 class _LutItem(pg.HistogramLUTItem):
     """The histogram with its colour bar; the colours follow the gamma curve between the two limits."""
 
@@ -303,6 +346,9 @@ class _LutItem(pg.HistogramLUTItem):
     cmap = None
     STOPS = 17  # of the bar; pyqtgraph makes a movable tick for each, and 256 of them slowed the opening of a window
     BLEND_S = 0.3  # the heights follow new images over about this time
+    COUNTED_S = 0.1  # not every image is counted, the last one always is
+
+    _counted, _waits = 0.0, False
 
     def __init__(self, *args, **kwargs):
         self._bins = None  # first value, width of a bin, number of bins
@@ -340,6 +386,12 @@ class _LutItem(pg.HistogramLUTItem):
     @QtCore.Slot()
     def imageChanged(self, autoLevel=False, autoRange=False):
         """Only the curve: the limits are set by the panel."""
+        self._waits = self._heights is not None and time.perf_counter() - self._counted < self.COUNTED_S
+        if not self._waits:
+            self._count()
+
+    def _count(self):
+        self._counted, self._waits = time.perf_counter(), False
         item = self.imageItem()
         if item is None or item.image is None or self._bins is None:
             return
@@ -360,17 +412,20 @@ class _LutItem(pg.HistogramLUTItem):
 
     def blend(self, dt: float) -> bool:
         """Go on by dt seconds towards the histogram of the newest image. False once it is reached."""
+        if self._waits and time.perf_counter() - self._counted >= self.COUNTED_S:
+            self._count()
         if self._new is None or self._heights is self._new:
-            return False
+            return self._waits
         if self._heights is None or np.abs(self._new - self._heights).max() < 0.01:
             self._heights = self._new
         else:
             self._heights = self._heights + (self._new - self._heights) * (1 - np.exp(-dt / self.BLEND_S))
         first, width, n = self._bins
         self.plot.setData(first + (np.arange(n) + 0.5) * width, self._heights)
-        return self._heights is not self._new
+        return self._waits or self._heights is not self._new
 
     def clear_curve(self):
+        self._waits = False
         self._heights = self._new = None
         self.plot.setData([], [])
 
@@ -579,7 +634,7 @@ class ImagePanel(QtWidgets.QWidget):
         self.vb.scene().sigMouseMoved.connect(self.vb.mouse_moved)
         self.vb.setAspectLocked(True)
         self.vb.invertY(True)
-        self.img = pg.ImageItem()
+        self.img = _Image()
         self.vb.addItem(self.img)
         self.mark = None  # set_mark
         self._mark_words = None
@@ -675,6 +730,7 @@ class ImagePanel(QtWidgets.QWidget):
             self.vb.scene().sigMouseMoved.connect(self._show_corner)
         self.draw_roi = None
         self.overlays, self._following, self.followed = [], [], 0  # set_targets(), follow()
+        self.twice = False  # whether the last click was the second one of a double click
         self.aim = pg.ScatterPlotItem(size=18, pen=pg.mkPen(theme.current().accent, width=2), brush=None,
                                       symbol="o")
         self.vb.addItem(self.aim)
@@ -845,6 +901,7 @@ class ImagePanel(QtWidgets.QWidget):
             return
         p = self.vb.mapSceneToView(ev.scenePos())
         if 0 <= p.x() <= self.sensor_size[0] and 0 <= p.y() <= self.sensor_size[1]:
+            self.twice = ev.double()
             self.clicked.emit(float(p.x()), float(p.y()))
 
     # ------------------------------------------------------------------ contrast
@@ -901,7 +958,8 @@ class ImagePanel(QtWidgets.QWidget):
 
     def _aim_at(self, frame):
         """Auto contrast: where the limits should go for this frame."""
-        lo, hi = limits_of(frame[::4, ::4], (0.5, 99.8))
+        step = max(4, int(np.sqrt(frame.size / 65_000)))  # enough pixels for two limits, also of a large camera
+        lo, hi = limits_of(frame[::step, ::step], (0.5, 99.8))
         hi = max(hi, lo + self._scale.gap)
         if self._follower.aim is None:
             self._follower.start(lo, hi)
@@ -1034,6 +1092,8 @@ class ImagePanel(QtWidgets.QWidget):
                 txt += "  {} x {} px".format(*info["size"])
             if sat:
                 txt += f"  {sat} saturated px"
+            if "moved" in info:  # registered: how far the animal is from where it was at first
+                txt += "  moved {:+d}, {:+d} px".format(*info["moved"]) if info["moved"] else "  not registered: too little to see"
             self.info.setText(txt)
 
     def clear_frame(self):
@@ -1138,7 +1198,7 @@ class ImagePanel(QtWidgets.QWidget):
                 item = pg.RectROI([t.x - t.width / 2, t.y - t.height / 2], [t.width, t.height], pen=pen,
                                   movable=editable, resizable=editable)
             elif t.shape == "polygon" and drag:
-                item = pg.PolyLineROI(t.corners, closed=True, pen=pen)
+                item = _PolygonRoi(t.corners, closed=True, pen=pen)
             elif t.shape == "polygon":
                 item = QtWidgets.QGraphicsPolygonItem(QtGui.QPolygonF([QtCore.QPointF(*c) for c in t.corners]))
                 item.setPen(pen)
@@ -1172,8 +1232,9 @@ class ImagePanel(QtWidgets.QWidget):
                 self._following.append((item, t))
         self.follow(self.followed)
 
-    def follow(self, frame: int):
-        """The images are shown as recorded. ROIs that follow the movement of the animal are drawn where they are in this frame (Region.moved)."""
+    def follow(self, frame: int | None):
+        """The images are shown as recorded. ROIs that follow the movement of the animal are drawn where they are in this frame (Region.moved). None: in an
+        image of all frames."""
         self.followed = frame
         for item, t in self._following:
             y, x = t.beside(frame)
