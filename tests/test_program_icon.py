@@ -62,5 +62,5 @@ def test_every_page_has_an_icon():
     for name in ("main_window", "twophoton.window", "fiber.window", "auxrec.window"):
         w = import_module(f"pyris.gui.{name}")
         icons = dict(zip(w.PAGES, w.PAGE_ICONS, strict=True))
-        assert icons["Record"] == "channels" and icons.get("Playback", "movie-reel") == "movie-reel" and icons.get("Channels", "bnc") == "bnc"
+        assert icons["Record"] == "channels" and icons.get("Playback", "film-strip") == "film-strip" and icons.get("Channels", "bnc") == "bnc"
         assert not any(theme.page_icon(i).isNull() for i in icons.values())

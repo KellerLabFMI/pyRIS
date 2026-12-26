@@ -174,7 +174,7 @@ class ProfileDialog(QtWidgets.QDialog):
         self.train_btn.setToolTip("Quests, and the training of the networks that learn from the answers. No setup is needed")
         self.train_btn.clicked.connect(self._train)
         self.view_btn = QtWidgets.QPushButton("Data viewer")
-        self.view_btn.setIcon(theme.own_icon("movie-reel"))
+        self.view_btn.setIcon(theme.own_icon("film-strip"))
         self.view_btn.setToolTip("Look at the recordings in any folder. No setup is needed")
         self.view_btn.clicked.connect(self._view)
         self.next_btn = QtWidgets.QPushButton("Next")

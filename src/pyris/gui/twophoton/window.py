@@ -48,7 +48,7 @@ from .stage_panel import StagePanel
 from .tour_panel import TourPanel
 
 PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
-PAGE_ICONS = ("camera", "ephys", "channels", "mouse", "lightning", "virtual-reality", "movie-reel", "quests", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
+PAGE_ICONS = ("camera", "ephys", "channels", "mouse", "lightning", "virtual-reality", "film-strip", "quests", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
 
 
 class ScanPanel(ImagePanel):
