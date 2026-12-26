@@ -14,6 +14,7 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE, ProblemStrip, icon, set_kind
 
 from . import theme
+from .detach import mark, seen
 from .units_window import UnitsWindow
 
 
@@ -26,6 +27,7 @@ class Tile(QtWidgets.QFrame):
         super().__init__()
         self.name = name
         set_kind(self, "panel")
+        mark(self, f"Setup {name}")
         self.lay = QtWidgets.QVBoxLayout(self)
         self.lay.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
         self.lay.setSpacing(SIZE["gap"])
@@ -146,7 +148,7 @@ class TogetherWindow(UnitsWindow):
             getattr(w, name).click()
 
     def _tick(self) -> None:
-        if self.pages.currentIndex() == 0:
+        if seen(self.pages.widget(0)):
             for name, w in self.wins.items():
                 self.tiles[name].update_from(w)
         self._show_states()

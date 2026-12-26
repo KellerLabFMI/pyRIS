@@ -3,16 +3,14 @@ device (engine/viewer.py)."""
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
-from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE, ProblemStrip
 
 from ..engine import viewing
 from ..engine.viewer import Viewer
 from .base_window import BaseWindow
-from .detach import Detacher
+from .detach import Detacher, FewPages
 from .playback_page import PlaybackPage
 
 
@@ -53,7 +51,7 @@ class FolderPage(PlaybackPage):
                 w.close()
 
 
-class ViewerWindow(QtWidgets.QMainWindow):
+class ViewerWindow(FewPages, QtWidgets.QMainWindow):
     PAGES = ("Playback",)
     open_windows = BaseWindow.open_windows  # errors that nobody expected are told in all of them
 
@@ -63,8 +61,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.resize(1700, 1000)
         self.engine = viewer or Viewer(user)
         self.cfg, gap = self.engine.cfg, SIZE["gap"]
-        self.host, self.nav, self.page_list = None, QtWidgets.QWidget(self), SimpleNamespace(locked=())  # there is no list of pages
-        self.nav.hide()
+        self.host = None
         self.open_windows.add(self)
         self._last_problem = ""
         self.detach = Detacher(self)
@@ -117,9 +114,6 @@ class ViewerWindow(QtWidgets.QMainWindow):
     def _color_chosen(self, suffix, color):
         self.cfg["display"].setdefault("channel_colors", {})[suffix] = color
         self.playback.update_colors()
-
-    def contextMenuEvent(self, ev: QtGui.QContextMenuEvent):
-        self.detach.context_menu(self, ev)
 
     def closeEvent(self, ev):
         self.timer.stop()

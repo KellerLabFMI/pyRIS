@@ -20,7 +20,7 @@ from ..rigs import unit_problems
 from labstyle import SIZE, ProblemStrip, icon, set_kind
 
 from . import theme
-from .detach import OwnPlace
+from .detach import Detacher, FewPages, OwnPlace, mark, seen
 from .devices_page import StopDialog
 from .image_panel import ImagePanel
 from .main_window import MainWindow
@@ -36,6 +36,7 @@ class _Tile(QtWidgets.QFrame):
         super().__init__()
         self.name = name
         self.setProperty("kind", "panel")
+        mark(self, f"Setup {name}")
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
         lay.setSpacing(SIZE["gap"])
@@ -55,6 +56,7 @@ class _Tile(QtWidgets.QFrame):
         lay.addLayout(row)
         # with its contrast beside the image, which gives the image more height; the name is in the row above
         self.panel = ImagePanel("", vertical_lut=True)
+        self.panel.detachable = False  # all of this is
         self.panel.title.hide()
         self.panel.info.hide()
         self.panel.vb.setMouseEnabled(False, False)
@@ -157,10 +159,11 @@ class _Tile(QtWidgets.QFrame):
         self.queue.setText(f"queue {win.f_queue.text().split()[0]}" if on else "queue –")
 
 
-class UnitsWindow(QtWidgets.QMainWindow):
+class UnitsWindow(FewPages, QtWidgets.QMainWindow):
     """Widefield setups. Those of another kind have a subclass with their own overview (vrcontrol/units_window.py)."""
 
     TILE = _Tile
+    PAGES = ("All setups",)  # of its own; each setup has a whole window with pages
 
     def __init__(self, rig, simulate: bool, user: str | None = None, step=lambda words: None):
         """step: told what begins. user: each setup opens with the profile of this user ("": of no user); None: with what it had last."""
@@ -198,6 +201,8 @@ class UnitsWindow(QtWidgets.QMainWindow):
         outer.addWidget(self.pages, 1)
         self.tiles = {name: self.TILE(name) for name in rig.units}
         self.pages.addWidget(self._build_overview())
+        self.detach = Detacher(self, self.place.display)
+        QtCore.QTimer.singleShot(0, self.detach, self._restore)
         self.tabs.addTab("All setups")
         for name in rig.units:
             self.tabs.addTab(f"Setup {name}")
@@ -207,6 +212,16 @@ class UnitsWindow(QtWidgets.QMainWindow):
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self._tick)
         self.timer.start(100)
+
+    def _restore(self) -> None:
+        if self.isWindow():  # otherwise its parts are those of the window around it
+            self.detach.restore()
+
+    def contextMenuEvent(self, ev) -> None:
+        super().contextMenuEvent(ev) if self.isWindow() else ev.ignore()
+
+    def problem_text(self) -> str:
+        return "" if self.problems.isHidden() else self._last_problem
 
     def _build_overview(self):
         w = QtWidgets.QWidget()
@@ -303,10 +318,12 @@ class UnitsWindow(QtWidgets.QMainWindow):
         if self.vr_page is None:
             from .vr.page import VRPage
             self.vr_page = VRPage(self, next(iter(self.wins.values())).cfg, "imaging")
+            self.detach.add("VR", self.vr_page)
         return self.vr_page
 
     def _problem(self, message) -> None:
-        self.problems.add(str(message))
+        self._last_problem = str(message)
+        self.problems.add(self._last_problem)
 
     def page_made(self, name: str, win) -> None:
         self.tiles[name].main_panel(win).copy_contrast(self.tiles[name].panel)
@@ -332,7 +349,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
         try:
             return profiles.last_of(user, path) or (profiles.create(user, path) if user else "")
         except (OSError, ValueError) as error:
-            self.problems.add(f"{path.parent.name}: the profile of {user} could not be made: {error}")
+            self._problem(f"{path.parent.name}: the profile of {user} could not be made: {error}")
             return ""
 
     def _open_or_plain(self, name: str, profile: str) -> None:
@@ -342,7 +359,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
             if not profile:
                 raise
             # a damaged profile must not leave the setup without its page
-            self.problems.add(f"Setup {name}: {error} It was opened without a profile.")
+            self._problem(f"Setup {name}: {error} It was opened without a profile.")
             self._open(name, "")
 
     def chosen(self) -> dict:
@@ -393,7 +410,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
         self._regions_done(live_again=False)
         wins, problems = self.chosen(), []
         if not wins:
-            self.problems.add("No setup is ticked.")
+            self._problem("No setup is ticked.")
             return
         needs = [n for w in self.wins.values() for n in w.engine.still_needs()]
         for name, w in wins.items():
@@ -418,7 +435,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
         if full:
             problems.append(full)
         if problems:
-            self.problems.add("Nothing was started. " + "\n".join(problems))
+            self._problem("Nothing was started. " + "\n".join(problems))
             return
         unnamed = [n for n, w in wins.items() if not w.engine.session.get("mouse_id")]
         if unnamed:
@@ -463,7 +480,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
             elif not src.same_hardware(w):
                 problems.append(f"Setup {name} has another camera, sensor or LEDs than setup {source}.")
         if problems:
-            self.problems.add("No settings were copied. " + "\n".join(problems))
+            self._problem("No settings were copied. " + "\n".join(problems))
             return
         settings = src.acquire_settings()
         self._before_copy = {n: (w, w.acquire_settings()) for n, w in wins.items()}
@@ -481,7 +498,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
         back = {n: b for n, b in self._before_copy.items() if self.wins.get(n) is b[0]}
         busy = [n for n, (w, _) in back.items() if w.engine.state not in ("idle", "live")]
         if busy:
-            self.problems.add(f"Nothing was undone. Setup {', '.join(busy)} is busy.")
+            self._problem(f"Nothing was undone. Setup {', '.join(busy)} is busy.")
             return
         for w, settings in back.values():
             w.use_acquire_settings(settings)
@@ -564,7 +581,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
 
     # ------------------------------------------------------------------ timer, end
     def _tick(self) -> None:
-        if self.pages.currentIndex() == 0:
+        if seen(self.pages.widget(0)):
             for name, w in self.wins.items():
                 self.tiles[name].update_from(w)
         self._show_states()
@@ -613,6 +630,8 @@ class UnitsWindow(QtWidgets.QMainWindow):
             ev.ignore()
             return
         self._closing = True
+        self.detach.store()
+        self.detach.end()
         self.place.keep()
         self.timer.stop()
         shut_down([*(x for w in self.wins.values() for x in w.windows), *self.guests], self)

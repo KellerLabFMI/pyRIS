@@ -193,6 +193,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         if self.FIRST_PAGE:
             self.show_page(self.FIRST_PAGE)
         if self.host is None:  # otherwise its parts are those of the window around it
+            self.detach.hosts.add(self)  # also if it is in a window with several setups
             self.detach.place_main()
             QtCore.QTimer.singleShot(0, self.detach, self.detach.restore)  # once this window is on the screen
 

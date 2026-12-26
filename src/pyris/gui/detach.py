@@ -4,11 +4,14 @@ A part is every Panel and every ImagePanel of the pages, what mark() names, and 
 on it goes on working; a note with a button to put it back keeps its place. cfg["display"]["windows"] says which parts are out and
 where, and where the main window is; cfg["display"]["borders"] which borders between them were dragged (borders.py). It is kept with the other settings, so
 every user profile has its own. A main window without a saved place opens maximised (fill). One that has no profile: OwnPlace.
+
+What is made later (another setup on the page VR controller, a 3D window) is told with restore(), add() or join(), and leave() before it goes.
 """
 
 from __future__ import annotations
 
 import weakref
+from types import SimpleNamespace
 
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -38,6 +41,13 @@ def mark(widget, name: str, stretch: bool = True):
 def seen(page) -> bool:
     """Is a page, or any part of it in its own window, on the screen?"""
     return page.isVisible() or getattr(page, "parts_out", 0) > 0
+
+
+def join(page, name: str, window) -> None:
+    """A window that a page opens beside the main one, such as Spine3D: its parts belong to the program that has the page."""
+    by = getattr(page, "part_by", None)
+    if by is not None and by() is not None:
+        by().add(name, window)
 
 
 def is_part(w) -> bool:
@@ -180,10 +190,15 @@ class OwnPlace:
         """name: of the window in the file. root: the folder of the users."""
         self.window, self.name, self.user, self.root = window, name, user, root
         self._kept = None
+        self.display = {k: v for k, v in (self._last().get("display") or {}).items() if k in ("windows", "borders")}  # for a Detacher
+
+    def _last(self) -> dict:
+        last = (users.last(self.root)["windows"].get(self.user) or {}).get(self.name)
+        return last if isinstance(last, dict) else {}
 
     def open(self) -> None:
         """Before it is shown."""
-        saved = read_place({"part": "main", **((users.last(self.root)["windows"].get(self.user) or {}).get(self.name) or {})})
+        saved = read_place({"part": "main", **self._last()})
         if saved is None:
             fill(self.window)
         self._kept = _Kept(self.window, saved, places_now([saved])[0] if saved else None)
@@ -192,7 +207,7 @@ class OwnPlace:
         if self._kept is None:  # not opened by the program
             return
         data = users.last(self.root)
-        data["windows"].setdefault(self.user, {})[self.name] = self._kept.place()
+        data["windows"].setdefault(self.user, {})[self.name] = self._kept.place() | ({"display": self.display} if any(self.display.values()) else {})
         users.remember(self.root, data)
 
 
@@ -200,7 +215,7 @@ class PartWindow(QtWidgets.QWidget):
     """One part, under a line that says what the program is doing: this window may cover the main one."""
 
     def __init__(self, detacher, part):
-        super().__init__(detacher.window, Qt.WindowType.Window)  # stays above the main window, and is minimised with it
+        super().__init__(detacher.around(part), Qt.WindowType.Window)  # stays above the main window, and is minimised with it
         self.detacher, self.part = detacher, part
         self.ending = False
         lay = QtWidgets.QVBoxLayout(self)
@@ -296,14 +311,39 @@ def _limits(w) -> list[int]:
     return [w.minimumWidth(), w.minimumHeight(), w.maximumWidth(), w.maximumHeight()]
 
 
+class FewPages:
+    """What a Detacher asks of its window, for one that belongs to no setup and has no list of pages."""
+
+    PAGES: tuple = ()
+    nav = None
+    page_list = SimpleNamespace(locked=())
+
+    def state_shown(self) -> tuple[str, str]:
+        return "idle", self.windowTitle()
+
+    def problem_text(self) -> str:
+        return ""
+
+    def page_opened(self, i: int) -> None:
+        """As in BaseWindow."""
+
+    def contextMenuEvent(self, ev) -> None:
+        self.detach.context_menu(self, ev)
+
+
 class Detacher(QtCore.QObject):
-    """The parts of one BaseWindow."""
+    """The parts of one window with a list of pages. Its first pages are those in PAGES, in this order in window.pages; add() gives more."""
 
     changed = QtCore.Signal()  # a part went out or came back
+    everywhere = weakref.WeakSet()  # all of them: windows of one can snap to those of another
+    hosts = weakref.WeakSet()  # widgets whose parts belong to a Detacher of their own, also where they are in a page of another one
 
-    def __init__(self, window):
+    def __init__(self, window, display: dict | None = None):
+        """display: where it is kept, if the window has no settings of its own."""
         super().__init__(window)
-        self.window = window
+        self.window, self._display = window, display
+        self.everywhere.add(self)
+        self.added = {}  # name: widget, see add
         self.out = {}  # part: (its window, its place, (size limits before, as given here), _Kept)
         self.keys = {}  # key in the settings: part
         self.borders = {}  # key in the settings: Borders
@@ -316,25 +356,82 @@ class Detacher(QtCore.QObject):
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self._show_state)
 
+    @property
+    def display(self) -> dict:
+        return self.window.cfg["display"] if self._display is None else self._display
+
     # ------------------------------------------------------------------ the parts
+    def add(self, name: str, widget) -> None:
+        """Something with parts that is none of the pages: a window beside this one, or a page that several setups have together."""
+        self.added[name] = widget
+        widget.part_by, widget.part_added = weakref.ref(self), True
+        self.hosts.add(widget)
+        widget.installEventFilter(self)
+        if self._ready:
+            self.restore()
+
+    def _roots(self) -> list:
+        """(name, widget) of all pages, and of what was added."""
+        self.added = {name: w for name, w in self.added.items() if isValid(w)}
+        pages = self.page_parts or [self.window.pages.widget(i) for i in range(len(self.window.PAGES))]
+        return [*zip(self.window.PAGES, pages), *self.added.items()]
+
+    def _hosts_in(self, page) -> list:
+        """isAncestorOf() does not see windows that belong to a widget of the page."""
+        found = []
+        for h in [h for h in self.hosts if isValid(h)]:
+            w = h.parentWidget()
+            while w is not None and w is not page:
+                w = w.parentWidget()
+            if w is page:
+                found.append(h)
+        return found
+
+    def around(self, part):
+        """The window that its own window belongs to."""
+        host = part.part_page
+        return host if host in self.added.values() and host.isWindow() else self.window
+
+    def _forget(self) -> None:
+        """What was deleted meanwhile."""
+        for part in [p for p in self.out if not isValid(p)]:
+            win = self.out.pop(part)[0]
+            if isValid(win):
+                self._end(win)
+        self.keys = {key: w for key, w in self.keys.items() if isValid(w)}
+
+    @staticmethod
+    def _scope(w, page) -> str:
+        """Of several setups on one page: which one."""
+        words = []
+        while w is not None and w is not page:
+            if getattr(w, "part_scope", ""):
+                words.insert(0, w.part_scope)
+            w = w.parentWidget()
+        return " ".join(words)
+
     def find(self) -> None:
         """All parts of the pages, also new ones: each gets a name that is the same at every start."""
+        self._forget()
         if not self.page_parts:
-            stack = self.window.pages
-            self.page_parts = [stack.widget(i) for i in range(stack.count())]
+            self.page_parts = [page for _name, page in self._roots()[:len(self.window.PAGES)]]
             for page, name in zip(self.page_parts, self.window.PAGES):
                 mark(page, page_title(name))
-                page.part_key, page.part_page = f"{name}, page", page
+                page.part_key, page.part_page, page.part_by = f"{name}, page", page, weakref.ref(self)
                 self.keys[page.part_key] = page
                 page.installEventFilter(self)
-        for page, name in zip(self.page_parts, self.window.PAGES):
+        for name, page in self._roots():
+            for w in page.findChildren(QtWidgets.QPlainTextEdit):
+                self._hook_text(w)
+            hosts = self._hosts_in(page)
             for w in page.findChildren(QtWidgets.QWidget):
-                if is_part(w) and not hasattr(w, "part_key"):
+                if is_part(w) and not hasattr(w, "part_key") and not any(h.isAncestorOf(w) for h in hosts):
                     kind = "Image" if isinstance(w, ImagePanel) else getattr(w, "part_kind", "") or part_name(w)
+                    kind = f"{self._scope(w, page)} {kind}".strip()
                     n = 1
                     while f"{name}, {kind} {n}" in self.keys:
                         n += 1
-                    w.part_key, w.part_page = f"{name}, {kind} {n}", page
+                    w.part_key, w.part_page, w.part_by = f"{name}, {kind} {n}", page, weakref.ref(self)
                     self.keys[w.part_key] = w
                     w.installEventFilter(self)
         for part in sorted(self.keys.values(), key=lambda w: not isinstance(w, ImagePanel)):
@@ -350,21 +447,60 @@ class Detacher(QtCore.QObject):
         """
         if hasattr(view, "part_of"):
             return
-        view.part_of = part if view is getattr(part, "glw", None) else self._part_at(view) or part
-        me, seen_in = weakref.ref(self), weakref.ref(view)
+        view.part_of = part if view is getattr(part, "glw", None) else None  # None: what it is in when it is clicked
+        seen_in = weakref.ref(view)
         for box in [x for x in view.scene().items() if isinstance(x, pg.ViewBox) and x.menu is not None]:
             action = QtGui.QAction("Detach", box.menu)
-            action.triggered.connect(lambda _=False: me().switch(seen_in().part_of))
+            action.triggered.connect(lambda _=False: Detacher._switch(seen_in()))
             box.menu.insertAction(box.menu.actions()[0], action)
             box.menu.insertSeparator(box.menu.actions()[1])
-            box.menu.aboutToShow.connect(lambda a=weakref.ref(action): a().setText(me()._words(seen_in().part_of)))
-        view.scene().sigMouseClicked.connect(lambda ev: me()._clicked(seen_in(), ev))
+            box.menu.aboutToShow.connect(lambda a=weakref.ref(action): a().setText(Detacher._switch_words(seen_in())))
+        view.scene().sigMouseClicked.connect(lambda ev: Detacher._clicked(seen_in(), ev))
 
-    def _clicked(self, view, ev):
+    def _hook_text(self, edit):
+        """A log has a menu of its own, to copy: it gets one entry more."""
+        if not hasattr(edit, "part_menu"):
+            edit.part_menu = True
+            edit.viewport().installEventFilter(self)
+
+    def _text_menu(self, edit, at) -> bool:
+        part = self._part_at(edit)
+        if part is None:
+            return False
+        menu = edit.createStandardContextMenu()
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        first, by = menu.actions()[0], part.part_by()
+        while part is not None:
+            action = QtGui.QAction(by._words(part), menu)
+            action.triggered.connect(lambda _=False, p=part: by.switch(p))
+            menu.insertAction(first, action)
+            part = None if part in by.out else self._part_at(part.parentWidget())
+        menu.insertSeparator(first)
+        menu.popup(at)
+        return True
+
+    @staticmethod
+    def _of(view):
+        return view.part_of or Detacher._part_at(view)
+
+    @staticmethod
+    def _switch(view):
+        part = Detacher._of(view)
+        part.part_by().switch(part)
+
+    @staticmethod
+    def _switch_words(view) -> str:
+        part = Detacher._of(view)
+        return part.part_by()._words(part)
+
+    @staticmethod
+    def _clicked(view, ev):
         if ev.button() == Qt.MouseButton.RightButton and not ev.isAccepted():
-            self._menu(view.part_of, ev.screenPos().toPoint())
+            part = Detacher._of(view)
+            part.part_by()._menu(part, ev.screenPos().toPoint())
 
-    def _part_at(self, w):
+    @staticmethod
+    def _part_at(w):
         while w is not None and not hasattr(w, "part_key"):
             w = w.parentWidget()
         return w
@@ -372,8 +508,13 @@ class Detacher(QtCore.QObject):
     def context_menu(self, window, ev):
         """A right click that no widget in the window has used."""
         w = window.childAt(ev.pos())
+        view = w
+        while view is not None and not isinstance(view, pg.GraphicsView):
+            view = view.parentWidget()
+        known = view is not None and hasattr(view, "part_of")
+        self.find()  # a page may have made something since
         pages = self.window.nav
-        if w is not None and (w is pages or pages.isAncestorOf(w)):
+        if None not in (w, pages) and (w is pages or pages.isAncestorOf(w)):
             item, here = pages.itemAt(pages.viewport().mapFromGlobal(ev.globalPos())), self.window.page_list
             if item is None:
                 return ev.ignore()
@@ -381,13 +522,10 @@ class Detacher(QtCore.QObject):
             if page in here.locked:
                 return self._menu(None, ev.globalPos(), lambda menu: (self.window.add_to_locked(menu, page), here.add_to(menu, page)))
             return self._menu(self.page_parts[here.pages.index(page)], ev.globalPos(), lambda menu: here.add_to(menu, page))
-        x = w
-        while x is not None and not isinstance(x, pg.GraphicsView):
-            x = x.parentWidget()
         part = self._part_at(w)
-        if x is not None or part is None and not self.out:  # see _hook
+        if known or part is None and not self.out:  # see _hook
             return ev.ignore()
-        self._menu(part, ev.globalPos())
+        (part.part_by() if part is not None else self)._menu(part, ev.globalPos())
 
     def _words(self, part) -> str:
         name = f"page {part_name(part)}" if part in self.page_parts else part_name(part)
@@ -417,22 +555,28 @@ class Detacher(QtCore.QObject):
         if hasattr(part, "make"):  # a page that was not opened yet
             part.make()
         limits = _limits(part)
-        hidden = part.isHidden() and not is_page  # a page is hidden while another one is open
         parent = part.parentWidget()
-        there = parent if is_page else part
+        stack = parent if isinstance(parent, QtWidgets.QStackedWidget) else None
+        scroll = parent.parentWidget() if parent is not None and isinstance(parent.parentWidget(), QtWidgets.QScrollArea) else None
+        hidden = part.isHidden() and stack is None  # a page is hidden while another one is open
+        there = part if stack is None else parent
         old, corner = there.size(), there.mapToGlobal(QtCore.QPoint(0, 0))
         lay = parent.layout()
         in_row = parent.orientation() == SIDE if isinstance(parent, QtWidgets.QSplitter) else (
-            isinstance(part, ImagePanel) and isinstance(self._row_of(lay, part), QtWidgets.QHBoxLayout))
+            isinstance(self._row_of(lay, part), QtWidgets.QHBoxLayout))
         place = _Place(self, part, in_row)
-        if is_page:
+        if stack is not None:
             place = self._page_place(place)
-            self._swap_page(part, place)
+            self._swap(stack, part, place)
+        elif scroll is not None and scroll.widget() is part:  # all that it shows
+            place = self._page_place(place)
+            scroll.takeWidget()
+            scroll.setWidget(place)
         elif isinstance(parent, QtWidgets.QSplitter):
             parent.replaceWidget(parent.indexOf(part), place)
         elif lay is None or lay.replaceWidget(part, place) is None:
             place.deleteLater()
-            return  # it is all that a scroll area shows
+            return  # nothing would keep its place
         win = PartWindow(self, part)
         if getattr(part, "part_stretch", True):
             part.setMinimumSize(min(limits[0], 200), min(limits[1], 80))
@@ -441,11 +585,11 @@ class Detacher(QtCore.QObject):
             stretch = getattr(part, "part_stretch", True)
             win.body.addWidget(part, 1, Qt.AlignmentFlag(0) if stretch else Qt.AlignmentFlag.AlignCenter)
         else:  # a high panel must not make a window higher than the screen
-            scroll = QtWidgets.QScrollArea()
-            scroll.setWidgetResizable(True)
-            scroll.setWidget(part)
-            win.body.addWidget(scroll, 1)
-        self.out[part] = [win, place, (limits, _limits(part)), None]
+            around = QtWidgets.QScrollArea()
+            around.setWidgetResizable(True)
+            around.setWidget(part)
+            win.body.addWidget(around, 1)
+        self.out[part] = [win, place, (limits, _limits(part)), None, stack]
         if not is_page:
             part.part_page.parts_out = getattr(part.part_page, "parts_out", 0) + 1
         if saved is None:
@@ -464,7 +608,7 @@ class Detacher(QtCore.QObject):
         win.setVisible(not hidden)
         if is_page:
             self.window.page_opened(self.page_parts.index(part))
-        else:
+        elif stack is None:
             place.setVisible(not hidden)
         if isinstance(parent, Borders):
             parent.arrange()
@@ -490,9 +634,9 @@ class Detacher(QtCore.QObject):
         lay.addStretch(1)
         return page
 
-    def _swap_page(self, old, new):
+    @staticmethod
+    def _swap(stack, old, new):
         """The number of the page stays, and no other page is shown in between: that would start what it does."""
-        stack = self.window.pages
         at, current = stack.indexOf(old), stack.currentWidget() is old
         stack.insertWidget(at, new)
         if current:
@@ -502,7 +646,7 @@ class Detacher(QtCore.QObject):
     def put_back(self, part):
         if part not in self.out:
             return
-        win, place, (before, given), _kept = self.out.pop(part)
+        win, place, (before, given), _kept, stack = self.out.pop(part)
         is_page = part in self.page_parts
         if not is_page:
             part.part_page.parts_out -= 1
@@ -511,8 +655,12 @@ class Detacher(QtCore.QObject):
         if scroll is not None and scroll.widget() is part:
             scroll.takeWidget()
         parent = place.parentWidget()
-        if is_page:
-            self._swap_page(place, part)
+        around = parent.parentWidget() if parent is not None else None
+        if stack is not None:
+            self._swap(stack, place, part)
+        elif isinstance(around, QtWidgets.QScrollArea) and around.widget() is place:
+            around.takeWidget()
+            around.setWidget(part)
         elif isinstance(parent, QtWidgets.QSplitter):
             parent.replaceWidget(parent.indexOf(place), part)
         else:
@@ -520,7 +668,7 @@ class Detacher(QtCore.QObject):
         now = [b if x == g else x for x, b, g in zip(_limits(part), before, given)]  # what the page changed meanwhile stays
         part.setMinimumSize(*now[:2])
         part.setMaximumSize(*now[2:])
-        if not is_page:
+        if stack is None:
             part.setVisible(not hidden)
         place.hide()
         place.deleteLater()
@@ -541,6 +689,28 @@ class Detacher(QtCore.QObject):
         for part in reversed(list(self.out)):
             self.put_back(part)
 
+    def _home(self, w):
+        """Where a widget stands, or stood before it went out, and all around it."""
+        while w is not None:
+            yield w
+            w = self.out[w][1] if w in self.out else w.parentWidget()
+
+    def leave(self, widget) -> None:
+        """It is about to be closed or deleted: its parts go back into it. They come out again at the same place with the next restore()
+        that finds them."""
+        if self._ready:
+            self._store_borders()
+        for part in list(self.out):
+            if part in self.out and widget in self._home(part):
+                saved = {"part": part.part_key, **self.out[part][3].place()}
+                self._waiting.append(saved)
+                self._at[part.part_key] = places_now([saved])[0]
+        for part in reversed(list(self.out)):
+            if widget in self._home(part):
+                self.put_back(part)
+        if widget not in self.added.values():  # it is not used again: until Qt has deleted it, nothing may take a part out of it
+            self.keys = {key: w for key, w in self.keys.items() if not (isValid(w) and widget.isAncestorOf(w))}
+
     def to_front(self, part):
         win = self.out[part][0]
         if win.isMinimized():
@@ -557,11 +727,25 @@ class Detacher(QtCore.QObject):
         return part in self.out
 
     def eventFilter(self, part, ev):
-        """A part that the program hides (a channel that is not shown) takes its window along."""
+        """A part that the program hides (a channel that is not shown) takes its window along. And what comes from add() and _hook_text()."""
         T = QtCore.QEvent.Type
+        if ev.type() == T.ContextMenu:
+            edit = part.parentWidget()
+            if isinstance(edit, QtWidgets.QPlainTextEdit) and part is edit.viewport():
+                return self._text_menu(edit, ev.globalPos())
+            if part in self.added.values():
+                self.context_menu(part, ev)
+                return ev.isAccepted()
+            return False
+        if getattr(part, "part_added", False) and part.isWindow() and not ev.spontaneous():
+            if ev.type() == T.Hide:
+                self.leave(part)
+            elif ev.type() == T.Show:
+                QtCore.QTimer.singleShot(0, self, self.restore)
+            return False
         if ev.type() in (T.Show, T.Hide, T.ShowToParent, T.HideToParent) and part in self.out:
-            win, place = self.out[part][:2]
-            for w in () if win.ending or part in self.page_parts else (win, place):
+            win, place, *_, stack = self.out[part]
+            for w in () if win.ending or stack is not None else (win, place):
                 if w.isHidden() != part.isHidden():
                     w.setVisible(not part.isHidden())
         return False
@@ -569,7 +753,8 @@ class Detacher(QtCore.QObject):
     def handles(self, but) -> list[int]:
         """Of the windows to which the window `but` can snap, also of the other setups in the same main window."""
         main = self.window.window()
-        parts = [v[0] for w in self.window.open_windows if w.window() is main for v in w.detach.out.values()]
+        mine = [d for d in self.everywhere if isValid(d) and d.window.window() is main]
+        parts = [v[0] for d in mine for v in d.out.values()] + [w for d in mine for w in d.added.values() if isValid(w) and w.isWindow()]
         wins = [w for w in (main, *parts) if w is not but and w.isVisible()]
         return [int(w.winId()) for w in wins if not (w.isMinimized() or w.isMaximized() or w.isFullScreen())]
 
@@ -590,7 +775,7 @@ class Detacher(QtCore.QObject):
     # ------------------------------------------------------------------ settings
     def _saved(self) -> list:
         """What the settings say, without what a hand edit has spoiled."""
-        return [p for x in self.window.cfg["display"].get("windows") or [] if (p := read_place(x))]
+        return [p for x in self.display.get("windows") or [] if (p := read_place(x))]
 
     def place_main(self):
         """Before the main window is shown."""
@@ -609,27 +794,28 @@ class Detacher(QtCore.QObject):
     def place_borders(self):
         """Of the pages as they are now; a page may be made only when it is opened."""
         self.borders = {key: b for key, b in self.borders.items() if isValid(b)}
-        saved = {str(x.get("border")): x.get("sizes") for x in self.window.cfg["display"].get("borders") or [] if isinstance(x, dict)}
-        pages = self.page_parts or [self.window.pages.widget(i) for i in range(self.window.pages.count())]
+        saved = {str(x.get("border")): x.get("sizes") for x in self.display.get("borders") or [] if isinstance(x, dict)}
         known = set(self.borders.values())
-        for page, name in zip(pages, self.window.PAGES):
+        for name, page in self._roots():
+            hosts = self._hosts_in(page)
             for b in page.findChildren(Borders) + [page] * isinstance(page, Borders):
-                if b in known:
+                if b in known or any(h.isAncestorOf(b) for h in hosts):
                     continue
-                key, n = f"{name}, {b.border_name}", 1
+                called = f"{self._scope(b, page)} {b.border_name}".strip()
+                key, n = f"{name}, {called}", 1
                 while key in self.borders:
                     n += 1
-                    key = f"{name}, {b.border_name} {n}"
+                    key = f"{name}, {called} {n}"
                 self.borders[key] = b
                 if isinstance(saved.get(key), list):  # not spoiled by a hand edit
                     b.set_moved(saved[key])
 
     def _store_borders(self):
         self.place_borders()
-        old = [x for x in self.window.cfg["display"].get("borders") or []
+        old = [x for x in self.display.get("borders") or []
                if isinstance(x, dict) and isinstance(x.get("sizes"), list) and x.get("border") not in self.borders]
         now = [{"border": key, "sizes": b.moved()} for key, b in self.borders.items() if b.moved()]
-        self.window.cfg["display"]["borders"] = sorted(old + now, key=lambda x: str(x.get("border")))
+        self.display["borders"] = sorted(old + now, key=lambda x: str(x.get("border")))
 
     def _plan(self):
         saved = self._saved()
@@ -650,7 +836,9 @@ class Detacher(QtCore.QObject):
         waiting, self._waiting = self._waiting, []
         for x in waiting:
             part = self.keys.get(x["part"])
-            if part is None or part in self.page_parts and self.window.PAGES[self.page_parts.index(part)] in self.window.page_list.locked:
+            host = part and part.part_page
+            closed = host in self.added.values() and host.isWindow() and host.isHidden()
+            if part is None or closed or part in self.page_parts and self.window.PAGES[self.page_parts.index(part)] in self.window.page_list.locked:
                 self._waiting.append(x)
             elif part not in self.out:
                 self.take_out(part, x)
@@ -668,7 +856,7 @@ class Detacher(QtCore.QObject):
             place = self._main.place()
             if out or (place["shown"], place.get("monitor")) != ("maximised", self._filled):  # as it opened: no change of the profile
                 out.insert(0, {"part": "main", **place})
-        self.window.cfg["display"]["windows"] = out
+        self.display["windows"] = out
 
     def end(self):
         """The main window closes."""

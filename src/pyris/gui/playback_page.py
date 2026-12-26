@@ -32,7 +32,7 @@ from . import theme
 from .behaviour.film import CameraImages
 from .borders import SIDE, UP, Borders
 from .deconvolve import Deconvolve
-from .detach import mark, seen
+from .detach import join, mark, seen
 from .downsample import KEEP_PERCENT
 from .ephys_traces import DEVICES, EphysTraces
 from .files_panel import FilesPanel
@@ -852,6 +852,7 @@ class PlaybackPage(QtWidgets.QWidget):
             with stackcheck.LOADING:  # only now: with scipy, which it needs, the program would start more slowly
                 from .twophoton.stack_window import StackWindow
             self.stack_window = StackWindow(self)
+            join(self, "Spine3D", self.stack_window)
         self.stack_window.open(self._rec)
 
     def _find_scale(self):
@@ -868,6 +869,7 @@ class PlaybackPage(QtWidgets.QWidget):
             with stackcheck.LOADING:  # as above
                 from .twophoton.hologram_window import HologramWindow
             self.hologram_window = HologramWindow(self)
+            join(self, "Hologram", self.hologram_window)
         self.hologram_window.open(self._rec)
 
     def _find_cells(self, rec):

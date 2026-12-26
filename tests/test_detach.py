@@ -145,7 +145,7 @@ def test_every_part_goes_out_and_comes_back_to_its_place(start):
     w.stim.make()
     w.detach.find()
     parts = [p for p in w.detach.keys.values() if p.isVisibleTo(p.part_page)]
-    assert len(parts) > 12 and w.devices.tests not in parts and w.stim.list_panel in parts
+    assert len(parts) > 12 and w.devices.tests in parts and w.stim.list_panel in parts
     for part in parts:
         before, limits = _slot(w, part), (part.minimumSize(), part.maximumSize())
         w.detach.take_out(part)

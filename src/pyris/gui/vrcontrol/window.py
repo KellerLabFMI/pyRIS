@@ -23,6 +23,7 @@ from ...engine.vrcontrol.signals import BOTH, INPUT, LIMIT_V, TIMER
 from .. import theme
 from ..base_window import BaseWindow
 from ..borders import SIDE, Borders
+from ..detach import mark
 from ..devices_page import _Card
 from ..settings_page import SettingsPage
 from ..vr.page import problem_to_host, tell_host
@@ -190,7 +191,7 @@ class VRControlWindow(BaseWindow):
         self._build_flow_gain()
         self._build_playback()
         self.left.addStretch(1)
-        self.signals = Signals(engine)
+        self.signals = mark(Signals(engine), "Signals")
         page.add(self.signals, share=1)
 
         self.devices = DevicesPage(engine)

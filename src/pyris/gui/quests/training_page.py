@@ -61,7 +61,6 @@ class GamePanel(theme.Panel):
 
     def __init__(self, game: str, work: training.Training):
         super().__init__(GAMES[game])
-        self.detachable = False
         self.game, self.work = game, work
         self.body.addWidget(theme.label(ABOUT[game], wrap=True))
         self.answered = QtWidgets.QLabel()
@@ -156,7 +155,6 @@ class TrainingPage(QtWidgets.QWidget):
 
     def _build_programs(self):
         g = theme.TextPanel("This computer")
-        g.detachable = False
         self.programs = theme.Status()
         self.stop_btn = QtWidgets.QPushButton("Stop")
         self.stop_btn.setToolTip("Ends what is running. Nothing of it is used; the networks so far stay as they are")
@@ -199,7 +197,6 @@ class TrainingPage(QtWidgets.QWidget):
 
     def _build_log(self):
         g = theme.Panel("What the training says")
-        g.detachable = False
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setProperty("kind", "log")
         self.log.setReadOnly(True)

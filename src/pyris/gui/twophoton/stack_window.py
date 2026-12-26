@@ -31,7 +31,7 @@ from ...engine.twophoton.psf import log_for, offered, remarks
 from ...engine.twophoton.settings import channel_words
 from .. import tables, theme
 from ..borders import SIDE, UP, Borders
-from ..detach import fit
+from ..detach import fit, mark
 from ..lut_strip import SceneLut
 from . import scale_window
 
@@ -453,14 +453,14 @@ class StackWindow(QtWidgets.QWidget):
         self.view.dragged.connect(self._dragged)
         self.view.drew.connect(self._drew)
         self.view.taken.connect(self._taken)
-        upper = QtWidgets.QWidget()
+        upper = mark(QtWidgets.QWidget(), "3D view")
         up = QtWidgets.QVBoxLayout(upper)
         up.setContentsMargins(0, 0, 0, 0)
         up.setSpacing(SIZE["gap"])
         up.addWidget(self.view, 1)
         up.addLayout(self._build_bar())
         rows.add(upper, share=3)
-        self.table = QtWidgets.QTableWidget()
+        self.table = mark(QtWidgets.QTableWidget(), "Table")
         tables.set_up(self.table, COLUMNS, numbers=tuple(COLUMNS), read_only=True)
         self.table.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.Stretch)
         self.table.itemSelectionChanged.connect(self._row_chosen)

@@ -859,8 +859,15 @@ Widefield only. It replaces the ROI templates of the LabVIEW program and its cal
 ## Parts in windows of their own
 
 - `gui/detach.py`: a right click on an image, a plot or a panel offers Detach. A part is every `Panel` and `ImagePanel` of the
-  pages, and what `mark()` names (traces, region, ROI bar). `detachable = False` on a class keeps it on its page: so do the
-  light tests on Devices, which go off when the page is left (or when the window of the whole page closes).
+  pages, and what `mark()` names (traces, region, ROI bar). `detachable = False` is for an image or a panel that is only a piece of a part around it.
+  Everything on every page can be detached: `tests/test_detach_everywhere.py` opens all pages of each kind of program and fails if a panel,
+  plot, image or table is in no part. A new engine needs a setup in its list.
+- The light tests on Devices go off when nobody sees them any more: their page is left, or their own window closes while another page is open.
+- What is made after the start, such as the setups on the page VR controller, calls `restore()` when it is there and `leave()` before it is deleted.
+  `add()` gives the Detacher parts that are on none of its pages: the page that several setups have together, and with `join()` Spine3D and
+  Hologram. When such a window closes, its parts go back, and they come out again at the same place with it.
+- A window that belongs to no setup (`FewPages`: Train models, the overview of several setups) keeps its parts with its place (`OwnPlace.display`),
+  for each user on this computer.
 - A whole page: right click in the list of pages. A note takes its number in the page stack; choosing the page in the list
   brings its window to the front. A part of a page that is outside can still have a window of its own.
 - The widget itself moves into a `PartWindow`, so signals, live images and drawing go on as before; a note with a button to

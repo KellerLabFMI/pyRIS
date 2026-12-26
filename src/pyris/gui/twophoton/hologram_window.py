@@ -23,7 +23,7 @@ from ...engine.twophoton.deconvolve import with_scale
 from ...engine.twophoton.settings import channel_words
 from .. import theme
 from ..borders import SIDE, Borders
-from ..detach import fit
+from ..detach import fit, mark
 from ..lut_strip import SceneLut
 from . import scale_window
 from .stack_window import SEEN, SHORT_Z, SHORT_Z_TIP, View, _Painter, layout_of
@@ -138,7 +138,7 @@ class HologramWindow(QtWidgets.QWidget):
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidget(left)
         columns.add(scroll, 340)
-        right = QtWidgets.QWidget()
+        right = mark(QtWidgets.QWidget(), "3D view")
         lay = QtWidgets.QVBoxLayout(right)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SIZE["gap"])

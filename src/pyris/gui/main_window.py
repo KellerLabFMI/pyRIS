@@ -311,7 +311,7 @@ class MainWindow(BaseWindow):
 
     def _page_changed(self, i):
         at = self.PAGES.index("Devices")
-        if self.pages.currentIndex() == at and i != at and not self._devices_out:
+        if self.pages.currentIndex() == at and i != at and not self._devices_out and not self.detach.is_out(self.devices.tests):
             self.devices.tests.all_off()  # nothing stays lit behind the user's back
         super()._page_changed(i)
 
