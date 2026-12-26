@@ -239,7 +239,7 @@ def test_no_image_is_read_from_a_computer_that_records(window, tmp_path, make): 
     say(e.linked.folder, **raw)
     e.linked.saves_to([tmp_path])
     until(lambda: e.linked.known() and e.linked.folders())
-    w.nav.setCurrentRow(w.PAGES.index("Playback"))
+    w.show_page("Playback")
     until(lambda: page.table.rowCount() == 2, pump=w.pump)
     w.pump(0.5)
     assert page._rec is None and page.player.recording is None and page.status.text().startswith("Click a stack ID")

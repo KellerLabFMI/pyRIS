@@ -112,7 +112,7 @@ def test_everything_on_every_page_can_be_detached(app, start, name):
     for i, page in enumerate(w.PAGES):
         w.show_page(page)
         app.settle()
-        if page == "VR" and w.vr.page is not None:
+        if page == "VR" and getattr(getattr(w, "vr", None), "page", None) is not None:
             app.until(lambda: w.vr.page.parts[0].name or w.vr.page.parts[0].words.text())
         here = w.detach.page_parts[i]
         bars = [b for b in here.findChildren(QtWidgets.QTabBar) if b.isVisible()]
@@ -259,7 +259,7 @@ def test_test_outputs_go_off_when_nobody_sees_them_any_more(app, start):
     w = start("rig1-wf-optostim")
     calls, tests = [], w.devices.tests
     tests.all_off = lambda: calls.append(1)
-    w.show_page("Devices")
+    w.show_page("Channels")
     w.detach.take_out(tests)
     app.settle()
     w.show_page("Recordings")
@@ -268,7 +268,7 @@ def test_test_outputs_go_off_when_nobody_sees_them_any_more(app, start):
     tests.window().close()
     app.settle()
     assert calls
-    w.show_page("Devices")
+    w.show_page("Channels")
     app.settle()
     calls.clear()
     w.detach.take_out(tests)
@@ -280,14 +280,14 @@ def test_test_outputs_go_off_when_nobody_sees_them_any_more(app, start):
 def test_the_menu_of_a_log_offers_it_too(app, start):
     from PySide6 import QtCore, QtGui, QtWidgets
     w = start("behaviour-camera")
-    w.show_page("Log")
+    w.show_page("Devices")
     app.settle()
     view = w.log.view.viewport()
     at = view.rect().center()
     QtWidgets.QApplication.sendEvent(view, QtGui.QContextMenuEvent(QtGui.QContextMenuEvent.Reason.Mouse, at, view.mapToGlobal(at)))
     menu = QtWidgets.QApplication.activePopupWidget()
     words = [a.text() for a in menu.actions()]
-    assert words[0] == "Detach page Log" and any("Copy" in x for x in words)
+    assert words[0] == "Detach Log" and any("Copy" in x for x in words)
     menu.actions()[0].trigger()
     menu.close()
     app.settle()

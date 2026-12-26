@@ -162,7 +162,7 @@ def test_detached_image_is_live_on_every_page_and_says_what_the_program_does(sta
     a, b = w.panels
     w.detach.take_out(a)
     w.detach.take_out(b)
-    w.nav.setCurrentRow(w.PAGES.index("Recordings"))
+    w.show_page("Recordings")
     w._live()
     until = time.time() + 20
     while a._frame is None or b._frame is None:
@@ -230,7 +230,7 @@ def test_right_click_offers_to_detach(start):
 
 def _click_page(w, name, button):
     from PySide6 import QtCore, QtGui, QtTest, QtWidgets
-    at = w.nav.visualItemRect(w.nav.item(w.PAGES.index(name))).center()
+    at = w.nav.visualItemRect(w.page_list.item(name)).center()
     QtTest.QTest.mouseClick(w.nav.viewport(), button, pos=at)
     if button == QtCore.Qt.MouseButton.RightButton:
         QtWidgets.QApplication.sendEvent(w.nav.viewport(), QtGui.QContextMenuEvent(
@@ -247,7 +247,7 @@ def test_every_page_goes_into_its_own_window_from_the_list(start, two_photon):
     w.elsewhere.clear()  # as if the devices of all pages were on this computer
     for page in w.PAGES:
         w.page_list.lock(page, "")
-    names = [n for i, n in enumerate(w.PAGES) if not w.nav.item(i).isHidden()]
+    names = [n for n in w.PAGES if not w.page_list.item(n).isHidden()]
     pages = {n: w.pages.widget(w.PAGES.index(n)) for n in names}
     for name in names:
         _click_page(w, name, QtCore.Qt.MouseButton.RightButton)
@@ -296,18 +296,18 @@ def test_page_and_a_part_of_it_in_two_windows_come_back_with_the_profile(start):
 
 def test_light_tests_go_off_when_their_window_closes(start):
     w = start()
-    calls = []
+    calls, page = [], w.added_pages["Channels"]  # with the outputs to try
     w.devices.tests.all_off = lambda: calls.append(1)
-    w.detach.take_out(w.devices)
-    w.nav.setCurrentRow(w.PAGES.index("Recordings"))
-    w.nav.setCurrentRow(w.PAGES.index("Devices"))
+    w.detach.take_out(page)
+    w.show_page("Recordings")
+    w.show_page("Channels")
     w.nav.setCurrentRow(0)
-    assert not calls and w.devices.isVisible()  # still on the screen
-    w.devices.window().close()
+    assert not calls and page.isVisible()  # still on the screen
+    page.window().close()
     assert len(calls) == 1
-    w.nav.setCurrentRow(w.PAGES.index("Devices"))
-    w.detach.take_out(w.devices)
-    w.detach.put_back(w.devices)
+    w.show_page("Channels")
+    w.detach.take_out(page)
+    w.detach.put_back(page)
     assert len(calls) == 1  # the page is open here
     w.nav.setCurrentRow(0)
     assert len(calls) == 2
@@ -361,7 +361,7 @@ def test_the_stim_page_is_made_when_it_is_needed(start):
     w = start()
     w.pump()
     assert not w.stim.made and "Stim, Modules 1" not in w.detach.keys
-    w.nav.setCurrentRow(w.PAGES.index("Stim"))
+    w.show_page("Stim")
     assert w.stim.made and w.stim.list_panel.isVisible() and w.stim.shown == w.stim.keys[0]
     w.detach.take_out(w.stim.list_panel)
     assert w._store_profile("Anna")
