@@ -41,11 +41,11 @@ def details(r) -> list[str]:
            f"After the way back, the image was {r.apart_um:.1f} µm beside the start."]
     if not r.good:
         out[0] += " This makes the size uncertain. The stage has play, or the tissue moved: measure again, and arrive from the same side each time."
-    if r.sideways is not None:
-        x, y = (10 * v for v in r.sideways)
-        out.append(f"For 10 µm {'deeper' if r.px_per_um is not None else 'in z'} the image goes {x:+.1f} µm in x and {y:+.1f} µm in y. "
-                   "z itself has no pixels: there the position of the stage is the measure.")
     return out
+
+
+def aside(x: float, y: float, deeper: bool) -> str:
+    return f"Sideways shift: x {10 * x:+.1f}, y {10 * y:+.1f} µm per 10 µm {'deeper' if deeper else 'in z'}"
 
 
 class PixelSizePart(theme.Fold):
@@ -85,7 +85,11 @@ class PixelSizePart(theme.Fold):
         self.moved = theme.label("", "numbers")
         self.moved.setToolTip("How far the stage is from the first image")
         v.addWidget(self.moved)
+        self.aside = theme.label("", "")
+        self.aside.setToolTip("How far the image slides sideways as the focus goes deeper, from the move in z: for example because the objective is tilted against "
+                              "the stage. z has no pixels: there the position of the stage is the measure.")
         self.more = theme.label("", wrap=True)
+        v.addWidget(self.aside)
         v.addWidget(self.more)
         self.x, self.y, self.z, self.far = (QtWidgets.QDoubleSpinBox() for _ in range(4))
         for w, low, high, value, step in ((self.x, 5, 500, 50, 10), (self.y, 5, 500, 50, 10), (self.z, 0, 100, 10, 5), (self.far, 0, 500, 0, 10)):
@@ -99,7 +103,7 @@ class PixelSizePart(theme.Fold):
         for w, axis in ((self.x, "x"), (self.y, "y")):
             w.setToolTip(f"How far the stage goes along {axis}, not the size of a pixel: a tenth to a third of the image. If you move it by hand, it need not be "
                          "exact as long as the stage gives its position, because that is read.")
-        self.z.setToolTip("After x and y, one move in z shows how far the image goes sideways with depth.")
+        self.z.setToolTip("After x and y, one move in z shows how far the image slides sideways with depth. The size of a pixel does not need it.")
         self.fields = QtWidgets.QWidget()
         row = theme.side_by_side(*(theme.form_field(f"Move in {a}", w) for a, w in (("x", self.x), ("y", self.y), ("z", self.z))))
         row.setContentsMargins(0, 0, 0, 0)
@@ -179,6 +183,10 @@ class PixelSizePart(theme.Fold):
             words = ([found(r) + "."] if wanted else []) + details(r)
         else:
             words = [] if j.busy else [BEGIN]
+        shift = None if running else j.sideways()
+        self.aside.setVisible(shift is not None)
+        if shift is not None:
+            self.aside.setText(aside(*shift))
         self.more.setText("\n".join(words))
         self.more.setVisible(bool(words))
         self.fields.setVisible(not running)

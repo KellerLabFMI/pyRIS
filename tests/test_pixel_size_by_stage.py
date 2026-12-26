@@ -56,8 +56,10 @@ def test_measured_while_the_stage_is_locked(by_hand):
     move(e, z_fine=144.0)
     assert not taken(e, p.image) and p.wanted == ""
     assert p.result.z_um == pytest.approx(6, abs=0.1) and max(np.abs(p.result.sideways)) < 0.15
+    assert "sideways" not in e.map.calibration and p.sideways() == (*p.result.sideways, True)
     e.cfg["scan"]["um_per_px"] = [9.0, 9.0]  # from now on the measured one counts
     p.use()
+    assert e.map.calibration["sideways"] == pytest.approx(p.result.sideways, abs=1e-4)
     assert p.used and p.in_use()[1] == MEASURED and e.finder.um_per_px() == pytest.approx(TRUE, rel=0.02)
     assert np.allclose(e.finder.px_per_um, -np.diag([2, 1 / 0.75]), atol=0.05) or np.allclose(e.finder.px_per_um, np.diag([2, 1 / 0.75]), atol=0.05)
     assert "um_by_zoom" not in str(e.cfg["stack3d"].get("um_by_zoom") or "") and not e.cfg["stack3d"]["um_by_zoom"]  # simulated: not for real files
@@ -203,8 +205,11 @@ def test_who_knows_the_size_enters_it(by_hand):
     assert p.in_use() == ([0.27, 0.506], ENTERED) and e.finder.px_per_um.tolist() == [[2, 0], [0, 1]]
     kept = yaml.safe_load(e.map.path.read_text(encoding="utf-8"))["calibration"]
     assert kept["um_per_px"] == [0.27, 0.506] and "size_entered" in kept
+    e.map.set_sideways((0.13, 0.0))
     e.map.set_pixel_size((0.3, 0.6))
     assert p.in_use() == ([0.3, 0.6], MEASURED)
+    e.map.set_calibration([[2.0, 0.0], [0.0, 1.0]], 0.0)
+    assert p.sideways() == (0.13, 0.0, True)  # stays until it is measured again
     assert not taken(e, p.begin, 40.0, 40.0)
     with pytest.raises(RuntimeError, match="being measured"):
         p.enter(0.27, 0.506)
@@ -228,6 +233,10 @@ def test_the_part_of_the_stage_panel(by_hand, monkeypatch):
         assert w.size["x"].value() == 0.27  # what is typed stays
         w.save.click()
         assert (w.title.text(), w.source.text()) == ("Size of a pixel: x 0.270, y 0.750 µm", "entered") and not w.save.isEnabled() and not told
+        assert not w.aside.isVisible()
+        e.map.set_sideways((0.13, -0.02))
+        w.update_state()
+        assert w.aside.isVisible() and w.aside.text() == "Sideways shift: x +1.3, y -0.2 µm per 10 µm deeper"
         assert not w.status.isVisible() and w.fields.isVisible() and not w.use.isVisible() and not w.end.isVisible()
         assert not w.alone.isEnabled() and "physical controller" in w.alone.toolTip() and w.go.isEnabled()
         w.x.setValue(40)

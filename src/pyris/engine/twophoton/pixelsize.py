@@ -72,7 +72,7 @@ class Course:
     shots: list = field(default_factory=list)
 
 
-@commands(name="pixel_size", but=("moved", "in_use"))
+@commands(name="pixel_size", but=("moved", "in_use", "sideways"))
 class PixelSize(PlaceImage):
     TITLE = "Measuring the size of a pixel"
 
@@ -116,6 +116,14 @@ class PixelSize(PlaceImage):
         if not um:
             return [float(v) for v in self.e.cfg["scan"]["um_per_px"]], SETUP
         return um, ENTERED if "size_entered" in self.e.map.calibration else MEASURED
+
+    def sideways(self) -> tuple | None:
+        """(µm in x, in y for 1 µm in z, whether it is known that this is deeper), as measured now or before. None: never."""
+        r = self.result
+        if r is not None and r.sideways is not None:
+            return *r.sideways, r.px_per_um is not None
+        kept = self.e.map.calibration.get("sideways")
+        return (*kept, True) if kept else None
 
     # ------------------------------------------------------------------ what the user does
     def begin(self, x_um: float, y_um: float, z_um: float = 0.0) -> None:
@@ -177,6 +185,8 @@ class PixelSize(PlaceImage):
             self.e.map.set_calibration(r.px_per_um, r.rotation)
         else:
             self.e.map.set_pixel_size(r.um_per_px)
+        if r.sideways is not None and r.px_per_um is not None:
+            self.e.map.set_sideways(r.sideways)
         self._for_files(r.um_per_px)
         self.used = True
 

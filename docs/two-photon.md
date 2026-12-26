@@ -144,8 +144,8 @@ A tenth to a third of the image is good for x and y, for example 50 µm.
   gives no position: enter how far you moved it.
 - **Back at the start,** image and stage should agree. If they do not, the stage has play or the tissue moved, and pyRIS says so. Arrive from the same side
   each time.
-- **z has no pixels:** there the position of the stage is the measure. The move in z shows how far the image goes sideways with depth. It cannot show whether
-  the µm of the stage are right in z.
+- **z has no pixels:** there the position of the stage is the measure. The move in z shows how far the image slides sideways with depth, for example
+  *Sideways shift: x +1.3, y -0.2 µm per 10 µm deeper*, because the objective is tilted against the stage. It cannot show whether the µm of the stage are right in z.
 - **Use this size:** from then on it is saved with every recording, and used for the map of the locations. Files of Iris at the same zoom get it too
   (see [Size of a pixel](#size-of-a-pixel)). Recordings that exist are not changed.
 

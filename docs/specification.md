@@ -1116,7 +1116,7 @@ back, and after z if wanted: by pyRIS (`alone`, only while it may move the stage
 nothing and so also works while the stage is locked. Each move is compared with the middle of the two images at the start around it, so an even drift does not
 count. What is left at the start is shown; an error above 5 % is a warning. With positions the result is the same matrix that *Calibrate* gives, kept with the
 rotation. Without them the user enters the distance, the direction is not known, and only the size is kept (`calibration.um_per_px`): Find reference keeps its
-matrix. The size holds at every rotation. With a real resonant scanner it is also kept for files of Iris at the zoom of pyRIS (`zlayout.keep_for_zoom`): Iris
+matrix. The shift with depth is kept too (`calibration.sideways`, µm per µm), until it is measured again. The size holds at every rotation. With a real resonant scanner it is also kept for files of Iris at the zoom of pyRIS (`zlayout.keep_for_zoom`): Iris
 writes the volts of the resonant scanner and the whole range of the y galvo. `enter` takes the size from the user, width and height apart
 (`calibration.size_entered`), and leaves that matrix alone too; a later measurement replaces it. The Stage panel shows the size in use, with where it
 comes from, in the heading of this part, which is a line that is there anyway: Saved locations has to stay in view on a screen of 1080 lines. The page PSF does not, because it measures at a zoom of its own.
