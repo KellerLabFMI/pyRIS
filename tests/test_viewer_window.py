@@ -6,9 +6,12 @@ import threading
 import time
 
 import pytest
+from PySide6 import QtGui
 
-from pyris.engine import helpers, viewer
-from pyris.engine.viewer import Listing, Viewer
+from pyris.engine import helpers, listing as listing_module, viewing
+from pyris.engine.listing import Listing
+from pyris.engine.viewer import Viewer
+from test_ephys_traces import window  # noqa: F401
 from test_playback import _make, _wait
 
 
@@ -87,7 +90,7 @@ def test_a_folder_that_is_not_there(tmp_path):
 
 
 def test_only_the_newest_are_listed(folder, monkeypatch):
-    monkeypatch.setattr(viewer, "MOST", 1)
+    monkeypatch.setattr(listing_module, "MOST", 1)
     listing, found = listed(folder)
     assert len(found) == 1 and listing.recordings == 5
 
@@ -127,7 +130,7 @@ def open_window(app, tmp_path):
     windows = []
 
     def make(user="Anna"):
-        w = ViewerWindow(user, Viewer(user, tmp_path / "kept"))
+        w = ViewerWindow(user, Viewer(user, tmp_path / "viewer"))
         windows.append(w)
         w.show()
         w.until = lambda done: _wait(lambda: app.processEvents() or done())
@@ -165,8 +168,8 @@ def test_a_chosen_folder_is_viewed(open_window, folder, monkeypatch):
     page = w.playback
     assert "Choose a folder" in page.status._label.text() and page.table.rowCount() == 0
     monkeypatch.setattr(QtWidgets.QFileDialog, "getExistingDirectory", lambda *_: str(folder))
-    w.choose_btn.click()
-    w.until(lambda: "5 recordings" in w.found._label.text())
+    page.folder_edit.browse.click()
+    w.until(lambda: "5 recordings" in w.playback.folder_status._label.text())
     w.until(lambda: page.table.rowCount() == 5)
     w.until(lambda: not page.far_status.busy())  # it does not say any more that it looks
     assert page._rec is None and "Choose a recording" in page.status._label.text()  # none is opened by itself
@@ -179,8 +182,8 @@ def test_a_chosen_folder_is_viewed(open_window, folder, monkeypatch):
     page._region_drawn("rect", 10, 10, 30, 30)
     w.until(lambda: page.player.trace(0, page.regions[0]) is not None and page.player.trace(0, page.regions[0]).count)
     w.until(lambda: any("auxrec" in str(p) for p in page.ephys.searched))
-    w.below.setChecked(False)  # the recording on screen stays
-    w.until(lambda: "0 recordings" in w.found._label.text())
+    w.playback.subfolders.setChecked(False)  # the recording on screen stays
+    w.until(lambda: "0 recordings" in w.playback.folder_status._label.text())
     w.until(lambda: page.table.rowCount() == 0)
     assert page._rec.base == "S1-T350002"
 
@@ -219,7 +222,7 @@ def test_the_folder_of_each_is_in_view(open_window, folder):
     deep = folder / "a folder with a long name" / "and another one below it"
     shutil.copytree(folder / "M1", deep)
     w = open_window()
-    w.choose(str(folder))
+    w.playback.choose_folder(str(folder))
     table = w.playback.table
     w.until(lambda: table.rowCount() == 6)
     c = table.col("folder")
@@ -229,39 +232,39 @@ def test_the_folder_of_each_is_in_view(open_window, folder):
 
 def test_the_choices_are_kept_for_each_user(open_window, folder):
     w = open_window()
-    w.choose(f'"{folder / "M1"}"')  # as Windows copies a path
-    w.below.setChecked(False)
+    w.playback.choose_folder(f'"{folder / "M1"}"')  # as Windows copies a path
+    w.playback.subfolders.setChecked(False)
     w._color_chosen("ch525", "magenta")
     w.close()
     again = open_window()
     again.until(lambda: again.playback.table.rowCount() == 1)
-    assert again.folder.text() == str(folder / "M1") and not again.below.isChecked()
+    assert again.playback.folder_edit.text() == str(folder / "M1") and not again.playback.subfolders.isChecked()
     assert again.cfg["display"]["channel_colors"]["ch525"] == "magenta"
-    assert open_window("Bruno").folder.text() == ""
+    assert open_window("Bruno").playback.folder_edit.text() == ""
 
 
 def test_a_spoiled_file_of_choices_is_told(open_window, tmp_path):
-    (tmp_path / "kept").mkdir()
-    (tmp_path / "kept" / "Anna.yaml").write_text("folder: [\n")
+    (tmp_path / "viewer").mkdir()
+    (tmp_path / "viewer" / "Anna.yaml").write_text("folder: [\n")
     w = open_window()
     w.until(w.problems.isVisible)
-    assert "cannot be read" in w.problem_text() and w.folder.text() == ""
+    assert "cannot be read" in w.problem_text() and w.playback.folder_edit.text() == ""
 
 
 def test_it_waits_while_a_program_records(open_window, folder, monkeypatch):
     monkeypatch.setattr(helpers, "recording", lambda: True)
     w = open_window()
-    w.choose(str(folder))
-    w.until(lambda: "Waits" in w.found._label.text())
+    w.playback.choose_folder(str(folder))
+    w.until(lambda: "Waits" in w.playback.folder_status._label.text())
     w.until(lambda: "has finished" in w.playback.trace_status._label.text())
     assert w.playback.table.rowCount() == 0
-    w.engine.player.busy = w.engine.listing.busy = lambda: False
+    w.engine.player.busy = w.playback.listing.busy = lambda: False
     w.until(lambda: w.playback.table.rowCount() == 5 and "Draw an ROI" in w.playback.trace_status._label.text())
 
 
 def test_a_panel_in_a_window_of_its_own(open_window, folder):
     w = open_window()
-    w.choose(str(folder / "M1"))
+    w.playback.choose_folder(str(folder / "M1"))
     w.until(lambda: w.playback.table.rowCount() == 1)
     w.playback.table.selectRow(0)
     w.until(lambda: w.playback._rec is not None and w.detach.keys)
@@ -276,7 +279,7 @@ def test_a_panel_in_a_window_of_its_own(open_window, folder):
 def test_closing_leaves_no_thread(open_window, folder):
     before = set(threading.enumerate())
     w = open_window()
-    w.choose(str(folder))
+    w.playback.choose_folder(str(folder))
     w.until(lambda: w.playback.table.rowCount() == 5)
     w.close()
     _wait(lambda: not [t for t in set(threading.enumerate()) - before if t.name in ("list recordings", "playback", "traces", "median")])
@@ -339,6 +342,9 @@ def test_the_button_to_move_rois(open_window, folder):
     page.open(str(folder / "M1" / "S1-T350001_ch525.wid"))
     w.until(lambda: page._rec is not None and 0 in page._frames)
     move, rect = page.shape_btns[None], page.shape_btns["rect"]
+    assert not move.text() and not move.icon().isNull() and move.toolTip().startswith("Move")
+    on, off = (move.icon().pixmap(18, 18, QtGui.QIcon.Mode.Normal, s).toImage() for s in (QtGui.QIcon.State.On, QtGui.QIcon.State.Off))
+    assert on == off  # as white as when it is off
     assert move.isChecked() and not rect.isChecked()
     rect.click()
     page._region_drawn("rect", 10, 10, 30, 30)
@@ -347,3 +353,44 @@ def test_the_button_to_move_rois(open_window, folder):
     assert move.isChecked() and not rect.isChecked() and page.panels[0].overlays[0].translatable
     move.click()  # it stays on
     assert move.isChecked()
+
+
+# ------------------------------------------------------------------ the same page in a window of a setup
+def test_any_folder_in_the_window_of_a_setup(window, folder, tmp_path):  # noqa: F811
+    from test_ephys_traces import images, shown
+    w, page = window, window.playback
+    images(tmp_path, "S1-T6")
+    shown(w, page, lambda: page._rec.base == "S1-T6")
+    folder_column = page.table.col("folder")
+    assert page.table.isColumnHidden(folder_column) and not page.subfolders.isVisible()
+    page.choose_folder(str(folder))
+    _wait(lambda: w.pump(0.02) or page.table.rowCount() == 5)
+    assert not page.table.isColumnHidden(folder_column) and page.subfolders.isVisible() and "5 recordings" in page.folder_status._label.text()
+    assert page._rec.base == "S1-T6"  # it stays on screen
+    page.table.selectRow([e["base"] for e in page._entries].index("S1-T350002"))
+    _wait(lambda: w.pump(0.02) or page._rec is not None and page._rec.base == "S1-T350002")
+    page.folder_edit.findChild(QtGui.QAction).trigger()  # its button to clear it
+    w.pump(0.1)
+    assert page.folder == "" and "S1-T6" in [e["base"] for e in page._entries] and page.table.isColumnHidden(folder_column)
+
+
+def test_a_widefield_setup_has_the_buttons_for_z_series(window, tmp_path):  # noqa: F811
+    from test_twophoton_stack3d import recording
+    w, page = window, window.playback
+    path, _ = recording(tmp_path / "z", "S1-T700007")
+    w.show()
+    w.show_page("Playback")
+    page.open(str(path))
+    _wait(lambda: w.pump(0.02) or page._rec is not None and 0 in page._frames)
+    assert page.stack_btn.isVisible() and page.hologram_btn.isVisible() and page.deconvolve.button.isVisible()
+
+
+def test_sizes_of_a_pixel_are_known_on_a_setup(open_window, app):
+    """Entered without a setup, used by the program of one."""
+    w = open_window()
+    w.cfg["stack3d"]["um_per_px"] = [0.24, 0.57]
+    w.close()
+    cfg = {**w.cfg, "display": dict(w.cfg["display"]), "_profile": "Anna"}
+    cfg.pop("stack3d")
+    viewing.take(cfg)
+    assert cfg["stack3d"]["um_per_px"] == [0.24, 0.57]

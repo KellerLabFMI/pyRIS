@@ -272,7 +272,8 @@ class _Place(QtWidgets.QFrame):
         lay.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
         lay.setSpacing(SIZE["gap"])
         words = f"{part_name(part)}: in its own window"
-        lay.addWidget(theme.label(words, wrap=True) if narrow else theme.ElidedLabel(words), 0 if narrow else 1)
+        told = theme.label(words, wrap=True) if narrow else theme.ElidedLabel(words)
+        lay.addWidget(told, 0 if narrow else 1)
         show = QtWidgets.QPushButton("Show")
         back = theme.icon_button("put-back", "Put back into the main window", lambda: detacher.put_back(part))
         show.setToolTip("Bring its window to the front")
@@ -285,6 +286,7 @@ class _Place(QtWidgets.QFrame):
         fixed, wide = QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Preferred
         if narrow:  # one of several side by side: the others get the space
             lay.addStretch(1)
+            told.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, told.sizePolicy().verticalPolicy())
             self.setMinimumWidth(150)
             self.setSizePolicy(wide, wide)
         else:
