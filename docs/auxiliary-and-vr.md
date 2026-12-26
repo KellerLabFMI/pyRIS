@@ -43,6 +43,7 @@ imaging, an EEG or an ephys recorder, on the same computer or on another one.
   - Above 2,000 Hz the Record page draws the lowest and the highest value of each millisecond. The file has every sample.
 
 - **Stimulation:** the page *Stimulation* gives the pulses for ECT, TMS, opto and so on, started by the start trigger: see [Stimulation](stimulation.md).
+- **Training:** the page *Training* gives the mouse water or an air puff for its licks: see [Training](training.md).
 
 ## The page VR controller
 
