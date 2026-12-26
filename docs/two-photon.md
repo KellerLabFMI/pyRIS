@@ -302,18 +302,19 @@ card in the computer, and nothing is sent to a server elsewhere.
 |---|---|
 | Hold and turn | trigger or grip of a controller, or pinch with a hand |
 | Larger, smaller | hold with both and move them apart or together |
-| Cut into it | stick up; the cut faces you when it begins, then stays in the stack. Stick down takes it back |
-| Look inside | lean your head into the stack |
+| Cut into it | stick up, or *Cut* on the panel; the cut faces you when it begins, then stays in the stack. Stick down takes it back |
+| Look inside | lean your head into the stack. What is right in front of your eyes fades, because nobody can look at it with both eyes |
 | Turn like a turntable | stick left, right |
 | Contrast of a channel | point at the panel on the right and pull with the trigger or a pinch: lower and upper limit in the histogram, gamma, *Auto* |
-| Move the panel, put it away | grip while you point at it; *Hide* |
+| Move the panel, put it away | grip while you point at it, or trigger or pinch beside its buttons; *Hide* |
 | Other way of showing | A or X, or the panel |
-| Back to the start | B or Y |
+| Back to the start | B or Y, *Back to the start* on the panel, or the button of the headset that brings things in front of you |
+| Help, leave | *Help* and *Leave* on the panel. The first time the help is there for a minute |
 
 Contrast and way of showing are the same in the hologram and in the headset: what you set in one is set in the other, and pyRIS keeps it like any contrast that is set by hand. Channels, colours,
 depths and a cut of the hologram are seen in the headset about a second later. It shows at most eight channels.
-Large stacks are sent with at most 384 points along the longest side and 16 million in all, half as many with more than four channels. If the headset cannot keep up, its picture gets coarser
-until it is smooth.
+Large stacks are sent with at most 384 points along the longest side and 16 million in all, half as many with more than four channels. The headset shows
+72 pictures a second. If it cannot keep up, the stack is drawn coarser until it is smooth, and finer again when there is time; words, panel and frame stay sharp. Fewer channels are faster.
 
 If the address does not open: Windows asks once whether Python may be reached from the network, and somebody with administrator rights has to allow it. Some networks keep Wi-Fi and cable apart.
 After ten wrong codes nobody is let in until you press *New code*. **While anything is recorded, nothing is calculated or sent**; the headset keeps what it has loaded,
