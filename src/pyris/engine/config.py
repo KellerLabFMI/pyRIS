@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import os
+import re
 from pathlib import Path
 
 import yaml
@@ -44,6 +45,7 @@ DEFAULTS: dict = {
     "vr": {},  # and for the virtual reality and the VR controller: {rig4-2p-aux: aux}
     "behaviour": {},  # and for the behaviour camera: {behaviour-camera: aux}
     "started_by": "",  # who starts a recording: empty the imaging, or the name of one of these setups. See gui/ephys/starter.py
+    "follows": {},  # setup of a page: which imaging it records along with, if there are several kinds: either, or the name of one. See gui/mixed_window.py
     "ephys_folders": "",  # for the data viewer: where ePhys, auxiliary recorder, photometry and behaviour camera of other computers save, with ; in between
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost (engine/lostframes.py)
     "file_prefix": "S1-T",
@@ -332,6 +334,19 @@ def complete(cfg: dict) -> dict:
 
 # folders in that of a setup: programs with settings of their own that belong to it (rigs.py). Those made in the start window are called like their engine
 PARTS = ("vrcontrol", "vr", "eeg", "widefield", "twophoton", "fiber", "ephys", "electrodes", "auxrec", "photometry", "behaviour")
+_PART = re.compile(rf"({'|'.join(PARTS)})(-[2-9])?")  # widefield-2: a second one of this kind in the same setup
+
+
+def kind_of(name: str) -> str:
+    """Which of PARTS this folder is, also for a second one of the same kind. Empty: none, so it is a unit."""
+    found = _PART.fullmatch(name)
+    return found[1] if found else ""
+
+
+def part_files(folder: Path) -> list[Path]:
+    """The rig files of the parts in the folder of a setup, in the order of PARTS."""
+    files = [p for p in folder.glob("*/rig.yaml") if kind_of(p.parent.name)]
+    return sorted(files, key=lambda p: (PARTS.index(kind_of(p.parent.name)), p.parent.name))
 
 
 def _above(path: Path) -> Path | None:
@@ -342,12 +357,12 @@ def _above(path: Path) -> Path | None:
 def whole_setup(path: Path) -> Path | None:
     """The rig file above this one, if this is one unit of a setup that has several (rigs/<setup>/A/rig.yaml). None for a part: it does not have
     the settings of the setup that it is in."""
-    return None if path.parent.name in PARTS else _above(path)
+    return None if kind_of(path.parent.name) else _above(path)
 
 
 def around_part(path: Path) -> Path | None:
     """The rig file of the setup that this part is in (rigs/<setup>/vrcontrol/rig.yaml)."""
-    return _above(path) if path.parent.name in PARTS else None
+    return _above(path) if kind_of(path.parent.name) else None
 
 
 def _beside(path: Path) -> Path | None:
@@ -442,7 +457,8 @@ def read_rig(path: Path) -> dict:
         base = complete(copy.deepcopy(base))
         blank(base)
     cfg = _merge(base, data)
-    if setup is not None and lightpath.path_of(rig.get("beside")) == lightpath.SEPARATE and "current_stack_id_file" in cfg:
+    if setup is not None and lightpath.path_of(rig.get("beside")) == lightpath.SEPARATE and "current_stack_id_file" in cfg \
+            and rig.get("engine", "widefield") in ("widefield", "twophoton", "fiber"):  # they write it, all others read that of the setup
         # both can record at once, and who listens to the one must not read the number of the other
         file = Path(cfg["current_stack_id_file"])
         cfg["current_stack_id_file"] = file.with_name(f"{file.stem}-{path.parent.name}{file.suffix}").as_posix()

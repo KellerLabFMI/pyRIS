@@ -90,6 +90,7 @@ class Engine(StartsUp):
                              folders=lambda: recording_folders(self.cfg), records=lambda: records_folder(self.cfg))
         self.other_needs = lambda: []  # (folder, bytes) that recordings of other engines will still write
         self.other_light = lambda: ""  # why nothing may shine now: another engine uses the same optical path (lightpath.py)
+        self.told = False  # the stack ID of the newest recording is where those who record along read it
         self.before_start = lambda: None  # what has to run before the first image, with the stack ID that read_leader gives
         self.meanwhile = None  # called while a slow file server is asked: looks after the recordings of other engines
         self.opto_plan = opto_mod.OptoPlan()
@@ -669,8 +670,7 @@ class Engine(StartsUp):
         per_file = int(round(minutes * 60 * sched.fps)) if saved else 0
         per_file = min(n_cycles, per_file) if per_file > 0 else n_cycles
         stack, names = stackid.in_time(lambda: self._new_files(self.cfg, chans, stack), meanwhile=self.meanwhile)
-        if led is None:
-            self._tell_auxiliary(self.cfg, names["base"], [stack], minutes if per_file < n_cycles else 0.0, self.meanwhile)
+        self.told = led is not None or self._tell_auxiliary(self.cfg, names["base"], [stack], minutes if per_file < n_cycles else 0.0, self.meanwhile)
         gen = self._generator(sched, n_cycles, table, dark=dark,
                               blank_laser_during_led=bool(self.cfg["acquisition"].get("blank_laser_during_led")),
                               power_analog=self._power_analog(), active_signal=True, recording_signal=True,
@@ -805,13 +805,15 @@ class Engine(StartsUp):
             return None  # made with the first recording; on a real setup a missing folder is a file server that cannot be reached
         return stackid.read_current(file)
 
-    def _tell_auxiliary(self, cfg, recording, stack_ids, file_min: float, meanwhile=None) -> None:
+    def _tell_auxiliary(self, cfg, recording, stack_ids, file_min: float, meanwhile=None) -> bool:
         file = self._follower_file(cfg)
         try:
             stackid.in_time(lambda: stackid.write_current(file, recording, rig_name(cfg), stack_ids, file_min),
                             what=f"The folder {file.parent}", meanwhile=meanwhile)
         except (OSError, RuntimeError) as error:  # the recording does not depend on it
             self._msg(f"The stack ID could not be written for the auxiliary program: {error}", "WARN")
+            return False
+        return True
 
     def _add_part(self, job, stack, names) -> dict:
         i, first = len(job["parts"]), job["units"] * job["per_file"]

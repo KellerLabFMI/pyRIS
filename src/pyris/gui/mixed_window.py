@@ -4,17 +4,44 @@ window with its own engine.
 What records by itself beside the setup is a part of it whose rig file says `rig: {beside: shared}` or `separate` (engine/lightpath.py). On a shared
 optical path only one of them can be active, which the engines refuse; here the buttons follow. On separate paths they record at the same time, each with
 its own stack ID, files and settings; started together means one after the other, not on the same clock. Modules that follow the imaging, such as the
-patch clamp, are pages in the window of the setup itself (engine/streams.py)."""
+patch clamp, are pages in the window of the setup itself (engine/streams.py). If there are several kinds of imaging, each such page records along with
+whichever starts, or with the one that is chosen on it (setting `follows`). With real devices the start trigger of each imaging that is followed has to
+reach the board of the page."""
 
 from __future__ import annotations
+
+from pathlib import Path
 
 from PySide6 import QtWidgets
 
 from .. import rigs
-from ..engine import lightpath
+from ..engine import lightpath, newrig
+from ..engine.config import setup_id
+from ..engine.auxrec.settings import START_IN
 from ..engine.ephys import host
 from . import theme
 from .together_window import Tile, TogetherWindow
+
+
+class Follows(theme.ShortCombo):
+    """On a page that records along: with which imaging."""
+
+    def __init__(self, window, guest, name: str):
+        """window: the MixedWindow; name: the setup of the page."""
+        super().__init__(18)
+        self.window_, self.guest, self.name = window, guest, name
+        self.setAccessibleName("Records along with")
+        self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed)
+        self.help = ("Which imaging starts the recordings of this page and gives them its stack ID. If both record at the same time, the page stays with the "
+                     f"one that began first.\nThe start trigger of each imaging that is followed has to reach {START_IN} of this board.")
+        self.addItem("Follows either imaging", host.EITHER)
+        for n in window.imaging():
+            self.addItem(f"Follows {window.words(n)} only", n)
+        self.setCurrentIndex(max(0, self.findData(guest.engine.host.choice)))
+        self.activated.connect(lambda _i: window.follow(name, self.currentData()))
+
+    def update_state(self) -> None:
+        self.setEnabled(self.guest.engine.state != "recording" and not any(w.engine.state == "recording" for w in self.window_.imaging().values()))
 
 
 class _Path(QtWidgets.QWidget):
@@ -39,10 +66,6 @@ class _Path(QtWidgets.QWidget):
 class _Tile(Tile):
     about = None  # set by the window before the engine is shown
 
-    def __init__(self, name: str):
-        super().__init__(name)
-        self.box.setText(MixedWindow.words(name))
-
     def make_view(self, engine) -> QtWidgets.QWidget:
         return _Path(self.about)
 
@@ -61,9 +84,14 @@ class MixedWindow(TogetherWindow):
         self.sharing = [rig.engine, *(name for name in rig.beside if lightpath.path_of(known[f"{rig.id} {name}"].about["beside"]) == lightpath.SHARED)]
         # one whose wiring is not checked stays closed: never simulated devices beside real ones
         self.closed_parts = {name: why for name in rig.beside if (why := host.why_not(known[f"{rig.id} {name}"], simulate))}
+        self.called = {name: rigs.program_words(name, rigs.read(path).about) for name, path in rig.programs.items()}
+        self.main = rig.engine  # the setup itself, whose window has the pages that record along
+        self.follow_boxes: list[Follows] = []
         super().__init__(rig, simulate, user, step)
         for name, why in self.closed_parts.items():
             self.problems.add(f"{self.words(name)} was not opened: {why}")
+        for name, tile in self.tiles.items():
+            tile.box.setText(self.words(name))
         for k, name in enumerate(n for n in self.sharing if n in self.tiles):
             self.tiles[name].box.setChecked(k == 0)
             self.tiles[name].box.toggled.connect(lambda on, n=name: self._ticked(n, on))
@@ -78,15 +106,13 @@ class MixedWindow(TogetherWindow):
     def units_of(self, rig) -> dict:
         return {name: path for name, path in rig.programs.items() if name not in self.closed_parts}
 
-    @staticmethod
-    def words(name: str) -> str:
-        said = rigs.ENGINE_NAMES.get(name, name)
-        return said[0].upper() + said[1:]
+    def words(self, name: str) -> str:
+        return self.called[name]
 
     def new_page(self, name: str, cfg: dict):
         engine = rigs.load_class(self.engines[name])(cfg)
         engine.meanwhile = lambda: self._look_after(name)
-        engine.other_needs = lambda: [n for k, w in self.wins.items() if k != name for n in getattr(w.engine, "still_needs", list)()]
+        engine.other_needs = lambda: [*(n for k, w in self.wins.items() if k != name for n in getattr(w.engine, "still_needs", list)()), *self._along(name)]
         if name in self.sharing:
             engine.other_light = lambda: self.light_taken(name)
         return rigs.load_class(self.engines[name], window=True)(engine)
@@ -94,6 +120,60 @@ class MixedWindow(TogetherWindow):
     def page_made(self, name: str, win) -> None:
         self.tiles[name].about = lambda: self._about(name)
         super().page_made(name, win)
+        if self.engines[name] in newrig.IMAGING:
+            before = win.engine.before_start
+            win.engine.before_start = lambda: self._begins(win, before)
+            self._connect_pages()
+
+    # ------------------------------------------------------------------ the pages that record along
+    def imaging(self) -> dict:
+        """Name -> window of each imaging that is open, if the pages can choose."""
+        out = {n: self.wins[n] for n in self.units if n in self.wins and self.engines[n] in newrig.IMAGING}
+        return out if self.main in out and len(out) > 1 else {}
+
+    def _followers(self) -> dict:
+        """Setup -> window of each page that records along."""
+        main = self.wins.get(self.main)
+        return {setup_id(Path(g.cfg["_path"])): g for g in (main.guests if main else ()) if isinstance(getattr(g.engine, "host", None), host.Host)}
+
+    def _connect_pages(self) -> None:
+        """Again whenever one of the windows was made anew."""
+        windows = self.imaging()
+        for box in self.follow_boxes:
+            box.hide()
+            box.deleteLater()
+        self.follow_boxes = []
+        for name, g in self._followers().items() if windows else ():
+            g.engine.host.among({n: w.engine for n, w in windows.items()}, self.wins[self.main].cfg["follows"].get(name, host.EITHER))
+            box = Follows(self, g, name)
+            g.toolbar.layout().addWidget(box)
+            self.follow_boxes.append(box)
+
+    def _reopen(self, name: str) -> None:
+        if name == self.main:
+            self.follow_boxes = []  # they go with its window
+        super()._reopen(name)
+
+    def follow(self, name: str, choice: str) -> None:
+        self.wins[self.main].cfg["follows"][name] = choice
+        self._followers()[name].engine.host.among({n: w.engine for n, w in self.imaging().items()}, choice)
+
+    def _along(self, name: str) -> list[tuple]:
+        """What the boards of the page ePhys will write while this one records. The window of the setup itself asks them by itself."""
+        return self.wins[self.main].ephys.needs_of(self.wins[name]) if name != self.main and name in self.imaging() else []
+
+    def _begins(self, win, before) -> None:
+        """This imaging is about to give its start trigger."""
+        for g in self._followers().values():
+            g.engine.host.begins(win.engine)
+        before()
+        if self.imaging() and win is not self.wins[self.main]:  # a board can be the main one, and starts before the images
+            self.wins[self.main].starter.start_board(win.engine)
+
+    def _tick(self) -> None:
+        super()._tick()
+        for box in self.follow_boxes:
+            box.update_state()
 
     # ------------------------------------------------------------------ the optical path
     def _others(self, name: str) -> list:

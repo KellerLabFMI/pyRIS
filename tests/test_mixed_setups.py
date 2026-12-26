@@ -233,3 +233,172 @@ def test_both_record_at_once_on_separate_paths_beside_the_patch_clamp(window, ap
         x.engine.stop()
     until(app, lambda: wide.engine.state == two.engine.state == "idle", 60)
     assert not two.engine.last_result.get("error")
+
+
+def record(app, win, until_known=()):  # noqa: F811
+    """One recording of this imaging: its stack ID, and what the pages called theirs meanwhile."""
+    win.engine.session["mouse_id"] = "M1"
+    win._record(asked=True)
+    until(app, lambda: win.engine.state == "recording")
+    first = win.engine.job["parts"][0]
+    stack = first["stack"] if "stack" in first else first["names"]["stack"]
+    until(app, lambda: all(g.engine.current_stack_id() == stack for g in until_known))
+    return stack
+
+
+def end(app, *wins):  # noqa: F811
+    for x in wins:
+        x.engine.stop()
+    until(app, lambda: all(x.engine.state == "idle" for x in wins), 60)
+
+
+def over(app, *guests):  # noqa: F811
+    """The pages have seen that the start signal fell. It is looked at in blocks, and a person is not so fast."""
+    until(app, lambda: all(g.engine.current_stack_id() is None for g in guests))
+
+
+def boards(w, app):  # noqa: F811
+    """The pages patch clamp and auxiliary recorder, listening."""
+    patch, aux = w._followers()["rig9-mix ephys"], w._followers()["rig9-mix auxrec"]
+    for g in (patch, aux):
+        until(app, lambda g=g: g.engine.listening or not getattr(g.engine, "starting", False) and g.engine.device is not None if g is aux
+              else not g.engine.starting and not g.engine.device_error)
+        g.engine.listen()
+    until(app, lambda: patch.engine.listening and aux.engine.listening)
+    until(app, lambda: patch.engine.follower.known and aux.engine.follower.known)
+    return patch, aux
+
+
+def test_the_pages_record_along_with_either_imaging_or_the_chosen_one(window, app):  # noqa: F811
+    w, wide, two = window("shared", ("ephys", "auxrec"))
+    patch, aux = boards(w, app)
+    assert len(w.follow_boxes) == 2 and {b.currentData() for b in w.follow_boxes} == {"either"}
+    for x in (two, wide, two):
+        record(app, x, (patch, aux))
+        w._tick()
+        assert patch.engine.host.engine is x.engine and not any(b.isEnabled() for b in w.follow_boxes)
+        end(app, x)
+        over(app, patch, aux)
+    box = next(b for b in w.follow_boxes if b.guest is patch)
+    box.setCurrentIndex(box.findData("twophoton"))
+    box.activated.emit(box.currentIndex())
+    assert wide.cfg["follows"] == {"rig9-mix ephys": "twophoton"}
+    n = len(patch.engine.recordings)
+    record(app, wide, (aux,))
+    assert patch.engine.current_stack_id() is None and not patch.engine.host.running()
+    end(app, wide)
+    over(app, aux)
+    assert len(patch.engine.recordings) == n
+    record(app, two, (patch, aux))
+    end(app, two)
+
+
+def test_a_page_stays_with_the_imaging_that_began_first(window, app):  # noqa: F811
+    w, wide, two = window("separate", ("ephys", "auxrec"))
+    patch, aux = boards(w, app)
+    first = record(app, two, (patch, aux))
+    second = record(app, wide)
+    assert first != second and patch.engine.current_stack_id() == aux.engine.current_stack_id() == first
+    end(app, two)
+    over(app, patch, aux)
+    assert wide.engine.state == "recording"  # not joined in the middle
+    end(app, wide)
+    record(app, wide, (patch, aux))
+    end(app, wide)
+
+
+def test_a_board_that_is_main_starts_with_the_imaging_that_it_follows(window, app):  # noqa: F811
+    w, wide, two = window("shared", ("ephys", "auxrec"))
+    patch, _ = boards(w, app)
+    wide.cfg["started_by"] = "rig9-mix ephys"
+    began, first = [], patch.engine.start_first
+    patch.engine.start_first = lambda: (first(), began.append(patch.engine.host.engine))
+    record(app, two, (patch,))
+    end(app, two)
+    over(app, patch)
+    w.follow("rig9-mix ephys", "twophoton")
+    record(app, wide)
+    end(app, wide)
+    assert began == [two.engine]
+
+
+def test_a_number_that_was_not_written_is_not_taken_from_the_recording_before(window, app):  # noqa: F811
+    w, wide, two = window("shared", ("ephys", "auxrec"))
+    patch, _ = boards(w, app)
+    w.follow("rig9-mix ephys", "widefield")
+    record(app, two)
+    end(app, two)
+    w.follow("rig9-mix ephys", "either")
+    two.engine._tell_auxiliary = lambda *a, **k: False
+    record(app, two)
+    assert patch.engine.host.engine is two.engine and patch.engine.host.leader() is None
+    end(app, two)
+
+
+def test_the_same_kind_twice(folder, app, tmp_path):  # noqa: F811
+    d = make({"ephys": None})
+    second, third = d.add_again("widefield"), d.add_again("ephys")
+    assert (second, third) == ("widefield-2", "ephys-2") and d.more[second][0].isChecked()
+    d.names[second].setText("Widefield")
+    assert not d.next_btn.isEnabled() and "Two are called Widefield" in d.msg.text()
+    d.names[second].setText("Left microscope")
+    choice = d.more[second][1]
+    assert not choice.isHidden() and d.more[third][1].isHidden()
+    choice.setCurrentIndex(choice.findData("separate"))
+    d.next_btn.click()
+    assert [d.kind_tabs[0].tabText(i) for i in range(4)] == [d._called(k) for k in d.cfgs]
+    assert set(d.cfgs) == {"widefield", "ephys", second, third}
+    with_light(d)
+    led = next(x for x in devices("led").values() if not newrig.asks_wavelength(x))
+    newrig.add(d.cfgs[second], led)
+    for cfg in d.cfgs.values():
+        if "records_folder" in cfg:
+            cfg["records_folder"] = str(tmp_path / "data")
+        if "save_folder" in cfg:
+            cfg["save_folder"] = str(tmp_path / "data")
+    for k in ("widefield", second):
+        d.cfgs[k]["min_free_disk_gb"], d.cfgs[k]["acquisition"]["duration_s"] = 1, 10
+    through(d)
+    rig = rigs.rigs()["rig9-mix"]
+    assert list(rig.programs) == ["widefield", "widefield-2"]
+    assert set(streams.places(load_config(rig.path), "ephys")) == {"rig9-mix ephys", "rig9-mix ephys-2"}
+    assert "widefield-2" in load_config(rig.programs[second])["current_stack_id_file"]
+    again = RigDialog(path=rig.path)
+    assert set(again.cfgs) == {"widefield", "ephys", second, third} and again._called(second) == "Left microscope"
+    assert again.add_again("widefield") == "widefield-3"
+    from pyris.gui.units_window import window_of
+    w = window_of(rig)(rig, True, "")
+    try:
+        assert [w.tabs.tabText(i) for i in range(3)] == ["Overview", "Widefield", "Left microscope"]
+        until(app, lambda: all(x.engine.state == "idle" for x in w.wins.values()), 60)
+        one, two = w.wins.values()
+        assert len(one.ephys.guests) == 2 and len(w.follow_boxes) == 2
+        numbers = {record(app, one), record(app, two)}
+        assert len(numbers) == 2 and one.engine.state == two.engine.state == "recording"
+        end(app, one, two)
+    finally:
+        w.timer.stop()
+        for x in w.wins.values():
+            for g in reversed(x.windows):
+                g.timer.stop()
+                g.engine.shutdown()
+        w.deleteLater()
+
+
+def test_cameras_of_the_same_kind_need_their_serial_numbers(folder, app):  # noqa: F811
+    d = make({})
+    second = d.add_again("widefield")
+    d.next_btn.click()
+    with_light(d)
+    pick(d, "device camera", "pco-panda-42")
+    d.cfgs[second]["hardware"]["camera"] = d.cfgs["widefield"]["hardware"]["camera"]
+    through(d)
+    rig = rigs.rigs()["rig9-mix"]
+    assert any("cannot tell them apart" in p for p in rigs.beside_problems(rig))
+
+
+def test_what_only_listens_beside_reads_the_file_of_the_setup():
+    assert newrig.placing("widefield", ["behaviour", "behaviour-2", "auxrec", "auxrec-2", "twophoton-2"]) == {
+        "behaviour": ("page", "imaging"), "behaviour-2": ("beside", "separate"), "auxrec": ("page", "imaging"), "auxrec-2": ("beside", "separate"),
+        "twophoton-2": ("beside", "shared")}
+    assert [config.kind_of(n) for n in ("widefield-2", "fiber", "A", "widefield-x", "widefield-")] == ["widefield", "fiber", "", "", ""]

@@ -229,10 +229,17 @@ What to know:
 
 - Two kinds cannot have the same line, port or camera. The same NI board for two kinds is possible only if they use different parts of it (analog
   inputs, analog outputs, digital lines). pyRIS warns, and it has not been tried.
-- The pages of the imaging, such as the patch clamp, follow the first kind of imaging only. The one beside it records without them.
+- **Which imaging a page records along with:** with several kinds of imaging, the patch clamp, electrodes, behaviour camera and auxiliary recorder of the
+  setup each have a choice beside their buttons: *Follows either imaging* (the usual one), or one of them only. They start with it, stop with it and take its
+  stack ID. If both imagings record at the same time, a page stays with the one that began first until that ends. The choice is kept in the profile.
+- **The cable for it:** the start trigger of each imaging that a page follows has to reach *pyRIS start trigger in* of its board. Two outputs must not simply be
+  joined at one input: use an OR gate, or follow the one whose cable is there. If the signal is missing, the page of the ePhys says that it is not recorded.
 - A program that listens on another computer follows both kinds of imaging on a shared path, and only the first one on separate paths.
 - A kind whose lines are not checked stays closed while the others use their hardware.
-- The same kind twice, such as two widefield microscopes, is not a choice in this window: see *By hand* above.
+- **The same kind twice,** such as two widefield microscopes: *Add a second one* below the list, up to nine of a kind, each with a name, devices, lines and
+  settings of its own. Two that use the same model of camera need the serial numbers, or pyRIS does not use their hardware: nothing else tells the cameras
+  apart. A second patch clamp is one more board on the page Electrophysiology; a second behaviour camera or auxiliary recorder has a window beside the others and
+  waits for its start trigger by itself. The VR has no second one, because its page has all screens.
 
 ## The computer
 

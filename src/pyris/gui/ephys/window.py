@@ -570,7 +570,8 @@ class EphysWindow(BaseWindow):
         self.counter.setText(saved)
         self._show_clock(total if state == "recording" else 0)
         longest = float(self.cfg["recorder"]["longest_s"]) if e.alone else 0
-        self.live_view.instead(state == "recording", min(1.0, total / longest) if longest else self.host.done_share() if self.host else None, saved)
+        around = self.host.done_share() if self.host and e.host.engine is self.host.engine else None
+        self.live_view.instead(state == "recording", min(1.0, total / longest) if longest else around, saved)
         if now - self._drawn > self.DRAWN_S:
             self._drawn = now
             if self.stim and seen(self.stim):

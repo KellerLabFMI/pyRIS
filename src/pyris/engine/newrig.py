@@ -20,12 +20,13 @@ import yaml
 
 from ..drivers import NONE, SIMULATED, catalogue
 from . import computer, lightpath, profiles, users
-from .config import LAB_KEYS, LAB_REPO, _merge, camera_timed, complete, defaults, installed_cameras, load_config, private_file, read_rig, read_yaml, setup_id
+from .config import LAB_KEYS, LAB_REPO, _merge, camera_timed, complete, defaults, installed_cameras, kind_of, load_config, private_file, read_rig, read_yaml, setup_id
 from .savefile import write_text
 
 IMAGING = ("widefield", "twophoton", "fiber")
 RECORDERS = ("auxrec", "photometry")
 FOLLOWERS = ("ephys", "electrodes", "behaviour", "vr", "vrcontrol")  # pages in the window of the imaging or of the auxiliary recorder
+AGAIN = (*IMAGING, *RECORDERS, "ephys", "electrodes", "behaviour")  # a setup can have several of these; one VR page has all screens
 MOST_LIGHTS = 2  # that the widefield engine can switch in turn
 _NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 BEGIN, END = "<!-- pyRIS writes this part anew: begin -->", "<!-- end -->"
@@ -57,14 +58,17 @@ def check_public(text: str) -> str:
 def placing(main: str, kinds, recorder: bool = False) -> dict:
     """How further kinds of devices go with a setup whose own engine is main: kind -> ("page", imaging | aux), a page in its window that follows its
     recordings, or ("beside", shared | separate), a window beside it with recordings of its own. recorder: it has an auxiliary recorder as a page."""
-    out = {}
-    for kind in kinds:
-        if kind in FOLLOWERS and main in IMAGING + RECORDERS:
-            out[kind] = "page", "imaging" if main in IMAGING else "aux"
+    out, camera = {}, False
+    for name in kinds:
+        kind = kind_of(name)
+        again = kind == "behaviour" and camera  # there is one page for it
+        camera = camera or kind == "behaviour"
+        if kind in FOLLOWERS and main in IMAGING + RECORDERS and not again:
+            out[name] = "page", "imaging" if main in IMAGING else "aux"
         elif kind in RECORDERS and main in IMAGING and not recorder:
-            out[kind], recorder = ("page", "imaging"), True
+            out[name], recorder = ("page", "imaging"), True
         else:  # of two kinds of imaging it is safe to say that they share the path, until somebody says something else
-            out[kind] = "beside", lightpath.SHARED if kind in IMAGING and main in IMAGING else lightpath.SEPARATE
+            out[name] = "beside", lightpath.SHARED if kind in IMAGING and main in IMAGING else lightpath.SEPARATE
     return out
 
 

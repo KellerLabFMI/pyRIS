@@ -19,7 +19,7 @@ from labstyle import SIZE, Panel, set_kind
 from .. import rigs as rigs_mod
 from ..drivers import NONE, OPTIONAL, SIMULATED, catalogue, devices, found
 from ..engine import computer, lightpath, newrig, streams
-from ..engine.config import installed_cameras, load_config
+from ..engine.config import installed_cameras, kind_of, load_config
 from . import theme
 from .machine_panel import MachinePanel
 
@@ -34,8 +34,7 @@ MODULE = {engine: module for module, s in streams.STREAMS.items() for engine in 
 
 
 def _words(kind: str) -> str:
-    said = rigs_mod.ENGINE_NAMES[kind]
-    return said[0].upper() + said[1:]
+    return rigs_mod.program_words(kind)
 
 
 class RigDialog(QtWidgets.QDialog):
@@ -98,11 +97,13 @@ class RigDialog(QtWidgets.QDialog):
     def _read(self, path: Path) -> None:
         for r in rigs_mod.rigs().values():
             if r.setup == self.name:
-                self.paths[r.engine] = r.path
+                folder = r.path.parent.name
+                key = folder if r.is_part and folder != kind_of(folder) else r.engine  # widefield-2
+                self.paths[key] = r.path
                 if r.made:
-                    self.cfgs[r.engine] = newrig.read(r.path)
+                    self.cfgs[key] = newrig.read(r.path)
                 else:
-                    self.kept[r.engine] = load_config(r.path)
+                    self.kept[key] = load_config(r.path)
         self.main = rigs_mod.read(path).engine
         self.kind = next(iter(self.cfgs), "")
 
@@ -118,6 +119,10 @@ class RigDialog(QtWidgets.QDialog):
     def main_kind(self) -> str:
         return self.main or self.engine_box.currentData()
 
+    def _called(self, kind: str) -> str:
+        """In words, also of a second one of the same kind."""
+        return rigs_mod.program_words(kind, {"called": self.names[kind].text()} if kind in self.names else None)
+
     def _placing(self) -> dict:
         """How each further kind goes with the setup, see newrig.placing. Those that exist already stay as they are, but for the optical path."""
         own = self.kept.get(self.main)
@@ -132,7 +137,7 @@ class RigDialog(QtWidgets.QDialog):
         return out
 
     def _asks_path(self, kind: str) -> bool:
-        return kind in newrig.IMAGING and self.main_kind() in newrig.IMAGING
+        return kind_of(kind) in newrig.IMAGING and self.main_kind() in newrig.IMAGING
 
     def _kinds_changed(self, *_) -> None:
         """What can be ticked depends on the first kind, and the modules of the machine follow."""
@@ -140,7 +145,7 @@ class RigDialog(QtWidgets.QDialog):
         for kind, (box, path) in self.more.items():
             box.setVisible(kind != main)
             path.setVisible(kind != main and box.isChecked() and self._asks_path(kind))
-        modules = {MODULE[k] for k in (main, *self._more())}
+        modules = {MODULE[kind_of(k)] for k in (main, *self._more())}
         for module in modules ^ self._ticked:
             if (box := self.machine.boxes[module]).isEnabled():
                 box.setChecked(module in modules)
@@ -171,7 +176,7 @@ class RigDialog(QtWidgets.QDialog):
             while tabs.count():
                 tabs.removeTab(0)
             for kind in self.cfgs:
-                tabs.addTab(_words(kind))
+                tabs.addTab(self._called(kind))
             tabs.setCurrentIndex(list(self.cfgs).index(self.kind))
             tabs.setVisible(len(self.cfgs) > 1)
             tabs.blockSignals(False)
@@ -241,28 +246,60 @@ class RigDialog(QtWidgets.QDialog):
         grid.setHorizontalSpacing(2 * SIZE["gap"])
         grid.setColumnStretch(1, 1)
         self.more = {}  # engine -> (tick box, optical path)
-        self._ticked = {MODULE[k] for k in self.paths}  # modules of the kinds; what else is ticked is the user's
-        for r, kind in enumerate(k for k, made in rigs_mod.ENGINES.items() if made is not None):
-            box, path = QtWidgets.QCheckBox(_words(kind)), QtWidgets.QComboBox()
-            path.addItem("Shares the optical path: only one of them at a time", lightpath.SHARED)
-            path.addItem("Optical path of its own: both can record at the same time", lightpath.SEPARATE)
-            path.setAccessibleName(f"Optical path of {_words(kind)}")
-            path.setToolTip("On a shared path the light of one can destroy the detectors of the other. pyRIS then refuses to start one while the other is in use")
-            if kind in self.paths:
-                box.setChecked(True)
-                box.setEnabled(False)
-                box.setToolTip("Part of this setup already" + (". Its rig file was written by hand and is not changed here" if kind in self.kept else ""))
-                said = (self.cfgs.get(kind) or self.kept[kind])["rig"].get("beside")
-                path.setCurrentIndex(path.findData(lightpath.path_of(said)))
-                path.setEnabled(kind in self.cfgs)
-            box.toggled.connect(self._kinds_changed)
-            path.currentIndexChanged.connect(self._check)
-            grid.addWidget(box, r, 0)
-            grid.addWidget(path, r, 1)
-            self.more[kind] = box, path
+        self._ticked = {MODULE[kind_of(k)] for k in self.paths}  # modules of the kinds; what else is ticked is the user's
+        self.names = {}  # engine and number -> what a second one of the same kind is called
+        self._more_grid = grid
+        for kind in (*(k for k, made in rigs_mod.ENGINES.items() if made is not None), *(k for k in self.paths if k != kind_of(k) and k != self.main)):
+            self._more_row(kind)
         panel.body.addLayout(grid)
+        self.again_btn = QtWidgets.QPushButton("Add a second one")
+        self.again_btn.setToolTip("Another one of the same kind, such as a second widefield microscope, with devices and settings of its own")
+        menu = QtWidgets.QMenu(self.again_btn)
+        for kind in newrig.AGAIN:
+            menu.addAction(_words(kind)).triggered.connect(lambda _=False, k=kind: self.add_again(k))
+        self.again_btn.setMenu(menu)
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(self.again_btn)
+        row.addStretch(1)
+        panel.body.addLayout(row)
         self.engine_box.currentIndexChanged.connect(self._kinds_changed)
         return panel
+
+    def _more_row(self, kind: str) -> None:
+        """One kind that can be ticked. kind: an engine, with a number if it is a second one."""
+        box, path, r = QtWidgets.QCheckBox(_words(kind)), QtWidgets.QComboBox(), self._more_grid.rowCount()
+        path.addItem("Shares the optical path: only one of them at a time", lightpath.SHARED)
+        path.addItem("Optical path of its own: both can record at the same time", lightpath.SEPARATE)
+        path.setAccessibleName(f"Optical path of {_words(kind)}")
+        path.setToolTip("On a shared path the light of one can destroy the detectors of the other. pyRIS then refuses to start one while the other is in use")
+        rig = (self.cfgs.get(kind) or self.kept.get(kind) or {}).get("rig") or {}
+        if kind in self.paths:
+            box.setChecked(True)
+            box.setEnabled(False)
+            box.setToolTip("Part of this setup already" + (". Its rig file was written by hand and is not changed here" if kind in self.kept else ""))
+            path.setCurrentIndex(path.findData(lightpath.path_of(rig.get("beside"))))
+            path.setEnabled(kind in self.cfgs)
+        self._more_grid.addWidget(box, r, 0)
+        self._more_grid.addWidget(path, r, 1)
+        if kind != kind_of(kind):
+            name = self.names[kind] = QtWidgets.QLineEdit(str(rig.get("called") or ""))
+            name.setPlaceholderText("Name, e.g. Left microscope")
+            name.setAccessibleName(f"Name of {_words(kind)}")
+            name.setEnabled(kind not in self.kept)
+            name.textChanged.connect(self._check)
+            self._more_grid.addWidget(name, r, 2)
+        self.more[kind] = box, path
+        box.toggled.connect(self._kinds_changed)
+        path.currentIndexChanged.connect(self._check)
+
+    def add_again(self, kind: str) -> str:
+        """Another one of this kind: its key, for example widefield-2. Empty: there are nine already."""
+        for n in range(2, 10):
+            if (key := f"{kind}-{n}") not in self.more:
+                self._more_row(key)
+                self.more[key][0].setChecked(True)
+                return key
+        return ""
 
     def _devices_page(self):
         page = QtWidgets.QWidget()
@@ -421,7 +458,7 @@ class RigDialog(QtWidgets.QDialog):
         main, placing, old = self.main_kind(), self._placing(), self.cfgs
         self.name = self.name_edit.text().strip()
         title = self.title_edit.text().strip()
-        self.cfgs = {k: old.get(k) or newrig.empty(k) for k in (main, *placing) if k not in self.kept}
+        self.cfgs = {k: old.get(k) or newrig.empty(kind_of(k)) for k in (main, *placing) if k not in self.kept}
         for kind, cfg in self.cfgs.items():
             rig = cfg["rig"]
             if kind == main:
@@ -432,8 +469,11 @@ class RigDialog(QtWidgets.QDialog):
                         rig[key] = value
             else:
                 how, value = placing[kind]
-                rig.update({"title": rig["title"] or f"{title}: {_words(kind)}", how: value})
+                rig.update({"title": rig["title"] or f"{title}: {self._called(kind)}", how: value})
                 rig.pop("page" if how == "beside" else "beside", None)
+                rig.pop("called", None)
+                if kind in self.names and self.names[kind].text().strip():
+                    rig["called"] = self.names[kind].text().strip()
 
     def _check(self, *_) -> None:
         """Whether the page can be left, and why not."""
@@ -442,12 +482,17 @@ class RigDialog(QtWidgets.QDialog):
             name, title = self.name_edit.text().strip(), self.title_edit.text().strip()
             problem = "" if self.path else newrig.check_name(name, rigs_mod.RIG_FOLDER)
             quiet = not name  # nothing was typed yet
+            called = [self._called(k) for k in (self.main_kind(), *self._more())]
+            twice = next((c for c in called if called.count(c) > 1), "")
+            named = f"Two are called {twice}. Give each its own name." if twice else next(filter(None, (newrig.check_public(c) for c in called)), "")
             if self.by_hand:
                 if not self.cfgs and not set(self._more()) - set(self.kept):
                     quiet, problem = True, "Tick what is new."
-                self.next_btn.setEnabled(not problem)
-                self.msg.clear()
+                self.next_btn.setEnabled(not (problem or named))
+                self.msg.set("error", named) if named else self.msg.clear()
                 return
+            if not problem and named:
+                quiet, problem = False, named
             if not problem:
                 quiet, problem = not title, "Enter a title." if not title else newrig.check_public(title)
             if not problem:
@@ -458,7 +503,7 @@ class RigDialog(QtWidgets.QDialog):
         if self.page == 2 and self.wrong:
             problem = f"{len(self.wrong)} {'entry' if len(self.wrong) == 1 else 'entries'} cannot be used: see beside the fields."
         elif self.page == 2:
-            all_ = {_words(k): c for k, c in {**self.kept, **self.cfgs}.items()}
+            all_ = {self._called(k): c for k, c in {**self.kept, **self.cfgs}.items()}
             wrong = catalogue.problems(self.cfg) + (catalogue.clashes(all_) if self._last_kind() else [])
             problem = wrong[0] if wrong else ""
             boards = catalogue.same_boards(all_)
@@ -726,7 +771,7 @@ class RigDialog(QtWidgets.QDialog):
         path = self._path()
         missing = {k: newrig.not_ready(cfg) for k, cfg in self.cfgs.items()}
         several = len(self.cfgs) > 1
-        open_ = [f"{_words(k)}: {text}" if several else text for k, texts in missing.items() for text in texts]
+        open_ = [f"{self._called(k)}: {text}" if several else text for k, texts in missing.items() for text in texts]
         complete = [k for k, texts in missing.items() if not texts]
         _, problem = newrig.private_place(path)
         self.where.setText(f"The setup is saved in {path.parent}, as rig.yaml and TODO.md. It is on this computer only. For the other computers of "
@@ -741,7 +786,7 @@ class RigDialog(QtWidgets.QDialog):
             self.here_box.setEnabled(not here)
         self.checked_box.setEnabled(bool(complete))
         self.checked_box.setText("I have checked these lines and ports at the setup: pyRIS may use its hardware" if not several or not open_ else
-                                 f"I have checked the lines and ports of {', '.join(map(_words, complete)) or 'none'}: pyRIS may use this hardware")
+                                 f"I have checked the lines and ports of {', '.join(map(self._called, complete)) or 'none'}: pyRIS may use this hardware")
         self.checked_box.setChecked(bool(complete) and all(self.cfgs[k]["rig"].get("ready") and newrig.wiring(self.cfgs[k]) == self.before.get(k) for k in complete))
         rows = [("", f"{len(open_)} still open. Until then {'what they belong to' if several else 'the setup'} runs with simulated devices only:")] if open_ else \
             [("ok", "Everything that the devices need is entered.")]

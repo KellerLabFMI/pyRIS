@@ -132,6 +132,12 @@ nothing but frames while it runs (its readout time, asked then, ends the run); a
   answers with `light_in_use`. A light or PMT that was just switched on counts for `lightpath.ANSWER_S`, until its device has told. What is not said, or
   misspelt, is shared. Such a part cannot be opened alone, because then nothing would keep the other one dark.
 - With hardware, the program does not start if two of them have the same line, port or camera (`catalogue.clashes`).
+- Which imaging a page follows: `ephys/host.Host` holds the engines of all of them (`among`) and the one it follows now. Each imaging calls `Host.begins` through
+  `before_start`, before its start trigger rises, so the page never guesses from what is running. With `either` a page that is busy stays with its imaging. The
+  choice is `follows: {<setup of the page>: either | <name>}` in the settings of the setup. `engine.told` says whether the newest stack ID was written: if
+  not, the page gets none, rather than that of a recording it has not seen.
+- A second one of a kind is the folder `<kind>-2` (to 9), `config.kind_of`; its name is `rig: {called: ...}` (`rigs.program_words`). `rigs.beside_problems` refuses
+  the hardware of two that choose from the same cameras without serial numbers.
 
 ## 3. Timing (engine/timing.py)
 

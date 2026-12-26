@@ -72,6 +72,7 @@ class TwoPhotonEngine(StartsUp):
         self.other_light = lambda: ""  # why nothing may shine or detect now: another engine uses the same optical path (lightpath.py)
         self.meanwhile = None  # called while a slow file server is asked: looks after the recordings of other engines
         self._pmt_asked = -lightpath.ANSWER_S  # when a PMT was last switched on: it answers a moment later
+        self.told = False  # the stack ID of the newest recording is where those who record along read it
         self.before_start = lambda: None  # what has to run before the first image, with the stack ID that read_leader gives
         self.state = "starting"  # starting | idle | live | recording
         self.log: list[tuple] = []
@@ -956,8 +957,7 @@ class TwoPhotonEngine(StartsUp):
             if plan.pulses is not None:  # first: no stack ID is used up if the laser does not answer
                 self._arm_opto(plan.pulses)
             names = stackid.in_time(lambda: self._new_files(cfg, saved, stack), meanwhile=self.meanwhile)
-            if led is None:
-                self._tell_auxiliary(cfg, names["base"], [names["stack"]])
+            self.told = led is not None or self._tell_auxiliary(cfg, names["base"], [names["stack"]])
             if place:
                 place = {**place, "first_stack_id": place["first_stack_id"] or names["stack"]}
             job = self._begin(scan, "record", plan=plan, cfg=cfg, channels=saved, notes=notes, parts=[], started=time.time(), changes=[], pulses=plan.pulses,
@@ -1121,11 +1121,13 @@ class TwoPhotonEngine(StartsUp):
             return None  # made with the first recording; on a real setup a missing folder is a file server that cannot be reached
         return stackid.read_current(file)
 
-    def _tell_auxiliary(self, cfg, recording, stack_ids) -> None:
+    def _tell_auxiliary(self, cfg, recording, stack_ids) -> bool:
         try:
             stackid.write_current(self._follower_file(cfg), recording, rig_name(cfg), stack_ids)
         except OSError as error:  # the recording does not depend on it
             self._msg(f"The stack ID could not be written for the auxiliary program: {error}", "WARN")
+            return False
+        return True
 
     def _add_part(self, job, names) -> dict:
         i, files = len(job["parts"]), job["plan"].files
