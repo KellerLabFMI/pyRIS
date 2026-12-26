@@ -43,6 +43,7 @@ from .link import Link
 from .mouse import MousePlaces
 from .head import HeadCalibration, geometry
 from .opto import Pulses, make_pulses, write_stim
+from .pixelsize import PixelSize
 from .placeimage import PlaceImage, check_place
 from .powerlog import PowerMeasurement
 from .psf import PsfMeasurement
@@ -112,6 +113,7 @@ class TwoPhotonEngine(StartsUp):
         self.head = HeadCalibration(self)
         self.finder = Finder(self)
         self.place_image = PlaceImage(self)
+        self.pixel_size = PixelSize(self)
         self.mouse = MousePlaces(self, self.map)  # while a mouse is chosen, self.map is the one of the mouse
         self.psf = PsfMeasurement(self)
         self.tour = Tour(self)
@@ -383,7 +385,7 @@ class TwoPhotonEngine(StartsUp):
             raise RuntimeError(f"{what} cannot be changed during a recording.")
 
     def _not_finding(self):
-        for job in (self.finder, self.place_image, self.psf, self.sample_power):
+        for job in (self.finder, self.place_image, self.pixel_size, self.psf, self.sample_power):
             if job.busy:
                 raise RuntimeError(f"{job.busy}: wait, or press Stop.")
         self._not_touring()
@@ -404,10 +406,11 @@ class TwoPhotonEngine(StartsUp):
     @property
     def busy_with(self) -> str:
         """The job that has the stage or the live view for itself, in words."""
-        return self.finder.busy or self.place_image.busy or self.psf.busy or self.head.busy or self.tour.busy or self.sample_power.busy
+        return (self.finder.busy or self.place_image.busy or self.pixel_size.busy or self.psf.busy or self.head.busy or self.tour.busy
+                or self.sample_power.busy)
 
     def _cancel_jobs(self) -> None:
-        for job in (self.finder, self.place_image, self.psf, self.tour, self.sample_power):
+        for job in (self.finder, self.place_image, self.pixel_size, self.psf, self.tour, self.sample_power):
             job.cancel()
 
     def _not_calibrating(self):

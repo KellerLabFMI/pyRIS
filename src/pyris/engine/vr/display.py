@@ -4,9 +4,10 @@ For each picture: wait until shortly before the projector takes the next one, re
 outputs. So the position on the screen is as new as it can be.
 
 The engine sends commands: ("show", settings, start of a common sequence or None), ("screen", settings), ("move", settings of the screen, only to
-try it), ("blank",), ("open",), ("end",).
+try it), ("blank",), ("open",), ("reward",), ("again",), ("length", units), ("end",).
 It gets events back:
-("opened", {kind: label}, {kind: error}), ("log", text, level), ("stopped", reason), ("ended", problem). Numbers that
+("opened", {kind: label}, {kind: error}), ("log", text, level), ("run", what happened in the 2D tunnel), ("noise", dots), ("finished",), ("stopped", reason),
+("ended", problem). Numbers that
 change all the time are in Shared. The small pictures in the window are drawn by another process (replica.py), which gets only numbers from here.
 """
 
@@ -16,11 +17,14 @@ import queue
 import time
 
 from ... import drivers
-from .settings import FOLLOWS
+from .noise import SparseNoise
+from .settings import FOLLOWS, analog_lines, digital_lines, key_of
 from .stimuli import GREY, Position, Sequence, screen_picture, stripes_picture, tunnel_picture
+from .tunnels import LFMTunnel, Tunnel2D
 
 KINDS = ("vr_screen", "vr_position", "vr_marker")
-NUMBERS = ("pictures", "late", "rate_hz", "units", "volts", "shown", "on", "condition", "showing", "slowest_ms", "spread_v")
+NUMBERS = ("pictures", "late", "rate_hz", "units", "volts", "shown", "on", "condition", "showing", "slowest_ms", "spread_v",
+           "heading_deg", "length", "interval_s")
 
 
 class Shared:
@@ -60,7 +64,9 @@ class Display:
         self.devices: dict = {}
         self.labels: dict = {}
         self.showing = ""  # one of settings.STIMULI, or nothing: only the grey
-        self.position, self.sequence = Position(), None
+        self.position, self.sequence, self.tunnel = Position(), None, None  # tunnel: Tunnel2D or LFMTunnel
+        self.noise: SparseNoise | None = None
+        self._outputs = None  # what was set last
         self._slowest = 0.0
 
     # ------------------------------------------------------------------ devices
@@ -108,11 +114,22 @@ class Display:
             self.cfg.update(args[0])
             self.showing = self.cfg["stimulus"]
             self.position = Position()
-            self.sequence = None if self.showing in FOLLOWS else Sequence(self.showing, self.cfg[self.showing], common=args[1])
+            self.noise = SparseNoise(self.cfg["sparse_noise"]) if self.showing == "sparse_noise" else None
+            self.sequence = None if self.showing in FOLLOWS or self.noise else Sequence(self.showing, self.cfg[self.showing], common=args[1])
+            self.tunnel = (Tunnel2D(self.cfg["tunnel_2d"], self.cfg["position"]) if self.showing == "tunnel_2d" else
+                           LFMTunnel(self.cfg["lfm"], self.cfg["position"]) if self.showing == "lfm" else None)
+            self._mark({})  # nothing is left of the stimulus before
             self._slowest = 0.0
-            self.shared.put(late=0, shown=0, units=0)
+            self.shared.put(late=0, shown=0, units=0, heading_deg=0, length=self.cfg["tunnel_2d"]["length"], interval_s=0)
         elif name == "blank":
             self._blank()
+        elif isinstance(self.tunnel, Tunnel2D):
+            if name == "reward":
+                self.tunnel.give_reward()
+            elif name == "length":
+                self.tunnel.set_length(*args)
+            else:
+                self.tunnel.begin_again(time.perf_counter())
         return True
 
     def _move(self, screen: dict, try_on: bool) -> None:
@@ -136,14 +153,24 @@ class Display:
         self.devices["vr_screen"] = screen
 
     def _blank(self):
-        self.showing, self.sequence = "", None
+        self.showing, self.sequence, self.tunnel, self.noise = "", None, None, None
         self.shared.put(on=0, showing=0)
-        if "vr_marker" in self.devices:
-            self._mark([0.0] * len(self.cfg["marker"]["lines"]))
+        self._mark({})
 
-    def _mark(self, volts):
-        if volts:
-            self.devices["vr_marker"].write(volts)
+    def _mark(self, volts: dict, on: tuple = ()):
+        """volts: {line: voltage}; on: the digital lines that are on. All others: 0 V and off."""
+        if "vr_marker" not in self.devices:
+            return
+        volts, on = {key_of(x): v for x, v in volts.items()}, {key_of(x) for x in on}
+        outputs = [float(volts.get(key_of(x), 0.0)) for x in analog_lines(self.cfg)], [key_of(x) in on for x in digital_lines(self.cfg)]
+        if outputs == self._outputs:
+            return
+        self._outputs = None  # not known, if one of the two fails
+        if outputs[1]:
+            self.devices["vr_marker"].switch(outputs[1])
+        if outputs[0]:
+            self.devices["vr_marker"].write(outputs[0])
+        self._outputs = outputs
 
     # ------------------------------------------------------------------ the loop
     def loop(self) -> None:
@@ -181,15 +208,17 @@ class Display:
             now = max(due, time.perf_counter())
         if marks is not None:
             try:
-                self._mark(marks)
+                self._mark(*marks)
             except Exception as error:
                 self._stopped(error)
         self._count(now, now - last, screen.period_s, now - began, showing)
         self.values.put(picture)
         return now
 
-    def _what(self, now) -> tuple[dict, list | None]:
-        """Values for the shader, and the voltages of the marker lines if they change with this picture."""
+    def _what(self, now) -> tuple[dict, tuple | None]:
+        """Values for the shader, and for _mark if outputs can change with this picture."""
+        if self.tunnel is not None:
+            return self._tunnel(now)
         if self.showing in FOLLOWS:
             volts, stripes = self.devices["vr_position"].read(), self.showing == "stripes"
             gain = {"units_per_volt": self.cfg["stripes"]["cm_per_volt"]} if stripes else {}
@@ -198,16 +227,55 @@ class Display:
             return stripes_picture(self.cfg["stripes"], units) if stripes else tunnel_picture(self.cfg["tunnel"], units), None
         if self.sequence is not None:
             s = self.sequence
-            marks = s.volts(len(self.cfg["marker"]["lines"])) if s(now) else None
+            lines = self.cfg["marker"]["lines"]
+            marks = (dict(zip(lines, s.volts(len(lines)))),) if s(now) else None
             self.shared.put(shown=s.shown, on=s.on, condition=s.index)
             if marks is not None and s.on:
-                self.events.put(("log", f"{'Patch' if s.kind == 'patches' else 'Grating'} {s.shown}: {s.cfg['conditions'][s.index]}", "SHOWN"))
+                self.events.put(("log", f"{'Patch' if s.kind in ('patches', 'wall_patches') else 'Grating'} {s.shown}: {s.cfg['conditions'][s.index]}", "SHOWN"))
             return s.picture(now), marks
+        if self.noise is not None:
+            return self._sparse_noise(now)
         return {"scene": GREY, "blank": float(self.cfg["screen"]["background"]) / 255}, None
 
+    def _sparse_noise(self, now) -> tuple[dict, tuple | None]:
+        n, new = self.noise, self.noise(now)
+        if n.over:
+            self.events.put(("finished",))
+            self._blank()
+            return {"scene": GREY, "blank": float(self.cfg["screen"]["background"]) / 255}, None
+        if new:
+            self.events.put(("noise", n.dots))
+            self.shared.put(shown=n.shown)
+        return n.picture(), (dict.fromkeys(self.cfg["marker"]["lines"], n.volts() if new else 0.0),)
+
+    def _tunnel(self, now) -> tuple[dict, tuple]:
+        t = self.tunnel
+        volts = self.devices["vr_position"].read_named(falling=float(t.cfg["units_per_volt"]) < 0)
+        if isinstance(t, Tunnel2D):
+            t(now, volts["position"], volts["turn"])
+            picture, c = t.picture(float(self.cfg["screen"]["background"]) / 255), self.cfg["tunnel_2d"]
+            marks = {c["outputs"][name]: v for name, v in t.volts().items()}, (c["reward_line"],) if t.reward else ()
+            self.shared.put(units=t.y, heading_deg=t.heading, shown=t.runs, on=not t.pausing, length=t.training.length, interval_s=t.training.interval_s)
+            for what in t.told:
+                self.events.put(("run", {**what, "at": time.time()}))
+            t.told.clear()
+        else:
+            t(volts["position"], volts["trigger"])
+            picture, marks = t.picture(), ({}, (self.cfg["lfm"]["ready_line"],) if t.ready else ())
+            self.shared.put(units=t.units, shown=t.shown, on=t.on)
+        self.shared.put(volts=volts["position"], spread_v=self.position.spread(now, volts["position"]))
+        for text in t.said:
+            self.events.put(("log", text, "SHOWN"))
+        t.said.clear()
+        return picture, marks
+
     def _stopped(self, error):
-        self.showing, self.sequence = "", None
+        self.showing, self.sequence, self.tunnel, self.noise = "", None, None, None
         self.shared.put(on=0, showing=0)
+        try:
+            self._mark({})  # no reward stays on
+        except Exception:
+            pass  # the board: the message below says it
         self.events.put(("stopped", str(error) or type(error).__name__))
 
     def _count(self, now, took, period, delay, showing):

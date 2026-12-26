@@ -8,6 +8,7 @@ This runs in the thread that reads the inputs: a slow disk must not hold it up.
 
 from __future__ import annotations
 
+import random
 import threading
 import time
 from bisect import bisect_right
@@ -59,6 +60,7 @@ class AuxStim(StimControl):
         self.ball_cm_per_v, self._ball_asked = 0.0, float("-inf")  # calibration of the ball, from the VR controller; 0: none
         self._loaded: tuple = ([], {})  # what the board waits with: pulses, settings of their modules
         self._lock = threading.RLock()  # the window arms, the reading thread follows the signal
+        self._draw_again()
         self._forget_signal()
 
     # ------------------------------------------------------------------ the board
@@ -187,7 +189,13 @@ class AuxStim(StimControl):
         s = super().settings(key)
         if key == "photoconversion" and not float(s["cm_per_v"]) and self.cfg["events"]["running"]["gives"] == "position":
             s["cm_per_v"] = self.ball_cm_per_v
+        if self.modules[key].draws(s):
+            s["drawn_with"] = self._drawn_with
         return s
+
+    def _draw_again(self) -> None:
+        """Another number for the modules whose pulses are drawn by chance. The settings of a recording have it, so that its trials can be made again."""
+        self._drawn_with = random.randrange(1, 100000)
 
     def problems(self, key):
         out = super().problems(key)
@@ -448,6 +456,7 @@ class AuxStim(StimControl):
             for k in [k for k in self.armed if self.modules[k].once and k in run.settings]:
                 self.armed.discard(k)
                 self.e._msg(f"{self.modules[k].name} is no longer armed.")
+            self._draw_again()
             if self.armed:
                 self._load(set(self.armed))
         finally:

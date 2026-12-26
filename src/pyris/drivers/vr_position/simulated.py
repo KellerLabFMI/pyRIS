@@ -23,3 +23,10 @@ class SimulatedPosition(PositionInput):
 
     def read(self) -> float:
         return (self.way(time.perf_counter() - self._t0) + 10) % 20 - 10
+
+    def read_named(self, falling: bool = False) -> dict:
+        """It sways to both sides, and asks for one patch after the other, each for a second while it runs."""
+        t = time.perf_counter() - self._t0
+        n, rest = divmod(t, 12.0)
+        turn = 200.0 * math.sin(t / 3)  # 20 degrees in the 2D tunnel
+        return {"position": self.read() * (-1 if falling else 1), "turn": (turn + 10) % 20 - 10, "trigger": 1.0 + n % 5 if 2.0 < rest < 3.0 else 0.0}

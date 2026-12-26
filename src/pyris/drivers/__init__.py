@@ -9,6 +9,7 @@
   drivers/analog_in/  of the auxiliary recorder: classes of engine.auxrec.device.AnalogIn
   drivers/pulse_out/  its stimulation lines: classes of engine.auxrec.pulse_out.PulseOut
   drivers/sound_out/  its sound card: classes of engine.auxrec.sound_out.SoundOut
+  drivers/valves/     water and air puffs of its training: classes of engine.licks.valves.Valves
   drivers/ball/, analog_out/  of the VR controller: classes of engine.vrcontrol.device
   drivers/modulation/  of the fibre photometry with a detector: classes of engine.photometry.device.Modulation
   drivers/behaviour_camera/, trigger_in/, pulse_in/
@@ -55,20 +56,20 @@ from ..engine.config import REPO_ROOT, YAML_LOADER
 
 WIDEFIELD = ("camera", "board", "laser")
 KINDS = ("camera", "board", "laser", "scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "power_meter",
-         "analog_in", "ball", "analog_out", "modulation", "pulse_out", "sound_out", "patch", "amplifier", "electrodes", "lines", "manipulator",
+         "analog_in", "ball", "analog_out", "modulation", "pulse_out", "sound_out", "valves", "patch", "amplifier", "electrodes", "lines", "manipulator",
          "vr_screen", "vr_position", "vr_marker", "behaviour_camera", "trigger_in", "pulse_in")
 ENTRY_KINDS = ("led", "signal")  # not under `hardware`: they are an entry in a list of the rig file, led with or without a driver
 KIND_NAMES = {"camera": "Camera", "board": "Board for triggers and lights", "laser": "Opto laser", "scanner": "Scanner",
               "digitizer": "Digitizer", "detector": "Detectors", "imaging_laser": "Imaging laser", "power": "Laser power control", "stage": "Stage",
               "power_meter": "Power meter", "analog_in": "Board for the inputs", "ball": "Sensor at the ball",
               "analog_out": "Board for the outputs", "modulation": "Board for lights in turn", "pulse_out": "Board for the stimulation",
-              "sound_out": "Sound card for the stimulation", "patch": "Board for the patch clamp",
+              "sound_out": "Sound card for the stimulation", "valves": "Valves for water and air puffs", "patch": "Board for the patch clamp",
               "amplifier": "Patch clamp amplifier", "electrodes": "Board for the electrodes", "lines": "Board for the sync pulses",
               "manipulator": "Micromanipulator", "vr_screen": "Screen of the virtual reality",
               "vr_position": "Input for the position", "vr_marker": "Marker outputs",
               "behaviour_camera": "Behaviour camera", "trigger_in": "Input for the start signal",
               "pulse_in": "Inputs for copies of the stimulation", "led": "Light source", "signal": "Signal"}
-OPTIONAL = ("pulse_out", "sound_out", "amplifier", "lines", "manipulator", "pulse_in")  # a setup is complete without them
+OPTIONAL = ("pulse_out", "sound_out", "valves", "amplifier", "lines", "manipulator", "pulse_in")  # a setup is complete without them
 DEVICE_FOLDER = REPO_ROOT / "devices"
 SIMULATED = "simulated"
 AUTO = "auto"

@@ -43,6 +43,7 @@ class QuestsPlace(QtWidgets.QWidget):
             self.why = None
         from .page import QuestsPage
         self.page = QuestsPage(profiles.split(self.win.cfg.get("_profile") or "")[0], say=self.win.engine._msg)
+        self.page.desk.scales = self.win.cfg.get("stack3d")
         self.layout().addWidget(self.page)
         self.win.closed.connect(self.page.end)
 

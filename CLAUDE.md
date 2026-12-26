@@ -49,6 +49,8 @@ The open issues and draft pull requests on GitHub are the work plan.
 
 - At the start of a session: update to the latest `master`, then read the open issues, the open pull requests,
   and the files each one changes. If someone is working on the files you need, tell the user before editing.
+- If your plan overlaps or would replace someone's open pull request, comment there first and agree who does what before you
+  write code.
 - Before starting: open or claim an issue that says what will change and which files or modules it touches.
 - On the first day: push a branch and open a draft pull request that links the issue. No direct commits to `master`.
 - **No merge to `master` before all tests have passed on Windows and on Linux**, on the last commit of the branch and with the present

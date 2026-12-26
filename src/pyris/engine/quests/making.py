@@ -13,12 +13,13 @@ import argparse
 import tempfile
 import threading
 import zlib
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 from scipy import ndimage
 
-from . import files, sources
+from . import files, sources, upright
 from .files import Question
 from .sources import Source
 
@@ -30,6 +31,11 @@ CLEAREST, OTHERS = 5, 3  # cells that are asked about in an image, at most: the 
 FROM = {"max": "highest", "mean": "mean", "activity": "activity"}  # names of the images: in a question, and in celljob.py
 SAMPLES = 900  # of the brightness of a cell over time
 AROUND = 2  # depths before and after the one in the middle. The first and the last are only there to look at
+SIDE_UM, DEEP_UM = 8.0, 20.0  # around an image, for the views from the side: to each side, and above and below its middle
+FINEST = 0.2, 1.0  # µm: smaller pixels and smaller steps in z are joined there
+GUESSED = 15  # rounds with a PSF that was guessed from the images
+AROUND_SPOT_UM = 2.5
+SPOT_UM = 0.45  # radius of the mark at a place where a spine may point straight up or down
 AT_EDGE = 4  # pixels: what is nearer to the edge of an image is not asked about
 BINNING = 2  # body parts: so many pixels of the camera become one, as for the live tracking
 PROPOSED = 0.3  # how sure a network has to be of a body part, so that its place is proposed
@@ -58,7 +64,7 @@ def spines(source: Source, networks: tuple, known: set, step):
     if layout is None:
         raise ValueError("it is no z series")
     if min(layout.um_per_px) <= 0:
-        raise ValueError("the size of a pixel is not known. Open it in the data viewer, 3D, and enter it there")
+        raise ValueError("the size of a pixel is not known. Open it in the data viewer and press Size of a pixel")
 
     def part(words):
         return lambda done, of: step(f"{words}, {100 * done / max(1, of):.0f} %")
@@ -80,7 +86,7 @@ def spines(source: Source, networks: tuple, known: set, step):
         z = np.interp([x.z_um for x in got.spines], s.z_um, np.arange(len(s.z_um)))
         spots = np.column_stack([np.rint(z), [x.y_um / size[1] - 0.5 for x in got.spines], [x.x_um / size[2] - 0.5 for x in got.spines]]) if got.spines else spots
         sure = np.array([x.probability for x in got.spines])
-    whole = _whole_numbers(images)
+    whole, sides = _whole_numbers(images), _Sides(s.images, s.size_um, part("Deconvolving"))
     top = int(np.ceil(_first_line(movie) * s.size_um[1] / size[1]))
     for number, (d, y0, x0) in enumerate(_places_for_spines(images, spots, _chance(source), top)):
         if number in known:
@@ -90,9 +96,80 @@ def spines(source: Source, networks: tuple, known: set, step):
         asked = np.flatnonzero((at[:, 0] >= 1) & (at[:, 0] <= 2 * AROUND - 1) & (at[:, 1:].min(1, initial=np.inf) >= AT_EDGE)
                                & (at[:, 1:].max(1, initial=0) <= TILE - 1 - AT_EDGE)) if len(at) else np.zeros(0, int)
         asked = asked[np.lexsort((at[asked, 2], at[asked, 1]))]
+        marks, there, how_sure = _renumbered(labels[box], asked + 1), at[asked], sure[asked]
+        spot = _upright(images, (d, y0, x0), size, at[:, 1:][np.abs(at[:, 0] - AROUND) <= AROUND])
+        if spot is not None:
+            marks[marks > len(asked)] += 1  # the numbers of those that are not asked about come after it
+            marks[_ball(spot, size, marks.shape) & (marks == 0)] = len(asked) + 1
+            there, how_sure = np.vstack([there, spot]), np.append(how_sure, np.nan)
         yield Question("spines", source.setup, source.base, whole[box], um=(size[1], size[2]), z_um=np.asarray(s.z_um[box[0]], np.float32),
-                       marks=_renumbered(labels[box], asked + 1), places=at[asked].astype(np.float32), sure=sure[asked].astype(np.float32), made=made,
-                       name=files.name_for(source.base, number))
+                       marks=marks, places=there.astype(np.float32), sure=how_sure.astype(np.float32), upright=np.arange(len(there)) >= len(asked), made=made,
+                       name=files.name_for(source.base, number), **sides.around([(d + 0.5) * size[0], *((v + TILE / 2) * n for v, n in zip((y0, x0), size[1:]))],
+                                                                                [n / 2 * v for n, v in zip((2 * AROUND + 1, TILE, TILE), size)]))
+
+
+def _upright(images, corner, size, marks) -> np.ndarray | None:
+    """(depth, line, pixel) in the image with this corner (its middle depth, first line and pixel): the best place on a dendrite where a spine may point straight
+    up or down. marks: lines and pixels of what a network has marked in it."""
+    d, *first = corner
+    more = int(np.ceil(upright.MARGIN_UM / size[1]))
+    a = [max(0, v - more) for v in first]
+    cut = tuple(slice(s, v + TILE + more) for s, v in zip(a, first))
+    deep = int(np.ceil(4 / size[0]))  # depths above and below, in which something may cross
+    off = np.subtract(first, a)
+    found = upright.places(images[(slice(d - AROUND + 1, d + AROUND), *cut)], images[(slice(max(0, d - deep), d + deep + 1), *cut)], size[1], marks + off) - off
+    edge = AROUND_SPOT_UM / size[1]  # one has to see the dendrite on both sides
+    found = found[(found.min(1, initial=np.inf) >= edge) & (found.max(1, initial=0) <= TILE - 1 - edge)]
+    if not len(found):
+        return None
+    y, x = found[0].astype(int)
+    light = images[d - AROUND:d + AROUND + 1, first[0] + y - 1:first[0] + y + 2, first[1] + x - 1:first[1] + x + 2].mean((1, 2))
+    return np.array([1 + light[1:-1].argmax(), y, x], float)
+
+
+def _ball(at, size, shape) -> np.ndarray:
+    """What is so near to a place: in its depth, and in the plane."""
+    k, y, x = np.ogrid[tuple(slice(0, n) for n in shape)]
+    return (k == at[0]) & (np.hypot((y - at[1]) * size[1], (x - at[2]) * size[2]) <= SPOT_UM)
+
+
+class _Sides:
+    """What is around the images, averaged and deconvolved, for the views from the side."""
+
+    def __init__(self, images, size_um, step):
+        from ..twophoton import psf_guess, sharpen
+        guess, more = psf_guess.guess(images, size_um, step), None
+        self.made = f"The PSF could not be found in the images: {guess.why}" if not guess else ""
+        if guess and any(sharpen.axes(size_um, guess.fwhm_um)):
+            more, rounds = sharpen.sharpen(images, size_um, guess.fwhm_um, GUESSED, step)
+            z, y, x = guess.fwhm_um
+            self.made = f"PSF found in the images: {z:.1f} µm in z, {x:.1f} µm in x and y; {rounds} rounds"
+        elif guess:
+            self.made = "The pixels and the steps in z are too large for the PSF"
+        by = max(1, int(FINEST[1] / size_um[0] + 1e-6))  # depths that become one
+        self.images = np.stack([_whole_numbers(self._joined(a, size_um, by)) for a in (images, more) if a is not None])
+        self.size_um = float(by * size_um[0]), *(float(n * d / m) for n, d, m in zip(images.shape[1:], size_um[1:], self.images.shape[2:]))
+
+    @staticmethod
+    def _joined(images, size_um, by: int) -> np.ndarray:
+        """Not finer than FINEST."""
+        n = -(-len(images) // by) * by
+        images = np.pad(images, ((0, n - len(images)), (0, 0), (0, 0)), mode="edge").reshape(n // by, by, *images.shape[1:]).mean(1, dtype=np.float32)
+        for axis, d in ((1, size_um[1]), (2, size_um[2])):
+            m = max(1, round(images.shape[axis] * d / FINEST[0]))
+            if m < images.shape[axis]:
+                from ..twophoton.spines import _linear
+                images = ndimage.gaussian_filter1d(images, 0.4 * (images.shape[axis] / m - 1), axis=axis)
+                images = _linear(images, (np.arange(m) + 0.5) * images.shape[axis] / m - 0.5, axis)
+        return images
+
+    def around(self, middle_um, half_um) -> dict:
+        """The fields of the question whose image has this middle and is so large."""
+        reach = DEEP_UM, *(h + SIDE_UM for h in half_um[1:])
+        first = [max(0, int((m - r) / d)) for m, r, d in zip(middle_um, reach, self.size_um)]
+        last = [int(np.ceil((m + r) / d)) for m, r, d in zip(middle_um, reach, self.size_um)]
+        return {"sides": self.images[(slice(None), *(slice(a, b) for a, b in zip(first, last)))].copy(), "sides_um": self.size_um, "sides_made": self.made,
+                "sides_from": tuple(float(m - h - a * d) for m, h, a, d in zip(middle_um, half_um, first, self.size_um))}
 
 
 def _places_for_spines(images, spots, chance, top: int = 0) -> list[tuple]:
@@ -170,8 +247,8 @@ def cells(source: Source, networks: tuple, known: set, step, layer: int | None =
     size, in_um = celljob.scale_of(movie, source.um)
     um = size if in_um else (0.0, 0.0)
     kinds = tuple(k for k in FROM if FROM[k] in images)
-    even = [finder.for_the_eye(images["highest"], images["mean"], images["across"], wide) for wide in finder.FOR_THE_EYE.values()]
-    pictures = np.concatenate([_whole_numbers(np.asarray(a, np.float64)[None]) for a in (*(images[FROM[k]] for k in kinds), *even)])
+    in_one = finder.picture(images["mean"], images.get("activity"), "sum", images["highest"], images["across"])
+    pictures = np.concatenate([_whole_numbers(np.asarray(a, np.float64)[None]) for a in (*(images[FROM[k]] for k in kinds), in_one)])
     hints = np.rint(127 * np.clip(images["hints"], -1, 1)).astype(np.int8) if "hints" in images else np.zeros((0, *labels.shape), np.int8)
     traces, hz = _over_time(movie, labels, images["shifts"], part("Brightness over time")) if labels.any() else (np.zeros((0, 0), np.float16), 0.0)
     sizes = np.bincount(labels.ravel(), minlength=len(sure) + 1)
@@ -191,7 +268,7 @@ def cells(source: Source, networks: tuple, known: set, step, layer: int | None =
         asked = np.concatenate([asked[:CLEAREST], _chance(source, number).permutation(asked[CLEAREST:])[:OTHERS]])
         asked = asked[np.lexsort((middles[asked - 1, 1], middles[asked - 1, 0] // 40))]
         places = np.column_stack([np.zeros(len(asked)), middles[asked - 1] - (y0, x0)]) if len(asked) else np.zeros((0, 3))
-        yield Question("cells", source.setup, source.base, pictures[:, *box], (*kinds, *finder.FOR_THE_EYE), um, movie.aspect, marks=_renumbered(labels[box], asked),
+        yield Question("cells", source.setup, source.base, pictures[:, *box], (*kinds, "sum"), um, movie.aspect, marks=_renumbered(labels[box], asked),
                        places=places.astype(np.float32), sure=sure[asked - 1].astype(np.float32), hints=hints[:, *box],
                        traces=traces[asked - 1] if len(asked) else np.zeros((0, 0), np.float16), trace_hz=hz,
                        made=Path(network).name or "without a network", name=files.name_for(source.base, number))
@@ -287,8 +364,8 @@ def _place(folder, source: Source) -> tuple[str, tuple]:
     return files.recording_of(files.name_for(source.base, 0)), at
 
 
-def run(source: Source, folder: str, networks: tuple, news, scratch: str | None = None) -> None:
-    """scratch: folder for what is only needed meanwhile. The desk deletes it, also after it has ended this process in the middle."""
+def run(source: Source, folder: str, networks: tuple, news, scratch: str | None = None, scales: dict | None = None) -> None:
+    """scales: sizes of a pixel as entered or found, for files that do not say it (zlayout.um_for). scratch: folder for what is only needed meanwhile. The desk deletes it, also after it has ended this process in the middle."""
     from ..compression import _set_low_priority
     from ..helpers import _end_with_program
     _set_low_priority()
@@ -297,6 +374,10 @@ def run(source: Source, folder: str, networks: tuple, news, scratch: str | None 
     n = 0
     try:
         place, at = _place(folder, source)
+        if scales and source.game == "spines" and min(source.um) <= 0:
+            from ..playback import open_movie
+            from ..twophoton.zlayout import um_for
+            source = replace(source, um=um_for(scales, open_movie(source.path, 0, source.records or None))[::-1])
         for q in MAKE[source.game](source, networks, _known(folder, source), lambda words: news.put(("step", words))):
             q.place, q.stage_um = place, at
             files.write(folder, q)

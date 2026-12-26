@@ -81,7 +81,7 @@ class FPbaseDialog(QtWidgets.QDialog):
 
     def _run(self, words, do, then) -> None:
         self._busy = True
-        self.status.set("active", words)
+        self.status.set("busy", words)
         self._buttons()
 
         def work():

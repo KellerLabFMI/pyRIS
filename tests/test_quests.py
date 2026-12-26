@@ -14,6 +14,7 @@ from pyris.engine.quests import files, look, networks, sources, turns
 from pyris.engine.quests.files import CLICKED, DRAWN, MOVED, NO, NOT_ASKED, RESIZED, UNSURE, YES, Answer, Entry, Question
 from pyris.engine.quests.newest import Newest
 from pyris.engine.quests.play import CLICK, DONE, MARK, MISSING, Play, on_ellipse
+from pyris.engine.quests.shapes import SIZES, SPINE_SHAPES
 from pyris.engine.quests.sources import Source
 
 UM = 0.135  # of a pixel
@@ -370,6 +371,42 @@ def test_the_place_of_a_spine_is_put_right():
     assert a.how.tolist() == [CLICKED | MOVED, 0, 0, CLICKED] and np.allclose(a.clicks[3], MISSED)
 
 
+def test_the_shape_of_a_spine_is_said_with_the_yes(tmp_path):
+    p = Play(q := spines(), ask_shape=True)
+    p.say(YES, 3)
+    assert p.stage == MARK and p.at == 1 and p.progress()[0] == 1
+    assert p.answer("Anna").spine_shapes[0] == 3
+    p.back()
+    assert p.at == 0 and p.said[0] == NOT_ASKED and p.answer("Anna").spine_shapes[0] == NOT_ASKED
+    p.say(YES, 1), p.say(NO, 2), p.say(YES)
+    assert p.stage == MISSING
+    p.click(2, *MISSED[1:]), p.say(YES, 1)
+    a = files.read_answer(files.write_answer(tmp_path, q, p.answer("Anna")))
+    assert a.said.tolist() == [YES, NO, YES] and len(a.added) == 1
+    assert a.spine_shapes.tolist() == [1, NOT_ASKED, UNSURE, NOT_ASKED]
+
+
+def test_only_spines_are_asked_for_a_shape_and_older_answers_have_none(tmp_path):
+    p = Play(cells(), ask_shape=True)
+    p.say(YES, 2)
+    assert p.stage == MARK and p.at == 1 and not len(p.answer("Anna").spine_shapes)
+    q = spines()
+    file = files.write_answer(tmp_path, q, answered(Play(q), YES, YES, YES, YES))
+    with np.load(file) as z:
+        older = {k: z[k] for k in z.files if k != "spine_shapes"}
+    np.savez(file, **older)
+    assert files.read_answer(file).spine_shapes.shape == (0,)
+
+
+def test_each_shape_has_a_drawing_a_key_and_usual_sizes():
+    keys = [s.key for s in SPINE_SHAPES]
+    assert [s.name for s in SPINE_SHAPES] == ["Stubby", "Thin", "Mushroom", "Filopodium"]  # the numbers in the answers
+    assert "".join(keys) == "QWER"
+    for s in SPINE_SHAPES:
+        assert len(s.usual) == len(s.more) == len(SIZES)
+        assert (Path(files.__file__).parents[2] / "gui" / "icons" / f"spine-{s.name.lower()}.svg").exists()
+
+
 def test_everything_can_be_taken_back():
     p = Play(spines())
     assert not p.back()
@@ -587,13 +624,23 @@ def test_the_windows_have_the_newest_network_without_waiting(tmp_path):
 def test_what_the_page_says_about_the_training(tmp_path):
     def words(answered):
         return networks.in_words(networks.state(tmp_path, "spines"), answered)
-    assert words(0) == "The next network learns after 20 more images" and words(19) == "The next network learns after 1 more image"
-    assert words(20) == "There are enough images for the next network"
+    assert words(0) == "The next network learns after 100 more images" and words(99) == "The next network learns after 1 more image"
+    assert words(100) == "There are enough images for the next network"
     networks.say(tmp_path, "spines", state="training", answers=24, before=0, done=0.4)
     assert words(25) == "A network learns from 24 images now, 40 % done"
     networks.say(tmp_path, "spines", state="failed", answers=24, words="too few spines")
-    assert words(25) == "The last training failed: too few spines\nThe next network learns after 19 more images"
-    assert networks.next_at(1000) == 1250  # later a quarter of all
+    assert words(25) == "The last training failed: too few spines\nThe next network learns after 99 more images"
+    assert networks.next_at(0) == 100 and networks.next_at(100) == 200 and networks.next_at(1000) == 1250  # later a quarter of all
+
+
+def test_the_lab_chooses_after_how_many_images_a_network_learns(tmp_path):
+    assert networks.enough(tmp_path / "nothing yet") == 100
+    networks.set_enough(tmp_path, 250)
+    assert networks.enough(tmp_path) == 250 and networks.next_at(100, 250) == 350
+    assert networks.in_words({}, 240, networks.enough(tmp_path)) == "The next network learns after 10 more images"
+    for broken in ("{", '{"images": "many"}', '{"images": 0}', "[]"):
+        (tmp_path / networks.SETTINGS).write_text(broken)
+        assert networks.enough(tmp_path) == 100
 
 
 def test_the_same_places_are_kept_apart_when_others_are_added():

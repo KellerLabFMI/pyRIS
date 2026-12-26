@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import time
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -103,9 +104,12 @@ def test_a_recording_is_known_to_all_programs_of_the_computer(tmp_path, monkeypa
 REGIONS = [Region("a", "circle", 20, 20, radius=6), Region("b", "rect", 30, 12, width=8, height=5)]
 
 
-def _results(entry, regions=REGIONS, moved=False):
-    """Median images and traces of a new player, and whether other processes were used. moved: each frame is shown beside its place in the file."""
+def _results(entry, regions=REGIONS, moved=False, follows=False):
+    """Median images and traces of a new player, and whether other processes were used. moved: each frame is shown beside its place in the file. follows: one
+    of the regions goes a way of its own."""
     p, used = Player(), []
+    way = np.random.default_rng(2).integers(-4, 5, (5000, 2))
+    regions = [replace(regions[0], moved=way), *regions[1:]] if follows else regions
     make = p._helpers
     p._helpers = lambda: used.append(True) or make()
     try:
@@ -113,7 +117,7 @@ def _results(entry, regions=REGIONS, moved=False):
         _wait(p.take_frames)
         p.show_dff(True)
         if moved:
-            p.set_moved(np.random.default_rng(2).integers(-4, 5, (max(len(m.blank) for m in p.recording.movies), 2)))
+            p.set_moved(way[::-1])
         p.set_regions(regions)
         n = len(p.recording.movies)
         _wait(lambda: all((t := p.trace(k, r)) is not None and t.complete for k in range(n) for r in regions) and len(p._medians) == n)
@@ -133,15 +137,19 @@ def _make_two_photon(folder, n):
     write_ini(folder / "S7-T1_ch525.ini", {"piezo.nbrlayers": 2, "pyris.flyback_lines": 4, "pyris.framerate_per_layer_hz": 30})
 
 
-@pytest.mark.parametrize("make, moved", [(_make, False), (_make_two_photon, False), (_make_two_photon, True)])
-def test_playback_gives_the_same_on_many_cores(tmp_path, monkeypatch, make, moved):
+@pytest.mark.parametrize("make, moved, follows", [(_make, False, False), (_make_two_photon, False, False), (_make_two_photon, True, False),
+                                                  (_make_two_photon, False, True), (_make_two_photon, True, True)])
+def test_playback_gives_the_same_on_many_cores(tmp_path, monkeypatch, make, moved, follows):
     make(tmp_path, n=700)
     entry = find_recordings(tmp_path)[0]
-    alone, used = _results(entry, moved=moved)
+    alone, used = _results(entry, moved=moved, follows=follows)
     assert not used
+    if follows:  # the others do not go with it
+        stays, _ = _results(entry, moved=moved)
+        assert not np.array_equal(alone[0], stays[0], equal_nan=True) and np.array_equal(alone[1], stays[1], equal_nan=True)
     monkeypatch.setattr(playback, "MANY_FRAMES", 100)
     monkeypatch.setattr(playback, "STRIP_BYTES", 40e3)
-    together, used = _results(entry, moved=moved)
+    together, used = _results(entry, moved=moved, follows=follows)
     assert used and len(alone) == len(together)
     for a, b in zip(alone, together):
         assert a.dtype == b.dtype and np.array_equal(a, b, equal_nan=True)

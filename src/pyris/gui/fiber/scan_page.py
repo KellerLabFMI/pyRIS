@@ -153,7 +153,7 @@ class ScanPage(QtWidgets.QWidget):
         self.progress_words.setText(f"{scan.phase}  {scan.done} / {scan.total}")
         r = scan.result
         if running:
-            self.status.set("active", "Scanning, the laser is on" if scan.done else "Waiting for the emission of the laser")
+            self.status.set("busy", "Scanning, the laser is on" if scan.done else "Waiting for the emission of the laser")
         elif r["finished"]:
             every = all(f["found"] for f in scan.fibers)
             self.status.set("ok" if every else "warning", r["message"].capitalize() + ".")

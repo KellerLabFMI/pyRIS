@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-from .signals import LIMIT_V
+from .signals import LIMIT_V, STARTED_BY, TIMER
 
 VRCONTROL: dict = {
     "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
@@ -29,6 +29,9 @@ VRCONTROL: dict = {
         "running_playback": "",  # running of the recording that is played
         "playback_trigger": "",  # its rising edge starts the playback, for example /Dev2/PFI0
         "gate": "",  # digital input: perturbations only while it is high
+        "start": "",  # digital input: its rising edge starts a perturbation (perturbation.started_by). High for 50 ms or longer
+        "gain": "",  # analog output: the present factor of flow_gain in volts, 1 V for the usual gain, 0 V without feedback
+        "light_playback": "",  # analog output: light of the recording that is played, as it was recorded
     },
     "feedback": {
         "speed_gain": 2.5,  # volts per 256 counts of the sensor, for running and visual flow
@@ -39,19 +42,27 @@ VRCONTROL: dict = {
     },
     "perturbation": {
         "on": False,
+        "started_by": TIMER,  # timer: at random intervals | input: by the signal at outputs.start | both
         "mean_interval_s": 15.0,  # from the end of one to the start of the next
         "range_s": 10.0,  # the interval is drawn between mean - range and mean + range
         "duration_s": 1.0,
         "random_duration": False,  # True: one of durations_s each time
         "durations_s": [1.0],
-        "numbers": [1],  # one is drawn each time and given out in volts. 1 stops the visual flow, others do not
+        "numbers": [1],  # one is drawn each time and given out in volts. 1 stops the visual flow, others do not. Not 0
+        "flow_left": 0.0,  # what number 1 leaves of visual flow and rotation: 0 stops them, 0.5 halves them
         "external_gate": False,
+    },
+    "flow_gain": {  # the gain of the visual flow changes during feedback; running and rotation keep theirs
+        "on": False,
+        "factors": [0.5, 1.0, 2.0],  # x speed_gain. In random order, each once before the first comes again
+        "mean_interval_s": 60.0,  # from one change to the next
+        "range_s": 20.0,  # drawn between mean - range and mean + range
     },
     "playback": {
         "file": "",
         # their names in the .ach file of the recording
         "channels": {"shutter": "shutter", "perturbation": "Perturbation", "visual_flow": "VisualFlow",
-                     "running_playback": "Running"},
+                     "running_playback": "Running", "light_playback": "Opto"},  # the last one only if its output is entered
     },
     "vr_controller_file": "data/vr_controller.json",  # for the auxiliary recorder: see status.py
     "session_info": {},
@@ -60,6 +71,7 @@ VRCONTROL: dict = {
 }
 
 LONGEST_S = 3600.0
+MOST_FACTOR = 10.0  # the output with the factor gives 10 V at most
 
 
 def _number(value, what: str, low: float, high: float) -> None:
@@ -71,9 +83,16 @@ def _number(value, what: str, low: float, high: float) -> None:
         raise ValueError(f"{what} has to be between {low:g} and {high:g}.")
 
 
+def _numbers(values, what: str, low: float, high: float) -> None:
+    if not isinstance(values, list) or not values:
+        raise ValueError(f"{what} is missing.")
+    for value in values:
+        _number(value, what, low, high)
+
+
 def check(cfg: dict) -> None:
     """ValueError with the reason when these settings cannot be used."""
-    p, b, o = cfg["perturbation"], cfg["feedback"], cfg["outputs"]
+    p, b, o, g = cfg["perturbation"], cfg["feedback"], cfg["outputs"], cfg["flow_gain"]
     _number(b["speed_gain"], "The speed gain", 0, 40)
     _number(b["rotation_gain"], "The rotation gain", 0, 40)
     _number(cfg["ball"]["diameter_cm"], "The diameter of the ball", 0.1, 1000)
@@ -82,14 +101,21 @@ def check(cfg: dict) -> None:
     _number(p["range_s"], "The range of the interval", 0, float(p["mean_interval_s"]))
     _number(p["duration_s"], "The duration of a perturbation", 0.001, LONGEST_S)
     for key, words, low, high in (("durations_s", "A duration of a perturbation", 0.001, LONGEST_S),
-                                  ("numbers", "The number of a perturbation", 0.001, LIMIT_V)):
-        if not isinstance(p[key], list) or not p[key]:
-            raise ValueError(f"{words} is missing.")
-        for value in p[key]:
-            _number(value, words, low, high)
+                                  ("numbers", "The number of a perturbation", -LIMIT_V, LIMIT_V)):
+        _numbers(p[key], words, low, high)
+    if any(abs(float(n)) < 0.001 for n in p["numbers"]):
+        raise ValueError("The number of a perturbation cannot be 0: that means none.")
+    if p["started_by"] not in STARTED_BY:
+        raise ValueError(f"perturbation.started_by: {p['started_by']!r} is not one of {', '.join(STARTED_BY)}.")
+    if p["on"] and p["started_by"] != TIMER and not o["start"]:
+        raise ValueError("The signal that starts perturbations has no input line.")
+    _number(p["flow_left"], "What a perturbation leaves of the visual flow", 0, MOST_FACTOR)
+    _numbers(g["factors"], "A factor of the visual flow", 0, MOST_FACTOR)
+    _number(g["mean_interval_s"], "The mean time between two gains", 0.1, LONGEST_S)
+    _number(g["range_s"], "The range of the time between two gains", 0, float(g["mean_interval_s"]))
     if p["on"] and p["external_gate"] and not o["gate"]:
         raise ValueError("The external gate has no input line.")
-    lines = [str(o[k]).lower() for k in ("running", "visual_flow", "rotation", "perturbation", "running_playback") if o[k]]
+    lines = [str(o[k]).lower() for k in ("running", "visual_flow", "rotation", "perturbation", "running_playback", "gain", "light_playback") if o[k]]
     if len(set(lines)) < len(lines):
         raise ValueError("Two signals have the same output.")
 

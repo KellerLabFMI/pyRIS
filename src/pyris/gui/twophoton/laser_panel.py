@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from PySide6 import QtCore, QtWidgets
 
-from labstyle import SIZE, StatusDot
+from labstyle import SIZE
 from labstyle.widgets import SliderWithBox
 
 from ...engine.twophoton.settings import pmt_name
@@ -45,7 +45,7 @@ class LaserPanel(theme.Panel):
         self.nm.editingFinished.connect(self._wavelength)
         self.shutter = self._toggle("Shutter", "The shutter of the laser itself. The one of the microscope opens and closes "
                                     "with Live and Record.", self.engine.set_laser_shutter, theme.LitButton())
-        self.laser_state = StatusDot("idle", "Not connected")
+        self.laser_state = theme.StateDot("idle", "Not connected")
         wavelength = theme.form_field(cfg["imaging_laser"]["name"], self.nm)
         wavelength.setFixedWidth(117)
         self.shutter.setFixedWidth(150)  # as the PMT buttons below it
@@ -141,7 +141,7 @@ class LaserPanel(theme.Panel):
             watts = f", {s['output_w']:.2f} W" if s.get("output_w") is not None else ""
             self._dot("ok" if s.get("ready") else "warning", f"{s.get('text') or 'Ready'}{watts}")
         else:
-            self._dot("error" if laser.answered else "idle", "Not connected" if laser.answered else "Connecting")
+            self._dot("error" if laser.answered else "busy", "Not connected" if laser.answered else "Connecting")
         percent = float(power.state.get("percent", 0.0))
         self.power.setEnabled(power.connected)
         if not in_use(self.power):

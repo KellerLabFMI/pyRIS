@@ -42,12 +42,13 @@ class Ball(Driver):
 
 
 class Outputs(Driver):
-    """Analog outputs, set one by one or, for playback, on the clock of the board; and the input of the external gate.
+    """Analog outputs, set one by one or, for playback, on the clock of the board; and the inputs of the external
+    gate and of the signal that starts perturbations.
     The board also belongs to the auxiliary recorder: only the lines in the settings are touched, never the whole board.
 
     Signals are called as in the section `outputs` of the settings. One without a line there is left out."""
 
-    PLAYED = ("perturbation", "visual_flow", "running_playback")  # rows of the data for arm()
+    PLAYED = ("perturbation", "visual_flow", "running_playback", "light_playback")  # rows of the data for arm()
 
     def __init__(self, cfg: dict, **_):
         self.cfg = cfg
@@ -68,6 +69,10 @@ class Outputs(Driver):
 
     def gate(self) -> bool:
         """Level of the external gate for perturbations."""
+        raise NotImplementedError
+
+    def start_level(self) -> bool:
+        """Level of the signal whose rising edge starts a perturbation."""
         raise NotImplementedError
 
     def arm(self, data: np.ndarray, rate: float) -> None:

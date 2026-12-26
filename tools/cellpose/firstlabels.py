@@ -49,7 +49,7 @@ def search(folder: Path, recordings: list[Path], networks: list[tuple[Path, floa
             images = cellimages.read(movie, keep=True)
             found = {k: v for k, v in before.items() if k.startswith("by_")}
             for net, across in nets:
-                for kind in cells.pictures_of("all", images.activity, images.highest):
+                for kind in ("mean", "activity", "max") if images.activity is not None else ("mean", "max"):
                     if (name := f"by_{net.path.stem}_{kind}") not in found:
                         found[name] = cells.find(images.mean, images.activity, um, net, cells.Settings(across, likely, picture=kind), highest=images.highest).labels
             real = cells.across(next(iter(found.values())), um) or diameter  # as large as the first network finds them
