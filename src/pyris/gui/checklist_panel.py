@@ -40,7 +40,7 @@ class _List(QtWidgets.QWidget):
         for i, item in enumerate(self.checklist.items):
             state, text = item.state, item.text
             if i == len(self.rows):
-                dot, words = theme.StateDot(*SHOWN[WAITING]), theme.label("", "", wrap=True)
+                dot, words = theme.StateDot(*SHOWN[WAITING]), theme.label("", "", wrap=True, whole=True)
                 words.setMinimumWidth(300)
                 words.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
                 for column, w in enumerate((dot, QtWidgets.QLabel(item.name), words)):
