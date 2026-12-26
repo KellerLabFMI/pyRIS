@@ -426,7 +426,8 @@ def test_check_says_what_is_installed(computer, monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["trainer.py", "--check"])
     program.main()
     got = json.loads(capsys.readouterr().out.splitlines()[-1])
-    assert set(got["missing"]) == set(files.GAMES) and "deeplabcut" in got["missing"]["pose"] and not got["card"] and got["no_card"]
+    assert set(got["missing"]) == set(files.GAMES) and "deeplabcut" in got["missing"]["pose"]
+    assert bool(got["card"]) != bool(got["no_card"])  # one of them, on a PC with a card and on one without
 
 
 def test_an_interrupted_training_keeps_the_words_about_the_one_before(computer):
