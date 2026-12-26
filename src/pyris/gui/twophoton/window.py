@@ -31,6 +31,7 @@ from ..quests.place import Finished, QuestsPlace
 from ..session_page import SessionPage, details_on
 from ..settings_page import SettingsPage
 from ..vr.page import VRPlace
+from ..triggers import share
 from .acquisition_panel import AcquisitionPanel
 from .devices_page import DevicesPage
 from .find_panel import CalibrationPart
@@ -277,8 +278,8 @@ class TwoPhotonWindow(BaseWindow):
         self.devices = DevicesPage(engine)
         self.calibration = CalibrationPart(engine)
         self.settings = SettingsPage(engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
-                                     sections=[*sections(self.cfg), computers.SECTION, pages_part.SECTION], check=check_channels, before_save=self._stage_control,
-                                     parts={"Stage": self.calibration, "Computers": computers.ComputersPart(self.cfg, self.HERE), "Pages": pages_part.PagesPart(self)})
+                                     sections=[*sections(self.cfg), computers.SECTION, share.section(), pages_part.SECTION], check=check_channels, before_save=self._stage_control,
+                                     parts={"Stage": self.calibration, "Computers": computers.ComputersPart(self.cfg, self.HERE), "Pages": pages_part.PagesPart(self), "Triggers": share.State(self.link_state)})
         self.auxrec, self.behaviour = AuxRecPage(self), BehaviourPage(self)
         self.vr, self.quests, self.finished = VRPlace(self), QuestsPlace(self), Finished(engine)
         for w in (self.ephys, self.auxrec, self.behaviour, self.stim, self.vr, self.playback, self.quests, self.optics, self.sample_power, self.psf,

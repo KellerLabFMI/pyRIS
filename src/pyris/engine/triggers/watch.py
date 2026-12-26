@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+
 from . import finders
-from .script import Script
-from .settings import RECORDING, SCRIPT
+from .live import Beside
+from .script import Script, needed
+from .settings import RECORDING, SCRIPT, TRACE
 
 
 class Watch:
@@ -17,8 +20,9 @@ class Watch:
 
     lock: that of the owner, in which everything here happens, also what a script answers in its own thread."""
 
-    def __init__(self, t: dict, cfg: dict, names: list[str], rate: float, lock, found, failed=lambda words: None, said=lambda words: None, always: bool = False):
-        """names: the traces of the blocks. always: also while no recording runs."""
+    def __init__(self, t: dict, cfg: dict, names: list[str], rate: float, lock, found, failed=lambda words: None, said=lambda words: None, always: bool = False,
+                 live=()):
+        """names: the traces of the blocks. live: names of other values that can be used beside them (live.py). always: also while no recording runs."""
         self.t, self.rate, self.always = t, rate, always
         self.times = self.left_out = 0  # in this recording
         self._lock, self._found, self._failed = lock, found, failed
@@ -27,12 +31,27 @@ class Watch:
         self._last = -math.inf
         self._finder = self._script = None
         self._regular = t["starts"] == RECORDING
+        self._columns, self._beside, everything = None, None, [*names, *live]  # columns of the blocks that count, None: all
         if self._regular:
-            pass
-        elif t["starts"] == SCRIPT:
-            self._script = Script(t["script"], names, rate, self._come, self._ended, said)
+            return
+        if t["starts"] in (SCRIPT, TRACE):
+            uses = [everything[k] for k in needed(t["script"], everything)] if t["starts"] == SCRIPT else [t["channel"]]
+            known = {name: k for k, name in enumerate(names)}
+            self._columns = [known[u] for u in uses if u in known]
+            self._order = np.argsort([k for k, u in enumerate(uses) if u in known] + [k for k, u in enumerate(uses) if u not in known])
+            if others := [u for u in uses if u not in known]:
+                self._beside = Beside(others)
+        if t["starts"] == SCRIPT:
+            self._script = Script(t["script"], everything, rate, self._come, self._ended, said)
         else:
-            self._finder = finders.make(t, cfg, names, rate)
+            self._finder = finders.make(t, cfg, names if self._columns is None else [t["channel"]], rate)
+
+    def _of(self, block):
+        """What this trigger needs: of the block, and of what is known beside it."""
+        if self._columns is None:
+            return block
+        out = block[:, self._columns]
+        return out if self._beside is None else np.concatenate([out, self._beside.rows(len(block))], axis=1)[:, self._order]
 
     @property
     def ready(self) -> bool:
@@ -53,9 +72,9 @@ class Watch:
                     self._come(at)
                 return
             if self._script is not None:
-                self._script.feed(block, first, start, self.times)
+                self._script.feed(self._of(block), first, start, self.times)
                 return
-            for i in self._finder.feed(block).tolist():
+            for i in self._finder.feed(self._of(block)).tolist():
                 self._come(first + i)
 
     def _next(self) -> float:

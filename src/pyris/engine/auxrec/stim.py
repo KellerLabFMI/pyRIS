@@ -26,7 +26,9 @@ from ..sampling import SHORT_US, what_to_know
 from ..stim.control import Play, StimControl, write_given
 from ..stim.modules import MODULES
 from ..stim.precision import COARSE_US, FINE_US, BoardLimits, Need, Precision, in_words
-from ..triggers.settings import LINK, SCRIPT, SPEED, how_late
+from ..triggers.live import hub
+from ..triggers.script import needed
+from ..triggers.settings import LINK, SCRIPT, SPEED, TRACE, how_late
 from ..triggers.settings import problems as trigger_problems
 from ..triggers.settings import words as trigger_words
 from ..triggers.watch import Watch
@@ -34,6 +36,7 @@ from ..vrcontrol import status
 from .pulse_out import LONGEST_ON_CALL_S, is_digital, parts_of, split_line
 from .sound_out import split_output
 
+NO_RECORDER_HZ = 100  # of what is shown while the recorder does not listen
 LONGEST_S = 4 * 3600.0  # the boards count their samples up to 2 ** 32: 6 h at the 200 kHz of the sound card
 
 
@@ -120,7 +123,7 @@ class AuxStim(StimControl):
                           f"now {recorder:,.0f}. The pulses do not need this, their times are in _estim.csv."))
         block = min(float(self.cfg["analog_in"][k]) for k in ("block_ms", "trigger_block_ms"))
         return Precision(us, tuple(sorted({FINE_US, COARSE_US, now})), after_start="" if self.waits(key) else "less than one step, the trigger starts the board itself",
-                         after_event=(f"up to about {2 * block:.0f} ms. " + how_late(self.delays_ms.get(key, ()), self.trigger(key))).rstrip(". ") if self.waits(key) else "", needs=tuple(needs),
+                         after_event=(f"up to about {2 * block:.0f} ms. " + how_late(self.delays_ms.get(key, ()), self.trigger(key), self.late_values(self.trigger(key)))).rstrip(". ") if self.waits(key) else "", needs=tuple(needs),
                          tip=what_to_know(len(self.cfg["channels"]), rate, getattr(getattr(self.e, "device", None), "limits", None)) if us < SHORT_US else ())
 
     def _sound_rate(self, rate) -> Need:
@@ -204,9 +207,49 @@ class AuxStim(StimControl):
         return self._ball(super().trigger(key))
 
     def traces(self, source="here"):
+        return [*self._recorded(source), *hub.channels()]
+
+    def _recorded(self, source) -> list[dict]:
+        """The traces of the recorder alone."""
         if source == LINK:
             return self.e.link.channels if self.e.link is not None else []
         return self.cfg["channels"]
+
+    def names(self, t: dict) -> tuple[list[str], list[str]]:
+        """For a Watch with this trigger: the traces of its blocks, and what there is beside them."""
+        return [c["name"] for c in self._recorded(self._source(t))], [c["name"] for c in hub.channels()]
+
+    def latest(self, names, seconds: float, source: str = "here") -> tuple[np.ndarray, np.ndarray]:
+        """(time in s, 0 is now; [samples x names]) of these traces, at the times at which the recorder has samples. While it has none only the other sources are there."""
+        hub.want()
+        now, recorder = time.perf_counter(), self.e if source != LINK else self.e.link
+        t, v = recorder.latest(seconds) if recorder is not None else (np.zeros(0), np.zeros((0, 0)))
+        there, known = [c["name"] for c in self._recorded(source)], {}
+        if len(t) and v.shape[1] == len(there):
+            known = {n: k for k, n in enumerate(there)}
+        elif not len(t):
+            t = np.arange(-round(seconds * NO_RECORDER_HZ), 1) / NO_RECORDER_HZ
+        out, others = np.full((len(t), len(names)), np.nan), [n for n in names if n not in there]
+        for k, n in enumerate(names):
+            if n in known:
+                out[:, k] = v[:, known[n]]
+        if others:
+            out[:, [k for k, n in enumerate(names) if n not in there]] = hub.at(now + t, others)
+        return t, out
+
+    def reads(self, source: str = "here") -> bool:
+        """The recorder has samples now: without them no trigger comes."""
+        recorder = self.e if source != LINK else self.e.link
+        return recorder is not None and len(recorder.latest(0.1)[0]) > 1
+
+    def late_values(self, t: dict) -> list[tuple[str, float]]:
+        """(source, s until its values are known here) of what this trigger needs beside the traces."""
+        if t["starts"] not in (SCRIPT, TRACE):
+            return []
+        recorded, live = self.names(t)
+        uses = [t["channel"]] if t["starts"] == TRACE else [[*recorded, *live][k] for k in needed(t["script"], [*recorded, *live])]
+        found = [f[0] for n in uses if n not in recorded and (f := hub.of(n)) is not None]
+        return [(s.title, s.late[0]) for s in dict.fromkeys(found) if s.late]
 
     def settings(self, key):
         s = super().settings(key)
@@ -486,9 +529,9 @@ class AuxStim(StimControl):
                     w.feed(block, first, since if self._since(key) is not None else None)
 
     def _waiting(self, key, t, channels, rate) -> Watch:
-        name = self.modules[key].name
+        name, live = self.modules[key].name, self.names(t)[1]
         return Watch(t, self.cfg, [c["name"] for c in channels], rate, self._lock, lambda sample, seconds: self._give(key, sample, seconds),
-                     lambda why: self._no_trigger(key, why), lambda words: self.e._msg(f"The trigger script of {name} says: {words}"))
+                     lambda why: self._no_trigger(key, why), lambda words: self.e._msg(f"The trigger script of {name} says: {words}"), live=live)
 
     def _since(self, key) -> int | None:
         """The start of the recording in which this module can give something now."""

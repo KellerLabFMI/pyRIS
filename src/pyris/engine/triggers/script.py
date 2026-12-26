@@ -59,7 +59,8 @@ class Data:
     name: str  # in the script
     what: str
     unit: str = ""
-    trace: str = ""  # its name in the recorder; empty: it is none
+    trace: str = ""  # its name in the list of traces; empty: it is none
+    group: str = ""  # where it comes from; empty: the auxiliary recorder, or pyRIS itself
 
 
 @dataclass(frozen=True)
@@ -82,7 +83,7 @@ def names_in_script(traces) -> dict[str, str]:
 
 
 def data_of(channels) -> list[Data]:
-    """All that is recorded and what else a script can use. channels: those of the recorder."""
+    """All that is recorded and what else a script can use. channels: those of the recorder, and the signals beside them (live.py)."""
     about = {c["name"]: c for c in channels}
     out = []
     for name, trace in names_in_script(about).items():
@@ -91,8 +92,14 @@ def data_of(channels) -> list[Data]:
         levels = str(c.get("key") or "").strip()
         if levels and levels != "analog":
             words = f"{words} {levels} at {c.get('values') or '?'} V".strip()
-        out.append(Data(name, words or "No description (Channels page)", "V", trace))
+        out.append(Data(name, words or "No description (Channels page)", c.get("unit", "V"), trace, c.get("group") or ""))
     return out + [Data(name, words, unit) for name, (words, unit) in OTHERS.items()]
+
+
+def needed(text: str, traces) -> list[int]:
+    """The numbers of the traces that this script names, in its order."""
+    known, all_of_them = names_in_script(traces), list(traces)
+    return [all_of_them.index(known[name]) for name in look_at(text, tuple(traces)).uses if name in known]
 
 
 @lru_cache(maxsize=64)
@@ -213,7 +220,6 @@ class _Process:
             raise ScriptError(" ".join(look.problems))
         known = names_in_script(traces)
         used = [name for name in look.uses if name in known]
-        self.columns = [list(traces).index(known[name]) for name in used]  # of the recorder's blocks: only these are sent
         self.said = said
         context = mp.get_context("spawn")
         self._ours, theirs = context.Pipe()
@@ -240,7 +246,7 @@ class _Process:
         self._hear(START_S)
 
     def ask(self, first: int, start: int | None, given: int, block) -> int | None:
-        """block: only self.columns. The sample at which the trigger comes, or None."""
+        """block: only what the script needs, see needed(). The sample at which the trigger comes, or None."""
         try:
             self._ours.send((first, start, given, block))
         except (OSError, ValueError):
@@ -262,14 +268,12 @@ class Script:
         self._blocks: deque = deque()
         self._new, self._over = threading.Event(), False
         self._make = lambda: _Process(text, traces, rate, said)
-        known = names_in_script(traces)
-        self._columns = [list(traces).index(known[name]) for name in look_at(text, tuple(traces)).uses if name in known]
         self._thread = threading.Thread(target=self._run, name=FILE, daemon=True)
         self._thread.start()
 
     def feed(self, block, first: int, start: int | None, given: int) -> None:
-        """Returns at once. first: number of the first sample; start: sample at which the recording began, None: none runs."""
-        self._blocks.append((first, start, given, block[:, self._columns]))
+        """Returns at once. block: only what the script needs, see needed(). first: number of the first sample; start: sample at which the recording began, None: none runs."""
+        self._blocks.append((first, start, given, block))
         if not self.ready:
             while len(self._blocks) > 1 and first + len(block) - self._blocks[1][0] > self._rate:  # the last second is enough to begin with
                 self._blocks.popleft()
@@ -317,14 +321,14 @@ class Script:
 
 
 def tried(text: str, traces, rate: float, samples, block: int, start: int | None = 0, said=lambda words: None) -> list[int]:
-    """The samples at which the trigger would have come, for recorded samples that are given block by block. ScriptError if it fails. It waits, up to TRY_S and START_S."""
+    """The samples at which the trigger would have come, for recorded samples of what the script needs, see needed(), that are given block by block. ScriptError if it fails. It waits, up to TRY_S and START_S."""
     import time
     process = _Process(text, traces, rate, said)
     try:
         process.wait_ready()
         out, until = [], time.monotonic() + TRY_S
         for first in range(0, len(samples), block):
-            if (at := process.ask(first, start, len(out), samples[first:first + block, process.columns])) is not None:
+            if (at := process.ask(first, start, len(out), samples[first:first + block])) is not None:
                 out.append(at)
             if time.monotonic() > until:
                 raise ScriptError(f"it is too slow: {first / rate:.1f} s of data took {TRY_S:g} s.")

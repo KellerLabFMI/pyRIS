@@ -31,7 +31,7 @@ LIMITS = (
 _SHOWN = {TRACE: ("goes", "level_v", "stays_ms"), RUNNING: ("cm_per_v", "rise_cm_s", "rest_cm_s"), VISUAL: ("cm_per_v", "below_cm_s"),
           MISMATCH: ("cm_per_v", "above_cm_s"), SCRIPT: (), RECORDING: ()}
 
-TRIGGER: dict = {"starts": RECORDING, "channel": "", "source": HERE, "script": "", **{f.key: f.start for f in (*FIELDS, *LIMITS)}}
+TRIGGER: dict = {"starts": RECORDING, "channel": "", "unit": "V", "source": HERE, "script": "", **{f.key: f.start for f in (*FIELDS, *LIMITS)}}
 
 
 def complete(t: dict | None) -> dict:
@@ -44,6 +44,17 @@ def check_values(values: dict) -> None:
         raise ValueError(f"A trigger has no setting {', '.join(unknown)}.")
     if values.get("starts", RECORDING) not in STARTS:
         raise ValueError(f"There is no trigger {values['starts']}.")
+
+
+def with_unit(values: dict, traces) -> dict:
+    """New settings; a trace that is chosen brings its unit. traces: see AuxStim.traces."""
+    c = next((c for c in traces if c["name"] == values.get("channel")), None)
+    return values if c is None else {"unit": c.get("unit", "V"), **values}
+
+
+def highest_level(unit: str) -> float:
+    """Of a trace of the recorder 10 V; the other values can have any size."""
+    return 10.0 if unit == "V" else 1e6
 
 
 def waits(t: dict) -> bool:
@@ -70,7 +81,8 @@ def problems(t: dict, cfg: dict, traces=None) -> list[str]:
         return []
     out = []
     numbers = [f for f in (*FIELDS, *LIMITS) if not f.choices]
-    if any(not math.isfinite(float(t[f.key])) or not f.lo <= float(t[f.key]) <= f.hi for f in numbers):
+    limit = {k: highest_level(t["unit"]) for k in ("level_v", "to_v")}
+    if any(not math.isfinite(float(t[f.key])) or not -limit.get(f.key, -f.lo) <= float(t[f.key]) <= limit.get(f.key, f.hi) for f in numbers):
         out.append("A value of the trigger is outside of what is possible.")
     if t["starts"] == TRACE:
         if not str(t["channel"]).strip():
@@ -80,7 +92,7 @@ def problems(t: dict, cfg: dict, traces=None) -> list[str]:
         if t["goes"] not in GOES:
             out.append(f"A trace cannot go {t['goes']}.")
         if t["goes"] == BETWEEN and not float(t["level_v"]) < float(t["to_v"]):
-            out.append("Enter between which voltages the trace has to be.")
+            out.append("Enter between which two levels the trace has to be.")
     elif t["starts"] == SCRIPT:
         from .script import look_at
         out += look_at(t["script"], tuple(names)).problems
@@ -105,12 +117,19 @@ def _speed_problems(t, cfg, names) -> list[str]:
     return out
 
 
-def how_late(ms, t: dict) -> str:
-    """What was measured, in words. ms: from the sample with the trigger to the order to the board. Nobody but the script knows which sample made it say yes."""
+def how_late(ms, t: dict, values=()) -> str:
+    """What was measured, in words. ms: from the sample with the trigger to the order to the board. Nobody but the script knows which sample made it say yes.
+    values: (source, s until its values are known here), of those that this trigger needs beside the recorder's traces."""
+    more = "".join(f". {title}: its values are {in_ms(s)} old when they come" for title, s in values)
     ms = sorted(ms)
     if not ms:
-        return ""
-    return f"Measured{', from the newest sample that the script had' if t['starts'] == SCRIPT else ''}: {ms[len(ms) // 2]:.1f} ms, {ms[-1]:.1f} at most"
+        return more[2:]
+    return f"Measured{', from the newest sample that the script had' if t['starts'] == SCRIPT else ''}: {ms[len(ms) // 2]:.1f} ms, {ms[-1]:.1f} at most{more}"
+
+
+def in_ms(seconds: float) -> str:
+    ms = 1000 * seconds
+    return f"{ms:.1f} ms" if ms < 10 else f"{ms:.0f} ms"
 
 
 def words(t: dict) -> str:
@@ -119,7 +138,7 @@ def words(t: dict) -> str:
         return ""
     if t["starts"] == TRACE:
         v = f"{float(t['level_v']):g}" + (f" and {float(t['to_v']):g}" if t["goes"] == BETWEEN else "")
-        out = f"when {t['channel']} {GOES[t['goes']].lower()} {v} V for {float(t['stays_ms']):g} ms"
+        out = f"when {t['channel']} {GOES[t['goes']].lower()} {v}{' ' * bool(t['unit'])}{t['unit']} for {float(t['stays_ms']):g} ms"
     elif t["starts"] == SCRIPT:
         out = "by a script"
     else:

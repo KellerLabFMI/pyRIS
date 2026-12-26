@@ -35,7 +35,9 @@ from ..journal import commands
 from ..licks.control import LickTraining
 from ..shutdown import Checklist, NotUsed
 from ..startup import StartsUp
-from ..triggers.link import Giver, Taker
+from ..triggers.link import Giver, Others, Taker
+from ..triggers.live import hub
+from ..triggers.sources import place_of
 from ..vr import runs
 from ..vrcontrol import status
 from .device import input_problem
@@ -125,8 +127,8 @@ class AuxRecEngine(StartsUp):
         self.stim = AuxStim(self, FOLLOWS_S)  # the modules of the Stim page
         self.training = LickTraining(self)  # the Training page
         self.events = BehaviourEvents(self)  # on that page as well
-        self.giver: Giver | None = None  # of the traces, to another computer; both are made with the board
-        self.link: Taker | None = None  # traces of another computer
+        self.giver: Giver | None = None  # of the data of this program, to other computers; both are made with the board
+        self.others: Others | None = None  # what other computers record
         vr = str(cfg["vr_controller_file"]).strip()
         self.vr_file = status.file_for(resolve_path(cfg, vr), self.simulated) if vr else None
         shown = str(cfg["vr_stimulus_file"]).strip()
@@ -165,25 +167,28 @@ class AuxRecEngine(StartsUp):
             self.starting = False
 
     def _open_links(self) -> None:
-        """Traces to and from other computers, if that is wanted. Without them everything else works."""
+        """Data to and from other computers, if that is wanted. Without them everything else works."""
         t = self.cfg["traces"]
         try:
             if t["give"] and self.giver is None:
-                self.giver = Giver(int(t["port"]), self._msg)
-            if str(t["from"]).strip() and self.link is None:
-                self.link = Taker(t["from"], int(t["port"]), self._link_begins, self._link_block, self._msg)
+                self.giver = Giver(int(t["port"]), self._msg, place_of(self.cfg))
+            if str(t["from"]).strip() and self.others is None:
+                self.others = Others(t["from"], int(t["port"]), self._link_begins, self._link_block, self._msg)
         except (OSError, ValueError) as error:
-            self._msg(f"The traces cannot be shared with another computer: {error}", "ERROR")
+            self._msg(f"The data cannot be shared with other computers: {error}", "ERROR")
+
+    @property
+    def link(self) -> Taker | None:
+        """The auxiliary recorder of another computer."""
+        return self.others.recorder if self.others is not None else None
 
     def link_state(self) -> tuple[str, str]:
         """(status kind, words) for the settings."""
-        if self.link is not None:
-            if not self.link.connected:
-                return "warning", self.link.why
-            return "ok", f"{len(self.link.channels)} traces of the other computer come. The network takes {1000 * self.link.network_s:.2g} ms."
+        if self.others is not None and self.others.takers:
+            return self.others.state()
         if self.giver is not None:
-            return "ok", "Another computer takes the traces of this recorder." if self.giver.asked else "No computer has asked for the traces yet."
-        return "idle", "Only the traces of this computer are used."
+            return self.giver.state()
+        return "idle", "Only what this program records is used."
 
     def _link_begins(self) -> None:
         self.stim.link_begins()
@@ -422,7 +427,7 @@ class AuxRecEngine(StartsUp):
     def _end_board(self, item) -> str:
         if self._opener.is_alive():
             raise RuntimeError("The board does not answer.")
-        for other in (self.link, self.giver):
+        for other in (self.others, self.giver):
             if other is not None:
                 other.close()
         valves = ""

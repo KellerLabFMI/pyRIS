@@ -19,7 +19,7 @@ import numpy as np
 
 from ..config import has_opto, save_overrides
 from ..journal import commands
-from ..triggers.settings import check_values, complete, waits
+from ..triggers.settings import check_values, complete, waits, with_unit
 from .modules import MODULES
 from .own import PREFIX, check_module, own_modules
 from .places import AUX, Places, valid
@@ -219,13 +219,19 @@ class StimControl:
         before = self.waits(key)
         self._disarm(key)
         triggers = self.cfg["stim"].setdefault("triggers", {})
-        triggers[key] = {**complete(triggers.get(key)), **values}
+        triggers[key] = {**complete(triggers.get(key)), **with_unit(values, self.traces(values.get("source") or self.trigger(key)["source"]))}
         if self.waits(key) and not before:
             self.change(key, **self.modules[key].without_pause(self.settings(key)))
 
     def traces(self, source: str = "here") -> list[dict]:
-        """The traces that can give a trigger, each as in cfg["channels"] of the auxiliary recorder. source: engine/triggers/settings.py, HERE or LINK."""
+        """What can give a trigger: the traces of the auxiliary recorder, each as in its cfg["channels"], and then the values of the other sources (engine/triggers/live.py)
+        with their unit, group (what it comes from) and place (which computer). source: whose recorder, engine/triggers/settings.py, HERE or LINK."""
         return []
+
+    def latest(self, names, seconds: float, source: str = "here"):
+        """Of these traces (time in s, 0 is now; [samples x names]). Only a program that finds triggers has them."""
+        import numpy as np
+        return np.zeros(0), np.zeros((0, len(names)))
 
     def one(self, key: str) -> list[Play]:
         """What one trigger starts, in samples after it. Empty if the settings are impossible."""

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import math
 
+from ..triggers.share import SHARE
 from .signals import LIMIT_V, STARTED_BY, TIMER
 
 VRCONTROL: dict = {
+    "traces": dict(SHARE),  # what other computers may take for triggers: engine/triggers/share.py
     "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
     "hardware": {"ball": "simulated", "analog_out": "simulated"},  # visa_mouse | rotary_encoder | simulated; ni | simulated
     "ball": {

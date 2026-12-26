@@ -12,8 +12,10 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE, icon, set_kind
 
 from ...engine.stim.base import Field
-from ...engine.triggers.script import data_of, look_at, names_in_script, tried
-from ...engine.triggers.settings import SCRIPT
+from ...engine.triggers.live import hub
+from ...engine.triggers.script import data_of, look_at, names_in_script, needed, tried
+from ...engine.triggers.settings import LINK, SCRIPT, in_ms
+from ...engine.triggers.sources import absent
 from .. import tables, theme
 from ..stim_generator import number_box
 
@@ -21,9 +23,11 @@ HEADERS = ("Name in the script", "What it is", "Unit", "Now")
 LAST = Field("", "", " s", lo=1, hi=60, decimals=0, start=20)
 BLOCK_S = 0.005
 MOST_BYTES = 200_000
+CONNECT = "Its values can be used here too. Switch on Give the data on {} (Settings, Triggers), and enter the name of that computer here (Settings, Triggers)"
 INFO = "pyRIS calls trigger() whenever new samples were read, every few ms. The trigger comes when its answer changes from False to True.\n" \
-       "Name in the brackets of trigger(...) what you need. Each trace is a numpy array with its last second, in volts, the newest sample last; " \
-       "SECONDS in the script changes how much.\nThe script can import what is installed with pyRIS. It runs in a process of its own: an error or a slow script ends " \
+       "Name in the brackets of trigger(...) what you need. Each trace is a numpy array with its last second, the newest sample last; " \
+       "SECONDS in the script changes how much.\nValues of the other sources come less often than the samples of the recorder, and later: each stays until the next one is there. nan: there was none yet, "\
+       "or the camera found nothing.\nThe script can import what is installed with pyRIS. It runs in a process of its own: an error or a slow script ends " \
        "the script, never the recording."
 
 
@@ -84,7 +88,6 @@ class ScriptWindow(QtWidgets.QDialog):
         script.body.addLayout(theme.side_by_side((theme.label("Try it with the last"), 0), (self.last, 0), (self.try_btn, 0), (self.tried, 1)))
         self.plot = pg.PlotWidget()
         self.plot.setLabel("bottom", "Time (s), now at the right. Lines: here the trigger would have come")
-        self.plot.setLabel("left", "V")
         self.plot.setMenuEnabled(False)
         self.plot.setMouseEnabled(x=True, y=False)
         self.plot.setMinimumHeight(150)
@@ -101,7 +104,7 @@ class ScriptWindow(QtWidgets.QDialog):
         head.setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.ResizeToContents)
         head.setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeMode.Stretch)
         self.table.setWordWrap(True)
-        self.table.cellDoubleClicked.connect(lambda r, _: self._insert(self.table.item(r, 0).text()))
+        self.table.cellDoubleClicked.connect(lambda r, _: self._insert(self.rows[r].name if self.rows[r] is not None else ""))
         data.body.addWidget(self.table, 1)
         columns.addWidget(data)
         columns.setSizes([640, 540])
@@ -126,6 +129,11 @@ class ScriptWindow(QtWidgets.QDialog):
     def names(self) -> tuple:
         return tuple(c["name"] for c in self.channels)
 
+    @property
+    def recorded(self) -> set:
+        """Those of the recorder."""
+        return {c["name"] for c in self.channels if not c.get("group")}
+
     def load(self) -> None:
         """The script and the data as they are now."""
         self.setWindowTitle(f"Trigger script of {self.fields.name}")
@@ -135,17 +143,73 @@ class ScriptWindow(QtWidgets.QDialog):
         self.load_btn.setEnabled(free)
         self.use_btn.setVisible(free)
         self.cancel_btn.setText("Cancel" if free else "Close")
-        self.data = data_of(self.channels)
-        self.table.setRowCount(len(self.data))
-        for r, d in enumerate(self.data):
-            for c, text in enumerate((d.name, d.what, d.unit, "")):
-                item = QtWidgets.QTableWidgetItem(text)
-                item.setToolTip(f"Trace {d.trace}. {d.what}" if d.trace else d.what)
-                self.table.setItem(r, c, item)
-        self.table.resizeRowsToContents()
+        self._fill()
         self.plot.hide()
         self.tried.clear()
         self._show_values()
+
+    def _fill(self) -> None:
+        """All data, one source after the other, each below a line that says where it comes from."""
+        self._listed = self._there()
+        data, groups = data_of(self.channels), {}
+        for d in data:
+            groups.setdefault(d.group if d.trace else None, []).append(d)
+        self.rows: list = []  # Data of each row, None: it is a line about a source
+        self.heads: list = []  # (label, title of its source)
+        table = self.table
+        table.setUpdatesEnabled(False)
+        table.clearSpans()
+        table.setRowCount(0)
+        for title in [*(g for g in groups if g is not None), None]:
+            self._head(title)
+            for d in groups[title]:
+                r = self._row(d)
+                for c, text in enumerate((d.name, d.what, d.unit, "")):
+                    item = QtWidgets.QTableWidgetItem(text)
+                    item.setToolTip(f"{d.trace}: {d.what}" if d.trace else d.what)
+                    table.setItem(r, c, item)
+        for s in hub.series():
+            if not s.signals:
+                self._head(None, f"{s.title}, on {s.place or 'this computer'}: no values yet", "They are listed here once there are some: fibers that were found, or a network that tracks body parts, for example")
+        for title, place in absent(self.fields.engine.cfg, {s.kind for s in hub.series()}):
+            self._head(None, f"{title}, on {place}: not connected" if place else f"{title}: not open", CONNECT.format(place) if place else
+                       "Open its page on this computer, then its values are listed here")
+        table.setUpdatesEnabled(True)
+        table.resizeRowsToContents()
+
+    def _there(self) -> tuple:
+        return self.names, tuple(s.title for s in hub.series())
+
+    def _row(self, d) -> int:
+        self.rows.append(d)
+        self.table.insertRow(len(self.rows) - 1)
+        return len(self.rows) - 1
+
+    def _head(self, title, words: str = "", more: str = "") -> None:
+        r = self._row(None)
+        line = QtWidgets.QWidget()
+        lay = QtWidgets.QHBoxLayout(line)
+        lay.setContentsMargins(SIZE["gap"], 0, SIZE["gap"], 0)
+        label = theme.label(words or "Given by pyRIS")
+        lay.addWidget(label)
+        if more:
+            lay.addWidget(theme.info_sign(more))
+        lay.addStretch(1)
+        self.table.setSpan(r, 0, 1, self.table.columnCount())
+        self.table.setCellWidget(r, 0, line)
+        if title is not None:
+            self.heads.append((label, title))
+
+    def _source(self, title: str) -> str:
+        """Where the values of this source come from, and how late."""
+        if not title:
+            link = self.fields.engine.link if self.fields.t["source"] == LINK else None
+            return f"Auxiliary recorder, on {link.words() if link is not None else 'this computer'}"
+        s = next((s for s in hub.series() if s.title == title), None)
+        if s is None:
+            return title
+        where = f"{title}, on {s.place or 'this computer'}"
+        return f"{where}: does not answer" if not s.there else f"{where}: about {in_ms(s.late[0])} later" if s.late else where
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
@@ -156,25 +220,28 @@ class ScriptWindow(QtWidgets.QDialog):
         super().hideEvent(event)
         self._timer.stop()
 
-    def _latest(self, seconds):
-        """(rate, samples) of the traces, or None if nothing is read."""
-        latest = self.fields.latest()
-        if latest is None:
-            return None
-        t, v = latest(seconds)
-        if len(t) < 2 or v.shape[1] != len(self.names):
-            return None
-        whole = np.isfinite(v).all(axis=1)
-        return 1 / (t[1] - t[0]), v[whole]
+    def _latest(self, names, seconds):
+        """(rate, samples) of these traces."""
+        t, v = self.fields.stim.latest(names, seconds, self.fields.t["source"])
+        return 1 / (t[1] - t[0]) if len(t) > 1 else 0.0, v
 
     def _show_values(self) -> None:
-        got = self._latest(0.1)
-        for r, d in enumerate(self.data):
-            if d.trace:
-                value = f"{got[1][-1, self.names.index(d.trace)]:.2f}" if got is not None and len(got[1]) and d.trace in self.names else "\u2013"
-                self.table.item(r, 3).setText(value)
-        self.try_btn.setEnabled(not self._trying and got is not None)
-        if got is None and not self._trying:
+        if self._there() != self._listed:  # a source has come, or has other signals
+            at = self.table.verticalScrollBar().value()
+            self._fill()
+            self._typed()
+            self.table.verticalScrollBar().setValue(at)
+        names = [d.trace for d in self.rows if d is not None and d.trace]
+        _, v = self._latest(names, 0.1)
+        now = dict(zip(names, v[-1])) if len(v) else {}
+        for r, d in enumerate(self.rows):
+            if d is not None and d.trace:
+                self.table.item(r, 3).setText(f"{now[d.trace]:.2f}" if np.isfinite(now.get(d.trace, np.nan)) else "\u2013")
+        for label, title in self.heads:
+            label.setText(self._source(title))
+        reads = self.fields.stim.reads(self.fields.t["source"])
+        self.try_btn.setEnabled(not self._trying and reads)
+        if not reads and not self._trying:
             self.tried.set("idle", "Listen first (Auxiliary recorder)")
         elif self.tried.text().startswith("Listen first"):
             self.tried.clear()
@@ -184,7 +251,7 @@ class ScriptWindow(QtWidgets.QDialog):
         self.status.set("error" if look.problems else "ok", " ".join(look.problems) or f"Can be used. It needs {', '.join(look.uses) or 'none of the data'}")
 
     def _insert(self, name: str) -> None:
-        if not self.edit.isReadOnly():
+        if name and not self.edit.isReadOnly():
             self.edit.insertPlainText(name)
             self.edit.setFocus()
 
@@ -222,12 +289,16 @@ class ScriptWindow(QtWidgets.QDialog):
 
     # ------------------------------------------------------------------ a try
     def try_it(self) -> None:
-        got = self._latest(self.last.value())
         text, names = self.edit.toPlainText(), self.names
         look = look_at(text, names)
-        if self._trying or got is None or look.problems:
+        if self._trying or look.problems or not self.fields.stim.reads(self.fields.t["source"]):
             return
-        rate, v = got
+        uses = [names[k] for k in needed(text, names)]
+        rate, v = self._latest(uses, self.last.value())
+        if not uses:  # it needs only the time
+            rate, v = self._latest(names[:1], self.last.value())
+            v = v[:, :0]
+        v = v[np.isfinite(v[:, [n in self.recorded for n in uses]]).all(axis=1)]  # from the start of listening on
         self._trying = True
         self.try_btn.setEnabled(False)
         self.tried.set("busy", "The script runs with these samples")
@@ -236,7 +307,7 @@ class ScriptWindow(QtWidgets.QDialog):
             said = []
             try:
                 at = tried(text, names, rate, v, max(1, round(BLOCK_S * rate)), said=said.append)
-                self._done.emit((rate, v, look.uses, at, said), None)
+                self._done.emit((rate, v, uses, at, said), None)
             except Exception as error:
                 self._done.emit(None, str(error) or type(error).__name__)
         threading.Thread(target=work, name="try trigger script", daemon=True).start()
@@ -252,11 +323,17 @@ class ScriptWindow(QtWidgets.QDialog):
         n = len(at)
         self.tried.set("ok", (f"It would have come {n} time{'s' * (n != 1)} in {len(v) / rate:.0f} s" if n else f"It would not have come in these {len(v) / rate:.0f} s")
                        + (f". It says: {said[-1]}" if said else ""))
-        known = names_in_script(self.names)
+        units = {c["name"]: c.get("unit", "V") for c in self.channels}
+        same = len({units.get(u) for u in uses}) < 2
         self.plot.clear()
+        self.plot.setLabel("left", units.get(uses[0], "") if uses and same else "" if same else "Each in its own range")
         t = (np.arange(len(v)) - len(v) + 1) / rate
-        for k, name in enumerate(u for u in uses if u in known and known[u] in self.names):
-            theme.add_trace(self.plot, theme.signal_pen(k)).setData(t, v[:, self.names.index(known[name])])
+        for k in range(len(uses)):
+            y = v[:, k]
+            if not same and np.isfinite(y).any():
+                low, high = np.nanmin(y), np.nanmax(y)
+                y = (y - low) / (high - low or 1)
+            theme.add_trace(self.plot, theme.signal_pen(k)).setData(t, y)
         for i in at:
             self.plot.addItem(pg.InfiniteLine(t[min(i, len(t) - 1)], pen=pg.mkPen(theme.COLOR["accent"], width=1.5)))
         self.plot.setXRange(t[0], 0, padding=0)

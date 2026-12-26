@@ -205,9 +205,11 @@ class Display:
     MAX_WAITING = 6  # frames to be read or written: above it the display pauses
     MIN_HZ, HOLD_S, RECOVER_S = 0.5, 5.0, 10.0
     ROOM = 30  # frames that may wait for this thread; more are left out here, never in the file
+    TRACES_S = 0.02  # so often the newest values of the ROIs are told: triggers can wait for them
 
-    def __init__(self, plan, previews, failed=lambda text: None):
-        self.plan, self.previews, self.failed = plan, previews, failed
+    def __init__(self, plan, previews, failed=lambda text: None, traced=lambda: None):
+        """traced(): there are new values of the ROIs, see take_traces."""
+        self.plan, self.previews, self.failed, self.traced, self._told = plan, previews, failed, traced, 0.0
         self.on, self.hz, self.average, self.layer = True, 20.0, 1, 0
         self.key, self.jobs, self.trace, self._t, self._last = 0, [], deque(), 0.0, deque()
         self._sum = None
@@ -222,7 +224,7 @@ class Display:
         self._thread.start()
 
     def tell(self, d: dict) -> None:
-        self._todo.append((None, d))
+        self._todo.append((None, d, 0.0))
         self._wake.set()
 
     def offer(self, i: int, frame, waiting: int) -> None:
@@ -236,7 +238,7 @@ class Display:
             return
         if self.share < 1 and now - self._changed > self.RECOVER_S:
             self.share, self._changed = min(1.0, self.share * 1.5), now
-        self._todo.append((i, frame))
+        self._todo.append((i, frame, now))
         self._wake.set()
 
     @property
@@ -247,7 +249,7 @@ class Display:
         thread, self._thread = self._thread, None
         if thread is not None:
             self._todo.clear()
-            self._todo.append((None, None))
+            self._todo.append((None, None, 0.0))
             self._wake.set()
             thread.join(timeout=5)
 
@@ -257,11 +259,11 @@ class Display:
             self._wake.wait()
             self._wake.clear()
             while self._todo:
-                i, what = self._todo.popleft()
+                i, what, came = self._todo.popleft()
                 if i is None and what is None:
                     return
                 try:
-                    self.set(what) if i is None else self.frame(i, what)
+                    self.set(what) if i is None else self.frame(i, what, came)
                 except Exception as error:  # what only the screen needs must not end a recording
                     self.failed(str(error) or type(error).__name__)
                     return
@@ -289,7 +291,8 @@ class Display:
                 self.jobs.append((min(region.layer, self.plan.layers - 1), slice(y0, y1), x, None if inside.all() else inside))
             self._row = [[np.nan] * len(self.jobs) for _ in range(self.plan.channels)]
 
-    def frame(self, i: int, frame) -> None:
+    def frame(self, i: int, frame, came: float = 0.0) -> None:
+        """came: when it was there (perf_counter)."""
         layer = i % self.plan.layers
         for k, job in enumerate(self.jobs):
             if job is not None and job[0] == layer:
@@ -297,7 +300,10 @@ class Display:
                 for c in range(len(cut)):
                     self._row[c][k] = float(cut[c].mean() if job[3] is None else cut[c][job[3]].mean())
         if self.jobs and layer == self.plan.layers - 1:
-            self.trace.append((self.key, (i // self.plan.layers / self.plan.rate_hz, [list(r) for r in self._row])))
+            self.trace.append((self.key, (i // self.plan.layers / self.plan.rate_hz, [list(r) for r in self._row]), came))
+            if came - self._told >= self.TRACES_S:
+                self._told = came
+                self.traced()
         if not self.on or layer != self.layer:
             return
         if i - self._i > 3 * self.plan.layers:  # after a pause: not together with images from before
@@ -318,11 +324,13 @@ class Display:
                 preview.put(channel, i, i // self.plan.layers)
 
     def take_traces(self) -> dict:
-        """key -> rows, since the last call."""
+        """key -> (rows, when their frames were there), since the last call."""
         out: dict = {}
         for _ in range(len(self.trace)):
-            key, row = self.trace.popleft()
-            out.setdefault(key, []).append(row)
+            key, row, came = self.trace.popleft()
+            both = out.setdefault(key, ([], []))
+            both[0].append(row)
+            both[1].append(came)
         return out
 
 
@@ -338,7 +346,8 @@ class Run:
     def __init__(self, job, scanner, digitizer, previews, tell):
         self.plan, self.job, self.tell = job["plan"], job, tell
         self.scanner, self.digitizer = scanner, digitizer
-        self.display = Display(self.plan, previews, lambda text: tell("display_failed", text))
+        self._tracing = threading.Lock()
+        self.display = Display(self.plan, previews, lambda text: tell("display_failed", text), self.traces)
         self.display.set(job.get("display", {}))
         self.total = job.get("rounds")  # to be saved; None: live view
         self.writer = Writer(self.plan, tell, job.get("sizes") or [self.total]) if self.total else None
@@ -483,8 +492,13 @@ class Run:
         self.tell("progress", {"frames": self.next, "saved": w.written if w else 0, "lost": self.lost,
                                "queue": (w.q.qsize() if w else 0) + waiting, "behind": self.display.paused,
                                "saving": self.segment is not None and self.next > self.segment[1]})
-        for key, rows in self.display.take_traces().items():
-            self.tell("traces", {"key": key, "rows": rows})
+        self.traces()
+
+    def traces(self) -> None:
+        """Told by the display thread, and what is left by the loop. One at a time, or they could come in the wrong order."""
+        with self._tracing:
+            for key, (rows, came) in self.display.take_traces().items():
+                self.tell("traces", {"key": key, "rows": rows, "came": came})
 
     def _save(self, i, frame):
         if self.segment is None or not self.segment[1] <= i < self.segment[2]:

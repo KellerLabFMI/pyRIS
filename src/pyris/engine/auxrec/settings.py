@@ -5,6 +5,7 @@ from __future__ import annotations
 from ..events.settings import BEHAVIOUR_EVENTS, OWN_EVENTS
 from ..licks.settings import LICK_TRAINING, VALVES
 from ..stim.settings import stim_defaults
+from ..triggers.share import SHARE
 
 # Name of the trigger channel in the window. In the .ach file the channel keeps its own name ("shutter"): the analysis programs
 # of the lab look for that name.
@@ -59,11 +60,10 @@ AUXREC: dict = {
         "trigger_block_ms": 5.0,  # while something waits for a trigger in the traces (engine/triggers/): what it starts comes sooner. Written in blocks as before
         "buffer_s": 60.0,  # memory of the driver: the program may stand still that long
     },
-    # The traces of this recorder for the triggers of another computer, and the other way round: engine/triggers/link.py
+    # What this program records for the triggers of other computers, and the other way round: engine/triggers/link.py
     "traces": {
-        "give": False,  # True: a computer of the network that asks gets them. It can change nothing here
-        "from": "",  # name of the computer whose traces can start something here. A name of a computer belongs into the private settings
-        "port": 46711,
+        **SHARE,
+        "from": "",  # names of the computers whose data can start something here, with ; between them. A name of a computer belongs into the private settings
     },
     # In the order in which they are in the file. values, key and description only go into the .ach file. show: False, not drawn in the
     # window; save: False, sampled but not in the files (the trigger channel is always saved). Neither has to be there.

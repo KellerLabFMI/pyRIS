@@ -106,6 +106,7 @@ class LiveTraces:
     def __init__(self):
         self.key, self.regions = 0, []
         self.t, self.v = deque(), deque()
+        self.newest: deque = deque(maxlen=50)  # (number, when the frame came, means): the last ones, for triggers (engine/triggers/sources.py)
 
     def set_regions(self, regions) -> int:
         self.regions = list(regions)
@@ -117,9 +118,12 @@ class LiveTraces:
         self.t.clear()
         self.v.clear()
 
-    def add(self, key: int, rows) -> None:
+    def add(self, key: int, rows, came=()) -> None:
+        """rows: (s in the scan, means). came: when each frame was there (perf_counter)."""
         if key != self.key:
             return  # of the ROIs before the last change
+        for at, (_, v) in zip(came, rows):
+            self.newest.append((self.newest[-1][0] + 1 if self.newest else 1, at, v))
         for t, v in rows:
             if self.t and t < self.t[-1]:
                 self.clear()

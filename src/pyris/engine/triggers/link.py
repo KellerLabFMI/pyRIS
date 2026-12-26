@@ -1,19 +1,23 @@
-"""The traces of the auxiliary recorder of another computer, so that they can start something here.
+"""What another computer records, so that it can start something here: the traces of its auxiliary recorder, and the newest values of everything else (live.py).
 
-    recorder of computer A -> Giver ==network==> Taker -> triggers of computer B
+    programs of computer A -> Giver ==network==> Taker -> triggers of computer B
 
 A gives (traces.give), off unless it is switched on; B names A (traces.from). Nothing can be changed at A through this: B only gets samples. The reader of A lays each block
-ready and goes on, whatever the network does; a computer that does not keep up is let go, and connects again by itself.
+ready and goes on, whatever the network does; a computer that does not keep up is let go, and connects again by itself. Several programs of a computer take the first free
+port of three; whoever asks tries all three.
 
 Both computers get the same start trigger, so a time from the start of the recording means the same moment on both, but for the two clocks, which can differ by about 0.1 s after an hour.
 
-Each message: two lengths (4 bytes each), JSON, raw samples (float32, all traces of the first moment, then of the next). First comes {"names", "about", "rate"}, then
-{"first", "since"} with samples. B sends {"ping": number} now and then and gets it back: that tells how long the network takes.
+Each message: two lengths (4 bytes each), JSON, raw samples (float32, all traces of the first moment, then of the next). First comes {"place", "program"}: what A is called in its setup, and
+a number of the program.
+Of a recorder {"names", "about", "rate"}, then {"first", "since"} with samples. Of the other sources {"live": number, "title", "kind", "signals"} with each change, and as long as
+B wants them {"row": number, "age": s of each row} with values. B sends {"ping": number, "wants": yes or no} now and then and gets the number back: that tells how long the network takes.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import socket
 import struct
 import threading
@@ -22,11 +26,16 @@ from collections import deque
 
 import numpy as np
 
+from .live import Hub, Signal
+from .live import hub as own_hub
+
 SIZES = struct.Struct(">II")
 MOST_JSON, MOST_RAW = 1_000_000, 64_000_000
 WAITING_S = 2.0  # so much may wait for one computer before it is let go
 PING_S, SILENT_S, AGAIN_S = 1.0, 5.0, 2.0
 SHOWN_S = 60.0
+PORTS = 3  # programs of one computer that can give something
+MOST_WAITING = 500  # messages: a computer that does not keep up gets no values of the other sources until it does
 ABOUT = ("description", "values", "key")
 
 
@@ -48,10 +57,10 @@ def _get(sock, n: int) -> bytes:
 def _receive(sock) -> tuple[dict, bytes]:
     a, b = SIZES.unpack(_get(sock, SIZES.size))
     if a > MOST_JSON or b > MOST_RAW:
-        raise ConnectionError("this is not the auxiliary recorder of pyRIS")
+        raise ConnectionError("this is not pyRIS")
     words = json.loads(_get(sock, a))
     if not isinstance(words, dict):
-        raise ConnectionError("this is not the auxiliary recorder of pyRIS")
+        raise ConnectionError("this is not pyRIS")
     return words, _get(sock, b)
 
 
@@ -63,12 +72,15 @@ def address(text: str, port: int) -> tuple[str, int]:
 
 # ---------------------------------------------------------------------- the computer with the recorder
 class _Client:
-    def __init__(self, sock, said):
+    def __init__(self, sock, asked):
+        """asked(client): it says whether it wants the values of the other sources now."""
         self.sock, self._blocks, self._new = sock, deque(), threading.Event()
-        self.over = False
+        self.over = self.wants = False
+        self.told: dict = {}  # number of a source -> its version, of which it knows the signals
+        self._asked = asked
         self._lock = threading.Lock()  # samples and answers are sent by two threads
         for work, name in ((self._give, "give traces"), (self._answer, "answer pings")):
-            threading.Thread(target=work, args=(said,), name=name, daemon=True).start()
+            threading.Thread(target=work, name=name, daemon=True).start()
 
     def lay(self, item) -> None:
         """Never waits."""
@@ -77,9 +89,13 @@ class _Client:
 
     @property
     def waiting(self) -> int:
-        return sum(len(b) for _, b in list(self._blocks) if b is not None)
+        return sum(len(b) for words, b in list(self._blocks) if "first" in words)
 
-    def _give(self, said) -> None:
+    @property
+    def behind(self) -> bool:
+        return len(self._blocks) > MOST_WAITING
+
+    def _give(self) -> None:
         try:
             while not self.over:
                 self._new.wait()
@@ -93,12 +109,14 @@ class _Client:
         finally:
             self.end()
 
-    def _answer(self, said) -> None:
+    def _answer(self) -> None:
         try:
             while not self.over:
                 words, _ = _receive(self.sock)
                 with self._lock:
                     _send(self.sock, {"pong": words.get("ping")})
+                self.wants = bool(words.get("wants"))
+                self._asked(self)
         except (OSError, ValueError):
             pass
         finally:
@@ -116,15 +134,27 @@ class _Client:
 
 
 class Giver:
-    """Gives the blocks of the recorder to the computers that ask."""
+    """Gives the blocks of the recorder, and the newest values of everything else in this program, to the computers that ask."""
 
-    def __init__(self, port: int, said=lambda words, level="INFO": None):
+    def __init__(self, port: int, said=lambda words, level="INFO": None, place: str = "", hub: Hub = own_hub):
+        """port: the first of PORTS that it may use; 0: any. place: what this computer is called in its setup."""
         self._said, self._clients, self._head = said, [], None
+        self._place, self._hub = place, hub
         self._rate = 1.0
         self._lock = threading.Lock()
-        self._socket = socket.create_server(("", port))
+        self._socket = self._open(port)
+        hub.givers.append(self)
         self.port = self._socket.getsockname()[1]
         threading.Thread(target=self._accept, name="traces for others", daemon=True).start()
+
+    @staticmethod
+    def _open(port: int):
+        for k in range(PORTS):
+            try:
+                return socket.create_server(("", port + k if port else 0))
+            except OSError:
+                if k == PORTS - 1:
+                    raise
 
     def _accept(self) -> None:
         while True:
@@ -133,17 +163,50 @@ class Giver:
             except OSError:
                 return  # closed
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)  # a small block goes at once
-            client = _Client(sock, self._said)
+            client = _Client(sock, self._asked)
+            client.lay(({"place": self._place, "program": self._hub.program}, None))
             with self._lock:
                 if self._head is not None:
                     client.lay((self._head, None))
                 self._clients.append(client)
-            self._said("Another computer takes the traces of this recorder for its triggers.")
+            self._said("Another computer takes what is recorded here for its triggers.")
+
+    def _asked(self, client) -> None:
+        """In the thread of this client, about once a second."""
+        if client.wants:
+            self._hub.want(far=True)
+        self._hub.look()
+        with self._lock:
+            for s in self._hub.own() if self._hub.givers[:1] == [self] else ():
+                self._tell(client, s)
+
+    @staticmethod
+    def _tell(client, s) -> None:
+        """With the lock: which signals this source has, if the client does not know that yet."""
+        if client.told.get(id(s)) != s.version and s.signals:
+            client.told[id(s)] = s.version
+            client.lay(({"live": id(s), "title": s.title, "kind": s.kind, "signals": [[x.name[len(s.title):], x.what, x.unit] for x in s.signals]}, None))
+
+    def give_live(self, s, rows, true_at) -> None:
+        """What is new of a source of this program. In the thread of the Hub. Returns at once."""
+        if self._hub.givers[:1] != [self]:
+            return  # two in one program: only one gives them, or they would come twice
+        now, rows = time.perf_counter(), np.asarray(rows, np.float32)
+        age = None if true_at is None else [round(a, 6) if a == a else None for a in (now - np.asarray(true_at, float)).tolist()]
+        with self._lock:
+            for c in self._clients:
+                if c.wants and not c.over and not c.behind:
+                    self._tell(c, s)
+                    c.lay(({"row": id(s), "age": age}, rows))
 
     @property
     def asked(self) -> bool:
-        """Somebody takes them now."""
+        """Somebody takes something now."""
         return any(not c.over for c in self._clients)
+
+    def state(self) -> tuple[str, str]:
+        """(status kind, words) for the settings."""
+        return "ok", "Another computer takes the data." if self.asked else "No computer has asked for the data yet."
 
     def begin(self, channels, rate: float) -> None:
         """A new start of listening: the samples are counted from 0."""
@@ -159,13 +222,15 @@ class Giver:
             for c in self._clients:
                 if c.waiting > WAITING_S * self._rate:
                     threading.Thread(target=c.end, daemon=True).start()
-                    self._said("The computer that takes the traces of this recorder does not keep up. It has to connect again.", "WARN")
+                    self._said("The computer that takes what is recorded here does not keep up. It has to connect again.", "WARN")
                     c.over = True
                 elif not c.over:
                     c.lay(({"first": first, "since": since}, block))
             self._clients = [c for c in self._clients if not c.over]
 
     def close(self) -> None:
+        if self in self._hub.givers:
+            self._hub.givers.remove(self)
         self._socket.close()
         with self._lock:
             clients, self._clients = self._clients, []
@@ -175,9 +240,11 @@ class Giver:
 
 # ---------------------------------------------------------------------- the computer that wants them
 class Taker:
-    """found(block, first, since) is called for each block, begun() before the first one after a new connection or a new start of listening there; both in a thread of its own."""
+    """One program of another computer. found(block, first, since) is called for each block of its recorder, begun() before the first one after a new connection or a new start
+    of listening there; both in a thread of its own. The values of the other sources go to the Hub."""
 
-    def __init__(self, where: str, port: int, begun, found, said=lambda words, level="INFO": None):
+    def __init__(self, where: str, port: int, begun, found, said=lambda words, level="INFO": None, hub: Hub = own_hub, failed=None, start: bool = True):
+        """failed(taker, was connected): in place of a message, when it cannot be reached."""
         self.channels: list[dict] = []  # like cfg["channels"]; those of the last connection while there is none
         self.connected = False
         self.why = "Not connected yet."
@@ -185,11 +252,20 @@ class Taker:
         self.network_s = 0.0  # one way, half of the time to there and back: the middle of the last ones
         self._times: deque = deque(maxlen=21)
         self._begun, self._found, self._said = begun, found, said
+        self.name, self.place, self._hub, self._failed = where, "", hub, failed
+        self.tried = False  # at least once
+        self.own = False  # True: this port is that of this program itself
+        self._series: dict = {}  # number of a source there -> Series
+        self._made: set = set()  # all Series that came from it until now
         self._where = address(where, port)
         self._ring, self._at, self._ring_lock = np.zeros((0, 0), np.float32), 0, threading.Lock()
         self._seen, self._seen_at = 0, 0.0
         self._over, self._sock = threading.Event(), None
-        threading.Thread(target=self._run, name="traces of another computer", daemon=True).start()
+        if start:
+            self.start()
+
+    def start(self) -> None:
+        threading.Thread(target=self._run, name="data of another computer", daemon=True).start()
 
     def _run(self) -> None:
         told = ""
@@ -200,27 +276,47 @@ class Taker:
                 threading.Thread(target=self._ping, args=(self._sock,), name="ping", daemon=True).start()
                 self._take(self._sock)
             except (OSError, ValueError, KeyError, TypeError) as error:
-                self.why = f"The traces of the other computer do not come: {error}"
+                self.why = f"What {self._where[0]} records does not come: {error}"
             finally:
                 was, self.connected = self.connected, False
                 if self._sock is not None:
                     self._sock.close()
-            if not self._over.is_set() and (was or self.why != told):
+                for s in self._series.values():
+                    s.there = False
+                self._series.clear()
+                self.tried = True
+            if self._failed is not None and not self._over.is_set():
+                self._failed(self, was)
+            elif not self._over.is_set() and (was or self.why != told):
                 told = self.why
                 self._said(f"{self.why}. pyRIS tries again.", "ERROR" if was else "WARN")
             self._over.wait(AGAIN_S)
 
     def _ping(self, sock) -> None:
         try:
-            while not self._over.wait(PING_S if self._times else 0.05):
-                _send(sock, {"ping": time.perf_counter()})
+            told, at = None, 0.0
+            while not self._over.wait(0.05):
+                if (wants := self._hub.wanted) != told or time.perf_counter() - at > (PING_S if self._times else 0):
+                    told, at = wants, time.perf_counter()
+                    _send(sock, {"ping": at, "wants": wants})
         except OSError:
             pass  # _take tells
 
     def _take(self, sock) -> None:
         while not self._over.is_set():
             words, raw = _receive(sock)
-            if "pong" in words:
+            if "place" in words:
+                if words.get("program") == self._hub.program:
+                    self.own = True
+                    return self._over.set()
+                self.place, self.why = str(words["place"]), ""
+                self.connected = True
+                self._said(f"{self.words()}: what it records can be used here.")
+            elif "live" in words:
+                self._live(words)
+            elif "row" in words:
+                self._row(words, raw)
+            elif "pong" in words:
                 self._times.append((time.perf_counter() - float(words["pong"])) / 2)
                 self.network_s = sorted(self._times)[len(self._times) // 2]
             elif "names" in words:
@@ -231,16 +327,30 @@ class Taker:
                 with self._ring_lock:
                     self.channels, self.rate = channels, rate
                     self._ring, self._at = np.full((round(SHOWN_S * min(rate, 1e5)), len(channels)), np.nan, np.float32), 0
-                if not self.connected:
-                    self.connected, self.why = True, ""
-                    self._said(f"The traces of the other computer come: {len(channels)} with {rate:,.0f} samples per second.")
                 self._begun()
-            elif self.connected:
+            elif "first" in words and self.channels:
                 block = np.frombuffer(raw, "<f4").reshape(-1, len(self.channels))
                 first = int(words["first"])
                 self._seen, self._seen_at = first + len(block), time.perf_counter()
                 self._found(block, first, None if words["since"] is None else int(words["since"]))
                 self._keep(block)
+
+    def words(self) -> str:
+        """The computer: Main (its name in the network)."""
+        return f"{self.place} ({self._where[0]})" if self.place else self._where[0]
+
+    def _live(self, words: dict) -> None:
+        number, title = int(words["live"]), str(words["title"])
+        if number not in self._series:
+            self._series[number] = self._hub.far(title, str(words["kind"]), self.place or self._where[0])
+        s = self._series[number]
+        self._made.add(s)
+        s.describe(Signal(s.title + str(name), str(what), str(unit)) for name, what, unit in words["signals"])
+
+    def _row(self, words: dict, raw: bytes) -> None:
+        if (s := self._series.get(int(words["row"]))) is not None:
+            rows, now = np.frombuffer(raw, "<f4").reshape(-1, len(s.signals)), time.perf_counter()
+            s.add(rows, None if words["age"] is None else now - self.network_s - np.array(words["age"], float), now)
 
     def _keep(self, block) -> None:
         with self._ring_lock:
@@ -262,9 +372,57 @@ class Taker:
 
     def close(self) -> None:
         self._over.set()
+        self._hub.drop(self._made)
         sock = self._sock
         if sock is not None:
             try:
                 sock.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
+
+
+class Others:
+    """All computers whose data can be used here (traces.from): their names, with semicolons between them."""
+
+    def __init__(self, names: str, port: int, begun, found, said, hub: Hub = own_hub):
+        self._said, self._told = said, set()
+
+        def taker(name, port):
+            t = Taker(name, port, lambda: begun() if self.recorder is t else None, lambda *block: found(*block) if self.recorder is t else None, said, hub, self._failed, start=False)
+            return t
+        self.takers = [taker(name, p) for name in filter(None, map(str.strip, re.split(r"[;,]", str(names))))
+                       for p in ((port,) if address(name, 0)[1] else range(port, port + PORTS))]
+        for t in self.takers:
+            t.start()
+
+    @property
+    def recorder(self) -> Taker | None:
+        """The program with the auxiliary recorder; if there are several, the first one."""
+        return next((t for t in list(self.takers) if t.channels), None)
+
+    def of(self, name: str) -> list[Taker]:
+        return [t for t in self.takers if t.name == name]
+
+    def _failed(self, taker: Taker, was: bool) -> None:
+        """Most of the ports of a computer have no program behind them: only a computer that gives nothing at all is told, once."""
+        its = self.of(taker.name)
+        if was:
+            self._said(f"{taker.why}. pyRIS tries again.", "ERROR")
+        elif taker.name not in self._told and all(t.tried for t in its) and not any(t.connected or t.own for t in its):
+            self._said(f"{taker.why}. pyRIS tries again.", "WARN")
+        else:
+            return
+        self._told.add(taker.name)
+
+    def state(self) -> tuple[str, str]:
+        """(status kind, words) for the settings."""
+        good, bad = [], []
+        for name in dict.fromkeys(t.name for t in self.takers):
+            there = [t for t in self.of(name) if t.connected]
+            good += [f"{t.words()}: the network takes {1000 * t.network_s:.2g} ms" for t in there[:1]]
+            bad += [] if there else [f"No other program of {name} gives its data"] if any(t.own for t in self.of(name)) else [f"{name} does not answer. Is its data given there (Settings, Triggers), and does its firewall let the port through?"]
+        return ("warning" if bad else "ok"), ". ".join([*bad, *good])
+
+    def close(self) -> None:
+        for t in self.takers:
+            t.close()

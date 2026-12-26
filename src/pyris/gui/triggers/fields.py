@@ -11,7 +11,8 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE
 
 from ...engine.triggers.script import TEMPLATE, look_at, names_in_script
-from ...engine.triggers.settings import BETWEEN, FIELDS, HERE, LIMITS, LINK, RECORDING, SCRIPT, STARTS, TRACE, needs
+from ...engine.triggers.live import hub
+from ...engine.triggers.settings import BETWEEN, FIELDS, HERE, LIMITS, LINK, RECORDING, SCRIPT, STARTS, TRACE, highest_level, needs
 from .. import theme
 from ..detach import seen
 from ..stim_generator import number_box
@@ -19,8 +20,8 @@ from ..stim_generator import number_box
 SOURCES = {HERE: "This computer", LINK: "Another computer"}
 SHOWN_S, DRAWN_S = 5.0, 0.2
 COLUMNS = 4
-INFO = "The start of the recording is exact: the board starts itself.\nEverything else is found by pyRIS in the traces of the auxiliary recorder, a few ms after it happened. " \
-       "How late is measured and shown below.\nRunning onset, visual onset and mismatch need the inputs that this setup names for them.\n" \
+INFO = "The start of the recording is exact: the board starts itself.\nEverything else is found by pyRIS in the traces of the auxiliary recorder, a few ms after it happened, and in the newest values of imaging, "\
+       "electrophysiology, behaviour camera and virtual reality, which come later. How late is measured and shown.\nRunning onset, visual onset and mismatch need the inputs that this setup names for them.\n" \
        "Make my own: a short Python script that decides with all recorded data."
 
 
@@ -36,13 +37,17 @@ class TraceView(pg.PlotWidget):
         self.setMinimumWidth(260)
         self.getAxis("bottom").setStyle(showValues=False)
         self.getAxis("left").setWidth(44)
+        self._unit = "V"
         self.setLabel("left", "V")
         self.line = theme.add_trace(self, theme.signal_pen(0))
         self.levels = [pg.InfiniteLine(angle=0, pen=pg.mkPen(theme.COLOR["accent"], width=1.5)) for _ in range(2)]
         for w in self.levels:
             self.addItem(w)
 
-    def show_trace(self, t, v, levels) -> None:
+    def show_trace(self, t, v, levels, unit: str = "V") -> None:
+        if unit != self._unit:
+            self._unit = unit
+            self.setLabel("left", unit)
         self.line.setData(t, v)
         for k, w in enumerate(self.levels):
             w.setVisible(k < len(levels))
@@ -54,14 +59,14 @@ class TraceView(pg.PlotWidget):
 
 
 class TriggerFields(theme.Panel):
-    """put(**values) keeps new settings and may refuse them. traces(source): the traces of this or of another computer."""
+    """put(**values) keeps new settings and may refuse them. stim: AuxStim of this program, which knows what can give a trigger; one without it offers no trigger."""
     changed = QtCore.Signal()
 
-    def __init__(self, engine, put, traces, title: str = "Starts with", starts: dict = STARTS):
+    def __init__(self, engine, put, stim, title: str = "Starts with", starts: dict = STARTS):
         """starts: the choices with their words. If the first one is not the start of the recording but fixed times in it, its limits count as well."""
         super().__init__(title)
         self._timed = starts[RECORDING] != STARTS[RECORDING]
-        self.engine, self.put, self.traces = engine, put, traces
+        self.engine, self.put, self.stim, self.traces = engine, put, stim, stim.traces
         self.t: dict = {}
         self.name = ""  # of what it starts, for the window of the script
         self.window_of_script = None
@@ -77,7 +82,7 @@ class TriggerFields(theme.Panel):
         self.starts.activated.connect(lambda _: self._start_chosen())
         self.source.activated.connect(lambda _: self._put(source=self.source.currentData()))
         self.channel.activated.connect(lambda _: self._put(channel=self.channel.currentData()))
-        self.channel.setToolTip("Any trace of the auxiliary recorder (Channels page)")
+        self.channel.setToolTip("Any trace of the auxiliary recorder (Channels page), or a value of another source: imaging, electrophysiology, behaviour camera, VR")
         self.boxes, self.form = {}, {"starts": theme.form_field("What starts it", self.starts), "source": theme.form_field("Traces of", self.source),
                                      "channel": theme.form_field("Trace", self.channel)}
         for f in (*FIELDS, *LIMITS):
@@ -134,6 +139,11 @@ class TriggerFields(theme.Panel):
         names = {name: trace for name, trace in names_in_script([c["name"] for c in self.traces(HERE)]).items()}
         return next((name for name, trace in names.items() if trace != start), next(iter(names), "Running"))
 
+    def _does_not_come(self) -> str:
+        """Why the chosen value cannot give a trigger now."""
+        found = hub.of(self.t["channel"]) if self.t["starts"] == TRACE else None
+        return f"The computer {found[0].place} does not answer: no trigger comes from this value now." if found is not None and not found[0].there else ""
+
     def open_script(self) -> None:
         from .script_window import ScriptWindow  # only for those who write one
         if self.window_of_script is None:
@@ -151,23 +161,36 @@ class TriggerFields(theme.Panel):
         shown = {"starts", *needs(t), *((f.key for f in LIMITS) if self._timed else ())}
         if own_start:
             shown &= {"channel", *(f.key for f in FIELDS if t["starts"] == TRACE)}
-        if t["starts"] in (TRACE, SCRIPT) and self.traces(LINK):
+        if t["starts"] in (TRACE, SCRIPT) and any(not c.get("group") for c in self.traces(LINK)):
             shown.add("source")
         if only_recording:
             shown = {"starts"}
         self._arrange(shown)
         self.setVisible(not own_start or t["starts"] in (TRACE, SCRIPT))
-        self.why.setText(only_recording)
-        self.why.setVisible(bool(only_recording))
-        names = [c["name"] for c in self.traces(t["source"])]
+        why = only_recording or self._does_not_come()
+        self.why.setText(why)
+        self.why.setVisible(bool(why))
+        all_of_them = [(c["name"], c.get("group", ""), c.get("description", "")) for c in self.traces(t["source"])]
+        names = [n for n, _, _ in all_of_them]
         if t["channel"] and t["channel"] not in names:
-            names.append(t["channel"])
-        if names != self._names:
-            self._names = names
+            all_of_them.append((t["channel"], "", ""))
+        if all_of_them != self._names:
+            self._names = all_of_them
             self.channel.clear()
             self.channel.addItem("Choose a trace", "")
-            for n in names:
+            last = ""
+            for n, group, about in all_of_them:
+                if group != last:  # one source after the other
+                    self.channel.insertSeparator(self.channel.count())
+                    last = group
                 self.channel.addItem(n, n)
+                self.channel.setItemData(self.channel.count() - 1, about, QtCore.Qt.ItemDataRole.ToolTipRole)
+        for key in ("level_v", "to_v"):
+            box, most = self.boxes[key], highest_level(t["unit"])
+            box.blockSignals(True)
+            box.setRange(-most, most)
+            box.setSuffix(f" {t['unit']}" if t["unit"] else "")
+            box.blockSignals(False)
         self.form["gap_s"].layout().itemAt(0).widget().setText("One every" if t["starts"] == RECORDING else "At least between two")
         self.form["after_s"].layout().itemAt(0).widget().setText("First one after" if t["starts"] == RECORDING else "Not before")
         self.form["level_v"].layout().itemAt(0).widget().setText("Between" if t["goes"] == BETWEEN else "Level")
@@ -206,16 +229,8 @@ class TriggerFields(theme.Panel):
         if self.plot.isHidden() or not at_once and (time.monotonic() - self._drawn < DRAWN_S or not seen(self)):
             return
         self._drawn = time.monotonic()
-        t, v = np.zeros(0), np.zeros(0)
-        names = [c["name"] for c in self.traces(self.t["source"])]
-        latest = self.latest()
-        if latest is not None and self.t["channel"] in names:
-            t, all_of_them = latest(SHOWN_S)
-            v = all_of_them[:, names.index(self.t["channel"])] if all_of_them.shape[1:] == (len(names),) else t[:0]
-            t = t[:len(v)]
+        t, v = np.zeros(0), np.zeros((0, 1))
+        if self.t["channel"]:
+            t, v = self.stim.latest([self.t["channel"]], SHOWN_S, self.t["source"])
         levels = [float(self.t["level_v"]), *([float(self.t["to_v"])] if self.t["goes"] == BETWEEN else [])]
-        self.plot.show_trace(t, v, levels)
-
-    def latest(self):
-        """The function that gives the last samples of the traces that count here, or None."""
-        return getattr(self.engine.link if self.t.get("source") == LINK else self.engine, "latest", None)
+        self.plot.show_trace(t, v[:, 0], levels, self.t["unit"])

@@ -12,7 +12,6 @@ from labstyle import SIZE, set_kind
 
 from ...engine.events.settings import LAB, STARTS
 from ...engine.stim.base import Field
-from ...engine.triggers.settings import how_late
 from .. import theme
 from ..borders import SIDE, Borders
 from ..detach import seen
@@ -92,7 +91,7 @@ class EventsView(QtWidgets.QWidget):
         self.stop_btn.clicked.connect(lambda: self._do(self.events.stop))
         self.panel.body.addLayout(theme.side_by_side((self.status, 1), (self.give_btn, 0), (self.arm_btn, 0), (self.disarm_btn, 0), (self.stop_btn, 0)))
         rows.addWidget(self.panel)
-        self.trigger = TriggerFields(engine, lambda **values: self._do(self.events.set_trigger, self.shown, **values), self.events.traces, title="Given when", starts=STARTS)
+        self.trigger = TriggerFields(engine, lambda **values: self._do(self.events.set_trigger, self.shown, **values), self.engine.stim, title="Given when", starts=STARTS)
         rows.addWidget(self.trigger)
         self.late = theme.label("", wrap=True)
         rows.addWidget(self.late)
@@ -205,7 +204,7 @@ class EventsView(QtWidgets.QWidget):
             return
         e, key = self.events, self.shown
         busy = e.busy()
-        now = (busy, tuple(sorted(e.armed)), tuple(c["name"] for c in self.engine.cfg["channels"]), tuple(c["name"] for c in e.traces("link")))
+        now = (busy, tuple(sorted(e.armed)), *(tuple(c["name"] for c in e.traces(where)) for where in ("here", "link")))
         if now != self._told and not anew:
             self._told = now
             self.refresh()
@@ -231,7 +230,7 @@ class EventsView(QtWidgets.QWidget):
         self.arm_btn.setEnabled(not busy and not problems)
         self.disarm_btn.setVisible(armed and not busy)
         self.stop_btn.setVisible(armed and busy)
-        late = how_late(e.delays_ms.get(key, ()), e.trigger(key))
+        late = e.how_late(key)
         self.late.setText(f"Delay after its trigger. {late}." if late else "")
         self.late.setVisible(bool(late))
         self.trigger.look()

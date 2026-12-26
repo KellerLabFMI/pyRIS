@@ -305,7 +305,7 @@ class StimPage(QtWidgets.QWidget):
         self.nothing.body.addWidget(theme.label("Press Add module at the left to begin.", "", wrap=True))
         self.common_stack.addWidget(self.nothing)
         right.addWidget(self.common_stack)
-        self.trigger = TriggerFields(self.engine, self._put_trigger, self.stim.traces)
+        self.trigger = TriggerFields(self.engine, self._put_trigger, self.stim)
         self.trigger.changed.connect(self.refresh)
         right.addWidget(self.trigger)
         self.plan = theme.Panel("Pulses of all used modules")

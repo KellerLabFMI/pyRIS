@@ -92,10 +92,11 @@ def test_a_script_is_written_tried_and_used(w, tmp_path):
     choose(t.starts, SCRIPT)
     d = t.window_of_script
     w.until(d.isVisible)
-    names = [d.table.item(r, 0).text() for r in range(d.table.rowCount())]
+    names = [r.name for r in d.rows if r is not None]
     assert names[:4] == ["shutter", "Running", "Lick", "Perturbation"] and {"time_s", "new", "rate"} < set(names)
-    assert d.table.item(2, 1).text() == "Lick detector" and d.status.text().startswith("Can be used")  # the template works as it is
-    w.until(lambda: d.table.item(1, 3).text() not in ("", "\u2013"))
+    lick = next(k for k, r in enumerate(d.rows) if r is not None and r.name == "Lick")
+    assert d.table.item(lick, 1).text() == "Lick detector" and d.status.text().startswith("Can be used")  # the template works as it is
+    w.until(lambda: d.table.item(lick, 3).text() not in ("", "\u2013"))
     d.edit.setPlainText("def trigger(Tongue):\n    return Tongue[-1] > 1\n")
     assert "Tongue" in d.status.text() and "Can be used" not in d.status.text()
     own = tmp_path / "mine.py"
@@ -170,26 +171,89 @@ def test_an_event_of_the_user(w, monkeypatch):
 
 
 @no_recording
+def test_everything_that_is_recorded_can_be_used(w, monkeypatch):
+    """Imaging of this computer and electrophysiology of another one: in the list of traces, and in the table of the script, each with how late it is."""
+    import time
+
+    from test_live_values import Fake, Given
+
+    from pyris.engine.triggers.live import Signal, hub
+    from pyris.engine.triggers.sources import TITLES
+    w.show_page("Stim")
+    p, s = w.stim, w.engine.stim
+    monkeypatch.setattr("pyris.engine.triggers.sources.of", Given)
+    monkeypatch.setattr("pyris.gui.triggers.script_window.absent", lambda cfg, kinds: [(TITLES[k], "Main") for k in ("imaging", "behaviour") if k not in kinds])
+    imaging = Fake(names=["ROI 1", "ROI 2"], rows=[])
+    hub.offer(imaging)
+    far = hub.far("Electrophysiology", "ephys", "Main")
+    far.describe([Signal("Electrophysiology: ECoG", "Left visual cortex", "\u00b5V")])
+    empty = hub.far("VR", "vr", "")
+    try:
+        s.set_lines("tms", "aux", trigger="Dev1/port0/line8")
+        p._add("tms")
+        t = p.trigger
+        choose(t.starts, TRACE)
+        w.until(lambda: hub.of("Imaging: ROI 1") is not None or hub.look())
+        p.refresh()
+        assert [t.channel.itemText(i) for i in range(t.channel.count()) if t.channel.itemText(i)][-3:] == ["Imaging: ROI 1", "Imaging: ROI 2", "Electrophysiology: ECoG"]
+        choose(t.channel, "Imaging: ROI 2")
+        assert t.boxes["level_v"].suffix() == " counts" and t.boxes["level_v"].maximum() > 10000 and "source" not in shown(t)
+        t.boxes["level_v"].setValue(500)
+        assert s.trigger("tms")["level_v"] == 500 and not s.problems("tms")
+        imaging.rows = [[400, 700]]
+        w.until(lambda: hub.own()[-1].count)
+        t.look(at_once=True)
+        assert t.plot.line.getData()[1][-1] == 700
+        choose(t.channel, "Electrophysiology: ECoG")
+        far.there = False
+        p.refresh()
+        assert "Main does not answer" in t.why.text()
+        far.there = True
+        choose(t.starts, SCRIPT)
+        d = t.window_of_script
+        w.until(d.isVisible)
+        names = [r.name for r in d.rows if r is not None]
+        assert {"Lick", "Imaging_ROI_2", "Electrophysiology_ECoG", "time_s"} <= set(names)
+        far.add([[12.5]], [time.perf_counter() - 0.03])
+        d._show_values()
+        words = [label.text() for label, _ in d.heads]
+        assert words[0].startswith("Auxiliary recorder") and "Imaging, on this computer: about " in words[1] and words[2] == "Electrophysiology, on Main: about 30 ms later"
+        row = next(k for k, r in enumerate(d.rows) if r is not None and r.name == "Electrophysiology_ECoG")
+        assert (d.table.item(row, 2).text(), d.table.item(row, 3).text()) == ("\u00b5V", "12.50")
+        lines = [label.text() for k, r in enumerate(d.rows) if r is None for label in d.table.cellWidget(k, 0).findChildren(type(d.heads[0][0]))]
+        assert "VR, on this computer: no values yet" in lines and "Behaviour camera, on Main: not connected" in lines and not any(x.startswith("Imaging, on Main") for x in lines)
+        d.edit.setPlainText("def trigger(Imaging_ROI_2):\n    return Imaging_ROI_2[-1] > 600\n")
+        assert d.status.text() == "Can be used. It needs Imaging_ROI_2"
+        imaging.names = ["ROI 1"]  # while the window is open
+        w.until(lambda: "Imaging_ROI_2" in d.status.text() and "Can be used" not in d.status.text())
+        d.close()
+    finally:
+        hub.withdraw(imaging)
+        hub.drop([far, empty])
+
+
+@no_recording
 def test_traces_of_another_computer(w, monkeypatch):
     """The settings say whether they come; then they can be chosen."""
     import numpy as np
 
-    from pyris.engine.triggers.link import Taker
+    from pyris.engine.triggers.link import Others
+    from pyris.engine.triggers.live import Hub
     e = w.engine
     w.show_page("Settings")
-    assert w.traces_tip.text() == "Only the traces of this computer are used."
-    other = Giver(0)
-    e.link = Taker("127.0.0.1", other.port, e._link_begins, e._link_block)
+    assert w.traces_tip.text() == "Only what this program records is used."
+    other = Giver(0, hub=Hub())
+    e.others = Others(f"127.0.0.1:{other.port}", 1, e._link_begins, e._link_block, e._msg)
     try:
         w.until(lambda: other.asked)
         w.traces_tip.look()
         other.begin([{"name": "EMG", "input": "ai0", "description": "Neck muscle"}], 1000.0)
-        w.until(lambda: e.link.connected)
+        w.until(lambda: e.link is not None)
         for k in range(5):
             other.give(np.zeros((100, 1), np.float32), 100 * k, None)
         w.until(lambda: len(e.link.latest(1)[0]) == 500)
         w.traces_tip.look()
-        assert w.traces_tip.text().startswith("1 traces of the other computer come") or w.traces_tip.text().startswith("1 trace")
+        assert w.traces_tip.text().startswith("127.0.0.1: the network takes ")
         w.show_page("Stim")
         e.stim.set_lines("tms", "aux", trigger="Dev1/port0/line8")
         w.stim._add("tms")

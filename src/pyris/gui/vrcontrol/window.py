@@ -26,6 +26,7 @@ from ..borders import SIDE, Borders
 from ..devices_page import _Card
 from ..settings_page import SettingsPage
 from ..vr.page import problem_to_host, tell_host
+from ..triggers import share
 from .ball_dialog import BallDialog
 from .settings import sections
 
@@ -194,8 +195,8 @@ class VRControlWindow(BaseWindow):
         page.add(self.signals, share=1)
 
         self.devices = DevicesPage(engine)
-        self.settings = SettingsPage(engine, sections=[*sections(self.cfg), *([pages_part.SECTION] if host is None else [])], check=check,
-                                     parts={"Pages": pages_part.PagesPart(self)} if host is None else None)
+        self.settings = SettingsPage(engine, sections=[*sections(self.cfg), *([share.section(), pages_part.SECTION] if host is None else [])], check=check,
+                                     parts={"Pages": pages_part.PagesPart(self), "Triggers": share.State(self.link_state)} if host is None else None)
         self.pages.addWidget(self.devices)
         self.pages.addWidget(self.settings)
         self.page_list.opened.connect(self.pages.setCurrentIndex)

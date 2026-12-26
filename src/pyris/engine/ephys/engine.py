@@ -139,6 +139,7 @@ class EphysEngine(StartsUp):
         self.given: list[Given] = []  # pulses that began since the start of listening, the last ones
         self._longest = 0  # of them, in samples
         self._came: deque[Came] = deque(maxlen=KEPT)  # events, spikes and pulses since the start of listening
+        self.found: dict[str, int] = {}  # by each detector, since the start of listening
         self._units: dict[str, Units] = {}  # of each detector that sorts spikes, once its units are known
         self.spike: tuple | None = None  # see look_at_spike
         self._last_on: dict[str, int] = {}  # of the pulses of each line
@@ -768,6 +769,7 @@ class EphysEngine(StartsUp):
 
     def _happened(self, c: Came) -> None:
         self._came.append(c)
+        self.found[c.name] = self.found.get(c.name, 0) + 1
         if self._around is not None:
             self._around.came(c)
 
@@ -913,7 +915,7 @@ class EphysEngine(StartsUp):
         self._ask("settings", {**{k: self.cfg[k] for k in LIVE if k in self.cfg}, "_folder": str(folder), "_records": str(records_folder(self.cfg))})
         self.follower.restart()
         self._protocols, self._leader, self.given, self._longest = [], None, [], 0
-        self._last_on, self._units, self.spike = {}, {}, None
+        self._last_on, self._units, self.spike, self.found = {}, {}, None, {}
         self.forget_around()
         stops = self._stops
         about = self._ask("listen", self._loading or bool(self.stim.armed), within=self.LISTEN_S)
@@ -1236,6 +1238,7 @@ class EphysEngine(StartsUp):
                       f"{self.folder()}.")
         if {"event_detectors", "reference"} & set(sections):
             self._came.clear()  # what the old ones found
+            self.found.clear()
         if rest:
             self._end_core()
             self._start_core()

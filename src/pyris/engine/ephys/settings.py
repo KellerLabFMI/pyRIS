@@ -9,6 +9,7 @@ import re
 from .. import manipulator
 from . import amplifier
 from ..auxrec.settings import LONGEST_S
+from ..triggers.share import SHARE
 from .around import AROUND
 
 LATENCY_MS, LOWEST_MS = 1.0, 0.5  # acceptable delay of the closed loop: usual, lowest
@@ -29,6 +30,7 @@ EPHYS: dict = {
     "stack_id_folder": "",  # on the NAS, only for started_by: here
     "test_stack_id_folder": "data/stackid_test",  # simulated devices take their numbers here
     "stack_id_first": 350000,
+    "traces": dict(SHARE),  # what other computers may take for triggers: engine/triggers/share.py
     "current_stack_id_file": "",  # read with started_by: trigger, written with started_by: here
     "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
     "hardware": {"patch": "simulated",  # ni | simulated
@@ -146,7 +148,7 @@ def _electrode_channels(headstage: str, count: int) -> list[dict]:
 
 ANALOG_INPUTS = [{"name": f"ADC{k}", "input": f"ADC{k}", "units": UNITS["adc"]} for k in range(1, 9)]
 SAME = ("save_folder", "save_folders", "file_prefix", "records_folder", "min_free_disk_gb", "started_by", "stack_id_folder", "test_stack_id_folder",
-        "stack_id_first", "current_stack_id_file", "rig", "recorder", "storage", "manipulator", "session_info", "simulation")
+        "stack_id_first", "current_stack_id_file", "traces", "rig", "recorder", "storage", "manipulator", "session_info", "simulation")
 
 ELECTRODES: dict = {
     **{k: copy.deepcopy(EPHYS[k]) for k in SAME},

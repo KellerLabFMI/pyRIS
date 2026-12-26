@@ -28,6 +28,7 @@ from ..recording_list import RecordingsPanel
 from ..settings_page import RESTART, SettingsPage, _Field as F
 from ..stim_page import StimPage
 from ..vr.page import VRPlace
+from ..triggers import share
 from .channels_page import ChannelsPage
 from .page import as_page
 from .training_page import TrainingPage
@@ -83,11 +84,10 @@ def sections(cfg: dict) -> list[tuple]:
             F(("hardware", "valves"), "Board with the valves for water and air puffs", "choice", choices("valves"),
               tip="Lines, times and rules are on the Training page.")]),
         ("Triggers", ("traces",), RESTART, [
-            F(("traces", "give"), "Give the traces of this recorder to another computer", "bool",
-              tip="For triggers there (Stimulation, Behaviour events). It can change nothing here. Any computer of the network that asks gets them."),
-            F(("traces", "from"), "Computer whose traces can start something here",
-              tip="Its name in the network. There, Give the traces has to be on. Empty: only the traces of this computer."),
-            F(("traces", "port"), "Port", "int", lo=1024, hi=65535, tip="The same on both computers. Their firewalls have to let it through.")]),
+            F(("traces", "from"), "Computers whose data can start something here",
+              tip="Their names in the network, with ; between them. There, Give the data has to be on (Settings, Triggers). localhost: other pyRIS programs on this computer. "
+                  "Empty: only what this program records."),
+            *share.fields()]),
         ("Board", ("hardware", "analog_in"), RESTART, [
             F(("hardware", "analog_in"), "Board", "choice", choices("analog_in")),
             F(("analog_in", "device"), "Name in NI MAX"),
@@ -97,18 +97,6 @@ def sections(cfg: dict) -> list[tuple]:
               [("RSE", "Against ground (RSE)"), ("NRSE", "Against AI SENSE (NRSE)"), ("DIFF", "Differential"),
                ("DEFAULT", "Default of the board")]),
             F(("analog_in", "buffer_s"), "Memory of the driver", "float", lo=1, hi=600, decimals=0, suffix=" s")])]
-
-
-class TracesTip(theme.Status):
-    """Below the settings for traces of another computer: whether they come, and how long the network takes."""
-
-    def __init__(self, engine):
-        super().__init__()
-        self.engine = engine
-        self.look()
-
-    def look(self, *_) -> None:
-        self.set(*self.engine.link_state())
 
 
 class AuxRecWindow(BaseWindow):
@@ -143,7 +131,7 @@ class AuxRecWindow(BaseWindow):
         self.training = TrainingPage(engine)
         parts = self._sections()
         self.rate_tip = RateTip(engine, next(f for _, _, _, fields in parts for f in fields if f.path == RATE))
-        below = {"Board": self.rate_tip, "General": theme.Status("idle", FILES_FOLLOW), "Triggers": TracesTip(engine)}
+        below = {"Board": self.rate_tip, "General": theme.Status("idle", FILES_FOLLOW), "Triggers": share.State(engine.link_state)}
         self.traces_tip = below["Triggers"]
         if host is None:
             parts = [*parts, computers.SECTION, pages_part.SECTION]

@@ -26,7 +26,7 @@ from ..journal import commands
 from ..licks.settings import OUTPUTS
 from ..licks.settings import given as given_by
 from ..licks.valves import split_line
-from ..triggers.settings import LINK, SCRIPT, SPEED, TRACE, check_values, complete
+from ..triggers.settings import LINK, SCRIPT, SPEED, TRACE, check_values, complete, how_late, with_unit
 from ..triggers.watch import Watch
 from . import settings as rules
 from .settings import EVENT, LAB, LONGEST_MS, PREFIX
@@ -58,7 +58,7 @@ class Journal:
         return [g for g in list(self.given) if first <= g.at < last], [r for r in list(self.rules) if r[0] < last and (r[1] is None or r[1] > first)]
 
 
-@commands(but=("added", "keys", "name", "wired", "settings", "problems", "state", "busy", "listen", "feed", "feed_link", "link_begins", "ended", "save_part", "clash", "trigger", "traces"), name="events")
+@commands(but=("added", "keys", "name", "wired", "settings", "problems", "state", "busy", "listen", "feed", "feed_link", "link_begins", "ended", "save_part", "clash", "trigger", "traces", "latest", "how_late"), name="events")
 class BehaviourEvents:
     def __init__(self, engine):
         self.e, self.cfg = engine, engine.cfg
@@ -106,8 +106,16 @@ class BehaviourEvents:
     def traces(self, source: str = "here") -> list[dict]:
         return self.e.stim.traces(source)
 
+    def latest(self, names, seconds: float, source: str = "here"):
+        return self.e.stim.latest(names, seconds, source)
+
     def _traces_of(self, t: dict) -> list[str]:
         return [c["name"] for c in self.traces("here" if t["starts"] in SPEED else t["source"])]
+
+    def how_late(self, key: str) -> str:
+        """What was measured from its trigger to the call of the board, in words."""
+        t = self.trigger(key)
+        return how_late(self.delays_ms.get(key, ()), t, self.e.stim.late_values(t))
 
     def busy(self) -> bool:
         """Settings that the running recording uses must not change."""
@@ -144,6 +152,7 @@ class BehaviourEvents:
         check_values(values)
         self.disarm(key)
         s = self.cfg["behaviour_events"]["set"].get(key) or {}
+        values = with_unit(values, self.traces(values.get("source") or self.trigger(key)["source"]))
         self._keep(key, trigger={**EVENT["trigger"], **(s.get("trigger") or {}), **values})
 
     def _keep(self, key, **values) -> None:
@@ -430,8 +439,9 @@ class BehaviourEvents:
 
     def _waiting(self, key: str, rate: float) -> Watch:
         t, name = self.trigger(key), self.name(key)
-        return Watch(t, self.cfg, self._traces_of(t), rate, self._lock, lambda sample, seconds: self._found(key, sample, seconds),
-                     lambda why: self._script_ended(key, why), lambda words: self.e._msg(f"The trigger script of {name} says: {words}"))
+        names, live = self.e.stim.names(t)
+        return Watch(t, self.cfg, names, rate, self._lock, lambda sample, seconds: self._found(key, sample, seconds),
+                     lambda why: self._script_ended(key, why), lambda words: self.e._msg(f"The trigger script of {name} says: {words}"), live=live)
 
     def _found(self, key: str, sample: float, seconds: float) -> None:
         """With the lock. Also in the thread of a script."""

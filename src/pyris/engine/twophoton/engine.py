@@ -1430,7 +1430,7 @@ class TwoPhotonEngine(StartsUp):
             if data["queue"] > self.READING_MAX_WAITING:
                 self._reading_from = time.time() + 10
         elif kind == "traces":
-            self.traces.add(data["key"], data["rows"])
+            self.traces.add(data["key"], data["rows"], data["came"])
         elif kind == "error":
             self._msg(data, "ERROR")
             if job is not None:

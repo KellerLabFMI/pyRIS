@@ -30,7 +30,7 @@ import numpy as np
 
 from .widfile import MAX_COUNTS
 
-PREVIEW_HEADER = 8  # int64 values: seq, n_lines, line_length, counter, frame_no, saturated, 0, 0
+PREVIEW_HEADER = 8  # int64 values: seq, n_lines, line_length, counter, frame_no, saturated, when it came (perf_counter_ns), 0
 
 
 def _high_priority() -> None:
@@ -99,14 +99,15 @@ class Preview:
     def name(self):
         return self.shm.name
 
-    def put(self, frame: np.ndarray, counter: int, frame_no: int) -> None:
+    def put(self, frame: np.ndarray, counter: int, frame_no: int, at: float | None = None) -> None:
+        """at: when the computer got it (perf_counter), None: now."""
         h, w = frame.shape
         if h * w > self.max_pixels:
             return
         self.head[0] += 1
         body = np.ndarray((h, w), dtype=self.dtype, buffer=self.shm.buf, offset=PREVIEW_HEADER * 8)
         body[:] = frame
-        self.head[1:6] = (h, w, counter, frame_no, int((frame >= self.saturated).sum()))
+        self.head[1:7] = (h, w, counter, frame_no, int((frame >= self.saturated).sum()), round((time.perf_counter() if at is None else at) * 1e9))
         self.head[0] += 1
 
     def get(self, last_seq: int = -1):
@@ -120,6 +121,15 @@ class Preview:
         if int(self.head[0]) != seq:
             return None
         return seq, body, info
+
+    def mean(self, last_seq: int = -1):
+        """(seq, mean of every 8th pixel in both directions, when the image came) or None as get(), which copies the whole image."""
+        seq = int(self.head[0])
+        if seq == last_seq or seq % 2 == 1 or seq == 0:
+            return None
+        body = np.ndarray((int(self.head[1]), int(self.head[2])), dtype=self.dtype, buffer=self.shm.buf, offset=PREVIEW_HEADER * 8)
+        mean, at = float(body[::8, ::8].mean()), int(self.head[6]) / 1e9
+        return (seq, mean, at) if int(self.head[0]) == seq else None
 
     def close(self, unlink: bool = False):
         try:
@@ -176,10 +186,10 @@ class PreviewFeeder:
     def offer(self, k: int, frame, counter, frame_no: int) -> None:
         if not self.enabled:
             return
-        if self._most == 0:
-            self._end[k] = (frame, int(counter), int(frame_no))
-            return
         now = time.perf_counter()
+        if self._most == 0:
+            self._end[k] = (frame, int(counter), int(frame_no), now)
+            return
         if self.waiting() > self.MAX_WAITING:
             if now >= self._hold_until:  # a new delay, not the one already acted on
                 self.rate = max(self.MIN_RATE_HZ, self.rate / 2)
@@ -195,7 +205,7 @@ class PreviewFeeder:
         if now - self._last[k] < 1.0 / min(self.rate, self._most or self.rate):
             return
         self._last[k] = now
-        self._slots[k] = (frame, int(counter), int(frame_no))
+        self._slots[k] = (frame, int(counter), int(frame_no), now)
         self._wake.set()
 
     def _loop(self):

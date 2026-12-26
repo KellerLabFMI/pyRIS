@@ -11,7 +11,8 @@ from test_stim import Still, aux, still, until  # noqa: F401  fixtures
 from pyris.engine.auxrec.settings import AUXREC
 from pyris.engine.triggers import script
 from pyris.engine.triggers.finders import make
-from pyris.engine.triggers.link import Giver, Taker, address
+from pyris.engine.triggers.link import Giver, Others, Taker, address
+from pyris.engine.triggers.live import Hub
 from pyris.engine.triggers.settings import RECORDING, SCRIPT, TRACE, TRIGGER, complete, needs, problems, words
 from pyris.engine.triggers.watch import Watch
 
@@ -75,7 +76,7 @@ def test_what_is_missing_is_said():
     def why(**t):
         return " ".join(problems(complete(t), CFG))
     assert why() == "" and "Choose the trace" in why(starts=TRACE) and "no trace Lock" in why(starts=TRACE, channel="Lock")
-    assert why(starts=TRACE, channel="Lick") == "" and "between which voltages" in why(starts=TRACE, channel="Lick", goes="between", level_v=5, to_v=5)
+    assert why(starts=TRACE, channel="Lick") == "" and "between which two levels" in why(starts=TRACE, channel="Lick", goes="between", level_v=5, to_v=5)
     assert "outside" in why(starts=TRACE, channel="Lick", level_v=float("nan")) and "Write the script" in why(starts=SCRIPT)
     assert "running signal is not known" in why(starts="running").replace("The input with the running signal", "running signal")
     assert needs(complete({})) == set() and "to_v" not in needs(complete({"starts": TRACE})) and "to_v" in needs(complete({"starts": TRACE, "goes": "between"}))
@@ -100,9 +101,14 @@ def test_a_script_is_looked_at_before_it_runs(text, word):
     assert word in " ".join(look.problems) and bool(look.problems) == bool(word)
 
 
+def tried(text, v):
+    """With the columns that it needs."""
+    return script.tried(text, NAMES, RATE, v[:, script.needed(text, NAMES)], 50)
+
+
 def test_the_example_can_be_used():
     assert script.look_at(script.TEMPLATE.format(trace="Lick"), tuple(NAMES)).problems == ()
-    assert script.tried(script.TEMPLATE.format(trace="Lick"), NAMES, RATE, trace(14000, (5000, 5100), (12000, 12100)), 50) == [12049]
+    assert tried(script.TEMPLATE.format(trace="Lick"), trace(14000, (5000, 5100), (12000, 12100))) == [12049]
 
 
 def test_a_script_has_all_data_and_a_memory():
@@ -112,7 +118,7 @@ def trigger(Lick, time_s, new, rate, recording, given, memory):
     memory["sum"] = memory.get("sum", 0) + Lick[-new:].sum() / 5
     return memory["sum"] >= 100 * (given + 1)
 """
-    assert script.tried(text, NAMES, RATE, trace(4000, (1000, 1060), (2000, 2100), (3000, 3100)), 50) == [2049, 3049]
+    assert tried(text, trace(4000, (1000, 1060), (2000, 2100), (3000, 3100))) == [2049, 3049]
 
 
 @pytest.mark.parametrize("text, word", [
@@ -120,12 +126,12 @@ def trigger(Lick, time_s, new, rate, recording, given, memory):
     ("import nothing_like_this\ndef trigger(Lick):\n    return True", "line 1: ModuleNotFoundError"), ("SECONDS = 1e9\ndef trigger(Lick):\n    return True", "SECONDS")])
 def test_errors_of_a_script_are_told_with_their_line(text, word):
     with pytest.raises(script.ScriptError, match=word):
-        script.tried(text, NAMES, RATE, trace(100), 50)
+        tried(text, trace(100))
 
 
 def test_a_slow_script_gets_all_samples_at_once():
     """It has more new samples than it asked for: none is missing."""
-    found, v = [], trace(3000, (500, 520))
+    found, v = [], trace(3000, (500, 520))[:, 2:]
     s = script.Script("SECONDS = 0.1\ndef trigger(Lick, time_s, new):\n    return len(Lick) == len(time_s) == new == 3000 and Lick[-new:].max() > 2", NAMES, RATE, found.append, found.append)
     until(lambda: s.ready, 60)
     s.feed(v, 0, 0, 0)
@@ -139,7 +145,7 @@ def test_a_script_that_does_not_answer_is_ended(monkeypatch):
     failed, began = [], time.monotonic()
     s = script.Script("def trigger(Lick):\n    while True: pass", NAMES, RATE, lambda i: None, failed.append)
     until(lambda: s.ready, 60)
-    s.feed(trace(50), 0, 0, 0)
+    s.feed(trace(50)[:, 2:], 0, 0, 0)
     assert time.monotonic() - began < 60
     until(lambda: failed)
     assert "gave no answer" in failed[0] and not s.ready
@@ -193,6 +199,53 @@ def test_one_module_waits_for_a_trace_while_another_follows_the_start(still, tmp
     got = [r for r in csv.DictReader((tmp_path / "S1_estim.csv").open(encoding="utf-8")) if r["module"] == "tms"]
     assert [round(float(r["event_s"]), 3) for r in got] == [1.0, 2.0] and "when Lick goes above 2 V" in run.settings["tms"]
     assert "came too soon" in str(still.said) and s.armed == {"opto", "tms"}
+
+
+@pytest.fixture
+def imaging(monkeypatch):
+    """An engine with one ROI, offered as a window does it, and its Series."""
+    from test_live_values import Fake, Given
+
+    from pyris.engine.triggers.live import hub
+    monkeypatch.setattr("pyris.engine.triggers.sources.of", Given)
+    e = Fake(names=["ROI 1"], rows=[])
+    hub.offer(e)
+    hub._looked = 0.0
+    hub.look()
+    yield e, hub.own()[-1]
+    hub.withdraw(e)
+
+
+def test_the_mean_of_a_roi_starts_a_module(still, imaging):  # noqa: F811
+    s = waiting(still)
+    s.set_trigger("tms", channel="Imaging: ROI 1", level_v=100.0)
+    assert s.trigger("tms")["unit"] == "counts" and not s.problems("tms")
+    s.arm("tms")
+    play(still, np.ones(1000))
+    imaging[1].add([[50]])
+    play(still, np.ones(100))
+    assert not s.board.fired
+    imaging[1].add([[150]], [time.perf_counter() - 0.02])
+    play(still, np.ones(100))
+    assert s.board.fired == ["tms"] and s.run.fired["tms"][0][1] == pytest.approx(1.1, abs=0.006)
+    assert "Imaging: its values are" in s.precision("tms").after_event and "Imaging: ROI 1 goes above 100 counts" in s.run.settings["tms"]
+
+
+def test_a_script_has_the_roi_beside_the_traces(still, imaging):  # noqa: F811
+    from pyris.engine.triggers.script import data_of
+    with_lick(still)
+    s = waiting(still)
+    data = {d.trace: d for d in data_of(s.traces())}
+    assert data["Imaging: ROI 1"].name == "Imaging_ROI_1" and data["Imaging: ROI 1"].group == "Imaging" and data["Lick"].group == ""
+    s.set_trigger("tms", starts=SCRIPT, script="def trigger(Imaging_ROI_1, Lick, new):\n    return Imaging_ROI_1[-1] > 100 and Lick[-new:].max() > 1\n")
+    s.arm("tms")
+    until(lambda: play(still, np.zeros(5)) or s.state("tms")[0] == "ok")
+    imaging[1].add([[150]])
+    play(still, np.ones(1000))
+    time.sleep(0.3)
+    assert not s.board.fired
+    play(still, np.ones(1000), licks=[500])
+    until(lambda: s.board.fired == ["tms"])
 
 
 def test_two_parts_of_one_clock_cannot_both_follow_the_start_and_wait(still):  # noqa: F811
@@ -275,7 +328,7 @@ def test_a_script_that_fails_ends_alone(aux, tmp_path):  # noqa: F811
 def linked():
     begun, got = [], []
     giver = Giver(0)
-    taker = Taker("127.0.0.1", giver.port, lambda: begun.append(1), lambda *block: got.append(block))
+    taker = Taker("127.0.0.1", giver.port, lambda: begun.append(1), lambda *block: got.append(block), hub=Hub())
     return giver, taker, begun, got
 
 
@@ -331,8 +384,8 @@ def test_a_module_waits_for_a_trace_of_another_computer(aux):  # noqa: F811
     a, b = aux(first_s=6.0, high_s=4.0), aux(first_s=6.0, high_s=4.0)
     a.giver = Giver(0)
     a.giver.begin(a.cfg["channels"], a.rate)
-    b.link = Taker("127.0.0.1", a.giver.port, b._link_begins, b._link_block, b._msg)
-    until(lambda: b.link.connected and a.giver.asked)
+    b.others = Others(f"127.0.0.1:{a.giver.port}", 1, b._link_begins, b._link_block, b._msg, Hub())
+    until(lambda: b.link is not None and b.link.connected and a.giver.asked)
     s = b.stim
     assert [c["name"] for c in s.traces("link")] == [c["name"] for c in a.cfg["channels"]]
     s.set_lines("tms", "aux", trigger=TMS)
