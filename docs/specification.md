@@ -678,14 +678,16 @@ after a restart because devices are opened at start.
 - `simulation.prerendered: true` lets the simulated cameras keep up with the full data rate for such tests.
 - Images start with Auto contrast on and the histogram over all possible values (ΔF/F images with fixed limits, see below).
   The histogram lies in a 92 px strip under the image; colour, Full range and Auto contrast are stacked to its right in a
-  column of the same height. In the overview of several units and for the behaviour camera it is a vertical column to the
+  column of the same height. In the data viewer, in the overview of several units and for the behaviour camera it is a vertical column to the
   right of the image (`ImagePanel(vertical_lut=True)`), so that a low panel keeps its height for the image.
   The histogram shows all possible values (counts 0 to 65,535, two-photon -4,000 to 32,767, ΔF/F 0 to 3, behaviour camera 0 to 255), or with the zoom
   button the part around the limits. Its bins are fixed, so that the curve does not jump from frame to frame.
 - "Auto contrast": 0.5 and 99.8 percentile of the image, averaged over about 0.5 s; the image always has these limits. Those drawn in the
   histogram stay until they are off by more than 8 % of its present axis, then they glide there (`_Follower` in `gui/image_panel.py`).
   They do not move while the mouse is on one of them; dragging one switches Auto contrast off. "Full range" goes back.
-- The data viewer opens with the ΔF/F traces; "Traces" also offers the mean, or both.
+- The data viewer opens with the ΔF/F traces; "Traces" also offers the mean, or both. The panel that holds them (`below`; issue #421) is there while `_wants_traces()`: ROIs on
+  images with a time series (`Layout.timed` for a z series), or no images at all. `_fold` is what the user wants instead; opened by hand holds for one recording, closed until
+  it is opened again. *Average* and *Images* are above the images, because they belong to them.
 - ΔF/F in the data viewer is the mean of a region divided by its own median over the shown (downsampled) frames, so
   baseline is 1, as `act` in the metafiles. The camera's dark offset (about 100 counts) is not subtracted.
 - Data viewer, Images "ΔF/F" (off by default): every pixel divided by its own median over the recording, baseline 1. The
@@ -720,7 +722,8 @@ after a restart because devices are opened at start.
   those without. pyqtgraph's own "A" button is hidden there.
 - ROIs of the data viewer: rectangle and circle by dragging, polygon by clicking its corners (double click finishes, right
   click takes back a corner). A pixel belongs to an ROI when its centre is inside; a polygon that crosses itself
-  follows the even-odd rule. The ROI row stands under the images, as on the two-photon Imaging page.
+  follows the even-odd rule. The ROI row stands under the images, as on the two-photon Imaging page. *Move* is on while
+  nothing is drawn (`shape_buttons`, key None).
 - ROIs are a view for the moment, on Imaging and in the data viewer, and are never saved (`gui/regions.py`). A click selects the ROI under the mouse, the smallest if
   there are several; its line is thicker. The arrow keys move it by a pixel, with Shift by ten, to where they point on the screen, also in a flipped view; Delete
   deletes it. The keys belong to the image that was clicked last, so they do nothing while something is typed. An ROI cannot be moved off the image.

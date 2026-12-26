@@ -207,6 +207,8 @@ def test_responses_beside_the_traces(window, tmp_path):  # noqa: F811
     lfp(tmp_path)
     pulses(tmp_path)
     shown(w, page, lambda: page.ephys.data and page.files.paths)
+    assert page.below.isHidden() and page.hint.text().startswith("There are other signals")
+    page.traces_btn.click()
     assert q.button.isVisible() and not q.row.isVisible() and not q.plots[0].isVisible() and not len(page.player.also)
     page.regions[:] = [Region("R1", "rect", 10, 20, width=6, height=6), Region("R2", "rect", 45, 20, width=6, height=6)]
     page._regions_changed()

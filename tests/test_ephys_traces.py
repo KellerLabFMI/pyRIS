@@ -302,6 +302,8 @@ def test_playback_without_an_ephys_recording(window, tmp_path):  # noqa: F811
     later = time.time() + 5
     os.utime(tmp_path / "S1-T6_ch525.wid", (later, later))  # Playback opens the newest recording, and the ePhys one alone can be opened, too
     shown(w, page, lambda: page._rec.base == "S1-T6")
+    assert page.below.isHidden()  # no ROI, and no signals either
+    page.traces_btn.click()
     assert not e.row.isVisible() and not e.plots["dff"].isVisible() and page.plots[0, "dff"].getPlotItem().getAxis("bottom").isVisible()
     e.over_btn.click()
     assert e.row.isVisible() and e.status.text().startswith("No signals of S1-T6 in ") and "Folders with ePhys and auxiliary recordings" in e.status.text()
@@ -418,7 +420,9 @@ def test_a_recording_without_images_is_played(window, tmp_path):  # noqa: F811
         assert time.monotonic() < end
         w.pump(0.05)
     w.pump(0.3)
-    assert page.rois.isVisible() and page.keep.isVisible() and e.channel.text() == "Running" and page.plots[0, "dff"].isVisible()
+    assert page.rois.isVisible() and page.keep.isVisible() and e.channel.text() == "Running" and page.below.isHidden()
+    page.traces_btn.click()
+    assert page.plots[0, "dff"].isVisible()
 
 
 def test_many_lines_are_gone_through_with_the_wheel(window):  # noqa: F811
