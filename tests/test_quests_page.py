@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import numpy as np
 import pyqtgraph as pg
 import pytest
-from test_quests import cells, pose, spines
+from test_quests import MISSED, cells, pose, spines
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -22,8 +22,10 @@ from pyris.engine.quests import files, look, sources
 from pyris.engine.quests.desk import ROUND, Desk
 from pyris.engine.quests.files import NO, NOT_ASKED, UNSURE, YES
 from pyris.engine.quests.shapes import SIZES, SPINE_SHAPES
+from pyris.engine.twophoton import sideviews
 from pyris.gui import theme
 from pyris.gui.quests import confetti
+from pyris.gui.quests.keyboard import BACK, SPACE
 from pyris.gui.quests.page import GAMES, QuestsPage
 from pyris.gui.quests.place import Finished, QuestsPlace
 
@@ -50,7 +52,7 @@ def opened(app, tmp_path):
         pages.append(page)
         page.resize(*size)
         page.show()
-        page.tabs.setCurrentIndex(list(GAMES).index(game))
+        page.choose(game)
         page.wait = lambda done, seconds=20: wait(app, done, seconds)
         if images:
             page.wait(lambda: page.play is not None)
@@ -139,7 +141,7 @@ def test_confetti_is_gone_as_soon_as_something_else_begins(opened, monkeypatch, 
     elif then == "another round":
         QTest.keyClick(page, Key.Key_Return)
     elif then == "another game":
-        page.tabs.setCurrentIndex(0)
+        page.choose("spines")
     else:
         page.hide()
     assert page.confetti.isHidden() and not page.confetti.timer.isActive()
@@ -185,11 +187,23 @@ def test_a_spine_is_answered_with_its_shape(app, opened):
     assert a.said.tolist() == [YES, YES, NO] and a.spine_shapes.tolist() == [2, UNSURE, NOT_ASKED]
 
 
-def test_the_letters_of_the_shapes_say_nothing_in_the_other_games(opened):
-    page = opened("cells")
-    for key in (Key.Key_Q, Key.Key_W, Key.Key_E, Key.Key_R, Key.Key_F, Key.Key_D):
+@pytest.mark.parametrize("game", ("cells", "pose"))
+def test_the_keys_of_the_spines_do_the_same_in_the_other_quests(opened, game):
+    page = opened(game)
+    k = page.board.keyboard
+    assert k.isVisible() and k.names["F"] == "No" and k.names["Q"] == "Yes" and k.names["D"] in ("Can't tell", "Can't be seen") and "W" not in k.names and k.names["Space"] == "skip image"
+    for key in (Key.Key_W, Key.Key_E, Key.Key_R):  # shapes: only spines have them
         QTest.keyClick(page, key)
-    assert page.play.at == 0 and not page.keyboard_btn.isVisible() and not page.board.keyboard.isVisible()
+    first = list(page.play.asked)[0]
+    assert set(page.play.said) == {NOT_ASKED}
+    QTest.keyClick(page, Key.Key_Q)
+    assert page.play.said[first] == YES
+    QTest.keyClick(page, Key.Key_Backspace)
+    QTest.keyClick(page, Key.Key_D)
+    assert page.play.said[first] == UNSURE
+    QTest.keyClick(page, Key.Key_Backspace)
+    QTest.keyClick(page, Key.Key_F)
+    assert page.play.stage == "click" if game == "pose" else page.play.said[first] == NO
 
 
 @pytest.mark.parametrize("size", ((1876, 960), (1500, 900), (1228, 688)))
@@ -206,15 +220,62 @@ def test_a_small_keyboard_above_the_contrast_shows_what_the_keys_do(opened, size
     assert "Q" not in k.names and k.names["F"] == "None missing" and k.grab().toImage() != before
 
 
-def test_the_keyboard_can_be_hidden_and_stays_so_for_this_user(opened):
+def test_the_keys_and_the_sizes_are_shown_for_twenty_seconds_to_somebody_new(opened, monkeypatch):
     page = opened("spines")
-    before = [w.geometry() for w in (*page.board.views, page.board.ask, page.board.lut)]
-    page.keyboard_btn.click()
-    assert not page.board.keyboard.isVisible() and [w.geometry() for w in (*page.board.views, page.board.ask, page.board.lut)] == before
+    b, k = page.board, page.board.keyboard
+    assert k.isVisible() and b.keys_btn.isChecked() and all(w.isVisible() for w in page.shapes.sizes)
+    before = [w.geometry() for w in (*b.views, b.ask, b.lut, b.keys_btn)]
+
+    def point(widget, at):
+        QtGui.QCursor.setPos(widget.mapToGlobal(at)), QTest.mouseMove(page.window().windowHandle(), widget.mapTo(page.window(), at))
+        QtWidgets.QApplication.processEvents()
+    point(k, k.rect().center())  # another test may have left it anywhere
+    clock = SimpleNamespace(now=time.monotonic())
+    monkeypatch.setattr("pyris.gui.quests.page.time", SimpleNamespace(monotonic=lambda: clock.now))
+    page._tick()
+
+    def after(seconds):
+        for _ in range(round(seconds)):
+            clock.now += 1
+            page._tick()
+    after(18)
+    assert k.isVisible()
+    page.go_to_start()
+    after(10)  # does not count
+    page.choose("spines")
+    page._tick()
+    assert k.isVisible()
+    after(3)
+    assert k.isVisible() and k.underMouse()  # nothing goes away below the mouse
+    point(page, QtCore.QPoint(1, 1))
+    after(1)
+    assert not k.isVisible() and not b.keys_btn.isChecked() and b.keys_btn.isVisible() and not any(w.isVisible() for w in page.shapes.sizes)
+    assert [w.geometry() for w in (*b.views, b.ask, b.lut, b.keys_btn)] == before  # nothing moves
+    b.keys_btn.click()
+    assert k.isVisible() and not k.geometry().intersects(b.lut.geometry())
+    after(30)
+    assert k.isVisible()  # asked for: it stays
+    b.keys_btn.click()
+    assert not k.isVisible()
     again = opened("spines")
-    assert not again.board.keyboard.isVisible() and not again.keyboard_btn.isChecked()
-    again.keyboard_btn.click()
-    assert again.board.keyboard.isVisible() and opened("spines").board.keyboard.isVisible()
+    assert not again.board.keyboard.isVisible() and not again.shapes.scale.isVisible()  # not new any more
+    assert opened("cells").board.keyboard.isVisible()  # but to this one
+
+
+def test_the_sizes_of_a_shape_are_shown_below_the_mouse(opened):
+    page = opened("spines")
+    page.shapes.show_sizes(False)
+    for button, shape in zip(page.shapes.buttons, SPINE_SHAPES):
+        QtWidgets.QApplication.sendEvent(button, QtGui.QEnterEvent(QtCore.QPointF(5, 5), QtCore.QPointF(5, 5), QtCore.QPointF(button.mapToGlobal(QtCore.QPoint(5, 5)))))
+        assert QtWidgets.QToolTip.text() == button.toolTip() and all(u in button.toolTip() for u in shape.usual if u != "–")
+
+
+def test_the_keyboard_takes_the_place_of_the_trace_while_it_is_there(opened):
+    page = opened("cells")
+    b = page.board
+    assert b.keyboard.isVisible() and not page.trace.isVisible()
+    b.keys_btn.click()
+    assert page.trace.isVisible() and not b.keyboard.isVisible() and not b.keys_btn.geometry().intersects(page.trace.geometry())
 
 
 def test_an_image_that_is_left_comes_later(opened):
@@ -243,7 +304,7 @@ def test_what_the_pictures_show(opened):
     assert b.middle.rect.width() == 128 and b.middle.words.text() == "Depth 3 of 5"
     b.turn_depth(1)
     assert b.middle.words.text() == "Depth 4 of 5"
-    page.tabs.setCurrentIndex(1)
+    page.choose("cells")
     assert page.play is None  # there are no images of cells
     page.wait(lambda: page.note.isVisible())
 
@@ -278,7 +339,7 @@ def test_mean_maximum_and_activity_together_are_in_the_middle(opened, in_one):
     page.say(YES)
     page.wait(lambda: page.play is not None)
     assert page.play.q.name != first and shown()[1] == "max"  # it stays as it is for the next image
-    page.tabs.setCurrentIndex(0)
+    page.choose("spines")
     QTest.keyClick(page, Key.Key_N)
     assert b.which.kind == "max"  # there is nothing to choose in the other games
 
@@ -298,6 +359,7 @@ def test_older_questions_show_the_maximum_projection(opened):
     page = opened("cells")
     b, q = page.board, page.play.q
     assert [q.kinds[v.picture] for v in b.views] == ["mean", "max", "activity", "max"]
+    b.show_keyboard(False)
     assert b.middle.words.text() == "Maximum projection of the time series" and page.trace.isVisible()
     assert b.which.isHidden() and b.middle.scale.isVisible()
     assert middle_of(b.middle) == pytest.approx((30.5, 30.5))
@@ -365,7 +427,7 @@ def test_a_bright_spot_on_a_dendrite_is_asked_about_in_other_words(opened, sided
 def test_a_spine_from_above_along_its_dendrite_and_across(opened, sided):
     page = opened("spines")
     b, q = page.board, page.play.q
-    assert [v.words.text() for v in b.views] == ["Across", "From above, all depths", "This depth. Wheel: the others", "Along the dendrite"]
+    assert [v.words.text() for v in b.views] == ["Across", "From above, all depths", "This depth. Wheel: the others", "Along the dendrite, z at 10.8\xa0% of its length"]
     assert np.rad2deg(b.turn.angle) == pytest.approx(30, abs=4) and "straight up" in page.help.text()
     for view, image in ((b.middle, b._three[0]), (b.around, b._three[1]), (b.left, b._three[2])):
         x, y = lines_at(page, view)
@@ -395,7 +457,7 @@ def test_the_wheel_shows_the_other_depths_beside_the_views(opened, sided):
 def test_deconvolution_and_background_are_switched(opened, sided):
     page = opened("spines")
     b, s = page.board, page.board.switches
-    assert s.isVisible() and s.sharp.isChecked() and s.flat.isChecked() and "10.8" in s.words.text() and "PSF as made up" in s.sharp.toolTip()
+    assert s.isVisible() and s.sharp.isChecked() and s.flat.isChecked() and "PSF as made up" in s.sharp.toolTip()
     seen, at = [b._three[0].copy()], page.play.at
     for box in (s.flat, s.sharp):
         box.click()
@@ -446,7 +508,7 @@ def test_the_views_have_room_in_large_and_small_windows(opened, sided, size):
             assert not any(r.intersects(other) for other in found[k + 1:]), (k, r, found)
         assert b.middle.width() >= 0.9 * (b.right.x() - b.apart - b.left.width() - b.apart // 2) or b.middle.shape[1] in (91, 221), size
         s = b.switches
-        assert s.words.height() >= s.words.heightForWidth(s.words.width()) and s.flat.width() >= s.flat.sizeHint().width(), size
+        assert s.flat.width() >= s.flat.sizeHint().width(), size
         assert page.help.height() >= page.help.heightForWidth(page.help.width()), size
         page.say(YES, 3)
     page.back()
@@ -454,7 +516,7 @@ def test_the_views_have_room_in_large_and_small_windows(opened, sided, size):
         b.switches.turn()
         QtWidgets.QApplication.processEvents()
         assert b.in_3d == solid and page.help.height() >= page.help.heightForWidth(page.help.width()), size
-        shown = [w.geometry() for w in ((b.round, b.round_words, b.right) if solid else b.views) if w.isVisible()] + [w.geometry() for w in (b.switches, b.ask, b.lut, b.keyboard) if w.isVisible()]
+        shown = [w.geometry() for w in ((b.model, b.model_words, b.round, b.round_words, b.right) if solid else b.views) if w.isVisible()] + [w.geometry() for w in (b.switches, b.ask, b.lut, b.keyboard) if w.isVisible()]
         assert not any(r.intersects(other) for k, r in enumerate(shown) for other in shown[k + 1:]) and all(b.rect().contains(r) for r in shown), size
         boxes = [w for w in b.switches.findChildren(QtWidgets.QAbstractButton) if w.isVisible()]
         assert len(boxes) == (5 if solid else 4) and all(w.width() >= w.sizeHint().width() and w.height() >= w.sizeHint().height() for w in boxes), size
@@ -520,6 +582,45 @@ def test_3d_has_the_contrast_of_the_page_and_rests_with_it(opened, sided):
     page.wait(lambda: page.resting)
     page._show()
     assert not b.round.isVisible() and not b.round.timer.isActive()
+
+
+def test_the_reconstruction_and_the_hologram_move_as_one(opened, sided):
+    page = opened("spines")
+    b = page.board
+    b.switches.solid.click()
+    m, r = b.model, b.round
+    page.wait(lambda: m._image is not None and r._image is not None and b.model_words.text() == "Reconstruction")
+
+    def same():
+        ends = [(v._on_screen(v.turn[:2] @ v.place) - v.rect().center().toPointF()) for v in (m, r)]  # the spine is at the same place of both
+        return m.isVisible() and m.size() == r.size() and np.array_equal(m.turn, r.turn) and m.zoom == r.zoom and m.moved == r.moved and (ends[0] - ends[1]).manhattanLength() < 2
+    assert same()
+    white = QtGui.QColor(theme.current().text).getRgb()[:3]
+
+    def asked_at():
+        """The colour of what is asked about, near its place."""
+        x, y = m._on_screen(m._drawn[:2] @ m.place).toTuple()
+        there = m._data[max(0, int(y) - 12):int(y) + 13, max(0, int(x) - 12):int(x) + 13].astype(int)
+        return (np.ptp(there, axis=2) < 25) & (there.max(2) > 0.4 * max(white))
+    assert asked_at().any()
+    left, right = QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.MouseButton.RightButton
+    for one, button in ((m, left), (r, left), (m, right), (r, right)):
+        before = m.turn.copy(), QtCore.QPointF(m.moved)
+        QTest.mousePress(one, button, pos=QtCore.QPoint(100, 100))
+        one.mouseMoveEvent(SimpleNamespace(position=lambda: QtCore.QPointF(130, 112), buttons=lambda button=button: button))
+        QTest.mouseRelease(one, button, pos=QtCore.QPoint(130, 112))
+        assert same() and (not np.array_equal(m.turn, before[0]) if button == left else m.moved != before[1])
+    for one, by in ((m, 240), (r, 360)):
+        before = m.zoom
+        one.wheelEvent(SimpleNamespace(angleDelta=lambda by=by: QtCore.QPoint(0, by), position=lambda: m._on_screen(m.turn[:2] @ m.place), accept=lambda: None))
+        assert same() and m.zoom > before
+    page.wait(lambda: np.array_equal(m._drawn, m.turn) and m._fine == pytest.approx(m.zoom * 0.92 * min(m.width() / m.extent[0], m.height() / m.extent[1])))
+    assert asked_at().any()  # drawn anew, as fine as the screen shows it
+    QTest.mouseDClick(r, left)
+    assert same() and m.zoom < 1.5
+    b.switches.short_z.click()
+    page.wait(lambda: m.z_drawn == r.z_drawn == 1)
+    assert same()
 
 
 def test_an_older_question_and_the_other_games_have_no_3d(opened):
@@ -629,7 +730,7 @@ def test_only_who_feels_adventurous_can_change_an_outline(app, opened):
     page = opened("cells")
     left, before = page.board.left, page.play.outline_of(0).copy()
     click(app, left, 30, 30), drag(app, left, (30, 30), (36, 36)), turn(left, 120)
-    for key in (Key.Key_D, Key.Key_Plus, Key.Key_Minus, Key.Key_Z):
+    for key in (Key.Key_B, Key.Key_Plus, Key.Key_Minus, Key.Key_Z):
         QTest.keyClick(page, key)
     assert np.array_equal(page.play.outline_of(0), before) and not page.play.can_go_back and not page.board.drawing
     assert page.tools.open_btn.isVisible() and page.tools.open_btn.text() == "Feeling adventurous?" and not page.tools.draw_btn.isVisible()
@@ -644,7 +745,7 @@ def test_only_who_feels_adventurous_can_change_an_outline(app, opened):
     assert page.tools.is_open  # until somebody closes them
     page.tools.close_btn.click()
     assert not page.tools.is_open and page.board.left.vb.on_drag is None
-    page.tabs.setCurrentIndex(list(GAMES).index("pose"))
+    page.choose("pose")
     QTest.keyClick(page, Key.Key_A)
     assert not page.tools.is_open and not page.tools.isVisible()  # a click puts a body part right anyway
 
@@ -684,7 +785,7 @@ def test_an_outline_is_moved_and_resized(app, opened):
 def test_a_better_outline_is_drawn(app, opened):
     page = opened("cells")
     page.tools.open(True)
-    QTest.keyClick(page, Key.Key_D)
+    QTest.keyClick(page, Key.Key_B)
     assert page.tools.draw_btn.isChecked() and page.board.drawing and "one stroke" in page.help.text()
     QTest.keyClick(page, Key.Key_Escape)
     assert not page.tools.draw_btn.isChecked() and not page.board.drawing and "one stroke" not in page.help.text()
@@ -705,7 +806,11 @@ def test_the_place_of_a_spine_is_put_right_in_the_pictures(app, opened):
     page = opened("spines")
     page.tools.open(True)
     d, y, x = map(float, page.play.q.places[0])
-    assert not any(b.isVisible() for b in (page.tools.draw_btn, page.tools.shrink_btn, page.tools.enlarge_btn)) and page.tools.reset_btn.isVisible()
+    before = page.play.outline_of(0)
+    QTest.keyClick(page, Key.Key_V)
+    larger = page.play.outline_of(0).sum()
+    QTest.keyClick(page, Key.Key_C)
+    assert larger > before.sum() and np.array_equal(page.play.outline_of(0), before)
     assert page.board.middle.picture == d
     click(app, page.board.right, y + 1, x - 2)  # one depth after
     assert page.play.place_of(0) == pytest.approx((d + 1, y + 1, x - 2), abs=0.6) and page.play.at == 0
@@ -715,6 +820,45 @@ def test_the_place_of_a_spine_is_put_right_in_the_pictures(app, opened):
     confirm(page, 3)
     drag(app, page.board.around, (y + 5, x - 2), (y + 5, x + 3))  # at the end, any of them
     assert page.play.place_of(0) == pytest.approx((d + 1, y + 5, x + 3), abs=1) and not page.play.added
+
+
+def outlines(page, view) -> list:
+    return [item for v, item in page.board._items if v is view and isinstance(item, pg.PlotDataItem) and item.opts["connect"] == "pairs" and item.opts["shadowPen"] is None]
+
+
+def test_a_spine_that_is_missing_is_clicked_drawn_and_removed(app, opened):
+    page = opened("spines")
+    b = page.board
+    assert not outlines(page, b.middle)  # nobody has asked for the tools
+    page.tools.open(True)
+    assert outlines(page, b.middle)
+    confirm(page, 3)
+    d, y, x = MISSED
+    click(app, b.around, y, x)
+    assert [abs(at[0] - d) <= 1 for at, _ in page.play.added] == [True] and page.play.corrected == 3 and len(outlines(page, b.around)) == 4
+    page.tools.open(False)
+    assert len(outlines(page, b.around)) == 1  # what was added keeps its outline
+    page.tools.open(True)
+    QTest.keyClick(page, Key.Key_X)
+    assert not page.play.added and len(outlines(page, b.around)) == 3
+    QTest.keyClick(page, Key.Key_B)
+    drag(app, b.right, (y - 3, x - 3), (y - 3, x + 3), (y + 3, x + 3), (y + 3, x - 3), (y - 2, x - 3))  # in one stroke, in the next depth
+    ((at, mask),) = page.play.added
+    assert at == pytest.approx((b.right.picture, y, x), abs=1) and mask[b.right.picture].sum() == pytest.approx(36, rel=0.4)
+
+
+def test_an_outline_is_put_right_in_the_view_from_above(app, opened, sided):
+    page = opened("spines")
+    b = page.board
+    page.tools.open(True)
+    (item,) = outlines(page, b.middle)
+    across, along = lines_at(page, b.middle)
+    assert abs(item.xData.mean() - across) < 3 and abs(item.yData.mean() - along) < 3  # it is turned with the view
+    page.tools.draw_btn.click()
+    drag(app, b.middle, *((along + j, across + i) for j, i in ((-6, -6), (-6, 6), (6, 6), (6, -6), (-5, -6))))
+    q, (d, y, x) = page.play.q, page.play.place_of(0)
+    mask = page.play.outline_of(0)[round(d)]
+    assert (y, x) == pytest.approx(q.places[0][1:], abs=1.5) and mask.sum() * q.um[0] * q.um[1] == pytest.approx((12 * sideviews.GRID) ** 2, rel=0.35)
 
 
 def test_a_recording_that_starts_ends_the_drawing(app, opened):
@@ -785,9 +929,15 @@ def test_nothing_moves_while_the_marks_of_an_image_are_asked(opened):
     assert places(page) == before
 
 
+@pytest.mark.parametrize("sizes", (False, True))
 @pytest.mark.parametrize("size", ((1876, 960), (1500, 900), (1228, 688), (1000, 600)))
-def test_there_is_room_for_the_shapes_and_the_pictures_stay_where_they_are(opened, size):
+def test_there_is_room_for_the_shapes_and_the_pictures_stay_where_they_are(opened, size, sizes):
     page = opened("spines", 1, size)
+    sizes = sizes and size[1] >= 800  # in a low window they are only shown below the mouse
+    if not sizes:
+        assert page.shapes.scale.isVisible() == (size[1] >= 800)
+        page.shapes.show_sizes(False)
+        page.board.lay_out()
     app, b = QtWidgets.QApplication.instance(), page.board
     app.processEvents()
     before = [v.geometry() for v in b.views]
@@ -796,7 +946,8 @@ def test_there_is_room_for_the_shapes_and_the_pictures_stay_where_they_are(opene
     assert page.play.stage == "missing" and all((v.geometry().topLeft() - r.topLeft()).manhattanLength() <= 1 and abs(v.height() - r.height()) <= 1 for v, r in zip(b.views, before))
     page.back()
     app.processEvents()
-    inside = [QtCore.QRect(w.mapTo(b.ask, QtCore.QPoint(0, 0)), w.size()) for w in (*page.shapes.buttons, page.shapes.scale, *page.shapes.others.values(), page.skip_btn, page.title)]
+    inside = [QtCore.QRect(w.mapTo(b.ask, QtCore.QPoint(0, 0)), w.size()) for w in (*page.shapes.buttons, page.shapes.scale, *page.shapes.others.values(), page.skip_btn, page.title) if w.isVisible()]
+    assert page.shapes.scale.isVisible() == sizes
     assert all(b.ask.rect().contains(r) for r in inside) and not any(r.intersects(o) for k, r in enumerate(inside) for o in inside[k + 1:]), inside
     for button, shape in zip(page.shapes.buttons, SPINE_SHAPES):
         assert button.width() >= button.fontMetrics().horizontalAdvance(shape.name) and button.height() >= button.layout().sizeHint().height(), shape.name
@@ -810,11 +961,11 @@ def test_nothing_moves_when_the_tools_open_and_there_is_room_for_them(opened, ga
     page.tools.open(True)
     assert places(page) == before
     tools = [b for b in page.tools.currentWidget().findChildren(QtWidgets.QPushButton) if b.isVisible()]
-    assert len(tools) == (5 if game == "cells" else 2)
+    assert len(tools) == 6
     rects = [QtCore.QRect(b.mapTo(page, QtCore.QPoint(0, 0)), b.size()) for b in tools]
     for b, r in zip(tools, rects):
         assert page.board.geometry().contains(r) and (not b.text() or b.width() >= b.minimumSizeHint().width()), (b.text(), r, size)
-        assert not any(r.intersects(other) for other in before), (b.text(), r, before)
+        assert not any(r.intersects(other) for other in before), (b.accessibleName(), r, [o for o in before if r.intersects(o)])
     assert not any(a.intersects(b) for a, b in zip(rects, rects[1:]))
 
 
@@ -852,7 +1003,79 @@ def test_behind_another_page_the_game_rests(opened):
     page.hide()
     assert not page.desk._shown and not page.timer.isActive()
     page.show()
+    assert page.start.isVisible() and not page.desk._shown and not page.board.isVisible()
+    assert "image 1 of 20" in page.start.begun["cells"].text()
+    page.choose("cells")
     assert page.desk._shown and page.timer.isActive() and page.play is play
+
+
+def test_quests_opens_with_a_button_for_each_quest(app, tmp_path):
+    for game, make in MAKE.items():
+        files.write(tmp_path / "nas", make("S0__000", "rig-0"))
+    desk = Desk(tmp_path / "nas", start=tmp_path / "start", rests=lambda: False, networks_here=tmp_path / "networks")
+    page = QuestsPage("Anna", desk)
+    try:
+        page.resize(1500, 900)
+        page.show()
+        app.processEvents()
+        buttons = page.start.buttons
+        rects = [QtCore.QRect(b.mapTo(page, QtCore.QPoint(0, 0)), b.size()) for b in buttons.values()]
+        assert list(buttons) == ["spines", "cells", "pose"] and len({r.y() for r in rects}) == len({r.size().toTuple() for r in rects}) == 1
+        assert abs(rects[1].center().x() - page.rect().center().x()) <= 2 and abs(rects[0].left() - (page.width() - rects[2].right())) <= 3
+        assert not page.board.isVisible() and page.options_btn.isVisible() and not page.start_btn.isVisible()
+        for key in (Key.Key_Right, Key.Key_Q, Key.Key_S):
+            QTest.keyClick(page, key)  # there is nothing to answer yet
+        page._tick()
+        assert desk.game == "" or not desk._shown  # nothing is looked up before a quest is chosen
+        assert page.play is None
+        QTest.mouseClick(buttons["pose"], QtCore.Qt.MouseButton.LeftButton)
+        wait(app, lambda: page.play is not None)
+        assert page.play.pose and page.board.isVisible() and buttons["pose"].accessibleName() in page.name.text()
+        play = page.play
+        page.start_btn.click()
+        assert page.start.isVisible() and page.start.begun["pose"].text() and not page.start.begun["cells"].text()
+        QTest.mouseClick(buttons["pose"], QtCore.Qt.MouseButton.LeftButton)
+        assert page.play is play  # the round goes on
+        page.start_btn.click()
+        QTest.mouseClick(buttons["spines"], QtCore.Qt.MouseButton.LeftButton)
+        wait(app, lambda: page.play is not None)
+        assert page.play.q.game == "spines"
+    finally:
+        page.close()
+        page.end()
+
+
+def test_the_keys_of_the_picture_can_be_clicked(opened):
+    page = opened("spines")
+    k, left = page.board.keyboard, QtCore.Qt.MouseButton.LeftButton
+
+    def click(key):
+        QTest.mouseClick(k, left, pos=k.places()[key].center().toPoint())
+    click("E")
+    assert page.play.at == 1 and page.play.answer("Anna").spine_shapes[0] == 2
+    click(BACK)
+    assert page.play.at == 0
+    click("T")
+    assert page.hide_btn.isChecked()
+    click("T")
+    assert not page.hide_btn.isChecked()
+    click("S")  # has no meaning
+    assert page.play.at == 0
+    first = page.play.q.name
+    click(SPACE)
+    page.wait(lambda: page.play is not None and page.play.q.name != first)
+
+
+def test_the_options_show_everything(opened):
+    page = opened("spines")
+    page._open_options()
+    o = page.options
+    QtWidgets.QApplication.processEvents()
+    seen = [w for w in (o.who, o.of_all, o.of_mine, o.network) if w.isVisible()]
+    rects = [QtCore.QRect(w.mapTo(o, QtCore.QPoint(0, 0)), w.size()) for w in seen]
+    assert len(seen) == 4 and all(o.rect().contains(r) for r in rects) and not any(r.intersects(t) for k, r in enumerate(rects) for t in rects[k + 1:])
+    assert o.network.height() >= o.network.heightForWidth(o.network.width())
+    o.close()
 
 
 def test_who_plays_and_whose_images(opened, tmp_path):

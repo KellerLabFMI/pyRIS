@@ -182,7 +182,8 @@ by stack ID (`350012, 350020-350031`).
 
 ### Lab-Config
 
-Calliopy and pyRIS read the same settings of the lab: `pyris/rigs/lab.yaml` in Lab-Config, the private folder beside that of pyRIS.
+Calliopy and pyRIS read the same settings of the lab: `pyris/rigs/lab.yaml` in Lab-Config, the folder with the private settings of the lab
+([more](setups-and-devices.md#private-settings)).
 
 | Entry | Meaning |
 |---|---|
@@ -191,7 +192,8 @@ Calliopy and pyRIS read the same settings of the lab: `pyris/rigs/lab.yaml` in L
 | `explog` | the ExpLog as an SQLite file. Empty: the Python package `calliopy_config` of Lab-Config connects to it |
 | `calliopy_python` | the Python that has Calliopy. Empty: `.venv` in Lab-Config, else that of pyRIS |
 
-If there is no such file, *Make Lab-Config…* on the page makes one from a template that explains every entry, with a `README.md` that lists what else can be entered.
+If there is no Lab-Config, *Choose lab-config…* on the page, as in the start window, chooses its folder or makes it from a template with all of these entries as examples.
+With a common Lab-Config on a server enter `calliopy_python`: an `.venv` there is not looked for.
 
 ### Where the recorded data are
 

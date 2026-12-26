@@ -700,6 +700,18 @@ def test_the_surface_in_front_hides_the_other_and_a_click_finds_the_spine():
     assert render.spine_at(scene, np.eye(3), c, c) == 3 and render.spine_at(scene, np.eye(3), 5, 5) == 0
 
 
+def test_a_network_can_see_the_depths_beside():
+    pytest.importorskip("onnxruntime")
+    network = spines.Network(NETWORK.with_name("depth_above_and_below.onnx"), 1)  # it gives them back
+    assert network.depths == 3 and network.um_per_z == 2
+    images = np.broadcast_to(np.arange(7, dtype=np.float32)[:, None, None], (7, 130, 40)).copy()
+    images[:, 60, 0] = np.arange(7)[::-1]  # every tile has the whole range
+    for dz, apart in ((2.0, 1), (1.0, 2), (5.0, 1)):
+        above, below = (np.array([p[k][100, 20] for p in network.planes(images, dz)]) for k in (0, 1))
+        value = np.round(255 / (1 + np.exp(1 - np.arange(7) / 3)))
+        assert above.tolist() == value[np.clip(np.arange(7) - apart, 0, 6)].tolist() and below.tolist() == value[np.clip(np.arange(7) + apart, 0, 6)].tolist()
+
+
 def test_without_the_spread_in_z_only_the_picture_is_shorter():
     size, (z, y, _) = (2.0, 0.27, 0.27), np.meshgrid(np.arange(25) * 2.0, np.arange(120) * 0.27, np.arange(160) * 0.27, indexing="ij")
     um = np.array([24.0, 16.0, 20.0])
@@ -886,7 +898,6 @@ def test_the_window_in_playback(tmp_path):
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     path, places = recording(tmp_path / "data")
     e = TwoPhotonEngine(make(tmp_path))
-    e.cfg["stack3d"].update(network=str(NETWORK), auto=False)
     e.cfg["psf"]["folder"] = str(tmp_path / "psf")
     for day, fwhm, usable in (("20", [0.35, 0.4, 2.0], True), ("21", None, False)):
         name = f"202001{day}_100000"
@@ -902,6 +913,7 @@ def test_the_window_in_playback(tmp_path):
             time.sleep(0.01)
     w = None
     page = PlaybackPage(e)
+    e.cfg["stack3d"].update(network=str(NETWORK), auto=False)
     try:
         page.resize(1200, 800)
         page.show()
@@ -1073,6 +1085,10 @@ def test_the_window_in_playback(tmp_path):
         w.view.look(render.turned(0, 0))
         pump(lambda: w._there is not None and np.allclose(w.view._drawn, np.eye(3)) and not w._coarse)
         w.grab()
+        assert w.lut.color == "grey" and w.lut.levels() == (0, 204)
+        w.lut.color_chosen.emit("", "blue")  # of the flat picture, and of the images
+        pump(lambda: not w._stale and (w.view._data[w._there == 0][:, 2] > w.view._data[w._there == 0][:, 0] + 50).any())
+        w.lut.color_chosen.emit("", "grey")
         s = w.job.result["spines"][0]
         seen = np.argwhere(w._there == -s.number)
         assert len(seen)

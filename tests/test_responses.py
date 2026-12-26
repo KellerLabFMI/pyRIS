@@ -207,6 +207,8 @@ def test_responses_beside_the_traces(window, tmp_path):  # noqa: F811
     lfp(tmp_path)
     pulses(tmp_path)
     shown(w, page, lambda: page.ephys.data and page.files.paths)
+    assert page.below.isHidden() and page.hint.text().startswith("There are other signals")
+    page.traces_btn.click()
     assert q.button.isVisible() and not q.row.isVisible() and not q.plots[0].isVisible() and not len(page.player.also)
     page.regions[:] = [Region("R1", "rect", 10, 20, width=6, height=6), Region("R2", "rect", 45, 20, width=6, height=6)]
     page._regions_changed()
@@ -215,7 +217,7 @@ def test_responses_beside_the_traces(window, tmp_path):  # noqa: F811
     def ready():
         w.pump(0.3)
         return q.status.text().startswith("Mean of")
-    until(ready)
+    until(lambda: ready() and "left out" not in q.status.text())  # traces are read step by step: at first some triggers are still without them
     assert q.row.isVisible() and q.plots[0].isVisible() and q.signals.isVisible()
     assert [q.around.itemText(k) for k in range(q.around.count())] == [page.stim_strips["dff"].rows[0].name, "TMS"]
     assert q.status.text() == ("Mean of 9 triggers and its standard error, compared with the baseline (shaded); 27 pulses in 9 trains.")

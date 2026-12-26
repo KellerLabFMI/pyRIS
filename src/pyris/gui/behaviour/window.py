@@ -263,7 +263,7 @@ class BehaviourWindow(BaseWindow):
         self.stop_btn.setIcon(icon("stop"))
         self.stop_btn.clicked.connect(self._stop)
         self.hand_btn = QtWidgets.QPushButton("Record by hand")
-        self.hand_btn.setIcon(icon("record"))
+        theme.show_icon(self.hand_btn, "record")
         self.hand_btn.setToolTip("A recording without the start signal, for example to have images for the training of a network. It gets no stack ID.\n"
                                  "If the signal rises meanwhile, this recording ends and that of the signal begins.")
         self.hand_btn.clicked.connect(lambda: self._try(self.engine.record_by_hand, not (self.engine.current() or {}).get("by_hand")))  # as its words say
@@ -344,7 +344,7 @@ class BehaviourWindow(BaseWindow):
             self.format.addItem(f"Motion JPEG (.avi), quality {save['quality']}", format_of(save))
         self.format.activated.connect(self._format_chosen)
         g.body.addWidget(theme.form_field("File format", self.format))
-        g.body.addLayout(theme.side_by_side(theme.form_field("Saved are", self.what), self.every_field, theme.form_field("Exposure time", self.exposure)))
+        g.body.addLayout(theme.side_by_side(theme.form_field("Saved are", self.what), self.every_field, theme.form_field("Exposure", self.exposure)))
         self.few_note = theme.Status("warning", "Body parts cannot be followed again later in images that were not saved.")
         g.body.addWidget(self.few_note)
         g.body.addWidget(self._region_row("save"))
@@ -799,7 +799,7 @@ class BehaviourWindow(BaseWindow):
         current = e.current() if recording else None
         by_hand = bool(current and current["by_hand"])
         self.hand_btn.setText("End recording by hand" if by_hand else "Record by hand")
-        self.hand_btn.setIcon(icon("stop" if by_hand else "record"))
+        theme.show_icon(self.hand_btn, "stop" if by_hand else "record")
         self.hand_btn.setEnabled(e.ready and (by_hand or not recording))
         for w in (self.folder_edit, self.folder_edit.browse):
             w.setEnabled(not recording)

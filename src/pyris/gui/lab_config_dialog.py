@@ -1,69 +1,93 @@
-"""The window that makes a first Lab-Config, for a lab that has none (engine/lab_config.py)."""
+"""The window in which the lab-config of the lab is chosen, or made from a template (engine/lab_shared.py, engine/lab_config.py)."""
 
 from __future__ import annotations
 
-from PySide6 import QtWidgets
+import os
+from pathlib import Path
+
+from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE, set_kind
 
-from ..engine import lab_config
-from ..engine.calliopy_backup import WAYS
+from ..engine import config, lab_config, lab_shared
 from . import theme
 
 
 class LabConfigDialog(QtWidgets.QDialog):
+    """After accept() another lab-config is in use."""
+
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Make a Lab-Config")
-        self.setModal(True)
+        self.setWindowTitle("Choose lab-config")
         self.setMinimumWidth(620)
         lay = QtWidgets.QVBoxLayout(self)
         lay.setSpacing(SIZE["gap"])
-        words = theme.label("The settings of your lab that pyRIS and Calliopy share. Only the backup folder is needed for a start.", wrap=True)
-        words.setToolTip(f"{lab_config.lab_file()}\nEvery setting is explained in this file, and README.md in its folder lists what else can be entered.\n"
-                         "Keep the folder private, and put a copy beside pyRIS on every computer.")
-        lay.addWidget(words)
-        self.folders = self._field(lay, "Backup folder on the server", True, "Several with ; in between. They must exist. Recordings go to <folder>/<user>/<mouse>")
-        self.by = QtWidgets.QComboBox()
-        for key, name in WAYS.items():
-            self.by.addItem(name, key)
-        self.by.setAccessibleName("Backup by")
-        lay.addWidget(theme.form_field("Backup by", self.by))
-        self.explog = self._field(lay, "ExpLog", False, "The SQLite file of the ExpLog. Empty: the package calliopy_config connects to it")
-        self.python = self._field(lay, "Python with Calliopy", False, "python.exe of the environment that has Calliopy. Empty: that in .venv of Lab-Config, "
-                                                                      "else the one of pyRIS")
-        self.error = theme.Status()
-        self.error.hide()
-        lay.addWidget(self.error)
+        lay.addWidget(theme.label("The private settings of your lab: names of the computers, folders on the server, serial numbers. One folder for all computers, for "
+                                  "example on the file server. This computer keeps a copy and brings it up to date at each start.", wrap=True))
+        self.edit = QtWidgets.QLineEdit(config.shared_lab())
+        self.edit.setAccessibleName("Folder of lab-config")
+        self.edit.setPlaceholderText("Empty: the folder lab-config beside that of pyRIS")
+        lay.addWidget(theme.form_field("Folder of lab-config", theme.folder_row(self.edit, self._browse)))
+        self.msg = theme.Status()
+        lay.addWidget(self.msg)
         row = QtWidgets.QHBoxLayout()
-        row.addStretch(1)
-        cancel, make = QtWidgets.QPushButton("Cancel"), QtWidgets.QPushButton("Make it")
+        cancel, self.make_btn, self.use_btn = (QtWidgets.QPushButton(t) for t in ("Cancel", "Make a template here", "Use this folder"))
+        self.make_btn.setToolTip("Makes the folder with a README and a file for each setup, to be filled in. Existing files are not changed")
         set_kind(cancel, "quiet")
-        make.setDefault(True)
-        for b, do in ((cancel, self.reject), (make, self._make)):
+        set_kind(self.use_btn, "primary")
+        self.use_btn.setDefault(True)
+        row.addStretch(1)
+        for b, do in ((cancel, self.reject), (self.make_btn, self._make), (self.use_btn, self._use)):
             b.clicked.connect(do)
             row.addWidget(b)
         lay.addLayout(row)
+        self.make_btn.hide()  # until it is known that there is none
+        self.edit.textChanged.connect(self._other)
+        if os.environ.get("LAB_CONFIG"):
+            self.edit.setText(os.environ["LAB_CONFIG"])
+            self.msg.set("warning", "The environment variable LAB_CONFIG of this computer names the folder. Remove it to choose one here.")
+            for w in (self.edit, self.edit.browse, self.use_btn):
+                w.setEnabled(False)
+            self.make_btn.setVisible(lab_config.missing())
+        elif lab_config.missing():
+            self._other()
 
-    def _field(self, lay, name: str, folder: bool, tip: str) -> QtWidgets.QLineEdit:
-        edit = QtWidgets.QLineEdit()
-        edit.setAccessibleName(name)
-        edit.setToolTip(tip)
-        lay.addWidget(theme.form_field(name, theme.folder_row(edit, lambda: self._browse(edit, folder))))
-        return edit
+    def _browse(self) -> None:
+        folder = QtWidgets.QFileDialog.getExistingDirectory(self, "Folder of lab-config", self.edit.text())
+        if folder:
+            self.edit.setText(folder)
 
-    def _browse(self, edit, folder: bool) -> None:
-        chosen = QtWidgets.QFileDialog.getExistingDirectory(self, "Backup folder") if folder else QtWidgets.QFileDialog.getOpenFileName(self, "File")[0]
-        if chosen:
-            edit.setText(f"{edit.text()}; {chosen}" if folder and edit.text().strip() else chosen)
+    def _other(self, *_) -> None:
+        self.msg.clear()
+        self.make_btn.setVisible(not self.edit.text().strip() and not config.private_folder().is_dir())
+
+    def _do(self, words: str, do) -> bool:
+        """While the server is asked the window stands still, for a few seconds at most."""
+        self.msg.set("busy", words)
+        for _ in range(2):
+            QtWidgets.QApplication.processEvents(QtCore.QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+        try:
+            do()
+        except (OSError, ValueError) as error:
+            self.msg.set("error", str(error))
+            return False
+        return True
+
+    def _use(self) -> None:
+        folder = self.edit.text().strip()
+        if self._do("Reading lab-config", lambda: lab_shared.choose(folder)):
+            self.accept()
+        elif folder and Path(folder).is_absolute():
+            self.make_btn.show()
 
     def _make(self) -> None:
-        try:
-            if not self.folders.text().strip():
-                raise ValueError("Enter a backup folder.")
-            lab_config.make(self.folders.text().split(";"), self.by.currentData(), self.explog.text(), self.python.text())
-        except (OSError, ValueError) as error:
-            self.error.set("error", str(error))
-            self.error.show()
-            return
-        self.accept()
+        folder = self.edit.text().strip()
+        if folder and not Path(folder).is_absolute():
+            return self.msg.set("error", "Enter the whole path, from the drive or the server on.")
+
+        def make():
+            lab_shared.within(lab_shared.PRESSED_S, lambda: lab_config.make(folder or None))
+            if self.use_btn.isEnabled():
+                lab_shared.choose(folder)
+        if self._do("Making lab-config", make):
+            self.accept()

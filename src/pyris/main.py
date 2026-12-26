@@ -26,6 +26,8 @@ def main(argv=None) -> int:
     # Before numpy is loaded, for this process and all that it starts: matrix products in one thread. With more, the threads wait for each other by counting.
     # As soon as other programs calculate, a small product then takes 30 times as long (300 x 300: 8 in place of 0.25 ms), and the processor from those that record.
     os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+    os.environ.setdefault("PYTHONFAULTHANDLER", "1")  # a crash in a driver, in one of the processes, tells on the command line where it was
+    os.environ.setdefault("PYRIS_ALONE_WINDOW", "pyris.gui.alone_panel")  # engine/alone.py: opened if this program is gone and a recording goes on
     p = argparse.ArgumentParser(description="pyRIS, the acquisition program of the lab's setups")
     p.add_argument("--rig", default=None, help="setup: a folder in rigs/ (default: the one of this computer)")
     p.add_argument("--simulate", action="store_true", help="no hardware: every device is simulated")
@@ -41,9 +43,10 @@ def main(argv=None) -> int:
     from labstyle import apply_plot_style, apply_style
 
     from . import rigs
-    from .engine import journal, newrig, profiles, users
+    from .engine import journal, lab_shared, newrig, profiles, users
     from .engine.config import load_config, private_missing, setup_id
 
+    lab_shared.start()  # the common lab-config, before anything reads it
     try:
         known = {} if a.config else rigs.rigs()
     except ValueError as error:
@@ -65,6 +68,8 @@ def main(argv=None) -> int:
     steps("Qt and the setups loaded")
     journal.start(a.debug)
     rigs.carry_old_settings()
+    if lab_shared.state()[0] == "warning":
+        journal.write("WARN", lab_shared.state()[1].replace("\n", " "))
     from .gui import iris, theme
     from .loader import Loader
     users.start(journal.write)  # looks for newer profiles on the NAS while the logo is shown
@@ -94,10 +99,14 @@ def main(argv=None) -> int:
         steps("logo opened, modules of the windows loaded meanwhile")
         from .gui.actions import Actions
         from .gui.base_window import free_memory_between_events, tell_unexpected_errors
+        from .gui.alone_panel import wait_for_recordings
+        from .gui.session_end import wait_for_us
         apply_style(app)  # the only place where the look is set
         apply_plot_style()
         Actions(app)
         tell_unexpected_errors()
+        wait_for_us(app)
+        wait_for_recordings()  # of a pyRIS that crashed
         app.memory = free_memory_between_events()  # has to live as long as the program
         if name is None:
             from .gui.profile_dialog import ProfileDialog

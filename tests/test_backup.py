@@ -540,21 +540,16 @@ def test_the_list_of_all_folders(two):
     assert teller._thread is None
 
 
-def test_a_first_lab_config(tmp_path, monkeypatch):
+def test_the_template_of_lab_config_names_every_entry_of_the_backup(tmp_path, monkeypatch):
     monkeypatch.setenv("LAB_CONFIG", str(tmp_path / "lab"))
-    assert not lab_config.found()
-    with pytest.raises(ValueError, match="whole path"):
-        lab_config.make(["nas"])
-    file = lab_config.make([str(tmp_path / "nas"), "  "], "calliopy", str(tmp_path / "explog.sqlite"))
-    said = read_yaml(file)
-    assert said == {"backup_folders": [str(tmp_path / "nas")], "backup_by": "calliopy", "explog": str(tmp_path / "explog.sqlite"), "calliopy_python": ""}
-    assert lab_config.found() and (tmp_path / "lab" / "README.md").is_file()
-    with pytest.raises(FileExistsError):
-        lab_config.make([str(tmp_path / "other")])
-    assert read_yaml(file) == said
+    assert lab_config.missing()
+    before = backup.lab_settings()
+    lab_config.make()
+    assert backup.lab_settings() == before  # only examples
+    words = (tmp_path / "lab/pyris/rigs/lab.yaml").read_text(encoding="utf-8")
+    assert all(f"# {entry}:" in words for entry in ("backup_folders", "backup_by", "explog", "calliopy_python"))
 
 
-# ------------------------------------------------------------------ before closing
 def test_what_is_not_backed_up_yet(lab):
     cfg, data, _ = lab
     assert backup.not_done([cfg]) == [350012, 350013] and backup.not_done([{**cfg, "_simulate": True}]) == []

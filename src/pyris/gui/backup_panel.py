@@ -82,10 +82,10 @@ class BackupPanel(theme.Panel):
         self.why = ""  # this way cannot be used here
         self.way = theme.Status()
         self.way.hide()
-        self.lab_btn = QtWidgets.QPushButton("Make Lab-Config…")
+        self.lab_btn = QtWidgets.QPushButton("Choose lab-config…")
         self.lab_btn.setProperty("kind", "secondary")
-        self.lab_btn.setToolTip(f"The settings of the lab were not found: {lab_config.lab_file()}\nThey say where the backup and the ExpLog are. This makes them from a template")
-        self.lab_btn.clicked.connect(self._make_lab_config)
+        self.lab_btn.setToolTip("No private settings of your lab were found. They say where the backup and the ExpLog are.\nChoose their folder, or make it from a template")
+        self.lab_btn.clicked.connect(self._choose_lab_config)
         self.which = QtWidgets.QComboBox()
         self.which.addItems([TODAY, WEEK, ALL, IDS])
         self.which.setAccessibleName("Recordings")
@@ -201,7 +201,7 @@ class BackupPanel(theme.Panel):
         elif self.why:
             self.way.set("warning", f"{self.why}. Without Calliopy, choose pyRIS alone")
         self.way.setVisible(self._looking == by or bool(self.why))
-        self.lab_btn.setVisible(not lab_config.found())
+        self.lab_btn.setVisible(lab_config.missing())
         self._enable()
 
     def _enable(self) -> None:
@@ -212,7 +212,7 @@ class BackupPanel(theme.Panel):
             b.setEnabled(free and not self.why)
         theme.lock([self.backup_btn, self.check_btn], self.why)
 
-    def _make_lab_config(self) -> None:
+    def _choose_lab_config(self) -> None:
         if LabConfigDialog(self).exec() == QtWidgets.QDialog.DialogCode.Accepted:
             self._cfgs()[0].setdefault("display", {}).pop("backup_by", None)
             self.by.setCurrentIndex(self.by.findData(self._usual()))
