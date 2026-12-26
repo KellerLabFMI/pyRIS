@@ -25,6 +25,7 @@ from ..engine.pace import Pace
 from ..engine.shutdown import Checklist
 from ..engine.streams import STREAMS, device_words, lock_reasons, this_computer
 from ..engine.stim.control import PLACES
+from . import all_pages
 from .detach import Detacher
 from .devices_page import StopDialog
 from .live_view import LiveView
@@ -106,6 +107,8 @@ class BaseWindow(QtWidgets.QMainWindow):
         super().__init__()
         self.open_windows.add(self)
         self.host = host
+        self.added = all_pages.missing(self.PAGES) if host is None else ()  # pages that every window has, and this one does not make itself
+        self.PAGES, self.PAGE_ICONS = (*self.PAGES, *self.added), (*self.PAGE_ICONS, *(all_pages.ICONS[p] for p in self.added))
         self.guests: list[BaseWindow] = []  # windows that are pages of this one, each with its own engine
         self.engine = engine
         self.cfg = engine.cfg
@@ -137,8 +140,9 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.pages = QtWidgets.QStackedWidget()
         self.problems = ProblemStrip()  # errors and data problems stay here until acknowledged
         shown = self.cfg["display"]
-        self.page_list = PageList(self.PAGES, self.PAGE_ICONS, bool(shown.get("page_names", False)))
+        self.page_list = PageList(self.PAGES, self.PAGE_ICONS, bool(shown.get("page_names", False)), shown.get("page_order") or ())
         self.page_list.switched.connect(lambda on: self.cfg["display"].update(page_names=on))
+        self.page_list.ordered.connect(lambda order: self.cfg["display"].update(page_order=order))
         self.nav = self.page_list.list
         body = QtWidgets.QWidget()
         bl = self.body = QtWidgets.QVBoxLayout(body)
@@ -177,6 +181,9 @@ class BaseWindow(QtWidgets.QMainWindow):
 
     def _start(self):
         """At the end of the subclass's __init__."""
+        self.added_pages = {page: all_pages.make(self, page) for page in self.added}
+        for w in self.added_pages.values():
+            self.pages.addWidget(w)
         self.timer = QtCore.QTimer(self)
         self.pace = Pace(f"Window {rig_name(self.cfg)}".strip(), self._how_it_goes)
         self.timer.timeout.connect(self._timed_tick)
@@ -203,6 +210,9 @@ class BaseWindow(QtWidgets.QMainWindow):
             self._lock_pages()
             if self.linked is not None:
                 self._say_where()
+            for part in self.added_pages.values():
+                if hasattr(part, "refresh") and part.isVisible():
+                    part.refresh()
 
     def _say_where(self) -> None:
         """For the data viewers of the linked computers: where this window and its pages save."""
@@ -241,8 +251,8 @@ class BaseWindow(QtWidgets.QMainWindow):
     # ------------------------------------------------------------------ pages without their device
     def _engines(self, page: str) -> list:
         """That take the data of this page."""
-        s = next(s for s in STREAMS.values() if s.page == page)
-        if not s.missing_locks:
+        s = next((s for s in STREAMS.values() if s.page == page), None)
+        if s is None or not s.missing_locks:
             return []
         return [w.engine for w in self.windows if w.cfg.get("rig", {}).get("engine", "widefield") in s.engines]
 

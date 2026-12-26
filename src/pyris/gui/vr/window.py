@@ -27,7 +27,7 @@ from ..settings_page import SettingsPage
 from .page import problem_to_host, tell_host
 from .settings import sections
 
-PAGES, PAGE_ICONS = ("Stimulus", "Devices", "Settings"), ("play", "plug", "gear")
+PAGES, PAGE_ICONS = ("Stimulus", "Devices", "Settings"), ("virtual-reality", "plug", "gear")
 KINDS = {"tunnel": "Tunnel", "tunnel_2d": "2D tunnel, with turning and reward", "lfm": "LFM tunnel (local feedback mismatch)",
          "gratings": "Gratings all around", "patches": "Grating patches",
          "wall_patches": "Grating patches on the walls", "sparse_noise": "Sparse noise (black and white dots)",

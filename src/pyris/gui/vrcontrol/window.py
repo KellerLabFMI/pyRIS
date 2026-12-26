@@ -29,7 +29,7 @@ from ..vr.page import problem_to_host, tell_host
 from .ball_dialog import BallDialog
 from .settings import sections
 
-PAGES, PAGE_ICONS = ("Control", "Devices", "Settings"), ("time-series", "plug", "gear")
+PAGES, PAGE_ICONS = ("Control", "Devices", "Settings"), ("virtual-reality", "plug", "gear")
 NAMES = {"running": "Running", "visual_flow": "Visual flow", "rotation": "Rotation", "perturbation": "Perturbation"}
 STATES = {"": ("idle", "Idle, outputs at 0 V"), "feedback": ("active", "Feedback, not saving"),
           "armed": ("active", "Playback waits for the trigger, not saving"),

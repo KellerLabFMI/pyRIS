@@ -294,18 +294,18 @@ def test_page_and_a_part_of_it_in_two_windows_come_back_with_the_profile(start):
 
 def test_light_tests_go_off_when_their_window_closes(start):
     w = start()
-    calls = []
+    calls, page = [], w.added_pages["Channels"]  # with the outputs to try
     w.devices.tests.all_off = lambda: calls.append(1)
-    w.detach.take_out(w.devices)
+    w.detach.take_out(page)
     w.show_page("Recordings")
-    w.show_page("Devices")
+    w.show_page("Channels")
     w.nav.setCurrentRow(0)
-    assert not calls and w.devices.isVisible()  # still on the screen
-    w.devices.window().close()
+    assert not calls and page.isVisible()  # still on the screen
+    page.window().close()
     assert len(calls) == 1
-    w.show_page("Devices")
-    w.detach.take_out(w.devices)
-    w.detach.put_back(w.devices)
+    w.show_page("Channels")
+    w.detach.take_out(page)
+    w.detach.put_back(page)
     assert len(calls) == 1  # the page is open here
     w.nav.setCurrentRow(0)
     assert len(calls) == 2

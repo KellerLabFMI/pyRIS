@@ -88,10 +88,10 @@ def test_a_long_text_ends_in_an_ellipsis_with_the_whole_text_as_tooltip(window):
 
 def test_page_list_shows_icons_and_can_show_names(window):
     from pyris.engine import profiles
-    from pyris.gui.main_window import PAGES
     from pyris.gui.page_list import in_order, page_title
+    PAGES = window.PAGES
     titles = [page_title(p) for p in in_order(PAGES)]
-    assert titles[:7] == ["Imaging", "Electrophysiology", "Stimulation", "VR controller", "Behaviour", "Auxiliary recorder", "Data viewer"]
+    assert titles[:7] == ["Imaging", "Electrophysiology", "Stimulation", "VR controller", "Behaviour", "Training", "Auxiliary recorder"]
     w = window
     w.elsewhere.clear()  # as if the devices of all pages were on this computer
     for page in w.PAGES:
@@ -110,7 +110,7 @@ def test_page_list_shows_icons_and_can_show_names(window):
     assert w.pages.currentIndex() == 3 and w.cfg["display"]["page_names"] is False
 
 
-def test_the_order_of_the_modules_is_always_the_same_and_locked_ones_are_at_the_bottom(window):
+def test_the_usual_order_is_that_of_the_modules_and_locked_ones_are_at_the_bottom(window):
     from PySide6 import QtCore, QtTest
 
     from pyris.gui.page_list import MODULES
@@ -132,6 +132,56 @@ def test_the_order_of_the_modules_is_always_the_same_and_locked_ones_are_at_the_
     for page in modules:
         QtTest.QTest.mouseClick(w.nav.viewport(), left, pos=w.nav.visualItemRect(w.page_list.item(page)).center())
         assert w.PAGES[w.pages.currentIndex()] == page
+
+
+def test_pages_can_be_dragged_among_those_that_can_be_opened_and_the_profile_keeps_it(window):
+    from PySide6 import QtCore, QtTest
+
+    from pyris.engine import profiles
+    from pyris.gui.page_list import PageList, in_order
+    w, usual, left = window, in_order(window.PAGES), QtCore.Qt.MouseButton.LeftButton
+    w.elsewhere.clear()  # as if the devices of all pages were on this computer
+    for page in w.PAGES:
+        w.page_list.lock(page, "It is on Listener 1" if page in ("Stim", "VR") else "")
+
+    def drag(page, to):
+        port, (start, end) = w.nav.viewport(), (w.nav.visualItemRect(w.page_list.item(p)).center() for p in (page, to))
+        QtTest.QTest.mousePress(port, left, pos=start)
+        for k in range(1, 9):
+            QtTest.QTest.mouseMove(port, start + (end - start) * k / 8)
+        w.pump(0.05)
+        QtTest.QTest.mouseRelease(port, left, pos=end)
+        w.pump(0.05)
+    free = [p for p in usual if p not in ("Stim", "VR")]
+    before = profiles.comparable(profiles.snapshot(w.cfg))
+    drag("Playback", "ePhys")
+    now = ["Acquire", "Playback", "ePhys", *(p for p in free if p not in ("Acquire", "Playback", "ePhys"))]
+    assert w.page_list.order() == [*now, "Stim", "VR"]
+    assert w.pages.currentWidget() is w.playback and w.nav.currentRow() == 1  # pressing the mouse opened it, and it stays open
+    assert profiles.comparable(profiles.snapshot(w.cfg)) != before  # so the profile says that it can be updated
+    drag("Acquire", "VR")  # not below those that cannot be opened
+    assert w.page_list.order() == [*now[1:], "Acquire", "Stim", "VR"]
+    drag("Stim", "VR")  # these change places only among themselves
+    assert w.page_list.order()[-2:] == ["VR", "Stim"] and w.page_list.order()[0] == "Playback"
+    kept = list(w.cfg["display"]["page_order"])
+    again = PageList(w.PAGES, w.PAGE_ICONS, True, kept)  # at the next start
+    assert again.order() == kept and sorted(kept) == sorted(usual)
+    for page in ("Stim", "VR"):
+        w.page_list.lock(page, "")
+        again.lock(page, "It is on Listener 1")
+    assert w.page_list.order() == kept and again.order() == [p for p in kept if p not in ("Stim", "VR")] + ["VR", "Stim"]
+    w.page_list.usual_order()
+    assert w.page_list.order() == usual and w.cfg["display"]["page_order"] == []
+    w.page_list.item("ePhys").setHidden(True)
+    w.page_list.move("Stim", -1)  # over the hidden one as well
+    assert w.page_list.order()[:3] == ["Stim", "Acquire", "ePhys"]
+
+
+def test_a_page_that_the_kept_order_does_not_know_stands_after_its_usual_neighbour():
+    from pyris.gui.page_list import in_order
+    pages = ("Acquire", "ePhys", "Stim", "Playback", "Settings")
+    assert in_order(pages) == list(pages)
+    assert in_order(pages, wanted=["Settings", "Playback", "Old", "Acquire", "Playback"]) == ["Settings", "Playback", "Acquire", "ePhys", "Stim"]
 
 
 def test_contrast_strip_lies_under_the_image_and_its_handles_can_be_dragged(window):

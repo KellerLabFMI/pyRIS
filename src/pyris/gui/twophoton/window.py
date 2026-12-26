@@ -610,18 +610,18 @@ class TwoPhotonWindow(BaseWindow):
                 p.clear_frame()
 
     def page_opened(self, i):
-        if PAGES[i] == "Devices":
+        if self.PAGES[i] == "Devices":
             self.devices.update_status()
             self.devices.log.refresh()
-        elif PAGES[i] == "Stim" and self.opto:
+        elif self.PAGES[i] == "Stim" and self.opto:
             self.opto.check()  # the length of the recording may have changed
-        elif PAGES[i] == "Laser power":
+        elif self.PAGES[i] == "Laser power":
             self.sample_power.refresh()
-        elif PAGES[i] == "PSF":
+        elif self.PAGES[i] == "PSF":
             self.psf.refresh()
-        elif PAGES[i] == "Recordings":
+        elif self.PAGES[i] == "Recordings":
             self.session.refresh(look=True)
-        elif PAGES[i] == "Playback" and self.detach.is_out(self.playback):  # otherwise it sees that it is shown
+        elif self.PAGES[i] == "Playback" and self.detach.is_out(self.playback):  # otherwise it sees that it is shown
             self.playback.look()
 
     # ------------------------------------------------------------------ run

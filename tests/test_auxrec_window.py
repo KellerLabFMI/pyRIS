@@ -110,7 +110,7 @@ def test_signals_go_on_in_a_window_of_their_own(window):
         w.until(lambda: w.lines[0][1].yData is not before)
     for part in (w.record_page, signals):
         w.detach.take_out(part)
-        w.show_page("Log")  # another page is open in the main window
+        w.show_page("Devices")  # another page is open in the main window
         assert part.isVisible() and part.window() is not w
         drawn()
         w.detach.put_back(part)

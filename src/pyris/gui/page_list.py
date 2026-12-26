@@ -1,7 +1,8 @@
 """The pages of a window: what they are called on the screen, their order, and the list of them at its left side.
 
-A page has a name in the code and in the settings, which stays the same (PAGES of each window), and a title on the screen (TITLES). The order is the
-same on every computer of every setup (MODULES). Pages that cannot be opened here stand below the others."""
+A page has a name in the code and in the settings, which stays the same (PAGES of each window), and a title on the screen (TITLES). The usual order is
+the same on every computer of every setup (MODULES), and the user can put the pages into another one. Pages that cannot be opened here always stand below
+the others."""
 
 from __future__ import annotations
 
@@ -11,20 +12,31 @@ from labstyle import SIZE, set_kind
 
 from . import theme
 
-# The modules of a setup, always in this order. A window has some of them, and its other pages after them
+# The modules of a setup in their usual order. A window has some of them, and its other pages after them
 MODULES = ("Acquire", "ePhys", "Stim", "VR", "Behaviour", "Training", "Record", "Playback", "Recordings", "Backup", "Channels", "Devices", "Settings")
 TITLES = {"Acquire": "Imaging", "ePhys": "Electrophysiology", "Record": "Auxiliary recorder", "Stim": "Stimulation",
           "VR": "VR controller", "Playback": "Data viewer"}
+SAME = {"Control": "VR", "Stimulus": "VR"}  # pages of the programs of the virtual reality that are this module
 
 
 def page_title(page: str) -> str:
-    return TITLES.get(page, page)
+    return TITLES.get(module_of(page), page)
 
 
-def in_order(pages, locked=()) -> list[str]:
-    """Those that can be opened, then the locked ones; in both the modules in their order, then what else a window has, in the order of its PAGES."""
+def module_of(page: str) -> str:
+    return SAME.get(page, page)
+
+
+def in_order(pages, locked=(), wanted=()) -> list[str]:
+    """Those that can be opened, then the locked ones; both as the user has put them (wanted), otherwise the modules in their order and then what else a
+    window has. A page that is not in wanted, such as a new one, comes after the page that it usually follows."""
     pages = list(pages)
-    return sorted(pages, key=lambda p: (p in locked, MODULES.index(p) if p in MODULES else len(MODULES) + pages.index(p)))
+    usual = sorted(pages, key=lambda p: MODULES.index(module_of(p)) if module_of(p) in MODULES else len(MODULES) + pages.index(p))
+    out = [p for p in dict.fromkeys(wanted) if p in pages]
+    for k, page in enumerate(usual):
+        if page not in out:
+            out.insert(out.index(usual[k - 1]) + 1 if k else 0, page)
+    return sorted(out, key=lambda p: p in locked)
 
 
 class _Entry(QtWidgets.QStyledItemDelegate):
@@ -39,29 +51,72 @@ class _Entry(QtWidgets.QStyledItemDelegate):
 
 
 class _Pages(QtWidgets.QListWidget):
-    """A right click is for the menu (detach.py); it does not open the page."""
+    """A right click is for the menu (detach.py); it does not open the page. An entry can be dragged to another place among those that can be opened, or
+    among the locked ones. This is done here and not by Qt's drag and drop, which runs an event loop of its own while the mouse is down: the window goes on
+    as usual."""
+
+    moved = QtCore.Signal()  # an entry is at its new place and the mouse is up
 
     def __init__(self):
         super().__init__()
         self.setItemDelegate(_Entry(self))
+        self._from = None  # (where the mouse went down, the entry there)
+        self._dragged = False
 
     def mousePressEvent(self, ev):
         if ev.button() == QtCore.Qt.MouseButton.RightButton:
             return ev.accept()
         super().mousePressEvent(ev)
+        at = ev.position().toPoint()
+        self._from, self._dragged = ((at, self.itemAt(at)) if self.itemAt(at) else None), False
+
+    def mouseMoveEvent(self, ev):
+        if not ev.buttons() & QtCore.Qt.MouseButton.LeftButton:
+            return super().mouseMoveEvent(ev)
+        if self._from is None:
+            return
+        (start, item), y = self._from, ev.position().toPoint().y()
+        if abs(y - start.y()) >= QtWidgets.QApplication.startDragDistance() and not self._dragged:
+            self._dragged = True
+            self.setCursor(QtCore.Qt.CursorShape.ClosedHandCursor)
+        if self._dragged:
+            over = min(self.beside(item), key=lambda x: abs(self.visualItemRect(x).center().y() - y))
+            self.move(self.row(item), self.row(over))
+
+    def mouseReleaseEvent(self, ev):
+        super().mouseReleaseEvent(ev)
+        self._from = None
+        if self._dragged:
+            self._dragged = False
+            self.unsetCursor()
+            self.moved.emit()
+
+    def beside(self, item) -> list:
+        """The entries that are shown and can change places with this one: all that can be opened, or all locked ones."""
+        def opens(x):
+            return bool(x.flags() & QtCore.Qt.ItemFlag.ItemIsEnabled)
+        return [x for x in map(self.item, range(self.count())) if not x.isHidden() and opens(x) == opens(item)]
+
+    def move(self, row: int, to: int) -> None:
+        """The page that is open stays open."""
+        if row != to:
+            root = QtCore.QModelIndex()
+            self.model().moveRow(root, row, root, to + (to > row))
 
 
 class PageList(QtWidgets.QFrame):
-    """The list of pages: icons only, or icons with names. The button on top switches between the two. The row of an entry is not the number of
-    its page in PAGES (in_order): opened, item() and show_page() know which page is meant."""
+    """The list of pages: icons only, or icons with names. The button on top switches between the two. The user can put the pages into
+    another order, so the row of an entry is not the number of its page in PAGES: opened, item() and show_page() know which page is meant."""
 
     switched = QtCore.Signal(bool)  # names shown
     opened = QtCore.Signal(int)  # number in PAGES of the page that was chosen
+    ordered = QtCore.Signal(list)  # the order that the user has chosen, empty: the usual one
 
-    def __init__(self, pages, icons, names_shown: bool):
+    def __init__(self, pages, icons, names_shown: bool, order=()):
         super().__init__()
         set_kind(self, "panel")
         self.pages = tuple(pages)
+        self.wanted = in_order(self.pages, wanted=order)  # of all pages, as if none was locked
         self.list = _Pages()
         self.list.setAccessibleName("Pages")
         set_kind(self.list, "sidelist")
@@ -69,13 +124,14 @@ class PageList(QtWidgets.QFrame):
         self.list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.icons, self.items = dict(zip(self.pages, icons)), {}
         self.locked: dict[str, str] = {}  # page: why it cannot be opened
-        for page in in_order(self.pages):
+        for page in self.wanted:
             item = self.items[page] = QtWidgets.QListWidgetItem(theme.page_icon(self.icons[page]), page_title(page))
             item.setData(QtCore.Qt.ItemDataRole.UserRole, page)
             item.setData(QtCore.Qt.ItemDataRole.AccessibleTextRole, page_title(page))
             self.list.addItem(item)
         self.show_page(self.pages[0])
         self.list.currentItemChanged.connect(lambda now, _: now is not None and self.opened.emit(self.pages.index(self.page_of(now))))
+        self.list.moved.connect(self._moved)
         self.button = QtWidgets.QPushButton()
         set_kind(self.button, "quiet")
         self.button.setIcon(theme.page_icon("sidebar"))
@@ -130,11 +186,38 @@ class PageList(QtWidgets.QFrame):
         return [self.page_of(self.list.item(k)) for k in range(self.list.count())]
 
     def _arrange(self) -> None:
-        """After a page was locked or can be opened again. The page that is open stays open: an entry is moved, not made anew."""
-        root = QtCore.QModelIndex()
-        for to, page in enumerate(in_order(self.pages, self.locked)):
-            if (row := self.list.row(self.items[page])) != to:  # always from further down
-                self.list.model().moveRow(root, row, root, to)
+        """After a page was locked or can be opened again."""
+        for to, page in enumerate(in_order(self.pages, self.locked, self.wanted)):
+            self.list.move(self.list.row(self.items[page]), to)
+
+    def _moved(self):
+        """The pages that were moved change places among themselves: a locked one is where the user had it as soon as it can be opened again."""
+        now = self.order()
+        for group in ([p for p in now if p not in self.locked], [p for p in now if p in self.locked]):
+            new = iter(group)
+            self.wanted = [next(new) if p in group else p for p in self.wanted]
+        self.ordered.emit([] if self.wanted == in_order(self.pages) else list(self.wanted))
+
+    def move(self, page: str, by: int) -> None:
+        """One place up (-1) or down (1), over entries that this setup does not show."""
+        item = self.items[page]
+        shown = self.list.beside(item)
+        to = shown.index(item) + by
+        if 0 <= to < len(shown):
+            self.list.move(self.list.row(item), self.list.row(shown[to]))
+            self._moved()
+
+    def usual_order(self) -> None:
+        self.wanted = in_order(self.pages)
+        self._arrange()
+        self.ordered.emit([])
+
+    def add_to(self, menu, page: str) -> None:
+        """What the menu of an entry has: the same as dragging, without the mouse button held down."""
+        menu.addSeparator()
+        menu.addAction("Move up", lambda: self.move(page, -1))
+        menu.addAction("Move down", lambda: self.move(page, 1))
+        menu.addAction("Usual order", self.usual_order).setEnabled(self.wanted != in_order(self.pages))
 
     def show_names(self, on: bool) -> None:
         self.names_shown = on
