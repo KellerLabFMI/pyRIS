@@ -11,7 +11,7 @@ import math
 
 from PySide6 import QtCore, QtWidgets
 
-from ..engine import profiles
+from ..engine import profiles, users
 from ..engine.config import load_config
 from ..engine.engine import Engine
 from ..engine.files import camera_folder, check_disks, recording_folders, records_folder, shared_drives
@@ -20,6 +20,7 @@ from ..rigs import unit_problems
 from labstyle import SIZE, ProblemStrip, icon, set_kind
 
 from . import backup_panel, theme
+from .detach import OwnPlace
 from .devices_page import StopDialog
 from .image_panel import ImagePanel
 from .main_window import MainWindow
@@ -167,6 +168,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
         self.rig, self.simulate = rig, simulate
         self.setWindowTitle(f"pyRIS {rig.id}")
         self.resize(1700, 1000)
+        self.place = OwnPlace(self, rig.id, profiles.split(user or "")[0], users.folder(rig.path))  # the profiles are those of the single setups
         self._closing = self._closed_all = False
         self.guests: list = []  # windows of the page VR controller, which all setups have together
         self.vr_page = None
@@ -614,6 +616,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
             ev.ignore()
             return
         self._closing = True
+        self.place.keep()
         self.timer.stop()
         shut_down([*(x for w in self.wins.values() for x in w.windows), *self.guests], self)
         if self.vr_page is not None:
@@ -647,6 +650,7 @@ def start(app, rig, simulate: bool, steps, user: str | None = None, opening=None
     steps("modules of the setups loaded")
     win = window_class(rig.engine)(rig, simulate, user, opening.step if opening is not None else lambda words: None)
     steps("windows made, processes of the devices started")
+    win.place.open()
     win.show()
     start_up([x for w in win.wins.values() for x in w.windows], win)
     opened(win, steps)
