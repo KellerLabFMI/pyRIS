@@ -428,7 +428,7 @@ class LightPathView(QtWidgets.QGraphicsView):
                    main.describe() if main else "", main.transmission() if main else None, "T",
                    key=f"component:{scope.get('main_dichroic')}" if main else None, w=175, drag="dichroic",
                    anchor_offset=off,
-                   tooltip="Main dichroic: excitation is reflected down to the sample, emission goes up through it")
+                   tooltip="Primary dichroic: excitation is reflected down to the sample, emission goes up through it")
         self._plate(dn, -off[0], -off[1], "\\")
         sc.addItem(dn)
 
