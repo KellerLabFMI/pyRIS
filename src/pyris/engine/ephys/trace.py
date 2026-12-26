@@ -151,6 +151,7 @@ class Board(Source):
             stream = about["continuous"][0]
             self.rate, self.count = float(stream["sample_rate"]), int(stream["num_channels"])
             self.channels = [(str(c["channel_name"]), str(c.get("units") or "uV")) for c in stream["channels"]]
+            self._lfp = {k for k, c in enumerate(stream["channels"]) if str(c.get("input") or "").lower().endswith("lfp")}  # a band beside the electrode
             self.per_bit = np.array([float(c["bit_volts"]) for c in stream["channels"]])
         except (KeyError, IndexError, TypeError, ValueError) as error:
             raise ValueError(f"{path.name} is not a description of raw data: {type(error).__name__} {error}") from None
@@ -168,7 +169,7 @@ class Board(Source):
         self._ready()
 
     def together(self, channel: int) -> bool:
-        return self.kind != "patch" and self.channels[channel][1] == "uV"
+        return self.kind != "patch" and self.channels[channel][1] == "uV" and channel not in self._lfp
 
     def signals(self) -> dict[str, list[int]]:
         out: dict = {}

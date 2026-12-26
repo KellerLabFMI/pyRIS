@@ -1,0 +1,8 @@
+# XDAQ CORE2 of KonteX in its mode for Neuropixels: probes 2.0 with one or four shanks. Not together with other headstages or stimulation.
+# https://docs.kontex.io/XDAQ/CORE2/
+name: Neuropixels 2.0, XDAQ CORE2
+what: Records from 384 of the electrodes of a Neuropixels 2.0 probe at an XDAQ, with its digital and analog inputs
+kind: electrodes
+driver: neuropixels_xdaq
+automatic: false
+settings: {}

@@ -72,6 +72,7 @@ class Xdaq(CountedBoard):
     def open(self) -> str:
         from pyxdaq.constants import SampleRate
         from pyxdaq.xdaq import get_XDAQ
+        self.no_lfp()
         rates = {r.rate: r for r in SampleRate}
         if self.rate not in rates:
             raise RuntimeError(f"The XDAQ cannot take {self.rate:g} samples per second. It can: {', '.join(map(str, rates))}.")
