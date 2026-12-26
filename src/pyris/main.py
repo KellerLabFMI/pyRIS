@@ -22,6 +22,17 @@ WINDOWS = ("pyqtgraph", "pyris.gui.actions", "pyris.gui.base_window", "pyris.gui
 
 
 def main(argv=None) -> int:
+    try:
+        return _main(argv)
+    except Exception:
+        import traceback
+
+        from .engine import journal
+        journal.ended_by(traceback.format_exc())  # the next start offers to report it
+        raise
+
+
+def _main(argv) -> int:
     mp.freeze_support()
     # Before numpy is loaded, for this process and all that it starts: matrix products in one thread. With more, the threads wait for each other by counting.
     # As soon as other programs calculate, a small product then takes 30 times as long (300 x 300: 8 in place of 0.25 ms), and the processor from those that record.
@@ -97,6 +108,7 @@ def main(argv=None) -> int:
         from .gui.actions import Actions
         from .gui.base_window import free_memory_between_events, tell_unexpected_errors
         from .gui.alone_panel import wait_for_recordings
+        from .gui.report_window import offer_crash
         from .gui.session_end import wait_for_us
         apply_style(app)  # the only place where the look is set
         apply_plot_style()
@@ -104,6 +116,7 @@ def main(argv=None) -> int:
         tell_unexpected_errors()
         wait_for_us(app)
         wait_for_recordings()  # of a pyRIS that crashed
+        offer_crash()
         app.memory = free_memory_between_events()  # has to live as long as the program
         if name is None:
             from .gui.profile_dialog import ProfileDialog

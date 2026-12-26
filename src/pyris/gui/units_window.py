@@ -17,13 +17,14 @@ from ..engine.engine import Engine
 from ..engine.files import camera_folder, check_disks, recording_folders, records_folder, shared_drives
 from ..engine.timing import move_roi
 from ..rigs import beside_problems, unit_problems
-from labstyle import SIZE, ProblemStrip, icon, set_kind
+from labstyle import SIZE, icon, set_kind
 
 from . import theme
 from .detach import OwnPlace
 from .devices_page import StopDialog
 from .image_panel import ImagePanel
 from .main_window import MainWindow
+from .problem_strip import ProblemStrip
 from .resources_bar import ResourcesBar
 from .shutdown_panel import shut_down
 from .startup_panel import opened, start_up
