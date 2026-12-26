@@ -110,7 +110,7 @@ def test_signals_go_on_in_a_window_of_their_own(window):
         w.until(lambda: w.lines[0][1].yData is not before)
     for part in (w.record_page, signals):
         w.detach.take_out(part)
-        w.show_page("Log")  # another page is open in the main window
+        w.show_page("Devices")  # another page is open in the main window
         assert part.isVisible() and part.window() is not w
         drawn()
         w.detach.put_back(part)
@@ -261,7 +261,7 @@ def test_a_field_is_opened_with_the_pencil_beside_it(window):
     from PySide6 import QtCore, QtTest, QtWidgets
     w, page = window, window.pages.widget(PAGES.index("Channels"))
     w.until(lambda: w.engine.listening)
-    w.nav.setCurrentRow(PAGES.index("Channels"))
+    w.show_page("Channels")
     table = page.table
 
     def press(r, c, on_pencil=True):
@@ -319,7 +319,7 @@ def test_the_highest_rate_follows_the_channels_in_the_table(window, tmp_path):
     w, page = window, window.pages.widget(PAGES.index("Channels"))
     w.until(lambda: w.engine.listening)
     w.engine.device.limits = InputLimits("NI board", 2e6, 1e6)
-    w.nav.setCurrentRow(PAGES.index("Channels"))
+    w.show_page("Channels")
     n = page.table.rowCount()
 
     def words():
@@ -349,7 +349,7 @@ def test_the_highest_rate_is_beside_the_sampling_rate(window, tmp_path):
     w = window
     w.until(lambda: w.engine.listening)
     w.engine.device.limits = InputLimits("NI board", 2e6, 1e6)
-    w.nav.setCurrentRow(PAGES.index("Settings"))
+    w.show_page("Settings")
     w.settings.nav.setCurrentRow([s[0] for s in w.settings.sections].index("Board"))
     n = len(w.engine.cfg["channels"])
     label = w.rate_tip.field.box.layout().itemAt(0).widget()

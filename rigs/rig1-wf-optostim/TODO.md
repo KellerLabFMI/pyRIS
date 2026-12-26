@@ -7,6 +7,8 @@ Known:
 - Camera: pco.edge 4.2 CLHS (Camera Link HS, fibre optic cable; confirmed 22 December 2026)
 - Light: 470 nm and 530 nm
 - Laser: Coherent OBIS, aimed by a Thorlabs galvo scan head
+- One computer has everything, there is no Listener (told on 26 December 2026). Where a line below speaks of an auxiliary computer, it is the
+  same computer
 
 Present wiring, from the settings file of the LabVIEW program (GK_RIG01_STM.ini in the Iris repository, 7 December
 2026; earlier GK_RIG01_BE1.ini):
@@ -35,7 +37,7 @@ To do:
       PFI1 of Dev6 is planned in `rig.yaml`, because PFI0 is the playback trigger: check that PFI1 is free
 - [ ] **Opto stimulation and galvo calibration with this camera** (issue #52): both are refused in this mode for now, because their times are
       counted from the board's camera triggers. It needs a design of its own, together with the boards (below)
-- [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers` in the lab's private settings; is it the PC of rig1-wf-2c?
+- [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers` in the lab's private settings
 - [ ] Laser: wavelength and highest power, then a file in `devices/` if it is not the OBIS 594. Until then the program refuses any other OBIS
 - [ ] **One board for all.** pyRIS plays camera, LEDs, galvos and laser from one board; here they are on Dev2, Dev3 and Dev6. Either rewire
       to one board (Dev6 has its analog outputs in use for the virtual reality), or pyRIS learns to use several boards on one clock

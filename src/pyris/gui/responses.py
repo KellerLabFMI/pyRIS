@@ -49,7 +49,7 @@ class Responses(QtCore.QObject):
         self.scales: dict = {}  # (source, channel): height of its row, of signals under each other
         self.reader = SignalResponses(page.ephys.waits)
         self._drawn = self._drawn_signals = None
-        self._next = 0.0
+        self._next, self._read = 0.0, 0.0
         self.button = theme.icon_button("response", WORDS, lambda: None)
         self.button.setCheckable(True)
         self.button.setChecked(bool(self.state["on"]))
@@ -177,6 +177,7 @@ class Responses(QtCore.QObject):
         now = time.perf_counter()
         if not self.on or now < self._next:
             return
+        self._read = self._reading()  # before they are drawn: what is read meanwhile is not in them yet
         if self.window is not None:
             self._draw_images()
             self._draw_signals()
@@ -281,7 +282,7 @@ class Responses(QtCore.QObject):
             return "error", self.problem[0].upper() + self.problem[1:] + "."
         if self.reader.error:
             return "error", self.reader.error[0].upper() + self.reader.error[1:] + "."
-        every, reading = len(self.at), self._reading()
+        every, reading = len(self.at), self._read
         if reading < 1:
             if self.page.ephys.waits():
                 return "idle", "The responses are read when the recording that runs has ended."

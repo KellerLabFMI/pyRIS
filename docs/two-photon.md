@@ -85,6 +85,16 @@ for each PMT. The FPGA card of the present setups cannot read such a scan, and p
 
 - **Overlay** (above the images) lays both channels on top of each other in one image, each with its own colour and contrast, in live
   view and while recording. Press it again for side by side. It is off while fewer than two channels are ticked.
+- **Register** (above the images) takes the movement of the animal out of the images on screen, in live view and while recording. Each image is
+  moved to lie on the mean of the first 20 after the button was pressed; the line above the image says how far the animal has moved since.
+  - **Display only.** The files, *Snapshot* and all other pages have the images as they come. An analysis still has to register the files.
+  - *Average* is taken after the images were moved, so it gets sharper.
+  - ROIs lie on the registered image, and their live traces follow slow movement. Fast movement stays in the traces.
+  - It begins anew when the stage has moved, with another layer, and when the images do not fit any more for about a second. With too little light it
+    says "not registered: too little to see" and leaves the images where they are.
+  - It waits while a reference lies over the images, because there you have to see how the image follows the stage.
+  - It helps when the animal moves by several pixels. With less than about one, the images look the same with and without it.
+  - Only shifts are corrected, no turns, no stretching, and not a change of depth.
 - **Flip** (Settings, *Image view*) mirrors the images of both PMTs, left to right or top to bottom. **Only the view changes, never the
   saved files.** ROIs, thumbnail, data viewer, the map of the locations and the arrows of the stage follow the view, and "View flipped"
   stands above each image.
