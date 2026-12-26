@@ -138,6 +138,27 @@ def open_window(app, tmp_path):
         w.close()
 
 
+def test_it_opens_maximised_and_then_as_it_was_closed(app, tmp_path):
+    from pyris.gui.viewer_window import ViewerWindow
+
+    def opened():
+        w = ViewerWindow("Anna", Viewer("Anna", tmp_path / "kept"))
+        w.open_place()
+        w.show()
+        _wait(lambda: app.processEvents() or w.detach._ready)
+        return w
+    w = opened()
+    assert w.isMaximized()
+    w.showNormal()
+    w.setGeometry(50, 60, w.width() - 20, w.height() - 20)
+    app.processEvents()
+    place = w.geometry()
+    w.close()
+    w = opened()
+    assert not w.isMaximized() and w.geometry() == place
+    w.close()
+
+
 def test_a_chosen_folder_is_viewed(open_window, folder, monkeypatch):
     from PySide6 import QtWidgets
     w = open_window()
