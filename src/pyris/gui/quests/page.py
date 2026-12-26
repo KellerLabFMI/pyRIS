@@ -570,7 +570,10 @@ class QuestsPage(QtWidgets.QWidget):
 
     def say(self, answer: int, shape: int = UNSURE) -> None:
         if self.play is not None:
-            self.play.say(answer, shape)
+            if self.play.stage == p.MISSING and shape != UNSURE:
+                self.play.name_shape(shape)  # of the spine that was clicked last
+            else:
+                self.play.say(answer, shape)
             self._went_on()
 
     def _pressed(self, answer: int, shape: int = UNSURE) -> None:
@@ -584,13 +587,14 @@ class QuestsPage(QtWidgets.QWidget):
     def _letter(self, shape: int) -> None:
         """Q, W, E, R: the shape of a spine. Q is a yes in the other quests, too."""
         if self.asks_shape:
-            self._pressed(YES, shape)
+            if self.play.stage == p.MARK or self.play.corrected >= 0:
+                self._pressed(YES, shape)
         elif shape == 0 and self.play is not None and self.play.stage != p.MISSING:
             self._pressed(YES)
 
     @property
     def asks_shape(self) -> bool:
-        return self.play is not None and self.play.q.game == "spines" and self.play.stage == p.MARK
+        return self.play is not None and self.play.q.game == "spines"
 
     def _none(self) -> None:
         """F: this is none, or none is missing."""
@@ -677,13 +681,13 @@ class QuestsPage(QtWidgets.QWidget):
         names = {BACK: "Take back" if play.can_go_back else "", SPACE: "skip image", "T": "Show marks" if self.hide_btn.isChecked() else "Hide marks",
                  "D": "Not sure" if missing else "Can't tell" if not play.pose else "Can't be seen", "F": "None missing" if missing else "None" if spines else "No" if no else "",
                  "Q": "Yes" if yes and not missing and (play.stage != p.CLICK or play.ellipse() is not None) else ""}
-        if spines and not missing:
+        if spines and (not missing or play.corrected >= 0):
             names.update((shape.key, shape.name) for shape in SPINE_SHAPES)
         if not play.pose:
             names["A"] = "Close" if tools else "Adjust"
         if tools:
             names.update(Z="Reset", X="Remove", C="Shrink", V="Enlarge", B="Draw")
-        if self.board.turn is not None:
+        if self.board.switches.isVisibleTo(self.board):
             names["3"] = "Views" if self.board.in_3d else "3D"
         elif self.board.which.isVisibleTo(self.board.middle):
             names["3"] = "Only max." if self.board.which.kind == "sum" else "Together"
@@ -757,7 +761,8 @@ class QuestsPage(QtWidgets.QWidget):
                 title = "Is this a spine that points straight up or down?" if on_it else f"Is this a {one}?"
                 return title, DRAWING if self.board.drawing else helps, f"Not a {one}", "Cannot tell", one.capitalize()
             more = " or only a dashed one" if (q.marks > len(q.places)).any() else ""  # those were not asked about
-            helps = (f"Click each cell that has no outline{more}." if cells else "Click each spine that has no mark. The wheel shows the other depths.")
+            helps = (f"Click each cell that has no outline{more}." if cells else
+                     "Click a spine without a mark, then choose its shape. Wheel: other depths.")
             if tools:
                 helps += " One that has an outline can be put right or removed after a click on it."
             return f"Is a {one} missing?", DRAWING if self.board.drawing else helps, "", "Not sure", "No"
@@ -792,10 +797,14 @@ class QuestsPage(QtWidgets.QWidget):
             title, helps, *answers = self._question()
             self.title.setText(f"<b>{title}</b>")
             asked = play.stage == p.MARK and not play.pose and len(play.asks) > 1
-            self.which.setText(f"{play.at + 1} of {len(play.asks)}" if asked else "")
-            self.which.setVisible(asked)
+            at_end = play.stage == p.MISSING and self.asks_shape
+            new = play.corrected if at_end else -1
+            shape = play.shape_of(new)
+            self.shapes.ask(at_end, new >= 0, shape)
+            self.which.setText(f"{play.at + 1} of {len(play.asks)}" if asked else f"The one you clicked: {SPINE_SHAPES[shape].name.lower() if shape >= 0 else 'which shape?'}" if new >= 0 else "")
+            self.which.setVisible(asked or new >= 0)
             self.help.setText(helps)
-            self.shapes.hint.setText(helps if self.tools.is_open else "")  # how to answer is on the buttons
+            self.shapes.hint.setText(helps if self.tools.is_open or at_end else "")  # else how to answer is on the buttons
             self.title.setToolTip(helps)  # in a low window there is no room for it
             self._suit(play.q.game)
             self._name_keys()

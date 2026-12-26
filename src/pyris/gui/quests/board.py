@@ -344,10 +344,12 @@ class Board(QtWidgets.QWidget):
             label.hide()
         self.turn: sideviews.Turn | None = None  # of the views from the side; None: they are not shown
         self._three = None  # these views, on one scale
+        self._kind = None  # what the pictures of the depths are made of, while one looks for a spine that is missing
         self._items: list = []
         self.ask_width = ASK
         self.apart = 2 * SIZE["padding"]  # pixels between two pictures
         self._images = self._seen = None  # of this question, on one scale; for which mark
+        self._laid = None  # for what the pictures are arranged: whether there are switches, and views from the side
         self._depth = 0  # spines: the one in the middle
 
     # ------------------------------------------------------------------ places
@@ -398,7 +400,7 @@ class Board(QtWidgets.QWidget):
         top = high + WORDS + apart
         low = max(need, min(column, h - top - WORDS, round(LOW * high)))
         small = min(column, low, column - max(0, ASK - column + 1) // 2)  # beside the question, whichever it is
-        (self.around if self.turn is None else self.switches).setGeometry(0, top, small, small + WORDS)
+        (self.switches if self.switches.isVisibleTo(self) else self.around).setGeometry(0, top, small, small + WORDS)
         more, right = self._beside()
         lut = self.lut.sizeHint().height()
         x = w - right
@@ -455,7 +457,7 @@ class Board(QtWidgets.QWidget):
             self._clear()
             return
         q = play.q
-        self._images = self._seen = None
+        self._images = self._seen = self._kind = self._laid = None
         self._depth = len(q.image) // 2
         self.turn = None
         self.lay_out()
@@ -464,23 +466,55 @@ class Board(QtWidgets.QWidget):
     def _put_on_scale(self) -> None:
         play, q = self.play, self.play.q
         now = None if play.pose else (play.stage, play.at)
-        views = q.look_from_the_side() if play.stage == p.MARK and q.game == "spines" else None
+        views = q.look_from_the_side() if q.game == "spines" else None
         new = self._images is None or now != self._seen
         if new:
             self._depth = len(q.image) // 2  # all depths with marks are seen then
             if play.stage == p.MARK and q.game == "spines":
                 self._depth = int(np.clip(round(play.place_of(play.at)[0]), 0, len(q.image) - 1))
             self._seen = now
-        if views is not None:
+        if views is not None and play.stage == p.MISSING:
+            self._look_for_missing(views, new)
+        elif views is not None:
             self._look_from_the_side(views)
         elif new:
             ends, gamma = look.limits(play)
             self._images = look.on_scale(q.image, ends)
             self.lut.offer(q.game, gamma)
-        if self.switches.isVisibleTo(self) != (views is not None):
+        if views is None:
+            self.turn = None
+        now = views is not None, self.turn is not None
+        if now != self._laid:
+            self._laid = now
             self.switches.setVisible(views is not None)
-            self.turn = self.turn if views is not None else None
             self.lay_out()
+
+    def _look_for_missing(self, views, new: bool) -> None:
+        """The whole image in three pictures, or what is around the spine that was clicked last in 3D, with one picture of a depth beside it to click in."""
+        q, kind = self.play.q, (self.switches.name, self.switches.flat.isChecked())
+        self.switches.offer(views, q.sides_made)
+        if new or self._kind != kind:
+            self._kind, step = kind, (self._step_um(), *q.um)
+            depths = views.depths(*kind, q.image.shape, step, q.sides_from)
+            self._images = look.on_scale(depths, look.depth_limits(depths))
+            self.lut.offer(q.game, look.LOOK_FOR)
+        self.turn = None
+        if self.switches.solid.isChecked():
+            self.turn = views.turn(self._in_um(*self._middle()), self._half(views))
+            self._three = views.three(self.turn, *kind)
+            self._three = [self._three.above, self._three.along, self._three.across]
+            self._ends = tuple(float(v) for v in look.side_limits(self._three[0], kind[1], q.image, 1)[0][0])
+
+    def _number(self) -> int:
+        """Of the mark that is seen in 3D: the one that is asked about, or that was clicked last. -1: none yet."""
+        return self.play.at if self.play.stage == p.MARK else self.play.corrected
+
+    def _middle(self) -> tuple:
+        """Depth, line and pixel that are in the middle of the 3D view."""
+        play, number = self.play, self._number()
+        if play.stage == p.MISSING:
+            return play.place_of(number) if number >= 0 else tuple((n - 1) / 2 for n in play.q.image.shape)
+        return tuple(play.q.places[number])
 
     def _half(self, views) -> tuple:
         """Pixels of the views to each side of the place: so many along the dendrite that they are as wide as the two columns."""
@@ -514,20 +548,22 @@ class Board(QtWidgets.QWidget):
             self.model.found.connect(lambda n: self.model_words.setText("Reconstruction" if n > 0 else "Following the dendrites ..." if n < 0 else "Reconstruction: no dendrite was found here"))
             together(self.model, self.round)
             self.lay_out()
+        at_end = self.switches.isVisibleTo(self) and play.stage == p.MISSING  # the switches are where the picture of all depths was: it is one of the three above
         for v in (self.left, self.middle, self.around):
-            v.setVisible(not on and (v is self.middle or not play.pose))
+            v.setVisible(not on and (v is self.middle or not play.pose) and not (at_end and v is self.around))
         for w in (self.model, self.model_words, self.round, self.round_words):
             if w is not None:
                 w.setVisible(on)
         if on:
             q, s = play.q, self.switches
             views, name, flat, short = q.views, s.name, s.flat.isChecked(), s.short_z.isChecked()
-            at, (black, white) = self._in_um(*q.places[play.at]), self._ends
-            self.model.plain = self.round.plain = self.hidden
-            self.model.chosen = play.at + 1
+            number, (black, white) = self._number(), self._ends
+            at = self._in_um(*self._middle())
+            self.model.plain = self.round.plain = self.hidden or number < 0
+            self.model.chosen = number + 1
             self.round_words.setText("Hologram")
-            mark, now = (q.name, play.at), self._in_um(*self._place_now(play.at))
-            ones = [k for k in play.numbers if k == play.at or k >= len(play.said) or play.said[k] != NO]
+            mark, now = (q.name, number), self._in_um(*(self._place_now(number) if number >= 0 else self._middle()))
+            ones = [k for k in play.numbers if k == number or k >= len(play.said) or play.said[k] != NO]
             shapes = [(k + 1, play.outline_of(k), (self._step_um(), *q.um), q.sides_from) for k in ones]
             self.model.show_place((mark, short, tuple((k, hash(play.outline_of(k).tobytes()) if play.is_changed(k) else 0) for k in ones)), (views, at, short, shapes), self.turn.angle, now)
             self.round.show_place((mark, name, flat, short), (lambda: views.scene(at, name, flat, short, (black, black + SPAN * (white - black))),), self.turn.angle, now)
@@ -538,7 +574,7 @@ class Board(QtWidgets.QWidget):
 
     def turn_view(self) -> None:
         """spines: between the views from the side and 3D. cells: the other picture in the middle."""
-        if self.turn is not None:
+        if self.switches.isVisibleTo(self):
             self.switches.turn()
         elif self.which.isVisible():
             self.which.turn()
@@ -618,7 +654,16 @@ class Board(QtWidgets.QWidget):
         self.middle.scale.setVisible(not choice)  # the pictures beside it have the same
         for v in self.views:
             v.um_per_px = q.um[1] if min(q.um) > 0 else 0.0
-        if self.turn is not None:
+        if q.game == "spines" and not asked and self.switches.isVisibleTo(self):
+            self.right.show_image(images[self._depth], f"Depth {self._depth + 1} of {len(images)}. Wheel: the others", self._depth, None, q.aspect)
+            if self.turn is None:
+                self.left.show_image(images.max(0), "All depths in one", len(images), None, q.aspect)
+                self.middle.show_image(images[self._depth], f"Depth {self._depth + 1} of {len(images)}. Wheel: the others", self._depth, None, q.aspect, True)
+                if self._depth + 1 < len(images):
+                    self.right.show_image(images[self._depth + 1], f"Depth {self._depth + 2} of {len(images)}", self._depth + 1, None, q.aspect)
+                else:
+                    self.right.show_nothing("No depth after it")
+        elif self.turn is not None:
             of = int(np.clip(round(play.place_of(play.at)[0]), 0, len(images) - 1))
             above, along, across = self._three
             self.middle.um_per_px = sideviews.GRID
@@ -712,7 +757,7 @@ class Board(QtWidgets.QWidget):
         play = self.play
         if play.stage == p.MARK and not play.pose and self.turn is None:
             self._frame(self.around, self.middle.rect)
-        if self.turn is not None:
+        if self.turn is not None and play.stage == p.MARK:
             self._z_bar()
         if not self.hidden:
             {"spines": self._mark_spines, "cells": self._mark_cells, "pose": self._mark_parts}[play.q.game]()
@@ -787,7 +832,7 @@ class Board(QtWidgets.QWidget):
             for v in self.views:
                 if outlined:
                     self._outline_spine(v, number, color, width)
-                elif v is self.around or round(d) == v.picture:
+                elif v.picture in (round(d), len(self._images)):
                     self._ticks(v, x + 0.5, y + 0.5, color, width, 4.0, 7.0)
 
     def _outline_spine(self, view: View, number: int, color: str, width: float) -> None:

@@ -12,16 +12,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+from scipy import ndimage
 
 from ..twophoton import dendrite
 from ..twophoton.render import Z_DRAWN, Scene, make_scene, turned
 from . import look
 from .files import NO, NOT_ASKED, UNSURE, YES, Question
 from .play import DONE, Play
+from .shapes import SPINE_SHAPES
 
 AROUND_UM = 5.0  # to each side of a longer dendrite: only this is shown, and only there a spine can be missing
 MORE_UM, DEEP_UM = 3.0, 12.0  # around the image of a question: to each side; and from its middle up and down
-CUBE_UM, MOST = 0.15, 12_000_000  # of the scene. With more cubes they are larger
+CUBE_UM, MOST = 0.12, 12_000_000  # of the scene. With more cubes they are larger
 SPAN = 2.0  # the brightest value that is sent, in units of what is white at first: so far the contrast can be turned down
 TILT = -40.0  # degrees
 OUTSIDE = 1.0  # depths: so far above or below the image a place still counts as in its last depth
@@ -82,9 +84,25 @@ def piece(q: Question, name: str = "deconvolved", flat: bool = True, short: bool
         near = dendrite.near([(q.way + 0.5) * voxel - corner], AROUND_UM, box.shape, size)
         box = black + near * (box - black)
     drawn = Z_DRAWN if short else 1.0
+    box, size = _finer(box, size, drawn)
     real = np.array(box.shape) * size
     cube = max(CUBE_UM, float(real.prod() * drawn / MOST) ** (1 / 3))
     return Piece(make_scene(box, tuple(size), drawn, cube, (black, black + SPAN * (white - black))), corner, real, voxel)
+
+
+def _finer(box: np.ndarray, size: np.ndarray, drawn: float) -> tuple[np.ndarray, np.ndarray]:
+    """More depths, on smooth curves through those that there are. The headset draws straight lines between them, and a dendrite that is seen from aside would have stripes."""
+    more = int(np.ceil(size[0] * drawn / (CUBE_UM / 2)))
+    if more < 2 or len(box) < 4:
+        return box, size
+    n = len(box) * more
+    curve = ndimage.spline_filter1d(np.nan_to_num(np.asarray(box, np.float32)), 3, axis=0, output=np.float32, mode="nearest")
+    at = np.clip((np.arange(n) + 0.5) / more - 0.5, 0, len(box) - 1)
+    below = np.floor(at).astype(int)
+    t = (at - below)[:, None, None].astype(np.float32)
+    weights = (1 - t) ** 3 / 6, (3 * t ** 3 - 6 * t ** 2 + 4) / 6, (-3 * t ** 3 + 3 * t ** 2 + 3 * t + 1) / 6, t ** 3 / 6
+    out = sum(w * curve[np.clip(below + k, 0, len(box) - 1)] for k, w in zip((-1, 0, 1, 2), weights))
+    return out, size / (more, 1, 1)
 
 
 def seen_from(q: Question) -> np.ndarray:
@@ -107,9 +125,9 @@ def bounds(q: Question, shown: Piece) -> tuple[tuple, tuple]:
 
 
 def ones(play: Play, shown: Piece) -> tuple:
-    """(number, (x, y, z), answer, whether it was added) of each mark."""
+    """(number, (x, y, z), answer, whether it was added, its shape or below 0) of each mark."""
     n = len(play.said)
-    return tuple((k, shown.part(play.place_of(k)), int(play.said[k]) if k < n else YES, k >= n) for k in play.numbers)
+    return tuple((k, shown.part(play.place_of(k)), int(play.said[k]) if k < n else YES, k >= n, play.shape_of(k)) for k in play.numbers)
 
 
 def counts(play: Play) -> str:
@@ -126,6 +144,9 @@ def do(play: Play, shown: Piece, edit: dict) -> str:
     play.in_vr = True
     if what == "said":
         play.mark(edit["mark"], edit["answer"])
+    elif what == "kind":
+        if edit["kind"] < len(SPINE_SHAPES):
+            play.name_shape(edit["kind"], edit["mark"])
     elif what in ("add", "move"):
         d, y, x = shown.place(edit["at"])
         n, h, w = play.q.image.shape

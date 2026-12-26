@@ -36,7 +36,8 @@ pyRIS marks what it believes to be a spine, a cell or a body part, and asks abou
 | A | the tools of [Feeling adventurous?](#feeling-adventurous) |
 | Space | skips this image, without an answer (S does it as well) |
 
-After the last mark it asks whether one is missing. If so, click it; the arrow to the right says that none is. In *Spine by me* the mouse wheel turns through the depths.
+After the last mark it asks whether one is missing. If so, click it; the arrow to the right says that none is. In *Spine by me* you can then choose the shape of the spine that you clicked, and
+the mouse wheel turns through the depths. The choices *Deconvolved*, *Background removed* and *3D* stay there; in 3D, click in the picture of one depth to the right.
 
 **A small keyboard** above the contrast shows what each key does at this moment; keys without a function are grey, and the keys can be clicked as well. It is there for 20 seconds when you
 are new to a quest. The button in its corner brings it back and hides it. In a small window there is no room for it. The keys do the same in all three quests, as far as they have a meaning there.
@@ -106,17 +107,18 @@ connected as for [the hologram](two-photon.md#in-a-vr-headset): a window shows t
 | not clear | B or Y | choose *Not clear* on the panel, then pinch |
 | move a mark (it is a spine then) | hold the trigger | hold the pinch |
 | add one | trigger where no mark is | pinch where no mark is |
+| the shape of a spine | tip at the spine, stick left or right; or on the panel | on the panel, for the last spine |
 | take back | press the stick | *Take back* on the panel |
 | hold and turn the dendrite | grip; both grips make it larger or smaller | pinch where nothing is bright |
 
 A ring in short pieces is not answered yet, a whole one is a spine, two halves are not clear, a cross is none. A mark that you set or move goes to the brightest place beside the tip. The panel at the right
-also has *Next open mark*, *Hide marks*, *Skip this one*, and the contrast. At the end choose *Done, none missing*, or *Done, not sure* if a spine may have no mark. Marks that you leave open are not learned from.
+has the four [shapes](#the-shape-of-a-spine), for the spine that you answered or touched last, the choices *Longer dendrites*, *Deconvolved*, *Background removed* and *Control the z-spread*, and *Next open mark*, *Hide marks*, *Skip this one*, and the contrast. At the end choose *Done, none missing*, or *Done, not sure* if a spine may have no mark. Marks that you leave open are not learned from.
 
-- **Longer dendrites** (tick it on the page): up to about 44 µm of a dendrite in one piece instead of an image of 17 µm. pyRIS makes these from your z series when you ask for them, which
+- **Longer dendrites** (tick it on the page or in the headset): up to about 44 µm of a dendrite in one piece instead of an image of 17 µm. pyRIS makes these from your z series when you ask for them, which
   can take a minute, and shows them only in VR. What is more than 5 µm away from the dendrite is not shown, and nothing is learned from it.
 - **Compare it with the screen:** answers from VR are saved under your name with `-vr`, for example `Anna-vr`. Every eighth image is one that
   has an answer already, so some of them also come on the screen, and it can be seen if you say the same there.
-- The shape of a spine is not asked in VR.
+- **The shape** of a spine is not asked for each one in VR: a spine without one is saved as *shape unclear*.
 - **VR shows no more than was recorded.** The microscope blurs z most, so a spine that points straight up or down is as uncertain there as on the screen.
 - *Back to the screen* keeps what you said about this image, and you go on with the rest. A longer dendrite is put back.
 - It was tried in an emulated headset only, not yet in a real one.
@@ -150,7 +152,7 @@ which shape a spine has, so usual rules decide:
 several µm long in z, so volumes, surfaces and small heads look much larger than they are. In the cortex the shapes also run into each other
 ([Ofer et al. 2021](https://doi.org/10.1002/dneu.22829), in the same tissue): if you cannot decide, say so.
 
-A missing spine that you click at the end is not asked for its shape. The shapes are saved with your answer. No network learns from them yet: the training of the spine network uses yes, no and
+A missing spine that you click at the end can get its shape too: the four drawings are for the one that you clicked last. The shapes are saved with your answer. No network learns from them yet: the training of the spine network uses yes, no and
 cannot tell, as before.
 
 ## Feeling adventurous?

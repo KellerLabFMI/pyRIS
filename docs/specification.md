@@ -1663,7 +1663,7 @@ to use it: `quests.md`.
 - **In a VR headset** (`engine/quests/vr.py`, `gui/quests/vr.py`): the page and the connection of the hologram (`headset.py`), with marks in the stack (`headset.Marks`). What is done to a mark
   comes back at `/edits`, each with a number and in order: of wishes only the newest counts, but an answer must neither be lost nor done twice. The headset shows it at once, sends it again until it was
   taken (not during a recording), and shows the marks of the computer as soon as these contain it. Places are parts of the stack; `Piece` turns them into places of the image, and `Play` does
-  the rest as if somebody had clicked there (`mark`, `move`, `click`, `finish`). So the trainings need to know nothing of it. The headset looks for the brightest point within 0.3 µm of the tip, and
+  the rest as if somebody had clicked there (`mark`, `move`, `click`, `finish`). So the trainings need to know nothing of it. A choice (`choice`, how the image is made) comes the same way, because it must be done once and in order as well, but belongs to no image. The headset looks for the brightest point within 0.3 µm of the tip, and
   2.5 µm in z, because a hand is not steadier than that and the depth is not known better.
 - **Longer dendrites** (`making._long_pieces`, `Question.way`): 1 to 3 images of 128 pixels high and wide, around at least 20 and up to 44 µm of a dendrite that `dendrite.Finder` follows between the marks of the
   network. Their numbers begin at `files.LONG`, and only the headset asks them. Marks beside another dendrite are not asked about, and what is more than `vr.AROUND_UM` away from the way is left out of the
@@ -1673,6 +1673,8 @@ to use it: `quests.md`.
   The places in the list `SPINE_SHAPES` are what is saved: new ones only at its end. The sizes below the drawings are measured in open electron microscopy of the cortex
   (`tools/quests/cortex_spines.py`), because no table of sizes for each shape in the cortex was found that could be read. No published model was
   taken over: those for shapes in 3D (SpineTool, NeuronStudio) are made for confocal images of 0.1 µm or finer in z. The answers are to show whether the lab's own images tell the shapes apart.
+  While one looks for what is missing, the drawings belong to the spine that was clicked last (`Play.name_shape`), and the choices of the views stay. The pictures of the depths are then cut out of
+  what is around the image (`Sides.depths`), so that they can be deconvolved and without the background as well.
 - **The picture of the keyboard** (`gui/quests/keyboard.py`) stands above the contrast, and names what each key does now. A click on a key does the same as the key, and the keys
   mean the same in all quests (Q yes, F no, D cannot tell). It and the sizes of the shapes are shown for 20 s to somebody new to a quest, counted while an image is seen; which
   quests a user knows is kept on this computer (`users.last`). The pictures keep room for it all the time, so nothing moves when it comes or goes.

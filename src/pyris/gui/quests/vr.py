@@ -8,12 +8,14 @@ from __future__ import annotations
 import itertools
 import threading
 from dataclasses import replace
+from xml.etree import ElementTree
 
 import numpy as np
 from PySide6 import QtCore, QtWidgets
 
 from ...engine.quests import vr
 from ...engine.quests.desk import RESTS, ROUND
+from ...engine.quests.shapes import SPINE_SHAPES
 from ...engine.twophoton import headset
 from ...engine.twophoton.hologram import Look
 from .. import theme
@@ -21,10 +23,26 @@ from ..twophoton.headset_window import STEPS, HeadsetWindow
 
 TITLE = "Spine by me in a VR headset"
 HOW = ("Enter the code, then choose Show it on black. Put the tip of a controller to a mark: trigger, it is a spine; A or X, it is none; B or Y, not clear. Hold the "
-       "trigger to move a mark. Where none is, the trigger adds one. The grip holds the dendrite. The panel to the right of it has the rest.")
+       "trigger to move a mark. Where none is, the trigger adds one. The grip holds the dendrite. The panel to the right of it has the shapes of the spines and the rest.")
 SHOWS = "The headset shows this image."
 AUTO = (0.0, 1 / vr.SPAN, 1.0)  # limits and gamma: white is what is white on the screen at first
 _number = itertools.count(1)
+
+
+def _drawing(name: str) -> str:
+    """The lines of an icon as one path."""
+    root = ElementTree.fromstring((theme.OWN_ICONS / f"{name}.svg").read_bytes())
+    out = []
+    for e in root:
+        if e.tag.endswith("circle"):
+            x, y, r = (float(e.get(k)) for k in ("cx", "cy", "r"))
+            out.append(f"M{x - r},{y} A{r},{r} 0 1 1 {x + r},{y} A{r},{r} 0 1 1 {x - r},{y} Z")
+        else:
+            out.append(e.get("d"))
+    return " ".join(out)
+
+
+KINDS = tuple((shape.name, _drawing(f"spine-{shape.name.lower()}")) for shape in SPINE_SHAPES)
 
 
 class InVr(QtCore.QObject):
@@ -55,6 +73,7 @@ class InVr(QtCore.QObject):
         self.longer.toggled.connect(lambda _on: self.on and self.page._use())
         p.body.addWidget(self.longer)
         switches = self.page.board.switches
+        self.choices = {"long": self.longer, "sharp": switches.sharp, "flat": switches.flat, "short": switches.short_z}  # they are in the headset as well
         for box in (switches.sharp, switches.flat, switches.short_z):  # the same choices as for 3D
             mine = QtWidgets.QCheckBox(box.text())
             mine.setToolTip(box.toolTip())
@@ -123,6 +142,10 @@ class InVr(QtCore.QObject):
     def _take(self, offer) -> None:
         for edit in offer.take_edits():
             self._edit, self._words = edit["id"], ()
+            if edit["what"] == "choice":  # of no image
+                if edit["key"] in self.choices:
+                    self.choices[edit["key"]].setChecked(edit["on"])
+                continue
             if self._piece is None or edit["of"] != self._key or self.page.play is not self._play:
                 continue  # of an image that is over
             end = vr.do(self._play, self._piece, edit)
@@ -168,7 +191,8 @@ class InVr(QtCore.QObject):
         ready = play is not None and self._piece is not None
         words = vr.counts(play) if ready else self._error or ("Bringing the next one" if play is not None else self._none()[1])
         color = tuple(np.asarray(self.page.board.lut.hist.getLookupTable(None, 256, False))[-1, :3].tolist())
-        news = title, words, ready, color, self._edit, self._wish, id(self._piece)
+        choices = tuple((key, box.text(), box.isChecked()) for key, box in self.choices.items() if box.isEnabled())
+        news = title, words, ready, color, self._edit, self._wish, id(self._piece), choices
         if news == self._words and offer is self._told:
             return None
         if not ready and self._shown is None:
@@ -176,12 +200,12 @@ class InVr(QtCore.QObject):
         self._words, self._told = news, offer
         if ready:
             low, high = vr.bounds(play.q, self._piece)
-            marks = headset.Marks(self._key, vr.ones(play, self._piece), low, high, title, words, True, self._edit)
+            marks = headset.Marks(self._key, vr.ones(play, self._piece), low, high, title, words, True, self._edit, KINDS, choices)
             channel = headset.Channel("light", self._how[0].capitalize(), self._piece.scene, (np.linspace(0, 1, 256)[:, None] ** self._limits[2]) * color,
                                       self._limits[:2], self._limits[2], self._auto)
             self._shown = headset.Shown((channel,), Look(self._way), None, vr.seen_from(play.q), "Spine by me", self._wish, marks)
         else:  # the one before stays until then
-            self._shown = replace(self._shown, done=self._wish, marks=replace(self._shown.marks, title=title, words=words, open=False, done=self._edit))
+            self._shown = replace(self._shown, done=self._wish, marks=replace(self._shown.marks, title=title, words=words, open=False, done=self._edit, choices=choices))
         return self._shown
 
     def _none(self) -> tuple[str, str]:

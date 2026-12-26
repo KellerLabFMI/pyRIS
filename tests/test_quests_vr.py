@@ -21,6 +21,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from pyris.engine.quests import files, making, vr
 from pyris.engine.quests.files import NO, NOT_ASKED, UNSURE, YES
 from pyris.engine.quests.play import CLICKED, DONE, MARK, MISSING, Play
+from pyris.engine.quests.shapes import SPINE_SHAPES
 from pyris.engine.twophoton import headset
 from pyris.engine.twophoton.hologram import Look
 
@@ -79,7 +80,7 @@ def test_an_answer_from_a_headset_says_so(tmp_path):
     assert not p.in_vr and vr.counts(p) == "0 spines, 0 not, 0 not clear, 3 open"
     first, second, third = [at for _, at, *_ in vr.ones(p, shown)]
     assert vr.do(p, shown, {"what": "said", "mark": 0, "answer": YES}) == "" and vr.do(p, shown, {"what": "add", "at": shown.part(MISSED)}) == ""
-    assert np.allclose(p.added[0][0][1:], MISSED[1:], atol=0.51) and vr.ones(p, shown)[3][2:] == (YES, True)
+    assert np.allclose(p.added[0][0][1:], MISSED[1:], atol=0.51) and vr.ones(p, shown)[3][2:] == (YES, True, NOT_ASKED)
     vr.do(p, shown, {"what": "move", "mark": 1, "at": third})
     vr.do(p, shown, {"what": "back"})
     vr.do(p, shown, {"what": "add", "at": (0.5, 0.5, 5.0)})  # far above the image
@@ -144,10 +145,12 @@ def test_a_longer_dendrite_is_learned_in_parts_of_the_usual_size(tmp_path):
 # ---------------------------------------------------------------------- the connection
 def test_edits_are_looked_at_before_they_are_taken():
     good = [{"id": 1, "of": "a", "what": "said", "mark": 2, "answer": -1}, {"id": 2, "of": "a", "what": "add", "at": [0, 0.5, 1]}, {"id": 3, "of": "a", "what": "move", "mark": 0, "at": [1, 1, 1]},
-            {"id": 4, "of": "a", "what": "back", "more": "x"}, {"id": 5, "of": "a", "what": "done", "whole": True}, {"id": 6, "of": "a", "what": "skip"}]
+            {"id": 4, "of": "a", "what": "back", "more": "x"}, {"id": 5, "of": "a", "what": "done", "whole": True}, {"id": 6, "of": "a", "what": "skip"},
+            {"id": 7, "of": "a", "what": "kind", "mark": 1, "kind": 2}, {"id": 8, "of": "a", "what": "choice", "key": "flat", "on": False}]
     got = headset.edits_in(json.dumps(good).encode())
-    assert [e["id"] for e in got] == [1, 2, 3, 4, 5, 6] and got[1]["at"] == (0, 0.5, 1) and "more" not in got[3]
-    for change in ({"id": "1"}, {"of": 1}, {"what": "other"}, {"mark": True}, {"mark": -1}, {"answer": 2}, {"what": "add"}, {"what": "add", "at": [0, 1, 2]}, {"what": "move", "at": [0, 0, float("nan")]}, {"what": "done"}):
+    assert [e["id"] for e in got] == [1, 2, 3, 4, 5, 6, 7, 8] and got[6]["kind"] == 2 and got[7]["on"] is False and got[1]["at"] == (0, 0.5, 1) and "more" not in got[3]
+    for change in ({"id": "1"}, {"of": 1}, {"what": "other"}, {"mark": True}, {"mark": -1}, {"answer": 2}, {"what": "add"}, {"what": "add", "at": [0, 1, 2]}, {"what": "move", "at": [0, 0, float("nan")]}, {"what": "done"}, {"what": "kind"}, {"what": "kind", "kind": 99},
+                   {"what": "choice", "key": "flat"}, {"what": "choice", "key": 1, "on": True}):
         with pytest.raises(ValueError):
             headset.edits_in(json.dumps([{**good[0], **change}]).encode())
     for bad in (b"{}", b"[1]", b"", json.dumps(good * 7).encode()):
@@ -223,6 +226,42 @@ def test_an_image_is_answered_in_the_headset(in_vr, sided):  # noqa: F811
     page.wait(lambda: list(in_vr.folder.rglob("*.Anna-vr.npz")))
     a, = (files.read_answer(f) for f in in_vr.folder.rglob("*.Anna-vr.npz"))
     assert a.seen == "vr" and a.said.tolist() == [NO, YES, YES] and a.whole
+
+
+def test_a_spine_gets_its_shape_in_the_headset(in_vr, sided):  # noqa: F811
+    page = in_vr(1)
+    marks = state(page)["marks"]
+    assert [name for name, _ in marks["kinds"]] == [s.name for s in SPINE_SHAPES] and all(path.startswith("M") for _, path in marks["kinds"])
+    in_vr.said(page, what="said", mark=0, answer=YES)
+    in_vr.said(page, what="kind", mark=0, kind=2)
+    in_vr.said(page, what="kind", mark=1, kind=0)  # who says its shape says that it is a spine
+    in_vr.said(page, what="move", mark=0, at=marks["ones"][0][1])  # it keeps it
+    in_vr.said(page, what="kind", mark=2, kind=7)  # there is none
+    assert [m[2:] for m in state(page)["marks"]["ones"]] == [[YES, False, 2], [YES, False, 0], [NOT_ASKED, False, NOT_ASKED]]
+    in_vr.said(page, what="back")
+    in_vr.said(page, what="back")
+    assert page.play.said == [YES, NOT_ASKED, NOT_ASKED] and page.play.answer("Anna").spine_shapes.tolist() == [2, NOT_ASKED, NOT_ASKED]
+
+
+def test_how_the_image_is_made_is_chosen_in_the_headset_too(in_vr, sided):  # noqa: F811
+    page = in_vr(1)
+    shown, s = page.vr._piece, page.board.switches
+    assert [c[0] for c in state(page)["marks"]["choices"]] == ["long", "sharp", "flat", "short"]
+    in_vr.said(page, what="choice", key="sharp", on=False)
+    in_vr.said(page, what="choice", key="none", on=False)
+    assert not s.sharp.isChecked() and s.flat.isChecked() and page.play.said == [NOT_ASKED] * 3
+    page.wait(lambda: page.vr._piece is not None and page.vr._piece is not shown and headset.about(page.vr.window.offer._shown)["channels"][0]["name"] == "Averaged")
+    assert not dict((k, on) for k, _, on in state(page)["marks"]["choices"])["sharp"]
+
+
+def test_between_two_depths_it_goes_on_smoothly():
+    z = np.arange(12.0)
+    box = np.exp(-0.5 * ((z - 5.3) / 1.6) ** 2)[:, None, None] * np.ones((1, 3, 3))
+    finer, size = vr._finer(box, np.array([1.0, 0.2, 0.2]), 0.108)
+    n = len(finer) // 12
+    at = (np.arange(len(finer)) + 0.5) / n - 0.5
+    inside = (at > 1) & (at < 10)
+    assert n >= 2 and np.isclose(size[0] * n, 1) and np.abs(finer[:, 1, 1] - np.exp(-0.5 * ((at - 5.3) / 1.6) ** 2))[inside].max() < 0.02
 
 
 def test_back_on_the_screen_it_goes_on_with_the_rest(in_vr, sided):  # noqa: F811

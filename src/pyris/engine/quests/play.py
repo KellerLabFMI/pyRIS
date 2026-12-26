@@ -152,6 +152,10 @@ class Play:
         """The mask of a mark or of an added one, as it is now."""
         return self._s.shapes[number].mask if number in self._s.shapes else self.q.marks == number + 1
 
+    def shape_of(self, number: int) -> int:
+        """Of a spine: its place in SPINE_SHAPES, UNSURE, or NOT_ASKED."""
+        return self._s.spine_shapes.get(number, NOT_ASKED)
+
     def place_of(self, number: int) -> tuple:
         """Picture, line and pixel of a mark or of an added one, as it is now."""
         return self._s.shapes[number].at if number in self._s.shapes else tuple(map(float, self.q.places[number]))
@@ -310,12 +314,23 @@ class Play:
             return
         self._step(chosen=-1)
         s = self._s
+        s.spine_shapes.pop(number, None)
         if number < n:
             s.shapes.pop(number, None)
             s.said[number] = NO
-            s.spine_shapes.pop(number, None)
         else:
             self._forget(number)
+
+    def name_shape(self, shape: int, number: int = -1) -> None:
+        """This spine has this shape (its place in SPINE_SHAPES), or UNSURE. Without a number: the one that was clicked last, while one looks for what is missing.
+        A mark that has a shape is a spine."""
+        number = number if number >= 0 else self.corrected if self.stage == MISSING else -1
+        if not self._ask_shape or self.stage == DONE or number not in self.numbers:
+            return
+        self._step(f"shape {number}")
+        if number < len(self.said):
+            self._answered(number, YES)
+        self._s.spine_shapes[number] = shape
 
     def as_proposed(self) -> None:
         """The outline or place of the mark, as it was before anybody corrected it."""
@@ -340,7 +355,7 @@ class Play:
         s = self._s
         s.said[number] = answer
         if self._ask_shape and answer == YES:
-            s.spine_shapes[number] = UNSURE
+            s.spine_shapes.setdefault(number, UNSURE)
         else:
             s.spine_shapes.pop(number, None)
         s.at = next((k for k, said in enumerate(s.said) if said == NOT_ASKED), len(self.asks))
@@ -360,9 +375,9 @@ class Play:
 
     def _forget(self, number: int) -> None:
         """One that was added. The numbers of those that were added later move up."""
-        shapes = self._s.shapes
-        shapes.pop(number)
-        self._s.shapes = {k - (k > number): shape for k, shape in shapes.items()}
+        s = self._s
+        for name in ("shapes", "spine_shapes"):
+            setattr(s, name, {k - (k > number): shape for k, shape in getattr(s, name).items() if k != number})
 
     def _change(self, number: int, at: tuple, mask: np.ndarray, how: int, again: str = "") -> None:
         old = self._s.shapes[number].how if number in self._s.shapes else 0

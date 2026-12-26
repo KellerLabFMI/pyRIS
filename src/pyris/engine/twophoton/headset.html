@@ -197,9 +197,41 @@ const LAID = [`#version 300 es
 uniform mat4 uTo; uniform vec3 uBox; in vec3 aAt; void main() { gl_Position = uTo * vec4(aAt * uBox * 0.5, 1.0); }`, `#version 300 es
 precision highp float; uniform mediump sampler2D uPicture; uniform vec4 uFrom, uPart; out mediump vec4 oColor;
 void main() { oColor = texture(uPicture, (uPart.xy + clamp((gl_FragCoord.xy - uFrom.xy) * uFrom.zw, vec2(0.5), uPart.zw - 0.5)) / vec2(textureSize(uPicture, 0))); }`];
+/* Lines as narrow strips that face the viewer and fade out over a pixel at each side: a line of WebGL is one pixel wide and has steps. uBits: which of the lines are drawn. */
 const LINES = [`#version 300 es
-uniform mat4 uTo; uniform vec3 uBox; in vec3 aAt; void main() { gl_Position = uTo * vec4(aAt * uBox * 0.5, 1.0); }`, `#version 300 es
-precision mediump float; uniform vec4 uColor; out vec4 oColor; void main() { oColor = vec4(uColor.rgb * uColor.a, uColor.a); }`];
+precision highp float; precision highp int;
+uniform mat4 uTo; uniform vec3 uBox; uniform vec2 uView; uniform float uWide; uniform int uBits; in vec3 aAt, aEnd; out vec2 vSide;
+void main() {
+  vec4 a = uTo * vec4(aAt * uBox * 0.5, 1.0), b = uTo * vec4(aEnd * uBox * 0.5, 1.0);
+  const float near = 0.01;
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vSide = vec2(0.0);
+  if ((uBits >> gl_InstanceID & 1) == 0 || (a.w < near && b.w < near)) return;
+  if (a.w < near) a = mix(a, b, (near - a.w) / (b.w - a.w)); else if (b.w < near) b = mix(b, a, (near - b.w) / (a.w - b.w));   // the end behind the viewer
+  vec2 along = (b.xy / b.w - a.xy / a.w) * uView;
+  along = dot(along, along) > 1e-6 ? normalize(along) : vec2(1.0, 0.0);
+  float side = float(gl_VertexID & 1) * 2.0 - 1.0, half_ = 0.5 * uWide + 1.0;
+  vec4 p = gl_VertexID < 2 ? a : b;
+  p.xy += vec2(-along.y, along.x) * side * half_ * 2.0 / uView * p.w;
+  gl_Position = p; vSide = vec2(side * half_ * p.w, p.w);   // divided again there: else it would be bent where a line comes towards the viewer
+}`, `#version 300 es
+precision highp float; uniform vec4 uColor; uniform float uWide; in vec2 vSide; out vec4 oColor;
+void main() { float a = uColor.a * clamp(0.5 * uWide + 0.5 - abs(vSide.x / vSide.y), 0.0, 1.0); oColor = vec4(uColor.rgb * a, a); }`];
+/* The marks, 1 from their middle: a ring is a spine, a dashed one is not answered yet, two halves are not clear, a cross is none; DOT is the tip of a hand. How far each pixel is from the
+   edge says how much of it is covered, so they are smooth at every size. Around them it is a little darker: so they are seen on a bright dendrite as well. */
+const DOT = 2, MARK = [`#version 300 es
+uniform mat4 uTo; uniform float uWide; in vec3 aAt; out vec2 vAt; void main() { vAt = aAt.xy * 1.3; gl_Position = uTo * vec4(vAt * uWide, 0.0, 1.0); }`, `#version 300 es
+precision highp float; uniform vec4 uColor; uniform int uKind; in vec2 vAt; out vec4 oColor;
+void main() {
+  float r = length(vAt), d = abs(r - 0.9) - 0.1, around = atan(vAt.y, vAt.x), px = 0.7 * length(fwidth(vAt));
+  if (uKind == ${DOT}) d = r - 1.0;
+  else if (uKind == 0) { vec2 p = abs(vAt); d = max(abs(p.x - p.y) * 0.707 - 0.12, (p.x + p.y) * 0.707 - 1.0); }
+  else if (uKind < 0) {
+    float every = uKind == -1 ? 3.14159 : 0.785398, gap = abs(mod(around, every) - 0.5 * every) - (uKind == -1 ? 1.1 : 0.21);
+    d = max(d, gap * r);
+  }
+  float a = clamp(0.5 - d / px, 0.0, 1.0), shade = uKind == ${DOT} ? 0.0 : 0.6 * (1.0 - smoothstep(0.0, 0.15, d));
+  oColor = vec4(uColor.rgb * a, a + (1.0 - a) * shade) * uColor.a;
+}`];
 const SIGN = [`#version 300 es
 uniform mat4 uTo; in vec3 aAt; out vec2 vAt; void main() { vAt = vec2(aAt.x, -aAt.y) * 0.5 + 0.5; gl_Position = uTo * vec4(aAt, 1.0); }`, `#version 300 es
 precision mediump float; uniform sampler2D uPicture; in vec2 vAt; out vec4 oColor; void main() { oColor = texture(uPicture, vAt); }`];
@@ -211,7 +243,7 @@ function begin([vertex, fragment]) {
     gl.shaderSource(s, text); gl.compileShader(s); gl.attachShader(p, s);
     return s;
   });
-  gl.bindAttribLocation(p, 0, "aAt"); gl.linkProgram(p);
+  gl.bindAttribLocation(p, 0, "aAt"); gl.bindAttribLocation(p, 1, "aEnd"); gl.linkProgram(p);
   return { p, shaders, at: null };
 }
 function finish(program) {
@@ -236,17 +268,20 @@ function shape(numbers, index) {
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(index), gl.STATIC_DRAW);
   return { vao, buffer, n: index.length };
 }
-/* The marks, 1 from their middle: a ring is a spine, an open ring is not answered yet, two halves are not clear, a cross is none. */
-function signs() {
-  const parts = 48, ring = keep => {
-    const at = [], index = [];
-    for (let k = 0; k <= parts; k++) for (const r of [0.8, 1]) at.push(r * Math.cos(2 * Math.PI * k / parts), r * Math.sin(2 * Math.PI * k / parts), 0);
-    for (let k = 0; k < parts; k++) if (keep(k)) index.push(2 * k, 2 * k + 1, 2 * k + 2, 2 * k + 1, 2 * k + 3, 2 * k + 2);
-    return shape(at, index);
-  };
-  const a = 0.62, b = 0.8, cross = [[-b, -a], [-a, -b], [b, a], [a, b], [-b, a], [-a, b], [b, -a], [a, -b]].flatMap(v => [...v, 0]);
-  return { [1]: ring(() => true), [-2]: ring(k => k % 6 < 3), [-1]: ring(k => k % 24 > 3 && k % 24 < 20), [0]: shape(cross, [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]),
-           dot: shape([-1, 0, 0, 0, -1, 0, 1, 0, 0, 0, 1, 0], [0, 1, 2, 0, 2, 3]) };
+/* Lines: the two ends of each, one after the other. */
+function strips(numbers) {
+  const vao = gl.createVertexArray(), buffer = gl.createBuffer();
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(numbers), gl.DYNAMIC_DRAW);
+  for (const k of [0, 1]) { gl.enableVertexAttribArray(k); gl.vertexAttribPointer(k, 3, gl.FLOAT, false, 24, 12 * k); gl.vertexAttribDivisor(k, 1); }
+  return { vao, buffer, n: numbers.length / 6 };
+}
+function stroke(e, to, box, lines, name, light, wide = LINE, bits = -1, n = lines.n) {
+  const u = paint.lines.at, [r, g, b] = rgb(name);
+  gl.useProgram(paint.lines.p); gl.bindVertexArray(lines.vao);
+  gl.uniformMatrix4fv(u.uTo, false, to); gl.uniform3fv(u.uBox, box); gl.uniform2f(u.uView, e.w, e.h); gl.uniform1f(u.uWide, wide * Math.max(1, e.h / 1100)); gl.uniform1i(u.uBits, bits);
+  gl.uniform4f(u.uColor, r, g, b, light);
+  gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
 }
 let paint = null;
 function prepare() {
@@ -254,12 +289,12 @@ function prepare() {
   const edges = [];
   for (let a = 0; a < 8; a++) for (const bit of [1, 2, 4]) if (!(a & bit)) edges.push(a, a | bit);
   paint = {
-    volumes: {}, last: null, parallel: gl.getExtension("KHR_parallel_shader_compile"), lines: finish(begin(LINES)), laid: finish(begin(LAID)), sign: finish(begin(SIGN)),
-    slanted: gl.getExtension("EXT_texture_filter_anisotropic"),
+    volumes: {}, last: null, parallel: gl.getExtension("KHR_parallel_shader_compile"), lines: finish(begin(LINES)), mark: finish(begin(MARK)), laid: finish(begin(LAID)), sign: finish(begin(SIGN)),
+    one: strips([0, 0, 0, 0, 0, 0]), slanted: gl.getExtension("EXT_texture_filter_anisotropic"),
     // seen from outside, the corners of each side run against the clock
     box: shape(corners, [0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5]),
-    edges: shape(corners, edges), square: shape([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], [0, 1, 2, 2, 1, 3]), pairs: edges,
-    limbs: shape(new Array(LIMBS * 3).fill(0), []), signs: signs(), points: [], blocks: [], tables: gl.createTexture(), casts: {},
+    edges: strips(edges.flatMap(k => corners.slice(3 * k, 3 * k + 3))), square: shape([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], [0, 1, 2, 2, 1, 3]), pairs: edges,
+    limbs: strips(new Array(LIMBS * 3).fill(0)), points: [], blocks: [], tables: gl.createTexture(), casts: {},
   };
 }
 function texture3d(n, filter, parts) {
@@ -401,12 +436,15 @@ function cast(eyes, head, ahead) {
   gl.disable(gl.CULL_FACE);
   return true;
 }
-function outline(to, box, name, light, which = null) {
-  const u = paint.lines.at, [r, g, b] = rgb(name);
-  gl.useProgram(paint.lines.p); gl.bindVertexArray(paint.edges.vao);
-  gl.uniformMatrix4fv(u.uTo, false, to); gl.uniform3fv(u.uBox, box); gl.uniform4f(u.uColor, r, g, b, light);
-  if (!which) gl.drawElements(gl.LINES, paint.edges.n, gl.UNSIGNED_SHORT, 0);
-  else for (let k = 0; k < paint.edges.n; k += 2) if (which(paint.pairs[k], paint.pairs[k + 1])) gl.drawElements(gl.LINES, 2, gl.UNSIGNED_SHORT, 2 * k);
+function outline(e, to, box, name, light, which = null) {
+  let bits = 0;
+  for (let k = 0; k < paint.edges.n; k++) if (!which || which(paint.pairs[2 * k], paint.pairs[2 * k + 1])) bits |= 1 << k;
+  stroke(e, to, box, paint.edges, name, light, LINE, bits);
+}
+/* From one place to another one. */
+function line(e, from, to, name, light, wide = LINE) {
+  gl.bindBuffer(gl.ARRAY_BUFFER, paint.one.buffer); gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array([...from, ...to]));
+  stroke(e, e.both, [2, 2, 2], paint.one, name, light, wide);
 }
 /* The frame of the stack and its picture: over the edges behind it, below those in front of it. Else both eyes together see a near edge behind a far cell. */
 function draw(e) {
@@ -414,9 +452,9 @@ function draw(e) {
   if (!e.to) return;
   const from = times(turn(back(stack.q), sub(e.at, stack.at)), 1 / stack.scale), side = [0, 1, 2].map(k => Math.abs(from[k]) * 2 > what.box[k] ? Math.sign(from[k]) : 0);
   const front = (a, b) => [0, 1, 2].some(k => side[k] && (a >> k & 1) === (b >> k & 1) && ((a >> k & 1) ? 1 : -1) === side[k]);   // it belongs to a side that faces the viewer
-  outline(e.to, what.box, "--text", 0.4, (a, b) => !front(a, b));
+  outline(e, e.to, what.box, "--text", 0.4, (a, b) => !front(a, b));
   if (e.picture) lay(e);
-  outline(e.to, what.box, "--text", 0.4, front);
+  outline(e, e.to, what.box, "--text", 0.4, front);
 }
 function lay(e) {
   const u = paint.laid.at;
@@ -433,6 +471,7 @@ function lay(e) {
 const YES = 1, NO = 0, UNSURE = -1, OPEN = -2;
 let marks = null, edits = [], posted = 0, hidden = false, says = YES;   // edits: that are not in what the computer shows; posted: number of the newest that it took; says: what a pinch says
 const SNAP = 0.3, DEEP = 2.5;        // µm to the sides, and really in z: so far from the tip the brightest point is taken. The focus is long, so the depth is not known better
+const LINE = 1.8;                    // pixels of the display (more on a finer one): width of a line
 const RING = 0.55, NEAR = 0.015;     // µm: size of a mark; metres: so near to the tip it is meant
 const MOVED = 0.012;                 // metres: from here on a mark is moved as well
 const newest = () => edits.length ? edits[edits.length - 1].id : posted;
@@ -445,12 +484,23 @@ function edit(what_, more, gone = false) {
   edits.push({ e: { id: Math.max(Date.now(), newest() + 1), of: marks.key, what: what_, ...more }, gone, get id() { return this.e.id; }, get what() { return this.e.what; } });
   const m = marks.ones.find(o => o[0] === more.mark);
   if (what_ === "said" && m) { if (m[3]) marks.ones = marks.ones.filter(o => o !== m); else m[2] = more.answer; }
+  if (what_ === "kind" && m) [m[2], m[4]] = [YES, more.kind];
+  if (what_ === "add") meant = "new"; else if (m) meant = m[2] === YES ? m[0] : null;
   if (what_ === "move" && m) [m[1], m[2]] = [more.at, YES];   // who puts it on a spine says that it is one
-  if (what_ === "add") marks.ones.push([-1, more.at, YES, true]);
+  if (what_ === "add") marks.ones.push([-1, more.at, YES, true, -2]);
   if (what_ === "done" || what_ === "skip") marks.open = false;
   panel.stale = dirty = true;
   soon(20);
   return true;
+}
+/* The spine whose shape can be said on the panel: the one that was answered, moved, added or touched last. */
+let meant = null;
+const chosen = () => marks && marks.ones.find(o => o[0] === meant && o[2] === YES) || null;
+/* Ticks on the panel. They are of no image, so they are sent also while one is brought. */
+function choice(key, on) {
+  edits.push({ e: { id: Math.max(Date.now(), newest() + 1), of: marks.key, what: "choice", key, on }, gone: false, get id() { return this.e.id; }, get what() { return "choice"; } });
+  marks.choices.find(c => c[0] === key)[2] = on;
+  panel.stale = dirty = true; soon(20);
 }
 const answer = (number, said) => { const m = marks.ones.find(o => o[0] === number); return m && !(m[3] && said !== NO) && edit("said", { mark: number, answer: said }, m[3]); };
 function adoptMarks(now) {
@@ -458,6 +508,7 @@ function adoptMarks(now) {
   edits = now.marks ? edits.filter(e => e.id > now.marks.done) : [];
   if (edits.length && !other) return;
   if (JSON.stringify(now.marks || null) !== JSON.stringify(marks)) { marks = now.marks || null; panel.stale = dirty = true; }
+  if (other) meant = null; else if (meant === "new" && marks) { const all = marks.ones.filter(o => o[3]); meant = all.length ? all[all.length - 1][0] : null; }
 }
 /* The brightest point beside this place, as a part of the stack. null: nothing is there, or no mark can be set there. */
 function snap(part) {
@@ -508,24 +559,24 @@ function nextOpen() {
 }
 function drawMarks(e) {
   if (!marks || !what || !what.box || hidden) return;
-  const one = RING / what.cube_um * stack.scale, touched = [...hands.values()].filter(h => h.touch), u = paint.lines.at;
-  const put = (mesh, at, wide, role) => {
-    gl.useProgram(paint.lines.p); gl.bindVertexArray(mesh.vao);
+  const one = RING / what.cube_um * stack.scale, touched = [...hands.values()].filter(h => h.touch), u = paint.mark.at;
+  const put = (kind, at, wide, role) => {
+    gl.useProgram(paint.mark.p); gl.bindVertexArray(paint.square.vao);
     gl.uniformMatrix4fv(u.uTo, false, mul(e.both, place(at, between([0, 0, 1], unit(sub(e.at, at))), 1)));
-    gl.uniform3f(u.uBox, 2 * wide, 2 * wide, 1); gl.uniform4f(u.uColor, ...rgb(role), 1);
-    gl.drawElements(gl.TRIANGLES, mesh.n, gl.UNSIGNED_SHORT, 0);
+    gl.uniform1f(u.uWide, wide); gl.uniform1i(u.uKind, kind); gl.uniform4f(u.uColor, ...rgb(role), 1);
+    gl.drawElements(gl.TRIANGLES, paint.square.n, gl.UNSIGNED_SHORT, 0);
   };
   for (const [number, part, said] of marks.ones) {
     const h = touched.find(h => h.holds ? h.holds.mark === number : h.touch.mark === number), carried = h && h.holds && size(sub(h.touch.tip, h.holds.tip)) > MOVED;
     const at = placed(carried && h.touch.at ? h.touch.at : part);
-    put(paint.signs[said], at, Math.max(0.004, one) * (h ? 1.35 : 1), h ? "--accent" : { [YES]: "--ok", [NO]: "--text2", [UNSURE]: "--warning", [OPEN]: "--text" }[said]);
+    put(said, at, Math.max(0.004, one) * (h ? 1.35 : 1), h ? "--accent" : { [YES]: "--ok", [NO]: "--text2", [UNSURE]: "--warning", [OPEN]: "--text" }[said]);
   }
   for (const h of touched) {
     const { tip, from, at, mark } = h.touch, long = size(sub(tip, from)), free = at && mark === null && !h.holds;
     if (h.hit) continue;   // it points at the panel
-    if (long > 0.001) outline(mul(e.both, place(times(add(tip, from), 0.5), between([0, 0, 1], unit(sub(tip, from))), 1)), [0.001, 0.001, long], "--text2", 0.8);
-    put(paint.signs.dot, tip, 0.0015, "--text");
-    if (free) put(paint.signs[YES], placed(at), Math.max(0.003, one * 0.6), "--accent");   // here one would be added
+    if (long > 0.001) line(e, from, tip, "--text2", 0.8);
+    put(DOT, tip, 0.0015, "--text");
+    if (free) put(YES, placed(at), Math.max(0.003, one * 0.6), "--accent");   // here one would be added
   }
 }
 
@@ -586,7 +637,7 @@ function paintSign(now, head) {
     } },
     { high: 76, key: said, paint: g => line(g, said, 186) },
     { high: 224, key: `${help} ${!!marks}`, paint: g => { if (help) (marks ? ["A mark is a spine: trigger, or pinch. Hold it to move it. Elsewhere: adds one", "A or X: it is none. B or Y: not clear. Stick pressed: take back",
-      "Hold and turn: grip. Both hands: larger, smaller. Stick: cut, turn", "The panel to the right has the rest"] :
+      "At a spine, stick left or right: its shape. Elsewhere: turn, cut", "Hold and turn: grip. Both hands: larger, smaller. The panel has the rest"] :
       ["Hold and turn: trigger, or pinch. Both hands: larger, smaller", "Cut: stick up, down. Turn: stick left, right", "A or X: other look. B or Y: back to the start",
        "The panel to the right can cut, change the look and go back too"]).forEach((words, k) => line(g, words, 262 + 56 * k)); } },
   ], now);
@@ -603,8 +654,9 @@ const panel = Object.assign(board(0.42, 900), { open: true, stale: true });
 function paintPanel(now) {
   if (!panel.stale) return;
   const room = session && session.environmentBlendMode !== "opaque", W = panel.px, left = 36, wide = W - 2 * left, ROW = 212;
-  const bare = marks && [...hands.keys()].some(i => !i.gamepad), above = marks ? 132 + 2 * 72 + (bare ? 72 : 0) + 12 : 0;
-  const high = above + (panel.open ? 96 + channels.length * ROW + 266 + (room ? 76 : 0) : 96), parts = [];
+  const bare = marks && [...hands.keys()].some(i => !i.gamepad), rows = marks ? 2 * 72 + (bare ? 72 : 0) : 0, ticks = marks ? 72 * Math.ceil(marks.choices.length / 2) : 0;
+  const kinds = marks && marks.kinds.length ? 170 : 0, above = marks ? 132 + rows + 12 : 0;
+  const high = above + kinds + ticks + (ticks ? 14 : 0) + (panel.open ? 96 + channels.length * ROW + 266 + (room ? 76 : 0) : 96), parts = [];
   const add = (tall, key, draw) => parts.push({ high: tall, key: JSON.stringify([high, ...key]), paint: (g, y) => {
     const areas = [];
     const box = (x, y, w, h, fill, line) => {
@@ -636,7 +688,29 @@ function paintPanel(now) {
       if (bare) row(y += 72, ...[[YES, "Pinch: spine"], [NO, "No spine"], [UNSURE, "Not clear"]].map(([v, words]) => [words, () => { says = v; }, says === v]));
       row(y += 72, ["Done, none missing", () => edit("done", { whole: true })], ["Done, not sure", () => edit("done", { whole: false })], ["Skip this one", () => edit("skip", {})]);
     }
-    g.fillStyle = color("--border"); g.fillRect(left, above - 2, wide, 2);
+  });
+  if (kinds) {
+    const m = marks.open && !unsettled() ? chosen() : null;
+    add(kinds, [m && m[0], m && m[4], marks.kinds.map(k => k[0])], ({ g, y, box, text, areas }) => {
+      text(m ? `Shape of the last spine: ${m[4] >= 0 ? marks.kinds[m[4]][0].toLowerCase() : "not said"}` : "Shape: answer or touch a spine first", left, y + 34, m ? "--text" : "--text2", 30, "left", wide);
+      marks.kinds.forEach(([words, path], k) => {
+        const w = (wide + 12) / marks.kinds.length, x = left + k * w, on = m && m[4] === k, role = on ? "--on-accent" : m ? "--text" : "--text2";
+        box(x, y + 50, w - 12, 104, color(on ? "--accent" : "--control"), color(on ? "--accent" : "--border"));
+        g.save(); g.translate(x + (w - 12) / 2 - 20, y + 52); g.scale(0.62, 0.62); g.fillStyle = color(role); g.fill(new Path2D(path)); g.restore();
+        text(words, x + (w - 12) / 2, y + 145, role, 26, "center", w - 24);
+        if (m) areas.push({ x, y: y + 50, w: w - 12, h: 104, act: () => edit("kind", { mark: m[0], kind: k }) });
+      });
+    });
+  }
+  if (ticks) add(ticks + 14, [marks.choices], ({ g, y, box, text, areas }) => {
+    marks.choices.forEach(([key, words, on], k) => {
+      const w = (wide + 12) / 2, x = left + (k % 2) * w, top = y + 4 + 72 * (k >> 1);
+      box(x, top + 14, 32, 32, color(on ? "--accent" : "--control"), color(on ? "--accent" : "--border"));
+      if (on) { g.beginPath(); g.moveTo(x + 7, top + 31); g.lineTo(x + 14, top + 38); g.lineTo(x + 26, top + 22); g.lineWidth = 4; g.strokeStyle = color("--on-accent"); g.stroke(); }
+      text(words, x + 46, top + 41, "--text", 30, "left", w - 64);
+      areas.push({ x, y: top, w: w - 12, h: 60, act: () => choice(key, !marks.choices.find(c => c[0] === key)[2]) });
+    });
+    g.fillStyle = color("--border"); g.fillRect(left, y + ticks + 10, wide, 2);
   });
   add(96, [panel.open], ({ y, text, button }) => {
     text("Contrast", left, y + 60, "--text", 38);
@@ -726,17 +800,18 @@ function feel(xr) {
 }
 function drawHands(e) {
   for (const h of hands.values()) if (h.hit) {   // a beam to the panel, and a square where it ends
-    const [from, to] = h.hit.beam, long = sub(to, from);
-    outline(mul(e.both, place(times(add(from, to), 0.5), between([0, 0, 1], unit(long)), 1)), [0.001, 0.001, size(long)], "--accent", 0.5);
-    outline(mul(e.both, place(to, panel.q, 1)), [0.012, 0.012, 0.001], "--accent", 1);
+    const [from, to] = h.hit.beam;
+    line(e, from, to, "--accent", 0.6);
+    outline(e, mul(e.both, place(to, panel.q, 1)), [0.012, 0.012, 0.001], "--accent", 1);
     const p = h.over, k = panel.wide / panel.px;
-    if (p) outline(mul(e.both, place(add(panel.at, turn(panel.q, [(p.x + p.w / 2) * k - panel.wide / 2, -(p.y + p.h / 2) * k, 0.002])), panel.q, 1)), [(p.w + 10) * k, (p.h + 10) * k, 0.001], "--accent", 1);
+    if (p) outline(e, mul(e.both, place(add(panel.at, turn(panel.q, [(p.x + p.w / 2) * k - panel.wide / 2, -(p.y + p.h / 2) * k, 0.002])), panel.q, 1)), [(p.w + 10) * k, (p.h + 10) * k, 0.001], "--accent", 1);
   }
   if (!limb) return;
-  const u = paint.lines.at, [r, g, b] = rgb("--text2");
-  gl.useProgram(paint.lines.p); gl.bindVertexArray(paint.limbs.vao);
-  gl.uniformMatrix4fv(u.uTo, false, e.both); gl.uniform3f(u.uBox, 2, 2, 2); gl.uniform4f(u.uColor, r, g, b, 0.8);
-  gl.drawArrays(gl.LINES, 0, limb);
+  for (let k = 0; k < limb / 2; k += 32) {   // so many lines have a bit
+    gl.bindVertexArray(paint.limbs.vao); gl.bindBuffer(gl.ARRAY_BUFFER, paint.limbs.buffer);
+    for (const j of [0, 1]) gl.vertexAttribPointer(j, 3, gl.FLOAT, false, 24, 24 * k + 12 * j);
+    stroke(e, e.both, [2, 2, 2], paint.limbs, "--text2", 0.8, LINE, -1, Math.min(32, limb / 2 - k));
+  }
 }
 const under = at => panel.done.flatMap(part => part.areas).find(p => at[0] >= p.x && at[0] <= p.x + p.w && at[1] >= p.y && at[1] <= p.y + p.h) || null;
 /* Where this hand points at the panel. at: in its pixels, from the upper left. null: beside it. */
@@ -756,7 +831,7 @@ function home(head, q) {
   stack.q = unit(qmul(around, fromRows([t[0], t[1], t[2], -t[3], -t[4], -t[5], -t[6], -t[7], -t[8]])));
   stack.at = add(add(head, turn(around, [0, 0, session && marks ? -0.55 : -0.9])), [0, session ? marks ? -0.2 : -0.1 : 0, 0]);   // with marks: within reach
   stack.cut = 0; dirty = panel.stale = true;
-  panel.at = add(head, turn(around, marks ? [0.62, 0.1, -0.5] : [0.5, 0.1, -0.7]));   // its upper edge, to the right of the stack
+  panel.at = add(head, turn(around, marks ? [0.62, 0.22, -0.5] : [0.5, 0.1, -0.7]));   // its upper edge, to the right of the stack
   const aside = sub(head, panel.at);
   panel.q = about([0, 1, 0], Math.atan2(aside[0], aside[2]));
 }
@@ -846,10 +921,16 @@ function move(xr, head, dt) {
     } else h.at = null;
     if (!pad) continue;
     const [x, y] = [pad.axes[2] || 0, pad.axes[3] || 0];
-    if (Math.abs(x) > 0.25 && Math.abs(x) > Math.abs(y)) stack.q = unit(qmul(about([0, 1, 0], x * dt * 1.2), stack.q));
+    const spine = marks && marks.open && marks.kinds.length && h.touch && h.touch.mark !== null && !h.holds ? marks.ones.find(o => o[0] === h.touch.mark && o[2] === YES) : null;
+    if (spine && meant !== spine[0]) { meant = spine[0]; panel.stale = true; }   // the panel says its shape
+    if (Math.abs(x) < 0.3) h.pushed = false;
+    if (spine && (Math.abs(x) > 0.6 || h.pushed)) {   // the next shape, once for each push
+      if (!h.pushed) { const n = marks.kinds.length; if (edit("kind", { mark: spine[0], kind: spine[4] < 0 ? (x > 0 ? 0 : n - 1) : (spine[4] + (x > 0 ? 1 : n - 1)) % n })) tick(input); }
+      h.pushed = true;
+    } else if (!spine && !h.pushed && Math.abs(x) > 0.25 && Math.abs(x) > Math.abs(y)) stack.q = unit(qmul(about([0, 1, 0], x * dt * 1.2), stack.q));
     if (Math.abs(y) > 0.25 && Math.abs(y) > Math.abs(x)) slice(stack.cut - y * dt * 0.35);
-    const meant = said => () => { if (h.touch && h.touch.mark !== null && !h.holds && answer(h.touch.mark, said)) tick(input); };
-    (marks ? [[4, meant(NO)], [5, meant(UNSURE)], [3, () => edit("back", {})]] : [[4, () => { const all = Object.keys(WAYS); choose(all[(all.indexOf(way) + 1) % 3]); }], [5, () => { first = true; }]]).forEach(([k, act]) => {
+    const says_ = said => () => { if (h.touch && h.touch.mark !== null && !h.holds && answer(h.touch.mark, said)) tick(input); };
+    (marks ? [[4, says_(NO)], [5, says_(UNSURE)], [3, () => edit("back", {})]] : [[4, () => { const all = Object.keys(WAYS); choose(all[(all.indexOf(way) + 1) % 3]); }], [5, () => { first = true; }]]).forEach(([k, act]) => {
       const on = !!pad.buttons[k] && pad.buttons[k].pressed;
       if (on && !h.pressed[k]) act();
       h.pressed[k] = on;

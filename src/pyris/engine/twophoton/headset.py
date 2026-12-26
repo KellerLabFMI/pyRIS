@@ -44,6 +44,8 @@ CHANNELS = 8  # at once
 BARS = 64  # of a histogram
 WISH = 8192  # bytes, more is nothing that the page sends
 EDITS = 40  # at a time
+EDIT = "said", "add", "move", "kind", "choice", "back", "done", "skip"
+KINDS = 8  # of marks, at most
 BLOCK = 4  # points along a block; what is empty is skipped a block at a time. With 8 noise leaves hardly one empty
 WRONG = 10  # codes, then a new one is needed
 SEEN_S = 5.0  # the headset asks every second; after so long without a question it is gone
@@ -78,13 +80,15 @@ class Channel:
 class Marks:
     """Places are x, y, z as parts of the stack."""
     key: str  # of what they are marks. An edit belongs to one
-    ones: tuple = ()  # (number, (x, y, z), answer: 1 it is one, 0 it is none, -1 cannot tell, -2 not asked yet; whether it was added)
+    ones: tuple = ()  # (number, (x, y, z), answer: 1 it is one, 0 it is none, -1 cannot tell, -2 not asked yet; whether it was added; its place in kinds, or below 0)
     low: tuple = (0.0, 0.0, 0.0)  # between these two corners one can be set
     high: tuple = (1.0, 1.0, 1.0)
     title: str = "Marks"
     words: str = ""
     open: bool = True  # something can be done
     done: int = 0  # number of the last edit that is in it
+    kinds: tuple = ()  # (name, path of a drawing as in SVG, 64 wide and 116 high) of what one of them can be
+    choices: tuple = ()  # (key, name, whether it is on): how it is made, to be switched on and off
 
 
 @dataclass(frozen=True)
@@ -161,8 +165,9 @@ def about(shown: Shown) -> dict:
         out |= {"box": (first.extent_um[::-1] / first.cube_um).tolist(), "cube_um": float(first.cube_um), "z_drawn": float(first.z_drawn),
                 "cloudy": float(first.cube_um / CLOUDY_UM)}
     if (m := shown.marks) is not None:
-        out["marks"] = {"key": m.key, "ones": [[k, [round(float(v), 5) for v in at], int(said), bool(added)] for k, at, said, added in m.ones], "low": list(m.low),
-                        "high": list(m.high), "title": m.title, "words": m.words, "open": m.open, "done": m.done}
+        out["marks"] = {"key": m.key, "ones": [[k, [round(float(v), 5) for v in at], int(said), bool(added), int(kind)] for k, at, said, added, kind in m.ones], "low": list(m.low),
+                        "high": list(m.high), "title": m.title, "words": m.words, "open": m.open, "done": m.done,
+                        "kinds": [list(k) for k in m.kinds], "choices": [list(c) for c in m.choices]}
     return out
 
 
@@ -193,16 +198,16 @@ def wish_in(data: bytes) -> dict:
 
 def edits_in(data: bytes) -> list[dict]:
     """What was done to the marks, in this order: {"id": number, "of": key of the marks, "what": ...} and
-    said: "mark", "answer" (1, 0, -1); add: "at" (x, y, z); move: "mark", "at"; done: "whole"; back, skip: nothing more. ValueError: it is not that."""
+    said: "mark", "answer" (1, 0, -1); add: "at" (x, y, z); move: "mark", "at"; kind: "mark", "kind" (its place in kinds, -1 not clear); choice: "key", "on"; done: "whole"; back, skip: nothing more. ValueError: it is not that."""
     said = json.loads(data)
     if not isinstance(said, list) or len(said) > EDITS:
         raise ValueError("no edits")
     out = []
     for e in said:
-        if not isinstance(e, dict) or type(e.get("id")) is not int or not isinstance(e.get("of"), str) or e.get("what") not in ("said", "add", "move", "back", "done", "skip"):
+        if not isinstance(e, dict) or type(e.get("id")) is not int or not isinstance(e.get("of"), str) or e.get("what") not in EDIT:
             raise ValueError("no edit")
         one = {k: e[k] for k in ("id", "of", "what")}
-        if e["what"] in ("said", "move"):
+        if e["what"] in ("said", "move", "kind"):
             if type(e.get("mark")) is not int or e["mark"] < 0:
                 raise ValueError("no mark")
             one["mark"] = e["mark"]
@@ -210,6 +215,14 @@ def edits_in(data: bytes) -> list[dict]:
             if type(e.get("answer")) is not int or e["answer"] not in (1, 0, -1):
                 raise ValueError("no answer")
             one["answer"] = e["answer"]
+        if e["what"] == "kind":
+            if type(e.get("kind")) is not int or not -1 <= e["kind"] < KINDS:
+                raise ValueError("no kind")
+            one["kind"] = e["kind"]
+        if e["what"] == "choice":
+            if not isinstance(e.get("key"), str) or type(e.get("on")) is not bool:
+                raise ValueError("no choice")
+            one |= {"key": e["key"], "on": e["on"]}
         if e["what"] in ("add", "move"):
             at = e.get("at")
             if not isinstance(at, list) or len(at) != 3 or not all(type(v) in (int, float) and 0 <= v <= 1 for v in at):
