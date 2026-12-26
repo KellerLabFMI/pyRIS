@@ -32,7 +32,7 @@ class ComputersPart(QtWidgets.QWidget):
         for stream in self.streams:
             grid.addWidget(theme.label(f"Setups for {streams.STREAMS[stream].words}"), row, 0, 1, 3)
             row += 1
-            for name in streams.choices(stream):
+            for name in streams.offered(stream, cfg):
                 box = self.boxes[stream, name] = QtWidgets.QComboBox()
                 box.setAccessibleName(f"Computer of {name}")
                 box.addItem("Not used with this setup", None)

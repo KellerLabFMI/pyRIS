@@ -148,7 +148,7 @@ class Together(Alone):
 
     def __init__(self, movie, how: _How, depths: list):
         super().__init__(movie, how, depths)
-        self.pool = Pool(_keep, ((movie.path, getattr(movie, "layer", 0), movie.records), how), max(1, min(self.MOST, cores() // 2)))
+        self.pool = Pool(_keep, ((movie.source, getattr(movie, "layer", 0), movie.records), how), max(1, min(self.MOST, cores() // 2)))
         self.job, self.under_way = self.pool.job(), {}
 
     def get(self, k: int, again) -> SimpleNamespace:

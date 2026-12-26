@@ -13,7 +13,7 @@ rig:
 hardware:
   camera: auto
   usual_camera: pco-edge-42-clhs  # tried first, and simulated
-  board: auto
+  board: ni-pcie-6363  # Dev6; any other model is refused
   laser: auto
   opto: true  # Coherent OBIS, aimed by a Thorlabs galvo scan head
 cameras:

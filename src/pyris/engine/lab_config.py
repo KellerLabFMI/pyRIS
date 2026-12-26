@@ -1,0 +1,147 @@
+"""A first lab-config, the folder with the lab's private settings (config.private_folder), for a computer that has none. No Qt.
+
+  <lab-config>/README.md                             what belongs into each part
+  <lab-config>/pyris/rigs/lab.yaml                   what holds for all setups
+  <lab-config>/pyris/rigs/<setup>/rig.yaml           what is private about one setup
+  <lab-config>/pyris/rigs/<setup>/<part>/rig.yaml    and about its units and parts, such as the VR controller
+
+Only the structure, with examples in comments: nothing in here is known about any lab, because pyRIS is public. The file of a setup says
+`rig: template: true` until somebody has filled it in, and counts as missing until then (config.private_missing), so no hardware is used."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from .config import PARTS, REPO_ROOT, private_folder, read_rig, shared_lab
+
+README = """# lab-config
+
+Private settings of this lab for pyRIS. Made from a template: nothing is entered yet.
+
+pyRIS is public and knows no address, path or computer name of the lab. They are entered here. Keep this folder private, for example as a private
+repository, or as a folder on a file server that only the lab can read.
+
+**One folder for all computers:** choose it in the start window of pyRIS (*Choose lab-config*). Each computer keeps a copy, which is brought up to date when
+pyRIS starts and used when the server does not answer. So enter everything here, never in the copy; it counts from the next start of pyRIS on.
+
+Or have a clone of it beside the folder of pyRIS on every computer, or name its folder in the environment variable `LAB_CONFIG`.
+
+**No passwords and no tokens in here.** They go into environment variables of each computer.
+
+| Where | What belongs there |
+|---|---|
+| `pyris/rigs/lab.yaml` | what holds for all setups: the folders on the file server for users, Quests and backups |
+| `pyris/rigs/<setup>/rig.yaml` | what is private about one setup: the names of its computers, network folders, serial numbers, files on its computer |
+| `pyris/rigs/<setup>/<part>/rig.yaml` | the same for a part or unit of a setup: VR controller, EEG, one of several cameras |
+| `pyris/brain-map/` | own outlines of cortical areas for the widefield setups, if the lab has any |
+
+## How to fill in a setup
+
+1. Open `pyris/rigs/<setup>/rig.yaml`. It has the settings that are usually private, as examples behind a `#`. Any other setting of the setup can be
+   entered too. What stands here comes over the file of the same name in pyRIS; what does not is as there.
+2. Take the `#` away from a line that you need, and enter the value of your lab.
+3. Delete the line `template: true`. Until then pyRIS uses simulated devices only.
+
+Delete the folders of setups that your lab does not have. A setup that is made in the start window of pyRIS (*New setup*) gets its file here by itself.
+
+Devices, wiring and limits are not private: they stay in pyRIS.
+"""
+
+LAB = """# What holds for all setups of this lab. It comes over rigs/lab.yaml of pyRIS, where every setting is explained.
+# These are examples: take the # away and enter a folder that exists and can be written to from every setup. No passwords here.
+
+# The users with their profiles and themes.
+# user_folder: '//server/share/pyris-users'
+
+# The page Quests: images, answers and networks.
+# quest_folder: '//server/share/pyris-quests'
+
+# The page Backup, in versions of pyRIS that have it.
+# Recordings are copied to <folder>/<user>/<mouse>. One or several folders.
+# backup_folders: ['//server/share/RawData']
+# Who makes the backup: explog (Calliopy, with the ExpLog), calliopy (without it) or pyris (pyRIS alone).
+# backup_by: explog
+# The ExpLog as an SQLite file, and the Python that has Calliopy.
+# explog: '//server/share/explog.sqlite'
+# calliopy_python: 'C:/path/to/python.exe'
+
+# Notes of all programs about who recorded what, for one file per recording, in versions of pyRIS that have it.
+# notes_folder: '//server/share/pyris-notes'
+"""
+
+TOP = """# Private settings of {name}, which come over rigs/{place}/rig.yaml of pyRIS. No passwords here.
+# What stands behind a # is an example: take the # away and enter the value of your lab.
+rig:
+"""
+MARK = "  template: true  # delete this line when the file is filled in. Until then {until}\n"
+COMPUTERS = """  computers: []  # Windows names of the computers that start with this setup, for example [PC-NAME] (hostname in a terminal)
+  # aliases: {main: 'Microscope PC', 1: 'Dome PC'}  # names of the machines in the start window
+"""
+
+# (setting, explanation, example): written into the file of a setup that has this setting
+EXAMPLES = (
+    ("stack_id_folder", "The lab's folder with the stack IDs, the same for all setups. Until it is entered, pyRIS gives test numbers", "//server/share/StackIDs"),
+    ("current_stack_id_file", "The file with the running stack ID, the same one on all computers that record together", "//server/share/current_stackid.json"),
+    ("mouse_folder", "Places, ROIs and reference images of each mouse", "//server/share/mice"),
+    ("save_folder", "Where the recordings go", "D:/RawData"),
+    ("digitizer.bitfile", "The FPGA program (.lvbitx) on this computer", "C:/path/to/program.lvbitx"),
+    ("ball.resource", "The sensor at the ball: its VISA name in NI MAX, which has its serial number in it", "USB0::0x0000::0x0000::SERIAL::RAW"),
+    ("camera.name", "The camera: its name in NI MAX", "cam0"),
+)
+
+
+def missing() -> bool:
+    """There is no lab-config on this computer, or nothing for pyRIS in it."""
+    return not private_folder().is_dir() and not shared_lab()
+
+
+def _examples(path: Path) -> str:
+    cfg, out = read_rig(path), []
+    for setting, words, example in EXAMPLES:
+        *above, key = setting.split(".")
+        section = cfg.get(above[0]) if above else cfg
+        if isinstance(section, dict) and key in section:
+            out += ["", f"# {words}.", *(f"# {a}:" for a in above), f"# {'  ' * len(above)}{key}: '{example}'"]
+    cameras = cfg.get("cameras")
+    if isinstance(cameras, list) and any("serial" in c for c in cameras):
+        out += ["", "# Serial numbers of the cameras. This list replaces the one of pyRIS, so it needs every camera with all that is said there.", "# cameras:",
+                *(f"# - {json.dumps({**c, **({'serial': 0} if 'serial' in c else {})})}" for c in cameras)]
+    return "\n".join([*out, ""]) if out else ""
+
+
+def _setup(path: Path) -> str:
+    """The template for this rig file."""
+    place = path.parent.relative_to(REPO_ROOT / "rigs").as_posix()
+    text = TOP.format(name=place, place=place)
+    if "/" not in place:
+        text += MARK.format(until="no hardware of the setup is used") + COMPUTERS
+    elif path.parent.name in PARTS:
+        text += MARK.format(until="it counts as if it was not there")
+    else:
+        text = text.removesuffix("rig:\n")
+    return text + _examples(path)
+
+
+def template(folder: Path | None = None) -> dict:
+    """File -> its text. folder: of the lab-config; None: where this computer looks for it."""
+    folder = Path(folder or private_folder().parent)
+    out = {folder / "README.md": README, folder / "pyris" / "rigs" / "lab.yaml": LAB}
+    setups = REPO_ROOT / "rigs"
+    for path in sorted([*setups.glob("*/rig.yaml"), *setups.glob("*/*/rig.yaml")]):
+        out[folder / "pyris" / path.relative_to(REPO_ROOT)] = _setup(path)
+    return out
+
+
+def make(folder: Path | None = None) -> list[Path]:
+    """Write the template. What is there already stays as it is. Gives the files that were written."""
+    written = []
+    for file, text in template(folder).items():
+        file.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with open(file, "x", encoding="utf-8") as f:  # never over an existing one
+                f.write(text)
+        except FileExistsError:
+            continue
+        written.append(file)
+    return written

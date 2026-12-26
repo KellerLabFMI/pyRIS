@@ -526,7 +526,7 @@ def default_color(suffix: str) -> str:
     """Pseudocolour of a channel named after its emission wavelength (ch525 green, ch610 red)."""
     m = re.search(r"[4-9]\d\d", suffix or "")
     if m is None:
-        return IMAGE_COLORMAP_DEFAULT
+        return next((c for c in ("red", "green", "blue") if re.search(rf"\b{c}\b", suffix or "", re.IGNORECASE)), IMAGE_COLORMAP_DEFAULT)  # of a colour image
     nm = int(m.group())
     return "blue" if nm < 490 else "green" if nm < 565 else "yellow" if nm < 590 else "red"
 

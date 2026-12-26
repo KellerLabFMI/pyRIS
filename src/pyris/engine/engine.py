@@ -80,6 +80,7 @@ class Engine(StartsUp):
         self.board_label = ""
         self.board_static = {}
         self.board_ok = False
+        self.board_clock = True  # False: the board sets its digital lines by software only, known once it is open
         self.job: dict | None = None
         self.channels: list[dict] = []  # channels of the last live view or recording (for the display)
         self.unsaved: set[str] = set()  # suffixes of the channels that the next recording shows but does not save
@@ -392,7 +393,7 @@ class Engine(StartsUp):
                 self._msg(f"The board did not open: {data}", "ERROR")
             elif kind == "opened":
                 self.board_ok, self.board_error = True, ""
-                self.board_label = data["label"]
+                self.board_label, self.board_clock = data["label"], data.get("clock", True)
                 drivers.apply(self.cfg, data["device"])
                 self._msg(f"Board: {data['label']}")
                 self._open_leds()
@@ -474,7 +475,7 @@ class Engine(StartsUp):
         return camera_timed(self.cfg)
 
     def plan(self, params: AcqParams | None = None) -> Schedule:
-        return solve(params or self.params(), self.sensor)
+        return solve(replace(params or self.params(), board_clock=self.board_clock), self.sensor)
 
     def roi_from_drawing(self, x0, y0, w, h, binning=None) -> Roi:
         if x0 >= self.sensor.width or y0 >= self.sensor.height:  # of the camera before, whose sensor was larger
@@ -553,7 +554,7 @@ class Engine(StartsUp):
 
     def _follows(self, cam: int, recording: bool) -> bool:
         """The board plays a pattern for each exposure of this camera, which runs at its own rate."""
-        return bool(exposure_inputs(self.cfg)[cam])
+        return self.board_clock and bool(exposure_inputs(self.cfg)[cam])
 
     def _start_run(self, gen) -> None:
         """Cameras and board, in the right order. With triggers the cameras must be armed before the first one, otherwise a
@@ -704,7 +705,7 @@ class Engine(StartsUp):
                               cycles_per_file=per_file,
                               file_gap_s=float(self.cfg["board"].get("recording_trigger_gap_ms", 10)) * 1e-3)
         common = self._job_common(params, sched, gen)
-        wired = exposure_inputs(self.cfg)
+        wired = exposure_inputs(self.cfg) if self.board_clock else [""] * self.n_cams
         gen.exposure_log = tuple(c for c in by_cam if wired[c])
         gen.stim = tuple((line_bit(p.line), p.on, p.off) for p in stim)
         self.before_start()  # nothing is left that could be refused
