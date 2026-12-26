@@ -23,6 +23,7 @@ class Layout:
     first: int = 0  # number of the first frame of this file in the recording
     um_per_px: tuple = (0.0, 0.0)  # x, y; 0: not known
     known: bool = True  # False: the file does not say it all
+    timed: bool = False  # a time series, too: stack after stack, or one at each depth
 
     @property
     def step_um(self) -> float:
@@ -116,7 +117,8 @@ def layout_of(movie, um_per_px=(0.0, 0.0)) -> Layout | None:
         frames = int(one("pyris.scan.z_frames_per_depth"))
         if kind == "time" or len(z) < 2 or frames < 1:
             return None
-        return Layout(frames, tuple(z), max(1, int(one("pyris.scan.z_stacks", 1))), int(one("pyris.first_frame_in_recording")), um)
+        return Layout(frames, tuple(z), max(1, int(one("pyris.scan.z_stacks", 1))), int(one("pyris.first_frame_in_recording")), um,
+                      timed=kind == "time_z")
     # framesperzstep > 0 says that it is a z series; the frames of a depth are framesperlayer (so does calliope, and the images agree)
     frames, step = int(one("FPGA.framesperzstep")), one("FPGA.zstep")
     if frames > 0:

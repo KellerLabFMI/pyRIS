@@ -415,6 +415,10 @@ def modes(p: Program) -> None:
     p.live()
     w._problem("Example: 3 frames of ch610 were lost")
     p.shot("problem")
+    w.problems.button.click()
+    until(lambda: w.problems.report.report is not None, "the report")
+    p.shot("report", w.problems.report)
+    w.problems.report.close()
     w.problems.clear()
 
     # a folder of its own for each camera
@@ -1762,7 +1766,7 @@ def any_folder(shots: Path) -> None:
         w.show()
         pump(0.5)
         w.grab().save(str(shots / "viewer_no_folder.png"))
-        w.choose(str(root))
+        w.playback.choose_folder(str(root))
         page = w.playback
         until(lambda: page.table.rowCount() == 2, "the recordings")
         page.table.selectRow(1)

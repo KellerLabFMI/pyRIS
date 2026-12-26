@@ -375,7 +375,7 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
 
 Microscope set-ups live in `optics.yaml` in the folder of the setup, which is made at the first change: components (band-pass, multi-band, long-pass,
 short-pass, dichroic with an edge, or measured transmission from a CSV), the excitation filter
-for each LED, the main dichroic, and for each camera an optional splitter dichroic (transmit or
+for each LED, the primary dichroic, and for each camera an optional splitter dichroic (transmit or
 reflect) and an emission filter. LED spectra are Gaussians from `leds[].center_nm` / `fwhm_nm`.
 For each channel the tab plots the delivered LED light, the detection band, and the chosen
 fluorophore's excitation and emission, plus the opsin's activation and the laser line, and
@@ -400,7 +400,7 @@ drawn again, until the program is closed. Only the display changes, not the asse
 Three more views in the Optics tab (gui/lightpath.py, gui/spectrum_view.py):
 
 - Light path: a diagram drawn from the current set-up (LEDs and excitation filters, combiner,
-  main dichroic, objective and sample, laser and galvo scan head, camera splitter, emission
+  primary dichroic, objective and sample, laser and galvo scan head, camera splitter, emission
   filters, cameras). Beams are drawn in the colour of the light they carry (solid when used by the
   current channels, dashed otherwise) and every element shows its transmission curve. Clicking
   an element opens it in the spectrum explorer. The diagram is drawn upright (all lab microscopes
@@ -476,7 +476,7 @@ Window, top to bottom (guidelines 5.4):
 | Main buttons | Record (the window's only primary button; from Live, too, which then stops first), Live, Stop, Snapshot, a tick per channel: save it or not |
 | Program icon | the pyRIS logo, for every window and the taskbar: `theme.set_program_icon`, picture in `gui/logo/pyris.ico` (its small sizes are drawn with fewer, thicker lines). The logo for documents is in `docs/logo/` |
 | Opening and closing film | the logo as an iris (`gui/iris.py`, about 1.3 s): its lines are straight, stiff blades, each on a pin on a ring. Before the first window they swing aside from the closed pupil until they are the logo, while the ring turns counter-clockwise; after the shutdown checklist has been closed the same film runs backwards, clockwise. Not when only the profile is changed. A click ends it. **The program is loaded while the logo opens** (`loader.py`, a thread of its own): first what the choice of user and setup needs, then, also during that choice, the modules of the selected setup. The logo stays open until the first part is done, and while the dialog is made. That thread only loads modules and makes no Qt object. So whatever comes before the logo in `main.py`, `gui/iris.py` and `gui/theme.py` must not load pyqtgraph or numpy. No device is open while it plays. The guidelines (5.6) want no animations: this is the only one, a deliberate exception (2026-12-24) |
-| Pages | `PageList` (gui/page_list.py) next to the page stack: icons only (names as tooltips), or icons with names; the button on top or Ctrl+B switches, kept as `display.page_names`. An entry can be dragged, or moved with its menu; `display.page_order` keeps the order, empty for the usual one (that of `PAGES`). A page keeps its name in `PAGES` in code and settings; `TITLES` has what the screen says (Acquire: Imaging, ePhys: Electrophysiology, Stim: Stimulation). So the row in the list is not the number of the page: `show_page(name)`, `page_list.item(name)`. Icons that labstyle does not have are in `gui/icons/`, drawn for this program in the same line style |
+| Pages | `PageList` (gui/page_list.py) next to the page stack: icons only (names as tooltips), or icons with names; the button on top or Ctrl+B switches, kept as `display.page_names`. The usual order is that of `MODULES` there, on every computer of every setup, then what else a window has, then Quests; Channels, Devices and Settings stand apart at the lower border (`AT_THE_BORDER`). The pages that a program does not make itself come from `gui/all_pages.py`. Quests and Optics can be on every machine of a setup, switched in *Settings, Pages* (`engine/page_switch.py`, kept in `pages.yaml` beside the rig file). Names that users give the machines: `engine/aliases.py`. An entry can be dragged, or moved with its menu; `display.page_order` keeps the order, empty for the usual one. Locked pages always stand below the others, and an entry is moved only among those of its kind (`in_order`). A page keeps its name in `PAGES` in code and settings; `TITLES` has what the screen says (Acquire: Imaging, ePhys: Electrophysiology, Stim: Stimulation). So the row in the list is not the number of the page: `show_page(name)`, `page_list.item(name)`. Icons that labstyle does not have are in `gui/icons/`, drawn for this program in the same line style |
 | Footer | frame count and thin progress bar, rate, write queue, dropped frames (missing in the camera counter or blank, counted while writing), free disk |
 
 Colour meaning (guidelines 4): blue = main action, selection, an activity running; green = as
@@ -499,6 +499,11 @@ do not apply to the mode are hidden. Long texts end in an ellipsis with the whol
 (`theme.ElidedLabel`, `ShortCombo`, `PathEdit`, `Status(short=True)`); errors are always shown in full.
 The timing diagram gives way first when height is short (`_SettingsColumn`, 130 down to 72 px) and is
 hidden while the schedule is refused. Below about 940 px window height the column can still scroll.
+
+**No text on a page takes more than two lines** (`tests/test_short_texts.py`). `theme.label(…, wrap=True)` and `Status` are a `ShortText`: it shows the whole sentences that fit
+into two lines at its present width, or as many words, then the symbol "i"; the whole text is seen while the mouse is over it, and after a click. So the first sentence
+of a text has to say what matters. Errors are always shown whole, and what somebody has to read before going on (`whole=True`): the steps of the checklists, the question whose mouse
+it is. Titles of panels and tick boxes are a few words; what else there is to say is their tooltip.
 
 **Every window fits on a small screen** (gui/pages.py; `tests/test_small_screen.py` checks 1536 x 864 px, which is a 1080p screen at 125 %).
 
@@ -555,7 +560,23 @@ after a restart because devices are opened at start.
   at the centre. The laser stays as it is, so off unless it is switched on by hand. Every change of an output during the
   test stops the sine and starts it again, so a light switched off is off at once. Afterwards the galvos are parked.
 - The test pulse of the Opto page is a board waveform (`pulse_generator`), so its length does not depend on the window.
-- If the program is killed, the camera and board processes notice it, switch the outputs off, close the files and end.
+- **If the program crashes or is killed, a recording goes on to its planned end** (`engine/alone.py`, `tests/test_alone.py`), because the cameras, the board and the two-photon
+  scan have processes of their own. They notice within a second that the window is gone. A small window (`gui/alone_panel.py`) then tells until when it records, and has a
+  button that stops it. Afterwards, and at once if nothing was recorded, the processes close the files, switch the outputs off and end. A pyRIS that is started meanwhile waits for it.
+  Not without the window: a two-photon z series (the program moves the stage) and the stack ID of a next file, so the recording goes on in the present file. `_acq.json` and
+  the reference image are then missing; the pulses of the stimulation are written as planned when each file begins. The ePhys core ends with its window, because its currents
+  need somebody who looks. A camera that gives no image for 10 s ends by itself.
+- PMTs, laser power, imaging
+  laser, opto laser and the lights of the fibre photometry belong to the process of the window. `engine/guard.py` starts a small process that waits for the end
+  of the program, and of a recording that goes on. If the program did not say that all of them are off, it opens each with its driver and closes it again, which leaves it in its safe state, and
+  tries again for 30 s if a device does not answer. It never touches a stage. What it did is told at the next start. Nothing is started for simulated devices.
+- **One device that fails does not end what the others record** (`tests/test_one_failure.py`). A camera that is lost, whose process dies or whose disk is full ends its own files;
+  the other cameras go on to the planned end, and `_acq.json` names in `channels_not_recorded` what is missing in a file. When no camera is left, the recording ends. If the
+  process of the board dies, it is started again (three times at most), and that switches all its lines off; a recording cannot go on without it.
+  *Connect all* starts the process of a lost camera again.
+- **Windows signs out or restarts:** it is asked to wait (`gui/session_end.py`), while something is recorded until the user has stopped it, otherwise until the
+  window has gone through its shutdown checklist.
+- **A crash leaves a trace:** `logs/pyris_….crash` says where every thread was, and the next start tells that the program had not been closed.
   Windows cuts nothing off by itself: when the PC loses power, the board's power-up state decides, so set all lines
   low in NI MAX.
 - **Shutdown checklist** (Shreyas, 2026-12-23; `engine/shutdown.py`, `gui/shutdown_panel.py`). Closing the main window hides it and shows
@@ -650,12 +671,18 @@ after a restart because devices are opened at start.
   and then every 2 s: `EphysTraces.waits` and `Player.hold` are true then, and nothing is read from any linked computer. No news for 10 s counts as recording.
   Only a recording that was clicked is read (`PlaybackPage._open_newest`, `_by_itself`).
   The viewer looks every 0.2 s, so a read that is under way ends within a few tenths of a second. Programs with simulated devices take no part.
-- **Without a setup** (`engine/viewer.py`, `gui/viewer_window.py`; issue #386): `ViewerWindow` has one page, `FolderPage`, a `PlaybackPage` with another list. What
+- **Without a setup** (`engine/viewer.py`, `gui/viewer_window.py`; issue #386): `ViewerWindow` has one page, `FolderPage`, a `PlaybackPage` that keeps its folder and has no folders of a setup. What
   the page asks of an engine (`cfg`, `player`, `state`, `sensor`, `stim`, `recordings`, `finished_files`) `Viewer` gives, without devices: what is added to the page
-  and needs more of the engine has to be added there, too. `Listing` looks through the folder in a thread and tells what it has after 1, 3, 7, ... s. `add`
+  and needs more of the engine has to be added there, too. `Listing` (`engine/listing.py`), on every setup, looks through a chosen folder in a thread and tells what it has after 1, 3, 7, ... s. `add`
   puts entries of `find_recordings` together that have the same stack ID and no file of the same kind; otherwise both are listed. `places` and `records` in an entry
   say where its other files are, so that opening one does not search all folders again. `helpers.recording` holds the search and the player: unlike in an imaging
-  program nobody here knows whether cameras and disk of the program that records keep up. Kept choices: `data/viewer/<user>.yaml`, not on the NAS.
+  program nobody here knows whether cameras and disk of the program that records keep up. Kept: folder and look of the window in `data/viewer/<user>.yaml`, not on the NAS.
+- **The same on every setup** (`engine/viewing.py`; issue #420): `stack3d`, `hologram`, `cells` and what the page keeps in `display` (`viewing.DISPLAY`) belong to the user, not to a
+  setup. `PlaybackPage` puts them into the settings of any engine with `viewing.take`, from `users/<user>/viewer/choices.yaml`, which goes to the NAS with the profiles;
+  `viewing.keep` writes what was changed, when the page is shown and at the end. Profiles do not hold them (`viewing.without`): each profile had a copy of the defaults of
+  the version that saved it, and a size of a pixel that was entered in one program was unknown in the others. A new choice of the page goes into one of these places, never into
+  the settings of one kind of engine. The files of Iris do not say which microscope they are from: the size of a pixel is kept by the voltages of the scanners, their
+  pixels and lines alone.
 - **Filters for the signals of electrodes and of a cell** (`engine/ephys/filters.py`, `gui/signal_filter.py`; issue #345), only for the view: each frequency of the
   signal is multiplied by 1 / (1 + q⁴), with q = 1 at the limits and the frequencies scaled as in a digital filter. That is `filtfilt(butter(2, ...))`, compared in
   `tests/test_ephys_filters.py`. What is farther away than `Filter.lead_s` does not count, so `Reader` filters any piece by itself: first those on the screen,
@@ -676,18 +703,36 @@ after a restart because devices are opened at start.
 - "Average" (`engine/runningmean.py`, 1 to 200 frames): the images on screen are the mean of the frames before the wanted one and itself, without blank ones, before they are
   divided for ΔF/F; the time stamp of the pco stays that of the wanted frame. It is kept as a sum in whole numbers, so that the next frame costs two reads. An average is
   left when a frame far away is wanted, but not twice in a row, so that something is seen while the slider is drawn. In a z series only frames of one depth.
+- **Registered live images** (`engine/registration.py`, button *Register*, `display.register`; issue #419), for the screen only. `OnlineRegistration` runs in one thread of the
+  window, not in a process that acquires, and keeps only the newest image of each group (all channels of a scan, or one camera), so nothing waits for it. It gets the
+  copies that the window has anyway: when the recording is behind, no images come, and it rests too. `Reference.find` is the comparison of the cell search
+  (`zstack.Aligner`), without waves longer than `SLOW` pixels, which are light and activity; images above 768 pixels are compared 2 or 4 times smaller. The channel in which
+  the place is clearest decides for all. Measured on 4 cores without a graphics card: about 4 ms per channel of 386 x 750 pixels, 25 ms for 2048 x 2048.
+  An image is moved as the median of the last three says (`STEADY`), one image late at most, because with few photons the place found jumps by a pixel or two. Checked with
+  frames that the registration had not seen, in the 15 s with the most movement of 10 real two-photon recordings: with movement of several pixels the images lie clearly better on
+  each other, with hardly any (or very few photons) as well as without registration. Without the median, 3 of the 10 became slightly worse.
+  Two-photon: while it is on, the acquisition process averages only the frames between two images on screen, the window the rest after they were moved
+  (`TwoPhotonEngine._display`). `set_registered` tells the engine the median shift of the last second, at most twice per second; `regions_now` are the ROIs where
+  their cells are in the frames as they come, for the live traces and for opto targets made from ROIs. `simulation.moves_px` makes the simulated animal move.
 - `simulation.lose_frames: [40, 41]` makes the simulated cameras lose these images, to test the counting.
 - `simulation.prerendered: true` lets the simulated cameras keep up with the full data rate for such tests.
 - Images start with Auto contrast on and the histogram over all possible values (ΔF/F images with fixed limits, see below).
   The histogram lies in a 92 px strip under the image; colour, Full range and Auto contrast are stacked to its right in a
-  column of the same height. In the overview of several units and for the behaviour camera it is a vertical column to the
+  column of the same height. In the data viewer, in the overview of several units and for the behaviour camera it is a vertical column to the
   right of the image (`ImagePanel(vertical_lut=True)`), so that a low panel keeps its height for the image.
   The histogram shows all possible values (counts 0 to 65,535, two-photon -4,000 to 32,767, ΔF/F 0 to 3, behaviour camera 0 to 255), or with the zoom
   button the part around the limits. Its bins are fixed, so that the curve does not jump from frame to frame.
 - "Auto contrast": 0.5 and 99.8 percentile of the image, averaged over about 0.5 s; the image always has these limits. Those drawn in the
   histogram stay until they are off by more than 8 % of its present axis, then they glide there (`_Follower` in `gui/image_panel.py`).
   They do not move while the mouse is on one of them; dragging one switches Auto contrast off. "Full range" goes back.
-- The data viewer opens with the ΔF/F traces; "Traces" also offers the mean, or both.
+- The data viewer opens with the ΔF/F traces; "Traces" also offers the mean, or both. The panel that holds them (`below`; issue #421) is there while `_wants_traces()`: ROIs on
+  images with a time series (`Layout.timed` for a z series), or no images at all. `_fold` is what the user wants instead; opened by hand holds for one recording, closed until
+  it is opened again. *Average* and *Images* are above the images, because they belong to them.
+- **Estimated spikes** (`engine/spikes.py`, `gui/spikes.py`, `display.spikes`): the trace divided by its median, less a slow baseline (smoothed with 0.5 s, of it the lowest value
+  within 60 s, and of these the highest), then the best fit by jumps that are never negative and decay exponentially (OASIS, Friedrich et al. 2017). No penalty, no rise time
+  and no fit of the decay for each cell, because none of them helped with recorded spikes (Pachitariu et al. 2018). It equals non-negative least squares (tested) and takes 16 ms for
+  12 min at 60 Hz. It is made when a trace has been read to its end, at most 50 ms at a time in the window. Only the button "Estimate spikes" makes them, for the open recording; it is not kept in the profile. Likeness to the true
+  spikes of made-up cells (60 Hz, decay 0.7 s, in steps of about 0.1 s): 0.88 with noise of 10 % of a frame's light, against 0.39 for ΔF/F itself; 0.60 against 0.34 with 30 %.
 - ΔF/F in the data viewer is the mean of a region divided by its own median over the shown (downsampled) frames, so
   baseline is 1, as `act` in the metafiles. The camera's dark offset (about 100 counts) is not subtracted.
 - Data viewer, Images "ΔF/F" (off by default): every pixel divided by its own median over the recording, baseline 1. The
@@ -722,7 +767,8 @@ after a restart because devices are opened at start.
   those without. pyqtgraph's own "A" button is hidden there.
 - ROIs of the data viewer: rectangle and circle by dragging, polygon by clicking its corners (double click finishes, right
   click takes back a corner). A pixel belongs to an ROI when its centre is inside; a polygon that crosses itself
-  follows the even-odd rule. The ROI row stands under the images, as on the two-photon Imaging page.
+  follows the even-odd rule. The ROI row stands under the images, as on the two-photon Imaging page. *Move*, an icon without the word like the shapes and never in the accent colour, is on while
+  nothing is drawn (`shape_buttons`, key None).
 - ROIs are a view for the moment, on Imaging and in the data viewer, and are never saved (`gui/regions.py`). A click selects the ROI under the mouse, the smallest if
   there are several; its line is thicker. The arrow keys move it by a pixel, with Shift by ten, to where they point on the screen, also in a flipped view; Delete
   deletes it. The keys belong to the image that was clicked last, so they do nothing while something is typed. An ROI cannot be moved off the image.
@@ -787,6 +833,21 @@ Widefield only. It replaces the ROI templates of the LabVIEW program and its cal
 - The same command again within half a second (a slider) leaves only the last one. Nothing is written per frame.
 - The caller only puts a line into a queue. A thread each writes the file and the command line, so that neither a slow disk nor a Windows
   command line in which text is marked holds up the program. The camera and scan processes write no log; their messages come from the engine.
+
+## Reports of errors (engine/report.py, gui/report_window.py, gui/problem_strip.py)
+
+- Shreyas, 2026-12-26: after a crash or an error there is a way to make an issue on GitHub directly. It is a link to GitHub's form with the text filled in, so the
+  person sends it with their own account, and no token lies on the computers.
+- `gui/problem_strip.py` is the strip of `labstyle` with the button; use it in every window. An error that nobody expected keeps its traceback (`report.remember`).
+  Where no window with a strip is open, a box asks.
+- A crash (`journal.crashes`: a `.running` file without its program) is offered once at the next start. An error that ends the program, or its shutdown, is kept
+  the same way (`journal.ended_by`): at that moment the devices come first, so no window holds up the end.
+- **Nothing private:** a report is made only of what `report.py` chooses. From the log file it takes names of buttons and commands, never values. `clean()` then takes out
+  paths, servers, addresses, computers, recordings, numbers of six digits and more, and the names that the settings, the users, the private settings and the
+  typed fields of the log have. What the person writes goes through it as well before the link is opened. Rather too much is taken out than too little.
+- **Length:** GitHub refuses links over about 8,200 characters, and forgets the text of those over about 5,500 if the person has to sign in first
+  (tried on 2026-12-26). The oldest steps are left out first. Windows Server 2022 opens links of 12,000 characters.
+- The text is made in a thread, the window blocks nothing, and no browser is started while anything is recorded on the computer.
 
 ## Speed (tools/performance.py)
 
@@ -1118,8 +1179,10 @@ back, and after z if wanted: by pyRIS (`alone`, only while it may move the stage
 nothing and so also works while the stage is locked. Each move is compared with the middle of the two images at the start around it, so an even drift does not
 count. What is left at the start is shown; an error above 5 % is a warning. With positions the result is the same matrix that *Calibrate* gives, kept with the
 rotation. Without them the user enters the distance, the direction is not known, and only the size is kept (`calibration.um_per_px`): Find reference keeps its
-matrix. The size holds at every rotation. With a real resonant scanner it is also kept for files of Iris at the zoom of pyRIS (`zlayout.keep_for_zoom`): Iris
-writes the volts of the resonant scanner and the whole range of the y galvo.
+matrix. The shift with depth is kept too (`calibration.sideways`, µm per µm), until it is measured again. The size holds at every rotation. With a real resonant scanner it is also kept for files of Iris at the zoom of pyRIS (`zlayout.keep_for_zoom`): Iris
+writes the volts of the resonant scanner and the whole range of the y galvo. `enter` takes the size from the user, width and height apart
+(`calibration.size_entered`), and leaves that matrix alone too; a later measurement replaces it. The Stage panel shows the size in use, with where it
+comes from, in the heading of this part, which is a line that is there anyway: Saved locations has to stay in view on a screen of 1080 lines. The page PSF does not, because it measures at a zoom of its own.
 
 **Finding a reference again** (`register.py`, `finder.py`).
 
@@ -1359,7 +1422,7 @@ What can fail, and what then happens (`tests/test_twophoton_faults.py`):
 | The buffer of the FPGA card is full | the same: later pixels would be at wrong places |
 | Lost frames | written as blank ones, and left out of the reference image of their layer |
 | The acquisition process dies | laser shutter closed, scanner parked by the program; `_acq.json` is written from what is in the files |
-| The program dies | the acquisition process sees it within 1 s, closes the shutter and ends. PMTs, power and laser stay as they were |
+| The program dies | a recording goes on to its planned end (section 8), a live view or a z series ends within 1 s with the shutter closed. Then PMTs, power, imaging laser and opto laser are switched off by `engine/guard.py` |
 | The live images fail | the recording goes on without them |
 | A device does not answer for 2 s | it counts as not connected; *Connect all* on the Devices page opens it again |
 | The opto laser does not answer at the start | no recording, no stack ID is used up |

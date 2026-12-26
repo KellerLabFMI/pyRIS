@@ -19,6 +19,7 @@ from ..drivers import NONE, OPTIONAL, SIMULATED, catalogue, devices, found
 from ..engine import computer, newrig
 from ..engine.config import installed_cameras
 from . import theme
+from .machine_panel import MachinePanel
 
 PAGES = ("Setup", "Devices", "Lines and ports", "Save")
 NOT_CHOSEN = "Not chosen yet"
@@ -91,10 +92,7 @@ class RigDialog(QtWidgets.QDialog):
                 item.widget().deleteLater()
 
     def _setup_page(self):
-        page = QtWidgets.QWidget()
-        lay = QtWidgets.QVBoxLayout(page)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(SIZE["gap"])
+        page, lay = self._scroll()
         self.engine_box = QtWidgets.QComboBox()
         for engine, made in rigs_mod.ENGINES.items():
             if made is not None:
@@ -110,7 +108,10 @@ class RigDialog(QtWidgets.QDialog):
             self.name_edit.setEnabled(False)
         self.name_edit.textChanged.connect(self._check)
         self.title_edit.textChanged.connect(self._check)
-        lay.addWidget(theme.form_field("What the setup does", self.engine_box))
+        self.machine = MachinePanel(self.name, self.cfg["rig"] if self.cfg else None)
+        self.machine.changed.connect(self._check)
+        lay.addWidget(self.machine)
+        lay.addWidget(theme.form_field("What its devices are for (one kind at a time; the others of this machine are setups that it opens as pages)", self.engine_box))
         lay.addWidget(theme.form_field("Short name, also the name of its folder", self.name_edit))
         lay.addWidget(theme.form_field("Title in the list of setups", self.title_edit))
         lay.addStretch(1)
@@ -249,6 +250,10 @@ class RigDialog(QtWidgets.QDialog):
                 self.cfg = newrig.empty(engine)
             self.name = self.name_edit.text().strip()
             self.cfg["rig"]["title"] = self.title_edit.text().strip()
+            for key, value in self.machine.about().items():
+                self.cfg["rig"].pop(key, None)
+                if value is not None:
+                    self.cfg["rig"][key] = value
         if self.page < len(PAGES) - 1:
             self._show(self.page + 1)
         else:
@@ -263,6 +268,8 @@ class RigDialog(QtWidgets.QDialog):
             quiet = not name  # nothing was typed yet
             if not problem:
                 quiet, problem = not title, "Enter a title." if not title else newrig.check_public(title)
+            if not problem:
+                quiet, problem = False, self.machine.wrong()
             self.next_btn.setEnabled(not problem)
             self.msg.set("error", problem) if problem and not quiet else self.msg.clear()
             return

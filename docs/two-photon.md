@@ -85,6 +85,16 @@ for each PMT. The FPGA card of the present setups cannot read such a scan, and p
 
 - **Overlay** (above the images) lays both channels on top of each other in one image, each with its own colour and contrast, in live
   view and while recording. Press it again for side by side. It is off while fewer than two channels are ticked.
+- **Register** (above the images) takes the movement of the animal out of the images on screen, in live view and while recording. Each image is
+  moved to lie on the mean of the first 20 after the button was pressed; the line above the image says how far the animal has moved since.
+  - **Display only.** The files, *Snapshot* and all other pages have the images as they come. An analysis still has to register the files.
+  - *Average* is taken after the images were moved, so it gets sharper.
+  - ROIs lie on the registered image, and their live traces follow slow movement. Fast movement stays in the traces.
+  - It begins anew when the stage has moved, with another layer, and when the images do not fit any more for about a second. With too little light it
+    says "not registered: too little to see" and leaves the images where they are.
+  - It waits while a reference lies over the images, because there you have to see how the image follows the stage.
+  - It helps when the animal moves by several pixels. With less than about one, the images look the same with and without it.
+  - Only shifts are corrected, no turns, no stretching, and not a change of depth.
 - **Flip** (Settings, *Image view*) mirrors the images of both PMTs, left to right or top to bottom. **Only the view changes, never the
   saved files.** ROIs, thumbnail, data viewer, the map of the locations and the arrows of the stage follow the view, and "View flipped"
   stands above each image.
@@ -95,8 +105,8 @@ for each PMT. The FPGA card of the present setups cannot read such a scan, and p
   `pyris.flyback_lines` in the `.ini` says how many to leave out in an analysis.
 - **Size:** the size above the images and in the data viewer is that of the raw frames as acquired, with the lines of the flyback, for example
   750 x 400 px.
-- **ROIs** drawn on the images (Imaging and Data viewer) show the activity of cells. They are not saved. Click one to select it, move it
-  with the mouse or the arrow keys (Shift: by 10 pixels), and delete it with the button or the Delete key. In the data viewer, a double
+- **ROIs** drawn on the images (Imaging and Data viewer) show the activity of cells. They are not saved. The button with four arrows (*Move*), beside the shapes, ends drawing: then drag
+  an ROI to move it, or its handles to change its size. Click one to select it, move it with the mouse or the arrow keys (Shift: by 10 pixels), and delete it with the button or the Delete key. In the data viewer, a double
   click plots its trace alone.
 
 ## Stage and saved locations
@@ -130,8 +140,13 @@ with coarse z, then *go to* the kept z.
 
 ### Measure the size of a pixel
 
-*Size of a pixel* in the Stage panel finds how many µm a pixel is, along x and along y, from moves of the stage. Choose a place with much to see, and enter
-how far the stage goes: a tenth to a third of the image, for example 50 µm.
+The Stage panel always shows in one line how many µm a pixel is, along x and along y, for example *Size of a pixel: x 0.500, y 0.750 µm*, and where that comes from:
+measured, entered, or an estimate (from the settings of the setup). x and y can differ.
+
+**If you know the size,** click this line, enter *Pixel width (x)* and *Pixel height (y)*, one number each, and press *Save*.
+
+**If not,** measure it there with moves of the stage. Choose a place with much to see, and enter how far the stage goes: *Move in x*, *Move in y* and *Move in z*.
+A tenth to a third of the image is good for x and y, for example 50 µm.
 
 - **Let pyRIS move:** if pyRIS has control of the stage, it goes along x and back, along y and back, takes an image at each place, and ends where it began.
 - **Move by hand:** you make the same moves, with the control box or the arrows. pyRIS says which one comes next and shows how far the stage has gone. Press
@@ -139,8 +154,8 @@ how far the stage goes: a tenth to a third of the image, for example 50 µm.
   gives no position: enter how far you moved it.
 - **Back at the start,** image and stage should agree. If they do not, the stage has play or the tissue moved, and pyRIS says so. Arrive from the same side
   each time.
-- **z has no pixels:** there the position of the stage is the measure. The move in z shows how far the image goes sideways with depth. It cannot show whether
-  the µm of the stage are right in z.
+- **z has no pixels:** there the position of the stage is the measure. The move in z shows how far the image slides sideways with depth, for example
+  *Sideways shift: x +1.3, y -0.2 µm per 10 µm deeper*, because the objective is tilted against the stage. It cannot show whether the µm of the stage are right in z.
 - **Use this size:** from then on it is saved with every recording, and used for the map of the locations. Files of Iris at the same zoom get it too
   (see [Size of a pixel](#size-of-a-pixel)). Recordings that exist are not changed.
 
@@ -370,9 +385,10 @@ pyRIS runs a network of [DeepD3](https://github.com/ankilab/DeepD3) (Fernholz et
    differ; 0 if it was trained with several: the size in the window is used then). The tool compares the new file with the network.
 3. On the computer with pyRIS: `uv sync --extra spines` (with the other extras of the setup), then choose the file in the window.
 
-A network that was trained further is exported in the same way and takes the place of the old one.
+A network that was trained further is exported in the same way and takes the place of the old one. pyRIS trains it further itself, with the answers of
+"Spine by me" on the page [Quests](quests.md#the-networks-learn).
 
-DeepD3 looks at one plane at a time. pyRIS then joins the planes in 3D: a spine needs a clear peak of probability, two peaks that touch are divided, and
+DeepD3 itself looks at one plane at a time. pyRIS then joins the planes in 3D: a spine needs a clear peak of probability, two peaks that touch are divided, and
 what has no dendrite within 2 µm or does not stick out of it is left out and counted.
 
 **A second look at each mark** is taken if one comes with the network, as with those that were trained with the answers of [Quests](quests.md#the-networks-learn).

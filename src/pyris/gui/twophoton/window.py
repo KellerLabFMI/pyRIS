@@ -15,17 +15,20 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from labstyle import SIZE
 
 from ...engine.config import resolve_path
+from ...engine.ephys.drawing import FULL
 from ...engine.files import SPACE, FolderWatch
+from ...engine.optics import load_optics
 from ...engine.twophoton.devices import locked
 from ...engine.twophoton.settings import check_channels, pmt_name
-from .. import computers, theme
+from .. import computers, pages_part, theme
 from ..auxrec.page import AuxRecPage
 from ..behaviour.page import BehaviourPage
 from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
 from ..detach import mark, seen
 from ..image_panel import ImagePanel, RoiThumbnail, view_flip
-from ..live_view import NoView
+from ..later import Later
+from ..live_view import NoView, RegisterButton
 from ..playback_page import PlaybackPage
 from ..quests.place import Finished, QuestsPlace
 from ..session_page import SessionPage, details_on
@@ -47,6 +50,7 @@ from .settings import sections
 from .stage_panel import StagePanel
 from .tour_panel import TourPanel
 
+STAGE_MOVED = 1.0  # µm or degrees: farther, and registered images get a new reference
 PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
 PAGE_ICONS = ("camera", "ephys", "time-series", "mouse", "lightning", "virtual-reality", "play", "quests", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
 
@@ -55,6 +59,7 @@ class ScanPanel(ImagePanel):
     """One channel. live: (frame, region) that came last; the reference image can be shown in its place."""
 
     live = None
+    registered = None  # the image that is drawn in its place, with the lines of the flyback, if they are registered
     _whole = None  # that frame with the lines of the flyback, its region, and how many lines these are
     _over = None  # item with the reference image
 
@@ -88,15 +93,23 @@ class ScanPanel(ImagePanel):
         """frame: as recorded, with the lines of the flyback. They are drawn only while their button is on."""
         self.live = (frame[scan.flyback_lines:], scan.shown)
         self._whole = (frame, scan.roi, scan.flyback_lines)
+        self.registered = None
+        if shown:
+            self.draw_live(info)
+
+    def show_registered(self, frame, info, shown=True):
+        self.registered = frame
         if shown:
             self.draw_live(info)
 
     def draw_live(self, info=None):
+        frame, roi, skip = self._whole
+        if self.registered is not None:
+            frame = self.registered
         if self.flyback_btn.isChecked():
-            frame, roi, skip = self._whole
             self.show_frame(frame, roi, 1, info, skip)
         else:
-            self.show_frame(*self.live, 1, info)
+            self.show_frame(frame[skip:], self.live[1], 1, info)
 
     def place(self, scan):
         """Where the images of this scan lie. All places count from the first line of the scan, with or without the flyback on the screen."""
@@ -108,7 +121,7 @@ class ScanPanel(ImagePanel):
 
     def forget_live(self, shown=True):
         """The last frame is not kept; shown=False: the reference is on screen and stays."""
-        self.live = self._whole = None
+        self.live = self._whole = self.registered = None
         if shown:
             self.clear_frame()
 
@@ -242,6 +255,12 @@ class TwoPhotonWindow(BaseWindow):
                           "It cannot be changed during a recording.")
             cb.toggled.connect(self._saving_changed)
             self.show_row.addWidget(cb)
+        self.register_btn = RegisterButton(self.cfg, "The traces of ROIs follow slow movement. It waits while a reference lies over the images, a region "
+                                           "is drawn, or a closed loop needs the computer. A new start is made when the stage has moved.")
+        self.register_btn.toggled.connect(lambda _: self._register_ends())
+        self.show_row.addWidget(self.register_btn)
+        self._stood = {}  # where the stage was when the reference was taken
+        self._together = {}  # channel: the newest frame, until all channels of the same scan are there
         self.overlay_btn = QtWidgets.QPushButton("Overlay")
         self.overlay_btn.setCheckable(True)
         self.overlay_btn.setIcon(theme.own_icon("overlay"))
@@ -267,22 +286,19 @@ class TwoPhotonWindow(BaseWindow):
             self.opto.settings_changed.connect(self._settings_changed)
         self.stim = self.ephys.stim_page({"opto": self.opto})
         self.stim.parts_made.connect(self.detach.restore)
-        self.optics = OpticsPage(engine)
+        self._optics_then = load_optics(self.cfg)  # read now: the profile can be deleted or damaged before the page is opened
+        self.optics_place = Later(lambda: OpticsPage(engine, optics=self._optics_then))
+        self.psf_place, self.settings_place = Later(self._psf_page), Later(self._settings_page)
+        for place in (self.optics_place, self.psf_place, self.settings_place):
+            place.built.connect(self.detach.restore)  # its panels may have been in windows of their own
         self.sample_power = PowerPage(engine, self._problem)
         self.sample_power.changed.connect(self._settings_changed)
-        self.psf = PsfPage(engine, self._problem)
-        self.psf.image.color_chosen.connect(self._color_chosen)
-        self.psf.stage.origin_changed.connect(self.stage.origin_changed)
         self.session = SessionPage(engine)
         self.devices = DevicesPage(engine)
-        self.calibration = CalibrationPart(engine)
-        self.settings = SettingsPage(engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
-                                     sections=[*sections(self.cfg), computers.SECTION], check=check_channels, before_save=self._stage_control,
-                                     parts={"Stage": self.calibration, "Computers": computers.ComputersPart(self.cfg, self.HERE)})
         self.auxrec, self.behaviour = AuxRecPage(self), BehaviourPage(self)
         self.vr, self.quests, self.finished = VRPlace(self), QuestsPlace(self), Finished(engine)
-        for w in (self.ephys, self.auxrec, self.behaviour, self.stim, self.vr, self.playback, self.quests, self.optics, self.sample_power, self.psf,
-                  self.session, self.devices, self.settings):
+        for w in (self.ephys, self.auxrec, self.behaviour, self.stim, self.vr, self.playback, self.quests, self.optics_place, self.sample_power,
+                  self.psf_place, self.session, self.devices, self.settings_place):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
@@ -295,8 +311,36 @@ class TwoPhotonWindow(BaseWindow):
     def planned_s(self) -> float:
         return self._plan.rounds / self._scan.rate_hz if self._plan and not self._plan.errors else 0.0
 
+    @property
+    def optics(self) -> OpticsPage:
+        """Asking for it builds it, as for the two pages below."""
+        return self.optics_place.page
+
+    @property
+    def psf(self) -> PsfPage:
+        return self.psf_place.page
+
+    @property
+    def settings(self) -> SettingsPage:
+        return self.settings_place.page
+
+    def _psf_page(self) -> PsfPage:
+        page = PsfPage(self.engine, self._problem)
+        page.image.color_chosen.connect(self._color_chosen)
+        page.image.set_flip(*view_flip(self.cfg))
+        page.stage.origin_changed.connect(self.stage.origin_changed)
+        if self._scan is not None:
+            page.show_scan(self._scan)
+        return page
+
+    def _settings_page(self) -> SettingsPage:
+        self.calibration = CalibrationPart(self.engine)
+        return SettingsPage(self.engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
+                            sections=[*sections(self.cfg), computers.SECTION, pages_part.SECTION], check=check_channels, before_save=self._stage_control,
+                            parts={"Stage": self.calibration, "Computers": computers.ComputersPart(self.cfg, self.HERE), "Pages": pages_part.PagesPart(self)})
+
     def _profile_optics(self):
-        return self.optics.optics
+        return self.optics.optics if self.optics_place.made else self._optics_then
 
     # ------------------------------------------------------------------ left column
     def _build_region(self, full):
@@ -386,7 +430,8 @@ class TwoPhotonWindow(BaseWindow):
                 p.offer_flyback(skip, p.flyback_btn.isChecked())
                 p.place(scan)
             self.rois.set_layers(scan.layers)
-            self.psf.show_scan(scan)
+            if self.psf_place.made:
+                self.psf.show_scan(scan)
             if self.opto:
                 self.opto.show_scan(scan)
             size = self.engine.bytes_of(scan, plan)
@@ -482,10 +527,13 @@ class TwoPhotonWindow(BaseWindow):
         self.live_rec.setChecked(bool(self.cfg["display"]["live_during_recording"]))
         self._show_details()
 
+    def _psf_images(self) -> list:
+        return [self.psf.image] if self.psf_place.made else []
+
     def _update_flip(self):
         """All images of the PMTs mirrored alike, or none; no file changes."""
         flip = view_flip(self.cfg)
-        for p in (*self.panels, *self.playback.panels, self.psf.image, *(self.opto.images if self.opto else ())):
+        for p in (*self.panels, *self.playback.panels, *self._psf_images(), *(self.opto.images if self.opto else ())):
             p.set_flip(*flip)
         for thumb in filter(None, (self.thumb, self.playback.thumb)):
             thumb.set_flip(*flip)
@@ -501,6 +549,53 @@ class TwoPhotonWindow(BaseWindow):
         self._apply_show()
         self._clear_unsaved()
         self._settings_changed()  # size and data rate
+
+    # ---- registered images
+    def _registers(self, running) -> bool:
+        """Not where the user has to see how the image moves with the stage, or its place in the field."""
+        return self.register_btn.isChecked() and running is not None and running.zoom == 1 and not self.find.over.isChecked() \
+            and not (self.draw_btn and self.draw_btn.isChecked()) and self.live_view.level == FULL \
+            and not self.register_btn.images.error and self.register_btn.images.ready()
+
+    def _register(self, running) -> None:
+        """Gives the newest frames to the registration, and draws what it has ready."""
+        on, images = self._registers(running), self.register_btn.images
+        if images.error and self.register_btn.isChecked():
+            self.register_btn.failed(self._problem)
+        if not on:
+            if self.engine.registering and running is not None:  # when the scan has ended, its last image stays as it is
+                self._register_ends()
+            return
+        self.engine.set_registered(True, self.engine.drift)
+        number = {info["frame"] for _, info in self._together.values()}
+        if len(self._together) == len(self.panels) and len(number) == 1:
+            now = {a: v for a, v in self.engine.position().items() if v is not None}
+            if now.keys() != self._stood.keys() or any(abs(v - self._stood[a]) > STAGE_MOVED for a, v in now.items()):
+                self._stood = now
+            key = (self.engine.job["run"], self.engine.layer, tuple(self._stood.items()))
+            self._info = {k: info for k, (_, info) in self._together.items()}
+            images.offer(0, key, {k: frame for k, (frame, _) in self._together.items()}, number.pop(), int(self.cfg["acquisition"]["average"]),
+                         running.flyback_lines)
+            self._together = {}
+        got = images.take(0)
+        if got is None or got.key[:2] != (self.engine.job["run"], self.engine.layer):
+            return
+        for k, image in got.images.items():
+            p = self.panels[k]
+            if p.live is not None and p._whole[0].shape == image.shape:
+                p.show_registered(image, {**self._info[k], "frame": got.number, "moved": got.clear and (-got.by[1], -got.by[0])},
+                                  shown=not self.find.alone.isChecked())
+        self.engine.set_registered(True, got.drift)
+
+    def _register_ends(self) -> None:
+        """The images as they come."""
+        self._together = {}
+        self.register_btn.images.forget()
+        self.engine.set_registered(False)
+        for p in self.panels:
+            p.registered = None
+            if p.live is not None and not self.find.alone.isChecked():
+                p.draw_live()
 
     def _clear_unsaved(self):
         """A channel that is not saved shows what comes from the scanner now, never an older frame."""
@@ -535,7 +630,7 @@ class TwoPhotonWindow(BaseWindow):
     def _update_colors(self):
         for p in self.panels:
             p.show_color(theme.channel_color(self.cfg, p.channel))
-        for p in (self.opto.images if self.opto else []) + [self.psf.image]:
+        for p in (self.opto.images if self.opto else []) + self._psf_images():
             p.set_color(theme.channel_color(self.cfg, p.channel))
         self.playback.update_colors()
 
@@ -610,18 +705,18 @@ class TwoPhotonWindow(BaseWindow):
                 p.clear_frame()
 
     def page_opened(self, i):
-        if PAGES[i] == "Devices":
+        if self.PAGES[i] == "Devices":
             self.devices.update_status()
             self.devices.log.refresh()
-        elif PAGES[i] == "Stim" and self.opto:
+        elif self.PAGES[i] == "Stim" and self.opto:
             self.opto.check()  # the length of the recording may have changed
-        elif PAGES[i] == "Laser power":
+        elif self.PAGES[i] == "Laser power":
             self.sample_power.refresh()
-        elif PAGES[i] == "PSF":
+        elif self.PAGES[i] == "PSF":
             self.psf.refresh()
-        elif PAGES[i] == "Recordings":
+        elif self.PAGES[i] == "Recordings":
             self.session.refresh(look=True)
-        elif PAGES[i] == "Playback" and self.detach.is_out(self.playback):  # otherwise it sees that it is shown
+        elif self.PAGES[i] == "Playback" and self.detach.is_out(self.playback):  # otherwise it sees that it is shown
             self.playback.look()
 
     # ------------------------------------------------------------------ run
@@ -712,11 +807,18 @@ class TwoPhotonWindow(BaseWindow):
             if got is None or running is None or got[0].shape != running.shape:
                 continue
             info = {**got[1], "size": running.roi[2:]}
-            self.psf.add_frame(got[0][running.flyback_lines:], running.shown, info, i)
+            if self.psf_place.made:
+                self.psf.add_frame(got[0][running.flyback_lines:], running.shown, info, i)
             if running.zoom == 1:  # the small field for beads is only for the PSF page
-                p.show_live(got[0], running, info, shown=not self.find.alone.isChecked())
+                registers = self._registers(running)
+                kept = p.registered
+                p.show_live(got[0], running, info, shown=not registers and not self.find.alone.isChecked())
+                if registers:
+                    p.registered = kept  # stays on screen until this one is moved
+                    self._together[i] = got[0], info
                 if self.opto:
                     self.opto.add_frame(*p.live, 1, info, True, k=i)
+        self._register(running)
         self.locations.image_taken()
         if now - self._trace_t > 0.2:
             self._trace_t = now
@@ -729,11 +831,12 @@ class TwoPhotonWindow(BaseWindow):
             if self.opto:
                 self.opto.update_state()
             self.stim.update_state()
-            self.psf.update_state()
+            if self.psf_place.made:
+                self.psf.update_state()
             self.sample_power.update_state()
-            if seen(self.calibration):
+            if self.settings_place.made and seen(self.calibration):
                 self.calibration.update_state()
-            if seen(self.optics):
+            if self.optics_place.made and seen(self.optics):
                 self.optics.update_live(self.engine.light_state())
         touring = bool(self.engine.tour.busy or self.engine.sample_power.busy)
         if self.engine.tour.busy and state == "recording" and before != "recording":

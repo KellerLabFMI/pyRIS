@@ -63,8 +63,15 @@ class MouseMap(StageMap):
         super().set_calibration(px_per_um, rotation)
         self.owner.calibrated()
 
-    def set_pixel_size(self, um_per_px) -> None:
-        super().set_pixel_size(um_per_px)
+    def set_pixel_size(self, um_per_px, entered: bool = False) -> None:
+        super().set_pixel_size(um_per_px, entered)
+        self._also_own()
+
+    def set_sideways(self, um_per_um) -> None:
+        super().set_sideways(um_per_um)
+        self._also_own()
+
+    def _also_own(self) -> None:
         self.owner.own.calibration = copy.deepcopy(self.calibration)
         self.owner.own.save()
 

@@ -120,7 +120,8 @@ def snapshot(cfg: dict) -> dict:
     for key in cfg.get("_lab", ()):
         out.pop(key, None)
     out["session_info"] = {**(out.get("session_info") or {}), **NOT_KEPT}
-    return out
+    from .viewing import without
+    return without(out, cfg)
 
 
 def comparable(settings: dict) -> dict:

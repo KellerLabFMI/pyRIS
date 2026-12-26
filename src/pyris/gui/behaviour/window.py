@@ -23,7 +23,7 @@ from ...engine.behaviour.small import part_of
 from ...engine.behaviour.trackers import PUPIL, SHAPE
 from ...engine.behaviour.training import set_name
 from ...engine.files import SPACE, FolderWatch
-from .. import tables, theme
+from .. import pages_part, tables, theme
 from ..auxrec.page import as_page
 from ..base_window import BaseWindow
 from ..detach import seen
@@ -172,6 +172,8 @@ class BehaviourWindow(BaseWindow):
 
     def __init__(self, engine, host=None):
         """host: the window with the page Behaviour camera (page.py) that shows this one."""
+        if host is None:  # the log is on the page Devices (all_pages.py)
+            self.PAGES, self.PAGE_ICONS = zip(*((p, i) for p, i in zip(PAGES, PAGE_ICONS) if p != "Log"))
         super().__init__(engine, host)
         self.resize(1600, 1000)
         self._auto = True  # listen as soon as the devices are connected
@@ -207,10 +209,11 @@ class BehaviourWindow(BaseWindow):
         right.addWidget(self._build_traces(), 2)
         row.addLayout(right, 1)
         self.log = LogPanel(engine)
-        self.settings = SettingsPage(engine, sections=sections(self.cfg, host is not None), check=engine.check)
-        for w in (page, self.log, self.settings):
+        self.settings = SettingsPage(engine, sections=[*sections(self.cfg, host is not None), *([pages_part.SECTION] if host is None else [])], check=engine.check,
+                                     parts={"Pages": pages_part.PagesPart(self)} if host is None else None)
+        for w in (page, *([self.log] if host is not None else []), self.settings):
             self.pages.addWidget(w)
-        self.nav.currentRowChanged.connect(self._page_changed)
+        self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
         self._show_saving()
         self._show_method()
@@ -252,7 +255,7 @@ class BehaviourWindow(BaseWindow):
         self.stop_btn.setIcon(icon("stop"))
         self.stop_btn.clicked.connect(self._stop)
         self.hand_btn = QtWidgets.QPushButton("Record by hand")
-        self.hand_btn.setIcon(icon("record"))
+        theme.show_icon(self.hand_btn, "record")
         self.hand_btn.setToolTip("A recording without the start signal, for example to have images for the training of a network. It gets no stack ID.\n"
                                  "If the signal rises meanwhile, this recording ends and that of the signal begins.")
         self.hand_btn.clicked.connect(lambda: self._try(self.engine.record_by_hand, not (self.engine.current() or {}).get("by_hand")))  # as its words say
@@ -333,7 +336,7 @@ class BehaviourWindow(BaseWindow):
             self.format.addItem(f"Motion JPEG (.avi), quality {save['quality']}", format_of(save))
         self.format.activated.connect(self._format_chosen)
         g.body.addWidget(theme.form_field("File format", self.format))
-        g.body.addLayout(theme.side_by_side(theme.form_field("Saved are", self.what), self.every_field, theme.form_field("Exposure time", self.exposure)))
+        g.body.addLayout(theme.side_by_side(theme.form_field("Saved are", self.what), self.every_field, theme.form_field("Exposure", self.exposure)))
         self.few_note = theme.Status("warning", "Body parts cannot be followed again later in images that were not saved.")
         g.body.addWidget(self.few_note)
         g.body.addWidget(self._region_row("save"))
@@ -591,7 +594,7 @@ class BehaviourWindow(BaseWindow):
 
     def _enter_input(self):
         """Where the copy of the stimulation comes in."""
-        self.nav.setCurrentRow(PAGES.index("Settings"))
+        self.show_page("Settings")
         self.settings.show_field(("stimulation", "inputs", 0, "line"))
 
     def _show_saving(self):
@@ -788,7 +791,7 @@ class BehaviourWindow(BaseWindow):
         current = e.current() if recording else None
         by_hand = bool(current and current["by_hand"])
         self.hand_btn.setText("End recording by hand" if by_hand else "Record by hand")
-        self.hand_btn.setIcon(icon("stop" if by_hand else "record"))
+        theme.show_icon(self.hand_btn, "stop" if by_hand else "record")
         self.hand_btn.setEnabled(e.ready and (by_hand or not recording))
         for w in (self.folder_edit, self.folder_edit.browse):
             w.setEnabled(not recording)
