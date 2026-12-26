@@ -11,6 +11,8 @@ goes through them.
 Who wants to can put an outline right as well (`put`, `draw`, `shift`, `resize`, `remove`, `as_proposed`): that of the mark that is asked
 about, and at the end that of any other one that was confirmed. This is no answer yet: what was corrected still has to be confirmed.
 
+In a headset (vr.py) many marks are seen at once, and answered in any order: `mark`, `move`, `click`, `finish`.
+
 `back` takes back the last thing that was done, as often as wanted.
 """
 
@@ -72,6 +74,7 @@ class Play:
     def __init__(self, question: Question, without=(), clock=time.monotonic, ask_shape: bool = False):
         """without: body parts that are not asked about. ask_shape: a yes says which shape the spine has."""
         self.q, self._clock, self._since = question, clock, clock()
+        self.in_vr = False  # something was said in a headset
         n = len(question.places)
         self.pose, self._ask_shape = question.game == "pose", ask_shape and question.game == "spines"
         edge = tuple(k for k, part in enumerate(question.parts) if _EDGE_POINT.match(part)) if self.pose else ()
@@ -179,6 +182,8 @@ class Play:
 
     def _next(self) -> None:
         self._s.at += 1
+        while not self.pose and self._s.at < len(self.asks) and self._s.said[self._s.at] != NOT_ASKED:  # it was answered in a headset
+            self._s.at += 1
         self._s.edge = []
         self._ask()
 
@@ -305,12 +310,12 @@ class Play:
             return
         self._step(chosen=-1)
         s = self._s
-        s.shapes.pop(number, None)
         if number < n:
+            s.shapes.pop(number, None)
             s.said[number] = NO
             s.spine_shapes.pop(number, None)
-        else:  # the numbers of those that were added later move up
-            s.shapes = {k - (k > number): shape for k, shape in s.shapes.items()}
+        else:
+            self._forget(number)
 
     def as_proposed(self) -> None:
         """The outline or place of the mark, as it was before anybody corrected it."""
@@ -318,6 +323,46 @@ class Play:
             number = self.corrected
             self._step()
             del self._s.shapes[number]
+
+    # ------------------------------------------------------------------ all marks at once, in any order (not for body parts)
+    def mark(self, number: int, answer: int) -> None:
+        """YES, NO, UNSURE to this mark. One that was added: NO takes it away."""
+        if self.stage == DONE or number not in self.numbers or number >= len(self.said) and answer != NO:
+            return
+        self._step(chosen=-1)
+        s = self._s
+        if number >= len(s.said):
+            self._forget(number)
+            return
+        self._answered(number, answer)
+
+    def _answered(self, number: int, answer: int) -> None:
+        s = self._s
+        s.said[number] = answer
+        if self._ask_shape and answer == YES:
+            s.spine_shapes[number] = UNSURE
+        else:
+            s.spine_shapes.pop(number, None)
+        s.at = next((k for k, said in enumerate(s.said) if said == NOT_ASKED), len(self.asks))
+        s.stage = MARK if s.at < len(self.asks) else MISSING
+
+    def move(self, number: int, picture: int, y: float, x: float) -> None:
+        """This mark is a spine or a cell, and it is there."""
+        if self.stage != DONE and number in self.numbers:
+            self._change(number, (picture, y, x), self.grown(picture, y, x, number), CLICKED)
+            if number < len(self.said):
+                self._answered(number, YES)
+
+    def finish(self, whole: bool) -> None:
+        """Marks without an answer are left out of the training. whole: nothing is missing."""
+        if self.stage != DONE:
+            self._step(stage=DONE, whole=whole)
+
+    def _forget(self, number: int) -> None:
+        """One that was added. The numbers of those that were added later move up."""
+        shapes = self._s.shapes
+        shapes.pop(number)
+        self._s.shapes = {k - (k > number): shape for k, shape in shapes.items()}
 
     def _change(self, number: int, at: tuple, mask: np.ndarray, how: int, again: str = "") -> None:
         old = self._s.shapes[number].how if number in self._s.shapes else 0
@@ -423,6 +468,9 @@ class Play:
                 left_out |= here | (q.marks == k + 1)
         for k in range(n, last):
             marks[s.shapes[k].mask & (marks == 0)] = k + 1
+        if len(q.way):
+            from .vr import around_way
+            left_out |= around_way(q) == 0  # nobody has seen it
         left_out &= marks == 0
         how, clicks = np.zeros(last, np.int8), np.full((last, 3), np.nan, np.float32)
         for k, shape in s.shapes.items():
@@ -431,7 +479,7 @@ class Play:
                 if shape.how & CLICKED:
                     clicks[k] = shape.at
         shapes = np.array([s.spine_shapes.get(k, NOT_ASKED) for k in range(last)] if self._ask_shape else [], np.int8)
-        return Answer(said, marks, left_out, s.whole, np.array([at for at, _ in self.added], np.float32).reshape(-1, 3), how, clicks, spine_shapes=shapes, by=by, at=now, seconds=took)
+        return Answer(said, marks, left_out, s.whole, np.array([at for at, _ in self.added], np.float32).reshape(-1, 3), how, clicks, spine_shapes=shapes, by=by, seen="vr" if self.in_vr else "", at=now, seconds=took)
 
 
 def shifted(mask: np.ndarray, lines: int, pixels: int) -> np.ndarray:

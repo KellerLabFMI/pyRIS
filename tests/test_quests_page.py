@@ -519,7 +519,7 @@ def test_the_views_have_room_in_large_and_small_windows(opened, sided, size):
         shown = [w.geometry() for w in ((b.model, b.model_words, b.round, b.round_words, b.right) if solid else b.views) if w.isVisible()] + [w.geometry() for w in (b.switches, b.ask, b.lut, b.keyboard) if w.isVisible()]
         assert not any(r.intersects(other) for k, r in enumerate(shown) for other in shown[k + 1:]) and all(b.rect().contains(r) for r in shown), size
         boxes = [w for w in b.switches.findChildren(QtWidgets.QAbstractButton) if w.isVisible()]
-        assert len(boxes) == (5 if solid else 4) and all(w.width() >= w.sizeHint().width() and w.height() >= w.sizeHint().height() for w in boxes), size
+        assert len(boxes) == (6 if solid else 5) and all(w.width() >= w.sizeHint().width() and w.height() >= w.sizeHint().height() for w in boxes), size
     QtWidgets.QApplication.processEvents()
     before = [w.geometry() for w in (*b.views, b.switches, b.ask, b.lut)]
     page.tools.open(True)

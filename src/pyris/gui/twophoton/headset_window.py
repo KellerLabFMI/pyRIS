@@ -21,13 +21,15 @@ STEPS = ("Connect the headset: to the same network as this computer, or by a USB
 FIREWALL = ("If the address does not open: Windows asks once whether Python may be reached from the network, and somebody with administrator rights has to allow it. "
             "Some networks keep Wi-Fi and cable apart; then use a router of your own.")
 CABLE_TIP = ("Without any network. The headset has to be in developer mode, and the program adb has to be on this computer. Press it again when the cable was unplugged")
-COLORS = ("window", "panel", "control", "border", "text", "text_secondary", "accent", "on_accent", "error")
+COLORS = ("window", "panel", "control", "border", "text", "text_secondary", "accent", "on_accent", "error", "ok", "warning")
 
 
 class HeadsetWindow(QtWidgets.QDialog):
-    def __init__(self, parent):
+    def __init__(self, parent, title: str = "Hologram in a VR headset", steps=STEPS, shows: str = "The headset shows this stack. What you change here is seen there too."):
+        """shows: what is said while the headset has everything."""
         super().__init__(parent)
-        self.setWindowTitle("Hologram in a VR headset")
+        self.setWindowTitle(title)
+        self._shows = shows
         self.offer, self.error = None, ""
         self._cable = None  # (the offer, what is missing), written by the thread that looks for the headset
         lay = QtWidgets.QVBoxLayout(self)
@@ -45,7 +47,7 @@ class HeadsetWindow(QtWidgets.QDialog):
         self.form = form
         lay.addWidget(p)
         p = theme.Panel("How to")
-        for k, words in enumerate(STEPS):
+        for k, words in enumerate(steps):
             p.body.addWidget(theme.label(f"{k + 1}. {words}", wrap=True, whole=True))
         p.body.addWidget(theme.label(FIREWALL, wrap=True, whole=True))
         lay.addWidget(p)
@@ -145,15 +147,19 @@ class HeadsetWindow(QtWidgets.QDialog):
             offer.waits = waits
             if shown is not None:
                 offer.show(shown)
+        self.status.set(*self.state(waits))
+
+    def state(self, waits: bool) -> tuple[str, str]:
+        """How it stands with the headset, for theme.Status."""
+        offer = self.offer
         if self.error or offer is None:
-            self.status.set("error", self.error or "The page for the headset is not offered.")
-        elif offer.blocked():
-            self.status.set("warning", "Too many wrong codes were entered. Press New code.")
-        elif waits:
-            self.status.set("idle", "Waits: something is being recorded. A headset keeps what it already shows.")
-        elif offer.loaded():
-            self.status.set("ok", "The headset shows this stack. What you change here is seen there too.")
-        elif offer.connected():
-            self.status.set("active", "The headset is loading the stack", busy=True)
-        else:
-            self.status.set("idle", "Waiting for the headset.")
+            return "error", self.error or "The page for the headset is not offered."
+        if offer.blocked():
+            return "warning", "Too many wrong codes were entered. Press New code."
+        if waits:
+            return "idle", "Waits: something is being recorded. A headset keeps what it already shows."
+        if offer.loaded():
+            return "ok", self._shows
+        if offer.connected():
+            return "busy", "The headset is loading the stack"
+        return "idle", "Waiting for the headset."

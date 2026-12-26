@@ -22,7 +22,7 @@ from labstyle import SIZE, icon, set_kind
 from ...engine import users
 from ...engine.quests import play as p
 from ...engine.quests.desk import RESTS, ROUND, Desk
-from ...engine.quests.files import NO, UNSURE, YES
+from ...engine.quests.files import NO, UNSURE, YES, name_in_vr, person_name
 from ...engine.quests.shapes import SPINE_SHAPES
 from .. import tables, theme
 from ..behaviour.marks import words_of
@@ -33,6 +33,7 @@ from .keyboard import BACK, SPACE
 from .keys import ArrowKeys
 from .shapes import WIDE, SpineShapes
 from .start import Start
+from .vr import InVr
 
 Key = QtCore.Qt.Key
 GAMES = {"spines": "Spine by me", "cells": "Ring any cells?", "pose": "Say cheese"}
@@ -227,6 +228,7 @@ class QuestsPage(QtWidgets.QWidget):
         self._hidden_since = None  # T was pressed then
         self._suits = ""  # the game for which the question is arranged
         self._without = self._seen_at = time.monotonic()  # since when no image is shown; the last look at the clock
+        self._used: tuple = ()  # whose images of which game are shown
         self._guided = ""  # the quest whose keys were shown or not
         self._guide_s = 0.0  # so long the keys and the sizes stay for somebody new
         self.options = Options(self, user)
@@ -244,12 +246,14 @@ class QuestsPage(QtWidgets.QWidget):
         self.board.clicked.connect(self._clicked)
         self.board.drawn.connect(self._drawn)
         self.board.switches.changed.connect(self._show)
+        self.vr = InVr(self)
+        self.board.switches.to_headset.connect(self._headset)
         self.board.dragged.connect(lambda lines, pixels, number: self._put_right(lambda play: play.shift(lines, pixels, number)))
         self.board.resized.connect(lambda steps: self._put_right(lambda play: play.resize(steps)))
         self.note = self._build_note()
         self.start = Start(GAMES, ABOUT)
         self.start.chosen.connect(self.choose)
-        for w in (self.header, self.bar, self.board, self.note, self.start):
+        for w in (self.header, self.bar, self.board, self.note, self.vr.panel, self.start):
             w.setParent(self)
         self.confetti = Confetti(self)
         self._keys()
@@ -442,6 +446,9 @@ class QuestsPage(QtWidgets.QWidget):
         self.board.setGeometry(x, top, wide, free)
         note = QtCore.QSize(min(480, w), self.note.heightForWidth(min(480, w)) if self.note.hasHeightForWidth() else self.note.sizeHint().height())
         self.note.setGeometry(QtCore.QRect(QtCore.QPoint((w - note.width()) // 2, max(top, (h - note.height()) // 3)), note))
+        panel, wide = self.vr.panel, min(480, w)
+        high = max(panel.sizeHint().height(), panel.heightForWidth(wide))
+        panel.setGeometry((w - wide) // 2, max(top, (h - high) // 3), wide, high)
         self.start.setGeometry(0, head, w, h - 2 * head)  # in the middle of the page
         self.confetti.setGeometry(self.rect())
 
@@ -457,7 +464,21 @@ class QuestsPage(QtWidgets.QWidget):
         self._use()
         self.setFocus()
 
+    def _headset(self, on: bool) -> None:
+        """Into the headset with the image that is shown, or back to the screen with what is left of it."""
+        if on:
+            self._stop_drawing()
+            self.board.set_play(None)
+            self.vr.begin()
+        else:
+            self.vr.end()
+        self._use()
+        if not on and self.play is not None:
+            self.board.set_play(self.play)
+        self._show()
+
     def go_to_start(self) -> None:
+        self.vr.leave()
         self.at_start = True
         self.confetti.stop()
         self.desk.pause()
@@ -469,11 +490,15 @@ class QuestsPage(QtWidgets.QWidget):
         if self.at_start:
             self._show()
             return
-        before = self.desk.game, self.desk.me, self.desk.own_folder
+        who = self.options.who.text()
+        now = self.game, person_name(who), self.options.own_folder, self.vr.wants_long
         if self.isVisible():
-            self.desk.use(self.game, self.options.who.text(), self.options.own_folder)
-        if (self.desk.game, self.desk.me, self.desk.own_folder) != before:
-            self._put_back()
+            self.desk.use(self.game, name_in_vr(who) if self.vr.on else who, *now[2:])
+            if self._used != now:
+                self._used = now
+                self._put_back()
+            elif self.play is not None:
+                self.desk.holds(self.play.q)
         self._show()
 
     def showEvent(self, ev) -> None:
@@ -484,6 +509,9 @@ class QuestsPage(QtWidgets.QWidget):
 
     def hideEvent(self, ev) -> None:
         super().hideEvent(ev)
+        if self.vr.on and ev.spontaneous():  # who wears a headset does not look at the window
+            return
+        self.vr.leave()
         self.timer.stop()
         self.confetti.stop()
         self.desk.pause()
@@ -493,6 +521,7 @@ class QuestsPage(QtWidgets.QWidget):
     def end(self) -> None:
         """The program closes."""
         self.timer.stop()
+        self.vr.stop()
         self.board.close_3d()
         self.desk.close()
 
@@ -500,7 +529,7 @@ class QuestsPage(QtWidgets.QWidget):
     def _set_play(self, play: p.Play | None) -> None:
         self.play = play
         self._without = time.monotonic()
-        self.board.set_play(play)
+        self.board.set_play(None if self.vr.on else play)
 
     def _put_back(self) -> None:
         """The image that is shown was not finished."""
@@ -525,6 +554,8 @@ class QuestsPage(QtWidgets.QWidget):
         rests = self.desk.rests()
         if rests != self.resting:
             self._rest(rests)
+        if self.vr.on:
+            self.vr.follow()
         if rests or self.at_start:
             return
         self._guide()
@@ -686,16 +717,19 @@ class QuestsPage(QtWidgets.QWidget):
 
     def _went_on(self) -> None:
         if self.play.stage == p.DONE:
-            answer = self.play.answer(self.desk.me)
+            who = self.options.who.text()
+            answer = self.play.answer(name_in_vr(who) if self.play.in_vr else self.desk.me)
             self.desk.give(self.play.q, answer)
             for k in self.counted:
                 self.counted[k] += int((answer.said == k).sum())
             self.counted[YES] += len(answer.added)
             self.done += 1
             self.over = self.done >= ROUND
+            if self.over and self.vr.on:  # nobody is at the screen to begin another one
+                self._new_round()
             self._set_play(None)
             self._tick()  # the next one is mostly there already
-        else:
+        elif not self.vr.on:
             self.board.show_marks()
         self._show()
         if self.over and not self.resting:
@@ -747,10 +781,11 @@ class QuestsPage(QtWidgets.QWidget):
         for w in (self.start_btn, self.name, self.count, self.bar):
             w.setVisible(not self.at_start)
         for shortcut in self.shortcuts.values():
-            shortcut.setEnabled(not self.at_start)  # there the keys choose a button
+            shortcut.setEnabled(not self.at_start and not self.vr.on)  # at the start the keys choose a button
         self.name.setText(f"<b>{GAMES[self.game]}</b>")
         self.name.setToolTip(ABOUT[self.game])
-        self.board.setVisible(play is not None and not self.resting and not self.at_start)
+        self.board.setVisible(play is not None and not self.resting and not self.at_start and not self.vr.on)
+        self.vr.panel.setVisible(self.vr.on and not self.at_start)
         if not self.over or self.resting:
             self.confetti.stop()
         if play is not None:
@@ -823,7 +858,7 @@ class QuestsPage(QtWidgets.QWidget):
 
     def _show_note(self, kind: str, words: str) -> None:
         before = self.why.text(), self.note_title.text()
-        on = not self.at_start and (self.resting or self.play is None and (self.over or time.monotonic() - self._without > NOTE_S))
+        on = not self.at_start and not self.vr.on and (self.resting or self.play is None and (self.over or time.monotonic() - self._without > NOTE_S))
         if on:
             over = self.over and not self.resting
             self.note_title.setText("Round finished" if over else GAMES[self.game])

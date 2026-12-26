@@ -7,7 +7,8 @@
 <!-- Served by headset.py, which fills in the colours of the theme. Everything is in this one file: the headset loads nothing from elsewhere. -->
 <style>
 :root { --window: /*window*/; --panel: /*panel*/; --control: /*control*/; --border: /*border*/; --text: /*text*/; --text2: /*text_secondary*/;
-        --accent: /*accent*/; --on-accent: /*on_accent*/; --error: /*error*/; }
+        --accent: /*accent*/; --on-accent: /*on_accent*/; --error: /*error*/;
+        --ok: /*ok*/; --warning: /*warning*/; }
 * { box-sizing: border-box; }
 body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: var(--window); color: var(--text); font: 18px/1.45 "Source Sans 3", system-ui, sans-serif; }
 header { padding: 16px 24px; background: var(--panel); border-bottom: 1px solid var(--border); }
@@ -210,6 +211,18 @@ function shape(numbers, index) {
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(index), gl.STATIC_DRAW);
   return { vao, n: index.length };
 }
+/* The marks, 1 from their middle: a ring is a spine, an open ring is not answered yet, two halves are not clear, a cross is none. */
+function signs() {
+  const parts = 48, ring = keep => {
+    const at = [], index = [];
+    for (let k = 0; k <= parts; k++) for (const r of [0.8, 1]) at.push(r * Math.cos(2 * Math.PI * k / parts), r * Math.sin(2 * Math.PI * k / parts), 0);
+    for (let k = 0; k < parts; k++) if (keep(k)) index.push(2 * k, 2 * k + 1, 2 * k + 2, 2 * k + 1, 2 * k + 3, 2 * k + 2);
+    return shape(at, index);
+  };
+  const a = 0.62, b = 0.8, cross = [[-b, -a], [-a, -b], [b, a], [a, b], [-b, a], [-a, b], [b, -a], [a, -b]].flatMap(v => [...v, 0]);
+  return { [1]: ring(() => true), [-2]: ring(k => k % 6 < 3), [-1]: ring(k => k % 24 > 3 && k % 24 < 20), [0]: shape(cross, [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]),
+           dot: shape([-1, 0, 0, 0, -1, 0, 1, 0, 0, 0, 1, 0], [0, 1, 2, 0, 2, 3]) };
+}
 let paint = null;
 function prepare() {
   const corners = [0, 1, 2, 3, 4, 5, 6, 7].flatMap(k => [(k & 1) * 2 - 1, (k >> 1 & 1) * 2 - 1, (k >> 2 & 1) * 2 - 1]);
@@ -220,7 +233,7 @@ function prepare() {
     // seen from outside, the corners of each side run against the clock
     box: shape(corners, [0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5]),
     edges: shape(corners, edges), square: shape([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], [0, 1, 2, 2, 1, 3]),
-    picture: gl.createTexture(), words: "", points: [], blocks: [], tables: gl.createTexture(), panel: gl.createTexture(),
+    signs: signs(), picture: gl.createTexture(), words: "", points: [], blocks: [], tables: gl.createTexture(), panel: gl.createTexture(),
   };
 }
 function texture3d(n, filter) {
@@ -253,6 +266,7 @@ function bring() {
   const other = b.box && (!what || !what.box || what.name !== b.name || String(what.box) !== String(b.box));
   paint.volumes[b.many] = paint.volumes[b.many] || program(VOLUME(b.many));
   Object.assign(paint, { points: coming.points, blocks });
+  if (state && state.marks) b.data = data;   // to find the brightest point beside a tip
   what = b; has = b.number; channels = []; coming = null; dirty = panel.stale = true;
   if (state && state.number === has) adopt(state);
   if (other) { first = true; if (!session) home([0, 0, 0], [0, 0, 0, 1]); }
@@ -276,8 +290,120 @@ function adopt(now) {
   const mine = new Map(channels.map(c => [c.key, c])), later = now.done < sent;
   const newest = now.channels.map(c => ({ ...c, own: c.gamma, ...(later && mine.has(c.key) ? (({ low, high, gamma, auto }) => ({ low, high, gamma, auto }))(mine.get(c.key)) : {}) }));
   if (JSON.stringify(newest) !== JSON.stringify(channels)) { channels = newest; dirty = panel.stale = true; }
+  adoptMarks(now);
   if (!later && now.way !== way) { way = now.way; dirty = panel.stale = true; }
   if (what) for (const k of ["cut", "depths", "turn", "by_depth"]) if (String(what[k]) !== String(now[k])) { what[k] = now[k]; dirty = true; }
+}
+
+/* ---------------------------------------------------------------- marks (Marks in headset.py): answered, moved and added with the tip that stands out from each hand
+   What is done here is seen at once, and goes to the computer in this order, each with a number. Its answer counts: when it has done all of it, its marks are shown. */
+const YES = 1, NO = 0, UNSURE = -1, OPEN = -2;
+let marks = null, edits = [], posted = 0, hidden = false, says = YES;   // edits: that are not in what the computer shows; posted: number of the newest that it took; says: what a pinch says
+const SNAP = 0.3, DEEP = 2.5;        // µm to the sides, and really in z: so far from the tip the brightest point is taken. The focus is long, so the depth is not known better
+const RING = 0.55, NEAR = 0.015;     // µm: size of a mark; metres: so near to the tip it is meant
+const MOVED = 0.012;                 // metres: from here on a mark is moved as well
+const last = () => edits.length ? edits[edits.length - 1].id : posted;
+const local = p => times(turn(back(stack.q), sub(p, stack.at)), 1 / stack.scale), partOf = p => local(p).map((v, k) => v / what.box[k] + 0.5);
+const placed = part => add(stack.at, turn(stack.q, part.map((v, k) => (v - 0.5) * what.box[k] * stack.scale)));
+/* The numbers of the marks change then: nothing more until the computer has said the new ones. */
+const unsettled = () => edits.some(e => e.what === "back" || e.gone);
+function edit(what_, more, gone = false) {
+  if (!marks || !marks.open || unsettled()) return false;
+  edits.push({ e: { id: Math.max(Date.now(), last() + 1), of: marks.key, what: what_, ...more }, gone, get id() { return this.e.id; }, get what() { return this.e.what; } });
+  const m = marks.ones.find(o => o[0] === more.mark);
+  if (what_ === "said" && m) { if (m[3]) marks.ones = marks.ones.filter(o => o !== m); else m[2] = more.answer; }
+  if (what_ === "move" && m) [m[1], m[2]] = [more.at, YES];   // who puts it on a spine says that it is one
+  if (what_ === "add") marks.ones.push([-1, more.at, YES, true]);
+  if (what_ === "done" || what_ === "skip") marks.open = false;
+  panel.stale = dirty = true;
+  soon(20);
+  return true;
+}
+const answer = (number, said) => { const m = marks.ones.find(o => o[0] === number); return m && !(m[3] && said !== NO) && edit("said", { mark: number, answer: said }, m[3]); };
+function adoptMarks(now) {
+  const other = !marks || !now.marks || now.marks.key !== marks.key;
+  edits = now.marks ? edits.filter(e => e.id > now.marks.done) : [];
+  if (edits.length && !other) return;
+  if (JSON.stringify(now.marks || null) !== JSON.stringify(marks)) { marks = now.marks || null; panel.stale = dirty = true; }
+}
+/* The brightest point beside this place, as a part of the stack. null: nothing is there, or no mark can be set there. */
+function snap(part) {
+  if (!what.data || !marks || part.some((v, k) => v < marks.low[k] || v > marks.high[k])) return null;
+  const n = what.size, um = what.box.map((v, k) => v * what.cube_um / n[k]), r = [SNAP, SNAP, Math.max(SNAP, DEEP * what.z_drawn)].map((v, k) => v / um[k]), c = part.map((v, k) => v * n[k] - 0.5);
+  const from = c.map((v, k) => Math.max(0, Math.ceil(Math.max(v - r[k], marks.low[k] * n[k] - 0.5)))), to = c.map((v, k) => Math.min(n[k] - 1, Math.floor(Math.min(v + r[k], marks.high[k] * n[k] - 0.5))));
+  let best = 255 * channels[0].low, at = null;
+  for (let z = from[2]; z <= to[2]; z++) for (let y = from[1]; y <= to[1]; y++) for (let x = from[0]; x <= to[0]; x++) {
+    const far = ((x - c[0]) / r[0]) ** 2 + ((y - c[1]) / r[1]) ** 2 + ((z - c[2]) / r[2]) ** 2;
+    if (far > 1) continue;
+    const v = what.data[4 * ((z * n[1] + y) * n[0] + x)] - far;   // of those that are alike the nearest
+    if (v > best) { best = v; at = [x, y, z]; }
+  }
+  return at && at.map((v, k) => (v + 0.5) / n[k]);
+}
+/* What the tip of this hand is at: { tip, mark: number or null, at: where one would be added }. */
+function touch(xr, input) {
+  if (!marks || !marks.open || !what || !what.box || !channels.length || hidden) return null;
+  const pose = xr.getPose(input.targetRaySpace, space);
+  let tip = null;
+  if (input.hand) {   // between thumb and finger
+    const two = ["thumb-tip", "index-finger-tip"].map(name => xr.getJointPose(input.hand.get(name), space));
+    if (two.every(Boolean)) tip = times(add(list(two[0].transform.position), list(two[1].transform.position)), 0.5);
+  } else if (pose) tip = add(list(pose.transform.position), turn(list4(pose.transform.orientation), [0, 0, -0.08]));
+  if (!tip) return null;
+  let mark = null, least = Math.max(NEAR, RING / what.cube_um * stack.scale);
+  for (const [number, part] of marks.ones) {
+    const far = size(sub(placed(part), tip));
+    if (number >= 0 && far < least) { least = far; mark = number; }
+  }
+  return { tip, from: pose ? list(pose.transform.position) : tip, mark, at: snap(partOf(tip)) };
+}
+function feel(input) {
+  const motor = input.gamepad && input.gamepad.hapticActuators && input.gamepad.hapticActuators[0];
+  if (motor && motor.pulse) motor.pulse(0.5, 30);
+}
+/* The hand lets go: it was a short press on a mark, or it has carried the mark somewhere. */
+function release(input, h) {
+  const held = h.holds;
+  h.holds = null;
+  if (!held || !h.touch) return;
+  if (size(sub(h.touch.tip, held.tip)) > MOVED) { if (h.touch.at && edit("move", { mark: held.mark, at: h.touch.at })) feel(input); }
+  else if (answer(held.mark, input.gamepad ? YES : says)) feel(input);
+}
+/* The next mark without an answer comes to where one can reach it: the one that is nearest to the last one. */
+function nextOpen() {
+  const open = marks.ones.filter(o => o[2] === OPEN);
+  if (!open.length || !eyes) return;
+  const front = add(eyes.at, turn(eyes.q, [0, -0.08, -0.45])), far = o => size(sub(placed(o[1]), front));
+  const here = open.filter(o => far(o) > 0.01), best = (here.length ? here : open).reduce((a, b) => far(b) < far(a) ? b : a);
+  stack.at = add(stack.at, sub(front, placed(best[1])));
+}
+let eyes = null;   // where the head is
+function drawMarks(viewMatrix, projection, eyeAt) {
+  if (!marks || !what || !what.box || hidden) return;
+  const view = mul(projection, viewMatrix), one = RING / what.cube_um * stack.scale, touched = [...hands.values()].filter(h => h.touch);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST);
+  gl.useProgram(paint.lines.p);
+  const put = (mesh, at, wide, role, light = 1) => {
+    gl.uniformMatrix4fv(paint.lines.at.uTo, false, mul(view, place(at, between([0, 0, 1], unit(sub(eyeAt, at))), 1)));
+    gl.uniform3f(paint.lines.at.uBox, 2 * wide, 2 * wide, 1); gl.uniform4f(paint.lines.at.uColor, ...rgb(color(role)), light);
+    gl.bindVertexArray(mesh.vao); gl.drawElements(gl.TRIANGLES, mesh.n, gl.UNSIGNED_SHORT, 0);
+  };
+  for (const [number, part, said] of marks.ones) {
+    const h = touched.find(h => h.holds ? h.holds.mark === number : h.touch.mark === number), carried = h && h.holds && size(sub(h.touch.tip, h.holds.tip)) > MOVED;
+    const at = placed(carried && h.touch.at ? h.touch.at : part);
+    put(paint.signs[said], at, Math.max(0.004, one) * (h ? 1.35 : 1), h ? "--accent" : { [YES]: "--ok", [NO]: "--text2", [UNSURE]: "--warning", [OPEN]: "--text" }[said]);
+  }
+  for (const h of touched) {
+    const { tip, from, at, mark } = h.touch, long = size(sub(tip, from)), free = at && mark === null && !h.holds;
+    if (h.hit) continue;   // it points at the panel
+    if (long > 0.001) {
+      gl.uniformMatrix4fv(paint.lines.at.uTo, false, mul(view, place(times(add(tip, from), 0.5), between([0, 0, 1], unit(sub(tip, from))), 1)));
+      gl.uniform3f(paint.lines.at.uBox, 0.001, 0.001, long); gl.uniform4f(paint.lines.at.uColor, ...rgb(color("--text2")), 0.8);
+      gl.bindVertexArray(paint.edges.vao); gl.drawElements(gl.LINES, paint.edges.n, gl.UNSIGNED_SHORT, 0);
+    }
+    put(paint.signs.dot, tip, 0.0015, "--text");
+    if (free) put(paint.signs[YES], placed(at), Math.max(0.003, one * 0.6), "--accent");   // here one would be added
+  }
 }
 
 /* ---------------------------------------------------------------- one eye */
@@ -319,8 +445,10 @@ const WIDE = 0.62, PX = [1024, 450];
 function sign(viewMatrix, projection, eyeAt) {
   const perUm = stack.scale / what.cube_um * PX[0] / WIDE, most = 0.45 * PX[0] / perUm;
   let um = 10 ** Math.floor(Math.log10(most)); um *= most / um >= 5 ? 5 : most / um >= 2 ? 2 : 1;
+  const does = marks ? ["Trigger or pinch: a mark is a spine. Hold it to move it. Elsewhere: adds one", "A or X: the mark is none. B or Y: not clear", "Grip: hold and turn, both hands larger. Stick: cut, turn. Stick pressed: take back", "The panel on the right has the rest"] :
+    ["Trigger or pinch: hold and turn. Both hands: larger, smaller", "Stick: cut (up, down), turn (left, right)", "A or X: other look. B or Y: back to the start", "Contrast: point at the panel on the right"];
   const lines = [WAYS[way] + (stack.cut > 0 ? `, cut ${Math.round(stack.cut * 100)} %` : "") + (what.z_drawn < 1 ? `, z drawn at ${(what.z_drawn * 100).toFixed(1)} %` : ""),
-    "Trigger or pinch: hold and turn. Both hands: larger, smaller", "Stick: cut (up, down), turn (left, right)", "A or X: other look. B or Y: back to the start", "Contrast: point at the panel on the right", note];
+    ...does, note];
   const words = JSON.stringify([um, perUm.toFixed(3), lines]);
   gl.bindTexture(gl.TEXTURE_2D, paint.picture);
   if (words !== paint.words) {
@@ -329,7 +457,7 @@ function sign(viewMatrix, projection, eyeAt) {
     [c.width, c.height] = PX;
     g.fillStyle = color("--text"); g.fillRect(0, 8, um * perUm, 8);
     g.font = "600 40px system-ui, sans-serif"; g.fillText(`${um} µm`, 0, 62);
-    lines.forEach((line, k) => { g.fillStyle = color(k ? "--text2" : "--text"); g.font = `${k ? 34 : 40}px system-ui, sans-serif`; g.fillText(line, 0, 130 + 56 * k); });
+    lines.forEach((line, k) => { g.fillStyle = color(k ? "--text2" : "--text"); g.font = `${k ? 34 : 40}px system-ui, sans-serif`; g.fillText(line, 0, 130 + 56 * k, PX[0]); });
     show(c);
   }
   const high = WIDE * PX[1] / PX[0], to = sub(stack.at, eyeAt), far = Math.hypot(to[0], to[2]) || 1, sides = [0, 1, 2].map(k => turn(stack.q, [0, 1, 2].map(j => +(j === k))));
@@ -362,7 +490,8 @@ function paintPanel(now) {
   if (!panel.stale || now - panel.drawn < 40) return;
   panel.stale = false; panel.drawn = now;
   const room = session && session.environmentBlendMode !== "opaque", W = panel.px, c = panel.canvas, left = 36, wide = W - 2 * left, parts = panel.parts = [];
-  const H = panel.open ? 96 + channels.length * 212 + 96 + (room ? 96 : 0) + 12 : 96;
+  const bare = marks && [...hands.keys()].some(i => !i.gamepad), above = marks ? 132 + 3 * 72 + (bare ? 72 : 0) + 24 : 0;
+  const H = above + (panel.open ? 96 + channels.length * 212 + 96 + (room ? 96 : 0) + 12 : 96);
   if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
   panel.high = H;
   const g = c.getContext("2d"), box = (x, y, w, h, fill, line) => {
@@ -382,10 +511,23 @@ function paintPanel(now) {
   };
   g.clearRect(0, 0, W, H);
   box(1, 1, W - 2, H - 2, color("--panel"), color("--border"));
-  text("Contrast", left, 60, "--text", 38);
-  button(panel.open ? "Hide" : "Show", W - left - 150, 18, 150, false, () => { panel.open = !panel.open; });
+  if (marks) {
+    const row = (y, ...all) => all.forEach(([words, act, on], k) => button(words, left + k * (wide + 12) / all.length, y, (wide + 12) / all.length - 12, !!on, act));
+    text(marks.title, left, 60, "--text", 38, "left", wide);
+    text(marks.words, left, 106, "--text2", 28, "left", wide);
+    let y = 132;
+    if (marks.open) {
+      row(y, ["Take back", () => edit("back", {})], ["Next open mark", nextOpen], [hidden ? "Show marks" : "Hide marks", () => { hidden = !hidden; }]);
+      if (bare) row(y += 72, ...[[YES, "Pinch: spine"], [NO, "No spine"], [UNSURE, "Not clear"]].map(([v, words]) => [words, () => { says = v; }, says === v]));
+      row(y += 72, ["Done, none missing", () => edit("done", { whole: true })], ["Done, not sure", () => edit("done", { whole: false })]);
+      row(y += 72, ["Skip this one", () => edit("skip", {})], ["Back to the start", () => { first = true; }]);
+    }
+    g.fillStyle = color("--border"); g.fillRect(left, above - 12, wide, 2);
+  }
+  text("Contrast", left, above + 60, "--text", 38);
+  button(panel.open ? "Hide" : "Show", W - left - 150, above + 18, 150, false, () => { panel.open = !panel.open; });
   if (!panel.open) return show(c);
-  let y = 96;
+  let y = above + 96;
   channels.forEach((ch, k) => {
     const bars = (what && what.histograms && what.histograms[k]) || [], at = v => left + v * wide, top = y + 72, foot = top + 66, own = u => tables ? `rgb(${[0, 1, 2].map(c => tables[(k * 256 + Math.round(255 * u)) * 4 + c])})` : "";
     g.fillStyle = own(1); g.fillRect(left, y + 14, 36, 36);
@@ -458,16 +600,16 @@ function home(head, q) {
   const ahead = turn(q, [0, 0, -1]), yaw = Math.atan2(-ahead[0], -ahead[2]), t = what.turn, around = about([0, 1, 0], yaw);
   stack.scale = 0.6 / Math.max(...what.box);
   stack.q = unit(qmul(around, fromRows([t[0], t[1], t[2], -t[3], -t[4], -t[5], -t[6], -t[7], -t[8]])));
-  stack.at = add(add(head, turn(around, [0, 0, -0.9])), [0, session ? -0.1 : 0, 0]);
+  stack.at = add(add(head, turn(around, [0, 0, session && marks ? -0.55 : -0.9])), [0, session ? marks ? -0.2 : -0.1 : 0, 0]);   // with marks: within reach
   stack.cut = 0; dirty = panel.stale = true;
-  panel.at = add(head, turn(around, [0.5, 0.1, -0.7]));   // its upper edge, to the right of the stack
+  panel.at = add(head, turn(around, marks ? [0.62, 0.1, -0.5] : [0.5, 0.1, -0.7]));   // its upper edge, to the right of the stack
   const aside = sub(head, panel.at);
   panel.q = about([0, 1, 0], Math.atan2(aside[0], aside[2]));
 }
 
 /* ---------------------------------------------------------------- in the headset */
 const LEVELS = [[1, 1], [1.25, 0.85], [1.5, 0.75], [2, 0.65], [2.5, 0.5]];  // length of a step in cubes; part of the pixels, if the browser can change it
-let session = null, space = null, first = true, note = "", level = 1, slow = 0, quick = 0, last = 0, wait = 3000;
+let session = null, space = null, first = true, note = "", level = 1, slow = 0, quick = 0, before = 0, wait = 3000;
 const hands = new Map();   // input: { picks and grips: it holds the stack, carries: the panel, part: of the panel that it uses, hit: where it points at it, at, q, pressed }
 
 async function enter(mode) {
@@ -478,7 +620,7 @@ async function enter(mode) {
     if ("fixedFoveation" in layer) layer.fixedFoveation = 0.7;
     s.updateRenderState({ baseLayer: layer });
     space = await s.requestReferenceSpace("local");
-    session = s; first = true; last = 0; level = 1; hands.clear();
+    session = s; first = true; before = 0; level = 1; hands.clear();
     /* What points at the panel uses it, or carries it with the grip. Everything else holds the stack. */
     const begin = grip => ev => {
       const h = hand(ev.inputSource), hit = aim(ev.frame, ev.inputSource), on = hit && hit.inside;
@@ -488,17 +630,25 @@ async function enter(mode) {
         h.part = panel.parts.find(p => hit.at[0] >= p.x && hit.at[0] <= p.x + p.w && hit.at[1] >= p.y && hit.at[1] <= p.y + p.h) || { act: () => {} };
         h.limit = undefined;
         h.part.act(hit.at[0], h); panel.stale = true;
+      } else if (!grip && marks && marks.open && (h.touch = touch(ev.frame, ev.inputSource)) && (h.touch.mark !== null || h.touch.at)) {
+        if (h.touch.mark !== null) h.holds = { mark: h.touch.mark, tip: h.touch.tip };
+        else if (edit("add", { at: h.touch.at })) feel(ev.inputSource);
       } else h[grip ? "grips" : "picks"] = true;
     };
-    s.addEventListener("selectstart", begin(false)); s.addEventListener("selectend", ev => Object.assign(hand(ev.inputSource), { picks: false, part: null, at: null }));
+    s.addEventListener("selectstart", begin(false)); s.addEventListener("selectend", ev => {
+      const h = hand(ev.inputSource);
+      if (h.holds) h.touch = touch(ev.frame, ev.inputSource) || h.touch;
+      release(ev.inputSource, h);
+      Object.assign(h, { picks: false, part: null, at: null });
+    });
     s.addEventListener("squeezestart", begin(true)); s.addEventListener("squeezeend", ev => Object.assign(hand(ev.inputSource), { grips: false, carries: false, at: null }));
-    s.addEventListener("inputsourceschange", ev => ev.removed.forEach(i => hands.delete(i)));
+    s.addEventListener("inputsourceschange", ev => { ev.removed.forEach(i => hands.delete(i)); panel.stale = true; });
     s.addEventListener("end", () => { session = null; home([0, 0, 0], [0, 0, 0, 1]); ready(); requestAnimationFrame(preview); });
     s.requestAnimationFrame(frame);
   } catch (error) { say(`The headset did not start it: ${error.message}`, true); }
 }
 function hand(input) {
-  if (!hands.has(input)) hands.set(input, { picks: false, grips: false, carries: false, part: null, hit: null, at: null, q: null, pressed: [] });
+  if (!hands.has(input)) hands.set(input, { picks: false, grips: false, carries: false, part: null, hit: null, at: null, q: null, pressed: [], touch: null, holds: null });
   return hands.get(input);
 }
 const list = p => [p.x, p.y, p.z], list4 = p => [p.x, p.y, p.z, p.w];
@@ -508,6 +658,8 @@ function move(xr, head, dt) {
   for (const input of session.inputSources) {
     const h = hand(input), pose = xr.getPose(input.gripSpace || input.targetRaySpace, space), pad = input.gamepad;
     const hit = aim(xr, input);
+    h.touch = h.grips || h.picks ? null : touch(xr, input);
+    if (h.holds && !(marks && marks.open)) h.holds = null;
     h.hit = h.picks || h.grips || !hit || !(hit.inside || h.part) ? null : hit;
     if (h.part && h.part.drags && hit) { h.part.act(hit.at[0], h); panel.stale = true; }
     if (pose) {
@@ -527,7 +679,8 @@ function move(xr, head, dt) {
       if (stack.cut === 0) stack.cutAxis = turn(back(stack.q), unit(sub(stack.at, head)));  // it faces the viewer, then stays in the stack
       stack.cut = Math.min(0.98, Math.max(0, stack.cut - y * dt * 0.35));
     }
-    [[4, () => { const all = Object.keys(WAYS); choose(all[(all.indexOf(way) + 1) % 3]); }], [5, () => { first = true; }]].forEach(([k, act]) => {
+    const meant = said => () => { if (h.touch && h.touch.mark !== null && !h.holds && answer(h.touch.mark, said)) feel(input); };
+    (marks ? [[4, meant(NO)], [5, meant(UNSURE)], [3, () => edit("back", {})]] : [[4, () => { const all = Object.keys(WAYS); choose(all[(all.indexOf(way) + 1) % 3]); }], [5, () => { first = true; }]]).forEach(([k, act]) => {
       const on = !!pad.buttons[k] && pad.buttons[k].pressed;
       if (on && !h.pressed[k]) act();
       h.pressed[k] = on;
@@ -557,13 +710,14 @@ function frame(now, xr) {
   if (!session) return;
   session.requestAnimationFrame(frame);
   bring();
-  const layer = session.renderState.baseLayer, pose = xr.getViewerPose(space), ms = last ? now - last : 0;
-  last = now;
+  const layer = session.renderState.baseLayer, pose = xr.getViewerPose(space), ms = before ? now - before : 0;
+  before = now;
   gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
   gl.clearColor(0, 0, 0, session.environmentBlendMode === "opaque" ? 1 : dim); gl.clear(gl.COLOR_BUFFER_BIT);
   if (!pose || !what || !what.box) return;
   if (ms && ms < 500 && !coming) judge(ms);
   const head = list(pose.transform.position);
+  eyes = { at: head, q: list4(pose.transform.orientation) };
   if (first) { home(head, list4(pose.transform.orientation)); first = false; }
   move(xr, head, Math.min(ms, 100) / 1000);
   paintPanel(now);
@@ -572,6 +726,7 @@ function frame(now, xr) {
     const p = layer.getViewport(view), at = list(view.transform.position);
     gl.viewport(p.x, p.y, p.width, p.height);
     draw(view.transform.inverse.matrix, view.projectionMatrix, at);
+    drawMarks(view.transform.inverse.matrix, view.projectionMatrix, at);
     sign(view.transform.inverse.matrix, view.projectionMatrix, head);
     drawPanel(view.transform.inverse.matrix, view.projectionMatrix);
   }
@@ -622,6 +777,12 @@ async function follow() {
       try { const r = await get("/wish", { method: "POST", body: JSON.stringify(mine) }); taken = r.ok || r.status === 400; if (r.status === 400) sent = 0; }
       finally { if (!taken) wish = { ...mine, ...wish, channels: { ...mine.channels, ...(wish || {}).channels } }; }
     }
+    const fresh = edits.filter(e => e.id > posted).slice(0, 40);
+    if (fresh.length) {   // in their order. Those that were not taken are sent again
+      const r = await get("/edits", { method: "POST", body: JSON.stringify(fresh.map(e => e.e)) });
+      if (r.ok || r.status === 400) posted = fresh[fresh.length - 1].id;
+      if (r.status === 400) edits = [];
+    }
     const r = await get(`/state?${has}.${look}`);
     if (r.status === 403) {
       const why = (await r.json()).error;
@@ -638,14 +799,14 @@ async function follow() {
       state = now;
       if (now.number !== has && !coming) { if (!what) say("Loading the stack"); await load(); }
       else if (what && !coming) adopt(now);
-    } else say("Open a z series as a hologram in pyRIS.");
+    } else say("pyRIS shows nothing yet. It comes by itself.");
     if (what && !session) ready();
   } catch (error) {
     note = "No connection to the computer. The stack stays";
     if (!session) say(what ? note + "." : "No connection to pyRIS. Is its window for the headset still open?", !what);
   }
   asking = false;
-  soon(wish || (state && state.done < sent && !note) ? 150 : 1000);
+  soon(wish || edits.length && !note || (state && state.done < sent && !note) ? 150 : 1000);
 }
 $("ask").addEventListener("submit", ev => { ev.preventDefault(); code = $("code").value.trim(); if (code && !running) follow(); });
 

@@ -135,6 +135,7 @@ class Switches(QtWidgets.QWidget):
     """spines: what the views from the side are made of."""
 
     changed = QtCore.Signal()
+    to_headset = QtCore.Signal(bool)
 
     def __init__(self):
         super().__init__()
@@ -145,10 +146,14 @@ class Switches(QtWidgets.QWidget):
         self.three.setChecked(True)
         self.solid.setToolTip("What is around the mark, to turn with the mouse (3)")
         row = QtWidgets.QHBoxLayout()
-        row.setSpacing(2 * SIZE["gap"])
-        for b in (self.three, self.solid):
+        row.setSpacing(0)
+        self.vr = QtWidgets.QRadioButton("VR")
+        self.vr.setToolTip("In a VR headset (Meta Quest 3): all marks of a dendrite at once, to answer, move and add spines with your hands")
+        self.vr.toggled.connect(self.to_headset)
+        for b in (self.three, self.solid, self.vr):
             b.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
             row.addWidget(b)
+            row.addSpacerItem(QtWidgets.QSpacerItem(2 * SIZE["gap"], 0, QtWidgets.QSizePolicy.Policy.Maximum))  # less in a small window
         row.addStretch(1)
         lay.addLayout(row)
         self.solid.toggled.connect(self._other_view)
@@ -169,7 +174,7 @@ class Switches(QtWidgets.QWidget):
         self.changed.emit()
 
     def turn(self) -> None:
-        """The other one of the two."""
+        """The other one of the two that are on the screen."""
         (self.three if self.solid.isChecked() else self.solid).setChecked(True)
 
     def offer(self, views, made: str) -> None:
