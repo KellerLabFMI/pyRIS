@@ -268,3 +268,55 @@ def test_the_button_in_the_start_window(app):
     d = ProfileDialog(current="")
     assert d.view_btn.parent() is None or not d.view_btn.isVisibleTo(d)  # not while a setup is open
     d.deleteLater()
+
+
+# ------------------------------------------------------------------ files of other microscopes (formats/)
+def test_files_of_other_microscopes_in_the_window(open_window, tmp_path):
+    import numpy as np
+    from pyris.gui import theme
+    from test_formats import _bruker, _images, _nwb
+    for name in ("volumes", "times", "nwb"):
+        (tmp_path / name).mkdir()
+    images = _bruker(tmp_path / "volumes")
+    _bruker(tmp_path / "times", "TSeries-2", kind="TSeries Timed Element", volts=True)
+    _nwb(tmp_path / "nwb" / "a.nwb", _images(20, 12, 16))
+    _nwb(tmp_path / "nwb" / "signals.nwb")
+    w = open_window()
+    page = w.playback
+
+    def opened(path):
+        page.open(str(path))
+        w.until(lambda: page._rec is not None and page._rec.base == path.name)
+        assert not page.player.take_errors()
+    opened(tmp_path / "volumes" / "TSeries-1.xml")
+    w.until(lambda: 1 in page._frames)
+    assert page._layout.known and page.stack_row.isVisible() and page.hologram_btn.isVisible() and not page.cells_btn.isVisible() and not page.scale_btn.isVisible()
+    assert np.array_equal(page._frames[1], images[0, 0, 1])
+    assert [theme.channel_color(w.cfg, m.suffix) for m in page._rec.movies] == ["red", "green"]
+    opened(tmp_path / "times" / "TSeries-2.xml")
+    w.until(lambda: page.ephys.names)
+    assert list(page.ephys.names) == ["Voltage Lick", "Voltage Speed"] and page._layout is None and page.cells_btn.isVisible()
+    page._region_drawn("rect", 2, 2, 8, 8)
+    w.until(lambda: page.player.trace(0, page.regions[0]) is not None and page.player.trace(0, page.regions[0]).count)
+    opened(tmp_path / "nwb" / "a.nwb")
+    w.until(lambda: "running running" in page.ephys.names)
+    w.until(lambda: "mouse M7" in page.status._label.text())
+    opened(tmp_path / "nwb" / "signals.nwb")
+    w.until(lambda: page.ephys.names)
+    assert not page._rec.movies and not page.panels[0].isVisible()
+
+
+def test_layers_of_another_microscope(open_window, tmp_path):
+    import tifffile
+
+    from test_formats import _images
+    images = _images(15, 3, 12, 16)
+    tifffile.imwrite(tmp_path / "p.ome.tif", images, ome=True, metadata={"axes": "TZYX"})
+    w = open_window()
+    page = w.playback
+    page.open(str(tmp_path / "p.ome.tif"))
+    w.until(lambda: page._rec is not None)
+    assert [page.layer.itemText(k) for k in range(page.layer.count())] == ["depth 1 of 3", "depth 2 of 3", "depth 3 of 3"] and page.layer.isVisible()
+    page.layer.setCurrentIndex(2)
+    w.until(lambda: page._rec.layer == 2 and 0 in page._frames)
+    assert (page._frames[0] == images[0, 2]).all()

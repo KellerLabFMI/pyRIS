@@ -16,7 +16,7 @@ from types import SimpleNamespace
 
 import yaml
 
-from . import helpers, journal
+from . import formats, helpers, journal
 from .config import DEFAULTS, REPO_ROOT, _merge, read_yaml
 from .files import stack_id_of
 from .playback import FIBER_H5, Player, find_recordings
@@ -133,6 +133,8 @@ class Listing:
                 for entry in find_recordings(folder, limit=len(names), signals=True):
                     if is_recording(entry, there):
                         add(found, entry, folder)
+                for entry in formats.found_in(folder, names, lambda: self.busy() or number != self._number):
+                    add(found, entry, folder)
             if number == self._number:
                 self.folders += 1
             if time.monotonic() > tell_at:  # less and less often: each time the whole list is made anew

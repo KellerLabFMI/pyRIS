@@ -101,6 +101,8 @@ def keep_for_zoom(settings: dict, zoom: tuple, um) -> None:
 
 def layout_of(movie, um_per_px=(0.0, 0.0)) -> Layout | None:
     """Of a channel of a two-photon recording (playback.BinMovie). None: it is no z series. um_per_px: x, y for a file that does not say it."""
+    if (own := getattr(movie, "layout", None)) is not None:
+        return own if min(own.um_per_px) > 0 else replace(own, um_per_px=tuple(float(v) for v in um_per_px))
     info = getattr(movie, "info", None)
     if info is None or movie.path.suffix != ".bin":
         return None

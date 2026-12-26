@@ -5,7 +5,7 @@ What the two-photon and the widefield window have in common. The auxiliary recor
 **On this page:** [Parts of the window](#parts-of-the-window) · [Starting and closing](#starting-and-closing) · [Profiles](#profiles) ·
 [Images and contrast](#images-and-contrast) · [Which channels are saved](#which-channels-are-saved) · [Recording](#recording) ·
 [Mouse ID and notes](#mouse-id-and-notes) · [Devices and test outputs](#devices-and-test-outputs) · [Settings](#settings) ·
-[Data viewer for any folder](#data-viewer-for-any-folder) · [Borders between panels](#borders-between-panels) · [Windows of their own](#windows-of-their-own) · [Look](#look)
+[Data viewer for any folder](#data-viewer-for-any-folder) · [Files of other microscopes, and NWB](#files-of-other-microscopes-and-nwb) · [Borders between panels](#borders-between-panels) · [Windows of their own](#windows-of-their-own) · [Look](#look)
 
 ## Parts of the window
 
@@ -183,6 +183,36 @@ that belongs to no setup.
 - The folder is only read. Folder, colours and the other choices are kept for each user on this computer.
 - Images are shown as in the files: flips that are set on a setup are not known here.
 - While a program on the same computer records, the viewer waits.
+
+## Files of other microscopes, and NWB
+
+The data viewer also opens recordings that were not made with pyRIS. **Data viewer for any folder** lists them; in the imaging programs use *Open file*. Images,
+ROIs, traces, ΔF/F, z series with their check, *Average each depth*, *Deconvolve*, *Hologram* and *3D*, and the search for cells work as with recordings of pyRIS.
+The files are only read.
+
+| | Files | Tried with |
+|---|---|---|
+| Bruker two-photon (Prairie View) | the `.xml` of the recording, or any file of a cycle, with the `.ome.tif` images beside it; the voltage recording becomes signals | real files |
+| Zeiss | `.czi`; `.lsm` | `.czi`: real files |
+| Nikon | `.nd2` | real files |
+| TIFF | `.tif`, `.tiff`, `.btf`: OME, ImageJ, ScanImage, MetaMorph (`.stk`), plain ones, and numbered files with one image each | files made by the tests |
+| Leica | `.lif`, `.lof` | not with a real file |
+| Olympus | `.oib`, `.oif` with its folder | `.oif`: files made by the tests |
+| Imaris | `.ims`, from version 5.5 on | files made by the tests |
+| NWB | `.nwb`: image series, all signals with a time, trials | real files with signals; images: files made by the tests |
+
+- **Time series or z series?** If there are more times than depths, each depth is a time series, and *Layer* chooses it, as with a piezo. Otherwise it is
+  a z series, or several one after the other. Positions, scenes and the images of a Leica project are chosen with *Layer*, too.
+- **Size of a pixel, step in z and frame rate** come from the file. What the file does not say stays unknown, and the line above the images says so.
+- **Values** of 8 and 16 bits stay as they are. Others (32 bits, decimals) are shown in 16 bits, multiplied by a power of ten if needed; the line above the images says
+  by how much. ΔF/F does not change by it.
+- **Whole slides** and other images above 67 million pixels are shown at a smaller size, if the file has one.
+- **Bruker:** the voltage recording is lined up with the first image of its cycle if the scan has started it, otherwise only roughly, by the times in the `.xml`. The
+  signals line says which. Raw data that Prairie View has not converted to TIFF yet cannot be opened. Pulses of *Mark Points* are not shown.
+- **NWB:** signals and images have the times of the file, counted from the first image. Trials can be chosen as events, for the mean response around them. Images are
+  taken as [time, x, y], as the standard says; a file that has them the other way round is seen mirrored at its diagonal. Not shown: ROI masks, spike times,
+  and images that are in a file beside it.
+- **In the list,** a TIFF counts as a recording if it has more than one image. Figures and masks are left out.
 
 ## Borders between panels
 

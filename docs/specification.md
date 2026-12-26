@@ -654,6 +654,14 @@ after a restart because devices are opened at start.
   puts entries of `find_recordings` together that have the same stack ID and no file of the same kind; otherwise both are listed. `places` and `records` in an entry
   say where its other files are, so that opening one does not search all folders again. `helpers.recording` holds the search and the player: unlike in an imaging
   program nobody here knows whether cameras and disk of the program that records keep up. Kept choices: `data/viewer/<user>.yaml`, not on the NAS.
+- **Files that were not made by pyRIS** (`engine/formats/`; issue #415). `formats.KINDS` says which module reads an ending; it is imported, with its package, when the
+  first such file is opened, so neither the start nor a recording depends on it. A module has a class made from `other.File`: `parts` (`other.Part`, images of one
+  size with times, depths and channels) and `plane()`, which reads one image, or some lines of it if `by_lines`. `other.OtherMovie` makes a `playback.Movie` of each
+  channel. One file is a whole recording with all its channels, so what goes to another process as text is `Movie.source`: the path, "|" and the number of the
+  channel. `Movie.layout` gives the z series, `Movie.whole_frames` says that a strip costs as much as a whole image. Signals: `signals_of()` of a module in `WITH_SIGNALS`,
+  asked by `trace.find`. `find_recordings` does not know these files: the list of a setup shows only its own recordings, and `viewer.Listing` asks
+  `formats.found_in`. The packages (czifile, nd2, liffile, oiffile, imagecodecs) are BSD-3-Clause; nd2 is installed without dask and ome-types, which reading does not need
+  (`tool.uv.dependency-metadata` in pyproject.toml).
 - **Filters for the signals of electrodes and of a cell** (`engine/ephys/filters.py`, `gui/signal_filter.py`; issue #345), only for the view: each frequency of the
   signal is multiplied by 1 / (1 + q⁴), with q = 1 at the limits and the frequencies scaled as in a digital filter. That is `filtfilt(butter(2, ...))`, compared in
   `tests/test_ephys_filters.py`. What is farther away than `Filter.lead_s` does not count, so `Reader` filters any piece by itself: first those on the screen,

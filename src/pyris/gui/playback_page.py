@@ -19,6 +19,7 @@ from PySide6 import QtCore, QtWidgets
 
 from ..engine.config import resolve_path
 from ..engine.files import record_folder, recording_folders, stack_id_of
+from ..engine.formats import KINDS as KINDS_OF_OTHERS
 from ..engine.playback import MEDIAN_FRAMES, Region, divide_by_median, find_recordings
 from ..engine.twophoton import stackcheck
 from ..engine.twophoton.deconvolve import depths_in
@@ -43,7 +44,9 @@ from .stim_trace import EventSwitch, StimStrip, StimSwitch
 
 SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
 KINDS = ("mean", "dff")  # the two plots of every channel
-FILTER = "Recordings (*.wid *.h5 *.bin *.tif *.oebin *.dat *.lvd *.avi *.eye *.eyeR);;All files of a recording (*)"
+OTHERS = " ".join(f"*{ending}" for ending in KINDS_OF_OTHERS)
+FILTER = f"Recordings (*.wid *.h5 *.bin *.oebin *.dat *.lvd *.avi *.eye *.eyeR {OTHERS});;Of other programs: Zeiss, Nikon, Leica, Olympus, Imaris, TIFF, NWB ({OTHERS});;All files of a recording (*)"
+FEW = 10  # images: of so few nothing is a time series
 DEPTHS_PER_S = 5  # Play goes through the averaged depths so quickly, at speed 1
 BELOW = 100  # row under the plots of all channels
 HOLOGRAM_TIP = "Look at this z series in 3D, all channels together: turn it, cut it open, look through it"
@@ -69,8 +72,8 @@ def _was_found(region) -> bool:
 
 
 def _is_series(rec, layout) -> bool:
-    """A two-photon recording that is no z series."""
-    return layout is None and bool(rec.movies) and rec.movies[0].path.suffix == ".bin"
+    """A two-photon recording that is no z series, or that of another microscope."""
+    return layout is None and bool(rec.movies) and (rec.movies[0].path.suffix == ".bin" or rec.other is not None and rec.n > FEW)
 
 
 class PlaybackPage(QtWidgets.QWidget):
@@ -612,7 +615,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self._shown = ((str(rec.folder), rec.base), rec.layer)
         self.layer.blockSignals(True)
         self.layer.clear()
-        self.layer.addItems([f"{k + 1} of {rec.layers}" for k in range(rec.layers)])
+        self.layer.addItems(rec.layer_names)
         self.layer.setCurrentIndex(rec.layer)
         self.layer.blockSignals(False)
         for w in (self.layer, self.layer_label):
@@ -653,7 +656,7 @@ class PlaybackPage(QtWidgets.QWidget):
                 panel.set_sensor_size(m.width, m.height)
                 self._place(panel, m)
                 panel.reset.reset()
-                panel.set_flip(*view_flip(self.engine.cfg))
+                panel.set_flip(*(view_flip(self.engine.cfg) if rec.other is None else (False, False)))  # the flips are those of this setup
                 for kind, words in zip(KINDS, ("mean", "ΔF/F")):
                     self.plots[k, kind].setLabel("left", f"{m.suffix} {words}")
                     self.plots[k, kind].part_name = f"{m.suffix} {words}"
@@ -876,6 +879,7 @@ class PlaybackPage(QtWidgets.QWidget):
             text = f"{'Images of the behaviour camera only' if self.cameras.cameras else 'No images'}, {rec.n / rec.fps:.1f} s"
         if rec.mouse:
             text += f", mouse {rec.mouse}"
+        text += "".join(f". {note[:1].upper()}{note[1:]}" for note in rec.notes)
         if problems := [*rec.problems, *self.ephys.problems, *self.cameras.problems]:
             self._say("error", text + ". Problems in this recording: " + "; ".join(problems), rec.base)
         else:
