@@ -16,6 +16,7 @@ from labstyle import SIZE
 
 from ...engine.config import resolve_path
 from ...engine.files import SPACE, FolderWatch
+from ...engine.optics import load_optics
 from ...engine.twophoton.devices import locked
 from ...engine.twophoton.settings import check_channels, pmt_name
 from .. import computers, pages_part, theme
@@ -25,6 +26,7 @@ from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
 from ..detach import mark, seen
 from ..image_panel import ImagePanel, RoiThumbnail, view_flip
+from ..later import Later
 from ..live_view import NoView
 from ..playback_page import PlaybackPage
 from ..quests.place import Finished, QuestsPlace
@@ -267,22 +269,19 @@ class TwoPhotonWindow(BaseWindow):
             self.opto.settings_changed.connect(self._settings_changed)
         self.stim = self.ephys.stim_page({"opto": self.opto})
         self.stim.parts_made.connect(self.detach.restore)
-        self.optics = OpticsPage(engine)
+        self._optics_then = load_optics(self.cfg)  # read now: the profile can be deleted or damaged before the page is opened
+        self.optics_place = Later(lambda: OpticsPage(engine, optics=self._optics_then))
+        self.psf_place, self.settings_place = Later(self._psf_page), Later(self._settings_page)
+        for place in (self.optics_place, self.psf_place, self.settings_place):
+            place.built.connect(self.detach.restore)  # its panels may have been in windows of their own
         self.sample_power = PowerPage(engine, self._problem)
         self.sample_power.changed.connect(self._settings_changed)
-        self.psf = PsfPage(engine, self._problem)
-        self.psf.image.color_chosen.connect(self._color_chosen)
-        self.psf.stage.origin_changed.connect(self.stage.origin_changed)
         self.session = SessionPage(engine)
         self.devices = DevicesPage(engine)
-        self.calibration = CalibrationPart(engine)
-        self.settings = SettingsPage(engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
-                                     sections=[*sections(self.cfg), computers.SECTION, pages_part.SECTION], check=check_channels, before_save=self._stage_control,
-                                     parts={"Stage": self.calibration, "Computers": computers.ComputersPart(self.cfg, self.HERE), "Pages": pages_part.PagesPart(self)})
         self.auxrec, self.behaviour = AuxRecPage(self), BehaviourPage(self)
         self.vr, self.quests, self.finished = VRPlace(self), QuestsPlace(self), Finished(engine)
-        for w in (self.ephys, self.auxrec, self.behaviour, self.stim, self.vr, self.playback, self.quests, self.optics, self.sample_power, self.psf,
-                  self.session, self.devices, self.settings):
+        for w in (self.ephys, self.auxrec, self.behaviour, self.stim, self.vr, self.playback, self.quests, self.optics_place, self.sample_power,
+                  self.psf_place, self.session, self.devices, self.settings_place):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
@@ -295,8 +294,36 @@ class TwoPhotonWindow(BaseWindow):
     def planned_s(self) -> float:
         return self._plan.rounds / self._scan.rate_hz if self._plan and not self._plan.errors else 0.0
 
+    @property
+    def optics(self) -> OpticsPage:
+        """Asking for it builds it, as for the two pages below."""
+        return self.optics_place.page
+
+    @property
+    def psf(self) -> PsfPage:
+        return self.psf_place.page
+
+    @property
+    def settings(self) -> SettingsPage:
+        return self.settings_place.page
+
+    def _psf_page(self) -> PsfPage:
+        page = PsfPage(self.engine, self._problem)
+        page.image.color_chosen.connect(self._color_chosen)
+        page.image.set_flip(*view_flip(self.cfg))
+        page.stage.origin_changed.connect(self.stage.origin_changed)
+        if self._scan is not None:
+            page.show_scan(self._scan)
+        return page
+
+    def _settings_page(self) -> SettingsPage:
+        self.calibration = CalibrationPart(self.engine)
+        return SettingsPage(self.engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
+                            sections=[*sections(self.cfg), computers.SECTION, pages_part.SECTION], check=check_channels, before_save=self._stage_control,
+                            parts={"Stage": self.calibration, "Computers": computers.ComputersPart(self.cfg, self.HERE), "Pages": pages_part.PagesPart(self)})
+
     def _profile_optics(self):
-        return self.optics.optics
+        return self.optics.optics if self.optics_place.made else self._optics_then
 
     # ------------------------------------------------------------------ left column
     def _build_region(self, full):
@@ -386,7 +413,8 @@ class TwoPhotonWindow(BaseWindow):
                 p.offer_flyback(skip, p.flyback_btn.isChecked())
                 p.place(scan)
             self.rois.set_layers(scan.layers)
-            self.psf.show_scan(scan)
+            if self.psf_place.made:
+                self.psf.show_scan(scan)
             if self.opto:
                 self.opto.show_scan(scan)
             size = self.engine.bytes_of(scan, plan)
@@ -482,10 +510,13 @@ class TwoPhotonWindow(BaseWindow):
         self.live_rec.setChecked(bool(self.cfg["display"]["live_during_recording"]))
         self._show_details()
 
+    def _psf_images(self) -> list:
+        return [self.psf.image] if self.psf_place.made else []
+
     def _update_flip(self):
         """All images of the PMTs mirrored alike, or none; no file changes."""
         flip = view_flip(self.cfg)
-        for p in (*self.panels, *self.playback.panels, self.psf.image, *(self.opto.images if self.opto else ())):
+        for p in (*self.panels, *self.playback.panels, *self._psf_images(), *(self.opto.images if self.opto else ())):
             p.set_flip(*flip)
         for thumb in filter(None, (self.thumb, self.playback.thumb)):
             thumb.set_flip(*flip)
@@ -535,7 +566,7 @@ class TwoPhotonWindow(BaseWindow):
     def _update_colors(self):
         for p in self.panels:
             p.show_color(theme.channel_color(self.cfg, p.channel))
-        for p in (self.opto.images if self.opto else []) + [self.psf.image]:
+        for p in (self.opto.images if self.opto else []) + self._psf_images():
             p.set_color(theme.channel_color(self.cfg, p.channel))
         self.playback.update_colors()
 
@@ -712,7 +743,8 @@ class TwoPhotonWindow(BaseWindow):
             if got is None or running is None or got[0].shape != running.shape:
                 continue
             info = {**got[1], "size": running.roi[2:]}
-            self.psf.add_frame(got[0][running.flyback_lines:], running.shown, info, i)
+            if self.psf_place.made:
+                self.psf.add_frame(got[0][running.flyback_lines:], running.shown, info, i)
             if running.zoom == 1:  # the small field for beads is only for the PSF page
                 p.show_live(got[0], running, info, shown=not self.find.alone.isChecked())
                 if self.opto:
@@ -729,11 +761,12 @@ class TwoPhotonWindow(BaseWindow):
             if self.opto:
                 self.opto.update_state()
             self.stim.update_state()
-            self.psf.update_state()
+            if self.psf_place.made:
+                self.psf.update_state()
             self.sample_power.update_state()
-            if seen(self.calibration):
+            if self.settings_place.made and seen(self.calibration):
                 self.calibration.update_state()
-            if seen(self.optics):
+            if self.optics_place.made and seen(self.optics):
                 self.optics.update_live(self.engine.light_state())
         touring = bool(self.engine.tour.busy or self.engine.sample_power.busy)
         if self.engine.tour.busy and state == "recording" and before != "recording":

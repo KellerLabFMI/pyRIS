@@ -176,19 +176,21 @@ page or start Live or a recording.
 ## Data viewer for any folder
 
 Start pyRIS, choose who you are, and press **Data viewer** in place of *Next*. No setup is needed, and no device is used, so it also works on a computer
-that belongs to no setup.
+that belongs to no setup. The page *Data viewer* of every imaging setup is the same one, with the same functions, for images of any kind of setup.
 
-- **Choose folder,** or paste a path into the field. The list shows its recordings and those in all folders below it, newest first, with the folder that each
+- **Folder,** above the list: choose one, or paste its path. On a setup the field is empty at the start, which means the folders of that setup; the x in the field goes
+  back to them. The list shows its recordings and those in all folders below it, newest first, with the folder that each
   is in. *With subfolders* leaves the ones below out. A large folder fills the list while it is looked through; the newest 1,000 are shown.
-- Click a recording to open it. Everything else is as on the page *Data viewer* of the imaging programs: images, ROIs, traces, signals and stimulation, z series
-  in 3D, windows of their own.
+- Click a recording to open it. On a setup the newest recording of its own folders opens by itself; in a chosen folder nothing does.
+- **Your choices** for the 3D view, the hologram, the search for cells, the signals and the size of a pixel are the same on every setup and here, and follow you to other
+  computers with your profiles. Older profiles have the size of a pixel of each setup: these are taken over once.
 - What belongs to one stack ID is put together, also when images, auxiliary recorder and records are in different folders below the chosen one. Choose a folder
   above all of them. A copy of a recording is listed as a recording of its own.
 - Files that only end like a recording are left out of the list: masks of cells, results of DeepLabCut, videos without the files of the behaviour camera.
   *Open file* tries to open any file.
-- The folder is only read. Folder, colours and the other choices are kept for each user on this computer.
-- Images are shown as in the files: flips that are set on a setup are not known here.
-- While a program on the same computer records, the viewer waits.
+- The folder is only read. Without a setup, the folder and the colours are kept for each user on this computer.
+- What only a setup has: its flips of the view (without a setup images are shown as in the files) and the recordings of linked computers.
+- While a program on the same computer records, the viewer waits. On a setup, finished files of the running recording can be seen meanwhile.
 
 ## Borders between panels
 
