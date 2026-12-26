@@ -507,6 +507,7 @@ def test_a_settings_file_of_a_two_photon_setup_opens_its_engine(tmp_path, monkey
     monkeypatch.setattr(QtWidgets, "QApplication", lambda *a: app)
     monkeypatch.setattr("labstyle.apply_style", lambda app: None)
     monkeypatch.setattr("pyris.gui.base_window.tell_unexpected_errors", lambda: None)
+    monkeypatch.setattr("pyris.gui.report_window.offer_crash", lambda: None)  # asks, if a pyRIS of another test was killed
     file = tmp_path / "rig.yaml"
     for text, engine in (("rig: {engine: twophoton}", "twophoton"), ("save_folder: data", "widefield")):
         file.write_text(text, encoding="utf-8")
