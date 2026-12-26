@@ -1781,8 +1781,9 @@ def any_folder(shots: Path) -> None:
 def quests(shots: Path) -> None:
     """The games with the images that come with pyRIS and with cells of a recording made here, and the tools for outlines."""
     from pyris.engine.quests import networks, sources
-    real = sources.shared_folder, sources.KEPT, networks.COPIES
-    sources.shared_folder, sources.KEPT, networks.COPIES = lambda: (WORK / "quests", False), WORK / "quest_answers", WORK / "quest_networks"
+    real = sources.shared_folder, sources.KEPT, networks.COPIES, networks.MODELS
+    sources.shared_folder, sources.KEPT = lambda: (WORK / "quests", False), WORK / "quest_answers"
+    networks.COPIES, networks.MODELS = WORK / "quest_networks", WORK / "models"
     p = TwoPhoton(shots)
     try:
         w = p.w
@@ -1817,7 +1818,7 @@ def quests(shots: Path) -> None:
         page.options.hide()
     finally:
         p.close()
-        sources.shared_folder, sources.KEPT, networks.COPIES = real
+        sources.shared_folder, sources.KEPT, networks.COPIES, networks.MODELS = real
 
 
 def twophoton_viewer(shots: Path) -> None:
