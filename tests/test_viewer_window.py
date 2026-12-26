@@ -320,3 +320,4 @@ def test_layers_of_another_microscope(open_window, tmp_path):
     page.layer.setCurrentIndex(2)
     w.until(lambda: page._rec.layer == 2 and 0 in page._frames)
     assert (page._frames[0] == images[0, 2]).all()
+    assert page._step == 1  # so short: of 1 % of its frames there would be no trace

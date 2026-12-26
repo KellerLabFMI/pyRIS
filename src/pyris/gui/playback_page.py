@@ -620,8 +620,8 @@ class PlaybackPage(QtWidgets.QWidget):
         self.layer.blockSignals(False)
         for w in (self.layer, self.layer_label):
             w.setVisible(rec.layers > 1)
-        two_photon = bool(rec.movies) and rec.movies[0].full_field() is not None
-        if two_photon and rec.n / self._step < 200:  # a short one is shown with more of its frames
+        few = bool(rec.movies) and (rec.movies[0].full_field() is not None or rec.other is not None)  # two-photon, or of another program
+        if few and rec.n / self._step < 200:  # a short one is shown with more of its frames
             fits = [i for i in range(self.keep.count()) if rec.n / self.keep.itemData(i) >= 200]
             self.keep.setCurrentIndex(max(fits, default=0))
 

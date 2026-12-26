@@ -195,14 +195,15 @@ The files are only read.
 | Bruker two-photon (Prairie View) | the `.xml` of the recording, or any file of a cycle, with the `.ome.tif` images beside it; the voltage recording becomes signals | real files |
 | Zeiss | `.czi`; `.lsm` | `.czi`: real files |
 | Nikon | `.nd2` | real files |
-| TIFF | `.tif`, `.tiff`, `.btf`: OME, ImageJ, ScanImage, MetaMorph (`.stk`), plain ones, and numbered files with one image each | files made by the tests |
+| TIFF | `.tif`, `.tiff`, `.btf`: OME, ImageJ, ScanImage, MetaMorph (`.stk`), plain ones, and numbered files with one image each | ImageJ: a real file; others: files made by the tests |
 | Leica | `.lif`, `.lof` | not with a real file |
-| Olympus | `.oib`, `.oif` with its folder | `.oif`: files made by the tests |
+| Olympus | `.oib`, `.oif` with its folder | `.oif`: real files |
 | Imaris | `.ims`, from version 5.5 on | files made by the tests |
 | NWB | `.nwb`: image series, all signals with a time, trials | real files with signals; images: files made by the tests |
 
 - **Time series or z series?** If there are more times than depths, each depth is a time series, and *Layer* chooses it, as with a piezo. Otherwise it is
-  a z series, or several one after the other. Positions, scenes and the images of a Leica project are chosen with *Layer*, too.
+  a z series, or several one after the other. ImageJ calls all images "slices" if nobody has told it what they are: more than 200 without a step in z are taken
+  for times. Positions, scenes and the images of a Leica project are chosen with *Layer*, too.
 - **Size of a pixel, step in z and frame rate** come from the file. What the file does not say stays unknown, and the line above the images says so.
 - **Values** of 8 and 16 bits stay as they are. Others (32 bits, decimals) are shown in 16 bits, multiplied by a power of ten if needed; the line above the images says
   by how much. ΔF/F does not change by it.

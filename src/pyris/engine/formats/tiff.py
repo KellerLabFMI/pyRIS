@@ -14,6 +14,7 @@ from . import _NUMBER
 from .other import LARGEST, SECONDS, UM, File, Part, layers_of, names_of
 
 NUMBERED = 10  # so many files with names that differ only in their number are taken for one recording
+SLICES = 200  # so many "slices" of ImageJ with no step in z are taken for times: it calls images so if nobody has told it what they are
 COARSE_UM = 50.0  # a pixel as large as this comes from a resolution for printing
 _OME_SIZE = re.compile(r'\bSize[TZC]="(\d+)"')
 
@@ -108,6 +109,10 @@ class Tiff(File):
             unknown = next((d for d in images.dims if d[0] in "IQ"), None)
             if unknown and "T" not in images.dims:  # the file does not say of what it has so many
                 images.dims[images.dims.index(unknown)] = "T"
+            slices = whole.kind == "imagej" and "T" not in images.dims and "Z" in images.dims and images.shape[images.dims.index("Z")] > SLICES and \
+                "spacing" not in (self._tif.imagej_metadata or {})
+            if slices:
+                images.dims[images.dims.index("Z")] = "T"
             hz, step_um = 1 / t if (t := _step(whole, "T", SECONDS)) > 0 else 0.0, _step(whole, "Z", UM)
             names, about = self._channels(whole)
             if whole.kind == "scanimage":
@@ -117,6 +122,8 @@ class Tiff(File):
             if one is not whole:
                 smaller = dict(zip(whole.dims, whole.shape))["X"] / sizes["X"]
                 um, notes = [v * smaller for v in um], [f"shown at 1/{smaller:.3g} of its size"]
+            if slices:
+                notes.append("the file names no step in z, so its images are taken for times")
             if max(um) > COARSE_UM and whole.kind not in ("ome", "imagej", "scanimage"):
                 um = [0.0, 0.0]
             samples = sizes.get("S", 1)

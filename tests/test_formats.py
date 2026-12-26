@@ -54,6 +54,17 @@ def test_imagej(tmp_path):
     assert not green.whole_frames
 
 
+def test_imagej_calls_all_images_slices(tmp_path):
+    """Many, with no step in z: nobody has told ImageJ that they are times. A real recording was taken for 2,000 depths."""
+    images = _images(tiff.SLICES + 1, 4, 6)
+    for name, how, series in (("times", {}, False), ("spaced", {"spacing": 2.0, "unit": "um"}, True)):
+        tifffile.imwrite(tmp_path / f"{name}.tif", images, imagej=True, metadata={"axes": "ZYX", **how})
+        movie, = formats.movies_of(tmp_path / f"{name}.tif")
+        assert movie.n == len(images) and (movie.layout is not None) == series
+    tifffile.imwrite(tmp_path / "few.tif", images[:20], imagej=True, metadata={"axes": "ZYX"})
+    assert formats.movies_of(tmp_path / "few.tif")[0].layout is not None
+
+
 @pytest.mark.parametrize("compression", [None, "zlib", "lzw"])
 def test_z_series(tmp_path, compression):
     images = _images(2, 5, 12, 16)
