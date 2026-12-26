@@ -193,7 +193,8 @@ ELECTRODES: dict = {
         # After the last pulse of a run the electrode is connected to the ground through a small current source, for what the two phases left. 0: not
         "recovery_ms": 1.0,
     },
-    "stim": {"use": [], "dbs": {"sites": []}, "transcranial": {"sites": []}},  # modules of the page Stim that the experiment uses, their sites
+    "stim": {"added": ["dbs"], "use": [], "dbs": {"sites": []}, "transcranial": {"sites": []}},  # modules of the page Stimulation: shown, used by the
+    # experiment, their sites
     "stim_lines": {},  # these modules have none
     "event_detectors": [],
     "closed_loop": {"on": False, "latency_ms": LATENCY_MS, "rules": []},

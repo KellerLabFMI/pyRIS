@@ -7,10 +7,9 @@ import unittest.mock as mock
 import numpy as np
 import pytest
 from test_photoconversion import config
-from test_stim import Still, aux, until  # noqa: F401  aux is a fixture
+from test_stim import Still, aux, equip, until  # noqa: F401  aux is a fixture
 
 from pyris.drivers.sound_out.simulated import SimulatedSoundOut
-from pyris.engine.auxrec.stim import AuxStim
 from pyris.engine.stim.control import Play
 from pyris.engine.stim.modules import MODULES
 from pyris.engine.stim.rows import rows_of_files
@@ -90,8 +89,7 @@ def test_the_pieces_of_the_card_make_the_whole(tmp_path):
 # ------------------------------------------------------------------ auxiliary recorder
 @pytest.fixture
 def still(tmp_path):
-    e = Still(config(tmp_path))
-    e.stim = AuxStim(e, 1.0)
+    e = equip(Still(config(tmp_path)))
     e.stim.feed(np.zeros(50, bool), 1000.0)
     yield e
     e.stim.close()

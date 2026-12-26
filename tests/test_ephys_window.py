@@ -415,7 +415,9 @@ def test_the_stim_page_has_dbs_and_transcranial_for_electrodes(make):
              recorder={"pre_s": 0.0, "post_s": 0.1, "longest_s": 0.0})
     w.nav.setCurrentRow(w.PAGES.index("Stim"))
     s, view = w.engine.stim, w.stim_views["dbs"]
-    assert list(w.stim.buttons) == ["dbs", "transcranial"] and w.tip.isVisible() and not view.isEnabled()
+    assert list(w.stim.buttons) == ["dbs"] and w.tip.isVisible() and not view.isEnabled()
+    w.stim._fill_menu()
+    assert [(a.text(), a.isEnabled()) for a in w.stim.add_menu.actions() if a.text()] == [("Transcranial", True), ("Make my own\u2026", False)]
     w.stim.use_btns["dbs"].click()
     w.until(lambda: view.isEnabled() and view.arm.status.text() == "Add an electrode or a pair.")
     assert view.where.isHidden() and not view.remove_btn.isEnabled()

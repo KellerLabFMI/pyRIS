@@ -1522,6 +1522,73 @@ def stim(shots: Path) -> None:
         w.deleteLater()
 
 
+def triggers(shots: Path) -> None:
+    """The Stim page with TMS that waits for a lick, the list of modules to add, the window for a script, and the behaviour events. The lines are examples."""
+    from pyris.engine.auxrec.engine import AuxRecEngine
+    from pyris.engine.config import load_config
+    from pyris.gui.auxrec.window import AuxRecWindow
+    cfg = load_config(ROOT / "rigs" / "rig4-2p-aux" / "rig.yaml")
+    cfg.update(_simulate=True, _path=str(WORK / "triggers.yaml"), save_folder=str(WORK / "triggers"), test_stack_id_folder=str(WORK / "triggers_ids"))
+    cfg["channels"].append({"name": "Lick", "input": "ai15", "values": "[0 5]", "key": "[off, on]", "description": "Lick detector at the spout"})
+    cfg["simulation"].update(first_s=75, high_s=60)
+    w = AuxRecWindow(AuxRecEngine(cfg))
+    w.show()
+    try:
+        s, v = w.engine.stim, w.engine.events
+        until(lambda: w.engine.listening and s.high is False, "the recorder")
+        s.set_lines("tms", "aux", trigger="Dev2/port0/line10")
+        s.add("tms")
+        s.change("tms", start_delay_s=0.0, pulses_per_burst=3, inter_hz=5.0, train_on_s=2.0, trains=1)
+        s.set_trigger("tms", starts="trace", channel="Lick", level_v=2.0, gap_s=10.0, after_s=30.0, most=20)
+        s.arm("tms")
+        w.show_page("Stim")
+        w.stim.select("tms")
+        pump(6)
+        w.grab().save(str(shots / "stim_trigger.png"))
+        w.stim._fill_menu()
+        w.stim.add_menu.popup(w.stim.add_btn.mapToGlobal(w.stim.add_btn.rect().bottomLeft()))
+        pump(0.5)
+        w.stim.add_menu.grab().save(str(shots / "stim_add_module.png"))
+        w.stim.add_menu.close()
+        s.disarm("tms")
+        w.stim.refresh()
+        fields = w.stim.trigger
+        fields.starts.setCurrentIndex(fields.starts.findData("script"))
+        fields.starts.activated.emit(fields.starts.currentIndex())
+        window = fields.window_of_script
+        window.edit.setPlainText("""SECONDS = 1.0  # so much of each trace
+
+
+def trigger(Lick, Running, new, time_s):
+    "A lick while the mouse stands still."
+    licks = Lick[-new:].max() > 2.0
+    rests = abs(Running[-1] - Running[0]) < 0.05
+    return licks and rests and time_s[-1] > 0
+""")
+        pump(1)
+        window.try_btn.click()
+        until(lambda: not window._trying, "the try", 60)
+        pump(0.5)
+        window.grab().save(str(shots / "trigger_script.png"))
+        window.close()
+        s.set_trigger("tms", starts="recording")
+        for key, line, ms, t in (("puff", "Dev1/ctr0", 100.0, {"channel": "Perturbation", "level_v": 0.5, "gap_s": 5.0}), ("water_a", "Dev1/ctr1", 40.0, {"channel": "Lick", "gap_s": 2.0})):
+            v.add(key)
+            v.set_line(key, line)
+            v.change(key, ms=ms)
+            v.set_trigger(key, **t)
+            v.arm(key)
+        w.show_page("Training")
+        w.training.views.setCurrentIndex(1)
+        until(lambda: w.engine.state == "recording" and v.counts.get("puff", 0) > 1, "the events", 120)
+        pump(0.5)
+        w.grab().save(str(shots / "behaviour_events.png"))
+    finally:
+        w._may_close = True
+        w.close()
+        w.deleteLater()
+
+
 def vr(shots: Path) -> None:
     """rig4-2p-aux vr: gratings all around, both tunnels, patches on the walls and sparse noise."""
     from pyris.engine.config import load_config
@@ -1871,7 +1938,7 @@ def triggered(rig: dict) -> None:
 PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, brain_areas, playback, other_pages, modes, files_and_profiles)),
             "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
-WINDOWS = {f.__name__: f for f in (any_folder, auxrec, behaviour, hologram, stim, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, playback_camera, playback_responses, four_setups, manipulator, quests, train_models, twophoton,
+WINDOWS = {f.__name__: f for f in (any_folder, auxrec, behaviour, hologram, stim, triggers, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, playback_camera, playback_responses, four_setups, manipulator, quests, train_models, twophoton,
                                    twophoton_images, twophoton_locations, twophoton_power, twophoton_psf, twophoton_scan_head, twophoton_viewer, vr, vrcontrol)}
 PARTS = (*PROGRAMS, *WINDOWS)
 

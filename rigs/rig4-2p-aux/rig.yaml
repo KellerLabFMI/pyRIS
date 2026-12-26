@@ -54,6 +54,9 @@ events:
 # A line that is not here is a placeholder: never driven.
 pulse_out:
   start_in: /Dev2/PFI0  # rms.trigger_playback of the LabVIEW settings. CHECK that the start trigger arrives there; the VR playback uses it too
+# Modules that the Stimulation page shows from the start; the user adds others there
+stim: {added: [opto]}
+
 stim_lines:
   photoconversion: {trigger: Dev2/port0/line7}  # ccls.trigger_line. CHECK which laser is there: TODO.md
   opto: {trigger: Dev2/ao3}  # rms.AO_opto, 0 or 5 V to the TTL input of the laser. CHECK: the VR controller plays with the same clock

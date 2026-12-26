@@ -232,10 +232,13 @@ def test_the_page_asks_for_the_stimulator_and_shows_what_follows(still, tmp_path
     apply_style(app)
     apply_plot_style()
     still.stim.use("opto", False)
+    for key in ("ttis", "tdcs"):
+        still.stim.add(key)
+    still.stim.use("ttis", False)
     p = StimPage(still)
     try:
         p.show()
-        p._use("tdcs")
+        p.select("tdcs")
         v = p.views["tdcs"]
         assert v.boxes["ma"].text() == v.boxes["on_s"].text() == v.connected["ma_per_v"].text() == "Not entered"
         v.boxes["ma"].setValue(0.1)

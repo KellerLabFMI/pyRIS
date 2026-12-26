@@ -22,3 +22,6 @@ board:  # planned lines, nothing of it is confirmed (TODO.md)
   galvo_y: ao1
 leds:
 - {name: LED 595, do_line: '', suffix: fibers, center_nm: 595, fwhm_nm: 30}  # no line: it is on all the time
+
+# Modules that the Stimulation page shows from the start; the user adds others there
+stim: {added: [opto]}

@@ -224,7 +224,7 @@ def test_steps_of_10_us_unless_another_is_chosen(still):  # noqa: F811
 def test_events_are_answered_later_than_the_start_trigger(still):  # noqa: F811
     s = still.stim
     s.change("photoconversion", when="running")
-    assert "100 ms" in s.precision("photoconversion").after_event
+    assert "10 ms" in s.precision("photoconversion").after_event  # the samples are read more often while a trigger is looked for
 
 
 def test_what_the_board_cannot_do_is_refused_with_the_reason(still):  # noqa: F811

@@ -9,7 +9,10 @@ import numpy as np
 import pytest
 
 from pyris.engine.auxrec.engine import AuxRecEngine
+from pyris.engine.auxrec.stim import AuxStim
 from pyris.engine.config import REPO_ROOT, load_config
+from pyris.engine.events.control import BehaviourEvents
+from pyris.engine.licks.control import LickTraining
 from pyris.engine.stim.modules import MODULES
 from pyris.engine.stim.pattern import Timing
 from pyris.engine.waveforms import OutputLines
@@ -246,19 +249,23 @@ class Still:
     """A recorder that is asked nothing."""
 
     def __init__(self, cfg):
-        self.cfg, self.state, self.listening, self.simulated, self.said = cfg, "idle", True, True, []
+        self.cfg, self.state, self.listening, self.simulated, self.said, self.link = cfg, "idle", True, True, [], None
 
     def _msg(self, text, level="INFO"):
         self.said.append((level, text))
 
 
+def equip(e):
+    """Its parts, as the recorder has them."""
+    e.stim, e.training, e.events = AuxStim(e, 1.0), LickTraining(e), BehaviourEvents(e)
+    return e
+
+
 @pytest.fixture
 def still(tmp_path):
-    from pyris.engine.auxrec.stim import AuxStim
     cfg = load_config(str(REPO_ROOT / "rigs" / "rig4-2p-aux" / "rig.yaml"))
     cfg.update(_simulate=True, _path=str(tmp_path / "rig.yaml"))
-    e = Still(cfg)
-    e.stim = AuxStim(e, 1.0)
+    e = equip(Still(cfg))
     e.stim.use("opto", True)
     fed(e, (False, 0.1))
     e.stim.arm("opto")
@@ -335,6 +342,8 @@ def test_the_page_shows_controls_only_for_lines_of_this_computer(tmp_path, start
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     e = start(widefield(tmp_path))
     own = QtWidgets.QWidget()
+    e.stim.add("opto")
+    e.stim.add("tms")
     p = StimPage(e, {"opto": own})
     try:
         p.show()
@@ -371,7 +380,9 @@ def test_the_page_shows_controls_only_for_lines_of_this_computer(tmp_path, start
         assert p.shown == "opto" and not e.stim.uses("tms") and not e.stim.armed
         p.use_btns["tms"].click()
         assert p.shown == "tms" and e.stim.uses("tms")
-        assert p.use_btns["dbs"].isHidden() and not p.use_btns["tms"].isHidden()  # its line is on the other computer
+        p._fill_menu()
+        next(a for a in p.add_menu.actions() if a.text().startswith("DBS")).trigger()
+        assert p.shown == "dbs" and p.use_btns["dbs"].isHidden() and not p.use_btns["tms"].isHidden()  # its line is on the other computer
     finally:
         p.close()
         p.deleteLater()

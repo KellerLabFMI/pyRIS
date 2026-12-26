@@ -6,6 +6,7 @@ other values to the colour roles there, for everything that is made afterwards. 
 
 from __future__ import annotations
 
+import html
 import re
 import sys
 import time
@@ -262,6 +263,16 @@ def form_field(text, widget, error: QtWidgets.QLabel | None = None) -> QtWidgets
     if error is not None:
         lay.addWidget(error)
     return w
+
+
+def info_sign(words: str) -> QtWidgets.QLabel:
+    """An "i" that says more when the mouse is on it: what stands on a page itself is one or two lines."""
+    sign = QtWidgets.QLabel()
+    sign.setPixmap(icon("info", "text_secondary").pixmap(18, 18))
+    sign.setToolTip("<qt>" + "<br>".join(map(html.escape, words.split("\n"))) + "</qt>")  # as rich text long lines wrap
+    sign.setAccessibleName("More about this")
+    sign.setAccessibleDescription(words)
+    return sign
 
 
 def side_by_side(*cells) -> QtWidgets.QHBoxLayout:

@@ -29,6 +29,9 @@ display:
   channel_colors: {ch525: green, ch405: blue}
 
 # The Stim page. from: imaging (this computer) or aux; a line that is not here is a placeholder, never driven. To confirm: TODO.md
+# Modules that the Stimulation page shows from the start; the user adds others there
+stim: {added: [ect, tms]}
+
 stim_lines:  # lines of the auxiliary computer in the LabVIEW settings (GK_RIG02_WFX.ini)
   photoconversion: {from: aux, trigger: Dev1/port0/line5}  # ccls.trigger_line
   ect: {from: aux, trigger: Dev1/port0/line8, eeg_off: Dev1/port0/line12}  # ect.trigger_line, ect.disconnection_line

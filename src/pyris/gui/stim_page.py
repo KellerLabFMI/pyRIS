@@ -1,9 +1,10 @@
 """The Stim page: all stimulation of a setup, in every window that has some.
 
-On the left the modules (engine/stim/modules.py). The button with the name only shows the module; it is lit while the experiment uses it. The button
-beside it uses the module or leaves it out. On the right the shown one: its times, its lines, arming, and below them the pulses of all modules that
-are used. A module that has a page of its own (opto on an
-imaging computer) is shown with that. At the bottom is how exactly the shown module is timed (stim_timing.py). Of a module whose line is on another computer there are no controls here, only where they are.
+On the left the modules (engine/stim/modules.py) that were added; "Add module" has the others and makes new ones. The button with the name only shows the module;
+it is lit while the experiment uses it. The button beside it uses the module or leaves it out, the last one takes it off the list. On the right the shown one: its times,
+its lines, arming, what starts it (triggers/), and below them the pulses of all modules that are used. A module that has a page of its own (opto on an
+imaging computer) is shown with that. At the bottom is how exactly the shown module is timed (stim_timing.py). Of a module whose line is on another computer
+there are no controls here, only where they are.
 """
 
 from __future__ import annotations
@@ -23,6 +24,11 @@ from .reset_view import ResetView
 from .stim_generator import ArmRow, GeneratorView, number_box
 from .stim_timing import TimingBar
 from .stim_trace import draw
+from .triggers.fields import TriggerFields
+
+INFO = "Add module: the list has every module that this setup can have, and Make my own for an output with a function generator.\n" \
+       "Press a name to look at a module. Lit: this experiment uses it. Leave out keeps it in the list, the cross takes it off; its settings stay in both cases.\n" \
+       "Several modules can be used together, each with a start of its own."
 
 
 class ModuleView(QtWidgets.QWidget):
@@ -236,7 +242,7 @@ class StimPage(QtWidgets.QWidget):
         self.shown = ""
         self._shown = None
         self.made = False
-        self.keys = self.stim.keys()
+        self.keys = self.stim.added()
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         self.columns = Borders(SIDE, "columns")
@@ -266,17 +272,20 @@ class StimPage(QtWidgets.QWidget):
             return
         self.made = True
         self.list_panel = theme.Panel("Modules")
-        self.about = theme.label("Press a name to look at a module, and Use to add it to this experiment. Used modules are lit.", wrap=True)
-        self.list_panel.body.addWidget(self.about)
+        self.about = theme.label("Lit modules are used in this experiment", wrap=True)
+        self.list_panel.body.addLayout(theme.side_by_side((self.about, 1), (theme.info_sign(INFO), 0)))
         grid = self.grid = QtWidgets.QGridLayout()
         grid.setVerticalSpacing(4)
         self._list_modules()
         self.list_panel.body.addLayout(grid)
-        self.new_btn = QtWidgets.QPushButton("New module")
-        self.new_btn.setToolTip("Make a module of your own: a name, a digital or analog output, and a function generator for its pulses")
-        self.new_btn.clicked.connect(self.new_module)
+        self.add_btn = QtWidgets.QPushButton("Add module")
+        self.add_btn.setIcon(theme.own_icon("plus"))
+        self.add_menu = QtWidgets.QMenu(self.add_btn)
+        self.add_menu.setToolTipsVisible(True)
+        self.add_menu.aboutToShow.connect(self._fill_menu)
+        self.add_btn.setMenu(self.add_menu)
         self.no_new = theme.label("", wrap=True)
-        self.list_panel.body.addWidget(self.new_btn)
+        self.list_panel.body.addWidget(self.add_btn)
         self.list_panel.body.addWidget(self.no_new)
         self.list_panel.body.addStretch(1)
         self.columns.add(self.list_panel, 300, at=0)
@@ -285,17 +294,20 @@ class StimPage(QtWidgets.QWidget):
         right = QtWidgets.QVBoxLayout(common)
         right.setContentsMargins(0, 0, 0, 0)
         right.setSpacing(SIZE["gap"])
-        self.views = {k: ModuleView(self.stim, k) for k in self.keys if k not in self.own and k in MODULES}
+        self.views: dict[str, ModuleView] = {}  # made when they are shown for the first time
         self.common_stack = QtWidgets.QStackedWidget()
         self.common_stack.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Maximum)
-        for v in self.views.values():
-            v.changed.connect(self.refresh)
-            self.common_stack.addWidget(v)
         self.generator = GeneratorView(self.stim)  # of all modules that were made here
         self.generator.changed.connect(self.refresh)
-        self.generator.removed.connect(lambda _: self._modules_changed(self.keys[0]))
+        self.generator.removed.connect(lambda _: self._modules_changed())
         self.common_stack.addWidget(self.generator)
+        self.nothing = theme.Panel("No module")
+        self.nothing.body.addWidget(theme.label("Press Add module at the left to begin.", "", wrap=True))
+        self.common_stack.addWidget(self.nothing)
         right.addWidget(self.common_stack)
+        self.trigger = TriggerFields(self.engine, self._put_trigger, self.stim.traces)
+        self.trigger.changed.connect(self.refresh)
+        right.addWidget(self.trigger)
         self.plan = theme.Panel("Pulses of all used modules")
         self.plot = pg.PlotWidget()
         self.plot.setLabel("bottom", "Time from the start of the recording (s)")
@@ -312,18 +324,31 @@ class StimPage(QtWidgets.QWidget):
         self.timing = TimingBar(self.stim)
         self.timing.changed.connect(self.refresh)
         self.right.addWidget(self.timing)
-        self.select(self.keys[0])
+        self.select(self.keys[0] if self.keys else "")
         self.refresh()
         self.parts_made.emit()
 
+    def view(self, key: str) -> QtWidgets.QWidget:
+        """What shows this module in the common part."""
+        if not key:
+            return self.nothing
+        if key not in MODULES:
+            return self.generator
+        if key not in self.views:
+            v = self.views[key] = ModuleView(self.stim, key)
+            v.changed.connect(self.refresh)
+            self.common_stack.addWidget(v)
+            v.refresh()
+        return self.views[key]
+
     def _list_modules(self) -> None:
-        """A button and the state of each module. Anew after a user made or deleted one."""
+        """A button and the state of each module. Anew after one was added or taken off."""
         while self.grid.count():
             w = self.grid.takeAt(0).widget()
             w.hide()
             w.deleteLater()
-        self.keys = self.stim.keys()
-        self.buttons, self.use_btns, self.states = {}, {}, {}
+        self.keys = self.stim.added()
+        self.buttons, self.use_btns, self.off_btns, self.states = {}, {}, {}, {}
         self.grid.setColumnStretch(0, 1)
         for r, key in enumerate(self.keys):
             button, use = QtWidgets.QPushButton(), QtWidgets.QPushButton()
@@ -331,22 +356,61 @@ class StimPage(QtWidgets.QWidget):
             use.clicked.connect(lambda _, k=key: self._use(k))
             self.buttons[key], self.use_btns[key], self.states[key] = button, use, theme.Status(short=True)
             self.grid.addWidget(button, 3 * r, 0)
+            off = self.off_btns[key] = theme.icon_button("x", f"Take {self.stim.modules[key].name} off the list. Its settings and lines stay", lambda k=key: self._take_off(k), own=False)
             self.grid.addWidget(use, 3 * r, 1)
-            self.grid.addWidget(self.states[key], 3 * r + 1, 0, 1, 2)
+            self.grid.addWidget(off, 3 * r, 2)
+            self.grid.addWidget(self.states[key], 3 * r + 1, 0, 1, 3)
             self.grid.setRowMinimumHeight(3 * r + 2, SIZE["gap"])
 
-    def _modules_changed(self, show: str) -> None:
+    def _modules_changed(self, show: str = "") -> None:
+        """show: this module; without it the one that was shown, if it is still there."""
         self._list_modules()
-        self.shown = show
+        self.shown = show or (self.shown if self.shown in self.keys else self.keys[0] if self.keys else "")
         self.refresh()
-        self.select(show)
+        self.select(self.shown)
+
+    def _fill_menu(self) -> None:
+        """All that this setup can have and that is not in the list yet."""
+        s = self.stim
+        self.add_menu.clear()
+        for key in s.keys():
+            if key not in self.keys:
+                place = "" if s.is_here(key) else f" ({PLACES[s.place(key)].removeprefix('the ')})"
+                self.add_menu.addAction(s.modules[key].name + place, lambda k=key: self._add(k)).setToolTip(s.modules[key].about)
+        if self.add_menu.actions():
+            self.add_menu.addSeparator()
+        own = self.add_menu.addAction("Make my own\u2026", self.new_module)
+        own.setToolTip(s.own_refused() or "A name, a digital or analog output, and a function generator for its pulses")
+        own.setEnabled(not s.own_refused())
+
+    def _add(self, key: str) -> None:
+        self._change_list(self.stim.add, key, show=key)
+
+    def _take_off(self, key: str) -> None:
+        self._change_list(self.stim.take_off, key)
+
+    def _change_list(self, what, key, show: str = "") -> None:
+        try:
+            what(key)
+            self._list_refused = ""
+        except Exception as error:
+            self._list_refused = str(error)
+        self._modules_changed(show if show in self.stim.added() else "")
+
+    _list_refused = ""
+
+    def _put_trigger(self, **values) -> None:
+        shown = self.view(self.shown)
+        shown._do(self.stim.set_trigger, self.shown, **values)
 
     def new_module(self) -> None:
         self.make()
         try:
             key = self.stim.create()
+            self._list_refused = ""
         except Exception as error:
-            self.no_new.setText(str(error))
+            self._list_refused = str(error)
+            self.refresh()
             return
         self._modules_changed(key)
         self.generator.name.setFocus()
@@ -364,15 +428,27 @@ class StimPage(QtWidgets.QWidget):
             self.stack.setCurrentWidget(self.own[key])
         else:
             self.stack.setCurrentIndex(0)
-            shown = self.views.get(key, self.generator)
+            shown = self.view(key)
             if shown is self.generator:
                 self.generator.show_module(key)
             self.common_stack.setCurrentWidget(shown)
-            for v in (*self.views.values(), self.generator):  # the page is as high as the module that is shown
+            self._show_trigger()
+            for v in (*self.views.values(), self.generator, self.nothing):  # the page is as high as the module that is shown
                 ignored = QtWidgets.QSizePolicy.Policy.Preferred if v is shown else QtWidgets.QSizePolicy.Policy.Ignored
                 v.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, ignored)
             self._draw()
-        self.timing.refresh(key)
+        if key:
+            self.timing.refresh(key)
+        else:
+            self.timing.hide()
+
+    def _show_trigger(self) -> None:
+        s, key = self.stim, self.shown
+        there = bool(key) and key not in self.own and s.is_here(key)
+        self.trigger.setVisible(there)
+        if there:
+            m = s.modules[key]
+            self.trigger.show_trigger(s.trigger(key), m.name, key not in s.armed and not s.busy(), s.only_recording(key), m.own_start)
 
     def _use(self, key: str) -> None:
         """Use this module, and show it to be set; or leave it out."""
@@ -399,6 +475,7 @@ class StimPage(QtWidgets.QWidget):
             use.setToolTip(f"Leave {name} out of this experiment" if used else f"Use {name} in this experiment")
             use.setVisible(s.is_here(key))
             use.setEnabled(not s.busy())
+            self.off_btns[key].setEnabled(not s.busy())
 
     # ------------------------------------------------------------------ display
     def update_state(self) -> None:
@@ -406,14 +483,18 @@ class StimPage(QtWidgets.QWidget):
         if seen(self):
             s = self.stim
             s.look_around()
-            now = repr((s.settings(self.shown) if self.shown else "", self.engine.state, s.rate(), sorted(s.armed), s.busy(),
+            now = repr((s.settings(self.shown) if self.shown else "", s.trigger(self.shown) if self.shown else "", self.engine.state, s.rate(), sorted(s.armed), s.busy(),
+                        s.added(), [[(c["name"], c.get("description")) for c in s.traces(where)] for where in ("here", "link")],
                         [(p.cfg["stim"], p.cfg["stim_lines"]) for p in s.parts],
                         [s.state(k) for k in self.keys if k in s.armed or s.own_page(k)]))
             if now != self._shown:
+                if s.added() != self.keys:
+                    self._modules_changed()
                 self.refresh()
                 self._shown = now
             elif self.shown in self.keys:
                 self.timing.look()
+                self.trigger.look()
 
     def refresh(self) -> None:
         if not self.made:
@@ -422,7 +503,6 @@ class StimPage(QtWidgets.QWidget):
         self._mark()
         for key in self.keys:
             self.states[key].set(*s.state(key))
-        self.about.setVisible(any(map(s.is_here, self.keys)))
         for key, w in self.own.items():
             w.setEnabled(s.uses(key))
         for v in self.views.values():
@@ -431,11 +511,11 @@ class StimPage(QtWidgets.QWidget):
             self.generator.refresh()
         if self.shown in self.keys:
             self.timing.refresh(self.shown)
-        why = s.own_refused()
-        self.new_btn.setVisible(not why)
-        self.new_btn.setEnabled(not s.busy())
-        self.no_new.setVisible(bool(why))
-        self.no_new.setText(why)
+            if self.shown not in self.own:
+                self._show_trigger()
+        self.add_btn.setEnabled(not s.busy())
+        self.no_new.setVisible(bool(self._list_refused))
+        self.no_new.setText(self._list_refused)
         self._draw()
 
     def _pulses(self, key) -> list[Row]:
@@ -443,11 +523,12 @@ class StimPage(QtWidgets.QWidget):
         if key in self.own:
             give = getattr(self.own[key], "pulses", None)
             return [Row(m.name, *give(), nm=source_nm(self.engine.cfg, key, m.name))] if give else []
-        rate, lines, forms = self.stim.rate(), self.stim.lines(key), m.forms(self.stim.settings(key))
+        rate, lines, (edges, forms) = self.stim.rate(), self.stim.lines(key), self.stim.shapes(key)
         if m.device:  # the volts are not known before the device is; the plot shows the shape in any case
             forms = {signal: tuple((count, shape, volts or 1.0) for count, shape, volts in form) for signal, form in forms.items()}
-        return [Row(line_name(m, signal), on / rate, off / rate, forms.get(signal, ()), source_nm(self.engine.cfg, key, m.name, signal))
-                for signal, (on, off) in self.stim.edges(key).items() if signal == "trigger" or signal in lines or m.device]
+        after = " after its trigger" if self.stim.waits(key) else ""
+        return [Row(line_name(m, signal) + after, on / rate, off / rate, forms.get(signal, ()), source_nm(self.engine.cfg, key, m.name, signal))
+                for signal, (on, off) in edges.items() if signal == "trigger" or signal in lines or m.device]
 
     def _draw(self) -> None:
         keys = self.stim.chosen()
@@ -455,9 +536,10 @@ class StimPage(QtWidgets.QWidget):
         if self.shown in self.keys and self.shown not in (*used, *self.own) and self.stim.is_here(self.shown):
             keys.append(self.shown)  # what is set is seen before it is used
         rows = [row if key in used else row._replace(name=f"{row.name} (not used)") for key in keys for row in self._pulses(key) if len(row.on)]
-        known = any(not self.stim.modules[k].on_events(self.stim.settings(k)) for k in keys)  # light at events is not known before
-        self.plan.setVisible(known)
-        self.space.setVisible(not known)
+        waits = [k for k in keys if self.stim.waits(k)]
+        self.plan.setVisible(bool(keys))
+        self.space.setVisible(not keys)
+        self.plot.setLabel("bottom", "Time from the start of the recording" + (", or from the trigger" if waits else "") + " (s)")
         axis = self.plot.getAxis("left")
         axis.setTicks([[(-k - 0.6, row.name) for k, row in enumerate(rows)]])
         end = max([1.0, *(float(row.off[-1]) for row in rows)]) * 1.02

@@ -68,6 +68,7 @@ def test_opto_line_on_the_auxiliary_board(tmp_path, start):
     e = start(cfg)
     with pytest.raises(RuntimeError, match="auxiliary computer"):
         e.set_static(laser=True)
+    e.stim.add("opto")
     w = MainWindow(e)
     try:
         w.show()

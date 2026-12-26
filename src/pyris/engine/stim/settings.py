@@ -22,4 +22,7 @@ STIM_LINES = {
 def stim_defaults() -> dict:
     return copy.deepcopy({"stim_modules": {},  # made on the Stim page (own.py): key -> name, output, lowest_v, highest_v
                           "stim_lines": STIM_LINES,
-                          "stim": {"use": ["opto"], **{k: m.defaults() for k, m in MODULES.items() if m.fields}}})  # use: chosen for the experiment
+                          "stim": {"added": [],  # the modules that the page shows, in this order; a setup names those that belong to it
+                                   "use": ["opto"],  # chosen for the experiment; they are shown in any case
+                                   "triggers": {},  # module -> what starts it, if not the recording: engine/triggers/settings.py, TRIGGER
+                                   **{k: m.defaults() for k, m in MODULES.items() if m.fields}}})
