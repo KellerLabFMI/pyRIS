@@ -38,6 +38,7 @@ def _main(argv) -> int:
     # As soon as other programs calculate, a small product then takes 30 times as long (300 x 300: 8 in place of 0.25 ms), and the processor from those that record.
     os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
     os.environ.setdefault("PYTHONFAULTHANDLER", "1")  # a crash in a driver, in one of the processes, tells on the command line where it was
+    os.environ.setdefault("PYRIS_ALONE_WINDOW", "pyris.gui.alone_panel")  # engine/alone.py: opened if this program is gone and a recording goes on
     p = argparse.ArgumentParser(description="pyRIS, the acquisition program of the lab's setups")
     p.add_argument("--rig", default=None, help="setup: a folder in rigs/ (default: the one of this computer)")
     p.add_argument("--simulate", action="store_true", help="no hardware: every device is simulated")
@@ -106,6 +107,7 @@ def _main(argv) -> int:
         steps("logo opened, modules of the windows loaded meanwhile")
         from .gui.actions import Actions
         from .gui.base_window import free_memory_between_events, tell_unexpected_errors
+        from .gui.alone_panel import wait_for_recordings
         from .gui.report_window import offer_crash
         from .gui.session_end import wait_for_us
         apply_style(app)  # the only place where the look is set
@@ -113,7 +115,8 @@ def _main(argv) -> int:
         Actions(app)
         tell_unexpected_errors()
         wait_for_us(app)
-        offer_crash()  # of the pyRIS before
+        wait_for_recordings()  # of a pyRIS that crashed
+        offer_crash()
         app.memory = free_memory_between_events()  # has to live as long as the program
         if name is None:
             from .gui.profile_dialog import ProfileDialog

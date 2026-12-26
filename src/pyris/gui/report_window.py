@@ -12,7 +12,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import SIZE, icon, set_kind
 
-from ..engine import helpers, journal, report, users
+from ..engine import alone, helpers, journal, report, users
 from . import theme
 
 
@@ -29,7 +29,7 @@ class ReportWindow(QtWidgets.QDialog):
         lay.setContentsMargins(*4 * (SIZE["padding"],))
         lay.setSpacing(SIZE["gap"])
         lay.addWidget(theme.label("Everybody can read the issues of pyRIS. Folders, computers, people, mice, recordings and serial numbers were taken out: "
-                                  "please look whether anything private is left.", wrap=True))
+                                  "please look whether anything private is left.", wrap=True, whole=True))
         lay.addWidget(theme.label("Title"))
         self.title = QtWidgets.QLineEdit()
         self.title.setAccessibleName("Title")
@@ -106,7 +106,7 @@ class ReportWindow(QtWidgets.QDialog):
                 self.text.setTextCursor(cursor)
             self.text.setFocus()
         over = report.too_long(self.title.text(), self.text.toPlainText())
-        recording = helpers.recording()
+        recording = self._recording()
         self._buttons(not over and not recording and bool(self.title.text().strip()))
         if over:
             self.status.set("warning", f"Too long for GitHub's form: please take out about {over:,} characters, for example of the last steps.")
@@ -116,6 +116,11 @@ class ReportWindow(QtWidgets.QDialog):
             self.status.set(*self._said)
         else:
             self.status.set("", "Nothing is sent before you press Create on GitHub.")
+
+    @staticmethod
+    def _recording() -> bool:
+        """On this computer, also one that goes on after a crash of its program."""
+        return helpers.recording() or bool(alone.running())
 
     def _buttons(self, on: bool) -> None:
         self.open_btn.setEnabled(on)
@@ -144,7 +149,7 @@ class ReportWindow(QtWidgets.QDialog):
             self._look()
 
     def _open(self) -> None:
-        if not self._checked() or helpers.recording():
+        if not self._checked() or self._recording():
             return
         address = QtCore.QUrl.fromEncoded(report.link(self.title.text(), self.text.toPlainText()).encode())
         if QtGui.QDesktopServices.openUrl(address):
