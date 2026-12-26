@@ -17,7 +17,7 @@ from pyris.engine.config import DEFAULTS, complete, load_config
 from pyris.engine.engine import Engine
 from pyris.engine.exposure_log import BLANK, ExposureFollower, FrameAssigner
 from pyris.engine.timing import AcqParams, SensorModel, solve
-from pyris.engine.waveforms import ExposureClocked, OutputLines
+from pyris.engine.waveforms import ExposureClocked, Generator, OutputLines
 from pyris.engine.widfile import WidReader
 
 
@@ -414,6 +414,117 @@ def test_ni_board_ends_the_run_when_patterns_and_exposures_do_not_agree(ni):
     b._thread.join(20)
     assert "do not agree" in b.error and not b.running
     b.close()
+
+
+# ---------------------------------------------------------------------------- boards that set their lines by software only
+def by_software(tmp_path=None, led=0, **kw):
+    cfg = config(tmp_path, mode="simultaneous", channels="single", **kw)  # the exposure output may be wired: it is not needed
+    cfg["acquisition"]["single"] = {"camera": 0, "led": led}
+    return cfg
+
+
+def test_a_board_without_a_clock_is_asked_only_for_an_led_that_stays_on(tmp_path, start):
+    e = start(config(tmp_path, board_clock=False))
+    assert "Single channel" in e.plan().errors[0]
+    with pytest.raises(ValueError, match="no clock"):
+        e.start_recording(duration_s=1)
+    with pytest.raises(ValueError, match="no clock"):
+        e.start_live()
+    assert e.state == "idle"
+
+
+@pytest.mark.parametrize("led", [0, 1])
+def test_one_led_by_software_for_the_whole_recording(tmp_path, start, led):
+    cfg = by_software(tmp_path, led, board_clock=False)
+    cfg["leds"][led]["suffix"] = f"light{led}"
+    e = start(cfg)
+    names, meta, result = record(e, 1.5)
+    assert not result["problems"]
+    b = brightness(names["wid0"])
+    assert len(b) == meta["frames_per_channel"] and b.min() > 0.9 * b.max()
+    assert (e.board_static["leds"], list(e.static_state[:2])) == ([False] * len(cfg["leds"]), [0.0, 0.0])
+    # one camera for several LEDs: the file is named after the light, unless it is the camera's own
+    assert ("light1" in Path(names["wid0"]).name) == (led == 1)
+
+
+@pytest.mark.parametrize("stalls", [False, True])
+def test_the_start_signal_by_software_drops_before_every_file(stalls):
+    from pyris.drivers.board.simulated import SimulatedBoard
+    cfg = by_software(board_clock=False, exposure_ms=20.0)
+    b, sent = SimulatedBoard(cfg), []
+    s = plan(cfg)
+    gen = Generator(s, b.lines, None, until_stopped=True, recording_signal=True, active_signal=True, cycles_per_file=5, file_gap_s=0.01)
+    gen.camera_waits = True
+
+    def put(word):
+        sent.append((time.perf_counter(), word))
+        if stalls and len(sent) == 2:
+            time.sleep(3.5 * gen.file_ticks / b.rate)  # the computer is busy for longer than three files
+    b._hw_static = lambda word, galvo: put(word)
+    b.run(gen)
+    b.wait_playing(gen)
+    assert b.running
+    time.sleep(6 * gen.file_ticks / b.rate)
+    b.stop()
+    assert b.error is None
+    led, rec = 1 << b.lines.led[0], 1 << b.lines.recording
+    *run, last = sent[1:]  # sent[0]: before the run
+    assert last[1] == 0 and all(w & led for _, w in run)
+    high = [bool(w & rec) for _, w in run]
+    assert high == [k % 2 == 0 for k in range(len(high))] and high.count(False) >= 4
+    for (t0, w0), (t1, _) in zip(run, run[1:]):
+        if not w0 & rec:
+            assert t1 - t0 >= gen.file_gap / b.rate - 1e-3
+
+
+def test_ni_board_sets_only_the_lines_that_are_entered(ni, monkeypatch):
+    from pyris.drivers.board.ni import NiBoard
+    lines = {}
+
+    class Task:
+        def __init__(self, name=""):
+            self.mine = []
+            self.do_channels = types.SimpleNamespace(add_do_chan=self.add)
+
+        def add(self, line, **_):
+            self.mine.append(line)
+            lines[line] = channel = types.SimpleNamespace(value=None)
+            return channel
+
+        def write(self, values, auto_start=False):
+            for line, v in zip(self.mine, values if isinstance(values, list) else [values]):
+                lines[line].value = v
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_): ...
+    monkeypatch.setattr(sys.modules["nidaqmx"], "Task", Task)
+    sys.modules["nidaqmx.constants"].DigitalDriveType = types.SimpleNamespace(ACTIVE_DRIVE="active")
+    for model, drive in (("USB-6009", "active"), ("USB-6001", None)):
+        sys.modules["nidaqmx.system"].Device = lambda n, m=model: types.SimpleNamespace(product_type=m)  # it has no do_max_rate
+        cfg = by_software()
+        cfg["board"].update(recording_trigger_line="port0/line0", acquisition_active_line="", laser_line="")
+        for led, line in zip(cfg["leds"], ("port0/line1", "port0/line2")):
+            led["do_line"] = line
+        cfg["leds"] = cfg["leds"][:2]
+        lines.clear()
+        b = NiBoard(cfg)
+        b.open()
+        assert not b.clocked and set(lines) == {f"Dev1/port0/line{k}" for k in (0, 1, 2)}
+        assert all(getattr(c, "do_output_drive_type", None) == drive for c in lines.values())
+        s = plan(cfg)
+        gen = Generator(s, b.lines, None, until_stopped=True, recording_signal=True, cycles_per_file=10000)
+        gen.camera_waits = True
+        b.run(gen)
+        b.wait_playing(gen)
+        assert [lines[f"Dev1/port0/line{k}"].value for k in (0, 1, 2)] == [True, True, False]
+        b.stop()
+        assert b.error is None and not any(c.value for c in lines.values())
+        b.run(Generator(plan(config()), b.lines, None))  # LEDs that take turns: never by software
+        b._thread.join(10)
+        assert "no clock" in b.error and not any(c.value for c in lines.values())
+        b.close()
 
 
 # ---------------------------------------------------------------------------- the cameras' own settings

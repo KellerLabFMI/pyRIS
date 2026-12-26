@@ -1,6 +1,13 @@
 .venv/
 data/
 !/tests/data/
+# networks of the lab: only those that come with pyRIS are in git. They were in networks/ before
+/networks/
+/models/*
+!/models/behaviour/
+/models/behaviour/*
+!/models/behaviour/pupil.onnx
+!/models/behaviour/mouse_from_the_side.onnx
 /logs/
 __pycache__/
 *.pyc

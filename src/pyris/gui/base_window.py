@@ -213,6 +213,8 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.added_pages = {page: all_pages.make(self, page) for page in self.added}
         for w in self.added_pages.values():
             self.pages.addWidget(w)
+            if hasattr(w, "built"):
+                w.built.connect(self.detach.restore)  # its panels may have been in windows of their own
         self.timer = QtCore.QTimer(self)
         self.pace = Pace(f"Window {rig_name(self.cfg)}".strip(), self._how_it_goes)
         self.timer.timeout.connect(self._timed_tick)
@@ -231,6 +233,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         if self.FIRST_PAGE:
             self.show_page(self.FIRST_PAGE)
         if self.host is None:  # otherwise its parts are those of the window around it
+            self.detach.hosts.add(self)  # also if it is in a window with several setups
             self.detach.place_main()
             QtCore.QTimer.singleShot(0, self.detach, self.detach.restore)  # once this window is on the screen
 
