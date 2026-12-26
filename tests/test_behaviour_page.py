@@ -68,9 +68,11 @@ def recorder(tmp_path):
 
 def test_the_page_says_where_the_camera_is(monkeypatch):
     monkeypatch.setattr(streams, "this_computer", lambda: "bench")
-    for rig, here in (("rig1-wf-2c", "imaging"), ("rig4-2p", "imaging"), ("rig8-fiber", "imaging"), ("rig4-2p-aux", "aux")):
-        assert f"No setup for the behaviour camera belongs to {rig} yet. Choose it in Settings, Computers." in reasons(rig, here)["Behaviour"]
-    assert "camera in NI MAX of behaviour-camera, on the auxiliary computer. You are on the imaging computer BENCH." in \
+    assert "No setup for the behaviour camera belongs to rig4-2p-aux yet. Choose it in Settings, Computers." in reasons("rig4-2p-aux", "aux")["Behaviour"]
+    for rig, words in (("rig1-wf-2c", "It is on Listener 1 of Widefield dual camera. You are on Main."), ("rig4-2p", "It is on Listener 1 of 2p_optostim. You are on Main."),
+                       ("rig8-fiber", "No machine of Fiberphotometry has")):
+        assert words in reasons(rig, "imaging")["Behaviour"]
+    assert "It is on Listener 1 of 2p_optostim. You are on Main. Its device: Other camera in NI MAX." in \
         reasons("rig4-2p", "imaging", behaviour=HERE)["Behaviour"]
     assert reasons("rig4-2p-aux", "aux", behaviour=HERE)["Behaviour"] == ""
 

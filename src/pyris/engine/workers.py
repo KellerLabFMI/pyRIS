@@ -28,6 +28,7 @@ from multiprocessing import shared_memory
 
 import numpy as np
 
+from .alone import QUIET_S, Alone
 from .widfile import MAX_COUNTS
 
 PREVIEW_HEADER = 8  # int64 values: seq, n_lines, line_length, counter, frame_no, saturated, 0, 0
@@ -234,12 +235,13 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
     from ..drivers import connect
 
     _high_priority()
-    src = f"cam{index}"
+    src, alone = f"cam{index}", Alone(f"Camera {index}")
     preview = Preview(preview_name, max_pixels, create=False)
     cam = None
 
     def send(kind, data=None):
-        status_q.put((src, kind, data))
+        if not alone.gone:
+            status_q.put((src, kind, data))
 
     def open_camera():
         nonlocal cam
@@ -284,7 +286,7 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
                 gc.freeze()
                 gc.disable()
             _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, check_counters,
-                     exposure_queue, static_state)
+                     exposure_queue, static_state, alone)
         except Exception as error:
             send("error", f"Camera {index}: {error}\n{traceback.format_exc()}")
             # the engine waits for a result from every camera: tell it this one has ended
@@ -298,6 +300,7 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
             _keep_awake(False)
             gc.enable()
             gc.unfreeze()
+            alone.end()
     problem = ""
     try:
         if cam is not None:
@@ -313,7 +316,7 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
 
 
 def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, check_counters,
-             exposure_queue=None, static_state=None):
+             exposure_queue=None, static_state=None, alone=None):
     from .exposure_log import FrameAssigner, first_image
     from .recorder import Recorder, info_writer
 
@@ -370,14 +373,17 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
         static_state[seen_at] = 0
 
     stop_requested, may_start = False, not camera_timed
-    looked = time.perf_counter()
+    last_image = time.perf_counter()  # only looked at when the program has gone
 
     def commands():
-        nonlocal stop_requested, looked, may_start
-        if time.perf_counter() - looked > 1:
-            looked = time.perf_counter()
-            if _program_gone():  # write out what is there and close the files
+        nonlocal stop_requested, may_start
+        if alone is not None and alone.look():  # a recording goes on to its planned end, all else ends
+            quiet = time.perf_counter() - last_image > max(QUIET_S, 3 / job.get("fps", 20.0))
+            if not record or not may_start or alone.stop_asked or quiet:
                 stop_requested = True
+            else:
+                feeder.enabled = False  # nobody looks
+                alone.goes_on()
         while True:
             try:
                 cmd = cmd_q.get_nowait()
@@ -469,6 +475,7 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
                         break  # the LED may have gone off during this frame
             frame, counter = got
             received += 1
+            last_image = time.perf_counter()
             counters.append(int(counter))
             out_k = (counters[-1] - first_image(counters[0]) if camera_timed else received - 1) % n_out
             if record:
@@ -482,7 +489,11 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
             if seen_at is not None:
                 static_state[seen_at] = counters[-1] - counters[0] + 1  # with those that were lost on the way
             if tap is not None:
-                tap.add(counters[-1] - counters[0] + 1, frame)
+                try:
+                    tap.add(counters[-1] - counters[0] + 1, frame)
+                except Exception as error:  # traces for the screen: the recording goes on without them
+                    tap = None
+                    send("note", f"Camera {index}: the live traces stopped ({error}); the recording is not affected.")
             if calib and calib.get("spots", True):
                 if received == 1:
                     background = frame.astype(np.float32)
@@ -575,8 +586,11 @@ def board_worker(cfg, cmd_q, status_q, trigger_queues, static_state, exposure_qu
     board = None
     run_id = None
 
+    alone = Alone("Board", light=True)
+
     def send(kind, data=None):
-        status_q.put(("board", kind, data))
+        if not alone.gone:
+            status_q.put(("board", kind, data))
 
     def open_board():
         nonlocal board
@@ -605,8 +619,11 @@ def board_worker(cfg, cmd_q, status_q, trigger_queues, static_state, exposure_qu
         try:
             cmd = cmd_q.get(timeout=0.2)
         except queue.Empty:
-            if _program_gone():
-                break  # closing the board below switches everything off
+            if alone.look():  # a recording goes on to its planned end; closing the board below switches everything off
+                if board is None or not board.running or board.sweeping or board.total is None or alone.stop_asked:
+                    break
+                alone.goes_on((board.total - board.ticks_done) / board.rate)
+                continue
             if board is not None and board.running and not board.sweeping and time.perf_counter() - last > 0.25:
                 send("progress", {"ticks": board.ticks_done, "total": board.total, "run": run_id,
                                   "exposures": board.exposures_seen})
@@ -659,6 +676,7 @@ def board_worker(cfg, cmd_q, status_q, trigger_queues, static_state, exposure_qu
             board.close()
     except Exception as error:
         problem = str(error) or type(error).__name__
+    alone.end()
     _empty(trigger_queues)
     if _program_gone():
         status_q.cancel_join_thread()

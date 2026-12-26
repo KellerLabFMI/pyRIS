@@ -339,9 +339,7 @@ class SettingsPage(QtWidgets.QWidget):
         pv = theme.body_layout(self.panel)
         self.stack = QtWidgets.QStackedWidget()
         pv.addWidget(Room(self.stack), 1)  # so that the buttons below stay in view
-        self.note = QtWidgets.QLabel("")
-        self.note.setProperty("kind", "secondary")
-        self.note.setWordWrap(True)
+        self.note = theme.label("", wrap=True)
         pv.addWidget(self.note)
         row = QtWidgets.QHBoxLayout()
         self.msg = theme.Status()
@@ -469,12 +467,9 @@ class SettingsPage(QtWidgets.QWidget):
     def _build_shutters(self, page):
         v = QtWidgets.QVBoxLayout(page)
         v.setContentsMargins(0, 0, 0, 0)
-        hint = QtWidgets.QLabel("Each shutter is one board output line, high = open. Automatic: open during live "
+        v.addWidget(theme.label("Each shutter is one board output line, high = open. Automatic: open during live "
                                 "view, recording and calibration. Manual: opened from the Optics → Light path view. "
-                                "Covers: led:0, led:1, laser.")
-        hint.setWordWrap(True)
-        hint.setProperty("kind", "secondary")
-        v.addWidget(hint)
+                                "Covers: led:0, led:1, laser.", wrap=True))
         self.sh_table = QtWidgets.QTableWidget()
         tables.set_up(self.sh_table, ("Name", "Line", "Mode", "Covers", "Opening time (ms)"), ("Opening time (ms)",))
         self.sh_table.horizontalHeader().setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.Stretch)

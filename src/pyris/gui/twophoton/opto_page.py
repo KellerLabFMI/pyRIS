@@ -145,7 +145,7 @@ class OptoPage(OptoTab):
         self.turn.toggled.connect(self._turn)
         self.event_body.insertLayout(1, theme.side_by_side((self.turn, 0), (self.laser, 1)))
         self.laser_name = f"{cfg['laser']['name']}" + (f", {nm:g} nm" if nm else "")
-        self.plot.setLabel("bottom", "time from the first frame (s)")
+        self.plot.setLabel("bottom", "Time from the first frame (s)")
         self.changed.connect(self._changed)
         self._changed()
 
@@ -220,7 +220,7 @@ class OptoPage(OptoTab):
         if not self.engine.regions:
             self.problem("There are no ROIs. Draw them on the Imaging page first.")
             return
-        self.plan.targets += targets_from(self.engine.regions, self.aspect, [t.name for t in self.plan.targets])
+        self.plan.targets += targets_from(self.engine.regions_now(), self.aspect, [t.name for t in self.plan.targets])
         self.refresh()
 
     # ------------------------------------------------------------ calibration of the scan head

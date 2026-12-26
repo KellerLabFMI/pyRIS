@@ -41,7 +41,7 @@ class OwnerDialog(QtWidgets.QDialog):
                           "user name of a new user.")
             else:
                 words += "The ID is not like AB_261224_001, so it does not say whose mouse it is. Enter the user name."
-        v.addWidget(theme.label(words, "", wrap=True))
+        v.addWidget(theme.label(words, "", wrap=True, whole=True))
         self.user = QtWidgets.QComboBox()
         self.user.setEditable(not several)
         self.user.setMinimumWidth(320)

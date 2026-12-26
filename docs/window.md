@@ -2,7 +2,7 @@
 
 What the two-photon and the widefield window have in common. The auxiliary recorder and the VR controller have fewer pages.
 
-**On this page:** [Parts of the window](#parts-of-the-window) · [Starting and closing](#starting-and-closing) · [Profiles](#profiles) ·
+**On this page:** [Parts of the window](#parts-of-the-window) · [Starting and closing](#starting-and-closing) · [Reporting an error](#reporting-an-error) · [Profiles](#profiles) ·
 [Images and contrast](#images-and-contrast) · [Which channels are saved](#which-channels-are-saved) · [Recording](#recording) ·
 [Mouse ID and notes](#mouse-id-and-notes) · [Devices and test outputs](#devices-and-test-outputs) · [Settings](#settings) ·
 [Data viewer for any folder](#data-viewer-for-any-folder) · [Files of other microscopes, and NWB](#files-of-other-microscopes-and-nwb) · [Borders between panels](#borders-between-panels) · [Windows of their own](#windows-of-their-own) · [Look](#look)
@@ -17,7 +17,7 @@ From top to bottom:
 | Top bar, right | how busy the computer is, see below |
 | Problem strip | every error and every data problem, in red, until you press Acknowledge: lost frames, a refused start, a device error, settings that could not be saved |
 | Main buttons | Record (also possible during Live, which it ends first), Live, Stop, Snapshot |
-| Page list, left | the pages as icons. Rest the mouse on one for its name; the button above them or Ctrl+B shows all names. Drag a page up or down to put it elsewhere (or right click, *Move up*, *Move down*, *Usual order*); the order is kept in your profile |
+| Page list, left | the pages as icons. Rest the mouse on one for its name; the button above them or Ctrl+B shows all names. The usual order is the same on every computer. Drag a page up or down to put it elsewhere (or right click, *Move up*, *Move down*, *Usual order*); the order is kept in your profile. A page whose device is not here is locked and always stands below the others; the mouse shows on which machine it is. *Channels*, *Devices* and *Settings* are apart, at the lower border. *Quests* and *Optics* can be on every machine of a setup, and are switched on or off for each machine in *Settings, Pages*; *Quests* waits while its computer records |
 | Footer | frames, rate, write queue, dropped frames (counted while recording), free disk |
 
 Red means an error or data at risk, nothing else. A text that ends in "…" is shown in full when the mouse rests on it.
@@ -49,6 +49,19 @@ drive of the save folder, and below it the MB/s that all programs together write
 - **Size of the window:** the first time you use a window it fills the screen (maximised). Make it smaller, or move it, and update your profile: it
   then opens like that, on the same monitor. *Train models*, the *Data viewer* for any folder and several setups in one window belong to no profile; they
   open as you last closed them on this computer.
+
+## Reporting an error
+
+- **After an error:** press *Report…* in the red problem strip. **After a crash:** the next start of pyRIS asks whether you want to report it.
+- A window shows the report: the error, where in the program it happened, the last steps, the versions and the setup. Say what you did, change what you like, and
+  press *Open on GitHub*. The browser opens with the report as a new issue; it is sent when you press *Create* there, with your own GitHub account. pyRIS sends
+  nothing by itself.
+- **Everybody can read the issues.** Folders, servers, computers, users, mice, recordings, stack IDs and serial numbers are taken out before you see the text, and
+  once more from what you write. Look through it all the same: pyRIS cannot know every name.
+- **While something is recorded** the report can be written, but the browser opens only when the recording has ended.
+- On a computer without a browser or GitHub account, *Copy* takes the text along.
+
+![The report of a problem](screenshots/report.png)
 
 ## Users, profiles and themes
 
@@ -133,6 +146,16 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 - **Brain regions in the data viewer:** the regions that were saved with a widefield recording, as ROIs. See [Brain areas](widefield.md#brain-areas).
 - **Responses in the data viewer:** if a recording has stimulation, digital inputs or events, a button beside the traces shows the
   [mean response around each trigger](stimulation.md#mean-response-around-each-trigger), for the ROIs and for all other signals.
+- **Estimated spikes in the data viewer** (button *Estimate spikes* beside the traces): when each ROI was active, from its calcium trace. They are only made when
+  you press it, and the next recording begins without them. Draw an ROI on a cell and choose the *Indicator* of each channel, which sets its decay time. The
+  channels can have different ones, for example GCaMP6f and jRGECO1a. Those the lab has used come first. *None* is for a channel without calcium, and
+  *Other* for a decay time of your own.
+  - A spike makes the light jump up, and it decays with a known time. The plot shows the jumps that explain the trace best (OASIS, without any penalty).
+  - Every frame counts, so *Downsample to* goes to 100 % while the button is on, and back afterwards. Long recordings then take a while to read.
+  - The decay need not be exact: a factor of two hardly changes the result. Two frames per decay time are the least it needs.
+  - **It is no count of spikes.** How much light one spike gives is not known, so do not compare the height between cells. Noise also gives small jumps.
+  - Light from around the cell (neuropil) is not taken off. In widefield an ROI holds many cells, and the plot shows their activity together.
+  - The button is there for time series, not for z series. It is for the screen only, nothing is saved.
 - **Average in the data viewer:** the images are the mean of so many frames (1 to 200), up to the one that is chosen, as in the live view of the two-photon. For
   widefield, two-photon and fiber recordings, all channels alike, also as ΔF/F. Every frame of the file counts, whatever *Downsample to* leaves out. The file and
   the traces keep every frame.

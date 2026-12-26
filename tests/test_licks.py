@@ -415,7 +415,7 @@ def test_the_last_water_flows_when_the_highest_number_is_reached(make):
     e.training.start()
     wait(lambda: not e.training.running)
     wait(lambda: len(e.training.valves.given) == 2)
-    assert "highest number of rewards" in e.log[-1][2]
+    wait(lambda: any("highest number of rewards" in t for _, _, t in e.log))  # the end of the recording may be told after it
     time.sleep(0.4)
     assert len(e.training.valves.given) == 2
 

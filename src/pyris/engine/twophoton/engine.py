@@ -27,6 +27,7 @@ from ..config import check_save_folder, on_aux, plays_opto, resolve_path, rig_na
 from ..calibration import GalvoCalibration
 from ..journal import commands
 from ..files import check_disks, record_folder, recording_folders, records_folder, write_png16
+from ..guard import SWITCHED, Guard
 from ..lostframes import LostFrames, remove
 from ..opto import OptoPlan
 from ..stim.control import NoBoardStim
@@ -60,9 +61,10 @@ NAMES = {"scanner": "Scanner", "digitizer": "Digitizer", "detector": "PMTs", "im
 
 
 @commands(but=("poll", "read_leader", "latest_frame", "device_state", "power_mw", "opto_pulses", "light_state", "position",
-               "shown_position", "way_to", "plan", "roi_from_drawing", "update_display", "bytes_of",
+               "shown_position", "way_to", "plan", "roi_from_drawing", "update_display", "set_registered", "regions_now", "bytes_of",
                "check_depths", "check_channels", "check_space", "need_stage_control", "finished_files", "wait_ready", "wait_idle"))
 class TwoPhotonEngine(StartsUp):
+    DRIFT_EVERY_S = 0.5  # at most so often the ROIs are told where the animal is
     SILENT_S = 30  # at the end of the program: the acquisition process gives no sign of life
     READING_MAX_WAITING = 10  # frames waiting: playback pauses
 
@@ -140,6 +142,7 @@ class TwoPhotonEngine(StartsUp):
         ctx = mp.get_context("spawn")
         max_px = int(cfg["scan"]["pixels"]) * int(cfg["scan"]["lines"])
         self.previews = [BinPreview(None, max_px, create=True) for _ in self.channels]
+        self.registering, self.drift, self._drift_told = False, (0, 0), 0.0  # set_registered
         self._seq = [-1] * len(self.previews)
         self.world = ctx.Array("d", len(WORLD), lock=False)
         self.commands, self.status_q, self._steps = ctx.Queue(), ctx.Queue(), ctx.Queue()
@@ -148,6 +151,8 @@ class TwoPhotonEngine(StartsUp):
                                          max_px, self.world))
         self.process.start()
         self.commands = journal.told(self, "scanner and digitizer", self.commands, but=("display", "grab"))
+        self.guard = Guard(cfg)  # switches PMTs, power and lasers off if this process is gone
+        self.guard.follow(self.process)
         self.nm_range = (float(cfg["imaging_laser"]["min_nm"]), float(cfg["imaging_laser"]["max_nm"]))
         self.links = {k: self._link(k) for k in self.kinds if k not in ("scanner", "digitizer")}
 
@@ -157,6 +162,8 @@ class TwoPhotonEngine(StartsUp):
             links = {} if kind == "laser" else {"world": self.world}
             dev, _, found = drivers.connect(self.cfg, kind, **links)
             drivers.apply(self.cfg, found)
+            if kind in SWITCHED:
+                self.guard.add(kind, self._msg)
             if kind == "stage":  # connected again: whoever had it still has it
                 dev.released = dev.released or self._released
             if kind == "imaging_laser":  # the range that the laser itself gave
@@ -749,13 +756,31 @@ class TwoPhotonEngine(StartsUp):
         if self.state == "recording" if recording is None else recording:
             on, hz = bool(d["live_during_recording"]) and self.live_limit != 0, float(d["live_rate_hz"])
             hz = min(hz, self.live_limit or hz)
-        return {"on": on, "hz": hz, "average": int(self.cfg["acquisition"]["average"]), "layer": self.layer, **extra}
+        average = int(self.cfg["acquisition"]["average"])
+        if self.registering and self.job:  # the rest is averaged after the images were moved; of one image on screen to the next the animal hardly moves
+            average = min(average, max(1, round(self.job["scan"].rate_hz / max(hz, 0.1))))
+        return {"on": on, "hz": hz, "average": average, "layer": self.layer, **extra}
 
     def update_display(self) -> None:
         """After a change of the averaging, the layer on screen, or the live view during recording."""
         if self.job:
             more = {} if self.regions else self._traced(self.job["scan"])
             self.commands.put(("display", self._display(**more)))
+
+    def set_registered(self, on: bool, drift=(0, 0)) -> None:
+        """The images on screen are registered (engine/registration.py). drift: (lines, pixels) by which they are moved, without what is fast: the ROIs, which are
+        drawn on them, read their live traces there. Called again and again."""
+        drift = tuple(drift) if on else (0, 0)
+        now = time.monotonic()
+        if (bool(on), drift) == (self.registering, self.drift) or on == self.registering and now - self._drift_told < self.DRIFT_EVERY_S:
+            return
+        self.registering, self.drift, self._drift_told = bool(on), drift, now
+        if self.job:
+            self.commands.put(("display", self._display(**self._traced(self.job["scan"]))))
+
+    def regions_now(self) -> list:
+        """The ROIs where their cells are in the images as they come."""
+        return [moved(r, -self.drift[1], -self.drift[0]) for r in self.regions] if any(self.drift) else self.regions
 
     def set_live_during_recording(self, on: bool) -> None:
         self.cfg["display"]["live_during_recording"] = bool(on)
@@ -776,7 +801,7 @@ class TwoPhotonEngine(StartsUp):
 
     def _in_frame(self, scan) -> list:
         _, _, w, h = scan.roi
-        return [moved(r, -scan.roi[0], -scan.roi[1]) for r in self.regions] or \
+        return [moved(r, -scan.roi[0], -scan.roi[1]) for r in self.regions_now()] or \
             [Region("Whole image", "rect", w / 2, h / 2, width=w, height=h, layer=self.layer)]
 
     def _traced(self, scan) -> dict:
@@ -928,7 +953,7 @@ class TwoPhotonEngine(StartsUp):
                 place = {**place, "first_stack_id": place["first_stack_id"] or names["stack"]}
             job = self._begin(scan, "record", plan=plan, cfg=cfg, channels=saved, notes=notes, parts=[], started=time.time(), changes=[], pulses=plan.pulses,
                               opto_plan=copy.deepcopy(self.opto_plan), place=place, led=led, reserve=None, units=0, wanted=None,
-                              session=dict(self.session), at_start=self._settings_now(), segments_done=0)
+                              session=dict(self.session), at_start=self._settings_now(), segments_done=0, writing=threading.Lock())
             part = self._add_part(job, names)
             start = {"run": job["run"], "plan": scan, "pulses": plan.pulses, "rounds": plan.rounds, "sizes": [n * scan.layers for n in plan.files],
                      "line_offset": self.cfg["acquisition"]["line_offset"], "part": self._part_spec(job, part),
@@ -1238,6 +1263,29 @@ class TwoPhotonEngine(StartsUp):
         out["monitor_flicker"] = {"mode": self.flicker["mode"], "lit_dark_lit_dark_us": list(self.flicker["times"])}
         return out
 
+    def _write_pulses(self, job, part, frames: int) -> int:
+        """Those that began in this file with so many frames, and the plan behind them."""
+        names, scan = part["names"], job["scan"]
+        n = write_stim(names["stim"], job["pulses"], scan.roi[3], part["first"] * scan.layers, frames)
+        job["opto_plan"].save(names["opto"])
+        if self.calibration:
+            self.calibration.save(names["calibration"])
+        return n
+
+    def _write_planned(self, job, part) -> None:
+        """As planned, when a file begins: for the case that the program crashes and the recording goes on without it (../alone.py). Anew when it is saved."""
+        if job["pulses"] is None:
+            return
+
+        def write():
+            try:
+                with job["writing"]:
+                    if not part.get("given"):
+                        self._write_pulses(job, part, (job["plan"].rounds - part["first"]) * job["scan"].layers)
+            except OSError as error:
+                self._msg(f"The planned pulses are not written yet: {error}. They are written at the end of the file.", "WARN")
+        threading.Thread(target=write, name="planned pulses", daemon=True).start()
+
     def _save_part(self, job, part, ended: bool) -> None:
         cfg, scan, plan, names, r = job["cfg"], job["scan"], job["plan"], part["names"], part["result"]
         written = r["written"] // scan.layers
@@ -1276,10 +1324,9 @@ class TwoPhotonEngine(StartsUp):
                     "lines_per_s": p.line_rate_hz,
                     "scan_head": self.has_scan_head, "calibration": self.calibration.summary() if self.calibration else None}
             try:
-                opto["pulses_in_this_file"] = write_stim(names["stim"], p, high, part["first"] * scan.layers, r["written"])
-                job["opto_plan"].save(names["opto"])
-                if self.calibration:
-                    self.calibration.save(names["calibration"])
+                with job["writing"]:
+                    part["given"] = True
+                    opto["pulses_in_this_file"] = self._write_pulses(job, part, r["written"])
             except OSError as error:
                 problems.append(f"times of the opto pulses: {error}")
         meta = {
@@ -1447,6 +1494,7 @@ class TwoPhotonEngine(StartsUp):
         elif kind == "part_started" and job is not None:
             part = job["parts"][data["index"]]
             part["started"] = time.time()
+            self._write_planned(job, part)
             if part["index"]:
                 self._msg(f"Recording goes on in {part['names']['base']} (file {part['index'] + 1} of {len(job['plan'].files)})")
                 if len(job["parts"]) < len(job["plan"].files):
@@ -1634,6 +1682,8 @@ class TwoPhotonEngine(StartsUp):
         c.work(*steps)
         for item in c.failed:
             self._msg(f"Closing, {item.name}: {item.text}", "ERROR")
+        if not c.failed:
+            self.guard.close()
         return c
 
     def _end_scan(self, item) -> str:
