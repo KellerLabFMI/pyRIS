@@ -191,6 +191,7 @@ class EphysEngine(StartsUp):
         self._tip: dict | None = None  # where the tip was when the program was closed
         self.stim = EphysStim(self)
         self._pipe = self._core = self._memory = None
+        self.reading = threading.Lock()  # held by another thread than that of the window while it reads the memory: reading what is closed ends the whole program
         self.amplifier: amplifier.Amplifier | None = None  # one that tells its settings
         self.amplifier_wrong = ""  # what cannot be used of what it tells
         self._amplified: list[tuple] = []  # since the start of listening: (sample, what it told)
@@ -260,13 +261,14 @@ class EphysEngine(StartsUp):
     def _drop_memory(self) -> None:
         memory, self._memory = self._memory, None
         if memory is not None:
-            self._ring = np.zeros((0, len(self.cfg["channels"])), np.int16)
-            self._at = np.zeros(1, np.int64)
-            try:
-                memory.close()
-                memory.unlink()
-            except (OSError, BufferError):
-                pass
+            with self.reading:
+                self._ring = np.zeros((0, len(self.cfg["channels"])), np.int16)
+                self._at = np.zeros(1, np.int64)
+                try:
+                    memory.close()
+                    memory.unlink()
+                except (OSError, BufferError):
+                    pass
 
     def _ask(self, name: str, *args, wait: bool = True, within: float = ANSWER_S):
         """A command for the core. RuntimeError with its reason if it was not done."""

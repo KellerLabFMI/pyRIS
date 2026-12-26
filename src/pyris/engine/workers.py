@@ -93,6 +93,7 @@ class Preview:
         self.shm = shared_memory.SharedMemory(name=name, create=create, size=size)
         self.head = np.ndarray((PREVIEW_HEADER,), dtype=np.int64, buffer=self.shm.buf)
         self.max_pixels = max_pixels
+        self._open, self._closing = True, threading.Lock()  # reading memory that is closed ends the whole program
         if create:
             self.head[:] = 0
 
@@ -124,17 +125,21 @@ class Preview:
         return seq, body, info
 
     def mean(self, last_seq: int = -1):
-        """(seq, mean of every 8th pixel in both directions, when the image came) or None as get(), which copies the whole image."""
-        seq = int(self.head[0])
-        if seq == last_seq or seq % 2 == 1 or seq == 0:
-            return None
-        body = np.ndarray((int(self.head[1]), int(self.head[2])), dtype=self.dtype, buffer=self.shm.buf, offset=PREVIEW_HEADER * 8)
-        mean, at = float(body[::8, ::8].mean()), int(self.head[6]) / 1e9
-        return (seq, mean, at) if int(self.head[0]) == seq else None
+        """(seq, mean of every 8th pixel in both directions, when the image came) or None as get(), which copies the whole image. For another thread than the
+        one that closes it."""
+        with self._closing:
+            seq = int(self.head[0]) if self._open else last_seq
+            if seq == last_seq or seq % 2 == 1 or seq == 0:
+                return None
+            body = np.ndarray((int(self.head[1]), int(self.head[2])), dtype=self.dtype, buffer=self.shm.buf, offset=PREVIEW_HEADER * 8)
+            mean, at = float(body[::8, ::8].mean()), int(self.head[6]) / 1e9
+            return (seq, mean, at) if int(self.head[0]) == seq else None
 
     def close(self, unlink: bool = False):
         try:
-            self.shm.close()
+            with self._closing:
+                self._open = False
+                self.shm.close()
             if unlink:
                 self.shm.unlink()
         except Exception:

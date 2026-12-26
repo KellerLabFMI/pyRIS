@@ -157,6 +157,10 @@ class Ephys(Source):
                 *(Signal(f"{d['name']}, count", f"How often the detector {d['name']} has found something since Listen", "") for d in e.cfg["event_detectors"] if d["on"])]
 
     def new(self, e):
+        with e.reading:  # it is a moment's work, and the memory is not closed or made anew meanwhile
+            return self._new(e)
+
+    def _new(self, e):
         end, there = e._newest(self.MOST_S)
         step = max(1, round(e.rate / self.HZ))
         if self._at is None or end < self._at:  # a new Listen

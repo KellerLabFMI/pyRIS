@@ -395,6 +395,51 @@ def test_electrophysiology_every_ms_with_its_detectors(tmp_path, shown):
         e.shutdown()
 
 
+def test_an_image_can_be_closed_while_it_is_read():
+    """Reading shared memory that is closed ends the whole program, a recording too."""
+    from pyris.engine.workers import Preview
+    now, over, got = [None], threading.Event(), []
+
+    def read():
+        while not over.is_set():
+            if (p := now[0]) is not None and (new := p.mean()) is not None:
+                got.append(new[1])
+    t = threading.Thread(target=read)
+    t.start()
+    try:
+        for k in range(100):
+            now[0] = p = Preview(None, 2048 * 2048, create=True)
+            p.put(np.full((2048, 2048), 7, np.uint16), k, k)
+            until(lambda: len(got) > k)
+            p.close(unlink=True)
+            assert p.mean() is None
+    finally:
+        over.set()
+        t.join()
+    assert set(got) == {7.0}
+
+
+def test_the_memory_of_the_electrophysiology_is_not_closed_while_it_is_read(tmp_path):
+    from pyris.engine.ephys.engine import EphysEngine
+    from pyris.engine.ephys.settings import EPHYS
+    from pyris.engine.triggers.sources import Ephys
+    e = EphysEngine(folders(copy.deepcopy(EPHYS), tmp_path))
+    try:
+        e.wait_ready()
+        source = Ephys(e)
+        e.listen()
+        until(lambda: e._newest(1)[0] > 0)
+        with e.reading:
+            t = threading.Thread(target=e._drop_memory)
+            t.start()
+            t.join(0.2)
+            assert t.is_alive() and len(e._ring)
+        t.join(10)
+        assert not t.is_alive() and not len(e._ring) and source.new(e) is None
+    finally:
+        e.shutdown()
+
+
 def test_the_tracking_of_the_behaviour_camera(tmp_path, shown):
     from pyris.engine.behaviour.engine import BehaviourEngine
     from test_behaviour import settings
