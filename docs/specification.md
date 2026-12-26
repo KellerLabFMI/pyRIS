@@ -781,7 +781,7 @@ after a restart because devices are opened at start.
   those without. pyqtgraph's own "A" button is hidden there.
 - ROIs of the data viewer: rectangle and circle by dragging, polygon by clicking its corners (double click finishes, right
   click takes back a corner). A pixel belongs to an ROI when its centre is inside; a polygon that crosses itself
-  follows the even-odd rule. The ROI row stands under the images, as on the two-photon Imaging page. *Move* is on while
+  follows the even-odd rule. The ROI row stands under the images, as on the two-photon Imaging page. *Move*, an icon without the word like the shapes and never in the accent colour, is on while
   nothing is drawn (`shape_buttons`, key None).
 - ROIs are a view for the moment, on Imaging and in the data viewer, and are never saved (`gui/regions.py`). A click selects the ROI under the mouse, the smallest if
   there are several; its line is thicker. The arrow keys move it by a pixel, with Shift by ten, to where they point on the screen, also in a flipped view; Delete
