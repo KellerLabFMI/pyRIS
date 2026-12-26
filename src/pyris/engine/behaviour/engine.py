@@ -45,6 +45,7 @@ from ..files import check_folders, file_minutes
 from ..journal import commands
 from ..shutdown import Checklist, NotUsed, end_process
 from ..startup import StartsUp
+from . import settings as defaults
 from . import video
 from .camera import camera_worker
 from .clicked import binning_for
@@ -725,7 +726,7 @@ class BehaviourEngine(StartsUp):
             return any(path.parent.resolve() == f.folder.resolve() and path.name.startswith(f.base) for f in self._files.values())
 
     def networks_folder(self) -> Path:
-        return self.labels.folder.parent / "networks"
+        return defaults.FOLDER
 
     def new_network(self) -> dict:
         """What is known about the newest network of the computer that trains (training.py), or an empty dict if it is used already."""
