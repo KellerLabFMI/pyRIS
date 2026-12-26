@@ -107,3 +107,8 @@ def test_a_part_can_be_on_another_computer_than_its_setup(tmp_path, monkeypatch)
         own.write_text(f"rig: {{computers: [{pc}]}}\n", encoding="utf-8")
     known = rigs.rigs()
     assert known["rig2-wf-1c eeg"].computers == known["rig2-wf-1c-aux vrcontrol"].computers == ("pc-two",)
+
+
+def test_a_planned_listener_opens_with_its_electrodes(opened):
+    w = opened("rig8-wf-2c-aux")
+    assert w.ephys.names == ["xdaq-lfp"] and not {"ePhys", "Stim", "Record"} & set(w.page_list.locked)
