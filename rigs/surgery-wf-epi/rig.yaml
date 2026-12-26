@@ -1,0 +1,31 @@
+# Setup surgery-wf-epi: the epifluorescence microscope of the surgery room. It runs with a simulated camera until TODO.md beside this file is worked through.
+# rigs/rig1-wf-2c/rig.yaml shows every setting with its explanation; what is not said here has the program's default.
+rig:
+  title: "Widefield epifluorescence microscope, surgery room"
+  engine: widefield
+  room: surgery
+  setup: Widefield epifluorescence
+  machines:  # which modules are on which: src/pyris/engine/machines.py
+    main: [imaging]
+  computers: []  # Windows name of the setup's PC: in the lab's private settings
+  ready: false  # there is no driver for its camera yet
+hardware:
+  camera: simulated  # Point Grey GS3-U3-32S4M-C
+  board: simulated  # none is known there
+  laser: simulated
+  opto: false
+sensor:
+  width: 2048
+  height: 1536
+cameras:
+- {suffix: ch525, serial: 0, led: 0, installed: true}
+- {suffix: ch610, serial: 0, led: 1, installed: false}  # this setup has one camera
+board:
+  frames_started_by: camera
+leds:  # both are switched by hand on their drivers, so they have no line
+- {name: LED blue, do_line: '', suffix: ch525, center_nm: 470, fwhm_nm: 25}  # for GFP. CHECK the wavelength
+- {name: LED green, do_line: '', suffix: ch610, center_nm: 550, fwhm_nm: 30}  # Prizmatix, for RFP. CHECK the wavelength
+acquisition:
+  channel_mode: single
+  mode: simultaneous
+  simultaneous_led: continuous  # nothing here switches the light

@@ -31,11 +31,12 @@ class SpineShapes(QtWidgets.QWidget):
         middle = QtCore.Qt.AlignmentFlag.AlignHCenter
         self.hint = theme.ElidedLabel()
         grid.addWidget(self.hint, 0, 0, 1, len(SPINE_SHAPES) + 1, middle)
-        self.buttons, self.drawings = [], []
+        self.buttons, self.drawings, self.sizes = [], [], []
+        self._low = False
         for c, shape in enumerate(SPINE_SHAPES, 1):
             b = QtWidgets.QPushButton()
             b.setAccessibleName(shape.name)
-            b.setToolTip(f"{shape.looks} ({shape.key})")
+            b.setToolTip(self._about(shape))
             b.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Expanding)  # as wide as the others, as high as its row
             b.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)  # the keys of the keyboard stay with the page
             b.clicked.connect(lambda _on=False, k=c - 1: self.said.emit(YES, k))
@@ -51,17 +52,21 @@ class SpineShapes(QtWidgets.QWidget):
             grid.addWidget(b, 1, c)
             grid.setColumnStretch(c, 1)
             self.buttons.append(b)
+            b.installEventFilter(self)
             self.drawings.append(drawing)
         for r, size in enumerate(SIZES):
-            grid.addWidget(theme.label(size), r + 3, 0)
+            self.sizes.append(theme.label(size))
+            grid.addWidget(self.sizes[-1], r + 3, 0)
             for c, shape in enumerate(SPINE_SHAPES, 1):
                 value = theme.label(shape.usual[r], "numbers")
                 if shape.usual[r] != "–":
                     value.setToolTip(SOURCE.format(more=shape.more[r]))
+                self.sizes.append(value)
                 grid.addWidget(value, r + 3, c, middle)
         grid.setRowMinimumHeight(2, SIZE["gap"] // 2)
         self.scale = theme.label("Sizes in cortex")
         self.scale.setToolTip("The drawings are all to one scale")
+        self.sizes.append(self.scale)
         grid.addWidget(self.scale, 1, 0, QtCore.Qt.AlignmentFlag.AlignBottom)
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
@@ -78,6 +83,24 @@ class SpineShapes(QtWidgets.QWidget):
         grid.setRowMinimumHeight(len(SIZES) + 3, SIZE["gap"])
         grid.addLayout(row, len(SIZES) + 4, 0, 1, len(SPINE_SHAPES) + 1, middle)
         self.set_low(False)
+        self.show_sizes(False)
+
+    @staticmethod
+    def _about(shape) -> str:
+        """What one reads with the mouse on a drawing: how it looks, and the usual sizes."""
+        rows = "".join(f"<tr><td>{size}&nbsp;&nbsp;</td><td align='right'>{usual}</td></tr>" for size, usual in zip(SIZES, shape.usual) if usual != "–")
+        return f"<p><b>{shape.name}</b> ({shape.key}): {shape.looks}</p><p>Usual sizes in the cortex of a mouse:</p><table>{rows}</table>"
+
+    def eventFilter(self, b, ev) -> bool:
+        """At once, and not only after a while: it is what one looks for with the mouse."""
+        if ev.type() == QtCore.QEvent.Type.Enter and not self.sizes[0].isVisible():
+            QtWidgets.QToolTip.showText(b.mapToGlobal(QtCore.QPoint(0, b.height())), b.toolTip(), b)
+        return super().eventFilter(b, ev)
+
+    def show_sizes(self, on: bool) -> None:
+        """The table below the drawings."""
+        for w in self.sizes:
+            w.setVisible(on)
 
     def set_low(self, low: bool) -> None:
         """Smaller drawings and no hint, so that the pictures above keep their size."""

@@ -3,6 +3,7 @@
 import os
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -149,7 +150,7 @@ def test_the_program_plays_it_before_the_first_window_and_after_the_last(app, an
     import labstyle
     from pyris import main, rigs
     from pyris.engine import journal, profiles
-    from pyris.gui import actions, base_window, iris, profile_dialog, startup_panel, theme
+    from pyris.gui import actions, base_window, iris, profile_dialog, session_end, startup_panel, theme
     order = []
 
     class Dialog:
@@ -166,9 +167,13 @@ def test_the_program_plays_it_before_the_first_window_and_after_the_last(app, an
 
         def __init__(self, engine):
             order.append("window")
+            self.detach = SimpleNamespace(open_main=self.open_place)
+
+        def open_place(self):
+            order.append("place")
 
         def show(self):
-            pass
+            order.append("shown")
 
     class App:
         def __init__(self, *_):
@@ -186,7 +191,8 @@ def test_the_program_plays_it_before_the_first_window_and_after_the_last(app, an
     for module, name in ((theme, "set_program_icon"), (labstyle, "apply_style"), (labstyle, "apply_plot_style"),
                          (base_window, "tell_unexpected_errors"), (base_window, "free_memory_between_events"),
                          (startup_panel, "start_up"), (startup_panel, "opened"),
-                         (profiles, "remember"), (rigs, "remember"), (journal, "start"), (actions, "Actions")):
+                         (session_end, "wait_for_us"), (profiles, "remember"), (rigs, "remember"), (journal, "start"),
+                         (actions, "Actions")):
         monkeypatch.setattr(module, name, lambda *_: None)
 
     def play(closing=False, load=None, prepare=lambda: None):
@@ -196,4 +202,4 @@ def test_the_program_plays_it_before_the_first_window_and_after_the_last(app, an
     monkeypatch.setattr(profile_dialog, "ProfileDialog", Dialog)
     monkeypatch.setattr(rigs, "load_class", lambda _name, window=False: Window if window else lambda cfg: None)
     assert main.main(["--rig", "rig1-wf-2c", "--simulate"]) == 0
-    assert order == ["iris opens", "choice"] + (["window", "closed", "iris closes"] if answer != "cancel" else [])
+    assert order == ["iris opens", "choice"] + (["window", "place", "shown", "closed", "iris closes"] if answer != "cancel" else [])

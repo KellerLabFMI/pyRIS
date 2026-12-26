@@ -41,8 +41,8 @@ Other lines of the auxiliary computer's board Dev1, which stay as they are:
 
 To do:
 
-- [ ] **Is the auxiliary recorder on this computer too?** The EEG is ([its own list](eeg/TODO.md)), told on 25 December 2026. The settings files above speak of
-      two computers. How to check: first point of [rig2-wf-1c-aux](../rig2-wf-1c-aux/TODO.md)
+- [x] The auxiliary recorder, the EEG and the behaviour camera are on the auxiliary computer, [rig2-wf-1c-aux](../rig2-wf-1c-aux/TODO.md); this one has only the
+      imaging (told on 26 December 2026)
 - [ ] **The camera runs without a trigger input** (told on 24 December 2026), so it runs at its own rate and its exposure output switches the
       LEDs (`board.frames_started_by: camera`). For this the exposure output must be on a PFI input of the board that has the LEDs.
       The settings file names Dev3/PFI0 for it (`wid.cam_exp_cntEdges`), and it is entered in `rig.yaml`

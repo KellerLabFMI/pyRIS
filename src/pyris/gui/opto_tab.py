@@ -24,9 +24,12 @@ from .image_panel import TARGET_COLORS, ImagePanel
 from . import tables, theme
 from .reset_view import ResetView
 
-T_COLS = ["name", "shape", "x", "y", "radius", "width", "height", "fill", "spacing_px"]
-E_COLS = ["start_s", "targets", "pulse_ms", "freq_hz", "n_pulses", "power_mw", "repeats", "repeat_interval_s",
-          "dwell_us", "label"]
+# column of a plan: its heading
+T_HEADS = {"name": "Name", "shape": "Shape", "x": "x (px)", "y": "y (px)", "radius": "Radius (px)", "width": "Width (px)", "height": "Height (px)",
+           "fill": "Fill", "spacing_px": "Spacing (px)"}
+E_HEADS = {"start_s": "Start (s)", "targets": "Targets", "pulse_ms": "Pulse (ms)", "freq_hz": "Frequency (Hz)", "n_pulses": "Pulses",
+           "power_mw": "Power (mW)", "repeats": "Repeats", "repeat_interval_s": "Repeat every (s)", "dwell_us": "Dwell (µs)", "label": "Label"}
+T_COLS, E_COLS = list(T_HEADS), list(E_HEADS)
 
 
 def projection(frames, mode: str) -> np.ndarray:
@@ -106,10 +109,8 @@ class OptoTab(QtWidgets.QWidget):
         self.image = self.images[0]
         for k, w in enumerate(self.images):
             il.addWidget(w, 1 if k == 0 else 0)
-        self.hint = QtWidgets.QLabel("Start Live, then add a target and click on the image. Drag targets to "
-                                     "move them." if targets else "No scan head: the opto laser lights the whole field.")
-        self.hint.setProperty("kind", "secondary")
-        self.hint.setWordWrap(True)
+        self.hint = theme.label("Start Live, then add a target and click on the image. Drag targets to move them." if targets else
+                                "No scan head: the opto laser lights the whole field.", wrap=True)
         il.addWidget(self.hint)
         columns.add(ip, share=3)
         self._stacks = [deque() for _ in self.images]  # (time, frame) of recent preview frames
@@ -121,7 +122,7 @@ class OptoTab(QtWidgets.QWidget):
         rows = columns.add(Borders(UP, "rows"), share=2)
 
         # --- targets
-        tg = theme.Panel("Targets (click on the image to place; drag to move)")
+        tg = theme.Panel("Targets")
         tl = self.target_body = theme.body_layout(tg)
         self.target_panel = tg
         row = self.target_row = QtWidgets.QHBoxLayout()
@@ -142,7 +143,7 @@ class OptoTab(QtWidgets.QWidget):
         row.addWidget(self.test_btn)
         tl.addLayout(row)
         self.tt = QtWidgets.QTableWidget()
-        tables.set_up(self.tt, T_COLS, ("x", "y", "radius", "width", "height", "spacing_px"))
+        tables.set_up(self.tt, T_HEADS.values(), [T_HEADS[k] for k in T_COLS if k not in ("name", "shape", "fill")])
         self.tt.itemChanged.connect(self._targets_edited)
         self.tt.itemSelectionChanged.connect(self.changed.emit)
         tl.addWidget(self.tt)
@@ -150,10 +151,11 @@ class OptoTab(QtWidgets.QWidget):
         tg.setVisible(targets)
 
         # --- events
-        eg = theme.Panel("Stimulation sequence (times from the first frame)")
+        eg = theme.Panel("Stimulation sequence")
         el = self.event_body = theme.body_layout(eg)
         row = self.event_row = QtWidgets.QHBoxLayout()
         add = QtWidgets.QPushButton("Add event")
+        add.setToolTip("Times count from the first frame.")
         add.clicked.connect(self._add_event)
         dele = QtWidgets.QPushButton("Delete events")
         dele.clicked.connect(self._delete_events)
@@ -169,7 +171,7 @@ class OptoTab(QtWidgets.QWidget):
             row.addWidget(b)
         el.addLayout(row)
         self.et = QtWidgets.QTableWidget()
-        tables.set_up(self.et, E_COLS, [k for k in E_COLS if k not in ("targets", "label")], count=True)
+        tables.set_up(self.et, E_HEADS.values(), [E_HEADS[k] for k in E_COLS if k not in ("targets", "label")], count=True)
         self.et.itemChanged.connect(self._events_edited)
         for table in (self.tt, self.et):  # every heading can be read in full
             table.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.ResizeToContents)
@@ -179,8 +181,8 @@ class OptoTab(QtWidgets.QWidget):
         self.result = theme.Status()
         el.addWidget(self.result)
         self.plot = pg.PlotWidget()
-        self.plot.setLabel("bottom", "time from the first frame (s)")
-        self.plot.setLabel("left", "target" if targets else "whole field")
+        self.plot.setLabel("bottom", "Time from the first frame (s)")
+        self.plot.setLabel("left", "Target" if targets else "Whole field")
         self.plot.setMaximumHeight(170)
         self.reset = ResetView(self._whole)
         self.reset.add(self.plot)
