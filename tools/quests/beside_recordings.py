@@ -151,8 +151,7 @@ class Player:
         self.timer.timeout.connect(self._press)
 
     def _open(self, page) -> None:
-        from pyris.gui.quests.page import GAMES
-        page.tabs.setCurrentIndex(list(GAMES).index("cells"))
+        page.choose("cells")
         end = page.desk._end_making
 
         def ends():  # in the thread of the desk: the window is busy with Record at this moment
