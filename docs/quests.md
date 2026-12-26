@@ -262,7 +262,7 @@ it renews only while it does not record, so a file server that is away stops not
 
 | Where | What it does |
 |---|---|
-| [3D view of a z series](two-photon.md#z-series-in-3d-experimental) | finds dendrites and spines as soon as the z series is shown |
+| [3D view of a z series](two-photon.md#spine3d-dendrites-and-spines-of-a-z-series) | finds dendrites and spines as soon as the z series is shown |
 | [Data viewer, time series](two-photon.md#rois-of-cells-found-by-themselves-experimental) | finds the cells, which become ROIs |
 | Quests | proposes the marks |
 | [Behaviour camera](behaviour-camera.md) | only when its file is chosen there |

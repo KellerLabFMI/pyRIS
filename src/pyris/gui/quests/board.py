@@ -29,14 +29,14 @@ from ...engine.twophoton import sideviews
 from ...engine.twophoton.render import Z_DRAWN
 from .. import theme
 from ..behaviour.marks import mark_of, words_of
-from ..image_panel import ImagePanel, _DrawBox
+from ..image_panel import _DrawBox
+from ..lut_strip import LutStrip
 from .keyboard import KeyboardPicture
 
 WORDS = 22  # pixels: the line below a picture
 LOW = 0.75  # height of what is below the pictures, in heights of a picture
 ASK = 310  # pixels: so wide are the buttons of the question
 TRACE = 0.4  # its largest height, in widths of a column
-STRIP = 66  # pixels: height of the histogram with the bar of colours
 CLOSE_UM = 8.0  # width of the close-up of a spine
 CLOSE_PX = 60  # the same if the size of a pixel is not known
 ALONG = 45, 110  # pixels of the views from above and along the dendrite, to each side of the place
@@ -48,62 +48,26 @@ KINDS = {"mean": "Mean", "max": "Maximum projection of the time series", "activi
 Rect = QtCore.QRectF
 
 
-class Contrast(ImagePanel):
-    """The strip with the histogram and the colours, here with the buttons in one row below it. Its own image is lent to the middle picture."""
-
-    changed = QtCore.Signal()  # contrast or colours
-    detachable = False
+class Contrast(LutStrip):
+    """The strip with the histogram and the colours. Its own image is lent to the middle picture."""
 
     def __init__(self):
         self.own: dict[str, float] = {}  # {game: gamma that the person chose}
-        super().__init__("", (100, 100), kind="int16")
-        self.title.hide()
-        self.info.hide()
-        self.sensor_rect.hide()
-        self.hist.axis.hide()  # the values of the common scale mean nothing to anybody
-        self.hist_view.ci.layout.setContentsMargins(0, 0, 0, 0)
-        self.hist_view.setBackground(None)  # as the window: it is not one more picture
-        self.hist_view.setFixedHeight(STRIP)
-        row = QtWidgets.QHBoxLayout()
-        row.setSpacing(SIZE["gap"])
-        row.addWidget(self.auto)
-        row.addStretch(1)
-        for w in (self.color_btn, self.full_btn, self.zoom_btn):
-            row.addWidget(w)
-        self.layout().setSpacing(SIZE["gap"])
-        self.layout().addWidget(self.hist_view)
-        self.layout().addLayout(row)
+        super().__init__("int16")
         self.full_btn.setToolTip("Darker: the brightest places are not plain white either")
         self.auto.setToolTip("Each picture is so bright that what is asked about can be seen. Off: the limits stay where you put them")
         self.game = ""
         self.curve.changed.connect(lambda gamma: self.own.update({self.game: gamma}))
         self.auto.clicked.connect(lambda on: on and self.own.pop(self.game, None))
         self.color_chosen.connect(lambda _channel, name: self.set_color(name))
-        self.hist.sigLookupTableChanged.connect(lambda *_: self.changed.emit())
-
-    def resizeEvent(self, ev) -> None:
-        super().resizeEvent(ev)
-        room = self.width() >= 302
-        self.auto.setText("Auto contrast" if room else "Auto")
-        self.full_btn.setText("Full range" if room else "Full")
 
     def offer(self, game: str, gamma: float) -> None:
         """A gamma for this picture, unless the person has chosen one in this game."""
         self.game = game
         self.set_gamma(self.own.get(game, gamma))
 
-    def _aim_at(self, _frame):
-        """Auto contrast: the pictures have been put on a scale on which these are the best limits."""
-        self._follower.start(0.0, look.WHITE)
-        self._set_levels(0.0, look.WHITE)
-
-    def _set_levels(self, lo, hi, drawn=None):
-        super()._set_levels(lo, hi, drawn)
-        self.changed.emit()
-
-    def _region_changed(self):
-        super()._region_changed()
-        self.changed.emit()
+    def best(self):
+        return 0.0, look.WHITE
 
 
 class _Scale(QtWidgets.QWidget):

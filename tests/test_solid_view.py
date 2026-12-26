@@ -59,7 +59,8 @@ def test_what_is_nearer_hides_the_rest_and_each_pixel_says_what_it_shows(model):
 def test_the_flat_picture_lies_below_and_is_not_seen_from_there(model):
     picture, number = shown(model, ABOVE, {})
     assert not number.any() and picture[120, 160].min() > 150 and np.ptp(picture[120, 160]) == 0  # the brightest value of all depths, grey
-    assert shown(model, ABOVE, {}, bright=0.5)[0][120, 160, 0] < picture[120, 160, 0]
+    red = np.stack([np.arange(256) // 2, *np.zeros((2, 256), int)], 1)
+    assert picture[120, 160, 0] > shown(model, ABOVE, {}, table=red)[0][120, 160, 0] > shown(model, ABOVE, {}, table=red)[0][120, 160, 1]
     assert not shown(model, ABOVE, {}, flat=False)[0].any()
     assert not shown(model, render.turned(0, 180), {})[0].any()
     assert (shown(model, ABOVE)[1] == 1).any()  # it hides nothing
