@@ -186,11 +186,23 @@ def test_a_spine_is_answered_with_its_shape(app, opened):
     assert a.said.tolist() == [YES, YES, NO] and a.spine_shapes.tolist() == [2, UNSURE, NOT_ASKED]
 
 
-def test_the_letters_of_the_shapes_say_nothing_in_the_other_games(opened):
-    page = opened("cells")
-    for key in (Key.Key_Q, Key.Key_W, Key.Key_E, Key.Key_R, Key.Key_F, Key.Key_D):
+@pytest.mark.parametrize("game", ("cells", "pose"))
+def test_the_keys_of_the_spines_do_the_same_in_the_other_quests(opened, game):
+    page = opened(game)
+    k = page.board.keyboard
+    assert k.isVisible() and k.names["F"] == "No" and k.names["Q"] == "Yes" and k.names["D"] in ("Can't tell", "Can't be seen") and "W" not in k.names and k.names["Space"] == "skip image"
+    for key in (Key.Key_W, Key.Key_E, Key.Key_R):  # shapes: only spines have them
         QTest.keyClick(page, key)
-    assert page.play.at == 0 and not page.board.keyboard.isVisible()
+    first = list(page.play.asked)[0]
+    assert set(page.play.said) == {NOT_ASKED}
+    QTest.keyClick(page, Key.Key_Q)
+    assert page.play.said[first] == YES
+    QTest.keyClick(page, Key.Key_Backspace)
+    QTest.keyClick(page, Key.Key_D)
+    assert page.play.said[first] == UNSURE
+    QTest.keyClick(page, Key.Key_Backspace)
+    QTest.keyClick(page, Key.Key_F)
+    assert page.play.stage == "click" if game == "pose" else page.play.said[first] == NO
 
 
 @pytest.mark.parametrize("size", ((1876, 960), (1500, 900), (1228, 688)))
@@ -207,15 +219,54 @@ def test_a_small_keyboard_above_the_contrast_shows_what_the_keys_do(opened, size
     assert "Q" not in k.names and k.names["F"] == "None missing" and k.grab().toImage() != before
 
 
-def test_the_keyboard_can_be_hidden_and_stays_so_for_this_user(opened):
+def test_the_keys_and_the_sizes_are_shown_for_twenty_seconds_to_somebody_new(opened, monkeypatch):
     page = opened("spines")
-    before = [w.geometry() for w in (*page.board.views, page.board.ask, page.board.lut)]
-    page.options.keyboard.click()
-    assert not page.board.keyboard.isVisible() and [w.geometry() for w in (*page.board.views, page.board.ask, page.board.lut)] == before
+    b, k = page.board, page.board.keyboard
+    assert k.isVisible() and b.keys_btn.isChecked() and all(w.isVisible() for w in page.shapes.sizes)
+    before = [w.geometry() for w in (*b.views, b.ask, b.lut, b.keys_btn)]
+    clock = SimpleNamespace(now=time.monotonic())
+    monkeypatch.setattr("pyris.gui.quests.page.time", SimpleNamespace(monotonic=lambda: clock.now))
+    page._tick()
+
+    def after(seconds):
+        for _ in range(round(seconds)):
+            clock.now += 1
+            page._tick()
+    after(18)
+    assert k.isVisible()
+    page.go_to_start()
+    after(10)  # does not count
+    page.choose("spines")
+    page._tick()
+    assert k.isVisible()
+    after(3)
+    assert not k.isVisible() and not b.keys_btn.isChecked() and b.keys_btn.isVisible() and not any(w.isVisible() for w in page.shapes.sizes)
+    assert [w.geometry() for w in (*b.views, b.ask, b.lut, b.keys_btn)] == before  # nothing moves
+    b.keys_btn.click()
+    assert k.isVisible() and not k.geometry().intersects(b.lut.geometry())
+    after(30)
+    assert k.isVisible()  # asked for: it stays
+    b.keys_btn.click()
+    assert not k.isVisible()
     again = opened("spines")
-    assert not again.board.keyboard.isVisible() and not again.options.keyboard.isChecked()
-    again.options.keyboard.click()
-    assert again.board.keyboard.isVisible() and opened("spines").board.keyboard.isVisible()
+    assert not again.board.keyboard.isVisible() and not again.shapes.scale.isVisible()  # not new any more
+    assert opened("cells").board.keyboard.isVisible()  # but to this one
+
+
+def test_the_sizes_of_a_shape_are_shown_below_the_mouse(opened):
+    page = opened("spines")
+    page.shapes.show_sizes(False)
+    for button, shape in zip(page.shapes.buttons, SPINE_SHAPES):
+        QtWidgets.QApplication.sendEvent(button, QtGui.QEnterEvent(QtCore.QPointF(5, 5), QtCore.QPointF(5, 5), QtCore.QPointF(button.mapToGlobal(QtCore.QPoint(5, 5)))))
+        assert QtWidgets.QToolTip.text() == button.toolTip() and all(u in button.toolTip() for u in shape.usual if u != "–")
+
+
+def test_the_keyboard_takes_the_place_of_the_trace_while_it_is_there(opened):
+    page = opened("cells")
+    b = page.board
+    assert b.keyboard.isVisible() and not page.trace.isVisible()
+    b.keys_btn.click()
+    assert page.trace.isVisible() and not b.keyboard.isVisible() and not b.keys_btn.geometry().intersects(page.trace.geometry())
 
 
 def test_an_image_that_is_left_comes_later(opened):
@@ -299,6 +350,7 @@ def test_older_questions_show_the_maximum_projection(opened):
     page = opened("cells")
     b, q = page.board, page.play.q
     assert [q.kinds[v.picture] for v in b.views] == ["mean", "max", "activity", "max"]
+    b.show_keyboard(False)
     assert b.middle.words.text() == "Maximum projection of the time series" and page.trace.isVisible()
     assert b.which.isHidden() and b.middle.scale.isVisible()
     assert middle_of(b.middle) == pytest.approx((30.5, 30.5))
@@ -630,7 +682,7 @@ def test_only_who_feels_adventurous_can_change_an_outline(app, opened):
     page = opened("cells")
     left, before = page.board.left, page.play.outline_of(0).copy()
     click(app, left, 30, 30), drag(app, left, (30, 30), (36, 36)), turn(left, 120)
-    for key in (Key.Key_D, Key.Key_Plus, Key.Key_Minus, Key.Key_Z):
+    for key in (Key.Key_B, Key.Key_Plus, Key.Key_Minus, Key.Key_Z):
         QTest.keyClick(page, key)
     assert np.array_equal(page.play.outline_of(0), before) and not page.play.can_go_back and not page.board.drawing
     assert page.tools.open_btn.isVisible() and page.tools.open_btn.text() == "Feeling adventurous?" and not page.tools.draw_btn.isVisible()
@@ -685,7 +737,7 @@ def test_an_outline_is_moved_and_resized(app, opened):
 def test_a_better_outline_is_drawn(app, opened):
     page = opened("cells")
     page.tools.open(True)
-    QTest.keyClick(page, Key.Key_D)
+    QTest.keyClick(page, Key.Key_B)
     assert page.tools.draw_btn.isChecked() and page.board.drawing and "one stroke" in page.help.text()
     QTest.keyClick(page, Key.Key_Escape)
     assert not page.tools.draw_btn.isChecked() and not page.board.drawing and "one stroke" not in page.help.text()
@@ -790,7 +842,11 @@ def test_nothing_moves_while_the_marks_of_an_image_are_asked(opened):
 @pytest.mark.parametrize("size", ((1876, 960), (1500, 900), (1228, 688), (1000, 600)))
 def test_there_is_room_for_the_shapes_and_the_pictures_stay_where_they_are(opened, size, sizes):
     page = opened("spines", 1, size)
-    page.options.sizes.setChecked(sizes)
+    sizes = sizes and size[1] >= 800  # in a low window they are only shown below the mouse
+    if not sizes:
+        assert page.shapes.scale.isVisible() == (size[1] >= 800)
+        page.shapes.show_sizes(False)
+        page.board.lay_out()
     app, b = QtWidgets.QApplication.instance(), page.board
     app.processEvents()
     before = [v.geometry() for v in b.views]
@@ -800,7 +856,7 @@ def test_there_is_room_for_the_shapes_and_the_pictures_stay_where_they_are(opene
     page.back()
     app.processEvents()
     inside = [QtCore.QRect(w.mapTo(b.ask, QtCore.QPoint(0, 0)), w.size()) for w in (*page.shapes.buttons, page.shapes.scale, *page.shapes.others.values(), page.skip_btn, page.title) if w.isVisible()]
-    assert (page.shapes.scale.isVisible(), page.skip_btn.isVisible()) == (sizes, not b.keyboard.isVisible())
+    assert page.shapes.scale.isVisible() == sizes
     assert all(b.ask.rect().contains(r) for r in inside) and not any(r.intersects(o) for k, r in enumerate(inside) for o in inside[k + 1:]), inside
     for button, shape in zip(page.shapes.buttons, SPINE_SHAPES):
         assert button.width() >= button.fontMetrics().horizontalAdvance(shape.name) and button.height() >= button.layout().sizeHint().height(), shape.name
@@ -919,22 +975,14 @@ def test_the_keys_of_the_picture_can_be_clicked(opened):
     page.wait(lambda: page.play is not None and page.play.q.name != first)
 
 
-def test_the_sizes_are_shown_if_wanted_and_stay_so_for_this_user(opened):
-    page = opened("spines")
-    assert not any(w.isVisible() for w in page.shapes.sizes)
-    page.options.sizes.click()
-    assert all(w.isVisible() for w in page.shapes.sizes)
-    assert opened("spines").shapes.scale.isVisible()
-
-
 def test_the_options_show_everything(opened):
     page = opened("spines")
     page._open_options()
     o = page.options
     QtWidgets.QApplication.processEvents()
-    seen = [w for w in (o.who, o.of_all, o.of_mine, o.keyboard, o.sizes, o.network) if w.isVisible()]
+    seen = [w for w in (o.who, o.of_all, o.of_mine, o.network) if w.isVisible()]
     rects = [QtCore.QRect(w.mapTo(o, QtCore.QPoint(0, 0)), w.size()) for w in seen]
-    assert o.keyboard in seen and all(o.rect().contains(r) for r in rects) and not any(r.intersects(t) for k, r in enumerate(rects) for t in rects[k + 1:])
+    assert len(seen) == 4 and all(o.rect().contains(r) for r in rects) and not any(r.intersects(t) for k, r in enumerate(rects) for t in rects[k + 1:])
     assert o.network.height() >= o.network.heightForWidth(o.network.width())
     o.close()
 

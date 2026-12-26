@@ -1,6 +1,6 @@
-"""Spine by me: a small keyboard that shows what each key does now. Only the left half, because all keys but the arrows and Backspace are there.
+"""A small keyboard that shows what each key does now. Only the left half, because all keys but the arrows and Backspace are there.
 
-Its keys can be clicked as well, so what they do needs no buttons beside it. A key without a function has only a faint edge.
+Its keys can be clicked as well. A key without a function has only a faint edge.
 """
 
 from __future__ import annotations

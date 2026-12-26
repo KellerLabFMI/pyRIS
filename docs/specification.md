@@ -1579,8 +1579,9 @@ to use it: `quests.md`.
   The places in the list `SPINE_SHAPES` are what is saved: new ones only at its end. The sizes below the drawings are measured in open electron microscopy of the cortex
   (`tools/quests/cortex_spines.py`), because no table of sizes for each shape in the cortex was found that could be read. No published model was
   taken over: those for shapes in 3D (SpineTool, NeuronStudio) are made for confocal images of 0.1 µm or finer in z. The answers are to show whether the lab's own images tell the shapes apart.
-- **The picture of the keyboard** (`gui/quests/keyboard.py`) stands above the contrast, and names what each key does now. A click on a key does the same as the key, so the buttons for
-  this are there only without the picture. Whether a user has hidden it, or shows the sizes of the shapes, is kept on this computer (`users.last`).
+- **The picture of the keyboard** (`gui/quests/keyboard.py`) stands above the contrast, and names what each key does now. A click on a key does the same as the key, and the keys
+  mean the same in all quests (Q yes, F no, D cannot tell). It and the sizes of the shapes are shown for 20 s to somebody new to a quest, counted while an image is seen; which
+  quests a user knows is kept on this computer (`users.last`). The pictures keep room for it all the time, so nothing moves when it comes or goes.
 - **Outlines are put right only by who wants to** ("Feeling adventurous?", `gui/quests/page.py::Tools`): yes, no and cannot tell stay the whole game for everybody else, because many
   simple answers are worth more than a few perfect ones. What a person has done to an outline is saved with it (`Answer.how`, `clicks`), and the question still has the one that was
   proposed. So a training can use either, and other ways to find an outline can be tried with the same clicks.

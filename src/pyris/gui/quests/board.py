@@ -145,8 +145,8 @@ class Middle(QtWidgets.QWidget):
         row.setSpacing(SIZE["padding"])
         self.choices = {"sum": QtWidgets.QRadioButton("Together"), "max": QtWidgets.QRadioButton("Only maximum")}
         self.choices["sum"].setToolTip("The mean, the maximum projection and the activity in one picture. Each is made even: how far a pixel is above\n"
-                                       "what is around it. So dim cells are seen beside bright ones, and silent ones beside active ones (N: the other one)")
-        self.choices["max"].setToolTip("The maximum projection of the time series: the brightest moment of each pixel, as it is (N: the other one)")
+                                       "what is around it. So dim cells are seen beside bright ones, and silent ones beside active ones (3: the other one)")
+        self.choices["max"].setToolTip("The maximum projection of the time series: the brightest moment of each pixel, as it is (3: the other one)")
         self.kind = "sum"
         for kind, b in self.choices.items():
             b.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)  # Space and the arrow keys stay with the page
@@ -348,10 +348,11 @@ class Board(QtWidgets.QWidget):
         self._held: int | None = None  # number of the mark that the mouse holds; -1: it began where none is
         self._off = (0, 0)  # lines and pixels by which it was dragged so far
         self.lut, self.ask, self.trace = Contrast(), ask, trace
-        self.keyboard, self.with_keyboard = KeyboardPicture(), True  # above the contrast, if somebody wants it and there is room
-        self.on_keys: tuple = ()  # buttons that do what keys of the picture do: they are there only without it
+        self.keyboard, self.with_keyboard = KeyboardPicture(), False  # above the contrast, if somebody wants it and there is room
+        self.keys_btn = theme.icon_button("keyboard", "What each key does. Click again to hide it", self._show_keys)
+        self.keys_btn.setCheckable(True)
         self.left, self.middle, self.right, self.around = self.views = View(), View(self.lut), View(), View()
-        for w in (*self.views, self.lut, ask, trace, self.keyboard):
+        for w in (*self.views, self.lut, ask, trace, self.keyboard, self.keys_btn):
             w.setParent(self)
         for v in self.views:
             v.clicked.connect(lambda x, y, v=v: self._clicked(v, x, y))
@@ -388,9 +389,10 @@ class Board(QtWidgets.QWidget):
         return 3 * side + 2 * self.apart
 
     def need(self) -> int:
-        """Height of the question, with what is in it now, and at least what the trace or the keyboard and the contrast beside it need."""
+        """Height of the question, with what is in it now, and at least what the trace or the keyboard and the contrast beside it
+        need: also while the keyboard is hidden, so that the pictures stay as they are when it comes."""
         self.ask.layout().activate()  # Qt does it later, and gives the height of the question before until then
-        keys = self.with_keyboard and self.play is not None and self.play.q.game == "spines" and self._beside()[1] >= self.lut.minimumSizeHint().width()
+        keys = self._beside()[1] >= self.lut.minimumSizeHint().width()
         return max(self.ask.sizeHint().height(), (self.keyboard.least_height() if keys else self.trace.minimumHeight()) + self.apart + self.lut.sizeHint().height())
 
     def _beside(self) -> tuple[int, int]:
@@ -434,15 +436,30 @@ class Board(QtWidgets.QWidget):
         self.lut.setVisible(not alone)  # the contrast stays as it is
         self.ask.setGeometry(*(beside, top, w - beside, low) if alone else (column + apart - more, top, column + 2 * more, low))
         self.lut.setGeometry(x, top + low - lut, right, lut)
-        self.trace.setGeometry(x, top, right, min(low - lut - apart, round(TRACE * column)))
-        size = self.keyboard.size_in(right, low - lut - apart) if self.with_keyboard and self.lut.isVisibleTo(self) else None
-        self.keyboard.setVisible(size is not None and self.play is not None and self.play.q.game == "spines")  # cells have their trace there
-        for b in self.on_keys:
-            b.setVisible(self.keyboard.isHidden())
+        button = self.keys_btn.sizeHint()  # in the corner that the picture of the keyboard leaves free
+        self.keys_btn.setGeometry(w - button.width(), top + low - lut - apart - button.height(), button.width(), button.height())
+        self.trace.setGeometry(x, top, right - button.width(), min(low - lut - apart, round(TRACE * column)))
+        size = self.keyboard.size_in(right, low - lut - apart) if self.lut.isVisibleTo(self) else None
+        self.keys_btn.setVisible(size is not None)
+        self.keyboard.setVisible(size is not None and self.with_keyboard)
+        self.show_trace()
         if size is not None:
             self.keyboard.setGeometry(QtCore.QRect(QtCore.QPoint(x + (right - size.width()) // 2, top + low - lut - apart - size.height()), size))
         if self.which.isVisible():
             self.middle.words.setText(self.which.words(column))
+
+    def _show_keys(self) -> None:
+        self.show_keyboard(self.keys_btn.isChecked())
+
+    def show_keyboard(self, on: bool) -> None:
+        self.with_keyboard = on
+        self.keys_btn.setChecked(on)
+        self.lay_out()
+
+    def show_trace(self) -> None:
+        """cells: the keyboard takes its place while it is there."""
+        play = self.play
+        self.trace.setVisible(play is not None and play.stage == p.MARK and 0 <= play.at < len(play.q.traces) and self.keyboard.isHidden())
 
     def _lay_out_views(self, width: int, height: int) -> None:
         """From above, below it along the dendrite, beside it across: all with the same scale."""
@@ -540,9 +557,11 @@ class Board(QtWidgets.QWidget):
         return self.turn is not None and self.switches.solid.isChecked()
 
     def turn_view(self) -> None:
-        """spines: between the views from the side and 3D."""
+        """spines: between the views from the side and 3D. cells: the other picture in the middle."""
         if self.turn is not None:
             self.switches.turn()
+        elif self.which.isVisible():
+            self.which.turn()
 
     def close_3d(self) -> None:
         if self.round is not None:
@@ -559,11 +578,6 @@ class Board(QtWidgets.QWidget):
             if v.contrast is None:
                 v.img.setLookupTable(self.lut.hist.getLookupTable)
                 v.img.setLevels(self.lut.levels())
-
-    def turn_middle(self) -> None:
-        """cells: the other picture in the middle."""
-        if self.which.isVisible():
-            self.which.turn()
 
     def turn_depth(self, by: int) -> None:
         """spines: another depth, while something is looked for that is missing, or beside the views from the side."""

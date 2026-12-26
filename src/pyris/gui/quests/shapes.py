@@ -36,7 +36,7 @@ class SpineShapes(QtWidgets.QWidget):
         for c, shape in enumerate(SPINE_SHAPES, 1):
             b = QtWidgets.QPushButton()
             b.setAccessibleName(shape.name)
-            b.setToolTip(f"{shape.looks} ({shape.key})")
+            b.setToolTip(self._about(shape))
             b.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Expanding)  # as wide as the others, as high as its row
             b.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)  # the keys of the keyboard stay with the page
             b.clicked.connect(lambda _on=False, k=c - 1: self.said.emit(YES, k))
@@ -52,6 +52,7 @@ class SpineShapes(QtWidgets.QWidget):
             grid.addWidget(b, 1, c)
             grid.setColumnStretch(c, 1)
             self.buttons.append(b)
+            b.installEventFilter(self)
             self.drawings.append(drawing)
         for r, size in enumerate(SIZES):
             self.sizes.append(theme.label(size))
@@ -83,6 +84,18 @@ class SpineShapes(QtWidgets.QWidget):
         grid.addLayout(row, len(SIZES) + 4, 0, 1, len(SPINE_SHAPES) + 1, middle)
         self.set_low(False)
         self.show_sizes(False)
+
+    @staticmethod
+    def _about(shape) -> str:
+        """What one reads with the mouse on a drawing: how it looks, and the usual sizes."""
+        rows = "".join(f"<tr><td>{size}&nbsp;&nbsp;</td><td align='right'>{usual}</td></tr>" for size, usual in zip(SIZES, shape.usual) if usual != "–")
+        return f"<p><b>{shape.name}</b> ({shape.key}): {shape.looks}</p><p>Usual sizes in the cortex of a mouse:</p><table>{rows}</table>"
+
+    def eventFilter(self, b, ev) -> bool:
+        """At once, and not only after a while: it is what one looks for with the mouse."""
+        if ev.type() == QtCore.QEvent.Type.Enter and not self.sizes[0].isVisible():
+            QtWidgets.QToolTip.showText(b.mapToGlobal(QtCore.QPoint(0, b.height())), b.toolTip(), b)
+        return super().eventFilter(b, ev)
 
     def show_sizes(self, on: bool) -> None:
         """The table below the drawings."""

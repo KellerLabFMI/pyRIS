@@ -28,18 +28,18 @@ pyRIS marks what it believes to be a spine, a cell or a body part, and asks abou
 | Arrow down | cannot tell. It is no mistake: such a mark is left out of the training |
 | Backspace | takes the last answer back |
 | T | hides the marks, until you press it again. Held down: as long as you hold it (H does it as well) |
-| 3 | *Spine by me*: between the three views and [3D](#in-3d) |
+| 3 | another view. *Spine by me*: between the three views and [3D](#in-3d). *Ring any cells?*: the picture in the middle, with mean, maximum and activity together, or only the maximum (N does it as well) |
+| Q | yes |
 | Q, W, E, R | *Spine by me*: yes, and its [shape](#the-shape-of-a-spine): stubby, thin, mushroom, filopodium |
-| F | *Spine by me*: no, this is none. At the end: none is missing |
-| D | *Spine by me*: cannot tell |
-| N | *Ring any cells?*: the picture in the middle: mean, maximum and activity together, or only the maximum |
+| F | no. At the end: none is missing |
+| D | cannot tell |
+| A | the tools of [Feeling adventurous?](#feeling-adventurous) |
 | Space | skips this image, without an answer (S does it as well) |
 
 After the last mark it asks whether one is missing. If so, click it; the arrow to the right says that none is. In *Spine by me* the mouse wheel turns through the depths.
 
-**A small keyboard** above the contrast shows in *Spine by me* what each key does at this moment; keys without a function are grey. The keys can
-be clicked as well. *Options* hides it and brings it back, and pyRIS remembers that for you on this computer. Without it, and in a small window that has no room for it,
-there are buttons to take an answer back, to hide the marks and to skip the image.
+**A small keyboard** above the contrast shows what each key does at this moment; keys without a function are grey, and the keys can be clicked as well. It is there for 20 seconds when you
+are new to a quest. The button in its corner brings it back and hides it. In a small window there is no room for it. The keys do the same in all three quests, as far as they have a meaning there.
 
 In *Ring any cells?* you are asked about at most 8 cells of an image: the 5 clearest, and some of the others. The rest has a dashed outline at the end: click those that are cells.
 
@@ -48,8 +48,8 @@ In *Ring any cells?* you are asked about at most 8 cells of an image: the 5 clea
   picture of mean, maximum projection and activity together, with its ΔF/F over time. A small picture shows what is around.
 - **Mean, maximum and activity together** (*Ring any cells?*, in the middle): each of the three is made even first, which means: how far a pixel is above what is around it, in units of how
   much the brightness varies there. So a dim cell is seen beside a bright one, and a silent one beside an active one. The search for cells in the Data viewer uses the same picture.
-  *Only maximum* below it, or N, shows the maximum projection of the time series as it is.
-- **Options**, at the top right, has the rest: your name, whose images you see, the keyboard and the sizes of the shapes in *Spine by me*, how many images of each setup are
+  *Only maximum* below it, or 3, shows the maximum projection of the time series as it is.
+- **Options**, at the top right, has the rest: your name, whose images you see, how many images of each setup are
   answered, and when the next network comes.
 
 Your name stands in the names of your answers. You see each image once, first those that nobody has answered; every eighth is one that somebody else has answered, to see
@@ -91,7 +91,8 @@ Questions that were made before have no such views, and show the depth of the ma
 ## The shape of a spine
 
 *Spine by me* asks in one step whether something is a spine and which shape it has. Click a drawing or press its letter. If it is a spine, but its shape is not clear, press the arrow to
-the right, or *Spine, shape unclear*. The drawings are all to one scale. *Options* shows the usual sizes below them:
+the right, or *Spine, shape unclear*. The drawings are all to one scale. Hold the mouse on one to see its usual sizes. When you are new, all are
+shown for 20 seconds:
 
 | | Stubby (Q) | Thin (W) | Mushroom (E) | Filopodium (R) |
 |---|---|---|---|---|
@@ -128,8 +129,8 @@ outline as it is drawn.
 |---|---|---|
 | Click | draws the outline from there | the spine is there: from above, or in the depth of the picture at the right |
 | Drag, or Shift and an arrow key | moves the outline | moves the four lines |
-| Mouse wheel, + and − | enlarges and shrinks it | |
-| **Draw** (D) | a new outline by hand: in one stroke, or corner by corner. A double click ends it, the right mouse button takes the last corner back, Esc gives up | |
+| Mouse wheel, V and C, + and − | enlarges and shrinks it | |
+| **Draw** (B) | a new outline by hand: in one stroke, or corner by corner. A double click ends it, the right mouse button takes the last corner back, Esc gives up | |
 | **Reset** (Z) | the outline as it was proposed | the place as it was proposed |
 | Backspace | takes the last change back | the same |
 
