@@ -19,7 +19,7 @@ from ...engine.files import SPACE, FolderWatch
 from ...engine.optics import load_optics
 from ...engine.twophoton.devices import locked
 from ...engine.twophoton.settings import check_channels, pmt_name
-from .. import computers, theme
+from .. import computers, pages_part, theme
 from ..auxrec.page import AuxRecPage
 from ..behaviour.page import BehaviourPage
 from ..base_window import BaseWindow
@@ -319,13 +319,13 @@ class TwoPhotonWindow(BaseWindow):
 
     def _settings_page(self) -> SettingsPage:
         self.calibration = CalibrationPart(self.engine)
-        below = {"Stage": self.calibration, "Computers": computers.ComputersPart(self.cfg, self.HERE)}
+        below = {"Stage": self.calibration, "Computers": computers.ComputersPart(self.cfg, self.HERE), "Pages": pages_part.PagesPart(self)}
         self.resonance = ResonancePart(self.engine, self._problem) if self.engine.resonant else None
         if self.resonance:
             below["Scanner"] = self.resonance
         return SettingsPage(self.engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
-                            sections=[*sections(self.cfg), computers.SECTION], check=check_channels, before_save=self._may_save, on_applied=self._applied,
-                            parts=below)
+                            sections=[*sections(self.cfg), computers.SECTION, pages_part.SECTION], check=check_channels, before_save=self._may_save,
+                            on_applied=self._applied, parts=below)
 
     def _profile_optics(self):
         return self.optics.optics if self.optics_place.made else self._optics_then
@@ -658,18 +658,18 @@ class TwoPhotonWindow(BaseWindow):
                 p.clear_frame()
 
     def page_opened(self, i):
-        if PAGES[i] == "Devices":
+        if self.PAGES[i] == "Devices":
             self.devices.update_status()
             self.devices.log.refresh()
-        elif PAGES[i] == "Stim" and self.opto:
+        elif self.PAGES[i] == "Stim" and self.opto:
             self.opto.check()  # the length of the recording may have changed
-        elif PAGES[i] == "Laser power":
+        elif self.PAGES[i] == "Laser power":
             self.sample_power.refresh()
-        elif PAGES[i] == "PSF":
+        elif self.PAGES[i] == "PSF":
             self.psf.refresh()
-        elif PAGES[i] == "Recordings":
+        elif self.PAGES[i] == "Recordings":
             self.session.refresh(look=True)
-        elif PAGES[i] == "Playback" and self.detach.is_out(self.playback):  # otherwise it sees that it is shown
+        elif self.PAGES[i] == "Playback" and self.detach.is_out(self.playback):  # otherwise it sees that it is shown
             self.playback.look()
 
     # ------------------------------------------------------------------ run

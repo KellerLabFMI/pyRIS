@@ -5,6 +5,11 @@
 rig:
   title: Two-photon
   engine: twophoton
+  room: rig2
+  setup: 2p_optostim
+  machines:  # which modules are on which: src/pyris/engine/machines.py
+    main: [imaging]
+    1: {opens: rig2-2p-aux, modules: [stim, vr, behaviour, training, auxrec]}
   computers: []  # Windows name of the setup's PC: in the lab's private settings
   ready: false  # true once everything is checked; until then only simulated devices
 

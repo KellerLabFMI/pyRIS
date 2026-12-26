@@ -415,9 +415,8 @@ def test_line_on_the_auxiliary_board(tmp_path):
         w.show()
         e.wait_ready()
         assert "laser" not in e.links and e.opto_on_aux and not e.has_opto and cfg["laser"]["wavelength_nm"] == 637
-        i = PAGES.index("Stim")
-        assert not w.nav.item(i).isHidden()
-        w.nav.setCurrentRow(i)
+        assert not w.page_list.item("Stim").isHidden()
+        w.show_page("Stim")
         for _ in range(20):
             app.processEvents()
             time.sleep(0.02)
@@ -426,7 +425,7 @@ def test_line_on_the_auxiliary_board(tmp_path):
         app.processEvents()
         view = w.stim.views["opto"]
         assert w.opto is None and "auxiliary computer" in view.elsewhere.text() and not view.controls.isVisible()
-        w.nav.setCurrentRow(PAGES.index("Acquire"))
+        w.show_page("Acquire")
         app.processEvents()
         assert w.laser.opto is None  # nor does the laser panel have controls
         e.opto_plan.events = [event(0.1, n_pulses=1)]
@@ -486,7 +485,7 @@ def test_the_page(tmp_path, head):
         until(lambda: e.state == "idle")
         light(e)
         o = w.opto
-        w.nav.setCurrentRow(PAGES.index("Stim"))
+        w.show_page("Stim")
         assert o.target_panel.isVisible() == head and o.et.isColumnHidden(E_COLS.index("targets")) != head
         w.acq.duration.setValue(1.0)
         e.set_regions([Region("R1", "circle", 250, 130, radius=8, aspect=0.5),
