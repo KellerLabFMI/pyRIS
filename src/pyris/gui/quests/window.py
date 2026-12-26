@@ -7,9 +7,10 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE, set_kind
 
-from ...engine import journal
+from ...engine import journal, users
 from ...engine.quests.desk import Desk
 from ...engine.quests.training import Training
+from ..detach import OwnPlace
 from .page import QuestsPage
 from .training_page import TrainingPage
 
@@ -23,6 +24,7 @@ class TrainWindow(QtWidgets.QMainWindow):
         super().__init__()
         self.setWindowTitle("pyRIS: train models")
         self.resize(1500, 900)
+        self.place = OwnPlace(self, "Train models", user, users.LOCAL)
         self.work = work or Training(say=_say)
         self.quests = QuestsPage(user, desk, say=_say)
         self.training = TrainingPage(self.work)
@@ -55,10 +57,14 @@ class TrainWindow(QtWidgets.QMainWindow):
             self.tabs.addTab(title)
         self.tabs.currentChanged.connect(self.pages.setCurrentIndex)
 
+    def open_place(self) -> None:
+        self.place.open()
+
     def closeEvent(self, ev) -> None:
         if self.work.busy and not self._sure():
             ev.ignore()
             return
+        self.place.keep()
         self.quests.end()
         self.training.timer.stop()
         self.work.close()
