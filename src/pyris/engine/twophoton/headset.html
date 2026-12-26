@@ -471,7 +471,6 @@ function lay(e) {
 const YES = 1, NO = 0, UNSURE = -1, OPEN = -2;
 let marks = null, edits = [], posted = 0, hidden = false, says = YES;   // edits: that are not in what the computer shows; posted: number of the newest that it took; says: what a pinch says
 const SNAP = 0.3, DEEP = 2.5;        // µm to the sides, and really in z: so far from the tip the brightest point is taken. The focus is long, so the depth is not known better
-const LINE = 1.8;                    // pixels of the display (more on a finer one): width of a line
 const RING = 0.55, NEAR = 0.015;     // µm: size of a mark; metres: so near to the tip it is meant
 const MOVED = 0.012;                 // metres: from here on a mark is moved as well
 const newest = () => edits.length ? edits[edits.length - 1].id : posted;
@@ -838,6 +837,7 @@ function home(head, q) {
 
 /* ---------------------------------------------------------------- in the headset */
 const LEVELS = [[1, 480], [1, 340], [1, 240], [1, 160], [1, 110], [1.25, 75], [1.5, 50], [2, 32]];  // length of a step in cubes; millions of points that a picture for both eyes may look at if no block is empty
+const LINE = 1.8;   // pixels of the display (more on a finer one): width of a line
 const CLOSE = 0.22;   // metres: what is nearer to the eyes gets darker, and is gone at less than half of it
 const RATE = 72;   // pictures a second: the least that all of these headsets have. An even 72 is easier on the eyes than 90 of which some are missing
 let viewer = [0, 0, 0], facing = [0, 0, 0, 1];   // where the head is, and how it is turned
