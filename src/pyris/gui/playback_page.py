@@ -39,6 +39,7 @@ from .downsample import KEEP_PERCENT
 from .ephys_traces import DEVICES, EphysTraces
 from .files_panel import FilesPanel
 from .image_panel import MANY, ImagePanel, RoiThumbnail, view_flip
+from .miniscope.corrected import CorrectedCopy
 from .recording_list import Lister, RecordingsPanel
 from .reset_view import ResetView
 from .responses import Responses
@@ -198,6 +199,9 @@ class PlaybackPage(QtWidgets.QWidget):
         row.setAlignment(choices, QtCore.Qt.AlignmentFlag.AlignTop)
         right.addLayout(row)
         right.addWidget(self._build_stack())
+        self.corrected_copy = CorrectedCopy(self)
+        self.player.beside.append(self.corrected_copy)
+        right.addWidget(self.corrected_copy)
         self._say("idle", "No recording open. Choose one in the list, or use Open file.")
         self.rows = Borders(UP, "rows")
         right.addWidget(self.rows, 1)
@@ -856,6 +860,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self._fold = self._fold and None  # opened: only for the recording before. Closed: also for this one
         self._set_average()
         self.stack_row.setVisible(self._layout is not None)
+        self.corrected_copy.opened(rec)
         self.scale_btn.setVisible(self._layout is not None and not self._layout.known)
         if self.scale_window is not None:
             self.scale_window.close()  # of the recording before
@@ -879,7 +884,7 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def _clear(self):
         """Nothing is open, because the last one could not be: what is on screen would be taken for it."""
-        for w in (*self.panels, self.thumb, self.stack_row):
+        for w in (*self.panels, self.thumb, self.stack_row, self.corrected_copy):
             w.hide()
         self._frames = {}
         self.time_label.clear()

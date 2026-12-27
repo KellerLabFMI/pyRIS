@@ -176,7 +176,7 @@ class FrameAssigner:
         self.log_total = None  # set when the board has finished: number of exposures
         self.sent_cycles = 0  # cycles whose triggers the board sent (known when it has finished)
         self._last_e = -1
-        self.pending = deque()  # (frame, counter, arrival_s)
+        self.pending = deque()  # (frame, counter, arrival_s, what the camera said about it)
         self.first_counter = None
         self.next = [0] * n_out  # next frame number expected per channel
         self.blanks = [0] * n_out
@@ -195,16 +195,16 @@ class FrameAssigner:
             self.log_total = int(data["exposures"])
             self.sent_cycles = int(data["cycles"])
 
-    def add_frame(self, frame, counter, arrival_s) -> None:
+    def add_frame(self, frame, counter, arrival_s, values=None) -> None:
         if self.first_counter is None:
             self.first_counter = first_image(counter) if self.camera_timed else int(counter)
-        self.pending.append((frame, int(counter), arrival_s))
+        self.pending.append((frame, int(counter), arrival_s, values))
 
     def ready(self, now_s: float, flush: bool = False):
         """Frames that can be written now: list of (channel, frame or None for blank, row dict)."""
         out = []
         while self.pending:
-            frame, counter, arrival = self.pending[0]
+            frame, counter, arrival, values = self.pending[0]
             e = counter - self.first_counter  # exposure number (counts frames lost in transfer)
             tick = []
             if e < len(self.log):
@@ -238,7 +238,7 @@ class FrameAssigner:
                 self.notes.append(f"exposure {e} (cycle {cyc}, slot {slot}) out of order or past the end: dropped")
                 continue
             out.append((slot, frame, {"frame": cyc, "counter": counter, "arrival": arrival, "cycle": cyc,
-                                      "status": "ok", **({"tick": tick[0]} if tick else {})}))
+                                      "status": "ok", **({"tick": tick[0]} if tick else {}), **({"values": values} if values else {})}))
             self.next[slot] = cyc + 1
         return out
 

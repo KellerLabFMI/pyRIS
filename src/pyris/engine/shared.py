@@ -34,7 +34,7 @@ from .savefile import read_bytes, write_text
 
 SHARE = "pyRIS"  # its name in Windows, as the Listeners look for it
 STACK_ID_FILE = "current_stackid.json"
-IMAGING = ("widefield", "twophoton", "fiber")
+IMAGING = ("widefield", "twophoton", "fiber", "miniscope")
 
 
 # ------------------------------------------------------------------ what was entered on this computer

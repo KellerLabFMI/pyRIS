@@ -19,7 +19,7 @@ from ...drivers import choices
 from ...engine import labformats
 from ...engine.auxrec.settings import START_IN
 from ...engine.behaviour.engine import FREE
-from ...engine.behaviour.settings import FOLDER, FORMATS, LOOKS, METHODS, NETWORKS, format_of, offered, present
+from ...engine.behaviour.settings import ANIMALS, FOLDER, FORMATS, LOOKS, METHODS, NETWORKS, format_of, offered, present
 from ...engine.behaviour.small import part_of
 from ...engine.behaviour.trackers import PUPIL, SHAPE
 from ...engine.behaviour.training import set_name
@@ -44,6 +44,7 @@ PAGE_ICONS = ("mouse", "log", "gear")
 CHANNEL = "behaviour camera"  # in display.channel_colors
 STIMULATION = "Stimulation"  # section of the settings
 WITH_SIGNAL = "With the start signal, the files are as long as those of the Main computer."
+VALUES = {SHAPE[0]: "Pupil diameter (px)", "speed": "Speed (cm/s)"}  # that have a plot of their own
 REGIONS = {"save": ("Saved part", "Whole image"), "look": ("Tracked part", "Whole image"), "pad": ("Whisker pad", "Not followed")}  # words, and without a region
 
 
@@ -454,11 +455,32 @@ class BehaviourWindow(BaseWindow):
         lay.addLayout(theme.side_by_side(*(theme.form_field(words, box) for words, box in (
             ("Smallest pupil", small), ("Largest pupil", large), ("Contrast", contrast)))))
         g.body.addWidget(self.pupil_row)
+        g.body.addWidget(self._build_arena())
         self.sees = theme.ElidedLabel("")
         g.body.addWidget(self.sees)
 
-    def _number(self, key, lo, hi, decimals, suffix, tip):
-        pupil = key in self.cfg["tracking"]["pupil"]
+    def _build_arena(self) -> QtWidgets.QWidget:
+        """What the method for an animal seen from above has to know."""
+        self.animal = QtWidgets.QComboBox()
+        for key, words in ANIMALS.items():
+            self.animal.addItem(words, key)
+        self.animal.activated.connect(lambda _i: self._tracking(arena={"looks": self.animal.currentData()}))
+        wide = self._number("width_cm", 1, 1000, 1, " cm", "Measure on the floor what the region for the tracking spans from left to right, or the whole image if\n"
+                            "there is none. All centimetres come from it. The camera should look straight down.", of="arena")
+        long = self._number("length_cm", 0.5, 100, 1, " cm", "Of the body, without the tail. What is much smaller or larger is not taken for the animal", of="arena")
+        contrast = self._number("min_contrast", 1, 255, 0, "", "Difference in brightness between the animal and the floor, in grey levels", of="arena")
+        self.arena_row = QtWidgets.QWidget()
+        lay = QtWidgets.QVBoxLayout(self.arena_row)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(SIZE["gap"])
+        lay.addWidget(theme.form_field("The animal is", self.animal))
+        lay.addLayout(theme.side_by_side(*(theme.form_field(words, box) for words, box in (
+            ("Width of the region", wide), ("Length of the animal", long), ("Contrast", contrast)))))
+        return self.arena_row
+
+    def _number(self, key, lo, hi, decimals, suffix, tip, of=""):
+        """of: the part of cfg["tracking"] that it is in, if it is not that of the pupil."""
+        of = of or ("pupil" if key in self.cfg["tracking"]["pupil"] else "")
         box = QtWidgets.QDoubleSpinBox() if decimals else QtWidgets.QSpinBox()
         box.setRange(lo, hi)
         if decimals:
@@ -466,9 +488,9 @@ class BehaviourWindow(BaseWindow):
         box.setSuffix(suffix)
         box.setToolTip(tip)
         box.setKeyboardTracking(False)
-        box.setValue((float if decimals else round)((self.cfg["tracking"]["pupil"] if pupil else self.cfg["tracking"])[key]))
-        box.valueChanged.connect(lambda v: self._tracking(**({"pupil": {key: v}} if pupil else {key: v})))
-        self.numbers[key] = box
+        box.setValue((float if decimals else round)((self.cfg["tracking"][of] if of else self.cfg["tracking"])[key]))
+        box.valueChanged.connect(lambda v: self._tracking(**({of: {key: v}} if of else {key: v})))
+        self.numbers[f"arena.{key}" if of == "arena" else key] = box
         return box
 
     def _build_list(self):
@@ -545,15 +567,16 @@ class BehaviourWindow(BaseWindow):
         return g
 
     def _make_plots(self, parts: list, others: list):
-        """The diameter of the pupil if it is measured, and x and y of each body part. The points on the edge of the pupil are there only if they are
+        """The diameter of the pupil or the speed of the animal if it is measured, and x and y of each body part. The points on the edge of the pupil are there only if they are
         ticked: the pupil says it all."""
         self._parts, self._others = list(parts), list(others)
         ticks, edge = self.cfg["display"]["parts"], self.engine.tracker.get("pupil_points", ())
         self.parts_table.set_parts(parts, [ticks.get(name, name not in edge) for name in parts])
         self.graphs.clear()
         self.plots = []
-        rows = [*((0, "Pupil diameter (px)") for name in others if name == SHAPE[0]), ("x", "To the right (px)"), ("y", "Down (px)")]
+        rows = [*((k, VALUES[name]) for k, name in enumerate(others) if name in VALUES), ("x", "To the right (px)"), ("y", "Down (px)")]
         names = max([48, *(min(100, self.fontMetrics().horizontalAdvance(name) + 10) for name in self.engine.pulses.names)])  # those of the strip below
+        self._rows = rows
         for n, (what, title) in enumerate(rows):
             self.graphs.addLabel(title, row=2 * n, col=0, justify="left")
             p = self.graphs.addPlot(row=2 * n + 1, col=0, axisItems={"left": LowAxis("left")})
@@ -566,7 +589,7 @@ class BehaviourWindow(BaseWindow):
                 p.hideAxis("bottom")
             else:
                 p.setLabel("bottom", "Time (s)")
-            self.plots.append((what, p, [theme.add_trace(p, plot_pen(k)) for k in (range(len(parts)) if what else [self._pupil_at()])]))
+            self.plots.append((what, p, [theme.add_trace(p, plot_pen(k)) for k in (range(len(parts)) if what in ("x", "y") else [self._pupil_at()])]))
         if self.stim_strip is None:
             self.stim_strip = StimStrip(p, self.stim_switch, always=True)
         else:
@@ -589,7 +612,7 @@ class BehaviourWindow(BaseWindow):
 
     def _hide_and_show(self):
         for what, _plot, lines in self.plots:
-            for line, on in zip(lines, self.parts_table.shown() if what else [True]):
+            for line, on in zip(lines, self.parts_table.shown() if what in ("x", "y") else [True]):
                 line.setVisible(on)
         self._count = -1  # draw the points again
 
@@ -672,10 +695,14 @@ class BehaviourWindow(BaseWindow):
             w.setVisible(network)
         self.sure_field.setVisible(network or bool(t["clicked"]))
         for w in (self.pad_field, self.pupil_row):
-            w.setVisible(not network)
-        for key, box in self.numbers.items():
+            w.setVisible(t["method"] == "pupil")
+        self.arena_row.setVisible(t["method"] == "arena")
+        self.animal.setCurrentIndex(self.animal.findData(t["arena"]["looks"]))
+        for name, box in self.numbers.items():
+            key = name.removeprefix("arena.")
+            of = "arena" if key != name else "pupil" if key in t["pupil"] else ""
             box.blockSignals(True)
-            v = (t["pupil"] if key in t["pupil"] else t)[key]
+            v = (t[of] if of else t)[key]
             box.setValue(float(v) if isinstance(box, QtWidgets.QDoubleSpinBox) else round(v))
             box.blockSignals(False)
         self._show_edge()
@@ -711,6 +738,8 @@ class BehaviourWindow(BaseWindow):
         _, _, w, h = part_of(t["region"], camera["width"], camera["height"], n)
         words = f"The tracking sees {w // n} x {h // n} pixels"
         trained = self.engine.tracker.get("trained_on") if t["method"] == "network" and self.engine.tracking_status == "ready" else None
+        if t["method"] == "arena":
+            words += f", {w / n / float(t['arena']['width_cm']):.1f} for a centimetre"
         self.sees.setText(f"{words}, trained on {trained[0]} x {trained[1]}" if trained else words,
                           "For a network, the body parts have to be about as large as in the images of its training." if t["method"] == "network" else "")
 
@@ -815,13 +844,13 @@ class BehaviourWindow(BaseWindow):
         self._show_size()
 
     def _show_regions(self):
-        network = self.cfg["tracking"]["method"] == "network"
+        pupil = self.cfg["tracking"]["method"] == "pupil"
         for key, (value, _draw, clear) in self.regions.items():
             region = self._region(key)
             value.setText("{2} x {3} px at {0}, {1}".format(*region) if region else REGIONS[key][1])
             clear.setVisible(region is not None)
             for item in self.boxes[key]:
-                item.setVisible(region is not None and not (key == "pad" and network))
+                item.setVisible(region is not None and (key != "pad" or pupil))
             if region:
                 self.boxes[key][0].setRect(*region)
                 self.boxes[key][1].setPos(region[0], region[1])
@@ -892,7 +921,7 @@ class BehaviourWindow(BaseWindow):
         for key, (_value, draw, clear) in self.regions.items():
             draw.setEnabled(self._size is not None and not recording)
             clear.setEnabled(not recording)
-        for w in (self.format, self.what, self.every, self.method, self.looks, self.model_field, *(box for key, box in self.numbers.items() if key not in FREE)):
+        for w in (self.format, self.what, self.every, self.method, self.looks, self.animal, self.model_field, *(box for key, box in self.numbers.items() if key not in FREE)):
             w.setEnabled(not recording)
         if labformats.fixed(self.cfg, "save", "format"):
             self.format.setEnabled(False)
@@ -945,7 +974,7 @@ class BehaviourWindow(BaseWindow):
         if frame.points is not None and len(frame.points) == len(self._parts):
             shown = np.array(self.parts_table.shown(), dtype=bool)
             places = np.where((shown & (frame.points[:, 2] >= self._least()))[:, None], frame.points, np.nan)
-            if self._others and shown[self._pupil_at()] and np.isfinite(frame.others[0]):
+            if SHAPE[0] in self._others and shown[self._pupil_at()] and np.isfinite(frame.others[0]):
                 outline = *frame.points[self._pupil_at()][:2], *frame.others[1:len(SHAPE)]
         return places, outline
 
@@ -965,8 +994,8 @@ class BehaviourWindow(BaseWindow):
             return  # of another network, a moment ago
         least = self._least()
         for what, plot, lines in self.plots:
-            y = points[:, :, "xy".index(what)] if what else others[:, :1]
-            if what and len(t):
+            y = points[:, :, "xy".index(what)] if what in ("x", "y") else others[:, what:what + 1]
+            if what in ("x", "y") and len(t):
                 y = np.where(points[:, :, 2] >= least, y, np.nan)
                 there = np.isfinite(y).any(0)
                 y[:, there] -= np.nanmedian(y[:, there], axis=0)

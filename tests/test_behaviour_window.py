@@ -280,3 +280,20 @@ def test_the_marks_of_many_body_parts_differ():
     from pyris.gui.behaviour.marks import mark_of
     assert len({mark_of(k) for k in range(25)}) == 25
     assert np.all([len(mark_of(k)) == 2 for k in range(64)])
+
+
+def test_an_animal_in_an_arena(make):
+    w = make({"method": "arena"}, first_s=60.0)  # no recording meanwhile: it would refuse other settings
+    assert w.arena_row.isVisibleTo(w) and not w.pupil_row.isVisibleTo(w) and not w.model_field.isVisibleTo(w) and not w.pad_field.isVisibleTo(w)
+    w.until(lambda: w.engine.ready)
+    if not w.engine.listening:
+        w.engine.listen()
+    w.until(lambda: len(w._parts) == 2 and w.plots and len(w.engine._points) > 10)
+    assert [title for _, title in w._rows] == ["Speed (cm/s)", "To the right (px)", "Down (px)"]
+    speed = w.plots[0]
+    w.until(lambda: drawn(speed[2][0]) > 5)
+    assert "for a centimetre" in w.sees.text()
+    w.numbers["arena.width_cm"].setValue(60)
+    assert w.cfg["tracking"]["arena"]["width_cm"] == 60 and w.cfg["tracking"]["arena"]["length_cm"] == 8
+    w.numbers["arena.width_cm"].setValue(5)  # narrower than the animal is long
+    assert w.cfg["tracking"]["arena"]["width_cm"] == 60 and w.numbers["arena.width_cm"].value() == 60

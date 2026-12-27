@@ -70,6 +70,7 @@ To look at recordings in any folder, no setup is needed: press [Data viewer](doc
    | optical mouse at the ball (VR controller) | `uv sync --extra vrcontrol` |
    | virtual reality | `uv sync --extra vr` |
    | spines in 3D | `uv sync --extra spines` |
+   | miniscope | `uv sync --extra miniscope` |
 
 3. Start it with `uv run pyris`. For a setup that is not in the list, press *New setup*: choose what it records and its devices, and enter the lines you know
    ([how](docs/setups-and-devices.md#adding-a-setup)).
@@ -89,6 +90,7 @@ pyRIS has drivers for these devices. None of them has been tried on a real setup
 | Kind | Devices |
 |---|---|
 | **Cameras** | pco.edge and pco.panda, Photometrics Prime 95B, Hamamatsu ORCA, Andor sCMOS, behaviour cameras through NI-IMAQdx |
+| **Miniscopes** | UCLA Miniscope V3, V4 and MiniLFOV through their DAQ, commutators of Open Ephys and AllMotion |
 | **Two-photon** | resonant and galvo scanners, PMTs, NI FlexRIO and NI analog inputs; lasers Coherent Chameleon, Spectra-Physics Mai Tai and InSight |
 | **Stages** | Thorlabs MCM5000 and MCM3000, Sutter MPC-200, Scientifica, ASI, Zaber |
 | **Light** | LEDs switched by TTL, Coherent OBIS and Cobolt lasers, Thorlabs power meter |
@@ -108,6 +110,7 @@ The setups that come with pyRIS, those of the Keller lab, are listed with their 
 | [Triggers and behaviour events](docs/triggers.md) | start a stimulation, an air puff, water or your own event by any recorded trace, or by a script of your own |
 | [Widefield](docs/widefield.md) | the widefield window: imaging modes, opto stimulation, optics, several setups in one window |
 | [Fiber photometry](docs/fiber.md) | the fiber window: fibers, fiber scan, stimulation protocols |
+| [Miniscope](docs/miniscope.md) | one-photon imaging of a freely moving mouse: head orientation, commutator, arena camera. For new setups, not tried with a real one |
 | [The window](docs/window.md) | what all share: contrast, profiles, data viewer, settings, detached windows, reporting an error |
 | [Auxiliary recorder and VR controller](docs/auxiliary-and-vr.md) | the two programs that run beside the imaging |
 | [Fibre photometry with a detector](docs/photometry.md) | lights in turn through one fibre, one trace for each |

@@ -14,7 +14,7 @@ What all windows share (top bar, contrast, profiles, settings) is described in [
 
 **On this page:** [Try it](#try-it) · [Beside other recordings](#beside-other-recordings) · [Several cameras](#several-cameras) · [Recording](#recording) · [Which images are saved](#which-images-are-saved) ·
 [True times of the images](#true-times-of-the-images) · [Files](#files) · [In the data viewer](#in-the-data-viewer) · [Motion JPEG or uncompressed](#motion-jpeg-or-uncompressed) ·
-[Live tracking](#live-tracking) · [The recording goes first](#the-recording-goes-first) · [Click a body part](#click-a-body-part) · [Paws from below](#paws-seen-from-below) · [Stimulation](#stimulation) · [Pupil](#pupil) ·
+[Live tracking](#live-tracking) · [The recording goes first](#the-recording-goes-first) · [One animal in an arena](#one-animal-in-an-arena) · [Click a body part](#click-a-body-part) · [Paws from below](#paws-seen-from-below) · [Stimulation](#stimulation) · [Pupil](#pupil) ·
 [Networks that come with pyRIS](#networks-that-come-with-pyris) · [Make a network](#make-a-network) · [How fast is it?](#how-fast-is-it)
 
 ## Try it
@@ -37,11 +37,12 @@ The behaviour camera is a page of the auxiliary recorder and of the imaging prog
 ([how pages and computers belong together](setups-and-devices.md#pages-and-computers)).
 
 - It listens by itself as soon as the camera is connected, and records along with the start signal, under the stack ID of the images.
-- **The start signal** comes from one of two places (*Settings*, *Start signal*):
+- **The start signal** comes from one of three places (*Settings*, *Start signal*):
   - *Trigger channel of the auxiliary recorder*: the recorder on the same computer has the signal already (*Shutter*), so no wire is needed. The recorder has to be
     listening; if it is not, the window says so in red, and a recording that runs goes on until the signal is known again. Picture and points come later by up to the time that
     the recorder reads at once (`analog_in.block_ms`). No image is lost by that: each is assigned by the time of the signal on the board.
   - *NI board, one digital input*: a wire of its own. It works without the recorder.
+  - *Recordings of the miniscope on this computer*: only as a page of a [miniscope](miniscope.md) setup, without a wire.
 - It has its own settings, its own save folder, and its own processes for camera and tracking: neither the images nor the auxiliary inputs wait for it.
 - *Record by hand*, networks and clicked body parts work as in the program of its own.
 
@@ -296,6 +297,23 @@ To follow the body parts again in the saved images, or to compare two networks o
 ```
 uv run --extra behaviour python -m pyris.engine.behaviour.offline S1-T350000_eye.avi --model face.onnx --binning 2
 ```
+
+## One animal in an arena
+
+The method *One animal in an arena from above, without a network* is for a camera that looks down on a mouse that moves freely. It learns the empty floor by itself and takes for the animal
+what differs from it, has about its size and moves. The plots show place (cm), speed (cm/s) and the direction of the body.
+
+| Setting | What it does |
+|---|---|
+| The animal is | darker or brighter than the floor |
+| Width of the region | cm, of the tracked part from left to right. All lengths depend on it: draw the tracked part along the walls |
+| Length of the animal | cm, without the tail |
+| Contrast | so many grey levels it has to differ from the floor. Less finds a faint animal, and more shadows |
+
+- The direction is that of the long axis of the body, not of the head. Which end is the front is known once the animal has walked.
+- One animal only. A hand in the arena can be taken for it.
+- The camera has to look straight down: a tilted view and the bending by the lens are not corrected.
+- Tried with drawn images only, not with a real mouse. After a recording: `offline ... --arena 40`, the width in cm, with `--bright` for a bright animal.
 
 ## The recording goes first
 

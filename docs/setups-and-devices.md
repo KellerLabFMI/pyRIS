@@ -48,6 +48,7 @@
 | Andor Zyla, Sona or Marana camera | `uv sync --extra cameras` | Andor's SDK3, which comes with Solis |
 | Thorlabs Kiralux or Quantalux camera | `uv sync` | Thorlabs' program ThorCam |
 | Basler or FLIR camera for imaging | `uv sync --extra cameras` (adds harvesters) | Basler pylon or FLIR Spinnaker, with its GenTL producer |
+| [miniscope](miniscope.md) | `uv sync --extra miniscope` | nothing: Windows has the driver of the Miniscope DAQ |
 | two-photon | `uv sync --extra twophoton` (adds nifpga) | |
 | Open Ephys acquisition board | `uv sync` | the libraries that the Open Ephys program installs |
 | Micromanipulator with the SM-5 | `uv sync` | its control box at a serial port |
@@ -194,7 +195,7 @@ parts:
 | `rigs/<setup>/rig.yaml` | which kinds of devices the setup has, how they are wired, start values | LED 470 is on port0/line2 |
 | `devices/<device>.yaml` | one device of the lab: its driver, how to recognise it, the settings that belong to it | pco.edge 4.2: 2048 x 2048, 9.76 µs per line |
 | `src/pyris/drivers/<kind>/` | how to talk to a kind of hardware, one file each | `pco.py`, `photometrics.py`, `ni.py`, `obis.py` |
-| `src/pyris/rigs.py` | which engine and window a setup type uses | widefield, two-photon, fiber |
+| `src/pyris/rigs.py` | which engine and window a setup type uses | widefield, two-photon, fiber, miniscope |
 
 Settings, profiles, session and galvo calibration made on a setup are kept in its folder and not in git. The filters entered on the Optics page
 are in `optics.yaml` of the setup. This file is made at the first change and can be committed.
