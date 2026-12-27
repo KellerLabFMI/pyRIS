@@ -1,0 +1,164 @@
+"""FRET as the ratio of two channels: acceptor / donor. Only on setups with fret.offered. Raw files stay as they are; all of this is calculated from copies.
+
+What a PMT gives is not the light of one molecule alone. Of every channel its zero is taken off (what it gives in the dark), then the light that belongs to the
+other molecule:
+
+    donor channel    = D + back * A        back: part of the acceptor's light that is seen in the donor channel, measured on a sample with acceptor only
+    acceptor channel = A + leak * D        leak: part of the donor's light that is seen in the acceptor channel, measured on a sample with donor only
+
+The ratio of an ROI is that of its two means and not the mean of the ratios of its pixels, in which the dark pixels would count most.
+
+What this cannot take off: light of acceptors that the laser excites directly. With one wavelength it cannot be told from FRET. In a sensor that has both in one
+molecule it adds the same to every ratio, so changes stay changes; with two separate molecules the ratio depends on how much there is of each.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+FULL = 32767  # of a 16 bit pixel: brighter is not known
+GAIN_TOLERANCE = 0.5  # %; the readings of a gain vary a little
+BRIGHT_PIXELS = 500  # for the bleed-through
+DARK_FRAMES = 30
+
+
+@dataclass(frozen=True)
+class Numbers:
+    zero: tuple = (0.0, 0.0)  # donor channel, acceptor channel
+    leak: float = 0.0
+    back: float = 0.0
+
+    def light(self, donor, acceptor) -> tuple:
+        """(D, A) of what the two channels gave."""
+        d, a = np.asarray(donor, float) - self.zero[0], np.asarray(acceptor, float) - self.zero[1]
+        both = 1 - self.leak * self.back
+        return (d - self.back * a) / both, (a - self.leak * d) / both
+
+
+def channels(d: dict, n: int) -> tuple[int, int]:
+    """(donor, acceptor) as numbers of the channels."""
+    donor, acceptor = int(d["donor"]), int(d["acceptor"])
+    if n < 2:
+        raise ValueError("FRET needs two channels.")
+    if donor == acceptor or not (0 <= donor < n and 0 <= acceptor < n):
+        raise ValueError("Donor and acceptor need a channel each.")
+    return donor, acceptor
+
+
+def as_measured(value, gains, nm) -> dict:
+    """A value of the calibration with the settings that it holds for."""
+    return {"value": value, "gains": [round(float(g), 2) for g in gains], "nm": round(float(nm), 1)}
+
+
+def fits(measured: dict | None, gains, nm=None) -> str:
+    """Why a value of the calibration does not hold now, or an empty text. nm None: it does not matter (the zero, without light)."""
+    if not measured:
+        return "not measured"
+    then = measured["gains"]
+    if len(then) != len(gains) or any(g is None or abs(a - g) > GAIN_TOLERANCE for a, g in zip(then, gains)):
+        return f"measured with a gain of {', '.join(f'{g:g}' for g in then)} %"
+    if nm is not None and abs(measured["nm"] - float(nm)) > 1:
+        return f"measured at {measured['nm']:g} nm"
+    return ""
+
+
+def numbers(d: dict, gains, nm) -> tuple[Numbers | None, list[str]]:
+    """(what is taken off, what the user has to know). None: no ratio, because the zeros are not known for these gains. d: cfg["fret"]."""
+    donor, acceptor = channels(d, len(gains))
+    wrong = fits(d.get("zero"), gains)
+    if wrong:
+        return None, [f"The zero of the PMTs was {wrong}. Without it the ratio is wrong wherever the image is dark"
+                      if wrong != "not measured" else "The zero of the PMTs is not measured yet"]
+    use, notes = {}, []
+    for key, words in (("leak", "Light of the donor in the acceptor channel"), ("back", "Light of the acceptor in the donor channel")):
+        m = d.get(key)
+        wrong = fits(m, gains, nm)
+        if m and (m.get("donor"), m.get("acceptor")) != (donor, acceptor):
+            wrong = "measured for other channels"
+        if wrong:
+            notes.append(f"{words}: {wrong}, not taken off")
+        else:
+            use[key] = float(m["value"])
+    zero = d["zero"]["value"]
+    return Numbers((float(zero[donor]), float(zero[acceptor])), **use), notes
+
+
+def ratio(donor, acceptor, n: Numbers) -> np.ndarray:
+    """Of means of ROIs. NaN where no light of the donor is left."""
+    d, a = n.light(donor, acceptor)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(d > 0, a / np.where(d > 0, d, 1), np.nan)
+
+
+def image(donor, acceptor, n: Numbers, smooth: int, least: float) -> tuple[np.ndarray, np.ndarray]:
+    """(ratio of every pixel, light of both). The channels are smoothed first and then divided. NaN: less than `least` counts of both together, or no donor."""
+    from scipy.ndimage import uniform_filter
+    d, a = (np.asarray(x, np.float32) for x in n.light(donor, acceptor))
+    light = d + a
+    if smooth > 1:
+        d, a = uniform_filter(d, smooth), uniform_filter(a, smooth)
+    ok = (d + a >= least) & (d > 0)
+    out = np.full(d.shape, np.nan, np.float32)
+    np.divide(a, d, out=out, where=ok)
+    return out, light
+
+
+def change(values) -> np.ndarray:
+    """ΔR/R: the ratio divided by its own median, baseline 1, as ΔF/F of the lab."""
+    v = np.asarray(values, float)
+    ok = np.isfinite(v)
+    middle = float(np.median(v[ok])) if ok.any() else 0.0
+    return v / middle if middle > 0 else np.full(v.shape, np.nan)
+
+
+def bleed(own, other, zero_own: float, zero_other: float) -> tuple[float, float]:
+    """(share of its light that a molecule gives to the other channel, its uncertainty), from the mean images of a sample that has only this molecule."""
+    from scipy.ndimage import uniform_filter
+    own, other = np.asarray(own, float), np.asarray(other, float)
+    if max(own.max(), other.max()) >= FULL:
+        raise ValueError("The image is too bright: some pixels are at their highest value. Use less gain or laser power, and measure the zero again after a "
+                         "change of the gain.")
+    x, y = own - zero_own, other - zero_other
+    wide = uniform_filter(x, 5)  # which pixels count must not depend on their own noise
+    noise = 1.4826 * np.median(np.abs(x - wide - np.median(x - wide)))
+    bright = wide > max(np.percentile(wide, 90) / 3, noise, 1.0)
+    if np.count_nonzero(bright) < BRIGHT_PIXELS:
+        raise ValueError("Too little of the image is bright enough. Look for brighter cells or average more frames.")
+    parts = []  # of the image, for the uncertainty
+    for rows in np.array_split(np.arange(own.shape[0]), 4):
+        for cols in np.array_split(np.arange(own.shape[1]), 4):
+            at = np.ix_(rows, cols)
+            if (b := bright[at]).sum() >= BRIGHT_PIXELS / 20:
+                parts.append((x[at][b].sum(), y[at][b].sum()))
+    p = np.array(parts)
+    share = float(y[bright].sum() / x[bright].sum())
+    if share >= 1:
+        raise ValueError("The other channel is brighter than the one of this molecule. Is it the right sample, and are the channels chosen the right way round?")
+    off = p[:, 1] - share * p[:, 0]
+    k = len(p)
+    error = float(np.sqrt(k / max(k - 1, 1) * (off ** 2).sum()) / p[:, 0].sum()) if k > 1 else float("nan")
+    return max(share, 0.0), error
+
+
+def for_file(d: dict, suffixes, gains, nm) -> dict:
+    """What a recording says of it, so that its ratio can be calculated later without this setup."""
+    try:
+        donor, acceptor = channels(d, len(suffixes))
+        n, _ = numbers(d, gains, nm)
+    except ValueError:
+        return {}
+    out = {"fret_donor": suffixes[donor], "fret_acceptor": suffixes[acceptor]}
+    if n is None:
+        return {**out, "fret_zero": "not known for these gains"}
+    return {**out, "fret_zero_donor": n.zero[0], "fret_zero_acceptor": n.zero[1], "fret_leak": n.leak, "fret_back": n.back}
+
+
+def of_file(meta: dict) -> tuple[str, str, Numbers | None] | None:
+    """(donor, acceptor, numbers) from the details of a recording (_acq.json), or None."""
+    f = (meta or {}).get("fret") or {}
+    if "fret_donor" not in f:
+        return None
+    n = None if "fret_zero_donor" not in f else Numbers((float(f["fret_zero_donor"]), float(f["fret_zero_acceptor"])), float(f["fret_leak"]), float(f["fret_back"]))
+    return f["fret_donor"], f["fret_acceptor"], n

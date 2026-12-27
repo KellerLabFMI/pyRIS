@@ -40,6 +40,7 @@ from . import flicker
 from .acquisition import Acquisition, plan_acquisition
 from .binfile import ini_values, scan_block, write_frames_csv
 from .devices import AXES, LOCKED, NOT_TAKEN, WORLD, check_power, locked, measured_nm, mw_at
+from . import fret
 from .finder import Finder
 from .link import Link
 from .mouse import MousePlaces
@@ -1271,6 +1272,9 @@ class TwoPhotonEngine(StartsUp):
             extra.update(z_start_um=job["plan"].depths[0], z_stop_um=job["plan"].depths[-1], z_depths=len(job["plan"].depths))
         if self.flim and self.flim.record and self.flim.connected:
             extra["photon_file"] = f"{job['parts'][0]['names']['base']}_photons.ptu"
+        if cfg["fret"]["offered"]:
+            part["fret"] = fret.for_file(cfg["fret"], self.channels, now["detector"].get("gain") or [], now["imaging_laser"].get("wavelength_nm") or 0)
+            extra.update(part["fret"])
         block = scan_block(cfg, scan, job["plan"], job["channels"], job["at_start"], self.finder.um_per_px() or cfg["scan"]["um_per_px"])
         ini = []
         numbers = [self.channels.index(s) for s in job["channels"]]
@@ -1463,6 +1467,7 @@ class TwoPhotonEngine(StartsUp):
             "segments": segments, "opto_from": cfg["hardware"]["opto_from"] if self.has_opto or self.opto_on_aux else None, "opto": opto, "zseries": cfg["zseries"] if plan.uses_z else None,
             "at_start": job["at_start"], "changes": [{k: v for k, v in c.items() if k != "key"} for c in job["changes"]],
             "laser_power_measured": self.sample_power.log.for_recording(job["at_start"]["imaging_laser"].get("wavelength_nm")),
+            **({"fret": part["fret"]} if part.get("fret") else {}),
             "psf": self.psf.log.for_recording(job["at_start"]["imaging_laser"].get("wavelength_nm")),
             "stage_locations": self.map.to_dict()["locations"],
             "result": {"channels": {s: {"written": written, "lost": r["lost"]} for s in job["channels"]}, "problems": problems},

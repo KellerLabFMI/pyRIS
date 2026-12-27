@@ -309,6 +309,25 @@ TWOPHOTON: dict = {
         "least_photons": 20,  # pixels with fewer have no colour
         "smooth": 3,  # lifetime of a pixel from so many pixels in each direction
     },
+    "fret": {  # ratio of two channels (fret.py)
+        "offered": False,  # True: the button FRET is there. Not on the setups that existed before it
+        "donor": 0,  # number of the channel
+        "acceptor": 1,
+        "zero": None,  # what the PMTs give in the dark, for each channel; with the gains that it holds for
+        "leak": None,  # share of the donor's light that is seen in the acceptor channel; with gains and wavelength
+        "back": None,  # share of the acceptor's light that is seen in the donor channel
+        "colors": [0.0, 2.0],  # ratio at the two ends of the colours
+        "smooth": 3,  # ratio of a pixel from so many pixels in each direction
+        "least": 100,  # counts of both channels together: pixels with less have no ratio
+    },
+    "frap": {  # recovery after a bleach by the opto laser with its own scan head (engine/frap.py)
+        "offered": False,  # True: the buttons FRAP are there
+        "before_s": 5.0,
+        "after_s": 60.0,
+        "pulse_ms": 100.0,  # over each target
+        "passes": 1,  # so often
+        "power_mw": 20.0,
+    },
     "drift": {  # correction between the rounds at several locations (drift.py)
         "offered": True,  # False: the table of the locations has no tick box for it
         "frames": 30,  # of the live image that are compared
@@ -408,6 +427,13 @@ TWOPHOTON: dict = {
         "bead_um": 0.2,  # of the simulated slide, which is there while the scan is zoomed
         "psf_um": [0.55, 0.60, 3.5],  # width of the simulated PSF in x, y and z (FWHM), without the size of the beads
         "speed": 1.0,  # faster than real time (tests)
+        "zero": [0.0, 0.0],  # counts of the PMTs in the dark
+        "fret": None,  # efficiency at rest: the cells have a FRET sensor whose acceptor is seen by the second PMT
+        "leak": 0.0,  # of the simulated donor into the second PMT
+        "bleach_per_mj": 0.0,  # how fast the opto laser with a scan head bleaches the cells: with a FRET sensor their acceptor, else the green
+        "mobile": 0.7,  # share that is replaced after the bleach
+        "recovery_s": 3.0,  # time constant
+        "imaging_bleach_s": 0.0,  # time constant with which the imaging bleaches; 0: not
         "moves_px": 0,  # how far the animal moves (to try the registration of the live images)
     },
 }

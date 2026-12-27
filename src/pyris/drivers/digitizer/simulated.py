@@ -53,6 +53,7 @@ class SimulatedDigitizer(Digitizer):
         self.tilt = self.tilt.reshape(plan.layers, -1, plan.line_average).mean(axis=2)  # µm of each line from the depth of its layer
         self.seed = int(np.random.default_rng().integers(2 ** 31)) if seed is None else seed
         self._seen, self._driven = {}, np.zeros(len(self.cells))
+        self._dark, self._gone = np.zeros(len(self.cells)), np.zeros(len(self.cells))  # bleached and coming back, and for good
         self.slide = np.ones(plan.shape, np.float32)  # what the opto laser has not bleached of it
         self.speed = float(self.cfg["simulation"]["speed"])
         self.moves = float(self.cfg["simulation"]["moves_px"])
@@ -159,6 +160,9 @@ class SimulatedDigitizer(Digitizer):
             self._driven *= np.exp(-1 / plan.scan_rate_hz / 0.5)
             for n, where in self._hit(i, cells):
                 self._driven[n] += 8 * lit.mean() / plan.scan_rate_hz * min(1.0, self.pulses.mean_mw / 2) * self.opsin[n]
+        sim = self.cfg["simulation"]
+        self._bleach_cells(lit, i, cells, sim)
+        there = (1 - self._dark - self._gone) * (np.exp(-t / sim["imaging_bleach_s"]) if sim["imaging_bleach_s"] else 1.0)
         h, v = plan.swept_lines, plan.roi[2]
         out = np.empty((plan.channels, h, v), np.int16)
         for c in range(plan.channels):
@@ -167,9 +171,11 @@ class SimulatedDigitizer(Digitizer):
             tuned = np.exp(-((w["nm"] - (930, 1040)[pmt]) / 70) ** 2)
             f = base * (0.8 if pmt else 1.0)
             for n, where, shape in cells:
-                if pmt == 0:
+                if sim["fret"] is not None:
+                    f[where] += shape * np.float32(self._sensor(n, t, there[n], sim)[pmt])
+                elif pmt == 0:
                     s = (t * self.rate[n] + self.phase[n]) % 1.0
-                    f[where] += shape * np.float32(0.45 + 1.6 * np.exp(-s * 9) * (s > 0.02) + self._driven[n])
+                    f[where] += shape * np.float32(0.45 + 1.6 * np.exp(-s * 9) * (s > 0.02) + self._driven[n]) * np.float32(there[n])
                 elif self.red[n]:
                     f[where] += 1.3 * shape
             f[:plan.flyback_lines] = f[:plan.flyback_lines][::-1] * 0.6
@@ -190,10 +196,25 @@ class SimulatedDigitizer(Digitizer):
                 noise = noise[y:y + h, x:x + v]
             else:
                 noise = np.resize(noise, (h, v))
-            f += noise * np.sqrt(f * np.float32(18 * max(gain, 0.05)) + 25)
+            f += noise * np.sqrt(f * np.float32(18 * max(gain, 0.05)) + 25) + np.float32(sim["zero"][pmt])
             np.clip(f, -32768, 32767, out=f)
             out[c] = f
         return out
+
+    def _bleach_cells(self, lit, i, cells, sim) -> None:
+        self._dark *= np.exp(-1 / self.plan.scan_rate_hz / sim["recovery_s"])
+        if sim["bleach_per_mj"] and lit is not None and self.pulses.spots:
+            mj = self.pulses.mean_mw * lit.mean() / self.plan.scan_rate_hz
+            for n, _ in self._hit(i, cells):
+                more = (1 - self._dark[n] - self._gone[n]) * (1 - np.exp(-sim["bleach_per_mj"] * mj))
+                self._dark[n] += more * sim["mobile"]
+                self._gone[n] += more * (1 - sim["mobile"])
+
+    def _sensor(self, n, t, acceptor, sim) -> tuple:
+        """(light for the first PMT, for the second one) of a cell with a FRET sensor. acceptor: share of it that is not bleached."""
+        s = (t * self.rate[n] + self.phase[n]) % 1.0
+        e = (sim["fret"] + 0.2 * np.exp(-s * 5)) * acceptor
+        return 1 - e, e + sim["leak"] * (1 - e)
 
     def _hit(self, i, cells):
         """The cells that the opto laser reaches in this frame: all, or with a scan head those at its spots."""
