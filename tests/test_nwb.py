@@ -2,6 +2,7 @@
 
 import multiprocessing as mp
 import os
+import shutil
 import time
 from pathlib import Path
 
@@ -218,8 +219,16 @@ def noted(folder):
              "files": [{"name": p.name, "folder": str(folder), "bytes": p.stat().st_size, "blake3": checksums.of(p)} for p in sorted(folder.iterdir())]}]
 
 
-def checked(file, choice="both"):
-    check = nwb.Check(file, choice)
+@pytest.fixture
+def backup(tmp_path, monkeypatch):
+    """Makes the copy of a file on what counts as another drive."""
+    monkeypatch.setattr(nwb, "same_drive", lambda a, b: a.parent == b.parent)
+    (tmp_path / "other_drive").mkdir()
+    return lambda file: Path(shutil.copy2(file, tmp_path / "other_drive"))
+
+
+def checked(file, choice="both", copy=None):
+    check = nwb.Check(file, choice, copy)
     until(lambda: check.look() is None or check.done, 60)
     check.stop()
     return check
@@ -252,7 +261,7 @@ def test_the_check_says_what_it_has_compared(images, quick):
     assert not checked(file, "blake3").right
 
 
-def test_the_separate_files_go_only_when_all_is_safe(images, quick):
+def test_the_separate_files_go_only_when_all_is_safe(images, quick, backup):
     out, _ = images
     before = files_in(out)
     file = combine.combine(BASE, [out], images=True, ending=".nwb", say=lambda text: None)
@@ -260,31 +269,47 @@ def test_the_separate_files_go_only_when_all_is_safe(images, quick):
     file.unlink()
     (out / f"{BASE}_check.log").unlink()
     combine.combine(BASE, [out], images=True, ending=".nwb", noted=noted(out), say=lambda text: None)
-    check = checked(file)
+    on = {"nwb": True}
+    assert "Choose the backup" in nwb.why_not_without(checked(file), on)
+    beside = Path(shutil.copy2(file, out / "copy.nwb"))
+    assert "another drive" in nwb.why_not_without(checked(file, copy=beside), on)
+    beside.unlink()
+    copy = backup(file)
+    good = copy.read_bytes()
+    copy.write_bytes(good[:-1] + bytes([good[-1] ^ 1]))
+    assert "not the same" in nwb.why_not_without(checked(file, copy=copy), on)
+    copy.write_bytes(good)
+    check = checked(file, copy=copy)
+    copy.write_bytes(good[:-1])  # damaged after the check
+    assert nwb.delete_separate(check, on)[0] == []
+    copy.write_bytes(good)
+    check = checked(file, copy=copy)
     for cfg in ({}, {"nwb": False}):  # the lab's setups
         assert nwb.delete_separate(check, cfg) == ([], ["This setup keeps its separate files."])
     raw = out / f"{BASE}_ch610.wid"
     raw.write_bytes(raw.read_bytes()[:-1] + b"?")  # changed after the check
     gone, problems = nwb.delete_separate(check, {"nwb": True})
-    assert sorted(gone) == sorted(before.keys() - {raw.name}) and len(problems) == 1 and raw.exists()
+    assert sorted(gone) == sorted(before.keys() - {raw.name, f"{BASE}_acq.json"}) and len(problems) == 1 and raw.exists()
     raw.write_bytes(before[raw.name])
-    assert nwb.delete_separate(checked(file), {"nwb": True}) == ([raw.name], [])
-    assert set(files_in(out)) == {file.name} and everything_in(file)
+    assert nwb.delete_separate(checked(file, copy=copy), {"nwb": True}) == ([raw.name], [])
+    assert set(files_in(out)) == {file.name, f"{BASE}_acq.json"} and everything_in(file)
+    assert [e["base"] for e in found_in(out, os.listdir(out))] == [file.name]  # now it is in the list of recordings
+    (out / f"{BASE}_acq.json").unlink()
     combine.restore(file, out, say=lambda text: None)
     assert {n: b for n, b in files_in(out).items() if n in before} == before
 
 
-def test_a_file_changed_after_its_check_deletes_nothing(images, quick):
+def test_a_file_changed_after_its_check_deletes_nothing(images, quick, backup):
     out, _ = images
     file = combine.combine(BASE, [out], images=True, ending=".nwb", noted=noted(out), say=lambda text: None)
-    check = checked(file, "blake3")
+    check = checked(file, "blake3", backup(file))
     before = files_in(out)
     os.utime(file, (1, 1))
-    assert nwb.delete_separate(check, {"nwb": True})[1] == [f"{file.name} has changed since the check."] and files_in(out) == before
+    assert nwb.delete_separate(check, {"nwb": True})[1] == [f"{file.name} or its backup has changed since the check."] and files_in(out) == before
 
 
 @pytest.mark.parametrize("answer", ["Delete", "Cancel"])
-def test_the_window_of_the_check(images, quick, monkeypatch, answer):
+def test_the_window_of_the_check(images, quick, monkeypatch, backup, answer):
     import pyqtgraph as pg
     from PySide6 import QtWidgets
 
@@ -311,12 +336,20 @@ def test_the_window_of_the_check(images, quick, monkeypatch, answer):
     w.kind.setCurrentIndex(w.kind.findData("both"))
     w.go.click()
     seen(lambda: w.go.isEnabled())
-    assert w.status.text().startswith(f"All {n} files are the same") and w.log.toPlainText().count("SHA-256") == n and w.delete.isEnabled()
+    assert w.status.text().startswith(f"All {n} files are the same") and w.log.toPlainText().count("SHA-256") == n
+    assert not w.delete.isEnabled() and "Choose the backup" in w.delete.toolTip()
+    copy = backup(file)
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileName", lambda *_: (str(copy), ""))
+    w.backup.click()
+    assert not w.delete.isEnabled()
+    w.go.click()
+    seen(lambda: w.go.isEnabled())
+    assert w.delete.isEnabled() and "same  backup" in w.log.toPlainText()
     monkeypatch.setattr(QtWidgets.QMessageBox, "exec", lambda box: next(b.click() for b in box.buttons() if b.text().replace("&", "") == answer))
     w.delete.click()
     if answer == "Delete":
         seen(lambda: "deleted." in w.status.text())
-        assert set(files_in(out)) == {file.name} and not w.delete.isEnabled()
+        assert set(files_in(out)) == {file.name, f"{BASE}_acq.json"} and not w.delete.isEnabled()
     else:
         app.processEvents()
         assert len(files_in(out)) == n + 1 and w.delete.isEnabled()

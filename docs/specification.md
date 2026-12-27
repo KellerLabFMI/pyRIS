@@ -331,7 +331,7 @@ against the `.wid` before the raw file may be deleted (off by default).
 - `combine.examine` compares: each original as it comes out of the file, its checksums from before, and the separate file beside it if there is one. Every check goes
   into `<base>_check.log`, which is itself no part of the recording (`_is_combined`).
 - The separate files are deleted only by the user (`nwb.delete_separate`), only with `nwb: true`, after a check of this very file (size and time) in which all was right, if the
-  file is complete. Each one must still have the size and time that it had when it was compared.
+  file is complete and a copy of it on another drive (`same_drive`) was compared in the same check. Each one must still have the size and time that it had when it was compared.
 
 ### Checksums (engine/checksums.py)
 

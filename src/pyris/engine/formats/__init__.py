@@ -23,7 +23,7 @@ KINDS = {".czi": ("Zeiss CZI", "zeiss"), ".lsm": ("Zeiss LSM", "tiff"), ".nd2": 
          ".lof": ("Leica LOF", "leica"), ".oib": ("Olympus OIB", "olympus"), ".oif": ("Olympus OIF", "olympus"), ".ims": ("Imaris", "imaris"),
          ".stk": ("MetaMorph STK", "tiff"), ".tif": ("TIFF", "tiff"), ".tiff": ("TIFF", "tiff"), ".btf": ("TIFF", "tiff"), ".nwb": ("NWB", "nwb"), ".xml": ("Bruker Prairie View", "bruker")}
 WITH_SIGNALS = ("nwb", "bruker")  # modules that have signals_of(path, zero)
-OF_PYRIS = re.compile(r"_[^_.]+\.(wid|bin|oebin)$|\.lvd$|_config\.h5$|_acq\.json$")  # what a recording of pyRIS has
+OF_PYRIS = re.compile(r"_[^_.]+\.(wid|bin|oebin)$|\.lvd$|_config\.h5$")  # what the viewer lists of pyRIS. Without them its NWB file is listed
 OF_FIBERS = ("_config.h5", "_aux.h5")  # beside the .tif of a fiber recording, which is not one of these
 _NUMBER = re.compile(r"\d+(?=\D*$)")  # the last one in a name
 

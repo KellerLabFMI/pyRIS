@@ -217,20 +217,21 @@ def files_now(r: dict) -> list[list]:
 class Check:
     """Compares a file with its originals once more, and with the separate files beside it, in a process of its own that stops while something is recorded."""
 
-    def __init__(self, file, choice: str):
+    def __init__(self, file, choice: str, copy=None):
+        """copy: of this file, in a backup. It is compared too."""
         self.file, self.compared, self.total, self.problem, self.done = Path(file), [], 0, "", False
+        self.copy, self.copy_right = Path(copy) if copy else None, False
         self._was = self._state()
         context = mp.get_context("spawn")
         self._says = context.Queue()
-        self._process = context.Process(target=_check, args=(str(file), choice, self._says), name="check of an NWB file", daemon=True)
+        self._process = context.Process(target=_check, args=(str(file), choice, str(copy or ""), self._says), name="check of an NWB file", daemon=True)
         self._process.start()
 
-    def _state(self) -> tuple:
-        s = self.file.stat()
-        return s.st_size, s.st_mtime_ns
+    def _state(self) -> list:
+        return [(s.st_size, s.st_mtime_ns) for s in (p.stat() for p in (self.file, self.copy) if p is not None)]
 
     def same_file(self) -> bool:
-        """The file is still the one that was checked."""
+        """The file and its copy are still those that were checked."""
         try:
             return self._state() == self._was
         except OSError:
@@ -248,6 +249,8 @@ class Check:
                 self.total = what
             elif kind == "compared":
                 new.append(what)
+            elif kind == "copy":
+                self.copy_right = what
             else:
                 self.problem, self.done = what, True
         if not self.done and not alive_before and not new:
@@ -266,7 +269,7 @@ class Check:
         self._says.close()
 
 
-def _check(file: str, choice: str, says) -> None:
+def _check(file: str, choice: str, copy: str, says) -> None:
     from . import combine
     from .compression import _set_low_priority
     _set_low_priority()
@@ -276,6 +279,12 @@ def _check(file: str, choice: str, says) -> None:
         for c in combine.examine(file, choice, apart=True):
             lines.append(c)
             says.put(("compared", c))
+        if copy:
+            kinds = checksums.kinds_of(choice)
+            sums = checksums.all_of(file, kinds, combine.wait)
+            same = checksums.all_of(copy, kinds, combine.wait) == sums
+            lines.append(f"{'same' if same else 'DIFFERENT'}  backup {copy}  " + "  ".join(f"{checksums.KINDS[k]} {v}" for k, v in sums.items()))
+            says.put(("copy", same))
         combine.write_log(file, ["Checked again", *lines])
         says.put(("done", ""))
     except Exception as error:
@@ -283,8 +292,8 @@ def _check(file: str, choice: str, says) -> None:
 
 
 def separate(check: Check) -> list:
-    """The files beside a checked file that are in it as well, byte for byte."""
-    return [c for c in check.compared if c.apart is not None and c.right]
+    """The files beside a checked file that are in it as well, byte for byte. Not the _acq.json: it says whose recording it is, and is small."""
+    return [c for c in check.compared if c.apart is not None and c.right and not c.name.endswith("_acq.json")]
 
 
 def why_not_without(check: Check, cfg: dict) -> str:
@@ -303,16 +312,30 @@ def why_not_without(check: Check, cfg: dict) -> str:
         return f"{check.file.name} cannot be read: {error}"
     if not complete or any(p.name.removeprefix("test_") == f"{check.file.stem}.json" for p in waiting()):
         return "Files of another program are still missing in it, or nobody knows whether they are."
-    return "" if separate(check) else "There are no separate files beside it."
+    if not separate(check):
+        return "There are no separate files beside it."
+    if check.copy is None:
+        return "Choose the backup of this file first, then check again."
+    if same_drive(check.file, check.copy):
+        return "The backup has to be on another drive."
+    return "" if check.copy_right else "The backup is not the same as this file."
+
+
+def same_drive(a: Path, b: Path) -> bool:
+    try:
+        return a.stat().st_dev == b.stat().st_dev
+    except OSError:
+        return True
 
 
 def delete_separate(check: Check, cfg: dict) -> tuple[list[str], list[str]]:
-    """Deletes what `separate` says: (names, problems). A file that has changed since the check stays, and all stay if the NWB file has."""
+    """Deletes what `separate` says: (names, problems). A file that has changed since the check stays, and all stay if the NWB file has,
+    or if there is no backup of it on another drive that was compared with it."""
     from .combine import write_log
     if why := why_not_without(check, cfg):
         return [], [why]
     if not check.same_file():
-        return [], [f"{check.file.name} has changed since the check."]
+        return [], [f"{check.file.name} or its backup has changed since the check."]
     with open(check.file, "r+b") as f:  # it is on the disk before anything goes
         os.fsync(f.fileno())
     gone, problems = [], []

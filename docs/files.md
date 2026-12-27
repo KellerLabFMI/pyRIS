@@ -199,12 +199,13 @@ A setup [made in pyRIS](setups-and-devices.md#adding-a-setup) also gets one file
 1. Open the recording in the data viewer. Under *Files of this recording*, press *Check NWB file*.
 2. Choose BLAKE3, SHA-256 or both, and press *Check*. Every original is taken out of the NWB file and compared with its checksum and with the separate file beside it.
 3. The log shows each file with its size, checksum and `same` or `DIFFERENT`. It is also kept in `S1-T350012_check.log`, as is every check that pyRIS makes by itself.
-4. If you want: *Delete separate files*. pyRIS never does it by itself.
+4. If you want to delete the separate files: *Choose backup*, the copy of the NWB file on another drive, press *Check* again, then *Delete separate files*. pyRIS never does it
+   by itself.
 
-- **It can be pressed only** after a check in which everything was the same, and if nothing of another computer is missing in the NWB file.
-- **What goes:** the files in the same folder that are in the NWB file. Videos, files on other computers and those in the folder for the details stay. A file that has changed
+- **It can be pressed only** after a check in which everything was the same, also the backup, and if nothing of another computer is missing in the NWB file.
+- **What goes:** the files in the same folder that are in the NWB file. The small `_acq.json`, videos, files on other computers and those in the folder for the details stay. A file that has changed
   since the check stays, too.
-- **Afterwards the NWB file is the only copy,** unless there is a backup. The data viewer then shows the NWB file. `pyris-combine --restore` makes the separate files again.
+- **Afterwards** the data viewer shows the NWB file. `pyris-combine --restore` makes the separate files again.
 - **Setups of the lab** do not have this button.
 
 ## Checksums
