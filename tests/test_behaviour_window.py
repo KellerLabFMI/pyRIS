@@ -44,7 +44,7 @@ def make(tmp_path):
     yield make
     for w in made:
         w._may_close = True
-        w.close()
+        assert w.close() and not any(p.is_alive() for p in (w.engine._camera_process, w.engine._tracking_process) if p is not None)
         w.deleteLater()
     app.processEvents()
 

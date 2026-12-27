@@ -977,6 +977,10 @@ Widefield only. It replaces the ROI templates of the LabVIEW program and its cal
   typed fields of the log have. What the person writes goes through it as well before the link is opened. Rather too much is taken out than too little.
 - **Length:** GitHub refuses links over about 8,200 characters, and forgets the text of those over about 5,500 if the person has to sign in first
   (tried on 2026-12-26). The oldest steps are left out first. Windows Server 2022 opens links of 12,000 characters.
+- **The last 100 lines of the log** (Shreyas, 2026-12-27) do not fit into a link. They are shown below the report, copied to the clipboard when GitHub opens, and pasted by the
+  person in the place of a marked line. They are the lines of the file up to the error, without what was typed, chosen or given to a command, and cleaned like the rest.
+- **Requests for a feature** (Shreyas, 2026-12-27: pyRIS is for other laboratories too) go the same way: `RequestButton` in the bar of every window, in the start window and in
+  the window for a new setup. A new window needs it as well.
 - The text is made in a thread, the window blocks nothing, and no browser is started while anything is recorded on the computer.
 
 ## Speed (tools/performance.py)
