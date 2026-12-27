@@ -1,5 +1,6 @@
 """Patch clamp when something fails: the command to the cell goes where it should be, and the recording goes on."""
 
+import contextlib
 import csv
 import os
 import signal
@@ -221,8 +222,9 @@ def test_listening_begins_again_with_the_cell_held(make, monkeypatch, boards):  
     read, once = SimulatedPatch.read, ["the samples were not fetched in time"]
 
     def fails(self):
-        if self.pos > 40000 and once:
-            raise RuntimeError(once.pop())
+        if self.pos > 40000:
+            with contextlib.suppress(IndexError):  # both boards read, each in its own thread: the first one takes it
+                raise RuntimeError(once.pop())
         return read(self)
     e = make()
     e.listen()

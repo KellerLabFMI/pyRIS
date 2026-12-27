@@ -26,6 +26,7 @@ from ..laser import shortest_pulse_us, shutter_ms
 from ..opto import OptoPlan, expand
 from .scan import GALVOS, MEMS, ScanPlan, pixel_time, turn_pixels
 
+LEAD_S = 0.001  # a modulator is at its level so long before the gate opens
 MIN_TURN_US = 1.0  # less light per line than this is no stimulation
 
 
@@ -39,12 +40,13 @@ class Pulses:
     pulse: np.ndarray
     names: tuple
     line_rate_hz: float
-    power_mw: float
+    power_mw: float  # the highest one
     turn_us: tuple | None = None  # (start after the line pulse, length): light only there. None: during the whole pulse
     # only with a scan head: for each pulse (several points in one pulse: for each of them) the target, x, y in pixels, volts
     spots: tuple = ()
     galvo_t: np.ndarray | None = None  # line from which the head is at galvo_v
     galvo_v: np.ndarray | None = None
+    mw: np.ndarray | None = None  # power of each pulse, with a modulator (laser.power_control: analog). None: power_mw for all
     marks: bool = False  # bleached into a slide to calibrate the scan head (head.py)
 
     @property
@@ -61,6 +63,20 @@ class Pulses:
     def mean_mw(self) -> float:
         """During a pulse."""
         return self.power_mw * self.share
+
+    def mw_of(self, k: int) -> float:
+        return self.power_mw if self.mw is None else float(self.mw[k])
+
+    def level(self, lines, only_in_pulses: bool) -> np.ndarray:
+        """mW that a modulator is set to at these lines. Not only in pulses: with the gate on a line of its own the level is there before the gate opens, for
+        LEAD_S at most, so that the light which such a gate lets through stays off between the trains."""
+        lines = np.asarray(lines)
+        k = np.searchsorted(self.off, lines, side="right")  # the pulse that is on or comes next
+        there = k < len(self.on)
+        k = np.minimum(k, len(self.on) - 1)
+        lead = 0 if only_in_pulses else max(1, round(LEAD_S * self.line_rate_hz))
+        mw = np.full(len(self.on), self.power_mw) if self.mw is None else self.mw
+        return np.where(there & (lines >= self.on[k] - lead), mw[k], 0.0)
 
     def later(self, lines: int) -> "Pulses":
         """The same pulses, so many lines later."""
@@ -96,7 +112,11 @@ def make_pulses(plan: OptoPlan, cfg: dict, line_rate_hz: float, duration_s: floa
         return None, ["pulses of the opto laser are not possible yet with a MEMS mirror."], []
     head = bool(cfg["hardware"].get("opto_scan_head"))
     errors, warnings, turn = _wrong(plan, cfg, line_rate_hz, head), [], None
-    if cfg["acquisition"]["opto_turn_round"]:
+    analog = cfg["laser"].get("power_control") == "analog"
+    if analog and cfg["laser"]["gate"] == "modulator":  # it cannot be switched twice in a line
+        if plan.events:
+            warnings.append("The modulator makes the pulses, in whole lines: the light is also on while lines are recorded, so expect bright stripes in the images.")
+    elif cfg["acquisition"]["opto_turn_round"]:
         try:
             turn = turn_round(cfg, line_rate_hz)
         except ValueError as error:
@@ -113,8 +133,8 @@ def make_pulses(plan: OptoPlan, cfg: dict, line_rate_hz: float, duration_s: floa
             return None, errors, warnings
         names = tuple(dict.fromkeys(row[2] for row in table.log))
         on, off, event, repeat, pulse = (np.array(c) for c in zip(*((r[0], r[1], names.index(r[2]), r[3], r[4]) for r in table.log)))
-        return Pulses(on, off, event, repeat, pulse, names, line_rate_hz, float(table.powers_used[0]), turn,
-                      tuple(r[5:10] for r in table.log), table.galvo_t, table.galvo_v), [], warnings
+        return Pulses(on, off, event, repeat, pulse, names, line_rate_hz, float(max(table.powers_used)), turn,
+                      tuple(r[5:10] for r in table.log), table.galvo_t, table.galvo_v, np.array([r[10] for r in table.log], float) if analog else None), [], warnings
 
     spans, parts, names = [], [], []
     for k, ev in enumerate(plan.sorted_events()):
@@ -134,7 +154,8 @@ def make_pulses(plan: OptoPlan, cfg: dict, line_rate_hz: float, duration_s: floa
     if errors:
         return None, list(dict.fromkeys(errors)), warnings
     columns = [np.concatenate(c) for c in zip(*sorted(parts, key=lambda p: p[0][0]))]
-    return Pulses(*columns, tuple(names), line_rate_hz, float(plan.events[0].power_mw), turn), [], warnings
+    each = np.array([float(ev.power_mw) for ev in plan.sorted_events()])
+    return Pulses(*columns, tuple(names), line_rate_hz, float(each.max()), turn, mw=each[columns[2]] if analog else None), [], warnings
 
 
 def _name(ev, k: int) -> str:
@@ -145,6 +166,9 @@ def _wrong(plan: OptoPlan, cfg: dict, line_rate_hz: float, head: bool) -> list[s
     """What is wrong with the events themselves."""
     out = []
     limit, line_ms = float(cfg["laser"]["max_power_mw"]), 1000 / line_rate_hz
+    analog = cfg["laser"].get("power_control") == "analog"
+    if analog and cfg["laser"]["mw_at_full"] is not None:
+        limit = min(limit, float(cfg["laser"]["mw_at_full"]))
     try:
         shortest, fading = max(line_ms, shortest_pulse_us(cfg["laser"]) / 1000), shutter_ms(cfg["laser"])[1]
     except ValueError as error:
@@ -169,7 +193,7 @@ def _wrong(plan: OptoPlan, cfg: dict, line_rate_hz: float, head: bool) -> list[s
         elif ev.repeats > 1 and ev.repeat_interval_s <= ev.train_s():
             out.append(f"{name}: it is repeated every {ev.repeat_interval_s:g} s, but takes {ev.train_s():g} s.")
     powers = sorted({float(ev.power_mw) for ev in plan.events})
-    if len(powers) > 1:
+    if len(powers) > 1 and not analog:
         out.append(f"use one power for all events: it is set over USB before the recording ({', '.join(f'{p:g}' for p in powers)} mW).")
     return out
 
@@ -184,11 +208,12 @@ def write_stim(path, pulses: Pulses, scan: ScanPlan, first_frame: int, frames: i
         f.write("on_s,off_s,on_frame,on_line,off_frame,off_line,event,repeat,pulse,power_mw,mean_power_mw"
                 + (",target,x_px,y_px,galvo_x_v,galvo_y_v" if pulses.spots else "") + "\n")
         for k in own:
+            mw = pulses.mw_of(k)
             a, b = int(pulses.on[k]) - first, int(pulses.off[k]) - first
             name = pulses.names[pulses.event[k]].replace('"', "'")
             f.write(f"{a / pulses.line_rate_hz:.6f},{b / pulses.line_rate_hz:.6f},{on_frame[k] - first_frame},{on_line[k]},"
                     f"{off_frame[k] - first_frame},{off_line[k]},\"{name}\",{pulses.repeat[k] + 1},{pulses.pulse[k] + 1},"
-                    f"{pulses.power_mw:g},{pulses.mean_mw:.4g}")
+                    f"{mw:g},{mw * pulses.share:.4g}")
             if pulses.spots:
                 target, x, y, vx, vy = pulses.spots[k]
                 f.write(f",{target},{x:.2f},{y:.2f},{vx:.5f},{vy:.5f}")

@@ -13,6 +13,7 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE, set_kind
 
 from ...engine.events.settings import LAB, STARTS
+from ...engine.licks.valves import line_tip
 from ...engine.stim.base import Field
 from .. import theme
 from ..borders import SIDE, Borders
@@ -83,7 +84,7 @@ class EventsView(QtWidgets.QWidget):
         self.name, self.line = QtWidgets.QLineEdit(), QtWidgets.QLineEdit()
         self.name.setMaxLength(30)
         self.line.setPlaceholderText("Not set")
-        self.line.setToolTip("A counter, for example Dev1/ctr0, or port0 of an X Series board, for example Dev1/port0/line8. Kept for this setup")
+        self.line.setToolTip(f"{line_tip(self.engine.cfg)}. Kept for this setup")
         self.ms, self.longest = number_box(MS), number_box(LONGEST)
         self.name.editingFinished.connect(lambda: self.name.text().strip() != self.events.name(self.shown) and self._edit())
         self.longest.valueChanged.connect(lambda _: self._edit())

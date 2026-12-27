@@ -230,8 +230,30 @@ class ImagingLaser(Device):
     def set_shutter(self, is_open: bool) -> None:
         raise NotImplementedError
 
+    # ---- dispersion compensation: only with imaging_laser.dispersion, and only if the laser has one
+    def set_dispersion(self, value: float) -> None:
+        d = self.dispersion()
+        if d is None:
+            raise RuntimeError("This laser has no dispersion compensation that pyRIS can set.")
+        if not d["lo"] <= value <= d["hi"]:
+            raise ValueError(f"{value:g} {d['unit']} is outside {d['lo']:g} to {d['hi']:g} {d['unit']}, what the laser allows at this wavelength.")
+        self._write_dispersion(float(value))
+
+    def follow_curve(self) -> None:
+        """The laser sets its dispersion by itself again, from the curve that was made in its maker's program."""
+        raise RuntimeError("This laser has no such curve.")
+
+    def dispersion(self) -> dict | None:
+        """value, lo and hi (what the laser allows at its present wavelength), unit, curve (number of the curve that it follows by itself; None: it stays at
+        this value or, with a DeepSee, until the wavelength is changed), can_follow. None: it has no such compensation, or it is left alone."""
+        return None
+
+    def _write_dispersion(self, value):
+        raise NotImplementedError
+
     def status(self) -> dict:
-        """wavelength_nm, shutter, ready (warm, locked), output_w (None: not known), text."""
+        """wavelength_nm, shutter (None: pyRIS cannot see it), ready (on, warm, mode-locked, tuned), output_w (None: not known), text, and dispersion if it is
+        used."""
         raise NotImplementedError
 
     def close(self) -> None:
@@ -240,6 +262,11 @@ class ImagingLaser(Device):
                 self.set_shutter(False)
         finally:
             super().close()
+
+
+def shutter_words(laser: dict) -> str:
+    """Of the laser's own shutter, from its status."""
+    return "by hand" if laser.get("shutter", False) is None else "open" if laser.get("shutter") else "closed"
 
 
 class Power(Device):

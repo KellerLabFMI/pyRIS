@@ -64,7 +64,8 @@ def mark_plan(volts, cfg: dict, line_rate_hz: float, lines: int) -> tuple[Pulses
     n, zero = len(volts), np.zeros(len(volts), int)
     windows = [(START, START + average)] + [(int(f) + lit + 1, int(f) + lit + 1 + average) for f in first]
     park = tuple(float(v) for v in g["park_v"])
-    turn = turn_round(cfg, line_rate_hz) if cfg["acquisition"]["opto_turn_round"] else None
+    alone = laser["power_control"] == "analog" and laser["gate"] == "modulator"  # it cannot be switched twice in a line
+    turn = turn_round(cfg, line_rate_hz) if cfg["acquisition"]["opto_turn_round"] and not alone else None
     spots = tuple(("", math.nan, math.nan, float(x), float(y)) for x, y in volts)
     return Pulses(on, on + burn, zero, zero, np.arange(n), ("mark",), line_rate_hz, power, turn, spots,
                   np.append(first * lines, on[-1] + burn + 1), np.vstack([volts, park]), marks=True), windows

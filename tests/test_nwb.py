@@ -202,7 +202,9 @@ def test_with_several_cores_the_numbers_are_the_same(tmp_path, rows):
 # ------------------------------------------------------------------ a whole recording
 def test_a_new_setup_gives_nwb_files(folder, tmp_path, quick):  # noqa: F811
     path = folder / "rig7-wf-1c" / "rig.yaml"
-    newrig.write(path, first_of_each("widefield"))
+    new = first_of_each("widefield")
+    newrig.choose(new, "disk", "")  # a spinning disk has to be started before a recording
+    newrig.write(path, new)
     cfg = simulated(path, tmp_path)
     assert cfg["nwb"]
     record(cfg)
