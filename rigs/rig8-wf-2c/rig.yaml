@@ -1,4 +1,4 @@
-# Setup rig8-wf-2c. Its devices are entered, the wiring is not: work through TODO.md beside this file.
+# Setup rig8-wf-2c. Its devices are entered, the wiring is not: work through its TODO.md in lab-config.
 # rigs/rig1-wf-2c/rig.yaml shows every setting with its explanation; what is not said here has the program's default.
 rig:
   title: "Widefield, two channels on one camera (planned)"

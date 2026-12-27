@@ -3,7 +3,7 @@
 #
 # What belongs to a device itself (sensor, line time, highest power) is in devices/. Here is only what belongs to the
 # setup: which devices it has, how they are wired, and what it starts with.
-# Points marked CHECK in the code still have to be confirmed on the rig, see TODO.md beside this file.
+# Points marked CHECK in the code still have to be confirmed on the rig, see its TODO.md in lab-config.
 # The lines below are the plan of 24 December 2026, not yet plugged in: rewire first (TODO.md).
 rig:
   title: Widefield, two cameras
@@ -164,7 +164,7 @@ simulation:
   spot_sigma_px: 6.0
 
 # The Stim page. from: imaging (this computer) or aux; a line that is not here is a placeholder, never driven. To confirm: TODO.md
-stim_lines:  # lines of the auxiliary computer in the LabVIEW settings (GK_RIG01_2CX.ini)
+stim_lines:  # lines of the auxiliary computer in the LabVIEW settings
   ect: {from: aux, trigger: Dev1/port0/line7}  # ECT_trig.DOout; no line for the EEG relay is named
   tms: {from: aux, trigger: Dev1/port0/line0}  # the default of TMS_stim.vi, not in the settings file
 

@@ -1,7 +1,7 @@
 # rig1-wf-2c-aux: the VR controller beside the widefield setup rig1-wf-2c, on its auxiliary computer.
-# It runs with simulated devices until TODO.md beside this file is worked through.
+# It runs with simulated devices until its TODO.md in lab-config is worked through.
 # Every setting with its explanation: src/pyris/engine/vrcontrol/settings.py; what is not said here has its value there.
-# Lines and gains are those of the settings file of the LabVIEW programs for this setup (GK_RIG01_2CX.ini, revision 687). Not checked on the setup.
+# Lines and gains are those of the settings file of the LabVIEW programs for this setup (revision 687). Not checked on the setup.
 rig:
   title: VR controller of rig 1, two cameras
   engine: vrcontrol

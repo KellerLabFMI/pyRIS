@@ -1,5 +1,5 @@
-# Setup rig1-wf-1c-4x. Its devices are entered, the wiring in part (boards and LED lines, LabVIEW settings GK_RIG01_PIX.ini,
-# not checked on the setup): work through TODO.md beside this file.
+# Setup rig1-wf-1c-4x. Its devices are entered, the wiring in part (boards and LED lines, LabVIEW settings,
+# not checked on the setup): work through its TODO.md in lab-config.
 # rigs/rig1-wf-2c/rig.yaml shows every setting with its explanation; what is not said here has the program's default.
 # Four widefield setups on one computer, A to D: each has its own camera, its own NI board on USB and its own LED.
 # This file holds what they share; <A to D>/rig.yaml what differs. The VR controllers and the displays are its parts, folders vrcontrol and vr. Each is acquired by itself, with its own stack IDs.

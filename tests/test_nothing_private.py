@@ -20,7 +20,8 @@ PART = r"[^\\/:*?\"'`<>|\n]+"
 FOLDER = re.compile(rf"(?<![A-Za-z])[A-Za-z]:{SEP}({PART}){SEP}{PART}")  # two levels or more: one level says nothing about a computer
 OF_USER = re.compile(rf"(?i)(?:\bRawData|(?<=[\\/])Users|/home){SEP}\w")
 SERVER = re.compile(r"(?:(?<![\w\\:>)])(?:\\{4}|\\{2})|(?<=[\"'\s=])//)([A-Za-z][\w.-]+)(?:\\{1,2}|/)\w")
-COMPUTER = re.compile(r"(?i)\b[a-z]{3,}-rig\d+-\w+")  # our setups are called rig<n>-..., computers have a word before it
+COMPUTER = re.compile(r"(?i)\b(?:[a-z]{3,}-rig\d+-\w+|[a-z]{2}_rig\d+\w*)")  # our setups are called rig<n>-..., computers have a word
+# before it. The settings files of the LabVIEW programs are named after the computers, with _
 # folders that every Windows PC has, made-up ones
 KNOWN_FOLDERS = {"windows", "program files", "program files (x86)", "path"}
 KNOWN_SERVERS = {"server", "nas"}
@@ -61,6 +62,12 @@ def test_nothing_private_in_this_repository():
                        f"It belongs in {LAB_REPO}; this repository is public:\n" + "\n".join(found))
 
 
+def test_no_list_of_what_the_lab_has():
+    """What is known and what is to be checked about our setups is in the private repository, not here."""
+    names = [f.relative_to(REPO_ROOT).as_posix() for f in tracked()]
+    assert not [n for n in names if n.startswith("rigs/") and n.endswith(".md") or n == "docs/lab-hardware.md"], f"to-do lists belong in {LAB_REPO}"
+
+
 def test_setups_name_no_computer_and_no_folder():
     def texts(value):
         if isinstance(value, dict):
@@ -77,7 +84,7 @@ def test_setups_name_no_computer_and_no_folder():
 
 @pytest.mark.parametrize("parts, private", [
     (("D:", "Programs", "Some folder", "file.bin"), True), (("C:", "Users", "somebody"), True), (("D:", "RawData", "somebody"), True),
-    (("", "", "fileserver.example.org", "group"), True), (("the PC is some", "rig7", "2pi"), True),
+    (("", "", "fileserver.example.org", "group"), True), (("the PC is some", "rig7", "2pi"), True), (("AB_" "RIG07_XYZ.ini",), True),
     (("D:", "RawData", "<user>", "AB_260101_001"), False), (("C:", "path", "to", "the.lvbitx"), False), (("D:", "movies"), False),
     (("", "", "server", "movies"), False), (("rig4", "2p"), False)])
 def test_the_rules_find_what_they_should(parts, private):

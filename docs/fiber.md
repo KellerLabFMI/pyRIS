@@ -20,7 +20,7 @@ What all windows share (top bar, contrast, profiles, settings) is described in [
 | mirrors | Thorlabs galvo scan head, two analog outputs |
 | clock | one NI board |
 
-> The setup can be opened with simulated devices only until its wiring is entered and checked: [list](../rigs/rig8-fiber/TODO.md).
+> The setup can be opened with simulated devices only until its wiring is entered and checked: [list](setups-and-devices.md#private-settings) of rig8-fiber.
 
 ## A session
 

@@ -1,6 +1,6 @@
 # Setup rig4-ephys: patch clamp in the mouse under the two-photon microscope of rig 4 (rig4-2p), with the virtual reality of rig4-2p-aux in
 # closed loop. It is meant for the auxiliary computer, beside rig4-2p-aux, with an NI board of its own.
-# It runs with simulated devices until TODO.md beside this file is worked through.
+# It runs with simulated devices until its TODO.md in lab-config is worked through.
 # Every setting with its explanation: src/pyris/engine/ephys/settings.py; what is not said here has its value there.
 rig:
   title: Electrophysiology of rig 4

@@ -22,7 +22,7 @@ Like every page it can be [detached](window.md) into a window of its own.
 ECT, TMS, DBS and transcranial are triggers. Current, strength and shape are set at the stimulator. Only the ePhys program with an XDAQ is itself the
 stimulator for DBS and transcranial: there the page sets the current of each electrode.
 
-> **Not tried on hardware yet.** The lines and what has to be checked are in the `TODO.md` of each setup. Before an animal is connected, look at the
+> **Not tried on hardware yet.** The lines and what has to be checked are in the [`TODO.md`](setups-and-devices.md#private-settings) of each setup. Before an animal is connected, look at the
 > triggers with an oscilloscope.
 
 ## Where the line is

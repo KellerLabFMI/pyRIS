@@ -1,5 +1,5 @@
 # rig1-wf-2c-aux: the behaviour camera of rig1-wf-2c, on its auxiliary computer: a Blackfly BFLY-U3-23S6M (NI MAX, 26 December 2026).
-# It runs with a simulated camera until TODO.md beside this file is worked through.
+# It runs with a simulated camera until its TODO.md in lab-config is worked through.
 # Every setting with its explanation: src/pyris/engine/behaviour/settings.py; what is not said here has its value there.
 rig:
   title: Behaviour camera of rig 1, widefield with two cameras

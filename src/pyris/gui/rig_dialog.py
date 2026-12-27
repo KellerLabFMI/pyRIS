@@ -476,7 +476,7 @@ class RigDialog(QtWidgets.QDialog):
         open_ = newrig.not_ready(self.cfg)
         _, problem = newrig.private_place(path)
         self.where.setText(f"The setup is saved in {path.parent}, as rig.yaml and TODO.md. It is on this computer only. For the other computers of "
-                           "the lab, commit this folder and open a pull request.")
+                           "the lab, commit rig.yaml and open a pull request; TODO.md goes to lab-config.")
         self.here_box.setEnabled(not problem)
         self.private.setText(problem)
         self.private.setVisible(bool(problem))

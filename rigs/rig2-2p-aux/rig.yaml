@@ -1,8 +1,8 @@
 # Setup rig2-2p-aux: the VR controller beside the two-photon setup rig2-2p, on its auxiliary computer.
 # An auxiliary recorder is missing: its inputs are not known.
-# It runs with simulated devices until TODO.md beside this file is worked through.
+# It runs with simulated devices until its TODO.md in lab-config is worked through.
 # Every setting with its explanation: src/pyris/engine/vrcontrol/settings.py; what is not said here has its value there.
-# Lines and gains are those of the settings file of the LabVIEW programs for this setup (GK_RIG02.ini, revision 687). Not checked on the setup.
+# Lines and gains are those of the settings file of the LabVIEW programs for this setup (revision 687). Not checked on the setup.
 rig:
   title: VR controller of rig 2, two-photon
   engine: vrcontrol

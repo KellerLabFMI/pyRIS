@@ -6,7 +6,7 @@ goes from EVENT_REPEAT back to EVENT_START. After the last one it goes on to EVE
 be off for at least one sample first, without it the next run follows at once while the trigger is on.
 
 Written after the published source of Intan's stimulation controller (stim_sequencer.v, main.v), whose registers the maker's package pyxdaq
-uses. That the FPGA of KonteX does the same has to be checked with a real device: rigs/xdaq-lfp/TODO.md.
+uses. That the FPGA of KonteX does the same has to be checked with a real device: TODO.md of xdaq-lfp.
 """
 
 from __future__ import annotations

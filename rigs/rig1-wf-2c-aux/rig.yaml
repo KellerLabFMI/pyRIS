@@ -1,9 +1,9 @@
 # Setup rig1-wf-2c-aux: the auxiliary computer beside the widefield setup rig1-wf-2c. This file is the auxiliary recorder; the VR controller on the
 # same computer is in the folder vrcontrol beside it, with settings of its own.
-# It runs with simulated devices until TODO.md beside this file is worked through.
+# It runs with simulated devices until its TODO.md in lab-config is worked through.
 # Every setting with its explanation: src/pyris/engine/auxrec/settings.py; what is not said here has its value there.
 # Board, inputs, names and rate are those that AuxRec wrote into the .ach file of a recording of this setup in autumn 2026; the lines of the
-# stimulation are from the settings file of the LabVIEW programs (GK_RIG01_2CX.ini, revision 687). Not checked with pyRIS on the setup.
+# stimulation are from the settings file of the LabVIEW programs (revision 687). Not checked with pyRIS on the setup.
 rig:
   title: Auxiliary computer of rig 1, two cameras (recorder and VR controller)
   engine: auxrec
@@ -37,7 +37,7 @@ channels:  # ECT_stim is missing, its input is not known: TODO.md
   - {name: StimulusID, input: ai6, values: "[0:0.5:4]", key: "[0,45,90,135,180,225,270,315]", description: "Drifting sinusoidal grating - direction in key, 0 is up, clockwise"}
   - {name: ScreenPhotodiode, input: ai7, values: "[0:0.01:5]", key: analog, description: Reports ambient and VR intensity from a photodiode placed at the VR dome}
   - {name: 470_LED, input: ai8, values: "[0 5]", key: "[off, on]", description: Reports the timing at which the 470 nm LED was switched on for widefield imaging}
-  # AuxRec's description names the 561 nm laser, whose place the LED takes (rigs/rig1-wf-2c/TODO.md)
+  # AuxRec's description names the 561 nm laser, whose place the LED takes (TODO.md of rig1-wf-2c)
   - {name: 565_LED, input: ai9, values: "[0 5]", key: "[off, on]", description: Reports the timing at which the 565 nm LED was switched on for widefield imaging}
   - {name: Sync_LED, input: ai13, values: "[0 5]", key: "[off, on]", description: Reports the timing of a IR LED that will be used to sync webcams to general DAQ}
   # these two were not in that file; their inputs are as told on 24 December 2026

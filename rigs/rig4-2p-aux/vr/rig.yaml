@@ -1,6 +1,6 @@
 # rig4-2p-aux: the virtual reality of the two-photon setup rig4-2p. It runs on the computer of the auxiliary recorder (../rig.yaml) and of
 # the VR controller (../vrcontrol/rig.yaml).
-# It runs with simulated devices until TODO.md beside this file is worked through.
+# It runs with simulated devices until its TODO.md in lab-config is worked through.
 # Every setting with its explanation: src/pyris/engine/vr/settings.py; what is not said here has its value there.
 # No line is entered. The settings file of the present VR programs for this setup (revision 627) is that of a computer of its own that is no longer
 # used, so its lines say nothing about the boards of this computer: see TODO.md

@@ -15,7 +15,7 @@ def test_every_auxiliary_computer_is_named_after_its_setup():
     for name, rig in known.items():
         if rig.engine in ("auxrec", "vrcontrol", "vr"):
             assert rig.setup.removesuffix("-aux") in known and (rig.setup.endswith("-aux") or rig.is_part), name
-            assert (REPO_ROOT / rig.folder / "TODO.md").exists()
+            assert (REPO_ROOT / rig.folder / "rig.yaml").exists()
     for old, new in renamed.OLD.items():
         assert old.replace("/", " ") not in known and renamed.new_name(old.replace("/", " ")) in known and (rigs.RIG_FOLDER / new / "rig.yaml").exists()
     assert renamed.new_name("rig1-wf-1c-4x-vrcontrol B") == "rig1-wf-1c-4x vrcontrol B" and renamed.new_name("rig4-2p") == "rig4-2p"

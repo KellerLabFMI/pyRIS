@@ -1,4 +1,5 @@
-"""The setups of the lab: one folder per setup in rigs/, with rig.yaml (what the setup is made of) and TODO.md.
+"""The setups of the lab: one folder per setup in rigs/, with rig.yaml (what the setup is made of). What is to be checked on it is in its
+TODO.md in the lab's private settings.
 
 At the start the program looks which setups name this computer (`computers:` in their rig.yaml in the lab's private settings). If none does, it offers all
 of them, with simulated devices. The last choice is kept in rigs/this_computer.yaml, which git ignores, and so are the
@@ -85,6 +86,11 @@ class Rig:
     def folder(self) -> str:
         """In the repository, for messages."""
         return "rigs/" + self.id.replace(" ", "/")
+
+    @property
+    def todo(self) -> str:
+        """Where to read what is still missing or to be checked, for messages: beside the rig file if the setup was made in the start window, which writes it."""
+        return f"{self.folder}/TODO.md" + ("" if self.made else f" in {config.LAB_REPO}, folder pyris")
 
     @property
     def available(self) -> bool:
@@ -218,7 +224,7 @@ def preselect(known: dict, folder: Path | None = None, computer: str | None = No
 def why_not(rig: Rig) -> str:
     """Why this setup cannot be started, or an empty text."""
     return "" if rig.available else (f"{rig.id} needs the {ENGINE_NAMES[rig.engine]} engine, which is not written yet. "
-                                     f"What is missing is in {rig.folder}/TODO.md.")
+                                     f"What is missing is in {rig.todo}.")
 
 
 def unit_problems(cfgs: dict) -> list[str]:

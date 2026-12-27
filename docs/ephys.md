@@ -86,7 +86,7 @@ wired to. In the Commander, membrane potential and membrane current have to be a
   Samples of the 0.1 s before pyRIS knows of the change still have the old scale. `S1-T350012_patch_ephys.json` lists what the amplifier told, and from which sample on.
 - **The Commander does not answer:** the page says so. What runs goes on, but no new seal test or protocol can be started.
 
-> **Not tried with an amplifier yet.** [What to check](../rigs/rig4-ephys/TODO.md)
+> **Not tried with an amplifier yet.** What to check: [list](setups-and-devices.md#private-settings) of rig4-ephys.
 
 ## Electrodes
 
@@ -141,7 +141,7 @@ With an XDAQ and a headstage for stimulation, any electrode can give current whi
 [Stimulation](stimulation.md), as the modules *DBS* and *Transcranial*. They work in the same way; the name goes into the files.
 
 > **Not tried on hardware yet.** The driver was run with the maker's package against an imitated device. Before an animal is connected, measure the current
-> into a resistor: [list](../rigs/xdaq-lfp/TODO.md).
+> into a resistor: [list](setups-and-devices.md#private-settings) of xdaq-lfp.
 
 1. Press the module, then *Add electrode*. Up to 8 electrodes or pairs can be used at the same time.
 2. For each one, choose:

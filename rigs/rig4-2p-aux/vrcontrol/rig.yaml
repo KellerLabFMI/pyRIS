@@ -1,8 +1,8 @@
 # rig4-2p-aux: the VR controller of the two-photon setup rig4-2p. It runs on the same computer as the auxiliary
 # recorder (../rig.yaml) and uses the same boards.
-# It runs with simulated devices until TODO.md beside this file is worked through.
+# It runs with simulated devices until its TODO.md in lab-config is worked through.
 # Every setting with its explanation: src/pyris/engine/vrcontrol/settings.py; what is not said here has its value there.
-# Lines and gains are those of the settings file of the LabVIEW programs for this setup (GK_RIG04.ini, revision 687).
+# Lines and gains are those of the settings file of the LabVIEW programs for this setup (revision 687).
 rig:
   title: VR controller of rig 4
   engine: vrcontrol

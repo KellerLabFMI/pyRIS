@@ -5,7 +5,7 @@ One camera at the eye, the face or the body of the mouse. pyRIS records every im
 It needs no graphics card, and is meant for the computer that has the camera, most likely that of the auxiliary recorder.
 
 It takes the place of the LabVIEW program eye_monitor. **It has not run with a real camera yet**: eye_monitor stays in use until the
-[list](../rigs/behaviour-camera/TODO.md) is done.
+[list](setups-and-devices.md#private-settings) of behaviour-camera is done.
 
 ![Behaviour camera while recording](screenshots/behaviour_camera.png)
 

@@ -33,6 +33,7 @@ Or have a clone of it beside the folder of pyRIS on every computer, or name its 
 | `pyris/rigs/lab.yaml` | what holds for all setups: the folders on the file server for users, Quests and backups |
 | `pyris/rigs/<setup>/rig.yaml` | one file for each computer, named after the setup that it opens: the name of the computer, network folders, serial numbers, files on it |
 | section `parts:` in it | what is private about the other programs on this computer: VR controller, behaviour camera, EEG, one of several cameras |
+| `pyris/rigs/<setup>/TODO.md` | for people: what is to be found out and checked on the setup before pyRIS uses its hardware |
 | `pyris/brain-map/` | own outlines of cortical areas for the widefield setups, if the lab has any |
 
 ## How to fill in a computer

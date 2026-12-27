@@ -1,6 +1,6 @@
 # Setup rig2-wf-1c-aux: Listener 1 beside the widefield setup rig2-wf-1c (told on 26 December 2026). This file is the auxiliary recorder; the EEG
 # (../rig2-wf-1c/eeg) and the VR controller (folder vrcontrol beside this file) are pages of its window, with settings of their own.
-# It runs with simulated devices until TODO.md beside this file is worked through.
+# It runs with simulated devices until its TODO.md in lab-config is worked through.
 # Every setting with its explanation: src/pyris/engine/auxrec/settings.py; what is not said here has its value there.
 rig:
   title: Auxiliary computer of rig 2, widefield (EEG, recorder and VR controller)

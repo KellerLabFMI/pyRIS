@@ -1,4 +1,4 @@
-# Setup rig2-2p. Two-photon. It runs with simulated devices until TODO.md beside this file is worked through.
+# Setup rig2-2p. Two-photon. It runs with simulated devices until its TODO.md in lab-config is worked through.
 # Every setting with its explanation: src/pyris/engine/twophoton/settings.py; what is not said here has its value there.
 # The lines, ports and start values below are those of the lab's present program (Iris, settings file of May 2020).
 # CHECK each of them on the setup before `ready` is set to true.

@@ -1,4 +1,4 @@
-# Setup surgery-iron-maiden: one colour camera, without a light source of its own. It runs with a simulated camera until TODO.md beside this file is worked
+# Setup surgery-iron-maiden: one colour camera, without a light source of its own. It runs with a simulated camera until its TODO.md in lab-config is worked
 # through. rigs/rig1-wf-2c/rig.yaml shows every setting with its explanation; what is not said here has the program's default.
 rig:
   title: "Iron Maiden, surgery room"

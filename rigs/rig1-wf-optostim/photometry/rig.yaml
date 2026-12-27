@@ -1,8 +1,8 @@
 # Part of rig1-wf-optostim: fibre photometry on the same computer, two lasers in turn, one detector (until 27 December 2026 the setup
 # rig1-wf-optostim-photometry).
-# It runs with simulated devices until TODO.md beside this file is worked through.
+# It runs with simulated devices until its TODO.md in lab-config is worked through.
 # Every setting with its explanation: src/pyris/engine/photometry/settings.py; what is not said here has its value there.
-# Outputs, names and descriptions of the channels are those of the lab's settings file (GK_RIG01_STM.ini, revision 687). It does not say
+# Outputs, names and descriptions of the channels are those of the lab's settings file (revision 687). It does not say
 # the board and the inputs of the recorder, nor how fast the lasers are switched: `input` only counts up, and `photometry` has start values.
 rig:
   title: Fibre photometry of rig 1 (detector)

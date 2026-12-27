@@ -502,7 +502,7 @@ class ProfileDialog(QtWidgets.QDialog):
             self.sim_box.setChecked(True)
         self.sim_box.setEnabled(rig.ready)
         self.sim_box.setToolTip("" if rig.ready else "The wiring of this setup is not entered and checked yet: "
-                                                     + ("Change setup" if rig.made else f"{rig.folder}/TODO.md"))
+                                                     + ("Change setup" if rig.made else rig.todo))
         self.simulate = self.sim_box.isChecked()
         self.cfg_path = rig.path
         unused = "" if rig.missing else rigs_mod.not_used(rig)

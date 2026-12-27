@@ -1449,7 +1449,7 @@ What can fail, and what then happens (`tests/test_twophoton_faults.py`):
 The highest power in mW holds for the present wavelength, for the one the laser is tuning to, and for the measured ones between them. A
 recording does not start while a go-to is still under way, and a z series is over only when the stage is back.
 
-**To check on the rig**: `rigs/rig2-2p/TODO.md`, `rigs/rig4-2p/TODO.md`.
+**To check on the rig**: `TODO.md` of rig2-2p, `TODO.md` of rig4-2p.
 
 ## Fiber photometry (engine/fiber/, gui/fiber/)
 
@@ -1510,7 +1510,7 @@ main program; files as before (`.lvd`). Song detection, playback, error handling
   come from the VR controller (next section). `pyris.` lines are new: samples before the trigger, problems.
 - **Two-photon**: the shutter also opens in Live, and then a recording without a stack ID is made. A recording in several files
   keeps the shutter open, so it has one auxiliary file, under the number of its first file.
-- Not run on a real board: `rigs/rig4-2p-aux/TODO.md`.
+- Not run on a real board: `TODO.md` of rig4-2p-aux.
 
 ### Training with licks (engine/licks/, gui/auxrec/training_page.py, drivers/valves/)
 
@@ -1531,7 +1531,7 @@ One general module in place of the many LabVIEW programs for licks, water and ai
 - **Files**: `training_<date>_<time>.csv` for the whole training, `<recording>_training.csv` for the part in a recording, with times from its start trigger, and the rule in the `.ach` file
   (`pyris.training`). The first lines of the whole file have all settings.
 - **Left out**: the tones and beeps of the LabVIEW programs, which their computers played, and the switch that counts rewards while the valve stays closed.
-- **Not run on a board**: what to check is in `rigs/rig4-2p-aux/TODO.md`.
+- **Not run on a board**: what to check is in `TODO.md` of rig4-2p-aux.
 
 ### Pages by device (engine/streams.py, engine/auxrec/host.py, gui/base_window.py)
 
@@ -1603,7 +1603,7 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
 - **Only the values** (`save.images: none`): the points are the raw data then. The camera process writes the time of each image (`eyefile.TimesWriter`) and gives every one of them away;
   the tracking takes one after the other (`Frames.next`, `frames.MANY` places) and is not slowed down (`room.VALUES_STEPS`). Images without points are counted and are a problem of
   the recording. While the tracking is not ready, the camera process is told to save the images (`BehaviourEngine._save_what`).
-- Not run with a real camera: `rigs/behaviour-camera/TODO.md`.
+- Not run with a real camera: `TODO.md` of behaviour-camera.
 
 ## Quests (engine/quests/, gui/quests/, tools/quests/)
 
@@ -1723,7 +1723,7 @@ Lights in turn through one fibre, one detector: the 405 and 561 nm lasers of rig
 - **Lights** go on only by the button and stay on between recordings, so that the seconds before a trigger have light too. They go off with Lights off, Stop
   listening, any error of the board, closing, and if the copy of a light shows no pulse for 2 s. If switching off is not confirmed, it says so.
 - **Power** of a laser with a `device` is set over its own port, refused above the lower limit of setup and device. Its emission is off while the lights are off.
-- Not run on a real board: `rigs/rig1-wf-optostim/photometry/TODO.md`.
+- Not run on a real board: `TODO.md` of rig1-wf-optostim, part photometry.
 
 ## VR controller (engine/vrcontrol/, gui/vrcontrol/, drivers/ball/, drivers/analog_out/)
 
@@ -1766,7 +1766,7 @@ ported; its sensor is (`drivers/ball/rotary_encoder.py`).
   window open, partly moved and used, 4 times 25 s each): later than 5 ms were 0.21 % of the reports with the engine in the program of the window and
   0.02 % in its own process; 99.9 % were faster than 4.2 to 9.5 ms before and 2.5 to 3.6 ms now. A bare loop has 2.5 ms on that computer. Single
   delays of up to 33 ms remain there (97 ms before). Not measured on Windows or with a real sensor.
-- Not run with a real sensor or board: `rigs/rig4-2p-aux/vrcontrol/TODO.md`.
+- Not run with a real sensor or board: `TODO.md` of rig4-2p-aux, part vrcontrol.
 
 ## ePhys (engine/ephys/, gui/ephys/, drivers/patch/, drivers/electrodes/, drivers/lines/)
 
@@ -1879,7 +1879,7 @@ choices made for that.
   second; what does not fit waits. A stretch is added 0.1 s after its end, because spikes are told only when their waveform is complete. If the memory no
   longer has the signal of an event, the view says how many were left out.
 - **Not known:** an empty sensitivity (`per_volt`, `pa_per_v`, `mv_per_v`) is refused with a real board. With the simulated one a usual value is taken.
-- Not run with a real board: `rigs/rig4-ephys/TODO.md`.
+- Not run with a real board: `TODO.md` of rig4-ephys.
 
 ### Electrodes
 
@@ -1916,7 +1916,7 @@ Shreyas, 2026-12-24: the EEG recorded so far with Open Ephys and HACER-MAN has t
   that is not connected, all of them an EEG whose ground is worse than its electrodes.
 - **No electrode:** an impedance above that of 30 pF (5.3 MΩ at 1000 Hz, `device.is_open`) is told as "as high as with nothing connected". Then only wires are left at
   the input, beside the chip's own 12 pF, which are 13 MΩ at 1 kHz (data sheet of the RHD2000).
-- Not run with real boards: `rigs/rig2-wf-1c/eeg/TODO.md`, `rigs/xdaq-lfp/TODO.md`.
+- Not run with real boards: `TODO.md` of rig2-wf-1c, part eeg, `TODO.md` of xdaq-lfp.
 
 ### Stimulation through electrodes
 
@@ -1945,7 +1945,7 @@ between, pulses), train on and off, number of trains, start.
   they would start a current with the next start. So they are switched off when the device is opened, before each start and at each end.
 - **The program dies:** `core.py` ends by itself when the window's process is gone, and with it the current. If `core.py` dies while something is
   armed, the engine opens the board again, which loads its FPGA anew.
-- **That the FPGA of KonteX does what Intan's does** is not known, only that the registers are the same. To check: `rigs/xdaq-lfp/TODO.md`.
+- **That the FPGA of KonteX does what Intan's does** is not known, only that the registers are the same. To check: `TODO.md` of xdaq-lfp.
 
 ### In line with the images
 
@@ -2057,7 +2057,7 @@ sparse noise.
   display. The page changes the screen of the computer only while nothing is shown, and refuses the one on which its own window is.
 - **Markers**: voltage of the condition while it is shown, 0 V otherwise. Set by software just after the first picture was taken.
 - **Closing** ends the process, which sets the marker outputs to 0 V; it says so if that failed.
-- Not run with a real projector or board: `rigs/rig4-2p-aux/vr/TODO.md`. Not there yet: patches that the VR controller asks for (`lfmSensoryMap.py`).
+- Not run with a real projector or board: `TODO.md` of rig4-2p-aux, part vr. Not there yet: patches that the VR controller asks for (`lfmSensoryMap.py`).
 - **Two flat displays in a V** (`screen.shape: flat`, `drivers/vr_screen/displays.py`, setup `rig1-wf-1c-4x vr`): the shader takes the place of each pixel in
   cm and from it the direction from the eye; everything after that is the same as for the ring. One picture over both displays, so that they change
   together. The place of the displays is measured and entered (`screen.flat`); without it only the grey is shown. Simulated displays have a place of their own.

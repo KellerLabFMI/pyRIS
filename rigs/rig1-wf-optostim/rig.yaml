@@ -1,5 +1,5 @@
-# Setup rig1-wf-optostim. Its devices are entered, the wiring only in part: work through TODO.md beside this file.
-# Board and lines marked LabVIEW are from the settings file of the LabVIEW program for this setup (GK_RIG01_STM.ini).
+# Setup rig1-wf-optostim. Its devices are entered, the wiring only in part: work through its TODO.md in lab-config.
+# Board and lines marked LabVIEW are from the settings file of the LabVIEW program for this setup.
 # rigs/rig1-wf-2c/rig.yaml shows every setting with its explanation; what is not said here has the program's default.
 rig:
   title: "Widefield, one camera, 470 and 530 nm, opto stimulation"

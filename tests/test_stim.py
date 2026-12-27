@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from pyris.engine.auxrec.engine import AuxRecEngine
-from pyris.engine.config import REPO_ROOT, load_config
+from pyris.engine.config import LAB_REPO, REPO_ROOT, load_config
 from pyris.engine.stim.modules import MODULES
 from pyris.engine.stim.pattern import Timing
 from pyris.engine.waveforms import OutputLines
@@ -63,17 +63,19 @@ def test_ect_is_one_shock_with_the_eeg_cut_off_around_it(ms):
 # ------------------------------------------------------------------ every setup
 @pytest.mark.parametrize("rig", sorted(p.parent.relative_to(REPO_ROOT / "rigs").as_posix() for p in (REPO_ROOT / "rigs").glob("*/rig.yaml")))
 def test_the_lines_of_a_setup_can_be_used_and_its_to_do_list_speaks_of_them(rig):
+    """The to-do list is in the lab's private repository: it is looked at where that is beside pyRIS."""
     from pyris.engine.auxrec.pulse_out import split_line
     cfg = load_config(str(REPO_ROOT / "rigs" / rig / "rig.yaml"))
     if "stim_lines" not in cfg:
         pytest.skip("no stimulation")
-    todo = (REPO_ROOT / "rigs" / rig / "TODO.md").read_text(encoding="utf-8")
-    assert "**Stimulation (Stim page)**" in todo
+    file = REPO_ROOT.parent / LAB_REPO / "pyris" / "rigs" / rig / "TODO.md"
+    todo = file.read_text(encoding="utf-8") if file.is_file() else None
+    assert todo is None or "**Stimulation (Stim page)**" in todo
     for key, entry in cfg["stim_lines"].items():
         for signal, line in entry.items():
             if signal != "from" and line:
                 split_line(line)
-                assert line in todo or line.split("/", 1)[1] in todo, (key, line)
+                assert todo is None or line in todo or line.split("/", 1)[1] in todo, (key, line)
 
 
 # ------------------------------------------------------------------ widefield: part of the recording

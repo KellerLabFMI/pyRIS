@@ -6,8 +6,8 @@ a 637 nm opto laser. It records 750 x 400 pixels in 2 channels at 60 Hz (this ne
     uv run pyris --rig rig2-2p --simulate      # try it with simulated tissue
 
 > **Not yet run on a microscope.** The drivers were written from the published version (2020) of the present LabVIEW program and
-> tested against stand-ins. Both setups have `ready: false`, so they run simulated until the points in the to-do lists of
-> [rig2-2p](../rigs/rig2-2p/TODO.md) and [rig4-2p](../rigs/rig4-2p/TODO.md) are checked.
+> tested against stand-ins. Both setups have `ready: false`, so they run simulated until the points in their
+> [to-do lists](setups-and-devices.md#private-settings) are checked.
 
 What all windows share (top bar, contrast, profiles, data viewer, settings) is described in [The window](window.md). The files are
 described in [Files](files.md#two-photon).

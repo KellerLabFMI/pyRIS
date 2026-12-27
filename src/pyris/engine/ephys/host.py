@@ -95,7 +95,7 @@ def why_not(rig, simulate: bool) -> str:
         return f"{rig.title}: planned, its devices are not installed yet. With simulated devices it can be tried."
     if missing := private_missing(rig.path):
         return missing
-    return "" if rig.ready else f"{rig.id} is not checked with its devices yet, see {rig.folder}/TODO.md. With simulated devices it can be tried."
+    return "" if rig.ready else f"{rig.id} is not checked with its devices yet, see {rig.todo}. With simulated devices it can be tried."
 
 
 def own_settings(rig, simulate: bool, profile: str = "") -> dict:
