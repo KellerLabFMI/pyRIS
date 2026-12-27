@@ -20,6 +20,7 @@ hardware:
 analog_in:
   device: Dev1
   sample_rate_hz: 10000  # per channel, as AuxRec here
+  block_ms: 20  # read at once: shorter than an image of the behaviour camera, which waits for the start signal in it
   range_v: 10
   terminal: RSE  # CHECK: not in the .ach file
 

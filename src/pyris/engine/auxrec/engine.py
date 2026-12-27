@@ -40,6 +40,7 @@ from .device import input_problem
 from .follower import Follower
 from .lvdfile import LvdWriter, write_ach
 from .settings import check, saves
+from .start_signal import Teller, name_for
 from .splitter import Splitter
 from .stim import AuxStim
 
@@ -397,16 +398,36 @@ class AuxRecEngine(StartsUp):
         return "Stopped and closed"
 
     # ------------------------------------------------------------------ reading
+    def _tell_signal(self):
+        """For the other programs on this computer, start_signal.py. Whatever happens there, the recording goes on. None: nothing is told."""
+        if not (name := name_for(self.cfg, self.simulated)):
+            return None
+        try:
+            tells = Teller(name)
+            tells.begin(self.device.rate, self.device.block / self.device.rate)
+            return tells
+        except Exception as error:
+            self._msg(f"The start signal is not told to the behaviour camera: {error}", "WARN")
+            return None
+
     def _read_loop(self, halt, blocks):
         reason = ""
         trigger = self.cfg["trigger"]
         k = [c["name"] for c in self.cfg["channels"]].index(trigger["channel"])
+        tells = self._tell_signal()
         try:
             while not halt.is_set():
                 if self.host is not None and self.simulated:
                     self.device.led = self.host.running()  # in place of the wire
                 block = self.device.read()
-                self.stim.feed(block[:, k] > float(trigger["threshold_v"]), self.device.rate, block)  # before the disk, which may be slow
+                high = block[:, k] > float(trigger["threshold_v"])
+                if tells is not None:
+                    try:
+                        tells.feed(high)
+                    except Exception as error:
+                        tells = None
+                        self._msg(f"The start signal is not told to the behaviour camera any more: {error}", "WARN")
+                self.stim.feed(high, self.device.rate, block)  # before the disk, which may be slow
                 self.training.feed(block)
                 blocks.put(block, timeout=5)
                 self._show(block)
@@ -415,6 +436,8 @@ class AuxRecEngine(StartsUp):
         except Exception as error:
             reason = str(error) or type(error).__name__
         finally:
+            if tells is not None:
+                tells.end()
             try:
                 self.device.stop()
             except Exception as error:

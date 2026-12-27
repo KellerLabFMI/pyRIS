@@ -9,14 +9,14 @@ rig:
 
 hardware:
   behaviour_camera: camera-ni-max
-  trigger_in: ni-start-signal
+  trigger_in: recorder-start-signal  # channel Shutter of the auxiliary recorder on this computer, input ai0
   pulse_in: ni-stimulation-copy  # its lines: Settings, Stimulation
 
 # camera.name: its name in NI MAX, and current_stack_id_file: in the lab's private settings, not here.
 
-trigger:
+trigger:  # only for a wire of its own (trigger_in: ni-start-signal)
   device: Dev1
-  line: ""  # input with the start signal, not known: TODO.md. Until then recordings are started by hand
+  line: ""
 
 tracking:
   model: example  # finds the brightest spot. Replace it with a network for your body parts: docs/behaviour-camera.md

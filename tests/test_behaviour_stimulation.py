@@ -170,7 +170,7 @@ def test_a_thread_of_its_own_reads_them(tmp_path):
             time.sleep(0.005)
             return np.zeros((4, 8), np.uint8), self.n, time.perf_counter()
 
-    signal = types.SimpleNamespace(start=lambda: None, read=lambda: True)
+    signal = types.SimpleNamespace(timed=False, start=lambda: None, read=lambda: True)
     for pulse_in, first in ((Broken, ("pulses_from", "broken")), (lambda: 1 / 0, ("pulses_lost", "division by zero"))):
         messages, camera = [], Camera()
         r = Recorder(camera, signal, messages.append, pulse_in=pulse_in)

@@ -124,6 +124,7 @@ class BehaviourEngine(StartsUp):
         self.still: tuple[str, dict] = ("", {})  # what the network found in a still image: its name, {body part: (x, y, likelihood)}
         there = cfg["hardware"]["pulse_in"] != drivers.NONE
         self.pulses = Pulses(i["name"] for i in (pulse_inputs(cfg, drivers.is_simulated(cfg, "pulse_in")) if there else ()))  # of the stimulation
+        self.signal_lost = ""  # why it is not known whether the Main computer records
         self.pulses_from = self.pulses_error = ""  # what reads their inputs, and why it does not
         self.simulated = drivers.is_simulated(cfg, "trigger_in")
         self._simulated_main = tempfile.TemporaryDirectory(prefix="pyris-behaviour-") if self.simulated and host is None else None
@@ -369,12 +370,20 @@ class BehaviourEngine(StartsUp):
             f = self._files[value["file"]]
             f.told = value
             self._finish.put(f)
+        elif what == "signal":
+            self.signal_lost = value
+            if value:
+                self._msg(f"The start signal is not known: {value}. " + ("This recording goes on until the signal is known again, or until Stop."
+                          if self._current is not None and not self._current.by_hand else "Recordings of the Main computer are missed meanwhile."), "ERROR")
+            else:
+                self._msg("The start signal is known again.")
         elif what == "missed":
             self.follower.may_have_missed(value)
         elif what == "error":
             self._msg(value, "ERROR")
         elif what == "stopped":
             self._halt.set()
+            self.signal_lost = ""
             self.listening = False
         elif what == "exposure":
             self.cfg["exposure_ms"] = value

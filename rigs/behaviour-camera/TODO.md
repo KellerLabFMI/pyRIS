@@ -11,7 +11,7 @@ program eye_monitor stays in use until this list is done. How it works: `docs/be
       the auxiliary computer of rig1-wf-2c a FLIR Blackfly BFLY-U3-23S6M, the auxiliary computer of rig2-2p two DMK 22BUC03 and a Logitech camera, that of rig2-wf-1c a DMK 22BUC03. The imaging computers of rig1-wf-2c, rig2-2p and rig2-wf-1c have none
 - [ ] Its present size and kind of image, and images per second, in NI MAX. They are used as they are set there
 - [ ] The name of its exposure in NI MAX, Camera Attributes: `camera.exposure_attribute`, and its unit
-- [ ] Board and digital input with the start signal: `trigger.device`, `trigger.line`. Without a signal, recordings are started by hand
+- [ ] Board and digital input with the start signal: `trigger.device`, `trigger.line`; or, on a computer with the auxiliary recorder, its trigger channel (`trigger_in: recorder-start-signal`), without a wire. Without a signal, recordings are started by hand
 - [ ] Digital inputs that get a copy of the stimulation, and their names: `stimulation.inputs`, or on the page Settings, Stimulation. A T junction at the
       line that the Main computer drives, on lines of port0 of the same board, so that short pulses are not missed. The pulses need more than 2.2 V
 - [ ] `current_stack_id_file` in the lab's private settings: the file that the Main computer writes, in a folder that both computers reach
