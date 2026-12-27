@@ -31,9 +31,13 @@ AUXREC: dict = {
         "pulse_out": "simulated",  # ni | simulated: the lines of the stimulation. Opened only when a module of the Stim page is armed
         "sound_out": "simulated",  # ni-pci-6738 | ni | simulated: the sound card. Opened only when sound is armed
         "valves": "simulated",  # ni | simulated: water and air puffs of the training. Opened only when the training starts or a valve is tested
+        "led_switch": "none",  # ni | simulated | none: see led_switch
         "opto": False,  # True: this computer has the line of the opto laser (stim_lines.opto)
         "opto_from": "aux",
     },
+    # LEDs of the Main that this computer's board switches with the exposures of the Main's camera (engine/ledswitch.py; there: board.leds_by: listener).
+    # exposure_in and leds (name of the LED as in the Main's rig file: output) are PFI terminals; watch: lines of port0 with copies of the same signals
+    "led_switch": {"device": "", "exposure_in": "", "leds": {}, "watch": {"exposure": "", "leds": {}}},
     "pulse_out": {
         # Input that gets the same start trigger as the trigger channel, for example /Dev1/PFI0: its edge starts the pulses in the
         # board. All stimulation lines are on this board. Empty: not known, nothing can be armed

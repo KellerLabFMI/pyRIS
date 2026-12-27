@@ -1,0 +1,8 @@
+# imec's basestation in a PXIe chassis: probes 1.0, 2.0 with one or four shanks, and Opto with its own basestation. Needs Windows and imec's library, which
+# comes with the plugin "Neuropixels PXI" of Open Ephys.
+name: Neuropixels, PXIe basestation
+what: Records from 384 of the electrodes of a Neuropixels probe (1.0, 2.0 or Opto) at a PXIe basestation
+kind: electrodes
+driver: neuropixels_pxi
+automatic: false
+settings: {}

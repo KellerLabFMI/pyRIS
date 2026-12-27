@@ -10,7 +10,11 @@ from .signals import LIMIT_V, STARTED_BY, TIMER
 VRCONTROL: dict = {
     "traces": dict(SHARE),  # what other computers may take for triggers: engine/triggers/share.py
     "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
-    "hardware": {"ball": "simulated", "analog_out": "simulated"},  # visa_mouse | rotary_encoder | simulated; ni | simulated
+    "hardware": {"ball": "simulated", "analog_out": "simulated",  # visa_mouse | rotary_encoder | simulated; ni | simulated
+                 "led_switch": "none"},  # ni | simulated | none: see led_switch
+    # LEDs of the Main that this computer's board switches with the exposures of the Main's camera (engine/ledswitch.py; there: board.leds_by: listener).
+    # exposure_in and leds (name of the LED as in the Main's rig file: output) are PFI terminals; watch: lines of port0 with copies of the same signals
+    "led_switch": {"device": "", "exposure_in": "", "leds": {}, "watch": {"exposure": "", "leds": {}}},
     "ball": {
         "resource": "",  # VISA name of the sensor, USB::...::RAW, as in NI MAX
         "forward_byte": 2,  # which byte of its report has which direction (rms.mouse_x_channel, rms.mouse_y_channel)
@@ -66,6 +70,7 @@ VRCONTROL: dict = {
         "channels": {"shutter": "shutter", "perturbation": "Perturbation", "visual_flow": "VisualFlow",
                      "running_playback": "Running", "light_playback": "Opto"},  # the last one only if its output is entered
     },
+    "current_stack_id_file": "",  # of the Main, only for led_switch
     "vr_controller_file": "data/vr_controller.json",  # for the auxiliary recorder: see status.py
     "session_info": {},
     "display": {"page_names": False, "page_order": [], "seconds": 10.0},

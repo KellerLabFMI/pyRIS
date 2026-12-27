@@ -110,6 +110,9 @@ DEFAULTS: dict = {
         # board: a trigger from the board starts every frame. camera: the camera has no trigger and runs at its own
         # rate; its exposure output (camera_exposure_in) then plays the LED pattern of each frame
         "frames_started_by": "board",
+        # board: this one. listener: the board of a Listener, for LEDs in turn if this board has no clock for its lines (ledswitch.py). The
+        # LEDs and the camera's exposure output are then wired there, and leds.do_line is not used. Only with frames_started_by: camera
+        "leds_by": "board",
         "camera_trigger_lines": ["port0/line0", "port0/line1"],
         "trigger_pulse_us": 100,
         "laser_line": "port0/line4",
@@ -260,16 +263,30 @@ def camera_timed(cfg: dict) -> bool:
     return by == "camera"
 
 
+def leds_apart(cfg: dict) -> bool:
+    """The LEDs are switched by the board of a Listener (ledswitch.py)."""
+    by = cfg["board"].get("leds_by", "board")
+    if by not in ("board", "listener"):
+        raise ValueError(f"board.leds_by is board or listener, not {by}.")
+    if by == "listener" and not camera_timed(cfg):
+        raise ValueError("board.leds_by: listener needs a camera that runs at its own rate (board.frames_started_by: camera).")
+    return by == "listener"
+
+
 def stands_in(cfg: dict) -> bool:
     """A setup from the start window that runs simulated: a line that nobody has entered yet is taken as if it were there. Only while the
     program runs, never in the settings, so that it cannot get into a rig file or a profile and from there to real hardware."""
     return bool(cfg.get("_simulate")) and bool((cfg.get("rig") or {}).get("made_in_pyris"))
 
 
+def board_simulated(cfg: dict) -> bool:
+    return bool(cfg.get("_simulate")) or cfg["hardware"].get("board") == "simulated"
+
+
 def exposure_inputs(cfg: dict) -> list[str]:
     """Counter input terminal of each camera's exposure output ('' = not wired)."""
     ins = list(cfg["board"].get("camera_exposure_in") or [])
-    if stands_in(cfg) and camera_timed(cfg):
+    if camera_timed(cfg) and (stands_in(cfg) or leds_apart(cfg) and board_simulated(cfg)):
         ins = [ins[i] if i < len(ins) and ins[i] else "a simulated input" for i in range(len(cfg["cameras"]))]
     return [str(ins[i]).strip() if i < len(ins) and ins[i] else "" for i in range(len(cfg["cameras"]))]
 
