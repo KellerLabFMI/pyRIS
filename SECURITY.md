@@ -15,9 +15,9 @@ The problem is published here once a corrected version is out. Only the newest `
 
 | What | When | By |
 |---|---|---|
-| the code of pyRIS and its workflows | every night, and at every change | CodeQL ([workflow](.github/workflows/security.yml), [last night that finished](https://github.com/KellerLabFMI/pyRIS/blob/coverage/security.md)) |
+| the code of pyRIS and its workflows | at every change, and once a week | GitHub (CodeQL) |
 | the packages that pyRIS installs | whenever a new vulnerability becomes known | GitHub (Dependabot) |
 | passwords and tokens in the repository | at every push | GitHub (secret scanning) |
 
-The badge in the README says only that the nightly check ran, never what it found. What is found in `master` is seen by the maintainers alone.
+The badge in the README says only that the code is checked, never what was found. What is found in `master` is seen by the maintainers alone.
 What is found in a change that is still a pull request can be read there by everybody.
