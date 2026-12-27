@@ -117,7 +117,10 @@ def find_recordings(folders, limit: int = 100, base: str = "", signals: bool = F
         for e in entries:
             stem, ext = os.path.splitext(e.name)
             beside = signals and _signals_in(e.name, names)
-            if ext not in (".wid", ".h5", ".bin", ".tif") and not e.name.endswith("_acq.json") and not beside or e.name.endswith(FIBER_H5):
+            own = formats.RECORDED.fullmatch(e.name)
+            if own and own[3]:  # more images of the file without this number
+                continue
+            if ext not in (".wid", ".h5", ".bin", ".tif") and not own and not e.name.endswith("_acq.json") and not beside or e.name.endswith(FIBER_H5):
                 continue
             if ext == ".h5" and COMBINED.fullmatch(stem):  # all files of a recording in one (combine.py): no movie
                 continue
@@ -279,6 +282,30 @@ class Movie:
                 yield np.frombuffer(buf, dtype="<u2").reshape(y1 - y0, w)
 
 
+class NwbMovie(Movie):
+    """One channel that was recorded straight into NWB (nwbmovie.py)."""
+
+    whole_frames = False
+
+    def __init__(self, path, records=None):
+        from .nwbmovie import Images
+        self.path, self.records = Path(path), records
+        self.suffix = _split_name(self.path.stem)[1]
+        self._images = Images(self.path)
+        self.problems = [f"{self.path.name} was cut off while it was recorded: it has {len(self._images)} images"] if self._images.cut_off else []
+        self.n, (self.height, self.width), self.info = len(self._images), self._images.shape, self._images.info
+        if self.n < 1:
+            raise ValueError(f"{self.path.name} has no frames.")
+        self.fps = float(self.info["Images_per_second"])
+        self.blank = self._blank_frames()
+
+    def frame(self, i: int, whole: bool = False) -> np.ndarray:
+        return next(self.rows([i], 0, self.height))
+
+    def rows(self, indices, y0: int, y1: int):
+        yield from self._images.rows(indices, y0, y1)
+
+
 class BinMovie(Movie):
     """One channel of a two-photon recording (.bin), one piezo layer of it."""
 
@@ -412,7 +439,8 @@ def open_movie(path, layer: int = 0, records=None) -> Movie:
     if formats.kind_of(formats.split(path)[0]):
         return formats.movie_of(path, layer)
     ext = Path(path).suffix
-    return BinMovie(path, layer, records) if ext == ".bin" else TifMovie(path, records) if ext == ".tif" else Movie(path, records)
+    return BinMovie(path, layer, records) if ext == ".bin" else TifMovie(path, records) if ext == ".tif" \
+        else NwbMovie(path, records) if ext == ".nwb" else Movie(path, records)
 
 
 class Recording:
@@ -504,7 +532,7 @@ class Recording:
         path = formats.main_of(path)
         if formats.kind_of(path):
             return cls(formats.entry_of(path), records, look)
-        if look is not None and (path.suffix not in (".wid", ".h5", ".bin", ".tif") or path.name.endswith(FIBER_H5)):
+        if look is not None and (path.suffix not in (".wid", ".h5", ".bin", ".tif", ".nwb") or path.name.endswith(FIBER_H5)):
             base = base_of(path.name)
             found = find_recordings([path.parent, *folders], base=base, signals=True)
             return cls({**(found[0] if found else {"base": base, "folder": str(path.parent), "channels": {}}), "beside": str(path.parent)}, records, look)

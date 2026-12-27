@@ -821,12 +821,12 @@ class Engine(StartsUp):
                 job["wii_exposure_s"] = sched.light_s
                 job["record"] = {"part": specs[c], "frames_per_file": per_file, "n_frames": n_cycles * len(es),
                                  "frames_per_channel": n_cycles, "saved": [k for k, e in enumerate(es) if e in by_cam[c]],
-                                 "done_marker": bool(self.cfg["storage"]["online_compression"])}
+                                 "done_marker": self.compresses}
             self.cam_cmd[c].put(("start", job))
         self.state = "recording"
         self._start_run(gen)
         self._write_planned(self.job, part)
-        if self.cfg["storage"]["online_compression"]:
+        if self.compresses:
             self._start_compressors(self.job, [e["channel"] for e in saved])
         self._sign_in(self.job, part)
         files = f", in {self.job['n_files']} files" if self.job["n_files"] > 1 else ""
@@ -1163,6 +1163,11 @@ class Engine(StartsUp):
                 job["error"] = problem
                 self.stop()
                 raise TimeoutError(problem)
+
+    @property
+    def compresses(self) -> bool:
+        """A compressed copy is made while recording. Only of .wid files."""
+        return bool(self.cfg["storage"]["online_compression"]) and not self.cfg["storage"].get("record_nwb")
 
     def _start_compressors(self, job, channels):
         """One low-priority process per channel; it gets the files of the recording one after the other."""

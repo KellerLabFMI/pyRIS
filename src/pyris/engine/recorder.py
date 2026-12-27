@@ -25,25 +25,65 @@ import time
 
 from .exposure_log import BLANK
 from .lostframes import LostFrames
-from .widfile import WidWriter, check_counters, write_wii
+from .widfile import WidWriter, check_counters, wii_values, write_wii
 
 
-def open_writer(output: dict):
-    """The writer of one movie: write(frame), frames, close(wait_for_disk). One that also has write_row(row) and
+def in_nwb(output: dict) -> bool:
+    """The images and their settings go into one file."""
+    return str(output["wid"]).endswith(".nwb")
+
+
+def open_writer(output: dict, info=None):
+    """info: the InfoWriter of the recording, for a file that has its settings inside.
+
+    The writer of one movie: write(frame), frames, close(wait_for_disk). One that also has write_row(row) and
     finish(extra) keeps the frame list and the details of the recording in files of its own (fiber/fiberfile.py)."""
     if "fiber" in output:
         from .fiber.fiberfile import FiberWriter
         return FiberWriter(output["wid"], output["wii"], **output["fiber"])
+    if in_nwb(output):
+        from .nwbmovie import NwbWriter
+        extra = output["wii_extra"]
+        return NwbWriter(output["wid"], extra["Channel"], info.frame_shape, extra["Frames_planned"], info.fps, info.values(extra))
     return WidWriter(output["wid"])
 
 
+class _Ahead:
+    """The files of the next part that take a moment to be made (.nwb), made in a thread before they are needed: the images do not wait for that."""
+
+    def __init__(self, outputs: list[dict], info):
+        self.writers, self.error = [], None
+        self._thread = threading.Thread(target=self._make, args=(outputs, info), name="next files", daemon=True)
+        self._thread.start()
+
+    def _make(self, outputs, info) -> None:
+        try:
+            for o in outputs:
+                self.writers.append(open_writer(o, info))
+        except Exception as error:
+            self.error = error
+
+    def take(self) -> list:
+        self._thread.join()
+        if self.error:
+            self.discard()
+            raise self.error
+        return self.writers
+
+    def discard(self) -> None:
+        """The recording ended before."""
+        self._thread.join()
+        for w in self.writers:
+            w.discard()
+
+
 class _Part:
-    def __init__(self, spec: dict, last_counter: int | None):
+    def __init__(self, spec: dict, last_counter: int | None, info=None, ahead: _Ahead | None = None):
         self.index = spec["index"]
         self.first = spec["first"]  # its first frame, counted from the start of the recording
         self.before: _Part | None = None  # while channels still write into it
         self.outputs = spec["outputs"]
-        self.writers = [open_writer(o) for o in self.outputs]
+        self.writers = ahead.take() if ahead else [open_writer(o, info) for o in self.outputs]
         self.rows = [[] for _ in self.outputs]
         self.lost = LostFrames(spec["lost_file"])  # numbers in this file; before a gap in the counter: of the next frame
         self.counters: list[int] = []
@@ -74,7 +114,7 @@ class Recorder:
     STUCK_S = 120.0  # nothing written for so long: the disk or the network does not answer any more
 
     def __init__(self, first: dict, frames_per_file: int, max_queue: int, send, write_info, done_marker=False):
-        """write_info(path, extra) writes the .wii; send(kind, data) reports to the engine."""
+        """write_info(path, extra) writes the .wii, see InfoWriter; send(kind, data) reports to the engine."""
         self.per_file = int(frames_per_file)
         self.send = send
         self.write_info = write_info
@@ -86,6 +126,7 @@ class Recorder:
         self._last_counter = None
         self._missing = self._blank = 0  # so far
         self._specs: dict[int, dict] = {}  # unit -> what the engine said about it
+        self._ahead: dict[int, _Ahead] = {}  # unit -> its files
         self._more = threading.Condition()
         self._part_of: dict[int, _Part] = {}  # unit -> the part that has its frames
         self._open: list[_Part] = []
@@ -109,6 +150,8 @@ class Recorder:
             part = self._part_of.get(unit)
             if part is None:
                 self._specs[unit] = spec
+                if not spec.get("goes_on") and any(in_nwb(o) for o in spec["outputs"]):
+                    self._ahead[unit] = _Ahead(spec["outputs"], self.write_info)
                 self._more.notify_all()
             elif spec.get("goes_on"):  # it did so already
                 part.changed(spec["outputs"])
@@ -152,13 +195,15 @@ class Recorder:
         while self._open:
             self._finish.put(self._open.pop(0))
         self._finish.put(None)
+        for ahead in self._ahead.values():
+            ahead.discard()
         while self._finisher.is_alive():
             self._finisher.join(0.05)
             tell()
 
     # ---------------- writer thread
     def _begin(self, unit: int, spec: dict) -> _Part:
-        part = _Part({"first": unit * self.per_file, **spec}, self._last_counter)
+        part = _Part({"first": unit * self.per_file, **spec}, self._last_counter, self.write_info, self._ahead.pop(unit, None))
         part.before = self._open[-1] if self._open else None
         self._open.append(part)
         self._part_of[unit] = part
@@ -248,7 +293,9 @@ class Recorder:
                     extra["Frames_saved"] = part.writers[k].frames
                     extra["Frames_blank"] = result["blank_per_channel"][k]
                     extra["Frames_missing_camera_counter"] = result["missing"]
-                    if hasattr(part.writers[k], "finish"):
+                    if in_nwb(o):
+                        part.writers[k].finish(self.write_info.values(extra))
+                    elif hasattr(part.writers[k], "finish"):
                         part.writers[k].finish(result)
                     else:
                         self.write_info(o["wii"], extra)
@@ -278,13 +325,26 @@ class Recorder:
                 f.write(f"{r['frame'] - first_frame},{r['counter']},{a},{r['status']}" + (f",{r.get('tick', '')}" if ticks else "") + "\n")
 
 
-def info_writer(job: dict, frame_shape, exposure_log: bool):
-    """write_info for Recorder: the .wii with what the camera job knows."""
-    def write(path, extra):
-        if exposure_log:
+class InfoWriter:
+    """write_info for Recorder: the .wii with what the camera job knows, or the same values for a file that has them inside."""
+
+    def __init__(self, job: dict, frame_shape, exposure_log: bool):
+        self.job, self.frame_shape, self.exposure_log = job, tuple(frame_shape), exposure_log
+
+    @property
+    def fps(self) -> float:
+        return self.job["fps"]
+
+    def _about(self, extra: dict) -> tuple:
+        extra = dict(extra)
+        if self.exposure_log:
             extra["Exposure_log"] = "camera exposure output"
         else:
             extra.pop("Frames_blank", None)
-        write_wii(path, job["fps"], job.get("wii_exposure_s", job["exposure_s"]) * 1e3, job["roi"], frame_shape,
-                  extra)
-    return write
+        return self.fps, self.job.get("wii_exposure_s", self.job["exposure_s"]) * 1e3, self.job["roi"], self.frame_shape, extra
+
+    def values(self, extra: dict) -> dict:
+        return dict(wii_values(*self._about(extra)))
+
+    def __call__(self, path, extra: dict) -> None:
+        write_wii(path, *self._about(extra))

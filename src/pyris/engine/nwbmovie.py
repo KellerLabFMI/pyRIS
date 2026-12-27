@@ -163,6 +163,13 @@ class NwbWriter:
     def close(self, wait_for_disk: bool = True) -> None:
         self._shut(wait_for_disk)
 
+    def discard(self) -> None:
+        """It was made ahead, and is not needed. A file with images stays."""
+        self._shut(False)
+        if not self.frames:
+            self.path.unlink(missing_ok=True)
+            beside(self.path).unlink(missing_ok=True)
+
     def finish(self, settings: dict) -> None:
         for path, images in self.files:
             complete(path, settings if path == self.path else {**settings, "Frames_saved": images}, images)
@@ -220,6 +227,66 @@ def complete(path, settings: dict | None = None, images: int | None = None) -> i
             raise RuntimeError(f"{path.name} was not closed as it should be")
     beside(path).unlink(missing_ok=True)
     return n
+
+
+class Images:
+    """The images of a recording: where each is in its file, also in the files with which it went on (_2, _3, ...). They are read as plain bytes, as from a .wid."""
+
+    def __init__(self, path):
+        import h5py
+        path, self.info, self.cut_off = Path(path), {}, False
+        self.files: list[Path] = []
+        places = []
+        while path.exists():
+            with h5py.File(path, "r") as f:
+                if WRITTEN not in f:
+                    raise ValueError(f"{path.name} was not recorded by pyRIS.")
+                data = _data(f)
+                shape = data.shape[1:]
+                if data.chunks != (1, *shape) or data.compression or data.dtype != "<u2":
+                    raise ValueError(f"{path.name} was changed by another program: its images are not where pyRIS has put them.")
+                if not self.files:
+                    self.shape, self.info = shape, {k: str(v) for k, v in f[SETTINGS].attrs.items()}
+                elif shape != self.shape:
+                    raise ValueError(f"{path.name} has images of another size.")
+                n = len(data)
+                if beside(path).exists():
+                    self.cut_off, n = True, written(f)
+                at = np.zeros(n, np.int64)
+
+                def note(piece):
+                    if piece.chunk_offset[0] < n:
+                        at[piece.chunk_offset[0]] = piece.byte_offset
+                data.id.chunk_iter(note)
+            places += [np.stack([np.full(n, len(self.files)), at], 1)]
+            self.files.append(path)
+            path = self.files[0].with_name(f"{self.files[0].stem}_{len(self.files) + 1}{path.suffix}")
+        if not self.files:
+            raise FileNotFoundError(f"{path.name} is not there")
+        self.places = np.concatenate(places)
+
+    def __len__(self) -> int:
+        return len(self.places)
+
+    def rows(self, indices, y0: int, y1: int):
+        """Lines y0..y1 of these images, one array at a time."""
+        width = self.shape[1]
+        size, f, opened = 2 * width * (y1 - y0), None, -1
+        try:
+            for i in indices:
+                k, at = self.places[int(i)].tolist()
+                if k != opened:
+                    if f:
+                        f.close()
+                    f, opened = open(self.files[k], "rb", buffering=0), k
+                f.seek(at + 2 * width * y0)
+                got = f.read(size)
+                if len(got) < size:
+                    raise ValueError(f"{self.files[k].name} ends inside image {i}.")
+                yield np.frombuffer(got, "<u2").reshape(y1 - y0, width)
+        finally:
+            if f:
+                f.close()
 
 
 def images_by_places(path):

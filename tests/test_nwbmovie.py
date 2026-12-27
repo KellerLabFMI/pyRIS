@@ -9,6 +9,8 @@ import pytest
 
 from pyris.engine import nwbmovie
 from pyris.engine.formats.nwb import Nwb
+from pyris.engine.playback import Recording, find_recordings, open_movie
+from pyris.engine.recorder import InfoWriter, Recorder
 
 SHAPE = (48, 70)  # lines, pixels
 
@@ -113,3 +115,68 @@ def test_nothing_is_written_over(tmp_path):
     with pytest.raises(FileExistsError):
         _writer(tmp_path / "a_ch525.nwb")
     assert (tmp_path / "a_ch525.nwb").read_bytes() == b"there"
+
+
+def _spec(tmp_path, index, planned, channels=("ch525",)):
+    names = [str(tmp_path / f"S1-T{5 + index}_{c}") for c in channels]
+    return {"index": index, "lost_file": str(tmp_path / f"lost{index}.txt"), "outputs": [
+        {"wid": f"{n}.nwb", "wii": f"{n}.nwb", "frames_csv": f"{n}_frames.csv", "wii_extra": {"Channel": c, "Frames_planned": planned}}
+        for n, c in zip(names, channels)]}
+
+
+def _recorder(tmp_path, per_file, planned):
+    sent = []
+    info = InfoWriter({"fps": 50.0, "exposure_s": 0.01, "roi": [0, 0, SHAPE[1], SHAPE[0]]}, SHAPE, False)
+    return Recorder(_spec(tmp_path, 0, planned), per_file, 200, lambda kind, d: sent.append((kind, d)), info), sent
+
+
+def _put(r, frames):
+    for i in frames:
+        r.put(0, _image(i), {"frame": i, "counter": i + 1, "arrival": i * 0.02, "status": "ok"})
+
+
+def test_a_recording_in_two_files_is_opened_by_the_data_viewer(tmp_path):
+    r, sent = _recorder(tmp_path, 10, 10)
+    r.add_part(_spec(tmp_path, 1, 10))
+    _put(r, range(17))
+    r.close()
+    assert r.error is None and [d["written"] for kind, d in sent if kind == "part_done"] == [10, 7]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["S1-T5_ch525.nwb", "S1-T6_ch525.nwb"]
+    found = {f["base"]: f for f in find_recordings(tmp_path)}
+    assert set(found) == {"S1-T5", "S1-T6"}
+    rec = Recording(found["S1-T6"])
+    movie, = rec.movies
+    assert (rec.n, rec.fps, movie.suffix, rec.problems) == (7, 50.0, "ch525", [])
+    assert movie.info["Frames_saved"] == "7" and movie.sensor_region() == [0, 0, SHAPE[1], SHAPE[0]]
+    assert all(np.array_equal(movie.frame(i), _image(10 + i)) for i in range(7))
+    lines = list(open_movie(movie.source).rows([6, 0, 3], 5, 9))
+    assert all(np.array_equal(a, _image(10 + i)[5:9]) for a, i in zip(lines, (6, 0, 3)))
+    assert Recording.from_file(movie.path).base == "S1-T6"
+
+
+def test_a_file_that_was_made_ahead_and_is_not_needed_is_gone(tmp_path):
+    r, _ = _recorder(tmp_path, 10, 10)
+    r.add_part(_spec(tmp_path, 1, 10))
+    _put(r, range(4))
+    r.close()
+    assert r.error is None and [p.name for p in tmp_path.iterdir()] == ["S1-T5_ch525.nwb"]
+
+
+def test_a_recording_that_went_on_in_its_file_is_one_movie(tmp_path):
+    r, _ = _recorder(tmp_path, 10, 10)
+    r.add_part({**_spec(tmp_path, 0, 20), "unit": 1, "goes_on": True})
+    _put(r, range(15))
+    r.close()
+    assert r.error is None and (tmp_path / "S1-T5_ch525_2.nwb").exists()
+    (found,) = find_recordings(tmp_path)
+    movie, = Recording(found).movies
+    assert movie.n == 15 and all(np.array_equal(a, _image(i)) for i, a in enumerate(movie.rows(range(15), 0, SHAPE[0])))
+
+
+def test_the_data_viewer_says_that_a_recording_was_cut_off(tmp_path):
+    w = _writer(tmp_path / "S1-T5_ch525.nwb")
+    for i in range(1, 6):
+        w.write(_image(i))
+    w._shut(False)  # as after a kill: never finished
+    rec = Recording(find_recordings(tmp_path)[0])
+    assert rec.n == 5 and "cut off" in rec.problems[0]

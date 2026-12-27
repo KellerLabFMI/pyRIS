@@ -106,8 +106,9 @@ def recording_names(cfg: dict, stack_id: int, suffixes: list[str] | None = None,
     for i, suffix in enumerate(suffixes):
         own = camera_folder(cfg, cameras[i])
         stem = own / f"{base}_{suffix}"
-        out[f"wid{i}"] = stem.with_suffix(".wid")
-        out[f"wii{i}"] = stem.with_suffix(".wii")
+        nwb = cfg.get("storage", {}).get("record_nwb")
+        out[f"wid{i}"] = stem.with_suffix(".nwb" if nwb else ".wid")
+        out[f"wii{i}"] = stem.with_suffix(".nwb" if nwb else ".wii")  # with NWB the settings are in the file of the images
         out[f"frames{i}"] = about / f"{base}_{suffix}_frames.csv"
     out["json"] = folder / f"{base}_acq.json"
     out["stim"] = about / f"{base}_stim.csv"

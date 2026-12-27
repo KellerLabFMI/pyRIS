@@ -22,8 +22,9 @@ from pathlib import Path
 KINDS = {".czi": ("Zeiss CZI", "zeiss"), ".lsm": ("Zeiss LSM", "tiff"), ".nd2": ("Nikon ND2", "nikon"), ".lif": ("Leica LIF", "leica"),
          ".lof": ("Leica LOF", "leica"), ".oib": ("Olympus OIB", "olympus"), ".oif": ("Olympus OIF", "olympus"), ".ims": ("Imaris", "imaris"),
          ".stk": ("MetaMorph STK", "tiff"), ".tif": ("TIFF", "tiff"), ".tiff": ("TIFF", "tiff"), ".btf": ("TIFF", "tiff"), ".nwb": ("NWB", "nwb"), ".xml": ("Bruker Prairie View", "bruker")}
+RECORDED = re.compile(r"(S\d+-T\d+)_([^_.]+)(_\d+)?\.nwb", re.I)  # images that pyRIS has recorded straight into NWB (nwbmovie.py): no file of others
 WITH_SIGNALS = ("nwb", "bruker")  # modules that have signals_of(path, zero)
-OF_PYRIS = re.compile(r"_[^_.]+\.(wid|bin|oebin)$|\.lvd$|_config\.h5$|_acq\.json$")  # what a recording of pyRIS has
+OF_PYRIS = re.compile(r"_[^_.]+\.(wid|bin|oebin|nwb)$|\.lvd$|_config\.h5$|_acq\.json$")  # what a recording of pyRIS has
 OF_FIBERS = ("_config.h5", "_aux.h5")  # beside the .tif of a fiber recording, which is not one of these
 _NUMBER = re.compile(r"\d+(?=\D*$)")  # the last one in a name
 
@@ -36,7 +37,7 @@ _lock = threading.Lock()
 def kind_of(path) -> tuple[str, str] | None:
     """(what it is in words, module that reads it), or None: it is a file of pyRIS, or no images."""
     path = Path(path)
-    kind = KINDS.get(path.suffix.lower())
+    kind = KINDS.get(path.suffix.lower()) if not RECORDED.fullmatch(path.name) else None
     if kind and path.suffix == ".tif" and any(path.with_name(path.stem + end).exists() for end in OF_FIBERS):
         return None
     if kind and kind[1] == "bruker" and not _is_bruker(path):
@@ -127,6 +128,8 @@ def found_in(folder, names, stop=lambda: False) -> list[dict]:
     numbered: dict = {}  # name with # for its number: those files, as long as each of them may have one image only
     for name in sorted(names):
         stem, ending = os.path.splitext(name)
+        if RECORDED.fullmatch(name):
+            continue
         if ending.lower() == ".nwb" and any(n.startswith((f"{stem}_", f"{stem}.")) and OF_PYRIS.search(n) for n in there):
             continue  # made by pyRIS of the files beside it (nwb.py): they are listed themselves
         if (m := _BRUKER.match(name)) and f"{m[1]}.xml" in there or ending.lower() == ".xml" and (stop() or not _is_bruker(folder / name)):
