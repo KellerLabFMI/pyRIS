@@ -56,10 +56,18 @@ LAB = """# What holds for all setups of this lab. It comes over rigs/lab.yaml of
 # file_prefix: 'S1-T'
 
 # The standard file formats, for all setups. What is entered here can no longer be changed in the windows; without a line it is as in Settings or on the page.
+# One line for each source of data. An ending of your own for the names of the raw files: {format: wid, ending: raw}, in versions of pyRIS that have it.
 # formats:
+#   widefield: wid  # with .wii
+#   two_photon: bin  # with .ini
+#   fibers: tif  # with _config.h5 and _aux.h5
+#   photometry: lvd  # with .ach and _photometry.csv
+#   auxiliary_recorder: lvd  # with .ach
+#   patch_clamp: dat  # with .npy and .oebin
+#   electrodes: dat  # EEG, LFP, tetrodes, Neuropixels, with .npy and .oebin
+#   behaviour_camera: avi  # Motion JPEG, about 10 times smaller. Or avi_finest (4 times), avi_coarse (20 times), eye (uncompressed)
 #   compressed_copy: none  # a lossless .h5 beside the raw images of a widefield camera, made while recording. Or zstd (fast, MATLAB needs a plugin), gzip (plain h5read)
 #   details_file: false  # true makes a text file with all details beside the images (_acq.json)
-#   behaviour_video: normal  # .avi (Motion JPEG), about 10 times smaller. Or finest (4 times), coarse (20 times), uncompressed (.eye)
 
 # The users with their profiles and themes.
 # user_folder: '//server/share/pyris-users'

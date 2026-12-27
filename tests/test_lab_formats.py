@@ -37,13 +37,13 @@ def all_setups() -> dict:
 def test_the_present_formats_entered_change_no_setup(private_settings):
     before = all_setups()
     assert not any(load_config(p, session=False)["_lab_formats"] for p in before)
-    write(private_settings, "lab.yaml", file_prefix="S1-T", formats={"compressed_copy": "none", "details_file": False, "behaviour_video": "normal"})
+    write(private_settings, "lab.yaml", file_prefix="S1-T", formats={**{k: next(iter(f)) for k, (_, f) in labformats.SOURCES.items()}, "compressed_copy": "none", "details_file": False})
     assert all_setups() == before
     assert set(cfg_of(RIG)["_lab_formats"]) == {"storage.online_compression", "storage.save_details"}
 
 
 def test_an_entry_counts_wherever_there_is_such_a_setting(private_settings):
-    write(private_settings, "lab.yaml", formats={"compressed_copy": "gzip", "details_file": True, "behaviour_video": "uncompressed"})
+    write(private_settings, "lab.yaml", formats={"compressed_copy": "gzip", "details_file": True, "behaviour_camera": ".eye"})
     wide, two, camera = cfg_of(RIG), cfg_of("rig2-2p"), cfg_of(CAMERA)
     assert (wide["storage"]["online_compression"], wide["storage"]["codec"], wide["storage"]["save_details"]) == (True, "gzip", True)
     assert not wide["storage"]["delete_raw_after_verify"]
@@ -69,7 +69,7 @@ def test_saved_settings_and_profiles_do_not_hide_it(private_settings, monkeypatc
         assert not newrig.rig_file(cfg).get("storage", {}).get("save_details") and cfg["storage"]["save_details"]
 
 
-@pytest.mark.parametrize("formats", [{"compressed_copy": "zip"}, {"details_file": "no"}, {"details_file": 1}, {"behaviour_video": ["normal"]},
+@pytest.mark.parametrize("formats", [{"compressed_copy": "zip"}, {"details_file": "no"}, {"details_file": 1}, {"behaviour_camera": ["avi"]}, {"widefield": "tif"}, {"widefield": {"form": "wid"}}, {"two_photon": {"ending": "a.b"}},
                                      {"compressed_copy": False}, ["details_file"]])
 def test_a_wrong_value_is_told_at_the_start(private_settings, formats):
     write(private_settings, "lab.yaml", formats=formats)
@@ -92,3 +92,19 @@ def test_its_inputs_are_locked_and_the_others_are_not(app, private_settings):
     p.restore_defaults()
     assert fields["save_details"].isChecked()
     p.deleteLater()
+
+
+def test_every_program_that_records_has_an_entry():
+    saves_nothing = {"vr", "vrcontrol"}
+    assert {e for engines, _ in labformats.SOURCES.values() for e in engines} == set(rigs.ENGINES) - saves_nothing
+
+
+def test_an_own_ending_counts_for_its_source_only_and_is_told_where_there_is_none(private_settings):
+    lab = {"formats": {"two_photon": {"format": "bin", "ending": ".raw"}, "widefield": {"ending": "wid"}}}
+    two, wide = ({"rig": {"engine": e}, "raw_ending": ""} for e in ("twophoton", "widefield"))
+    assert labformats.apply(two, lab, []) == ["raw_ending"] and two["raw_ending"] == "raw"
+    assert labformats.apply(wide, lab, []) == [] and wide["raw_ending"] == ""
+    assert labformats.unknown(lab, two) == [] and labformats.unknown(lab, {"rig": {"engine": "twophoton"}}) == ["two_photon: ending"]
+    write(private_settings, "lab.yaml", formats={"fibers": {"ending": "raw"}})
+    known = rigs.rigs()
+    assert "fibers: ending" in rigs.not_used(known["rig8-fiber"]) and not rigs.not_used(known[RIG])

@@ -205,7 +205,7 @@ def not_used(rig: Rig) -> str:
     """Sections in the private file of this setup that no program reads, for example because of a typing mistake, or an empty text."""
     wrong = [] if on_computer_of(rig.path) != rig.path else unknown_parts(rig.path)
     said = [f"{private_file(rig.path)}: not used, because nothing with this name runs on the computer of {rig.id}: {', '.join(wrong)} (under parts)."] if wrong else []
-    if new := labformats.unknown(config.read_yaml(file := config.lab_file(rig.path))):
+    if new := labformats.unknown(config.read_yaml(file := config.lab_file(rig.path)), config.read_rig(rig.path)):
         said.append(f"{file}: not used, because this version of pyRIS does not know it: {', '.join(new)} (under formats).")
     return " ".join(said)
 
