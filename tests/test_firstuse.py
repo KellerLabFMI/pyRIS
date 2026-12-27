@@ -16,7 +16,8 @@ from pyris.engine.firstuse import FAILS, SKIPPED, WORKS
 from pyris.engine.twophoton.devices import Power, Stage
 
 MOVES_OR_LIGHTS = ("laser", "imaging_laser", "power", "stage", "manipulator", "scanner", "detector", "board", "led", "analog_out", "modulation", "pulse_out",
-                   "valves", "electrodes", "patch", "lines", "sound_out", "led_switch", "vr_marker")
+                   "valves", "electrodes", "patch", "lines", "sound_out", "led_switch", "vr_marker", "disk", "pinhole",
+                   "lifetime", "behaviour_board")
 
 
 @pytest.fixture
@@ -48,7 +49,7 @@ def do(trial, until=None, answer=WORKS):
 # ------------------------------------------------------------------ the list of checks
 def test_every_check_is_complete_and_what_can_do_damage_has_safeguards():
     file = firstuse._file()
-    assert set(file["kinds"]) <= {*drivers.KINDS, "led", "any"}
+    assert set(file["kinds"]) == {*drivers.KINDS, "led", "any"}
     for kind, about in file["kinds"].items():
         checks = [firstuse.Check(**c) for c in about["checks"]]
         assert len({c.id for c in checks}) == len(checks), kind
@@ -281,6 +282,37 @@ def test_what_the_checklist_answers_is_what_the_driver_asks(rig, monkeypatch):
         assert t.print and dev.first_use.most(next(iter(t.most()))) is not None
         do(t)
         assert dev.first_use.trial.most() == {}, kind
+
+
+def test_the_disk_and_the_laser_beside_a_camera():
+    """They hang at engine.confocal, not at the engine itself."""
+    done = []
+
+    def link(driver, **state):
+        return SimpleNamespace(connected=True, answered=True, label="there", error="", do=lambda f, key=None: f(driver), **state)
+    laser = SimpleNamespace(set_shutter=lambda on: done.append(("shutter", on)))
+    power = SimpleNamespace(set_percent=lambda percent: done.append(("power", percent)))
+    gone = SimpleNamespace(connected=False, answered=True, label="", error="no answer")
+    beside = SimpleNamespace(kinds=("disk", "imaging_laser", "power"), links={"disk": gone, "imaging_laser": link(laser), "power": link(power)})
+    e = SimpleNamespace(confocal=beside, state="live", stop=lambda: done.append("stop"), make_safe=lambda: done.append("safe"))
+    assert firstuse.device_state(e, "disk") == (False, "no answer") and firstuse.device_state(e, "power") == (True, "there")
+    firstuse.stopper(e, "power")()
+    assert done == ["stop", "safe", ("shutter", False), ("power", 0.0)]
+
+
+def test_a_laser_behind_a_modulator_begins_with_little_light(cfg):
+    """It is on all the time, so the checks of an ordinary laser would not fit."""
+    before, checks = firstuse._asked("laser", "modulated")
+    assert "on" not in [c["id"] for c in checks] and before
+    d = next(d for d in drivers.devices("laser").values() if d.driver == "modulated")
+    drivers.apply(cfg, d.id)
+    dev = drivers.load("laser", "modulated")(cfg)
+    dev.first_use = firstuse.limit(cfg, "laser", "modulated", d)
+    top = dev._max_mw
+    dev.cfg["mw_at_full"] = top
+    dev.check_power(top / 10)
+    with pytest.raises(ValueError, match="never run"):
+        dev.check_power(top / 5)
 
 
 def test_a_focus_lens_has_no_limit_of_moves_but_its_own_checks():

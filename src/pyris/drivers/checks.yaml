@@ -30,6 +30,7 @@ packages:
   pylibxdaq: {name: pylibxdaq, install: uv sync --extra xdaq, maker: XDAQ driver of KonteX}
   glfw: {name: glfw, install: uv sync --extra vr}
   moderngl: {name: moderngl, install: uv sync --extra vr}
+  harp: {name: harp-serial, install: uv sync --extra harp}
 
 kinds:
   any:
@@ -70,6 +71,7 @@ kinds:
       - {id: lines, do: "Test outputs: switch one output after the other.", see: "Only this line changes, at the place where its cable is.", risk: true}
       - {id: trigger, do: "Start Live and look at the camera trigger and the light line on an oscilloscope.", see: "Pulses have the length and rate that pyRIS says.", ask: "Length and rate", risk: true}
       - {id: stop, do: "Press Stop while it runs.", see: "All outputs go to 0 V at once.", risk: true}
+      - {id: focus, do: "If an output moves a lens or a piezo (Focus steps): objective raised, record 2 planes that are 1 µm apart.", see: "The output has the voltages for 0 and 1 µm, and goes back to that of 0 µm.", ask: "Volts", risk: true}
       - {id: close, do: "Close pyRIS.", see: "All outputs are at 0 V.", risk: true}
 
   led:
@@ -107,6 +109,7 @@ kinds:
       - {id: shutter, do: "Laser power at 0 %: open the shutter of the laser, then close it.", see: "It opens and closes, and pyRIS shows it.", risk: true}
       - {id: tune, do: "Go to a wavelength 10 nm away.", see: "The laser goes there, and pyRIS shows when it is ready.", ask: "Set and shown nm", risk: true}
       - {id: far, do: "Go to the shortest and the longest wavelength that you use.", see: "Both are reached.", risk: true}
+      - {id: dispersion, do: "If its dispersion compensation is set here: beam on the power meter, change it by a small step and back.", see: "pyRIS and the laser show the same value. Pulses can get shorter by it: they are then stronger at the same power.", ask: "Set and shown", risk: true}
       - {id: close, do: "Close pyRIS.", see: "The shutter of the laser is closed.", risk: true}
 
   power:
@@ -305,6 +308,65 @@ kinds:
       - {id: smooth, do: "Let the picture move at a steady speed for 1 minute.", see: "It moves evenly, no picture is left out.", ask: "Pictures per second"}
       - {id: stop, do: "Press Stop.", see: "The screen shows its resting picture."}
 
+  disk:
+    before:
+      - "All lasers and lamps in front of the disk are off or blocked: light on a disk that stands can damage it"
+      - The highest speed in Settings is allowed for this disk
+      - I can switch off the unit by hand
+    checks:
+      - {id: idle, do: "Look at the unit after the start of pyRIS.", see: "Its shutter is closed, if it has one."}
+      - {id: same, do: "Compare speed, filters and dichroic with the unit itself.", see: "They are the same.", ask: "Unit, pyRIS"}
+      - {id: turn, do: "Without light: let the disk turn at its lowest speed, then stop it.", see: "It turns and stops without other sounds, and pyRIS shows it.", risk: true}
+      - {id: speed, do: "Without light: raise the speed in steps to the one that you need.", see: "It runs evenly, and the unit shows the same speed.", ask: "Set and shown rpm", risk: true}
+      - {id: parts, do: "Without light: go through all filters, the dichroic and the slides.", see: "The right part moves to the right place, and pyRIS waits for it.", risk: true}
+      - {id: refused, do: "Light blocked, disk stopped: start Live.", see: "pyRIS refuses it, because the disk stands.", risk: true}
+      - {id: stripes, do: "Disk turns: Live with little light on an even slide.", see: "The image is even, without stripes.", ask: "Speed and exposure", risk: true}
+      - {id: close, do: "Close pyRIS.", see: "The shutter closes first, then the disk stops.", risk: true}
+
+  pinhole:
+    before:
+      - The laser shutter is closed and the PMTs are off
+    checks:
+      - {id: same, do: "Compare the pinhole in pyRIS with the wheel itself.", see: "It is the same one."}
+      - {id: move, do: "Go to the next pinhole, then to the first and the last one.", see: "The right one is in each time.", ask: "Size chosen, size in place", risk: true}
+      - {id: light, do: "With little light on an even slide: go from the largest to the smallest.", see: "The image gets darker with each step.", risk: true}
+
+  lifetime:
+    before:
+      - "I know the highest voltage that each input takes, and the signals of laser and detectors stay below it"
+      - "No detector is connected to the unit and the digitizer with a T piece"
+      - The room is dark and the laser shutter is closed
+    checks:
+      - {id: found, do: "Compare name and number of inputs with the unit.", see: "They are the same."}
+      - {id: sync, do: "Laser on, its shutter closed: look at the rate of the laser pulses.", see: "It is the one that the laser has.", ask: "Shown and true MHz", risk: true}
+      - {id: dark, do: "In the dark: detectors on, look at the rate of the photons.", see: "Only few, in every input that is used.", ask: "Photons per second", risk: true}
+      - {id: little, do: "Bright beads with little light.", see: "The rate rises, and stays below 5 % of the laser pulses.", ask: "Photons per second", risk: true}
+      - {id: lines, do: "The same beads: compare the image with that of the digitizer.", see: "The beads are at the same places, also left and right.", risk: true}
+      - {id: dye, do: "Measure a dye of known lifetime, then a second one.", see: "The decay rises on the left, and the second lifetime is right.", ask: "Dyes, ns found", risk: true}
+      - {id: file, do: "Record for 1 minute and open the file of the photons.", see: "Image and lifetimes are the same, and no line pulses are missing.", risk: true}
+
+  exchange:
+    before:
+      - Nothing that the other program switches by itself can do damage
+    checks:
+      - {id: connect, do: "Start the other program.", see: "pyRIS shows that it is connected."}
+      - {id: there, do: "Start and stop a recording.", see: "The other program gets both, with the right name.", risk: true}
+      - {id: back, do: "Send a value and an event from there.", see: "Both are in the traces and in the file of the recording.", ask: "Delay in ms", risk: true}
+      - {id: gone, do: "Close the other program during a recording.", see: "pyRIS says it, and the recording goes on.", risk: true}
+
+  behaviour_board:
+    before:
+      - "I know the highest voltage that the inputs take, and stay below it"
+      - Valves and motors are not connected to the board
+      - No animal is at the setup
+    checks:
+      - {id: idle, do: "Measure the outputs after the start of pyRIS.", see: "All are low."}
+      - {id: inputs, do: "Interrupt or switch one input after the other.", see: "The right trace changes, each time once.", risk: true}
+      - {id: known, do: "Put a known voltage within the range on the analog inputs.", see: "pyRIS shows this voltage.", ask: "Put in, shown", risk: true}
+      - {id: time, do: "Give one signal to the board and to the recorder.", see: "Both have it at the same time.", ask: "Difference in ms", risk: true}
+      - {id: triggers, do: "If it triggers cameras: record for 1 minute.", see: "Number and rate of the images are right.", ask: "Rate, images", risk: true}
+      - {id: close, do: "Close pyRIS during a recording, then look at the outputs.", see: "All are low.", risk: true}
+
 drivers:
   camera/dcam: {maker: DCAM-API of Hamamatsu, library: dcamapi}
   camera/andor: {maker: "SDK3 of Andor, which comes with Solis"}
@@ -408,3 +470,63 @@ drivers:
     note: Close LinLab before you start pyRIS. A wrong scale would show here as 10 times too far.
   stage/zaber:
     note: "Home it in the program of Zaber first, with the objective taken out. pyRIS never sends it home."
+  stage/pi:
+    note: "An axis that does not know where it is stays refused. Do its reference move in PIMikroMove, with the objective taken out. pyRIS never starts one."
+  manipulator/scientifica:
+    note: "Close LinLab before you start pyRIS. Leave the approach switch at the hand control off."
+    checks: &along
+      - {id: along, do: "Without a pipette: move along the pipette by 1,000 µm, slowly, and back.", see: "It goes along the line of the holder, not beside it.", ask: "How far beside it", risk: true, most: {um: 1000}}
+      - {id: after, do: "Without a pipette: press Stop during this way and read the control box.", see: "It stands still at once.", ask: "How far it still went", risk: true, most: {um: 1000}}
+  manipulator/sm10:
+    note: "The box counts its axes through, also those of a stage at the same box. Be sure of the numbers before the first move."
+    checks: *along
+  power/kinesis:
+    note: "After its power was off it looks for its zero when pyRIS connects, and lets all the light through on the way: block the beam before you start pyRIS."
+    checks:
+      - {id: zero_way, do: "Beam blocked: switch the mount off and on, then start pyRIS.", see: "The shutter of the laser is closed while the plate turns.", ask: "Seconds to its zero", risk: true, most: {percent: 5}}
+  imaging_laser/by_hand:
+    instead: true
+    note: "pyRIS cannot close the shutter of this laser. Only the shutter of the microscope and the power control keep its light away."
+    before: *beam
+    checks:
+      - {id: name, do: "Compare the wavelength in pyRIS with the label of the laser.", see: "They are the same."}
+      - {id: shutter, do: "Beam blocked behind the objective: start Live, then press Stop.", see: "The shutter of the microscope opens with the scan and closes with Stop.", risk: true}
+      - {id: close, do: "Close pyRIS during Live.", see: "The shutter of the microscope is closed.", risk: true}
+      - {id: ended, do: "End pyRIS in the task manager during Live.", see: "The shutter closes. If it does not, note it: close the laser by hand each time.", ask: "What the shutter does", risk: true}
+  imaging_laser/fixed:
+    instead: true
+    before: *beam
+    checks:
+      - {id: name, do: "Compare the wavelength in pyRIS with the label of the laser.", see: "They are the same."}
+      - {id: idle, do: "Look at the shutter in its beam after the start of pyRIS.", see: "It is closed."}
+      - {id: shutter, do: "Beam blocked, power at 0 %: start Live, then press Stop.", see: "The shutter opens with Live and closes with Stop.", risk: true}
+      - {id: close, do: "Close pyRIS during Live.", see: "The shutter is closed.", risk: true}
+      - {id: ended, do: "End pyRIS in the task manager during Live.", see: "The shutter closes.", ask: "What the shutter does", risk: true}
+  laser/modulated:
+    instead: true
+    note: "The laser itself stays on all the time: only the modulator keeps its light away, so its voltage with the least light has to be right."
+    before: *beam
+    checks:
+      - {id: name, do: "Compare name and wavelength with the label of the laser.", see: "They are the same."}
+      - {id: idle, do: "Laser off: measure the voltage for the modulator after the start of pyRIS.", see: "It is that of the least light.", ask: "Volts"}
+      - {id: volts, do: "Laser off: give one pulse at the lowest power during Live and look at the voltage on an oscilloscope.", see: "It rises only for the pulse, and has its length.", ask: "Volts and ms", risk: true, most: {percent: 10}}
+      - {id: rest, do: "Laser on: measure the light behind the objective without a pulse.", see: "It is the least that there is.", ask: "mW", risk: true, most: {percent: 10}}
+      - {id: power, do: "Long pulses at 5 and 10 % of the highest power into the power meter.", see: "They have the power that pyRIS says.", ask: "Set and measured mW", risk: true, most: {percent: 10}}
+      - {id: stop, do: "Press Stop during a pulse.", see: "The light goes off at once.", risk: true, most: {percent: 10}}
+      - {id: limit, do: "Enter a power above the highest one.", see: "pyRIS refuses it.", risk: true, most: {percent: 10}}
+      - {id: full, do: "Raise the power in steps to the highest that you need.", see: "The meter follows and nothing gets hot.", ask: "Highest measured mW", risk: true}
+      - {id: close, do: "Close pyRIS during a pulse.", see: "The modulator lets no light through.", risk: true}
+  ball/quadrature_encoder:
+    checks:
+      - {id: count, do: "Turn it once around by hand, slowly, then fast.", see: "Both give the pulses of one turn times the decoding.", ask: "Counts slow, fast"}
+  valves/harp:
+    note: "The board ends the pulse of a valve itself, but not that of a servo motor: nothing that must not last belongs at a servo motor."
+    checks:
+      - {id: ended, do: "Without water: end pyRIS in the task manager during a long opening. Then pull the USB cable during one.", see: "The valve closes by itself both times.", ask: "What the valve does", risk: true}
+      - {id: servo, do: "If a servo motor is used: look at its pulses on an oscilloscope before you connect it.", see: "They stay within the limits in Settings.", ask: "Pulse in µs", risk: true}
+  pinhole/thorlabs_mph16: {maker: "Program of Thorlabs for the MPH16. Close it before you start pyRIS"}
+  lifetime/timeharp260: {maker: "TH260Lib of PicoQuant with its driver. Close its program before you start pyRIS", library: TH260Lib64}
+  lifetime/multiharp150: {maker: "MHLib of PicoQuant with its driver. Close its program before you start pyRIS", library: MHLib64}
+  lifetime/picoharp330: {maker: "PH330Lib of PicoQuant with its driver. Close its program before you start pyRIS", library: PH330Lib}
+  lifetime/spc150: {maker: "SPCM-DLL of Becker & Hickl with its driver. Close SPCM before you start pyRIS", library: spcm64}
+  lifetime/spc180n: {maker: "SPCM-DLL of Becker & Hickl with its driver. Close SPCM before you start pyRIS", library: spcm64}

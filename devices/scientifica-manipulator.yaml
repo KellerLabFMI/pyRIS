@@ -1,0 +1,6 @@
+name: Scientifica PatchStar, MicroStar or IVM
+what: "Micromanipulator for a patch pipette or electrodes at a Motion Card, version 2 or 3, on a COM port"
+kind: manipulator
+driver: scientifica
+automatic: false
+settings: {}

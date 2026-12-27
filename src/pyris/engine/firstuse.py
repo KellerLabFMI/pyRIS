@@ -380,6 +380,14 @@ def device_state(engine, kind: str) -> tuple[bool | None, str]:
     if hasattr(e, "device_state") and kind in getattr(e, "kinds", ()):  # two-photon
         s = e.device_state(kind)
         return s["connected"], str((s["label"] if s["connected"] else s["error"]) or "")
+    if (beside := getattr(e, "confocal", None)) and kind in beside.kinds:  # disk, pulsed laser and its power at a camera setup
+        link = beside.links[kind]
+        return (True, link.label) if link.connected else (False, link.error) if link.answered else (None, "")
+    if kind in ("exchange", "behaviour_board") and hasattr(e, "outside"):
+        device = e.outside.exchange if kind == "exchange" else e.outside.board
+        if device is None:
+            return None, ""
+        return (True, device.title) if device.connected else (False, "It is not connected")  # its own words can name computers
     if kind in ("manipulator", "amplifier") and getattr(e, kind, None) is not None:
         part = getattr(e, kind)
         there = part.connected if kind == "manipulator" else bool(part.told)
@@ -422,7 +430,7 @@ def stopper(engine, kind: str):
 
     def dark():
         """Each also if another one failed."""
-        links = getattr(engine, "links", {})
+        links = {**getattr(engine, "links", {}), **getattr(getattr(engine, "confocal", None), "links", {})}
         steps = [engine.stop, engine.make_safe]
         if "imaging_laser" in links and links["imaging_laser"].connected:
             steps.append(lambda: links["imaging_laser"].do(lambda d: d.set_shutter(False), "shutter"))

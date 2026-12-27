@@ -12,7 +12,7 @@ from functools import lru_cache
 
 from ..engine.config import defaults, has_opto
 from ..engine.device import Wire
-from . import KIND_NAMES, KINDS, OPTIONAL, SIMULATED, Device, _candidates, devices, drivers, expected, is_simulated, kinds, load
+from . import KIND_NAMES, KINDS, SIMULATED, Device, _candidates, devices, drivers, expected, is_simulated, kinds, load, optional
 
 
 @dataclass(frozen=True)
@@ -156,7 +156,8 @@ def choices_of(cfg: dict, kind: str, path: str) -> list[tuple]:
 
 def missing(cfg: dict) -> list[str]:
     """What has to be entered or chosen before the setup can use its hardware, in words."""
-    out = [f"{kind_name(k)}: not chosen yet" for k in present(cfg) if cfg["hardware"][k] == SIMULATED and k not in OPTIONAL]
+    out = [f"{kind_name(k)}: not chosen yet" for k in present(cfg) if cfg["hardware"][k] == SIMULATED
+           and not optional(defaults(cfg["rig"].get("engine") or "widefield")["hardware"], k)]
     return out + [f"{kind_name(p.kind)}: {p.label}" for p in places(cfg) if p.needed and p.value(cfg) is None]
 
 
@@ -255,8 +256,9 @@ def light(led: dict) -> str:
     """The device in devices/ that an LED of the rig file is: the one with its wavelength and driver, else the one for any wavelength."""
     known = {i: entry(d)[1] for i, d in devices("led").items()}
     nm, driver = float(led.get("center_nm") or 0), led.get("driver") or ""
-    same = [i for i, e in known.items() if e["center_nm"] == nm and (e.get("driver") or "") == driver]
-    return next(iter(same or [i for i, e in known.items() if e["center_nm"] is None]), "")
+    alike = {i: e for i, e in known.items() if bool(e.get("laser")) == bool(led.get("laser"))}
+    same = [i for i, e in alike.items() if e["center_nm"] == nm and (e.get("driver") or "") == driver]
+    return next(iter(same or [i for i, e in alike.items() if e["center_nm"] is None]), "")
 
 
 def in_use(cfg: dict, kind: str) -> str:

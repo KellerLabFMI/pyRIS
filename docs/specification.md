@@ -521,6 +521,15 @@ For users: [Triggers](triggers.md).
   trigger, which each sees at its own input. The delay that is shown is the age of the sample at the other computer, plus half of the way there and back, measured every second; a live value brings its age in the same way.
 - **Behaviour events** (`engine/events/control.py`): lines of `valves` (air puff, water) and of `own_events`, opened by a `Valves` driver of their own for a time that the board counts. A line that
   the training, a module or another output has is refused. The reader puts an event into a queue; a thread of its own opens the valve. The file is written with those of the recording, by the thread that ends them.
+- **From outside of pyRIS** (`outside.py`, `engine/auxrec/outside.py`; issue #605): another program (`drivers/exchange/`, [Bonsai](bonsai.md)) and a board with a clock of its own (`drivers/behaviour_board/`,
+  [Harp Behavior board](harp.md)). Only setups with `hardware.exchange` or `hardware.behaviour_board` have them or show their settings; both are `none` by default. What comes is a `Series` of the `Hub` (`Inlet`), so it can only
+  start what the user has armed; an event is a pulse of 5 for 20 ms, because a trigger looks for a level. nan as long as there is no connection. The reader of the board only notes how many samples there are and lays messages
+  into a queue. A thread of `Outside` sends, and `SideFile` (`auxrec/sidefile.py`) writes the rows in a thread per file, under a temporary name like the `.lvd`; a full queue or a disk that fails costs rows, which is told
+  as a problem of the recording. The stack ID follows the start as a message of its own, because the start must not wait for it. OSC (`osc.py`) is written from its specification. pyRIS is the server, so that the computers that may
+  connect are chosen here. The exchange is not simulated together with the devices: a workflow can be tried without hardware.
+- **Harp** (`drivers/harp_behavior.py`; settings, limits and what fits together: `engine/licks/harpboard.py`): one connection for valves and inputs. An output only opens as a pulse of the board, after the board has said back the length and that the pulse is on.
+  That holds for lights and tones (PWM) too. A servo motor is the exception: the board cannot time its way back, so a timer of the driver sends it, and Stop at once. Camera triggers begin and end with the recording, in the thread
+  of the driver: the reader of the recorder only sets a flag. What the board does by itself (camera triggers, motors, copies) is switched off at the connection and at the end. Nothing here is used for imaging: its clock is the board of the setup.
 - **Not run on a board.** What to check: `rigs/rig4-2p-aux/TODO.md`.
 
 ## 6b. Optics (engine/optics.py, gui/optics_tab.py)
@@ -756,7 +765,7 @@ after a restart because devices are opened at start.
   Auxiliary recorder: its board; its stimulation lines are not touched before a module is armed.
   - The devices open by themselves when the engine is made, and their drivers switch off what they can while they open. The steps wait
     for that (60 s at most), switch off once more and take only a confirmed answer as done.
-  - It never moves a stage, never homes one and never opens a shutter. (A Thorlabs Elliptec mount for the laser power turns once while it opens, because it cannot know its angle; the laser's shutter is closed before.) The check itself sends nothing to the stage;
+  - It never moves a stage, never homes one and never opens a shutter. (A Thorlabs rotation mount for the laser power turns once while it opens, because it cannot know its angle; the laser's shutter is closed before.) The check itself sends nothing to the stage;
     its position is read all the time, as before.
   - The gain of the PMTs goes to the start value of the profile (`default_percent`), as before; the PMTs stay off.
   - An opto laser on the auxiliary board is not in the list: pyRIS does not connect to it, and only the Stimulation page speaks of it.
@@ -1346,8 +1355,12 @@ while the resonant scanner turns round.
 **A scan head for the opto laser** (`hardware.opto_scan_head`, none now). Without it the laser lights the whole field and an event with
 targets is refused. With it the page has the targets of the widefield setups, on the two-photon image or made from the ROIs, in pixels
 of the full field, and sequences of them. Expansion and checks are `engine/opto.expand`, with lines as ticks. This works in the
-simulation. For a real one its driver is missing, because it depends on the hardware: two analog outputs that follow `Pulses.galvo_t`,
-`galvo_v` on the line clock. `ni_resonant` refuses it until then.
+simulation. On a real one two analog outputs (`drivers/ni_aim.py`) follow `Pulses.galvo_t`, `galvo_v` on the line clock. They are on a second board
+(`galvo.device`), because all analog outputs of a board share one clock; with galvos for imaging the clock is that of the pixels (`scanner.pixel_clock_out`).
+A third output sets a Pockels cell or AOM (`laser.power_control: analog`, driver `modulated`), so each event has its own power (`Pulses.mw`). `laser.gate`
+says what makes the pulses: the TTL line, with the modulator at its level at most 1 ms before, or the modulator alone, in whole lines, and then without light only in the
+turn-round. A thread fills the buffer 4 s ahead; if it falls behind or no clock comes for 0.3 s, the outputs are written directly: no light, parked. No
+hardware has been tried.
 
 Its calibration (`head.py`, *Calibrate...* on the page) gives volts for pixels of the full two-photon field. The method of 7 does not work
 here: a PMT has no image of where the opto beam is, it sees its light at every pixel. So the opto laser writes marks:
@@ -1545,6 +1558,11 @@ turned by more than 0.5 degrees, a warning says that this may be a different ROI
 4. Stop ends the series, also on the way. It ends by itself with an error if the stage does not arrive or a recording is not complete, because the
    next one would most likely fail as well. Power and gains go back to what they were, and only then the next recording can begin.
 5. The wavelength cannot be changed during the series, power and gain not on the way.
+6. *Follow drift* (`drift.py`; `drift.offered`, off on rig2-2p and rig4-2p): in round 1 a live view at each place, with its power and gains, gives images at
+   `drift.range_um` above and below. Later the depth with the highest similarity and the shift there (`register.py`) say where the tissue is; the stage follows
+   until less than 0.4 µm in x and y and 0.7 µm in z is left, at most three times. More than `drift.most_um` from round 1 ends the series. `_acq.json`: `location.drift`.
+7. A place can have a plan of its own for the opto laser, only with a scan head: `record["opto"]`, the plan and the first and last round. What is left of the drift
+   is added to its targets. *Same for all* and *Take present* leave it alone, since targets belong to one place.
 
 *Keep* in the list of a loaded file copies its places into the saved locations, with what was recorded there if the file says so.
 
@@ -2039,6 +2057,9 @@ ported; its sensor is (`drivers/ball/rotary_encoder.py`).
   before and above 3 counts half. A signal is a position: it moves by counts / 256 x gain and wraps at ±10 V. Outputs: running, visual flow,
   rotation, and the number of the perturbation in volts. Number 1 holds visual flow and rotation, others only give their voltage.
 - **Rotary encoder**: one count is 1 mV for 1 s, in reports of 4 ms, so everything behind the driver is the same for both sensors. Its values are not halved.
+- **Encoder at a counter** (`drivers/ball/quadrature_encoder.py`): the board counts the edges of A and B, pyRIS reads the counter every 4 ms and
+  reports the difference, so nothing is lost between two readings. A count is made one degree of NI's angle, because NI does not say what its "ticks" are
+  with X2 and X4. Its values are not halved.
 - **Calibration** (`calibration.py`): turns of the ball by hand x circumference / raw counts, because this needs no knowledge about the sensor's
   resolution, distance and angle. The outputs stay in volts as in LabVIEW; new is cm per volt in the `.ach` file (-256 x cm per count / gain). It is kept in
   the setup's folder with the sensor it was made with, and not used with another. A simulated ball has its own file. The speed in the window comes from
@@ -2324,6 +2345,8 @@ the one of the lab's protocol (Jordan 2021): Luigs & Neumann Mini 25, SM-5.
 - **Driver** (`drivers/manipulator/sm5.py`): from the maker's description of the interface V1.8. The messages are compared in a test with those that
   LandNSM5 (Michael Graupner) and holypipette (Romain Brette) send to real boxes. An answer does not say to which message it belongs, except that to the beginning of a
   connection: after silence everything begins with this one, so that a late answer is not taken for the next one.
+- **SM-10** (`drivers/manipulator/sm10.py`): the same form and numbers of messages without a connection, compared in holypipette, LN-Remote and Lnscope-GUI. An answer names
+  its message, not its axis. After silence a question that is asked nowhere else marks the place from which answers count again; only Stop is sent before that, and then once more.
 - **Sensapex uMp** (`drivers/manipulator/ump.py`, issue #604): the maker's library libum, called with ctypes from their package `sensapex`. The Python part of that package is not
   used: it repeats and corrects moves by itself, up to five times, and frees a stuck axis with a relative step, which moves twice if it arrives twice.
   - The device says whether it still moves (`moves`), how far its axes go (`travel`), how near it comes (`arrived_um`), and keeps to the speed of the way (`keeps_speed`). One that
@@ -2333,7 +2356,13 @@ the one of the lab's protocol (Jordan 2021): Luigs & Neumann Mini 25, SM-5.
     fresh and from the library's memory, where such an axis is left out.
   - Numbers from 20 on are refused: these are Sensapex's stages and pressure controls.
   - Tried with the maker's library 1.504.7 on Linux against an imitated uMp-4 in the network: ways, stop, lost confirmations, silence.
-- Not run with a real box or a real uMp.
+- **Scientifica** (`drivers/manipulator/scientifica.py`; the card itself, also of the stages: `drivers/motion_card.py`): commands as in ACQ4 and Micro-Manager.
+  - The way along a tilted pipette is made of the motors X and Z, because no public program orders the card's own approach mode from a PC, and ACQ4 found that setting its angle
+    switches it. The axes that pyRIS shows are independent of each other: `approach` = Z / sin(angle), `x` = X - cos(angle) * `approach`. An order that is sent again keeps to the line
+    of the first one, also when only one of the two motors has arrived.
+  - Speeds are never set: versions 2 and 3 of the card read the same number differently.
+  - The card says what it runs (`type`): the stage driver refuses a manipulator, this one a stage.
+- Not run with a real box, a real uMp or a real PatchStar.
 
 ## Virtual reality (engine/vr/, gui/vr/, drivers/vr_screen/, vr_position/, vr_marker/)
 

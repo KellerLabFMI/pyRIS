@@ -174,6 +174,25 @@ def test_a_recording_has_the_exposures_of_its_images(make, tmp_path, images):  #
     camera.film.close()
 
 
+def test_an_uncompressed_recording_is_at_its_exposures_too(make, tmp_path):  # noqa: F811
+    e = make(first_s=0.8, period_s=30, lose_frames=[40], save={"format": "eye"}, exposures={"channel": "Camera 1"})
+    until(lambda: e.exposure_state()[0] == "ok")
+    until(lambda: e.recordings)
+    about = tmp_path / "data" / "S1-T1_eye.json"
+    rows, told = _table(about.with_name("S1-T1_eye_exposures.csv")), json.loads(about.read_text())
+    there = np.isfinite(rows["image"])
+
+    def times():
+        film = Camera(about).film
+        film.open()
+        at = [film.at(k) for k in range(film.count)]
+        film.close()
+        return at
+    assert len(times()) == told["images"] > 1 and times() == pytest.approx(rows["on_ms"][there] / 1000, abs=1e-6)
+    about.write_text(json.dumps({**told, "images": told["images"] + 1, "images_not_saved": 1}))  # nobody knows which one is missing
+    assert times() == pytest.approx(rows["arrived_ms"][there] / 1000, abs=1e-5)
+
+
 def test_without_pulses_the_recording_is_complete_and_says_so(make, tmp_path, monkeypatch):  # noqa: F811
     e = make(first_s=0.8, period_s=30, exposure_ms=0.0, exposures={"channel": "Camera 1"})
     until(lambda: e.recordings)

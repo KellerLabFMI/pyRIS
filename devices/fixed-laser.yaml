@@ -1,0 +1,7 @@
+# femtoTrain, Fidelity, ALCOR, Goji and others, and diodes for confocal imaging. The laser itself is switched on at its own controls.
+name: Laser of one wavelength
+what: "Any pulsed or continuous laser that is not tuned; pyRIS opens a shutter in its beam if it has a line"
+kind: imaging_laser
+driver: fixed
+automatic: false
+settings: {}

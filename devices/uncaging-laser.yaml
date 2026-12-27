@@ -1,0 +1,10 @@
+# For example the fixed 1040 nm beam of an InSight, or a second Ti:sapphire laser. The laser itself is switched on at its own controls.
+name: Laser behind a Pockels cell or AOM
+what: "Uncaging and two-photon stimulation: the modulator sets the power of each event; aimed by two galvos of its own"
+kind: laser
+driver: modulated
+automatic: false
+settings:
+  laser:
+    power_control: analog
+    min_pulse_us: 20

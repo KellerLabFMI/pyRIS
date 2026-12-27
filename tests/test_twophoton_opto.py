@@ -233,7 +233,7 @@ def test_board_that_cannot_go_on_goes_dark(cfg, monkeypatch):
     assert board.levels["Dev2/port0/line1"] is False
     cfg["hardware"]["opto_scan_head"] = True
     plan = OptoPlan(targets=[OptoTarget("A", "point", 10, 10)], events=[event(1, ["A"])])
-    with pytest.raises(RuntimeError, match="no driver yet"):
+    with pytest.raises(RuntimeError, match="not entered in the rig file: galvo.device"):
         s.start(make_plan(cfg), make_pulses(plan, cfg, RATE, None, nominal_calibration(cfg))[0])
 
 
