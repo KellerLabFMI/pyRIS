@@ -99,7 +99,7 @@ def own_shared_folder(tmp_path_factory):
 
 @pytest.fixture
 def copied_ephys_setups(tmp_path, monkeypatch):
-    """The page ePhys of a window opens copies of the ePhys setups, so that the last settings beside the real ones stay as they are."""
+    """The page ephys of a window opens copies of the ephys setups, so that the last settings beside the real ones stay as they are."""
     import dataclasses
     import json
 

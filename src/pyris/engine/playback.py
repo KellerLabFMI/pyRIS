@@ -19,7 +19,7 @@ marked 'blank' in the _frames.csv (a trigger without a frame) have no value (NaN
 With set_moved() the regions follow the images of a z series that are shown in line with each other. A region can also follow the movement of the animal by
 itself (Region.moved): then the images are shown as recorded, and its pixels are taken from where the animal has moved them to.
 
-A recording can be without movies: ePhys, auxiliary recorder, photometry, behaviour camera or stimulation alone (recorded.py finds what there is).
+A recording can be without movies: ephys, auxiliary recorder, photometry, behaviour camera or stimulation alone (recorded.py finds what there is).
 It is then played on a clock of its own, RATE_HZ, from the first to the last thing in it. The images of the behaviour camera: behaviour/film.py.
 
 Files that were not made by pyRIS (other microscopes, TIFF, NWB) are read by formats/. One of them is a whole recording, with all its channels.

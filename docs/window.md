@@ -134,11 +134,11 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 - It shows only what its camera or PMT gives now. Without live view or recording, its image, histogram and trace are empty.
 - The ticks cannot be changed during a recording. All are set again when the program starts.
 - **No tick at all: a recording without images.** *Record without images* gives everything else as usual: the start trigger, the stack ID, the stimulation,
-  and with them the auxiliary recorder and the [ePhys](ephys.md). Use it to record ePhys alone, or to try the other programs.
+  and with them the auxiliary recorder and the [ephys](ephys.md). Use it to record ephys alone, or to try the other programs.
   - Widefield: cameras and LEDs run for the live view. Untick *Live view during recording* too, and they stay off.
   - Two-photon: the scanner runs, because its shutter line is the start trigger. Laser and PMTs are as you set them.
   - *Recordings* lists it as "No images".
-  - If the [ePhys is main](ephys.md#main-and-listener), the button says *Record EEG only*: the imaging does nothing then, and *Live* can go on.
+  - If the [ephys is main](ephys.md#main-and-listener), the button says *Record EEG only*: the imaging does nothing then, and *Live* can go on.
 
 ## Recording
 
@@ -182,7 +182,7 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
   the traces keep every frame.
 - **Behaviour camera in the data viewer:** its image at the time in view is beside those of the microscope, with the pupil and the body parts.
   [More](behaviour-camera.md#in-the-data-viewer)
-- **Data viewer without images:** a recording of ePhys, auxiliary channels, photometry or the behaviour camera alone is in the list too, with what it has under
+- **Data viewer without images:** a recording of ephys, auxiliary channels, photometry or the behaviour camera alone is in the list too, with what it has under
   *Channels*. Its signals then stand under each other on the whole page. One with stimulation alone is in the list until pyRIS is closed, afterwards use *Open file*
   with any of its files.
 

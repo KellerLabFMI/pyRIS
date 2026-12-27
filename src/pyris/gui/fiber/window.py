@@ -415,7 +415,7 @@ class FiberWindow(MainWindow):
         self._show_region()
 
     def _protocol_accepted(self, ask: bool = True) -> bool:
-        """ask=False: the ePhys on the other computer has started already, so no question may hold the images up."""
+        """ask=False: the ephys on the other computer has started already, so no question may hold the images up."""
         self._look_at_use()
         if not self._stimulates():
             return True

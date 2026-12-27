@@ -26,7 +26,7 @@ TWOPHOTON: dict = {
     "behaviour": {},  # and for the behaviour camera: {behaviour-camera: aux}
     "started_by": "",  # who starts a recording: empty the imaging, or the name of one of these setups. See gui/ephys/starter.py
     "follows": {},  # setup of a page: which imaging it records along with, if there are several kinds: either, or the name of one. See gui/mixed_window.py
-    "ephys_folders": "",  # for the data viewer: where ePhys, auxiliary recorder, photometry and behaviour camera of other computers save, with ; in between
+    "ephys_folders": "",  # for the data viewer: where ephys, auxiliary recorder, photometry and behaviour camera of other computers save, with ; in between
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost. Deleted at its end if none were
     # Origin, places, ROIs and reference images of every mouse: see mouse.py. A folder with one folder per user, and in it one per
     # mouse; the same for all setups. Empty: they stay on this computer. A relative path, below the folder of pyRIS: a dummy

@@ -78,7 +78,7 @@ class TwoPhotonEngine(StartsUp):
 
     def __init__(self, cfg: dict):
         self.cfg = cfg
-        self.other_needs = lambda: []  # (folder, bytes) that recordings of the page ePhys will write meanwhile
+        self.other_needs = lambda: []  # (folder, bytes) that recordings of the page ephys will write meanwhile
         self.other_light = lambda: ""  # why nothing may shine or detect now: another engine uses the same optical path (lightpath.py)
         self.meanwhile = None  # called while a slow file server is asked: looks after the recordings of other engines
         self._pmt_asked = -lightpath.ANSWER_S  # when a PMT was last switched on: it answers a moment later

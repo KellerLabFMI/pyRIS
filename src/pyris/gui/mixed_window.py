@@ -167,7 +167,7 @@ class MixedWindow(TogetherWindow):
         self._followers()[name].engine.host.among({n: w.engine for n, w in self.imaging().items()}, choice)
 
     def _along(self, name: str) -> list[tuple]:
-        """What the boards of the page ePhys will write while this one records. The window of the setup itself asks them by itself."""
+        """What the boards of the page ephys will write while this one records. The window of the setup itself asks them by itself."""
         return self.wins[self.main].ephys.needs_of(self.wins[name]) if name != self.main and name in self.imaging() else []
 
     def _begins(self, win, before) -> None:

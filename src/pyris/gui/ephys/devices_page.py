@@ -1,4 +1,4 @@
-"""The page Devices of an ePhys setup: every device with its state and what is wired to it, its outputs by hand, and the log."""
+"""The page Devices of an ephys setup: every device with its state and what is wired to it, its outputs by hand, and the log."""
 
 from __future__ import annotations
 

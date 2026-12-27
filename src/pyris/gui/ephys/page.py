@@ -1,6 +1,6 @@
-"""The page ePhys of an imaging program and of the auxiliary recorder.
+"""The page ephys of an imaging program and of the auxiliary recorder.
 
-It holds the window of each ePhys setup whose board is on this computer (window.py), with its own engine and its own process, so several boards can
+It holds the window of each ephys setup whose board is on this computer (window.py), with its own engine and its own process, so several boards can
 record at the same time. The user picks one by what it records: EEG, patch clamp, LFP, tetrodes (Kinds). A list says where the boards are
 (engine/ephys/host.py). A board on the other computer has no controls here, only the words where it is controlled.
 """
@@ -175,7 +175,7 @@ class EphysPage(QtWidgets.QWidget):
                 self.refused[name] = why
                 win.guest_states.addWidget(StatusDot("warning", f"{name}: not open"))
                 if not quiet:
-                    win._problem(f"ePhys, {name}: {why}")
+                    win._problem(f"Ephys, {name}: {why}")
                 continue
             self.names.append(name)
             guest = EphysWindow(engine, win)
@@ -191,13 +191,13 @@ class EphysPage(QtWidgets.QWidget):
             g.as_page(self)
 
     def kinds(self, names) -> dict[str, str]:
-        """What each of these ePhys setups records. With its name if another one records the same."""
+        """What each of these ephys setups records. With its name if another one records the same."""
         known, open_ = host.setups(), dict(zip(self.names, self.guests))
         out = {n: host.called(open_[n].cfg if n in open_ else load_config(known[n].path)) for n in names}
         return {n: f"{words} ({n})" if list(out.values()).count(words) > 1 else words for n, words in out.items()}
 
     def state_of(self, name: str, place: str | None) -> tuple[str, str]:
-        """Of the board of this ePhys setup, if it is at this place: kind and words of a status, no words if it does not belong to this setup."""
+        """Of the board of this ephys setup, if it is at this place: kind and words of a status, no words if it does not belong to this setup."""
         if name in self.refused:
             return "error", self.refused[name]
         if place is None:
@@ -246,7 +246,7 @@ class EphysPage(QtWidgets.QWidget):
         return StimPage(engine, views, panels, JoinedStim(engine.stim, [g.engine.stim for g in others]))
 
     def start_again(self) -> None:
-        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, "ePhys", "pyRIS opens its boards when it starts.", parent=self)
+        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, "Ephys", "pyRIS opens its boards when it starts.", parent=self)
         box.setInformativeText("Start it again now?")
         now = box.addButton("Start again", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
         box.addButton("Later", QtWidgets.QMessageBox.ButtonRole.RejectRole)
@@ -259,7 +259,7 @@ class EphysPage(QtWidgets.QWidget):
 
 
 def tabs_of(window, page: EphysPage) -> QtWidgets.QWidget:
-    """In place of the list of pages and the top bar that an ePhys window of its own has: its pages as tabs, and what it does in words."""
+    """In place of the list of pages and the top bar that an ephys window of its own has: its pages as tabs, and what it does in words."""
     w = QtWidgets.QWidget()
     lay = QtWidgets.QHBoxLayout(w)
     lay.setContentsMargins(0, 0, 0, 0)

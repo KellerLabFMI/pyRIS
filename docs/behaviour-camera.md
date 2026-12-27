@@ -233,7 +233,7 @@ The page *Data viewer* of the imaging programs shows a finished recording of thi
 - **The pulses at its inputs** are in the strip of the digital inputs (button with the wave), with "(camera)" after their names.
 - **A recording of this camera alone** is in the list too, also one that was made by hand. That one has no stack ID, and its times count from its own beginning.
 
-If another computer has the camera, enter its save folder in *Settings*, *General*, *Folders with ePhys and auxiliary recordings*. To show videos the extra `behaviour-camera`
+If another computer has the camera, enter its save folder in *Settings*, *General*, *Folders with ephys and auxiliary recordings*. To show videos the extra `behaviour-camera`
 ([Try it](#try-it)) has to be on the computer with the data viewer too. The images are only read while nothing is recorded there.
 
 ## Motion JPEG or uncompressed

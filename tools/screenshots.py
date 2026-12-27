@@ -53,7 +53,7 @@ def until(done, what: str, timeout_s: float = 60) -> None:
 
 
 def copy_ephys_setups() -> None:
-    """The page ePhys opens copies of the ePhys setups: the last settings beside the real ones stay as they are."""
+    """The page ephys opens copies of the ephys setups: the last settings beside the real ones stay as they are."""
     from pyris.engine.ephys import host
     known = {}
     for name, rig in host.setups().items():
@@ -165,7 +165,7 @@ class Program:
     def record(self, duration_s: float, wait: float) -> None:
         self.w.duration.setValue(duration_s)
         self.w._update_timing()
-        until(self.w.rec_btn.isEnabled, "the devices")  # it waits for the ePhys, too
+        until(self.w.rec_btn.isEnabled, "the devices")  # it waits for the ephys, too
         self.w.rec_btn.click()
         until(lambda: self.engine.state == "recording", "the recording")
         pump(wait)
@@ -1061,7 +1061,7 @@ def auxrec(shots: Path) -> None:
     cfg.update(_simulate=True, save_folder=str(WORK / "auxrec"), test_stack_id_folder=str(WORK / "aux_ids"))
     cfg["simulation"].update(first_s=2, high_s=5, period_s=8)
     w = AuxRecWindow(AuxRecEngine(cfg))
-    w._auto = False  # its first recording begins when the page ePhys listens too
+    w._auto = False  # its first recording begins when the page ephys listens too
     w.show()
     try:
         until(lambda: w.engine.state == "idle" and all(g.engine.state == "live" for g in w.guests if hasattr(g, "connecting")), "the boards", 90)
@@ -1202,7 +1202,7 @@ def ephys_electrodes(shots: Path) -> None:
 
 
 def ephys_page(shots: Path) -> None:
-    """The page ePhys of the widefield program, with names in the list of pages, while both record."""
+    """The page ephys of the widefield program, with names in the list of pages, while both record."""
     p = Program(WORK / "rig2-wf-1c", shots, lambda rig: rig.update(ephys={"rig2-wf-1c": "imaging", "rig4-ephys": "aux", "xdaq-lfp": "imaging"}))
     guest = p.w.guests[0]
     try:
@@ -1220,7 +1220,7 @@ def ephys_page(shots: Path) -> None:
 
 
 def playback_ephys(shots: Path) -> None:
-    """Playback of made-up images with a made-up cell of the ePhys program: its potential over the image trace, and the injected current over the potential."""
+    """Playback of made-up images with a made-up cell of the ephys program: its potential over the image trace, and the injected current over the potential."""
     from pyris.engine.ephys.oefile import StreamWriter
     from pyris.engine.playback import Region
     from pyris.engine.widfile import WidWriter
@@ -2058,7 +2058,7 @@ def main() -> None:
     apply_plot_style()
     shutil.rmtree(WORK, ignore_errors=True)  # of a run that was interrupted
     from pyris.engine.ephys import host
-    own = host.own_settings  # of the ePhys setups that are pages of other programs: their details and settings would go into the folders of this PC
+    own = host.own_settings  # of the ephys setups that are pages of other programs: their details and settings would go into the folders of this PC
     host.own_settings = lambda *setup: {**own(*setup), "records_folder": str(WORK / "page_records"), "_path": str(WORK / "page.yaml")}
     try:
         shots = WORK / "shots"
