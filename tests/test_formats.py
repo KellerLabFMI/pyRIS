@@ -373,6 +373,18 @@ def test_femtonics(tmp_path):
     assert (len(layout.z_um), layout.step_um, layout.stacks) == (6, 2.0, 1) and layout.z_um[-1] == -10 and stack.fps is None
 
 
+def test_femtonics_upside_down(tmp_path):
+    """As in files of MESc 1.0 and 3.3."""
+    films = np.random.default_rng(2).integers(0, 65536, (1, 5, 12, 16), np.uint16)
+    films[0, 0, 0, :2] = 0, 65535
+    with h5py.File(tmp_path / "a.mesc", "w") as f:
+        g = _mesc_unit(f, "MSession_0/MUnit_0", films, 0, 32.0)
+        g.attrs.update({"Channel_0_Conversion_ConversionLinearOffset": 65535.0, "Channel_0_Conversion_ConversionLinearScale": -1.0})
+    movie, = formats.movies_of(tmp_path / "a.mesc")
+    _same(movie, 65535 - films[0])
+    assert movie.dtype == np.uint16 and not movie.notes
+
+
 def test_other_hdf5_is_not_femtonics(tmp_path):
     with h5py.File(tmp_path / "a.mesc", "w") as f:
         f["x"] = 1

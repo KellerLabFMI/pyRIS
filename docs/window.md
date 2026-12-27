@@ -252,7 +252,7 @@ The files are only read.
 | TIFF | `.tif`, `.tiff`, `.btf`: OME, ImageJ, ScanImage, MetaMorph (`.stk`), plain ones, and numbered files with one image each | ImageJ: a real file; others: files made by the tests |
 | Leica | `.lif`, `.lof` | not with a real file |
 | Olympus | `.oib`, `.oif` with its folder | `.oif`: real files |
-| Femtonics (MESc) | `.mesc`; not `.mes`, the format of the older MES | files made by the tests |
+| Femtonics (MESc) | `.mesc`; not `.mes`, the format of the older MES | short real time series; z series and pauses: files made by the tests |
 | Imaris | `.ims`, from version 5.5 on | files made by the tests |
 | Trodes (SpikeGadgets) | `.rec`: electrodes, digital and analog inputs, motion sensors | files made by the tests |
 | NWB | `.nwb`: image series, all signals with a time, trials | real files with signals; images: files made by the tests |
@@ -266,8 +266,8 @@ The files are only read.
 - **Whole slides** and other images above 67 million pixels are shown at a smaller size, if the file has one.
 - **Bruker:** the voltage recording is lined up with the first image of its cycle if the scan has started it, otherwise only roughly, by the times in the `.xml`. The
   signals line says which. Raw data that Prairie View has not converted to TIFF yet cannot be opened. Pulses of *Mark Points* are not shown.
-- **Femtonics:** each measurement (`MUnit`) of the file is a *Layer*. Values are those that MESc shows, without the dark level of the detector, in 16 bits and
-  halved so that all of them fit. If MESc paused during a recording, the line above the images says when and for how long. Analog inputs, line scans and ROIs drawn in MESc
+- **Femtonics:** each measurement (`MUnit`) of the file is a *Layer*. Values are those that MESc shows: some files have them upside down, others with the dark
+  level of the detector. Where that makes some negative, they are halved, so that all fit into 16 bits. If MESc paused during a recording, the line above the images says when and for how long. Analog inputs, line scans and ROIs drawn in MESc
   are not shown.
 - **NWB:** signals and images have the times of the file, counted from the first image. Trials can be chosen as events, for the mean response around them. Images are
   taken as [time, x, y], as the standard says; a file that has them the other way round is seen mirrored at its diagonal. Not shown: ROI masks, spike times,

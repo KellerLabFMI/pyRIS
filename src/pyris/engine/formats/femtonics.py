@@ -1,8 +1,8 @@
 """Femtonics .mesc (MESc): an HDF5 file with every measurement of a session, MSession_<i>/MUnit_<k>/Channel_<c> [image, line, pixel].
 
-All about a measurement is in the attributes of its MUnit. The third axis is time or depth: ZAxisGeomRole says which (0 time, 3 depth), as does its unit. The
-values are stored with the dark level of the detector in them; MESc shows stored x ConversionLinearScale + ConversionLinearOffset, and so does this: ΔF/F
-would be too small otherwise.
+All about a measurement is in the attributes of its MUnit. The third axis is time or depth: ZAxisGeomRole says which (0 time, 3 depth), as does its unit. MESc
+shows stored x ConversionLinearScale + ConversionLinearOffset, and so does this. It matters: files of MESc 1 and 3 have their values upside down (65535 - x),
+others have the dark level of the detector in them, which would make ΔF/F too small.
 """
 
 from __future__ import annotations
@@ -16,7 +16,6 @@ from .other import SECONDS, UM, File, Part, names_of
 
 DEPTH = 3  # ZAxisGeomRole
 PAUSE = 1.5  # images: a longer time from one to the next is a pause
-MOST = np.iinfo(np.int16).max
 
 
 def _text(value) -> str:
@@ -76,7 +75,7 @@ class Mesc(File):
         for k, (p, _) in enumerate(self.layers):
             for c, data in enumerate(p.where):
                 if p.dtype.kind == "f":
-                    self.factors[k, c] = np.dtype(np.int16), _factor(data, *self._conversion(data))
+                    self.factors[k, c] = _kept(data.dtype, *self._conversion(data))
 
     def _part(self, group, name: str) -> Part | None:
         about = group.attrs
@@ -117,11 +116,13 @@ class Mesc(File):
         self._h5.close()
 
 
-def _factor(data, scale: float, offset: float) -> float:
-    """So that all values which the file can have fit into 16 bits: a half for the usual ones, since the offset makes some of them negative."""
-    ends = np.iinfo(data.dtype) if data.dtype.kind in "ui" else None
-    most = max(abs(ends.min * scale + offset), abs(ends.max * scale + offset)) if ends else MOST
-    return float(2.0 ** np.floor(np.log2(MOST / most)))
+def _kept(stored: np.dtype, scale: float, offset: float) -> tuple[np.dtype, float]:
+    """(16 bits with or without a sign, what the values are multiplied with), so that all which the file can have fit: 1 for those that are upside down, a
+    half if the offset makes some of them negative."""
+    ends = np.iinfo(stored) if stored.kind in "ui" else np.iinfo(np.uint16)
+    low, high = sorted((ends.min * scale + offset, ends.max * scale + offset))
+    dtype = np.dtype(np.uint16 if low >= 0 else np.int16)
+    return dtype, float(2.0 ** np.floor(np.log2(np.iinfo(dtype).max / max(-low, high))))
 
 
 def _pauses(group, images: int, step: float) -> list[str]:
