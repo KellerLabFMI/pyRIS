@@ -288,6 +288,19 @@ GATES = (  # of the PMTs, see engine/twophoton/gate.py
 )
 
 
+def two_lasers(cfg):
+    return bool(cfg["second_laser"]["present"])
+
+
+SECOND = (  # an imaging laser that takes turns with the first one, see engine/twophoton/beam.py
+    Wire("second_laser.analog_line", "Second laser: control voltage of its modulator", "ao", full=True, applies=two_lasers),
+    Wire("second_laser.zero_v", "Second laser: voltage with the least light (V)", "number", applies=two_lasers),
+    Wire("second_laser.full_v", "Second laser: voltage with the most light (V)", "number", applies=two_lasers),
+    Wire("second_laser.nm", "Second laser: wavelength (nm)", "number", applies=two_lasers),
+    Wire("second_laser.mw_at_full", "Second laser: power at the sample with the most light (mW)", "number", applies=two_lasers, hint="Measured with a power meter"),
+)
+
+
 AIM = (  # a scan head for the opto laser, see ../ni_aim.py
     Wire("hardware.opto_scan_head", "The opto laser is aimed", "choice", start=True, applies=own_laser,
          options=((False, "no, it lights the whole field"), (True, "by two galvos of its own"))),
@@ -315,6 +328,7 @@ class NiResonant(Scanner):
              hint="Two, for light in the turn-round of the lines only"),
         *AIM,
         *GATES,
+        *SECOND,
         Wire("flicker.line", "Monitor flicker", "do_timed", needed=False),
         Wire("flicker.inverted_line", "Monitor flicker, inverted", "do_timed", needed=False, hint="For a projector"),
         Wire("flicker.second_line", "Monitor flicker, gate", "do_timed", needed=False, hint="Goes on when the monitor is dark"),

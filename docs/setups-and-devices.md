@@ -251,7 +251,7 @@ other programs that run the same device, and tried with imitations only. They ar
 | PI C-884 and C-863 with motor stages | PI's drivers for EPICS and Micro-Manager, Odemis, the manual of the C-863.12 | *Stop*, direction of z. Find its reference position and switch its motors on in PIMikroMove first |
 | Thorlabs Elliptec ELL14 with a half-wave plate | pylablib, Micro-Manager | the angle with the least light. It turns once when pyRIS connects; pyRIS closes a shutter first, and without one does not connect it |
 | Thorlabs K10CR1, or PRM1-Z8 at a KDC101 or TDC001, with a half-wave plate | Thorlabs' protocol as pylablib sends it | the same; after its power was off it turns to its zero, for up to a minute |
-| Acousto-optic modulator on an analog output | the same driver as the Pockels cell | voltages with the least and the most light |
+| Pockels cells with a Conoptics amplifier (302RM, 302A, 275, 25A), AOMs with a driver of AA Opto-Electronic, Gooch & Housego, IntraAction or Isomet, any other modulator on an analog output | the makers' data sheets | its input (50 Ω needs an amplifier), voltages with the least and the most light, [mirrors and modulator together on an oscilloscope](two-photon.md#imaging-laser-switched-together-with-the-mirrors) |
 | Coherent Chameleon Discovery | Coherent's manual, ACQ4 | the form of its answers |
 | Cobolt 06-MLD and 06-DPL (stimulation) | Cobolt's manual of the 12 V series, pycobolt, Cobolt's adapter for Micro-Manager | that it stays dark while it starts, how long the start takes |
 | Omicron LuxX, LuxX+, PhoxX (stimulation) | data sheet of the LuxX+, Omicron's adapter for Micro-Manager, navigate; Omicron's list of commands is not public | the start, the enable input |

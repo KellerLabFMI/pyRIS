@@ -1359,6 +1359,16 @@ says what makes the pulses: the TTL line, with the modulator at its level at mos
 turn-round. A thread fills the buffer 4 s ahead; if it falls behind or no clock comes for 0.3 s, the outputs are written directly: no light, parked. No
 hardware has been tried.
 
+**The imaging laser switched with the mirrors** (`power.timed`, `beam.py`; no hardware tried). Two galvos: the modulator is one more channel of the analog output
+task of the scanner, one sample per pixel (`beam.Waves`). Resonant: one sample per line on a second board, clocked by the line pulse at `power.clock_in`
+(`drivers/ni_light.py`, `beam.lit`). `ni_light.Fed` gives the samples `power.ahead_s` (time series: `ahead_recording_s`) before they are played, takes power and
+second power from the shared world, and says as `power_at` from which sample on a new power holds. If it falls behind, all outputs go dark.
+
+- *Two lasers in turn* (`second_laser`, `acquisition.lasers`): `ScanPlan.lasers` is 2, and `layers` counts each depth twice; `depths` is the number of piezo layers.
+- *Imaging beam as stimulation laser* (`laser.beam: imaging`, driver `imaging_beam`): `Pulses.visit` has the times in pixels: leave, light, back. The scan position
+  goes on counting, and the beam comes back to where the scan is. `on` and `off` are the lines that the light touches. `_stim.csv` has `dark_from_s` and `dark_to_s` besides.
+- *Gates of PMTs* (`gate.py`): lines in the digital output task of the opto line, closed `gate_before_us` before each pulse until `gate_after_us` after it.
+
 Its calibration (`head.py`, *Calibrate...* on the page) gives volts for pixels of the full two-photon field. The method of 7 does not work
 here: a PMT has no image of where the opto beam is, it sees its light at every pixel. So the opto laser writes marks:
 

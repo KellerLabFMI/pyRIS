@@ -34,15 +34,25 @@ After a change of a gain, the wavelength or the channels they no longer hold, an
 
 - It is no FRET efficiency. It depends on gains and filters, so compare only recordings that were made with the same ones.
 - Part of the acceptors is excited by the laser itself. One wavelength cannot tell this from FRET. In a sensor with both molecules in one it adds the same to every ratio. With two
-  separate molecules the ratio also depends on how much there is of each.
+  separate molecules the ratio also depends on how much there is of each. A second laser solves it (next section).
 - If the program of the digitizer filters the signal at the pulse rate of the laser, its strength can depend on the lifetime, and the lifetime changes with FRET. Check it with a
   dye of known lifetime before you compare numbers with those of another microscope.
+
+### Two lasers: the acceptor that is excited directly
+
+With [two lasers in turn](two-photon.md#two-lasers-in-turn), the second one at a wavelength that excites the acceptor and not the donor, pyRIS measures how much acceptor there is and takes off
+what the first laser excites of it.
+
+1. Make the three measurements above.
+2. **Acceptor, both lasers**: on a sample with the acceptor alone, with both lasers at the powers of the experiment. After a change of either power it does not hold any more.
+3. Record with two lasers in turn. The Data viewer shows the corrected ratio at the layer of the first laser. The live window shows the ratio without this correction, and says so.
 
 [Fluorescence lifetimes](flim.md) need no such calibration, but a photon timing unit.
 
 ## FRAP: recovery after bleaching
 
-The [opto laser with a scan head](two-photon.md#uncaging-and-stimulation-of-single-spines-or-cells) bleaches the targets while the images go on.
+The [opto laser with a scan head](two-photon.md#uncaging-and-stimulation-of-single-spines-or-cells) bleaches the targets while the images go on. On a setup with two galvos and a Pockels cell or AOM the
+[imaging beam itself](two-photon.md#stimulation-with-the-imaging-beam) can do it. The images are then dark during the bleach.
 
 1. Place targets on the page Opto stimulation, and click **FRAP…**. Leave some of the structure unbleached, and have another one in the image that is not lit.
 
@@ -60,12 +70,12 @@ Images with light of the bleach are left out. The trace is freed of the backgrou
 
 What to know:
 
-- **The PMTs stay on during the bleach.** Its light and the fluorescence that it makes can overload them. Start with little power, use filters that block the bleaching laser, and go up
+- **PMTs without a gate stay on during the bleach** ([PMTs with a gate](two-photon.md#pmts-with-a-gate) do not see it). Its light and the fluorescence that it makes can overload them. Start with little power, use filters that block the bleaching laser, and go up
   only while the PMTs bear it.
 - **No diffusion coefficient.** The known formulas for two photons hold for a beam that stands still for the bleach and for the images. The half-time depends on the size of the spot:
   compare only spots of the same size.
 - Some fluorophores come back without any movement ([Daddysman and Fecko 2013](https://doi.org/10.1021/jp310348s)). A fixed sample shows how much.
-- Not possible with the imaging laser itself, and all images come at the same rate: for a recovery over many minutes use little laser power.
+- All images come at the same rate: for a recovery over many minutes use little laser power.
 
 ### FRET efficiency from bleaching the acceptor
 

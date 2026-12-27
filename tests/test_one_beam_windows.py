@@ -83,9 +83,19 @@ def test_two_lasers_from_the_panel_to_the_ratio(start, monkeypatch):
     assert "7.5 mW" in panel.second_words.toolTip() + panel.second_words.text()
     e.start_live()
     wait(lambda: all(p.live is not None for p in w.panels))
+    panel.turns.click()  # the live view starts again with one laser, but not after Stop
+    w._stop()
+    end = time.monotonic() + 1
+    wait(lambda: time.monotonic() > end)
+    assert e.state == "idle"
+    panel.turns.click()
+    light(e)
+    e.set_second_power(15)
+    e.start_live()
+    wait(lambda: e.state == "live" and e.traces is not None and all(p.live is not None for p in w.panels))
     e.fret.measure("zero")
     wait(lambda: e.fret.said or e.fret.error)
-    assert not e.fret.error
+    assert not e.fret.error, e.fret.error
     now = {**{"gains": e.fret.now()[0], "nm": e.fret.now()[1]}, "donor": 0, "acceptor": 1}
     e.cfg["fret"].update(leak={"value": 0.15, **now}, back={"value": 0.0, **now}, direct={"value": 0.25, "powers": e.fret.powers(), **now})
     regions = on_brightest(w, n=2)

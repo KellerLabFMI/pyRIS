@@ -15,16 +15,16 @@ TIMED = ((False, "no, it stays the same during a scan"), (True, "yes: dark in th
 CURVES = (("sine", "as a squared sine (Pockels cell, AOM)"), ("line", "in proportion"))
 
 
+def by_mirrors(cfg):
+    return "timed" in cfg["power"]  # not on a camera setup
+
+
 def switched(cfg):
-    return bool(cfg["power"]["timed"])
+    return bool(cfg["power"].get("timed"))
 
 
 def switched_by_line(cfg):
     return switched(cfg) and cfg["scan"]["mirrors"] != "galvo_galvo"
-
-
-def two(cfg):
-    return bool(cfg["second_laser"]["present"])
 
 
 class PockelsCell(Power):
@@ -33,16 +33,10 @@ class PockelsCell(Power):
     wiring = (Wire("power.analog_line", "Control voltage of the modulator", "ao", full=True,
                    hint="An output gives 5 mA at most: too little for an input of 50 ohm. Set the input to 1 kohm, or use an amplifier"),
               Wire("power.zero_v", "Voltage with the least light (V)", "number"), Wire("power.full_v", "Voltage with the most light (V)", "number"),
-              Wire("power.curve", "The light follows the voltage", "choice", options=CURVES, start=True),
-              Wire("power.timed", "The board switches it together with the mirrors", "choice", options=TIMED, start=True,
+              Wire("power.curve", "The light follows the voltage", "choice", options=CURVES, start=True, applies=by_mirrors),
+              Wire("power.timed", "The board switches it together with the mirrors", "choice", options=TIMED, start=True, applies=by_mirrors,
                    hint="With two galvos on an output of the board that moves them, with a resonant mirror on a second board"),
-              Wire("power.clock_in", "Line pulse of the scanner on the board of the modulator", "terminal", full=True, applies=switched_by_line),
-              Wire("second_laser.analog_line", "Second laser: control voltage of its modulator", "ao", full=True, applies=two),
-              Wire("second_laser.zero_v", "Second laser: voltage with the least light (V)", "number", applies=two),
-              Wire("second_laser.full_v", "Second laser: voltage with the most light (V)", "number", applies=two),
-              Wire("second_laser.nm", "Second laser: wavelength (nm)", "number", applies=two),
-              Wire("second_laser.mw_at_full", "Second laser: power at the sample with the most light (mW)", "number", applies=two,
-                   hint="Measured with a power meter"))
+              Wire("power.clock_in", "Line pulse of the scanner on the board of the modulator", "terminal", full=True, applies=switched_by_line))
 
     def open(self):
         self.need(self.d, "power", "analog_line", "zero_v", "full_v")

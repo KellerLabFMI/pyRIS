@@ -23,7 +23,7 @@ from ...engine.twophoton.devices import do_all
 from ...engine.twophoton.scan import GALVOS, waveforms
 from ..ni_aim import AimOutput
 from ..ni_light import Fed, dark
-from .ni_resonant import AIM, GATES, NiResonant, PulseOutput, has_head, own_laser
+from .ni_resonant import AIM, GATES, SECOND, NiResonant, PulseOutput, has_head, own_laser
 
 
 class PixelPulseOutput(PulseOutput):
@@ -81,6 +81,7 @@ class NiGalvos(NiResonant):
         Wire("scanner.opto_line", "TTL input of the opto laser", "do_timed", applies=own_laser),
         *AIM,
         *GATES,
+        *SECOND,
         Wire("scanner.pixel_clock_out", "Terminal that gives the clock of the pixels to that board", "terminal", needed=False, full=True, applies=has_head),
         Wire("flicker.line", "Monitor on or dark", "do_timed", needed=False),
         Wire("flicker.inverted_line", "Monitor on or dark, inverted", "do_timed", needed=False, hint="For a projector"),
