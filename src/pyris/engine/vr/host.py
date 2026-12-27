@@ -1,4 +1,4 @@
-"""The virtual reality as a page of an imaging program or of the auxiliary recorder (its page VR controller). No Qt in here.
+"""The virtual reality as a page of an imaging program or of the auxiliary recorder (its view VR controller). No Qt in here.
 
 There are two kinds of screens for the mouse, each with a setup or a part of one in rigs/ (engine: vr): the dome with projector and mirror, and two flat displays
 in a V. The section `vr` of a setup says which of them belongs to it, and which VR controller (engine: vrcontrol), and on which computer each is:

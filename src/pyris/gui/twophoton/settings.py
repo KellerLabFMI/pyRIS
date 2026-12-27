@@ -107,11 +107,18 @@ def sections(cfg: dict) -> list[tuple]:
              F(("stage", "backlash_um"), "Last part of a go-to, always from above", "float", lo=0, hi=1000, suffix=" µm",
                tip="More than the play of the stage, so that the same z is the same place again"),
              F(("stage", "calibration_um"), "Calibrate: move by", "float", lo=1, hi=1000, suffix=" µm")]
+    room = {k: F(("stage", k), f"Room to move: {words}", "float", lo=0, hi=limit, suffix=unit,
+                 tip="How far pyRIS may go from the place where Take control was pressed. Counted from there, so it holds even if the controller has a new "
+                     "zero. For more: Leave to box, then Take control. The allowed travel holds as well")
+            for k, words, limit, unit in (("room_xy_um", "x and y", 50000, " µm"), ("room_deg", "rotation", 180, "°"),
+                                          ("room_up_um", "up", 50000, " µm"), ("room_down_um", "down", 20000, " µm"))}
     axes = {}
     for a in cfg["stage"]["axes"]:
         per = "degree" if a == "rotation" else "µm"
         axes[a] = [F(("stage", "axes", a, "motor"), f"{AXES[a]}: motor number", "number"),
-                  F(("stage", "axes", a, "counts"), f"{AXES[a]}: counts per {per}", "number"),
+                  F(("stage", "axes", a, "counts"), f"{AXES[a]}: encoder counts per {per}", "number", tip="In which the position is read"),
+                  F(("stage", "axes", a, "steps"), f"{AXES[a]}: motor steps per {per}", "number",
+                    tip="In which a move is ordered. Not the same as the counts. Negative if the motor counts against its encoder"),
                   F(("stage", "axes", a, "min"), f"{AXES[a]}: lowest position", "number"),
                   F(("stage", "axes", a, "max"), f"{AXES[a]}: highest position", "number"),
                   F(("stage", "axes", a, "invert"), f"{AXES[a]}: other direction", "bool")]
@@ -172,8 +179,9 @@ def sections(cfg: dict) -> list[tuple]:
             F(("power", "zero_v"), "Pockels cell: volts with the least light", "number"),
             F(("power", "full_v"), "Pockels cell: volts with the most light", "number")]),
         ("Stage", ("stage",), RESTART, stage),
-        *((words, ("stage",), RESTART, [f for a in some if a in axes for f in axes[a]])
-          for words, some in (("Stage x, y, rotation", ("x", "y", "rotation")), ("Stage z", ("z_fine", "z_coarse")))),
+        *((words, ("stage",), RESTART, [*(room[k] for k in rooms), *(f for a in some if a in axes for f in axes[a])])
+          for words, rooms, some in (("Stage x, y, rotation", ("room_xy_um", "room_deg"), ("x", "y", "rotation")),
+                                     ("Stage z", ("room_up_um", "room_down_um"), ("z_fine", "z_coarse")))),
         ("Laser", ("laser",), RESTART, [
             F(("laser", "name"), "Name"), F(("laser", "com_port"), "Serial port"),
             F(("laser", "wavelength_nm"), "Wavelength", "float", lo=0, hi=2000, decimals=0, suffix=" nm"),

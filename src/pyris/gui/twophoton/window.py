@@ -31,9 +31,9 @@ from ..later import Later
 from ..live_view import NoView, RegisterButton
 from ..playback_page import PlaybackPage
 from ..quests.place import Finished, QuestsPlace
+from ..sensory_page import SensoryPage
 from ..session_page import SessionPage, details_on
 from ..settings_page import SettingsPage
-from ..vr.page import VRPlace
 from ..triggers import share
 from .acquisition_panel import AcquisitionPanel
 from .devices_page import DevicesPage
@@ -50,6 +50,7 @@ from .resonance_part import ResonancePart
 from .roi_bar import LiveTraces, RoiBar
 from .settings import sections
 from .stage_panel import StagePanel
+from .stage_values import StageValuesPart
 from .tour_panel import TourPanel
 
 STAGE_MOVED = 1.0  # µm or degrees: farther, and registered images get a new reference
@@ -298,8 +299,9 @@ class TwoPhotonWindow(BaseWindow):
         self.session = SessionPage(engine)
         self.devices = DevicesPage(engine)
         self.auxrec, self.behaviour = AuxRecPage(self), BehaviourPage(self)
-        self.vr, self.quests, self.finished = VRPlace(self), QuestsPlace(self), Finished(engine)
-        for w in (self.ephys, self.auxrec, self.behaviour, self.stim, self.vr, self.playback, self.quests, self.optics_place, self.sample_power,
+        self.sensory, self.quests, self.finished = SensoryPage(self, self.stim, self.auxrec.guest), QuestsPlace(self), Finished(engine)
+        self.vr = self.sensory.vr
+        for w in (self.ephys, self.auxrec, self.behaviour, self.stim, self.sensory, self.playback, self.quests, self.optics_place, self.sample_power,
                   self.psf_place, self.session, self.devices, self.settings_place):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
@@ -337,7 +339,9 @@ class TwoPhotonWindow(BaseWindow):
 
     def _settings_page(self) -> SettingsPage:
         self.calibration = CalibrationPart(self.engine)
-        below = {"Stage": self.calibration, shared_part.NAME: shared_part.SharedPart(self.cfg),
+        self.stage_values = [StageValuesPart(self.engine, axes, self._stage_values_entered) for axes in (("x", "y", "rotation"), ("z_fine", "z_coarse"))]
+        below = {"Stage": self.calibration, "Stage x, y, rotation": self.stage_values[0], "Stage z": self.stage_values[1],
+                 shared_part.NAME: shared_part.SharedPart(self.cfg),
                  "Computers": computers.ComputersPart(self.cfg, self.HERE), "Pages": pages_part.PagesPart(self),
                  "Triggers": share.State(self.link_state)}
         self.resonance = ResonancePart(self.engine, self._problem) if self.engine.resonant else None
@@ -678,6 +682,11 @@ class TwoPhotonWindow(BaseWindow):
         box.exec()
         return box.clickedButton() is yes
 
+    def _stage_values_entered(self):
+        """Found by moving the stage by hand: the fields above show it."""
+        self.settings.load()
+        self.settings.msg.set("warning", "Entered. Restart the program to use it.")
+
     def _show_flyback(self, on):
         """In the images of all channels alike."""
         for p in self.panels:
@@ -851,11 +860,15 @@ class TwoPhotonWindow(BaseWindow):
             if self.opto:
                 self.opto.update_state()
             self.stim.update_state()
+            self.sensory.update_state()
             if self.psf_place.made:
                 self.psf.update_state()
             self.sample_power.update_state()
             if self.settings_place.made and seen(self.calibration):
                 self.calibration.update_state()
+            for part in self.stage_values if self.settings_place.made else ():
+                if seen(part):
+                    part.update_state()
             if self.settings_place.made and self.resonance and seen(self.resonance):
                 self.resonance.update_state()
             if self.optics_place.made and seen(self.optics):

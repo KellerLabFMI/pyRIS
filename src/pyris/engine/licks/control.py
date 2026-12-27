@@ -144,7 +144,7 @@ class LickTraining:
         for key in stim.keys():
             for used in stim.lines(key).values():
                 if used.strip("/").lower() == line.lower():
-                    out.append(f"{OUTPUTS[o]}: {line} is the line of {stim.modules[key].name} on the Stimulation page.")
+                    out.append(f"{OUTPUTS[o]}: {line} is the line of {stim.modules[key].name} on the page {stim.modules[key].page}.")
                 elif key in stim.armed and not is_counter(line) and used.strip("/").lower().startswith(f"{split_line(line)[0].lower()}/port0/"):
                     out.append(f"{OUTPUTS[o]}: {stim.modules[key].name} is armed on port0 of the same board, which has one clock for all its lines. "
                                "Use a counter output for the valve, or disarm.")
