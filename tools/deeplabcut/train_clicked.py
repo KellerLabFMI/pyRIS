@@ -1,6 +1,6 @@
 """Trains a network with the images in which body parts were clicked in pyRIS, and makes the .onnx file for the behaviour camera out of it.
 
-    python train_clicked.py IMAGES --out face.onnx [--binning 2] [--region X Y WIDTH HEIGHT] [--network cspnext_s] [--epochs 300]
+    python train_clicked.py IMAGES --out face.onnx [--binning 2] [--region X Y WIDTH HEIGHT] [--network cspnext_s] [--epochs 300] [--any-direction]
 
 IMAGES is the folder with the images and their table CollectedData_pyRIS.csv: data/behaviour_labels/<setup>_<ending> of pyRIS, or a copy of it. Binning and
 region are those with which the network will be used live. Mostly nobody has to start this program: training_computer.py does it, for the images that
@@ -123,13 +123,17 @@ def seen_at_a_time(side: int) -> int:
     return min(LARGEST, side + -side % GRID)
 
 
-def how_to_train(config: Path, epochs: int, width: int, height: int) -> dict:
-    """Our settings into the pytorch_config.yaml. Gives all of it."""
+def how_to_train(config: Path, epochs: int, width: int, height: int, any_direction: bool = False) -> dict:
+    """Our settings into the pytorch_config.yaml. Gives all of it. any_direction: the animal can face any direction. The images are then turned by any angle, but never
+    mirrored: that would exchange its left and its right."""
     cfg = yaml.safe_load(config.read_text(encoding="utf-8"))
     how = cfg["data"]["train"]
     how["crop_sampling"].update(width=seen_at_a_time(width), height=seen_at_a_time(height))
     if how.get("affine"):
         how["affine"]["scaling"] = [0.8, 1.25]  # the camera is always as far away; DeepLabCut's own are 0.5 and 1.25
+    if any_direction:
+        how["affine"] = {**(how.get("affine") or {"scaling": [0.8, 1.25], "translation": 0}), "p": 0.9, "rotation": 180}
+        how["hflip"] = False
     run = cfg["runner"]
     run["eval_interval"] = run["snapshots"]["save_epochs"] = max(1, epochs // 10)
     run["snapshots"]["max_snapshots"] = 1
@@ -174,6 +178,7 @@ def main():
     p.add_argument("--region", type=int, nargs=4, metavar=("X", "Y", "WIDTH", "HEIGHT"))
     p.add_argument("--network", default="cspnext_s", help="of DeepLabCut, one without a detector. cspnext_s is the fastest")
     p.add_argument("--epochs", type=int, help="how often each image is seen; if not given, so often that it is enough")
+    p.add_argument("--any-direction", action="store_true", help="the animal can face any direction, as seen from below or above")
     p.add_argument("--work", type=Path, help="an empty folder, or one that does not exist yet")
     a = p.parse_args()
     images = images_of(Labels(a.images), a.region, a.binning)
@@ -191,7 +196,7 @@ def main():
     h, w = largest(images)
     print(f"{len(images)} images of {w} x {h} with {', '.join(parts)}. {len(back)} of them are kept back. {a.network}, {epochs} epochs")
     config = project(folder, images, parts, back, a.network)
-    begin = without_a_start(how_to_train(config, epochs, w, h), folder)
+    begin = without_a_start(how_to_train(config, epochs, w, h, a.any_direction), folder)
     deeplabcut.train_network(str(folder / "config.yaml"), shuffle=1, **({"snapshot_path": str(begin)} if begin else {}))
 
     # the last one, not the one that did best with the images kept back: these are to say how good it is with images that had no influence
@@ -199,7 +204,7 @@ def main():
     subprocess.run([sys.executable, str(HERE / "export_model.py"), str(config), "--snapshot", str(last), "--out", str(a.out)], check=True)
     far = off(a.out, [images[k] for k in back], a.binning)
     about = {"off_px": round(float(np.median(sum(far.values(), []))), 1), "off_px_of": {part: round(float(np.median(v)), 1) for part, v in far.items()},
-             "kept_back": len(back), "network": a.network, "epochs": epochs, "minutes": round((time.monotonic() - began) / 60, 1)}
+             "kept_back": len(back), "network": a.network, "any_direction": a.any_direction, "epochs": epochs, "minutes": round((time.monotonic() - began) / 60, 1)}
     a.out.with_suffix(".json").write_text(json.dumps(about, indent=1), encoding="utf-8")
     print(f"In the {len(back)} images kept back, off by {about['off_px']} px (median): " + ", ".join(f"{part} {v}" for part, v in about["off_px_of"].items()))
 

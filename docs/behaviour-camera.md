@@ -12,7 +12,7 @@ It takes the place of the LabVIEW program eye_monitor. **It has not run with a r
 What all windows share (top bar, contrast, profiles, settings) is described in [The window](window.md).
 
 **On this page:** [Try it](#try-it) · [Beside other recordings](#beside-other-recordings) · [Several cameras](#several-cameras) · [Recording](#recording) · [True times of the images](#true-times-of-the-images) · [Files](#files) · [In the data viewer](#in-the-data-viewer) ·
-[Motion JPEG or uncompressed](#motion-jpeg-or-uncompressed) · [Only the values](#only-the-values) · [Live tracking](#live-tracking) · [The recording goes first](#the-recording-goes-first) · [Click a body part](#click-a-body-part) · [Stimulation](#stimulation) · [Pupil](#pupil) ·
+[Motion JPEG or uncompressed](#motion-jpeg-or-uncompressed) · [Only the values](#only-the-values) · [Live tracking](#live-tracking) · [The recording goes first](#the-recording-goes-first) · [Click a body part](#click-a-body-part) · [Paws from below](#paws-seen-from-below) · [Stimulation](#stimulation) · [Pupil](#pupil) ·
 [Networks that come with pyRIS](#networks-that-come-with-pyris) · [Make a network](#make-a-network) · [How fast is it?](#how-fast-is-it)
 
 ## Try it
@@ -23,6 +23,8 @@ uv run pyris --rig behaviour-camera --simulate
 ```
 
 The extra adds two libraries: one writes videos, the other runs networks. Without them pyRIS only records, uncompressed.
+
+A mouse on a transparent floor, seen from below, comes with `simulation.view: below`.
 
 To play one of your own recordings instead of the simulated camera, enter it in the setup's file: `simulation.file`, an `.avi` or `.eye` file.
 
@@ -304,6 +306,23 @@ The body part is found again by its look around the places that you clicked. Mea
 - It works for what looks the same all the time. **For paws, and whatever turns, bends or hides, train a network** with the same clicks.
 - A place in the middle of an even edge (of the back, for example) slides along it. Take a place with a corner or a spot.
 - Five body parts take about 5 ms for an image.
+
+## Paws seen from below
+
+A camera under a transparent floor or maze sees all four paws. To follow each of them:
+
+1. **Camera and light.** A camera that takes 125 images per second or more of the part of the maze that it has to see ([such cameras](#cameras-of-basler-flir-and-allied-vision)), with infrared light from below
+   and from the side, so that the floor does not mirror the lamp. A short exposure keeps the paws sharp: at 50 cm/s a paw moves by 0.5 mm in 1 ms. For larger mazes take [several cameras](#several-cameras).
+2. **Times.** At this rate record the [exposure pulses](#true-times-of-the-images), or at least the time stamps of the camera.
+3. **Click** the four paws, the snout and the root of the tail ([how](#click-a-body-part)) in 30 or more images: of several animals, places and directions, standing and walking. The snout and the tail
+   help the network to tell left from right. **From below, left and right are exchanged:** when the mouse goes upwards in the picture, its left paws are at the right.
+4. **Tick *The animal can face any direction*** in the same window, then *Send for training* ([how](#with-the-images-that-were-clicked)). In the training the images are then turned by any angle, never mirrored.
+5. **Look at the points** in recordings of your own, above all where paws cross or are exchanged, click these images too, and train again.
+
+**Live, or every image?** Live, the network leaves out images if the processor cannot follow 125 per second ([how fast it is](#how-fast-is-it)). All images are saved, and all of them can be followed after the
+recording: `uv run --extra behaviour python -m pyris.engine.behaviour.offline S1-T350000_eye.avi --model paws.onnx --binning 2`.
+
+**Tried with drawn mice only**, not with an animal. @@
 
 ## Stimulation
 
