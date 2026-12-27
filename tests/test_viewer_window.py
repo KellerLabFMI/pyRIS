@@ -344,7 +344,7 @@ def test_layers_of_another_microscope(open_window, tmp_path):
     w.until(lambda: page._rec is not None)
     assert [page.layer.itemText(k) for k in range(page.layer.count())] == ["depth 1 of 3", "depth 2 of 3", "depth 3 of 3"] and page.layer.isVisible()
     page.layer.setCurrentIndex(2)
-    w.until(lambda: page._rec.layer == 2 and 0 in page._frames)
+    w.until(lambda: page._rec is not None and page._rec.layer == 2 and 0 in page._frames)
     assert (page._frames[0] == images[0, 2]).all()
     assert page._step == 1  # so short: of 1 % of its frames there would be no trace
 

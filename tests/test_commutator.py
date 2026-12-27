@@ -276,7 +276,7 @@ def test_the_commutator_of_open_ephys(monkeypatch):
     d = OpenEphysCommutator({"commutator": {"com_port": "COM4"}})
     assert "Coax" in d.open() and box.on and box.target == 0
     assert d.go(1.25) and d.go(-0.5) and box.target == pytest.approx(-0.5)
-    d.ASK_S, box.charged = 0, False
+    d.ASK_S, box.charged = -1, False  # asked each time, also if the clock of Windows has not gone on
     assert not d.go(3) and box.target == pytest.approx(-0.5)
     box.charged, box.on = True, False  # somebody has pressed Stop on the box
     with pytest.raises(RuntimeError, match="switched off at the box"):
