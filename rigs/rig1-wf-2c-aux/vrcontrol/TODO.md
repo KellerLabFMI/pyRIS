@@ -5,7 +5,6 @@ is done.
 
 **To find out**
 
-- [ ] Windows name of the PC: `rig.computers` in the lab's private settings
 - [ ] VISA name of the sensor at the ball into `ball.resource` (tab Hardware, MouseSensor in VR_controller.vi). NI MAX shows one, a Logitech G500,
       `USB0::0x046D::0xC068::<serial number>::1::RAW`: enter it in Settings on the PC, because the serial number does not belong into this repository
 - [ ] Calibrate the ball (Control, *Calibrate the ball*): measure its diameter, and turn it by hand

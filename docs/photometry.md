@@ -3,7 +3,7 @@
 For a fibre with two or more lasers that light it in turn, and one detector that sees the emission of all of them. rig1-wf-optostim has 405 nm as control and
 561 nm. It has not run with a real board yet. Fibre photometry with a camera that looks at many fibres (rig8-fiber) is another engine.
 
-    uv run pyris --rig rig1-wf-optostim-photometry --simulate
+    uv run pyris --rig "rig1-wf-optostim photometry" --simulate
 
 It records like the [auxiliary recorder](auxiliary-and-vr.md#auxiliary-recorder): it is a listener, reads all the time, and saves from 1 s before the start trigger until 1 s after
 it. In addition it switches the lights and shows one trace for each.
@@ -29,7 +29,7 @@ it. In addition it switches the lights and shows one trace for each.
 
 ## For another setup
 
-Copy `rigs/rig1-wf-optostim-photometry/rig.yaml`. Each light is one entry in `lights`: name, wavelength, output, channel of its copy, and whether it is the control.
+Copy `rigs/rig1-wf-optostim/photometry/rig.yaml`. Each light is one entry in `lights`: name, wavelength, output, channel of its copy, and whether it is the control.
 There can be one light or as many as the board has outputs, with or without a control. All settings with their explanation: `src/pyris/engine/photometry/settings.py`.
 
 To separate the lights of any recording that has the copies, also one of the LabVIEW programs:

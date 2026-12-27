@@ -69,6 +69,59 @@ def test_units_take_the_private_file_of_the_setup_and_their_own(private_settings
     assert not config.private_missing(rigs.rigs()[setup].units["A"])
 
 
+def test_one_file_for_everything_on_a_computer(private_settings):
+    """The name of the computer is entered once, and each other program there has a section."""
+    write(private_settings, "rig2-wf-1c", rig={"computers": ["MAIN"]})
+    write(private_settings, "rig2-wf-1c-aux", rig={"computers": ["LISTENER"]},
+          parts={"behaviour": {"camera": {"name": "cam7"}}, "vrcontrol": {"ball": {"resource": "USB::1"}}, "rig2-wf-1c/eeg": {"save_folder": "E:/eeg"}})
+    write(private_settings, "rig1-wf-optostim", rig={"computers": ["ALONE"]}, stack_id_folder="//nas/ids", parts={"photometry": {"analog_in": {"device": "Dev8"}}})
+    write(private_settings, "rig1-wf-1c-4x", rig={"computers": ["FOUR"]}, save_folder="D:/all", parts={"B": {"save_folder": "E:/B"}, "vrcontrol/B": {"ball": {"input": "Dev9/ai0"}}})
+    known = rigs.rigs()
+    assert known["rig2-wf-1c"].computers == ("main",)
+    for name in ("rig2-wf-1c-aux", "rig2-wf-1c-aux behaviour", "rig2-wf-1c-aux vrcontrol", "rig2-wf-1c eeg"):
+        assert known[name].computers == ("listener",) and not known[name].missing, name
+    for name in ("rig1-wf-optostim", "rig1-wf-optostim vrcontrol", "rig1-wf-optostim photometry"):
+        assert known[name].computers == ("alone",) and not known[name].missing, name
+    assert known["rig1-wf-1c-4x vr"].computers == known["rig1-wf-1c-4x vrcontrol"].computers == ("four",)
+    assert [r.id for r in rigs.for_computer(known, "four")] == ["rig1-wf-1c-4x"] and [r.id for r in rigs.for_computer(known, "listener")] == ["rig2-wf-1c-aux"]
+
+    def cfg(name):
+        return load_config(known[name].path, session=False)
+    assert cfg("rig2-wf-1c-aux behaviour")["camera"]["name"] == "cam7" and cfg("rig2-wf-1c-aux vrcontrol")["ball"]["resource"] == "USB::1"
+    assert cfg("rig2-wf-1c eeg")["save_folder"] == "E:/eeg" and cfg("rig1-wf-optostim photometry")["analog_in"]["device"] == "Dev8"
+    assert "parts" not in cfg("rig2-wf-1c-aux") and cfg("rig1-wf-optostim")["stack_id_folder"] == "//nas/ids"
+    four = {n: load_config(p, session=False)["save_folder"] for n, p in known["rig1-wf-1c-4x"].units.items()}
+    assert four["B"] == "E:/B" and load_config(known["rig1-wf-1c-4x vrcontrol"].units["B"], session=False)["ball"]["input"] == "Dev9/ai0"
+
+
+def test_a_file_of_its_own_comes_over_the_section(private_settings):
+    write(private_settings, "rig1-wf-2c-aux", rig={"computers": ["ONE"]}, parts={"behaviour": {"camera": {"name": "section"}, "save_folder": "E:/b"}})
+    write(private_settings, "rig1-wf-2c-aux/behaviour", camera={"name": "own"}, rig={"computers": ["OTHER"]})
+    camera = rigs.rigs()["rig1-wf-2c-aux behaviour"]
+    cfg = load_config(camera.path, session=False)
+    assert cfg["camera"]["name"] == "own" and cfg["save_folder"] == "E:/b" and camera.computers == ("other",)
+
+
+def test_the_files_of_the_main_do_not_count_for_what_runs_on_the_listener(private_settings):
+    write(private_settings, "rig2-wf-1c", rig={"computers": ["MAIN"]}, parts={"eeg": {"save_folder": "E:/eeg"}})
+    known = rigs.rigs()
+    assert known["rig2-wf-1c eeg"].missing and "rig2-wf-1c-aux" in known["rig2-wf-1c eeg"].missing and not known["rig2-wf-1c eeg"].computers
+    assert "eeg" in rigs.not_used(known["rig2-wf-1c"])  # it belongs into the file of the Listener
+
+
+def test_a_section_with_a_wrong_name_is_told(app, private_settings):
+    write(private_settings, "rig1-wf-2c-aux", parts={"behavior": {"camera": {"name": "cam0"}}, "vrcontrol": {}, "rig1-wf-2c": {}, "": {}})
+    known = rigs.rigs()
+    said = rigs.not_used(known["rig1-wf-2c-aux"])
+    assert "behavior" in said and "rig1-wf-2c-aux" in said and "vrcontrol" not in said and not rigs.not_used(known[RIG])
+    d = ProfileDialog(known["rig1-wf-2c-aux"].path, rigs=known.values(), simulate=True)
+    assert "behavior" in d.private.text() and not d.private.isHidden()
+    d.deleteLater()
+    write(private_settings, "rig1-wf-2c-aux", parts=["behaviour"])
+    with pytest.raises(ValueError, match="parts has no sections"):
+        rigs.rigs()
+
+
 def test_saved_settings_and_profiles_do_not_hide_the_folder_of_the_lab(private_settings, monkeypatch, tmp_path):
     rig = tmp_path / "rigs" / "x" / "rig.yaml"
     rig.parent.mkdir(parents=True)

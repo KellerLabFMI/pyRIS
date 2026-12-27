@@ -4,7 +4,6 @@ The virtual reality (`engine: vr`) has only run with simulated devices. The pres
 
 **To find out**
 
-- [ ] Windows name of the PC: `rig.computers` in the lab's private settings
 - [ ] Number of the projector among the screens of the PC into `screen.monitor`, and its resolution and rate in Windows
 - [ ] **Which lines do the present VR programs use on this computer?** The only settings file in the repository of the VR programs (revision 627) is that of a
       computer of its own that is no longer used, so none of its lines is taken over. The programs read a file in their folder `Variables` that has the name of
