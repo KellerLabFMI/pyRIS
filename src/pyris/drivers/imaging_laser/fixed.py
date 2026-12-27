@@ -7,14 +7,14 @@ from ...engine.twophoton.devices import ImagingLaser
 
 class FixedLaser(ImagingLaser):
     driver, title = "fixed", "Laser of one wavelength"
-    wiring = (Wire("imaging_laser.min_nm", "Wavelength of the laser (nm)", "number"),
+    wiring = (Wire("imaging_laser.fixed_nm", "Wavelength of the laser (nm)", "number"),
               Wire("imaging_laser.shutter_line", "Shutter in its beam (high = open)", "do", needed=False, full=True,
                    hint="Empty: pyRIS moves no shutter. Not a line that switches the light with the frames: that is the TTL input of a light source"))
     task, shutter = None, None
 
     def open(self):
-        self.need(self.d, "imaging_laser", "min_nm")
-        self.d = {**self.d, "max_nm": self.d["min_nm"]}
+        self.need(self.d, "imaging_laser", "fixed_nm")
+        self.d = {**self.d, "min_nm": self.d["fixed_nm"], "max_nm": self.d["fixed_nm"]}
         if self.d.get("shutter_line"):
             import nidaqmx
             self.task = nidaqmx.Task()

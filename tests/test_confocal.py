@@ -242,7 +242,7 @@ def test_laser_of_one_wavelength(monkeypatch):
     laser = drivers.load("imaging_laser", "fixed")
     with pytest.raises(RuntimeError):
         laser(cfg).open()  # the wavelength is not entered
-    cfg["imaging_laser"]["min_nm"] = 1040
+    cfg["imaging_laser"]["fixed_nm"] = 1040
     d = laser(cfg)
     d.open()
     assert d.status()["shutter"] is None and d.status()["wavelength_nm"] == 1040
@@ -511,11 +511,11 @@ def test_a_new_setup_with_a_disk(tmp_path, monkeypatch, private_settings):
         newrig.choose(cfg, kind, device)
     newrig.add(cfg, drivers.devices("led")["laser-light"], 1040)
     asked = {".".join(map(str, p.path)) for p in catalogue.places(cfg)}
-    assert {"disk.images_per_turn", "imaging_laser.min_nm"} <= asked and "disk.max_rpm" not in asked  # its file knows it
+    assert {"disk.images_per_turn", "imaging_laser.fixed_nm"} <= asked and "disk.max_rpm" not in asked  # its file knows it
     for p in catalogue.places(cfg):
         path = ".".join(map(str, p.path))
-        if path in ("disk.images_per_turn", "imaging_laser.min_nm"):
-            newrig.enter(cfg, p, {"disk.images_per_turn": "2", "imaging_laser.min_nm": "1040"}[path])
+        if path in ("disk.images_per_turn", "imaging_laser.fixed_nm"):
+            newrig.enter(cfg, p, {"disk.images_per_turn": "2", "imaging_laser.fixed_nm": "1040"}[path])
     path = tmp_path / "rigs" / "disk" / "rig.yaml"
     newrig.write(path, cfg)
     cfg = load_config(path)

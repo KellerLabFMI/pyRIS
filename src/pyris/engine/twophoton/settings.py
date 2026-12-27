@@ -144,6 +144,7 @@ TWOPHOTON: dict = {
         "name": "Tuneable laser",
         "com_port": "",
         "baud": 9600,
+        "fixed_nm": None,  # wavelength of a laser that has only one
         "min_nm": 690,
         "max_nm": 1040,
         "shutter_line": "",  # of a laser of one wavelength

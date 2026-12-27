@@ -199,6 +199,7 @@ def confocal(cfg) -> list:
             fields += [_Field(("imaging_laser", "name"), "Name"), _Field(("imaging_laser", "com_port"), "Serial port"),
                        _Field(("imaging_laser", "min_nm"), "Shortest wavelength (nm)", "number"),
                        _Field(("imaging_laser", "max_nm"), "Longest wavelength (nm)", "number"),
+                       _Field(("imaging_laser", "fixed_nm"), "Wavelength of a laser that has only one (nm)", "number"),
                        _Field(("imaging_laser", "shutter_line"), "Shutter line (laser of one wavelength)")]
         if "power" in has:
             fields += [_Field(("power", "max_percent"), "Highest power (refused above)", "float", lo=0, hi=100, suffix=" %"),
