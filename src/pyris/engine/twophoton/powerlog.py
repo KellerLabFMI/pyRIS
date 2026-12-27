@@ -27,7 +27,7 @@ from ... import drivers
 from ..config import resolve_path, rig_name
 from ..journal import commands
 from ..savefile import replace as replace_file, write_text
-from .devices import NEAR_NM
+from .devices import NEAR_NM, shutter_words
 from .stagejob import Cancelled, StageJob
 
 LOG = ("measured", "wavelength_nm", "percent", "mw", "source", "meter", "laser_w", "experimenter", "note", "usable", "why_not", "id")
@@ -211,7 +211,7 @@ class PowerMeasurement(StageJob):
             out.append("The laser power control is not connected.")
         if not laser.connected:
             out.append("The imaging laser is not connected.")
-        elif not laser.state.get("shutter"):
+        elif shutter_words(laser.state) == "closed":
             out.append("Open the shutter of the laser.")
         elif not laser.state.get("ready"):
             out.append("The laser is not ready.")

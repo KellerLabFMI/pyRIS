@@ -8,6 +8,7 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE
 from labstyle.widgets import SliderWithBox
 
+from ...engine.twophoton.devices import shutter_words
 from ...engine.twophoton.settings import pmt_name
 from .. import theme
 
@@ -137,7 +138,8 @@ class LaserPanel(theme.Panel):
                 self.nm.blockSignals(False)
             self.shutter.set_lit(bool(s.get("shutter")))
             self.shutter.setChecked(bool(s.get("shutter")))
-            self.shutter.setText("Shutter open" if s.get("shutter") else "Shutter closed")
+            self.shutter.setText(f"Shutter {shutter_words(s)}")
+            self.shutter.setEnabled(s.get("shutter", False) is not None)
             watts = f", {s['output_w']:.2f} W" if s.get("output_w") is not None else ""
             self._dot("ok" if s.get("ready") else "warning", f"{s.get('text') or 'Ready'}{watts}")
         else:

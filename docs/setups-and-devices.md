@@ -249,6 +249,10 @@ other programs that run the same device, and tried with imitations only. They ar
 | Vortran Stradus (stimulation) | Vortran's manual and its note on modulation, vortran_laser, navigate | the start, its power reading while it is dark |
 
 - **Two-photon lasers with a second beam** (Discovery, Spectra-Physics InSight): pyRIS does not open the second beam. The page Devices says when it is open, and it is closed with the program.
+- **Two-photon lasers of one wavelength, and any other without a driver** (Coherent Axon, Spark ALCOR, Toptica FemtoFiber ultra, Fidelity, Monaco): choose *Two-photon laser
+  run by hand*. The laser is switched on, and its shutter moved, at the laser; pyRIS needs its wavelength and says everywhere that it cannot see its shutter. The microscope
+  should have a shutter of its own (`scanner.shutter_line`). A modulator inside the laser is the device *Acousto-optic modulator*: enter its voltage with the least and the
+  most light, for Axon TPC and ALCOR XSight between 0 and 5 V.
 - **Dispersion compensation** (DeepSee of the InSight) stays as it is set in the maker's program.
 - **Stimulation lasers that the board switches** (Cobolt 06, Omicron, Stradus): *Settings*, *Laser*, *Light follows* says at which input of the laser the TTL line is plugged in, and *Power is
   set by* whether the laser itself or an analog voltage of the board makes the power. Before each use pyRIS sets the laser to that input and reads it back. Then it switches the

@@ -169,8 +169,10 @@ def sections(cfg: dict) -> list[tuple]:
             F(("display", "flip_x"), "Flip the PMT images left to right (view only, not the saved files)", "bool"),
             F(("display", "flip_y"), "Flip the PMT images top to bottom (view only, not the saved files)", "bool")]),
         ("Imaging laser", ("imaging_laser", "power"), RESTART, [
-            F(("imaging_laser", "name"), "Name"), F(("imaging_laser", "com_port"), "Serial port"),
-            F(("imaging_laser", "baud"), "Baud rate", "int"),
+            F(("imaging_laser", "name"), "Name"),
+            *([F(("imaging_laser", "com_port"), "Serial port"), F(("imaging_laser", "baud"), "Baud rate", "int")] if cfg["imaging_laser"]["own_shutter"] else
+              [F(("imaging_laser", "nm"), "Wavelength (nm)", "number", tip="As the laser has it: pyRIS does not ask it. The laser power at the sample "
+                                                                                  "and the PSF are kept for each wavelength")]),
             F(("power", "max_percent"), "Highest power (refused above)", "float", lo=0, hi=100, suffix=" %"),
             F(("power", "max_power_mw"), "Highest power at the sample (refused above)", "float", lo=0, hi=1000, suffix=" mW"),
             F(("power", "com_port"), "Rotation stage: serial port"),

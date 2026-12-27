@@ -223,7 +223,7 @@ class ImagingLaser(Device):
         raise NotImplementedError
 
     def status(self) -> dict:
-        """wavelength_nm, shutter, ready (warm, locked), output_w (None: not known), text."""
+        """wavelength_nm, shutter (None: pyRIS cannot see it), ready (warm, locked), output_w (None: not known), text."""
         raise NotImplementedError
 
     def close(self) -> None:
@@ -232,6 +232,11 @@ class ImagingLaser(Device):
                 self.set_shutter(False)
         finally:
             super().close()
+
+
+def shutter_words(laser: dict) -> str:
+    """Of the laser's own shutter, from its status."""
+    return "by hand" if laser.get("shutter", False) is None else "open" if laser.get("shutter") else "closed"
 
 
 class Power(Device):
