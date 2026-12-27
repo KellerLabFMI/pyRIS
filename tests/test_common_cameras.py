@@ -58,6 +58,7 @@ def test_hamamatsu_records_with_triggers(dcam):
     cam, info = opened(cfg_of("orca-flash4-v3"), "dcam")
     assert info["sensor"] == (2048, 2048) and "C13440" in info["model"] and info["line_time_s"] == pytest.approx(9.74436e-6)
     assert dcam.value("READOUT SPEED") == 2 and dcam.value("BIT PER CHANNEL") == 16
+    assert dcam.value("SENSOR MODE") == 1 and dcam.value("TRIGGER GLOBAL EXPOSURE") == 3  # another program had them otherwise
     cam.configure([512, 512, 1024, 1024], 2, 0.01, "external", 50.0)
     assert [dcam.value(n) for n in ("TRIGGER SOURCE", "TRIGGER ACTIVE", "TRIGGER MODE", "TRIGGER POLARITY", "TRIGGER DELAY", "DEFECT CORRECT MODE")] == \
         [2, 1, 1, 2, 0, 1]
@@ -150,6 +151,8 @@ def test_andor_records_with_triggers(sdk3, gain):
     assert "ZYLA" in info["model"] and sdk3.opened == {2}  # not one of the simulated ones
     assert "16-bit" in sdk3.value(gain) and sdk3.value("PixelEncoding") == "Mono16" and sdk3.value("PixelReadoutRate") == "540 MHz"
     assert sdk3.value("SensorCooling") and not sdk3.value("MetadataEnable") and sdk3.value("ElectronicShutteringMode") == "Rolling"
+    assert sdk3.value("SensorReadoutMode") == "Centre Out Simultaneous"  # these four as another program had them
+    assert not any(sdk3.value(n) for n in ("AlternatingReadoutDirection", "ScanSpeedControlEnable", "ExternalTriggerDelay"))
     cam.configure([512, 512, 1024, 1024], 2, 0.01, "external", 30.0)
     assert sdk3.value("TriggerMode") == "External" and sdk3.value("ExposureTime") == pytest.approx(0.01)
     assert not any(sdk3.value(n) for n in ("SpuriousNoiseFilter", "StaticBlemishCorrection", "Overlap", "RollingShutterGlobalClear"))

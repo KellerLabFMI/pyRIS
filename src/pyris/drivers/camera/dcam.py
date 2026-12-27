@@ -21,6 +21,7 @@ EXPOSURE_TIME, FRAME_INTERVAL, LINE_INTERVAL = 0x001F0110, 0x00403820, 0x0040385
 READOUT_TIME, MIN_TRIGGER_INTERVAL = 0x00403010, 0x00403050
 PIXEL_BITS, PIXEL_TYPE, MONO16 = 0x00420130, 0x00420270, 2
 OUTPUT_KIND, OUTPUT_POLARITY, STAMP_PRODUCER = 0x001C0160, 0x001C0120, 0x00410A20
+SENSOR_MODE, AREA, GLOBAL_EXPOSURE, DELAYED = 0x00400210, 1, 0x001F0300, 3  # all rows, one after the other; a trigger starts the first row, not all together
 INTERNAL, EXTERNAL, EDGE, NORMAL, POSITIVE, OFF = 1, 2, 1, 1, 2, 1
 EXPOSURE, ANY_ROW = 2, 6  # kinds of the output: all rows expose, any row exposes
 STAMPED = (3, 4, 5)  # the driver, the frame grabber or the camera counts the frames
@@ -67,6 +68,10 @@ class DcamCamera(PylablibCamera):
                 raise RuntimeError(f"the camera did not take {value} for {p.name}, it has {p.get_value()}")
 
     def _prepare(self):
+        for number, usual in ((SENSOR_MODE, AREA), (GLOBAL_EXPOSURE, DELAYED)):  # a camera keeps what another program has set, for a light sheet for example
+            p = self._property(number)
+            if p is not None and p.writable and usual in p.ivalues:
+                self._set(number, usual)
         fastest = self._property(READOUT_SPEED)
         if fastest is not None and fastest.writable:
             self._set(READOUT_SPEED, int(fastest.max))

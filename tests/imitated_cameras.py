@@ -32,6 +32,8 @@ class Dcam:
         self.props = {  # number: [name, flags, lowest, highest, step, value, values that a mode has]
             0x00400110: ["READOUT SPEED", both | LONG, 1, 2, 1, 1.0, None],
             0x00470010: ["DEFECT CORRECT MODE", both | MODE, 1, 2, 1, 2.0, (1, 2)],
+            0x00400210: ["SENSOR MODE", both | MODE, 1, 12, 1, 12.0, (1, 12)],  # as a program for a light sheet leaves it
+            0x001F0300: ["TRIGGER GLOBAL EXPOSURE", both | MODE, 3, 5, 1, 5.0, (3, 5)],
             0x00100110: ["TRIGGER SOURCE", both | MODE, 1, 4, 1, 1.0, (1, 2, 3, 4)],
             0x00100120: ["TRIGGER ACTIVE", both | MODE, 1, 3, 1, 2.0, (1, 2, 3)],
             0x00100210: ["TRIGGER MODE", both | MODE, 1, 6, 1, 6.0, (1, 6)],
@@ -199,7 +201,9 @@ class Sdk3:
             "ElectronicShutteringMode": ["enum", 1, 0, ["Rolling", "Global"], True],
             gain: ["enum", 0, 0, gains, True],
             "PixelEncoding": ["enum", 0, 0, ["Mono12", "Mono12Packed", "Mono16", "Mono32"], True],
-            "PixelReadoutRate": ["enum", 0, 0, ["216 MHz", "540 MHz"], True], "BitDepth": ["enum", 0, 0, ["12 Bit", "16 Bit"], False],
+            "SensorReadoutMode": ["enum", 0, 0, ["Bottom Up Sequential", "Bottom Up Simultaneous", "Centre Out Simultaneous"], True],
+            "AlternatingReadoutDirection": ["bool", True, 0, 1, True], "ScanSpeedControlEnable": ["bool", True, 0, 1, True],
+            "ExternalTriggerDelay": ["float", 0.002, 0.0, 10.0, True], "PixelReadoutRate": ["enum", 0, 0, ["216 MHz", "540 MHz"], True], "BitDepth": ["enum", 0, 0, ["12 Bit", "16 Bit"], False],
             "AuxiliaryOutSource": ["enum", 2, 0, ["FireRow1", "FireRowN", "FireAll", "FireAny"], True],
             "TriggerMode": ["enum", 0, 0, ["Internal", "Software", "External", "External Start", "External Exposure"], True],
             "AcquisitionStart": ["comm", None], "AcquisitionStop": ["comm", None],

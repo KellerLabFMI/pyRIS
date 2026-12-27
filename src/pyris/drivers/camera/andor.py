@@ -73,6 +73,12 @@ class AndorCamera(PylablibCamera):
                 pass
         self._set("SensorCooling", True, needed=False)
         self._set("ElectronicShutteringMode", "Rolling", needed=False)
+        # a camera keeps what another program has set, for a light sheet for example. Micro-Manager has the same settings
+        self._set("AlternatingReadoutDirection", False, needed=False)
+        self._set("ScanSpeedControlEnable", False, needed=False)
+        self._set("ExternalTriggerDelay", 0.0, needed=False)
+        if self.cfg["sensor"]["dual_half_readout"]:
+            self._choose("SensorReadoutMode", lambda values: "Centre Out Simultaneous" if "Centre Out Simultaneous" in values else None)
 
         def sixteen(values):
             return next((v for v in values if "16-bit" in str(v).lower() or "16 bit" in str(v).lower()), None)
