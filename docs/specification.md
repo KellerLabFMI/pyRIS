@@ -72,6 +72,13 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
 - Two cameras of different models are reported as an error: the timing is computed for one sensor.
 - `rig.engine` chooses engine and window (`ENGINES` in `rigs.py`), so another kind of setup does not touch this engine.
 - Settings that a device brings along are not stored in profiles and do not make a profile "changed".
+- **Untested devices** (`Device.words`, `drivers.untested`): without `tried: true` in its file a real device is called "untested" where it is chosen or listed. If a setup uses one, the
+  startup checklist gets a line for it and the log a warning. It stops nothing. Simulated devices are never in it.
+- **Stages on a COM port** (`drivers/serial_stage.py`): motor numbers, travel and counts per µm have to be entered, else the port is not opened. If a move is refused or an answer is missing, all axes
+  are stopped. None is ever sent home from here.
+- **Hamamatsu and Andor cameras** (`drivers/pylablib_camera.py`): each value is read back after it was set. A region, exposure or frame rate that the camera cannot do is refused instead of
+  taking the nearest one, and so is a camera that reads more slowly than the settings say, because then the light of one channel would fall into the images of the other. The counter starts
+  at 1 in each recording; with Hamamatsu it has the gaps that the stamp of the camera shows. Andor's driver does not say which images are gone when its memory is full: the recording ends with an error then.
 - Camera, light sources and laser can be changed in Settings (from `drivers.choices` and `devices("led")`, never a list of its own). An LED
   is replaced at its place in `leds` and keeps its line, so that the length of the list never changes. What belonged to one camera or laser
   only (serial number, cooling, trigger delay, name, wavelength, port) is cleared with it.
@@ -678,7 +685,7 @@ after a restart because devices are opened at start.
   Auxiliary recorder: its board; its stimulation lines are not touched before a module is armed.
   - The devices open by themselves when the engine is made, and their drivers switch off what they can while they open. The steps wait
     for that (60 s at most), switch off once more and take only a confirmed answer as done.
-  - It never moves a stage, never homes anything and never opens a shutter. The check itself sends nothing to the stage;
+  - It never moves a stage, never homes one and never opens a shutter. (A Thorlabs Elliptec mount for the laser power turns once while it opens, because it cannot know its angle.) The check itself sends nothing to the stage;
     its position is read all the time, as before.
   - The gain of the PMTs goes to the start value of the profile (`default_percent`), as before; the PMTs stay off.
   - An opto laser on the auxiliary board is not in the list: pyRIS does not connect to it, and only the Stimulation page speaks of it.

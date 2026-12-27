@@ -1,0 +1,23 @@
+# Andor Zyla 4.2 and 4.2 PLUS, 16 bit, 540 MHz, rolling shutter. Times: Andor's hardware guide of the Zyla.
+name: Andor Zyla 4.2
+what: "sCMOS camera, 2048 x 2048, 100 Hz at full frame with Camera Link, 40 to 53 Hz with USB 3"
+kind: camera
+driver: andor
+match: zyla  # CHECK: in the name or model that the camera gives
+automatic: false
+settings:
+  camera:
+    interface: ''
+  sensor:
+    width: 2048
+    height: 2048
+    pixel_um: 6.5
+    line_time_us: 9.6  # the value that the camera reports is used
+    dual_half_readout: true
+    roi_x_step: 8  # finer steps are possible, but fill up the lines of an image
+    roi_y_step: 2
+    roi_symmetric_vertical: false  # any place is possible; the fastest one is around the middle
+    pixel_rate_hz: 0
+    timestamp: none  # the number comes with each frame
+    readout_overlap: false  # overlap mode off: exposure, then readout
+    frame_overhead_us: 100  # CHECK

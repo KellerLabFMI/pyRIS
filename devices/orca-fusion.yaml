@@ -1,0 +1,23 @@
+# Hamamatsu ORCA-Fusion (C14440), 16 bit, fast scan. Times: Hamamatsu's instruction manual C14440-20UP.
+name: Hamamatsu ORCA-Fusion
+what: "sCMOS camera, 2304 x 2304, 89 Hz at full frame with CoaXPress, 32 Hz with USB 3"
+kind: camera
+driver: dcam
+match: C14440  # its model number
+automatic: false
+settings:
+  camera:
+    interface: ''
+  sensor:
+    width: 2304
+    height: 2304
+    pixel_um: 6.5
+    line_time_us: 4.867647  # fast scan; the value that the camera reports is used
+    dual_half_readout: false  # from the top to the bottom
+    roi_x_step: 4
+    roi_y_step: 4
+    roi_symmetric_vertical: false
+    pixel_rate_hz: 0
+    timestamp: none  # the number comes with each frame
+    readout_overlap: false  # edge trigger: exposure, then readout
+    frame_overhead_us: 25  # 4 rows and the rest of one, by the manual's formula for the edge trigger

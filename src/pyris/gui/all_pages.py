@@ -247,4 +247,4 @@ class Devices(QtWidgets.QWidget):
 def _name(kind: str, chosen: str) -> str:
     from ..drivers import devices, drivers
     known = devices(kind)
-    return known[chosen].name if chosen in known else title(kind, chosen) if chosen in drivers(kind) else chosen
+    return known[chosen].words if chosen in known else f"{title(kind, chosen)} (untested)" if chosen in drivers(kind) else chosen
