@@ -7,8 +7,9 @@ from xml.etree import ElementTree
 
 ROOT = Path(__file__).parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-
 import badges
+
+sys.path.remove(str(ROOT / "tools"))  # its folder deeplabcut would pass for the package of that name in other tests
 
 
 def test_the_pictures_are_up_to_date_and_in_the_readme():

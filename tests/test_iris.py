@@ -1,7 +1,6 @@
 """The logo that opens at the start of the program and closes at its end."""
 
 import os
-import sys
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -210,9 +209,9 @@ def test_the_program_plays_it_before_the_first_window_and_after_the_last(app, an
     assert colors_of == [theme.colors(theme.LOGO), None][:len(colors_of)]  # violet while nobody is chosen, then as the theme
 
 
-def test_the_logo_of_the_readme_moves_like_the_film():
+def test_the_logo_of_the_readme_moves_like_the_film(monkeypatch):
     """If this fails after a change of the film or its colours: uv run python tools/readme_logo.py"""
-    sys.path.insert(0, str(ROOT / "tools"))
+    monkeypatch.syspath_prepend(str(ROOT / "tools"))
     import readme_logo
 
     for name, colors in readme_logo.COLORS.items():

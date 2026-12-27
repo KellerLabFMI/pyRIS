@@ -3,9 +3,11 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "tools"))
-
+TOOLS = str(Path(__file__).parents[1] / "tools")
+sys.path.insert(0, TOOLS)
 import coverage_note as note
+
+sys.path.remove(TOOLS)  # its folder deeplabcut would pass for the package of that name in other tests
 
 
 def report(**files):
