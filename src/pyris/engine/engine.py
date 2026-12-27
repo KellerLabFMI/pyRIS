@@ -110,8 +110,12 @@ class Engine(StartsUp):
         self.opto_plan = opto_mod.OptoPlan()
         self.brain = BrainMap(self)  # the map of the cortex on the images, saved with each recording
         self.stim = ImagingStim(self)  # the modules of the Stim page; opto_plan is that of the module opto
-        self.calibration = GalvoCalibration.load(resolve_path(cfg, cfg["calibration"]["file"])) if self.has_opto \
-            else None
+        self.calibration = None
+        if self.has_opto:
+            try:
+                self.calibration = GalvoCalibration.load(resolve_path(cfg, cfg["calibration"]["file"]))
+            except Exception as error:
+                self._msg(f"The calibration of the opto scan head cannot be read: {error}", "ERROR")
 
         max_px = self.sensor.width * self.sensor.height
         self.previews = [Preview(None, max_px, create=True) for _ in range(self.n_slots)]
