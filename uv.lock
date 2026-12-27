@@ -1186,6 +1186,11 @@ human-eeg = [
 manipulator-sensapex = [
     { name = "sensapex" },
 ]
+person-stimuli = [
+    { name = "glfw" },
+    { name = "moderngl" },
+    { name = "sounddevice" },
+]
 vr-screen = [
     { name = "glfw" },
     { name = "moderngl" },
@@ -1211,6 +1216,7 @@ requires-dist = [
     { name = "cryptography" },
     { name = "cv2-enumerate-cameras", marker = "extra == 'camera-miniscope'", specifier = ">=1.3" },
     { name = "czifile", specifier = ">=2026.12.12" },
+    { name = "glfw", marker = "extra == 'person-stimuli'" },
     { name = "glfw", marker = "extra == 'vr-screen'" },
     { name = "h5py" },
     { name = "harp-behavior", marker = "extra == 'behaviour-board-harp'", specifier = ">=3.4,<4" },
@@ -1223,6 +1229,7 @@ requires-dist = [
     { name = "labjack-ljm", marker = "extra == 'analog-in-labjack'", specifier = ">=1.23,<2" },
     { name = "liffile", specifier = ">=2026.12.12" },
     { name = "mcculw", marker = "sys_platform == 'win32' and extra == 'analog-in-mcc'", specifier = ">=1.0,<2" },
+    { name = "moderngl", marker = "extra == 'person-stimuli'" },
     { name = "moderngl", marker = "extra == 'vr-screen'" },
     { name = "nd2", specifier = ">=0.12.1" },
     { name = "nidaqmx" },
@@ -1247,10 +1254,11 @@ requires-dist = [
     { name = "pyyaml" },
     { name = "scipy" },
     { name = "sensapex", marker = "extra == 'manipulator-sensapex'", specifier = ">=1.504.7,<1.505" },
+    { name = "sounddevice", marker = "extra == 'person-stimuli'", specifier = ">=0.5,<0.6" },
     { name = "tifffile", specifier = ">=2026.12.12" },
     { name = "uldaq", marker = "sys_platform != 'win32' and extra == 'analog-in-mcc'", specifier = ">=1.2.3,<2" },
 ]
-provides-extras = ["camera-pco", "camera-photometrics", "camera-hamamatsu", "camera-andor", "camera-basler", "camera-flir", "camera-miniscope", "digitizer-ni-flexrio", "electrodes-xdaq", "manipulator-sensapex", "behaviour-board-harp", "analog-in-labjack", "analog-in-mcc", "electrodes-blackrock", "human-eeg", "ball-mouse", "behaviour-camera", "vr-screen", "find-cells-spines"]
+provides-extras = ["camera-pco", "camera-photometrics", "camera-hamamatsu", "camera-andor", "camera-basler", "camera-flir", "camera-miniscope", "digitizer-ni-flexrio", "electrodes-xdaq", "manipulator-sensapex", "behaviour-board-harp", "analog-in-labjack", "analog-in-mcc", "electrodes-blackrock", "human-eeg", "ball-mouse", "behaviour-camera", "vr-screen", "person-stimuli", "find-cells-spines"]
 
 [package.metadata.requires-dev]
 coverage = [{ name = "coverage", specifier = ">=7.10" }]
@@ -1514,6 +1522,22 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/b2/e9/5c0c67de510da7818703d01123f7998cc495e99c0e6979a6ed6eb2ee09d0/shiboken6-6.7.3-cp39-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:f0852e5781de78be5b13c140ec4c7fb9734e2aaf2986eb2d6a224363e03efccc", size = 189890, upload-time = "2024-09-27T07:51:08.983Z" },
     { url = "https://files.pythonhosted.org/packages/ef/3c/bb524437df11ae79845b230d682b162935c7226b1fb7be2544dceca01e0f/shiboken6-6.7.3-cp39-abi3-manylinux_2_31_aarch64.whl", hash = "sha256:f0dd635178e64a45be2f84c9f33dd79ac30328da87f834f21a0baf69ae210e6e", size = 178147, upload-time = "2024-09-27T07:51:10.836Z" },
     { url = "https://files.pythonhosted.org/packages/3e/cc/e2b95aedb5e5f900c20325ef347e51c7750d18369d157f9b7da99943dae1/shiboken6-6.7.3-cp39-abi3-win_amd64.whl", hash = "sha256:5f29325dfa86fde0274240f1f38e421303749d3174ce3ada178715b5f4719db9", size = 1136685, upload-time = "2024-09-27T07:51:12.899Z" },
+]
+
+[[package]]
+name = "sounddevice"
+version = "0.5.6"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "cffi" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/ec/db/0c890e2d9aab9ba284021efc02e1d3aebfecab1b611762d7434602209bcf/sounddevice-0.5.6.tar.gz", hash = "sha256:8ec9fbfde2e32f020b167e348f3ab3bac6625a5f15af524d790108ac7147a410", size = 1120094, upload-time = "2026-08-17T07:55:05.048Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/72/1f/62eef605172bddc1017508469a12f75bc7c4194ece35c734f822795f53b1/sounddevice-0.5.6-py3-none-any.whl", hash = "sha256:de099612311ad81e55d31ccbd83f43ea6bf4d87b48f9b6ea55a1fbcde0eee4e0", size = 32793, upload-time = "2026-08-17T07:54:57.507Z" },
+    { url = "https://files.pythonhosted.org/packages/b6/84/85e719d49cf98b2f406d9ac9c338892286c4448eb42ef0b2625ccf159616/sounddevice-0.5.6-py3-none-macosx_10_6_x86_64.macosx_10_6_universal2.whl", hash = "sha256:e3aef00ad8b1d1740eb66d9a7671eab88a4d2b8fa4ab33498d742e63b65c309c", size = 1009647, upload-time = "2026-08-17T07:54:58.814Z" },
+    { url = "https://files.pythonhosted.org/packages/c5/6f/6292145099f72a153a710245f46ae43e5fb6c77bec1b6086cb76c12dc280/sounddevice-0.5.6-py3-none-win32.whl", hash = "sha256:b36b807eb02abd257198bf84b2af05e4fea199a9d2f0019014169c7136d45e9c", size = 1009627, upload-time = "2026-08-17T07:55:00.401Z" },
+    { url = "https://files.pythonhosted.org/packages/8d/3e/cbc593c31a5f0d817b3fe97e64aa8461bd0f55cb07b67ce1b776296ae336/sounddevice-0.5.6-py3-none-win_amd64.whl", hash = "sha256:7f4162f514f007b0bf25a3ccfed3f1705bc2ec311888a90232729eec4f57a4f4", size = 1009630, upload-time = "2026-08-17T07:55:02.088Z" },
+    { url = "https://files.pythonhosted.org/packages/60/a4/b0c21c9f215a6fd9606b8f8748c21212dc098e5d5a2d93068c50edcf19b4/sounddevice-0.5.6-py3-none-win_arm64.whl", hash = "sha256:c8ae19173e5f27f8c12d4b5eee2dbfe542cee125d591e663e0fb4dfb75246d45", size = 1009630, upload-time = "2026-08-17T07:55:03.689Z" },
 ]
 
 [[package]]

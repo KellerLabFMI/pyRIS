@@ -11,6 +11,8 @@ from .. import manipulator
 from . import amplifier
 from ..auxrec.settings import LONGEST_S
 from ..endings import raw_ending
+from ..person.settings import PERSON_STIMULI
+from ..person.settings import check as check_stimuli
 from ..triggers.share import SHARE
 from .around import AROUND
 
@@ -172,7 +174,8 @@ ELECTRODES: dict = {
     "hardware": {"electrodes": "simulated",  # openephys | xdaq | neuropixels_pxi | neuropixels_onebox | neuropixels_xdaq | spikegadgets | spikegadgets_usb |
                  # intan_rhx | blackrock | onix | brain_flow | lsl | brainvision_rda | simulated
                  "lines": "none",  # none | ni | simulated; only opened if one of the lines below is entered
-                 "manipulator": "none"},
+                 "manipulator": "none",
+                 "person_screen": "none", "person_sound": "none"},  # stimuli for a person: engine/person/
     "file_ending": "LFP",  # S1-T350012_LFP.dat, see RECORDED
     "electrodes": {
         "sample_rate_hz": 30000.0,
@@ -219,6 +222,7 @@ ELECTRODES: dict = {
         "analog_range_v": 10.0,  # of the analog inputs, from - to +: 10, 5 or 2.5
     },
     # Only for an amplifier for the EEG of people: which electrodes the board measures against. Only written into the files. Empty: not entered
+    "person_stimuli": copy.deepcopy(PERSON_STIMULI),  # what a person sees and hears: engine/person/settings.py
     "person": {
         "reference": "",  # for example A1, or linked earlobes
         "ground": "",
@@ -564,6 +568,7 @@ def _check_electrodes(cfg: dict, names: list[str]) -> None:
     _check_onix(cfg["onix"])
     if of_person(cfg):
         _check_person(cfg)
+        check_stimuli(cfg["person_stimuli"])
     if missing := [n for n in reference(cfg) if n not in electrodes(cfg)]:
         raise ValueError(f"The reference {missing[0]} is not one of the electrodes.")
     if cfg["started_by"] == "trigger" and not cfg["trigger"]["channel"] and not lines["start_in"]:

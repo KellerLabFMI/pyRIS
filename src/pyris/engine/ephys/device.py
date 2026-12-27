@@ -53,6 +53,10 @@ class EphysBoard(Driver):
         """Units of the channel for 1 in the file."""
         raise NotImplementedError
 
+    def sample_at(self, seconds: float) -> int | None:
+        """The sample that was taken at this time, by time.perf_counter(). None: this board does not know."""
+        return None
+
     def place(self, channel: dict) -> dict:
         """What else the description of the raw data says about this channel: where on the probe its electrode is, if the board knows it."""
         return {}

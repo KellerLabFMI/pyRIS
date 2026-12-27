@@ -154,3 +154,18 @@ class Markers:
     def close(self) -> None:
         for _, inlet in self._inlets:
             inlet.close_stream()
+
+
+class Outlet:
+    """A marker stream that pyRIS gives: the stimuli for a person, for programs that record on this or another computer."""
+
+    def __init__(self, name: str):
+        lsl = self._lsl = library()
+        self._outlet = lsl.StreamOutlet(lsl.StreamInfo(name, "Markers", 1, lsl.IRREGULAR_RATE, lsl.cf_string, f"pyRIS {name}"))
+
+    def send(self, text: str, at: float) -> None:
+        """at: time.perf_counter() of the event."""
+        self._outlet.push_sample([text], at - shift(self._lsl))
+
+    def close(self) -> None:
+        self._outlet = None

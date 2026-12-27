@@ -54,6 +54,8 @@ from ..files import SPACE, check_folders, file_minutes, record_folder, records_f
 from ..journal import commands
 from ..manipulator import Manipulator, has_one
 from ..notes import Notes
+from ..person.engine import PersonStimuli
+from ..person.engine import has_one as has_stimuli
 from ..shutdown import Checklist, NotUsed, end_process, wait_for
 from ..startup import StartsUp
 from ..stim.rows import Row, forms_of, name_of
@@ -77,7 +79,7 @@ AROUND_S = 0.02  # at most so long at once for the means around an event, which 
 SHOWN_PULSES = 100_000
 SHOWN_BYTES = 200e6
 REACH_S = 0.25  # the true start of a waveform is looked for so far around the one that the program knows
-LIVE = ("event_detectors", "closed_loop", "command", "recorder", "storage", "trigger", "seal", "protocol", "reference", "stimulator",
+LIVE = ("person_stimuli", "event_detectors", "closed_loop", "command", "recorder", "storage", "trigger", "seal", "protocol", "reference", "stimulator",
         "file_ending", "tetrode_drive")  # may be changed while listening
 ARMED = "Stimulation is armed. Disarm it first."
 
@@ -206,6 +208,7 @@ class EphysEngine(StartsUp):
         self._amplified: list[tuple] = []  # since the start of listening: (sample, what it told)
         self._changing = threading.RLock()  # it changes the settings, and so does the window
         self._start_core()
+        self.person = PersonStimuli(cfg, self._msg, self._mark, self) if of_person(cfg) and has_stimuli(cfg) else None
         self._led = self.simulated and (main is not None or host is not None and cfg["started_by"] == "trigger")
         if self._led:
             threading.Thread(target=self._follow_host, name="start trigger", daemon=True).start()
@@ -1166,6 +1169,17 @@ class EphysEngine(StartsUp):
         """Forget the units of the spike sorting and learn them anew."""
         self._ask("learn", detector)
 
+    def _mark(self, events: list) -> None:
+        """Of the stimuli for a person: [(time.perf_counter(), name)]. From their thread."""
+        s, streams = self.cfg["person_stimuli"], str(self.cfg["person"]["markers"]).strip()
+        if s["stream"] and streams in ("*", s["stream"]):
+            return  # they come as a marker stream already
+        if self.listening:
+            try:
+                self._ask("mark", [(at, "Stimulus", name) for at, name in events], wait=False)
+            except RuntimeError as error:
+                self._msg(f"Stimuli are missing among the events of the recording: {error}", "ERROR")
+
     def set_loop(self, on: bool) -> None:
         self.apply({"closed_loop": {**self.cfg["closed_loop"], "on": bool(on)}})
 
@@ -1264,6 +1278,8 @@ class EphysEngine(StartsUp):
             for give in given:
                 give()
         self.cfg.update(copy.deepcopy(sections))
+        if "person_stimuli" in sections and self.person:
+            self.person.update()
         if renamed:
             self.source = source_of(self.cfg)
             self._msg(f"{called(self.cfg)} from now on: the raw data are called {self.cfg['file_prefix']}…_{self.cfg['file_ending']}{raw_ending(self.cfg, '.dat')} and go to "
@@ -1365,11 +1381,17 @@ class EphysEngine(StartsUp):
                 self.manipulator.halt()  # at once. Whether it stands still is asked after the outputs, which must not wait for its control box
             c.work(("Outputs and recording", self._end_recording), *([("Micromanipulator", self._end_manipulator)] if self.manipulator else []),
                    ("Files", self._end_files), ("Board", self._end_board),
+                   *([("Stimuli for a person", self._end_person)] if self.person else []),
                    *([("Turns of the tetrodes", lambda item: self.drive.close())] if self.drive and self.drive.used else []))
             for item in c.failed:
                 self._msg(f"Closing, {item.name}: {item.text}", "ERROR")
             self._drop_memory()
         return c
+
+    def _end_person(self, item) -> str:
+        if problem := self.person.close():
+            raise RuntimeError(problem)
+        return "Screen and sound closed"
 
     def _end_manipulator(self, item) -> str:
         self._tip = self.manipulator.where()
@@ -1491,7 +1513,7 @@ class EphysEngine(StartsUp):
                  "shunts": self.shunts if self.about.get("finds_shunts", True) else None,
                  "manipulator": f["tip"], **({"tetrodes": f["drive"]} if f["drive"] else {}), "amplifier": self._amplifier_of(f),
                  "settings": {k: s[k] for k in ("started_by", "patch", "amplifier", "electrodes", "channels", "trigger", "lines", "sync", "recorder", "storage", "command",
-                                                "pulse_outputs", "reference", "person", "brainflow", "lsl", "brainvision", "event_detectors", "closed_loop", "seal", "stim", "stimulator",
+                                                "pulse_outputs", "reference", "person", "person_stimuli", "brainflow", "lsl", "brainvision", "event_detectors", "closed_loop", "seal", "stim", "stimulator",
                                                 "session_info") if k in s}}
         text = f"{base}_{ending}_ephys.json"
         try:

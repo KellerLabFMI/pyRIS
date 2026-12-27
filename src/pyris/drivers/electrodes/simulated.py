@@ -89,6 +89,9 @@ class SimulatedElectrodes(ElectrodeBoard):
         """(headstage, number) of the electrodes, each once, also if its LFP band is recorded, too."""
         return list(dict.fromkeys((h, number) for kind, h, number in self.inputs if kind in ("amp", "lfp")))
 
+    def sample_at(self, seconds: float) -> int | None:
+        return None if self._t0 is None else round((seconds - self._t0) * self.rate * float(self.cfg["simulation"]["speed"]))
+
     def now(self) -> int:
         if self._t0 is None:
             return 0

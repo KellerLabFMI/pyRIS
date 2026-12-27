@@ -872,6 +872,12 @@ class Core:
         self._note([("by hand", rule, at, 0.0, "")])
         return at
 
+    def mark(self, events: list) -> None:
+        """[(time.perf_counter(), kind, text)]: what pyRIS has shown, at the sample that was taken then."""
+        for at, kind, text in events:
+            sample = self.device.sample_at(at)
+            self._rows.append(("marker", text, max(0, self.pos if sample is None else sample), 0.0, kind))
+
     def learn(self, detector: str) -> None:
         for _, (name, _, _), d in self._detectors:
             if name == detector and hasattr(d, "sorter"):
