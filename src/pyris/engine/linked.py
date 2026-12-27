@@ -1,6 +1,6 @@
 """Where the other computers of a setup save, for the data viewer: Main and Listeners find each other's recordings without anything being entered. No Qt.
 
-All programs that record together share the file with the running stack ID (current_stack_id_file, stackid.py). Beside it each of them says where it saves:
+All programs that record together share the file with the running stack ID (current_stack_id_file, in the shared folder of the Main: shared.py). Beside it each of them says where it saves:
 
   <folder of that file>/<its name>_computers/<computer>_<setup>.json    {"computer", "setup", "folders": [{"local", "network", "records"}], "recording", "count"}
 

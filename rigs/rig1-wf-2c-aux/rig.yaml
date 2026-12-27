@@ -15,8 +15,6 @@ hardware:
   pulse_out: ni  # stimulation lines, on the same board; touched only when a module of the Stimulation page is armed
   opto: false  # rig1-wf-2c has no opto laser for now
 
-# current_stack_id_file: a path in the lab's network, so it is in the lab's private settings, not here.
-
 analog_in:
   device: Dev1
   sample_rate_hz: 10000  # per channel, as AuxRec here
