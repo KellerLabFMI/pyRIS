@@ -18,9 +18,8 @@ def processes_have_ended():
     yield
     left = [p for p in multiprocessing.active_children() if p not in before]
     end = time.monotonic() + 60  # a busy computer takes its time
-    for p in left:
-        p.join(max(0, end - time.monotonic()))
-    left = [p for p in left if p.is_alive()]
+    while (left := [p for p in left if p.is_alive()]) and time.monotonic() < end:  # join() can return early while a pool's thread waits for the same process
+        time.sleep(0.01)
     for p in left:
         p.kill()
     assert not left, f"still running: {', '.join(p.name for p in left)}"
