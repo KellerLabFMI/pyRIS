@@ -39,7 +39,7 @@ from ..triggers.quick import Quick
 from . import flicker
 from .acquisition import Acquisition, plan_acquisition
 from .binfile import ini_values, scan_block, write_frames_csv
-from .devices import AXES, LOCKED, WORLD, check_power, locked, measured_nm, mw_at
+from .devices import AXES, LOCKED, NOT_TAKEN, WORLD, check_power, locked, measured_nm, mw_at
 from .finder import Finder
 from .link import Link
 from .mouse import MousePlaces
@@ -58,6 +58,7 @@ from .tour import Tour, present_settings
 from .worker import BinPreview, scan_worker
 
 HANDED_OVER = "Left to it in pyRIS."  # why the control box has the stage
+INTERRUPTED = "The connection was interrupted, so pyRIS did not see where it went."
 NAMES = {"scanner": "Scanner", "digitizer": "Digitizer", "detector": "PMTs", "imaging_laser": "Imaging laser",
          "power": "Laser power", "stage": "Stage", "laser": "Opto laser", "power_meter": "Power meter"}
 
@@ -131,7 +132,7 @@ class TwoPhotonEngine(StartsUp):
         self._run = 0
         self._target = None  # of the last step by hand: axis, position, time
         self._stops = 0  # how often the stage was stopped: a move that was ordered before that is dropped
-        self._released = ""  # as Stage.released, when it was last read
+        self._released = NOT_TAKEN  # as Stage.released, when it was last read
         self._way = None  # of a go-to that is still going on
         self._closing = threading.Event()
         self._closed: dict | None = None  # when the acquisition process has closed its devices: what went wrong
@@ -169,8 +170,11 @@ class TwoPhotonEngine(StartsUp):
             drivers.apply(self.cfg, found)
             if kind in SWITCHED:
                 self.guard.add(kind, self._msg)
-            if kind == "stage":  # connected again: whoever had it still has it
-                dev.released = dev.released or self._released
+            if kind == "stage" and dev.released == NOT_TAKEN:
+                if self._released != NOT_TAKEN:  # connected again
+                    dev.released = self._released or INTERRUPTED
+                elif dev.simulated and self.cfg["simulation"]["stage_taken"]:
+                    dev.take()
             if kind == "imaging_laser":  # the range that the laser itself gave
                 self.nm_range = (float(dev.d["min_nm"]), float(dev.d["max_nm"]))
             return dev
@@ -181,13 +185,13 @@ class TwoPhotonEngine(StartsUp):
         try:
             at = d.read()
         finally:
-            if d.released and d.released not in (self._released, LOCKED):
+            if d.released and d.released not in (self._released, LOCKED, NOT_TAKEN):
                 self._way = self._target = None
                 self._msg(f"Stage: {d.released} The control box has it now: pyRIS moves nothing until you press Take control.",
                           "INFO" if d.released == HANDED_OVER else "ERROR")
                 self._note(f"stage left to the control box: {d.released}")
             self._released = d.released
-        return {**at, "axes": d.axes, "released": d.released}
+        return {**at, "axes": d.axes, "released": d.released, "room": d.room}
 
     def _msg(self, text: str, level: str = "INFO") -> None:
         self.log.append((time.strftime("%H:%M:%S"), level, str(text)))
@@ -496,6 +500,12 @@ class TwoPhotonEngine(StartsUp):
     def stage_released(self) -> str:
         """Why the control box has the stage; empty: pyRIS moves it."""
         return self.links["stage"].state.get("released", "")
+
+    @property
+    def stage_room(self) -> dict:
+        """axis: (low, high), how far it still may go from here, both positive; empty while the control box has it."""
+        room, at = dict(self.links["stage"].state.get("room") or {}), self.position()
+        return {a: (max(0.0, at[a] - low), max(0.0, high - at[a])) for a, (low, high) in room.items() if a in at}
 
     @property
     def stage_locked(self) -> bool:

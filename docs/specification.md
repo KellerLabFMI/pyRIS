@@ -1249,7 +1249,7 @@ always ends downwards by `stage.backlash_um`. Farther than `stage.max_goto_um` (
 
 **The control box moves the same stage** (`devices.Stage`). Every reading is compared with what pyRIS ordered: an axis stays where it rests or on
 its way to the target, within `stage.unexpected_um`. If two readings in a row say otherwise, or a move does not arrive in `timeout_s`, the stage is
-stopped and left to the box: pyRIS moves nothing until *Take control*, which is refused while the stage moves. *Leave to box* does the same by
+stopped and left to the box: pyRIS moves nothing until *Take control*, which is refused while the stage moves. The box also has it after every start and every new connection. *Leave to box* does the same by
 hand. Jobs and z series that are under way end with an error. Stop goes before everything that waits, drops the moves that wait, and has to be
 confirmed by the controller (three tries); z is stopped first. All this lowers the risk; it cannot rule out a collision. The commands of the MCM5000 have no
 checksum, so two senders on one serial line can garble a move into another valid one. So as long as `stage.shared_line` is
@@ -1259,6 +1259,18 @@ the physical controller, and the engine and the device refuse too. A real stage 
 then gives no positions. The simulated stage shows them. What moves nothing still works: *Set origin*, the relative z, the reference images, and *Measure shift* in x and y.
 Settings, Stage, *Move the stage with pyRIS* sets `shared_line: false`, after a window that says why it is dangerous, for the next start; taking the tick away
 stops and locks the stage at once. pyRIS never sends home (`Z`, through the whole travel) and never sets a new zero (`z`).
+
+**A new zero.** The panel of the MCM5000 can set one (`z`), and no command tells that it happened; then `min` and `max` and all saved places are wrong. So:
+- `take` gives a room around the place where the stage stands (`Stage.room`; `stage.room_xy_um`, `room_up_um`, `room_down_um`, `room_deg`), while somebody looks at the
+  microscope. It is counted from there, so a new zero from before cannot shift it. `check` refuses a target outside of it or outside of `min` and `max`. It ends when the
+  box gets the stage.
+- `take` is refused while an axis stands outside of its travel, and says that this can be a new zero.
+- While pyRIS has the stage, a new zero is a jump. At rest it is seen at once. During a move the count begins at 0 and goes on to the same number, so the first
+  reading after it, about 0.3 s later, has to lie outside of the travel: the MCM5000 is taken only if the travel of x and y begins 2 mm from 0, and the zero lies 2 mm deeper than the
+  travel of fine z (`zero_too_near`). Until it is stopped, fine z then goes up. Thorlabs' program lets these axes run at 5.8 mm/s; the speed on the rigs is to be checked.
+- An axis under way may not go back behind an earlier reading.
+- The rotation is left out, because its zero is in the middle: a new zero during one of its single steps can shift its room by at most that step.
+- x and y go on for one or two readings, until they are stopped. Only a switch that disconnects everything else while pyRIS has the stage prevents this.
 
 **Size of a pixel, from moves of the stage** (`pixelsize.py`, `gui/twophoton/pixel_size.py`, in the Stage panel). Images at the start, after x, back, after y,
 back, and after z if wanted: by pyRIS (`alone`, only while it may move the stage; fine z goes up) or one by one while the user moves (`begin`, `image`), which moves

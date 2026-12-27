@@ -102,6 +102,11 @@ def sections(cfg: dict) -> list[tuple]:
                tip="A go-to never moves coarse z. A depth farther away than this is refused: bring coarse z nearer at the microscope."),
              F(("stage", "max_goto_xy_um"), "Go-to in x and y, at most", "float", lo=0, hi=100000, suffix=" µm",
                tip="A saved place farther away than this is refused: perhaps the controller counts from another zero since it was off"),
+             *(F(("stage", k), f"After Take control: {words}, at most", "float", lo=0, hi=limit, suffix=unit,
+                 tip="Counted from the place where Take control was pressed, so it holds even if the controller has a new zero. For more: Leave to box, "
+                     "then Take control. The allowed travel holds as well")
+               for k, words, limit, unit in (("room_xy_um", "x and y", 50000, " µm"), ("room_up_um", "up", 50000, " µm"),
+                                             ("room_down_um", "down, deeper", 20000, " µm"), ("room_deg", "rotation", 180, "°"))),
              F(("stage", "unexpected_um"), "Stop if it moves without an order by", "float", lo=1, hi=1000, suffix=" µm",
                tip="Moved by the control box or by a garbled command. More than its readings vary and than it overshoots"),
              F(("stage", "backlash_um"), "Last part of a go-to, always from above", "float", lo=0, hi=1000, suffix=" µm",

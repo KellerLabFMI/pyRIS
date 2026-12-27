@@ -37,6 +37,7 @@ def make(tmp_path, rig="rig2-2p", **simulation):
     cfg["hardware"]["opto_from"] = "imaging"  # the setup itself has it on the auxiliary board: test_twophoton_opto.py
     cfg["scan"]["resonance_hz"] = 8000  # 200 Hz with 80 lines
     cfg["stage"]["shared_line"] = False  # moved by pyRIS; it is locked at first: test_twophoton_stage_lock.py
+    cfg["simulation"]["stage_taken"] = simulation.get("stage_taken", True)  # and only after Take control: test_twophoton_new_zero.py
     return cfg
 
 
