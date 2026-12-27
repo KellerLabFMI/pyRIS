@@ -10,7 +10,6 @@ from test_behaviour import make, until  # noqa: F401  make is a fixture
 from test_start_signal import name  # noqa: F401  a fixture: of a piece of memory that no other test has
 
 from pyris.engine.auxrec import edges
-from pyris.engine.auxrec.start_signal import forget
 from pyris.engine.behaviour.exposures import Exposures, align
 from pyris.engine.behaviour.film import Camera, _table
 
@@ -76,9 +75,7 @@ class Board:
 
 @pytest.fixture
 def board(name):  # noqa: F811
-    yield lambda begins: Board(name, begins)
-    for channel in (edges.TRIGGER, "Camera 1"):
-        forget(edges.place(name, channel))
+    return lambda begins: Board(name, begins)
 
 
 @pytest.mark.parametrize("low", [False, True])
@@ -112,6 +109,29 @@ def test_it_says_when_the_match_is_not_certain(name, board):  # noqa: F811
     assert not m.certain and not m.by_board and m.without > 100
     b.tells.end()
     assert Exposures(name, "Camera 1").match(1, now) is None
+
+
+def test_the_recorder_tells_its_digital_channels(name, tmp_path):  # noqa: F811
+    from pyris.engine.auxrec.engine import AuxRecEngine
+    from pyris.engine.auxrec.settings import AUXREC
+    cfg = json.loads(json.dumps(AUXREC))
+    cfg.update(save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0, _start_signal=name)
+    cfg["channels"].append({"name": "BehCamExp", "input": "ai2", "values": "[0 5]", "key": "[off, on]", "description": ""})  # simulated: 0.8 s of every 6 s
+    cfg["simulation"].update(first_s=0.2)
+    e = AuxRecEngine(cfg)
+    try:
+        e.wait_ready()
+        hears, trigger = (edges.EdgeHearer(edges.place(name, n)) for n in ("BehCamExp", edges.TRIGGER))
+        assert hears.look()[3]
+        e.listen()
+        until(lambda: hears.heard(time.perf_counter()) and hears.times[0] > 1000)  # samples
+        (told, known, since, problem), (rises, *_) = hears.look(), trigger.look()
+        assert problem == "" and told.samples.tolist() == [800] and told.up.tolist() == [False] and rises.samples.tolist() == [200]
+        assert known > told.times[0] > since and hears.look()[2] is None
+        e.stop()
+        until(lambda: hears.look()[3])
+    finally:
+        e.shutdown()
 
 
 def test_a_long_time_without_a_recording_is_let_go(name, board, monkeypatch):  # noqa: F811

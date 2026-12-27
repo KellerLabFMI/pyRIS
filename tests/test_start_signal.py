@@ -24,7 +24,8 @@ def name():
     name = f"pyris-test-{uuid.uuid4().hex}"
     yield name
     for folder in ("/dev/shm", "/tmp"):
-        Path(folder, name).unlink(missing_ok=True)
+        for file in Path(folder).glob(f"{name}*"):
+            file.unlink()
 
 
 def until(done, seconds=30):
