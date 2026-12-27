@@ -73,6 +73,21 @@ def test_every_check_is_complete_and_what_can_do_damage_has_safeguards():
         assert not own.get("instead") or before and any(c.risk for c in checks) and not checks[0].risk, name
 
 
+def test_every_answer_is_found_again_after_a_restart():
+    """`on` without quotation marks is true for YAML, "true" in the file of the answers, and then not found any more: the limit of a laser would come back."""
+    file = firstuse._file()
+    for name, x in {**file["kinds"], **file["drivers"]}.items():
+        assert all(isinstance(c["id"], str) for c in x.get("checks") or ()), name
+
+
+def test_every_list_can_be_done_in_its_order():
+    """A limit holds until its check has worked. If it came after a check that needs more, neither could be done."""
+    for kind in (*drivers.KINDS, "led"):
+        for driver in drivers.drivers(kind):
+            allowed = [{u: (c.get("most") or {}).get(u, float("inf")) for u in ("um", "deg", "percent")} for c in firstuse._asked(kind, driver)[1] if c.get("risk")]
+            assert all(a[u] <= b[u] for a, b in zip(allowed, allowed[1:]) for u in a), f"{kind}/{driver}"
+
+
 def test_every_driver_can_be_looked_at(cfg):
     for kind in (*drivers.KINDS, "led"):
         for driver in drivers.drivers(kind):

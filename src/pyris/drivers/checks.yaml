@@ -3,10 +3,10 @@
 # packages:  a Python package that a driver loads -> what it is called on PyPI, how it is installed, and what of the maker it needs.
 #            Which of them a driver loads is read from its file, so a new driver needs no entry here.
 # kinds:     a kind of device (drivers.KINDS, led) -> before, checks. A kind that is not here gets those of `any`.
-# drivers:   <kind>/<driver> -> maker (what else has to be installed), library (its file), note, before and checks (after those of the kind; with instead: true
-#            in place of them), needs (packages that its file does not import by name)
+# drivers:   <kind>/<driver> -> maker (what else has to be installed), library (its file), note, before and checks (after those of the kind, or with instead: true
+#            in place of them; one with `most` comes before the first risk of the kind without), needs (packages that its file does not import by name)
 #
-# A check:   id     stays the same for ever: the answers are kept under it
+# A check:   id     stays the same for ever: the answers are kept under it. "on" and "off" in quotation marks, otherwise YAML reads true and false
 #            do     what the person does, in the ordinary pages of pyRIS. The checklist itself never moves, lights or switches anything
 #            see    what should happen
 #            ask    (optional) a value that the person writes down
@@ -85,7 +85,7 @@ kinds:
     checks:
       - {id: idle, do: "Look at the light after the start of pyRIS.", see: "It is off."}
       - {id: current, do: "Compare the current in pyRIS with the display of its driver.", see: "Both are the same.", ask: "Current"}
-      - {id: on, do: "Test outputs: switch it on, then off.", see: "The right light goes on and off.", risk: true}
+      - {id: "on", do: "Test outputs: switch it on, then off.", see: "The right light goes on and off.", risk: true}
       - {id: stop, do: "Press Stop during Live.", see: "The light goes off at once.", risk: true}
 
   laser: &laser
@@ -98,7 +98,7 @@ kinds:
     checks:
       - {id: idle, do: "Look at the laser after the start of pyRIS.", see: "Emission is off."}
       - {id: name, do: "Compare name, wavelength and highest power with the label of the laser.", see: "They are the same."}
-      - {id: on, do: "Switch it on at the lowest power, then off.", see: "It goes on and off, and pyRIS shows it.", risk: true, most: {percent: 10}}
+      - {id: "on", do: "Switch it on at the lowest power, then off.", see: "It goes on and off, and pyRIS shows it.", risk: true, most: {percent: 10}}
       - {id: power, do: "Measure two low powers with a power meter, for example 5 and 10 % of the highest.", see: "They are what pyRIS says.", ask: "Set and measured mW", risk: true, most: {percent: 10}}
       - {id: stop, do: "Press Stop while there is light.", see: "The light goes off at once.", risk: true, most: {percent: 10}}
       - {id: limit, do: "Enter a power above the highest one.", see: "pyRIS refuses it, and the power stays.", risk: true, most: {percent: 10}}
@@ -193,7 +193,7 @@ kinds:
     checks:
       - {id: idle, do: "Look at the PMT supply after the start of pyRIS.", see: "All are off."}
       - {id: voltage, do: "PMTs unplugged: set a low gain and measure the control voltage.", see: "It is right for this gain, and on the right line.", ask: "Gain and volts", risk: true}
-      - {id: on, do: "In the dark: switch one PMT on at a low gain, then off.", see: "The right one goes on and off, with few counts in its channel.", risk: true}
+      - {id: "on", do: "In the dark: switch one PMT on at a low gain, then off.", see: "The right one goes on and off, with few counts in its channel.", risk: true}
       - {id: gain, do: "In the dark: raise the gain in small steps.", see: "Noise rises evenly, no overload.", ask: "Highest gain tried", risk: true}
       - {id: close, do: "Close pyRIS.", see: "All are off.", risk: true}
 
@@ -463,7 +463,7 @@ drivers:
       - "The highest voltage in Settings is allowed for this lens"
       - No animal is at the setup
     checks:
-      - {id: off, do: "Without pyRIS: measure the line that switches the amplifier of the mirror.", see: "It is low: the amplifier is off.", ask: "Volts"}
+      - {id: "off", do: "Without pyRIS: measure the line that switches the amplifier of the mirror.", see: "It is low: the amplifier is off.", ask: "Volts"}
       - {id: amplifier, do: "Start pyRIS and measure the line and the inputs of the amplifier. Then close pyRIS.", see: "It goes high only while the inputs are at 0 V, and low at the end.", ask: "Volts", risk: true}
       - {id: deeper, do: "A slide with beads below: go 10 µm deeper.", see: "The focus is deeper in the slide.", risk: true}
       - {id: curve, do: "Move the slide by known steps and find the focus again with the lens.", see: "The lens moves by the same steps.", ask: "Steps of slide and lens", risk: true}

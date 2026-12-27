@@ -54,10 +54,14 @@ def _file() -> dict:
 
 
 def _asked(kind: str, driver: str) -> tuple[tuple, tuple]:
-    """(before, checks) of a driver: those of its kind and then its own, or only its own (instead)."""
+    """(before, checks) of a driver: those of its kind and then its own, or only its own (instead). Its own with a limit come before those of the
+    kind that need more than any limit allows."""
     about, own = _file()["kinds"].get(kind) or _file()["kinds"]["any"], _file()["drivers"].get(f"{kind}/{driver}") or {}
     of = [own] if own.get("instead") else [about, own]
-    return tuple(b for x in of for b in x.get("before") or ()), tuple(c for x in of for c in x.get("checks") or ())
+    checks, more = list(of[0].get("checks") or ()), [c for x in of[1:] for c in x.get("checks") or ()]
+    full = next((k for k, c in enumerate(checks) if c.get("risk") and not c.get("most")), len(checks))  # needs that no limit is left
+    checks[full:full] = [c for c in more if c.get("most")]
+    return tuple(b for x in of for b in x.get("before") or ()), tuple(checks + [c for c in more if not c.get("most")])
 
 
 # ------------------------------------------------------------------ the answers
