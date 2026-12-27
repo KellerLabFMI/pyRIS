@@ -7,7 +7,7 @@ import numpy as np
 from ...engine.registration import simulated_movement
 from ...engine.twophoton.devices import WORLD, Digitizer
 from ...engine.twophoton.head import simulated_head
-from ...engine.twophoton.scan import GALVOS, RESONANT, piezo_lines
+from ...engine.twophoton.scan import GALVOS, MEMS, RESONANT, piezo_lines
 
 PER_UM3 = 1 / 45_000  # cells in the tissue
 BOX = 1200.0  # the tissue repeats itself after this many µm
@@ -20,7 +20,7 @@ BEADS_PER_UM2, BEAD_BOX = 0.016, 120.0  # on the simulated slide, which repeats 
 class SimulatedDigitizer(Digitizer):
     driver, title, simulated = "simulated", "Simulated digitizer", True
 
-    mirrors = (RESONANT, GALVOS)
+    mirrors = (RESONANT, GALVOS, MEMS)
 
     def open(self):
         self.check_mirrors()
@@ -48,8 +48,10 @@ class SimulatedDigitizer(Digitizer):
         self.plan, self.n = plan, 0
         seed = self.cfg["simulation"]["noise"]
         self.per_v = self.cfg["piezo"]["um_per_v"] or UM_PER_V
-        lines = piezo_lines(plan, self.cfg["piezo"]).reshape(plan.layers, -1) if plan.layers > 1 else np.zeros((1, plan.swept_lines))
-        self.tilt = (lines - np.array(plan.piezo_v)[:, None]) * self.per_v if plan.layers > 1 else lines
+        self.planes = np.array(plan.planes_um or [v * self.per_v for v in plan.piezo_v])  # µm of each layer below the stage
+        moves = plan.layers > 1 and not plan.planes_um
+        lines = piezo_lines(plan, self.cfg["piezo"]).reshape(plan.layers, -1) if moves else np.zeros((plan.layers, plan.swept_lines))
+        self.tilt = (lines - np.array(plan.piezo_v)[:, None]) * self.per_v if moves else lines
         self.tilt = self.tilt.reshape(plan.layers, -1, plan.line_average).mean(axis=2)  # µm of each line from the depth of its layer
         self.seed = int(np.random.default_rng().integers(2 ** 31)) if seed is None else seed
         self._seen, self._driven = {}, np.zeros(len(self.cells))
@@ -87,7 +89,7 @@ class SimulatedDigitizer(Digitizer):
         tx, ty, tz, turn = self.cfg["simulation"]["tissue_at"]
         if self.plan.zoom != 1:
             return self._look_at_beads(w, layer)
-        depth = w["z_fine"] + w["z_coarse"] + self.plan.piezo_v[layer] * self.per_v - tz
+        depth = w["z_fine"] + w["z_coarse"] + self.planes[layer] - tz
         key = (round(w["x"], 1), round(w["y"], 1), round(depth, 1), round(w["rotation"], 1))
         if self._seen.get(layer, (None,))[0] == key:
             return self._seen[layer][1:]

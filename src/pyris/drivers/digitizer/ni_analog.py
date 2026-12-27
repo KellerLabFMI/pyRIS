@@ -1,8 +1,9 @@
-"""Detectors on analog inputs of the NI board that moves two galvos (drivers/scanner/ni_galvos.py).
+"""Detectors on analog inputs of the NI board that moves two galvos or a MEMS mirror (drivers/scanner/ni_galvos.py, ni_mems.py).
 
 The inputs run without a pause, a whole number of samples per pixel, from the same clock of the board as the galvos, and their start
 starts these. Frame n begins n frames after the first sample, and later by the start delay, because the mirrors follow late. The samples of
-a pixel are averaged; those of the turns at the end of the lines are dropped.
+a pixel are averaged; those of the turns at the end of the lines are dropped. A MEMS mirror is not equally fast everywhere, so there the pixels
+have different numbers of samples (mems.edges).
 
 The numbers of the pixels are those of the board (16 bit, input_range_v is 32767), not volts. Nothing is lost silently: a buffer that
 overflows ends the scan.
@@ -17,15 +18,16 @@ import numpy as np
 
 from ...engine.device import Wire
 from ...engine.twophoton.devices import Digitizer, turn_lines
-from ...engine.twophoton.scan import GALVOS
+from ...engine.twophoton import mems
+from ...engine.twophoton.scan import GALVOS, MEMS
 from ..scanner.ni_galvos import same_rate
 
 
 class NiAnalog(Digitizer):
     driver, title = "ni_analog", "Detectors on analog inputs of an NI board"
-    mirrors = (GALVOS,)
+    mirrors = (GALVOS, MEMS)
     wiring = (
-        Wire("digitizer.inputs.*", "Analog input of the detector", "ai", hint="On the board of the galvos"),
+        Wire("digitizer.inputs.*", "Analog input of the detector", "ai", hint="On the board that moves the mirrors"),
         Wire("digitizer.polarity", "More light gives", "choice", options=((1, "a higher voltage"), (-1, "a lower voltage"))),
         Wire("digitizer.input_range_v", "Range of the inputs (± V)", "number", start=True),
         Wire("digitizer.input_rate_mhz", "Samples of each input (MS/s)", "number", start=True,
@@ -57,32 +59,39 @@ class NiAnalog(Digitizer):
         from nidaqmx.constants import AcquisitionType
         from nidaqmx.stream_readers import AnalogUnscaledReader
         self.stop()
-        self.plan, self.per_pixel = plan, int(self.d["samples_per_pixel"])
-        self.per_line = (plan.roi[2] + plan.turn_px) * self.per_pixel
+        self.plan, self.edges, limit = plan, None, float(self.d["input_range_v"])
+        room_s, setting = float(self.d["buffer_s"]), "scan.pixel_us"
+        if plan.mirrors == MEMS:
+            self.edges, self.per_line, rate = mems.edges(plan), plan.line_samples, mems.rate_hz(self.cfg)
+            room_s, setting = room_s + float(self.cfg["mems"]["ramp_ms"]) / 1000, "digitizer.input_rate_mhz"  # nobody reads until the mirror swings
+        else:
+            self.per_pixel = int(self.d["samples_per_pixel"])
+            self.per_line = (plan.roi[2] + plan.turn_px) * self.per_pixel
+            rate = self.per_pixel * 1e6 / plan.pixel_us
+        self.latest = (1 + (self.edges is not None)) * self.per_line  # a MEMS mirror can be late by a whole period
         self.per_frame = self.per_line * plan.roi[3]
-        rate, limit = self.per_pixel * 1e6 / plan.pixel_us, float(self.d["input_range_v"])
         self.set_line_offset(self.line_offset)
         self.n, self.filled = 0, 0  # the next frame; samples of it that are here
-        self.samples = np.empty((plan.channels, self.per_frame + self.per_line), np.int16)
+        self.samples = np.empty((plan.channels, self.per_frame + self.latest), np.int16)
         self.room = np.empty(self.samples.size, np.int16)
         t = self.task = nidaqmx.Task()
         for name in self.inputs[:plan.channels]:
             t.ai_channels.add_ai_voltage_chan(f"{self.device}/{name}", min_val=-limit, max_val=limit)
         t.timing.cfg_samp_clk_timing(rate, sample_mode=AcquisitionType.CONTINUOUS,
-                                     samps_per_chan=int(max(rate * float(self.d["buffer_s"]), 3 * self.per_frame)))
-        same_rate(t, rate)
+                                     samps_per_chan=int(max(rate * room_s, 3 * self.per_frame)))
+        same_rate(t, rate, setting)
         self.reader = AnalogUnscaledReader(t.in_stream)
-        t.start()  # and with it the galvos
+        t.start()  # and with it the mirrors
 
     def set_line_offset(self, samples):
         """Also while it runs: from the next frame on."""
         late = int(self.d["start_delay"]) + int(samples)
-        if late < 0 or (self.per_line is not None and late > self.per_line):
+        if late < 0 or (self.per_line is not None and late > self.latest):
             raise ValueError("The line offset has to leave the first pixel between the start of its line and that of the next one.")
         super().set_line_offset(samples)
 
     def read(self, timeout_s):
-        late = min(int(self.d["start_delay"]) + self.line_offset, self.per_line)
+        late = min(int(self.d["start_delay"]) + self.line_offset, self.latest)
         missing = self.per_frame + late - self.filled
         end = time.monotonic() + timeout_s
         while self.task.in_stream.avail_samp_per_chan < missing:  # a read that times out would lose what it has
@@ -95,8 +104,13 @@ class NiAnalog(Digitizer):
             self.reader.read_int16(new, number_of_samples_per_channel=missing, timeout=1.0)
             self.samples[:, self.filled:self.filled + missing] = new
             self.filled += missing
-        lines = self.samples[:, late:late + self.per_frame].reshape(c, h, self.per_line)[:, :, :w * self.per_pixel]
-        mean = lines.reshape(c, h, w, self.per_pixel).sum(axis=3, dtype=np.int32) / np.float32(self.per_pixel)
+        lines = self.samples[:, late:late + self.per_frame].reshape(c, h, self.per_line)
+        if self.edges is None:
+            mean = lines[:, :, :w * self.per_pixel].reshape(c, h, w, self.per_pixel).sum(axis=3, dtype=np.int32) / np.float32(self.per_pixel)
+        else:
+            mean, first = np.empty((c, h, w), np.float32), self.n * h % 2  # is the first line one of those that go back?
+            for k, e in ((first, self.edges), (1 - first, self.per_line - self.edges[::-1])):  # there and back
+                mean[:, k::2] = np.add.reduceat(lines[:, k::2, :e[-1]], e[:-1], axis=2, dtype=np.int32) / np.diff(e).astype(np.float32)
         out = np.clip(np.rint(int(self.d["polarity"]) * mean), -32768, 32767).astype(np.int16)
         self.filled -= self.per_frame
         self.samples[:, :self.filled] = self.samples[:, self.per_frame:self.per_frame + self.filled].copy()

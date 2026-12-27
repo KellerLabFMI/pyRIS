@@ -53,8 +53,8 @@ TWOPHOTON: dict = {
     },
     "channels": [{"suffix": "ch525"}, {"suffix": "ch610"}],  # one per detector; the suffix ends the file name
     "scan": {
-        "mirrors": "resonant_galvo",  # resonant_galvo | galvo_galvo: see scan.py. The scanner in devices/ says it
-        "mirror_types": ["resonant_galvo", "galvo_galvo"],  # what the scan head of this setup can be; others are refused
+        "mirrors": "resonant_galvo",  # resonant_galvo | galvo_galvo | mems: see scan.py. The scanner in devices/ says it
+        "mirror_types": ["resonant_galvo", "galvo_galvo", "mems"],  # what the scan head of this setup can be; others are refused
         "pixel_us": 2.0,  # two galvos: time for a pixel, until acquisition.pixel_us is chosen
         "turn_us": 200.0,  # two galvos: to turn round at the end of each line, where nothing is recorded
         "mirror_lag_us": 100.0,  # two galvos: by so much they follow their voltage late; brings the two directions in line
@@ -70,7 +70,7 @@ TWOPHOTON: dict = {
     },
     "scanner": {  # NI board of the scanner
         "device": "Dev2",
-        "galvo_x": "",  # only with two galvos
+        "galvo_x": "",  # with two galvos; the fast axis of a MEMS mirror
         "galvo_y": "ao0",
         "resonant_amplitude": "ao2",
         "piezo": "ao3",
@@ -89,6 +89,27 @@ TWOPHOTON: dict = {
         "opto_line": "",  # digital line to the TTL input of the opto laser; hardware timed, for example port0/line1
         "opto_counters": ["", ""],  # two free counters of the board: they place the light in the turn-round of every line
         "turn_margin_us": 1.0,  # dark between the last pixel and the light, and between the light and the next pixel
+    },
+    "mems": {  # MEMS mirror in the head of a miniscope, both axes on scanner.galvo_x and galvo_y (mems.py)
+        "frequency_hz": None,  # of the fast axis; the board plays the next one that its clock can do
+        "min_hz": None, "max_hz": None,  # the range in which this mirror may be driven; refused outside, because it can break near its resonance
+        "fast_v": None,  # amplitude of the sine of the fast axis for the full field, at the input of the mirror's amplifier
+        "slow_first_v": None, "slow_last_v": None,  # of the slow axis at the first and the last line of the full field
+        "fast_limit_v": None, "slow_limit_v": None,  # + and -: what the data sheet of this mirror allows, at the input of its amplifier; refused above
+        "phase_us": 0.0,  # by so much the fast axis follows its voltage late; then Line offset in the window
+        "fill": 0.9,  # used share of the way of the fast axis; at its ends the mirror turns
+        "ramp_ms": 500.0,  # until the mirror swings fully, and until it stands again; the shutter is closed meanwhile
+        "ahead_s": 0.4,  # so far ahead the voltages are given to the board: also the delay after which the focus lens moves
+        "ahead_recording_s": 1.0,  # the same during a time series
+        "enable_line": "",  # digital line that switches the amplifier of the mirror on
+        "fast_filter": "", "slow_filter": "",  # counters that clock the low pass filters of the amplifier; empty: none needed
+        "fast_filter_hz": None, "slow_filter_hz": None,  # frequency of these clocks: 60 times the wanted limit of the filter (Mirrorcle PicoAmp)
+    },
+    "lens": {  # electrically tunable focus lens in the head, in place of a fine z axis (lens.py), on scanner.piezo
+        "present": False,  # the stage device focus-lens in devices/ says it
+        "curve": [],  # [[V, µm], ...] measured: which voltage gives which depth, larger is deeper
+        "lowest_v": 0.0, "highest_v": 10.0,  # at the input of its driver; refused outside
+        "settle_ms": 0.5,  # until it stands at the next plane
     },
     "flicker": {  # of the monitor in front of the animal: dark while pixels are recorded (flicker.py). Lines of scanner.device
         "line": "",  # hardware timed digital line, high = lit
@@ -122,8 +143,8 @@ TWOPHOTON: dict = {
         "packing": "",  # interleaved | two_int16: how the FPGA puts its two channels into its 32 bit FIFO
         "cosine": [],  # coefficients of the 80 MHz filter
         "sine": [],
-        # Detectors on analog inputs of the scanner's board, for two galvos. samples_per_pixel, sample_rate_mhz and start_delay follow from
-        # the time for a pixel, input_rate_mhz and scan.mirror_lag_us (scan.set_timing)
+        # Detectors on analog inputs of the scanner's board, for two galvos or a MEMS mirror. samples_per_pixel, sample_rate_mhz and start_delay follow from
+        # the time for a pixel, input_rate_mhz and scan.mirror_lag_us, or from mems.frequency_hz and phase_us (scan.set_timing)
         "inputs": ["", ""],  # one per detector, for example ai0
         "input_range_v": 10.0,  # + and -
         "input_rate_mhz": 1.0,  # samples of each input; those of a pixel are averaged
@@ -217,6 +238,7 @@ TWOPHOTON: dict = {
         "piezo_movement": "steady",  # steady: at one speed through all layers | steps: it stands still at each layer
         "piezo_amplitude_v": 4.0,  # of the steady movement in one round; the layers are this / layers apart, with steps too
         "piezo_offset_v": 0.0,  # where the movement begins; without layers the piezo stands there
+        "plane_um": 20.0,  # focus lens: distance of the planes; the first one is at the focus
         "line_offset": 0,  # samples added to digitizer.start_delay: brings the two scan directions in line
         "average": 4,  # frames averaged for the display
         "pixel_us": None,  # two galvos: dwell time of a pixel; None: scan.pixel_us

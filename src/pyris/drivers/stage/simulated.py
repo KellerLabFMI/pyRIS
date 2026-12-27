@@ -2,6 +2,9 @@
 
 import time
 
+import numpy as np
+
+from ...engine.twophoton import lens
 from ...engine.twophoton.devices import Stage
 
 START = {"x": 0.0, "y": 0.0, "z_fine": 150.0, "z_coarse": 0.0, "rotation": 0.0}
@@ -15,6 +18,8 @@ class SimulatedStage(Stage):
         self.label = "simulated stage"
         self.speed = float(self.cfg["simulation"]["stage_um_per_s"]) * float(self.cfg["simulation"]["speed"])
         self.at = {a: START[a] for a in self.axes}
+        if lens.present(self.cfg):  # in the middle of its reach
+            self.at["z_fine"] = float(np.mean(lens.reach(self.cfg)))
         self.to, self.t = dict(self.at), time.monotonic()
         self._tell(**self.at)
 

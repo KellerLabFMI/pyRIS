@@ -5,6 +5,7 @@ are recorded all the same, as in the lab's present files. scan.mirrors says what
 
   resonant_galvo  a resonant mirror. It gives the rate of the lines, so a lower region is faster, a narrower one only makes smaller files
   galvo_galvo     a second galvo. A line takes scan.pixel_us for each pixel and scan.turn_us to turn round: a narrower region is faster, too
+  mems            one small mirror for both axes, in the head of a miniscope: mems.py. As with a resonant mirror, only a lower region is faster
 
 scan.mirror_types are those that a setup can have.
 
@@ -18,11 +19,12 @@ from dataclasses import asdict, dataclass, replace
 
 import numpy as np
 
+from . import lens, mems
 from .settings import check_channels
 
 MAX_ZOOM = 20.0
-RESONANT, GALVOS = "resonant_galvo", "galvo_galvo"
-MIRRORS = {RESONANT: "Resonant x, galvo y", GALVOS: "Two galvos"}
+RESONANT, GALVOS, MEMS = "resonant_galvo", "galvo_galvo", "mems"
+MIRRORS = {RESONANT: "Resonant x, galvo y", GALVOS: "Two galvos", MEMS: "MEMS mirror"}
 MOST_LINES, MOST_FRAMES = 32, 200  # that are averaged
 STEADY, STEPS = "steady", "steps"  # acquisition.piezo_movement: how the piezo goes through the layers
 
@@ -39,13 +41,16 @@ class ScanPlan:
     channels: int = 2
     zoom: float = 1.0  # the same pixels and lines on a field that is smaller by this factor, around the same middle
     mirrors: str = RESONANT
-    pixel_us: float = 0.0  # two galvos: time for a pixel
+    pixel_us: float = 0.0  # two galvos: time for a pixel. MEMS: that of a pixel in the middle of a line, the shortest one
     turn_px: int = 0  # two galvos: the turn at the end of each line takes as long as so many pixels
     piezo_movement: str = STEADY
     piezo_offset_v: float = 0.0  # where the movement begins; without layers and after a stop the piezo stands there
     piezo_amplitude_v: float = 0.0  # as far as the steady movement would get in one whole round of layers
     line_average: int = 1
     frame_average: int = 1
+    line_samples: int = 0  # MEMS: samples of the inputs in one line, with those of the turn
+    fill: float = 0.0  # MEMS: share of the way of the mirror that the full field takes
+    planes_um: tuple = ()  # with a focus lens: each layer from the focus. The piezo has no part in it
 
     @property
     def shape(self) -> tuple[int, int]:
@@ -105,6 +110,7 @@ class ScanPlan:
     def to_dict(self) -> dict:
         out = {**asdict(self), "frame_rate_hz": self.frame_rate_hz, "rate_per_layer_hz": self.rate_hz}
         nothing = [k for k in ("line_average", "frame_average") if out[k] == 1] + ["mirrors", "pixel_us", "turn_px"] * (self.mirrors == RESONANT)
+        nothing += ["line_samples", "fill"] * (self.mirrors != MEMS) + ["planes_um"] * (not self.planes_um)
         return {k: v for k, v in out.items() if k not in nothing}
 
 
@@ -140,8 +146,11 @@ def turn_pixels(cfg: dict) -> int:
 
 def set_timing(cfg: dict) -> None:
     """With two galvos the timing of the digitizer follows from the time for a pixel. Its "samples" are then those of the analog inputs, and
-    the start delay is the time by which the mirrors follow their voltage late. With a resonant mirror nothing is changed."""
+    the start delay is the time by which the mirrors follow their voltage late. With a MEMS mirror it follows from its
+    frequency, with a resonant one nothing is changed."""
     scan, d = cfg["scan"], cfg["digitizer"]
+    if scan["mirrors"] == MEMS:
+        mems.set_timing(cfg)
     if scan["mirrors"] == GALVOS and pixel_time(cfg) > 0:
         per_pixel = max(1, round(pixel_time(cfg) * float(d["input_rate_mhz"])))
         rate = per_pixel / pixel_time(cfg)
@@ -202,6 +211,8 @@ def make_plan(cfg: dict) -> ScanPlan:
     layers = int(a["layers"])
     if not 1 <= layers <= int(piezo["max_layers"]):
         raise ValueError(f"{layers} piezo layers: 1 to {piezo['max_layers']} are possible.")
+    if lens.present(cfg):
+        return _with_lens(cfg, full, roi, layers)
     if layers > 1:
         if roi[3] * averages(cfg)[0] <= int(piezo["retrace_lines"]):
             raise ValueError(f"With piezo layers the region needs more than {piezo['retrace_lines']} lines: the piezo "
@@ -216,10 +227,33 @@ def make_plan(cfg: dict) -> ScanPlan:
         _check_galvos(cfg)
         pixel, turn = pixel_time(cfg), turn_pixels(cfg)
         plan = ScanPlan(full, roi, 1e6 / (pixel * (roi[2] + turn)), *rest, mirrors=GALVOS, pixel_us=pixel, turn_px=turn, **moves)
+    elif scan["mirrors"] == MEMS:
+        rate, more = _mems(cfg)
+        plan = ScanPlan(full, roi, *rate, *rest, **more, **moves)
     else:
         plan = ScanPlan(full, roi, 2 * float(scan["resonance_hz"]), *rest, **moves)
     _check_piezo(plan, piezo)
     return plan
+
+
+def _mems(cfg: dict) -> tuple[tuple, dict]:
+    """What the MEMS mirror gives to a plan: (line rate,), and the rest by name."""
+    mems.check(cfg)
+    samples, rate, fill = mems.line_samples(cfg), mems.rate_hz(cfg), float(cfg["mems"]["fill"])
+    middle = mems.middle_samples(int(cfg["scan"]["pixels"]), samples, fill) / rate * 1e6
+    return (rate / samples,), {"mirrors": MEMS, "pixel_us": round(middle, 4), "line_samples": samples, "fill": fill}
+
+
+def _with_lens(cfg: dict, full, roi, layers: int) -> ScanPlan:
+    """The layers are planes of the focus lens. It is played together with the samples of a MEMS mirror, so it needs one."""
+    if cfg["scan"]["mirrors"] != MEMS:
+        raise ValueError("The focus lens (lens.present) is played with the samples of a MEMS mirror: choose that one (scan.mirrors).")
+    rate, more = _mems(cfg)
+    planes = lens.planes(cfg, layers)
+    lens.volts(cfg, [lens.reach(cfg)[0] + v - min(planes) for v in planes])  # they fit at some focus
+    average = dict(zip(("line_average", "frame_average"), averages(cfg)))
+    return ScanPlan(full, roi, *rate, int(cfg["scan"]["flyback_lines"]), layers, (0.0,) * layers, abs(planes[-1]) / max(1, layers - 1),
+                    len(cfg["channels"]), piezo_movement=STEPS, planes_um=planes, **more, **average)
 
 
 def piezo_levels(layers: int, amplitude_v: float, offset_v: float, movement: str) -> tuple:
@@ -249,8 +283,19 @@ def _ease(n: int) -> np.ndarray:
     return 0.5 - 0.5 * np.cos(np.pi * np.arange(1, n + 1) / n)
 
 
-def waveforms(plan: ScanPlan, scanner: dict, piezo: dict) -> dict:
-    """Volts for every swept line of one round of all layers: {"galvo_y": ..., "piezo": ... (only with layers)}. Two galvos: pixel_waveforms."""
+def waveforms_of(cfg: dict, plan: ScanPlan) -> dict:
+    """Those of whatever mirrors this setup has, without the focus lens, which moves meanwhile."""
+    return waveforms(plan, cfg["scanner"], cfg["piezo"], mems.known(cfg) if plan.mirrors == MEMS else None, int(cfg["digitizer"]["start_delay"]))
+
+
+def waveforms(plan: ScanPlan, scanner: dict, piezo: dict, mirror: dict | None = None, phase: int = 0) -> dict:
+    """Volts for every swept line of one round of all layers: {"galvo_y": ..., "piezo": ... (only with layers)}. Two galvos: pixel_waveforms.
+    MEMS: mems.waveforms, of mirror (mems.known) and phase."""
+    if plan.mirrors == MEMS:
+        out = mems.waveforms(plan, mirror, phase)
+        if plan.layers > 1 and not plan.planes_um:
+            out["piezo"] = _finer(piezo_lines(plan, piezo), plan.line_samples // mems.PER_OUTPUT, 1 + plan.swept_lines * plan.layers % 2)
+        return out
     if plan.mirrors == GALVOS:
         return pixel_waveforms(plan, scanner, piezo)
     _, y0, _, h = plan.roi
@@ -309,9 +354,14 @@ def pixel_waveforms(plan: ScanPlan, scanner: dict, piezo: dict) -> dict:
         if np.abs(v).max() > float(scanner["galvo_limit_v"]):
             raise ValueError(f"The {name[-1]} galvo would leave its limit (scanner.galvo_limit_v).")
     if plan.layers > 1:
-        v = np.tile(piezo_lines(plan, piezo), rounds)
-        out["piezo"] = np.interp(np.arange(1, len(v) * a_line + 1) / a_line, np.arange(len(v) + 1), np.append(v[-1], v))
+        out["piezo"] = _finer(piezo_lines(plan, piezo), a_line, rounds)
     return out
+
+
+def _finer(lines: np.ndarray, per_line: int, rounds: int) -> np.ndarray:
+    """Volts of each line made into those of each sample."""
+    v = np.tile(lines, rounds)
+    return np.interp(np.arange(1, len(v) * per_line + 1) / per_line, np.arange(len(v) + 1), np.append(v[-1], v))
 
 
 def _volts(pixel: np.ndarray, ends, size: int, zoom: float) -> np.ndarray:

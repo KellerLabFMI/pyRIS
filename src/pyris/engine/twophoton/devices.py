@@ -12,9 +12,12 @@ import time
 import numpy as np
 
 from ..device import Driver
+from . import lens
 from .scan import MIRRORS, RESONANT
 
-WORLD = ("x", "y", "z_fine", "z_coarse", "rotation", "power", "gain0", "gain1", "on0", "on1", "shutter", "beam", "nm")
+WORLD = ("x", "y", "z_fine", "z_coarse", "rotation", "power", "gain0", "gain1", "on0", "on1", "shutter", "beam", "nm",
+         "focus", "focus_at", "focus_live",  # of a focus lens: where it shall be, where it is, does the scanner move it?
+         "grid")  # simulated: a slide with a grid is under the objective (distortion.py)
 AXES = ("x", "y", "z_fine", "z_coarse", "rotation")
 
 
@@ -76,6 +79,7 @@ class Scanner(Device):
 
     mirrors = (RESONANT,)
     problem = ""  # why it cannot go on; the acquisition then ends
+    calm = False  # the next scan is a time series, during which nobody moves the focus
     flicker_problem = ""  # why the monitor flicker stopped; a scan goes on
 
     def start(self, plan, pulses=None) -> None:
@@ -91,8 +95,11 @@ class Scanner(Device):
         """Is the resonant scanner on?"""
         return False
 
+    def rest(self) -> None:
+        """Called again and again while nothing is scanned."""
+
     def moving(self) -> bool:
-        """Only asked with two galvos, after the digitizer has started: does the beam move, so that the shutter may open?"""
+        """Only asked with two galvos or a MEMS mirror, after the digitizer has started: does the beam move, so that the shutter may open?"""
         return True
 
     def stop(self) -> None:
@@ -303,6 +310,7 @@ class Stage(Device):
     def __init__(self, cfg, world=None):
         super().__init__(cfg, world)
         self.d = cfg["stage"]
+        lens.set_reach(cfg)
         self.axes = tuple(a for a in AXES if a in self.d["axes"])
         self.released = LOCKED if locked(cfg) else ""  # why the control box has the stage; empty: it is moved from here
         self._ways = {}  # axis: (low, high, target), where it may be now

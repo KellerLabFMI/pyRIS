@@ -85,7 +85,7 @@ These fields are on the Imaging page, under *Acquisition*. They hold for the liv
 
 rig2-2p and rig4-2p have no other mirrors, so two galvos are grey there (Settings, *Scanner*). `scan.mirror_types` in their `rig.yaml` says it.
 
-**A new setup with two galvos:** in the start window choose *Two galvos on an NI board* as scanner and *Analog inputs of the galvos' NI board* as
+**A new setup with two galvos:** in the start window choose *Two galvos on an NI board* as scanner and *Analog inputs of the scanner's NI board* as
 digitizer. One NI board moves both mirrors and reads the PMTs, so it needs two analog outputs (a third one for a piezo) and one fast analog input
 for each PMT. The FPGA card of the present setups cannot read such a scan, and pyRIS says so if the two are combined.
 
