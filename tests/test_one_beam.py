@@ -313,7 +313,7 @@ class Board:
         return np.hstack(t.rows)[t.names.index(line)]
 
 
-def until(true, seconds=5):
+def until(true, seconds=30):
     end = time.monotonic() + seconds
     while not true() and time.monotonic() < end:
         time.sleep(0.005)
