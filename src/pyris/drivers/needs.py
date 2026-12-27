@@ -76,6 +76,19 @@ def free_output(cfg, beside=()) -> bool:
     return board is None or board.ao is None or board.ao > 2
 
 
+def shutter(cfg, beside=()) -> bool:
+    """pyRIS can close a shutter: that of the chosen laser, or one at the scanner. True without a laser, which is said by itself."""
+    if cfg["rig"]["engine"] != "twophoton" or not is_there(cfg, "imaging_laser") or cfg["scanner"]["shutter_line"]:
+        return True
+    if getattr(driver_of(cfg, "imaging_laser"), "driver", "") == "fixed":
+        return bool(cfg["imaging_laser"]["shutter_line"])
+    return bool(value(cfg, "imaging_laser", "imaging_laser", "own_shutter"))
+
+
+SHUTTER = Need("A shutter that pyRIS can close: the plate lets all the light through while it finds its zero. This laser gives none, so enter the shutter line of the scanner "
+               "on the next page.", shutter)
+
+
 def _is(engine: str):
     return lambda cfg: cfg["rig"]["engine"] == engine
 
@@ -83,6 +96,15 @@ def _is(engine: str):
 def _head_tells(cfg, beside) -> bool:
     camera = devices().get(cfg["hardware"].get("camera") or "")
     return camera is not None and bool(camera.settings.get("camera", {}).get("scope", {}).get("head_orientation"))
+
+
+def _with_camera(cfg) -> bool:
+    return "leds" in cfg and "camera" in cfg["hardware"]
+
+
+def _laser_light(cfg, beside=()) -> bool:
+    """One of the light sources is a laser. It is a device of its own beside its entry in the list."""
+    return any(led.get("laser") for led in cfg.get("leds") or [])
 
 
 DIGITIZER = {RESONANT: "an FPGA digitizer", GALVOS: "detectors on the analog inputs of the NI board that moves the mirrors"}
@@ -105,17 +127,26 @@ OF_KIND = {
     "board": (Need("A camera whose frames it starts or follows.", chosen("camera"), "camera"),),
     "laser": (Need("A board that gives its pulses and moves its galvos.", chosen("board"), "board", applies=lambda cfg: "board" in cfg["hardware"]),
               Need("A resonant scanner or two galvos: with a MEMS mirror pyRIS gives no opto pulses yet.", moved_by(RESONANT, GALVOS), "scanner", applies=_is("twophoton"))),
-    "led": (Need("A board that switches it.", chosen("board"), "board", applies=lambda cfg: "board" in cfg["hardware"] and not _is("miniscope")(cfg)),),  # its own LED
+    "led": (Need("An imaging laser, whose light it is.", chosen("imaging_laser"), "imaging_laser", applies=lambda cfg: _laser_light(cfg)),
+            Need("A board that switches it.", chosen("board"), "board", applies=lambda cfg: "board" in cfg["hardware"] and not _is("miniscope")(cfg)),),  # its own LED
     "signal": (Need("A board with analog inputs that records it.", lambda cfg, beside: any(is_there(cfg, k) for k in ("analog_in", "patch")), "analog_in",
                     applies=lambda cfg: "analog_in" in cfg["hardware"]),),
     "scanner": (Need(_digitizer_words, _same_mirrors, "digitizer", applies=lambda cfg: driver_of(cfg, "scanner") is not None),),
     "digitizer": (Need(_scanner_words, _same_mirrors, "scanner", applies=lambda cfg: driver_of(cfg, "digitizer") is not None),
                   Need("Detectors, whose signals it takes.", chosen("detector"), "detector")),
     "detector": (Need("A digitizer that takes its signals.", chosen("digitizer"), "digitizer"),),
-    "imaging_laser": (Need("A power control: pyRIS keeps the power at the sample below its limit with it.", chosen("power"), "power"),
-                      Need("A scanner: its shutter line keeps the light away from the sample.", chosen("scanner"), "scanner")),
+    "imaging_laser": (Need("A power control: pyRIS keeps the power at the sample below its limit with it.", chosen("power"), "power", applies=_is("twophoton")),
+                      Need("A scanner: its shutter line keeps the light away from the sample.", chosen("scanner"), "scanner", applies=_is("twophoton")),
+                      Need("The light source \"Laser as the light of a camera\": pyRIS opens the shutter only for a run with this light.", _laser_light, "led", applies=_with_camera)),
     "power": (Need("An imaging laser, whose light it dims.", chosen("imaging_laser"), "imaging_laser"),),
     "stage": (),
+    "lifetime": (Need("A resonant scanner: pyRIS measures lifetimes only with one.", moved_by(RESONANT), "scanner"),
+                 Need("Detectors that count single photons.", chosen("detector"), "detector"),
+                 Need("A pulsed laser, whose pulses start its clock.", chosen("imaging_laser"), "imaging_laser")),
+    "pinhole": (Need("A scanner: a pinhole works only for light that came back over the mirrors.", chosen("scanner"), "scanner"),
+                Need("Detectors behind it.", chosen("detector"), "detector")),
+    "disk": (Need("A camera that takes the image behind the disk.", chosen("camera"), "camera"),
+             Need("A light source.", lambda cfg, beside: bool(cfg.get("leds")), "led")),
     "power_meter": (),
     "analog_in": (Need("A board that switches the lights in turn: without it the signal of each light cannot be told.", chosen("modulation"), "modulation",
                        applies=_is("photometry")),),
@@ -126,6 +157,8 @@ OF_KIND = {
     "sound_out": (Need("The board with the recorded inputs: the auxiliary recorder does not run without it.", chosen("analog_in"), "analog_in"),),
     "valves": (Need("The board with the recorded inputs: the auxiliary recorder does not run without it.", chosen("analog_in"), "analog_in"),),
     "led_switch": (),
+    "exchange": (Need("The board with the recorded inputs: the auxiliary recorder does not run without it.", chosen("analog_in"), "analog_in"),),
+    "behaviour_board": (Need("The board with the recorded inputs: the auxiliary recorder does not run without it.", chosen("analog_in"), "analog_in"),),
     "patch": (),
     "amplifier": (Need("A board that records its signals and gives its command.", chosen("patch"), "patch"),),
     "electrodes": (),

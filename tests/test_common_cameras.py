@@ -229,3 +229,61 @@ def test_andor_with_12_bits_and_its_filters(sdk3, gain, name):
     cam.start()
     image = sdk3.give()
     assert np.array_equal(cam.read(0.5)[0], image)
+
+
+# ---------------------------------------------------------------------------- cameras that read two rows at a time, and other models
+@pytest.mark.parametrize("readout, line_us, speed, sensor_mode, fps", [
+    ("Standard scan", 3.6, 2, 1, 60.0), ("Ultra quiet scan", 86.4, 1, 1, 4.0), ("Photon numbers", 86.4, 1, 18, 4.0)])
+def test_orca_quest(dcam, readout, line_us, speed, sensor_mode, fps):
+    dcam.make_quest()
+    if sensor_mode == 18:  # the speed property counts only for the other sensor mode
+        dcam.props[0x00400110][1] &= ~2
+    cam, info = opened(cfg_of("orca-quest", {"Readout": readout}), "dcam")
+    assert info["line_time_s"] == pytest.approx(line_us * 1e-6) and dcam.value("SENSOR MODE") == sensor_mode
+    assert dcam.value("READOUT SPEED") == speed
+    cam.configure([0, 200, 4096, 1200], 1, 0.005, "external", fps)  # not in the middle: it takes no longer than there
+    assert dcam.value("DEFECT CORRECT MODE") == 1
+    cam.start()
+    image = dcam.give(0)
+    got, n = cam.read(0.5)
+    assert n == 1 and got.shape == (1200, 4096) and np.array_equal(got, image)
+
+
+def test_other_hamamatsu_cameras_have_no_photon_numbers(dcam):
+    cfg = cfg_of("orca-flash4-v3")
+    cfg["sensor"]["photon_numbers"] = True
+    with pytest.raises(RuntimeError, match="does not give numbers of photons"):
+        opened(cfg, "dcam")
+
+
+@pytest.mark.parametrize("readout, speed, line_us", [("Standard scan", 1, 32.4812), ("Rapid rolling", 2, 10)])
+def test_orca_flash_lt(dcam, readout, speed, line_us):
+    dcam.make_lt()
+    dcam.lines[2.0] = 10e-6
+    cam, info = opened(cfg_of("orca-flash4-lt", {"Readout": readout}), "dcam")
+    assert dcam.value("READOUT SPEED") == speed and info["line_time_s"] == pytest.approx(line_us * 1e-6)
+    cam.configure([0, 0, 2048, 2048], 1, 0.005, "external", 20.0)
+
+
+def test_orca_flash_v2_is_not_taken_for_a_v3(dcam):
+    dcam.model = "C11440-22CU"
+    assert opened(cfg_of("orca-flash4-v2"), "dcam")[1]["model"] == "C11440-22CU"
+    close_all()
+    for other in ("orca-flash4-v3", "orca-flash4-lt", "orca-quest"):
+        with pytest.raises(RuntimeError, match="C11440-22CU"):
+            opened(cfg_of(other), "dcam")
+
+
+@pytest.mark.parametrize("readout, name, encoding, line_us", [
+    ("High dynamic range, 16 bit", "16-bit (high dynamic range)", "Mono16", 6.6), ("Low noise, 12 bit", "12-bit (low noise)", "Mono12", 11.2),
+    ("High speed, 11 bit", "11-bit (high speed)", "Mono12", 3.6)])
+def test_sona_6(sdk3, readout, name, encoding, line_us):
+    sdk3.make_sona6()
+    cam, info = opened(cfg_of("sona-4.2b-6", {"Readout": readout}), "andor")
+    assert sdk3.value(sdk3.gain) == name and sdk3.value("PixelEncoding") == encoding and info["line_time_s"] == pytest.approx(line_us * 1e-6)
+    cam.configure([0, 0, 2048, 2046], 1, 0.005, "external", 30.0)
+    close_all()
+    sdk3.f[sdk3.gain][3], sdk3.f["BitDepth"][3] = ["12-bit (low noise)", "12-bit (low noise)", "16-bit (high dynamic range)"], ["12 Bit", "12 Bit", "16 Bit"]
+    if "11" in readout:  # a camera from before 2023
+        with pytest.raises(RuntimeError, match="no mode with 11 bits"):
+            opened(cfg_of("sona-4.2b-6", {"Readout": readout}), "andor")

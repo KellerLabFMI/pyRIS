@@ -4,6 +4,7 @@ recorder.py), refuses what that refuses, and answers in the same units. What a r
 import copy
 import datetime
 import sys
+import time
 import types
 
 import numpy as np
@@ -260,8 +261,9 @@ def test_cooling_offers_only_what_the_camera_has(cfg):
 def cfg55(cfg, monkeypatch):
     """A pco.edge 5.5 with Camera Link, and a clock that does not wait."""
     now = [0.0]
-    monkeypatch.setattr("pyris.drivers.camera.pco.time.monotonic", lambda: now[0])
-    monkeypatch.setattr("pyris.drivers.camera.pco.time.sleep", lambda s: now.__setitem__(0, now[0] + s))
+    # only the driver's own `time`: threads that an earlier test left would otherwise move this clock too
+    clock = types.SimpleNamespace(monotonic=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s), perf_counter=time.perf_counter)
+    monkeypatch.setattr("pyris.drivers.camera.pco.time", clock)
     Camera.description = {**Camera.description, "max width": 2560, "max height": 2160, "pixelrates": [95_333_333, 286_000_000]}
     Camera.line_time = 27.52e-6
 

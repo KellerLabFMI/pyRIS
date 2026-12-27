@@ -1,0 +1,40 @@
+# pco.edge 4.2 bi (and bi UV), USB 3.1. Values from its user manual and data sheet.
+name: pco.edge 4.2 bi
+what: "Back-illuminated sCMOS camera, 2048 x 2048, 6.5 µm pixels, 40 Hz at full frame, USB 3"
+kind: camera
+driver: pco
+match: 4.2 bi  # CHECK: the Devices page shows the name that the camera gives
+automatic: false
+settings:
+  camera:
+    interface: USB 3.0
+  sensor:
+    width: 2048
+    height: 2048
+    pixel_um: 6.5
+    line_time_us: 12.174
+    bits: 16
+    max_exposure_ms: 20000
+    start_delay_rows: 2  # a fixed delay, which the manual does not give, and up to one row of jitter
+    modes:  # one pixel rate and one shutter (manual)
+      Hot pixels:
+        As the camera is set: {}
+        "Off": {hot_pixels: "off"}
+        "On": {hot_pixels: "on", note: "The camera replaces pixels: the images are no longer raw data."}
+    dual_half_readout: false  # from the top to the bottom
+    roi_x_step: 32  # the data sheet says 8 and 1, the manual 32 and 8
+    roi_y_step: 8
+    roi_symmetric_vertical: false
+    pixel_rate_hz: 0  # only one, 184 MHz
+    timestamp: binary
+    readout_overlap: true
+    frame_overhead_us: 100  # from the frame rates in the data sheet: less than this. CHECK
+details:
+  Connection: "USB 3.1"
+  Software: "pco.sdk"
+  Noise: "1.9 electrons (rms)"
+  Full pixel: "48,000 electrons"
+limits:
+  - "Only 40 images per second at full frame."
+  - "pyRIS does not use its low light mode."
+source: https://www.excelitas.com/product/pcoedge-42-bi-usb-scmos-camera

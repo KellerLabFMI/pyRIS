@@ -110,8 +110,9 @@ into the `.wii` file (`Camera_modes`). Below the lists pyRIS says what follows: 
 | pco.edge 4.2 | fast or slow scan; correction of hot pixels |
 | pco.edge 5.5 | rolling shutter, global shutter or global reset, each with its speeds; correction of hot pixels |
 | pco.panda 4.2 | nothing: it has one mode |
-| Hamamatsu ORCA-Flash4.0 V3, Fusion, Fusion BT | speed of the scan; rolling shutter or global reset; correction of defective pixels |
-| Andor Zyla 4.2 and 5.5, Neo 5.5, Sona and Marana 4.2B-11 | speed; 16 bits or 12 bits with low noise or a high well; rolling shutter, global shutter (5.5) or global clear (Zyla 4.2); filters |
+| pco.edge 4.2 bi | correction of hot pixels |
+| Hamamatsu ORCA-Flash4.0 V2, V3 and LT, Fusion, Fusion BT, Quest, Quest 2 | speed of the scan; rolling shutter or global reset; correction of defective pixels; numbers of photons (Quest) |
+| Andor Zyla 4.2 and 5.5, Neo 5.5, Sona and Marana 4.2B-11 and 4.2B-6 | speed; 16 bits, or 12 or 11 bits with low noise, a high well or a high speed; rolling shutter, global shutter (5.5) or global clear (Zyla 4.2); filters |
 | Photometrics Prime 95B, Prime BSI (Express), Kinetix, Kinetix22 | every readout of the data sheet, with its bits and its gain |
 | Thorlabs Kiralux, Quantalux | gain in dB (Kiralux); correction of hot pixels |
 | Basler acA1920-155um, FLIR BFS-U3-51S5M | 12 or 8 bits; gain in dB |

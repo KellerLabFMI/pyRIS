@@ -43,7 +43,7 @@ from pathlib import Path
 import numpy as np
 import numpy.ma  # noqa: F401  otherwise the first np.median loads it: in the thread of the window, after Record has been pressed
 
-from . import formats, helpers
+from . import formats, helpers, splitter
 from .endings import format_of
 from .files import record_folder
 from .journal import commands
@@ -174,10 +174,12 @@ class Movie:
     format = ".wid"  # the usual ending of such a file, see endings.py
     distortion = None  # two-photon miniscope: how to put its images straight (twophoton/distortion.py)
 
+    part, view, layer, layers, _split = None, None, 0, 1, None  # of an image splitter: which image, and its (y, x, height, width) in the frame; plane of a volume
+
     @property
     def source(self) -> str:
         """What open_movie() needs, as text."""
-        return str(self.path)
+        return str(self.path) if self.part is None else f"{self.path}|{self.part}"
 
     @property
     def whole_frames(self) -> bool:
@@ -188,8 +190,8 @@ class Movie:
         """Two-photon: width and height of the whole field."""
         return None
 
-    def __init__(self, path, records=None):
-        """records: the folder with its _frames.csv, if that is not beside it."""
+    def __init__(self, path, records=None, layer: int = 0, part: int | None = None):
+        """records: the folder with its _frames.csv, if that is not beside it. layer: plane of a volume. part: 0 or 1, one image of an image splitter."""
         self.path, self.records = Path(path), records
         self.suffix = _split_name(self.path.stem)[1] or self.path.stem
         self.problems: list[str] = []
@@ -225,7 +227,35 @@ class Movie:
             self.fps = None
         if self.fps is None:
             self.problems.append(f"{self.path.name}: no frame rate in the .wii file")
+        self._choose(layer, part)
         self.blank = self._blank_frames()
+
+    def _choose(self, layer: int, part: int | None) -> None:
+        """One plane of a volume and one image of an image splitter, as the .wii describes them."""
+        planes = str(self.info.get("Focus_planes", ""))
+        self._all = self.n
+        self.layers = max(1, int(planes)) if planes.isdigit() else 1
+        self.layer = min(int(layer), self.layers - 1)
+        if self.layers > 1:
+            self.n = len(range(self.layer, self._all, self.layers))
+            if not self.n:
+                raise ValueError(f"{self.path.name} ended before plane {self.layer + 1}.")
+            self.fps = self.fps and self.fps / self.layers
+        self._split = None
+        try:
+            self._split = splitter.of_info(self.info)
+        except (KeyError, ValueError) as error:
+            self.problems.append(f"{self.path.name}: the two images of the image splitter are not found ({error})")
+        if part is not None and self._split is not None:
+            self.part = int(part)
+            self.view = self._split[0][self.part]
+            y, x, self.height, self.width = self.view
+            self.suffix = f"{self.suffix} {self._split[1][self.part]}"
+            self.stamp = self.stamp if (y, x) == (0, 0) else 0
+
+    @property
+    def parts(self) -> int:
+        return 0 if self._split is None else 2
 
     def _frames_csv(self) -> Path | None:
         own = self.path.with_name(self.path.stem + "_frames.csv")
@@ -238,7 +268,7 @@ class Movie:
         return 2 ** int(bits) - 1 if bits.isdigit() else MAX_COUNTS
 
     def _blank_frames(self) -> np.ndarray:
-        return self._read_blank(self.n)
+        return self._read_blank(self._all)[self.layer::self.layers]
 
     def _read_blank(self, n: int) -> np.ndarray:
         blank = np.zeros(n, dtype=bool)
@@ -256,18 +286,37 @@ class Movie:
             roi = [int(self.info[k]) for k in ("ROI_x0", "ROI_y0", "ROI_sensor_width", "ROI_sensor_height")]
         except (KeyError, ValueError):
             return None
+        if self.view:
+            b = int(self.info.get("Binning", 1))
+            roi = [roi[0] + self.view[1] * b, roi[1] + self.view[0] * b, self.width * b, self.height * b]
         return roi if min(roi) >= 0 and roi[2] > 0 and roi[3] > 0 else None
 
     def frame(self, i: int, whole: bool = False) -> np.ndarray:
         """whole: with its first skip lines, which are not part of the image."""
+        i = self.layer + int(i) * self.layers
         if self._wid is not None:
-            return self._wid.frame(i)
-        import h5py
-        with h5py.File(self.path, "r") as f:
-            return f["frames"][i]
+            image = self._wid.frame(i)
+        else:
+            import h5py
+            with h5py.File(self.path, "r") as f:
+                image = f["frames"][i]
+        if self.view:
+            y, x, h, w = self.view
+            image = image[y:y + h, x:x + w]
+        return image
 
     def rows(self, indices, y0: int, y1: int):
         """Lines y0..y1 of the given frames, one array at a time."""
+        indices = (self.layer + int(i) * self.layers for i in indices)
+        if not self.view:
+            yield from self._rows(indices, y0, y1)
+            return
+        y, x, _, w = self.view
+        for rows in self._rows(indices, y0 + y, y1 + y):
+            yield rows[:, x:x + w]
+
+    def _rows(self, indices, y0: int, y1: int):
+        """Whole lines, of frames as they are counted in the file."""
         if self._wid is None:
             import h5py
             with h5py.File(self.path, "r") as f:
@@ -275,7 +324,7 @@ class Movie:
                 for i in indices:
                     yield ds[int(i), y0:y1]
             return
-        rec, w = self._wid.record, self.width
+        rec, w = self._wid.record, self._wid.shape[1]
         size = 2 * w * (y1 - y0)
         with open(self.path, "rb", buffering=0) as f:
             for i in indices:
@@ -410,6 +459,7 @@ class TifMovie(Movie):
             self.problems.append("the recording did not end in the normal way")
         if config.get("stimulation_problem"):
             self.problems.append(str(config["stimulation_problem"]))
+        self._choose(0, None)
         self.blank = self._blank_frames()
 
     def _frames_csv(self) -> Path | None:
@@ -434,8 +484,17 @@ def open_movie(path, layer: int = 0, records=None) -> Movie:
     """path: or a Movie.source."""
     if formats.kind_of(formats.split(path)[0]):
         return formats.movie_of(path, layer)
+    path, part = formats.split(path) if "|" in str(path) else (Path(path), None)
     ext = format_of(path)
-    return BinMovie(path, layer, records) if ext == ".bin" else TifMovie(path, records) if ext == ".tif" else Movie(path, records)
+    return BinMovie(path, layer, records) if ext == ".bin" else TifMovie(path, records) if ext == ".tif" else Movie(path, records, layer, part)
+
+
+def open_movies(path, layer: int = 0, records=None) -> list[Movie]:
+    """All channels that are in one file."""
+    if formats.kind_of(path):
+        return formats.movies_of(path, layer)
+    movie = open_movie(path, layer, records)
+    return [open_movie(f"{path}|{k}", layer, records) for k in range(movie.parts)] or [movie]
 
 
 class Recording:
@@ -451,7 +510,7 @@ class Recording:
         self.records = Path(entry["records"]) if entry.get("records") else record_folder(records, self.base) if records else self.folder  # its frame lists and ROIs
         self.movies = []
         for p in entry["channels"].values():
-            self.movies += formats.movies_of(p, self.layer) if formats.kind_of(p) else [open_movie(p, self.layer, self.records)]
+            self.movies += open_movies(p, self.layer, self.records)
         self.layers = max((getattr(m, "layers", 1) for m in self.movies), default=1)
         self.layer_names = next((m.layer_names for m in self.movies if m.other), None) or [f"{k + 1} of {self.layers}" for k in range(self.layers)]
         self.notes = list(dict.fromkeys(note for m in self.movies if m.other for note in m.notes))  # what the user should know, but is no problem

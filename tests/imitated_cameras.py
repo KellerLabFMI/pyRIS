@@ -28,6 +28,7 @@ class Dcam:
         self.lines = {1.0: 32.4812e-6, 2.0: 9.74436e-6}  # s for a row at each speed
         self.log = []  # (property, value) in the order in which they were set
         self.running, self.buffers, self.frames = False, 0, []
+        self.pairs = False  # reads two rows at a time from the top, not both halves from the middle
         both = READ | WRITE
         full = [2048.0]
         self.props = {  # number: [name, flags, lowest, highest, step, value, values that a mode has]
@@ -60,6 +61,20 @@ class Dcam:
             0x00420220: ["IMAGE HEIGHT", READ | LONG, 4, 2048, 4, 2048.0, None],
         }
 
+    def make_quest(self):
+        """As in Hamamatsu's list of the properties of the C15550-20UP: two rows at a time, and photon numbers with a speed of their own."""
+        self.model, self.pairs, self.lines = "C15550-20UP", True, {1.0: 172.8e-6, 2.0: 7.2e-6}
+        for number, size in ((0x00402120, 4096), (0x00402140, 2304), (0x00420210, 4096), (0x00420220, 2304)):
+            self.props[number][3] = self.props[number][5] = float(size)
+        self.props[0x00400210][3], self.props[0x00400210][6] = 18, (1, 12, 18)
+        self.props[0x001F0110][2] = 7.2e-6
+
+    def make_lt(self):
+        """An ORCA-Flash4.0 LT has one sensor mode, does not tell its time per row, and has no output for any row."""
+        self.model = "C11440-42U40"
+        self.props[0x00400210][1:] = [READ | MODE, 1, 1, 1, 1.0, (1,)]
+        self.props[0x001C0160][6] = (1, 2, 3, 4, 5)
+
     def install(self, monkeypatch, lib):
         for name in dir(self):
             if name.startswith("dcam"):
@@ -77,7 +92,7 @@ class Dcam:
         p["INTERNAL LINE INTERVAL"][5] = self.lines[p["READOUT SPEED"][5]]
         rows = p["SUBARRAY VSIZE"][5]
         top = p["SUBARRAY VPOS"][5]
-        half = min(rows, max(1024 - top, top + rows - 1024))
+        half = rows / 2 if self.pairs else min(rows, max(1024 - top, top + rows - 1024))
         read = half * p["INTERNAL LINE INTERVAL"][5]
         p["TIMING READOUT TIME"][5] = read
         p["TIMING MIN TRIGGER INTERVAL"][5] = p["EXPOSURE TIME"][5] + read + 10 * p["INTERNAL LINE INTERVAL"][5]
@@ -185,7 +200,7 @@ class Sdk3:
         self.error, self.codes = module.AndorSDK3LibError, module.AT_ERR
         self.manager = sdk3.AndorSDK3Camera.BufferManager
         self.log, self.opened, self.taken, self.buffers, self.used = [], set(), 0, [], 0
-        self.on_overflow = None
+        self.on_overflow, self.from_top = None, False
         gains = ["12-bit (high well capacity)", "12-bit (low noise)", "16-bit (low noise & high well capacity)"]
         self.rows_s = {"216 MHz": 24e-6, "540 MHz": 9.6e-6}
         self.f = {  # name: [kind, value, lowest, highest or list of values, may it be set]
@@ -221,6 +236,16 @@ class Sdk3:
         self.f["PixelReadoutRate"][3], self.f["MaxInterfaceTransferRate"][1] = ["200 MHz", "560 MHz"], 100.0
         self.f["ElectronicShutteringMode"][4], self.f["RollingShutterGlobalClear"][4] = True, False
 
+    def make_sona6(self):
+        """Andor's hardware guide of the 4.2B-6; the names of its modes as in Odemis. With 11 bits it reads two rows at a time."""
+        self.f["SensorHeight"][1] = self.f["AOIHeight"][1] = self.f["AOIHeight"][3] = 2046
+        self.f["CameraName"][1], self.f["CameraModel"][1], self.from_top = "Sona", "SONA-4BV6X", True
+        self.rows_s = {"180 MHz": 11.2e-6, "310 MHz": 6.6e-6, "570 MHz": 7.2e-6}
+        self.f[self.gain][3], self.f["BitDepth"][3] = ["11-bit (high speed)", "12-bit (low noise)", "16-bit (high dynamic range)"], ["11 Bit", "12 Bit", "16 Bit"]
+        self.f["PixelReadoutRate"][3:] = [["570 MHz", "180 MHz", "310 MHz"], False]  # it goes with the gain
+        self.f["MaxInterfaceTransferRate"][1] = 200.0
+        del self.f["SensorReadoutMode"], self.f["AlternatingReadoutDirection"]
+
     def install(self, monkeypatch, lib):
         for name in dir(self):
             if name.startswith("AT_") or name == "flush_buffers":
@@ -243,10 +268,14 @@ class Sdk3:
         raise self.error("AT", code)
 
     def _follow(self):
+        if self.from_top:
+            self.f["PixelReadoutRate"][1] = self.f[self.gain][1]
         self.f["RowReadTime"][1] = self.rows_s[self.value("PixelReadoutRate")]
         half = self.f["SensorHeight"][1] // 2
         rows, top, exposure = self.f["AOIHeight"][1] * self.f["AOIVBin"][1], self.f["AOITop"][1] - 1, self.f["ExposureTime"][1]
         read = min(rows, max(half - top, top + rows - half)) * self.f["RowReadTime"][1]
+        if self.from_top:
+            read = rows * self.f["RowReadTime"][1] / (2 if "11-bit" in self.value(self.gain) else 1)
         self.f["ReadoutTime"][1] = read
         self.f["FrameRate"][3] = 1 / (exposure + read)
         self.f["AOIStride"][1] = self.f["AOIWidth"][1] * 2

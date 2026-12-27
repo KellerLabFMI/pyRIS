@@ -1,0 +1,14 @@
+# The basic model turns with 1800 rpm only, which it tells. 12 images per turn: maker.
+name: Yokogawa CSU-X1
+what: "Spinning disk unit with 50 µm pinholes, 1500 to 10000 rpm, on a COM port"
+kind: disk
+driver: yokogawa_x1
+automatic: false
+settings:
+  disk: {name: Yokogawa CSU-X1, min_rpm: 1500, max_rpm: 10000, images_per_turn: 12, baud: 115200}
+details:
+  Connection: "COM port"
+  Speed: "1500 to 10,000 rpm"
+  Images in one turn: "12"
+limits:
+  - "The basic model turns only with 1800 rpm."

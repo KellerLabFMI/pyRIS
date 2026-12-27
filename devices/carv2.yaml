@@ -1,0 +1,14 @@
+# CHECK the numbers of positions at the unit.
+name: CARV II
+what: "Older spinning disk unit of CrestOptics and BD with a shutter, on a COM port"
+kind: disk
+driver: crestoptics
+automatic: false
+settings:
+  disk: {name: CARV II, baud: 9600, has_shutter: true, settle_s: 1.5, positions: {disk: 1, dichroic: 5, emission: 8, excitation: 8, camera_mirror: 2}}
+details:
+  Connection: "COM port"
+  Speed: "fixed"
+limits:
+  - "The speed is fixed: only exposures that fit it are free of stripes."
+  - "The images in one turn are not known: ask the maker."

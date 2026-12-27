@@ -173,7 +173,8 @@ class OptoPage(OptoTab):
         pulses, errors, warnings = self.engine.opto_pulses(scan, self.plan, plan.seconds)
         if pulses is None:
             return [], 1.0, errors, ""
-        power = f"{pulses.power_mw:g} mW" + (f" in the turn-round, {pulses.mean_mw:.3g} mW mean during a pulse"
+        each = [pulses.power_mw] if pulses.mw is None else sorted(set(pulses.mw.tolist()))
+        power = f"{each[0]:g}" + (f" to {each[-1]:g}" if len(each) > 1 else "") + " mW" + (f" in the turn-round, {pulses.mean_mw:.3g} mW mean during a pulse"
                                              if pulses.turn_us is not None else "")
         words = (f"{len(pulses.on)} {'points' if pulses.spots else 'pulses'}, {power}, last pulse ends at "
                  f"{pulses.lines / pulses.line_rate_hz:.2f} s (recording {plan.seconds:.1f} s at {scan.frame_rate_hz:.1f} Hz)")

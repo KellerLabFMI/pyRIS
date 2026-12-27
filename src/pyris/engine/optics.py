@@ -533,6 +533,13 @@ def _collection(em: np.ndarray, det: np.ndarray) -> float:
     return float((em * det).sum() / tot) if tot > 0 else 0.0
 
 
+TWO_PHOTON_NM = 700  # light sources above this excite with two photons: the spectra, which are for one, say nothing about them
+
+
+def by_two_photons(led: dict) -> bool:
+    return bool(led.get("laser")) and float(led.get("center_nm") or 0) > TWO_PHOTON_NM
+
+
 def _od(x: float) -> float:
     return -math.log10(max(x, 1e-12))
 
@@ -571,8 +578,16 @@ def evaluate(cfg: dict, optics: dict, channels: list[dict], simultaneous: bool =
             row["items"].append(("idle", "No fluorophore chosen for this channel."))
             out.append(row)
             continue
-        exc = _excitation(light, dye.ex)
         col = _collection(dye.em, det)
+        if any(by_two_photons(cfg["leds"][k]) for k in leds):
+            row.update(collection=col, crosstalk={})
+            row["items"].append(("idle", f"{row['led_name']} excites {dye.name} with two photons: excitation, crosstalk and the light that reaches the camera are not "
+                                         "calculated. The filters must block the laser."))
+            row["items"].append(("ok" if col >= 0.4 else "warning" if col >= 0.15 else "error",
+                                 f"Collection {100 * col:.0f}% of the emission (peak {dye.em_peak:.0f} nm)"))
+            out.append(row)
+            continue
+        exc = _excitation(light, dye.ex)
         sig = exc * col
         row.update(excitation=exc, collection=col, signal=sig)
         row["items"].append(("ok" if exc >= 0.5 else "warning" if exc >= 0.2 else "error",
@@ -610,6 +625,8 @@ def evaluate(cfg: dict, optics: dict, channels: list[dict], simultaneous: bool =
         out.append(row)
     if opsin is not None:
         for j in sorted({ch["led"] for ch in channels}):
+            if by_two_photons(cfg["leds"][j]):
+                continue
             a = _excitation(paths.excitation[j], opsin.ex)
             kind = "ok" if a < 0.05 else "warning" if a < 0.2 else "error"
             notes.append((kind, f"{opsin.name} activation by imaging {cfg['leds'][j]['name']}: "

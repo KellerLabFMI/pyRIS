@@ -101,6 +101,33 @@ def test_a_commutator_follows_the_head():
     assert not said(cfg)
 
 
+def test_a_laser_as_the_light_of_a_camera():
+    cfg = setup("widefield", imaging_laser="mai-tai", disk="yokogawa-csu-x1")
+    assert "Laser as the light" in said(cfg, kind="imaging_laser") and "scanner" not in said(cfg)
+    assert "A light source." in said(cfg, kind="disk")
+    cfg["leds"].append({"name": "Laser", "laser": True})
+    assert not said(cfg, kind="imaging_laser") and "light source" not in said(cfg, kind="disk")
+    newrig.choose(cfg, "imaging_laser", "none")
+    assert "An imaging laser" in said(cfg, kind="led")
+
+
+def test_lifetimes_need_a_resonant_scanner():
+    cfg = setup("twophoton", lifetime="multiharp150", scanner="ni-galvos")
+    assert "resonant" in said(cfg, kind="lifetime")
+    newrig.choose(cfg, "scanner", "ni-resonant")
+    assert "resonant" not in said(cfg, kind="lifetime")
+
+
+def test_a_plate_that_turns_needs_a_shutter():
+    cfg = setup("twophoton", imaging_laser="axon-920", scanner="ni-resonant", power="thorlabs-rotation-mount")
+    assert "shutter" in said(cfg, kind="power")
+    cfg["scanner"]["shutter_line"] = "Dev1/port0/line1"
+    assert not said(cfg, kind="power")
+    cfg["scanner"]["shutter_line"] = ""
+    newrig.choose(cfg, "imaging_laser", "mai-tai")
+    assert not said(cfg, kind="power")
+
+
 def test_another_program_of_this_computer():
     cfg = setup("behaviour", behaviour_camera="camera-ni-max", trigger_in="recorder-start-signal")
     assert "auxiliary recorder" in said(cfg)
