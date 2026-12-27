@@ -51,7 +51,7 @@ from .stim_trace import EventSwitch, StimStrip, StimSwitch
 SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
 KINDS = {"mean": "mean", "dff": "ΔF/F", "spikes": "estimated spikes"}  # the plots of every channel, and their words. The last one is made when it is wanted
 OTHERS = " ".join(f"*{ending}" for ending in KINDS_OF_OTHERS)
-FILTER = f"Recordings (*.wid *.h5 *.bin *.oebin *.dat *.lvd *.avi *.eye *.eyeR {OTHERS});;Of other programs: Zeiss, Nikon, Leica, Olympus, Imaris, TIFF, NWB ({OTHERS});;All files of a recording (*)"
+FILTER = f"Recordings (*.wid *.h5 *.bin *.oebin *.dat *.lvd *.avi *.eye *.eyeR {OTHERS});;Of other programs: Zeiss, Nikon, Leica, Olympus, Femtonics, Imaris, TIFF, NWB ({OTHERS});;All files of a recording (*)"
 FEW = 10  # images: of so few nothing is a time series
 DEPTHS_PER_S = 5  # Play goes through the averaged depths so quickly, at speed 1
 BELOW = 100  # row under the plots of all channels
