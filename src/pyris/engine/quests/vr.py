@@ -14,7 +14,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 from scipy import ndimage
 
-from ..twophoton import dendrite
+from ..twophoton import dendrite, solid
 from ..twophoton.render import Z_DRAWN, Scene, make_scene, turned
 from . import look
 from .files import NO, NOT_ASKED, UNSURE, YES, Question
@@ -27,8 +27,6 @@ MORE_UM, DEEP_UM = 3.0, 12.0  # around the image of a question: to each side; an
 CUBE_UM, MOST = 0.12, 12_000_000  # of the scene. With more cubes they are larger
 SPAN = 2.0  # the brightest value that is sent, in units of what is white at first: so far the contrast can be turned down
 TILT = -40.0  # degrees
-SOFT_UM = 0.36  # so wide is the edge of a solid shape in its points: they lie apart, and it looks smooth only if they get brighter slowly
-SOLID = 0.45, 0.95  # limits of its contrast: the headset draws a surface at a tenth of the way from the first to the second one, so in the middle of that edge
 OUTSIDE = 1.0  # depths: so far above or below the image a place still counts as in its last depth
 
 
@@ -111,7 +109,7 @@ class Rebuilt:
         like = shown.scene
         drawn = np.array((like.z_drawn, 1, 1))
         balls = np.column_stack([(balls[:, :3] - self.first_um - shown.corner_um) * drawn, balls[:, 3]])
-        return _filled(balls[numbers > 0], like), _filled(balls[numbers < 0], like)
+        return solid.filled(balls[numbers > 0], like), solid.filled(balls[numbers < 0], like)
 
 
 def spines_of(play: Play) -> list:
@@ -122,25 +120,6 @@ def spines_of(play: Play) -> list:
 
 def standing(play: Play) -> list[int]:
     return [k for k in play.numbers if k >= len(play.said) or play.said[k] != NO]
-
-
-def _filled(balls: np.ndarray, like: Scene) -> Scene:
-    """balls: [ball, (z, y, x, radius)] in µm as they are drawn, from the corner of the scene. Brightest inside, half as bright at the surface."""
-    n = np.maximum(1, np.rint(like.extent_um / like.cube_um)).astype(int)
-    cube, out = like.extent_um / n, np.zeros(n, np.uint8)
-    for z, y, x, r in balls:
-        low = np.maximum(0, np.ceil((np.array((z, y, x)) - r - SOFT_UM / 2) / cube - 0.5)).astype(int)
-        high = np.minimum(n, np.floor((np.array((z, y, x)) + r + SOFT_UM / 2) / cube - 0.5).astype(int) + 1)
-        if (high <= low).any():
-            continue
-        dz, dy, dx = (((np.arange(a, b) + 0.5) * c - v) ** 2 for a, b, c, v in zip(low, high, cube, (z, y, x)))
-        far = np.sqrt(dz[:, None, None] + dy[:, None] + dx)
-        part = out[tuple(slice(a, b) for a, b in zip(low, high))]
-        np.maximum(part, (np.clip((r - far) / SOFT_UM + 0.5, 0, 1) * 255).astype(np.uint8), out=part)
-    places = np.argwhere(out)
-    values = out[tuple(places.T)]
-    order = np.argsort(values, kind="stable")
-    return replace(like, points=(places[order, ::-1] - (n[::-1] - 1) / 2).astype(np.float32), values=values[order])
 
 
 def _finer(box: np.ndarray, size: np.ndarray, drawn: float) -> tuple[np.ndarray, np.ndarray]:

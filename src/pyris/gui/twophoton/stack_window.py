@@ -27,16 +27,18 @@ from ...engine.config import resolve_path, rig_name
 from ...engine.files import record_folder
 from ...engine.formats import stem_of
 from ...engine.quests.newest import Newest
-from ...engine.twophoton import corrected, dendrite, reconstruct, render, secondlook, sharpen, solid, spines, stackcheck, zlayout
+from ...engine.twophoton import corrected, dendrite, headset, reconstruct, render, secondlook, sharpen, solid, spines, stackcheck, zlayout
+from ...engine.twophoton.hologram import Look
 from ...engine.twophoton.psf import log_for, offered, remarks
 from ...engine.twophoton.settings import channel_words
 from .. import tables, theme
 from ..borders import SIDE, UP, Borders
 from ..detach import fit, mark
 from ..lut_strip import SceneLut
-from . import scale_window
+from . import headset_window, scale_window
 
 Qt = QtCore.Qt
+OVER = 0.5  # of their colour have dendrites and spines over the images in the headset: what is below them is still seen
 COLUMNS = {"No.": "number", "z (µm)": "z_um", "y (µm)": "y_um", "x (µm)": "x_um", "Length (µm)": "length_um", "Volume (µm³)": "volume_um3",
            "Probability": "probability", "Dendrite": "dendrite"}
 SHORT_Z = "Control the z-spread"
@@ -415,7 +417,9 @@ class StackWindow(QtWidgets.QWidget):
         self._next = False  # dendrites and spines come next, by themselves
         self._chosen, self._rows, self._saving, self._note = 0, [], None, ("", "")
         self._ends = False  # the program
-        self.scale_window = None
+        self.scale_window = self.headset_window = None
+        self._shapes = (None, None)  # a scene, dendrites and spines of it as the headset gets them: None while they are made
+        self._told, self._done = (), 0  # what the headset has been told of; the last wish from there
         self._asked = self._opened = self._answer = None  # path of the network that is being opened, of the last one that could be used, what came out
         self._drawn = None  # ROIs in the list
         self._turned = 0.0  # when the view was changed
@@ -684,6 +688,10 @@ class StackWindow(QtWidgets.QWidget):
         self.short_z.toggled.connect(self._stale_now)
         row.addWidget(self.short_z)
         row.addStretch(1)
+        self.headset_btn = QtWidgets.QPushButton(headset_window.BUTTON)
+        self.headset_btn.setToolTip(headset_window.TIP)
+        self.headset_btn.clicked.connect(self._to_headset)
+        row.addWidget(self.headset_btn)
         self.save_btn = QtWidgets.QPushButton("Save results")
         self.save_btn.setIcon(icon("floppy-disk"))
         self.save_btn.setToolTip("Stack, masks for more training in DeepD3 and tables, in a new folder beside the other records of this recording")
@@ -1192,6 +1200,7 @@ class StackWindow(QtWidgets.QWidget):
         if self._saving is not None and not self._saving.is_alive():
             self._saving = None
         self._say(waits)
+        self._tell_headset(waits)
 
     def _say(self, waits: bool):
         job, working = self.job, self.job.state != "idle"
@@ -1299,6 +1308,63 @@ class StackWindow(QtWidgets.QWidget):
             else:
                 self.table.clearSelection()
 
+    # ------------------------------------------------------------------ in a VR headset
+    def _to_headset(self):
+        if self.headset_window is None:
+            self.headset_window = headset_window.HeadsetWindow(self, "Spine3D in a VR headset")
+        self.headset_window.open()
+
+    def _tell_headset(self, waits: bool):
+        """What is seen here: everything or the chosen dendrites, as images or as a model."""
+        w = self.headset_window
+        if w is None or not w.isVisible():
+            return
+        shown, scene = None, self._seen
+        if w.offer is not None and not waits and scene is not None and self.job.has("shown") and scene.folder == self.job.folder:
+            wishes = w.offer.take_wishes()
+            if wishes is not None:
+                self._from_headset(wishes)
+            shapes = self._shapes_of(scene) if self.job.has("find") and scene.solid is not None and not self.picking else ()
+            if shapes is not None:  # else they are being made, and the headset keeps what it has
+                shown = self._for_headset(w.offer, scene, shapes)
+        w.follow(waits, shown)
+
+    def _shapes_of(self, scene) -> tuple | None:
+        if self._shapes[0] is not scene:
+            self._shapes = scene, None
+
+            def make():
+                made = solid.scenes(scene.solid, scene)
+                if self._shapes[0] is scene:
+                    self._shapes = scene, made
+            threading.Thread(target=make, name="shapes for the headset", daemon=True).start()
+        return self._shapes[1]
+
+    def _for_headset(self, offer, scene, shapes) -> headset.Shown | None:
+        """Only if there is something new."""
+        model, ticked, lut = self.solid and bool(shapes), {k: w.isChecked() for k, w in self.show_parts.items()}, self.lut
+        limits, colors = tuple(v / 255 for v in lut.levels()), lut.colors()
+        news = offer, scene, shapes, model, tuple(ticked.values()), limits, lut.curve.gamma, lut.auto.isChecked(), colors.tobytes(), self.view.turn.tobytes(), self._done
+        if news == self._told:
+            return None
+        self._told = news
+        channels = [headset.Channel("volume", "Images", scene, colors, limits, lut.curve.gamma, lut.auto.isChecked())] if ticked["volume"] else []
+        for key, part, color in zip(render.SURFACES, shapes, (theme.SET2[0], theme.SET2[3])):
+            if ticked[key]:
+                rgb = np.array(QtGui.QColor(color).getRgb()[:3]) * (1 if model else OVER)
+                channels.append(headset.Channel(key, self.show_parts[key].text(), part, rgb, solid.LIMITS, shape=True))
+        return headset.Shown(tuple(channels), Look("solid" if model else "brightest"), None, self.view.turn.copy(), self._rec.base, self._done,
+                             ways=(("brightest", "Images"), ("solid", "Model"))[:2 if shapes else 1])
+
+    def _from_headset(self, wishes: dict):
+        """What was set there, as if it had been set here."""
+        if "way" in wishes:
+            (self.as_model if wishes["way"] == "solid" else self.as_images).setChecked(True)
+        if "volume" in wishes["channels"]:
+            limits = wishes["channels"]["volume"]
+            self.lut.put(None if limits is None else [False, 255 * limits[0], 255 * limits[1], limits[2]])
+        self._done = wishes["done"]
+
     # ------------------------------------------------------------------ saving, the end
     def _save(self):
         job, rec = self.job, self._rec
@@ -1318,9 +1384,10 @@ class StackWindow(QtWidgets.QWidget):
     def closeEvent(self, ev):
         super().closeEvent(ev)
         self.timer.stop()
-        if self.scale_window is not None:
-            self.scale_window.close()
-        self._rec = None
+        for w in (self.scale_window, self.headset_window):
+            if w is not None:
+                w.close()
+        self._rec, self._shapes, self._told = None, (None, None), ()
         self._forget()
 
     def shutdown(self):
@@ -1329,6 +1396,8 @@ class StackWindow(QtWidgets.QWidget):
         self.keeper.close()
         if self.scale_window is not None:
             self.scale_window.job.stop()
+        if self.headset_window is not None:
+            self.headset_window.stop()
         if self._saving is not None:
             self._saving.join(timeout=20)
         self.whole.close()

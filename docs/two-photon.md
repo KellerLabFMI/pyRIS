@@ -377,7 +377,11 @@ The data viewer shows the button **Spine3D** (experimental) above the images whe
    field is empty, the newest one that was trained with the answers of the page [Quests](quests.md). Untick *By itself, when a z series is shown* if
    you do not want that; then *Find dendrites and spines* starts it. Click a spine, or its
    row in the table, to see which one it is. Other probabilities can be tried without waiting for the network again.
-8. **Save results** writes a new folder `<recording>_<channel>_3d` (chosen dendrites: `..._3d_dendrites`) beside the other records of the recording: `stack.tif` (never sharpened),
+8. **VR headset** shows the same in a Meta Quest 3, connected [as for the hologram](#in-a-vr-headset): everything, or only the chosen dendrites, which are larger and finer there. A or X, or the
+   panel, switches between *Images*, with the dendrites and spines in their colours over them, and *Model*. The window switches as well, and what you change in it is seen in the headset:
+   the ticks below the picture, the contrast, *Control the z-spread*. Dendrites are chosen in the window. The model has no grey picture below it there. Of a whole field, thin spines
+   are only a few points wide: choose dendrites to look at them. It was tried in an emulated headset only.
+9. **Save results** writes a new folder `<recording>_<channel>_3d` (chosen dendrites: `..._3d_dendrites`) beside the other records of the recording: `stack.tif` (never sharpened),
    `stack_sharpened.tif` if the PSF was used, the tables `spines.csv` and
    `dendrites.csv` (spines per µm), and `training_*.tif`: images and masks that can be corrected and used for more training in DeepD3.
 

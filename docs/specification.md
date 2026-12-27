@@ -1431,6 +1431,8 @@ that thread for the first z series, and the 3D window when it is first opened: s
   there and tells the number with the next look (`Shown.done`); until then the headset keeps its own values, so that nothing jumps back. HTTPS because browsers give a page the headset only then. The certificate is made with `cryptography` and kept for
   the user on this computer, never on the file server. Port 8443, so that headset and firewall ask only once. `Offer.waits` is set in the timer of the hologram: while anything is recorded a
   calculation or a transfer that has begun is broken off. By USB cable the same page is reached with `adb reverse`.
+  - *Spine3D* sends its images, and dendrites and spines as two more channels (`solid.scenes`, made in a thread), all in one box. So *Images* and *Model* (`Shown.ways`) are switched in the headset without
+    loading anything: over the images they add their colour, as solid shapes the images are left out.
   - *Speed.* A headset that misses pictures makes people sick, so it asks for an even 72 a second. The stack is drawn first, into a picture of its own; panel, words and frame are drawn sharp above
     it. `LEVELS` limits how many points a picture may look at, whatever is in view: first the steps get longer, then the pixels fewer. `judge` goes a level down when pictures are missing and up again
     when there is time. Each way of showing has a program of its own, made before it is needed; textures are sent in small pieces, and only the part of the panel that has changed is painted again.
@@ -1680,8 +1682,8 @@ to use it: `quests.md`.
   taken (not during a recording), and shows the marks of the computer as soon as these contain it. Places are parts of the stack; `Piece` turns them into places of the image, and `Play` does
   the rest as if somebody had clicked there (`mark`, `move`, `click`, `finish`). So the trainings need to know nothing of it. A choice (`choice`, how the image is made) comes the same way, because it must be done once and in order as well, but belongs to no image. The headset looks for the brightest point within 0.3 µm of the tip, and
   2.5 µm in z, because a hand is not steadier than that and the depth is not known better.
-  *Reconstruction* sends three channels: dendrites and spines (`vr.Rebuilt`, the balls of `model.Model` filled into the points of the same box, with a soft edge so that the headset draws them smooth), and the
-  light, which is not drawn (`headset.Channel.hidden`) but is where the brightest point is looked for. When a mark is said to be none, moved or added, the shapes are made and sent again.
+  *Reconstruction* sends three channels: dendrites and spines (`vr.Rebuilt`, the balls of `model.Model` filled into the points of the same box by `solid.filled`, with a soft edge so that the headset draws them smooth), and the
+  light, which is not drawn beside shapes (`headset.Channel.shape`) but is where the brightest point is looked for. When a mark is said to be none, moved or added, the shapes are made and sent again.
 - **Longer dendrites** (`making._long_pieces`, `Question.way`): 1 to 3 images of 128 pixels high and wide, around at least 20 and up to 44 µm of a dendrite that `dendrite.Finder` follows between the marks of the
   network. Their numbers begin at `files.LONG`, and only the headset asks them. Marks beside another dendrite are not asked about, and what is more than `vr.AROUND_UM` away from the way is left out of the
   training, because it was not shown. For the training they are cut into images of the usual size (`tools/quests/train_spines.py`).

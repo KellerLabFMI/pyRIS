@@ -260,7 +260,7 @@ def test_solid_shapes_in_place_of_the_images(in_vr, sided):  # noqa: F811
     in_vr.said(page, what="choice", key="solid", on=True)
     page.wait(lambda: len(state(page)["channels"]) == 3)
     now = state(page)
-    assert [(c["name"], c.get("hidden", False)) for c in now["channels"]] == [("Dendrites", False), ("Spines", False), ("Deconvolved", True)] and now["way"] == "solid"
+    assert [(c["name"], c.get("shape", False)) for c in now["channels"]] == [("Dendrites", True), ("Spines", True), ("Deconvolved", False)] and now["way"] == "solid"
     assert now["box"] == images["box"] and [m[1] for m in now["marks"]["ones"]] == [m[1] for m in images["marks"]["ones"]]
     assert [c[0] for c in now["marks"]["choices"]] == ["long", "solid", "short"]
     before = page.vr._solid

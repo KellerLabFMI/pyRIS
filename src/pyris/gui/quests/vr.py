@@ -16,7 +16,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from ...engine.quests import vr
 from ...engine.quests.desk import RESTS, ROUND
 from ...engine.quests.shapes import SPINE_SHAPES
-from ...engine.twophoton import headset
+from ...engine.twophoton import headset, solid
 from ...engine.twophoton.hologram import Look
 from .. import theme
 from ..twophoton.headset_window import STEPS, HeadsetWindow
@@ -168,8 +168,8 @@ class InVr(QtCore.QObject):
         """The image of the page, as it is chosen now, into the form for the headset."""
         s = self.page.board.switches
         how = ("deconvolved" if s.sharp.isChecked() else "averaged"), s.flat.isChecked(), s.short_z.isChecked()
-        solid = play is not None and self.rebuild.isChecked() and vr.can_be_solid(play.q)
-        how = *how, tuple((k, play.place_of(k)) for k in vr.standing(play)) if solid else None
+        shapes_too = play is not None and self.rebuild.isChecked() and vr.can_be_solid(play.q)
+        how = *how, tuple((k, play.place_of(k)) for k in vr.standing(play)) if shapes_too else None
         while self._made:
             of, made_as, got, shapes = self._made.pop()
             self._making = False
@@ -184,7 +184,7 @@ class InVr(QtCore.QObject):
             return
         there = self._piece if self._how[:3] == how[:3] else None  # only its marks have changed, or how it is drawn
         self._how, self._making = how, True
-        spines = vr.spines_of(play) if solid else None
+        spines = vr.spines_of(play) if shapes_too else None
 
         def make():
             shapes = None
@@ -192,7 +192,7 @@ class InVr(QtCore.QObject):
                 if not vr.can_show(play.q):
                     raise ValueError("the size of its pixels is not known")
                 got = there or vr.piece(play.q, *how[:3])
-                if solid:
+                if shapes_too:
                     if self._rebuilt is None or self._rebuilt[0] is not play:
                         self._rebuilt = play, vr.Rebuilt(play.q)
                     shapes = self._rebuilt[1].scenes(got, spines)
@@ -222,7 +222,7 @@ class InVr(QtCore.QObject):
             channels, way = (channel,), self._way
             if self._solid is not None:
                 parts = zip(("dendrites", "spines"), ("Dendrites", "Spines"), self._solid, (theme.SET2[0], theme.SET2[3]))
-                channels = *(headset.Channel(key, name, scene, QtGui.QColor(c).getRgb()[:3], vr.SOLID) for key, name, scene, c in parts), replace(channel, hidden=True)
+                channels = *(headset.Channel(key, name, scene, QtGui.QColor(c).getRgb()[:3], solid.LIMITS, shape=True) for key, name, scene, c in parts), channel
                 way = "solid"
             self._shown = headset.Shown(channels, Look(way), None, vr.seen_from(play.q), "Spine by me", self._wish, marks)
         else:  # the one before stays until then
