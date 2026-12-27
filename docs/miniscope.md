@@ -1,0 +1,129 @@
+# Miniscope
+
+One-photon imaging of a freely moving mouse with a UCLA Miniscope V4 on a Miniscope DAQ (USB): light, gain and focus, images that stand still on the
+screen, the orientation of the head, and a commutator that turns with it. A camera above the arena can follow the animal at the same time.
+
+> **Nobody has tried it with a real miniscope, commutator or arena camera yet.** It was written from the makers' documents and programs, and tested with imitated
+> devices. Go through [the first time](#the-first-time) before an experiment depends on it. No setup of the lab has a miniscope: make a new one.
+
+What all windows share (top bar, contrast, profiles, settings) is described in [The window](window.md).
+
+**On this page:** [Hardware](#hardware) · [Make a setup](#make-a-setup) · [The first time](#the-first-time) · [A session](#a-session) · [Images that stand still](#images-that-stand-still) ·
+[Head orientation](#head-orientation) · [Commutator](#commutator) · [The animal in its arena](#the-animal-in-its-arena) · [In line with other recordings](#in-line-with-other-recordings) ·
+[Files](#files) · [Corrected copy](#corrected-copy) · [What it cannot do](#what-it-cannot-do)
+
+## Hardware
+
+| Part | What works |
+|---|---|
+| miniscope | UCLA Miniscope V4, with or without the sensor for the orientation of the head (BNO055). 608 x 608 pixels, 8 bits, 2 to 30 images/s |
+| DAQ | Miniscope DAQ, USB 3 |
+| commutator | none, a passive one, or one with a motor: Open Ephys (coax and SPOC), or a stepper motor with a driver EZHR17EN |
+| camera above the arena | any that the [behaviour camera](behaviour-camera.md) can use |
+| NI board | not needed. Only for a start signal to other computers, and for stimulation |
+
+Install pyRIS with `uv sync --extra miniscope`, for a camera above the arena also `--extra behaviour`. Close the makers' program: only one program can have the DAQ.
+
+## Make a setup
+
+*New setup* in the start window, *Miniscope*. Choose the model, *No board* if there is none, and the commutator. A behaviour camera on the same computer is added under
+*Also on this computer*. To look at everything first, open the setup with simulated devices.
+
+## The first time
+
+Without an animal, on a fluorescent slide:
+
+1. *Live*. If there is no image, the window says what is missing: the DAQ, or the miniscope behind it.
+2. Move *Light* from 0 to 100 %: the image gets steadily brighter, and is dark at 0. Do the same with *Focus* and *Gain*.
+3. Record a minute at the frame rate you want. The number of frames, and the times in `_miniscope.csv`, should agree with it: the makers' setting for 30 images/s is
+   nearer to 30.3.
+4. Record the same slide with the makers' program and compare the brightness. pyRIS takes the bytes as the sensor gave them; the makers' program lets Windows turn them
+   into colours, which changes the values a little.
+5. Turn the miniscope in your hand: *Heading* grows to the left, *Pitch* when the front goes up, *Roll* when the right side goes down.
+6. With a motor: [one full turn](#commutator), before a cable hangs on an animal.
+7. Pull the cable out during a recording and put it back: the images go on, and `_frames.csv` says which ones are missing.
+
+## A session
+
+1. *Live*, then set light, focus and gain. All three can be changed while it records too, and are saved with every image.
+2. Hold the head level and press *Head is level now*, once for each time that the miniscope was put on.
+3. Look whether the cable is free, press *Cable is free now*, then *Follow the head*.
+4. *Record*.
+
+The light is on only while images are wanted. **If the cable breaks while it is on, pyRIS cannot switch it off**, because its command goes through the same
+cable; it says so.
+
+## Images that stand still
+
+- **Register** holds the image in place while the brain moves. What is much wider than a neuron is left out when the movement is measured: the
+  uneven light from out of focus misleads it. That this makes the difference for miniscopes was shown with the program [RTMC](https://doi.org/10.3389/fncir.2022.891825).
+- **Background** takes that light out of the picture, so that neurons stand out.
+- *Settings*, *Miniscope*: the width of a neuron in pixels. Both use it.
+
+Both are for the screen only. Files have the images as they came.
+
+## Head orientation
+
+The sensor on the miniscope gives a quaternion with each image. The window shows heading, pitch and roll of the last minute. The sensor sits at some angle on the head:
+*Head is level now* takes that out. Where the heading is 0 depends on the sensor. Its compass is disturbed by iron nearby, so compare
+headings within one arena only.
+
+Values that the sensor marks as unsound are left empty.
+
+## Commutator
+
+*Follow the head* turns the commutator by as much as the head has turned, whole turns included, while images come. Nodding does not add up. Turns below 5° are left alone
+(*Settings*, *Commutator*).
+
+**Try it without an animal.** Turn the miniscope by hand by one full turn to the left. The commutator has to make one full turn to the left, too.
+
+- It turns the other way: tick *Turns the other way round*.
+- It turns too far, or not far enough (motor with a driver of its own): *Turns of the motor for one of the cable* is wrong. The cable would twist more and more.
+
+The panel says by how many turns the cable is twisted. That counts from *Cable is free now*: pyRIS cannot see the cable. The arrows turn it by a quarter turn.
+If the commutator fails, it stands still, the window says so, and the recording goes on.
+
+## The animal in its arena
+
+Add a behaviour camera to the setup. Choose *Settings*, *Start signal*, *Recordings of the miniscope on this computer*: it then records along without a wire, under the same stack ID.
+Choose the method *One animal in an arena from above* for place, speed and direction of the body, [without a network](behaviour-camera.md#one-animal-in-an-arena).
+
+## In line with other recordings
+
+- **Sync Output** of the DAQ changes its level at the end of every image. pyRIS switches it on so that the first edge of a recording belongs to the first saved image. Record it with the
+  auxiliary recorder (signal *Images of the miniscope*): it is the best clock for the images. After a cable that came loose it begins anew.
+- **`time_s`** in `_miniscope.csv` says when each image reached the computer, from the start of the camera; **`clock_s`** is the same on the clock that all processes of pyRIS share. Both are
+  later than the exposure by a lag that nobody has measured yet, and less regular than the Sync Output.
+- The camera above the arena starts with the image that reached the computer, so it is late by that lag.
+
+## Files
+
+The movies are `.wid` and `.wii` as those of the [widefield](files.md), 8-bit values in 16 bits. The `.wii` has light, gain, focus and `Bits_per_pixel = 8` besides.
+
+`_miniscope.csv`, in the folder for records, has a line for every image:
+
+| Column | What |
+|---|---|
+| `frame`, `camera_counter`, `daq_frame` | number in the movie from 0, of the image since the start, and in the DAQ |
+| `time_s`, `clock_s` | see above |
+| `trigger` | level of the trigger input of the DAQ |
+| `qw`, `qx`, `qy`, `qz`, `sound` | quaternion as the sensor gave it, and whether it can be trusted |
+| `heading`, `pitch`, `roll` | degrees, with the level that was held. Heading from 0 to 360 |
+| `led_percent`, `gain`, `focus` | as set when the image came |
+
+The data viewer shows them in line with the images.
+
+## Corrected copy
+
+In the data viewer, *Corrected copy* writes a second movie beside the recording, `_ch525-corrected.wid`: each image moved into place by whole pixels, the background taken out
+and its mean added again, counts times 16. `_ch525-corrected.csv` says how far each image was moved. The recording itself is only read, and the copy waits while anything is recorded.
+
+- It corrects movement of the whole image, not bending or turning.
+- **ΔF/F of the copy is smaller than that of the neuron alone**, because the mean background is part of F.
+- It does not find neurons. For that, use a program for one-photon movies, such as CNMF-E or CaImAn, on the raw or the corrected movie.
+
+## What it cannot do
+
+- Miniscope V3, two-channel, two-photon or wireless miniscopes.
+- Start images by a trigger: the V4 runs at its own rate.
+- A part of the sensor, or binning.

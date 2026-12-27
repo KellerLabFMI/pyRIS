@@ -45,5 +45,6 @@ Cameras, boards, scanners, PMTs, stage, power control and the other lasers and L
 | Patch clamp amplifier, manipulator, Open Ephys, XDAQ | in work (#117, #120) |
 | Arduino that switches the LEDs | its lines move to the NI board (`TODO.md` of rig1-wf-2c) |
 | Loudspeaker (Tucker-Davis SA1 and MF1, NI PCI-6738) | pyRIS plays no sounds |
-| Open field and maze: miniscope, commutator, rotation stage, FLIR and Imaging Source cameras, pellet feeder, beam breaks, doors | they are no setups in pyRIS |
+| Open field and maze: miniscope, commutator, cameras | no setup here has them. A new one can: [Miniscope](miniscope.md) |
+| Open field and maze: rotation stage, pellet feeder, beam breaks, doors | they are no setups in pyRIS |
 | Older devices of Iris (piezo on a serial port, Newport stage) | not in the settings files of today's setups |

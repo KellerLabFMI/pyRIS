@@ -1606,6 +1606,24 @@ camera; only what is different is written there. What the user sees: [fiber.md](
 - **Frames started by the camera:** the engine sends the mirrors to a point, and takes the third frame after they arrived, because the first can have
   begun before and the second is on its way. 925 points took 48 s with simulated devices. Protocols are refused (`FiberEngine.NO_PULSES`).
 
+## Miniscope (engine/miniscope/, gui/miniscope/, drivers/camera/miniscope.py, drivers/commutator/)
+
+`MiniscopeEngine` is the widefield `Engine` with one camera that starts its frames itself; its window is the widefield `MainWindow`. What the user sees: [miniscope.md](miniscope.md).
+For new setups only. Nothing of it has met a real device.
+
+- **Images:** the DAQ is a USB camera. Its YUY2 stream carries the 8-bit image as brightness. The raw bytes are asked for (Media Foundation, no conversion), because DirectShow converts to
+  colours, which changes values. One thread of the camera process keeps the connection, since the DAQ passes on commands only while images come.
+- **Commands** are I2C packets, written to three properties of the USB camera (`protocol.py`); what a model needs is in `devices/miniscope-*.yaml`. The number of an image and
+  the quaternion are read back from other properties.
+- **What a camera says about each frame** (`Camera.values`) goes with the row of the frame through the recorder into a table (`framevalues.py`), and also to the engine
+  in small groups (`ValueFeed`). The movie comes first: a table that cannot be written is told once.
+- **Bits:** `sensor.bits` (8 here, else 16) says at which count a pixel is full; `Bits_per_pixel` in the `.wii` follows from it.
+- **Registration** (`registration.py`, `wide`): what is much wider than a neuron is taken out before the correlation. With simulated recordings 90 % of the errors were below 0.12 pixels.
+- **Commutator** (`engine/commutator.py`): a thread of its own, so that a serial port holds nothing up. `Turned` counts the turns about the vertical from the heading, and
+  adds up small turns where the head points so steeply (65°) that a heading has no meaning. It never turns unasked, and stands still after a failure until somebody presses *Follow the head* again.
+- **Arena** (`engine/behaviour/arena.py`): 19 ms per image of 372 x 240 pixels.
+- **Start without a wire** (`drivers/trigger_in/program.py`): the engine tells the behaviour camera when the first and the last image of a file came. `board` is not needed.
+
 ## Cooling of the cameras (engine/camera.py, gui/cooling_panel.py)
 
 `Camera.cooling()` says what the camera has and can (`fans`, `range_c` or `setpoints_c`); what it does not answer is left out and not shown.

@@ -39,6 +39,7 @@ To look at recordings in any folder, no setup is needed: press [Data viewer](doc
    | Photometrics camera | `uv sync --extra photometrics` |
    | two-photon | `uv sync --extra twophoton` |
    | behaviour camera | `uv sync --extra behaviour` |
+   | miniscope | `uv sync --extra miniscope` |
 
 3. Clone the lab's private settings, [lab-config](https://github.com/KellerLabFMI/lab-config), beside the pyRIS folder.
    Without them only simulated devices are used.
@@ -82,6 +83,7 @@ Each imaging setup is followed by its auxiliary computer (`-aux`), if it has one
 | [Triggers and behaviour events](docs/triggers.md) | start a stimulation, an air puff, water or your own event by any recorded trace, or by a script of your own |
 | [Widefield](docs/widefield.md) | the widefield window: imaging modes, opto stimulation, optics, several setups in one window |
 | [Fiber photometry](docs/fiber.md) | the fiber window: fibers, fiber scan, stimulation protocols |
+| [Miniscope](docs/miniscope.md) | one-photon imaging of a freely moving mouse: head orientation, commutator, arena camera. For new setups, not tried with a real one |
 | [The window](docs/window.md) | what all share: contrast, profiles, data viewer, settings, detached windows |
 | [Auxiliary recorder and VR controller](docs/auxiliary-and-vr.md) | the two programs that run beside the imaging |
 | [Fibre photometry with a detector](docs/photometry.md) | lights in turn through one fibre, one trace for each |
