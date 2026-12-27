@@ -1,0 +1,24 @@
+# Hamamatsu ORCA-Flash4.0 V3 (C13440), 16 bit, fastest scan. Times: Hamamatsu's instruction manual C13440-20CU.
+name: Hamamatsu ORCA-Flash4.0 V3
+what: "sCMOS camera, 2048 x 2048, 100 Hz at full frame with Camera Link, 40 Hz with USB 3"
+kind: camera
+driver: dcam
+match: C13440  # its model number
+automatic: false
+settings:
+  camera:
+    interface: ''
+  sensor:
+    width: 2048
+    height: 2048
+    pixel_um: 6.5
+    line_time_us: 9.74436  # the value that the camera reports is used
+    fast_mode: {}  # pyRIS reads it with 16 bit only
+    dual_half_readout: true
+    roi_x_step: 4
+    roi_y_step: 4
+    roi_symmetric_vertical: false  # any place is possible; the fastest one is around the middle
+    pixel_rate_hz: 0
+    timestamp: none  # the number comes with each frame
+    readout_overlap: false  # edge trigger: exposure, then readout
+    frame_overhead_us: 100  # 10 rows, by the manual's formula for the edge trigger. CHECK the delay from trigger to exposure: up to 9 rows (88 µs)
