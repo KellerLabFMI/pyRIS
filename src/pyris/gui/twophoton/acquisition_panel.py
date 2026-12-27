@@ -8,6 +8,7 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE
 
 from ...engine.twophoton.devices import LOCKED
+from ...engine.twophoton.scan import MOST_FRAMES, MOST_LINES, pixel_time
 from ...engine.twophoton.settings import pmt_name
 from ...engine.twophoton.stage import depth
 from .. import theme
@@ -78,6 +79,29 @@ class AcquisitionPanel(theme.Panel):
                                     "never divided unless one is longer than this. The limit is switched on and off in Settings, Storage.")
         self.show_file_limit()
         v.addLayout(theme.side_by_side(self.duration_cell, theme.form_field("Longest file", self.max_file)))
+
+        # ---- averaging and dwell time
+        per_us = float(cfg["digitizer"]["input_rate_mhz"])
+        self.dwell = _number(1 / per_us, max(1 / per_us, float(cfg["scan"]["turn_us"]) / 2), pixel_time(cfg), " µs", decimals=2,
+                             tip="How long the beam stays on each pixel. Longer: less noise, fewer frames per second, more light on each place. "
+                                 "All samples of the PMTs during this time are averaged.")
+        self.dwell.setSingleStep(1 / per_us)
+        self.lines_avg = _number(1, MOST_LINES, int(a["line_average"]), " times", decimals=0,
+                                 tip="Each line is scanned so many times in turn, and the mean is shown and saved. The frame rate falls by as much. "
+                                     "The single scans are not kept.")
+        self.frames_avg = _number(1, MOST_FRAMES, int(a["frame_average"]), " frames", decimals=0,
+                                  tip="Each frame that is shown and saved is the mean of so many. The frame rate falls by as much. The single "
+                                      "frames are not kept.")
+        for w in (self.lines_avg, self.frames_avg):
+            theme.word_at_lowest(w, "Off")
+        self.dwell_cell = theme.form_field("Pixel dwell time", self.dwell)
+        self.lines_cell, self.frames_avg_cell = theme.form_field("Line averaging", self.lines_avg), theme.form_field("Frame averaging", self.frames_avg)
+        self.average_box = QtWidgets.QWidget()
+        lay = theme.side_by_side(self.dwell_cell, self.lines_cell, self.frames_avg_cell)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.average_box.setLayout(lay)
+        v.addWidget(self.average_box)
+        self.show_averaging()
 
         # ---- z
         self.z_box = QtWidgets.QWidget()
@@ -174,7 +198,7 @@ class AcquisitionPanel(theme.Panel):
         self.status = theme.StatusList(short=True)
         v.addWidget(self.status)
         for w in (self.duration, self.max_file, self.step, self.frames, self.depth_s,
-                  self.repeats, self.interval):
+                  self.repeats, self.interval, self.dwell, self.lines_avg, self.frames_avg):
             w.editingFinished.connect(self._changed)
             w.valueChanged.connect(self._changed)
         self.order.currentIndexChanged.connect(self._changed)
@@ -182,6 +206,14 @@ class AcquisitionPanel(theme.Panel):
             w.toggled.connect(self._changed)
         self.show_places()
         self._show_rows()
+
+    def show_averaging(self) -> None:
+        """What these mirrors can do and Settings, Averaging, allows."""
+        on, resonant = self.engine.cfg["averaging"], self.engine.resonant
+        shown = {self.dwell_cell: not resonant, self.lines_cell: resonant and bool(on["lines"]), self.frames_avg_cell: bool(on["frames"])}
+        for cell, yes in shown.items():
+            cell.setVisible(yes)
+        self.average_box.setVisible(any(shown.values()))
 
     def show_file_limit(self) -> None:
         """The longest file, or "No limit" if that is chosen in Settings."""
@@ -205,6 +237,10 @@ class AcquisitionPanel(theme.Panel):
         a.update(type=self.type, duration_s=self.duration.value())
         if self.engine.cfg["storage"]["limit_file"]:
             self.engine.cfg["storage"]["max_file_min"] = self.max_file.value()
+        dwell = None if self.engine.resonant or abs(self.dwell.value() - pixel_time(self.engine.cfg)) < 0.005 else self.dwell.value()
+        chosen = self.lines_avg.value(), self.frames_avg.value()
+        if dwell is not None or chosen != (a["line_average"], a["frame_average"]):
+            self.engine.set_averaging(*chosen, dwell)
         z.update(step_um=self.step.value(), frames=self.frames.value(), depth_duration_s=self.depth_s.value(),
                  go_back=self.go_back.isChecked(), order=self.order.currentData(), repeats=self.repeats.value(),
                  interval_s=self.interval.value(), power_on=self.comp_power.isChecked(), gain_on=self.comp_gain.isChecked(),
@@ -304,7 +340,7 @@ class AcquisitionPanel(theme.Panel):
             text += f", {'about ' if plan.uses_z else ''}" + (f"{plan.seconds:.1f} s" if minutes < 2 else f"{minutes:.1f} min")
             text += f", {len(plan.files)} files" if len(plan.files) > 1 else ""
             per = " per channel and layer" if scan.layers > 1 else " per channel"
-            self.words.setText(text, detail=text + ". Frames are counted" + per + ".")
+            self.words.setText(text, detail=text + ". Frames are counted" + per + (f", each the mean of {scan.frame_average}." if scan.frame_average > 1 else "."))
         self.status.set_rows([("error", e) for e in plan.errors] + [("warning", w) for w in plan.warnings])
 
     def update_state(self):
@@ -317,7 +353,7 @@ class AcquisitionPanel(theme.Panel):
         theme.lock(self.go_btns.values(), LOCKED if self.engine.stage_locked else "")
         for w in (*self.types.values(), self.across, self.duration, self.max_file, *self.at.values(),
                   self.step, self.frames, self.depth_s, self.order, self.repeats, self.interval,
-                  self.comp_power, self.comp_gain, self.go_back, self.comp_box):
+                  self.comp_power, self.comp_gain, self.go_back, self.comp_box, self.average_box):
             w.setEnabled(free)
         self.max_file.setEnabled(free and self.engine.cfg["storage"]["limit_file"])
         if free:

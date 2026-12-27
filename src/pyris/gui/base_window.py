@@ -20,6 +20,7 @@ from ..drivers import fixed_settings
 from ..engine import helpers, journal, page_switch, profiles, report, users, viewing
 from ..engine.config import rig_name
 from ..engine.files import SOURCES, raw_folder, recording_folders, records_folder, stack_id_of
+from ..engine.ledswitch import LedSwitchHost, switches
 from ..engine.linked import Linked
 from ..engine.pace import Pace
 from ..engine.shutdown import Checklist
@@ -191,6 +192,9 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._open_anyway = set()  # pages that the user wants to open without the device
         self._locks_t = 0.0
         self.linked = Linked(self.cfg, bool(getattr(engine, "simulated", False))) if host is None else None  # where the other computers save
+        self.led_switch = None  # the LEDs of the Main that the board of this computer switches
+        if host is None and switches(self.cfg):
+            self.led_switch = LedSwitchHost(self.cfg, self._say_leds)
         self.starter = None  # of an imaging program: does it start the recordings, or a board of the page ePhys?
         if self.HERE and host is None:
             from .ephys.page import EphysPage
@@ -240,6 +244,8 @@ class BaseWindow(QtWidgets.QMainWindow):
     def _timed_tick(self):
         self.pace.tick(self._tick)
         helpers.tell(self.engine, self._needs_the_cores())
+        if self.led_switch is not None:
+            self.led_switch.poll()
         if time.monotonic() - self._locks_t > 0.5:
             self._locks_t = time.monotonic()
             self._lock_pages()
@@ -248,6 +254,14 @@ class BaseWindow(QtWidgets.QMainWindow):
             for part in self.added_pages.values():
                 if hasattr(part, "refresh") and part.isVisible():
                     part.refresh()
+
+    def _say_leds(self, text: str, level: str) -> None:
+        if hasattr(self.engine, "_msg"):
+            self.engine._msg(text, level)
+        if level == "ERROR":
+            self._problem(text)
+        else:
+            self._flash(text)
 
     def _say_where(self) -> None:
         """For the data viewers of the linked computers: where this window and its pages save."""
@@ -701,6 +715,10 @@ class BaseWindow(QtWidgets.QMainWindow):
                 return False
         if not recording_asked and not all(ask_to_stop(w) for w in self.windows):
             return False
+        if self.led_switch is not None and self.led_switch.busy and QtWidgets.QMessageBox.question(
+                self, "LEDs", "The board of this computer switches the LEDs for the Main, which is imaging. Quit all the same? Its images are dark then.") != \
+                QtWidgets.QMessageBox.StandardButton.Yes:
+            return False
         self._may_close = not self.cfg.get("_profile") or self._keep_changes()
         return self._may_close
 
@@ -737,6 +755,8 @@ class BaseWindow(QtWidgets.QMainWindow):
                 ev.ignore()
                 return
             shut_down(self.windows)
+        if self.led_switch is not None:
+            self.led_switch.close()
         if self.linked is not None:
             self.linked.close()
         ev.accept()

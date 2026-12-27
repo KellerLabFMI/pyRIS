@@ -22,6 +22,7 @@ from ..stim_sequencer import MANUAL, Sequencer, registers
 BIT = {"uV": float(np.float32(0.195)), "mV": 19.23, "V": 5 / 32768}
 CELLS = 5
 RIPPLE_S, RIPPLE_EVERY_S, RIPPLE_HZ = 0.06, 1.7, 180.0
+LFP_EVERY = 12  # samples: the LFP band of a probe is slower, each value of it comes so often
 AHEAD_S = 0.005  # the brain is computed for so long at once, while the program waits for the next samples: a real one takes no time of the computer
 SHUNT_OHM = 5000.0  # between two of the electrodes, as moisture at a connector can do
 SEEN_UV = 30.0  # of 1 uA, at the electrode itself. The amplifier takes 6.4 mV
@@ -59,8 +60,9 @@ class SimulatedElectrodes(ElectrodeBoard):
     def start(self) -> None:
         rng = self.rng = np.random.default_rng(int(self.cfg["simulation"]["seed"]))
         self.pos, self.lost, self._t0 = 0, 0, time.perf_counter()
-        amplifiers = [k for k, (kind, _, _) in enumerate(self.inputs) if kind == "amp"]
-        self._amp, n = np.array(amplifiers, int), len(amplifiers)
+        sites, n = self._places(), len(self._places())
+        self._amp, self._lfp = ([(k, sites.index((h, number))) for k, (kind, h, number) in enumerate(self.inputs) if kind == wanted] for wanted in ("amp", "lfp"))
+        self._held = np.zeros((1, len(self.inputs) + 1))  # the last sample
         depth = np.linspace(0, 1, n) if n else np.zeros(0)
         self._weights = np.stack([0.4 + 0.6 * depth, np.exp(-((depth - 0.6) / 0.15) ** 2)]).astype(np.float32)  # theta, ripples
         t = np.arange(round(0.002 * self.rate)) / self.rate * 1000
@@ -73,6 +75,10 @@ class SimulatedElectrodes(ElectrodeBoard):
         self._over = np.zeros((len(t), n), np.float32)  # spikes that go on into the next block
         self._ahead = np.zeros((0, n), np.float32)  # uV [samples x electrodes] that come next
         self._white = rng.normal(0, 9, (4096, max(n, 1))).astype(np.float32)  # used again and again, from another place each time
+
+    def _places(self) -> list[tuple[str, int]]:
+        """(headstage, number) of the electrodes, each once, also if its LFP band is recorded, too."""
+        return list(dict.fromkeys((h, number) for kind, h, number in self.inputs if kind in ("amp", "lfp")))
 
     def now(self) -> int:
         if self._t0 is None:
@@ -92,8 +98,14 @@ class SimulatedElectrodes(ElectrodeBoard):
         else:
             high = self.lead.follow(self.lines is not None and self.lines.start_high, self.pos, n)
         out = np.zeros((n, len(self.inputs) + 1))
-        if len(self._amp):
-            out[:, self._amp] = (self._ahead[:n] + self._stimulate(n)) / BIT["uV"]
+        brain = (self._ahead[:n] + self._stimulate(n)) / BIT["uV"]
+        if self._amp:
+            to, of = zip(*self._amp)
+            out[:, to] = brain[:, of]
+        if self._lfp:
+            to, of = zip(*self._lfp)
+            since = np.minimum(np.arange(n), i % LFP_EVERY)  # samples since the last value, or since the first one here
+            out[:, to] = np.where((i % LFP_EVERY > np.arange(n))[:, None], self._held[:, to], brain[np.arange(n) - since][:, of])
         self._ahead = self._ahead[n:]
         for k, (kind, _, number) in enumerate(self.inputs):
             if kind == "adc":
@@ -101,19 +113,19 @@ class SimulatedElectrodes(ElectrodeBoard):
                 out[:, k] = (0.95 * volts + self.rng.normal(0, 0.002, n)) / BIT["V"]
         out[:, -1] = high
         self.pos += n
+        self._held = out[-1:].copy()
         return np.clip(np.rint(out), -32767, 32767).astype(np.int16)
 
     # ------------------------------------------------------------------ stimulation
     def load(self, programs) -> None:
         self._sites = []
         self.halt()
-        amplifiers = [x for x in self.inputs if x[0] == "amp"]
         for k, p in enumerate(programs):
             both = []
             for name, reverse in ((p.electrode, False), (p.back, True)):
                 if name:
                     _, headstage, number = input_of({"name": name, "input": name})
-                    near = [np.exp(-abs(n - number)) if h == headstage else 0.0 for _, h, n in amplifiers]
+                    near = [np.exp(-abs(n - number)) if h == headstage else 0.0 for h, n in self._places()]
                     both.append((Sequencer(registers(p, k, reverse)), SEEN_UV * p.current_ua * np.array(near)))
             self._sites.append((p, both))
 
@@ -170,7 +182,7 @@ class SimulatedElectrodes(ElectrodeBoard):
 
     def impedances(self, hz: float) -> tuple[dict, list]:
         rng = np.random.default_rng(int(self.cfg["simulation"]["seed"]))
-        names = [c["input"] for c in self.cfg["channels"] if c["units"] == "uV"]
+        names = [c["input"] for c in self.cfg["channels"] if input_of(c)[0] == "amp"]
         ohm = np.array([cmath.rect(rng.uniform(2e5, 6e5), math.radians(rng.uniform(-75, -55))) for _ in names])
         if len(names) > 5:  # a broken one
             ohm[5] = cmath.rect(6e6, math.radians(-86))
