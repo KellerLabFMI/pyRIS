@@ -9,7 +9,10 @@ import numpy as np
 import pytest
 
 from pyris.engine.auxrec.engine import AuxRecEngine
+from pyris.engine.auxrec.stim import AuxStim
 from pyris.engine.config import REPO_ROOT, load_config
+from pyris.engine.events.control import BehaviourEvents
+from pyris.engine.licks.control import LickTraining
 from pyris.engine.stim.modules import MODULES
 from pyris.engine.stim.pattern import Timing
 from pyris.engine.waveforms import OutputLines
@@ -81,7 +84,7 @@ def test_lines_and_arming(tmp_path, start):  # noqa: F811
     e = start(widefield(tmp_path))
     s = e.stim
     assert s.place("ect") == "aux" and not s.is_here("ect")
-    with pytest.raises(RuntimeError, match="auxiliary computer"):
+    with pytest.raises(RuntimeError, match="ECT is controlled on the Listener"):
         s.use("ect", True)
     used = OutputLines.from_config(e.cfg).used()
     taken = next(iter(used))
@@ -246,19 +249,23 @@ class Still:
     """A recorder that is asked nothing."""
 
     def __init__(self, cfg):
-        self.cfg, self.state, self.listening, self.simulated, self.said = cfg, "idle", True, True, []
+        self.cfg, self.state, self.listening, self.simulated, self.said, self.link = cfg, "idle", True, True, [], None
 
     def _msg(self, text, level="INFO"):
         self.said.append((level, text))
 
 
+def equip(e):
+    """Its parts, as the recorder has them."""
+    e.stim, e.training, e.events = AuxStim(e, 1.0), LickTraining(e), BehaviourEvents(e)
+    return e
+
+
 @pytest.fixture
 def still(tmp_path):
-    from pyris.engine.auxrec.stim import AuxStim
     cfg = load_config(str(REPO_ROOT / "rigs" / "rig4-2p-aux" / "rig.yaml"))
     cfg.update(_simulate=True, _path=str(tmp_path / "rig.yaml"))
-    e = Still(cfg)
-    e.stim = AuxStim(e, 1.0)
+    e = equip(Still(cfg))
     e.stim.use("opto", True)
     fed(e, (False, 0.1))
     e.stim.arm("opto")
@@ -335,13 +342,15 @@ def test_the_page_shows_controls_only_for_lines_of_this_computer(tmp_path, start
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     e = start(widefield(tmp_path))
     own = QtWidgets.QWidget()
+    e.stim.add("opto")
+    e.stim.add("tms")
     p = StimPage(e, {"opto": own})
     try:
         p.show()
         p.select("tms")
         app.processEvents()
         v = p.views["tms"]
-        assert v.elsewhere.isVisible() and "auxiliary computer" in v.elsewhere.text()
+        assert v.elsewhere.isVisible() and "on the Listener: control it there" in v.elsewhere.text()
         assert not v.controls.isVisible()
         v.place.setCurrentIndex(v.place.findData("imaging"))
         v._moved()
@@ -371,7 +380,37 @@ def test_the_page_shows_controls_only_for_lines_of_this_computer(tmp_path, start
         assert p.shown == "opto" and not e.stim.uses("tms") and not e.stim.armed
         p.use_btns["tms"].click()
         assert p.shown == "tms" and e.stim.uses("tms")
-        assert p.use_btns["dbs"].isHidden() and not p.use_btns["tms"].isHidden()  # its line is on the other computer
+        p._fill_menu()
+        next(a for a in p.add_menu.actions() if a.text().startswith("DBS")).trigger()
+        assert p.shown == "dbs" and p.use_btns["dbs"].isHidden() and not p.use_btns["tms"].isHidden()  # its line is on the other computer
+    finally:
+        p.close()
+        p.deleteLater()
+
+
+def test_the_pulses_get_the_room_that_the_module_does_not_need(tmp_path, start):  # noqa: F811
+    from PySide6 import QtWidgets
+
+    from pyris.gui.stim_page import LINE, StimPage
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    e = start(widefield(tmp_path))
+    e.stim.set_lines("ect", "imaging", trigger="port0/line22", eeg_off="port0/line23")
+    e.stim.set_lines("tms", "imaging", trigger="port0/line24")
+    for key in ("ect", "tms"):
+        e.stim.add(key)
+    e.stim.change("ect", pulse_ms=500.0)
+    p = StimPage(e)
+    try:
+        p.resize(1300, 900)
+        p.show()
+        for key in ("ect", "tms"):
+            p.select(key)
+            for _ in range(5):
+                app.processEvents()
+            assert p.common.height() <= p.views[key].sizeHint().height() and [w for w in p.common.every if w.isVisible()] == [p.views[key]]
+            assert p.plot.height() > 150
+        names = p.plot.getAxis("left")._tickLevels[0]
+        assert len(names) == 4 and p.plot.minimumHeight() >= 4 * LINE  # of Opto, ECT with its relay, and TMS; their names stay apart when the window is small
     finally:
         p.close()
         p.deleteLater()
