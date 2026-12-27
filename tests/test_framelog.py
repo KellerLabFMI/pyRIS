@@ -92,8 +92,11 @@ def test_without_it_nothing_is_different(tmp_path):
 
 
 # ------------------------------------------------------------------ two-photon
-def test_two_photon_each_frame_and_the_nwb_file(two_photon, tmp_path):
+@pytest.mark.parametrize("raw", ["", "raw"])
+def test_two_photon_each_frame_and_the_nwb_file(two_photon, tmp_path, raw):
+    """raw: an ending of its own for the raw files."""
     e = two_photon(lose_frames=[60, 61])
+    e.cfg["raw_ending"] = raw
     e.cfg["storage"].update(max_lost_percent=100, max_file_min=0.5 / 60)
     e.cfg["acquisition"]["duration_s"] = 1.0
     e.start_recording()
@@ -106,7 +109,7 @@ def test_two_photon_each_frame_and_the_nwb_file(two_photon, tmp_path):
     found = tables_of(tmp_path)
     assert len(found) == 2  # one for each stack ID
     rows = [r for t in found.values() for r in t]
-    movies = [BinReader(p) for p in sorted((tmp_path / "data").glob("*_ch525.bin"))]
+    movies = [BinReader(p) for p in sorted((tmp_path / "data").glob(f"*_ch525.{raw or 'bin'}"))]
     assert [len(t) for t in found.values()] == [m.n for m in movies]
     for t in found.values():
         assert [int(r["frame"]) for r in t] == list(range(len(t)))

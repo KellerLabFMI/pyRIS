@@ -14,17 +14,18 @@ import numpy as np
 import pytest
 
 from pyris.engine import compression, recorder, workers
+from pyris.engine.camera import Camera
 from pyris.engine.config import DEFAULTS, complete, load_config
 from pyris.engine.engine import Engine
 from pyris.engine.widfile import WidReader, WidWriter
 
 
-class FakeCamera:
+class FakeCamera(Camera):
     """Delivers its frames at once; the disk is what takes the time."""
     frame_shape = (8, 8)
     gc_was_on = None
-    frame_time_s = None
-    cfg = {"sensor": {}}  # as every camera has it: engine.camera.Camera
+    frame_time_s = values = None
+    cfg = {"sensor": {}}
 
     def __init__(self, n):
         self.n, self.i = n, 0

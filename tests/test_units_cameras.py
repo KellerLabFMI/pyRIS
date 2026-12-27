@@ -26,14 +26,23 @@ def cfg_with(camera, usual=""):
 
 # ---------------------------------------------------------------------------- cameras
 def test_cameras_say_the_same_things_so_that_nothing_of_the_last_one_is_left():
-    keys = [{(s, k) for s, v in d.settings.items() for k in v} for d in drivers.devices("camera").values()]
+    cameras = {name: d for name, d in drivers.devices("camera").items() if not d.engines}
+    keys = [{(s, k) for s, v in d.settings.items() for k in v if k not in drivers.OF_ONE_CAMERA} for d in cameras.values()]
     assert len(keys) >= 3 and all(k == keys[0] for k in keys)
+    cfg = cfg_with("auto")
+    for d in [*cameras, *reversed(cameras)]:  # the others go back to what is usual
+        drivers.apply(cfg, d)
+        alone = cfg_with("auto")
+        drivers.apply(alone, d)
+        assert cfg["sensor"] == alone["sensor"], d
 
 
 def test_usual_camera_is_tried_first_and_simulated():
     cfg = cfg_with("auto", "prime-95b")
     assert drivers._candidates(cfg, "camera")[0][0].id == "prime-95b"
-    assert len(drivers._candidates(cfg, "camera")) == len(drivers.devices("camera"))  # the others can still be found
+    others = {d.id for d in drivers.devices("camera").values() if d.automatic}
+    assert {d.id for d, _ in drivers._candidates(cfg, "camera")} == others > {"prime-95b", "pco-edge-42-cl"}  # the others can still be found
+    assert not others & {"orca-fusion", "zyla-4.2"}  # not those that no setup here has: they have to be chosen
     cfg["_simulate"] = True
     cam, info, device = drivers.connect(cfg, "camera")
     assert cam.simulated and device == "prime-95b" and info["sensor"] == (1200, 1200)

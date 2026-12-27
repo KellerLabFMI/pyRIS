@@ -15,7 +15,6 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE, icon, plot_pen, set_kind
 
-from ...drivers import is_simulated
 from ...engine.config import resolve_path
 from ...engine.vrcontrol.engine import FEEDBACK, SHOWN
 from ...engine.vrcontrol.settings import LONGEST_S, MOST_FACTOR, check
@@ -24,7 +23,7 @@ from .. import pages_part, theme
 from ..base_window import BaseWindow
 from ..borders import SIDE, Borders
 from ..detach import mark
-from ..devices_page import _Card
+from ..devices_page import _Card, where
 from ..settings_page import SettingsPage
 from ..vr.page import problem_to_host, tell_host
 from ..triggers import share
@@ -129,7 +128,7 @@ class DevicesPage(QtWidgets.QWidget):
         self.cards = {}
         for name, kind, title, address in (("ball", "ball", "Sensor at the ball", cfg["ball"]["resource"] or cfg["ball"]["input"]),
                                            ("outputs", "analog_out", "Board", lines)):
-            c = self.cards[name] = _Card(title, "simulated" if is_simulated(cfg, kind) else address or "address not entered")
+            c = self.cards[name] = _Card(title, where(cfg, kind, address or "address not entered"))
             v.addWidget(c)
         self.connect_btn = QtWidgets.QPushButton("Connect all")
         self.connect_btn.setIcon(icon("plug"))
@@ -355,7 +354,7 @@ class VRControlWindow(BaseWindow):
     def _browse(self):
         now = self.file.text()
         folder = str(resolve_path(self.cfg, now).parent) if now else ""
-        name, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Recording to play", folder, "Auxiliary recordings (*.lvd)")
+        name, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Recording to play", folder, "Auxiliary recordings (*.lvd);;All files (*)")
         if name:
             self.file.setText(name)
 

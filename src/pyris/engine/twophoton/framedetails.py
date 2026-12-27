@@ -25,7 +25,7 @@ class FrameDetails(FrameLog):
         self._mw: dict = {}
         super().__init__(path, [
             "frame", "layer", "start_s", "stop_s", "status", "scans",
-            *STAGE.values(), "stage_age_s", "z_planned_um", "piezo_v",
+            *STAGE.values(), "stage_age_s", "z_planned_um", "piezo_v", "lens_plane_um",
             "power_percent", "power_mw", "power_arrived", "power_age_s",
             "laser_nm", "laser_shutter", "laser_ready", "laser_output_w", "laser_age_s",
             *(f"{c}_{what}" for c in channels for what in ("gain_percent", "on")), "pmt_age_s",
@@ -65,7 +65,8 @@ class FrameDetails(FrameLog):
             yield [n, layer + 1, round((scans[0] - self.first) / scan.scan_rate_hz, 6), round((scans[-1] + 1 - self.first) / scan.scan_rate_hz, 6),
                    "blank" if blank else "ok", made,
                    *(None if at.get(a) is None else round(float(at[a]), 3) for a in STAGE), age["stage"],
-                   segment.z_um, float(scan.piezo_v[layer]) if layer < len(scan.piezo_v) else None,
+                   segment.z_um, float(scan.piezo_v[layer]) if layer < len(scan.piezo_v) and not scan.planes_um else None,
+                   float(scan.planes_um[layer]) if scan.planes_um else None,
                    power.get("percent"), self._power_mw(power.get("percent"), nm), power.get("arrived"), age["power"],
                    nm, laser.get("shutter"), laser.get("ready"), laser.get("output_w"), age["imaging_laser"],
                    *(v for k in self.numbers for v in (gains[k] if k < len(gains) else None, on[k] if k < len(on) else None)), age["detector"],

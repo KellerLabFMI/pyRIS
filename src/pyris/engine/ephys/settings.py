@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import copy
+import ipaddress
 import math
 import re
 
 from .. import manipulator
 from . import amplifier
 from ..auxrec.settings import LONGEST_S
+from ..endings import raw_ending
 from ..triggers.share import SHARE
 from .around import AROUND
 
@@ -22,6 +24,7 @@ EPHYS: dict = {
     "save_folder": "data",
     "save_folders": {},  # of a kind of source (patch, eeg, lfp, tetrode) with a folder of its own, see files.raw_folder
     "file_prefix": "S1-T",
+    "raw_ending": "",  # of the names of the raw files, for example raw. Empty: the usual one, .dat. See engine/endings.py
     "nwb": False,  # after each recording all its files in one .nwb file too, see engine/nwb.py. Setups made in the start window have it
     "records_folder": "data/records",  # events, spikes and all settings of a recording; the save folder gets the raw data
     "min_free_disk_gb": 5,  # less is an error message; the recording is made all the same
@@ -140,8 +143,9 @@ EPHYS: dict = {
 
 
 # ------------------------------------------------------------------ electrodes: a board with headstages instead of a cell
-# Of the inputs of such a board: an electrode, the same one unfiltered, the LFP band that some probes give beside it, an analog input
-UNITS = {"amp": "uV", "dc": "mV", "lfp": "uV", "adc": "V"}
+# Of the inputs of such a board: an electrode, the same one unfiltered, the LFP band that some probes give beside it, an analog input. Only of a SpikeGadgets
+# unit: a digital line that is recorded as a channel, and the motion sensors of its headstage
+UNITS = {"amp": "uV", "dc": "mV", "lfp": "uV", "adc": "V", "line": "0/1", "acc": "g", "gyro": "deg/s", "mag": "steps"}
 
 
 def _electrode_channels(headstage: str, count: int) -> list[dict]:
@@ -149,7 +153,7 @@ def _electrode_channels(headstage: str, count: int) -> list[dict]:
 
 
 ANALOG_INPUTS = [{"name": f"ADC{k}", "input": f"ADC{k}", "units": UNITS["adc"]} for k in range(1, 9)]
-SAME = ("save_folder", "save_folders", "file_prefix", "nwb", "records_folder", "min_free_disk_gb", "started_by", "stack_id_folder", "test_stack_id_folder",
+SAME = ("save_folder", "save_folders", "file_prefix", "raw_ending", "nwb", "records_folder", "min_free_disk_gb", "started_by", "stack_id_folder", "test_stack_id_folder",
         "stack_id_first", "current_stack_id_file", "traces", "rig", "recorder", "storage", "manipulator", "session_info", "simulation")
 
 ELECTRODES: dict = {
@@ -159,7 +163,8 @@ ELECTRODES: dict = {
                 "band_hz": [0.0, 0.0],  # the electrodes are drawn from and to this frequency. 0: no limit
                 "impedance_limit_kohm": 0,  # the names of the electrodes with a lower impedance are green in the table of the impedances. 0: no limit
                 "negative_up": False},
-    "hardware": {"electrodes": "simulated",  # openephys | xdaq | neuropixels_pxi | neuropixels_onebox | neuropixels_xdaq | simulated
+    "hardware": {"electrodes": "simulated",  # openephys | xdaq | neuropixels_pxi | neuropixels_onebox | neuropixels_xdaq | spikegadgets | spikegadgets_usb |
+                 # simulated
                  "lines": "none",  # none | ni | simulated; only opened if one of the lines below is entered
                  "manipulator": "none"},
     "file_ending": "LFP",  # S1-T350012_LFP.dat, see RECORDED
@@ -187,12 +192,19 @@ ELECTRODES: dict = {
         "blue_site": 0,  # Opto: the site from 1 to 14 at which the light of this colour comes out. 0: none
         "red_site": 0,
     },
+    # Only for a Main Control Unit of SpikeGadgets: drivers/electrodes/spikegadgets.py
+    "spikegadgets": {
+        "address": "192.168.0.254",  # of the unit in the network, as it is delivered
+        "adc_bit_v": None,  # volts for 1 at the analog inputs of the Environmental Control Unit. null: not measured yet, they are then not recorded
+        "stimulate": False,  # may the headstage give current? Nobody has tried it with pyRIS: first into a resistor, on an oscilloscope
+    },
     # Taken off the electrodes for the detectors and the display, never in the file. Empty: nothing, they are as the headstage gives them, against its
     # own reference input; all: the mean of all electrodes; or the mean of some, names with commas between them
     "reference": "",
     # In the order in which they are in the file. input: headstage, dash, number of the electrode (A1-7), with dc at its end for the
     # unfiltered signal of a headstage for stimulation (1-7dc), or ADC1 to ADC8 for the analog inputs of the board. P1-7 is channel 7 of a Neuropixels
-    # probe, P1-7lfp its LFP band.
+    # probe, P1-7lfp its LFP band. H1-7 is electrode 7 at a SpikeGadgets unit, DIN9 to DIN32 are digital inputs of its Environmental Control Unit, and ACCX, GYROX,
+    # MAGX (Y, Z) the motion sensors of its headstage.
     "channels": [*_electrode_channels("A1", 32), *ANALOG_INPUTS],
     "trigger": {"channel": "TTL1",  # name of a channel; TTL1 to TTL16: digital input of the board; empty: lines.start_in
                 "threshold": 2.0},
@@ -216,13 +228,22 @@ ELECTRODES: dict = {
     "stim": {"added": ["dbs"], "use": [], "dbs": {"sites": []}, "transcranial": {"sites": []}},  # modules of the page Stimulation: shown, used by the
     # experiment, their sites
     "stim_lines": {},  # these modules have none
+    # Tetrodes that somebody moves by turning screws by hand: drive.py. How far each was turned is kept for each mouse
+    "tetrode_drive": {"on": False,
+                      "tetrodes": None,  # how many, and the way of one turn: offered when the log of a mouse begins. null: not known
+                      "um_per_turn": None},
+    "mouse_folder": "",  # on the server, with the log of each mouse. Empty: that of the program around this page, or only on this computer
+    "mouse_folder_local": "data/mice_ephys",  # written first, then copied to mouse_folder
+    "mouse_folder_keep_days": 30,  # what was not used for so long is deleted here, if it is in mouse_folder
+    "test_mouse_folder": "data/mice_test_ephys",  # simulated devices
     "event_detectors": [],
     "closed_loop": {"on": False, "latency_ms": LATENCY_MS, "rules": []},
 }
 
 RECORDED = ("EEG", "LFP", "tetrode")  # file_ending of electrodes, as the window offers it. Only names and folders differ, never the samples
 
-INPUT = re.compile(r"(?:(?P<headstage>[A-Za-z]?\d+)-(?P<number>\d+)(?P<band>dc|lfp)?|ADC(?P<adc>[1-8]))", re.IGNORECASE)
+INPUT = re.compile(r"(?:(?P<headstage>[A-Za-z]?\d+)-(?P<number>\d+)(?P<band>dc|lfp)?|ADC(?P<adc>[1-8])|"
+                   r"DIN(?P<line>9|[12]\d|3[0-2])|(?P<sensor>ACC|GYRO|MAG)(?P<axis>[XYZ]))", re.IGNORECASE)
 TTL = re.compile(r"TTL([1-9]|1[0-6])")
 LINE = re.compile(r"[\w ]+/port\d+/line\d+", re.IGNORECASE)
 
@@ -238,13 +259,17 @@ def board(cfg: dict) -> dict:
 
 
 def input_of(channel: dict) -> tuple[str, str, int]:
-    """(amp | dc | lfp | adc, headstage, number from 1)"""
+    """(what it is, as in UNITS; headstage; number from 1)"""
     m = INPUT.fullmatch(str(channel.get("input") or "").strip())
     if m is None:
         raise ValueError(f"Channel {channel.get('name')}: {channel.get('input')!r} is no input. For example A1-7 for electrode 7 of headstage A1, "
                          "or ADC1.")
     if m["adc"]:
         return "adc", "", int(m["adc"])
+    if m["line"]:
+        return "line", "", int(m["line"])
+    if m["sensor"]:
+        return m["sensor"].lower(), "", "XYZ".index(m["axis"].upper()) + 1
     if int(m["number"]) < 1:
         raise ValueError(f"Channel {channel.get('name')}: electrodes are counted from 1.")
     return (m["band"] or "amp").lower(), m["headstage"].upper(), int(m["number"])
@@ -258,6 +283,15 @@ def uses_lines(cfg: dict) -> bool:
 def electrodes(cfg: dict) -> list[str]:
     """Names of the channels that are electrodes."""
     return [c["name"] for c in cfg["channels"] if input_of(c)[0] == "amp"] if kind(cfg) == "electrodes" else []
+
+
+MOST_TETRODES = 128
+
+
+def tetrodes(cfg: dict) -> list[list[str]]:
+    """The electrodes by fours, in the order of the channels."""
+    names = electrodes(cfg)
+    return [names[i:i + 4] for i in range(0, len(names) - 3, 4)]
 
 
 REFERENCES = {"": "Headstage reference (as recorded)", "all": "Mean of all electrodes", "some": "Mean of these"}  # to choose from, live and later
@@ -361,6 +395,7 @@ def check(cfg: dict) -> None:
     number(cfg["storage"]["max_file_min"], "The longest file in min", 0)
     if not re.fullmatch(r"\w+", str(cfg["file_ending"])):
         raise ValueError("The ending of the files can only have letters and digits.")
+    raw_ending(cfg, ".dat")
     number(p["sample_rate_hz"], "The sampling rate in Hz", 100, 500000)
     number(p["block_ms"], "The time of a block in ms", 0.5, 1000)
     (_check_command if cell else _check_electrodes)(cfg, names)
@@ -411,8 +446,20 @@ def _check_electrodes(cfg: dict, names: list[str]) -> None:
         if cfg["stimulator"][key] is not None:
             number(cfg["stimulator"][key], words, 0, above=True)
     number(cfg["stimulator"]["recovery_ms"], "The time for the charge that is left in ms", 0, 100)
+    for key, words, high in (("tetrodes", "The number of movable tetrodes", MOST_TETRODES), ("um_per_turn", "The way of one turn in µm", 5000)):
+        if cfg["tetrode_drive"][key] is not None:
+            number(cfg["tetrode_drive"][key], words, 0, high, above=True)
     for key in ("blue_site", "red_site"):
         number(cfg["neuropixels"][key], "The site for light of the probe", 0, 14)
+    if address := str(cfg["spikegadgets"]["address"]).strip():  # empty: as it is delivered
+        try:
+            ipaddress.IPv4Address(address)
+        except ValueError:
+            raise ValueError(f"The address of the SpikeGadgets unit has to be four numbers, such as 192.168.0.254, not {address}.") from None
+    if not isinstance(cfg["spikegadgets"]["stimulate"], bool):
+        raise ValueError("Current from a SpikeGadgets headstage is either allowed or not (true, false).")
+    if cfg["spikegadgets"]["adc_bit_v"] is not None:
+        number(cfg["spikegadgets"]["adc_bit_v"], "Volts for 1 at the analog inputs of SpikeGadgets", 0, 0.1, above=True)
     if missing := [n for n in reference(cfg) if n not in electrodes(cfg)]:
         raise ValueError(f"The reference {missing[0]} is not one of the electrodes.")
     if cfg["started_by"] == "trigger" and not cfg["trigger"]["channel"] and not lines["start_in"]:

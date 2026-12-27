@@ -1,6 +1,6 @@
 # Stimulation
 
-All stimulation is on one page, **Stimulation**. It is made of modules. Use one, or several together, for your experiment.
+All stimulation that acts directly on the brain is on one page, **Stimulation**. What the mouse sees, hears and feels is on the page below it, [**Sensory stimuli**](#the-page-sensory-stimuli). Both are made of modules. Use one, or several together, for your experiment.
 Like every page it can be [detached](window.md) into a window of its own.
 
 Each setup begins with the modules that belong to it. *Add module* opens the list of all others, and *Make my own…* for [a new one](#your-own-module). The cross beside a module takes it off the page; its
@@ -20,7 +20,7 @@ settings and lines stay.
 | Transcranial | as DBS | as DBS |
 | [tTIS](#ttis-and-tdcs) | temporal interference: two sines of slightly different frequency for two current stimulators | everywhere, on the Listener |
 | [tDCS](#ttis-and-tdcs) | a steady voltage with ramps for a current stimulator | everywhere, on the Listener |
-| [Sound](#sound) | tones or white noise from a sound card | everywhere, on the Listener with the card |
+| [Sound](#sound), on the page *Sensory stimuli* | tones or white noise from a sound card | everywhere, on the Listener with the card |
 | Patch clamp | current or voltage through the pipette, in sweeps | in the [ePhys program](ephys.md#patch-clamp), which has the amplifier |
 | [Your own](#your-own-module) | what you program: square pulses on a digital line, or waves in volts on an analog output | where the line can be driven, see there |
 
@@ -128,7 +128,7 @@ On the Listener. Choose *Trials by chance* at *Light*: trials then come at rando
 - **What was given:** `_estim.csv` has every pulse of `trigger` (laser), `control` and `mismatch`. A power below 100 % is seen in the volts. A mismatch that the VR controller really gave is
   there as module `vr`, if the recorder has the perturbation signal.
 
-Not there: trains with a random number of pulses. A masking light can be [a module of your own](#your-own-module), and air puffs are [behaviour events](triggers.md#behaviour-events).
+Not there: trains with a random number of pulses. A masking light can be [a module of your own](#your-own-module) on the page *Sensory stimuli*, and that page has [air puffs](#air-puff) too.
 
 ## Photoconversion
 
@@ -157,15 +157,29 @@ LabVIEW programs for photoconversion. The presets are those of
   the laser trigger on an input.
 - **After the recording:** no light once the start trigger is low. A stimulus that is on then ends about 1 s later at the latest.
 
-The power is set at the laser, and pyRIS does not know it. Which inputs show the events is set in `events` of the setup. An air puff or another signal at fixed
-times is [your own module](#your-own-module).
+The power is set at the laser, and pyRIS does not know it. Which inputs show the events is set in `events` of the setup. An [air puff](#air-puff) can come at fixed
+times; another signal is [your own module](#your-own-module).
+
+## The page Sensory stimuli
+
+What the mouse sees, hears and feels, directly below *Stimulation*. It has three views:
+
+- **VR controller:** the virtual reality and the ball, see [The view VR controller](auxiliary-and-vr.md#the-view-vr-controller).
+- **Sound and own modules:** [Sound](#sound), and [modules of your own](#your-own-module) that you make here, for example a masking light.
+- **Air puff:** [an air puff](#air-puff) that a trigger gives.
+
+The second view works like the page *Stimulation*: the same list, arming, triggers, steps and files. Modules of both pages can be used in one experiment, such as sound with opto, and each page
+draws the pulses of all that are used. Sound is always in its list; it does nothing unless it is used and armed.
+
+A view whose devices are on another computer is locked, and the mouse shows on it where they are. The page itself is locked only if all are. Water, and air puffs
+for licks, are on the page [Training](training.md).
 
 ## Sound
 
 Tones or white noise from a sound card of its own, through an amplifier to a speaker (in the lab an NI PCI-6738, TDT SA1 and MF1). The card is on the
-Listener; choose it in Settings, *Stimulation*, with the input that gets the start trigger.
+Listener; choose it in *Settings, Stimulation*, with the input that gets the start trigger.
 
-![Sound on the Stimulation page](screenshots/stim_sound.png)
+![Sound on the page Sensory stimuli](screenshots/stim_sound.png)
 
 The same page with bursts and trains:
 
@@ -184,6 +198,18 @@ The same page with bursts and trains:
 - **Together** with other modules: yes, the start trigger starts both boards.
 
 Sound that follows the running of the mouse is not part of this.
+
+## Air puff
+
+An air puff that comes when its trigger comes, for example at fixed times, or when the mouse begins to run. It is on the page *Sensory stimuli*, view *Air puff*, on the computer with the
+auxiliary recorder.
+
+1. Enter the line of the valve and how long it is open.
+2. Choose what starts it in *Given when*: see [Triggers](triggers.md).
+3. *Give once* tries it. *Arm* gives it in the next recordings, until you press *Disarm*.
+
+It is the same air puff as in *Training*, [Behaviour events](triggers.md#behaviour-events): what you set or arm on one page is so on the other, and one that is armed is in the list there. It is written
+into the same file. Air puffs for licks have their own rules in [Training with licks](training.md); while the air puff is armed, that training cannot use its line.
 
 ## tTIS and tDCS
 
@@ -247,7 +273,7 @@ Settings that do not fit each other are refused, not changed. An example is a bu
 
 ## Your own module
 
-*Add module*, *Make my own…* makes one, with a function generator.
+*Add module*, *Make my own…* makes one, with a function generator. It belongs to the page on which you make it: *Stimulation*, or *Sensory stimuli* for what the mouse sees or hears.
 
 ![The function generator](screenshots/stim_generator.png)
 
@@ -286,7 +312,7 @@ The stimulation is shown in line with the traces of the images, below them, with
 - **ePhys window:** the pulses of the last seconds, below the signals.
 
 The perturbations of the VR controller are there too, in the data viewer, as the auxiliary recorder saw them (`events.mismatch` of its setup). They are
-controlled in the VR controller, not on this page.
+controlled in the VR controller, on the page *Sensory stimuli*.
 
 The button with the lightning shows or hides it. Without stimulation there is nothing below the traces.
 
@@ -321,6 +347,6 @@ times the board was told to play. To know what reached the animal, record the tr
 
 ## Adding a module
 
-A module is a class in `src/pyris/engine/stim/modules.py` with its name, its lines and its settings, and an entry in `settings.py` beside it. The
+A module is a class in `src/pyris/engine/stim/modules.py` with its name, its lines and its settings, and an entry in `settings.py` beside it. With `sensory = True` it is on the page *Sensory stimuli*. The
 page, arming, triggers and files come with it. A setup shows it from the start if it is in `stim.added` of its `rig.yaml`; otherwise it is in the list of *Add module*. A stimulator that needs more than a trigger gets a view of its own, which is given to `StimPage` (`views`). A device that belongs to certain modules, such as
 a micromanipulator, gets a panel beside them (`panels`).

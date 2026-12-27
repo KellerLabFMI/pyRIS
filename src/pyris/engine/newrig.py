@@ -11,6 +11,7 @@ checked (`rig.ready`). Computer names are private: they go into the lab's privat
 from __future__ import annotations
 
 import copy
+import functools
 import os
 import re
 import socket
@@ -21,12 +22,12 @@ import yaml
 
 from . import computer
 from ..drivers import NONE, SIMULATED, catalogue
-from . import lab_shared, lightpath, profiles, users
-from .config import LAB_KEYS, LAB_REPO, _merge, camera_timed, complete, defaults, installed_cameras, kind_of, load_config, private_file, read_rig, read_yaml, setup_id, shared_lab
+from . import lab_shared, labformats, lightpath, profiles, users
+from .config import DEFAULT_CONFIG_PATH, LAB_KEYS, LAB_REPO, _merge, camera_timed, complete, defaults, installed_cameras, kind_of, lab_wide, load_config, private_file, read_rig, read_yaml, setup_id, shared_lab
 from .ephys.device import usual_channels
 from .savefile import read_bytes, write_text
 
-IMAGING = ("widefield", "twophoton", "fiber")
+IMAGING = ("widefield", "twophoton", "fiber", "miniscope")
 RECORDERS = ("auxrec", "photometry")
 FOLLOWERS = ("ephys", "electrodes", "behaviour", "vr", "vrcontrol")  # pages in the window of the imaging or of the auxiliary recorder
 AGAIN = (*IMAGING, *RECORDERS, "ephys", "electrodes", "behaviour")  # a setup can have several of these; one VR page has all screens
@@ -62,12 +63,10 @@ def check_public(text: str) -> str:
 def placing(main: str, kinds, recorder: bool = False) -> dict:
     """How further kinds of devices go with a setup whose own engine is main: kind -> ("page", imaging | aux), a page in its window that follows its
     recordings, or ("beside", shared | separate), a window beside it with recordings of its own. recorder: it has an auxiliary recorder as a page."""
-    out, camera = {}, False
+    out = {}
     for name in kinds:
         kind = kind_of(name)
-        again = kind == "behaviour" and camera  # there is one page for it
-        camera = camera or kind == "behaviour"
-        if kind in FOLLOWERS and main in IMAGING + RECORDERS and not again:
+        if kind in FOLLOWERS and main in IMAGING + RECORDERS:
             out[name] = "page", "imaging" if main in IMAGING else "aux"
         elif kind in RECORDERS and main in IMAGING and not recorder:
             out[name], recorder = ("page", "imaging"), True
@@ -107,7 +106,7 @@ def empty(engine: str) -> dict:
         cfg["hardware"][kind] = not_chosen(engine, kind)
     if "opto" in cfg["hardware"]:
         cfg["hardware"]["opto"] = False
-    if "leds" in cfg:
+    if "leds" in cfg and engine != "miniscope":  # a miniscope has its own light
         cfg["leds"] = []
     if engine == "widefield":
         set_cameras(cfg, 1)
@@ -154,6 +153,9 @@ def choose(cfg: dict, kind: str, device_id: str) -> None:
         cfg["channels"] = usual_channels(cfg["hardware"][kind])
     if kind == "camera" and "usual_camera" in cfg["hardware"]:
         cfg["hardware"]["usual_camera"] = device_id
+    if kind in ("scanner", "digitizer"):
+        from .twophoton.mems import start_field
+        start_field(cfg, before if kind == "scanner" else None)
 
 
 def set_cameras(cfg: dict, n: int) -> None:
@@ -280,7 +282,10 @@ def rig_file(cfg: dict) -> dict:
     engine = cfg["rig"]["engine"]
     base = complete(copy.deepcopy(defaults(engine)))
     catalogue.blank(base)
-    own = {k: v for k, v in cfg.items() if k in base and k not in ("optics_file", *LAB_KEYS)}
+    of_lab = set(LAB_KEYS) - ({"file_prefix"} if not lab_wide(DEFAULT_CONFIG_PATH) else set())  # a prefix of this setup alone stays in its file
+    own = copy.deepcopy({k: v for k, v in cfg.items() if k in base and k != "optics_file" and k not in of_lab})
+    for setting in cfg.get("_lab_formats", ()):  # stays in lab-config
+        labformats.put(own, setting, functools.reduce(dict.get, setting.split("."), base))
     out = {"rig": {**cfg["rig"], "computers": []},
            "hardware": {k: v for k, v in cfg["hardware"].items() if k in catalogue.engine_kinds(engine) or v != base["hardware"].get(k)}}
     if "opto" in cfg["hardware"]:

@@ -3,7 +3,7 @@
 A stimulation module, an air puff, water or an event of your own can wait for a **trigger**: something that happens in what is recorded.
 
 - **Stimulation:** choose it on the page [Stimulation](stimulation.md), panel *Starts with*.
-- **Behaviour events:** choose it on the page *Training*, view [Behaviour events](#behaviour-events), panel *Given when*.
+- **Behaviour events:** choose it on the page *Training*, view [Behaviour events](#behaviour-events), panel *Given when*. The air puff is also on the page [*Sensory stimuli*](stimulation.md#air-puff).
 
 Triggers are found by the program with the [auxiliary recorder](auxiliary-and-vr.md#auxiliary-recorder), so the line has to be on that computer, usually the Listener. In the other programs
 everything starts with the recording. What they record can be used all the same, see [What can be used](#what-can-be-used).
@@ -38,7 +38,7 @@ Beside the traces of the auxiliary recorder, each program gives its newest value
 | Imaging, two-photon | mean of each ROI, for each channel; without ROIs that of the whole image | every frame. None while the display pauses for the recording |
 | Imaging, fibers | mean of each fiber | every frame |
 | [Electrophysiology](ephys.md) and patch clamp | every channel as the mean of 1 ms; how often each detector has found something | 1000 per second |
-| [Behaviour camera](behaviour-camera.md) | x, y and how sure the tracking is, for each body part, and what follows from them, such as the pupil | every image that is tracked |
+| [Behaviour camera](behaviour-camera.md) | x, y and how sure the tracking is, for each body part, and what follows from them, such as the pupil | every image that is tracked. A network that is slower than the camera gives them 3 s late, unless [all images](behaviour-camera.md#which-images-are-saved) are saved or its *Highest rate* is low enough |
 | [VR controller](auxiliary-and-vr.md) | running, visual flow, rotation, perturbation, in volts | about 80 per second |
 | Virtual reality | stimulus on, condition, position, and so on | every picture |
 | Photometry | the detector for each light | every pulse of a light |
@@ -91,6 +91,7 @@ The script runs in a process of its own. An error, or an answer that takes more 
 
 - The board times how long the line is open. *Stop all events* closes all of them; the recording goes on.
 - A line belongs to one part of the program. While events are armed, the training cannot use the same line, and the other way round.
+- The air puff is also on the page *Sensory stimuli*, view [*Air puff*](stimulation.md#air-puff): the same one, with the same settings.
 - Rewards that depend on trials and on what the mouse does are in the view *Training with licks*.
 
 ## How late

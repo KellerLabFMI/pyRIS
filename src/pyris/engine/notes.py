@@ -28,6 +28,7 @@ from pathlib import Path
 
 from . import checksums, helpers, nwb
 from .config import REPO_ROOT, private_file, read_yaml, resolve_path, rig_name
+from .endings import format_of
 from .linked import from_outside
 from .savefile import write_bytes, write_text
 from .stackid import PER_FOLDER
@@ -228,7 +229,8 @@ class Notes:
         ours, out = re.compile(re.escape(base) + f"(?:{mine})", re.IGNORECASE), []
         for folder in map(Path, folders):
             try:
-                names = sorted(e.name for e in os.scandir(folder) if ours.fullmatch(e.name))
+                there = {e.name for e in os.scandir(folder)}
+                names = sorted(n for n in there if n.startswith(base) and (ours.fullmatch(n) or ours.fullmatch(os.path.splitext(n)[0] + format_of(folder / n, there))))
             except OSError:
                 continue
             outside = from_outside(folder) if names else ""
@@ -236,7 +238,7 @@ class Notes:
                 about = {"name": path.name, "folder": str(folder), "network": outside}
                 try:
                     before = path.stat()
-                    about.update(bytes=before.st_size, modified=before.st_mtime, **{checksum: checksums.of(path, checksum, between)})
+                    about.update(bytes=before.st_size, modified=before.st_mtime, **checksums.all_of(path, checksums.kinds_of(checksum), between))
                     after = path.stat()
                     if (after.st_size, after.st_mtime) != (before.st_size, before.st_mtime):
                         raise _Later  # something is still written

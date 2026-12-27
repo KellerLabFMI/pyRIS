@@ -59,6 +59,7 @@ from .auxrec.lvdfile import HEAD, read_head
 from .behaviour.eyefile import META, open_eye
 from .behaviour.film import Camera, Video
 from .compression import _filter_kwargs, _set_low_priority, h5_to_wid
+from .endings import format_of, raw_beside
 from .ephys.trace import Board, Fibers, Lights, Recorder
 from .files import stack_id_of
 from .playback import FIBER_H5, open_movie
@@ -69,6 +70,7 @@ from .twophoton.binfile import read_ini
 from .widfile import HEADER as WID_HEADER
 
 MISSING = "The library for NWB files is not installed. In the folder of pyRIS: uv sync"
+LOG = "_check.log"  # beside the combined file: every check of it
 AT_ONCE = 32 * 1024 * 1024  # bytes that are read and compressed at once
 RAW = re.compile(r"\.(wid|bin|tif|lvd|dat|eye\w*|avi)$|_aux\.h5$", re.IGNORECASE)  # data that nobody changes after the recording
 OURS = "general/pyris"
@@ -120,9 +122,9 @@ class Layout:
         return self.dtype.newbyteorder("<")
 
 
-def layout_of(path: Path) -> Layout | None:
-    """None: a file that is kept as it is. ValueError, OSError: it is damaged, or of a kind that is not known."""
-    end, size = path.suffix.lower(), path.stat().st_size
+def layout_of(path: Path, end: str) -> Layout | None:
+    """end: the usual ending of what is in it. None: a file that is kept as it is. ValueError, OSError: it is damaged, or of a kind that is not known."""
+    size = path.stat().st_size
     if end == ".wid":
         with open(path, "rb") as f:
             w, h = WID_HEADER.unpack(_exactly(f, WID_HEADER.size))
@@ -236,8 +238,8 @@ def put_together(data, rest: np.ndarray, lay: Layout, step: int, between=lambda:
 @dataclass
 class Original:
     path: Path
-    kind: str  # of the checksum
-    checksum: str
+    end: str  # the usual ending of what is in it: .wid also for a widefield movie with an ending of its own (endings.py)
+    sums: dict  # its checksums
     bytes: int
     source: str = ""  # who has recorded it, from the notes
     layout: Layout | None = None
@@ -256,7 +258,7 @@ class Files:
 
 
 def _is_combined(base: str, name: str) -> bool:
-    return name.lower() in [f"{base}{end}{part}".lower() for end in ENDINGS for part in ("", ".partial")]
+    return name.lower() in [f"{base}{end}{part}".lower() for end in ENDINGS for part in ("", ".partial")] + [f"{base}{LOG}".lower()]
 
 
 def collect(base: str, folders, noted: list[dict], temp: Path, say=print, checksum: str = checksums.USUAL) -> Files:
@@ -273,28 +275,31 @@ def collect(base: str, folders, noted: list[dict], temp: Path, say=print, checks
     places: dict[str, list[Path]] = {}
     for p in paths:
         if p.suffix == ".h5" and not p.name.endswith(FIBER_H5):  # the compressed copy of a .wid
-            wid = p.with_suffix(".wid").name
+            wid = raw_beside(p.with_suffix(".wii")).name
             if wid in names:
                 continue
-            say(f"{p.name} is unpacked: its .wid is not there")
-            p = h5_to_wid(p, temp / wid)
+            say(f"{p.name} is unpacked: its {Path(wid).suffix} is not there")
+            places.setdefault(wid, []).append(h5_to_wid(p, (temp / wid).with_suffix(".wid")))
+            continue
         places.setdefault(p.name, []).append(p)
     for name, found in sorted(places.items()):
         note, about = told.get(name, ({}, {}))
-        kind, before = checksums.told(about)
-        kind, sums = kind or checksum, {}
+        before = checksums.told(about)
+        different = {}
         for p in found:
-            sums.setdefault(checksums.of(p, kind, wait), p)
-        if len(sums) > 1:
-            raise CombineError(f"There are two different files with the name {name}: {' and '.join(str(p) for p in sums.values())}. "
+            sums = checksums.all_of(p, dict.fromkeys((*before, *checksums.kinds_of(checksum))), wait)
+            different.setdefault(tuple(sums.items()), p)
+        if len(different) > 1:
+            raise CombineError(f"There are two different files with the name {name}: {' and '.join(str(p) for p in different.values())}. "
                                "Find out which one belongs to this recording, and leave the folder of the other one out.")
-        (digest, path), = sums.items()
-        if before not in ("", digest):
+        (sums, path), = different.items()
+        sums = dict(sums)
+        if any(sums[kind] != value for kind, value in before.items()):
             words = f"{path} is not the file that {note['setup']} has recorded: its content has changed since then"
-            if RAW.search(name):
+            if RAW.search(Path(name).stem + format_of(path)):
                 raise CombineError(f"{words}. Nothing was combined.")
             out.problems.append(words)
-        out.originals[name] = Original(path, kind, digest, path.stat().st_size, " ".join(note[k] for k in ("setup", "kind") if k in note))
+        out.originals[name] = Original(path, format_of(path).lower(), sums, path.stat().st_size, " ".join(note[k] for k in ("setup", "kind") if k in note))
     if not out.originals:
         raise CombineError(f"There are no files of {base} in {', '.join(map(str, folders))}.")
     out.missing = _missing(out, told)
@@ -303,10 +308,10 @@ def collect(base: str, folders, noted: list[dict], temp: Path, say=print, checks
 
 def _missing(files: Files, told) -> list[str]:
     out = [f"{name}, recorded by {note['setup']}" for name, (note, _) in sorted(told.items())
-           if name not in files.originals and not (name.endswith(".h5") and Path(name).with_suffix(".wid").name in files.originals)]
+           if name not in files.originals and not (name.endswith(".h5") and any(o.end == ".wid" and Path(n).stem == Path(name).stem for n, o in files.originals.items()))]
     out += [f"{n['setup']} ({n['kind']}) began to record and has not said that its files are complete" for n in files.notes if not n.get("finished")]
     there = {n["kind"] for n in files.notes}
-    there |= {kind for kind, end in (("auxiliary", ".lvd"), ("ephys", ".oebin"), ("camera", ".avi")) if any(n.endswith(end) for n in files.originals)}
+    there |= {kind for kind, end in (("auxiliary", ".lvd"), ("ephys", ".oebin"), ("camera", ".avi")) if any(o.end == end for o in files.originals.values())}
     expected = {(e["kind"], e["setup"]) for n in files.notes for e in n.get("expects") or ()}
     return out + [f"{setup} ({kind}) belongs to this setup, and there is nothing of it" for kind, setup in sorted(expected) if kind not in there]
 
@@ -351,8 +356,9 @@ class _Build:
 
     def _started(self) -> tuple[datetime.datetime, bool]:
         texts = [self.meta.get("started"), *(n.get("started") for n in self.files.notes)]
-        if (lvd := self.at.get(f"{self.base}.lvd")) and lvd.stat().st_size >= HEAD:
-            texts.append(f"{np.fromfile(lvd, '>f8', 4)[2]:.0f}")
+        lvd = next((o for name, o in self.files.originals.items() if o.end == ".lvd" and Path(name).stem == self.base), None)
+        if lvd and lvd.bytes >= HEAD:
+            texts.append(f"{np.fromfile(lvd.path, '>f8', 4)[2]:.0f}")
         texts += [self._json(name[len(self.base):]).get("started") for name in self.at if name.endswith(".json")]
         texts += [read_ini(path).get("time") for name, path in self.at.items() if name.endswith(".ini")]
         for text in filter(None, texts):
@@ -394,9 +400,9 @@ class _Build:
         """Into the movies of the imaging computer. Returns how long the images lasted, None: there are none, or their files do not say it."""
         lasted = []
         for name, o in self.files.originals.items():
-            if o.path.suffix.lower() not in (".wid", ".bin", ".tif") or o.layout is None:
+            if o.end not in (".wid", ".bin", ".tif") or o.layout is None:
                 continue
-            numbers = lineup.image_numbers(o.path, o.layout, wait) if o.path.suffix.lower() == ".wid" else None
+            numbers = lineup.image_numbers(o.path, o.layout, wait) if o.end == ".wid" else None
             try:
                 movie = open_movie(o.path)
                 fps, layers, skip = movie.fps, getattr(movie, "layers", 1), getattr(movie, "skip", 0)
@@ -416,7 +422,7 @@ class _Build:
 
     def line_up(self, sources) -> None:
         """The clock of the auxiliary recorder first: the boards get theirs from it."""
-        fps = next((fps for name, (fps, *_) in self._movies.items() if fps and name.lower().endswith(".wid")), None)
+        fps = next((fps for name, (fps, *_) in self._movies.items() if fps and self.files.originals[name].end == ".wid"), None)
         lineup.by_exposures(sources, fps, wait)
         lineup.by_sync(sources, wait)
 
@@ -426,8 +432,8 @@ class _Build:
         channels = {c.get("suffix"): c for c in self.meta.get("channels") or () if isinstance(c, dict)}
         for name, (fps, layers, skip, numbers) in self._movies.items():
             o = self.files.originals[name]
-            end = o.path.suffix.lower()
-            suffix = name[len(self.base):-len(end)].strip("_")
+            end = o.end
+            suffix = Path(name).stem[len(self.base):].strip("_")
             kind = {".wid": "widefield", ".bin": "twophoton", ".tif": "fibers"}[end]
             called = self._name(f"{kind}_{suffix}" if suffix else kind)
             nm = re.search(r"([3-9]\d\d)$", suffix)
@@ -460,7 +466,7 @@ class _Build:
             if numbers is None:
                 return {"starting_time": 0.0, "rate": rate}, {"words": words, **clock}
             return {"timestamps": self._small(numbers / rate)}, {"words": f"{words}. The camera has lost images: the times are those of its image counter", **clock}
-        recorder = next((s for s in sources if isinstance(s, Recorder) and s.known), None) if o.path.suffix.lower() == ".bin" else None
+        recorder = next((s for s in sources if isinstance(s, Recorder) and s.known), None) if o.end == ".bin" else None
         starts = lineup.image_starts(recorder, wait) if recorder else None
         n = o.layout.rows
         if starts is None or len(starts) < n:
@@ -533,7 +539,7 @@ class _Build:
     def videos(self) -> None:
         """Those that no program of the lab's knows: only their name says that they belong to the recording."""
         for name, o in self.files.originals.items():
-            if o.path.suffix.lower() == ".avi" and name not in self._shown:
+            if o.end == ".avi" and name not in self._shown:
                 called = self._name(f"video{name[len(self.base):-4]}")
                 rate = self._video(called, o, None, "A video. It is beside this file, and there are no times of its images")
                 self.clocks[called] = {"words": "Not lined up: no file says when its images were taken. The first is at 0 s" + ("" if rate else ", with 30 images per second"),
@@ -579,10 +585,10 @@ class _Build:
 
 # ------------------------------------------------------------------ write
 def combine(base: str, folders, out=None, noted=(), codec: str = "gzip", level: int = 1, again: bool = False, say=print,
-            images: bool = False, ending: str = ".h5", checksum: str = checksums.USUAL) -> Path:
+            images: bool = False, ending: str = ".h5", checksum: str = checksums.USUAL, log=lambda line: None) -> Path:
     """Makes <out>/<base><ending> and returns it. out: the first of the folders, if nothing is given. noted: from notes.read(). again: one that is there already
-    is replaced, if everything in it is still there. images: also the .wid and .bin files. checksum: its kind,
-    for files without a note. Raises CombineError."""
+    is replaced, if everything in it is still there. images: also the .wid and .bin files. checksum: its kind
+    (checksums.CHOICES), beside the one that is in the note of a file. log: gets a line for each original that was compared. Raises CombineError."""
     pynwb = library()
     import h5py
     if not folders:
@@ -598,17 +604,17 @@ def combine(base: str, folders, out=None, noted=(), codec: str = "gzip", level: 
         warnings.filterwarnings("ignore", module=r"(hdmf|pynwb)\b.*")
         warnings.filterwarnings("ignore", message=".*(compression may not be available|does not end with|\\.nwb).*")
         files = collect(base, folders, list(noted), Path(temp), say, checksum)
-        total = sum(o.bytes for o in files.originals.values() if images or o.path.suffix.lower() not in IMAGES)
+        total = sum(o.bytes for o in files.originals.values() if images or o.end not in IMAGES)
         if (free := shutil.disk_usage(folder).free) < 1.05 * total + 1e8:
             raise CombineError(f"The disk of {folder} has {free / 1e9:.1f} GB free, up to {total / 1e9:.1f} GB are needed.")
         if final.exists():
             _nothing_lost(final, files)
         for name, o in files.originals.items():
             try:
-                o.layout = layout_of(o.path)
+                o.layout = layout_of(o.path, o.end)
             except (ValueError, OSError) as error:
                 files.problems.append(f"{name} is kept only as it is: {error}")
-            if not images and o.path.suffix.lower() in IMAGES:
+            if not images and o.end in IMAGES:
                 o.keep, o.at = LEFT, _way(folder, o.path, Path(temp))
         b = _Build(files, codec, level, images)
         seconds = b.look()
@@ -625,12 +631,19 @@ def combine(base: str, folders, out=None, noted=(), codec: str = "gzip", level: 
                 io.write(b.file)
                 _fill(f, files, b, say)
             say("Compare it with the originals")
-            if wrong := [name for name, right in check(part, videos=False).items() if not right]:
+            compared = list(examine(part, videos=False))
+            if wrong := [c.name for c in compared if not c.right]:
                 raise CombineError(f"{', '.join(wrong)} would not come out of it as it was. The originals are untouched, and no file was made.")
             for name, o in files.originals.items():
                 if o.keep == BESIDE:
                     _beside(o, folder / name)
             replace(part, final)
+            for c in compared:
+                log(str(c))
+            try:
+                write_log(final, ["Made, read back and compared with the originals", *compared])
+            except OSError as error:  # the file is good all the same
+                say(f"The log of the check could not be saved: {error}")
         finally:
             part.unlink(missing_ok=True)
     for text in files.missing:
@@ -662,9 +675,9 @@ def _head_of(video: Path) -> tuple[float, int]:
 
 
 def _same(path: Path, about) -> bool:
-    """A file is what these attributes of an original say."""
-    kind, before = checksums.told(about)
-    return checksums.of(path, kind, wait) == before
+    """A file is what its checksums say."""
+    before = checksums.told(about)
+    return bool(before) and checksums.all_of(path, before, wait) == before
 
 
 def _nothing_lost(old: Path, files: Files) -> None:
@@ -682,13 +695,13 @@ def _nothing_lost(old: Path, files: Files) -> None:
 def _beside(o: Original, to: Path) -> None:
     """A video goes into the folder of the .h5, which only has its name."""
     if to.exists():
-        if to.stat().st_size != o.bytes or checksums.of(to, o.kind, wait) != o.checksum:
+        if to.stat().st_size != o.bytes or not _same(to, o.sums):
             raise CombineError(f"There is another file {to} already.")
         return
     new = to.with_name(to.name + ".part")
     try:
         shutil.copy2(o.path, new)
-        if checksums.of(new, o.kind, wait) != o.checksum:
+        if not _same(new, o.sums):
             raise CombineError(f"{o.path} could not be copied to {to.parent} without a fault.")
         replace(new, to)
     finally:
@@ -717,7 +730,7 @@ def _fill(f, files: Files, b: _Build, say) -> None:
             g.attrs["at"] = o.at or f"./{name}"
         else:
             g = _bytes(kept, name, o.path.read_bytes())
-        g.attrs.update(kept=o.keep, bytes=o.bytes, recorded_by=o.source, modified=o.path.stat().st_mtime, **{o.kind: o.checksum})
+        g.attrs.update(kept=o.keep, bytes=o.bytes, recorded_by=o.source, modified=o.path.stat().st_mtime, **o.sums)
     clocks = ours.create_group("clocks")
     for name, about in b.clocks.items():
         clocks.create_group(name).attrs.update(about)
@@ -771,29 +784,82 @@ def _pieces(f, g):
     yield from put_together(data, g["rest"][()], lay, chunk * max(1, AT_ONCE // (chunk * lay.size)), wait)
 
 
-def check(file, videos: bool = True) -> dict[str, bool]:
-    """Of each original: whether it comes out of the file as it was. videos: also what is beside it, not in it."""
+@dataclass
+class Checked:
+    """An original as it comes out of the combined file now, compared with what it was."""
+    name: str
+    bytes: int
+    kept: str
+    before: dict  # its checksums when the file was made
+    now: dict | None  # None: it does not come out, or it is beside the file and is not there
+    apart: Path | None = None  # the separate file, if there is one beside the combined one and it was compared too
+    apart_now: dict | None = None
+    apart_was: tuple = ()  # its size and time when it was read
+
+    @property
+    def right(self) -> bool:
+        return bool(self.before) and self.now is not None and all(self.now[kind] == value for kind, value in self.before.items()) \
+            and (self.apart is None or self.apart_now == self.now)
+
+    def __str__(self) -> str:
+        sums = "  ".join(f"{checksums.KINDS[kind]} {value}" for kind, value in (self.now or self.before).items())
+        what = "same" if self.right else "MISSING" if self.now is None and self.kept in (BESIDE, LEFT) else "DIFFERENT"
+        where = "" if self.apart is None else ", the separate file too" if self.right else ", compared with the separate file"
+        return f"{what}{where}  {self.name}  {self.bytes:,} bytes  {sums}"
+
+
+def examine(file, choice: str = "", videos: bool = True, apart: bool = False):
+    """Checked for each original, one after the other. choice: these checksums, beside those that are in the file. videos: also what is beside it, not in it.
+    apart: compare the separate files beside it too."""
     import h5py
     import hdf5plugin  # noqa: F401  registers the zstd filter
-    out = {}
+    file, more = Path(file), checksums.kinds_of(choice) if choice else ()
     with h5py.File(file, "r") as f:
         for name, g in _originals(f).items():
-            if (keep := g.attrs["kept"]) in (BESIDE, LEFT):
-                path = Path(file).with_name(name)
+            keep, before = g.attrs["kept"], checksums.told(g.attrs)
+            kinds, now, path = dict.fromkeys((*before, *more)), None, file.with_name(name)
+            out = Checked(name, int(g.attrs["bytes"]), keep, before, None)
+            if keep in (BESIDE, LEFT):
                 if keep == LEFT and not path.is_file():
-                    path = Path(file).parent / g.attrs.get("at", name)
-                if videos and (keep == BESIDE or path.is_file()):  # the images may be deleted by now
-                    out[name] = path.is_file() and _same(path, g.attrs)
+                    path = file.parent / g.attrs.get("at", name)
+                if not videos or keep == LEFT and not path.is_file():  # the images may be deleted by now
+                    continue
+                if path.is_file():
+                    out.now = checksums.all_of(path, kinds, wait)
+                yield out
                 continue
-            kind, before = checksums.told(g.attrs)
-            h = checksums.new(kind)
+            h = checksums.Several(kinds)
             try:
                 for piece in _pieces(f, g):
                     h.update(piece)
-                out[name] = h.hexdigest() == before
+                now = h.sums()
             except (OSError, ValueError, KeyError):  # damaged
-                out[name] = False
-    return out
+                pass
+            out.now = now
+            if apart and path.is_file():
+                s = path.stat()
+                out.apart, out.apart_was, out.apart_now = path, (s.st_size, s.st_mtime_ns), checksums.all_of(path, kinds, wait)
+            yield out
+
+
+def how_many(file) -> int:
+    """Originals that a file has or names."""
+    import h5py
+    with h5py.File(file, "r") as f:
+        return len(_originals(f))
+
+
+def check(file, videos: bool = True) -> dict[str, bool]:
+    """Of each original: whether it comes out of the file as it was."""
+    return {c.name: c.right for c in examine(file, videos=videos)}
+
+
+def write_log(file, lines) -> Path:
+    """Adds a check to the log beside a combined file, which is called as its recording."""
+    path = Path(file).with_name(Path(file).stem + LOG)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write("\n".join((f"{datetime.datetime.now().astimezone().isoformat(sep=' ', timespec='seconds')}  {Path(file).name}", *map(str, lines), "", "")))
+    return path
 
 
 def restore(file, folder, say=print) -> list[Path]:
@@ -810,14 +876,14 @@ def restore(file, folder, say=print) -> list[Path]:
             if g.attrs["kept"] in (BESIDE, LEFT):
                 say(f"{name} is not in {Path(file).name}: it has stayed a file of its own")
                 continue
-            kind, before = checksums.told(g.attrs)
-            h, new = checksums.new(kind), folder / f"{name}.part"
+            before = checksums.told(g.attrs)
+            h, new = checksums.Several(before), folder / f"{name}.part"
             try:
                 with open(new, "wb") as to:
                     for piece in _pieces(f, g):
                         h.update(piece)
                         to.write(piece)
-                if h.hexdigest() != before:
+                if not before or h.sums() != before:
                     raise CombineError(f"{name} does not come out of {Path(file).name} as it was: the file is damaged.")
                 os.utime(new, (g.attrs["modified"],) * 2)
                 replace(new, folder / name)
@@ -836,7 +902,7 @@ def main(argv=None) -> int:
     p.add_argument("--images", action="store_true", help="put the .wid and .bin files into it too. Without this they stay as they are")
     p.add_argument("--nwb", action="store_true", help="with these images, and .nwb as its ending: for the programs of other laboratories")
     p.add_argument("--codec", default="gzip", choices=["gzip", "zstd"], help="for images. zstd is faster, and MATLAB needs a plugin for it")
-    p.add_argument("--checksum", default=checksums.USUAL, choices=list(checksums.KINDS), help="for files without a note. The others keep the kind that is in it")
+    p.add_argument("--checksum", default=checksums.USUAL, choices=list(checksums.CHOICES), help="beside the one that is in the note of a file. With --check: also of files that have none of this kind yet")
     p.add_argument("--level", type=int, default=1)
     p.add_argument("--notes", help="folder with the notes of the programs, if it is not the one in rigs/lab.yaml")
     p.add_argument("--again", action="store_true", help="make it again, although it is there")
@@ -847,10 +913,12 @@ def main(argv=None) -> int:
     began, path = time.time(), Path(a.recording)
     try:
         if a.check:
-            got = check(path)
-            for name, right in got.items():
-                print(f"{'as it was' if right else 'DAMAGED OR MISSING'}  {name}")
-            return 0 if all(got.values()) else 1
+            lines = []
+            for c in examine(path, a.checksum, apart=True):
+                lines.append(c)
+                print(c)
+            print(f"Log: {write_log(path, ['Checked again', *lines])}")
+            return 0 if lines and all(c.right for c in lines) else 1
         if a.restore:
             for made in restore(path, a.out or path.parent):
                 print(made)
@@ -859,7 +927,7 @@ def main(argv=None) -> int:
         base = base_of(path.name) if file else a.recording
         folders = [*([path.parent] if file else []), *map(Path, a.folders)]
         made = combine(base, folders, a.out, _noted(base, a.notes), a.codec, a.level, a.again, images=a.images or a.nwb, ending=".nwb" if a.nwb else ".h5",
-                       checksum=a.checksum)
+                       checksum=a.checksum, log=print)
         size = sum(o["bytes"] for o in _about(made))
         print(f"{made}: {made.stat().st_size / 1e6:.1f} MB for {size / 1e6:.1f} MB of originals, checked ({time.time() - began:.0f} s)")
         return 0

@@ -34,6 +34,7 @@ COLUMNS = {  # name -> what it is. {}: the channel
     "stage_age_s": AGE,
     "z_planned_um": "Depth of a z series, fine + coarse z, as planned",
     "piezo_v": "Voltage of the piezo for this layer, as set",
+    "lens_plane_um": "This layer below the focus, set with the focus lens",
     "power_percent": "Power of the imaging laser, as set",
     "power_mw": "Power at the sample, calculated from the last measurement with the power meter",
     "power_arrived": "1: the power has reached what was set",
@@ -183,8 +184,9 @@ def add_table(path, file, name: str, at=None, text: str = "") -> None:
 def tables(build) -> None:
     """For combine.py: the table of each movie, with the times of its images there. One of a two-photon recording belongs to all channels, and has the times
     of the first."""
-    movies = {name[len(build.base):name.rindex(".")].strip("_"): f"{kind}_" for end, kind in ((".bin", "twophoton"), (".wid", "widefield"))
-              for name in build._movies if name.endswith(end)}
+    files = build.files.originals
+    names = {Path(name).stem[len(build.base):].strip("_"): name for end in (".bin", ".wid") for name in build._movies if files[name].end == end}
+    movies = {suffix: {".bin": "twophoton_", ".wid": "widefield_"}[files[name].end] for suffix, name in names.items()}
     for name, path in build.at.items():
         if not name.endswith(ENDING):
             continue
@@ -194,7 +196,7 @@ def tables(build) -> None:
         at, text = None, ""
         if movie is not None:
             text = f". The times are those of {movie.name}"
-            images = build.files.originals[next(m for m in build._movies if m[len(build.base):m.rindex(".")].strip("_") == suffix)].layout.rows
+            images = files[names[suffix]].layout.rows
             at = np.asarray(getattr(movie.timestamps, "data", movie.timestamps)) if movie.timestamps is not None else movie.starting_time + np.arange(images) / movie.rate
         try:
             add_table(path, build.file, build._name(f"{movie.name if own and movie is not None else own or 'twophoton'}_frames"), at, text)

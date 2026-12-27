@@ -12,7 +12,7 @@ from functools import lru_cache
 
 from ..engine.config import defaults, has_opto
 from ..engine.device import Wire
-from . import KIND_NAMES, KINDS, OPTIONAL, SIMULATED, Device, _candidates, devices, drivers, expected, kinds, load
+from . import KIND_NAMES, KINDS, OPTIONAL, SIMULATED, Device, _candidates, devices, drivers, expected, is_simulated, kinds, load
 
 
 @dataclass(frozen=True)
@@ -57,9 +57,14 @@ def _lists(engine: str) -> frozenset:
                      if w.path.split(".")[1] == "*")
 
 
+OWN_ONLY = {("miniscope", "camera")}  # (engine, kind): only devices that name this engine
+
+
 def fits(device: Device, engine: str) -> bool:
     if device.entry:
         return set(device.entry) <= _lists(engine)
+    if device.engines or (engine, device.kind) in OWN_ONLY:
+        return engine in device.engines
     return device.kind in defaults(engine)["hardware"]
 
 
@@ -141,6 +146,12 @@ def places(cfg: dict) -> list[Place]:
     return list(out.values())
 
 
+def choices_of(cfg: dict, kind: str, path: str) -> list[tuple]:
+    """(value, words) that the device of this kind offers for one setting. Empty: it does not have it, or it is simulated: then its driver is not loaded."""
+    wires = [] if is_simulated(cfg, kind) else [w for k, driver in _drivers_of(cfg) if k == kind for w in _wiring(kind, driver)]
+    return next(([(v, words[:1].upper() + words[1:]) for v, words in w.options] for w in wires if w.path == path and (w.applies is None or w.applies(cfg))), [])
+
+
 def missing(cfg: dict) -> list[str]:
     """What has to be entered or chosen before the setup can use its hardware, in words."""
     out = [f"{kind_name(k)}: not chosen yet" for k in present(cfg) if cfg["hardware"][k] == SIMULATED and k not in OPTIONAL]
@@ -190,6 +201,8 @@ def _wires(cfg: dict) -> dict:
         name = str(value).lower().strip("/")
         if p.wire.kind in ("do", "do_timed", "ao", "ai", "counter"):
             out[p.wire.kind[:2], name if p.wire.full or p.kind not in boards else f"{boards[p.kind]}/{name}"] = p.label, value
+        elif p.path == ("camera", "name"):  # of a behaviour camera
+            out["camera", name] = p.label, value
         elif p.wire.kind in ("com", "visa", "serial"):
             out[p.kind if p.wire.kind == "serial" else "port", name] = p.label, value
     return out

@@ -36,6 +36,7 @@ from .live_view import LiveView
 from .page_list import PageList
 from .pages import Room
 from .problem_strip import ProblemStrip
+from .report_window import RequestButton
 from .profile_dialog import NewUser, ProfileDialog, ask_name
 from .resources_bar import ResourcesBar
 from .session_page import details_on
@@ -205,10 +206,12 @@ class BaseWindow(QtWidgets.QMainWindow):
         if self.HERE and host is None:
             from .ephys.page import EphysPage
             from .ephys.starter import Starter
+            from .sensory_page import why_locked
             self.ephys = EphysPage(self)
             self.elsewhere = lock_reasons(self.cfg, self.HERE)
             if getattr(engine, "has_opto", False):  # its laser is on this computer, whatever the rig file says of the machines
                 self.elsewhere["Stim"] = ""
+            self.view_locks, self.elsewhere["VR"] = why_locked(self.elsewhere)
             if self.HERE == "imaging":
                 self.starter = Starter(self.ephys)
                 self.toolbar.layout().insertWidget(self.toolbar.layout().indexOf(self.snap_btn) + 1, self.starter)
@@ -470,12 +473,14 @@ class BaseWindow(QtWidgets.QMainWindow):
             a.setCheckable(True)
             a.setData(name)
         self.checksum_menu = menu.addMenu("Checksums")
-        for kind, title in checksums.KINDS.items():
+        for kind, title in checksums.CHOICES.items():
             a = self.checksum_menu.addAction(title, lambda k=kind: self._choose_checksum(k))
             a.setCheckable(True)
             a.setData(kind)
         self.profile_btn.setMenu(menu)
         lay.addWidget(self.profile_btn)
+        self.request_btn = RequestButton(lambda: self.cfg)
+        lay.addWidget(self.request_btn)
         self.clock = theme.label("00:00:00", "numbers")
         lay.addWidget(self.clock)
         return h

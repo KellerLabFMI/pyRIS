@@ -25,7 +25,7 @@ def gap(sched, cfg) -> tuple[int, int, int]:
     rate = sched.sample_rate_hz
     margin, pulse, closing = (int(round(float(ms) * 1e-3 * rate))
                               for ms in (cfg["fiber"]["margin_ms"], cfg["fiber"]["pulse_ms"], closing_ms(cfg)))
-    dark = sched.exposure_ticks + sched.readout_ticks
+    dark = sched.exposing_ticks
     return dark + margin // 2, pulse, sched.cycle_ticks - dark - pulse - closing - margin
 
 
@@ -34,7 +34,8 @@ def budget(sched, cfg) -> str:
     r = sched.sample_rate_hz / 1000
     _, pulse, spare = gap(sched, cfg)
     closing = f"shutter closing {closing_ms(cfg):g} ms + " if closing_ms(cfg) else ""
-    used = (f"Exposure {sched.exposure_ticks / r:g} ms + readout {sched.readout_ticks / r:.1f} ms + laser pulse {pulse / r:g} ms + "
+    readout = (sched.exposing_ticks - sched.exposure_ticks) / r  # 0 with a global shutter: all rows end together
+    used = (f"Exposure {sched.exposure_ticks / r:g} ms + {f'readout {readout:.1f} ms + ' if readout else ''}laser pulse {pulse / r:g} ms + "
             f"{closing}margin {float(cfg['fiber']['margin_ms']):g} ms")
     longest = (sched.exposure_ticks + spare) / r
     if spare < 0:
@@ -68,7 +69,7 @@ def pulse_table(schedule, fiber_volts: dict, fiber_px: dict, sched, cfg) -> Puls
     for trial in schedule.trials:
         c = trial.condition
         volts = tuple(float(v) for v in fiber_volts[c.fiber])
-        if not max(abs(v) for v in volts) <= limit:  # nor what is not a number
+        if not all(abs(v) <= limit for v in volts):  # nor what is not a number
             raise ValueError(f"Fiber {c.fiber} needs {volts[0]:.2f}, {volts[1]:.2f} V, outside the galvo limits (±{limit:g} V).")
         move_t.append(trial.start_frame * cycle)
         move_v.append(volts)

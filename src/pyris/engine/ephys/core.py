@@ -55,6 +55,7 @@ from ... import drivers
 from ..auxrec.splitter import Splitter
 from ..stim.control import HEAD
 from . import detectors
+from ..endings import raw_ending
 from .electrical import Failed, Runner
 from .images import Images
 from .loop import Loop, command_volts
@@ -155,7 +156,7 @@ class _Recording:
 
     def __init__(self, base, details, rate, channels, first, about):
         self.base, self.details, self.first, self.rate = Path(base), Path(details), first, rate
-        self.how = about["ending"], rate, channels, first, about["source"], about["stream"], about["digital"], about["here"], about["rise"]
+        self.how = about["ending"], rate, channels, first, about["source"], about["stream"], about["digital"], about["here"], about["rise"], about["raw"]
         self.stream: StreamWriter | None = None
         self.failed, self.missing = "", 0
         self.events = self._lines("events", EVENTS_HEAD)
@@ -402,7 +403,8 @@ class Core:
 
     def about(self) -> dict:
         """What a board for electrodes has found and set."""
-        return {} if self.cell else {**self.device.about(), "sample_rate_hz": self.device.rate, "can_measure": self.device.can_measure}
+        return {} if self.cell else {**self.device.about(), "sample_rate_hz": self.device.rate, "can_measure": self.device.can_measure,
+                                      "finds_shunts": self.device.finds_shunts}
 
     def impedances(self) -> tuple[dict, list]:
         """{name of the channel: (ohm, degrees)}, and the shunts: [(name, the other name or GROUND, how much of the voltage of one is also at the other)]"""
@@ -490,7 +492,7 @@ class Core:
 
     def _listen(self) -> dict:
         cfg = self.cfg
-        self.rate, self._lost = self.device.rate, 0
+        self.rate, self._lost, self._silent = self.device.rate, 0, False
         self._inputs, self._parts = [c["input"] for c in cfg["channels"]], {}
         self._order = self._factor = self.per_bit = None
         self.gains(cfg["channels"])
@@ -1095,6 +1097,8 @@ class Core:
             for part in self._parts:
                 part.problems.append(f"the board has left out {lost} samples, they are filled with the last ones before them")
             self.tell("log", (f"The board has left out {lost} samples.", "ERROR"))
+        if self.device.silent or self._silent:
+            self._no_headstage()
         if self._rows:
             rows, self._rows = self._rows, []
             self._note(rows)
@@ -1105,6 +1109,17 @@ class Core:
         if now - self._told >= TELL_S:
             self._told = now
             self.tell("now", self._now())
+
+    def _no_headstage(self) -> None:
+        """The recordings go on: the digital inputs are still right, and the headstage may come back."""
+        if self.device.silent:
+            words = "for a time the headstage did not answer: what is in the file for the electrodes was then not measured"
+            for part in self._parts:
+                if words not in part.problems:
+                    part.problems.append(words)
+        if self.device.silent != self._silent:
+            self._silent = self.device.silent
+            self.tell("log", ("The headstage does not answer. Look at its cable.", "ERROR") if self._silent else ("The headstage answers again.", "INFO"))
 
     def _trouble(self, words: str) -> None:
         """What is wrong, for the user and for the recordings that run. They go on."""
@@ -1376,14 +1391,14 @@ class Core:
         base = f"ephys_{started:%Y%m%d_%H%M%S}_{number}"
         channels = [{**c, **self.device.place(c), "per_bit": k} for c, k in zip(self.cfg["channels"], self.per_bit)]
         d = self.device
-        ending = self.cfg["file_ending"]
+        ending, raw = self.cfg["file_ending"], raw_ending(self.cfg, ".dat")
         folder = Path(self.cfg["_folder"])
         self.writer.put("open", number, folder / base, Path(self.cfg["_records"]), self.rate, channels, part.first,
                         {"ending": ending, "source": d.source or d.label, "stream": d.stream or ending, "digital": d.digital, "here": self.here,
-                         "rise": part.rise})
+                         "rise": part.rise, "raw": raw})
         if self._loop is not None and not follows:
             self._loop.new_recording()
-        self.tell("started", (number, {"base": base, "ending": ending, "started": started, "rise": part.rise, "first": part.first, "follows": follows,
+        self.tell("started", (number, {"base": base, "ending": ending, "raw": raw, "started": started, "rise": part.rise, "first": part.first, "follows": follows,
                                        "whole": part.whole, "alone": part.alone, "folder": folder}))
 
     def _run_sites(self, part) -> None:

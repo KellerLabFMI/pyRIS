@@ -1,0 +1,9 @@
+# Main Control Unit of SpikeGadgets with a headstage of Intan chips (HH128, HH256, Modular Stacking Headstage, Sprite32, Griffin, or several at a Headstage
+# Combiner Unit), over Ethernet. With or without an Environmental Control Unit.
+# https://spikegadgets.com/products/main-control-unit/
+name: SpikeGadgets Main Control Unit
+what: Records from up to 1024 electrodes (tetrodes, silicon probes) with a SpikeGadgets headstage, with its digital and analog inputs
+kind: electrodes
+driver: spikegadgets
+automatic: false
+settings: {}

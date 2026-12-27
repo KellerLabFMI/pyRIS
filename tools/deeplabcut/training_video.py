@@ -17,16 +17,15 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/pyris/engine/behaviour"))
-from eyefile import read_eye  # noqa: E402
+from eyefile import about_of, read_eye  # noqa: E402
 from small import part_of, small  # noqa: E402
 
 
 def read(file: Path) -> tuple:
     """(images per second, (rows, columns), the images one after the other, what its .json says)"""
-    video = file.suffix.lower() == ".avi"
-    about = file.with_name(f"{file.stem}.json" if video else f"{file.stem}_{file.suffix[1:]}.json")
+    about = about_of(file)
     about = json.loads(about.read_text(encoding="utf-8")) if about.exists() else {}
-    if not video:
+    if file.suffix.lower() != ".avi":
         meta, images = read_eye(file)
         return 1000 * (len(meta) - 1) / (meta[-1, 1] - meta[0, 1]) if len(meta) > 1 else 30.0, images.shape[1:], images, about
     source = cv2.VideoCapture(str(file))

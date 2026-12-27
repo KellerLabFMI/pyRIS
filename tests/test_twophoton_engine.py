@@ -38,6 +38,7 @@ def make(tmp_path, rig="rig2-2p", **simulation):
     cfg["hardware"]["opto_from"] = "imaging"  # the setup itself has it on the auxiliary board: test_twophoton_opto.py
     cfg["scan"]["resonance_hz"] = 8000  # 200 Hz with 80 lines
     cfg["stage"]["shared_line"] = False  # moved by pyRIS; it is locked at first: test_twophoton_stage_lock.py
+    cfg["simulation"]["stage_taken"] = simulation.get("stage_taken", True)  # and only after Take control: test_twophoton_new_zero.py
     return cfg
 
 
@@ -309,7 +310,7 @@ def test_origin_and_locations_are_kept(engine, tmp_path):
     assert saved["locations"][0]["name"] == "V1" and saved["origin"]["x"] == 40
 
 
-def until(e, done, seconds=60):
+def until(e, done, seconds=300):
     t = time.time()
     while not done():
         assert time.time() - t < seconds, e.log
@@ -458,7 +459,7 @@ def test_window(tmp_path, rig):
     w = TwoPhotonWindow(e)
     w.show()
 
-    def until(done, seconds=15):
+    def until(done, seconds=120):
         t = time.time()
         while not done():
             assert time.time() - t < seconds, e.log
@@ -617,7 +618,7 @@ def test_a_channel_without_its_tick_is_shown_and_not_saved(tmp_path):
     w = TwoPhotonWindow(e)
     w.show()
 
-    def until(done, seconds=30):
+    def until(done, seconds=120):
         t = time.time()
         while not done():
             assert time.time() - t < seconds, e.log

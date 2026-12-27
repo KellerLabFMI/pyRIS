@@ -71,11 +71,31 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
   asked. Its state is saved as `led_sources` in `_acq.json`. When the program closes, its output goes off.
 - COM ports are not probed. Only a port whose USB description names the laser is opened.
 - `hardware.usual_camera` (with `camera: auto`): tried first; its sensor is used for planning until a camera has answered,
-  and for the simulated one. Every camera file sets the same keys (tested), so nothing of the last camera is left.
+  and for the simulated one. Every camera file sets the same keys (tested), or they go back to the defaults, so nothing of the last camera is left.
 - The NI board is refused at the start if it cannot play digital lines from a hardware clock (`do_max_rate`).
 - Two cameras of different models are reported as an error: the timing is computed for one sensor.
 - `rig.engine` chooses engine and window (`ENGINES` in `rigs.py`), so another kind of setup does not touch this engine.
 - Settings that a device brings along are not stored in profiles and do not make a profile "changed".
+- **Untested devices** (`Device.words`, `drivers.untested`): without `tried: true` in its file a real device is called "untested" where it is chosen or listed. If a setup uses one, the
+  startup checklist gets a line for it and the log a warning. It stops nothing. Simulated devices are never in it.
+- **Stages on a COM port** (`drivers/serial_stage.py`): motor numbers, travel and counts per µm have to be entered, else the port is not opened. If a move is refused or an answer is missing, all axes
+  are stopped. None is ever sent home from here. `ZERO_BY_HAND`: can somebody give the controller a new zero at its panel? Then the zero has to lie away from the travel, as with the MCM5000
+  (`zero_too_near`). It is false only where the maker's manual rules it out (MPC-200, MCM3000, Zaber).
+- **Hamamatsu and Andor cameras** (`drivers/pylablib_camera.py`): each value is read back after it was set. A region, exposure or frame rate that the camera cannot do is refused instead of
+  taking the nearest one, and so is a camera that reads more slowly than the settings say, because then the light of one channel would fall into the images of the other. The counter starts
+  at 1 in each recording; with Hamamatsu it has the gaps that the stamp of the camera shows. Andor's driver does not say which images are gone when its memory is full: the recording ends with an error then.
+- **Thorlabs cameras** (`drivers/camera/thorlabs.py`): own calls of the maker's library, because those of pylablib need numba. The same checks (`drivers/checked_camera.py`).
+- **Basler and FLIR for imaging** (`drivers/camera/genicam.py`, on `drivers/genicam.py`, which the behaviour cameras use too): FLIR puts its 12 bits at the upper end of 16. They are moved down, and
+  every image is checked for bits below them, so that nothing is lost and no calculation in the camera goes unseen.
+- **`sensor.bits`**: how many bits of a pixel the camera uses, 16 for most. `pixel_bits(cfg)` takes the chosen modes into account. `Bits_per_pixel` is in the `.wii` only if there are fewer than 16.
+- **Modes of a camera** (`sensor.modes` in its file, `sensor.chosen` in the settings): each mode is a set of sensor settings that takes the place of the usual ones (`config.sensor(cfg)`); planning, drivers,
+  windows and files all read them there. A choice can also be a number with its limits (gain). The driver sets the mode, reads it back, and refuses to start if the camera did not take it.
+  `OF_ONE_CAMERA` in `drivers/__init__.py` goes back to the defaults when another camera is applied.
+- **Shutters** (`sensor.shutter`): `rolling`, `global`, `reset` (`engine/timing.py`). `Schedule.first_ticks` and `last_ticks` are the times from the first to the last row at the start and at the end of the
+  exposure. The check of the light goes through every start and, with a global reset, every length of a row.
+- **pco.edge 5.5 with Camera Link**: `raw_columns` refuses a region that would come compressed, and the driver looks for the table (`get_active_lookup_table`) after arming and after the start of the recording,
+  because pco's driver may choose it only then.
+- **Time per row of a pco camera**: the one that the camera says is taken only within 5 % of the one in its file. It is made for light sheets, and could be that of another speed.
 - Camera, light sources and laser can be changed in Settings (from `drivers.choices` and `devices("led")`, never a list of its own). An LED
   is replaced at its place in `leds` and keeps its line, so that the length of the list never changes. What belonged to one camera or laser
   only (serial number, cooling, trigger delay, name, wavelength, port) is cleared with it.
@@ -101,7 +121,8 @@ pco.edge 4.2 CLHS (fibre optic): as the Camera Link version, with 9.68 µs per r
 274 instead of 272 MHz. The driver takes the pixel rate of the camera nearest to the one in `devices/`, within 2 %.
 
 Prime 95B: rules from FiberQuest's tests: port 0, speed 1, gain 1 is the only 16 bit mode; speed 0 has 12 bit with three
-gains, of which pyRIS takes the first, "Full well" (only with `sensor.fast_readout`, never tried; other models: the fastest entry of PyVCAM's table with these bits); clearing "Never"; ask the camera
+gains (chosen as a mode, never tried; other models: the fastest entry of PyVCAM's table with these bits and this gain, the slowest one with `speed: slow`, and a run is
+prepared at the start to ask for the time per row: a Kinetix has two readouts with 16 bit, one of them 16 times slower); clearing "Never"; ask the camera
 nothing but frames while it runs (its readout time, asked then, ends the run); all filters in the camera off, or no start.
 
 ### Several setups on one computer (gui/units_window.py)
@@ -267,6 +288,11 @@ stamp in the first 14 pixels (counter, date, time with µs). The `.wii` keeps th
 (`FrameRate`, `ExpTime (90% duty cycle)`, `ROI_Constant`, `ROI_height`, `ROI_width`, the last three
 written as 0 as in the existing files) and adds new keys after them.
 
+Other endings (issue #533, `engine/endings.py`): `raw_ending` in the settings of each program, empty for the usual one. The settings file beside the raw one keeps its
+ending and says that of the raw file, only if it is not the usual one; `format_of` and `raw_beside` read it, and everything that asks for a kind of file asks them, never
+`path.suffix`. For usual endings no file is opened. The `.wii` of a movie with another ending is written at its start too, because nothing else would say what it is
+after a crash. The field is in Settings only for setups with `rig.made_in_pyris`: the lab's programs look for the usual endings.
+
 Board time of a frame: `preroll + frame x cycle_ticks + camera trigger offset` (in `_acq.json`).
 
 Exposure log (engine/exposure_log.py, optional, `board.camera_exposure_in`): each camera's
@@ -332,10 +358,15 @@ against the `.wid` before the raw file may be deleted (off by default).
 - It stops between two pieces of 32 MB while anything is recorded here (`helpers.recording`). Measured on Linux with 4 cores: at most 0.2 s after the start.
 - Chunks are compressed with several cores (`combine._put`) and written as they are; HDF5 itself uses one. What is read back is what decides, not how it was written.
 
+- `combine.examine` compares: each original as it comes out of the file, its checksums from before, and the separate file beside it if there is one. Every check goes
+  into `<base>_check.log`, which is itself no part of the recording (`_is_combined`).
+- The separate files are deleted only by the user (`nwb.delete_separate`), only with `nwb: true`, after a check of this very file (size and time) in which all was right, if the
+  file is complete and a copy of it on another drive (`same_drive`) was compared in the same check. Each one must still have the size and time that it had when it was compared.
+
 ### Checksums (engine/checksums.py)
 
 - The kind is that of the user (`users/<user>/user.yaml`), BLAKE3 without a user. It stands as the name of the value, in a note (`"blake3": "..."`) as in the attributes of an original.
-- `combine` checks a file with the kind of its note, and keeps that one. BLAKE2b (20 bytes) is only read. The compressed copy of a `.wid` compares two files with it and keeps nothing.
+- `combine` checks a file with the kinds of its note, and keeps them beside the chosen ones. BLAKE2b (20 bytes) is only read. The compressed copy of a `.wid` compares two files with it and keeps nothing.
 
 ## 6. Opto stimulation (engine/opto.py)
 
@@ -347,7 +378,9 @@ against the `.wid` before the raw file may be deleted (off by default).
   galvo settle time (300 µs) at each hop.
 - Checks before the start: targets exist, galvo volts within limits, power ≤ `laser.max_power_mw`,
   pulses fit the train, events do not overlap and end inside the recording, a calibration exists.
-  Different powers per event need analog power control; over USB one power is set per recording.
+  Different powers per event need analog power control (`laser.power_control: analog`); over USB one power is set per recording.
+- `laser.input` names the input of the laser at which the TTL line is plugged in. The drivers of `drivers/serial_laser.py` set the laser to it, read it back, and look for light
+  while the line is low. With an analog power the laser itself is set to the highest power allowed.
 - Option `blank_laser_during_led`: laser pulses only while no LED is on.
 - The pulses are part of the board stream, so every pulse is at a known tick and frame (`_stim.csv`).
 
@@ -408,6 +441,12 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
   the window, it made a setup with four windows open a third slower. New parts are announced to the Detacher (`parts_made`).
 - The page shows the modules of `stim.added`: those of the setup (`rig.yaml`), then what the user adds or takes off (kept in the profile). `keys()` is everything that this setup can have and is
   the list of *Add module*. What is used is always shown. Views are made when a module is looked at for the first time.
+- **Two pages, one `engine.stim`:** `Module.sensory` says whether a module is on *Sensory stimuli* (sound, and own modules with `sensory: true` in `stim_modules`, set by the page on which they are
+  made) or on *Stimulation*. `StimPage(sensory=True)` lists only those, and always the ones of pyRIS; both draw the pulses of everything that is used. Messages name the page (`Module.page`).
+- **The page Sensory stimuli** (`gui/sensory_page.py`) is called `VR` in the code and the settings, as before it had the sound. Its views are `VRPlace` and that `StimPage`; the first belongs to the module `vr` of a
+  setup, the second to `stim`, the third to `training` (`engine/machines.py`). Where the recorder is a page of the imaging program, the sound and the air puff are those of the recorder's engine.
+- **Its view Air puff** is `EventsView(engine, only="puff")` (`gui/auxrec/events_view.py`), a second view of the behaviour event `puff` that the page *Training* has too. There is one event with one line, so it
+  cannot be given twice; each view follows what is changed in the other, and arming it here adds it to the list there.
 - Looking and using are apart: the button with the name (`StimPage.buttons`) only shows a module, the one beside it (`use_btns`) uses it or leaves it out.
 - A line without a value is a placeholder: the module cannot be armed and nothing is driven. The same line twice, or one of a camera, LED, laser or
   shutter, is refused.
@@ -718,7 +757,7 @@ after a restart because devices are opened at start.
   Auxiliary recorder: its board; its stimulation lines are not touched before a module is armed.
   - The devices open by themselves when the engine is made, and their drivers switch off what they can while they open. The steps wait
     for that (60 s at most), switch off once more and take only a confirmed answer as done.
-  - It never moves a stage, never homes anything and never opens a shutter. The check itself sends nothing to the stage;
+  - It never moves a stage, never homes one and never opens a shutter. (A Thorlabs Elliptec mount for the laser power turns once while it opens, because it cannot know its angle; the laser's shutter is closed before.) The check itself sends nothing to the stage;
     its position is read all the time, as before.
   - The gain of the PMTs goes to the start value of the profile (`default_percent`), as before; the PMTs stay off.
   - An opto laser on the auxiliary board is not in the list: pyRIS does not connect to it, and only the Stimulation page speaks of it.
@@ -810,7 +849,8 @@ after a restart because devices are opened at start.
   size with times, depths and channels) and `plane()`, which reads one image, or some lines of it if `by_lines`. `other.OtherMovie` makes a `playback.Movie` of each
   channel. One file is a whole recording with all its channels, so what goes to another process as text is `Movie.source`: the path, "|" and the number of the
   channel. `Movie.layout` gives the z series, `Movie.whole_frames` says that a strip costs as much as a whole image. Signals: `signals_of()` of a module in `WITH_SIGNALS`,
-  asked by `trace.find`. `find_recordings` does not know these files: the list of a setup shows only its own recordings until a folder is chosen, and `listing.Listing` asks
+  asked by `trace.find`. Recordings of Trodes (`trodes.py`) have only signals: they are read piece by piece, and missing samples are found from the numbers of the samples by halves,
+  so a file of many gigabytes opens at once. `find_recordings` does not know these files: the list of a setup shows only its own recordings until a folder is chosen, and `listing.Listing` asks
   `formats.found_in`. The packages (czifile, nd2, liffile, oiffile, imagecodecs) are BSD-3-Clause; nd2 is installed without dask and ome-types, which reading does not need
   (`tool.uv.dependency-metadata` in pyproject.toml).
 - **Filters for the signals of electrodes and of a cell** (`engine/ephys/filters.py`, `gui/signal_filter.py`; issue #345), only for the view: each frequency of the
@@ -945,6 +985,14 @@ Widefield only. It replaces the ROI templates of the LabVIEW program and its cal
   recording runs, nothing waits for a file server: free space is asked in threads (`SPACE`), and starting one of four units looks after the
   others meanwhile (`in_time(meanwhile=)`). The auxiliary recorder keeps the folder that was checked when it began to listen.
 
+## What is in the pyRIS folder (engine/cleanup.py, gui/clean_up.py)
+
+- `look` counts the files of each kind (`KINDS`); a folder with no line of its own is counted under *Recordings and other files*. It takes seconds, so it runs in a thread.
+- `delete` takes only what has the name of a log file of pyRIS, or of a folder made by `helpers.scratch`, and only of a process that has ended. So a new kind of data is
+  safe without a line in this file. Every folder for temporary files has to be made with `helpers.scratch`, whose name holds the number of the process.
+- Links are neither followed nor counted. Both stop at the next file when a recording begins, here, in another pyRIS or after a crash of its program (`alone.running`).
+- Nothing is deleted without a press of the button. `tell` looks once, a minute after the start, and says so above `MUCH_GB`.
+
 ## Log file and command line (engine/journal.py, engine/words.py, gui/actions.py)
 
 - Each start of the program writes one file, `logs/pyris_<date>_<time>_<process>.log` in the pyRIS folder (not in git), in every mode.
@@ -977,6 +1025,10 @@ Widefield only. It replaces the ROI templates of the LabVIEW program and its cal
   typed fields of the log have. What the person writes goes through it as well before the link is opened. Rather too much is taken out than too little.
 - **Length:** GitHub refuses links over about 8,200 characters, and forgets the text of those over about 5,500 if the person has to sign in first
   (tried on 2026-12-26). The oldest steps are left out first. Windows Server 2022 opens links of 12,000 characters.
+- **The last 100 lines of the log** (Shreyas, 2026-12-27) do not fit into a link. They are shown below the report, copied to the clipboard when GitHub opens, and pasted by the
+  person in the place of a marked line. They are the lines of the file up to the error, without what was typed, chosen or given to a command, and cleaned like the rest.
+- **Requests for a feature** (Shreyas, 2026-12-27: pyRIS is for other laboratories too) go the same way: `RequestButton` in the bar of every window, in the start window and in
+  the window for a new setup. A new window needs it as well.
 - The text is made in a thread, the window blocks nothing, and no browser is started while anything is recorded on the computer.
 
 ## Speed (tools/performance.py)
@@ -1048,7 +1100,7 @@ Widefield only. It replaces the ROI templates of the LabVIEW program and its cal
   Everything on every page can be detached: `tests/test_detach_everywhere.py` opens all pages of each kind of program and fails if a panel,
   plot, image or table is in no part. A new engine needs a setup in its list.
 - The light tests on Devices go off when nobody sees them any more: their page is left, or their own window closes while another page is open.
-- What is made after the start, such as the setups on the page VR controller, calls `restore()` when it is there and `leave()` before it is deleted.
+- What is made after the start, such as the setups in the view VR controller, calls `restore()` when it is there and `leave()` before it is deleted.
   `add()` gives the Detacher parts that are on none of its pages: the page that several setups have together, and with `join()` Spine3D and
   Hologram. When such a window closes, its parts go back, and they come out again at the same place with it.
 - A window that belongs to no setup (`FewPages`: Train models, the overview of several setups) keeps its parts with its place (`OwnPlace.display`),
@@ -1131,6 +1183,26 @@ now asked for problems 10 times a second, not for every frame.
 **Clock.** The resonant scanner gives the line, the FPGA counts lines and gives one pulse per line, and this clocks the y galvo
 and the piezo. Lines are recorded in both directions: lines/s = 2 x resonance. 750 x 400 pixels are 60 Hz at 12 kHz (both
 setups; 15 Hz for each of 4 piezo layers) and 40 Hz at 8 kHz. `scan.resonance_hz` is the only value to change for the other scanner.
+
+**MEMS mirror** (`scan.mirrors: mems`; `mems.py`, `lens.py`, `drivers/scanner/ni_mems.py`; for new setups only, never run on hardware). Also lines in both
+directions, so files, display and ROIs are the same.
+
+- *Clock.* The board plays the sine of the fast axis and samples the PMTs from one clock; there is no line pulse. Half a period is a whole number of samples,
+  so the real frequency is the next one that the clock can do, and it must lie in `mems.min_hz` to `max_hz`.
+- *Pixels.* Samples are sorted into pixels of equal width by the cosine of the mirror (`mems.edges`) and averaged. `mems.fill` is the used share of a line.
+- *No jumps.* A thread writes the samples `mems.ahead_s` ahead, so that start and stop are ramps and the lens can move during a scan. It has no part in the timing.
+- *Lens.* `lens.curve` turns µm into volts. It is the axis z_fine, and `acquisition.plane_um` apart are the planes.
+  Nobody has to take control of it (`Stage.can_be_lens`): no control box moves it, and it has no zero that could change.
+- *Lens that the board does not play* (`lens.played: false`, `drivers/stage/varioptic_lens.py`, UCLA 2P Miniscope): only the axis z_fine, one plane. The same adapter
+  switches the amplifier of the mirror (`mems.enabled_by_lens`). Two places of the array that the devices share keep the beam from standing still: `mirror_zero`
+  (scanner at 0 V, no scan) must be there before the amplifier goes on or off, and without `mirror_on` no scan starts and a running one ends, shutter first.
+- *Silicon detectors* (`drivers/detector/hamamatsu_c11204.py`): the gain in % is a voltage between `detectors.*.lowest_v` and `highest_v` at 25 °C. It is sent for the
+  present temperature with every reading of the state, because the supply corrects only a voltage that it stores.
+- *Rate of the inputs.* The outputs have a quarter of it (`mems.PER_OUTPUT`) and can do 3.33 MS/s. So 12.5 MS/s is the most, also with an NI PXIe-6386.
+- *Distortion* (`distortion.py`, `gridslide.py`, `gui/twophoton/distortion_page.py`). `find_crossings` looks for the grid at any turn, `fit` gives µm as a polynomial of
+  the place in the image; between two focuses the coefficients are interpolated. Only copies for the screen are corrected (`Correction.image`), in the
+  GUI process. `engine.regions` are on the image that is shown; `regions_now` gives the pixels of the raw image, so traces never use corrected images.
+  Kept in `distortion.yaml` beside the rig file, with the settings of the mirror for which it holds; `Distortion.block` goes into the `.ini`.
 
 **Two galvos** (`scan.mirrors: galvo_galvo`; no setup of the lab has them, `scan.mirror_types` refuses them on rig2-2p and rig4-2p). `ScanPlan` stays one of lines
 in both directions, so files, display, ROIs and data viewer are the same. Never run on hardware.
@@ -1325,7 +1397,7 @@ always ends downwards by `stage.backlash_um`. Farther than `stage.max_goto_um` (
 
 **The control box moves the same stage** (`devices.Stage`). Every reading is compared with what pyRIS ordered: an axis stays where it rests or on
 its way to the target, within `stage.unexpected_um`. If two readings in a row say otherwise, or a move does not arrive in `timeout_s`, the stage is
-stopped and left to the box: pyRIS moves nothing until *Take control*, which is refused while the stage moves. *Leave to box* does the same by
+stopped and left to the box: pyRIS moves nothing until *Take control*, which is refused while the stage moves. The box also has it after every start and every new connection. *Leave to box* does the same by
 hand. Jobs and z series that are under way end with an error. Stop goes before everything that waits, drops the moves that wait, and has to be
 confirmed by the controller (three tries); z is stopped first. All this lowers the risk; it cannot rule out a collision. The commands of the MCM5000 have no
 checksum, so two senders on one serial line can garble a move into another valid one. So as long as `stage.shared_line` is
@@ -1335,6 +1407,18 @@ the physical controller, and the engine and the device refuse too. A real stage 
 then gives no positions. The simulated stage shows them. What moves nothing still works: *Set origin*, the relative z, the reference images, and *Measure shift* in x and y.
 Settings, Stage, *Move the stage with pyRIS* sets `shared_line: false`, after a window that says why it is dangerous, for the next start; taking the tick away
 stops and locks the stage at once. pyRIS never sends home (`Z`, through the whole travel) and never sets a new zero (`z`).
+
+**A new zero.** The panel of the MCM5000 can set one (`z`), and no command tells that it happened; then `min` and `max` and all saved places are wrong. So:
+- `take` gives a room around the place where the stage stands (`Stage.room`; `stage.room_xy_um`, `room_up_um`, `room_down_um`, `room_deg`), while somebody looks at the
+  microscope. It is counted from there, so a new zero from before cannot shift it. `check` refuses a target outside of it or outside of `min` and `max`. It ends when the
+  box gets the stage.
+- `take` is refused while an axis stands outside of its travel, and says that this can be a new zero.
+- While pyRIS has the stage, a new zero is a jump. At rest it is seen at once. During a move the count begins at 0 and goes on to the same number, so the first
+  reading after it, about 0.3 s later, has to lie outside of the travel: the MCM5000 is taken only if the travel of x and y begins 2 mm from 0, and the zero lies 2 mm deeper than the
+  travel of fine z (`zero_too_near`). Until it is stopped, fine z then goes up. Thorlabs' program lets these axes run at 5.8 mm/s; the speed on the rigs is to be checked.
+- An axis under way may not go back behind an earlier reading.
+- The rotation is left out, because its zero is in the middle: a new zero during one of its single steps can shift its room by at most that step.
+- x and y go on for one or two readings, until they are stopped. Only a switch that disconnects everything else while pyRIS has the stage prevents this.
 
 **Size of a pixel, from moves of the stage** (`pixelsize.py`, `gui/twophoton/pixel_size.py`, in the Stage panel). Images at the start, after x, back, after y,
 back, and after z if wanted: by pyRIS (`alone`, only while it may move the stage; fine z goes up) or one by one while the user moves (`begin`, `image`), which moves
@@ -1641,6 +1725,24 @@ camera; only what is different is written there. What the user sees: [fiber.md](
 - **Frames started by the camera:** the engine sends the mirrors to a point, and takes the third frame after they arrived, because the first can have
   begun before and the second is on its way. 925 points took 48 s with simulated devices. Protocols are refused (`FiberEngine.NO_PULSES`).
 
+## Miniscope (engine/miniscope/, gui/miniscope/, drivers/camera/miniscope.py, drivers/commutator/)
+
+`MiniscopeEngine` is the widefield `Engine` with one camera that starts its frames itself; its window is the widefield `MainWindow`. What the user sees: [miniscope.md](miniscope.md).
+For new setups only. Nothing of it has met a real device.
+
+- **Images:** the DAQ is a USB camera. Its YUY2 stream carries the 8-bit image as brightness. The raw bytes are asked for (Media Foundation, no conversion), because DirectShow converts to
+  colours, which changes values. One thread of the camera process keeps the connection, since the DAQ passes on commands only while images come.
+- **Commands** are I2C packets, written to three properties of the USB camera (`protocol.py`); what a model needs is in `devices/miniscope-*.yaml`: another model on the same DAQ is another file. The number of an image and
+  the quaternion are read back from other properties.
+- **What a camera says about each frame** (`Camera.values`) goes with the row of the frame through the recorder into a table (`framevalues.py`), and also to the engine
+  in small groups (`ValueFeed`). The movie comes first: a table that cannot be written is told once.
+- **Bits:** `sensor.bits` (8 here, else 16) says at which count a pixel is full; `Bits_per_pixel` in the `.wii` follows from it.
+- **Registration** (`registration.py`, `wide`): what is much wider than a neuron is taken out before the correlation. With simulated recordings 90 % of the errors were below 0.12 pixels.
+- **Commutator** (`engine/commutator.py`): a thread of its own, so that a serial port holds nothing up. `Turned` counts the turns about the vertical from the heading, and
+  adds up small turns where the head points so steeply (65°) that a heading has no meaning. It never turns unasked, and stands still after a failure until somebody presses *Follow the head* again.
+- **Arena** (`engine/behaviour/arena.py`): 19 ms per image of 372 x 240 pixels.
+- **Start without a wire** (`drivers/trigger_in/program.py`): the engine tells the behaviour camera when the first and the last image of a file came. `board` is not needed.
+
 ## Cooling of the cameras (engine/camera.py, gui/cooling_panel.py)
 
 `Camera.cooling()` says what the camera has and can (`fans`, `range_c` or `setpoints_c`); what it does not answer is left out and not shown.
@@ -1712,7 +1814,7 @@ One general module in place of the many LabVIEW programs for licks, water and ai
 - **A recorder in the imaging program** has its own engine, settings file and threads; it takes the stack ID straight from the imaging engine.
   The page is built when it is first opened.
 
-### The page VR controller (engine/vr/host.py, gui/vr/page.py)
+### The view VR controller of the page Sensory stimuli (engine/vr/host.py, gui/vr/page.py)
 
 - **It holds the windows of the separate programs** (`VRWindow`, `VRControlWindow`, `UnitsWindow` of either), without their top bars. They are `guests` of the window
   around them: started, asked and closed with it. Their engines draw and give signals in processes of their own.
@@ -1728,7 +1830,7 @@ size; any body part; networks are trained on another computer and run on the pro
 pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way recordings are cut come from pull request 42. How to use it: `behaviour-camera.md`.
 
 - **Three processes** (`engine.py`): the camera process saves each image, then puts it into shared memory (`frames.py`). The tracking process, at low
-  priority, takes the newest one and leaves out what it has no time for. The program has the window, the stack ID and the points. The camera process
+  priority, takes the newest one and leaves out what it has no time for (if not every image is saved: see there). The program has the window, the stack ID and the points. The camera process
   waits for neither of the others, only for the disk, and its queue holds 1 GB. If the program crashes, the camera process goes on until the signal falls and
   ends then (`Recorder.goes_on`). A recording by hand ends at once, because nobody could end it any more.
 - **The recording goes first** (`room.py`): the camera process says how long images waited until they were saved. If they are late for half a second, window and
@@ -1762,6 +1864,10 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
 - **Motion JPEG** (`video.py`): each image is compressed for itself, so there is no delay, any image can be read alone, and a file that
   was cut off can be read up to there. H.264 makes smaller files, but needs three to six times longer for an image, and loses the end of a file that was cut off.
   Lossless formats save only half. The `.csv` with the times is needed because the images follow the clock of the camera.
+- **GenICam cameras** (`drivers/genicam.py`, used by `drivers/behaviour_camera/genicam.py`): through the maker's GenTL producer with Harvesters (Apache 2.0) and the package genicam (EMVA,
+  free licence; installed, not copied), so one driver does for all makers and none of their own Python packages is needed. The packages hold all threads of Python while they wait, so the driver
+  asks without waiting, every half millisecond. An image that arrived damaged is thrown away there, which shows as a gap in the numbers.
+- **Time stamps of the camera** (`stamps.py`): mapped to the clock of the computer after each recording, by the images that came soonest in each second.
 - **Uncompressed** (`eyefile.py`): the `.eye` format of eye_monitor, for programs that read only that. `video.py --to-eye` makes it of a video.
 - **A changed setting** of the files counts from the next recording on. Of the tracking only on/off and rate can be changed during one: the likelihood decides
   which points make the pupil, so it has one value for a whole file.
@@ -1770,13 +1876,27 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
 - **As a page** (`gui/behaviour/page.py`) of the auxiliary recorder or of an imaging program it is the window and the engine of the program of its own, with a `host`
   (`engine/ephys/host.py`) that gives the stack ID, and with simulated devices the start signal. With a real camera the start signal comes over its own wire here too,
   or from the trigger channel of the auxiliary recorder on this computer.
+- **Several cameras on one computer** (`engine/behaviour/several.py`, `gui/behaviour/together.py`): each has an engine of its own with its own processes, so none can hold up another
+  one. The engines know each other only for the word in the names of the files, the number of cores, and to make room together (`Room.look(around=...)`) when images of any of them wait.
+  The page shows the window of each camera in a tab, and one with the images of all, drawn by the windows themselves at the rate that their recording leaves.
 - **The start signal from the recorder** (`engine/auxrec/start_signal.py`, driver `trigger_in/recorder.py`): the read loop of the recorder writes the time of each edge and up to when all
   are known into a named piece of memory (no file, no lock, nobody waits). The time of a sample is that of the earliest block of the last 10 s, so a late block does not move an edge. The writer of
   the camera process holds each image until the signal is known at its time, at most one block (`analog_in.block_ms`), or 1 s if the recorder falls silent; that is not
   counted as waiting for the disk. A recorder that does not listen ends no recording. Simulated recorders tell nothing, so that they cannot start real recordings
-- **Only the values** (`save.images: none`): the points are the raw data then. The camera process writes the time of each image (`eyefile.TimesWriter`) and gives every one of them away;
-  the tracking takes one after the other (`Frames.next`, `frames.MANY` places) and is not slowed down (`room.VALUES_STEPS`). Images without points are counted and are a problem of
-  the recording. While the tracking is not ready, the camera process is told to save the images (`BehaviourEngine._save_what`).
+- **True times of the images** (`exposures.py`, `engine/auxrec/edges.py`): the recorder writes the edges of its digital channels, in samples, into a named piece of memory for each. After a
+  recording the program matches them to the images: counted from the first pulse after the start of the camera, with the numbers of the driver. An image can be late, never early, so the shortest way
+  from the end of a pulse to the arrival is the same all the time; if it grows for good by one period, an image was lost unnoticed. The times are samples since the edge of the start signal on
+  the same board, so no clock of a computer is in them. The simulated camera gives its pulses itself.
+- **Values and video in parallel** (`save.images: all`, the default): the values of the images that were followed are beside the video, so that both can be compared before the video is left out.
+- **Not every image is saved** (`save.images: some` or `none`): the values are the raw data then. The camera process puts every image into a line in shared memory
+  (`frames.Line`: first in, first out), and the tracking takes them from there, the oldest first. The program says that an image is done when its values are in the file. Before the camera
+  process puts the next one in, it looks at the oldest ones (`Recorder._settle`): one that is done goes; one that has waited for `WAIT_S`, or whose place is needed, is written into
+  `_few.<ending>` itself. This one rule holds for whatever goes wrong with the tracking, the program or the file with the values, and it keeps times and images in their order. The
+  tracking begins with none that has less than a quarter of the time left, or many images would be followed and saved as well. It does not give way to the disk
+  (`room.VALUES_STEPS`), because the images would have to be written in place of the values. While nothing is followed, the camera process is told to save all images
+  (`BehaviourEngine._save_what`). The name `_few` is there because calliopy's `find_saccades` takes any `.eye` file for a whole recording.
+- **Brightness of the eye and movement of the face** (`face.py`) are what `find_saccades` takes from all images beside the pupil. They are measured in the second half of the work on an
+  image, because the movement needs the image before, and give the same numbers.
 - Not run with a real camera: `rigs/behaviour-camera/TODO.md`.
 
 ## Quests (engine/quests/, gui/quests/, tools/quests/)
@@ -2012,6 +2132,10 @@ choices made for that.
 - **What is recorded** (issue #250): `file_ending` is EEG, LFP or tetrode (`settings.RECORDED`), of a cell always patch. It decides the names of the files and which of the
   `save_folders` counts (`host.source_of`), nothing else; `host.called` has the word for it in the window. It can be changed while the board listens, but not in a recording. The process tells
   the ending of each file that it opens, so the name is right even if a trigger comes at that very moment. A tetrode is a detector for spikes with four channels.
+- **Movable tetrodes** (issue #534; `drive.py`): the log belongs to the mouse, so it is in the mouse folder, one file for each day and setup. Entries are only ever added; one
+  that was wrong is taken back by a later one, and the depth is always summed anew from all of them. So no computer overwrites what another one has entered, and a day that
+  cannot be read is an error, not a wrong depth. Each entry has its way in µm, so the pitch of a screw is not applied to turns of before it. Files are written in threads. It is off unless
+  `tetrode_drive.on` is set; the process that reads the board knows nothing of it.
 - **Several boards** each have an engine and a process of their own. `EphysPage.places` has all that belong to the setup, also those on the other computer.
 - **Cutting and stack IDs** are those of the auxiliary recorder (`splitter.py`, `follower.py`). Started here, the Record button takes the place of the trigger channel.
 - **Main and listener** (`started_by`; issues #178 and #252; leader and follower in the code): in an ePhys setup `trigger` or `here`; in an imaging
@@ -2083,6 +2207,19 @@ Shreyas, 2026-12-24: the EEG recorded so far with Open Ephys and HACER-MAN has t
   `_onebox.py`, `_xdaq.py`): the order of the steps and the maps of the electrodes follow the plugin of Open Ephys. imec's library is not in the repository, it is loaded from
   where Open Ephys has put it; the XDAQ goes through `pylibxdaq` (MIT), which `pyxdaq` brings. One probe is one board, because every headstage has its own
   clock; samples are numbered by the time that comes with each. Tried only against imitated libraries. No setup uses them, so nothing of them is loaded.
+- **Driver for SpikeGadgets** (issue #535; `drivers/electrodes/spikegadgets.py`): reads the Main Control Unit over Ethernet, as Trodes does, whose published source (GPL-3.0 or later)
+  describes the protocol. Not through Trodes and its network interface, because that would put a second program between the board and the file, with a delay for the closed loop and
+  possible losses that pyRIS cannot see. One UDP packet is one sample, so 30,000 of them come per second; they are taken in the thread that reads the board, out of 64 MB that the
+  system keeps for it. Tried only against an imitation: 1024 electrodes at 30 kHz for 20 s over the network interface of one Linux computer, none lost, with a fifth of one core.
+  How long the head of a packet is depends on the headstage; the driver looks at some packets before it listens and refuses what does not fit. A damaged packet counts as lost and
+  does not end the recording.
+- **The rest of the SpikeGadgets hardware** (issue #574; the bytes in `drivers/spikegadgets.py`, the USB socket as a driver of its own, `spikegadgets_usb.py`, which only
+  replaces the connection). Inputs 9 to 32 are channels of their own, because the column of digital lines in the file has 16 bits. Neuropixels probes are read as Trodes has set
+  them: pyRIS sends them nothing, so it cannot set them wrongly. Pixie384 and Kodama have the chip of a probe 1.0 without a shank: their inputs are the channels of the chip, in the same order, and the
+  number that Trodes uses goes into the description of the raw data. Impedances have no phase, because it is not known where the sine begins. Current: one pattern of the unit for each
+  site, a train that ends by itself; the unit marks the samples in which current flows, which the same check follows as with the XDAQ. The unit does not confirm commands, so the
+  pattern and the step are sent twice; at first all its memories are cleared, because a pattern that Trodes has left there would start together with ours; the stimulator is
+  switched off when the unit is opened, at Stop and at the end. `spikegadgets.stimulate` is false until somebody has looked at the current. Tried only against an imitation.
 - **Lost samples** (`drivers/counted.py`): the boards number their samples. Missing ones are filled with the last value and counted; a gap of more
   than 10 s ends listening with a message.
 - **Reference** only in the window and for the detectors, never in the file: a mean that was taken off cannot be put back.
@@ -2188,7 +2325,16 @@ the one of the lab's protocol (Jordan 2021): Luigs & Neumann Mini 25, SM-5.
 - **Driver** (`drivers/manipulator/sm5.py`): from the maker's description of the interface V1.8. The messages are compared in a test with those that
   LandNSM5 (Michael Graupner) and holypipette (Romain Brette) send to real boxes. An answer does not say to which message it belongs, except that to the beginning of a
   connection: after silence everything begins with this one, so that a late answer is not taken for the next one.
-- Not run with a real box.
+- **Sensapex uMp** (`drivers/manipulator/ump.py`, issue #604): the maker's library libum, called with ctypes from their package `sensapex`. The Python part of that package is not
+  used: it repeats and corrects moves by itself, up to five times, and frees a stuck axis with a relative step, which moves twice if it arrives twice.
+  - The device says whether it still moves (`moves`), how far its axes go (`travel`), how near it comes (`arrived_um`), and keeps to the speed of the way (`keeps_speed`). One that
+    stands still beside its place gets the same order again after 0.3 s, five times in all.
+  - Pieces of 0.25 s, not 0.1 s: ACQ4 has found that shorter movements miss their place by much. Never below 1 µm/s: sensapex-py says that this crashes it.
+  - The library gives 0 for the position of an axis that it does not know. A step from there would drive the tip through its whole travel. So each position is read twice,
+    fresh and from the library's memory, where such an axis is left out.
+  - Numbers from 20 on are refused: these are Sensapex's stages and pressure controls.
+  - Tried with the maker's library 1.504.7 on Linux against an imitated uMp-4 in the network: ways, stop, lost confirmations, silence.
+- Not run with a real box or a real uMp.
 
 ## Virtual reality (engine/vr/, gui/vr/, drivers/vr_screen/, vr_position/, vr_marker/)
 

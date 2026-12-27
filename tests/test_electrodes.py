@@ -117,7 +117,8 @@ def test_an_eeg_recording_as_it_was_with_open_ephys(make, tmp_path, process):
     first, high = round(r["times"][0] * 30000), volts[:, 33] > 2
     assert abs(first - 135000) <= 300 and abs(len(high) - 112500) <= 300 and abs(int(high.sum()) - 90000) <= 1
     sync = rises(volts[:, 32], 1.0) / 30000  # load_EEG.m of calliope: channel 33, above 1 V
-    assert len(sync) >= 2 and (np.diff(sync) > 0.99).all() and (np.diff(sync) < 2.05).all()
+    # 1 to 2 s from one to the next, by chance: two of them, or only one if it is near the middle
+    assert (np.diff(sync) > 0.99).all() and (np.diff([0, *sync, len(volts) / 30000]) < 2.05).all()
     about = json.loads((tmp_path / "records/0/S1-T1_EEG_ephys.json").read_text(encoding="utf-8"))
     assert about["stack_id"] == 1 and about["problems"] == [] and about["board"]["headstages"] == ["A1: 32 electrodes"]
     assert about["settings"]["sync"] == {"shortest_s": 0.5, "longest_s": 1.0}
@@ -126,7 +127,8 @@ def test_an_eeg_recording_as_it_was_with_open_ephys(make, tmp_path, process):
 
 
 def test_the_start_trigger_at_a_digital_input_is_exact(make, tmp_path):
-    e = make(cfg=load_config(rigs.rigs()["xdaq-lfp"].path), simulation={"first_s": 5.0, "high_s": 1.0})  # late: before it, the stack ID of the main program has to be read once
+    e = make(cfg=load_config(rigs.rigs()["xdaq-lfp"].path), simulation={"first_s": 5.0, "high_s": 4.0})
+    # late: before it, the stack ID of the main program has to be read once. Long: the new one is read while it is high, also if the computer is held up
     assert e.label == "Simulated electrodes"  # no NI board is opened without a line for it
     e.listen()
     until(lambda: e.recordings)
@@ -134,9 +136,9 @@ def test_the_start_trigger_at_a_digital_input_is_exact(make, tmp_path):
     e.settle()
     assert e.recordings[0]["problems"] == []
     r = oefile.read(tmp_path / "raw" / "S1-T1_LFP")
-    assert r["data"].shape == (round(1.75 * 30000), 18) and r["times"][0] == 4.5
+    assert r["data"].shape == (round(4.75 * 30000), 18) and r["times"][0] == 4.5
     changes, at = np.load(tmp_path / "raw" / "S1-T1_LFP_DIs.npy"), np.load(tmp_path / "raw" / "S1-T1_LFP_DIt.npy")
-    assert changes.tolist() == [1, -1] and at.tolist() == [5.0, 6.0]
+    assert changes.tolist() == [1, -1] and at.tolist() == [5.0, 9.0]
 
 
 def test_started_here_with_pulses_for_the_events(make, tmp_path):

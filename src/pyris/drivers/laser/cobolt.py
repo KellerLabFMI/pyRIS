@@ -11,25 +11,22 @@ from __future__ import annotations
 
 from ...engine.config import plays_opto
 from ...engine.device import Wire
-from ...engine.laser import OPTO_FROM, Laser
+from ...engine.laser import OPTO_FROM
+from ..serial_laser import CableLaser
 
 
-class CoboltLaser(Laser):
+class CoboltLaser(CableLaser):
     driver, title = "cobolt", "Cobolt"
     wiring = (OPTO_FROM, Wire("laser.com_port", "COM port of the opto laser", "com", applies=plays_opto),
               Wire("laser.shutter_open_ms", "Opening time of its shutter (ms)", "number", applies=plays_opto, hint="From the edge of the TTL until the light is full"),
               Wire("laser.shutter_close_ms", "Closing time of its shutter (ms)", "number", applies=plays_opto, hint="From the edge of the TTL until the light is gone"))
     label = "Cobolt"
-    port = None
+    GAP_S = 0.1  # as in pycobolt, else commands are lost
 
     def open(self) -> None:
-        import serial
-        name = str(self.cfg.get("com_port", "")).strip()
-        if not name:
-            raise RuntimeError("the COM port of the Cobolt laser is not entered (laser.com_port).")
-        self.port = serial.Serial(name, 115200, timeout=1, write_timeout=1)
+        name = self._connect()
         try:
-            model, number = self._ask("glm?"), self._ask("sn?")
+            model, number = self._talk("glm?"), self._talk("sn?")
             known = [x for x in (model, number) if x and "error" not in x.lower()]
             if not known:
                 raise RuntimeError(f"The device on {name} is not a Cobolt laser ({model or number!r}).")
@@ -37,37 +34,23 @@ class CoboltLaser(Laser):
             self.check_identity(self.label)
             super().off()
         except Exception:
-            self.port.close()
-            self.port = None
+            self._disconnect()
             raise
         self.connected = True
 
-    def close(self) -> None:
-        try:
-            super().close()
-        finally:
-            if self.port is not None:
-                self.port.close()
-                self.port = None
-
-    def _ask(self, text: str) -> str:
-        self.port.reset_input_buffer()
-        self.port.write((text + "\r").encode("ascii"))
-        return self.port.readline().decode("ascii", errors="replace").strip()
-
     def _command(self, text: str) -> None:
-        if (answer := self._ask(text)).upper() != "OK":
+        if (answer := self._talk(text)).upper() != "OK":
             raise RuntimeError(f"the Cobolt laser answered {answer!r} to {text!r}")
 
     def off(self) -> None:
         super().off()
-        if (answer := self._ask("l?")) != "0":
+        if (answer := self._talk("l?")) != "0":
             raise RuntimeError(f"asked for its emission it said {answer!r}")
 
     def set_power(self, mw: float) -> None:
         self.check_power(mw)
         self._command(f"p {mw / 1000:.5f}")
-        answer = self._ask("p?")
+        answer = self._talk("p?")
         try:
             ok = abs(1000 * float(answer) - mw) <= max(0.1, 0.01 * mw)
         except ValueError:

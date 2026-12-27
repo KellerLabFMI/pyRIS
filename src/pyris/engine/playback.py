@@ -44,6 +44,7 @@ import numpy as np
 import numpy.ma  # noqa: F401  otherwise the first np.median loads it: in the thread of the window, after Record has been pressed
 
 from . import formats, helpers
+from .endings import format_of
 from .files import record_folder
 from .journal import commands
 from .recorded import base_of
@@ -71,19 +72,23 @@ def _split_name(stem: str) -> tuple[str, str]:
     return (base, suffix) if base else (stem, "")
 
 
-def _signals_in(name: str, beside) -> tuple[str, str] | None:
-    """The recording, and what there is of it, of a file that makes a recording without movies one. beside: the names of all files in its folder."""
-    stem, ext = os.path.splitext(name)
+def _signals_in(name: str, beside, ext: str) -> tuple[str, str] | None:
+    """The recording, and what there is of it, of a file that makes a recording without movies one. beside: the names of all files in its folder.
+    ext: endings.format_of it."""
+    stem = os.path.splitext(name)[0]
     if ext == ".oebin":
         return _split_name(stem)
     if ext == ".lvd":
         return stem, "Aux"
     if name.endswith("_photometry.csv"):
         return stem.removesuffix("_photometry"), "Photometry"
-    if ext in (".eye", ".eyeR") or f"{stem}_{ext[1:]}.json" in beside:  # a behaviour camera with another word, uncompressed
-        return stem, "Camera"
-    base, _ = _split_name(stem.removesuffix("_repaired")) if ext == ".avi" else ("", "")
-    return (base, "Camera") if base else None
+    base = stem.removesuffix("_few")
+    if ext in (".eye", ".eyeR") or f"{base}_{ext[1:]}.json" in beside:  # a behaviour camera with another word, uncompressed
+        return base, "Camera"
+    base = stem.removesuffix("_repaired").removesuffix("_times")
+    if ext == ".avi" or name.endswith("_times.csv") and f"{base}.json" in beside:  # there is no image at all if only the values were saved
+        return _split_name(base)[0], "Camera"
+    return None
 
 
 def _movie_at(path) -> Path | None:
@@ -115,8 +120,8 @@ def find_recordings(folders, limit: int = 100, base: str = "", signals: bool = F
             continue
         names = {e.name for e in entries}
         for e in entries:
-            stem, ext = os.path.splitext(e.name)
-            beside = signals and _signals_in(e.name, names)
+            stem, ext = os.path.splitext(e.name)[0], format_of(folder / e.name, names)
+            beside = signals and _signals_in(e.name, names, ext)
             if ext not in (".wid", ".h5", ".bin", ".tif") and not e.name.endswith("_acq.json") and not beside or e.name.endswith(FIBER_H5):
                 continue
             if ext == ".h5" and COMBINED.fullmatch(stem):  # all files of a recording in one (combine.py): no movie
@@ -166,6 +171,8 @@ class Movie:
     layout = None  # how the frames are divided into depths (zlayout.Layout), if it is known without the .ini of a two-photon recording
     first_s = 0.0  # time of its first frame, by the clock of the signals in the same file (NWB)
     other = False  # it is a file of formats/
+    format = ".wid"  # the usual ending of such a file, see endings.py
+    distortion = None  # two-photon miniscope: how to put its images straight (twophoton/distortion.py)
 
     @property
     def source(self) -> str:
@@ -282,7 +289,7 @@ class Movie:
 class BinMovie(Movie):
     """One channel of a two-photon recording (.bin), one piezo layer of it."""
 
-    stamp, dtype = 0, np.int16
+    stamp, dtype, format = 0, np.int16, ".bin"
 
     def __init__(self, path, layer: int = 0, records=None):
         from .twophoton.binfile import BinReader, read_ini
@@ -315,6 +322,22 @@ class BinMovie(Movie):
         if self.fps is None:
             self.problems.append(f"{self.path.name}: no frame rate in the .ini file")
         self.blank = self._blank_frames()
+        if self.info.get("pyris.scan.distortion_order") and self.full_field():
+            from .twophoton.distortion import Distortion
+            try:
+                self.distortion = Distortion.from_block({k.removeprefix("pyris.scan."): v for k, v in self.info.items()}, self.full_field(), self.skip)
+            except (KeyError, ValueError) as error:
+                self.problems.append(f"{self.path.name}: the distortion cannot be corrected ({error})")
+
+    def straight(self, z_um: float | None = None):
+        """The Correction of the images of this layer. z_um: depth in a z series (fine + coarse), None: where it was during a time series."""
+        try:
+            fine, coarse = (float(self.info.get(f"pyris.stage_z_{k}_um", 0) or 0) for k in ("fine", "coarse"))
+            focus = fine if z_um is None else float(z_um) - coarse
+            planes = [float(v) for v in str(self.info.get("pyris.scan.lens_planes_um", "")).split()]
+        except ValueError:
+            focus, planes = 0.0, []
+        return self.distortion.at(focus + (planes[self.layer] if self.layer < len(planes) else 0.0))
 
     def _blank_frames(self) -> np.ndarray:
         return self._read_blank(self._bin.total)[self.layer::self.layers][:self.n]
@@ -411,7 +434,7 @@ def open_movie(path, layer: int = 0, records=None) -> Movie:
     """path: or a Movie.source."""
     if formats.kind_of(formats.split(path)[0]):
         return formats.movie_of(path, layer)
-    ext = Path(path).suffix
+    ext = format_of(path)
     return BinMovie(path, layer, records) if ext == ".bin" else TifMovie(path, records) if ext == ".tif" else Movie(path, records)
 
 
@@ -504,8 +527,8 @@ class Recording:
         path = formats.main_of(path)
         if formats.kind_of(path):
             return cls(formats.entry_of(path), records, look)
-        if look is not None and (path.suffix not in (".wid", ".h5", ".bin", ".tif") or path.name.endswith(FIBER_H5)):
-            base = base_of(path.name)
+        if look is not None and (format_of(path) not in (".wid", ".h5", ".bin", ".tif") or path.name.endswith(FIBER_H5)):
+            base = base_of(path.stem + format_of(path))
             found = find_recordings([path.parent, *folders], base=base, signals=True)
             return cls({**(found[0] if found else {"base": base, "folder": str(path.parent), "channels": {}}), "beside": str(path.parent)}, records, look)
         if path.name.endswith(FIBER_H5):  # chosen for its movie

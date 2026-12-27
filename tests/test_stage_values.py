@@ -49,6 +49,18 @@ def test_counts_are_worked_out():
         scale("x", [start, away], 0, False)
 
 
+def test_a_controller_that_always_counts_the_same(engine, monkeypatch):
+    """The travel is measured with the same scale with which the driver later moves, not with that of a ruler."""
+    v = engine.stage_values
+    monkeypatch.setattr(type(engine.links["stage"].driver), "COUNTS", 10)
+    at = [0]
+    monkeypatch.setattr(v, "_counts", lambda: {1: (at[0], None)})
+    assert not read(engine, v.begin, "x", "counts", hands_off=True)
+    at[0] = 10200
+    assert "always counts 10. Was the stage moved by 1200 µm?" in read(engine, v.read, 1200, hands_off=True)
+    assert not read(engine, v.read, 1000, hands_off=True) and v.found.counts == 10
+
+
 def test_steps_for_each_count():
     zero = ({1: 0, 5: 0}, {1: 0, 5: 0})
     assert steps_of(1, zero, ({1: 2000, 5: 0}, {1: 25600, 5: 0})) == 12.8
@@ -237,7 +249,7 @@ def test_part_of_the_settings(engine):
         p.update_state()
         assert "motor 3, 10 counts and 25.6 steps per µm" in p.status.text() and p.use.isVisible() and not p.go.isVisible()
         p.use.click()
-        fields = {f.path[-1]: f for f in w.settings.fields["Stage z"] if f.path[2] == "z_fine"}
+        fields = {f.path[-1]: f for f in w.settings.fields["Stage z"] if f.path[:3] == ("stage", "axes", "z_fine")}
         assert fields["motor"].value() == 3 and fields["invert"].value() is True and not p.use.isEnabled()
     finally:
         w.close()

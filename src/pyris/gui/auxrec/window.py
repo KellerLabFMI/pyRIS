@@ -25,9 +25,9 @@ from ..detach import seen
 from ..limit_tip import LimitTip
 from ..log_panel import LogPanel
 from ..recording_list import RecordingsPanel
-from ..settings_page import RESTART, SettingsPage, _Field as F, nwb_file
+from ..sensory_page import SensoryPage
+from ..settings_page import RESTART, SettingsPage, _Field as F, nwb_file, own_ending
 from ..stim_page import StimPage
-from ..vr.page import VRPlace
 from ..triggers import share
 from .channels_page import ChannelsPage
 from .page import as_page
@@ -62,12 +62,14 @@ class RateTip(LimitTip):
 
 def sections(cfg: dict) -> list[tuple]:
     return [
-        ("General", ("file_prefix", "nwb", "vr_controller_file", "vr_stimulus_file", "min_free_disk_gb"), RESTART, [
+        ("General", ("file_prefix", "raw_ending", "nwb", "vr_controller_file", "vr_stimulus_file", "min_free_disk_gb"), RESTART, [
              F(("vr_controller_file",), "File with the settings of the VR controller",
                tip="The VR controller on this computer writes it. The settings go into the .ach file. Empty: there is none."),
             F(("vr_stimulus_file",), "File with what the virtual reality shows",
               tip="The virtual reality on this computer writes it. A recording of the 2D tunnel or of sparse noise then gets a .vrd file. Empty: there is none."),
-            F(("file_prefix",), "File name prefix"), *nwb_file(cfg),
+            F(("file_prefix",), "File name prefix"),
+            *own_ending(cfg, ".lvd"),
+            *nwb_file(cfg),
             F(("min_free_disk_gb",), "Tell when less is free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB")]),
         ("Stimulation", ("hardware", "pulse_out", "sound_out"), RESTART, [
             F(("hardware", "pulse_out"), "Board with the stimulation lines", "choice", choices("pulse_out")),
@@ -141,9 +143,10 @@ class AuxRecWindow(BaseWindow):
             changed.connect(self.rate_tip.work_out)
             changed.connect(self.traces_tip.look)
         before = (QtWidgets.QWidget(), self.ephys) if host is None else ()  # images: never on this computer, so the page is empty and locked
-        self.behaviour, self.vr = (BehaviourPage(self), VRPlace(self)) if host is None else (None, None)
+        self.behaviour, self.sensory = (BehaviourPage(self), SensoryPage(self, self.stim)) if host is None else (None, None)
+        self.vr = self.sensory and self.sensory.vr
         self.channels = ChannelsPage(engine, self._channels_changed)
-        own = (self.behaviour, self.stim, self.vr, self.training, self.channels) if host is None else (self.stim, self.log)
+        own = (self.behaviour, self.stim, self.sensory, self.training, self.channels) if host is None else (self.stim, self.log)
         for w in (*before, page, *own, self.settings):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
@@ -381,6 +384,8 @@ class AuxRecWindow(BaseWindow):
             self._drawn = now
             self._draw(busy)
             self.stim.update_state()
+            if self.sensory is not None:
+                self.sensory.update_state()
             self.training.update_state()
             if seen(self.channels) and self.live_view.due("channels"):
                 self.channels.update_state()

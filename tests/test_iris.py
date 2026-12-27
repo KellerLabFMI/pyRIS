@@ -151,7 +151,7 @@ def test_the_program_plays_it_before_the_first_window_and_after_the_last(app, an
 
     import labstyle
     from pyris import main, rigs
-    from pyris.engine import journal, profiles
+    from pyris.engine import cleanup, journal, profiles
     from pyris.gui import actions, base_window, iris, profile_dialog, session_end, startup_panel, theme
     order, colors_of = [], []
 
@@ -193,7 +193,7 @@ def test_the_program_plays_it_before_the_first_window_and_after_the_last(app, an
     for module, name in ((theme, "set_program_icon"), (labstyle, "apply_style"), (labstyle, "apply_plot_style"),
                          (base_window, "tell_unexpected_errors"), (base_window, "free_memory_between_events"),
                          (startup_panel, "start_up"), (startup_panel, "opened"),
-                         (session_end, "wait_for_us"), (profiles, "remember"), (rigs, "remember"), (journal, "start"),
+                         (session_end, "wait_for_us"), (profiles, "remember"), (rigs, "remember"), (journal, "start"), (cleanup, "start"),
                          (actions, "Actions")):
         monkeypatch.setattr(module, name, lambda *_: None)
 
@@ -203,7 +203,18 @@ def test_the_program_plays_it_before_the_first_window_and_after_the_last(app, an
         prepare()
     monkeypatch.setattr(iris, "play", play)
     monkeypatch.setattr(profile_dialog, "ProfileDialog", Dialog)
-    monkeypatch.setattr(rigs, "load_class", lambda _name, window=False: Window if window else lambda cfg: None)
+    monkeypatch.setattr(rigs, "load_class", lambda _name, window=False: Window if window else lambda cfg: SimpleNamespace(_msg=None))
     assert main.main(["--rig", "rig1-wf-2c", "--simulate"]) == 0
     assert order == ["iris opens", "choice"] + (["window", "place", "shown", "closed", "iris closes"] if answer != "cancel" else [])
     assert colors_of == [theme.colors(theme.LOGO), None][:len(colors_of)]  # violet while nobody is chosen, then as the theme
+
+
+def test_the_logo_of_the_readme_moves_like_the_film(monkeypatch):
+    """If this fails after a change of the film or its colours: uv run python tools/readme_logo.py"""
+    monkeypatch.syspath_prepend(str(ROOT / "tools"))
+    import readme_logo
+
+    for name, colors in readme_logo.COLORS.items():
+        text = (readme_logo.LOGO / name).read_text(encoding="utf-8")
+        assert readme_logo.draw(text, colors) == text, name
+        assert "<script" not in text and "prefers-reduced-motion" in text

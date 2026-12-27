@@ -12,9 +12,13 @@ import time
 import numpy as np
 
 from ..device import Driver
+from . import lens
 from .scan import MIRRORS, RESONANT
 
-WORLD = ("x", "y", "z_fine", "z_coarse", "rotation", "power", "gain0", "gain1", "on0", "on1", "shutter", "beam", "nm")
+WORLD = ("x", "y", "z_fine", "z_coarse", "rotation", "power", "gain0", "gain1", "on0", "on1", "shutter", "beam", "nm",
+         "focus", "focus_at", "focus_live",  # of a focus lens: where it shall be, where it is, does the scanner move it?
+         "mirror_zero", "mirror_on",  # MEMS mirror whose amplifier the lens driver switches (mems.enabled_by_lens): scanner at 0 V; amplifier on
+         "grid")  # simulated: a slide with a grid is under the objective (distortion.py)
 AXES = ("x", "y", "z_fine", "z_coarse", "rotation")
 
 
@@ -76,6 +80,7 @@ class Scanner(Device):
 
     mirrors = (RESONANT,)
     problem = ""  # why it cannot go on; the acquisition then ends
+    calm = False  # the next scan is a time series, during which nobody moves the focus
     flicker_problem = ""  # why the monitor flicker stopped; a scan goes on
 
     def start(self, plan, pulses=None) -> None:
@@ -91,8 +96,11 @@ class Scanner(Device):
         """Is the resonant scanner on?"""
         return False
 
+    def rest(self) -> None:
+        """Called again and again while nothing is scanned."""
+
     def moving(self) -> bool:
-        """Only asked with two galvos, after the digitizer has started: does the beam move, so that the shutter may open?"""
+        """Only asked with two galvos or a MEMS mirror, after the digitizer has started: does the beam move, so that the shutter may open?"""
         return True
 
     def stop(self) -> None:
@@ -153,7 +161,7 @@ def turn_lines(lines: np.ndarray, first_line: int = 0) -> np.ndarray:
 
 
 class Detector(Device):
-    """The PMTs. Gain in % of the highest control voltage, as the lab's present program gives it."""
+    """The PMTs, or silicon detectors. Gain in % of the highest control voltage, as the lab's present program gives it."""
 
     def __init__(self, cfg, world=None):
         super().__init__(cfg, world)
@@ -235,10 +243,13 @@ class ImagingLaser(Device):
 
 
 class Power(Device):
-    """Laser power at the sample, in % of what the modulator lets through at most.
+    """Laser power at the sample, in % of what the modulator lets through at most. light_while_opening: it passes full light when it connects, so the engine
+    closes the light first.
 
     Both kinds in the lab follow a squared sine: a half-wave plate on a rotation stage in front of a polariser over its
     angle, a Pockels cell over its voltage."""
+
+    light_while_opening = False
 
     def __init__(self, cfg, world=None):
         super().__init__(cfg, world)
@@ -281,6 +292,29 @@ LOCKED = ("Moving the stage with pyRIS is locked: use only the physical controll
           "To allow it: Settings, Stage.")
 
 
+NOT_TAKEN = "Nobody has pressed Take control yet."  # at the start
+
+
+ZERO_CLEAR_UM = 2000.0  # Thorlabs' program sets 580 full steps/s, which is 5.8 mm/s at 2 mm per turn, and pyRIS reads about every 0.3 s
+
+
+def zero_too_near(axis: str, low: float, high: float) -> str:
+    """Why this allowed travel does not fit to the zero of the controller; empty if it does.
+
+    After a new zero during a move the count begins at 0 and goes on to the same number. So the first reading after it lies outside of the travel, and is
+    noticed for certain, if the travel is farther from 0 than the axis gets until then. Until it is stopped the axis goes from 0 towards the travel: with the
+    zero deeper than the travel of fine z that is up, away from the tissue.
+    The rotation is left out: its zero is in the middle, and only single steps turn it, so what could be missed is at most one of them."""
+    mm = f"{ZERO_CLEAR_UM / 1000:g} mm"
+    if axis == "z_fine" and high > -ZERO_CLEAR_UM:
+        return (f"The zero of the controller has to lie at least {mm} deeper than the allowed travel of fine z: if somebody sets a new zero during a move, the "
+                "objective then goes up until it is stopped. With the control box set the zero at the deepest place that is safe, and measure the travel again.")
+    if axis in ("x", "y") and low < ZERO_CLEAR_UM and high > -ZERO_CLEAR_UM:
+        return (f"The zero of the controller lies in the allowed travel of {axis}, or less than {mm} from it, so pyRIS could miss that somebody sets a new one "
+                f"during a move. Choose a travel that begins {mm} from it, or set the zero at one end and measure the travel again.")
+    return ""
+
+
 def locked(cfg: dict) -> bool:
     """Only if somebody has said that nothing else can send to the stage at the same time, it is moved from here."""
     return cfg["stage"]["shared_line"] is not False
@@ -293,18 +327,31 @@ class Stage(Device):
     has to stay where it rests, or on its way to the target. If it does not, the stage is stopped and `released` says why; from then on
     nothing is moved from here until take(). A program cannot rule out a wrong movement, only notice it and stop.
 
+    The controller can get a new zero at its own panel, and nothing in it tells. Then `min` and `max` of an axis are wrong, and so are saved places. So
+    it is never moved from here without take(), which is pressed by somebody who looks at the microscope: it gives a room around the
+    present place, whatever the controller counts there. A new zero after that is a jump of the count, which no order explains.
+
     While something else may send on the same serial line (stage.shared_line is not false), the stage is locked: `released` from the start,
     and take() is refused. A driver of a real stage then does not open it at all.
 
-    Drivers implement _move, position and _stop. All methods but check() are called in the thread of the device."""
+    Drivers implement _move, position and _stop; _beyond and _busy where the controller goes past a target. All methods but check() are called in the
+    thread of the device."""
 
     SETTLE_S = 2.0  # after Stop: the time to come to rest
+    COUNTS = None  # per µm, where the maker's controller counts the same for all stages
+    can_be_lens = False  # drivers of a focus lens (lens.py): no control box moves it, it has no zero that could change, and it cannot touch anything.
+    # So nobody has to take control of it, and it may use its whole travel. Never True for a stage with motors
 
     def __init__(self, cfg, world=None):
         super().__init__(cfg, world)
         self.d = cfg["stage"]
+        lens.set_reach(cfg)
         self.axes = tuple(a for a in AXES if a in self.d["axes"])
-        self.released = LOCKED if locked(cfg) else ""  # why the control box has the stage; empty: it is moved from here
+        self.alone = self.can_be_lens and lens.present(cfg)
+        self.released = LOCKED if locked(cfg) else "" if self.alone else NOT_TAKEN  # why the control box has the stage; empty: it is moved from here
+        self.room = {}  # axis: (low, high), from take() until the control box has it again. Coarse z has none: it is never moved from here
+        self._taken_at = {}
+        self._before = {}  # the reading before this one
         self._ways = {}  # axis: (low, high, target), where it may be now
         self._settling = None  # since when it is coming to rest: where that is, is not known yet
         self._last = None  # reading before this one, while settling
@@ -312,11 +359,38 @@ class Stage(Device):
     def _margin(self, a) -> float:
         return float(self.d["unexpected_deg" if a == "rotation" else "unexpected_um"])
 
+    def _beyond(self, a) -> float:
+        """How far the controller goes past a target, on either side, to come to it always from the same one (against backlash)."""
+        return 0.0
+
+    def _busy(self) -> bool:
+        """Does the controller itself say that a move from here is still going on? Asked when an axis is at its target."""
+        return False
+
     def _astray(self, at) -> list:
         return [a for a, (low, high, _) in self._ways.items() if not low - self._margin(a) <= at[a] <= high + self._margin(a)]
 
+    def _travel(self, a) -> tuple:
+        lo, hi = self.d["axes"][a].get("min"), self.d["axes"][a].get("max")
+        return -math.inf if lo is None else float(lo), math.inf if hi is None else float(hi)
+
+    def _outside(self, at, limits) -> list:
+        """The axes that stand outside of limits(axis)."""
+        return [a for a in at if not limits(a)[0] - self._margin(a) <= at[a] <= limits(a)[1] + self._margin(a)]
+
+    def _new_zero(self, at) -> str:
+        """What a place outside of the allowed travel means, in words; empty if there is none."""
+        return " ".join(f"The controller now says {at[a]:,.0f} for {a.replace('_', ' ')}, outside of its allowed travel {self._travel(a)[0]:,.0f} to "
+                        f"{self._travel(a)[1]:,.0f}. If nobody moved it there, the controller has a new zero: measure the travel again (Settings, "
+                        "Stage), and do not use places that were saved before." for a in self._outside(at, self._travel))
+
     def read(self) -> dict:
         """The position, compared with what was ordered."""
+        at = self._read()
+        self._before = at
+        return at
+
+    def _read(self) -> dict:
         at = self.position()
         if self.released:
             return at
@@ -325,6 +399,8 @@ class Stage(Device):
         if self._settling is not None:
             if self._last is not None and all(abs(at[a] - self._last[a]) <= self._margin(a) / 10 for a in at):
                 self._rest(at)
+                if self._outside(at, lambda a: self.room.get(a, (-math.inf, math.inf))):  # nothing that was ordered can end there
+                    self.release(f"It stopped outside of the room that it had. {self._new_zero(at)}".strip())
             elif time.monotonic() - self._settling > self.SETTLE_S:
                 self.release("It does not come to rest.")
             else:
@@ -335,11 +411,20 @@ class Stage(Device):
             astray = self._astray(at)
             if astray:
                 names = ", ".join(a.replace("_", " ") for a in astray)
-                self.release(f"It moved without an order from pyRIS ({names}).")
+                self.release(f"It moved without an order from pyRIS ({names}). {self._new_zero(at)}".strip())
                 return at
-        for a, (_, _, v) in self._ways.items():
-            if abs(at[a] - v) <= float(self.d["tolerance_deg" if a == "rotation" else "tolerance"]):
+        busy = None
+        for a, (low, high, v) in self._ways.items():
+            before = self._before.get(a, at[a])
+            there = abs(at[a] - v) <= float(self.d["tolerance_deg" if a == "rotation" else "tolerance"])
+            if there and low != high and busy is None:
+                busy = self._busy()  # it may only be passing
+            if there and not busy:
                 self._ways[a] = (v, v, v)  # arrived: here it has to stay
+            elif low < before < at[a] < v:  # on its way it does not go back: that would be a new zero
+                self._ways[a] = (before, high, v)
+            elif high > before > at[a] > v:
+                self._ways[a] = (low, before, v)
         return at
 
     def follow(self) -> dict:
@@ -365,14 +450,14 @@ class Stage(Device):
     def release(self, why: str) -> None:
         """Stops, and leaves the stage to the control box. Does not fail: that Stop was not confirmed is part of `released`."""
         self.released = why
-        self._ways, self._settling, self._last = {}, None, None
+        self.room, self._ways, self._settling, self._last = {}, {}, None, None
         try:
             self._stop()
         except Exception as error:
             self.released = f"{why} And {error}."
 
     def take(self) -> None:
-        """Moved from here again. Refused while the stage moves, or is locked."""
+        """Moved from here, within a room around the place where it is now. Refused while the stage moves, is locked, or stands outside of its travel."""
         if self.released == LOCKED:
             raise RuntimeError(LOCKED)
         first = self.position()
@@ -380,15 +465,29 @@ class Stage(Device):
         at = self.position()
         if any(abs(at[a] - first[a]) > self._margin(a) / 10 for a in at):
             raise RuntimeError("The stage is moving: wait until it stands still, then take control.")
+        if self._outside(at, self._travel):
+            raise RuntimeError(self._new_zero(at))
+        side, turn = float(self.d["room_xy_um"]), float(self.d["room_deg"])
+        by = {"x": (side, side), "y": (side, side), "z_fine": (float(self.d["room_up_um"]), float(self.d["room_down_um"])), "rotation": (turn, turn)}
+        self.room = {} if self.alone else {a: (at[a] - by[a][0], at[a] + by[a][1]) for a in at if a in by}
+        self._taken_at = at
         self._rest(at)
         self.released = ""
 
     def check(self, target: dict) -> None:
         for a, v in target.items():
-            lo, hi = self.d["axes"][a].get("min"), self.d["axes"][a].get("max")
-            if not math.isfinite(v) or (lo is not None and v < lo) or (hi is not None and v > hi):
+            lo, hi, past = self.d["axes"][a].get("min"), self.d["axes"][a].get("max"), self._beyond(a)
+            why = f" The controller goes {past:g} µm past each target, against backlash." if past else ""
+            if not math.isfinite(v) or (lo is not None and v - past < lo) or (hi is not None and v + past > hi):
                 raise ValueError(f"Stage {a.replace('_', ' ')}: {v:g} is outside the allowed travel "
-                                 f"{'' if lo is None else format(lo, 'g')} to {'' if hi is None else format(hi, 'g')}.")
+                                 f"{'' if lo is None else format(lo, 'g')} to {'' if hi is None else format(hi, 'g')}.{why}")
+            low, high = self.room.get(a, (-math.inf, math.inf))
+            if not low - 1e-6 <= v - past or not v + past <= high + 1e-6:
+                by, far = v - self._taken_at[a], (low if v - past < low else high) - self._taken_at[a]
+                unit = "°" if a == "rotation" else " µm"
+                way = {"z_fine": "deeper" if by > 0 else "higher"}.get(a, "away")
+                raise ValueError(f"Stage {a.replace('_', ' ')}: that is {abs(by):,.0f}{unit} {way} than where Take control was pressed, and pyRIS may go "
+                                 f"{abs(far):,.0f}{unit} from there. Look at the microscope. If there is space, press Leave to box, then Take control.{why}")
 
     def move_to(self, target: dict) -> None:
         """Starts the move and returns."""
@@ -399,7 +498,8 @@ class Stage(Device):
             low, high, _ = self._ways.get(a, (at[a],) * 3)
             if low == high:
                 low = high = at[a]
-            self._ways[a] = (min(low, at[a], v), max(high, at[a], v), v)
+            past = self._beyond(a)
+            self._ways[a] = (min(low, at[a], v - past), max(high, at[a], v + past), v)
         for a in at:  # Stop was a moment ago
             self._ways.setdefault(a, (at[a],) * 3)
         self._settling = self._last = None

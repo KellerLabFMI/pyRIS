@@ -73,7 +73,8 @@ def recording(tmp_path):
 
 
 def files_in(*folders):
-    return {p.name: p.read_bytes() for f in folders for p in f.iterdir()}
+    """Without the log of the checks."""
+    return {p.name: p.read_bytes() for f in folders for p in f.iterdir() if not p.name.endswith(combine.LOG)}
 
 
 def test_the_files_of_three_computers(recording, tmp_path):
@@ -82,7 +83,7 @@ def test_the_files_of_three_computers(recording, tmp_path):
     out = tmp_path / "out"
     out.mkdir()
     made = whole(BASE, folders, out, say=quiet)
-    assert made == out / f"{BASE}.h5" and [p.name for p in out.iterdir()] == [made.name]
+    assert made == out / f"{BASE}.h5" and sorted(p.name for p in out.iterdir()) == [made.name, f"{BASE}_check.log"]
     assert files_in(*folders) == before  # the originals are untouched
     with NWBHDF5IO(str(made), "r") as io:  # any program for NWB reads it
         f = io.read()
@@ -391,6 +392,46 @@ def test_a_movie_that_is_there_only_compressed(recording, tmp_path):
     assert {p.name: p.read_bytes() for p in combine.restore(made, tmp_path / "back", say=quiet)} == before
 
 
+def own_endings(folders):
+    """The same recording, made with raw_ending: raw. Only the names and the settings files are others."""
+    for f in folders:
+        for usual, settings, words in ((".wid", ".wii", "Raw_ending = raw\n"), (".lvd", ".ach", 'pyris.raw_ending = "raw"\n'), (".dat", ".oebin", None)):
+            for raw in f.glob(f"*{usual}"):
+                about = raw.with_suffix(settings)
+                text = about.read_text()
+                about.write_text(json.dumps({**json.loads(text), "raw_ending": "raw"}) if words is None else text.rstrip("\n") + "\n" + words)
+                raw.rename(raw.with_suffix(".raw"))
+
+
+@pytest.mark.parametrize("compressed", [False, True])
+def test_raw_files_with_an_ending_of_their_own(recording, tmp_path, compressed):
+    folders, movies, aux, eeg = recording
+    own_endings(folders)
+    before = files_in(*folders)
+    assert sum(name.endswith(".raw") for name in before) == 4
+    if compressed:
+        raw = folders[0] / f"{BASE}_ch525.raw"
+        compress_wid(raw)
+        raw.unlink()
+    noted = [note("imaging", "rig1", folders[0], [f"{BASE}_ch525.raw", f"{BASE}_ch610.raw"])] if not compressed else []
+    made = whole(BASE, folders, tmp_path, say=quiet, noted=noted)
+    with NWBHDF5IO(str(made), "r") as io:
+        a = io.read().acquisition
+        assert all(np.array_equal(a[f"widefield_{c}"].data[:].swapaxes(1, 2), movies[c]) and a[f"widefield_{c}"].rate == FPS for c in movies if c == "ch610" or not compressed)
+        assert np.array_equal(a["widefield_ch525"].data[:].swapaxes(1, 2), movies["ch525"])
+        assert np.array_equal(a["auxiliary"].data[:], aux, equal_nan=True) and np.array_equal(a["patch"].data[:], eeg)
+    assert {p.name: p.read_bytes() for p in combine.restore(made, tmp_path / "back", say=quiet)} == before
+
+
+def test_the_viewer_lists_the_recording_and_not_also_its_nwb_file(recording):
+    from pyris.engine.playback import find_recordings
+    folders, *_ = recording
+    own_endings(folders)
+    whole(BASE, folders, folders[0], say=quiet, ending=".nwb")
+    found, = find_recordings(folders[0])
+    assert list(found["channels"]) == ["ch525", "ch610"]
+
+
 def test_two_files_with_one_name(recording, tmp_path):
     folders, *_ = recording
     copy = tmp_path / "copy"
@@ -437,19 +478,21 @@ def test_what_the_programs_have_noted(recording, tmp_path):
 
 
 def test_every_kind_of_checksum(recording, tmp_path):
-    """Each file keeps the kind of its note, also that from before; the others get the chosen one."""
+    """Each file keeps the kind of its note, also that from before, and gets the chosen one."""
     folders, *_ = recording
     def noted(kind, name, folder):
         return {"kind": "imaging", "setup": "rig9", "finished": True, "expects": [], "files": [{"name": name, "folder": str(folder), kind: checksums.of(folder / name, kind)}]}
     told = [noted("blake2b", f"{BASE}_ch525.wid", folders[0]), noted("blake3", f"{BASE}.lvd", folders[1])]
     made = whole(BASE, folders, tmp_path, told, say=quiet, checksum="sha256")
     with h5py.File(made) as f:
-        kinds = {name: checksums.told(g.attrs)[0] for name, g in f["general/pyris/originals"].items()}
-    assert kinds.pop(f"{BASE}_ch525.wid") == "blake2b" and kinds.pop(f"{BASE}.lvd") == "blake3" and set(kinds.values()) == {"sha256"}
+        kinds = {name: tuple(checksums.told(g.attrs)) for name, g in f["general/pyris/originals"].items()}
+    assert kinds.pop(f"{BASE}_ch525.wid") == ("sha256", "blake2b") and kinds.pop(f"{BASE}.lvd") == ("blake3", "sha256") and set(kinds.values()) == {("sha256",)}
     assert all(combine.check(made).values())
     whole(BASE, folders, tmp_path, say=quiet, again=True)  # with another kind it is still seen that nothing is lost
     with h5py.File(made) as f:
-        assert {checksums.told(g.attrs)[0] for g in f["general/pyris/originals"].values()} == {"blake3"}
+        assert {tuple(checksums.told(g.attrs)) for g in f["general/pyris/originals"].values()} == {("blake3",)}
+    whole(BASE, folders, tmp_path, say=quiet, again=True, checksum="both")
+    assert all(set(c.before) == set(c.now) == {"blake3", "sha256"} and c.right for c in combine.examine(made))
     out = tmp_path / "back"
     for path in combine.restore(made, out, say=quiet):
         assert any((folder / path.name).is_file() and (folder / path.name).read_bytes() == path.read_bytes() for folder in folders)
