@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from ...drivers import choices, devices, drivers, kinds, load
+from ...drivers import catalogue, choices, devices, drivers, kinds, load
 from ...engine.twophoton.engine import NAMES
-from ...engine.twophoton.scan import GALVOS, MIRRORS, why_not
+from ...engine.twophoton.scan import GALVOS, MEMS, MIRRORS, RESONANT, why_not
 from ..ephys_traces import SETTING as EPHYS_FOLDERS
 from ..image_panel import FLIP_NOTE
-from ..settings_page import LIVE, RESTART, _Field as F, file_limit
+from ..settings_page import LIVE, RESTART, _Field as F, file_limit, nwb_file, own_ending
 
 AXES = {"x": "x", "y": "y", "z_fine": "Fine z", "z_coarse": "Coarse z", "rotation": "Rotation"}
 
@@ -23,7 +23,7 @@ def _other_heads(cfg: dict, kind: str) -> dict:
 
 def _scanner(cfg: dict) -> list:
     """The fields that belong to these mirrors. After a change of them the others are there at the next start."""
-    galvos = cfg["scan"]["mirrors"] == GALVOS
+    galvos, mems = cfg["scan"]["mirrors"] == GALVOS, cfg["scan"]["mirrors"] == MEMS
     first = [F(("scan", "mirrors"), "Mirrors", "choice", list(MIRRORS.items()), off={m: why for m in MIRRORS if (why := why_not(cfg, m))},
                tip="What draws the lines. A real scanner says it itself; this choice is for simulated devices.")]
     if galvos:
@@ -31,10 +31,16 @@ def _scanner(cfg: dict) -> list:
                     tip="Nothing is recorded meanwhile. Shorter is faster, but the galvos have to follow: see their manual"),
                   F(("scan", "mirror_lag_us"), "The mirrors follow their voltage after", "float", lo=0, hi=10000, suffix=" µs",
                     tip="Brings the two scan directions in line, together with Line offset on the Acquire page")]
+    elif mems:
+        first += [F(("mems", "frequency_hz"), "MEMS mirror: frequency of the fast axis (Hz)", "number",
+                    tip="Two lines per period. The board plays the next one that its clock can do."),
+                  F(("mems", "min_hz"), "Lowest frequency (refused below, Hz)", "number",
+                    tip="As the maker of the mirror or the authors of the microscope say. At its resonance a mirror can break."),
+                  F(("mems", "max_hz"), "Highest frequency (refused above, Hz)", "number")]
     else:
         first += [F(("scan", "resonance_hz"), "Resonant scanner", "choice", [(8000, "8 kHz"), (12000, "12 kHz")],
                     tip="Lines are recorded in both directions: 16,000 or 24,000 lines per second")]
-    middle = [F(("scan", "flyback_lines"), "Flyback of the y galvo", "int", lo=1, hi=200, suffix=" lines"),
+    middle = [F(("scan", "flyback_lines"), "Flyback of the slow axis" if mems else "Flyback of the y galvo", "int", lo=1, hi=200, suffix=" lines"),
               F(("scan", "pixels"), "Pixels of the full field", "int", lo=64, hi=4096),
               F(("scan", "lines"), "Lines of the full field", "int", lo=64, hi=4096),
               F(("scan", "um_per_px"), "Size of a pixel x, y (µm)", "pair"),
@@ -43,26 +49,54 @@ def _scanner(cfg: dict) -> list:
         outputs = [F(("scanner", "galvo_x"), "X galvo output"), F(("scanner", "galvo_y"), "Y galvo output"),
                    F(("scanner", "galvo_x_v"), "X galvo at the first and last pixel (V)", "pair"),
                    F(("scanner", "galvo_v"), "Y galvo at the first and last line (V)", "pair")]
+    elif mems:
+        outputs = [F(("scanner", "galvo_x"), "Fast axis: output"), F(("scanner", "galvo_y"), "Slow axis: output"),
+                   F(("mems", "fast_v"), "Fast axis: amplitude for the full field (V)", "number", tip="At the input of the amplifier of the mirror"),
+                   F(("mems", "slow_first_v"), "Slow axis at the first line (V)", "number"), F(("mems", "slow_last_v"), "Slow axis at the last line (V)", "number"),
+                   F(("mems", "fast_limit_v"), "Fast axis: highest voltage (refused above)", "number"),
+                   F(("mems", "slow_limit_v"), "Slow axis: highest voltage (refused above)", "number"),
+                   F(("mems", "phase_us"), "The fast axis follows its voltage after", "float", lo=0, hi=10000, suffix=" µs",
+                     tip="Up to half a period near the resonance. Then Line offset on the Imaging page"),
+                   F(("mems", "fill"), "Used share of each line", "float", lo=0.3, hi=1, decimals=2, tip="The mirror turns at its ends, where nothing is recorded"),
+                   F(("mems", "ramp_ms"), "Slow start and stop", "float", lo=50, hi=10000, suffix=" ms", tip="The shutter is closed meanwhile"),
+                   F(("mems", "enable_line"), "Amplifier: digital line that switches it on"),
+                   F(("mems", "fast_filter"), "Amplifier: counter for the filter clock of the fast axis"),
+                   F(("mems", "slow_filter"), "Amplifier: counter for the filter clock of the slow axis")]
     else:
         outputs = [F(("scanner", "galvo_y"), "Y galvo output"),
                    F(("scanner", "galvo_v"), "Y galvo at the first and last line (V)", "pair"),
                    F(("scanner", "line_clock_in"), "Line pulses from the FPGA", tip="Terminal of the board; it clocks galvo and piezo")]
     # last, because its on/off button follows them on the page
-    last = [] if galvos else [F(("scanner", "resonant_amplitude"), "Resonant amplitude output"),
+    last = [] if galvos or mems else [F(("scanner", "resonant_amplitude"), "Resonant amplitude output"),
                               F(("scanner", "resonant_amplitude_v"), "Resonant amplitude", "float", lo=0, hi=5, suffix=" V")]
     return [*first, *middle, *outputs,
             F(("scanner", "opto_line"), "Opto laser: digital line of the pulses"),
             F(("scanner", "shutter_line"), "Shutter line"),
             F(("scanner", "shutter_open_ms"), "Shutter opens in", "float", lo=0, hi=1000, suffix=" ms"),
-            F(("scanner", "piezo"), "Piezo output"), F(("piezo", "um_per_v"), "Piezo µm per volt", "number"),
-            F(("piezo", "limit_v"), "Piezo lowest and highest voltage (refused outside)", "pair"),
-            F(("piezo", "retrace_lines"), "Piezo goes back, or to the next layer, within", "int", lo=1, hi=1000, suffix=" lines"),
+            *(_lens(cfg) if cfg["lens"]["present"] else [
+                F(("scanner", "piezo"), "Piezo output"), F(("piezo", "um_per_v"), "Piezo µm per volt", "number"),
+                F(("piezo", "limit_v"), "Piezo lowest and highest voltage (refused outside)", "pair"),
+                F(("piezo", "retrace_lines"), "Piezo goes back, or to the next layer, within", "int", lo=1, hi=1000, suffix=" lines")]),
             *last]
 
 
+def _lens(cfg: dict) -> list:
+    curve = F(("lens", "curve"), "Focus lens: V and µm of each measured point", "points",
+              tip="Larger µm is deeper. Between the points it is calculated; depths beyond them are refused.")
+    if not cfg["lens"]["played"]:
+        return [F(("lens", "resource"), "Focus lens: name of its NI USB-845x"), curve,
+                F(("lens", "slow_ms"), "Focus lens: has arrived after", "float", lo=0, hi=5000, suffix=" ms")]
+    return [F(("scanner", "piezo"), "Focus lens output"),
+            F(("lens", "curve"), "Focus lens: V and µm of each measured point", "points",
+              tip="For example 0 240; 2.5 170; 5 105; 7.5 48; 10 0. Larger µm is deeper. Between the points it is calculated; depths beyond them are refused."),
+            F(("lens", "lowest_v"), "Focus lens: lowest voltage (refused below)", "number"),
+            F(("lens", "highest_v"), "Focus lens: highest voltage (refused above)", "number"),
+            F(("lens", "settle_ms"), "Focus lens: is at the next plane after", "float", lo=0, hi=1000, decimals=2, suffix=" ms")]
+
+
 def _digitizer(cfg: dict) -> list:
-    if cfg["scan"]["mirrors"] == GALVOS:
-        return [F(("digitizer", "inputs"), "Analog inputs of the detectors, in their order", "list", tip="On the board of the galvos, for example ai0, ai1"),
+    if cfg["scan"]["mirrors"] != RESONANT:
+        return [F(("digitizer", "inputs"), "Analog inputs of the detectors, in their order", "list", tip="On the board of the scanner, for example ai0, ai1"),
                 F(("digitizer", "polarity"), "More light gives", "choice", [(None, "not known"), (1, "a higher voltage"), (-1, "a lower voltage")]),
                 F(("digitizer", "input_range_v"), "Range of the inputs (±)", "float", lo=0.05, hi=10, suffix=" V"),
                 F(("digitizer", "input_rate_mhz"), "Samples of each input", "float", lo=0.01, hi=100, decimals=3, suffix=" MS/s",
@@ -78,18 +112,22 @@ def _digitizer(cfg: dict) -> list:
 
 
 def sections(cfg: dict) -> list[tuple]:
-    detectors = []
+    chosen, detectors = devices("detector").get(cfg["hardware"]["detector"]), []
+    silicon = chosen is not None and chosen.driver == "hamamatsu_c11204"
     for k, d in enumerate(cfg["detectors"]):
         detectors += [F(("detectors", k, "name"), f"Detector {k + 1}: name", tip="Shown with the channel in brackets"),
                       F(("channels", k, "suffix"), f"Detector {k + 1}: channel",
                         tip="Shown in brackets, and the end of the file names (S1-T350000_ch525.bin): letters, digits and -. "
                             "The colour follows the number until you choose one."),
-                      F(("detectors", k, "gain_line"), f"{d['name']}: gain output"),
-                      F(("detectors", k, "on_line"), f"{d['name']}: on/off line")]
+                      *([F(("detectors", k, "com_port"), f"{d['name']}: serial port of its supply"),
+                         F(("detectors", k, "lowest_v"), f"{d['name']}: voltage at a gain of 0 %", "number", tip="At 25 °C: the breakdown voltage on its sheet"),
+                         F(("detectors", k, "highest_v"), f"{d['name']}: voltage at a gain of 100 % (refused above)", "number", tip="At 25 °C")]
+                        if silicon else
+                        [F(("detectors", k, "gain_line"), f"{d['name']}: gain output"), F(("detectors", k, "on_line"), f"{d['name']}: on/off line")])]
     detectors += [*(F(("detectors", k, "default_percent"), f"{d['name']}: gain at the start", "float", lo=0, hi=100, suffix=" %")
                     for k, d in enumerate(cfg["detectors"])),
                   F(("detector", "max_percent"), "Highest gain (refused above)", "float", lo=0, hi=100, suffix=" %"),
-                  F(("detector", "volts_at_100"), "Control voltage at 100 %", "float", lo=0, hi=10, suffix=" V")]
+                  *([] if silicon else [F(("detector", "volts_at_100"), "Control voltage at 100 %", "float", lo=0, hi=10, suffix=" V")])]
     stage = [F(("stage", "shared_line"), "Move the stage with pyRIS", "not",
                tip="Arrows, Go to, Move there, Calibrate, z series and recordings at several locations. Without the tick only the physical controller "
                    "moves the stage, and pyRIS does not open a real one at all.",
@@ -122,9 +160,12 @@ def sections(cfg: dict) -> list[tuple]:
                   F(("stage", "axes", a, "min"), f"{AXES[a]}: lowest position", "number"),
                   F(("stage", "axes", a, "max"), f"{AXES[a]}: highest position", "number"),
                   F(("stage", "axes", a, "invert"), f"{AXES[a]}: other direction", "bool")]
+    inputs = [(v, words) for v, words in catalogue.choices_of(cfg, "laser", "laser.input") if not v.endswith("_analog")]  # the power is not set by a voltage here
     return [
-        ("General", ("file_prefix", "stack_id_folder", "records_folder", "ephys_folders", "min_free_disk_gb", "hardware"), RESTART, [
+        ("General", ("file_prefix", "raw_ending", "nwb", "stack_id_folder", "records_folder", "ephys_folders", "min_free_disk_gb", "hardware"), RESTART, [
             F(("file_prefix",), "File name prefix"),
+            *own_ending(cfg, ".bin"),
+            *nwb_file(cfg),
             F(("stack_id_folder",), "Folder with the lab's stack IDs",
               tip="On the NAS, the same for all setups. Empty: test numbers of this computer."),
             F(("records_folder",), "Folder for the details of recordings",
@@ -185,6 +226,7 @@ def sections(cfg: dict) -> list[tuple]:
         ("Laser", ("laser",), RESTART, [
             F(("laser", "name"), "Name"), F(("laser", "com_port"), "Serial port"),
             F(("laser", "wavelength_nm"), "Wavelength", "float", lo=0, hi=2000, decimals=0, suffix=" nm"),
+            *([F(("laser", "input"), "Light follows", "choice", inputs, tip="The input of the laser at which the TTL line is plugged in")] if inputs else []),
             F(("laser", "shutter_open_ms"), "Shutter: opening time", "float", lo=0, hi=1000, suffix=" ms",
               tip="Only for a laser whose TTL line moves a shutter: from the edge of the TTL until the light is full"),
             F(("laser", "shutter_close_ms"), "Shutter: closing time", "float", lo=0, hi=1000, suffix=" ms",
@@ -193,7 +235,7 @@ def sections(cfg: dict) -> list[tuple]:
         ("Averaging", ("averaging",), LIVE, [
             *([F(("averaging", "lines"), "Line averaging", "bool",
                  tip="Shows a field on the Imaging page: how many times each line is scanned, for the mean of them, in live view and recordings")]
-              if cfg["scan"]["mirrors"] != GALVOS else []),  # these have the dwell time of a pixel
+              if cfg["scan"]["mirrors"] == RESONANT else []),  # these have the dwell time of a pixel
             F(("averaging", "frames"), "Frame averaging", "bool",
               tip="Shows a field on the Imaging page: how many frames become one, their mean, in live view and recordings")]),
         ("Z series", ("zseries",), LIVE, [

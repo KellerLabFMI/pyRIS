@@ -28,10 +28,11 @@ def opened(tmp_path, monkeypatch):
         return w
     yield open_it
     for w in made:
-        w.timer.stop()  # it asks the engine for images
-        w._may_close = True
-        w.ended = True
-        w.engine.shutdown()
+        for x in w.windows:  # its pages ePhys and Behaviour camera have engines of their own, whose processes would go on and slow down all later tests
+            x.timer.stop()  # it asks the engine for images
+            x._may_close = True
+            x.ended = True
+            x.engine.shutdown()
         w.close()
         w.deleteLater()
 

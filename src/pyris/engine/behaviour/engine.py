@@ -9,8 +9,9 @@ followed live in small images, on the processor, as fast as it can. Raw data go 
 
 If images wait too long until they are saved all the same, window and tracking do less until the recording has caught up (room.py).
 
-Without images (save.images: none) the points are the raw data: the tracking then leaves no image out, images without points are counted, and a recording that
-begins while the tracking is not ready gets its images all the same.
+If not every image is saved (save.images: some or none), the points are the raw data. Then the images wait in a line (frames.py) and the tracking leaves
+none out: an image leaves the line when its points are in the file here, or the camera process saves the image itself. A recording that begins while
+nothing is followed gets all of its images.
 
 The Main computer starts the recordings. The stack ID comes from its file, as with the auxiliary recorder (../auxrec/follower.py). As a page of
 another program (gui/behaviour/page.py) the engine takes the stack ID from there, and with simulated devices the start signal too.
@@ -29,6 +30,7 @@ import math
 import multiprocessing as mp
 import os
 import queue
+import re
 import shutil
 import socket
 import tempfile
@@ -45,6 +47,7 @@ from ..auxrec.start_signal import name_for
 from ..config import check_save_folder, resolve_path, save_session
 from ..files import check_folders, file_minutes
 from ..journal import commands
+from ..notes import Notes, are_tests
 from ..shutdown import Checklist, NotUsed, end_process
 from ..startup import StartsUp
 from . import settings as defaults
@@ -53,7 +56,7 @@ from .camera import camera_worker
 from .clicked import binning_for
 from .exposures import SETTLED_S, Exposures, ExposuresWriter
 from .eyefile import PointsWriter, PulseWriter, ends, join_points
-from .frames import Frame, Frames, many
+from .frames import Frame, Frames, Line
 from .labels import Labels, Points, part_name
 from .room import Room
 from .settings import EXAMPLE, SMALLER, SMALLEST, check, format_of, pulse_inputs
@@ -95,22 +98,24 @@ class _File:
         self.problems: list[str] = []
 
     @property
-    def values_only(self) -> bool:
-        return self.save["images"] == "none"
+    def by_line(self) -> bool:
+        """Not every image is saved: they wait in the line for their values."""
+        return self.save["images"] != "all"
 
 
 @commands(but=("wait_ready", "stack_id_state", "stimulation_state", "exposure_state", "clock_state", "stimulation", "tracking_state", "folder", "networks_folder", "new_network", "latest", "values", "current", "check_region",
                "being_written"))
 class BehaviourEngine(StartsUp):
     LOOK_S = 5.0  # try again to read the file of the Main computer
-    LATE_S = 1.0  # points of the last image may come so late, or three times what the tracking takes for one image
-    VALUES_LATE_S = 10.0  # if nothing else is saved
+    LATE_S = 1.0  # points of the last image may come so late, or three times what the tracking takes for one image. Later ones are told in the window
     PULSES_LATE_S = 0.05
     EXPOSURES_LATE_S = 1.5  # until the recorder has told them, and some images later have shown whether one was lost
     STUCK_S = 5.0  # no points for so long, or for three images: it is said
     OPEN_S = 30.0
+    MANY_INSTEAD = 0.05  # of the images of a recording were saved for want of values: it is said
     LEAST_IMAGES = 4  # with clicked body parts, for a training
     WIRE_S = 0.005
+    EDGES_S = 0.05
     LINE_BYTES = 200  # of an image without its pixels, about: its time and the values
     # no fault of the program or the setup
     NO_FAULT = ("listening was stopped", "the signal was high already when listening started")
@@ -122,11 +127,12 @@ class BehaviourEngine(StartsUp):
         self.others: tuple = ()  # the engines of the other behaviour cameras on this computer (several.py)
         self.log: list[tuple] = []
         self.recordings: list[dict] = []  # since the start, oldest first
+        self.notes = Notes("camera", self._msg)
         self.camera: dict = {}  # what the camera process says about it: camera, trigger, width, height, exposure_range
         self.device_error = ""
         self.starting, self.listening = True, False
         # several times a second. late: the longest time in s, from the arrival of an image until it was saved
-        self.now = {"fps": 0.0, "lost": 0, "high": False, "by_hand": False, "images": 0, "bytes": 0, "waiting": 0, "late": 0.0}
+        self.now = {"fps": 0.0, "lost": 0, "high": False, "by_hand": False, "images": 0, "bytes": 0, "instead": 0, "waiting": 0, "late": 0.0}
         self.room = Room(self._msg)  # how much the window and the tracking may do now
         self.tracker: dict = {}  # what follows the body parts now: parts, others, name, network, trained_on, pupil_points, clicked, missing
         self.tracking_status = "off"  # off | loading | ready | failed
@@ -142,6 +148,7 @@ class BehaviourEngine(StartsUp):
         self.signal_lost = ""  # why it is not known whether the Main computer records
         self.pulses_from = self.pulses_error = ""  # what reads their inputs, and why it does not
         self.simulated = drivers.is_simulated(cfg, "trigger_in")
+        self.by_program = not self.simulated and cfg["hardware"]["trigger_in"] != drivers.NONE and drivers.named(cfg, "trigger_in").driver == "program"
         self._simulated_main = tempfile.TemporaryDirectory(prefix="pyris-behaviour-") if self.simulated and host is None else None
         self.stack_id_file = Path(self._simulated_main.name) / "current_stackid.json" if self._simulated_main else \
             resolve_path(cfg, cfg["current_stack_id_file"]) if str(cfg["current_stack_id_file"]).strip() else None
@@ -160,7 +167,7 @@ class BehaviourEngine(StartsUp):
         self._told_save: dict = {}  # what the camera process saves of the next recording
         self._points: collections.deque = collections.deque(maxlen=SHOWN)  # (t, delay, took, points, others) of the present tracker
         self._follow_from = 0.0  # since then there should be points
-        self._images = self._results = None  # Frames
+        self._images = self._line = self._results = None  # Frames
         self._shown: Frame | None = None
         self._ctx = mp.get_context("spawn")
         self._camera_process = self._tracking_process = None
@@ -223,14 +230,17 @@ class BehaviourEngine(StartsUp):
         if len(newest) < 2:
             return "ok", "Ready"
         rate = (len(newest) - 1) / max(newest[-1][0] - newest[0][0], 1e-6)
-        of = f"All {camera:.0f}" if rate > 0.97 * camera else f"{rate:.0f} of {camera:.0f}"
-        return "ok", f"{of} images per second, {np.median([p[1] for p in newest]):.0f} ms after they arrive"
+        of, late = f"All {camera:.0f}" if rate > 0.97 * camera else f"{rate:.0f} of {camera:.0f}", np.median([p[1] for p in newest]) / 1000
+        if late > self.LATE_S:
+            return "warning", f"{of} images per second, {late:.1f} s after they arrive"
+        return "ok", f"{of} images per second, {1000 * late:.0f} ms after they arrive"
 
     # ------------------------------------------------------------------ the two processes
     def _open(self):
         try:
             self.check(self.cfg)
             if self._camera_process is None or not self._camera_process.is_alive():
+                self._end_tracking_before()
                 self._opened.clear()
                 self._begun = 0
                 self._commands, messages, self._new_image = self._ctx.Queue(), self._ctx.Queue(), self._ctx.Semaphore(0)
@@ -247,7 +257,7 @@ class BehaviourEngine(StartsUp):
                 self._msg(self.device_error, "ERROR")
             elif self.camera:
                 pixels = self.camera["width"] * self.camera["height"]
-                self._images = Frames(pixels, places=many(pixels))
+                self._images, self._line = Frames(pixels), Line(pixels)
                 self._start_tracking()
         except Exception as error:
             self.device_error = str(error) or type(error).__name__
@@ -262,16 +272,22 @@ class BehaviourEngine(StartsUp):
             self._opener = threading.Thread(target=self._open, name="open devices", daemon=True)
             self._opener.start()
 
+    def _end_tracking_before(self) -> None:
+        """That of a camera process that has died: it would go on beside the next one, and take time from the recordings."""
+        self._images, before, self._tracking_process = None, self._tracking_process, None
+        if before is not None and before.is_alive():
+            self._tracking_commands.put(("quit",))
+            end_process(before, 5)
+
     def _start_tracking(self) -> None:
         """A process of its own, so that whatever a network does cannot stop the camera."""
         if self._results is not None:
             self._results.close()
-        size = self._images.max_pixels
-        self._results = Frames(size)
+        self._results = Frames(self._images.max_pixels)
         self._tracking_commands, messages = self._ctx.Queue(), self._ctx.Queue()
         p = self._tracking_process = self._ctx.Process(
             target=tracking_worker, name="tracking", daemon=True,
-            args=((size, self._images.name, self._images.places), (size, self._results.name), self._new_image, self._tracking_commands, messages))
+            args=(self._images.shared, self._line.shared, self._results.shared, self._new_image, self._tracking_commands, messages))
         p.start()
         threading.Thread(target=self._hear, args=(p, messages, self._from_tracking, self._tracking_gone), name="hear tracking", daemon=True).start()
         self._make_room()
@@ -286,12 +302,12 @@ class BehaviourEngine(StartsUp):
     def _make_room(self) -> None:
         """The camera process and the tracking keep to the present step."""
         f = self._current
-        self.room.values_only = only = self.cfg["save"]["images"] == "none" if f is None else f.values_only
+        self.room.keep_tracking = f is not None and f.by_line
         step = self.room.step
         most = max(step.view_hz, step.tracking_hz)
         self._commands.put(("give", 0.8 / most if most else math.inf))  # 0.8: images do not come exactly evenly
         self._tracking_commands.put(("at_a_time", step.at_a_time))
-        self._tracking_commands.put(("every", only))
+        self._tracking_commands.put(("saved_part", (self.cfg["save"] if f is None else f.save)["region"]))
         self._follow_from = time.perf_counter()
 
     def _hear(self, process, messages, do, gone) -> None:
@@ -336,7 +352,7 @@ class BehaviourEngine(StartsUp):
             return
         f = self._current
         self.tracking_status = "failed"
-        self.tracking_error = "The tracking has ended unexpectedly. " + ("This recording gets no more values." if f is not None and f.values_only else
+        self.tracking_error = "The tracking has ended unexpectedly. " + ("All images are saved from now on." if f is not None and f.by_line else
                                                                          "The recording is not touched by that.")
         self._msg(self.tracking_error, "ERROR")
         self._save_what()
@@ -425,6 +441,7 @@ class BehaviourEngine(StartsUp):
         f.rate_limited = float(self.cfg["tracking"]["max_rate_hz"]) > 0
         if not f.by_hand:
             f.look = self.follower.rise(told["follows"], told["seen"])
+            self.notes.sign_in(self.cfg, f.look, "", are_tests(self), role="listener")
         f.stim_lost = self.pulses_error
         with self._lock:
             f.pulses = [p for p in self.pulses.over if p[2] > f.rise]
@@ -433,10 +450,13 @@ class BehaviourEngine(StartsUp):
             early, self._early = self._early, []
             for values in early:
                 self._put_points(*values)
-        if f.values_only != self.room.values_only:
+        if f.by_line != self.room.keep_tracking:
+            before = self.room.step.tracking_hz
             self._make_room()
-        if self.cfg["save"]["images"] == "none" and not f.values_only:
-            self._msg(f"{f.base}: the tracking was not ready, so the images are saved too.", "WARN")
+            if self.room.step.tracking_hz > before:  # it has given way until now, and the log says so
+                self._msg(f"This recording needs the values of every image, so the tracking goes on. {self.room.step.words} from now on.")
+        if self.cfg["save"]["images"] != "all" and not f.by_line and self.tracking_status in ("loading", "failed"):
+            self._msg(f"{f.base}: the tracking was not ready, so all images are saved.", "WARN")
         threading.Thread(target=self._check_disk, name="free space", daemon=True).start()
 
     # ------------------------------------------------------------------ the stimulation
@@ -519,11 +539,20 @@ class BehaviourEngine(StartsUp):
             self._msg(f"Body parts are not followed: {value}", "ERROR")
         self._save_what()
 
+    @property
+    def gives_values(self) -> bool:
+        """Something is followed now, so not every image has to be saved. The example network is only there to try the program."""
+        t = self.cfg["tracking"]
+        example = t["method"] == "network" and str(t["model"]).strip() == EXAMPLE and not t["clicked"]
+        return self.tracking_status == "ready" and (not example or drivers.is_simulated(self.cfg, "behaviour_camera"))
+
+    def _saving(self) -> dict:
+        """cfg["save"] for the next recording: all images if nothing gives values."""
+        return {**copy.deepcopy(self.cfg["save"]), **({} if self.gives_values else {"images": "all"})}
+
     def _save_what(self) -> None:
-        """What the camera process saves from the next recording on: the images too if nothing would give the values."""
-        save = copy.deepcopy(self.cfg["save"])
-        if save["images"] == "none" and self.tracking_status != "ready":
-            save["images"] = "all"
+        """What the camera process saves from the next recording on."""
+        save = self._saving()
         if self.listening and save != self._told_save:
             self._commands.put(("save", save))
         self._told_save = save
@@ -539,18 +568,18 @@ class BehaviourEngine(StartsUp):
         self._points.clear()
         self._points.extend(points)
 
-    def _take(self, number, index, saved, t, delay, took, points, others) -> None:
+    def _take(self, number, index, saved, t, delay, took, points, others, count) -> None:
         with self._lock:
             self._points.append((t, delay, took, points, others))
             for f in self._files.values():
                 f.newest_t = max(f.newest_t, t)
             if number > self._begun:
-                self._early.append((number, index, saved, t, delay, points, others))
+                self._early.append((number, index, saved, t, delay, points, others, count))
             else:
-                self._put_points(number, index, saved, t, delay, points, others)
+                self._put_points(number, index, saved, t, delay, points, others, count)
 
-    def _put_points(self, number, index, saved, t, delay, points, others) -> None:
-        """Into the file of this recording. With the lock."""
+    def _put_points(self, number, index, saved, t, delay, points, others, count) -> None:
+        """Into the file of this recording, and the image leaves the line. With the lock."""
         f = self._files.get(number)
         if f is not None and not f.closed:
             try:
@@ -563,6 +592,8 @@ class BehaviourEngine(StartsUp):
                     f.points = PointsWriter(f.pieces[-1], *columns)
                 f.points.write(index, saved, 1000 * (t - f.rise), 1000 * (t - f.zero), delay, points, others)
                 f.delays.append(delay)
+                if count >= 0:
+                    self._line.done(count)
             except OSError as error:
                 f.closed = True
                 f.problems.append(f"the points could not be written: {error}")
@@ -603,6 +634,13 @@ class BehaviourEngine(StartsUp):
                 before = high
             time.sleep(self.WIRE_S)
 
+    def _tell_edges(self, halt, before: int) -> None:
+        """The start signal of the miniscope's program around it (drivers/trigger_in/program.py). before: changes that were there already."""
+        while not halt.is_set():
+            edges, before, known = self.host.engine.start_signal(before)
+            self._commands.put(("edges", [(t, high, True) for t, high in edges], known))
+            halt.wait(self.EDGES_S)
+
     # ------------------------------------------------------------------ commands
     def listen(self) -> None:
         """Start the camera and watch the signal. ValueError or RuntimeError if that is not possible."""
@@ -619,6 +657,8 @@ class BehaviourEngine(StartsUp):
         if problem := check_folders([self.folder()]):
             raise RuntimeError(problem)
         self._check_disk()
+        if self.by_program and not hasattr(getattr(self.host, "engine", None), "start_signal"):
+            raise RuntimeError("Only the program of a miniscope can start the camera without a wire. Choose another start signal in Settings.")
         if not self.tells_ids:
             self._msg("The shared folder of the Main is not known (Settings, Main and Listeners): recordings will only get temporary names.", "WARN")
         self.follower.restart()
@@ -631,8 +671,14 @@ class BehaviourEngine(StartsUp):
         if self.simulated and self.host is not None:
             self._commands.put(("signal", high := self.host.running()))
             threading.Thread(target=self._play_wire, args=(halt, high), name="simulated start signal", daemon=True).start()
+        if self.by_program:
+            edges, n, known = self.host.engine.start_signal()
+            high = bool(edges and edges[-1][1])
         self._save_what()
-        self._commands.put(("listen", str(self.folder()), self._told_save, (self._images.max_pixels, self._images.name, self._images.places)))
+        self._commands.put(("listen", str(self.folder()), self._told_save, self._images.shared, self._line.shared))
+        if self.by_program:  # after the command, with which it forgets what was before
+            self._commands.put(("edges", [(known, high, False)], known))
+            threading.Thread(target=self._tell_edges, args=(halt, n), name="start signal of the miniscope", daemon=True).start()
         self._msg("Listening.")
 
     def stop(self) -> None:
@@ -666,7 +712,7 @@ class BehaviourEngine(StartsUp):
         return [x0, y0, min(w, round(region[0] + region[2])) - x0, min(h, round(region[1] + region[3])) - y0]
 
     def set_tracking(self, **settings) -> None:
-        """Change settings in cfg["tracking"], those of the method pupil in pupil={...}. During a recording only FREE ones. ValueError or
+        """Change settings in cfg["tracking"], those of the methods pupil and arena in pupil={...} and arena={...}. During a recording only FREE ones. ValueError or
         RuntimeError, and everything stays as it was, if that is not possible."""
         old = self.cfg["tracking"]
         if "region" in settings:
@@ -674,6 +720,8 @@ class BehaviourEngine(StartsUp):
         if "pupil" in settings:
             settings["pupil"] = {**old["pupil"], **settings["pupil"]}
             settings["pupil"]["pad"] = self._cut(settings["pupil"]["pad"])
+        if "arena" in settings:
+            settings["arena"] = {**old["arena"], **settings["arena"]}
         new = {**old, **settings}
         if self.state == "recording" and any(new[k] != old[k] for k in new if k not in FREE):
             raise RuntimeError("Not during a recording. Only the tracking as a whole can be switched on and off now.")
@@ -804,13 +852,12 @@ class BehaviourEngine(StartsUp):
 
     @property
     def file_bytes_per_s(self) -> float:
-        """How fast the file with the images grows, about, with the present settings. 0: not known."""
-        save = self.cfg["save"]
+        """How fast the files grow, about, with the present settings. 0: not known."""
+        save, fps = self._saving(), self.now["fps"]
         _, _, width, height = save["region"] or (0, 0, self.camera.get("width", 0), self.camera.get("height", 0))
-        if save["images"] == "none":
-            return self.LINE_BYTES * self.now["fps"]
-        rate = self.now["fps"] if save["images"] == "all" else 1 / float(save["some_every_s"])
-        return width * height * rate / SMALLER.get(format_of(save), math.inf)
+        if save["images"] == "all":
+            return width * height * fps / SMALLER.get(format_of(save), math.inf)
+        return self.LINE_BYTES * fps + (width * height / float(save["some_every_s"]) if save["images"] == "some" and fps else 0)
 
     def set_exposure(self, ms: float) -> None:
         """What the camera has taken is in cfg["exposure_ms"] a moment later."""
@@ -862,7 +909,7 @@ class BehaviourEngine(StartsUp):
             c.work(("Recording", self._end_recording), ("Files", self._end_files), ("Tracking", self._end_tracking), ("Camera", self._end_camera))
             for item in c.failed:
                 self._msg(f"Closing, {item.name}: {item.text}", "ERROR")
-            for frames in (self._images, self._results):
+            for frames in (self._images, self._line, self._results):
                 if frames is not None:
                     self._shown = None
                     frames.close()
@@ -919,7 +966,7 @@ class BehaviourEngine(StartsUp):
     # ------------------------------------------------------------------ for the display
     def latest(self) -> Frame | None:
         """The newest image, with its points if they are followed. Then it is one that is a little older than the newest."""
-        if self._images is None or self._ending:
+        if (images := self._images) is None or self._ending:
             return self._shown
         new = None
         if self.tracking_status == "ready":
@@ -930,7 +977,7 @@ class BehaviourEngine(StartsUp):
                 if new is None:
                     return self._shown
         if new is None:
-            new = self._images.newest(self._shown.count if self._shown is not None and self._shown.points is None else -1)
+            new = images.newest(self._shown.count if self._shown is not None and self._shown.points is None else -1)
         if new is not None:
             self._shown = new
         return self._shown
@@ -951,13 +998,14 @@ class BehaviourEngine(StartsUp):
                 np.array([p[4] for p in points], float).reshape(len(points), others))
 
     def current(self) -> dict | None:
-        """Of the running recording: name, stack_id, images, bytes, seconds, by_hand, values_only."""
+        """Of the running recording: name, stack_id, images, bytes, seconds, by_hand, and saved: all, some or none of the images. instead: so many
+        were saved because their values did not come in time."""
         f = self._current
         if f is None:
             return None
         number = f.look.number if f.look is not None else None
         return {"name": f.base if number is None else f"{self.cfg['file_prefix']}{number}", "stack_id": number, "images": self.now["images"], "bytes": self.now["bytes"],
-                "seconds": time.perf_counter() - f.rise, "by_hand": f.by_hand, "values_only": f.values_only}
+                "seconds": time.perf_counter() - f.rise, "by_hand": f.by_hand, "saved": f.save["images"], "instead": self.now["instead"]}
 
     # ------------------------------------------------------------------ finishing
     def _finish_loop(self):
@@ -971,18 +1019,18 @@ class BehaviourEngine(StartsUp):
                     self._files.pop(f.number, None)
 
     def _wait_for_points(self, f) -> None:
-        """The tracking may still be at work on the last images of this recording."""
+        """The tracking may still be at work on the last images of this recording. Those that waited in the line have all left it."""
+        if f.by_line and f.told:
+            return
         with self._lock:
             took = self._points[-1][2] if self._points else 0.0
-        waiting = self._images.places if f.values_only and self._images is not None else 0  # so many may still be to follow
-        end = time.monotonic() + max(self.VALUES_LATE_S if f.values_only else self.LATE_S, (3 + waiting) * took / 1000)
-        while self.tracking_status == "ready" and f.newest_t < f.told["last_t"] and time.monotonic() < end:
+        end = time.monotonic() + max(self.LATE_S, 3 * took / 1000)
+        while self.tracking_status == "ready" and f.newest_t < f.told.get("last_t", math.inf) and time.monotonic() < end:
             time.sleep(0.02)
 
     def _complete(self, f):
         told, temporary = f.told, f.base
-        if told:
-            self._wait_for_points(f)
+        self._wait_for_points(f)
         if self.pulses.names:
             time.sleep(self.PULSES_LATE_S)  # those of the last moment are on their way
             self._end_pulses(f, told.get("fall") or told.get("last_t") or self.now.get("t", f.rise))
@@ -1004,8 +1052,6 @@ class BehaviourEngine(StartsUp):
             f.problems.append(f"{told['lost']} images were lost between the camera and this program")
         if told.get("unsaved"):
             f.problems.append(f"{told['unsaved']} images were not saved")
-        if f.values_only and told and (without := told["images"] - len(f.delays)) > 0 and not f.rate_limited:
-            f.problems.append(f"{without} of {told['images']} images have no values and were not saved: they were not followed")
         if told and not told["images"]:
             f.problems.append("the camera gave no image during the recording")
         number = None
@@ -1021,9 +1067,9 @@ class BehaviourEngine(StartsUp):
             savefile.write_text(f.folder / f"{f.base}{f.ends['about']}", json.dumps(about, indent=1))
         except OSError as error:
             f.problems.append(f"the .json file could not be written: {error}")
-        tracking = about["tracking"]
+        tracking, instead = about["tracking"], told.get("instead", 0)
         size = 0
-        for what in ("images",) if "images" in f.ends else ("times", "points"):
+        for what in f.ends:
             try:
                 size += (f.folder / f"{f.base}{f.ends[what]}").stat().st_size
             except OSError:
@@ -1031,12 +1077,18 @@ class BehaviourEngine(StartsUp):
         self.recordings.append({"base": f.base, "started": f.started.strftime("%Y-%m-%d %H:%M:%S"), "seconds": about["seconds"],
                                 "images": about["images"], "bytes": size, "followed": tracking.get("images", 0), "stack_id": number,
                                 "status": "Problem" if f.problems else "Saved", "problems": list(f.problems), "folder": str(f.folder)})
+        self.notes.sign_out(self.cfg, number, f.base, [f.folder], f.problems, are_tests(self),
+                            mine=rf"[._]{re.escape(f.save['ending'])}([._].*)?", started=about["started"], seconds=about["seconds"])
         self._msg(f"{f.base}: {about['images']} images in {about['seconds']:.1f} s" +
                   (f", body parts followed in {tracking['images']}" if tracking.get("images") else "") +
+                  (f", {instead} saved because their values did not come in time" if instead else "") +
                   "".join(f"; {p}" for p in f.problems) + ".", "ERROR" if f.problems else "INFO")
-        if f.follow and self.tracking_status == "ready" and about["images"] and not tracking["images"] and not f.values_only:
+        if f.follow and self.tracking_status == "ready" and about["images"] and not tracking["images"]:
             self._msg(f"{f.base}: this computer was too busy to follow the body parts. The images are saved, and the body parts can be found in them "
                       "afterwards, see docs/behaviour-camera.md.", "WARN")
+        elif instead > self.MANY_INSTEAD * about["images"]:
+            self._msg(f"{f.base}: the tracking is slower than the camera, so {instead} images were saved for want of their values. A smaller network, a higher "
+                      "binning or a highest rate helps.", "WARN")
 
     def _save_exposures(self, f) -> None:
         """The true times of the images, beside those of their arrival. Whatever happens here, the recording is complete without them."""
@@ -1130,7 +1182,7 @@ class BehaviourEngine(StartsUp):
                 "seconds": round(fall - f.rise, 3), "images": images, "images_in_file": told.get("saved", 0), "image_size": told.get("size"),
                 "images_per_s": round((images + told["lost"] - 1) / span, 3) if span > 0 else 0,
                 "images_lost": told.get("lost", 0), "images_not_saved": told.get("unsaved", 0), "saved": f.save,
-                **({"images_without_values": images - len(f.delays)} if f.values_only else {}),
+                **({"images_without_values": images - len(f.delays), "images_instead_of_values": told.get("instead", 0)} if f.by_line else {}),
                 "exposure_ms": c["exposure_ms"], "genicam": c["genicam"], "camera": {**c["camera"], "found": self.camera.get("camera", ""),
                                                             "size": [self.camera.get("width"), self.camera.get("height")]},
                 "start_signal": self.camera.get("trigger", ""), "tracking": tracking, **({"exposures": f.exposures} if f.exposures else {}), **({"camera_clock": f.clock} if f.clock else {}),

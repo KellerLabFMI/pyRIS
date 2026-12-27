@@ -25,6 +25,7 @@ class Dcam:
         self.strings = module.dcamapi4_lib.DCAM_IDSTR
         self.serials, self.model = serials, model
         self.opened, self.busy_times = set(), 0
+        self.lines = {1.0: 32.4812e-6, 2.0: 9.74436e-6}  # s for a row at each speed
         self.log = []  # (property, value) in the order in which they were set
         self.running, self.buffers, self.frames = False, 0, []
         both = READ | WRITE
@@ -32,6 +33,8 @@ class Dcam:
         self.props = {  # number: [name, flags, lowest, highest, step, value, values that a mode has]
             0x00400110: ["READOUT SPEED", both | LONG, 1, 2, 1, 1.0, None],
             0x00470010: ["DEFECT CORRECT MODE", both | MODE, 1, 2, 1, 2.0, (1, 2)],
+            0x00400210: ["SENSOR MODE", both | MODE, 1, 12, 1, 12.0, (1, 12)],  # as a program for a light sheet leaves it
+            0x001F0300: ["TRIGGER GLOBAL EXPOSURE", both | MODE, 3, 5, 1, 5.0, (3, 5)],
             0x00100110: ["TRIGGER SOURCE", both | MODE, 1, 4, 1, 1.0, (1, 2, 3, 4)],
             0x00100120: ["TRIGGER ACTIVE", both | MODE, 1, 3, 1, 2.0, (1, 2, 3)],
             0x00100210: ["TRIGGER MODE", both | MODE, 1, 6, 1, 6.0, (1, 6)],
@@ -71,6 +74,7 @@ class Dcam:
 
     def _follow(self):
         p = {v[0]: v for v in self.props.values()}
+        p["INTERNAL LINE INTERVAL"][5] = self.lines[p["READOUT SPEED"][5]]
         rows = p["SUBARRAY VSIZE"][5]
         top = p["SUBARRAY VPOS"][5]
         half = min(rows, max(1024 - top, top + rows - 1024))
@@ -175,14 +179,15 @@ class Dcam:
 
 
 class Sdk3:
-    """Andor's SDK3 with a Zyla 4.2, and the two simulated cameras that it always has. Frames are made with give()."""
+    """Andor's SDK3 with a Zyla 4.2 or 5.5, and the two simulated cameras that it always has. Frames are made with give()."""
 
     def __init__(self, module, sdk3, gain="SimplePreAmpGainControl"):
         self.error, self.codes = module.AndorSDK3LibError, module.AT_ERR
         self.manager = sdk3.AndorSDK3Camera.BufferManager
         self.log, self.opened, self.taken, self.buffers, self.used = [], set(), 0, [], 0
         self.on_overflow = None
-        gains = ["12-bit (high well capacity)", "16-bit (low noise & high well capacity)"]
+        gains = ["12-bit (high well capacity)", "12-bit (low noise)", "16-bit (low noise & high well capacity)"]
+        self.rows_s = {"216 MHz": 24e-6, "540 MHz": 9.6e-6}
         self.f = {  # name: [kind, value, lowest, highest or list of values, may it be set]
             "CameraName": ["str", "Zyla"], "CameraModel": ["str", "ZYLA-4.2P-USB3"], "SerialNumber": ["str", "VSC-01234"], "FirmwareVersion": ["str", "1"],
             "SensorWidth": ["int", 2048], "SensorHeight": ["int", 2048],
@@ -199,13 +204,22 @@ class Sdk3:
             "ElectronicShutteringMode": ["enum", 1, 0, ["Rolling", "Global"], True],
             gain: ["enum", 0, 0, gains, True],
             "PixelEncoding": ["enum", 0, 0, ["Mono12", "Mono12Packed", "Mono16", "Mono32"], True],
-            "PixelReadoutRate": ["enum", 0, 0, ["216 MHz", "540 MHz"], True], "BitDepth": ["enum", 0, 0, ["12 Bit", "16 Bit"], False],
+            "SensorReadoutMode": ["enum", 0, 0, ["Bottom Up Sequential", "Bottom Up Simultaneous", "Centre Out Simultaneous"], True],
+            "AlternatingReadoutDirection": ["bool", True, 0, 1, True], "ScanSpeedControlEnable": ["bool", True, 0, 1, True],
+            "ExternalTriggerDelay": ["float", 0.002, 0.0, 10.0, True], "PixelReadoutRate": ["enum", 0, 0, ["216 MHz", "540 MHz"], True], "BitDepth": ["enum", 0, 0, ["12 Bit", "12 Bit", "16 Bit"], False],
             "AuxiliaryOutSource": ["enum", 2, 0, ["FireRow1", "FireRowN", "FireAll", "FireAny"], True],
             "TriggerMode": ["enum", 0, 0, ["Internal", "Software", "External", "External Start", "External Exposure"], True],
             "AcquisitionStart": ["comm", None], "AcquisitionStop": ["comm", None],
             "CycleMode": ["enum", 0, 0, ["Fixed", "Continuous"], True],
         }
         self.gain = gain
+
+    def make_55(self):
+        for name, size in (("Width", 2560), ("Height", 2160)):
+            self.f[f"Sensor{name}"][1] = self.f[f"AOI{name}"][1] = self.f[f"AOI{name}"][3] = size
+        self.f["CameraModel"][1], self.rows_s = "ZYLA-5.5-CL10", {"200 MHz": 25.41e-6, "560 MHz": 9.24e-6}
+        self.f["PixelReadoutRate"][3], self.f["MaxInterfaceTransferRate"][1] = ["200 MHz", "560 MHz"], 100.0
+        self.f["ElectronicShutteringMode"][4], self.f["RollingShutterGlobalClear"][4] = True, False
 
     def install(self, monkeypatch, lib):
         for name in dir(self):
@@ -229,8 +243,10 @@ class Sdk3:
         raise self.error("AT", code)
 
     def _follow(self):
+        self.f["RowReadTime"][1] = self.rows_s[self.value("PixelReadoutRate")]
+        half = self.f["SensorHeight"][1] // 2
         rows, top, exposure = self.f["AOIHeight"][1] * self.f["AOIVBin"][1], self.f["AOITop"][1] - 1, self.f["ExposureTime"][1]
-        read = min(rows, max(1024 - top, top + rows - 1024)) * self.f["RowReadTime"][1]
+        read = min(rows, max(half - top, top + rows - half)) * self.f["RowReadTime"][1]
         self.f["ReadoutTime"][1] = read
         self.f["FrameRate"][3] = 1 / (exposure + read)
         self.f["AOIStride"][1] = self.f["AOIWidth"][1] * 2

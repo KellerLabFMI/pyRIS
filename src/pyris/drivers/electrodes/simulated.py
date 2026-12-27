@@ -13,13 +13,14 @@ import time
 import numpy as np
 
 from ...engine.ephys.device import ElectrodeBoard
-from ...engine.ephys.settings import input_of
+from ...engine.ephys.settings import UNITS, input_of
 from ..rhd2000 import SCALES, SINE_V, shunts
 from ..simulated_clock import wait_until
 from ..simulated_leader import SimulatedLeader
 from ..stim_sequencer import MANUAL, Sequencer, registers
 
-BIT = {"uV": float(np.float32(0.195)), "mV": 19.23, "V": 5 / 32768}
+BIT = {"uV": float(np.float32(0.195)), "mV": 19.23, "V": 5 / 32768, "0/1": 1.0, "g": 2 / 32767, "deg/s": 2000 / 32767, "steps": 1.0}
+MOVES = {"acc": (0.2, 1.0), "gyro": (90.0, 0.0), "mag": (3000.0, 0.0)}  # the head, slowly: how far; what is at the vertical one of the three beside it (1 g)
 CELLS = 5
 RIPPLE_S, RIPPLE_EVERY_S, RIPPLE_HZ = 0.06, 1.7, 180.0
 LFP_EVERY = 12  # samples: the LFP band of a probe is slower, each value of it comes so often
@@ -46,7 +47,7 @@ class SimulatedElectrodes(ElectrodeBoard):
     def about(self) -> dict:
         e, last = self.cfg["electrodes"], {}
         for kind, headstage, number in self.inputs:
-            if kind != "adc":
+            if kind in ("amp", "dc", "lfp"):
                 last[headstage] = max(number, last.get(headstage, 0))
         return {"headstages": [f"{h}: {n} electrodes" for h, n in last.items()], **{k: float(e[k]) for k in ("low_hz", "high_hz", "dsp_hz")}}
 
@@ -111,6 +112,11 @@ class SimulatedElectrodes(ElectrodeBoard):
             if kind == "adc":
                 volts = 5.0 * (self.lines is not None and self.lines.sync_high) if number == 1 else 5.0 * high if number == 2 else 0.0
                 out[:, k] = (0.95 * volts + self.rng.normal(0, 0.002, n)) / BIT["V"]
+            elif kind == "line":  # each one twice as slow as the one before it
+                out[:, k] = i // round(self.rate * 0.05 * 2 ** (number % 8)) % 2
+            elif kind in MOVES:
+                far, always = MOVES[kind]
+                out[:, k] = (far * np.sin(2 * np.pi * i / self.rate / (2 + number)) + always * (number == 3)) / BIT[UNITS[kind]]
         out[:, -1] = high
         self.pos += n
         self._held = out[-1:].copy()

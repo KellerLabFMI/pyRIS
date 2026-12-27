@@ -537,7 +537,7 @@ def test_the_times_of_a_shutter_are_kept():
     from types import SimpleNamespace
 
     from pyris.engine.fiber import stimulation
-    sched = SimpleNamespace(sample_rate_hz=100_000, exposure_ticks=1100, readout_ticks=329, cycle_ticks=2500)  # 11 ms at 40 Hz
+    sched = SimpleNamespace(sample_rate_hz=100_000, exposure_ticks=1100, exposing_ticks=1100 + 329, cycle_ticks=2500)  # 11 ms at 40 Hz
     cfg = {"fiber": {"margin_ms": 0.5, "pulse_ms": 5.0}, "laser": {"min_pulse_us": 20}}
     start, pulse, spare = stimulation.gap(sched, cfg)
     assert (start, pulse, spare) == (1454, 500, 521) and not stimulation.problems(sched, cfg)
