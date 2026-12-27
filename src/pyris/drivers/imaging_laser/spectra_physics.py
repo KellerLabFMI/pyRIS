@@ -4,10 +4,16 @@ Both take the same commands for what is needed here. The baud rate and the range
 is never switched on or off from here, only tuned and its shutter moved.
 
 An InSight (X3, DeepSee) can have a second beam of 1040 nm with a shutter of its own. pyRIS does not open that one; it says if it is open, and closes it too when
-the program closes. Its commands are as in the driver "SpectraPhysicsLasers" of Micro-Manager. The dispersion compensation (DeepSee) stays as it is set in the
-maker's program.
+the program closes. Its commands are as in the driver "SpectraPhysicsLasers" of Micro-Manager.
 
-Not yet run on a rig. CHECK there: the answers' exact form, and the port.
+Dispersion compensation (DeepSee), only with imaging_laser.dispersion: the position of its motor in % of its travel, between two limits that depend on the
+wavelength (InSight X3 user's manual, CONTrol:MTRMOV, DSMPOSition?, SLMIN?, SLMAX?; the public programs easunarunachalam/spectraphysics_control and
+gadorlhiac/srsmicro use the same). The laser cuts a position beyond its limits without a word; here it is refused. After a change of the wavelength the laser
+goes to the position of the objective that is chosen in the maker's program. A Mai Tai without DeepSee does not answer and is left alone.
+
+On or not, mode-locked or not: bits 0 and 1 of *STB? (Mai Tai: github.com/SWC-Advanced-Microscopy/LaserControl; InSight: its manual, table A-1).
+
+Not yet run on a rig. CHECK there: the answers' exact form, and the port; a Mai Tai DeepSee.
 """
 
 import re
@@ -22,7 +28,7 @@ class SpectraPhysics(ImagingLaser):
     wiring = (Wire("imaging_laser.com_port", "COM port of the imaging laser", "com"),)
     SHUTTER_S = 3.0  # after the command it is normal that the laser still tells the old state for about one second
     port = None
-    insight = False
+    insight = deepsee = False
 
     def open(self):
         import serial
@@ -36,6 +42,7 @@ class SpectraPhysics(ImagingLaser):
             self.check_identity(name)
             self.insight = "insight" in name.lower()
             lo, hi = self._number("WAVelength:MIN?"), self._number("WAVelength:MAX?")
+            self.deepsee = bool(self.d["dispersion"]) and self._limits() is not None
         except Exception:
             self.port.close()
             self.port = None
@@ -85,14 +92,35 @@ class SpectraPhysics(ImagingLaser):
                 raise RuntimeError("The shutter of the laser's 1040 nm beam did not close.")
             time.sleep(0.05)
 
+    def _limits(self) -> tuple[float, float] | None:
+        """Of the DeepSee's motor, in %, at the present wavelength."""
+        try:
+            lo, hi = self._number("CONTrol:SLMIN?"), self._number("CONTrol:SLMAX?")
+        except RuntimeError:
+            return None
+        return (lo, hi) if 0 <= lo < hi <= 100 else None
+
+    def dispersion(self):
+        limits = self._limits() if self.deepsee else None
+        if limits is None:
+            return None
+        return {"value": self._number("CONTrol:DSMPOSition?"), "lo": limits[0], "hi": limits[1], "unit": "%", "curve": None, "can_follow": False}
+
+    def _write_dispersion(self, value):
+        self._send(f"CONTrol:MTRMOV {value:.2f}")
+
     def status(self):
         nm, wanted = self._number("READ:WAVelength?"), self._number("WAVelength?")
-        warm, ready = self._number("READ:PCTWarmedup?"), abs(nm - wanted) < 1.5
-        text = f"Warming up, {warm:.0f} %" if warm < 100 else "Ready" if ready else "Tuning"
+        warm, tuned = self._number("READ:PCTWarmedup?"), abs(nm - wanted) < 1.5
+        bits = int(self._number("*STB?"))
+        aligning = self.insight and bits >> 16 & 0x7F == 60
+        text = (f"Warming up, {warm:.0f} %" if warm < 100 else "Off" if not bits & 1 else "Alignment mode" if aligning else "Tuning" if not tuned else
+                "Ready" if bits & 2 else "Not mode-locked")
+        ready = text == "Ready"
         if self._second_beam():
             text += ", 1040 nm beam open"
-        return {"wavelength_nm": nm, "shutter": bool(self._number("SHUTter?")), "ready": ready and warm >= 100,
-                "output_w": self._number("READ:POWer?"), "text": text}
+        out = {"wavelength_nm": nm, "shutter": bool(self._number("SHUTter?")), "ready": ready, "output_w": self._number("READ:POWer?"), "text": text}
+        return {**out, "dispersion": self.dispersion()} if self.deepsee else out
 
     def close(self):
         try:

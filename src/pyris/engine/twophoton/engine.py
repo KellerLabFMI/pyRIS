@@ -42,7 +42,7 @@ from ..triggers.quick import Quick
 from . import flicker, lens
 from .acquisition import Acquisition, plan_acquisition
 from .binfile import ini_values, scan_block, write_frames_csv
-from .devices import AXES, LOCKED, NOT_TAKEN, WORLD, check_power, locked, measured_nm, mw_at
+from .devices import AXES, LOCKED, NOT_TAKEN, WORLD, check_power, locked, measured_nm, mw_at, shutter_words
 from .finder import Finder
 from .gridslide import GridSlide
 from .link import Link
@@ -183,7 +183,7 @@ class TwoPhotonEngine(StartsUp):
             dev, _, found = drivers.connect(self.cfg, kind, **links)
             drivers.apply(self.cfg, found)
             lens.set_reach(self.cfg)
-            if kind in SWITCHED:
+            if kind in SWITCHED and (kind != "imaging_laser" or self.cfg["imaging_laser"]["own_shutter"]):
                 self.guard.add(kind, self._msg)
             if kind == "stage" and dev.released == NOT_TAKEN:
                 if self._released != NOT_TAKEN:  # connected again
@@ -294,6 +294,14 @@ class TwoPhotonEngine(StartsUp):
         self._nm = float(nm)
         self.links["imaging_laser"].do(lambda d: d.set_wavelength(nm), "nm")
         self._note(f"Wavelength {nm:g} nm")
+
+    def set_dispersion(self, value: float | None) -> None:
+        """Of the pulses, in the unit that the laser tells. None: the laser follows its own curve again."""
+        self._not_recording("The dispersion compensation")
+        self._not_finding()  # shorter pulses give a brighter image at the same power
+        self._not_measuring_power()
+        self.links["imaging_laser"].do(lambda d: d.follow_curve() if value is None else d.set_dispersion(value), "dispersion")
+        self._note("Dispersion compensation by the laser's curve" if value is None else f"Dispersion compensation {value:g}")
 
     def _on_the_way(self, wanted: float | None = None) -> list[float]:
         """The wavelengths that the light can have now: while the laser tunes, all up to the one it goes to."""
@@ -452,7 +460,8 @@ class TwoPhotonEngine(StartsUp):
                                    for k in ("imaging_laser", "power", "detector", "laser"))
         percent = float(power.get("percent", 0.0))
         return {"state": self.state, "scanning": self.state in ("live", "recording"),
-                "nm": float(laser.get("wavelength_nm") or 0), "laser_shutter": bool(laser.get("shutter")),
+                "nm": float(laser.get("wavelength_nm") or 0), "laser_shutter": laser.get("shutter", False) not in (False, 0),
+                "laser_shutter_words": shutter_words(laser),
                 "percent": round(percent, 1), "mw": self.power_mw(percent) if laser else None,
                 "pmts": [bool(on) for on in pmt.get("on", [])] or [False] * len(self.channels),
                 "opto": bool(opto.get("emission")), "opto_mw": float(opto.get("power_mw") or 0)}
@@ -1806,6 +1815,11 @@ class TwoPhotonEngine(StartsUp):
             d.set_shutter(False)
             return d.status()
         s = self._told_to("imaging_laser", close, look)
+        if s["shutter"] is None:
+            if not self.cfg["scanner"]["shutter_line"]:
+                self._msg("pyRIS cannot close the shutter of the imaging laser, and the microscope has none (scanner.shutter_line): between scans only the "
+                          "laser power control keeps the light from the sample.", "WARN")
+            return f"{label}, {s['wavelength_nm']:.0f} nm. pyRIS cannot close its shutter"
         return f"{label}: shutter closed, {s['wavelength_nm']:.0f} nm. {s['text']}"
 
     def _start_power(self, item) -> str:
@@ -1847,8 +1861,10 @@ class TwoPhotonEngine(StartsUp):
         def link(kind, done, look):
             return NAMES[kind], lambda item: self._end_link(self.links[kind], done, look)
         steps = [("Scan", self._end_scan)]
+        shutter = ("Its shutter is closed; the laser itself stays on, warm" if self.cfg["imaging_laser"]["own_shutter"] else
+                   "As it was: pyRIS cannot close its shutter. Close it by hand")
         steps += [link(kind, done, look) for kind, done, look in (
-            ("imaging_laser", "Its shutter is closed; the laser itself stays on, warm", "Check that its shutter is closed."),
+            ("imaging_laser", shutter, "Check that its shutter is closed."),
             ("power", "0 %", "Check the laser power before the next scan."),
             ("detector", "Off, gain 0", "Check that the PMTs are off before the room light goes on."),
             ("laser", "Emission off", "Check that it is off.")) if kind in self.links]

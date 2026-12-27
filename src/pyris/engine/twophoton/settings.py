@@ -174,6 +174,9 @@ TWOPHOTON: dict = {
         "baud": 9600,
         "min_nm": 690,
         "max_nm": 1040,
+        "nm": None,  # by_hand: the wavelength that the laser has
+        "own_shutter": True,  # False: pyRIS can neither move nor see the laser's own shutter
+        "dispersion": False,  # True: its dispersion compensation is shown and set here. False: the laser is not even asked for it
     },
     "power": {
         "name": "Laser power",

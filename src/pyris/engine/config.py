@@ -94,6 +94,7 @@ DEFAULTS: dict = {
         "trigger_delay_us": 0,  # measured camera trigger delay, shifts LED windows
         "fifo_frames": 2000,  # frames buffered in the driver
         "bits": 16,  # how many bits of a pixel the camera uses, from its file in devices/. In the files every pixel has 16
+        "speed": None,  # readout speed as the driver calls it; None: the fastest
         # rolling: the rows start one after the other. global: all start and end together. reset: all start together and end one after the other
         "shutter": "rolling",
         "start_delay_rows": 1,  # from the trigger until the first row exposes, at most, in rows

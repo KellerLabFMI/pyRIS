@@ -753,7 +753,7 @@ after a restart because devices are opened at start.
   Auxiliary recorder: its board; its stimulation lines are not touched before a module is armed.
   - The devices open by themselves when the engine is made, and their drivers switch off what they can while they open. The steps wait
     for that (60 s at most), switch off once more and take only a confirmed answer as done.
-  - It never moves a stage, never homes one and never opens a shutter. (A Thorlabs Elliptec mount for the laser power turns once while it opens, because it cannot know its angle; the laser's shutter is closed before.) The check itself sends nothing to the stage;
+  - It never moves a stage, never homes one and never opens a shutter. (A Thorlabs rotation mount for the laser power turns once while it opens, because it cannot know its angle; the laser's shutter is closed before.) The check itself sends nothing to the stage;
     its position is read all the time, as before.
   - The gain of the PMTs goes to the start value of the profile (`default_percent`), as before; the PMTs stay off.
   - An opto laser on the auxiliary board is not in the list: pyRIS does not connect to it, and only the Stimulation page speaks of it.
@@ -2036,6 +2036,9 @@ ported; its sensor is (`drivers/ball/rotary_encoder.py`).
   before and above 3 counts half. A signal is a position: it moves by counts / 256 x gain and wraps at ±10 V. Outputs: running, visual flow,
   rotation, and the number of the perturbation in volts. Number 1 holds visual flow and rotation, others only give their voltage.
 - **Rotary encoder**: one count is 1 mV for 1 s, in reports of 4 ms, so everything behind the driver is the same for both sensors. Its values are not halved.
+- **Encoder at a counter** (`drivers/ball/quadrature_encoder.py`): the board counts the edges of A and B, pyRIS reads the counter every 4 ms and
+  reports the difference, so nothing is lost between two readings. A count is made one degree of NI's angle, because NI does not say what its "ticks" are
+  with X2 and X4. Its values are not halved.
 - **Calibration** (`calibration.py`): turns of the ball by hand x circumference / raw counts, because this needs no knowledge about the sensor's
   resolution, distance and angle. The outputs stay in volts as in LabVIEW; new is cm per volt in the `.ach` file (-256 x cm per count / gain). It is kept in
   the setup's folder with the sensor it was made with, and not used with another. A simulated ball has its own file. The speed in the window comes from
@@ -2321,6 +2324,8 @@ the one of the lab's protocol (Jordan 2021): Luigs & Neumann Mini 25, SM-5.
 - **Driver** (`drivers/manipulator/sm5.py`): from the maker's description of the interface V1.8. The messages are compared in a test with those that
   LandNSM5 (Michael Graupner) and holypipette (Romain Brette) send to real boxes. An answer does not say to which message it belongs, except that to the beginning of a
   connection: after silence everything begins with this one, so that a late answer is not taken for the next one.
+- **SM-10** (`drivers/manipulator/sm10.py`): the same form and numbers of messages without a connection, compared in holypipette, LN-Remote and Lnscope-GUI. An answer names
+  its message, not its axis. After silence a question that is asked nowhere else marks the place from which answers count again; only Stop is sent before that, and then once more.
 - **Sensapex uMp** (`drivers/manipulator/ump.py`, issue #604): the maker's library libum, called with ctypes from their package `sensapex`. The Python part of that package is not
   used: it repeats and corrects moves by itself, up to five times, and frees a stuck axis with a relative step, which moves twice if it arrives twice.
   - The device says whether it still moves (`moves`), how far its axes go (`travel`), how near it comes (`arrived_um`), and keeps to the speed of the way (`keeps_speed`). One that
@@ -2330,7 +2335,13 @@ the one of the lab's protocol (Jordan 2021): Luigs & Neumann Mini 25, SM-5.
     fresh and from the library's memory, where such an axis is left out.
   - Numbers from 20 on are refused: these are Sensapex's stages and pressure controls.
   - Tried with the maker's library 1.504.7 on Linux against an imitated uMp-4 in the network: ways, stop, lost confirmations, silence.
-- Not run with a real box or a real uMp.
+- **Scientifica** (`drivers/manipulator/scientifica.py`; the card itself, also of the stages: `drivers/motion_card.py`): commands as in ACQ4 and Micro-Manager.
+  - The way along a tilted pipette is made of the motors X and Z, because no public program orders the card's own approach mode from a PC, and ACQ4 found that setting its angle
+    switches it. The axes that pyRIS shows are independent of each other: `approach` = Z / sin(angle), `x` = X - cos(angle) * `approach`. An order that is sent again keeps to the line
+    of the first one, also when only one of the two motors has arrived.
+  - Speeds are never set: versions 2 and 3 of the card read the same number differently.
+  - The card says what it runs (`type`): the stage driver refuses a manipulator, this one a stage.
+- Not run with a real box, a real uMp or a real PatchStar.
 
 ## Virtual reality (engine/vr/, gui/vr/, drivers/vr_screen/, vr_position/, vr_marker/)
 

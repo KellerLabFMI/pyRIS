@@ -1,0 +1,7 @@
+# Data sheet of Omron (E6B2-C): 10 to 2000 pulses for one turn, 100 kHz at most, voltage output, powered with 5 to 12 V. Yumo sells one of the same name.
+name: Omron or Yumo E6B2-CWZ3E rotary encoder
+what: Incremental encoder at the axis of a wheel or ball, signals A and B at a counter of an NI board
+kind: ball
+driver: quadrature_encoder
+automatic: false
+settings: {}

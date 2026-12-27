@@ -7,6 +7,7 @@ from PySide6 import QtWidgets
 from labstyle import icon
 
 from ...drivers import is_simulated
+from ...engine.twophoton.devices import shutter_words
 from ...engine.twophoton.engine import NAMES
 from ...engine.twophoton.settings import pmt_name
 from .. import theme
@@ -68,7 +69,7 @@ class DevicesPage(QtWidgets.QWidget):
             return ("active", "Running", label) if e.state in ("live", "recording") else ("ok", "Connected", label)
         if k == "imaging_laser":
             return ("ok" if s.get("ready") else "warning", s.get("text") or "Connected",
-                    f"{label}, {s.get('wavelength_nm') or 0:g} nm, shutter {'open' if s.get('shutter') else 'closed'}")
+                    f"{label}, {s.get('wavelength_nm') or 0:g} nm, shutter {shutter_words(s)}")
         if k == "power":
             return "ok", "Connected", f"{label}, {s.get('percent', 0):.1f} %"
         if k == "detector":
