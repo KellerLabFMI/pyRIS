@@ -77,7 +77,7 @@ def test_widefield_two_photon_and_patch_clamp_in_one_setup(folder, app):  # noqa
     rig = known["rig9-mix"]
     assert list(rig.programs) == ["widefield", "twophoton"] and known["rig9-mix ephys"].is_part
     assert streams.places(load_config(rig.path), "ephys") == {"rig9-mix ephys": "imaging"}
-    assert streams.lock_reasons(load_config(rig.path), "imaging")["ePhys"] == ""
+    assert streams.lock_reasons(load_config(rig.path), "imaging")["Ephys"] == ""
     assert streams.places({**load_config(rig.path), "ephys": {"rig9-mix": None}}, "ephys") == {}  # Settings, Computers: not used
     assert "all devices of this computer together" in (rig.path.parent / "TODO.md").read_text(encoding="utf-8")
     again = RigDialog(path=rig.path)
