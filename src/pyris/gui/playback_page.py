@@ -95,7 +95,7 @@ class PlaybackPage(QtWidgets.QWidget):
     opened = QtCore.Signal()  # a recording is shown; there may be new images and plots
 
     def __init__(self, engine, guests=(), parent=None):
-        """guests: windows whose programs record on this computer too (the page ePhys)."""
+        """guests: windows whose programs record on this computer too (the page ephys)."""
         super().__init__(parent)
         self.engine = engine
         viewing.take(engine.cfg)

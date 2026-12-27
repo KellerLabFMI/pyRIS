@@ -1,4 +1,4 @@
-"""The ePhys engine with electrodes (EEG, LFP): settings, files, start trigger, sync pulse, reference and impedances, with simulated electrodes."""
+"""The ephys engine with electrodes (EEG, LFP): settings, files, start trigger, sync pulse, reference and impedances, with simulated electrodes."""
 
 import copy
 import json

@@ -104,8 +104,6 @@ Choose the user first, then the setup. That opens the profile this user has on t
   again, with the devices.
 - **Closing** asks when settings were changed.
 - `uv run pyris --rig SETUP --profile USER` (or `USER/PROFILE`) skips the questions.
-- Profiles from before there were users are carried over at the first start. Each one became a user of that name; "Anna opto" became
-  the profile *opto* of Anna if there is an Anna. The old files in `rigs/<setup>/profiles/` stay as they are.
 
 **On the NAS:** profiles are saved on this computer and copied to the NAS, so a user finds them on every PC. pyRIS opens without the NAS too,
 and copies them later. If a profile was changed on two PCs meanwhile, the one saved last is used; the other one is kept in
@@ -136,11 +134,11 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 - It shows only what its camera or PMT gives now. Without live view or recording, its image, histogram and trace are empty.
 - The ticks cannot be changed during a recording. All are set again when the program starts.
 - **No tick at all: a recording without images.** *Record without images* gives everything else as usual: the start trigger, the stack ID, the stimulation,
-  and with them the auxiliary recorder and the [ePhys](ephys.md). Use it to record ePhys alone, or to try the other programs.
+  and with them the auxiliary recorder and the [ephys](ephys.md). Use it to record ephys alone, or to try the other programs.
   - Widefield: cameras and LEDs run for the live view. Untick *Live view during recording* too, and they stay off.
   - Two-photon: the scanner runs, because its shutter line is the start trigger. Laser and PMTs are as you set them.
   - *Recordings* lists it as "No images".
-  - If the [ePhys is main](ephys.md#main-and-listener), the button says *Record EEG only*: the imaging does nothing then, and *Live* can go on.
+  - If the [ephys is main](ephys.md#main-and-listener), the button says *Record EEG only*: the imaging does nothing then, and *Live* can go on.
 
 ## Recording
 
@@ -184,7 +182,7 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
   the traces keep every frame.
 - **Behaviour camera in the data viewer:** its image at the time in view is beside those of the microscope, with the pupil and the body parts.
   [More](behaviour-camera.md#in-the-data-viewer)
-- **Data viewer without images:** a recording of ePhys, auxiliary channels, photometry or the behaviour camera alone is in the list too, with what it has under
+- **Data viewer without images:** a recording of ephys, auxiliary channels, photometry or the behaviour camera alone is in the list too, with what it has under
   *Channels*. Its signals then stand under each other on the whole page. One with stimulation alone is in the list until pyRIS is closed, afterwards use *Open file*
   with any of its files.
 
@@ -229,7 +227,7 @@ that belongs to no setup. The page *Data viewer* of every imaging setup is the s
   is in. *With subfolders* leaves the ones below out. A large folder fills the list while it is looked through; the newest 1,000 are shown.
 - Click a recording to open it. On a setup the newest recording of its own folders opens by itself; in a chosen folder nothing does.
 - **Your choices** for the 3D view, the hologram, the search for cells, the signals and the size of a pixel are the same on every setup and here, and follow you to other
-  computers with your profiles. Older profiles have the size of a pixel of each setup: these are taken over once.
+  computers with your profiles.
 - What belongs to one stack ID is put together, also when images, auxiliary recorder and records are in different folders below the chosen one. Choose a folder
   above all of them. A copy of a recording is listed as a recording of its own.
 - Files that only end like a recording are left out of the list: masks of cells, results of DeepLabCut, videos without the files of the behaviour camera.

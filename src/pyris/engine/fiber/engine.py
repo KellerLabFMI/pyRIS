@@ -24,7 +24,7 @@ import numpy as np
 
 from . import fiber_sets, protocol as protocols, stimulation
 from .. import journal
-from ..config import DEFAULTS, pixel_bits
+from ..config import pixel_bits
 from ..engine import Engine
 from ..files import recording_names
 from ..journal import commands
@@ -48,8 +48,6 @@ class FiberEngine(Engine):
     def __init__(self, cfg: dict):
         cfg["storage"]["online_compression"] = False  # its formats are not those of .wid
         cfg["raw_ending"] = ""  # TIFF stays TIFF
-        if not cfg["storage"]["max_file_min"]:  # saved by a pyRIS that had no limit here
-            cfg["storage"]["max_file_min"] = DEFAULTS["storage"]["max_file_min"]
         self.fibers: list = []  # traces.Roi in sensor pixels
         self.fiber_set = ""  # the name that recordings get; it says if the set was changed
         self.rois_version = 0

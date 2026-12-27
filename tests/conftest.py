@@ -72,7 +72,6 @@ def only_the_networks_of_pyris(tmp_path_factory):
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(networks, "MODELS", folder)
         patch.setattr(networks, "COPIES", folder / "from_quests")
-        patch.setattr(networks, "BEFORE", folder / "before")
         patch.setattr(settings, "FOLDER", folder / "behaviour")
         yield folder
 
@@ -100,7 +99,7 @@ def own_shared_folder(tmp_path_factory):
 
 @pytest.fixture
 def copied_ephys_setups(tmp_path, monkeypatch):
-    """The page ePhys of a window opens copies of the ePhys setups, so that the last settings beside the real ones stay as they are."""
+    """The page ephys of a window opens copies of the ephys setups, so that the last settings beside the real ones stay as they are."""
     import dataclasses
     import json
 
@@ -117,11 +116,10 @@ def copied_ephys_setups(tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def own_users(tmp_path_factory):
     """No test sees or changes the users of this computer, or copies them to a NAS. Gives the folder used instead."""
-    from pyris.engine import profiles, users
+    from pyris.engine import users
     folder = tmp_path_factory.mktemp("lab_users")
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(users, "LOCAL", folder / "users")
-        patch.setattr(profiles, "REPO_ROOT", folder)  # nor the profiles in rigs/ from before there were users
         patch.setattr(users, "LAB_FILE", folder / "lab.yaml")
         yield folder / "users"
 

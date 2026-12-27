@@ -16,7 +16,7 @@ from pathlib import Path
 
 import yaml
 
-from . import labformats, lightpath, renamed
+from . import labformats, lightpath
 from .confocal.settings import DISK, LASER, POWER
 from .focus import FOCUS
 from .savefile import write_text
@@ -53,7 +53,7 @@ DEFAULTS: dict = {
     "behaviour": {},  # and for the behaviour camera: {behaviour-camera: aux}
     "started_by": "",  # who starts a recording: empty the imaging, or the name of one of these setups. See gui/ephys/starter.py
     "follows": {},  # setup of a page: which imaging it records along with, if there are several kinds: either, or the name of one. See gui/mixed_window.py
-    "ephys_folders": "",  # for the data viewer: where ePhys, auxiliary recorder, photometry and behaviour camera of other computers save, with ; in between
+    "ephys_folders": "",  # for the data viewer: where ephys, auxiliary recorder, photometry and behaviour camera of other computers save, with ; in between
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost (engine/lostframes.py)
     "file_prefix": "S1-T",
     "raw_ending": "",  # of the names of the raw files, for example raw. Empty: the usual one, .wid. See engine/endings.py
@@ -539,10 +539,7 @@ def private_file(path: Path) -> Path | None:
     own = path.resolve()
     if not own.is_relative_to(REPO_ROOT / "rigs"):
         return None
-    file = folder / own.relative_to(REPO_ROOT)
-    if not file.is_file():
-        return next((old for old in renamed.old_files(file, folder / "rigs") if old.is_file()), file)
-    return file
+    return folder / own.relative_to(REPO_ROOT)
 
 
 def on_computer_of(path: Path) -> Path:
@@ -575,17 +572,16 @@ def read_private(path: Path) -> dict:
 
         rig: {computers: [PC-NAME]}
         parts:
-          vrcontrol: {ball: {resource: ...}}
-
-    A private file of its own, as all had before, still counts and comes over its section."""
+          vrcontrol: {ball: {resource: ...}}"""
     file, host = private_file(path), on_computer_of(path)
-    own = {k: v for k, v in read_yaml(file).items() if k != "parts"}
-    if host == path or file is None:
-        return own
+    if file is None:
+        return {}
+    if host == path:
+        return {k: v for k, v in read_yaml(file).items() if k != "parts"}
     section = private_parts(host).get(place_in(path, host)) or {}
     if not isinstance(section, dict):
         raise ValueError(f"{private_file(host)} cannot be read: {place_in(path, host)} under parts has no settings in it.")
-    return _merge(section, own)
+    return section
 
 
 def private_parts(path: Path) -> dict:

@@ -1,7 +1,7 @@
 """Follows the body parts in every saved image of recordings (.avi, .eye), with the same code as live: to compare networks and settings, or to
 have the points of all images after a recording that keeps them all. Writes <name>_eye_tracked.csv beside the files, or into another folder.
 
-    uv run --extra behaviour python -m pyris.engine.behaviour.offline S1-T350000_eye.avi --model face.onnx --binning 2
+    uv run --extra behaviour-camera python -m pyris.engine.behaviour.offline S1-T350000_eye.avi --model face.onnx --binning 2
     uv run python -m pyris.engine.behaviour.offline S1-T350000.eye --pupil --region 100 50 200 180 --binning 1  [--dark --contrast 5]
 """
 

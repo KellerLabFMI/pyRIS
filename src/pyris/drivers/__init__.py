@@ -19,7 +19,7 @@
   drivers/exchange/, behaviour_board/
                     another program such as Bonsai, and a board with a clock of its own: classes of engine.triggers.outside
   drivers/patch/, electrodes/, lines/
-                    of the ePhys page: classes of engine.ephys.device
+                    of the ephys page: classes of engine.ephys.device
   drivers/amplifier/  amplifiers for patch clamp that tell their settings: classes of engine.ephys.amplifier.AmplifierDevice
   drivers/manipulator/  micromanipulators for pipettes and electrodes: classes of engine.manipulator.ManipulatorDevice
   drivers/disk/      spinning disk units in front of a camera: classes of engine.confocal.device.Disk

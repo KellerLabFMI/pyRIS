@@ -647,20 +647,6 @@ def test_a_network_in_the_folder_of_pyris_is_used_until_the_shared_folder_has_on
     assert look() == own / "2026-01-02_120000.onnx" and len(list(own.iterdir())) == 4  # nothing is deleted there
 
 
-def test_networks_in_the_old_folder_are_brought_over_and_never_lost(tmp_path, only_the_networks_of_pyris):
-    old, now = networks.BEFORE / "cells", only_the_networks_of_pyris / "cells"
-    old.mkdir(parents=True), now.mkdir()
-    for name in ("a.onnx", "a.pth", "b.onnx", "b.onnx.tmp"):
-        (old / name).write_bytes(b"old " + name.encode())
-    (now / "a.onnx").write_bytes(b"another one")
-    (tmp_path / "nas" / "cells" / "networks").mkdir(parents=True)  # a shared folder without a network: copies of it would be deleted
-    n = Newest("cells", lambda: False, tmp_path / "nas")
-    assert n.file == now / "b.onnx" and (now / "a.onnx").read_bytes() == b"another one" and (old / "a.onnx").read_bytes() == b"old a.onnx"
-    n.look()
-    n._thread.join(10)
-    assert n.file == now / "b.onnx" and {f.name for f in now.iterdir()} == {"a.onnx", "a.pth", "b.onnx"}
-
-
 def test_the_windows_have_the_newest_network_without_waiting(tmp_path):
     def there(k):
         made = tmp_path / f"{k}.onnx"

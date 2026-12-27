@@ -120,7 +120,7 @@ def read(path: Path) -> dict:
     base = empty(data["rig"]["engine"])
     if "frame_details" in base.get("storage", {}):  # one from before there were these settings keeps its files
         base["storage"]["frame_details"] = False
-    cfg = _merge(base, {"nwb": False, **data})
+    cfg = _merge(base, data)
     own = _merge(cfg, read_yaml(path.with_name("settings.yaml")))
     for p in catalogue.places(cfg):
         value = p.value(own)

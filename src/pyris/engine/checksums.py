@@ -3,7 +3,6 @@
   BLAKE3   the usual one: the fastest, also on old processors
   SHA-256  for those who want to check their files with other programs: Windows has it (certutil -hashfile <file> SHA256)
   both     each file has two, by two methods that have nothing in common
-  BLAKE2b  of files from before 2026-12-27. Only read, never chosen
 
 Which one is chosen by each user, for all setups (users.py). A checksum always stands under the name of its kind, in a note as in an NWB file, so every
 file says how it can be checked: {"blake3": "af13..."}.
@@ -14,7 +13,7 @@ from __future__ import annotations
 import hashlib
 
 USUAL = "blake3"
-KINDS = {"blake3": "BLAKE3", "sha256": "SHA-256", "blake2b": "BLAKE2b"}
+KINDS = {"blake3": "BLAKE3", "sha256": "SHA-256"}
 CHOICES = {"blake3": "BLAKE3", "sha256": "SHA-256", "both": "BLAKE3 and SHA-256"}
 BOTH = ("blake3", "sha256")
 PIECE = 16 * 1024 * 1024
@@ -25,7 +24,7 @@ def _blake3():
     return blake3()
 
 
-_NEW = {"blake3": _blake3, "sha256": hashlib.sha256, "blake2b": lambda: hashlib.blake2b(digest_size=20)}
+_NEW = {"blake3": _blake3, "sha256": hashlib.sha256}
 
 
 def known(choice) -> str:

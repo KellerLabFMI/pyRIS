@@ -51,18 +51,14 @@ def _fits(known: dict, usual: dict) -> dict:
 
 def take(cfg: dict) -> None:
     """Puts the choices of the user of these settings into them."""
-    own = cfg.get("stack3d") or {}
     for k in SECTIONS:
         cfg[k] = copy.deepcopy(TWOPHOTON[k])
     file = file_of(cfg)
     try:
         known = read_yaml(file)
-        before = _from_before(cfg, own) if not known else _program_without_setup(cfg)
     except (OSError, ValueError) as error:
         journal.write("WARN", f"The choices for the data viewer cannot be read: {error}")
-        known = before = {}
-    there = known.get("stack3d") if isinstance(known.get("stack3d"), dict) else {}
-    known = known or before
+        known = {}
     for k in SECTIONS:
         if isinstance(known.get(k), dict):
             cfg[k] = _merge(cfg[k], _fits(known[k], cfg[k]))
@@ -71,35 +67,6 @@ def take(cfg: dict) -> None:
         if isinstance(display, dict) and k in display and type(display[k]) is type(cfg["display"].get(k, display[k])):
             cfg["display"][k] = display[k]
     cfg["_viewing"] = _chosen(cfg)
-    if known is not before and (before.get("stack3d") or {}).get("um_by_zoom"):  # that program has kept sizes on this computer that are not in the file yet
-        sizes: dict = {}
-        _add_sizes(sizes, before["stack3d"])
-        _add_sizes(sizes, there)
-        cfg["stack3d"].update(sizes)
-
-
-def _program_without_setup(cfg: dict) -> dict:
-    root = _root(cfg)
-    known = read_yaml((KEPT if root == users.LOCAL else root.with_name("viewer")) / f"{_user(cfg) or NOBODY}.yaml")
-    return {k: v for k, v in known.items() if k in SECTIONS and isinstance(v, dict)}
-
-
-def _from_before(cfg: dict, own: dict) -> dict:
-    """The user has no such file yet: the choices were kept by the program without a setup, and by each setup in its profile. All sizes of a pixel are taken,
-    the newest last. Other values of a profile are only the defaults of the version that has saved it."""
-    found = []
-    for p in (_root(cfg) / _user(cfg)).glob("*/*.yaml") if _user(cfg) else ():
-        try:
-            data = read_yaml(p)
-            found.append((str(data.get("saved") or ""), (data.get("config") or {}).get("stack3d") or {}))
-        except (OSError, ValueError, AttributeError):
-            pass  # it is told when that profile is opened
-    out = _program_without_setup(cfg)
-    stack = dict(out.get("stack3d") or {})
-    sizes: dict = {}
-    for s in (own, *(s for _, s in sorted(found, key=lambda x: x[0])), stack):
-        _add_sizes(sizes, s)
-    return {**out, "stack3d": {**stack, **sizes}} if sizes else out
 
 
 def _add_sizes(to: dict, new: dict) -> None:
@@ -130,8 +97,6 @@ def keep(cfg: dict) -> None:
     except ValueError:  # it was told when it was read
         known = {}
     changed = _changed(before, now)
-    if not known and any(now[k] != TWOPHOTON[k] for k in SECTIONS):  # what was kept elsewhere before
-        changed = now
     mine = changed.get("stack3d", {})
     old, new = before["stack3d"]["um_by_zoom"], now["stack3d"]["um_by_zoom"]
     zooms = [v[:4] for v in new]

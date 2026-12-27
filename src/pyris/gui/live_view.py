@@ -1,4 +1,4 @@
-"""What a window draws of the live view during a recording with the closed loop of the page ePhys (engine/ephys/drawing.py): everything, twice per
+"""What a window draws of the live view during a recording with the closed loop of the page ephys (engine/ephys/drawing.py): everything, twice per
 second, or only a progress bar in its place."""
 
 from __future__ import annotations

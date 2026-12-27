@@ -36,7 +36,7 @@ START = {"below": True, "over_images": False, "over_ephys": False, "channels": N
 DEVICES = {"patch": "Patch clamp", "tetrode": "Tetrodes", "Aux": "Auxiliary recorder", "Camera": "Behaviour camera"}  # others: as in their file names
 ROW = 14  # pixels that a name needs
 EXPANDING = QtWidgets.QSizePolicy.Policy.Expanding
-SETTING = "Folders with ePhys and auxiliary recordings"  # its name in Settings, General
+SETTING = "Folders with ephys and auxiliary recordings"  # its name in Settings, General
 
 
 def name_of(source) -> str:
@@ -83,7 +83,7 @@ class EphysTraces(QtCore.QObject):
     found = QtCore.Signal(object)  # recorded.Found: what there is of the recording on screen, once for each time that more of it is known
 
     def __init__(self, page, guests=()):
-        """page: the PlaybackPage. guests: windows whose programs record on this computer too (the page ePhys)."""
+        """page: the PlaybackPage. guests: windows whose programs record on this computer too (the page ephys)."""
         super().__init__(page)
         self.guests = guests
         self.linked = None  # engine/linked.py: where the other computers of the setup save. The window sets it

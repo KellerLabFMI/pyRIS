@@ -177,7 +177,7 @@ def opened(w):
 
 
 def places(w):
-    """Opens every page that can be opened, each with its own pages (ePhys) or sections (Settings). Gives its name and the places that scroll."""
+    """Opens every page that can be opened, each with its own pages (ephys) or sections (Settings). Gives its name and the places that scroll."""
     for name in w.PAGES:
         if name in w.page_list.locked:
             continue

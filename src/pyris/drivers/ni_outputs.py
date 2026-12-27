@@ -1,4 +1,4 @@
-"""Prepared pulses from the counters of an NI board, and the start trigger on a digital line (nidaqmx). Part of drivers of the ePhys page."""
+"""Prepared pulses from the counters of an NI board, and the start trigger on a digital line (nidaqmx). Part of drivers of the ephys page."""
 
 from __future__ import annotations
 

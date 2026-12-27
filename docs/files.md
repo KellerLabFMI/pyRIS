@@ -4,7 +4,7 @@
 [Lost frames](#lost-frames) · [PSF](#psf-measurements) · [Laser power](#laser-power) · [Compression](#compression) · [Stack IDs](#stack-ids) ·
 [NWB files](#nwb-files) · [Checksums](#checksums) · [All files of a recording in one](#all-files-of-a-recording-in-one)
 
-The files of the auxiliary recorder are described [with that program](auxiliary-and-vr.md#auxiliary-recorder), those of ePhys
+The files of the auxiliary recorder are described [with that program](auxiliary-and-vr.md#auxiliary-recorder), those of ephys
 [there](ephys.md#files), those of the behaviour camera [on its page](behaviour-camera.md#files).
 
 ## Standard formats of a lab
@@ -79,11 +79,11 @@ file_prefix: 'Mouse-'     # Mouse-350012_ch525.wid
 - The folder for the details is `data/records` in the pyRIS folder unless you change it. **It is on this computer only: include it in the
   backup**, or enter one on the file server.
 - The data viewer finds the details from the name of the recording, and lists all of its files, also those in the folders of other computers.
-- Older recordings have these files beside the movies and are read as they are.
+- They are looked for only there, not beside the movies. The *Data viewer* without a setup finds them in the folder that you choose, also below it.
 
 ### Another ending for the raw files
 
-`.wid`, `.bin`, `.lvd` and `.dat` (ePhys) are the usual endings. A setup that was made in the start window can have one of its own, for example
+`.wid`, `.bin`, `.lvd` and `.dat` (ephys) are the usual endings. A setup that was made in the start window can have one of its own, for example
 `.raw`: Settings, *General*, *Ending of the raw files*, after a restart. In a rig file written by hand it is `raw_ending: raw`. Each program of a setup has
 its own setting.
 
@@ -96,7 +96,7 @@ its own setting.
 
 ### Recordings on the linked computers
 
-The data viewer also shows what Main and Listeners have saved on their own computers: images, ePhys, auxiliary recordings with their trigger channels,
+The data viewer also shows what Main and Listeners have saved on their own computers: images, ephys, auxiliary recordings with their trigger channels,
 stimulation, behaviour camera. Files with the same stack ID are shown together, whichever computer has them; a channel that both have is taken
 from this one. The programs find each other through the *File with the running stack ID*, which they share already.
 
@@ -245,7 +245,7 @@ Several programs record under one stack ID, each on its own computer and into it
 (`notes_folder` in the lab's private `rigs/lab.yaml`, see [private settings](setups-and-devices.md#private-settings); the public file has a dummy):
 
 ```
-<folder>/350/350012/rig4-2p_imaging_in.json     it takes part; the imaging program also says which auxiliary recorder, ePhys and behaviour camera belong to the setup
+<folder>/350/350012/rig4-2p_imaging_in.json     it takes part; the imaging program also says which auxiliary recorder, ephys and behaviour camera belong to the setup
 <folder>/350/350012/rig4-2p_imaging_out.json    its files are closed: names, folder, sizes, [checksums](#checksums), and problems
 ```
 
@@ -293,7 +293,7 @@ button, *Checksums*.
 | **SHA-256** | slower, but Windows can check it without pyRIS: `certutil -hashfile <file> SHA256` |
 | **both** | slowest: two independent checks of every file |
 
-Every checksum is saved with its kind. So files stay checkable after a change, also older ones with BLAKE2b.
+Every checksum is saved with its kind. So files stay checkable after a change.
 
 ## All files of a recording in one
 

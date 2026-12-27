@@ -7,7 +7,8 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
 ## Environment
 
 - uv, Python 3.12 (the `pco` package supports up to 3.12). `uv sync`, `uv run python -m pyris.main` (or `uv run pyris`), `uv run pytest`.
-- Rig: `uv sync --extra hardware`. Never use the conda `defaults` channel (no license); conda-forge/bioconda only if conda is ever needed.
+- Rig: `uv sync` with an extra for each device that needs a package (`--extra camera-pco`; the list is in `README.md`). A new one is called `<kind>-<maker or model>`,
+  after the folder of its driver, or, for a function, after what it does (`tests/test_extras.py`). Never use the conda `defaults` channel (no license); conda-forge/bioconda only if conda is ever needed.
 
 ## Rules
 
@@ -58,7 +59,7 @@ The open issues and draft pull requests on GitHub are the work plan.
   "Merge when ready" puts the pull request into the merge queue, where it is joined with the newest `master`, tested ("All tests on
   Windows", "All tests on Linux", "Speed against master"), and merged only if all pass. The tests run in parts at the same
   time (`tools/part_of_tests.py`); the check passes only if every part did. Only on the user's word. Nothing is run for the pull request itself, so
-  test it on a Windows PC before (`uv run --locked --extra twophoton --extra behaviour pytest`, the whole suite), and mark it ready only when it is meant to be merged.
+  test it on a Windows PC before (`uv run --locked --extra digitizer-ni-flexrio --extra behaviour-camera pytest`, the whole suite), and mark it ready only when it is meant to be merged.
   A failed, skipped or unfinished run is not a pass: find the cause, or open an issue and ask the user. Never switch a test off to
   get a merge. The pull request says what was run and what was not (hardware, FPGA bitfiles).
 - **Much slower than `master` is not merged without a review by a person.** "Speed against master" (`tools/performance.py`) fails if something

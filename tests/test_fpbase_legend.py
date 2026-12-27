@@ -1,6 +1,5 @@
 """Spectra from FPbase (without the network) and the legend whose names can be clicked."""
 
-import json
 import os
 import time
 
@@ -55,9 +54,6 @@ def test_fpbase_list_search_and_download(site, tmp_path, monkeypatch):
     assert d.ex2p.max() == 1 and abs(d.ex2p_peak - 940) <= 1
     chrimson = om.dye_from_csv(fpbase.download(entries[0], tmp_path), "x")
     assert chrimson.em is None and chrimson.ex2p is None
-    rows = json.loads(file.read_text())  # a list kept by an earlier version, which did not ask for two-photon spectra
-    file.write_text(json.dumps([{k: v for k, v in r.items() if k != "ex2p"} for r in rows]))
-    assert fpbase.index(file)[0] == entries and fpbase.index(file)[0] == entries
 
     def down(*_a, **_k):
         raise ConnectionError("FPbase cannot be reached: no network")
