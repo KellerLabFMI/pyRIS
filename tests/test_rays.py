@@ -30,6 +30,35 @@ def named(elements, name):
     return next(e for e in elements if e["name"] == name)
 
 
+def example(two_photon=False):
+    """A usual microscope, not one of the lab."""
+    if two_photon:
+        return [
+            rm.new("laser", (-295, 0, 190), DOWN, "Imaging laser", nm=930, size=4),
+            rm.new("scanner", (-295, 0, 130), (1, 0, 1)),
+            rm.new("lens", (-255, 0, 130), RIGHT, "Scan lens", f=40, size=30),
+            rm.new("lens", (-55, 0, 130), RIGHT, "Tube lens", f=160, size=40),
+            rm.new("mirror", (0, 0, 130), (-1, 0, -1), size=50),
+            rm.new("dichroic", (0, 0, 65), (1, 0, -1), "Primary dichroic", size=45, edge=700),
+            rm.new("objective", (0, 0, 12.5), DOWN, mag=16, na=0.8),
+            rm.new("sample", (0, 0, 0), UP, nm=525, size=0.6),
+            rm.new("lens", (60, 0, 65), RIGHT, "Collection lens", f=30, size=30),
+            rm.new("filter", (80, 0, 65), RIGHT, "Emission filter", size=30, low=500, high=550),
+            rm.new("detector", (102.86, 0, 65), LEFT, "PMT", size=12)]
+    return [
+        rm.new("led", (-175, 0, 75), RIGHT, nm=470, size=2),
+        rm.new("lens", (-155, 0, 75), RIGHT, "Collector", f=20, size=25),
+        rm.new("iris", (-115, 0, 75), RIGHT, "Field iris", size=8),
+        rm.new("filter", (-78, 0, 75), RIGHT, "Excitation filter", low=450, high=490),
+        rm.new("lens", (-40, 0, 75), RIGHT, "Condenser lens", f=75, size=30),
+        rm.new("dichroic", (0, 0, 75), (-1, 0, -1), size=40, edge=498),
+        rm.new("objective", (0, 0, 20), DOWN, mag=10, na=0.5),
+        rm.new("sample", (0, 0, 0), UP, nm=525, size=2.4),
+        rm.new("filter", (0, 0, 110), UP, "Emission filter", size=36, low=500, high=550),
+        rm.new("lens", (0, 0, 140), UP, "Tube lens", f=100, size=40),
+        rm.new("camera", (0, 0, 240), DOWN, size=13.3)]
+
+
 # ---------------------------------------------------------------------------- one lens
 def one_lens(camera_at=300.0, f=100.0):
     """A sample 150 mm before a lens of 100 mm: its image is 300 mm behind it and twice as large."""
@@ -90,7 +119,7 @@ def test_spherical_lenses_and_all_directions():
 
 
 def test_spherical_aberration_in_words():
-    e = rm.example(two_photon=True)
+    e = example(two_photon=True)
     lens = named(e, "Scan lens")
     assert "In focus, about" in words(path_of(e, "Imaging laser"))
     lens["surface"] = "spherical"
@@ -98,14 +127,14 @@ def test_spherical_aberration_in_words():
     lens["f"], named(e, "Scan mirror")["pos"][0], named(e, "Imaging laser")["pos"][0], lens["pos"][0] = 10, -235, -235, -225
     named(e, "Imaging laser")["size"] = 1
     assert "spherical lenses make it" in words(path_of(e, "Imaging laser"))
-    e = rm.example()
+    e = example()
     named(e, "Collector").update(surface="spherical", shape="plano")  # 20 mm focal length and 25 mm wide
     assert "Collector cannot be 25 mm wide" in words(path_of(e, "LED"))
 
 
 # ---------------------------------------------------------------------------- the two examples
 def test_widefield_example():
-    e = rm.example()
+    e = example()
     p = path_of(e, "Sample")
     assert p.opening == pytest.approx(0.5) and e[p.limited_by]["name"] == "Objective"
     text = words(p)
@@ -119,7 +148,7 @@ def test_widefield_example():
 
 
 def test_two_photon_example():
-    e = rm.example(two_photon=True)
+    e = example(two_photon=True)
     p = path_of(e, "Imaging laser")
     text = words(p)
     assert "16 mm wide at the pupil and fills 80 %" in text and "In focus" in text and "stays on the pupil" in text  # 4 mm, 4 times larger, on 2 x 12.5 x 0.8 mm
@@ -130,7 +159,7 @@ def test_two_photon_example():
         assert np.allclose(end, end[0], atol=2e-3)
         assert abs(end[0, 0]) == pytest.approx(abs(part) * 12.5 * math.tan(math.radians(5)) / 4, rel=0.02, abs=1e-4)
     assert "100 %" in words(path_of(e, "Sample"))
-    e2 = rm.example(two_photon=True)
+    e2 = example(two_photon=True)
     for name in ("Imaging laser", "Scan mirror"):
         named(e2, name)["pos"][0] -= 10  # no longer in the focus of the scan lens
     assert "Scan mirror moves the beam" in words(path_of(e2, "Imaging laser"))
@@ -138,7 +167,7 @@ def test_two_photon_example():
 
 def with_scan_head():
     """The two-photon example with an XY head in place of its one scan mirror; the scan lens looks at the middle between both mirrors."""
-    e = [v for v in rm.example(two_photon=True) if v["name"] not in ("Imaging laser", "Scan mirror")]
+    e = [v for v in example(two_photon=True) if v["name"] not in ("Imaging laser", "Scan mirror")]
     head = rm.scan_head(e, (-289, 0, 118))
     return [rm.new("laser", (-289, -80, 118), (0, 1, 0), "Imaging laser", nm=930, size=4), *head, *e]
 
@@ -205,7 +234,7 @@ def test_known_objectives_and_focus():
 
 # ---------------------------------------------------------------------------- filters, mirrors, apertures
 def test_colour_decides_the_way():
-    e = rm.example()
+    e = example()
     named(e, "Dichroic")["edge"] = 450
     assert "Leaves after Dichroic" in words(path_of(e, "LED"))
     named(e, "LED")["nm"] = 600
@@ -213,7 +242,7 @@ def test_colour_decides_the_way():
 
 
 def test_iris_in_the_detection_lowers_the_na():
-    e = rm.example()
+    e = example()
     e.append(rm.new("iris", (0, 0, 60), UP, size=10))
     p = path_of(e, "Sample")
     assert p.opening == pytest.approx(0.25) and "limited by Iris" in words(p)
@@ -224,7 +253,7 @@ def test_iris_in_the_detection_lowers_the_na():
 
 
 def test_an_element_off_the_axis_is_told():
-    e = rm.example()
+    e = example()
     named(e, "Tube lens")["pos"][0] = 3
     assert "Tube lens is 3 mm off the axis" in words(path_of(e, "Sample"))
 
@@ -237,7 +266,7 @@ def test_folds_out_of_the_plane():
 
 
 def test_a_new_objective_stays_in_focus():
-    e = rm.example()
+    e = example()
     i = e.index(named(e, "Objective"))
     rm.edited(e, i, "mag", 20.0)
     assert e[i]["pos"] == [0, 0, 10] and "In focus" in words(path_of(e, "Sample"))
@@ -247,7 +276,7 @@ def test_a_new_objective_stays_in_focus():
 
 
 def test_broken_files():
-    e = rm.example()
+    e = example()
     assert rm.read(copy.deepcopy(e)) == e
     bad = [*e, {"kind": "telescope"}, 5, {"kind": "lens", "pos": [1, 2], "dir": [1, 0, 0]}, {"kind": "lens", "pos": [0, 0, 0], "dir": [0, 0, 0]},
            {"kind": "lens", "pos": [0, 0, float("nan")], "dir": [1, 0, 0]}, {"kind": "iris", "pos": [0, 0, 0], "dir": [1, 0, 0], "size": 1e9}]
@@ -270,7 +299,7 @@ def test_any_layout_can_be_drawn(seed):
 
 # ---------------------------------------------------------------------------- latching
 def test_latches_onto_the_axis():
-    e = rm.example()
+    e = example()
     i = e.index(named(e, "Emission filter"))
     got = rm.Latches(e, i).at((3, 0, 118), (0, 2), 5)
     assert np.allclose(got.pos, (0, 0, 118)) and "axis" in got.words
@@ -279,14 +308,14 @@ def test_latches_onto_the_axis():
 
 
 def test_turns_with_the_axis_it_latches_onto():
-    e = rm.example()
+    e = example()
     i = e.index(named(e, "Emission filter"))
     got = rm.Latches(e, i).at((-60, 0, 73), (0, 2), 5)
     assert np.allclose(got.pos, (-60, 0, 75)) and np.allclose(np.abs(got.towards), (1, 0, 0))
 
 
 def test_latches_onto_planes_and_foci():
-    e = rm.example()
+    e = example()
     camera = rm.Latches(e, e.index(named(e, "Camera"))).at((2, 0, 237), (0, 2), 5)
     assert np.allclose(camera.pos, (0, 0, 240)) and np.allclose(camera.towards, DOWN)
     led = rm.Latches(e, e.index(named(e, "LED"))).at((-177, 0, 77), (0, 2), 5)
@@ -302,7 +331,7 @@ def test_latches_onto_the_grid_from_above():
 
 
 def test_from_above_the_height_comes_from_the_axis():
-    e = rm.example()
+    e = example()
     e.append(rm.new("lens", (0, 0, 0), RIGHT))
     got = rm.Latches(e, len(e) - 1).at((-60, 2, 0), (0, 1), 4)
     assert np.allclose(got.pos, (-60, 0, 75))
@@ -322,7 +351,7 @@ def page():
     w.kept = []
     w.changed.connect(w.kept.append)
     w.resize(1300, 560)
-    w.show_setup(None, rm.example())
+    w.show_setup(None, example())
     w.show()
 
     def pump(s=0.05):
@@ -366,7 +395,7 @@ def test_drag_latch_and_undo(page):
     page.undo()
     assert page.elements[i]["pos"][0] == pytest.approx(60, abs=2)
     page.undo()
-    assert page.elements == rm.example() and page.kept[-1] is None  # nothing to keep: the example again
+    assert page.elements == example() and page.kept[-1] is None  # nothing to keep: the example again
 
 
 def test_place_from_above(page):
@@ -404,7 +433,7 @@ def test_scan_head_moves_as_one(page):
 
 
 def test_expander_in_the_beam(page):
-    page.show_setup(None, rm.example(two_photon=True))
+    page.show_setup(None, example(two_photon=True))
     page.pump()
     page.place("expander")
     mouse(page, (-293, 183))  # beside the laser, which looks down
@@ -419,7 +448,7 @@ def test_expander_in_the_beam(page):
 def test_laid_out_flat(page):
     """The first view: what lies in the depth is seen apart, light turns by 90 degrees, and an element is dragged at its own depth or along its axis."""
     assert page.view_box.currentText() == "Laid out flat"
-    page.show_setup(with_scan_head(), rm.example(two_photon=True))
+    page.show_setup(with_scan_head(), example(two_photon=True))
     page.pump()
     look = page.view[3]
     laser, galvo = named(page.elements, "Imaging laser"), named(page.elements, "X galvo")
@@ -443,7 +472,7 @@ def test_laid_out_flat(page):
 
 
 def test_light_follows_the_mouse(page):
-    page.show_setup(None, rm.example())
+    page.show_setup(None, example())
     page.pump()
     i = next(k for k, e in enumerate(page.elements) if e["kind"] == "led")
     before = [points.copy() for *_, points in page.drawing.fans]

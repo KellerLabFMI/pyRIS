@@ -1,0 +1,7 @@
+name: NI PCIe-6363, LEDs of the Main
+what: "On a Listener: switches one or two LEDs of the Main with the exposures of its camera, by the four counters of the board. The stimulation, the inputs and the analog outputs of the same board stay free"
+kind: led_switch
+driver: ni
+match: PCIe-6363
+automatic: false
+settings: {}

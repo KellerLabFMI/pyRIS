@@ -2,8 +2,8 @@
 (photoConversionMasterGUI, cameraControlledLaserStim_photoConversion, read_mouse_sensor_PhotoConversion) and O'Toole, Oyibo and Keller, Neuron 2023,
 https://doi.org/10.1016/j.neuron.2023.08.015. The presets are those of the paper: 1 s of light, 50 times at most, two places in turn at 60 Hz.
 
-The light comes at fixed times, which the board plays like the pulses of any module, or at events: events.py finds them in the inputs of the
-auxiliary recorder, and its board then plays one stimulus. No devices in here.
+The light comes at fixed times, which the board plays like the pulses of any module, or at events, a trace or a script (engine/triggers/): these are found in the
+inputs of the auxiliary recorder, and its board then plays one stimulus. No devices in here.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ if TYPE_CHECKING:  # see pattern.py
     import numpy as np
 
 TIMES, RUNNING, VISUAL, MISMATCH = "times", "running", "visual", "mismatch"
-WHEN = {TIMES: "At fixed times", RUNNING: "Running onset", VISUAL: "Visual onset", MISMATCH: "Mismatch"}
+WHEN = {TIMES: "At fixed times", RUNNING: "Running onset", VISUAL: "Visual onset", MISMATCH: "Mismatch", "trace": "A trace", "script": "Make my own"}
 LEAD_S = 0.002  # the mirrors move this long before the light
 GALVOS = ("galvo_x", "galvo_y")
 
@@ -28,6 +28,7 @@ class Photoconversion(Module):
             "The power is set at the laser."
     everywhere = False
     nm = 405
+    own_start = True
     signals = {"trigger": "Laser trigger line", "galvo_x": "Mirror X line", "galvo_y": "Mirror Y line"}
     fields = (
         Field("when", "Light", choices=WHEN, start=TIMES, tip="What starts a stimulus. Events are found in the inputs of the auxiliary recorder"),
@@ -55,8 +56,19 @@ class Photoconversion(Module):
         mirrors = [f.key for f in self.fields if f.suffix in (" V", " Hz")] if any(g in lines for g in GALVOS) else []
         return {"when", "pulse_ms", "number", "start_delay_s", "gap_s", *self._shown.get(s["when"], ()), *mirrors}
 
-    def on_events(self, s):
+    @staticmethod
+    def on_events(s) -> bool:
         return s["when"] != TIMES
+
+    def trigger(self, s, t):
+        """Its own settings, which were there before the other modules had triggers."""
+        if not self.on_events(s):
+            return {**t, "starts": "recording"}
+        return {**t, "starts": s["when"], "after_s": s["start_delay_s"], "gap_s": s["gap_s"], "most": s["number"],
+                **{k: s[k] for k in ("cm_per_v", "rise_cm_s", "rest_cm_s", "below_cm_s", "above_cm_s")}}
+
+    def without_pause(self, s):
+        return {}
 
     def timing(self, s) -> Timing:
         """All stimuli at fixed times: one train."""
@@ -84,7 +96,7 @@ class Photoconversion(Module):
                 out.append("The places can be changed 200 times per second at most.")
             if float(s["start_delay_s"]) < LEAD_S and not self.on_events(s):
                 out.append(f"The mirrors move {1000 * LEAD_S:g} ms before the light: start later than that.")
-        if self.on_events(s) and not float(s["cm_per_v"]) > 0:
+        if s["when"] in (RUNNING, VISUAL, MISMATCH) and not float(s["cm_per_v"]) > 0:
             out.append("Enter the running signal in cm for one volt, or calibrate the ball in the VR controller.")
         return out
 
@@ -95,11 +107,11 @@ class Photoconversion(Module):
             return {}
         return self._with_mirrors(s, rate, *self.timing(s).ticks(rate))
 
-    def one(self, s, rate) -> dict:
+    def one(self, s, rate):
         """The stimulus that an event starts. The mirrors move at once, the light follows."""
         import numpy as np
         lead = round(LEAD_S * rate)
-        return self._with_mirrors(s, rate, np.array([lead]), np.array([lead + round(float(s["pulse_ms"]) / 1000 * rate)]))
+        return self._with_mirrors(s, rate, np.array([lead]), np.array([lead + round(float(s["pulse_ms"]) / 1000 * rate)])), self.forms(s, rate)
 
     def _with_mirrors(self, s, rate, on, off):
         steps = self._steps(s, rate, int(off[0] - on[0]))
@@ -123,19 +135,3 @@ class Photoconversion(Module):
     def words(self, s):
         shown = self.needs(s, GALVOS)
         return super().words({k: v for k, v in s.items() if k in shown})
-
-    # ------------------------------------------------------------------ events
-    def event_problems(self, s, cfg) -> list[str]:
-        """What is missing at the inputs, for light at events. cfg: of the auxiliary recorder, section `events`."""
-        names = [c["name"] for c in cfg["channels"]]
-        out = []
-        for what in (RUNNING,) if s["when"] == RUNNING else (RUNNING, s["when"]):
-            channel = str(cfg["events"][what]["channel"]).strip()
-            words = {RUNNING: "running signal", VISUAL: "visual stimulus", MISMATCH: "halt of the visual flow"}[what]
-            if not channel:
-                out.append(f"The input with the {words} is not known (events.{what}.channel in the settings of this setup).")
-            elif channel not in names:
-                out.append(f"There is no input {channel}, which should have the {words}.")
-        if cfg["events"][RUNNING]["gives"] not in ("position", "speed"):
-            out.append("events.running.gives has to be position or speed.")
-        return out

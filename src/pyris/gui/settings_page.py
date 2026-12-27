@@ -172,6 +172,10 @@ def default_sections(cfg):
                           [("board", "The board, with a trigger for every frame"), ("camera", "The camera, at its own rate")],
                           tip="The camera: for a camera without a trigger cable. Its exposure output, wired to the board, then "
                               "switches the LEDs."))
+    cams.insert(1, _Field(("board", "leds_by"), "LEDs are switched by", "choice",
+                          [("board", "The board of this computer"), ("listener", "The board of a Listener")],
+                          tip="The board of a Listener: if the board of this computer has no clock for its digital lines and two LEDs are to take turns. "
+                              "The LEDs and the exposure output of the camera are then wired to that board."))
     cams += [_Field(("sensor", "line_time_us"), "Line time (if not read from the camera)", "float", lo=1, hi=100,
                     decimals=3, suffix=" µs"),
              _Field(("sensor", "trigger_delay_us"), "Measured trigger delay", "float", lo=0, hi=10000, suffix=" µs"),
@@ -222,8 +226,8 @@ def default_sections(cfg):
                    tip="Off: the program works without laser and galvos, hides their pages, and does not use the "
                        "board's analog outputs."),
             _Field(("hardware", "opto_from"), "The opto stimulation line is on", "choice",
-                   [("imaging", "Imaging board, controlled by pyRIS"), ("aux", "Auxiliary board, controlled by the auxiliary computer")],
-                   tip="On the auxiliary board: pyRIS leaves the laser alone, and only the Stimulation page says so."),
+                   [("imaging", "Main: the board of the imaging"), ("aux", "Listener: the board of the auxiliary recorder")],
+                   tip="On the Listener: pyRIS leaves the laser alone here, and only the Stimulation page says so."),
         ]),
         ("Mouse folder", ("mouse_folder", "mouse_folder_local", "mouse_folder_keep_days"), RESTART, [
             _Field(("mouse_folder",), "Folder of the mice on the server",

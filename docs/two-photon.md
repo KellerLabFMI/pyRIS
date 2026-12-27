@@ -38,16 +38,43 @@ described in [Files](files.md#two-photon).
 
 ![Time + z with both channels in one image](screenshots/twophoton_z_series.png)
 
+### Resonant scanner
+
+The first scan turns the resonant scanner on, and it stays on until the program closes. It needs minutes to warm up, so turn it on early: Settings, Scanner,
+*Resonant scanner*, below its amplitude. There it can also be turned off, but not while images are taken or the monitor flickers.
+
 ### Piezo and line offset
 
-- Set the number of piezo layers, the amplitude (volts from the first to the last layer) and the offset (volts of the first layer).
-  With one layer the piezo is off and stands at the offset. Volts outside the limits of the setup are refused.
+- Set the number of piezo layers, the amplitude and the offset. The piezo begins at the offset and moves at one speed through all layers, as in the
+  LabVIEW program. The amplitude is how far it would get in one whole round, so the layers are amplitude / layers apart. In the last 150 lines of
+  the last layer (`piezo.retrace_lines`) it goes back: these lines are not at the depth of the layer. The images are slightly tilted in z.
+- *Stand still at each layer* makes it stop at each layer instead, at the depth that the middle of the image has with the steady movement. It then
+  moves in the first 150 lines of every image.
+- With one layer the piezo is off and stands at the offset. Volts outside the limits of the setup are refused.
 - *Line offset* brings the two scan directions in line, by hand or with *Measure*. It also works during live view.
 
 ### Imaging region
 
 Switched off on rig2-2p and rig4-2p, which always image and record the full field. With `scan.regions: true` in the `rig.yaml` the
 region is drawn on the image, and a thumbnail shows it in the full field. Fewer lines are faster.
+
+### Averaging and pixel dwell time
+
+These fields are on the Imaging page, under *Acquisition*. They hold for the live view and for recordings:
+
+| Field | Shown with | What it does |
+|---|---|---|
+| **Pixel dwell time** | two galvos | How long the beam stays on each pixel. A resonant mirror has a fixed speed, so there is no such field |
+| **Line averaging** | resonant x, galvo y | Each line is scanned up to 32 times in turn, and the mean is one line of the image |
+| **Frame averaging** | both | Up to 200 frames, one after the other (of the same piezo layer), become one |
+
+- The frame rate falls by as much: 60 Hz with 2 times for each line and 3 frames is 10 Hz. The rate on the page and in the `.ini` is that of the averaged frames.
+- **The files hold the averaged frames. The single scans are not kept.** The `.ini` then has `pyris.scan.line_average` and `pyris.scan.frame_average`.
+- *Frames per depth* counts averaged frames. *Frames left out after each move* counts them as the scanner makes them.
+- With line averaging the image is the mean of both scan directions, so the line offset cannot be measured meanwhile; pyRIS says so.
+- *Average* above the images is something else: only the images on the screen, the files keep every frame.
+- **Settings, *Averaging*,** has a tick box for line and one for frame averaging. Without it the field is not shown and nothing is averaged. On
+  rig2-2p and rig4-2p both are off at first.
 
 ## Scan mirrors
 
@@ -62,7 +89,7 @@ rig2-2p and rig4-2p have no other mirrors, so two galvos are grey there (Setting
 digitizer. One NI board moves both mirrors and reads the PMTs, so it needs two analog outputs (a third one for a piezo) and one fast analog input
 for each PMT. The FPGA card of the present setups cannot read such a scan, and pyRIS says so if the two are combined.
 
-- **Enter for these galvos:** time for a pixel, time to turn round at the end of a line, and how late the mirrors follow their voltage. The
+- **Enter for these galvos:** time for a pixel (the start value of *Pixel dwell time*), time to turn round at the end of a line, and how late the mirrors follow their voltage. The
   start values are only a guess that has to be checked with an oscilloscope, first with the laser blocked.
 - **Shutter:** without a resonant mirror the beam stands still between scans. The shutter opens only when the mirrors move and closes before they stop.
   If the board fails, the scan ends, but for some tenths of a second the beam can stand on one place.
@@ -507,12 +534,8 @@ pyRIS has no network in it, because those that come with Cellpose were trained w
    with the network, and puts a `.pth` beside it, with which it can be trained further.
 3. On the computer with pyRIS: `uv sync --extra spines` (with the other extras of the setup), then choose the file in the window.
 
-Before anybody has marked cells, `tools/cellpose/firstlabels.py` makes labels of those on which several searches agree, and `tools/cellpose/review.py` shows
-the doubtful ones on sheets, to say by eye which are cells. `tools/cellpose/training.py` trains a network further with these labels and with those of people,
-and compares the new one with the old one at places that it was never trained with; with `--turns 4` each place is once kept apart, and the network that stays
-learns from all of them. `tools/cellpose/blind.py` then shows the cells that only one of the two finds, mixed, so that somebody can say which are cells
-without knowing whose they are. `tools/cellpose/compare.py` compares networks and settings without any marks: by how many cells are found again in another
-recording of the same place.
+`tools/cellpose/training.py` trains a network further with the cells that people have marked on the page [Quests](quests.md), and compares the new one with the
+old one at places that it was never trained with; with `--turns 4` each place is once kept apart, and the network that stays learns from all of them.
 
 ## Opto stimulation
 
@@ -578,7 +601,7 @@ two-photon spectra, a light path with what is lit now, and an assessment of
 
 The filters shown at first are an example and are marked as such.
 
-*Ray diagram* is a small optics simulator, here with laser, scan mirror, scan and tube lens, and a PMT as its example: see
+*Ray diagram* is a small optics simulator, here with the laser, the scan mirrors, scan and tube lens, and the PMTs behind the filters of the light path: see
 [Optics](widefield.md#optics) of the widefield page.
 
 ## Safety

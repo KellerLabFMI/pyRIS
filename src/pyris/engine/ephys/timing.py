@@ -146,4 +146,4 @@ def of_electrodes(e, sites: list[dict], key: str) -> Precision:
         "the delay of its rule, and " + _lateness(e, "answers")) if at_events else "", needs=(*needs, *_detectors(e, at_events), *_starts(e)), limit=(
         "One sample of the headstage, at its highest rate." if e.rate >= HEADSTAGE_HZ * 0.999 else
         f"One sample of the headstage. The shortest is {in_words(1e6 / HEADSTAGE_HZ)}, with {HEADSTAGE_HZ:,.0f} samples per second (Settings, Board).")
-        + f" Steps of {in_words(FINE_US)} need a stimulator of its own, triggered by a line of the auxiliary computer.")
+        + f" Steps of {in_words(FINE_US)} need a stimulator of its own, triggered by a module of the auxiliary recorder.")

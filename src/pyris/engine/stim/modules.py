@@ -36,6 +36,10 @@ class Ect(Module):
             out.append(f"The EEG is disconnected {1000 * self.EEG_OFF_S:g} ms before the shock: start it later than that.")
         return out
 
+    def without_pause(self, s):
+        """The EEG is cut off before the shock."""
+        return {k: self.EEG_OFF_S for k in super().without_pause(s)}
+
     def edges(self, s, rate):
         on, off = self.timing(s).ticks(rate)
         room = int(round(self.EEG_OFF_S * rate))

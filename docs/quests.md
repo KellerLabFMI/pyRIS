@@ -143,7 +143,7 @@ shown for 20 seconds:
 | Spines measured | 235 | 2,884 | 575 | 44 |
 
 **Where the sizes come from:** they are the median, and the range of the middle half, of 3,738 spines in the somatosensory cortex of a mouse. They were measured for pyRIS in the open electron
-microscopy of [Kasthuri et al. 2015](https://doi.org/10.1016/j.cell.2015.06.054), with `tools/quests/cortex_spines.py`. It is one piece of tissue of one young adult mouse. Nobody has said there
+microscopy of [Kasthuri et al. 2015](https://doi.org/10.1016/j.cell.2015.06.054), with [this script](https://github.com/KellerLabFMI/pyRIS/blob/38d9d144/tools/quests/cortex_spines.py) from an earlier version of pyRIS. It is one piece of tissue of one young adult mouse. Nobody has said there
 which shape a spine has, so usual rules decide:
 
 - **Stubby:** the neck is shorter than 0.25 µm. This limit was chosen for pyRIS.

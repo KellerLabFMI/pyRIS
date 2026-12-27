@@ -9,6 +9,7 @@ import re
 from .. import manipulator
 from . import amplifier
 from ..auxrec.settings import LONGEST_S
+from ..triggers.share import SHARE
 from .around import AROUND
 
 LATENCY_MS, LOWEST_MS = 1.0, 0.5  # acceptable delay of the closed loop: usual, lowest
@@ -29,6 +30,7 @@ EPHYS: dict = {
     "stack_id_folder": "",  # on the NAS, only for started_by: here
     "test_stack_id_folder": "data/stackid_test",  # simulated devices take their numbers here
     "stack_id_first": 350000,
+    "traces": dict(SHARE),  # what other computers may take for triggers: engine/triggers/share.py
     "current_stack_id_file": "",  # read with started_by: trigger, written with started_by: here
     "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
     "hardware": {"patch": "simulated",  # ni | simulated
@@ -137,7 +139,8 @@ EPHYS: dict = {
 
 
 # ------------------------------------------------------------------ electrodes: a board with headstages instead of a cell
-UNITS = {"amp": "uV", "dc": "mV", "adc": "V"}  # of the inputs of such a board: an electrode, the same one unfiltered, an analog input
+# Of the inputs of such a board: an electrode, the same one unfiltered, the LFP band that some probes give beside it, an analog input
+UNITS = {"amp": "uV", "dc": "mV", "lfp": "uV", "adc": "V"}
 
 
 def _electrode_channels(headstage: str, count: int) -> list[dict]:
@@ -146,7 +149,7 @@ def _electrode_channels(headstage: str, count: int) -> list[dict]:
 
 ANALOG_INPUTS = [{"name": f"ADC{k}", "input": f"ADC{k}", "units": UNITS["adc"]} for k in range(1, 9)]
 SAME = ("save_folder", "save_folders", "file_prefix", "records_folder", "min_free_disk_gb", "started_by", "stack_id_folder", "test_stack_id_folder",
-        "stack_id_first", "current_stack_id_file", "rig", "recorder", "storage", "manipulator", "session_info", "simulation")
+        "stack_id_first", "current_stack_id_file", "traces", "rig", "recorder", "storage", "manipulator", "session_info", "simulation")
 
 ELECTRODES: dict = {
     **{k: copy.deepcopy(EPHYS[k]) for k in SAME},
@@ -155,7 +158,7 @@ ELECTRODES: dict = {
                 "band_hz": [0.0, 0.0],  # the electrodes are drawn from and to this frequency. 0: no limit
                 "impedance_limit_kohm": 0,  # the names of the electrodes with a lower impedance are green in the table of the impedances. 0: no limit
                 "negative_up": False},
-    "hardware": {"electrodes": "simulated",  # openephys | xdaq | simulated
+    "hardware": {"electrodes": "simulated",  # openephys | xdaq | neuropixels_pxi | neuropixels_onebox | neuropixels_xdaq | simulated
                  "lines": "none",  # none | ni | simulated; only opened if one of the lines below is entered
                  "manipulator": "none"},
     "file_ending": "LFP",  # S1-T350012_LFP.dat, see RECORDED
@@ -168,11 +171,27 @@ ELECTRODES: dict = {
         "library": "",  # folder with the maker's libraries. Empty: where their own program puts them
         "impedance_hz": 1000.0,
     },
+    # Only for a Neuropixels probe: drivers/neuropixels.py
+    "neuropixels": {
+        "basestation": None,  # which one, if there are several: slot in the PXIe chassis, or serial number of the OneBox or XDAQ. null: the only one with a probe
+        "port": None,
+        "dock": None,
+        "electrodes": "",  # counted from 0 at the tip: 384-767, or with the shank 1:0-95, 2:0-95. Empty: the 384 nearest to the tip of the first shank
+        "reference": "external",  # external | tip | ground; tip 2 to tip 4: that of another shank
+        "ap_gain": 500,  # of a probe 1.0 or Opto, for the spike band and the LFP band: 50, 125, 250, 500, 1000, 1500, 2000 or 3000
+        "lfp_gain": 250,
+        "ap_from_300_hz": True,  # the same probes: the spike band begins at 300 Hz. false: at 0.5 Hz
+        "calibration": "",  # folder with the files from imec for this probe. Empty: where Open Ephys has them
+        "without_calibration": False,  # only for trying: the size of the signals is then not right
+        "blue_site": 0,  # Opto: the site from 1 to 14 at which the light of this colour comes out. 0: none
+        "red_site": 0,
+    },
     # Taken off the electrodes for the detectors and the display, never in the file. Empty: nothing, they are as the headstage gives them, against its
     # own reference input; all: the mean of all electrodes; or the mean of some, names with commas between them
     "reference": "",
     # In the order in which they are in the file. input: headstage, dash, number of the electrode (A1-7), with dc at its end for the
-    # unfiltered signal of a headstage for stimulation (1-7dc), or ADC1 to ADC8 for the analog inputs of the board.
+    # unfiltered signal of a headstage for stimulation (1-7dc), or ADC1 to ADC8 for the analog inputs of the board. P1-7 is channel 7 of a Neuropixels
+    # probe, P1-7lfp its LFP band.
     "channels": [*_electrode_channels("A1", 32), *ANALOG_INPUTS],
     "trigger": {"channel": "TTL1",  # name of a channel; TTL1 to TTL16: digital input of the board; empty: lines.start_in
                 "threshold": 2.0},
@@ -193,7 +212,8 @@ ELECTRODES: dict = {
         # After the last pulse of a run the electrode is connected to the ground through a small current source, for what the two phases left. 0: not
         "recovery_ms": 1.0,
     },
-    "stim": {"use": [], "dbs": {"sites": []}, "transcranial": {"sites": []}},  # modules of the page Stim that the experiment uses, their sites
+    "stim": {"added": ["dbs"], "use": [], "dbs": {"sites": []}, "transcranial": {"sites": []}},  # modules of the page Stimulation: shown, used by the
+    # experiment, their sites
     "stim_lines": {},  # these modules have none
     "event_detectors": [],
     "closed_loop": {"on": False, "latency_ms": LATENCY_MS, "rules": []},
@@ -201,7 +221,7 @@ ELECTRODES: dict = {
 
 RECORDED = ("EEG", "LFP", "tetrode")  # file_ending of electrodes, as the window offers it. Only names and folders differ, never the samples
 
-INPUT = re.compile(r"(?:(?P<headstage>[A-Za-z]?\d+)-(?P<number>\d+)(?P<dc>dc)?|ADC(?P<adc>[1-8]))", re.IGNORECASE)
+INPUT = re.compile(r"(?:(?P<headstage>[A-Za-z]?\d+)-(?P<number>\d+)(?P<band>dc|lfp)?|ADC(?P<adc>[1-8]))", re.IGNORECASE)
 TTL = re.compile(r"TTL([1-9]|1[0-6])")
 LINE = re.compile(r"[\w ]+/port\d+/line\d+", re.IGNORECASE)
 
@@ -217,7 +237,7 @@ def board(cfg: dict) -> dict:
 
 
 def input_of(channel: dict) -> tuple[str, str, int]:
-    """(amp | dc | adc, headstage, number from 1)"""
+    """(amp | dc | lfp | adc, headstage, number from 1)"""
     m = INPUT.fullmatch(str(channel.get("input") or "").strip())
     if m is None:
         raise ValueError(f"Channel {channel.get('name')}: {channel.get('input')!r} is no input. For example A1-7 for electrode 7 of headstage A1, "
@@ -226,7 +246,7 @@ def input_of(channel: dict) -> tuple[str, str, int]:
         return "adc", "", int(m["adc"])
     if int(m["number"]) < 1:
         raise ValueError(f"Channel {channel.get('name')}: electrodes are counted from 1.")
-    return "dc" if m["dc"] else "amp", m["headstage"].upper(), int(m["number"])
+    return (m["band"] or "amp").lower(), m["headstage"].upper(), int(m["number"])
 
 
 def uses_lines(cfg: dict) -> bool:
@@ -390,6 +410,8 @@ def _check_electrodes(cfg: dict, names: list[str]) -> None:
         if cfg["stimulator"][key] is not None:
             number(cfg["stimulator"][key], words, 0, above=True)
     number(cfg["stimulator"]["recovery_ms"], "The time for the charge that is left in ms", 0, 100)
+    for key in ("blue_site", "red_site"):
+        number(cfg["neuropixels"][key], "The site for light of the probe", 0, 14)
     if missing := [n for n in reference(cfg) if n not in electrodes(cfg)]:
         raise ValueError(f"The reference {missing[0]} is not one of the electrodes.")
     if cfg["started_by"] == "trigger" and not cfg["trigger"]["channel"] and not lines["start_in"]:

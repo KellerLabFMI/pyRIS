@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from ..events.settings import BEHAVIOUR_EVENTS, OWN_EVENTS
 from ..licks.settings import LICK_TRAINING, VALVES
 from ..stim.settings import stim_defaults
+from ..triggers.share import SHARE
 
 # Name of the trigger channel in the window. In the .ach file the channel keeps its own name ("shutter"): the analysis programs
 # of the lab look for that name.
@@ -29,9 +31,13 @@ AUXREC: dict = {
         "pulse_out": "simulated",  # ni | simulated: the lines of the stimulation. Opened only when a module of the Stim page is armed
         "sound_out": "simulated",  # ni-pci-6738 | ni | simulated: the sound card. Opened only when sound is armed
         "valves": "simulated",  # ni | simulated: water and air puffs of the training. Opened only when the training starts or a valve is tested
+        "led_switch": "none",  # ni | simulated | none: see led_switch
         "opto": False,  # True: this computer has the line of the opto laser (stim_lines.opto)
         "opto_from": "aux",
     },
+    # LEDs of the Main that this computer's board switches with the exposures of the Main's camera (engine/ledswitch.py; there: board.leds_by: listener).
+    # exposure_in and leds (name of the LED as in the Main's rig file: output) are PFI terminals; watch: lines of port0 with copies of the same signals
+    "led_switch": {"device": "", "exposure_in": "", "leds": {}, "watch": {"exposure": "", "leds": {}}},
     "pulse_out": {
         # Input that gets the same start trigger as the trigger channel, for example /Dev1/PFI0: its edge starts the pulses in the
         # board. All stimulation lines are on this board. Empty: not known, nothing can be armed
@@ -47,13 +53,21 @@ AUXREC: dict = {
     **stim_defaults(),
     "valves": VALVES,  # lines of the training for water and air puffs. Nothing is preset
     "lick_training": LICK_TRAINING,  # each setting with its explanation: engine/licks/settings.py
+    "behaviour_events": BEHAVIOUR_EVENTS,  # air puffs, water and others that wait for a trigger: engine/events/settings.py
+    "own_events": OWN_EVENTS,
     "analog_in": {
         "device": "Dev1",
         "sample_rate_hz": 1000.0,  # per channel
         "range_v": 10.0,  # -10 to 10 V
         "terminal": "RSE",  # RSE | NRSE | DIFF | DEFAULT. RSE is what AuxRec used
         "block_ms": 50.0,  # read at once
+        "trigger_block_ms": 5.0,  # while something waits for a trigger in the traces (engine/triggers/): what it starts comes sooner. Written in blocks as before
         "buffer_s": 60.0,  # memory of the driver: the program may stand still that long
+    },
+    # What this program records for the triggers of other computers, and the other way round: engine/triggers/link.py
+    "traces": {
+        **SHARE,
+        "from": "",  # names of the computers whose data can start something here, with ; between them. A name of a computer belongs into the private settings
     },
     # In the order in which they are in the file. values, key and description only go into the .ach file. show: False, not drawn in the
     # window; save: False, sampled but not in the files (the trigger channel is always saved). Neither has to be there.

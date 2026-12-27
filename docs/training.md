@@ -3,6 +3,8 @@
 The page *Training* of the [auxiliary recorder](auxiliary-and-vr.md#auxiliary-recorder) gives the mouse water or an air puff for its licks. It takes the place of the many LabVIEW
 programs for this. It has only run with simulated valves.
 
+This is the view *Training with licks*. In the other view, [Behaviour events](triggers.md#behaviour-events), an air puff, water or an event of your own is given whenever its trigger comes, without trials.
+
     uv run pyris --rig rig4-2p-aux --simulate
 
 ![Training](screenshots/auxrec_training.png)
