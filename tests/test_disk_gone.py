@@ -1,0 +1,171 @@
+"""A disk that is full, or a file server that is gone, for a moment: no recording ends and nothing is lost."""
+
+import errno
+import time
+
+import numpy as np
+import pytest
+
+from pyris.engine import growing, recorder
+from pyris.engine.nwbmovie import NwbWriter
+from pyris.engine.recorder import InfoWriter, Recorder
+from pyris.engine.twophoton import worker
+from pyris.engine.twophoton.binfile import BinReader
+from pyris.engine.twophoton.scan import make_plan
+from pyris.engine.widfile import WidReader
+from test_nwbmovie import _all, _image, _put, _valid
+from test_nwbmovie import _recorder as _nwb
+from test_twophoton_faults import make
+
+
+class Disk:
+    """What a write meets: `bad` writes in a row, from write number `at` on, get half of the data onto the disk and fail."""
+
+    def __init__(self, monkeypatch, *kinds):
+        self.n, self.at, self.bad, self.failed = 0, 5, 3, 0
+        for kind in kinds:
+            monkeypatch.setattr(kind, "_put", self._broken(kind._put))
+        monkeypatch.setattr(growing, "AGAIN_S", 0.01)
+
+    def _broken(self, put):
+        def write(file, at, data):
+            self.n += 1
+            if self.at <= self.n < self.at + self.bad:
+                self.failed += 1
+                put(file, at, memoryview(data)[:len(data) // 2])
+                getattr(file, "_drop", lambda: None)()
+                raise OSError(errno.ENOSPC, "No space left on device")
+            put(file, at, data)
+        return write
+
+
+def _spec_wid(tmp_path, k):
+    return {"index": k, "lost_file": str(tmp_path / f"lost{k}.txt"),
+            "outputs": [{"wid": str(tmp_path / f"{k}.wid"), "wii": str(tmp_path / f"{k}.wii"), "frames_csv": str(tmp_path / f"{k}.csv")}]}
+
+
+def _row(i):
+    return {"frame": i, "counter": i + 1, "arrival": i * 0.02, "status": "ok"}
+
+
+def _record(tmp_path, n=20, per_file=20):
+    """A widefield recording with n frames given to it, and room for 20 in memory."""
+    told = []
+    info = InfoWriter({"fps": 50.0, "exposure_s": 0.01, "roi": [0, 0, 8, 8]}, (8, 8), False)
+    r = Recorder(_spec_wid(tmp_path, 0), per_file, 20, lambda kind, data: told.append((kind, data)), info)
+    if per_file < n:
+        r.add_part(_spec_wid(tmp_path, 1))
+    for i in range(n):
+        r.put(0, np.full((8, 8), i, np.uint16), _row(i))
+    return r, told
+
+
+def test_a_widefield_recording_goes_on(tmp_path, monkeypatch):
+    """Full in the middle of an image, with a second file after it."""
+    disk = Disk(monkeypatch, growing.GrowingFile)
+    r, told = _record(tmp_path, n=30, per_file=15)
+    r.close()
+    assert disk.failed == 3 and r.error is None and r.written == [30]
+    for k in (0, 1):
+        got = WidReader(tmp_path / f"{k}.wid")
+        assert len(got) == 15 and [int(got.frame(i)[0, 0]) for i in range(15)] == list(range(15 * k, 15 * k + 15))
+        assert (tmp_path / f"{k}.wii").exists()
+    notes = [d for kind, d in told if kind == "note"]
+    assert len(notes) == 2 and "No space left" in notes[0] and "being written again" in notes[1]
+
+
+def test_the_files_after_the_first_wait_for_the_folder(tmp_path, monkeypatch):
+    """The file server is gone when the next file is to be made, and comes back."""
+    monkeypatch.setattr(growing, "AGAIN_S", 0.01)
+    made, wid = [], recorder.WidWriter
+
+    def gone(path):
+        made.append(path)
+        if len(made) in (2, 3):
+            raise OSError(errno.ENETUNREACH, "The network path was not found")
+        return wid(path)
+    monkeypatch.setattr(recorder, "WidWriter", gone)
+    r, _ = _record(tmp_path, n=30, per_file=15)
+    r.close()
+    assert len(made) == 4 and r.error is None and len(WidReader(tmp_path / "1.wid")) == 15
+
+
+def test_the_end_of_a_recording_is_tried_again(tmp_path, monkeypatch):
+    monkeypatch.setattr(growing, "AGAIN_S", 0.01)
+    r, told = _record(tmp_path)
+    write, n = r.write_info, []
+
+    def info(path, extra):
+        n.append(path)
+        if len(n) < 3:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        write(path, extra)
+    r.write_info = info
+    r.close()
+    assert r.error is None and len(n) == 3 and "Frames_saved = 20" in (tmp_path / "0.wii").read_text()
+
+
+def test_a_disk_that_stays_full_ends_the_recording_once_the_memory_is_full(tmp_path, monkeypatch):
+    """What was written before stays a complete file, and Stop does not wait for ever."""
+    disk = Disk(monkeypatch, growing.GrowingFile)
+    disk.bad = 10**9
+    monkeypatch.setattr(growing, "GIVE_UP_S", 0.3)
+    r, told = _record(tmp_path, n=0)
+    with pytest.raises(RuntimeError, match="memory for waiting frames is full.*No space left"):
+        for i in range(100):
+            r.put(0, np.full((8, 8), i, np.uint16), _row(i))
+    began = time.monotonic()
+    r.close()
+    assert time.monotonic() - began < 10 and "No space left" in r.error
+    got = WidReader(tmp_path / "0.wid")
+    assert len(got) == r.written[0] > 0 and [int(got.frame(i)[0, 0]) for i in range(len(got))] == list(range(len(got)))
+
+
+def test_an_nwb_recording_goes_on(tmp_path, monkeypatch):
+    disk = Disk(monkeypatch, NwbWriter)
+    r, told = _nwb(tmp_path, 20, 20)
+    _put(r, range(20))
+    r.close()
+    assert disk.failed == 3 and r.error is None
+    images, _ = _all(tmp_path / "S1-T5_ch525.nwb")
+    assert all(np.array_equal(images[i], _image(i)) for i in range(20)) and _valid(tmp_path / "S1-T5_ch525.nwb")
+
+
+def test_a_two_photon_recording_goes_on(tmp_path, monkeypatch):
+    disk = Disk(monkeypatch, growing.GrowingFile)
+    monkeypatch.setattr(growing.NewText, "__call__", _half_first(growing.NewText.__call__))
+    plan, told, n = make_plan(make(tmp_path)), [], 12
+    w = worker.Writer(plan, lambda kind, data: told.append((kind, data)))
+    w.parts.put({"index": 0, "frames": n, "lost_file": str(tmp_path / "lost.txt"), "records": str(tmp_path), "mean_of": (0, n),
+                 "bin": [str(tmp_path / f"{c}.bin") for c in "ab"], "channels": [0, 1],
+                 "ini": [{"path": str(tmp_path / f"{c}.ini"), "values": {"x": 1}, "time_now": False} for c in "ab"]})
+    for i in range(n):
+        w.put(None if i == 7 else np.full((2, *plan.shape), i, np.int16))
+    w.finish()
+    assert disk.failed == 3 and not w.error and not [d for kind, d in told if kind == "error"]
+    assert dict(told)["part_done"]["written"] == n and not dict(told)["part_done"]["error"]
+    for c in "ab":
+        got = BinReader(tmp_path / f"{c}.bin")
+        assert got.total == n and [int(got.frame(i)[0, 0]) for i in range(n)] == [0 if i == 7 else i for i in range(n)]
+        assert (tmp_path / f"{c}.ini").read_text().count("x=") == 1
+        assert (tmp_path / f"{c}_frames.csv").read_text().count("\n") == n + 1
+
+
+def _half_first(write):
+    """Each text file fails at its first try, with half of it written."""
+    def tried(self):
+        if self._mine:
+            return write(self)
+        text, self.text = self.text, self.text[:len(self.text) // 2]
+        write(self)
+        self.text = text
+        raise OSError(errno.ENOSPC, "No space left on device")
+    return tried
+
+
+def test_an_older_file_is_never_written_over(tmp_path):
+    (tmp_path / "a.ini").write_text("old")
+    insist = growing.Insist(lambda text: None, lambda: False)
+    with pytest.raises(FileExistsError):
+        insist(growing.NewText(tmp_path / "a.ini", "new"))
+    assert (tmp_path / "a.ini").read_text() == "old"

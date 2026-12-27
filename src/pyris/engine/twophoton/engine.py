@@ -1812,6 +1812,8 @@ class TwoPhotonEngine(StartsUp):
                 job["errors"].append(data)
                 job["stop"].set()
                 self.make_safe()
+        elif kind == "note":
+            self._msg(data, "WARN")
         elif kind == "resonance":
             self._swings(data)
         elif kind == "flicker":
