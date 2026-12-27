@@ -1,0 +1,6 @@
+# The window for a new setup asks for the wavelength. Without a line it is only opened by the shutter of the laser.
+name: Laser as the light of a camera
+what: "A laser behind a spinning disk or a beamlet array; its line switches a Pockels cell, an AOM or a fast shutter with the frames"
+kind: led
+entry:
+  leds: {name: Laser, do_line: '', suffix: laser, center_nm: null, fwhm_nm: 10, laser: true}

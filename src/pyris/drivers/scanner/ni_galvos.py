@@ -21,7 +21,8 @@ from ...engine.config import plays_opto
 from ...engine.device import Wire
 from ...engine.twophoton.devices import do_all
 from ...engine.twophoton.scan import GALVOS, waveforms
-from .ni_resonant import NiResonant, PulseOutput
+from ..ni_aim import AimOutput
+from .ni_resonant import AIM, NiResonant, PulseOutput, has_head
 
 
 class PixelPulseOutput(PulseOutput):
@@ -77,6 +78,8 @@ class NiGalvos(NiResonant):
         Wire("scan.mirror_lag_us", "The mirrors follow their voltage after (µs)", "number", start=True, hint="Brings the two scan directions in line"),
         Wire("scanner.piezo", "Piezo", "ao", needed=False, hint="Without it there are no layers"),
         Wire("scanner.opto_line", "TTL input of the opto laser", "do_timed", applies=plays_opto),
+        *AIM,
+        Wire("scanner.pixel_clock_out", "Terminal that gives the clock of the pixels to that board", "terminal", needed=False, full=True, applies=has_head),
         Wire("flicker.line", "Monitor on or dark", "do_timed", needed=False),
         Wire("flicker.inverted_line", "Monitor on or dark, inverted", "do_timed", needed=False, hint="For a projector"),
     )
@@ -96,9 +99,9 @@ class NiGalvos(NiResonant):
         import nidaqmx
         from nidaqmx.constants import AcquisitionType, RegenerationMode
         if pulses is not None:
-            self.need(self.s, "scanner", "opto_line")
-            if pulses.galvo_v is not None:
-                raise RuntimeError("the scan head of the opto laser has no driver yet (hardware.opto_scan_head)")
+            if self._gated:
+                self.need(self.s, "scanner", "opto_line")
+            self._can_aim(pulses)
         wave = waveforms(plan, self.s, self.cfg["piezo"])
         if "piezo" in wave or plan.piezo_v[0]:
             self.need(self.s, "scanner", "piezo")
@@ -117,7 +120,13 @@ class NiGalvos(NiResonant):
         t.triggers.start_trigger.cfg_dig_edge_start_trig(f"/{self.s['device']}/ai/StartTrigger")
         t.out_stream.regen_mode = RegenerationMode.ALLOW_REGENERATION
         t.write(np.stack(list(wave.values())), auto_start=False)
-        if pulses is not None:  # before the galvos, whose samples are its clock
+        if AimOutput.needed(self.cfg, pulses):  # before the galvos, whose samples are the clock of all
+            if self.s["pixel_clock_out"]:
+                from nidaqmx.constants import Signal
+                t.export_signals.export_signal(Signal.SAMPLE_CLOCK, str(self.s["pixel_clock_out"]))
+            self.aim = AimOutput(self.cfg, pulses, plan.roi[2] + plan.turn_px)
+            self.aim.start()
+        if pulses is not None and self._gated:
             self.output = PixelPulseOutput(self.s, pulses, plan)
             self.output.start()
         t.start()
@@ -137,9 +146,7 @@ class NiGalvos(NiResonant):
 
     def stop(self):
         try:
-            if self.output is not None:  # the light first
-                output, self.output = self.output, None
-                output.stop()
+            self._stop_light()
         finally:
             # the beam moves until the blade is closed: it never stands still on the sample
             park = float(self.s["galvo_park_v"])

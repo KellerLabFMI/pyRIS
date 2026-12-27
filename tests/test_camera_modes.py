@@ -51,7 +51,7 @@ def test_every_setup_uses_the_first_modes_of_its_camera():
 @pytest.mark.parametrize("camera", CAMERAS)
 def test_every_mode_in_the_files_can_be_planned(camera):
     usual = config(camera=camera)
-    known = {*DEFAULTS["sensor"], "note", "speed", "gain", "compressed", "hot_pixels", "defects", "noise_filter", "blemishes"}
+    known = {*DEFAULTS["sensor"], "note", "speed", "gain", "compressed", "hot_pixels", "defects", "photon_numbers", "noise_filter", "blemishes"}
     for what, of in usual["sensor"]["modes"].items():
         if "number" in of:
             assert {"number", "lo", "hi", "unit"} <= set(of) and sensor(usual)[of["number"]] == of["lo"] < of["hi"]

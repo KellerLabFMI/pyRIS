@@ -96,6 +96,14 @@ class Series:
                 out[have] = self._v[i[k[have]]][:, columns]
         return out
 
+    def newest(self) -> tuple[int, float, np.ndarray] | None:
+        """(rows until now, when the last one came, its values)"""
+        with self._lock:
+            if self.count <= self._first:
+                return None
+            i = (self.count - 1) % len(self._t)
+            return self.count, float(self._t[i]), self._v[i].copy()
+
     @property
     def late(self) -> tuple[float, float] | None:
         """(usually, at most) s from the moment when a value was true until it was known here, of the last ones."""

@@ -23,6 +23,7 @@ from pathlib import Path
 
 from ... import drivers
 from ..config import save_overrides
+from .harpboard import bare
 from .settings import OUTPUTS, SPOUTS, given, joined, output_problem, problems, words
 from .task import Event, Task
 from .valves import is_counter, split_line
@@ -143,7 +144,7 @@ class LickTraining:
         out = [f"{OUTPUTS[o]}: {line} is used by {event}, a behaviour event that is armed. Disarm it."] if (event := self.e.events.clash(line)) else []
         for key in stim.keys():
             for used in stim.lines(key).values():
-                if used.strip("/").lower() == line.lower():
+                if bare(used) == bare(line):
                     out.append(f"{OUTPUTS[o]}: {line} is the line of {stim.modules[key].name} on the page {stim.modules[key].page}.")
                 elif key in stim.armed and not is_counter(line) and used.strip("/").lower().startswith(f"{split_line(line)[0].lower()}/port0/"):
                     out.append(f"{OUTPUTS[o]}: {stim.modules[key].name} is armed on port0 of the same board, which has one clock for all its lines. "
@@ -168,10 +169,10 @@ class LickTraining:
         if line:
             split_line(line)
         for other, o in self.cfg["valves"].items():
-            if line and other != output and o["line"].strip("/").lower() == line.strip("/").lower():
+            if line and other != output and bare(o["line"]) == bare(line):
                 raise ValueError(f"{line} is the line of {OUTPUTS[other]}.")
         for own in self.cfg["own_events"].values():
-            if line and own and own["line"].strip("/").lower() == line.strip("/").lower():
+            if line and own and bare(own["line"]) == bare(line):
                 raise ValueError(f"{line} is the line of {own['name']}.")
         self.cfg["valves"][output]["line"] = line
         save_overrides(self.cfg, {"valves": copy.deepcopy(self.cfg["valves"])})

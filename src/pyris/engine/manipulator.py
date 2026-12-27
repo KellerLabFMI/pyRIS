@@ -34,6 +34,7 @@ from .journal import commands
 NAMES = {"x": "x", "y": "y", "z": "z", "approach": "Approach"}  # approach: along the pipette
 INWARD = ("z", "approach")  # those that can go into the brain
 LONGEST_PIECE_S = 5.0
+FLATTEST_DEG = 10  # of a pipette: flatter or steeper, one of its two motors would hardly move
 
 MANIPULATOR: dict = {
     "com_port": "",  # COM3
@@ -53,6 +54,9 @@ MANIPULATOR: dict = {
         "approach": {"unit": None, "deeper": None},
     },
     "goes_in_with": "approach",  # approach | z
+    # Where the way along the pipette is made of X and Z (Scientifica):
+    "approach_deg": None,  # angle of the pipette above the horizontal
+    "approach_x": None,  # 1: along the pipette the counts of X and Z go the same way, -1: against each other
     "travel_um": None,  # each axis goes from 0 to here. null: not known, then the end stops are the only limit
     "arrived_um": None,  # so near to a place it has arrived. null: as good as this kind of manipulator can
     "piece_s": None,  # a way is gone in pieces of this length, only where it keeps to the speed of pyRIS. null: usual for this kind
@@ -161,6 +165,10 @@ def check(cfg: dict) -> None:
                 *(k for k in ("travel_um", "arrived_um", "piece_s") if s[k] is not None)):
         if not (isinstance(s[key], (int, float)) and math.isfinite(s[key]) and s[key] > 0):
             raise ValueError(f"manipulator.{key} has to be a number above 0.")
+    if s["approach_deg"] is not None and not (isinstance(s["approach_deg"], (int, float)) and FLATTEST_DEG <= s["approach_deg"] <= 90 - FLATTEST_DEG):
+        raise ValueError(f"manipulator.approach_deg is an angle from {FLATTEST_DEG} to {90 - FLATTEST_DEG} degrees above the horizontal.")
+    if s["approach_x"] not in (None, 1, -1):
+        raise ValueError("manipulator.approach_x is 1 or -1.")
     if s["arrived_um"] is not None and s["arrived_um"] >= s["unexpected_um"]:
         raise ValueError("manipulator.arrived_um has to be smaller than manipulator.unexpected_um.")
     if s["piece_s"] is not None and s["piece_s"] > LONGEST_PIECE_S:

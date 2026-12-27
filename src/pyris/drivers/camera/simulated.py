@@ -208,7 +208,7 @@ class SimulatedCamera(Camera):
             t = self.frame_time_s = self.counter * (self.period_s or 0.0)
             self.values = self.miniscope.values(self.counter, t)
             return self.miniscope.render(t)
-        scale = np.float32(900.0 * exp_ms / 10.0)
+        scale = np.float32(900.0 * exp_ms / 10.0 * math.exp(-abs(light.get("focus_um", 0.0)) / 100.0))  # dimmer away from 0 µm
         if self.target_mode:
             img = np.full(self._base.shape, 100.0 + 0.02 * scale, np.float32)
         else:

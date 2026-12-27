@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from pyris.engine.auxrec.engine import AuxRecEngine
+from pyris.engine.auxrec.outside import Outside
 from pyris.engine.auxrec.stim import AuxStim
 from pyris.engine.config import REPO_ROOT, load_config
 from pyris.engine.events.control import BehaviourEvents
@@ -257,7 +258,7 @@ class Still:
 
 def equip(e):
     """Its parts, as the recorder has them."""
-    e.stim, e.training, e.events = AuxStim(e, 1.0), LickTraining(e), BehaviourEvents(e)
+    e.stim, e.training, e.events, e.outside = AuxStim(e, 1.0), LickTraining(e), BehaviourEvents(e), Outside(e)
     return e
 
 

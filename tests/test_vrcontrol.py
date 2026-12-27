@@ -426,6 +426,105 @@ def test_rotary_encoder_gives_the_way(monkeypatch):
     assert asked["line"] == "Dev3/ai0" and asked["closed"]
 
 
+class Counter:
+    """An NI board with one counter for encoders, as far as the driver uses it. degrees: what NI-DAQmx would give for the pulses that came."""
+
+    def __init__(self, monkeypatch, can=("POSITION_ANGULAR_ENCODER",)):
+        import nidaqmx
+        import nidaqmx.system
+        from nidaqmx.constants import UsageTypeCI
+        self.pulses, self.asked, self.channel, self.running, self.closed = 0.0, {}, None, False, 0
+        board = self
+
+        class Task:
+            def __init__(self):
+                self.ci_channels = types.SimpleNamespace(add_ci_ang_encoder_chan=self._add)
+
+            def _add(self, counter, **k):
+                board.asked = {"counter": counter, **k}
+                board.channel = types.SimpleNamespace(ci_encoder_a_input_term="/Dev1/PFI8", ci_encoder_b_input_term="/Dev1/PFI10")
+                return board.channel
+
+            def start(self): board.running = True
+            def close(self): board.running, board.closed = False, board.closed + 1
+
+            def read(self):
+                assert board.running
+                return 360.0 * board.pulses / board.asked["pulses_per_rev"]
+        monkeypatch.setattr(nidaqmx, "Task", Task)
+        monkeypatch.setattr(nidaqmx.system, "PhysicalChannel", lambda name: types.SimpleNamespace(ci_meas_types=[UsageTypeCI[c] for c in can]))
+
+
+def quadrature(**encoder):
+    from pyris.drivers.ball.quadrature_encoder import QuadratureEncoder
+    cfg = copy.deepcopy(VRCONTROL)
+    cfg["ball"]["encoder"].update(encoder)
+    return QuadratureEncoder(cfg)
+
+
+@pytest.mark.parametrize("decoding, per_pulse", [("X1", 1), ("X2", 2), ("X4", 4), ("two_pulses", 1)])
+def test_encoder_at_a_counter_counts_every_edge(monkeypatch, decoding, per_pulse):
+    board = Counter(monkeypatch)
+    ball = quadrature(counter="Dev1/ctr0", decoding=decoding)
+    assert "Dev1/ctr0" in ball.open() and "PFI8" in ball.label
+    board.pulses = 500  # before start: forgotten
+    ball.start()
+    assert ball.read(0.004) == []
+    board.pulses += 1024  # one turn of an encoder with 1024 pulses
+    assert ball.read(0.02) == [(-1024.0 * per_pulse, 0.0)] and ball.read(0.004) == []
+    board.pulses -= 3
+    assert ball.read(0.02) == [(3.0 * per_pulse, 0.0)]
+    ball.close()
+    ball.close()
+    assert board.closed == 1 and not board.running
+
+
+def test_encoder_at_a_counter_that_starts_again(monkeypatch):
+    board = Counter(monkeypatch)
+    ball = quadrature(counter="Dev1/ctr0", decoding="X1", reversed=True)
+    ball.open()
+    board.pulses = 2 ** 32 - 5  # backwards over 0, where the board gives the counter without a sign
+    assert ball.read(0.02) == [(-5.0, 0.0)]
+    board.pulses = 2
+    assert ball.read(0.02) == [(7.0, 0.0)]
+
+
+def test_encoder_settings_reach_the_board(monkeypatch):
+    board = Counter(monkeypatch)
+    quadrature(counter="/Dev1/ctr0").open()
+    assert not hasattr(board.channel, "ci_encoder_a_input_dig_fltr_enable") and board.asked["counter"] == "Dev1/ctr0"
+    quadrature(counter="Dev1/ctr0", a_terminal="/Dev1/PFI1", b_terminal="/Dev1/PFI2", filter_us=2.5).open()
+    c = board.channel
+    assert (c.ci_encoder_a_input_term, c.ci_encoder_b_input_term) == ("/Dev1/PFI1", "/Dev1/PFI2")
+    assert c.ci_encoder_a_input_dig_fltr_enable and c.ci_encoder_b_input_dig_fltr_min_pulse_width == pytest.approx(2.5e-6)
+
+
+def test_encoder_needs_a_board_that_can_count_it(monkeypatch):
+    board = Counter(monkeypatch, can=("COUNT_EDGES",))
+    with pytest.raises(RuntimeError, match="not entered"):
+        quadrature().open()
+    with pytest.raises(RuntimeError, match="cannot count an encoder"):
+        quadrature(counter="Dev2/ctr0").open()
+    assert board.channel is None
+    for key, value, words in (("decoding", "X3", "X3"), ("filter_us", -1, "filter")):
+        cfg = copy.deepcopy(VRCONTROL)
+        cfg["ball"]["encoder"][key] = value
+        with pytest.raises(ValueError, match=words):
+            check(cfg)
+
+
+def test_calibration_belongs_to_the_decoding_of_the_encoder():
+    from pyris.engine.vrcontrol.calibration import sensor_of
+    cfg = copy.deepcopy(VRCONTROL)
+    cfg["ball"]["encoder"]["counter"] = "Dev1/ctr0"
+    before = sensor_of(cfg, "quadrature_encoder")
+    cfg["ball"]["encoder"]["filter_us"] = 1.0
+    assert sensor_of(cfg, "quadrature_encoder") == before
+    cfg["ball"]["encoder"]["decoding"] = "X2"
+    assert sensor_of(cfg, "quadrature_encoder") != before
+    assert sensor_of(cfg, "visa_mouse").keys() == {"driver", "address", "forward_byte", "rotation_byte"}  # as in the files that are there
+
+
 # ------------------------------------------------------------------ perturbations from outside, and gain of the visual flow
 def test_a_signal_starts_a_perturbation():
     p, make = {**P, "started_by": "input"}, Perturbations(np.random.default_rng(1))
@@ -721,3 +820,14 @@ def test_the_ball_is_calibrated_in_the_window(window):
     d.go.click()
     d.reject()  # while it counts
     assert e.state == "idle"
+
+
+def test_settings_page_shows_the_encoder_only_where_there_is_one():
+    from pyris.gui.vrcontrol.settings import sections
+
+    def counters(ball):
+        cfg = copy.deepcopy(VRCONTROL)
+        cfg["hardware"]["ball"] = ball
+        return [f.path[-1] for _, _, _, fields in sections(cfg) for f in fields if f.path[:2] == ("ball", "encoder")]
+    assert counters("rotary-encoder") == counters("simulated") == []
+    assert counters("kuebler-2400") == ["counter", "a_terminal", "b_terminal", "decoding", "reversed", "filter_us"]
