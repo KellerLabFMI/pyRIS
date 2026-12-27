@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .eyefile import about_of
 from .small import small
 from .video import read_images
 
@@ -72,9 +73,8 @@ def from_recording(path, n: int, known=(), halt=None) -> list[tuple[str, np.ndar
 
 def _saved_part(path: Path, shape) -> tuple:
     """(region, (rows, columns) of the camera image), as the .json beside the images says it. (None, None) if everything was saved."""
-    file = path.with_suffix(".json") if path.suffix.lower() == ".avi" else path.with_name(f"{path.stem}_{path.suffix[1:]}.json")
     try:
-        about = json.loads(file.read_text(encoding="utf-8"))
+        about = json.loads(about_of(path).read_text(encoding="utf-8"))
         x, y, w, h = map(int, about["saved"]["region"])
         columns, rows = map(int, about["camera"]["size"])
     except (OSError, ValueError, KeyError, TypeError):

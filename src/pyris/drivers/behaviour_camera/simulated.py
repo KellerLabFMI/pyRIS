@@ -1,5 +1,6 @@
 """Simulated behaviour camera: a drawn eye in fur, with a bright pupil that moves and changes its size, a small reflection and
-noise; or with simulation.view: below a mouse that walks on a transparent floor. truth() says what was drawn. If a channel with
+noise; or with simulation.view: below a mouse that walks on a transparent floor; or, if the method of the tracking is arena when it is opened, a dark mouse
+from above that walks and stops. truth() and mouse() say what was drawn. If a channel with
 the pulses of its exposures is entered, it gives them too, in place of the auxiliary recorder. With simulation.own_clock its images have time stamps. With simulation.file it plays the beginning of a real recording (.avi, .eye) instead, over and over.
 """
 
@@ -40,6 +41,9 @@ class SimulatedBehaviourCamera(BehaviourCamera):
             self.label = f"Playing a recorded file, {self.width} x {self.height}"
         elif self.s["view"] == "below":
             self._mouse = Mouse(self.width, self.height)
+        elif self.cfg["tracking"]["method"] == "arena":
+            self.draw = self._draw_arena
+            self._floor()
         else:
             self._scene()
         return self.label
@@ -127,5 +131,40 @@ class SimulatedBehaviourCamera(BehaviourCamera):
         image = self._still.copy()
         self._disc(image, g["x"], g["y"], g["diameter"] / 2, 165)
         self._disc(image, 0.5 * self.width + 0.05 * h, 0.42 * h, 0.012 * h, 235)  # the infrared lamp
+        image += self._noise[n % 7]
+        return image
+
+    # ------------------------------------------------------------------ an arena from above
+    def _floor(self):
+        rng = np.random.default_rng(5)
+        h, w = self.height, self.width
+        y, x = np.mgrid[:h, :w].astype(np.float32)
+        lit = 175 - 50 * np.hypot((x - 0.4 * w) / w, (y - 0.5 * h) / h)  # one lamp, not in the middle
+        self._still = lit.astype(np.uint8)
+        self._noise = [rng.integers(0, 10, (h, w), dtype=np.uint8) for _ in range(7)]
+
+    def mouse(self, n: int) -> dict:
+        """What image n shows: the middle of the body, its length in pixels, and the direction of its front in degrees, downwards."""
+        w, h, t = self.width, self.height, n / float(self.s["fps"])
+        long = w * float(self.cfg["tracking"]["arena"]["length_cm"]) / float(self.cfg["tracking"]["arena"]["width_cm"])
+
+        def at(s):
+            return 0.5 * w + 0.33 * w * math.sin(0.37 * s), 0.5 * h + 0.32 * h * math.sin(0.61 * s + 0.8)
+        s = t + 0.95 / 0.9 * math.sin(0.9 * t)  # walks, and nearly stops
+        (x, y), (x1, y1) = at(s), at(s + 0.02)
+        return {"x": x, "y": y, "long": long, "direction": math.degrees(math.atan2(y1 - y, x1 - x)) % 360}
+
+    def _draw_arena(self, n: int) -> np.ndarray:
+        g, image = self.mouse(n), self._still.copy()
+        a, long = math.radians(g["direction"]), g["long"]
+        r = int(long) + 2
+        x0, x1 = max(0, int(g["x"]) - r), min(self.width, int(g["x"]) + r + 1)
+        y0, y1 = max(0, int(g["y"]) - r), min(self.height, int(g["y"]) + r + 1)
+        rows, cols = np.ogrid[y0:y1, x0:x1]
+        dx, dy = cols - g["x"], rows - g["y"]
+        along, across = dx * math.cos(a) + dy * math.sin(a), dy * math.cos(a) - dx * math.sin(a)
+        body = (along / (0.5 * long)) ** 2 + (across / (0.2 * long * (1 - 0.5 * along / long))) ** 2 < 1  # narrower at the front
+        tail = (along < 0) & (along > -0.95 * long) & (np.abs(across) < max(1.0, 0.02 * long))
+        image[y0:y1, x0:x1][body | tail] = 45
         image += self._noise[n % 7]
         return image

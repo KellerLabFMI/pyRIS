@@ -55,12 +55,12 @@ from pathlib import Path
 
 import yaml
 
-from ..engine.config import REPO_ROOT, YAML_LOADER
+from ..engine.config import DEFAULTS, REPO_ROOT, YAML_LOADER
 
 WIDEFIELD = ("camera", "board", "laser")
 KINDS = ("camera", "board", "laser", "scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "power_meter",
          "analog_in", "ball", "analog_out", "modulation", "pulse_out", "sound_out", "valves", "patch", "amplifier", "electrodes", "lines", "manipulator",
-         "vr_screen", "vr_position", "vr_marker", "behaviour_camera", "trigger_in", "pulse_in", "led_switch", "exchange", "behaviour_board")
+         "vr_screen", "vr_position", "vr_marker", "behaviour_camera", "trigger_in", "pulse_in", "led_switch", "exchange", "behaviour_board", "commutator")
 ENTRY_KINDS = ("led", "signal")  # not under `hardware`: they are an entry in a list of the rig file, led with or without a driver
 KIND_NAMES = {"camera": "Camera", "board": "Board for triggers and lights", "laser": "Opto laser", "scanner": "Scanner",
               "digitizer": "Digitizer", "detector": "Detectors", "imaging_laser": "Imaging laser", "power": "Laser power control", "stage": "Stage",
@@ -72,8 +72,9 @@ KIND_NAMES = {"camera": "Camera", "board": "Board for triggers and lights", "las
               "vr_position": "Input for the position", "vr_marker": "Marker outputs",
               "behaviour_camera": "Behaviour camera", "trigger_in": "Input for the start signal",
               "pulse_in": "Inputs for copies of the stimulation", "led_switch": "Board that switches the LEDs of the Main",
-              "exchange": "Exchange with another program", "behaviour_board": "Behaviour board with inputs", "led": "Light source", "signal": "Signal"}
-OPTIONAL = ("pulse_out", "sound_out", "valves", "amplifier", "lines", "manipulator", "pulse_in", "led_switch", "exchange", "behaviour_board")  # a setup is complete without them
+              "exchange": "Exchange with another program", "behaviour_board": "Behaviour board with inputs", "commutator": "Commutator that turns with the head", "led": "Light source", "signal": "Signal"}
+OPTIONAL = ("pulse_out", "sound_out", "valves", "amplifier", "lines", "manipulator", "pulse_in", "led_switch", "exchange", "behaviour_board", "commutator")  # a setup is complete without them
+OF_ONE_CAMERA = ("shutter", "start_delay_rows", "min_exposure_rows", "max_exposure_ms", "raw_columns", "frame_overhead_rows", "modes")  # not in every camera's file
 DEVICE_FOLDER = REPO_ROOT / "devices"
 SIMULATED = "simulated"
 AUTO = "auto"
@@ -93,6 +94,7 @@ class Device:
     what: str = ""  # what it is for, in one sentence
     tried: bool = False  # has pyRIS been used with a real one?
     entry: dict = field(default_factory=dict)  # of ENTRY_KINDS: {list of the rig file: the entry for it}
+    engines: list = field(default_factory=list)  # only for setups with one of these engines; empty: for all that have this kind
 
     @property
     def words(self) -> str:
@@ -154,11 +156,15 @@ def _read(folder: Path) -> dict:
     return out
 
 
-def choices(kind: str) -> list[tuple[str, str]]:
-    """(value, words) for the settings."""
+def choices(kind: str, engine: str = "") -> list[tuple[str, str]]:
+    """(value, words) for the settings. engine: of the setup; without it, devices for one engine only are left out."""
+    from .catalogue import fits
     out = [(NONE, "None") if kind in OPTIONAL else (AUTO, "Found automatically"), (SIMULATED, "Simulated")]
-    out += [(d.id, d.words) for d in devices(kind).values()]
-    return out + [(n, f"{n} (driver only, untested)") for n in drivers(kind) if n != SIMULATED]
+    known = devices(kind).values()
+    here = [d for d in known if (fits(d, engine) if engine else not d.engines)]
+    elsewhere = {d.driver for d in known} - {d.driver for d in here}
+    out += [(d.id, d.words) for d in here]
+    return out + [(n, f"{n} (driver only, untested)") for n in drivers(kind) if n != SIMULATED and n not in elsewhere]
 
 
 def is_simulated(cfg: dict, kind: str) -> bool:
@@ -222,6 +228,8 @@ def apply(cfg: dict, device_id: str, index: int = 0) -> None:
     d = devices().get(device_id)
     if d is None:
         return
+    if d.kind == "camera" and "sensor" in d.settings:  # what a file does not name is as with most cameras, not as with the camera before
+        cfg["sensor"].update(copy.deepcopy({key: DEFAULTS["sensor"][key] for key in OF_ONE_CAMERA}))
     for section, values in copy.deepcopy(d.settings).items():
         if section == "camera":
             cfg["cameras"][index].update(values)

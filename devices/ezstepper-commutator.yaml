@@ -1,0 +1,7 @@
+name: Commutator with an EZStepper motor
+what: Turns the cable of a miniscope with the head. A commutator that a stepper motor turns by wheels, with a driver EZHR17EN of AllMotion
+kind: commutator
+driver: ezstepper
+automatic: false
+engines: [miniscope]
+settings: {}

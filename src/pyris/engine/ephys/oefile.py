@@ -25,6 +25,7 @@ from pathlib import Path
 import numpy as np
 
 from .. import savefile
+from ..endings import raw_beside, said
 
 GUI_VERSION = "0.6.7"  # whose layout this is
 HEAD = 128  # bytes, the same for every length
@@ -105,10 +106,10 @@ class GrowingNpy(GrowingFile):
             super().close()
 
 
-def endings(ending: str, digital: bool) -> list[str]:
+def endings(ending: str, digital: bool, raw: str = ".dat") -> list[str]:
     """What comes after the name of the recording, of all files of one stream."""
     lines = "" if ending == "EEG" else f"_{ending}"  # the lab's readers know them without
-    return [f"_{ending}.dat", f"_{ending}.npy", f"_{ending}.oebin", *([f"{lines}_DIs.npy", f"{lines}_DIt.npy"] if digital else [])]
+    return [f"_{ending}{raw}", f"_{ending}.npy", f"_{ending}.oebin", *([f"{lines}_DIs.npy", f"{lines}_DIt.npy"] if digital else [])]
 
 
 def oebin(rate: float, channels: list[dict], source: str, stream: str) -> dict:
@@ -130,14 +131,17 @@ class StreamWriter:
     SYNC_S = 1.0
 
     def __init__(self, base, ending: str, rate: float, channels: list[dict], first: int, source: str, stream: str, lines: int = 0,
-                 here: bool = False, rise: int | None = None):
-        """base: folder and name of the recording. lines: digital inputs, 0 for none. here: it was started here. rise: sample of the start trigger."""
+                 here: bool = False, rise: int | None = None, raw: str = ".dat"):
+        """base: folder and name of the recording. lines: digital inputs, 0 for none. here: it was started here. rise: sample of the start trigger.
+        raw: the ending of the file with the samples."""
         self.base, self.rate, self.first, self.samples = Path(base), float(rate), int(first), 0
         self.channels, self.lines = len(channels), lines
-        self.paths = [self.base.with_name(self.base.name + e) for e in endings(ending, bool(lines))]
+        self.paths = [self.base.with_name(self.base.name + e) for e in endings(ending, bool(lines), raw)]
         self._last, self._synced = None, 0
         self._npy, made = [], []
         self._about = oebin(rate, channels, source, stream)
+        if own := said(raw, ".dat"):
+            self._about["raw_ending"] = own
         if rise is not None:
             self._about["start_trigger"] = self._high(rise)
         if here:
@@ -251,7 +255,7 @@ def read(base) -> dict:
     "channels" (of the .oebin file)}."""
     base = Path(base)
     about = json.loads(base.with_name(base.name + ".oebin").read_text(encoding="utf-8"))["continuous"][0]
-    data = np.fromfile(base.with_name(base.name + ".dat"), "<i2")
+    data = np.fromfile(raw_beside(base.with_name(base.name + ".oebin")), "<i2")
     n = about["num_channels"]
     return {"data": data[:len(data) // n * n].reshape(-1, n), "times": np.load(base.with_name(base.name + ".npy")),
             "rate": about["sample_rate"], "channels": about["channels"]}

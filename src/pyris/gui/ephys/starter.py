@@ -210,6 +210,8 @@ class Starter(theme.ShortCombo):
             return None
         if self.waiting.error:
             return "error", f"The stack ID of {self.called[self.name]} cannot be read"
+        if not self.waiting.ready:
+            return "active", f"Listener: looks for the last stack ID of {self.called[self.name]}"
         return "active", f"Listener: waits until {self.called[self.name]} starts"
 
     def started(self) -> int | None:

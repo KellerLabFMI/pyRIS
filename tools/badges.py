@@ -42,7 +42,7 @@ def fixed() -> dict[str, str]:
     return {"license.svg": badge("license", project["license"].removesuffix("-only")),
             "python.svg": badge("python", python),
             "platform.svg": badge("platform", "Windows | Linux (simulated devices)"),
-            "nwb.svg": badge("NWB", "opens in the data viewer"),
+            "nwb.svg": badge("NWB", "reads and writes"),
             "documentation.svg": badge("documentation", "read")}
 
 

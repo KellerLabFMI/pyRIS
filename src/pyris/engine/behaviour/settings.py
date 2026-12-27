@@ -12,6 +12,7 @@ EXAMPLE = "example"  # as tracking.model: a network that nobody trained and that
 BEHAVIOUR: dict = {
     "save_folder": "data",
     "file_prefix": "S1-T",
+    "nwb": False,  # after each recording all its files in one .nwb file too, see engine/nwb.py. Setups made in the start window have it
     "min_free_disk_gb": 5,  # less is an error message; the recording is made all the same
     # A longer recording by hand goes on in a new file. The files of the start signal are as long as those of the Main computer
     "storage": {"limit_file": True, "max_file_min": 5.0},
@@ -49,19 +50,21 @@ BEHAVIOUR: dict = {
         "inputs": [{"name": "Stimulation", "line": ""}, *({"name": f"Stimulation {n}", "line": ""} for n in (2, 3, 4))],
     },
     "save": {
-        "images": "all",  # all | some: only one image every some_every_s. The points of every image that was followed are saved all the same |
-        # none: only the values. Then the tracking leaves no image out, and as long as it is not ready the images are saved as with all
+        # all: every image, and beside them the values of those that were followed | some: the values of every image, and as a check one image every
+        # some_every_s, uncompressed | none: only the values. With some and none an image whose values do not come in time is itself saved, and as long as
+        # nothing is followed every image is
+        "images": "all",
         "some_every_s": 10.0,
         "region": None,  # [x, y, width, height] in pixels of the camera image. None: the whole image
-        "format": "avi",  # avi: Motion JPEG, see video.py | eye: uncompressed, the file of LabVIEW's eye_monitor, about 10 times larger
+        "format": "avi",  # if every image is saved. avi: Motion JPEG, see video.py | eye: uncompressed, the file of LabVIEW's eye_monitor, about 10 times larger
         "quality": 2,  # of the JPEG images: 1 is the best, 31 the smallest. From 5 on, faint whiskers are lost
         "ending": "eye",  # in the names of the files. As in LabVIEW: eye, and eyeR for the right eye. Any other word for other views. Each camera has its own
     },
-    # Body parts are followed live. This never holds up the recording: an image is saved first, and images are left out here when the
-    # tracking is not fast enough. See docs/behaviour-camera.md.
+    # Body parts are followed live. This never holds up the recording: images are left out here when the tracking is not fast enough, and those are
+    # in the file. See docs/behaviour-camera.md.
     "tracking": {
         "on": True,
-        "method": "network",  # network: trained in DeepLabCut on another computer | pupil: pupil and whisker pad, needs no training
+        "method": "network",  # network: trained in DeepLabCut on another computer | pupil: pupil and whisker pad | arena: one animal from above. These need no training
         "model": "",  # one of NETWORKS, or the .onnx file made by tools/deeplabcut/export_model.py. Empty: there is none
         "region": None,  # [x, y, width, height] in pixels of the camera image: where to look. None: the whole image
         "binning": 2,  # so many pixels in x and y become one for the tracking. The images are saved at full size all the same
@@ -80,6 +83,12 @@ BEHAVIOUR: dict = {
             "min_contrast": 10.0,  # pupil against its surround, in grey levels of 255
             "pad": None,  # region of the whisker pad. None: it is not followed
             "max_pad_shift": 20.0,
+        },
+        "arena": {  # for the method arena, see arena.py
+            "looks": "dark",  # dark: the animal is darker than the floor | bright
+            "width_cm": 40.0,  # of the region for the tracking, or of the whole image if there is none: from it come all centimetres
+            "length_cm": 8.0,  # of the body, without the tail
+            "min_contrast": 25.0,  # animal against the floor, in grey levels of 255
         },
     },
     # The images in which body parts were clicked, and the computer that trains networks with them: see training.py
@@ -100,7 +109,9 @@ BEHAVIOUR: dict = {
 FORMATS = {"avi 1": "Motion JPEG (.avi), finest, about 4 times smaller", "avi 2": "Motion JPEG (.avi), about 10 times smaller",
            "avi 5": "Motion JPEG (.avi), coarse, about 20 times smaller", "eye": "Uncompressed (.eye), as from LabVIEW"}  # format and quality
 SMALLER = {"avi 1": 4, "avi 2": 10, "avi 5": 20, "eye": 1}  # so many times, about
-METHODS = {"network": "Network from DeepLabCut", "pupil": "Pupil and whisker pad, without a network"}
+METHODS = {"network": "Network from DeepLabCut", "pupil": "Pupil and whisker pad, without a network",
+           "arena": "One animal in an arena from above, without a network"}
+ANIMALS = {"dark": "Darker than the floor", "bright": "Brighter than the floor"}
 LOOKS = {"bright": "Bright (two-photon laser)", "dark": "Dark (infrared lamp)"}  # of a pupil
 # As tracking.model: those that come with pyRIS. What they find, from what they learned it and how exact they are: docs/behaviour-camera.md
 NETWORKS = {"models/behaviour/pupil.onnx": "Pupil, dark or bright", "models/behaviour/mouse_from_the_side.onnx": "Mouse from the side: snout, ear, eye, tail, paw"}
@@ -126,11 +137,6 @@ def present(model: str) -> str:
 def format_of(save: dict) -> str:
     """Format and quality in cfg["save"], as the keys of FORMATS."""
     return f"avi {save['quality']}" if save["format"] == "avi" else save["format"]
-
-
-def follows(tracking: dict) -> bool:
-    """Is there anything to follow with these settings?"""
-    return bool(tracking["on"] and (tracking["method"] != "network" or str(tracking["model"]).strip() or tracking["clicked"]))
 
 
 def pulse_inputs(cfg: dict, simulated: bool = False) -> list[dict]:
@@ -163,14 +169,19 @@ def check(cfg: dict) -> None:
         raise ValueError(f"tracking.pupil.looks is bright or dark, not {t['pupil']['looks']!r}.")
     if not 4 <= float(t["pupil"]["min_diameter"]) < float(t["pupil"]["max_diameter"]):
         raise ValueError("The smallest pupil has to be at least 4 pixels, and smaller than the largest one.")
+    arena = t["arena"]
+    if arena["looks"] not in ANIMALS:
+        raise ValueError(f"tracking.arena.looks is dark or bright, not {arena['looks']!r}.")
+    if not 0 < float(arena["length_cm"]) < float(arena["width_cm"]):
+        raise ValueError("The arena has to be wider than the animal is long.")
+    if not 1 <= float(arena["min_contrast"]) <= 255:
+        raise ValueError("The contrast of the animal is between 1 and 255 grey levels.")
     least = SMALLEST * int(t["binning"])
     for name, region, pixels in (("tracking", t["region"], least), ("whisker pad", t["pupil"]["pad"], least), ("saved image", save["region"], 16)):
         if region is not None and (len(region) != 4 or min(region[:2]) < 0 or min(region[2:]) < pixels):
             raise ValueError(f"The region for the {name} has to be inside the image and at least {pixels} pixels wide and high.")
     if save["images"] not in ("all", "some", "none"):
         raise ValueError(f"save.images is all, some or none, not {save['images']!r}.")
-    if save["images"] == "none" and not follows(t):
-        raise ValueError("Without images only the values are saved, so something has to be followed. Save the images, or keep the tracking on.")
     if save["format"] not in ("avi", "eye"):
         raise ValueError(f"save.format is avi or eye, not {save['format']!r}.")
     if not 1 <= int(save["quality"]) <= 31:

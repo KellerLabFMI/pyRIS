@@ -8,7 +8,7 @@ from __future__ import annotations
 
 OWNERS = {"finder": "Reference", "pixel_size": "Size of a pixel", "stage_values": "Stage", "psf": "PSF", "psf.log": "PSF", "tour": "Several locations", "sample_power": "Laser power",
           "power.log": "Laser power", "head": "Opto scan head", "map": "Stage", "mouse": "Mouse", "job": "Stage", "playback": "Data viewer",
-          "stim": "Stimulation", "events": "Behaviour events", "manipulator": "Micromanipulator"}
+          "stim": "Stimulation", "events": "Behaviour events", "manipulator": "Micromanipulator", "tetrodes": "Tetrodes"}
 
 WORDS = {
     "start_live": "Acquisition: live view",
@@ -57,6 +57,13 @@ WORDS = {
     "stim.add": "Stimulation: module {key} added",
     "stim.take_off": "Stimulation: module {key} taken off the page",
     "stim.set_trigger": "Stimulation: trigger of {key} set",
+    # tetrodes that are turned by hand
+    "tetrodes.open": "Tetrodes: another mouse",
+    "tetrodes.leave": "Tetrodes: no mouse",
+    "tetrodes.begin": "Tetrodes: the log of a mouse begins",
+    "tetrodes.turn": "Tetrodes: {turns:g} turns",
+    "tetrodes.set_depth": "Tetrodes: depth set to {depth_um:g} µm",
+    "tetrodes.take_back": "Tetrodes: an entry was taken back",
     "stim.arm": None,
     "stim.disarm": None,
     "stim.abort": None,
