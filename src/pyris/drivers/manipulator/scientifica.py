@@ -29,7 +29,8 @@ def _along(cfg) -> bool:
 
 
 class ScientificaManipulator(MotionCard, ManipulatorDevice):
-    driver, title, what = "scientifica", "Scientifica micromanipulator", "manipulator"
+    driver, title = "scientifica", "Scientifica micromanipulator"
+    what = "manipulator"
     arrived_um = 0.5
     wiring = (Wire("manipulator.com_port", "COM port", "com"),
               *(Wire(f"manipulator.axes.{a}.unit", f"{NAMES[a]}: 1, 2 or 3 for its X, Y or Z" + (", 4 for X and Z together" if a == "approach" else ""), "number",

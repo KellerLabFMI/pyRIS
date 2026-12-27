@@ -12,7 +12,8 @@ from ..serial_stage import SerialStage, wiring
 
 
 class Scientifica(MotionCard, SerialStage):
-    driver, title, what = "scientifica", "Scientifica stage", "stage"
+    driver, title = "scientifica", "Scientifica stage"
+    what = "stage"
     wiring = wiring()
     COUNTS = PER_UM[2]  # that of this card from _hello on
 
