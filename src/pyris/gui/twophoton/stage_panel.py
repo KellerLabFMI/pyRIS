@@ -371,9 +371,14 @@ class StagePanel(theme.Panel):
             w.setVisible(not locked)
         self.who.setVisible(bool(released) and not locked)
         self.who.setText("Moved by the control box", detail=released)
+        s, room = self.engine.cfg["stage"], self.engine.stage_room
+        left = ", ".join(f"{NAMES[a]} by -{back:,.0f} to +{on:,.0f}{'°' if a == 'rotation' else ' µm'}" for a, (back, on) in room.items())
         self.control.setText("Take control" if released else "Leave to box")
-        self.control.setToolTip("Let pyRIS move the stage again. Look at the microscope first" if released else
-                                "Stop the stage and leave it to the control box: pyRIS moves nothing until you take control again")
+        self.control.setToolTip("Let pyRIS move the stage. Look at the microscope first: from this place it may go "
+                                f"{s['room_xy_um']:,.0f} µm in x and y, {s['room_up_um']:,.0f} µm up, {s['room_down_um']:,.0f} µm down and turn by {s['room_deg']:g}°. "
+                                "Changed in Settings, Stage x, y, rotation and Stage z" if released else
+                                "Stop the stage and leave it to the control box: pyRIS moves nothing until you take control again." +
+                                (f" From here pyRIS may still move {left}" if left else ""))
         self.control.setEnabled(link.connected)
         can_move = free and not released  # the origin and the kept z are only noted: the control box may have moved there
         for b in self.buttons:

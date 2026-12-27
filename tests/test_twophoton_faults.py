@@ -42,6 +42,7 @@ def make(tmp_path, **simulation):
     cfg["scan"]["resonance_hz"] = 8000
     cfg["storage"]["save_details"] = True
     cfg["stage"]["shared_line"] = False
+    cfg["simulation"]["stage_taken"] = True
     return cfg
 
 
