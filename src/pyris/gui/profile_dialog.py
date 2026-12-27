@@ -176,7 +176,8 @@ class ProfileDialog(QtWidgets.QDialog):
     # ------------------------------------------------------------------ first step: the user
     def _build_user_step(self):
         w, lay = self._page()
-        lay.addWidget(QtWidgets.QLabel("Who are you?"))
+        self.request_btn = RequestButton()
+        lay.addLayout(theme.side_by_side((QtWidgets.QLabel("Who are you?"), 1), (self.request_btn, 0)))  # the lower row is full
         lay.addWidget(theme.label("Your theme is the same on every setup. All other settings are yours on each setup.", wrap=True))
         self.user_list = QtWidgets.QListWidget()
         set_kind(self.user_list, "sidelist")
@@ -206,15 +207,17 @@ class ProfileDialog(QtWidgets.QDialog):
         self.view_btn.setIcon(theme.own_icon("film-strip"))
         self.view_btn.setToolTip("Look at the recordings in any folder. No setup is needed")
         self.view_btn.clicked.connect(self._view)
+        self.clean_btn = QtWidgets.QPushButton("Clean up")
+        self.clean_btn.setToolTip("How much is in the pyRIS folder, and delete what nobody needs. Recordings and profiles stay")
+        self.clean_btn.clicked.connect(self._clean_up)
         self.next_btn = QtWidgets.QPushButton("Next")
         set_kind(self.next_btn, "primary")
         self.next_btn.clicked.connect(self._next)
         row.addWidget(self.new_user_btn)
         row.addWidget(self.delete_user_btn)
-        self.request_btn = RequestButton()
-        row.addWidget(self.request_btn)
         row.addStretch(1)
         if self.starting:
+            row.addWidget(self.clean_btn)
             row.addWidget(self.view_btn)
             row.addWidget(self.train_btn)
         row.addWidget(self._cancel_button())
@@ -481,6 +484,12 @@ class ProfileDialog(QtWidgets.QDialog):
         if changed:
             users.again(journal.write)
             self._lab_is_new()
+
+    def _clean_up(self) -> None:
+        from .clean_up import CleanUpDialog
+        d = CleanUpDialog(self)
+        d.exec()
+        d.deleteLater()
 
     def _lab_is_new(self) -> None:
         """Other private settings: which setups may use their hardware, and where the users are."""

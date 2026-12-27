@@ -627,6 +627,7 @@ class TwoPhoton:
         rig.setdefault("psf", {})["folder"] = f"{folder}/psf"
         rig.setdefault("power_meter", {})["folder"] = f"{folder}/power"
         rig["stage"]["shared_line"] = False  # as after it was allowed in the settings: many pictures need another place
+        rig["simulation"]["stage_taken"] = True  # as after Take control
         rig["hardware"]["opto_from"] = "imaging"  # the pictures show what pyRIS can do; the setup itself has it on the auxiliary board
         change(rig)
         (work / "rig.yaml").write_text(yaml.safe_dump(rig), encoding="utf-8")
@@ -1477,19 +1478,22 @@ def stim(shots: Path) -> None:
         w.grab().save(str(shots / "stim_photoconversion.png"))
         s.take_off("photoconversion")
         s.set_lines("sound", "aux", trigger="Dev4/ao14")
-        s.add("sound")
         s.change("sound", volts="0.17, 0.45, 0.23, 0.18", level_db=70.0, repeats=3, shuffle=1)  # the level is an example
+        s.use("sound", True)
         s.arm("sound")
-        w.stim.select("sound")
-        w.stim.refresh()
+        w.sensory.show_view(1)
+        w.show_page("VR")
+        w.sensory.sound.select("sound")
+        w.sensory.sound.refresh()
         pump(1)
         w.grab().save(str(shots / "stim_sound.png"))
         s.change("sound", timed="trains", pulse_ms=50.0, pulses_per_burst=3, intra_hz=10.0, inter_hz=1.0, train_on_s=4.0, train_off_s=2.0, trains=4, shuffle=0)
         s.arm("sound")
-        w.stim.refresh()
+        w.sensory.sound.refresh()
         pump(1)
         w.grab().save(str(shots / "stim_sound_trains.png"))
         s.take_off("sound")
+        w.show_page("Stim")
         s.set_lines("photoconversion", "aux", galvo_x="", galvo_y="")
         s.set_lines("ttis", "aux", trigger="Dev2/ao0", pair2="Dev2/ao1", ma_per_v_1=1.0, ma_per_v_2=1.0, highest_ma=0.25)  # the stimulators and the limit are examples
         s.add("ttis")
