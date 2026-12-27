@@ -89,7 +89,7 @@ def what_is(name: str, beside=()) -> str:
     if m := formats.RECORDED.fullmatch(name):
         return f"Images and their settings, {m[2]}"
     if (kind := formats.KINDS.get(ending.lower())) and ending != ".xml" and not (ending == ".tif" and (not beside or any(stem + end in beside for end in formats.OF_FIBERS))):
-        return {".nwb": "Everything of the session, NWB", ".rec": "Electrodes and other inputs, Trodes"}.get(ending.lower(), f"Images, {kind[0]}")
+        return formats.NO_IMAGES.get(ending.lower()) or (kind[0] if kind[1] in ("human_eeg", "video") else f"Images, {kind[0]}")
     if ending == ".xml" and any(n.startswith(f"{stem}_Cycle") for n in beside):
         return "All details of the recording, Bruker Prairie View"
     for ending, words in WHAT:
@@ -169,6 +169,22 @@ def stimulation(base: str, folders, sources, modules=MODULES, cfg=None) -> list[
     return out
 
 
+def _together(base: str, folders, cfg, sources) -> tuple[list, list[str]]:
+    """The files of other devices that were lined up with this recording, or that lie beside it: EEG of fMRI, body parts with their videos."""
+    from .human import together
+    key = together.key_of(base, folders)
+    if not together.items(cfg, key):
+        return [], []
+    tr, volumes = 0.0, 0
+    try:
+        if (kind := formats.kind_of(key)) and kind[1] in formats.SCANS:
+            scan = formats.open_file(key)
+            tr, volumes = scan.tr, scan.data.shape[3]
+        return together.sources(key, cfg, sources, tr, volumes, folders)
+    except (OSError, ValueError) as error:
+        return [], [f"the files that belong to it cannot be shown: {error}"]
+
+
 def everything(base: str, folders, modules=MODULES, cfg=None, seconds: float | None = None, zero: float = 0.0, tell=lambda found: None,
                line_up=lambda sources: None) -> Found:
     """seconds: how long the images lasted, None if there are none. zero: when they began, by the clock of the signals in the same file (NWB). tell: called
@@ -183,6 +199,10 @@ def everything(base: str, folders, modules=MODULES, cfg=None, seconds: float | N
         elif leading is not None and s is not leading:  # without images the first board is the clock
             s.line_up(leading.high_s, f"with the {leading.kind} it was")
     line_up(out.sources)
+    more, wrong = _together(base, folders, cfg, out.sources)
+    shown = {s.film.path for s in more if s.film}
+    out.sources = [s for s in out.sources if not (s.film and s.film.path in shown)] + more  # a video that is opened itself is not shown twice
+    out.problems += wrong
     try:
         out.stim = stimulation(base, folders, out.sources, modules, cfg)
     except (OSError, ValueError, KeyError) as error:
@@ -194,6 +214,11 @@ def everything(base: str, folders, modules=MODULES, cfg=None, seconds: float | N
             out.events += s.events(folders)
         except (OSError, ValueError, IndexError) as error:
             out.problems.append(f"the events of the {s.kind} cannot be read: {error}")
+    from .human import together
+    try:
+        out.events += together.events_beside(together.key_of(base, folders))
+    except (OSError, ValueError) as error:
+        out.problems.append(f"the table of events cannot be read: {error}")
     return out
 
 
