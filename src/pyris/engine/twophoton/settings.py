@@ -202,6 +202,9 @@ TWOPHOTON: dict = {
         "name": "Tuneable laser",
         "com_port": "",
         "baud": 9600,
+        "address": "",  # of a laser that is reached over the network: the computer with its maker's program. Empty: this one
+        "serial": "",  # and its serial number, which that program shows
+        "channel": 1,  # and which of its outputs
         "fixed_nm": None,  # wavelength of a laser that pyRIS does not talk to
         "photons": 2,  # how many of them excite a molecule at a time: 2 | 3. For the Optics page and the size of the focus
         "pulse_mhz": None,  # pulses of light per µs that reach the sample, behind a pulse picker. For the energy of a pulse, and digitizer.clock

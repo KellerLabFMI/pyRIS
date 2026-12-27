@@ -22,6 +22,6 @@ class SimulatedPowerMeter(PowerMeter):
         s = self.cfg["simulation"]
         light = 0.0
         if w["shutter"] and w["beam"]:
-            full = float(s["mw_at_full"]) * (1 - ((w["nm"] - 930) / 400) ** 2)
+            full = float(s["mw_at_full"]) * max(0.1, 1 - ((w["nm"] - 930) / 400) ** 2)
             light = full * (0.002 + 0.998 * w["power"] / 100)
         return float(s["room_light_mw"]) + light * random.gauss(1, 0.004)

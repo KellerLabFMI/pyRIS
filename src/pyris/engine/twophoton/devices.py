@@ -224,6 +224,7 @@ class ImagingLaser(Device):
     talks: False for a laser that is run by hand, of which pyRIS knows only the wavelength that was entered."""
 
     talks = True
+    network = False  # it is reached over the network, not at a serial port
 
     @staticmethod
     def has_shutter(d: dict) -> bool:

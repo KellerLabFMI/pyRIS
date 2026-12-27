@@ -355,8 +355,11 @@ def sections(cfg: dict) -> list[tuple]:
             F(("display", "flip_y"), "Flip the PMT images top to bottom (view only, not the saved files)", "bool")]),
         ("Imaging laser", ("imaging_laser", "power", "second_laser") if made else ("imaging_laser", "power"), RESTART, [
             F(("imaging_laser", "name"), "Name"),
-            *([F(("imaging_laser", "com_port"), "Serial port"), F(("imaging_laser", "baud"), "Baud rate", "int"),
-               F(("imaging_laser", "dispersion"), "Set its dispersion compensation in pyRIS", "bool", tip="For a DeepSee, a Chameleon Vision or a Discovery. "
+            *([*([F(("imaging_laser", "serial"), "Serial number"),
+                  F(("imaging_laser", "address"), "Computer with its program", tip="Its address in the network. Empty: this computer"),
+                  F(("imaging_laser", "channel"), "Number of its output", "int", lo=1, hi=8)] if named(cfg, "imaging_laser").network else
+                 [F(("imaging_laser", "com_port"), "Serial port"), F(("imaging_laser", "baud"), "Baud rate", "int")]),
+               F(("imaging_laser", "dispersion"), "Set its dispersion compensation in pyRIS", "bool", tip="For a DeepSee, a Chameleon Vision, a Discovery or a CRONUS-3P. "
                  "Without the tick it stays as set in the maker's program")] if named(cfg, "imaging_laser").talks else
               [F(("imaging_laser", "fixed_nm"), "Wavelength (nm)", "number", tip="As the laser has it: pyRIS does not ask it. The laser power at the sample "
                                                                                         "and the PSF are kept for each wavelength"),

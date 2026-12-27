@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 from ..engine.config import camera_timed, plays_opto
 from ..engine.twophoton import beam
 from ..engine.twophoton.mems import PER_OUTPUT
-from ..engine.twophoton.scan import GALVOS, MEMS, RESONANT
+from ..engine.twophoton.scan import GALVOS, MEMS, RESONANT, by_laser, input_mhz
 from . import Device, as_chosen
 
 SPECS = "https://www.ni.com/docs/en-US/bundle/"
@@ -80,6 +80,8 @@ MODELS = {b.model: b for b in (
     replace(_small("USB-6003", 100e3, 5e3, LOW_COST), counters=None, pulses=None),
     _small("USB-6009", 48e3, 0, "https://people.ece.cornell.edu/land/courses/ece5030/labs/s2014/NI6008manual.pdf",
            "Its analog outputs give 0 to 5 V only, and its digital lines are high until a program sets them."),
+    NiBoard("PCIe-6374", 4, 3.571e6, 3.571e6, True, 2, 3.3e6, 8, 10e6, True, 4, 4, source=SPECS + "pcie-6374-specs/page/specs.html"),
+    NiBoard("PCIe-6376", 8, 3.571e6, 3.571e6, True, 2, 3.3e6, 8, 10e6, True, 4, 4, source=SPECS + "pcie-6376-specs/page/specs.html"),
     NiBoard("PXIe-6386", 8, 14.29e6, 14.29e6, True, 2, 3.3e6, 8, 10e6, True, 4, 4, source=SPECS + "pxie-6386-specs/page/specs.html"),
     NiBoard("PCIe-6738", 0, 0, 0, False, 32, 1e6, 2, 10e6, None, 4, 4, source=SPECS + "pcie-6738-specs/page/specs.html"),
 )}
@@ -335,6 +337,10 @@ def _galvos(b, cfg, n) -> None:
     if b.ao and b.ao_hz == 0:
         n.cannot.append("Its analog outputs have no clock, so they cannot give a value for each pixel.")
         return
+    if by_laser(cfg):
+        _with_pulses(b, cfg, n, outputs, detectors)
+        _opto_line(b, cfg, n, 1e6 / pixel)
+        return
     slow = [(what, hz) for what, hz in ((f"{outputs} analog outputs", b.ao and b.outputs_hz(outputs)), (f"{detectors} detectors", b.ai and b.inputs_hz(detectors)))
             if hz and hz * pixel < 1e6 * (1 - 1e-9)]
     if slow:
@@ -345,6 +351,19 @@ def _galvos(b, cfg, n) -> None:
         n.cannot.append(f"Its inputs give each of {detectors} detectors {rate(most)}, and {float(cfg['digitizer']['input_rate_mhz']):g} MS/s are set: enter {most / 1e6:.3g} or less "
                         "for the digitizer, with the lines.")
     _opto_line(b, cfg, n, 1e6 / pixel)
+
+
+def _with_pulses(b, cfg, n, outputs: int, detectors: int) -> None:
+    """One value of each output and one sample of each input for each pulse of the laser (ni_laser_clock.py)."""
+    hz = 1e6 * input_mhz(cfg)
+    n.need(b.pulses, 2, "The pulses of the laser as clock need two counters, one of which gives pulses.")
+    if detectors > 1 and b.ai and not b.ai_at_once:
+        n.cannot.append("It reads its inputs one after the other, so only one detector would meet the light of a pulse. Two need a board that reads all inputs at once, such "
+                        "as a PCIe-6374.")
+    slow = [(what, most) for what, most in ((f"{outputs} analog outputs", b.ao and b.outputs_hz(outputs)), (f"{detectors} detectors", b.ai and b.inputs_hz(detectors)))
+            if most and most < hz]
+    if slow:
+        n.cannot.append(f"It is too slow for {hz / 1e6:g} million pulses per second: " + " and ".join(f"{what} get {rate(most)} each" for what, most in slow) + ".")
 
 
 def _mems(b, cfg, n) -> None:
