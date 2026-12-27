@@ -113,6 +113,7 @@ class Tour(StageJob):
         e, places, rounds = self.e, list(places), int(rounds)
         e.mouse.check()
         e._require_idle()
+        e._require_light()
         e._stage_free()
         e._need("scanner", "digitizer", *(["power"] if any(p.record["power"] for p in places) else []),
                 *(["detector"] if any(any(p.record["gains"]) for p in places) else []))

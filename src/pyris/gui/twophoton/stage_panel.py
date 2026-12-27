@@ -179,10 +179,17 @@ class StagePanel(theme.Panel):
             for c, a in enumerate(row):
                 value = self.values[a] = theme.label("–", "numbers")
                 if a != "z":
-                    grid.addWidget(theme.form_field(NAMES[a], value), r, c)
+                    grid.addWidget(theme.form_field("z" if a == "z_fine" else NAMES[a], value), r, c)
         for c in range(3):
             grid.setColumnStretch(c, 1)
-        v.addLayout(grid)
+        fine = QtWidgets.QVBoxLayout()  # x, y and z of the first row are the fine motors: said once above them
+        fine.setSpacing(4)
+        self.fine = theme.label("Fine", "")
+        self.fine.setToolTip("The fine motors of x, y and z")
+        self.fine.setVisible(bool(rows[0]))
+        fine.addWidget(self.fine)
+        fine.addLayout(grid)
+        v.addLayout(fine)
         self.depth = theme.ElidedLabel()  # how far the kept z is from here; or that there is no stage
         self.connecting = theme.Spinner(12)
         self.connecting.hide()
@@ -217,8 +224,9 @@ class StagePanel(theme.Panel):
                                "The stage does not move and its controller keeps its own count; saved locations stay where they are.")
         self.origin.clicked.connect(self._set_origin)
         if at_z:
-            v.addLayout(theme.side_by_side((theme.form_field("Relative z", self.relative), 0), (self.zero, 0), (QtWidgets.QWidget(), 1)))
-        v.addWidget(self.origin)
+            v.addLayout(theme.side_by_side((theme.form_field("Relative z", self.relative), 0), (self.zero, 0), (self.origin, 1)))  # one row for both
+        else:
+            v.addWidget(self.origin)
 
         self.fold = theme.Fold("Move with pyRIS")
         v.addWidget(self.fold)

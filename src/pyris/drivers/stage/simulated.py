@@ -5,7 +5,7 @@ import time
 from ...engine.twophoton.devices import Stage
 
 # number, counts of the encoder and steps of the motor per µm or degree, as in Iris
-MOTORS = {"x": (1, 2.0, 25.6), "y": (2, 2.0, 25.6), "z_fine": (3, -10.0, -25.6), "rotation": (4, 873.0, 23571.0), "z_coarse": (5, 1.0, 5.0)}
+MOTORS = {"x": (1, 2.0, 25.6), "y": (2, 2.0, 25.6), "z_fine": (3, -10.0, -25.6), "rotation": (4, 873.0, 23728.1), "z_coarse": (5, 1.0, 5.0)}
 START = {"x": 0.0, "y": 0.0, "z_fine": 150.0, "z_coarse": 0.0, "rotation": 0.0}
 
 
