@@ -56,7 +56,7 @@ from .stage_values import StageValuesPart
 from .tour_panel import TourPanel
 
 STAGE_MOVED = 1.0  # µm or degrees: farther, and registered images get a new reference
-PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
+PAGES = ("Acquire", "Ephys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
 PAGE_ICONS = ("camera", "ephys", "channels", "mouse", "lightning", "virtual-reality", "film-strip", "quests", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
 
 

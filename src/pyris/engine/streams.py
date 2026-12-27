@@ -37,7 +37,7 @@ class Stream:
 
 STREAMS = {
     "imaging": Stream("Acquire", ("widefield", "twophoton", "fiber", "miniscope"), "images"),
-    "ephys": Stream("ePhys", ("ephys", "electrodes"), "electrophysiology"),
+    "ephys": Stream("Ephys", ("ephys", "electrodes"), "electrophysiology"),
     "auxrec": Stream("Record", ("auxrec", "photometry"), "auxiliary inputs"),
     "behaviour": Stream("Behaviour", ("behaviour",), "the behaviour camera"),
     "vr": Stream("VR", ("vr", "vrcontrol"), "virtual reality", False),

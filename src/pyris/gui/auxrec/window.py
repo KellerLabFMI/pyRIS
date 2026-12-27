@@ -33,9 +33,9 @@ from .channels_page import ChannelsPage
 from .page import as_page
 from .training_page import TrainingPage
 
-PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Training", "Channels", "Log", "Settings")
+PAGES = ("Acquire", "Ephys", "Record", "Behaviour", "Stim", "VR", "Training", "Channels", "Log", "Settings")
 PAGE_ICONS = ("camera", "ephys", "channels", "mouse", "lightning", "virtual-reality", "drop", "bnc", "log", "gear")
-OF_PROGRAM = ("Acquire", "ePhys", "Behaviour", "VR", "Training", "Channels")  # not there when the window is itself a page of an imaging program, which shows
+OF_PROGRAM = ("Acquire", "Ephys", "Behaviour", "VR", "Training", "Channels")  # not there when the window is itself a page of an imaging program, which shows
 # Training and Channels as pages of its own (all_pages.py)
 
 

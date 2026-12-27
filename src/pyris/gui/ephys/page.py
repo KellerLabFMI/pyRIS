@@ -270,7 +270,7 @@ def tabs_of(window, page: EphysPage) -> QtWidgets.QWidget:
     tabs.setDrawBase(False)
     tabs.setExpanding(False)
     for name in window.PAGES:
-        tabs.addTab("Signals" if name == "ePhys" else name)
+        tabs.addTab("Signals" if name == "Ephys" else name)
     tabs.currentChanged.connect(lambda i: window.show_page(window.PAGES[i]))
     window.page_list.opened.connect(tabs.setCurrentIndex)
     lay.addWidget(tabs)

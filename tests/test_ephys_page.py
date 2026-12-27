@@ -138,7 +138,7 @@ def test_a_recording_that_the_board_misses_is_told(start):
 def test_boards_on_the_other_computer_and_a_new_choice(start, monkeypatch):
     w = start("twophoton", ephys={"rig4-ephys": "aux"})
     assert not w.guests
-    assert "Expects NI board" in w.page_list.locked["ePhys"] and "auxiliary computer" in w.page_list.locked["ePhys"]
+    assert "Expects NI board" in w.page_list.locked["Ephys"] and "auxiliary computer" in w.page_list.locked["Ephys"]
     w.ephys.show_boards()  # as on a computer with another board
     boards = w.ephys.boards
     assert "On the Listener: control it there" in boards.states["rig4-ephys"].text() and boards.back_btn.isHidden()
@@ -159,7 +159,7 @@ def test_boards_on_the_other_computer_and_a_new_choice(start, monkeypatch):
 def test_a_setup_that_cannot_be_opened_is_said_and_not_simulated(start, monkeypatch):
     monkeypatch.setattr(host, "why_not", lambda rig, simulate: "Its board is not there.")
     w = start("auxrec", ephys={"rig4-ephys": "aux"})
-    page(w, "ePhys")
+    page(w, "Ephys")
     w.until(lambda: w.ephys.boards is not None)
     assert not w.guests and w.ephys.boards.states["rig4-ephys"].text() == "Its board is not there."
     assert says(w.guest_states.itemAt(0).widget()) == "rig4-ephys: not open"
@@ -204,7 +204,7 @@ def test_another_save_folder_counts_from_the_next_recording_on(start, tmp_path):
     """The board is read all the time, so the folder cannot wait for the next Listen."""
     w = start(ephys={"rig2-wf-1c eeg": "imaging"})
     guest, = w.guests
-    page(w, "ePhys")
+    page(w, "Ephys")
     assert guest.folder_edit.isVisible() and guest.folder_free.isVisible()  # whatever is set above
     guest.engine.apply({"recorder": {**guest.cfg["recorder"], "pre_s": 0.0}})
     w.duration.setValue(1.5)
