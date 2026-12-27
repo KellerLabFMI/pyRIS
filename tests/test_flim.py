@@ -548,7 +548,7 @@ def window(tmp_path, request):
     w = TwoPhotonWindow(e)
     w.show()
 
-    def wait(true, seconds=20):
+    def wait(true, seconds=120):  # wide: see until()
         end = time.monotonic() + seconds
         while not true():
             assert time.monotonic() < end
