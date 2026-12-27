@@ -1357,7 +1357,7 @@ requires-dist = [
     { name = "onnxruntime", marker = "extra == 'find-cells-spines'" },
     { name = "onnxruntime", marker = "extra == 'human-fmri-eeg'" },
     { name = "opencv-python-headless", marker = "extra == 'camera-miniscope'", specifier = ">=4.11" },
-    { name = "pco", marker = "extra == 'camera-pco'" },
+    { name = "pco", marker = "extra == 'camera-pco'", specifier = ">=2.6,<3" },
     { name = "pycbsdk", marker = "extra == 'electrodes-blackrock'", specifier = ">=10.9,<11" },
     { name = "pylablib-lightweight", marker = "extra == 'camera-andor'", specifier = ">=1.4.3,<1.5" },
     { name = "pylablib-lightweight", marker = "extra == 'camera-hamamatsu'", specifier = ">=1.4.3,<1.5" },

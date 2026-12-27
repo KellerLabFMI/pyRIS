@@ -40,7 +40,7 @@ dependencies = [
 # ---- devices
 # pco.edge and pco.panda. Also needs the pco.sdk / Camera Link (Silicon Software ME4) runtime on the computer.
 camera-pco = [
-    "pco",
+    "pco>=2.6,<3",
 ]
 # Prime 95B, Prime BSI and Kinetix. Also needs the PVCAM runtime of Photometrics on the computer.
 camera-photometrics = [

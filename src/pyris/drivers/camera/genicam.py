@@ -24,8 +24,9 @@ READOUT = "SensorReadoutTime", "ReadoutTimeAbs"  # µs
 LINES = {"basler": ("Line1", "Line2"), "flir": ("Line0", "Line1"), "point grey": ("Line0", "Line1"), "teledyne": ("Line0", "Line1")}  # their opto-isolated input and output
 # what a camera may calculate with its pixels, or change by itself. Each has some of them
 OFF = (("Off", "ExposureAuto"), ("Off", "GainAuto"), ("Off", "BlackLevelAuto"), ("Off", "BalanceWhiteAuto"), (False, "IspEnable"), (False, "GammaEnable"), (1.0, "Gamma"),
-       (False, "SharpeningEnable"), (False, "SaturationEnable"), (False, "LUTEnable"), (False, "DefectCorrectStaticEnable"), (0, "DigitalShift"), ("Off", "PgiMode"),
-       (False, "ReverseX"), (False, "ReverseY"), ("Off", "SequencerMode"), ("Off", "TestPattern", "TestImageSelector"))
+       (False, "SharpeningEnable"), (False, "SaturationEnable"), (False, "LUTEnable"), (False, "DefectCorrectStaticEnable"),
+       ("Off", "BslDefectPixelCorrectionMode"), ("Off", "BslStaticDefectPixelCorrectionMode"), (0, "DigitalShift"), ("Off", "PgiMode"), (False, "ReverseX"),
+       (False, "ReverseY"), ("Off", "SequencerMode"), ("Off", "TestPattern", "TestImageSelector"))
 
 
 class GenicamImagingCamera(CheckedCamera):
