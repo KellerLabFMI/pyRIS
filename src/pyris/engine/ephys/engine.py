@@ -28,6 +28,7 @@ Script use:
 from __future__ import annotations
 
 import copy
+import datetime
 import gc
 import json
 import math
@@ -56,7 +57,7 @@ from ..notes import Notes
 from ..shutdown import Checklist, NotUsed, end_process, wait_for
 from ..startup import StartsUp
 from ..stim.rows import Row, forms_of, name_of
-from . import amplifier
+from . import amplifier, brainvision
 from .around import KEPT, PULSES, Around, Came
 from .core import DISK, MAY_GO_ON, START_LINE, SYNC_LINE, TEST_S, Given, run
 from .drawing import Drawing
@@ -64,7 +65,7 @@ from .drive import Drive
 from .oefile import endings, repair
 from .protocol import command_hz, holding_volts, locate, protocol_volts, pulses, seal_volts, seen
 from .series import Series
-from .settings import COMMAND, board, check, electrodes, kind, uses_lines
+from .settings import COMMAND, board, check, electrodes, kind, of_person, sample_type, uses_lines
 from .host import called, needs, source_of
 from .stim import EphysStim
 from .units import Numbers, Units
@@ -81,14 +82,14 @@ LIVE = ("event_detectors", "closed_loop", "command", "recorder", "storage", "tri
 ARMED = "Stimulation is armed. Disarm it first."
 
 
-def _process(cfg, pipe, name, shape) -> None:
+def _process(cfg, pipe, name, shape, dtype) -> None:
     from ..workers import _high_priority, _keep_awake, _program_gone
     _high_priority()
     first_of_all()
     _keep_awake(True)  # Windows must not put the computer to sleep while a cell is held
     memory = shared_memory.SharedMemory(name=name)
     try:
-        run(cfg, pipe, _views(memory, shape), _program_gone)
+        run(cfg, pipe, _views(memory, shape, dtype), _program_gone)
     finally:
         memory.close()
 
@@ -108,8 +109,8 @@ def first_of_all() -> None:
             pass
 
 
-def _views(memory, shape) -> tuple[np.ndarray, np.ndarray]:
-    return np.ndarray(shape, np.int16, memory.buf, 8), np.ndarray(1, np.int64, memory.buf)
+def _views(memory, shape, dtype) -> tuple[np.ndarray, np.ndarray]:
+    return np.ndarray(shape, dtype, memory.buf, 8), np.ndarray(1, np.int64, memory.buf)
 
 
 @commands(but=("wait_ready", "leader_state", "folder", "folder_text", "use_folder", "needs", "latest", "stim_rows", "last_protocol", "settle", "signal", "events_to_look_at", "look_around",
@@ -249,16 +250,16 @@ class EphysEngine(StartsUp):
                 cfg["_rest"] = holding_volts(self.cfg)
             except ValueError:  # the input for the command is off at the amplifier
                 pass
-        channels = len(cfg["channels"])
-        n = int(min(SHOWN_S * float(board(cfg)["sample_rate_hz"]), SHOWN_BYTES / 2 / channels))
+        channels, dtype = len(cfg["channels"]), np.dtype(sample_type(cfg))
+        n = int(min(SHOWN_S * float(board(cfg)["sample_rate_hz"]), SHOWN_BYTES / dtype.itemsize / channels))
         self._drop_memory()
-        self._memory = shared_memory.SharedMemory(create=True, size=8 + 2 * n * channels)
-        self._ring, self._at = _views(self._memory, (n, channels))
+        self._memory = shared_memory.SharedMemory(create=True, size=8 + dtype.itemsize * n * channels)
+        self._ring, self._at = _views(self._memory, (n, channels), dtype)
         self._at[0] = 0
         self._pipe, other = mp.Pipe()
         if self.PROCESS:
             self._core = mp.get_context("spawn").Process(target=_process, name="pyris-ephys", daemon=True,
-                                                         args=(cfg, other, self._memory.name, self._ring.shape))
+                                                         args=(cfg, other, self._memory.name, self._ring.shape, dtype))
         else:
             self._core = threading.Thread(target=run, name="pyris-ephys", daemon=True, args=(cfg, other, (self._ring, self._at)))
         self._core.start()
@@ -1474,6 +1475,11 @@ class EphysEngine(StartsUp):
         protocols = self._protocols_of(f, raw / f"{temporary}{files[0]}") if self.cell else []
         base = self._name(raw, records, temporary, f"{self.cfg['file_prefix']}{number}", files, ending, problems) if number is not None else temporary
         where = record_folder(records, base)
+        if of_person(s) and f["samples"]:
+            try:
+                brainvision.write(raw / f"{base}{files[0]}", self._events_file(where, raw, base, ending), f["samples"], f["started"] - datetime.timedelta(seconds=(f["rise"] - f["first"]) / f["rate"]))
+            except (OSError, ValueError, KeyError) as error:
+                problems.append(f"the files for other programs (.vhdr, .vmrk) could not be written, the raw data are complete: {error}")
         about = {"stack_id": number, "recording": {"file": f["file"], "first_stack_id": f["first_number"]},  # of a long one that goes on in the next file
                  "recorded_as": temporary, "setup": rig_name(self.cfg), "computer": socket.gethostname().lower(),
                  "started": f["started"].isoformat(timespec="milliseconds"), "sample_rate_hz": f["rate"], "samples": f["samples"],
@@ -1485,7 +1491,7 @@ class EphysEngine(StartsUp):
                  "shunts": self.shunts if self.about.get("finds_shunts", True) else None,
                  "manipulator": f["tip"], **({"tetrodes": f["drive"]} if f["drive"] else {}), "amplifier": self._amplifier_of(f),
                  "settings": {k: s[k] for k in ("started_by", "patch", "amplifier", "electrodes", "channels", "trigger", "lines", "sync", "recorder", "storage", "command",
-                                                "pulse_outputs", "reference", "event_detectors", "closed_loop", "seal", "stim", "stimulator",
+                                                "pulse_outputs", "reference", "person", "brainflow", "lsl", "brainvision", "event_detectors", "closed_loop", "seal", "stim", "stimulator",
                                                 "session_info") if k in s}}
         text = f"{base}_{ending}_ephys.json"
         try:
@@ -1502,6 +1508,12 @@ class EphysEngine(StartsUp):
         later = f", the images began {(f['images'][0] - f['rise']) / f['rate']:.2f} s after the start" if images else ""
         self._msg(f"{base}: {f['samples'] / f['rate']:.1f} s saved{later}" + "".join(f"; {p}" for p in problems) + ".",
                   "ERROR" if problems else "INFO")
+
+    @staticmethod
+    def _events_file(where: Path, raw: Path, base: str, ending: str) -> Path:
+        """The list of events, which is beside the raw data if the folder for the details could not be reached."""
+        name = f"{base}_{ending}_events.csv"
+        return next((p for f in (where, where.parent, raw) if (p := f / name).is_file()), where / name)
 
     def _name(self, raw: Path, records: Path, temporary: str, name: str, files: list[str], ending: str, problems: list[str]) -> str:
         """All files of a recording get its stack ID. Returns the name that the raw data have then. They come first, and what fails with the others does

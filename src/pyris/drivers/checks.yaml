@@ -35,6 +35,8 @@ packages:
   mcculw: {name: mcculw, install: uv sync --extra analog-in-mcc, maker: InstaCal with the Universal Library of Measurement Computing, library: cbw64}
   uldaq: {name: uldaq, install: uv sync --extra analog-in-mcc, maker: libuldaq of Measurement Computing}
   pycbsdk: {name: pycbsdk, install: uv sync --extra electrodes-blackrock, maker: Network connection to the instrument of Blackrock}
+  brainflow: {name: brainflow, install: uv sync --extra human-eeg, maker: "Driver of the dongle or Bluetooth, as the maker of the amplifier says"}
+  pylsl: {name: pylsl, install: uv sync --extra human-eeg}
 
 kinds:
   any:
@@ -582,6 +584,22 @@ drivers:
     note: "Current and impedances stay with RHX: skip the last two checks."
   electrodes/blackrock:
     note: "pyRIS changes which channels the instrument sends. Do not record with Central meanwhile. pyRIS gives no current through it: skip the last two checks."
+  electrodes/brain_flow: &scalp
+    instead: true
+    note: "pyRIS is no medical device and only listens to the amplifier. Follow the maker's rules for people."
+    before:
+      - "The amplifier runs on its battery, or its maker says that it is isolated from the mains and may be connected to a person"
+      - "The amplifier is not damaged, and nothing else at the mains touches the person"
+      - "The person has agreed to it, as the rules here ask for"
+    checks:
+      - {id: found, do: "No person connected: look at what pyRIS says about the amplifier.", see: "Number of electrodes, rate and the other channels are right.", ask: "What was found"}
+      - {id: noise, do: "No person connected: all inputs connected with reference and ground, listen.", see: "Low even noise on all channels.", ask: "Noise in µV"}
+      - {id: known, do: "No person connected: put a small known sine on the inputs (below 1 mV) from a source with a battery.", see: "Right amplitude, frequency and order of the channels.", ask: "Put in, shown", risk: true}
+      - {id: eyes, do: "With a person: close and open the eyes every 10 s, then blink.", see: "Waves of about 10 Hz at the back of the head while they are closed, blinks at the front.", ask: "Where, µV", risk: true}
+      - {id: times, do: "Give a sound or a flash together with its marker, and record it at an input or a light sensor too.", see: "The same time between the two again and again.", ask: "ms between them, shortest and longest", risk: true}
+      - {id: record, do: "Record for 10 minutes, and once more in the maker's program.", see: "No samples lost, right length in the file, signals of the same size.", ask: "Samples planned, saved", risk: true}
+  electrodes/lsl: *scalp
+  electrodes/brainvision_rda: *scalp
   electrodes/onix:
     instead: true
     maker: "Open Ephys's driver of the PCI Express card, and liboni"

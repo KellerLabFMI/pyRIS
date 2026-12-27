@@ -5,6 +5,9 @@
   <name>_EEG.oebin  JSON: sample rate, and name, bit_volts and unit of each channel; keys as Open Ephys writes them
   <name>_DIs.npy, <name>_DIt.npy   changes of the digital inputs: +line or -line (from 1), and when, in s
 
+The EEG of people is float32 instead of int16, because its amplifiers measure with 24 bits. The .oebin file then says "sample_format": "float32", and has the electrodes for
+reference and ground. brainvision.py writes two more files beside it, for other programs.
+
 Other recordings have another ending than EEG, also in the names of the digital inputs (<name>_LFP_DIs.npy), so that several boards can record under one
 stack ID. Only pyRIS writes "start_trigger" into the .oebin file: the samples of the .dat file at which the start trigger went high, and low again (null
 if it did not). If this program has started the recording, that is its own start. "start_trigger_of_images" is then that of the imaging which followed it:
@@ -29,6 +32,15 @@ from ..endings import raw_beside, said
 
 GUI_VERSION = "0.6.7"  # whose layout this is
 HEAD = 128  # bytes, the same for every length
+INT16 = np.dtype("<i2")
+
+
+def format_of(about: dict) -> np.dtype:
+    """Of the samples. about: what is in the .oebin file. ValueError if pyRIS does not know it."""
+    name = about.get("sample_format", "int16")
+    if name not in ("int16", "float32"):
+        raise ValueError(f"samples of the format {name} are not known")
+    return np.dtype(name).newbyteorder("<")
 
 
 class GrowingFile:
@@ -131,15 +143,19 @@ class StreamWriter:
     SYNC_S = 1.0
 
     def __init__(self, base, ending: str, rate: float, channels: list[dict], first: int, source: str, stream: str, lines: int = 0,
-                 here: bool = False, rise: int | None = None, raw: str = ".dat"):
+                 here: bool = False, rise: int | None = None, raw: str = ".dat",
+                 dtype=np.int16, about: dict | None = None):
         """base: folder and name of the recording. lines: digital inputs, 0 for none. here: it was started here. rise: sample of the start trigger.
-        raw: the ending of the file with the samples."""
+        raw: the ending of the file with the samples. dtype: of the samples, int16 or float32. about: more for the description."""
         self.base, self.rate, self.first, self.samples = Path(base), float(rate), int(first), 0
         self.channels, self.lines = len(channels), lines
         self.paths = [self.base.with_name(self.base.name + e) for e in endings(ending, bool(lines), raw)]
         self._last, self._synced = None, 0
         self._npy, made = [], []
-        self._about = oebin(rate, channels, source, stream)
+        self.dtype = np.dtype(dtype).newbyteorder("<")
+        self._about = oebin(rate, channels, source, stream) | (about or {})
+        if self.dtype != INT16:
+            self._about["sample_format"] = self.dtype.name
         if own := said(raw, ".dat"):
             self._about["raw_ending"] = own
         if rise is not None:
@@ -163,16 +179,16 @@ class StreamWriter:
         self._times, (self._states, self._when) = self._npy[0], self._npy[1:] or (None, None)
 
     def write(self, data: np.ndarray, digital: np.ndarray | None = None) -> None:
-        """data: int16 [samples x channels]. digital: one unsigned number per sample, bit 0 is line 1. OSError: nothing of it counts as written, the
+        """data: [samples x channels]. digital: one unsigned number per sample, bit 0 is line 1. OSError: nothing of it counts as written, the
         same data can be given again."""
-        if data.dtype != np.int16 or data.ndim != 2 or data.shape[1] != self.channels:
+        if data.dtype != self.dtype or data.ndim != 2 or data.shape[1] != self.channels:
             raise ValueError(f"{data.dtype} {data.shape} are not samples of {self.channels} channels")
         n = self.first + self.samples + np.arange(len(data))
         files = [self._dat, *self._npy]
         before, last = [f.size for f in files], self._last
         try:
             if len(data):
-                self._dat.append(np.ascontiguousarray(data, dtype="<i2"))
+                self._dat.append(np.ascontiguousarray(data, dtype=self.dtype))
             self._times.write(n / self.rate)
             if self.lines and digital is not None and len(digital):
                 self._changes(digital, n)
@@ -238,7 +254,8 @@ def repair(dat) -> int:
     """After the program or the computer has ended in the middle of a recording: the heads of the .npy files say again how much there is. Returns the
     number of samples. dat: path of the .dat file. Not while it is being written."""
     dat = Path(dat)
-    count = json.loads(dat.with_suffix(".oebin").read_text(encoding="utf-8"))["continuous"][0]["num_channels"]
+    about = json.loads(dat.with_suffix(".oebin").read_text(encoding="utf-8"))
+    count = about["continuous"][0]["num_channels"]
     ending = dat.stem.rpartition("_")[2]
     for end, dtype in zip((f"_{ending}.npy", *endings(ending, True)[3:]), ("<f8", "<i2", "<f8")):
         path = dat.with_name(dat.stem.removesuffix(f"_{ending}") + end)
@@ -247,15 +264,16 @@ def repair(dat) -> int:
             f.path, f.dtype, f._file = path, np.dtype(dtype), None
             f.size = HEAD + (path.stat().st_size - HEAD) // f.dtype.itemsize * f.dtype.itemsize
             f.close()
-    return dat.stat().st_size // (2 * count)
+    return dat.stat().st_size // (format_of(about).itemsize * count)
 
 
 def read(base) -> dict:
-    """A recording as it was written, by the name of its files without .dat: {"data" int16 [samples x channels], "times", "rate",
+    """A recording as it was written, by the name of its files without .dat: {"data" [samples x channels], "times", "rate",
     "channels" (of the .oebin file)}."""
     base = Path(base)
-    about = json.loads(base.with_name(base.name + ".oebin").read_text(encoding="utf-8"))["continuous"][0]
-    data = np.fromfile(raw_beside(base.with_name(base.name + ".oebin")), "<i2")
+    about = json.loads(base.with_name(base.name + ".oebin").read_text(encoding="utf-8"))
+    dtype, about = format_of(about), about["continuous"][0]
+    data = np.fromfile(raw_beside(base.with_name(base.name + ".oebin")), dtype)
     n = about["num_channels"]
     return {"data": data[:len(data) // n * n].reshape(-1, n), "times": np.load(base.with_name(base.name + ".npy")),
             "rate": about["sample_rate"], "channels": about["channels"]}

@@ -2307,6 +2307,12 @@ Shreyas, 2026-12-24: the EEG recorded so far with Open Ephys and HACER-MAN has t
   is the one thing here that can destroy something: it needs the name of the headstage in the settings, stays between 3.3 and 10.8 V (what the search of the maker's software can come
   to), and goes to 0 whenever opening fails and at the end. Two headstages would be two clocks, so there is one. Taking its
   160,000 frames per second (electrodes, digital and all analog inputs) needs about 0.3 of one core, measured with an imitated library. All three were tried only against imitations.
+- **EEG of people** (issue #664; `drivers/scalp.py`, `drivers/electrodes/brain_flow.py`, `lsl.py`, `brainvision_rda.py`; for users: `docs/human-eeg.md`). An amplifier for people gives volts and
+  not the steps of a converter that are the same for all, so its samples stay 32-bit floating point numbers on the whole way, and `sample_format` in the `.oebin` says so (`oefile.format_of`; without it
+  they are int16). `settings.of_person` decides by the inputs, `EEG1` and `AUX1`. BrainFlow, because one interface has the open amplifiers and many others; the Lab Streaming Layer, because
+  the makers' programs speak it and stimulus programs send markers through it; Recorder directly, because its blocks are numbered and its markers have a sample. A gap is filled by the
+  number of the packet, which goes from 0 to 255 for most; where the time says that more than one round is missing, the rounds are added. `EphysBoard.markers` gives events in words with
+  their sample, counted from the start of listening. The files of BrainVision are written beside the `.dat` at the end (`brainvision.py`), not instead of it: they are text, and both descriptions fit the same samples.
 - **Lost samples** (`drivers/counted.py`): the boards number their samples. Missing ones are filled with the last value and counted; a gap of more
   than 10 s ends listening with a message.
 - **Reference** only in the window and for the detectors, never in the file: a mean that was taken off cannot be put back.

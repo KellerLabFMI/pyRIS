@@ -446,6 +446,10 @@ def measure_electrodes():
     _signals(_made("electrodes", "electrodes"), _listens, _shows_traces)
 
 
+def measure_human_eeg():
+    _signals(_made("human-eeg", "electrodes", electrodes="openbci-cyton"), _listens, _shows_traces)
+
+
 def measure_neuropixels():
     """All 384 channels of a probe."""
     _signals(_made("neuropixels", "electrodes", electrodes="neuropixels-pxi"), _listens, _shows_traces)

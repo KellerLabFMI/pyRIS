@@ -99,6 +99,7 @@ class Device:
     settings: dict = field(default_factory=dict)  # section -> values; 'camera' is the entry of this camera
     what: str = ""  # what it is for, in one sentence
     tried: bool = False  # has pyRIS been used with a real one?
+    electrodes: list = field(default_factory=list)  # of an amplifier for people: their places in the 10-20 system, in the order of its inputs
     entry: dict = field(default_factory=dict)  # of ENTRY_KINDS: {list of the rig file: the entry for it}
     details: dict = field(default_factory=dict)  # name -> value, from the maker's data sheet. Not what `settings` say already (drivers/details.py)
     limits: list = field(default_factory=list)  # in sentences: what it cannot do, or not with pyRIS

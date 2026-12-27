@@ -97,6 +97,11 @@ analog-in-mcc = [
 electrodes-blackrock = [
     "pycbsdk>=10.9,<11",
 ]
+# The EEG of people: BrainFlow talks to amplifiers of OpenBCI, g.tec, Muse and others, pylsl reads streams of the Lab Streaming Layer, with the events of programs for stimuli.
+human-eeg = [
+    "brainflow>=5.24,<6",
+    "pylsl>=1.18,<2",
+]
 # The optical mouse at the ball, for the VR controller. Also needs NI-VISA and the driver for this mouse on the computer.
 ball-mouse = [
     "pyvisa",

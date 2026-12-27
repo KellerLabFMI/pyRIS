@@ -62,8 +62,12 @@ class EphysBoard(Driver):
         raise NotImplementedError
 
     def read(self) -> np.ndarray:
-        """The next samples, int16 [samples x channels]; waits for them."""
+        """The next samples [samples x channels], int16, or as settings.sample_type() says; waits for them."""
         raise NotImplementedError
+
+    def markers(self) -> list[tuple[int, str, str]]:
+        """What came with the samples since the last time: (sample, type, text). In a file as it came."""
+        return []
 
     def now(self) -> int:
         """How many samples the board has taken since start()."""
@@ -217,6 +221,8 @@ class ElectrodeBoard(EphysBoard):
 def usual_channels(name: str) -> list[dict]:
     """The channels of a new setup with this board: a device, a driver, or none yet."""
     device = drivers.devices("electrodes").get(name)
+    if device and device.electrodes:
+        return [{"name": n, "input": f"EEG{k}", "units": "uV"} for k, n in enumerate(device.electrodes, 1)]
     driver = device.driver if device else name
     return copy.deepcopy(list(driver in drivers.drivers("electrodes") and drivers.load("electrodes", driver).channels or ELECTRODES["channels"]))
 
