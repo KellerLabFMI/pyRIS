@@ -132,7 +132,7 @@ def _manipulator_section(cfg: dict) -> tuple:
         limit("fastest_um_s", "Fastest otherwise", " µm/s", "More is refused"),
         limit("deepest_um", "Deepest below the surface of the brain", " µm", "More is refused"),
         limit("longest_um", "Longest way while no surface is set", " µm", "More is refused"),
-        limit("out_um", "Take out ends above the brain at", " µm")])
+        limit("out_um", "Take out ends above the brain at", " µm", "Where the button Take out stops, counted from the surface of the brain")])
 
 
 SENSAPEX_AXES = [(None, "Not used"), (1, "X"), (2, "Y"), (3, "Z"), (4, "D")]
@@ -226,7 +226,8 @@ def _probe_section(cfg: dict) -> list[tuple]:
     from ...drivers.neuropixels import COLOURS, GAINS, REFERENCES, SITES
 
     def which(key, words, most):
-        return F(("neuropixels", key), words, "choice", [(None, "The only one with a probe"), *((n, f"{n}") for n in range(1, most + 1))])
+        return F(("neuropixels", key), words, "choice", [(None, "The only one with a probe"), *((n, f"{n}") for n in range(1, most + 1))],
+                 tip="Where the probe is plugged in. Only needed if several probes are connected")
     gains, sites = [(g, f"{g}") for g in GAINS], [(0, "None"), *((n, f"{n}") for n in range(1, SITES + 1))]
     ones = "Probes 1.0 and Opto only"
     return [("Neuropixels probe", ("neuropixels",), RESTART, [
@@ -436,7 +437,7 @@ class EphysWindow(BaseWindow):
         g = self._group("Recording")
         self.who = QtWidgets.QComboBox()
         self.who.setAccessibleName("Main and listener")
-        self.who.setToolTip(f"{MAIN}\nIf it is set on two computers, both have to say the same.")
+        self.who.setToolTip(f"{MAIN} Two computers have to say the same")
         for words, by in self._who_names():
             self.who.addItem(words, by)
         self.who.setCurrentIndex(self.who.findData(self.cfg["started_by"]))
@@ -453,7 +454,8 @@ class EphysWindow(BaseWindow):
         self.limit_state.hide()
         g.body.addWidget(self.limit_state)
         g.body.addWidget(self.leader_state)
-        items = [Item("pre_s", "Before the start", high=LONGEST_S, suffix=" s"), Item("post_s", "After the end", high=LONGEST_S, suffix=" s"),
+        items = [Item("pre_s", "Before the start", high=LONGEST_S, suffix=" s", tip="So much from before the start trigger is saved too"),
+                 Item("post_s", "After the end", high=LONGEST_S, suffix=" s", tip="So long the recording goes on after the trigger has ended"),
                  Item("longest_s", "Ends by itself after", high=86400, suffix=" s", tip="If it was started in this window. 0: with End recording only")]
         if not self.engine.cell:
             endings = dict.fromkeys((*RECORDED, self.cfg["file_ending"]))

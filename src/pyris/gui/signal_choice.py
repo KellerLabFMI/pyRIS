@@ -82,7 +82,12 @@ class SignalChoice(QtWidgets.QPushButton):
     def _words(self) -> None:
         chosen = self.chosen
         self.setText(self._names[chosen[0]] if len(chosen) == 1 else f"{len(chosen)} of {len(self._names)}" if self._names else "None")
-        self.setToolTip("Signals to draw. " + ("Several stand under each other." if len(chosen) < 2 else ", ".join(self._names[k] for k in chosen)))
+        self.setToolTip("Signals to draw. " + ("Several stand under each other." if len(chosen) < 2 else self._list(chosen)))
+
+    def _list(self, chosen) -> str:
+        """The first of them: a probe has hundreds."""
+        first = ", ".join(self._names[k] for k in chosen[:12])
+        return first if len(chosen) <= 12 else f"{first} and {len(chosen) - 12} more"
 
     def _open(self) -> None:
         rows = min(18, self.tree.topLevelItemCount() + len(self._names))

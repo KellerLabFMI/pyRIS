@@ -42,6 +42,7 @@ class Boards(QtWidgets.QWidget):
         for row, (name, rig) in enumerate(self.known.items()):
             box = self.boxes[name] = QtWidgets.QComboBox()
             box.setAccessibleName(f"Board of {name}")
+            box.setToolTip("The computer to which this board is plugged in. pyRIS shows and records it there")
             box.addItem("Not used with this setup", None)
             for place in (IMAGING, AUX):
                 box.addItem(there.computer(place) + (" (this one)" if place == self.here else ""), place)
@@ -54,9 +55,12 @@ class Boards(QtWidgets.QWidget):
         g.body.addLayout(grid)
         self.note = theme.Status()
         self.back_btn = QtWidgets.QPushButton("Back to the signals")
+        self.back_btn.setToolTip("Shows the live signals again")
         self.back_btn.clicked.connect(lambda: page.show_guest(0))
         self.back_btn.setVisible(bool(page.names))
         self.cancel_btn, self.apply_btn = QtWidgets.QPushButton("Cancel"), QtWidgets.QPushButton("Apply")
+        self.cancel_btn.setToolTip(theme.CANCEL)
+        self.apply_btn.setToolTip(theme.APPLY)
         self.cancel_btn.clicked.connect(self.load)
         self.apply_btn.clicked.connect(self._apply)
         g.body.addLayout(theme.side_by_side((self.note, 1), (self.back_btn, 0), (self.cancel_btn, 0), (self.apply_btn, 0)))

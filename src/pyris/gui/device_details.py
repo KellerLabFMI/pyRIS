@@ -68,6 +68,7 @@ class DeviceLines(QtWidgets.QWidget):
         self.limits = theme.StatusList()
         self.button = QtWidgets.QPushButton("Details and limits")
         self.button.setIcon(theme.icon("info"))
+        self.button.setToolTip("All that is known of this device: its values, its limits, and what it needs before it is plugged in")
         set_kind(self.button, "quiet")
         self.button.clicked.connect(self.open)
         row = QtWidgets.QHBoxLayout()
@@ -216,6 +217,7 @@ class NeedsWindow(_Window):
                     self._text(html.escape(f"Choose it under {catalogue.kind_name(m.where)}."))
                 if m.fix:
                     button = QtWidgets.QPushButton(m.fix[2])
+                    button.setToolTip("Changes this in the new setup, and closes this window")
                     button.clicked.connect(lambda _=False, fix=m.fix: self._fix(fix))
                     row = QtWidgets.QHBoxLayout()
                     row.addWidget(button)

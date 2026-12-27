@@ -33,6 +33,7 @@ class SpectrumExplorer(QtWidgets.QWidget):
         left = QtWidgets.QVBoxLayout()
         left.setSpacing(6)
         self.search = QtWidgets.QLineEdit()
+        self.search.setToolTip("Shows only names with these letters in the list")
         self.search.setPlaceholderText("Search spectra")
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self._filter)
@@ -48,8 +49,11 @@ class SpectrumExplorer(QtWidgets.QWidget):
         self.tree.itemChanged.connect(self._item_changed)
         left.addWidget(self.tree, 1)
         self.show_ex = QtWidgets.QCheckBox("Excitation")
+        self.show_ex.setToolTip("Draws at which wavelengths the ticked dyes are excited")
         self.show_em = QtWidgets.QCheckBox("Emission")
+        self.show_em.setToolTip("Draws which light the ticked dyes give")
         self.log = QtWidgets.QCheckBox("Log scale (blocking)")
+        self.log.setToolTip("Shows how well filters block: each step is ten times less light")
         for w in (self.show_ex, self.show_em):
             w.setChecked(True)
         row = QtWidgets.QHBoxLayout()
@@ -60,6 +64,7 @@ class SpectrumExplorer(QtWidgets.QWidget):
         for w in (self.show_ex, self.show_em, self.log):
             w.toggled.connect(self.redraw)
         clear = QtWidgets.QPushButton("Clear")
+        clear.setToolTip("Takes all ticks away. The spectra stay in the list")
         clear.clicked.connect(self._clear)
         left.addWidget(clear)
         lay.addLayout(left)

@@ -233,7 +233,7 @@ def test_record_waits_for_a_board_that_is_connecting(start, monkeypatch, kind): 
     assert w.rec_btn.toolTip().startswith("EEG is connecting")
     monkeypatch.setattr(w.starter, "PATIENCE_S", 0.0)  # it takes too long: then without it
     w.until(w.rec_btn.isEnabled)
-    assert w.rec_btn.toolTip() == ""
+    assert w.rec_btn.toolTip() == w.RECORD_TIP
 
 
 def test_a_board_that_is_not_open_cannot_start(start, monkeypatch):  # noqa: F811

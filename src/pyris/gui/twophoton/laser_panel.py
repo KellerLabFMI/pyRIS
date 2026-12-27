@@ -12,6 +12,8 @@ from ...engine.twophoton.devices import shutter_words
 from ...engine.twophoton.settings import pmt_name
 from .. import theme
 
+DISPERSION_TIP = "Makes the pulses short again at the sample. Set it for the brightest image at the same laser power"
+
 
 def show_value(slider: SliderWithBox, value: float) -> None:
     """Without telling the device."""
@@ -37,11 +39,13 @@ class LaserPanel(theme.Panel):
         # ---- power
         self.power_words = theme.ElidedLabel("Power at the sample")
         self.power = SliderWithBox(0, float(cfg["power"]["max_percent"]), 0, 0.5, "%")
+        self.power.setToolTip("Power of the imaging laser, at once also during a recording. More than the limit in Settings is refused")
         self.power.value_changed.connect(self._power)
 
         # ---- imaging laser
         self.nm = QtWidgets.QSpinBox()
         self.nm.setSuffix(" nm")
+        self.nm.setToolTip("Wavelength of the imaging laser. A new one takes the laser some seconds")
         self.nm.setKeyboardTracking(False)
         self.nm.setRange(100, 3000)
         self.nm.setAccessibleName("Wavelength")
@@ -66,6 +70,7 @@ class LaserPanel(theme.Panel):
             self.turns.clicked.connect(self._turns)
             self.second_words = theme.ElidedLabel(d["name"])
             self.second = SliderWithBox(0, 100, 0, 0.5, "%")
+            self.second.setToolTip("Power of the second laser. More than its limit in Settings is refused")
             self.second.value_changed.connect(self._second)
             field = theme.form_field(self.second_words, self.second)
             self.turns.setFixedWidth(150)
@@ -76,6 +81,7 @@ class LaserPanel(theme.Panel):
         if cfg["imaging_laser"]["dispersion"]:
             self.dispersion = QtWidgets.QDoubleSpinBox()
             self.dispersion.setKeyboardTracking(False)
+            self.dispersion.setToolTip(DISPERSION_TIP)
             self.dispersion.setAccessibleName("Dispersion compensation")
             self.dispersion.editingFinished.connect(self._dispersion)
             self.by_curve = QtWidgets.QCheckBox("By the laser's own curve")
@@ -101,14 +107,14 @@ class LaserPanel(theme.Panel):
         self.opto = None
         if engine.has_opto and not engine.same_beam:  # the imaging laser itself needs no switch of its own
             nm = float(cfg["laser"].get("wavelength_nm") or 0)
-            self.opto = self._toggle("Opto laser", "Emission of the optogenetic laser. Its light comes only with the pulses that are planned on the "
-                                     "Stimulation page; a recording with pulses switches it on by itself. Off after Stop and "
-                                     "when the program is closed.", lambda on: self.engine.set_opto(on, self.opto_mw.value()),
+            self.opto = self._toggle("Opto laser", "Emission of the optogenetic laser. Light comes only with the pulses of the Stimulation page; a recording "
+                                     "with pulses switches it on by itself. Off after Stop and when pyRIS closes", lambda on: self.engine.set_opto(on, self.opto_mw.value()),
                                      theme.LitButton())
             self.opto.setFixedWidth(150)
             self.opto_mw = QtWidgets.QDoubleSpinBox()
             self.opto_mw.setRange(0, float(cfg["laser"]["max_power_mw"]))
             self.opto_mw.setSuffix(" mW")
+            self.opto_mw.setToolTip("Power of the optogenetic laser during a pulse")
             self.opto_mw.setKeyboardTracking(False)
             self.opto_mw.valueChanged.connect(self._opto_power)
             self.opto_state = theme.ElidedLabel()
@@ -154,7 +160,7 @@ class LaserPanel(theme.Panel):
         self.by_curve.setVisible(d is not None and d["can_follow"])
         self.by_curve.setEnabled(free)
         if d is None:
-            self.dispersion.setToolTip("This laser has none that pyRIS can set" if laser.connected else "")
+            self.dispersion.setToolTip("This laser has none that pyRIS can set" if laser.connected else DISPERSION_TIP)
             return
         self.by_curve.setChecked(d["curve"] is not None)
         if not self.dispersion.hasFocus():

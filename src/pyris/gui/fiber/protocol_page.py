@@ -74,6 +74,7 @@ class ProtocolPage(QtWidgets.QWidget):
         self.table.itemSelectionChanged.connect(self._show_remove)
         p.body.addWidget(self.table, 1)
         add = QtWidgets.QPushButton("Add condition")
+        add.setToolTip("A new row in the table: a fiber with a power")
         add.setIcon(theme.own_icon("plus"))
         add.clicked.connect(lambda _=False: self._add_row())
         every = QtWidgets.QPushButton("Every fiber")
@@ -94,6 +95,7 @@ class ProtocolPage(QtWidgets.QWidget):
     def _build_settings(self):
         p = theme.Panel("Protocol")
         self.choice = theme.ShortCombo()
+        self.choice.help = "The protocol that the next recording gives"
         self.choice.setAccessibleName("Protocol")
         self.choice.activated.connect(self._chosen)
         p.body.addWidget(self.choice)
@@ -136,6 +138,7 @@ class ProtocolPage(QtWidgets.QWidget):
             fl.addLayout(theme.side_by_side(a, b))
         fl.addLayout(theme.side_by_side(theme.form_field("Blocks", self.blocks), QtWidgets.QWidget()))
         self.never_twice = QtWidgets.QCheckBox("Never the same fiber twice in a row")
+        self.never_twice.setToolTip("The random order is drawn so that no fiber is stimulated in two trials that follow each other")
         self.never_twice.toggled.connect(self._edited)
         fl.addWidget(self.never_twice)
         p.body.addWidget(self.fields)

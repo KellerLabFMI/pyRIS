@@ -254,6 +254,7 @@ class VRControlWindow(BaseWindow):
     def _build_perturbation(self):
         p, v = self.cfg["perturbation"], self._group("Perturbations").body
         self.pert_on = QtWidgets.QCheckBox("Give perturbations during feedback")
+        self.pert_on.setToolTip("Now and then the visual flow stops or changes for a short time, whatever the animal does")
         self.pert_on.setChecked(bool(p["on"]))
         self.pert_on.toggled.connect(lambda on: self._set("perturbation", on=on))
         v.addWidget(self.pert_on)
@@ -280,12 +281,12 @@ class VRControlWindow(BaseWindow):
         self.duration = _spin(0.001, LONGEST_S, float(p["duration_s"]), " s", 0.1, 3, "How long each perturbation lasts")
         self.duration.valueChanged.connect(lambda x: self._set("perturbation", duration_s=x))
         self.numbers = NumberList(p["numbers"], -LIMIT_V, LIMIT_V, " V",
-                                  "One of them is drawn each time and given out in volts. 1 stops the visual flow, others do "
-                                  "not: their meaning is up to the program of the virtual reality. The recorder marks only "
-                                  "perturbations above 0 V.", but_zero=True)
+                                  "One of them is drawn each time and given out in volts. 1 stops the visual flow; what others do "
+                                  "is up to the virtual reality. The recorder marks only those above 0 V", but_zero=True)
         self.numbers.given.connect(lambda x: self._set("perturbation", numbers=x))
         v.addLayout(theme.side_by_side(theme.form_field("Duration", self.duration), theme.form_field("Numbers (V)", self.numbers)))
         self.random = QtWidgets.QCheckBox("Draw each duration from this list (s)")
+        self.random.setToolTip("Each perturbation lasts as long as one value of the list, drawn by chance. Off: all last the same")
         self.random.setChecked(bool(p["random_duration"]))
         self.random.toggled.connect(lambda on: (self._set("perturbation", random_duration=on), self._enable()))
         self.durations = NumberList(p["durations_s"], 0.001, LONGEST_S, " s", "For example 0.5, 1, 2")
@@ -326,6 +327,7 @@ class VRControlWindow(BaseWindow):
     def _build_playback(self):
         v = self._group("Playback").body
         self.file = theme.PathEdit(str(self.cfg["playback"]["file"]))
+        self.file.explain("The recording whose visual flow is played back")
         self.file.setPlaceholderText("Recording of the auxiliary recorder (.lvd)")
         self.file.textChanged.connect(lambda x: self._set("playback", file=x.strip()))
         self.browse = theme.icon_button("folder-open", "Choose the recording to play", self._browse, own=False)

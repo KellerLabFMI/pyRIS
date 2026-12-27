@@ -274,11 +274,11 @@ class TwoPhotonWindow(BaseWindow):
                           "It cannot be changed during a recording.")
             cb.toggled.connect(self._saving_changed)
             self.show_row.addWidget(cb)
-        self.register_btn = RegisterButton(self.cfg, "The traces of ROIs follow slow movement. It waits while a reference lies over the images, a region "
-                                           "is drawn, or a closed loop needs the computer. A new start is made when the stage has moved.")
+        self.register_btn = RegisterButton(self.cfg, "The traces of ROIs follow slow movement")
         self.register_btn.toggled.connect(lambda _: self._register_ends())
         self.show_row.addWidget(self.register_btn)
         self.straight_btn = QtWidgets.QPushButton("Undistort")
+        self.straight_btn.setToolTip("Shows the images without the distortion of the MEMS mirror")
         self.straight_btn.setCheckable(True)
         self.straight_btn.setIcon(theme.own_icon("distortion"))
         self.straight_btn.setChecked(bool(self.cfg["display"]["corrected"]))
@@ -291,9 +291,8 @@ class TwoPhotonWindow(BaseWindow):
         self.overlay_btn.setCheckable(True)
         self.overlay_btn.setIcon(theme.own_icon("overlay"))
         self.overlay_btn.setChecked(bool(self.cfg["display"]["overlay"]))
-        self.overlay_btn.setToolTip("Show the channels on top of each other in one image, each in its own colour and with its own "
-                                    "contrast. Off: side by side. Display only, also during a recording. Needs at least two channels "
-                                    "that are recorded.")
+        self.overlay_btn.setToolTip("Shows the channels on top of each other in one image, each in its own colour and contrast. Off: side by side. "
+                                    "Display only. Needs two recorded channels")
         self.overlay_btn.toggled.connect(self._apply_show)
         self.overlay_btn.setVisible(len(self.panels) > 1)
         self.show_row.addWidget(self.overlay_btn)
@@ -438,6 +437,7 @@ class TwoPhotonWindow(BaseWindow):
         self.folder_free = theme.Status(short=True)
         v.addWidget(self.folder_free)
         self.notes = QtWidgets.QLineEdit()
+        self.notes.setToolTip("A note that is saved with this recording")
         self.notes.setPlaceholderText("saved with it")
         self.live_rec = QtWidgets.QCheckBox("Live view")
         self.live_rec.setChecked(bool(self.cfg["display"]["live_during_recording"]))
@@ -536,9 +536,8 @@ class TwoPhotonWindow(BaseWindow):
             size = self.tour.bytes
         saved = bool(self.engine.saved_channels)
         self.size_label.setText("No images are saved. The scanner runs" if not saved else f"{size / 1e9:.2f} GB, {rate / 1e6:.0f} MB/s" if size else "")
-        self.size_label.setToolTip("" if saved else "No channel is ticked. The start signal, the stack ID, ephys, the auxiliary recorder and the "
-                                   "stimulation are the same as with images. The scanner has to run, because its shutter line is the start "
-                                   "signal. Laser and PMTs stay as you set them.")
+        self.size_label.setToolTip("" if saved else "No channel is ticked: everything but the images is recorded. The scanner has to run, because "
+                                                    "its shutter line is the start signal. Laser and PMTs stay as you set them")
         self._show_record()
 
     def _show_record(self):
@@ -627,8 +626,8 @@ class TwoPhotonWindow(BaseWindow):
                    (". Scan voltages, frequency or the curve of the lens are not the same any more." if grid.outdated else ""))
         if grid.usable:
             self.straight_btn.setEnabled(True)
-            self.straight_btn.setToolTip("Show the images without the distortion of the MEMS mirror, with pixels of the same size in µm everywhere. The ROIs stay on "
-                                         "their cells. Display only: the files stay as they are scanned, and say in their .ini how to correct them.")
+            self.straight_btn.setToolTip("Shows the images without the distortion of the MEMS mirror. The ROIs stay on their cells. Display only: "
+                                         "the files stay as they are scanned, with the correction in their .ini")
         on = self.straight_btn.isChecked() and grid.usable and not self.panels[0].flyback_btn.isChecked() and not (self.draw_btn and self.draw_btn.isChecked())
         if on != grid.on:
             self.engine.set_corrected(on)

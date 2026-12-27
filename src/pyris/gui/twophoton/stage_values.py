@@ -51,6 +51,7 @@ class StageValuesPart(theme.Fold):
         self.status = theme.Status()
         v.addWidget(self.status)
         self.axis = QtWidgets.QComboBox()
+        self.axis.setToolTip("The axis that you move by hand to find its values")
         for a in axes:
             if a in engine.cfg["stage"]["axes"]:
                 self.axis.addItem(AXES[a], a)

@@ -91,7 +91,8 @@ def outside_sections(cfg: dict) -> list[tuple]:
             F(("harp", "dio"), "Read the lines DIO0 to DIO2 of the ports", "bool"),
             *(f for k in range(2) for f in (
                 F(("harp", f"camera{k}"), f"Triggers for camera {k}, at DO{k}", "choice", CAMERA, tip="The board gives them and tells the time of each one. In a recording they begin some ms after its start."),
-                F(("harp", f"camera{k}_hz"), f"Rate of camera {k}", "int", lo=LIMITS["camera_hz"][0], hi=LIMITS["camera_hz"][1], suffix=" Hz"))),
+                F(("harp", f"camera{k}_hz"), f"Rate of camera {k}", "int", lo=LIMITS["camera_hz"][0], hi=LIMITS["camera_hz"][1], suffix=" Hz",
+                  tip="Triggers per second. The camera has to be able to follow"))),
             *(F(("harp", key), f"Copy of {words}", "choice", COPY, tip="The board gives the same signal at this output by itself, without the computer in between.") for key, words in COPIES.items()),
             F(("harp", "timestamp"), "Tell the time of its clock at port 2", "bool", tip="Serial pulses once a second, for a device that is not from Harp.")]))
     if str(hardware.get("valves")).startswith("harp"):
@@ -151,7 +152,7 @@ def sections(cfg: dict) -> list[tuple]:
         ("Board", ("hardware", "analog_in"), RESTART, [
             F(("hardware", "analog_in"), "Board", "choice", choices("analog_in")),
             F(("analog_in", "device"), "Name in NI MAX"),
-            F(RATE, "Sampling rate per channel", "float", lo=1, hi=1e6, suffix=" Hz"),
+            F(RATE, "Sampling rate per channel", "float", lo=1, hi=1e6, suffix=" Hz", tip="Values per second of each channel. The board divides its highest rate among the channels"),
             F(("analog_in", "range_v"), "Input range (plus and minus)", "float", lo=0.1, hi=10, suffix=" V"),
             F(("analog_in", "terminal"), "Wiring of the inputs", "choice",
               [("RSE", "Against ground (RSE)"), ("NRSE", "Against AI SENSE (NRSE)"), ("DIFF", "Differential"),
@@ -256,6 +257,7 @@ class AuxRecWindow(BaseWindow):
         self.listen_btn.clicked.connect(self._listen)
         self.stop_btn = QtWidgets.QPushButton("Stop listening")
         self.stop_btn.setIcon(icon("stop"))
+        self.stop_btn.setToolTip(theme.STOP_LISTENING)
         self.stop_btn.clicked.connect(self._stop)
         lay.addWidget(self.listen_btn)
         lay.addWidget(self.stop_btn)
@@ -271,8 +273,10 @@ class AuxRecWindow(BaseWindow):
         g.body.addWidget(self.trigger_state)
         g.body.addWidget(self.leader_state)
         cells = []
-        for key, words in (("pre_s", "Before the signal"), ("post_s", "After the signal")):
+        for key, words, tip in (("pre_s", "Before the signal", "So much from before the start trigger is saved too"),
+                                ("post_s", "After the signal", "So long the recording goes on after the trigger has ended")):
             box = QtWidgets.QDoubleSpinBox()
+            box.setToolTip(tip)
             box.setRange(0, LONGEST_S)
             box.setSingleStep(0.5)
             box.setSuffix(" s")
@@ -301,6 +305,7 @@ class AuxRecWindow(BaseWindow):
         top.addStretch(1)
         top.addWidget(theme.label("Show the last"))
         self.seconds = QtWidgets.QDoubleSpinBox()
+        self.seconds.setToolTip(theme.LIVE_SECONDS)
         self.seconds.setRange(1, 60)
         self.seconds.setDecimals(0)
         self.seconds.setSuffix(" s")

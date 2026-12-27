@@ -129,6 +129,7 @@ class BaseWindow(QtWidgets.QMainWindow):
     PAGES: tuple = ()
     PAGE_ICONS: tuple = ()
     FIRST_PAGE = ""  # that is open at the start, if it is not the first of PAGES
+    RECORD_TIP = "Takes a new stack ID and saves everything that is ticked, until Stop or the end of its duration"
     LIVE_TIP = LOST_TEXT = ""  # LOST_TEXT: in the warning about lost frames
 
     closed = QtCore.Signal()  # the engine has ended
@@ -507,11 +508,13 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.rec_btn = QtWidgets.QPushButton("Record")
         set_kind(self.rec_btn, "primary")
         self.rec_btn.setIcon(icon("record", "on_accent"))
+        self.rec_btn.setToolTip(self.RECORD_TIP)
         self.live_btn = QtWidgets.QPushButton("Live")
         self.live_btn.setIcon(icon("crosshair"))
         self.live_btn.setToolTip(self.LIVE_TIP)
         self.stop_btn = QtWidgets.QPushButton("Stop")
         self.stop_btn.setIcon(icon("stop"))
+        self.stop_btn.setToolTip("Ends the recording or the live view. What was recorded is saved")
         self.snap_btn = QtWidgets.QPushButton("Snapshot")
         self.snap_btn.setIcon(icon("camera"))
         self.snap_btn.setToolTip("Save the frames on screen as 16-bit PNG (folder for the details of recordings / snapshots)")

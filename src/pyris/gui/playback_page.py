@@ -486,6 +486,7 @@ class PlaybackPage(QtWidgets.QWidget):
         for w in (*self.shape_btns.values(), self.delete_btn, self.delete_all_btn, self.outlines_btn):
             row.addWidget(w)
         self.depths_btn = QtWidgets.QPushButton(AS_DEPTHS)
+        self.depths_btn.setToolTip(AS_DEPTHS_TIP)
         self.depths_btn.clicked.connect(self._depths_or_times)
         self.depths_btn.hide()
         self.depths_box = None  # its question
@@ -497,6 +498,8 @@ class PlaybackPage(QtWidgets.QWidget):
         self.cells_btn.hide()
         row.addWidget(self.cells_btn)
         self.fret_btn, self.frap_btn = QtWidgets.QPushButton("FRET"), QtWidgets.QPushButton("FRAP")
+        self.fret_btn.setToolTip(FRET_TIP)
+        self.frap_btn.setToolTip(FRAP_TIP)
         self.fret_btn.clicked.connect(self._show_fret)
         self.frap_btn.clicked.connect(self._show_frap)
         self.fret_window = self.frap_window = None  # of this recording

@@ -18,8 +18,8 @@ class ResonancePart(QtWidgets.QWidget):
         self.button = theme.LitButton("Resonant scanner off")
         self.button.setCheckable(True)
         self.button.setIcon(theme.own_icon("power"))
-        self.button.setToolTip("Works at once, with the amplitude that the program was started with. The first scan turns the scanner on, too, and it stays on until it is "
-                               "turned off here or the program closes. Its frequency changes for minutes while it warms up.")
+        self.button.setToolTip("Turns the resonant scanner on or off at once. A scan turns it on, too, and it stays on until you turn it off here "
+                               "or close the program. It needs minutes to warm up")
         self.button.clicked.connect(self._switch)
         self.state = theme.ElidedLabel()
         row = theme.side_by_side((self.button, 1), (self.state, 1))

@@ -100,6 +100,7 @@ class ScanPage(QtWidgets.QWidget):
             w.setSingleStep(0.05)
             w.setSuffix(" V")
             w.setAccessibleName(f"Target {axis}")
+            w.setToolTip(f"Voltage for the {axis} mirror. It moves with Move")
             self.target.append(w)
         p.body.addLayout(theme.side_by_side(*(theme.form_field(f"Target {a}", w) for a, w in zip("XY", self.target))))
         self.move_btn = QtWidgets.QPushButton("Move")

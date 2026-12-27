@@ -312,6 +312,7 @@ class FretWindow(QtWidgets.QWidget):
         self.which = {}
         for key, words in (("donor", "Donor"), ("acceptor", "Acceptor")):
             box = self.which[key] = QtWidgets.QComboBox()
+            box.setToolTip("The channel with the light of this molecule")
             for k, name in enumerate(self.source.names):
                 box.addItem(name, k)
             box.setCurrentIndex(max(0, box.findData(self.d[key])))
@@ -319,6 +320,8 @@ class FretWindow(QtWidgets.QWidget):
             box.currentIndexChanged.connect(lambda _i, key=key, box=box: self._set(key, box.currentData()))
             f.addRow(words, box)
         self.low, self.high = (self._number("colors", -10, 1000, 0.1, decimals=2, index=i) for i in (0, 1))
+        self.low.setToolTip("Ratio with the first colour. Smaller ones have it, too")
+        self.high.setToolTip("Ratio with the last colour. Larger ones have it, too")
         f.addRow("Colours from, to", theme.side_by_side(self.low, self.high))
         self.smooth = self._number("smooth", 1, 25, 2, " pixels")
         self.smooth.setToolTip("Each channel is averaged over so many pixels in each direction before it is divided")

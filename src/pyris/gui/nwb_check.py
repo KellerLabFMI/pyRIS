@@ -31,11 +31,13 @@ class CheckWindow(QtWidgets.QDialog):
         lay.addWidget(theme.label("Compares everything in this file with the recorded files, byte for byte.", wrap=True))
         row = QtWidgets.QHBoxLayout()
         self.kind = QtWidgets.QComboBox()
+        self.kind.setToolTip("The checksum by which every part of the two is compared. That of your profile is chosen first")
         for key, title in checksums.CHOICES.items():
             self.kind.addItem(title, key)
         self.kind.setCurrentIndex(self.kind.findData(checksums.chosen(cfg)))
         self.kind.setAccessibleName("Checksum")
         self.go = QtWidgets.QPushButton("Check")
+        self.go.setToolTip("Reads the file and the recorded files again and compares them. It can take minutes")
         self.go.clicked.connect(self.start)
         self.working = theme.Working()
         self.working.stopped.connect(self.stop)
@@ -56,6 +58,7 @@ class CheckWindow(QtWidgets.QDialog):
         set_kind(self.delete, "danger")
         self.delete.clicked.connect(self._delete)
         close = QtWidgets.QPushButton("Close")
+        close.setToolTip(theme.CLOSE)
         close.clicked.connect(self.close)
         for b in (self.go, self.delete, close):
             b.setAutoDefault(False)

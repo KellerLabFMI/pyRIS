@@ -22,7 +22,7 @@ from ..drivers import NONE, SIMULATED, catalogue, devices, found, lab_devices, n
 from ..engine import computer, lightpath, newrig, shared, streams
 from ..engine.behaviour import several as several_cameras
 from ..engine.config import defaults, installed_cameras, kind_of, load_config
-from . import theme
+from . import settings_tips, theme
 from .device_details import BoardLines, DeviceLines, NeedsWindow, board_hover, hover_in
 from .machine_panel import MachinePanel
 from .report_window import RequestButton
@@ -84,6 +84,9 @@ class RigDialog(QtWidgets.QDialog):
         lay.addWidget(self.msg)
         row = QtWidgets.QHBoxLayout()
         self.cancel_btn, self.back_btn, self.next_btn = (QtWidgets.QPushButton(t) for t in ("Cancel", "Back", "Next"))
+        self.cancel_btn.setToolTip("Closes this window. No setup is made or changed")
+        self.back_btn.setToolTip("To the page before. What you have entered stays")
+        self.next_btn.setToolTip("To the next page. The setup is made on the last one")
         set_kind(self.cancel_btn, "quiet")
         set_kind(self.next_btn, "primary")
         self.next_btn.setDefault(True)
@@ -224,13 +227,16 @@ class RigDialog(QtWidgets.QDialog):
     def _setup_page(self):
         page, lay = self._scroll()
         self.engine_box = QtWidgets.QComboBox()
+        self.engine_box.setToolTip("What the setup records first of all. Other kinds can be added below")
         for engine, made in rigs_mod.ENGINES.items():
             if made is not None:
                 self.engine_box.addItem(_words(engine), engine)
         self.name_edit = QtWidgets.QLineEdit(self.name)
+        self.name_edit.setToolTip("A short name for folders and files, without spaces. It cannot be changed later")
         self.name_edit.setPlaceholderText("e.g. rig5-wf-1c")
         own = self.cfgs.get(self.main) or self.kept.get(self.main)
         self.title_edit = QtWidgets.QLineEdit(own["rig"].get("title", "") if own else "")
+        self.title_edit.setToolTip("What it says in the start window beside the name")
         self.title_edit.setPlaceholderText("e.g. Widefield, one camera, 470 nm")
         if own:
             self.engine_box.setCurrentIndex(self.engine_box.findData(self.main))
@@ -297,6 +303,7 @@ class RigDialog(QtWidgets.QDialog):
             name = self.names[kind] = QtWidgets.QLineEdit(str(rig.get("called") or ""))
             name.setPlaceholderText("Name, e.g. Left microscope")
             name.setAccessibleName(f"Name of {_words(kind)}")
+            name.setToolTip("Tells two microscopes of the same kind apart in pyRIS")
             name.setEnabled(kind not in self.kept)
             name.textChanged.connect(self._check)
             self._more_grid.addWidget(name, r, 2)
@@ -428,6 +435,7 @@ class RigDialog(QtWidgets.QDialog):
         self.here_box.setToolTip("pyRIS then selects the setup here by itself. The name of the computer goes into the lab's private settings")
         self.private = theme.label("", wrap=True)
         self.checked_box = QtWidgets.QCheckBox("I have checked these lines and ports at the setup: pyRIS may use its hardware")
+        self.checked_box.setToolTip("Without the tick pyRIS works with simulated devices only, so that a wrong line does no harm")
         self.checked_box.toggled.connect(self._check)
         self.todo = theme.StatusList()
         for w in (self.where, self.here_box, self.private, self.checked_box, self.todo):
@@ -564,6 +572,7 @@ class RigDialog(QtWidgets.QDialog):
         panel = Panel(catalogue.kind_name(kind))
         box = QtWidgets.QComboBox()
         box.setObjectName(f"device {kind}")
+        box.setToolTip("Choose the model of this setup. What pyRIS knows about it is filled in")
         opto = kind == "laser" and "opto" in self.cfg["hardware"]
         box.addItem("None" if optional(defaults(self.cfg["rig"]["engine"])["hardware"], kind) else NOT_CHOSEN, "")
         if opto:
@@ -590,6 +599,7 @@ class RigDialog(QtWidgets.QDialog):
         if kind == "camera" and self.cfg["rig"]["engine"] == "widefield":
             number = QtWidgets.QComboBox()
             number.setObjectName("number of cameras")
+            number.setToolTip("How many cameras of this model record at the same time")
             for n in range(1, newrig.MOST_CAMERAS + 1):
                 number.addItem(f"{n} camera" + ("s" if n > 1 else ""), n)
             number.setCurrentIndex(number.findData(len(installed_cameras(self.cfg))))
@@ -601,6 +611,7 @@ class RigDialog(QtWidgets.QDialog):
         """Which NI board it will be, so that its rates can be compared with what the other devices need. Only for this window: the setup finds its board by its name."""
         box = QtWidgets.QComboBox()
         box.setObjectName(f"model {kind}")
+        box.setToolTip("Which board it will be. pyRIS then compares its rates with what the devices need. The setup finds the board by its name")
         box.addItem("Not known yet", "")
         for model in sorted(ni_models.MODELS):
             box.addItem(f"NI {model}", model)
@@ -681,6 +692,7 @@ class RigDialog(QtWidgets.QDialog):
         row = QtWidgets.QHBoxLayout()
         box = QtWidgets.QComboBox()
         box.setObjectName(f"add {kind}")
+        box.setToolTip("Choose what the setup has, then press Add")
         for d in known:
             box.addItem(d.words, d.id)
         hover_in(box)
@@ -689,8 +701,10 @@ class RigDialog(QtWidgets.QDialog):
         box.currentIndexChanged.connect(lambda _i: what.show_device(box.currentData()))
         button = QtWidgets.QPushButton("Add")
         button.setObjectName(f"add {kind} button")
+        button.setToolTip("Puts it on the list above. Its line is entered on the next page")
         nm = QtWidgets.QSpinBox()
         nm.setObjectName("wavelength")
+        nm.setToolTip("Its colour in nm, as written on the device")
         nm.setRange(300, 1100)
         nm.setSuffix(" nm")
         theme.word_at_lowest(nm, "Wavelength")  # nothing was entered
@@ -784,7 +798,8 @@ class RigDialog(QtWidgets.QDialog):
     def _wire_row(self, grid, r, p):
         value, status = p.value(self.cfg), theme.Status()
         name = theme.label(p.label, "", wrap=True)
-        name.setToolTip(p.wire.hint)
+        hint = p.wire.hint or settings_tips.tip(p.path)
+        name.setToolTip(hint)
         if p.wire.kind == "choice":
             edit = QtWidgets.QComboBox()
             if not p.wire.start:
@@ -805,7 +820,7 @@ class RigDialog(QtWidgets.QDialog):
             if p.wire.example:
                 edit.setPlaceholderText(f"e.g. {p.wire.example}")
             edit.textChanged.connect(lambda text: self._entered(p, text))
-        edit.setToolTip(p.wire.hint)
+        edit.setToolTip(hint)
         edit.setAccessibleName(p.label)
         cell = edit
         if p.wire.kind == "file":

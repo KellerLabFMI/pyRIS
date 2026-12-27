@@ -15,6 +15,7 @@ from .fields import Fields, Item
 
 SHAPES = (("steps", "Steps"), ("ramp", "Ramps"), ("pulses", "Trains of pulses"))
 DRAWN = 40  # sweeps
+RUN_TIP = "Gives the protocol that is set below to the cell. Press again to stop it"
 
 
 class RunProtocol(QtWidgets.QWidget):
@@ -24,6 +25,7 @@ class RunProtocol(QtWidgets.QWidget):
         super().__init__()
         self.engine, self.tell = engine, tell
         self.button = QtWidgets.QPushButton("Run protocol")
+        self.button.setToolTip(RUN_TIP)
         theme.show_icon(self.button, "play")
         self.button.clicked.connect(self._run)
         self.words = theme.Status()
@@ -42,7 +44,7 @@ class RunProtocol(QtWidgets.QWidget):
         e, now = self.engine, self.engine.now
         busy, armed = bool(now.get("protocol")), bool(now.get("armed"))
         self.button.setEnabled(e.listening and e.stim.uses("patch"))
-        self.button.setToolTip("" if e.stim.uses("patch") else "Patch clamp is not used in this experiment: page Stimulation")
+        self.button.setToolTip(RUN_TIP if e.stim.uses("patch") else "Patch clamp is not used in this experiment: page Stimulation")
         self.button.setText("Stop protocol" if busy or armed else "Run protocol")
         theme.show_icon(self.button, "stop" if busy or armed else "play")
         self.words.set(*(("active", "Running") if busy else ("active", "Waits for the next recording") if armed else ("", "")))
@@ -58,15 +60,19 @@ class ProtocolView(QtWidgets.QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SIZE["gap"])
         p = theme.Panel("Patch clamp")
-        self.shape = Fields([Item("shape", "Shape", "choice", options=SHAPES), Item("sweeps", "Sweeps", "whole", 1, 1000),
+        self.shape = Fields([Item("shape", "Shape", "choice", options=SHAPES, tip="The course of the command in each sweep, as drawn below"),
+                             Item("sweeps", "Sweeps", "whole", 1, 1000, tip="How many times the command is given, each time one step higher"),
                              Item("first", "First sweep", low=-10000, high=10000, tip="Added to the holding value"),
-                             Item("increment", "From sweep to sweep", low=-10000, high=10000)], 4)
-        self.times = Fields([Item("before_ms", "Before", high=60000, suffix=" ms"), Item("on_ms", "On", low=0.01, high=60000, suffix=" ms", decimals=2),
-                             Item("after_ms", "After", high=60000, suffix=" ms"), Item("repeats", "Repeats of all sweeps", "whole", 1, 1000)], 4)
-        self.train = Fields([Item("pulses", "Pulses in a sweep", "whole", 1, 10000),
-                             Item("frequency_hz", "Frequency", low=0.01, high=5000, suffix=" Hz")], 4)
-        self.when = Fields([Item("start", "Start", "choice", options=(("now", "At once"), ("recording", "With the next recording"))),
-                            Item("start_after_s", "After its start trigger", high=3600, suffix=" s")], 4)
+                             Item("increment", "From sweep to sweep", low=-10000, high=10000, tip="So much more is given with each next sweep. 0: all are the same")], 4)
+        self.times = Fields([Item("before_ms", "Before", high=60000, suffix=" ms", tip="Time at the holding value before the command"),
+                             Item("on_ms", "On", low=0.01, high=60000, suffix=" ms", decimals=2, tip="How long the command lasts"),
+                             Item("after_ms", "After", high=60000, suffix=" ms", tip="Time at the holding value after the command"),
+                             Item("repeats", "Repeats of all sweeps", "whole", 1, 1000, tip="How many times the whole series of sweeps is given")], 4)
+        self.train = Fields([Item("pulses", "Pulses in a sweep", "whole", 1, 10000, tip="How many pulses the train of each sweep has"),
+                             Item("frequency_hz", "Frequency", low=0.01, high=5000, suffix=" Hz", tip="How fast the pulses of a sweep follow each other")], 4)
+        self.when = Fields([Item("start", "Start", "choice", options=(("now", "At once"), ("recording", "With the next recording")),
+                                 tip="At once: when you press the button. Else it waits for the start trigger"),
+                            Item("start_after_s", "After its start trigger", high=3600, suffix=" s", tip="So long after the start of the recording the protocol begins")], 4)
         self.parts = (self.shape, self.times, self.train, self.when)
         for f in self.parts:
             f.changed.connect(lambda key, value: self._set(**{key: value}))

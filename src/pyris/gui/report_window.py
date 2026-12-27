@@ -34,6 +34,7 @@ class ReportWindow(QtWidgets.QDialog):
                                   "please look whether anything private is left.", wrap=True, whole=True))
         lay.addWidget(theme.label("Title"))
         self.title = QtWidgets.QLineEdit()
+        self.title.setToolTip("The headline of the issue on GitHub, in a few words")
         self.title.setAccessibleName("Title")
         lay.addWidget(self.title)
         what = "Request" if wish else "Report"
@@ -59,6 +60,7 @@ class ReportWindow(QtWidgets.QDialog):
         self.copy_btn.setToolTip("Copy all of it, to send it from another computer")
         self.copy_btn.clicked.connect(self._copy)
         self.close_btn = QtWidgets.QPushButton("Close")
+        self.close_btn.setToolTip("Closes this window. Nothing is sent")
         self.close_btn.clicked.connect(self.close)
         self.open_btn = QtWidgets.QPushButton("Open on GitHub")
         self.open_btn.setToolTip("The browser opens with a new issue that has this text. It is sent when you press Create there, with your GitHub account")

@@ -53,14 +53,15 @@ class Question(QtWidgets.QDialog):
         self.go = buttons.addButton("Use inferred PSF" if infer else go, QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
         self.cancel = buttons.addButton(QtWidgets.QDialogButtonBox.StandardButton.Cancel)
         self.cancel.setDefault(True)
+        self.cancel.setToolTip(theme.LEAVE)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         fields = []
         if size:
-            self.um = [self._field(4, 0.01) for _ in "xy"]
+            self.um = [self._field(4, 0.01, "How large a pixel is at the sample. The PSF is calculated from it") for _ in "xy"]
             fields += [theme.form_field(f"Pixel {k}", w) for k, w in zip("xy", self.um)]
         if step:
-            self.step = self._field(3, 0.5)
+            self.step = self._field(3, 0.5, "How far the focus moved from one image to the next")
             fields.append(theme.form_field("Step in z", self.step))
         if fields:
             lay.addLayout(theme.side_by_side(*fields))
@@ -69,10 +70,11 @@ class Question(QtWidgets.QDialog):
         lay.addWidget(self.help)
         lay.addWidget(buttons)
 
-    def _field(self, decimals: int, by: float) -> QtWidgets.QDoubleSpinBox:
+    def _field(self, decimals: int, by: float, tip: str) -> QtWidgets.QDoubleSpinBox:
         w = QtWidgets.QDoubleSpinBox()
         w.setRange(0, 100)
         w.setDecimals(decimals)
+        w.setToolTip(tip)
         w.setSingleStep(by)
         w.setSuffix(" µm")
         theme.word_at_lowest(w, "enter it")
@@ -82,7 +84,8 @@ class Question(QtWidgets.QDialog):
     def _entered(self, *_) -> None:
         missing = ["the size of a pixel"] * any(w.value() <= 0 for w in self.um) + ["the step in z"] * (self.step is not None and self.step.value() <= 0)
         self.go.setEnabled(not missing)
-        self.go.setToolTip(f"Enter {' and '.join(missing)} first" if missing else "")
+        self.go.setToolTip(f"Enter {' and '.join(missing)} first" if missing else
+                           "Calculates a sharper z series beside this one. The recorded file is not changed")
 
 
 class Deconvolve:
@@ -104,6 +107,7 @@ class Deconvolve:
         self.average.toggled.connect(self._averaged)
         self.button = QtWidgets.QPushButton(WORDS)
         self.button.setCheckable(True)
+        self.button.setToolTip(NO_PSF_TIP)  # until it is known what is on screen
         self.button.toggled.connect(self._pressed)
         self.status = theme.Status()
         self.status.hide()
