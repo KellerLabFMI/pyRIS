@@ -365,13 +365,13 @@ class StimControl:
         """(edges, forms) for the plot: in the recording, or after one trigger."""
         module, s = self.modules[key], self.settings(key)
         if not self.waits(key):
-            return self.edges(key), module.forms(s)
+            return self.edges(key), module.forms(s, self.rate())
         return ({}, {}) if module.problems(s, self.lines(key), self.rate()) else module.one(s, self.rate())
 
     def plays(self, keys) -> list[Play]:
         out = []
         for key in keys:
-            lines, forms = self.lines(key), self.modules[key].forms(self.settings(key))
+            lines, forms = self.lines(key), self.modules[key].forms(self.settings(key), self.rate())
             out += [Play(key, s, lines[s], on, off, forms.get(s, ())) for s, (on, off) in self.edges(key).items() if s in lines]
         return out
 

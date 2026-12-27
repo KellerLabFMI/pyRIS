@@ -220,18 +220,23 @@ class Hub:
 
     # ------------------------------------------------------------------ its thread
     def _run(self) -> None:
-        while True:
-            if not self._busy:
-                with self._lock:
-                    if not self._busy:
-                        self._thread = None
-                        return
-            self.look()
-            for s in list(self._own):
-                if (new := s.take()) is not None:
-                    for g in list(self.givers):
-                        g.give_live(s.series, *new)
-            time.sleep(EVERY_S)
+        try:
+            while True:
+                if not self._busy:
+                    with self._lock:
+                        if not self._busy:
+                            self._thread = None
+                            return
+                self.look()
+                for s in list(self._own):
+                    if (new := s.take()) is not None:
+                        for g in list(self.givers):
+                            g.give_live(s.series, *new)
+                time.sleep(EVERY_S)
+        except Exception:
+            with self._lock:
+                self._thread = None  # so that the next one who asks starts it again
+            raise
 
 
 hub = Hub()  # that of this program

@@ -191,7 +191,7 @@ class BehaviourEngine(StartsUp):
 
     @property
     def ready(self) -> bool:
-        return bool(self.camera)
+        return bool(self.camera) and self._images is not None
 
     @property
     def not_found(self) -> str:
@@ -249,10 +249,10 @@ class BehaviourEngine(StartsUp):
                                                              name="behaviour camera", daemon=True)
                 p.start()
                 threading.Thread(target=self._hear, args=(p, messages, self._from_camera, self._camera_gone), name="hear camera", daemon=True).start()
-            else:
+            elif not self.camera:
                 self._opened.clear()
                 self._commands.put(("open",))
-            if not self._opened.wait(self.OPEN_S):
+            if not self._opened.wait(self.OPEN_S) and not self.camera:
                 self.device_error = "The camera does not answer."
                 self._msg(self.device_error, "ERROR")
             elif self.camera:
@@ -392,6 +392,8 @@ class BehaviourEngine(StartsUp):
             self.camera, self.device_error = value, ""
             self._msg(f"{value['camera']} and {value['trigger']} are connected.")
             self._opened.set()
+            if not self.starting:  # later than it was waited for
+                self.connect()
         elif what == "not_opened":
             self.device_error = " ".join(value)
             for problem in value:

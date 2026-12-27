@@ -60,7 +60,10 @@ def tell(who, on: bool) -> None:
     """who (an engine) records or not. The window says it all the time: what is not repeated does not count any more, because its window was
     closed, or its program was killed. For the other programs there is a file that has to be new."""
     global _marked
-    file, before, now = _marks() / str(os.getpid()), bool(_here), time.monotonic()
+    file, now = _marks() / str(os.getpid()), time.monotonic()
+    for old in [k for k, at in list(_here.items()) if now - at >= FRESH_S]:
+        _here.pop(old, None)
+    before = bool(_here)
     if on:
         _here[id(who)] = now
         if not before:

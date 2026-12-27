@@ -406,6 +406,8 @@ def make(path: Path, say=print) -> str:
             raise RuntimeError(f"{computer} still records into {movie.name}, or was switched off meanwhile.")
         recover(movie)  # its program was killed while it recorded
     files, folders = files_now(r), folders_of(r)
+    if not folders:
+        raise RuntimeError(f"none of the folders with {r['base']} can be reached")
     out, base = folders[0], r["base"]
     for left in out.glob(f"{TEMP}{base}-*"):  # of a process that was killed
         shutil.rmtree(left, ignore_errors=True)

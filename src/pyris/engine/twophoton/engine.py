@@ -1053,9 +1053,10 @@ class TwoPhotonEngine(StartsUp):
         import numpy as np
         folder = records_folder(self.cfg) / "snapshots"
         folder.mkdir(parents=True, exist_ok=True)
-        saved = []
+        saved, at = [], time.strftime("%Y%m%d_%H%M%S")
+        at = next(a for a in (at, *(f"{at}-{n}" for n in range(2, 1000))) if not any((folder / f"{a}_{name}.png").exists() for name in frames))  # two in one second
         for name, frame in frames.items():
-            saved.append(f"{time.strftime('%Y%m%d_%H%M%S')}_{name}.png")
+            saved.append(f"{at}_{name}.png")
             write_png16(folder / saved[-1], np.clip(frame, 0, None).astype(np.uint16))
         self._msg(f"Snapshot: {', '.join(saved)} in {folder}")
         return saved

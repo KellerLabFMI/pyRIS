@@ -255,7 +255,10 @@ class MouseFolders:
             self.send()
             if not self.error and cleared != datetime.date.today():
                 cleared = datetime.date.today()
-                self.clear()
+                try:
+                    self.clear()
+                except OSError:
+                    pass  # tomorrow again; what waits to be copied must not wait for this
 
     def send(self) -> bool:
         """Copy what waits. True: all of it is on the server."""

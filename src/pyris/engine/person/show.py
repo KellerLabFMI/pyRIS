@@ -47,6 +47,7 @@ class Show:
         self.cfg, self.commands, self.events, self.numbers, self.values = cfg, commands, events, numbers, values
         self.devices: dict = {}
         self.labels: dict = {}
+        self.errors: dict = {}  # of what could not be opened
         self.outlet = None  # markers for other programs
         self.plan = None
         self.start = 0.0
@@ -68,7 +69,7 @@ class Show:
                 self.devices[kind], self.labels[kind], _ = drivers.connect(self.cfg, kind)
             except Exception as error:
                 errors[kind] = str(error) or type(error).__name__
-        screen = self.devices.get("person_screen")
+        screen, self.errors = self.devices.get("person_screen"), errors
         self._last = time.perf_counter()
         self.events.put(("opened", dict(self.labels), errors, screen.address() if screen is not None and screen.by_itself else {}))
 
@@ -109,10 +110,13 @@ class Show:
             elif name == "do":
                 screen = self.devices.get("person_screen")
                 if screen is not None and screen.by_itself:
-                    text = screen.do(*args)
-                    self.events.put(("opened", dict(self.labels), {}, screen.address()))
+                    try:
+                        text, level = screen.do(*args), "INFO"
+                    except Exception as error:  # what is being shown goes on
+                        text, level = str(error) or type(error).__name__, "ERROR"
+                    self.events.put(("opened", dict(self.labels), self.errors, screen.address()))
                     if text:
-                        self.events.put(("log", text, "INFO"))
+                        self.events.put(("log", text, level))
         except Exception as error:
             self._halt()
             self.events.put(("failed", str(error) or type(error).__name__))

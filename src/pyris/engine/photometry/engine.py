@@ -102,6 +102,8 @@ class PhotometryEngine(AuxRecEngine):
         now = self._at
         self._last = [now] * len(self._seen)
         said = self.lights.on()
+        with self._lock:  # switching on can take longer than the lights may be without a pulse
+            self._last = [max(last, self._at) for last in self._last]
         self._lit = said
         self._switched += 1
         if self._halt.is_set():  # it ended meanwhile

@@ -262,3 +262,222 @@ def test_photons_do_not_pile_up_when_the_images_of_them_have_failed(tmp_path):
         show.offer((0, np.zeros(1000, np.uint32)))
     assert not show.todo
     show.finish()
+
+
+def test_a_photon_timing_unit_whose_process_dies_while_it_opens_is_told():
+    from pyris.engine.twophoton.flim.control import Flim
+    unit, said = Flim.__new__(Flim), []
+    unit.process, unit.status, unit.state, unit.run = SimpleNamespace(is_alive=lambda: False), queue.Queue(), None, None
+    unit._problem = lambda job, words: said.append(words)
+    unit.poll()
+    unit.poll()
+    assert "error" in unit.state and len(said) == 1
+
+
+# ---------------------------------------------------------------- devices
+def until(ready, seconds=30.0):
+    end = time.monotonic() + seconds
+    while not ready():
+        assert time.monotonic() < end
+        time.sleep(0.005)
+
+
+def test_a_device_that_opens_but_does_not_answer_is_closed_again():
+    from pyris.engine.twophoton.link import Link
+    closed = []
+
+    def read(driver):
+        raise OSError("no answer")
+    link = Link("Stage", lambda: SimpleNamespace(label="stage", close=lambda: closed.append(1)), read, 0.01)
+    until(lambda: link.answered)
+    assert closed == [1] and not link.connected and link.error == "no answer"
+    link.close()
+
+
+def test_a_broken_file_of_the_second_look_is_made_anew(tmp_path):
+    from pyris.engine.twophoton import secondlook
+    (tmp_path / "again.npz").write_bytes(b"PK\x03\x04 cut off")
+    again = secondlook.Again(None, None, None, None, tmp_path / "again.npz")
+    again.known[1, 2, 3] = 0.5
+    again.save()
+    assert secondlook.Again(None, None, None, None, tmp_path / "again.npz").known == {(1, 2, 3): 0.5}
+    assert [p.name for p in tmp_path.iterdir()] == ["again.npz"]
+
+
+def test_lights_that_take_long_to_go_on_are_not_switched_off_at_once(tmp_path, monkeypatch):
+    from pyris.engine.photometry.engine import PhotometryEngine
+    from test_photometry import config
+    e = PhotometryEngine(config(tmp_path))
+    try:
+        e.wait_ready()
+        e.listen()
+        seen, on = [], e.lights.on
+        monkeypatch.setattr(e.lights, "check", lambda: None)
+        feed = e._demux.feed
+        monkeypatch.setattr(e._demux, "feed", lambda block: feed(np.zeros_like(block)))  # their first pulses are still on the way
+        monkeypatch.setattr(e.lights, "on", lambda: (until(lambda: e._at > (e.DARK_S + 1) * e.rate + began), on())[1])
+        monkeypatch.setattr(e, "_dark", lambda why: seen.append(why) if why else None)
+        began = e._at
+        e.lights_on()
+        at = e._at
+        until(lambda: e._at > at + e.rate / 2)
+        assert not seen
+    finally:
+        monkeypatch.undo()
+        e.shutdown()
+
+
+def test_a_scan_of_the_fibers_leaves_the_background_out(tmp_path):
+    from pyris.engine.config import REPO_ROOT
+    from pyris.engine.fiber.engine import FiberEngine
+    from pyris.engine.fiber.simulation import CENTRES
+    from pyris.engine.fiber.traces import Roi
+    cfg = load_config(REPO_ROOT / "rigs" / "rig8-fiber" / "rig.yaml")
+    cfg.update(_simulate=True, _path=str(tmp_path / "rig.yaml"), **{k: str(tmp_path / k) for k in ("save_folder", "records_folder", "lost_frames_folder", "test_stack_id_folder")})
+    cfg["fiber"]["scan"].update(points=14, half_width_v=0.7)
+    e = FiberEngine(cfg)
+    try:
+        e.wait_ready()
+        e.set_fibers([Roi("dark", 440, 660, 15, number=1, is_background=True), *(Roi(f"f{i}", *CENTRES[i], 20, number=i + 2) for i in (0, 2, 3, 5))])
+        e.run_fiber_scan()
+        until(lambda: (e.poll(), e.state == "idle")[1], 60)
+        assert [f["name"] for f in e.scan_result["fibers"] if f["found"]] == ["f0", "f2", "f3", "f5"]
+    finally:
+        e.shutdown()
+
+
+# ---------------------------------------------------------------- electrophysiology, behaviour
+def test_simulated_boards_still_get_the_start_signal_after_another_start_of_the_core(tmp_path):
+    from pyris.engine.ephys.engine import EphysEngine
+    from test_ephys import settings
+    main = SimpleNamespace(runs=False)
+    cfg = settings(save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0, _path=str(tmp_path / "rig.yaml"))
+    e = EphysEngine(cfg, main=lambda: main)
+    try:
+        e.wait_ready()
+        with e._changing:
+            e._end_core()
+            time.sleep(0.1)
+            e._start_core()
+        e.wait_ready()
+        assert e.device_error == ""
+        assert [t for t in threading.enumerate() if getattr(t, "_target", None) == e._follow_host]
+    finally:
+        e.shutdown()
+
+
+def test_a_camera_that_answers_too_late_can_be_used_all_the_same(tmp_path, monkeypatch):
+    from pyris.engine.behaviour.engine import BehaviourEngine
+    from test_behaviour import settings
+    monkeypatch.setattr(BehaviourEngine, "OPEN_S", 0.01)
+    cfg = settings()
+    cfg.update(save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0, _path=str(tmp_path / "rig.yaml"))
+    e = BehaviourEngine(cfg)
+    try:
+        e._opener.join()
+        assert e.device_error and not e.ready
+        until(lambda: e.ready and not e.starting and e.tracking_status != "loading", 60)
+        assert e.device_error == ""
+        e.listen()
+        until(lambda: e.latest() is not None)
+    finally:
+        e.shutdown()
+
+
+def test_a_video_that_cannot_be_opened_is_an_error_of_the_disk(tmp_path, monkeypatch):
+    video = pytest.importorskip("pyris.engine.behaviour.video")
+    av = video.library()
+    w = video.AviWriter(tmp_path / "a.avi", tmp_path / "a.csv")
+
+    def broken(*a, **k):
+        raise av.FFmpegError(1, "no")
+    monkeypatch.setattr(w, "_av", SimpleNamespace(open=broken, FFmpegError=av.FFmpegError))
+    with pytest.raises(OSError):
+        w.write(np.zeros((8, 8), np.uint8), 0.0, 0.0, 0)
+    w.close()
+
+
+# ---------------------------------------------------------------- stimulation
+@pytest.mark.parametrize("rate", [1000.0, 2048.0, 30000.0, 1e6])
+def test_the_mirrors_have_a_voltage_for_each_of_their_moves(rate):
+    from pyris.engine.stim.control import StimControl
+    from pyris.engine.stim.modules import MODULES
+    m, key = MODULES["photoconversion"], "photoconversion"
+    s = {**m.defaults(), "number": 3, "sides_hz": 50.0, "pulse_ms": 20.04, "start_delay_s": 1.0}
+    control = SimpleNamespace(modules=MODULES, lines=lambda k: {"trigger": "Dev1/port0/line1", "galvo_x": "Dev1/ao0", "galvo_y": "Dev1/ao1"}, settings=lambda k: s,
+                              rate=lambda: rate, edges=lambda k: m.edges(s, rate), waits=lambda k: False)
+    plays = [p for p in StimControl.plays(control, [key]) if p.signal != "trigger"]
+    edges, forms = StimControl.shapes(control, key)
+    assert len(plays) == 2 and all(len(p.on) == len(p.forms) for p in plays) and len(edges["galvo_x"][0]) == len(forms["galvo_x"])
+
+
+@pytest.mark.parametrize("rate, gap", [(2048.0, 0.1), (1000.0, 0.1), (30000.0, 0.0333)])
+def test_fixed_times_are_all_given_whatever_the_rate_is(rate, gap):
+    from pyris.engine.triggers.settings import RECORDING, complete
+    from pyris.engine.triggers.watch import Watch
+    found = []
+    w = Watch(complete({"starts": RECORDING, "after_s": 1.0, "gap_s": gap, "most": 50}), {}, ["a"], rate, threading.RLock(), lambda i, s: found.append(i))
+    for k in range(200):
+        w.feed(np.zeros((round(rate / 20), 1)), k * round(rate / 20), 0)
+    assert len(found) == 50 and not w.left_out
+    assert np.abs(np.array(found) / rate - 1 - gap * np.arange(50)).max() < 1 / rate
+
+
+def test_who_does_not_keep_up_is_really_let_go():
+    from pyris.engine.triggers import link
+    giver = link.Giver(0, hub=link.Hub()) if hasattr(link, "Hub") else link.Giver(0)
+    ended = []
+    slow = SimpleNamespace(over=False, waiting=1e9, wants=False, end=lambda: (time.sleep(0.05), ended.append(slow.over)))
+    giver._clients.append(slow)
+    giver.give(np.zeros((10, 1)), 0, None)
+    until(lambda: ended)
+    assert ended == [False] and giver._clients == []  # not over before end(), which does nothing then
+    giver.close()
+
+
+def test_a_controller_that_hangs_is_waited_for_once_when_it_is_closed():
+    from pyris.engine.vrcontrol.process import VRControlProcess
+    e, asked = VRControlProcess.__new__(VRControlProcess), []
+    e._last, e._no_answer = None, ""
+
+    def ask(name):
+        asked.append(name)
+        raise RuntimeError("does not answer")
+    e._ask = ask
+    for name in ("Outputs", "Sensor", "Board"):
+        with pytest.raises(RuntimeError, match="does not answer"):
+            e._came_out(name)
+    assert asked == ["shutdown"]
+
+
+def test_a_button_of_the_headset_that_fails_does_not_end_the_stimuli():
+    from pyris.engine.person.show import Show
+
+    class Screen:
+        by_itself = True
+
+        def do(self, what):
+            raise RuntimeError("no cable")
+
+        def address(self):
+            return {"page": 1}
+    show = Show({}, queue.Queue(), queue.Queue(), [0.0] * 3)
+    show.devices, show.errors, show.plan = {"person_screen": Screen()}, {"person_sound": "none there"}, "running"
+    assert show._command("do", "cable")
+    told = [show.events.get_nowait() for _ in range(show.events.qsize())]
+    assert told == [("opened", {}, {"person_sound": "none there"}, {"page": 1}), ("log", "no cable", "ERROR")] and show.plan == "running"
+
+
+def test_a_window_that_was_closed_does_not_keep_the_next_recording_from_being_told(monkeypatch):
+    from pyris.engine import helpers
+    called, own = [], lambda: called.append(1)
+    monkeypatch.setattr(helpers, "_here", {1: time.monotonic() - 100})
+    helpers.when_one_begins(own)
+    who = object()
+    try:
+        helpers.tell(who, True)
+        helpers.tell(who, True)
+        assert called == [1]
+    finally:
+        helpers.no_longer(own)
+        helpers.tell(who, False)

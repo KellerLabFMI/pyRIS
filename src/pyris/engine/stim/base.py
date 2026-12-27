@@ -97,13 +97,13 @@ class Module:
         """signal -> (on, off) in samples after the start trigger."""
         return {"trigger": self.timing(s).ticks(rate)}
 
-    def forms(self, s: dict) -> dict:
-        """signal -> ((number of pulses, shape, volts), ...) in turn. Without an entry its pulses are TTL."""
+    def forms(self, s: dict, rate: float | None = None) -> dict:
+        """signal -> ((number of pulses, shape, volts), ...) in turn. Without an entry its pulses are TTL. rate: as in edges(), for a number of pulses that depends on it."""
         return {}
 
     def one(self, s: dict, rate: float) -> tuple[dict, dict]:
         """(edges, forms) of what one trigger starts, in samples after it."""
-        return self.edges(s, rate), self.forms(s)
+        return self.edges(s, rate), self.forms(s, rate)
 
     def not_with_triggers(self, s: dict) -> str:
         """Why these settings need the start of a recording, or an empty text."""

@@ -66,6 +66,7 @@ def _asked(kind: str, driver: str) -> tuple[tuple, tuple]:
 
 # ------------------------------------------------------------------ the answers
 _lock = threading.Lock()
+_writing = threading.Lock()  # one after the other, and the newest last. Not _lock: the window waits for that one
 _answers: dict[Path, dict] = {}  # as in the files: check -> {"is", "text", "print", "day", "version"}
 
 
@@ -83,8 +84,9 @@ def _known(path: Path) -> dict:
 def _write(path: Path) -> None:
     """In a thread of its own: a slow disk must not hold the window, which polls the engine."""
     def work():
-        with _lock:
-            text = json.dumps(_answers[path], ensure_ascii=False, indent=1)
+        with _writing:
+            with _lock:
+                text = json.dumps(_answers[path], ensure_ascii=False, indent=1)
             try:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 new = path.with_suffix(".new")
