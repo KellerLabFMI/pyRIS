@@ -40,13 +40,34 @@ class _Cells(QtWidgets.QStyledItemDelegate):
 
 
 class Typed(_Cells):
-    """Cells with text, and a pencil beside it: a click on that, or a double click on the text, opens a field to type in."""
+    """Cells with text, and a pencil beside it while the mouse is on this column or its header: a click on that, or a double click on the text, opens a field to
+    type in."""
 
     SIZE_PX, GAP = 16, 8
 
     def __init__(self, table):
         super().__init__(table, ())
         self.pencil = theme.own_icon("pencil", "text_secondary")
+        self.under_mouse = -1  # column
+        self._parts = table.viewport(), table.horizontalHeader().viewport()
+        for part in self._parts:
+            part.setMouseTracking(True)
+            part.installEventFilter(self)
+
+    def eventFilter(self, watched, event):
+        if watched in self._parts:
+            if event.type() in (QtCore.QEvent.Type.MouseMove, QtCore.QEvent.Type.HoverMove):
+                x = int(event.position().x())
+                self._point_at(self.parent().columnAt(x) if watched is self._parts[0] else self.parent().horizontalHeader().logicalIndexAt(x))
+            elif event.type() == QtCore.QEvent.Type.Leave:
+                self._point_at(-1)
+            return False
+        return super().eventFilter(watched, event)
+
+    def _point_at(self, column: int) -> None:
+        if column != self.under_mouse:
+            self.under_mouse = column
+            self._parts[0].update()
 
     def pencil_at(self, option, index) -> QtCore.QRect:
         """Behind the text, or at the right end of the cell where the text is longer."""
@@ -58,7 +79,8 @@ class Typed(_Cells):
         at = self.pencil_at(option, index)
         text = QtWidgets.QStyleOptionViewItem(option)
         super().paint(painter, text, index, room=self.SIZE_PX + self.GAP)
-        self.pencil.paint(painter, at)
+        if index.column() == self.under_mouse:
+            self.pencil.paint(painter, at)
 
     def editorEvent(self, event, model, option, index):
         if event.type() == QtCore.QEvent.Type.MouseButtonRelease and event.button() == QtCore.Qt.MouseButton.LeftButton and \
@@ -71,6 +93,7 @@ class Typed(_Cells):
         if at.isValid():
             self.parent().setCurrentCell(at.row(), at.column())
             self.parent().editItem(self.parent().item(at.row(), at.column()))
+
 
 SPACE = _Cells.SPACE
 

@@ -28,7 +28,7 @@ imaging, an EEG or an ephys recorder, on the same computer or on another one.
   stays until it is acknowledged.
 - **Channels** are in the table of the Channels page, tab *Inputs*. They count as soon as you press Apply, without a restart; listening is interrupted for
   a moment. During a recording only *Show* can be changed.
-  - The pencil beside input, values, key and description opens a field to type in. An input that the connected board does not have, with the
+  - The pencil beside input, values, key and description, seen while the mouse is on the column, opens a field to type in. An input that the connected board does not have, with the
     wiring that is set, is refused.
   - *Device* is the board of the inputs, set in Settings, *Board*. The recorder reads the inputs of one board.
   - *Values* are the limits and steps of the signal, for example `[0 5]` or `[-10:0.1:10]`.

@@ -15,7 +15,7 @@ from .borders import SIDE, UP, Borders
 from .output_dialog import OutputDialog, sure_to_remove
 
 DEVICE_TIP = "The board with this line, by its name in NI MAX. It is changed in Settings, or in the start window with Change setup"
-CHANGED = "Click the pencil to change a name, a line, a board or a description, then press Apply."
+CHANGED = "Point at a name, a line, a board or a description and click its pencil to change it, then press Apply."
 ELSEWHERE = "What an auxiliary recorder on another computer records is on the page Channels there."
 BOARD_TIP = "The board with this line, by its name in NI MAX. Another board counts for all lines of the same device"
 INPUTS, OUTPUTS = range(2)  # the tabs

@@ -257,6 +257,36 @@ def test_the_line_under_the_save_folder_says_if_it_cannot_be_used(window, tmp_pa
 
 
 @no_recording
+def test_the_pencils_are_seen_only_in_the_column_under_the_mouse(window):
+    from PySide6 import QtCore, QtGui, QtWidgets
+    window.show_page("Channels")
+    table, typed = window.channels.table, window.channels.typed
+
+    def pencils(column):
+        """Is one drawn in the first row of this column?"""
+        seen = []
+        typed.pencil = type("Pencil", (), {"paint": lambda self, painter, at: seen.append(at)})()
+        picture = QtGui.QPixmap(400, 40)
+        option = QtWidgets.QStyleOptionViewItem()
+        option.initFrom(table)
+        option.widget, option.rect = table, QtCore.QRect(0, 0, 300, 30)
+        painter = QtGui.QPainter(picture)
+        typed.paint(painter, option, table.model().index(0, column))
+        painter.end()
+        return len(seen)
+
+    def point(part, x):
+        at = QtCore.QPointF(x, 5)
+        none = QtCore.Qt.MouseButton.NoButton
+        QtWidgets.QApplication.sendEvent(part, QtGui.QMouseEvent(QtCore.QEvent.Type.MouseMove, at, part.mapToGlobal(at), none, none, QtCore.Qt.KeyboardModifier.NoModifier))
+    assert not pencils(3) and not pencils(6)
+    for part in (table.viewport(), table.horizontalHeader().viewport()):
+        point(part, table.columnViewportPosition(3) + 5)
+        assert pencils(3) and not pencils(6)
+        QtWidgets.QApplication.sendEvent(part, QtCore.QEvent(QtCore.QEvent.Type.Leave))
+        assert not pencils(3)
+
+
 def test_a_field_is_opened_with_the_pencil_beside_it(window):
     from PySide6 import QtCore, QtTest, QtWidgets
     w, page = window, window.pages.widget(PAGES.index("Channels"))
