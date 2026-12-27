@@ -1,4 +1,4 @@
-"""Files that were not made by pyRIS, for the data viewer: images of other microscopes, TIFF of any kind, and NWB. Read only, no Qt.
+"""Files that were not made by pyRIS, for the data viewer: images of other microscopes, TIFF of any kind, NWB, and recordings of Trodes. Read only, no Qt.
 
     movies = movies_of("mouse 3.czi", layer=0)    # one for each channel, used as every other playback.Movie
     movies[0].layer_names                         # positions, scenes, or depths with a time series each: what the choice of the layer offers
@@ -21,8 +21,9 @@ from pathlib import Path
 
 KINDS = {".czi": ("Zeiss CZI", "zeiss"), ".lsm": ("Zeiss LSM", "tiff"), ".nd2": ("Nikon ND2", "nikon"), ".lif": ("Leica LIF", "leica"),
          ".lof": ("Leica LOF", "leica"), ".oib": ("Olympus OIB", "olympus"), ".oif": ("Olympus OIF", "olympus"), ".ims": ("Imaris", "imaris"),
-         ".stk": ("MetaMorph STK", "tiff"), ".tif": ("TIFF", "tiff"), ".tiff": ("TIFF", "tiff"), ".btf": ("TIFF", "tiff"), ".nwb": ("NWB", "nwb"), ".xml": ("Bruker Prairie View", "bruker")}
-WITH_SIGNALS = ("nwb", "bruker")  # modules that have signals_of(path, zero)
+         ".stk": ("MetaMorph STK", "tiff"), ".tif": ("TIFF", "tiff"), ".tiff": ("TIFF", "tiff"), ".btf": ("TIFF", "tiff"), ".nwb": ("NWB", "nwb"), ".xml": ("Bruker Prairie View", "bruker"),
+         ".rec": ("Trodes", "trodes")}
+WITH_SIGNALS = ("nwb", "bruker", "trodes")  # modules that have signals_of(path, zero)
 OF_FIBERS = ("_config.h5", "_aux.h5")  # beside the .tif of a fiber recording, which is not one of these
 _NUMBER = re.compile(r"\d+(?=\D*$)")  # the last one in a name
 

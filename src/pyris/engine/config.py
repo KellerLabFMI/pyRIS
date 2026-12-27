@@ -577,7 +577,30 @@ def private_missing(path: Path) -> str:
             "Without them no hardware is used.")
 
 
-LAB_KEYS = ("stack_id_folder", "current_stack_id_file", "mouse_folder")  # not the user's choice once the private settings have them
+PREFIX = re.compile(r"(?=[A-Za-z0-9])[A-Za-z0-9-]{0,29}[A-Za-z-]")
+
+
+def prefix_problem(prefix) -> str:
+    """Why the files of recordings cannot begin with this, or an empty text. Behind the prefix comes the stack ID, and behind that _ or . with what the file is:
+    the names are taken apart at these places again, whatever the prefix (files.stack_id_of, playback, listing, recorded)."""
+    if PREFIX.fullmatch(str(prefix)):
+        return ""
+    return (f"File name prefix {str(prefix)!r}: use letters, digits and - (at most 30), beginning with a letter or digit and not ending with a digit, "
+            "because the stack ID follows. For example S1-T or Mouse-.")
+
+
+def lab_wide(path: Path) -> dict:
+    """What pyris/rigs/lab.yaml in LAB_REPO says about the settings of this rig file: so far only how the files of all recordings of the lab begin."""
+    file = private_file(REPO_ROOT / "rigs" / "lab.yaml") if private_file(path) is not None else None
+    prefix = read_yaml(file).get("file_prefix")
+    if prefix is None:
+        return {}
+    if problem := prefix_problem(prefix):
+        raise ValueError(f"{file} cannot be used: {problem}")
+    return {"file_prefix": str(prefix)}
+
+
+LAB_KEYS = ("stack_id_folder", "current_stack_id_file", "mouse_folder", "file_prefix")  # not the user's choice once the private settings have them
 
 
 def apply_lab(cfg: dict, path: Path) -> dict:
@@ -585,8 +608,10 @@ def apply_lab(cfg: dict, path: Path) -> dict:
     is never a user's choice: it is in the shared folder of the Main."""
     from . import shared
     files = [read_private(p) for p in (whole_setup(path) or beside(path), path) if p is not None]
-    cfg["_lab"] = [k for k in LAB_KEYS if any(k in f for f in files)]
     rig = read_rig(path)
+    if "file_prefix" in rig:
+        files.append(lab_wide(path))
+    cfg["_lab"] = [k for k in LAB_KEYS if any(k in f for f in files)]
     cfg.update({k: rig[k] for k in cfg["_lab"]})
     if "current_stack_id_file" in rig and (file := shared.stack_id_file(path)) is not None:
         cfg["current_stack_id_file"] = file
@@ -613,16 +638,21 @@ def read_yaml(path: Path | None) -> dict:
 def read_rig(path: Path) -> dict:
     """Defaults and rig file. Files of a setup are in its own folder unless the rig file says otherwise.
     A unit of a larger setup has what the rig file above says, and over it what its own file says.
-    Over each of them come its private settings."""
-    data, setup = {}, beside(path)
+    Over each of them come its private settings, and what they do not say is taken from the ones for the whole lab (lab_wide)."""
+    data, setup, lab = {}, beside(path), lab_wide(path)
     if setup is not None:  # its numbers and mice are those of the setup, and its files go where those of the setup go
-        whole = _merge(read_yaml(setup), read_private(setup))
+        own = read_private(setup)
+        whole = _merge(read_yaml(setup), own)
+        lab = {k: v for k, v in lab.items() if k not in own}
         data = {k: whole[k] for k in (*LAB_KEYS, "save_folder", "records_folder") if k in whole}
     for p in (whole_setup(path), path):
         if p is not None:
-            data = _merge(_merge(data, read_yaml(p)), read_private(p))
+            own = read_private(p)
+            data = _merge(_merge(data, read_yaml(p)), own)
+            lab = {k: v for k, v in lab.items() if k not in own}
     rig = data.get("rig") or {}
     base = defaults(rig.get("engine", "widefield"))
+    data.update({k: v for k, v in lab.items() if k in base})  # not for a program that saves nothing, such as the virtual reality
     if rig.get("made_in_pyris"):  # newrig.py: a line that nobody has entered is empty, also one that a later version of the program adds
         from ..drivers.catalogue import blank
         base = complete(copy.deepcopy(base))
