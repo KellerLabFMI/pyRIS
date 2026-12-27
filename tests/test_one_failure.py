@@ -13,7 +13,7 @@ from pyris import rigs
 from pyris.engine.config import load_config
 from pyris.engine.engine import Engine
 from pyris.engine.playback import open_movie
-from pyris.engine.widfile import WidReader
+from pyris.engine.widfile import WidReader, read_wii
 
 SIZE = [0, 0, 256, 256]
 
@@ -82,6 +82,13 @@ def test_the_process_of_a_camera_dies(make):
     result = e.wait_idle(40)
     good = e.cfg["cameras"][0]["suffix"]
     assert result["channels"][good]["written"] == got["frames"]
+    wid = next(p for p in Path(e.cfg["save_folder"]).rglob("*.wid") if good not in p.name)
+    there = result["channels"][wid.stem.split("_")[1]]["written"]
+    assert 5 <= there == len(WidReader(wid)) < got["frames"]  # what it had saved is told, and has its settings
+    of_the_other = read_wii(next(p for p in wid.parent.rglob("*.wii") if good in p.name))
+    mine = read_wii(wid.with_suffix(".wii"))
+    assert mine["Frames_saved"] == str(there) and mine.keys() == of_the_other.keys() - {"Frames_missing_camera_counter"} and {k for k in mine if mine[k] != of_the_other[k]} <= {
+        "Channel", "LED", "Multiplexed_with", "Camera_index", "Frames_saved", "Exposure_ms", "LED_lit_ms", "Trigger_offset_ms", "Camera"}
     e.connect_devices()  # starts it again
     e.wait_ready()
     assert e.cam_info[1] and e.cam_proc[1].is_alive()
@@ -101,7 +108,7 @@ def test_the_nwb_file_of_a_camera_process_that_dies_is_closed(make):
     raw = {p.stem.split("_")[1]: p for p in Path(e.cfg["save_folder"]).rglob("S*-T*.nwb")}
     assert set(raw) == {good, bad} and not list(Path(e.cfg["save_folder"]).rglob("*.places"))
     assert open_movie(raw[good]).n == got["frames"] == result["channels"][good]["written"]
-    assert 0 < open_movie(raw[bad]).n < got["frames"]
+    assert 0 < open_movie(raw[bad]).n == result["channels"][bad]["written"] < got["frames"]
 
 
 def test_files_after_a_camera_failed_name_only_the_other(make, monkeypatch, tmp_path):

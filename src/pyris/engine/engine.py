@@ -41,7 +41,8 @@ from .laser import MissingLaser, NoLaser
 from .optics import laser_label
 from .notes import Notes
 from .nwbmovie import beside, recover, takes_all_room
-from .playback import Player
+from .playback import Player, open_movie
+from .recorder import InfoWriter, in_nwb
 from .stim.control import ImagingStim, write_given
 from .shutdown import Checklist, NotUsed, end_process, files_told, wait_for
 from .startup import StartsUp
@@ -49,6 +50,7 @@ from .timing import (AcqParams, Roi, SensorModel, Schedule, build_schedule, chan
                      snap_roi, solve)
 from .waveforms import ExposureClocked, Generator, OutputLines, calibration_generator, line_bit, pulse_generator, steps_time
 from .triggers.quick import Quick
+from .widfile import WidReader
 from .workers import Preview, board_worker, camera_worker
 
 
@@ -1500,6 +1502,26 @@ class Engine(StartsUp):
         """The channels that have a file in this part: not those of a camera that gave up before it began."""
         return [e for e in job["channels"] if e["camera"] not in job["failed"] or part["names"][f"wid{e['channel']}"].exists()]
 
+    def _left_behind(self, job, part, c) -> dict:
+        """What a camera has saved whose process has ended or hangs, so that nobody says it: the frames in its files. Their .wii is written here."""
+        sched, params, written = job["schedule"], job["params"], []
+        job_of = {"fps": sched.fps, "exposure_s": sched.exposure_s, "wii_exposure_s": sched.light_s, "roi": (params.roi or full_roi(self.sensor)).as_list()}
+        for o in self._part_specs(job, part)[c]["outputs"]:
+            n = 0
+            try:
+                if "fiber" in o or in_nwb(o):
+                    n = open_movie(o["wid"]).n if Path(o["wid"]).exists() else 0
+                else:
+                    movie = WidReader(o["wid"])
+                    n = len(movie)
+                    InfoWriter(job_of, movie.shape, False)(o["wii"], {**o["wii_extra"], "Frames_saved": n})
+            except FileNotFoundError:
+                pass
+            except (OSError, ValueError, KeyError, RuntimeError) as error:
+                self._msg(f"{Path(o['wid']).name}: it is not known how many images are in it: {error}", "WARN")
+            written.append(n)
+        return {"received": 0, "written": sum(written), "gaps": 0, "missing": 0, "written_per_channel": written, "blank_per_channel": [0] * len(written)}
+
     def _save_part(self, job, part, run_problems=None, exposures=None) -> None:
         """_acq.json and stimulation files of one finished file. run_problems: given for files saved
         after the recording has ended."""
@@ -1508,9 +1530,7 @@ class Engine(StartsUp):
         summary = {"stack": part["stack"], "frames_planned": part["frames"], "cameras": {}, "channels": {}}
         problems = []
         for c, es in self.channels_by_camera(job["channels"]).items():
-            r = dict(part["results"].get(c) or {"received": 0, "written": 0, "gaps": 0, "missing": 0,
-                                                "written_per_channel": [0] * len(es),
-                                                "blank_per_channel": [0] * len(es)})
+            r = dict(part["results"].get(c) or self._left_behind(job, part, c))
             if ended:
                 run = job["results"].get(c) or {}
                 r.update({k: run[k] for k in ("stopped_early", "error", "exposure_log", "live_view_slowed") if k in run})
