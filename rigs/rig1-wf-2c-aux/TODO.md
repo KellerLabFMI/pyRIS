@@ -28,8 +28,9 @@ ai16 and ai19 as told on 24 December 2026)
       the page *Imaging* only on the one of rig1-wf-2c
 - [x] Model of the board Dev1: PCIe-6363 (NI MAX, 26 December 2026). The 13 inputs at 10 kHz, the four outputs of the VR controller and the ECT trigger fit on it
 - [ ] There is also a USB-6001, Dev2, that the settings do not name: what is it for?
-- [ ] **Confirm where it saves.** The save location was changed to another place than the drive of Windows (told on 27 December 2026). Check on the computer that the recorder and the
-      behaviour camera both save there, and that it has room: about 4 GB per hour for the recorder, by estimate 25 GB per hour for the camera at full size (1920 x 1200, 30 images per second)
+- [ ] **Where to save.** `save_folder: data` is a folder of the program, so usually on the drive of Windows, which has little room. The recorder needs about 4 GB per hour,
+      the behaviour camera at full size (1920 x 1200, 30 images per second) by estimate 25 GB per hour. Is there another drive? Enter its folder (`save_folder`) in the lab's private settings before the first recording,
+      for the recorder and for the behaviour camera
 - [ ] Behaviour camera: FLIR Blackfly BFLY-U3-23S6M (`devices/blackfly-23s6m.yaml`). More in the [list of the behaviour camera](../behaviour-camera/TODO.md)
 - [ ] `terminal: RSE` for all inputs? The file does not say it. ai8, ai9 and ai13 have signals of their own, so ai0, ai1 and ai5 cannot be differential.
       hallEffect_sensor (ai19): with RSE its second wire must not be on ai27, but on the ground of the board
