@@ -1,6 +1,7 @@
 """Several kinds of recording in one setup: chosen in the start window, added to a setup that exists, and only one at a time on a shared optical path."""
 
 import time
+from pathlib import Path
 
 import pytest
 import yaml
@@ -8,7 +9,7 @@ from test_rig_dialog import app, folder, pick  # noqa: F401 - fixtures
 
 from pyris import rigs
 from pyris.drivers import catalogue, devices
-from pyris.engine import computer, config, lightpath, newrig, streams
+from pyris.engine import computer, config, lightpath, newrig, shared, streams
 from pyris.engine.config import load_config
 from pyris.gui.profile_dialog import ProfileDialog
 from pyris.gui.rig_dialog import RigDialog
@@ -141,6 +142,20 @@ def test_numbers_and_folders_are_those_of_the_setup(folder, app, monkeypatch, tm
     assert load_config(part)["current_stack_id_file"] == "N:/now.json"
     assert lightpath.guarded(part) and not lightpath.guarded(file)
     assert config.around_part(part) == file
+
+
+def test_each_imaging_has_its_own_number_in_the_shared_folder(folder, app):  # noqa: F811
+    """Nobody entered a path: the files are in the folder that the Main shares with its Listeners."""
+    through(make({"twophoton": "separate"}))
+    file = folder / "rig9-mix" / "rig.yaml"
+    part = file.parent / "twophoton" / "rig.yaml"
+    own = shared.here() / "rig9-mix"
+    assert Path(load_config(file)["current_stack_id_file"]) == own / "current_stackid.json"
+    assert Path(load_config(part)["current_stack_id_file"]) == own / "current_stackid-twophoton.json"
+    said = yaml.safe_load(part.read_text(encoding="utf-8"))
+    said["rig"]["beside"] = "shared"
+    part.write_text(yaml.safe_dump(said), encoding="utf-8")
+    assert load_config(part)["current_stack_id_file"] == load_config(file)["current_stack_id_file"]
 
 
 def test_what_is_not_said_is_shared():

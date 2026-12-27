@@ -29,6 +29,7 @@ START = REPO_ROOT / "quests"  # the first images, which come with pyRIS
 ROUND = 20  # images
 READY = 3  # so many are read ahead
 FEW = 2 * ROUND  # with fewer that nobody has answered, new ones are made
+FEW_LONG = 6  # the same for longer pieces of dendrites, which are large files
 LOOK_S = 60.0  # until the shared folder is looked through again
 AGAIN_S = 15.0  # if it does not answer
 OFTEN, CHECK = 5, 0.1  # a body part that so many images of a setup did not show is not asked about there, except in this share of the images
@@ -50,6 +51,7 @@ class Desk:
         networks.bring_over()
         self.scales: dict | None = None  # settings with the sizes of a pixel that were entered or found, for files that do not say it (zlayout.um_for)
         self.game, self.me, self.own_folder = "spines", "", ""
+        self.long = False  # spines: longer pieces of dendrites are wanted, for the headset
         self.error = ""
         self._away = ""  # why the shared folder cannot be used, as it was found the last time
         self._told = ""  # what the log says about it
@@ -74,7 +76,7 @@ class Desk:
         self._over = False
         self._thread: threading.Thread | None = None
         self._process = self._news = None
-        self._made_for: tuple = ()  # (game, own folder) for which it was started
+        self._made_for: tuple = ()  # (game, own folder, longer ones) for which it was started
         self._begins = threading.Event()  # set if a recording in this program may have begun
         self._stopped = False  # the process was ended because of a recording
         self._scratch: list[str] = []  # folders of these processes; the last one may be in use
@@ -82,14 +84,14 @@ class Desk:
         self.looked = False  # the folder was looked through at least once for this game
 
     # ------------------------------------------------------------------ the page asks; nothing here waits
-    def use(self, game: str, me: str, own_folder: str = "") -> None:
-        """Which game, who plays, and the folder with the recordings that are wanted (empty: those of all setups)."""
+    def use(self, game: str, me: str, own_folder: str = "", long: bool = False) -> None:
+        """Which game, who plays, and the folder with the recordings that are wanted (empty: those of all setups). long: spines, longer pieces of dendrites."""
         me, self._shown = files.person_name(me), True
-        if (game, me, own_folder) == (self.game, self.me, self.own_folder) and self._thread is not None:
+        if (game, me, own_folder, long) == (self.game, self.me, self.own_folder, self.long) and self._thread is not None:
             self._wake()
             return
         with self._lock:
-            self.game, self.me, self.own_folder = game, me, own_folder
+            self.game, self.me, self.own_folder, self.long = game, me, own_folder, long
             self._wants += 1
             self._ready.clear()
             self._taken.clear()
@@ -120,6 +122,11 @@ class Desk:
             q = self._ready.pop(0)[1] if self._ready else None
         self._tasks.put(None)
         return q
+
+    def holds(self, q: Question) -> None:
+        """It is still answered, although use() was called for something else."""
+        with self._lock:
+            self._taken.add((q.setup, q.name))
 
     def leave(self, q: Question) -> None:
         """It was not answered, and may come again."""
@@ -262,7 +269,7 @@ class Desk:
     def _look(self) -> None:
         if self._looked and time.monotonic() - self._looked < LOOK_S:
             return
-        number, game = self._wants, self.game
+        number, game, long = self._wants, self.game, self.long
         entries, network, training, away = files.look(self.start_folder, game), None, "", ""
         if self.folder is not None:
             try:
@@ -276,6 +283,8 @@ class Desk:
                 away = self._cannot(error)
         if game == "pose":
             self._count_parts(entries.values())
+        if game == "spines":
+            entries = {k: e for k, e in entries.items() if e.long == long}
         if self.own_folder:
             wanted = {files.name_for(s.base, 0).rpartition("__")[0] for s in self._recordings()}
             entries = {k: e for k, e in entries.items() if e.recording in wanted}
@@ -336,7 +345,7 @@ class Desk:
         return self._listed[2]
 
     def _make(self) -> None:
-        what = self.game, self.own_folder
+        what = self.game, self.own_folder, self.long
         if self._process is not None and self._made_for != what:  # somebody waits for those of another game now
             self._end_making()
         if self._process is not None:
@@ -347,12 +356,12 @@ class Desk:
         with self._lock:
             unanswered = sum(not e.by for e in self.entries.values())
             count = Counter((e.setup, e.recording) for e in self.entries.values())
-        if unanswered >= FEW:
+        if unanswered >= (FEW_LONG if self.long else FEW):
             return
         of_setup = Counter()
         for (setup, _), n in count.items():
             of_setup[setup] += n
-        found = [s for s in self._recordings() if s not in self._no_more]
+        found = [s for s in self._recordings() if (s, self.long) not in self._no_more]
         if not found or self.rests():  # to look them up may have taken long
             return
         s = min(reversed(found), key=lambda s: (count[s.setup, files.recording_of(files.name_for(s.base, 0))], of_setup[s.setup]))
@@ -361,7 +370,7 @@ class Desk:
         self._news = context.Queue()
         self._source = s
         self._scratch.append(tempfile.mkdtemp(prefix="pyris_quests_"))
-        process = context.Process(target=making.run, args=(s, str(self.folder), proposing, self._news, self._scratch[-1], self.scales), name="new questions", daemon=True)
+        process = context.Process(target=making.run, args=(s, str(self.folder), proposing, self._news, self._scratch[-1], self.scales, self.long), name="new questions", daemon=True)
         self._stopped = False
         process.start()
         self._process, self._made_for = process, what
@@ -392,7 +401,7 @@ class Desk:
                 self.making = f"{what} ({self._source.base})"
             else:  # done | failed
                 if kind == "failed" or not what:
-                    self._no_more.add(self._source)
+                    self._no_more.add((self._source, self._made_for[2]))
                 if kind == "failed":
                     self.say(f"No questions from {self._source.base}: {what}", "WARN")
                 self._end_making()
@@ -400,7 +409,7 @@ class Desk:
         if gone and self._stopped:  # by a recording that is over already: it is made again
             self._end_making()
         elif gone:
-            self._no_more.add(self._source)
+            self._no_more.add((self._source, self._made_for[2]))
             self.say(f"No questions from {self._source.base}: the calculation ended unexpectedly", "WARN")
             self._end_making()
 

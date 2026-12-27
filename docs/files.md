@@ -51,7 +51,7 @@ the details of the recordings (events, ROIs, frame lists) share the folder for t
 | File | Content |
 |---|---|
 | `_ch525.wid`, `_ch610.wid` | the movies, byte for byte the existing lab format (`load_wid_data` reads them). With pco cameras the first 14 pixels hold the BCD time stamp; a Prime 95B has none |
-| `_ch525.wii`, `_ch610.wii` | settings: existing keys first, then mode, binning, LED, readout, trigger offset, frames saved |
+| `_ch525.wii`, `_ch610.wii` | settings: existing keys first, then mode, binning, LED, readout, trigger offset, frames saved. `Bits_per_pixel` only if the camera read with fewer than 16 |
 | `_acq.json` | optional, off by default. Everything: schedule, ROI, board clock, devices, result of the frame checks |
 | `.h5` | optional: a lossless compressed copy beside the `.wid`, verified against it. The Imaging page says when it is on |
 | `_chXXX_frames.csv` | only when frames were lost. Per frame: camera counter (gaps are lost frames), arrival time, and whether it is a blank one in the place of a lost frame |
@@ -150,8 +150,8 @@ Every setup takes its numbers from one folder on the NAS, `stack_id_folder` in t
 
 ### For an auxiliary program
 
-A program that records along, a [listener](ephys.md#main-and-listener), finds the stack IDs of the running recording in `current_stack_id_file` (by default
-`data/current_stackid.json`, one per setup), one for each file so far:
+A program that records along, a [listener](ephys.md#main-and-listener), finds the stack IDs of the running recording in `current_stackid.json` in the
+[shared folder of the Main](setups-and-devices.md#main-and-listeners-on-several-computers) (`data/shared/<setup>/`), one for each file so far:
 
 ```
 {"stack_ids": [350000, 350001], "recording": "S1-T350000", "setup": "rig1-wf-2c", "file_min": 5.0, "written": "2026-12-22T22:31:04.512+01:00"}

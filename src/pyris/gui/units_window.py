@@ -12,7 +12,7 @@ import math
 from PySide6 import QtCore, QtWidgets
 
 from ..engine import profiles, users
-from ..engine.config import load_config
+from ..engine.config import load_config, top_count
 from ..engine.engine import Engine
 from ..engine.files import camera_folder, check_disks, recording_folders, records_folder, shared_drives
 from ..engine.timing import move_roi
@@ -132,6 +132,7 @@ class _Tile(QtWidgets.QFrame):
         size = (e.sensor.width, e.sensor.height)
         if self.panel.sensor_size != size:
             self.panel.set_sensor_size(*size)
+        self.panel.set_top_count(top_count(win.cfg))
         a = win.cfg["acquisition"]
         self.panel.set_region(a.get("roi"))
         slot = min(win._by_slot, default=0)

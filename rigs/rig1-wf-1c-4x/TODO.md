@@ -21,7 +21,7 @@ until March 2026 its name was GK_RIG02_WID.ini). Boards and LED lines are entere
 
 To do:
 
-- [ ] **VR controllers of the four setups:** [rig1-wf-1c-4x-aux](../rig1-wf-1c-4x-aux/TODO.md), one window with four independent controllers.
+- [ ] **VR controllers of the four setups:** [list](vrcontrol/TODO.md), one window with four independent controllers.
       Until its list is done LabVIEW does it
 - [ ] **The camera runs without a trigger input** (told on 24 December 2026), so it runs at its own rate (`board.frames_started_by: camera`). The
       LED stays on during a recording, so nothing has to come back from the camera. Then only the computer's clock says when a frame was made. If
@@ -51,7 +51,7 @@ To do:
 **Virtual reality (page VR controller)**
 
 - [x] Which computer has the boards of the four VR controllers? This one: Dev1 to Dev8 are all in it (NI MAX, 26 December 2026), as `vr` in `rig.yaml` says
-- [ ] Which computer draws the eight displays? Not known; see [the list of the displays](../rig1-wf-1c-4x-aux/vr/TODO.md)
+- [ ] Which computer draws the eight displays? Not known; see [the list of the displays](vr/TODO.md)
 - [ ] Can one computer record four cameras and draw eight displays at the same time? Record all four with the pictures on, and compare lost frames and late pictures
 
 **Stimulation (Stim page)**

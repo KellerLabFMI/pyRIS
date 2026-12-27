@@ -2,10 +2,10 @@
 
 A recording has one or more channels; a channel is one camera and one LED and becomes one
 .wid file. Channel set-ups (acquisition.channel_mode):
-  separate   one channel per camera (two cameras, each with its own LED and filter)
+  separate   one channel per camera (two or more cameras, each with its own LED and filter)
   single     one camera, one LED
-  multiplexed  one camera, two LEDs alternating frame by frame (both channels share the
-             camera's emission filter, which must pass both emissions)
+  multiplexed  one camera, LEDs alternating frame by frame (the channels share the
+             camera's emission filter, which must pass all emissions)
 
 Everything is computed in ticks of the board sample clock (default 100 kHz = 10 us),
 because the board produces every camera trigger, LED TTL, laser TTL and galvo sample
@@ -21,7 +21,7 @@ rows of the ROI from its top and bottom edge inwards; pco.edge manual 6.1).
 
 Imaging modes (one frame per channel per cycle; fps is the rate of each channel):
 
-  simultaneous       both cameras are triggered together; both LEDs on together
+  simultaneous       all cameras are triggered together; all LEDs on together
                      (continuously, or only in the global window).
   minimal_crosstalk  cameras alternate, and a guard time separates one LED switching off
                      from the next camera starting. No row of either camera ever sees the
@@ -64,7 +64,7 @@ from __future__ import annotations
 import math
 from dataclasses import asdict, dataclass, field
 
-from .config import camera_timed, exposure_inputs, leds_apart
+from .config import camera_timed, exposure_inputs, leds_apart, line_time_us
 
 MAX_LEDS = 2  # that a Listener can switch in turn (ledswitch.py)
 MODES = ("simultaneous", "minimal_crosstalk", "sequential")
@@ -115,7 +115,7 @@ class SensorModel:
         s = cfg["sensor"]
         return cls(
             width=int(s["width"]), height=int(s["height"]),
-            line_time_s=float(line_time_s if line_time_s else s["line_time_us"] * 1e-6),
+            line_time_s=float(line_time_s if line_time_s else line_time_us(cfg) * 1e-6),
             dual_half_readout=bool(s["dual_half_readout"]),
             roi_x_step=int(s["roi_x_step"]), roi_y_step=int(s["roi_y_step"]),
             roi_symmetric_vertical=bool(s["roi_symmetric_vertical"]),
@@ -586,7 +586,7 @@ def build_schedule(params: AcqParams, sensor: SensorModel, exposure_ticks: int, 
             "each fluorophore's emission (a multi-band filter), and each channel also collects whatever its LED "
             "excites in the other fluorophore. Check the set-up in the Optics tab.")
     if params.mode == "simultaneous" and len(active) >= 2:
-        sched.warnings.append("Simultaneous mode: both LEDs light both cameras; spectral crosstalk depends only on the filters.")
+        sched.warnings.append("Simultaneous mode: every LED lights all cameras; spectral crosstalk depends only on the filters.")
     return sched
 
 

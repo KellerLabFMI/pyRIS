@@ -365,14 +365,14 @@ class LightPathView(QtWidgets.QGraphicsView):
         x_in = D[0] - 62  # where the combined LED beam enters (shutter for all LEDs here)
         filt_right = []
         for j, led in enumerate(cfg["leds"]):
-            y0 = Y_DICH + (j - (n_led - 1) / 2) * 82
+            y0 = Y_DICH + (j - min(1, n_led - 1) / 2) * 82  # more than two go on below, the splitters are above
             Lp = P(f"led:{j}", 60, y0)
             Fp = P(f"exfilter:{j}", 255, y0)
             filt_right.append(Fp[0] + 65)
         x_join = max(filt_right + [0]) + 35
         x_join = min(x_join, x_in - 10) if x_in - 10 > max(filt_right + [0]) else x_join
         for j, led in enumerate(cfg["leds"]):
-            y0 = Y_DICH + (j - (n_led - 1) / 2) * 82
+            y0 = Y_DICH + (j - min(1, n_led - 1) / 2) * 82  # more than two go on below, the splitters are above
             Lp = P(f"led:{j}", 60, y0)
             Fp = P(f"exfilter:{j}", 255, y0)
             col = om.wavelength_color(float(led.get("center_nm") or 470))
@@ -474,16 +474,8 @@ class LightPathView(QtWidgets.QGraphicsView):
 
         # --- emission: sample -> objective -> main dichroic -> splitter -> filters -> cameras (up)
         cps = scope.get("camera_paths", {})
-        split_name = next((cps.get(str(i), {}).get("splitter") for i in cams
-                           if cps.get(str(i), {}).get("splitter")), "")
-        split = comps.get(split_name or "")
-        branch = {}
-        for i in cams:
-            cp = cps.get(str(i), {})
-            if split is not None and cp.get("splitter") == split_name:
-                branch[i] = "reflect" if cp.get("splitter_use") == "reflect" else "transmit"
-            else:
-                branch[i] = "direct"
+        chain = [n for n in om.splitter_order({i: cps.get(str(i), {}) for i in cams}) if n in comps]
+        way = {i: [(n, use) for n, use in om.splitters(cps.get(str(i), {})) if n in comps] for i in cams}
         det_col = {}
         for i in cams:
             c = om.band_center(paths.detection[i])
@@ -503,41 +495,47 @@ class LightPathView(QtWidgets.QGraphicsView):
             if em_on[i]:
                 self._beam(up_to_D, det_col[i], 2.5, offset=14 + k * 5, arrow=k == 0)
                 k += 1
-        Sp = P("splitter", AX, Y_SPLIT)
-        if split is not None:
+        # one splitter above the other: each sends a part to the side, the rest goes on
+        STEP = Y_SPLIT - Y_EM
+        at = {n: P("splitter" if k == 0 else f"splitter:{k}", AX, Y_SPLIT - k * STEP) for k, n in enumerate(chain)}
+        for m_, name in enumerate(chain):
+            Sp, before = at[name], at[chain[m_ - 1]] if m_ else D
             soff = (-150.0, 0.0)
-            snode = _Node(self, Sp[0] + soff[0], Sp[1] + soff[1], split_name, split.describe(),
-                          split.transmission(), "T", key=f"component:{split_name}", w=170,
-                          tooltip="Camera splitter dichroic", drag="splitter", anchor_offset=soff)
+            snode = _Node(self, Sp[0] + soff[0], Sp[1] + soff[1], name, comps[name].describe(),
+                          comps[name].transmission(), "T", key=f"component:{name}", w=170,
+                          tooltip="Camera splitter dichroic", drag="splitter" if m_ == 0 else f"splitter:{m_}", anchor_offset=soff)
             self._plate(snode, -soff[0], -soff[1], "/")
             sc.addItem(snode)
             k = 0
             for i in cams:
-                if em_on[i]:
-                    self._beam(route_v(D, Sp), det_col[i], 2.5, offset=k * 5, arrow=k == 0)
+                if em_on[i] and name in [n for n, _ in way[i]]:
+                    self._beam(route_v(before, Sp), det_col[i], 2.5, offset=k * 5, arrow=k == 0)
                     k += 1
             if k == 0:
-                self._beam(route_v(D, Sp), dim, 1.5, dash=True, arrow=False)
+                self._beam(route_v(before, Sp), dim, 1.5, dash=True, arrow=False)
 
         n_direct = 0
+        up = Y_SPLIT - max(0, len(chain) - 1) * STEP
         for i in cams:
             cp = cps.get(str(i), {})
             em = comps.get(cp.get("emission") or "")
             on_ = em_on[i]
             col = det_col[i] if on_ else dim
             w_ = 3 if on_ else 1.5
-            if branch[i] == "reflect":
-                Fp = P(f"emfilter:{i}", AX + 175, Y_SPLIT)
-                Cp = P(f"camera:{i}", AX + 360, Y_SPLIT)
+            last, use = way[i][-1] if way[i] else ("", "")
+            if use == "reflect":
+                Sp = at[last]
+                y = Y_SPLIT - chain.index(last) * STEP
+                Fp = P(f"emfilter:{i}", AX + 175, y)
+                Cp = P(f"camera:{i}", AX + 360, y)
                 self._beam(route_h(Sp, (Fp[0] - 70, Fp[1])), col, w_, dash=not on_)
                 self._beam(route_h((Fp[0] + 70, Fp[1]), (Cp[0] - 75, Cp[1])), col, w_, dash=not on_, arrow=False)
             else:
-                xd = AX + 200 * n_direct if branch[i] == "direct" else AX
-                if branch[i] == "direct":
-                    n_direct += 1
-                Fp = P(f"emfilter:{i}", xd, Y_EM)
-                Cp = P(f"camera:{i}", xd, Y_CAM)
-                start = Sp if branch[i] == "transmit" else D
+                xd = AX if last else AX + 200 * n_direct
+                n_direct += not last
+                Fp = P(f"emfilter:{i}", xd, (up if last else Y_SPLIT) - STEP)
+                Cp = P(f"camera:{i}", xd, (up if last else Y_SPLIT) - (Y_SPLIT - Y_CAM))
+                start = at[last] if last else D
                 self._beam(route_v(start, (Fp[0], Fp[1] + 35)), col, w_, dash=not on_)
                 self._beam(route_v((Fp[0], Fp[1] - 35), (Cp[0], Cp[1] + 35)), col, w_, dash=not on_, arrow=False)
             sc.addItem(_Node(self, *Fp, cp.get("emission") or "no emission filter", em.describe() if em else "",

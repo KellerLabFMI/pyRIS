@@ -91,8 +91,13 @@ them. The settings of Iris on this computer name no opto output, only a second f
       commands, which have no checksum. pyRIS therefore does not open the stage (`stage.shared_line: true`), and the lab's present program
       must not be used together with the box either. Needed: a switch or a small filter device that lets only one of them send, first measured
       which pins the box uses and whether it needs the controller's answers. Then `shared_line: false`
-- [ ] MCM5000: for each axis the motor number, counts per µm (rotation: per degree), direction and allowed travel
-      (`stage.axes`). Try the direction of z first, with small steps and nothing under the objective
+- [ ] MCM5000: for each axis the motor number, counts and steps per µm (rotation: per degree), direction and allowed travel
+      (`stage.axes`), with Settings, *Stage x, y, rotation* and *Stage z*, *Measure by moving it by hand*. Try the direction of z first, with small steps and nothing under the objective
+      Motors, from their labels (2026-12-26): three Lin Engineering 4418S-51D-02RO, 1 A (likely x, y, fine z), one 5718L-01P-RO, 2.8 A (likely coarse z), one Lin
+      Engineering motor on a 7:1 gearbox, label not readable (likely the rotation). Both types have 200 full steps per turn. The numbers per µm, in Iris and the
+      same in Thorlabs' own program: x and y 2 counts of the encoder and 25.6 steps, fine z 10 and 25.6. z series that Iris recorded fit: fine z arrives within about 0.1 µm.
+      Rotation, per degree: 873 counts in both, and 23728.1 steps as at Thorlabs (Iris: 23571). Not entered: coarse z, 1 count and 5 steps per µm in Iris; Thorlabs has none.
+      Direction: *Up* in Iris makes the number of fine z larger on both rigs, in pyRIS larger is deeper, so expect `invert: true`
 - [ ] Rotation stage: counts per degree and the angle with the least light (`power.zero_deg`); whether it finds its zero again
       after it was switched off
 - [ ] Power at the sample: measure it on the Laser power page. Without it the program can only show and limit percent, not mW. The limit
@@ -134,7 +139,7 @@ them. The settings of Iris on this computer name no opto output, only a second f
       and without a scan, lit after the program was closed. Not while Iris runs its flicker: both would use counter 2 and the same line
 - [ ] `load_bin` and `readini` read a new recording
 - [ ] Auxiliary program: it reads the stack ID from `ExpIDlocal\ExpID.txt` now; pyRIS writes
-      `current_stack_id_file` (json) and stack IDs from the lab's new folder
+      it into the shared folder of the Main (docs/setups-and-devices.md), and takes stack IDs from the lab's new folder
 
 - [ ] `scanner.resonant_start_ms` (500, a guess): how long the resonant scanner needs to swing fully, before the shutter opens
 - [ ] `scanner.shutter_open_ms` (20, a guess): how long the blade needs to open and to close

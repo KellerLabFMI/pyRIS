@@ -336,8 +336,8 @@ def test_traces_of_another_computer():
     giver, taker, begun, got = linked()
     try:
         giver.begin([{"name": "Lick", "description": "Left"}, {"name": "Running"}], RATE)
-        until(lambda: taker.connected)
-        assert [c["name"] for c in taker.channels] == ["Lick", "Running"] and taker.channels[0]["description"] == "Left" and giver.asked
+        until(lambda: begun)  # connected is told first, the names of the traces come after it
+        assert taker.connected and [c["name"] for c in taker.channels] == ["Lick", "Running"] and taker.channels[0]["description"] == "Left" and giver.asked
         v = np.random.default_rng(1).normal(size=(500, 2))
         for i in range(0, 500, 5):
             giver.give(v[i:i + 5], i, 100 if i >= 100 else None)

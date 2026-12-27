@@ -111,17 +111,17 @@ def sections(cfg: dict) -> list[tuple]:
     for a in cfg["stage"]["axes"]:
         per = "degree" if a == "rotation" else "µm"
         axes[a] = [F(("stage", "axes", a, "motor"), f"{AXES[a]}: motor number", "number"),
-                  F(("stage", "axes", a, "counts"), f"{AXES[a]}: counts per {per}", "number"),
+                  F(("stage", "axes", a, "counts"), f"{AXES[a]}: encoder counts per {per}", "number", tip="In which the position is read"),
+                  F(("stage", "axes", a, "steps"), f"{AXES[a]}: motor steps per {per}", "number",
+                    tip="In which a move is ordered. Not the same as the counts. Negative if the motor counts against its encoder"),
                   F(("stage", "axes", a, "min"), f"{AXES[a]}: lowest position", "number"),
                   F(("stage", "axes", a, "max"), f"{AXES[a]}: highest position", "number"),
                   F(("stage", "axes", a, "invert"), f"{AXES[a]}: other direction", "bool")]
     return [
-        ("General", ("file_prefix", "stack_id_folder", "current_stack_id_file", "records_folder", "ephys_folders", "min_free_disk_gb", "hardware"), RESTART, [
+        ("General", ("file_prefix", "stack_id_folder", "records_folder", "ephys_folders", "min_free_disk_gb", "hardware"), RESTART, [
             F(("file_prefix",), "File name prefix"),
             F(("stack_id_folder",), "Folder with the lab's stack IDs",
               tip="On the NAS, the same for all setups. Empty: test numbers of this computer."),
-            F(("current_stack_id_file",), "File with the running stack ID",
-              tip="Written before each recording starts, for the listeners: programs that record along."),
             F(("records_folder",), "Folder for the details of recordings",
               tip="Frame lists of recordings that lost frames, stimulation, ROIs, snapshots. The save folder gets only the movies with their settings. "
                   "Recordings made before a change are then found only without these."),

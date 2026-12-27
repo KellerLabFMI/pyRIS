@@ -77,7 +77,7 @@ def places(cfg: dict, stream: str) -> dict:
 
 def members(stream: str, name: str, known: dict) -> list[str]:
     """What a setup named in the settings stands for: itself and its parts, those that record this. The name as it is if there is none."""
-    name = name if name in known else renamed.new_name(name)
+    name = name if name in known else renamed.new_setup(name)
     return [r.id for r in known.values() if r.engine in STREAMS[stream].engines
             and (name == r.id or name == r.setup and not r.about.get("beside"))] or [name]  # what is beside it has a window of its own
 
@@ -161,7 +161,7 @@ def lock_reasons(cfg: dict, here: str) -> dict:
     known = rigs.rigs()
     path = Path(cfg.get("_path") or "")
     own = setup_id(whole_setup(path) or path) if rig_name(cfg) else ""
-    there = machines.lock_reasons(rigs.setups(), own, lambda opens: known[opens].computers if opens in known else ())
+    there = machines.lock_reasons(rigs.setups(), own, rigs.computers_of)
     return {**there, **{s.page: _lock_reason(cfg, stream, here, known, there.get(s.page, "")) for stream, s in STREAMS.items()}}
 
 

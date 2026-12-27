@@ -17,7 +17,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
 from ..drivers import fixed_settings
-from ..engine import data_paths, helpers, journal, page_switch, profiles, report, users, viewing
+from ..engine import data_paths, helpers, journal, page_switch, profiles, report, shared, users, viewing
 from ..engine.config import rig_name
 from ..engine.files import SOURCES, raw_folder, recording_folders, records_folder, stack_id_of
 from ..engine.ledswitch import LedSwitchHost, switches
@@ -198,6 +198,8 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.linked = Linked(self.cfg, bool(getattr(engine, "simulated", False))) if host is None else None  # where the other computers save
         self._data_paths = data_paths.Teller() if host is None else None
         self._asked_others = 0.0
+        if host is None:
+            shared.tell_at_start(self.cfg, bool(getattr(engine, "simulated", False)))  # what this machine is, for the others of the setup
         self.led_switch = None  # the LEDs of the Main that the board of this computer switches
         if host is None and switches(self.cfg):
             self.led_switch = LedSwitchHost(self.cfg, self._say_leds)

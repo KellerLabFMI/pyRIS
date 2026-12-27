@@ -226,8 +226,8 @@ def test_combined_files_are_locked(lab, monkeypatch, end):
     job = run("backup", cfg, combined=True)
     assert job.result[0] == "ok" and (there / f"S1-T350012.{end}").read_bytes() == b"made again with more" and "in place of an older one" in text(job)
     assert run("check", cfg, combined=True).result[0] == "ok"
-
     assert not list(a.rglob("*.partial"))
+
 
 def test_buttons_and_log_on_the_page_backup(window, tmp_path):  # noqa: F811
     w, p = window, window.backup.panel

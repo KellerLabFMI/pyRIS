@@ -33,7 +33,8 @@ DEFAULTS: dict = {
     "stack_id_folder": "",
     "test_stack_id_folder": "data/stackid_test",
     "stack_id_first": 350000,  # where an empty folder starts
-    "current_stack_id_file": "data/current_stackid.json",  # for an auxiliary program that records along
+    # For an auxiliary program that records along. Only for a settings file outside rigs/: setups have it in the shared folder of the Main (shared.py)
+    "current_stack_id_file": "data/current_stackid.json",
     # Everything about a recording that is not the movie or its .wii / .ini: frame lists, stimulation, ROIs, snapshots (files.py).
     "records_folder": "data/records",
     # The first day of every mouse: its image with the points on the brain (brainmap.py). A folder with one folder per user, and in it one per mouse; the same
@@ -65,7 +66,7 @@ DEFAULTS: dict = {
         # board of the auxiliary computer; pyRIS then leaves laser and galvos alone, and the Stim page says so.
         "opto_from": "imaging",
     },
-    # Two cameras. 'suffix' becomes the file name suffix (S1-T123_ch525.wid).
+    # Two cameras; a rig file can have any number, all of one model. 'suffix' becomes the file name suffix (S1-T123_ch525.wid).
     # 'led' is the index of the LED that excites the fluorophore this camera records.
     # 'fan_speed', 'temperature_c': cooling, set on the Devices page as far as the camera has it; empty: left as it is.
     # 'installed': False = this rig does not have the camera; the others keep their numbers.
@@ -90,6 +91,8 @@ DEFAULTS: dict = {
         "frame_overhead_us": 20,  # extra time per frame on top of max(exposure, readout)
         "trigger_delay_us": 0,  # measured camera trigger delay, shifts LED windows
         "fifo_frames": 2000,  # frames buffered in the driver
+        "fast_mode": {},  # from the file of the camera in devices/: bits and line_time_us of its faster readout; {}: it has none
+        "fast_readout": False,  # True: use it. Fewer bits, so a pixel is full with less light (Settings, Cameras)
     },
     "leds": [
         # 'suffix' names the file of this LED's channel in multiplexed (one camera) recordings;
@@ -258,6 +261,33 @@ def installed_cameras(cfg: dict) -> list[int]:
     return [i for i, c in enumerate(cfg["cameras"]) if c.get("installed", True)]
 
 
+def fast_mode(cfg: dict) -> dict:
+    """The faster readout with fewer bits (bits, line_time_us) if it is switched on and this camera has it, else {}."""
+    s = cfg["sensor"]
+    return (s.get("fast_mode") or {}) if s.get("fast_readout") else {}
+
+
+def pixel_bits(cfg: dict) -> int:
+    """How many bits of a pixel the camera uses. In the files every pixel has 16."""
+    return int(fast_mode(cfg).get("bits", 16))
+
+
+def top_count(cfg: dict) -> int:
+    """The largest value of a pixel; one that has it is saturated."""
+    return 2 ** pixel_bits(cfg) - 1
+
+
+def line_time_us(cfg: dict) -> float:
+    """Time in which the camera reads one row, in the mode that is switched on."""
+    return float(fast_mode(cfg).get("line_time_us", cfg["sensor"]["line_time_us"]))
+
+
+def light_places(cfg: dict) -> list[int]:
+    """Where the state of each LED is in the array that board and cameras share (engine.static_state): two before the laser, any others after the
+    places of the cameras."""
+    return [j if j < 2 else 3 + 2 * len(cfg["cameras"]) + j for j in range(len(cfg["leds"]))]
+
+
 def camera_timed(cfg: dict) -> bool:
     """The cameras have no trigger and run at their own rate; the board follows their exposure output."""
     by = cfg["board"].get("frames_started_by", "board")
@@ -391,10 +421,18 @@ def around_part(path: Path) -> Path | None:
     return _above(path) if kind_of(path.parent.name) else None
 
 
-def _beside(path: Path) -> Path | None:
+def beside(path: Path) -> Path | None:
     """The rig file of the setup, if this is a part that records by itself beside it: with stack IDs of its own (lightpath.py). None for all others."""
     setup = around_part(path)
     return setup if setup is not None and (read_yaml(path).get("rig") or {}).get("beside") else None
+
+
+def own_numbers(path: Path) -> str:
+    """What the name of the file with the running stack ID ends with, for an imaging program beside a setup on an optical path of its own. Both can record at
+    once, and who listens to the one must not read the number of the other. Empty for all others: they share one file."""
+    rig = read_yaml(path).get("rig") or {}
+    apart = beside(path) is not None and lightpath.path_of(rig["beside"]) == lightpath.SEPARATE
+    return f"-{path.parent.name}" if apart and rig.get("engine", "widefield") in ("widefield", "twophoton", "fiber") else ""
 
 
 def setup_id(path: Path) -> str:
@@ -439,9 +477,71 @@ def private_file(path: Path) -> Path | None:
     if not own.is_relative_to(REPO_ROOT / "rigs"):
         return None
     file = folder / own.relative_to(REPO_ROOT)
-    if not file.is_file() and (old := renamed.old_file(file, folder / "rigs")) is not None and old.is_file():
-        return old
+    if not file.is_file():
+        return next((old for old in renamed.old_files(file, folder / "rigs") if old.is_file()), file)
     return file
+
+
+def on_computer_of(path: Path) -> Path:
+    """The rig file whose private file also speaks for this one, because both run on the same computer: that of the setup around a unit or a part, or that of
+    the setup in `rig.computers_of`. The path itself if this is the setup that the computer opens."""
+    top = path
+    while True:
+        named, above = (read_yaml(top).get("rig") or {}).get("computers_of"), _above(top)
+        if named or above is None:
+            break
+        top = above
+    if not named:
+        return top
+    while (above := _above(top)) is not None:
+        top = above
+    host = top.parent.parent / str(named) / "rig.yaml"
+    return host if host.exists() else path
+
+
+def place_in(path: Path, host: Path) -> str:
+    """What this rig file is called under `parts` in the private file of its computer: vrcontrol, A or vrcontrol/A in the folder of the setup itself,
+    otherwise its whole place in rigs/, such as rig2-wf-1c/eeg."""
+    folder = path.parent
+    return folder.relative_to(host.parent if folder.is_relative_to(host.parent) else host.parent.parent).as_posix()
+
+
+def read_private(path: Path) -> dict:
+    """The private settings of this rig file. A computer has one private file, that of the setup it opens, with the name of the computer once and a section
+    under `parts` for whatever else runs there:
+
+        rig: {computers: [PC-NAME]}
+        parts:
+          vrcontrol: {ball: {resource: ...}}
+
+    A private file of its own, as all had before, still counts and comes over its section."""
+    file, host = private_file(path), on_computer_of(path)
+    own = {k: v for k, v in read_yaml(file).items() if k != "parts"}
+    if host == path or file is None:
+        return own
+    section = private_parts(host).get(place_in(path, host)) or {}
+    if not isinstance(section, dict):
+        raise ValueError(f"{private_file(host)} cannot be read: {place_in(path, host)} under parts has no settings in it.")
+    return _merge(section, own)
+
+
+def private_parts(path: Path) -> dict:
+    """The sections under `parts` in the private file of the setup that a computer opens."""
+    parts = read_yaml(private_file(path)).get("parts") or {}
+    if not isinstance(parts, dict):
+        raise ValueError(f"{private_file(path)} cannot be read: parts has no sections in it.")
+    return parts
+
+
+def unknown_parts(path: Path) -> list[str]:
+    """Sections there that belong to nothing which runs on this computer, for example because of a typing mistake. They would be ignored in silence."""
+    def known(name: str) -> bool:
+        for folder in (path.parent, path.parent.parent):
+            file = folder / name / "rig.yaml"
+            if file.exists() and file != path and on_computer_of(file) == path and place_in(file, path) == name:
+                return True
+        return False
+    return [str(name) for name in private_parts(path) if not known(str(name))]
 
 
 def private_missing(path: Path) -> str:
@@ -453,8 +553,8 @@ def private_missing(path: Path) -> str:
     empty = file.is_file() and bool((read_yaml(file).get("rig") or {}).get("template"))  # from lab_config.py, and nobody has filled it in
     if file.is_file() and not empty:
         return ""
-    if around_part(whole):  # what is said about the computer holds for all that runs on it
-        return private_missing(around_part(whole))
+    if (host := on_computer_of(whole)) != whole:  # what is said about the computer holds for all that runs on it
+        return private_missing(host)
     if shared_lab():  # name the one in which something can be entered
         file = Path(shared_lab()) / "pyris" / file.relative_to(folder)
     if empty:
@@ -469,11 +569,15 @@ LAB_KEYS = ("stack_id_folder", "current_stack_id_file", "mouse_folder")  # not t
 
 
 def apply_lab(cfg: dict, path: Path) -> dict:
-    """What the private settings say about LAB_KEYS comes before saved settings and profiles, which may hold an older value."""
-    files = [read_yaml(private_file(p)) for p in (whole_setup(path) or _beside(path), path) if p is not None]
+    """What the private settings say about LAB_KEYS comes before saved settings and profiles, which may hold an older value. The file with the running stack ID
+    is never a user's choice: it is in the shared folder of the Main."""
+    from . import shared
+    files = [read_private(p) for p in (whole_setup(path) or beside(path), path) if p is not None]
     cfg["_lab"] = [k for k in LAB_KEYS if any(k in f for f in files)]
     rig = read_rig(path)
     cfg.update({k: rig[k] for k in cfg["_lab"]})
+    if "current_stack_id_file" in rig and (file := shared.stack_id_file(path)) is not None:
+        cfg["current_stack_id_file"] = file
     return cfg
 
 
@@ -497,14 +601,14 @@ def read_yaml(path: Path | None) -> dict:
 def read_rig(path: Path) -> dict:
     """Defaults and rig file. Files of a setup are in its own folder unless the rig file says otherwise.
     A unit of a larger setup has what the rig file above says, and over it what its own file says.
-    Over each of them comes its private file."""
-    data, setup = {}, _beside(path)
+    Over each of them come its private settings."""
+    data, setup = {}, beside(path)
     if setup is not None:  # its numbers and mice are those of the setup, and its files go where those of the setup go
-        whole = _merge(read_yaml(setup), read_yaml(private_file(setup)))
+        whole = _merge(read_yaml(setup), read_private(setup))
         data = {k: whole[k] for k in (*LAB_KEYS, "save_folder", "records_folder") if k in whole}
     for p in (whole_setup(path), path):
         if p is not None:
-            data = _merge(_merge(data, read_yaml(p)), read_yaml(private_file(p)))
+            data = _merge(_merge(data, read_yaml(p)), read_private(p))
     rig = data.get("rig") or {}
     base = defaults(rig.get("engine", "widefield"))
     if rig.get("made_in_pyris"):  # newrig.py: a line that nobody has entered is empty, also one that a later version of the program adds
@@ -512,11 +616,9 @@ def read_rig(path: Path) -> dict:
         base = complete(copy.deepcopy(base))
         blank(base)
     cfg = _merge(base, data)
-    if setup is not None and lightpath.path_of(rig.get("beside")) == lightpath.SEPARATE and "current_stack_id_file" in cfg \
-            and rig.get("engine", "widefield") in ("widefield", "twophoton", "fiber"):  # they write it, all others read that of the setup
-        # both can record at once, and who listens to the one must not read the number of the other
+    if "current_stack_id_file" in cfg and (end := own_numbers(path)):
         file = Path(cfg["current_stack_id_file"])
-        cfg["current_stack_id_file"] = file.with_name(f"{file.stem}-{path.parent.name}{file.suffix}").as_posix()
+        cfg["current_stack_id_file"] = file.with_name(f"{file.stem}{end}{file.suffix}").as_posix()
     if path.name == "rig.yaml":
         if "optics_file" not in data:
             cfg["optics_file"] = _short(path.with_name("optics.yaml"))

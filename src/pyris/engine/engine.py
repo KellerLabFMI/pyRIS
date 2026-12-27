@@ -29,7 +29,7 @@ from .board import exposure_inputs, hand_outputs, sine_problem
 from .calibration import GalvoCalibration, calibrate, grid_points
 from .. import drivers
 from .brainmap import BrainMap
-from .config import (START_OUT, board_simulated, camera_timed, check_save_folder, installed_cameras, leds_apart, on_aux, plays_opto, resolve_path, rig_name,
+from .config import (START_OUT, board_simulated, camera_timed, check_save_folder, fast_mode, installed_cameras, leds_apart, on_aux, plays_opto, resolve_path, rig_name,
                      save_session, save_overrides)
 from .journal import commands
 from .files import camera_folder, check_disks, file_minutes, recording_folders, recording_names, records_folder
@@ -117,10 +117,10 @@ class Engine(StartsUp):
         self._open_laser()  # before the board process starts, which reads the laser's settings
         sim = drivers.is_simulated(cfg, "camera") or drivers.is_simulated(cfg, "board")
         self.trigger_queues = [self.ctx.Queue() for _ in range(self.n_cams)] if sim else [None] * self.n_cams
-        # LEDs, laser, galvos, two places per camera (simulated camera that runs at its own rate), then the frames that
-        # each camera has given in this run
-        self.static_state = self.ctx.Array("d", [0.0, 0.0, 0.0, *cfg["galvo"]["park_v"]] + [0.0, 0.0, 0.0] * self.n_cams,
-                                           lock=False)
+        # two LEDs, laser, galvos, two places per camera (simulated camera that runs at its own rate), any further LEDs
+        # (config.light_places), then the frames that each camera has given in this run
+        self.static_state = self.ctx.Array("d", [0.0, 0.0, 0.0, *cfg["galvo"]["park_v"]] + [0.0, 0.0] * self.n_cams
+                                           + [0.0] * max(0, len(cfg["leds"]) - 2) + [0.0] * self.n_cams, lock=False)
         # board -> camera: which trigger started each exposure (only for wired exposure outputs)
         self.exposure_queues = [self.ctx.Queue() for _ in range(self.n_cams)]
         self.cam_cmd = [self.ctx.Queue() for _ in range(self.n_cams)]
@@ -271,10 +271,14 @@ class Engine(StartsUp):
         for i in self.installed:
             if lines.camera_trigger[i] is None and not self.camera_timed:
                 problems.append(f"Camera {i} has no trigger line (Settings, Cameras).")
+        wired = [t for t in exposure_inputs(self.cfg) if t]
+        if len(wired) > len(counters := self.cfg["board"].get("exposure_counters") or []) and not drivers.is_simulated(self.cfg, "board"):
+            problems.append(f"The exposure outputs of {len(wired)} cameras are entered, but only {len(counters)} counters for them. Enter one for each camera, "
+                            "as many as the board has, or leave the exposure output of the others empty (Settings, Board).")
         serials = [int(self.cfg["cameras"][i].get("serial") or 0) for i in self.installed]
         if len(serials) > 1 and not drivers.is_simulated(self.cfg, "camera") and (
                 0 in serials or len(set(serials)) < len(serials)):
-            problems.append("Two cameras and no serial numbers: the program cannot know which one is which channel. "
+            problems.append("Several cameras, and not each has a serial number of its own: the program cannot know which one is which channel. "
                             "Enter them in Settings, Cameras.")
         return problems
 
@@ -334,6 +338,13 @@ class Engine(StartsUp):
             if lines.camera_trigger[c] is None and not self.camera_timed:
                 raise RuntimeError(f"{name} has no trigger line (Settings, Cameras).")
 
+    def _say_readout(self, i: int) -> None:
+        """Only if the faster readout is switched on: that it is used, or that this camera has none."""
+        if self.cfg["sensor"].get("fast_readout"):
+            fast = fast_mode(self.cfg)
+            self._msg(f"Camera {i}: faster readout with {fast['bits']} bits, {fast['line_time_us']:g} µs per row" if fast else
+                      f"Camera {i} has no faster readout with fewer bits: it reads with 16 bits (Settings, Cameras).", "INFO" if fast else "WARN")
+
     def _handle(self, src: str, kind: str, data) -> None:
         if kind == "closed":
             self._closed[src] = data or ""
@@ -349,13 +360,14 @@ class Engine(StartsUp):
                 models = {(self.cam_info[c].get("device"), tuple(self.cam_info[c]["sensor"]))
                           for c in self.installed if self.cam_info[c]}
                 if len(models) > 1:
-                    self._msg("The two cameras are different models. The timing is computed for one sensor only: "
-                              "do not record with both.", "ERROR")
+                    self._msg("The cameras are different models. The timing is computed for one sensor only: "
+                              "do not record with them together.", "ERROR")
                 if i == self.installed[0] and data.get("line_time_s"):
                     self.sensor = SensorModel.from_config(self.cfg, line_time_s=data["line_time_s"])
                     self.sensor.width, self.sensor.height = data["sensor"]
                 self._msg(f"Camera {i} ({self.cfg['cameras'][i]['suffix']}): {data['model']}"
                           + (f", exposure output: {data['exposure_output']}" if data.get("exposure_output") else ""))
+                self._say_readout(i)
                 self._cooling_problem(i)
             elif kind == "cooling":
                 self.cam_info[i]["cooling"] = data
@@ -943,6 +955,8 @@ class Engine(StartsUp):
                     "Acquisition_active_line": job["cfg"]["board"].get("acquisition_active_line", ""),
                     "Recording_trigger_line": job["cfg"]["board"].get("recording_trigger_line", ""),
                 }
+                if fast := fast_mode(job["cfg"]):  # only then, so that the usual files stay as they were
+                    extra["Bits_per_pixel"] = fast["bits"]
                 if job["n_files"] > 1:
                     extra.update(File_of_recording=f"{part['index'] + 1} of {job['n_files']}",
                                  First_StackID=job["parts"][0]["stack"], First_frame_in_recording=part["first"])
