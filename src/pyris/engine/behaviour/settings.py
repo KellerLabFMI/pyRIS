@@ -16,12 +16,12 @@ BEHAVIOUR: dict = {
     # A longer recording by hand goes on in a new file. The files of the start signal are as long as those of the Main computer
     "storage": {"limit_file": True, "max_file_min": 5.0},
     # Written by the Main computer (the one that starts the recordings) before the start signal rises: see engine/stackid.py,
-    # write_current. Usually on the NAS. Its path does not belong into the repository.
+    # write_current. In the shared folder of the Main, worked out by shared.py.
     "current_stack_id_file": "",
     "traces": dict(SHARE),  # what other computers may take for triggers: engine/triggers/share.py
     "test_stack_id_folder": "data/stackid_test",  # a simulated start signal takes its numbers here
     "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
-    "hardware": {"behaviour_camera": "simulated", "trigger_in": "simulated", "pulse_in": "simulated"},  # a file in devices/, imaqdx | ni, or simulated
+    "hardware": {"behaviour_camera": "simulated", "trigger_in": "simulated", "pulse_in": "simulated"},  # a file in devices/, imaqdx | ni | recorder, or simulated
     "camera": {
         "name": "",  # in NI MAX
         # LabVIEW's eye_monitor used this attribute, in seconds. Others: NI MAX, Camera Attributes
@@ -30,7 +30,9 @@ BEHAVIOUR: dict = {
         "buffers": 200,  # images that the driver keeps while the program is busy
     },
     "exposure_ms": 0.0,  # 0: left as it is in the camera
-    "trigger": {"device": "Dev1", "line": "port0/line1"},  # high: the Main computer records, images are saved
+    # High: the Main computer records, images are saved. Not used with hardware.trigger_in: recorder-start-signal, which takes it from the trigger
+    # channel of the auxiliary recorder on the same computer
+    "trigger": {"device": "Dev1", "line": "port0/line1"},
     # Digital inputs with copies of the stimulation lines, for example through a T junction. Their pulses are shown with the body parts and saved
     # with each recording. With the wavelength in its name, as in Opto 473 nm, an input has that colour. Without a line it is not used
     "stimulation": {

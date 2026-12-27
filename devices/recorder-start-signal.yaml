@@ -1,0 +1,6 @@
+name: Trigger channel of the auxiliary recorder
+what: Starts and stops the recordings of the behaviour camera with the signal that the auxiliary recorder on the same computer has already. No wire of its own, but the recorder has to be listening
+kind: trigger_in
+driver: recorder
+automatic: false
+settings: {}

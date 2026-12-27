@@ -14,11 +14,11 @@ def test_every_auxiliary_computer_is_named_after_its_setup():
     known = rigs.rigs()
     for name, rig in known.items():
         if rig.engine in ("auxrec", "vrcontrol", "vr"):
-            assert rig.setup.endswith("-aux") and rig.setup.removesuffix("-aux") in known, name
+            assert rig.setup.removesuffix("-aux") in known and (rig.setup.endswith("-aux") or rig.is_part), name
             assert (REPO_ROOT / rig.folder / "TODO.md").exists()
     for old, new in renamed.OLD.items():
-        assert old not in known and renamed.new_name(old) in known and (rigs.RIG_FOLDER / new / "rig.yaml").exists()
-    assert renamed.new_name("rig1-wf-1c-4x-vrcontrol B") == "rig1-wf-1c-4x-aux B" and renamed.new_name("rig4-2p") == "rig4-2p"
+        assert old.replace("/", " ") not in known and renamed.new_name(old.replace("/", " ")) in known and (rigs.RIG_FOLDER / new / "rig.yaml").exists()
+    assert renamed.new_name("rig1-wf-1c-4x-vrcontrol B") == "rig1-wf-1c-4x vrcontrol B" and renamed.new_name("rig4-2p") == "rig4-2p"
 
 
 def test_a_part_has_its_own_settings_and_the_computer_of_its_setup(monkeypatch, tmp_path):
@@ -27,7 +27,7 @@ def test_a_part_has_its_own_settings_and_the_computer_of_its_setup(monkeypatch, 
     assert part.is_part and not known["rig4-2p-aux"].is_part and known["rig4-2p-aux"].units == {}
     cfg = load_config(part.path)
     assert cfg["rig"]["engine"] == "vrcontrol" and "analog_in" not in cfg and rig_name(cfg) == part.id == users.setup_name(part.path)
-    assert rig_name(load_config(known["rig1-wf-1c-4x-aux vr"].units["A"])) == "rig1-wf-1c-4x-aux vr A"
+    assert rig_name(load_config(known["rig1-wf-1c-4x vr"].units["A"])) == "rig1-wf-1c-4x vr A"
     assert part.id not in [r.id for r in rigs.preselect(known)[0]]  # it opens with its setup
 
     monkeypatch.setenv("LAB_CONFIG", str(tmp_path))
@@ -45,10 +45,14 @@ def test_one_name_in_the_settings_stands_for_all_parts():
     assert streams.places(cfg, "vr") == {"rig4-2p-aux vrcontrol": "aux", "rig4-2p-aux vr": "aux"}
     assert streams.places(cfg, "auxrec") == {"rig4-2p-aux": "aux"}
     assert streams.places({"auxrec": {"rig1-wf-2cx": "aux"}}, "auxrec") == {"rig1-wf-2c-aux": "aux"}
+    for old in ("rig1-wf-1c-4x-aux", "rig1-wf-1c-4x"):  # a setup until 27 December 2026: also in saved settings it stood for both
+        assert streams.places({"vr": {old: "imaging"}}, "vr") == {"rig1-wf-1c-4x vrcontrol": "imaging", "rig1-wf-1c-4x vr": "imaging"}
+    assert streams.places({"vr": {"rig1-wf-optostim-aux": "imaging"}}, "vr") == {"rig1-wf-optostim vrcontrol": "imaging"}
     assert "rig4-2p-aux" in streams.choices("vr") and "rig4-2p-aux vr" not in streams.choices("vr")
 
 
-@pytest.mark.parametrize("old, new", [("rig4-aux", "rig4-2p-aux"), ("rig4-vrcontrol", "rig4-2p-aux/vrcontrol"), ("rig1-wf-1c-4x-vrcontrol/A", "rig1-wf-1c-4x-aux/A")])
+@pytest.mark.parametrize("old, new", [("rig4-aux", "rig4-2p-aux"), ("rig4-vrcontrol", "rig4-2p-aux/vrcontrol"), ("rig1-wf-1c-4x-vrcontrol/A", "rig1-wf-1c-4x/vrcontrol/A"),
+                                      ("rig1-wf-1c-4x-aux/A", "rig1-wf-1c-4x/vrcontrol/A"), ("rig1-wf-1c-4x-aux/vr", "rig1-wf-1c-4x/vr"), ("rig1-wf-optostim-aux", "rig1-wf-optostim/vrcontrol")])
 def test_private_settings_under_the_old_name_are_used(monkeypatch, tmp_path, old, new):
     monkeypatch.setenv("LAB_CONFIG", str(tmp_path))
     path = rigs.RIG_FOLDER / new / "rig.yaml"
@@ -71,11 +75,19 @@ def test_files_of_the_old_folders_go_on_in_the_new_ones(tmp_path):
     (old / "settings.yaml").write_text("ball: {calibration_file: rigs/rig4-vrcontrol/ball_calibration.yaml}\n", encoding="utf-8")
     (folder / "rig1-wf-1c-4x-vrcontrol" / "A").mkdir(parents=True)
     (folder / "rig1-wf-1c-4x-vrcontrol" / "A" / "session.yaml").write_text("feedback: {speed_gain: 3.0}\n", encoding="utf-8")
-    assert len(renamed.carry_files(folder)) == 3 and renamed.carry_files(folder) == []
+    before = folder / "rig1-wf-1c-4x-aux"  # what git leaves there: the last settings of both parts
+    (before / "vr" / "A").mkdir(parents=True)
+    (before / "vr" / "A" / "settings.yaml").write_text("position: {input: Dev9/ai0}\n", encoding="utf-8")
+    (before / "B").mkdir()
+    (before / "B" / "settings.yaml").write_text("ball: {calibration_file: rigs/rig1-wf-1c-4x-aux/B/ball_calibration.yaml}\n", encoding="utf-8")
+    assert len(renamed.carry_files(folder)) == 5 and renamed.carry_files(folder) == []
     new = folder / "rig4-2p-aux" / "vrcontrol"
     assert (new / "ball_calibration.yaml").exists() and (old / "ball_calibration.yaml").exists()
     assert load_config(new / "rig.yaml")["ball"]["calibration_file"] == "rigs/rig4-2p-aux/vrcontrol/ball_calibration.yaml"
-    assert load_config(folder / "rig1-wf-1c-4x-aux" / "A" / "rig.yaml")["feedback"]["speed_gain"] == 3.0
+    four = folder / "rig1-wf-1c-4x"
+    assert load_config(four / "vrcontrol" / "A" / "rig.yaml")["feedback"]["speed_gain"] == 3.0
+    assert load_config(four / "vr" / "A" / "rig.yaml")["position"]["input"] == "Dev9/ai0" and not (four / "vrcontrol" / "vr").exists()
+    assert load_config(four / "vrcontrol" / "B" / "rig.yaml")["ball"]["calibration_file"] == "rigs/rig1-wf-1c-4x/vrcontrol/B/ball_calibration.yaml"
     (old / "rig.yaml").write_text("rig: {engine: vrcontrol}\n", encoding="utf-8")  # somebody's own setup with this name
     (new / "settings.yaml").unlink()
     assert renamed.carry_files(folder) == []

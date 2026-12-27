@@ -12,11 +12,11 @@
 | rig1-wf-2c-aux | auxiliary inputs beside rig1-wf-2c, NI board, on a computer of its own | auxiliary recorder | simulated only | [list](../rigs/rig1-wf-2c-aux/TODO.md) |
 | rig1-wf-2c-aux, part vrcontrol | optical mouse at the ball and analog outputs beside rig1-wf-2c, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig1-wf-2c-aux/vrcontrol/TODO.md) |
 | rig1-wf-optostim | widefield, one pco.edge 4.2 CLHS, 470 and 530 nm, Coherent OBIS with Thorlabs galvos | widefield | simulated only, wiring entered in part | [list](../rigs/rig1-wf-optostim/TODO.md) |
-| rig1-wf-optostim-aux | rotary encoder at the ball and analog outputs beside rig1-wf-optostim, on the same computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig1-wf-optostim-aux/TODO.md) |
-| rig1-wf-optostim-photometry | fibre photometry beside rig1-wf-optostim: OBIS 405 and 561 nm in turn, one detector (Newport 2151) | fibre photometry with a detector | simulated only, inputs and timing not known | [list](../rigs/rig1-wf-optostim-photometry/TODO.md) |
+| rig1-wf-optostim, part vrcontrol | rotary encoder at the ball and analog outputs beside rig1-wf-optostim, on the same computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig1-wf-optostim/vrcontrol/TODO.md) |
+| rig1-wf-optostim, part photometry | fibre photometry beside rig1-wf-optostim: OBIS 405 and 561 nm in turn, one detector (Newport 2151) | fibre photometry with a detector | simulated only, inputs and timing not known | [list](../rigs/rig1-wf-optostim/photometry/TODO.md) |
 | rig1-wf-1c-4x | four widefield setups A to D on one computer, each with a pco.panda, its own USB NI board and a 470 nm LED | widefield, four times | simulated only, wiring entered in part | [list](../rigs/rig1-wf-1c-4x/TODO.md) |
-| rig1-wf-1c-4x-aux | for each of the setups A to D a rotary encoder at the ball and analog outputs of its own two boards | VR controller, four times | simulated only, sensors and lines to be checked | [list](../rigs/rig1-wf-1c-4x-aux/TODO.md) |
-| rig1-wf-1c-4x-aux, part vr | for each of the setups A to D two flat LCD displays that meet in a V in front of the mouse | virtual reality, four times | simulated only, displays to be measured | [list](../rigs/rig1-wf-1c-4x-aux/vr/TODO.md) |
+| rig1-wf-1c-4x, part vrcontrol | for each of the setups A to D a rotary encoder at the ball and analog outputs of its own two boards | VR controller, four times | simulated only, sensors and lines to be checked | [list](../rigs/rig1-wf-1c-4x/vrcontrol/TODO.md) |
+| rig1-wf-1c-4x, part vr | for each of the setups A to D two flat LCD displays that meet in a V in front of the mouse | virtual reality, four times | simulated only, displays to be measured | [list](../rigs/rig1-wf-1c-4x/vr/TODO.md) |
 | rig2-wf-1c | widefield, one pco.edge 4.2 CL, 470 and 405 nm | widefield | simulated only, planned wiring entered | [list](../rigs/rig2-wf-1c/TODO.md) |
 | rig2-wf-1c, part eeg | EEG on Listener 1 of rig2-wf-1c, Open Ephys acquisition board, sync pulse from an NI board | ePhys | simulated only, start trigger to be checked | [list](../rigs/rig2-wf-1c/eeg/TODO.md) |
 | rig2-wf-1c-aux | Listener 1 beside rig2-wf-1c: auxiliary inputs, NI board; the EEG is a page of it | auxiliary recorder | simulated only, inputs to be entered | [list](../rigs/rig2-wf-1c-aux/TODO.md) |
@@ -87,6 +87,10 @@ git ignores. For all computers it can be entered in the private settings of the 
   of [rig1-wf-2c-aux](../rigs/rig1-wf-2c-aux/behaviour/TODO.md) and [rig2-wf-1c-aux](../rigs/rig2-wf-1c-aux/behaviour/TODO.md). Where the inputs of the recorder are not known yet,
   the `rig.yaml` is that of the VR controller. A part can be opened alone: `--rig "rig4-2p-aux vrcontrol"`. Settings, profiles and private settings under the names from before
   24 December 2026 (rig4-aux, rig4-vrcontrol) are still used: `engine/renamed.py`.
+- **A setup on a single computer** has no `-aux`: what else runs there are parts of it, in folders of its own. rig1-wf-optostim has the VR controller (`vrcontrol`) and the
+  fibre photometry (`photometry`), rig1-wf-1c-4x the VR controllers (`vrcontrol`) and the displays (`vr`) of its four setups. Until 27 December 2026 these were setups
+  (rig1-wf-optostim-aux, rig1-wf-optostim-photometry, rig1-wf-1c-4x-aux); their old names, settings and profiles are still used.
+- **A user can take a module out**, or put it back, in *Settings, Computers*. The choice is kept in the user's profile; no file has to be edited.
 - **Which setups belong together** is in the `rig.yaml` of the imaging setup, or chosen in *Settings, Computers*: `auxrec: {rig4-2p-aux: aux}`,
   `ephys: {rig4-ephys: aux}`, `behaviour: {behaviour-camera: aux}`, `vr: {rig4-2p-aux: aux}`. `aux` and `imaging` say which computer has the device. The auxiliary recorder
   finds its images from there.
@@ -105,6 +109,26 @@ to the devices, and all messages. Old files are deleted. When something went wro
 
 The command line shows in short what is done (`Stage: moving to a location`). With `--debug` it shows everything that goes into the log file.
 
+## Main and Listeners on several computers
+
+The Main keeps one small folder, `data/shared` in its pyRIS folder, with all that its Listeners need: the running stack ID, where each machine saves, and which
+machine has which modules. A Listener is told only where this folder is, and adds its own details there.
+
+1. **On the Main:** start pyRIS once with its setup. *Settings, Main and Listeners* shows the folder. Share it in Windows (Properties, Sharing, Advanced Sharing)
+   under the name `pyRIS`. The Windows users of the Listeners need the permission Change in the sharing, and Modify on the page Security. pyRIS shares nothing by itself.
+2. **On each Listener:** nothing, if the private settings name the computer of the Main (`rig.computers`): it looks at `\\<computer>\pyRIS`. Otherwise enter the
+   folder when you make the setup, or in *Settings, Main and Listeners*. The same page says whether the folder can be reached and written to. Start pyRIS
+   again after a change.
+
+- The Main knows its Listeners from the same folder: the page lists each with its computer, its modules and where it saves. A Listener that was made on its own computer
+  counts for the locked pages of the Main from its next start on. Of two that have the same number or module, the one that told last counts. To take one out, delete its file in
+  `data/shared/<setup>/setups/`.
+- Share only this folder, not all of pyRIS: the Listeners write into it, and nobody else should be able to change the program of the Main.
+- What is entered is kept on that computer, in `rigs/shared_folders.yaml`, which git ignores. For all Listeners of a Main it can be in the private settings of the Main,
+  `rig: {shared_folder: ...}`.
+- The save folders are shared separately, to read only is enough: the *Data viewer* then shows the recordings of all machines.
+- The lab's stack IDs come from the NAS (`stack_id_folder`), and only the Main needs that folder.
+
 ## Private settings
 
 pyRIS holds nothing that could not be public. What belongs to the lab is in the private repository
@@ -119,13 +143,30 @@ pyRIS holds nothing that could not be public. What belongs to the lab is in the 
 - `LAB_CONFIG` comes before the chosen folder, and that before a clone beside pyRIS.
 
 **A lab without one:** choose a folder there and press *Make a template here*. It gets a README that says what belongs where, `lab.yaml`, and a file for each
-setup with examples behind a `#`. Existing files are never changed. A file counts as missing until its line `template: true` is deleted.
+computer with examples behind a `#`. Existing files are never changed. A file counts as missing until its line `template: true` is deleted.
 
-It has a `pyris/rigs/<setup>/rig.yaml` for each setup, which is merged over the file of the same name here and may have any of its settings.
+**One file for each computer:** `pyris/rigs/<setup>/rig.yaml`, named after the setup that the computer opens (rig1-wf-2c on the Main, rig1-wf-2c-aux on its Listener). It is
+merged over the file of the same name here and may have any of its settings. The name of the computer is entered once and counts for all that runs on it. What is private about the
+other programs there is in a section for each below `parts:`:
+
+```yaml
+rig:
+  computers: [PC-NAME]
+parts:
+  vrcontrol:            # the folder in that of the setup: a part, or a unit such as A
+    ball: {resource: 'USB0::...'}
+  behaviour:
+    camera: {name: cam0}
+```
+
+- A unit of a part is `vrcontrol/A`. A program in the folder of another setup has its whole place: the EEG of rig2-wf-1c runs on Listener 1 (`rig.computers_of` in its
+  `rig.yaml`), so its section `rig2-wf-1c/eeg` is in the file of rig2-wf-1c-aux.
+- A section whose name fits nothing on that computer is not used. The start window says so.
+- A file for one program alone (`pyris/rigs/rig1-wf-2c-aux/behaviour/rig.yaml`), as before 27 December 2026, still counts and comes over its section.
 
 | Private repository | Here |
 |---|---|
-| network folders (`stack_id_folder`, `current_stack_id_file`, `mouse_folder`) | devices |
+| network folders (`stack_id_folder`, `mouse_folder`) | devices |
 | Windows names of the PCs (`rig.computers`) | wiring and ports |
 | save folders, other folders and files on a PC (`digitizer.bitfile`) | limits, `ready` |
 
@@ -134,7 +175,7 @@ It has a `pyris/rigs/<setup>/rig.yaml` for each setup, which is merged over the 
   (`data/users_dummy_server`), and the start window warns of it. At the first start with the real folder everything is copied to it.
 - **If the file of a setup is missing,** its hardware is not used, and the start dialog says what to do. `--simulate` works without it, and
   so does `--config`, which reads only the file it names.
-- **The three network folders** cannot be changed on the Settings page, and no profile keeps them, once the private settings have them. So a
+- **These network folders** cannot be changed on the Settings page, and no profile keeps them, once the private settings have them. So a
   new address there reaches every user.
 - **Passwords and tokens** go into neither repository, but into environment variables of the PC. pyRIS needs none today.
 
@@ -200,7 +241,8 @@ In each file, `what` says in one sentence what the device is for, and `tried: tr
 1. Choose what it does (widefield, two-photon, ...), what else is on this computer ([several kinds in one setup](#several-kinds-in-one-setup)), a short
    name and a title.
 2. Choose its devices from those that pyRIS supports. What you do not know yet can stay open. For an LED that is not in the list, take LED of
-   another wavelength and enter it. Below the list pyRIS says which [computer](#the-computer) it recommends for them.
+   another wavelength and enter it. A widefield setup can have up to eight [cameras on one optical path](widefield.md#three-or-more-cameras).
+   Below the list pyRIS says which [computer](#the-computer) it recommends for them.
 3. Enter the lines and ports that you know. Look on this computer lists its NI boards and COM ports; it opens and switches nothing.
 4. Save. The setup is in the list at once, with simulated devices.
 

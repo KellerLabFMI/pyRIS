@@ -117,10 +117,10 @@ class Engine(StartsUp):
         self._open_laser()  # before the board process starts, which reads the laser's settings
         sim = drivers.is_simulated(cfg, "camera") or drivers.is_simulated(cfg, "board")
         self.trigger_queues = [self.ctx.Queue() for _ in range(self.n_cams)] if sim else [None] * self.n_cams
-        # LEDs, laser, galvos, two places per camera (simulated camera that runs at its own rate), then the frames that
-        # each camera has given in this run
-        self.static_state = self.ctx.Array("d", [0.0, 0.0, 0.0, *cfg["galvo"]["park_v"]] + [0.0, 0.0, 0.0] * self.n_cams,
-                                           lock=False)
+        # two LEDs, laser, galvos, two places per camera (simulated camera that runs at its own rate), any further LEDs
+        # (config.light_places), then the frames that each camera has given in this run
+        self.static_state = self.ctx.Array("d", [0.0, 0.0, 0.0, *cfg["galvo"]["park_v"]] + [0.0, 0.0] * self.n_cams
+                                           + [0.0] * max(0, len(cfg["leds"]) - 2) + [0.0] * self.n_cams, lock=False)
         # board -> camera: which trigger started each exposure (only for wired exposure outputs)
         self.exposure_queues = [self.ctx.Queue() for _ in range(self.n_cams)]
         self.cam_cmd = [self.ctx.Queue() for _ in range(self.n_cams)]
@@ -271,10 +271,14 @@ class Engine(StartsUp):
         for i in self.installed:
             if lines.camera_trigger[i] is None and not self.camera_timed:
                 problems.append(f"Camera {i} has no trigger line (Settings, Cameras).")
+        wired = [t for t in exposure_inputs(self.cfg) if t]
+        if len(wired) > len(counters := self.cfg["board"].get("exposure_counters") or []) and not drivers.is_simulated(self.cfg, "board"):
+            problems.append(f"The exposure outputs of {len(wired)} cameras are entered, but only {len(counters)} counters for them. Enter one for each camera, "
+                            "as many as the board has, or leave the exposure output of the others empty (Settings, Board).")
         serials = [int(self.cfg["cameras"][i].get("serial") or 0) for i in self.installed]
         if len(serials) > 1 and not drivers.is_simulated(self.cfg, "camera") and (
                 0 in serials or len(set(serials)) < len(serials)):
-            problems.append("Two cameras and no serial numbers: the program cannot know which one is which channel. "
+            problems.append("Several cameras, and not each has a serial number of its own: the program cannot know which one is which channel. "
                             "Enter them in Settings, Cameras.")
         return problems
 
@@ -349,8 +353,8 @@ class Engine(StartsUp):
                 models = {(self.cam_info[c].get("device"), tuple(self.cam_info[c]["sensor"]))
                           for c in self.installed if self.cam_info[c]}
                 if len(models) > 1:
-                    self._msg("The two cameras are different models. The timing is computed for one sensor only: "
-                              "do not record with both.", "ERROR")
+                    self._msg("The cameras are different models. The timing is computed for one sensor only: "
+                              "do not record with them together.", "ERROR")
                 if i == self.installed[0] and data.get("line_time_s"):
                     self.sensor = SensorModel.from_config(self.cfg, line_time_s=data["line_time_s"])
                     self.sensor.width, self.sensor.height = data["sensor"]
