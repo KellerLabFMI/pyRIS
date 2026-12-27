@@ -59,7 +59,6 @@ class _Field:
         self.path, self.label, self.kind = path, label, kind
         self.options = options or []
         self.tip, self.warning = tip or TIPS.get(tuple(path), ""), warning
-        self.missing = None  # cfg -> why the tick cannot be set at present, or ""; its words stand below it
         self.new_row, self.box = kind == "light", None  # box: its cell on the page; hidden while it does not apply
         if kind in ("bool", "not"):
             w = QtWidgets.QCheckBox(label)
@@ -88,7 +87,7 @@ class _Field:
             w.setDecimals(decimals)
             if suffix:
                 w.setSuffix(suffix)
-        else:  # text, list (comma separated), pair (two floats)
+        else:  # text, list (comma separated), pair (two floats), points (pairs with ; between them)
             w = QtWidgets.QLineEdit()
         if self.tip:
             w.setToolTip(self.tip)
@@ -112,6 +111,8 @@ class _Field:
             w.setValue(int(v or 0))
         elif self.kind == "float":
             w.setValue(float(v or 0))
+        elif self.kind == "points":
+            w.setText("; ".join(f"{a:g} {b:g}" for a, b in v or []))
         elif self.kind in ("list", "pair"):
             w.setText(", ".join(str(x) for x in (v or [])))
         else:
@@ -134,6 +135,14 @@ class _Field:
                 raise ValueError(f"{self.label}: {w.text()} is not a number") from None
         if self.kind == "list":
             return [x.strip() for x in w.text().split(",") if x.strip()]
+        if self.kind == "points":
+            try:
+                points = [[float(x) for x in part.replace(",", " ").split()] for part in w.text().split(";") if part.strip()]
+            except ValueError:
+                points = [[]]
+            if any(len(p) != 2 for p in points):
+                raise ValueError(f"{self.label}: give pairs of numbers with ; between them, for example 0 240; 5 105; 10 0")
+            return points
         if self.kind == "pair":
             parts = [float(x) for x in w.text().replace(";", ",").split(",") if x.strip()]
             if len(parts) != 2:

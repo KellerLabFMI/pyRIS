@@ -8,7 +8,7 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE
 
 from ...engine.twophoton.devices import LOCKED
-from ...engine.twophoton.scan import MOST_FRAMES, MOST_LINES, pixel_time
+from ...engine.twophoton.scan import GALVOS, MOST_FRAMES, MOST_LINES, RESONANT, pixel_time
 from ...engine.twophoton.settings import pmt_name
 from ...engine.twophoton.stage import depth
 from .. import theme
@@ -209,8 +209,8 @@ class AcquisitionPanel(theme.Panel):
 
     def show_averaging(self) -> None:
         """What these mirrors can do and Settings, Averaging, allows."""
-        on, resonant = self.engine.cfg["averaging"], self.engine.resonant
-        shown = {self.dwell_cell: not resonant, self.lines_cell: resonant and bool(on["lines"]), self.frames_avg_cell: bool(on["frames"])}
+        on, mirrors = self.engine.cfg["averaging"], self.engine.cfg["scan"]["mirrors"]
+        shown = {self.dwell_cell: mirrors == GALVOS, self.lines_cell: mirrors == RESONANT and bool(on["lines"]), self.frames_avg_cell: bool(on["frames"])}
         for cell, yes in shown.items():
             cell.setVisible(yes)
         self.average_box.setVisible(any(shown.values()))
@@ -237,7 +237,7 @@ class AcquisitionPanel(theme.Panel):
         a.update(type=self.type, duration_s=self.duration.value())
         if self.engine.cfg["storage"]["limit_file"]:
             self.engine.cfg["storage"]["max_file_min"] = self.max_file.value()
-        dwell = None if self.engine.resonant or abs(self.dwell.value() - pixel_time(self.engine.cfg)) < 0.005 else self.dwell.value()
+        dwell = None if self.engine.cfg["scan"]["mirrors"] != GALVOS or abs(self.dwell.value() - pixel_time(self.engine.cfg)) < 0.005 else self.dwell.value()
         chosen = self.lines_avg.value(), self.frames_avg.value()
         if dwell is not None or chosen != (a["line_average"], a["frame_average"]):
             self.engine.set_averaging(*chosen, dwell)

@@ -148,6 +148,9 @@ def choose(cfg: dict, kind: str, device_id: str) -> None:
         cfg["channels"] = usual_channels(cfg["hardware"][kind])
     if kind == "camera" and "usual_camera" in cfg["hardware"]:
         cfg["hardware"]["usual_camera"] = device_id
+    if kind in ("scanner", "digitizer"):
+        from .twophoton.mems import start_field
+        start_field(cfg, before if kind == "scanner" else None)
 
 
 def set_cameras(cfg: dict, n: int) -> None:

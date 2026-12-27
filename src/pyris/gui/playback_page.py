@@ -25,6 +25,7 @@ from ..engine.listing import MOST, Listing
 from ..engine.playback import MEDIAN_FRAMES, Region, divide_by_median, find_recordings
 from ..engine.twophoton import stackcheck
 from ..engine.twophoton.deconvolve import depths_in
+from ..engine.twophoton.rois import moved
 from ..engine.twophoton.settings import channel_words
 from ..engine.twophoton.zlayout import keep_um, layout_of, um_for
 from labstyle import SIZE, icon, plot_pen
@@ -364,7 +365,45 @@ class PlaybackPage(QtWidgets.QWidget):
         self.show_images.setToolTip("ΔF/F: every pixel divided by its own median over the recording (baseline is 1), "
                                     f"from {MEDIAN_FRAMES} frames spread over it. The files are not changed.")
         self.show_images.currentIndexChanged.connect(self._images_chosen)
-        return [theme.label("Average"), self.average, theme.label("Images"), self.show_images]
+        self.straight_btn = QtWidgets.QPushButton("Undistort")
+        self.straight_btn.setCheckable(True)
+        self.straight_btn.setChecked(True)
+        self.straight_btn.setIcon(theme.own_icon("distortion"))
+        self.straight_btn.setToolTip("The images without the distortion of the MEMS mirror, as it was measured with a grid slide before this recording. The ROIs stay "
+                                     "on their cells. Only what is shown: the file and the traces are as they were scanned.")
+        self.straight_btn.toggled.connect(lambda _: self._straighten())
+        self.straight_btn.hide()
+        self._straight = None  # the correction for the image that is shown
+        return [self.straight_btn, theme.label("Average"), self.average, theme.label("Images"), self.show_images]
+
+    # ---- without the distortion of a MEMS mirror
+    def _straighten(self, draw: bool = True) -> None:
+        """For the depth that is shown now. The ROIs are kept as in the file, and only shown where their cells are on the corrected image."""
+        movies = self._rec.movies if self._rec is not None else []
+        there = bool(movies) and movies[0].distortion is not None and movies[0].sensor_region() is not None
+        self.straight_btn.setVisible(there)
+        new = None
+        if there and self.straight_btn.isChecked() and not self._flyback:
+            new = movies[0].straight(None if self._layout is None else self._layout.z_um[int(self._layout.places(self._loaded)[1])])
+        if new is self._straight:
+            return
+        self._straight = new
+        for k, (panel, m) in enumerate(zip(self.panels, movies)):
+            panel.set_aspect(m.aspect if new is None else new.um[0] / new.um[1])
+            if draw and k in self._frames:
+                self._draw_image(k)
+        self._draw_regions()
+
+    def _as_shown(self, region: Region, back: bool = False) -> Region:
+        """An ROI of the file where it is on the corrected image. back: one that was drawn on that image, as in the file."""
+        if self._straight is None:
+            return region
+        x, y = self._rec.movies[0].sensor_region()[:2]
+        out = self._straight.region(moved(region, x, y), back=not back)
+        return region if out is None else replace(moved(out, -x, -y), moved=region.moved)
+
+    def _shown_regions(self) -> list[Region]:
+        return [self._as_shown(r) for r in self.regions]
 
     def _build_stack(self):
         """The line of a z series: what its check has found."""
@@ -428,7 +467,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.outlines_btn = _switch("Hide outlines", "Show outlines")
         self.outlines_btn.setToolTip("The images with or without the ROIs on them. Their traces stay")
         self.outlines_btn.clicked.connect(self._hide_outlines)
-        self.hands = RoiHands(self, lambda: self.regions, lambda: None if self.outlines_btn.isChecked() else self.chosen, self._clicked, self._change_region,
+        self.hands = RoiHands(self, self._shown_regions, lambda: None if self.outlines_btn.isChecked() else self.chosen, self._clicked, lambda i, r: self._change_region(i, self._as_shown(r, back=True)),
                               self._delete_region, self._clicked_twice)
         for w in (*self.shape_btns.values(), self.delete_btn, self.delete_all_btn, self.outlines_btn):
             row.addWidget(w)
@@ -808,6 +847,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.ephys.open(rec)
         self._show_plots()
         self._show_place(rec)
+        self._straighten(draw=False)
         if n and any(not (0 <= r.x < w and 0 <= r.y < h) for r in self.regions):
             self.regions = []  # drawn on a recording with a larger frame
         self._set_range()
@@ -1044,6 +1084,7 @@ class PlaybackPage(QtWidgets.QWidget):
     def _show_flyback(self, on):
         """In the images of all channels alike, until the program ends."""
         self._flyback = on
+        self._straighten()  # not with the lines of the flyback, which are no part of the field
         self.player.show_flyback(on)
         for panel, movie in zip(self.panels, self._rec.movies):
             panel.flyback_btn.setChecked(on)
@@ -1344,7 +1385,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.hint.setText(text)
 
     def _region_drawn(self, shape, x0, y0, x1, y1):
-        self._add_region(dragged(self._next_name(), shape, x0, y0, x1, y1, self._rec.layer, self._rec.movies[0].aspect))
+        self._add_region(self._as_shown(dragged(self._next_name(), shape, x0, y0, x1, y1, self._rec.layer, self.panels[0].aspect), back=True))
 
     def _take_brain_regions(self):
         """In place of those that were taken before."""
@@ -1372,7 +1413,7 @@ class PlaybackPage(QtWidgets.QWidget):
         if len(corners) < 3:
             self.hint.setText("A polygon needs at least 3 corners. Click them on the image, double click the last.")
             return
-        self._add_region(Region.polygon(self._next_name(), corners, self._rec.layer))
+        self._add_region(self._as_shown(Region.polygon(self._next_name(), corners, self._rec.layer), back=True))
 
     def _add_region(self, region):
         if not self._n_pixels(region):
@@ -1386,7 +1427,7 @@ class PlaybackPage(QtWidgets.QWidget):
         return int(region.mask(m.height, m.width, m.stamp)[2].sum())
 
     def _region_moved(self, i, x, y, size):
-        region = reshaped(self.regions[i], x, y, size)
+        region = self._as_shown(reshaped(self._as_shown(self.regions[i]), x, y, size), back=True)
         # after the mouse handler of the moved item has returned, because its item is replaced
         QtCore.QTimer.singleShot(0, lambda: self._change_region(i, region))
 
@@ -1475,7 +1516,7 @@ class PlaybackPage(QtWidgets.QWidget):
             self._show_hint()
 
     def _draw_regions(self, *_):
-        regions = [] if self.outlines_btn.isChecked() else self.regions
+        regions = [] if self.outlines_btn.isChecked() else self._shown_regions()
         for p in self.panels:
             # while drawing, regions stay where they are, so that a new one can start inside another
             p.set_targets(regions, self.chosen, editable=self._drawing is None, on_moved=self._region_moved)
@@ -1568,12 +1609,21 @@ class PlaybackPage(QtWidgets.QWidget):
         for w in (self.file_btn, self.refresh_btn):
             w.setEnabled(not busy and self.engine.state != "recording")
 
+    def _show_in(self, panel, m, image, x, y, skip: int = 0) -> None:
+        """x, y: by so much beside its place."""
+        place = [0, 0, m.width, m.height]
+        if self._straight is not None and not skip:
+            roi = m.sensor_region()
+            image, at = self._straight.image(image, tuple(roi))
+            place = [at[0] - roi[0], at[1] - roi[1], *at[2:]]
+        panel.show_frame(image, [place[0] + x, place[1] + y - skip, place[2], place[3] + skip], 1, skip=skip)
+
     def _draw_image(self, k):
         """Of this channel: the frame on screen, or the image of the whole recording. In that one the movement of the animal is corrected."""
         m, panel, frame, index = self._rec.movies[k], self.panels[k], self._frames[k], self._loaded
         if self.picture_btn.isChecked() and self.picture[0] == k:
             _, image, self._frame_text[k] = self.picture
-            panel.show_frame(image, [0, 0, m.width, m.height], 1)
+            self._show_in(panel, m, image, 0, 0)
             panel.follow(None)
             return
         skip = len(frame) - m.height  # lines of the flyback, if they are shown
@@ -1581,7 +1631,7 @@ class PlaybackPage(QtWidgets.QWidget):
         mean, sharp = self.deconvolve.image(k, index, frame) or (None, False)
         if mean is not None:  # its depths are in line already
             frame, skip, y, x = mean, 0, 0, 0
-        panel.show_frame(frame, [x, y - skip, m.width, len(frame)], 1, skip=skip)
+        self._show_in(panel, m, frame, x, y, skip)
         panel.follow(index)
         first = self.player.averaged_from(index)
         if mean is not None:
@@ -1680,6 +1730,7 @@ class PlaybackPage(QtWidgets.QWidget):
         if got is not None:
             self._loaded, frames = got
             self._frames.update(frames)
+            self._straighten(draw=False)  # another depth of a z series has another one
             for k in frames:
                 self._draw_image(k)
         part = self.player.median_progress()

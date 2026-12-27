@@ -12,9 +12,13 @@ import time
 import numpy as np
 
 from ..device import Driver
+from . import lens
 from .scan import MIRRORS, RESONANT
 
-WORLD = ("x", "y", "z_fine", "z_coarse", "rotation", "power", "gain0", "gain1", "on0", "on1", "shutter", "beam", "nm")
+WORLD = ("x", "y", "z_fine", "z_coarse", "rotation", "power", "gain0", "gain1", "on0", "on1", "shutter", "beam", "nm",
+         "focus", "focus_at", "focus_live",  # of a focus lens: where it shall be, where it is, does the scanner move it?
+         "mirror_zero", "mirror_on",  # MEMS mirror whose amplifier the lens driver switches (mems.enabled_by_lens): scanner at 0 V; amplifier on
+         "grid")  # simulated: a slide with a grid is under the objective (distortion.py)
 AXES = ("x", "y", "z_fine", "z_coarse", "rotation")
 
 
@@ -76,6 +80,7 @@ class Scanner(Device):
 
     mirrors = (RESONANT,)
     problem = ""  # why it cannot go on; the acquisition then ends
+    calm = False  # the next scan is a time series, during which nobody moves the focus
     flicker_problem = ""  # why the monitor flicker stopped; a scan goes on
 
     def start(self, plan, pulses=None) -> None:
@@ -91,8 +96,11 @@ class Scanner(Device):
         """Is the resonant scanner on?"""
         return False
 
+    def rest(self) -> None:
+        """Called again and again while nothing is scanned."""
+
     def moving(self) -> bool:
-        """Only asked with two galvos, after the digitizer has started: does the beam move, so that the shutter may open?"""
+        """Only asked with two galvos or a MEMS mirror, after the digitizer has started: does the beam move, so that the shutter may open?"""
         return True
 
     def stop(self) -> None:
@@ -153,7 +161,7 @@ def turn_lines(lines: np.ndarray, first_line: int = 0) -> np.ndarray:
 
 
 class Detector(Device):
-    """The PMTs. Gain in % of the highest control voltage, as the lab's present program gives it."""
+    """The PMTs, or silicon detectors. Gain in % of the highest control voltage, as the lab's present program gives it."""
 
     def __init__(self, cfg, world=None):
         super().__init__(cfg, world)
@@ -331,12 +339,16 @@ class Stage(Device):
 
     SETTLE_S = 2.0  # after Stop: the time to come to rest
     COUNTS = None  # per µm, where the maker's controller counts the same for all stages
+    can_be_lens = False  # drivers of a focus lens (lens.py): no control box moves it, it has no zero that could change, and it cannot touch anything.
+    # So nobody has to take control of it, and it may use its whole travel. Never True for a stage with motors
 
     def __init__(self, cfg, world=None):
         super().__init__(cfg, world)
         self.d = cfg["stage"]
+        lens.set_reach(cfg)
         self.axes = tuple(a for a in AXES if a in self.d["axes"])
-        self.released = LOCKED if locked(cfg) else NOT_TAKEN  # why the control box has the stage; empty: it is moved from here
+        self.alone = self.can_be_lens and lens.present(cfg)
+        self.released = LOCKED if locked(cfg) else "" if self.alone else NOT_TAKEN  # why the control box has the stage; empty: it is moved from here
         self.room = {}  # axis: (low, high), from take() until the control box has it again. Coarse z has none: it is never moved from here
         self._taken_at = {}
         self._before = {}  # the reading before this one
@@ -457,7 +469,7 @@ class Stage(Device):
             raise RuntimeError(self._new_zero(at))
         side, turn = float(self.d["room_xy_um"]), float(self.d["room_deg"])
         by = {"x": (side, side), "y": (side, side), "z_fine": (float(self.d["room_up_um"]), float(self.d["room_down_um"])), "rotation": (turn, turn)}
-        self.room = {a: (at[a] - by[a][0], at[a] + by[a][1]) for a in at if a in by}
+        self.room = {} if self.alone else {a: (at[a] - by[a][0], at[a] + by[a][1]) for a in at if a in by}
         self._taken_at = at
         self._rest(at)
         self.released = ""

@@ -1180,6 +1180,26 @@ now asked for problems 10 times a second, not for every frame.
 and the piezo. Lines are recorded in both directions: lines/s = 2 x resonance. 750 x 400 pixels are 60 Hz at 12 kHz (both
 setups; 15 Hz for each of 4 piezo layers) and 40 Hz at 8 kHz. `scan.resonance_hz` is the only value to change for the other scanner.
 
+**MEMS mirror** (`scan.mirrors: mems`; `mems.py`, `lens.py`, `drivers/scanner/ni_mems.py`; for new setups only, never run on hardware). Also lines in both
+directions, so files, display and ROIs are the same.
+
+- *Clock.* The board plays the sine of the fast axis and samples the PMTs from one clock; there is no line pulse. Half a period is a whole number of samples,
+  so the real frequency is the next one that the clock can do, and it must lie in `mems.min_hz` to `max_hz`.
+- *Pixels.* Samples are sorted into pixels of equal width by the cosine of the mirror (`mems.edges`) and averaged. `mems.fill` is the used share of a line.
+- *No jumps.* A thread writes the samples `mems.ahead_s` ahead, so that start and stop are ramps and the lens can move during a scan. It has no part in the timing.
+- *Lens.* `lens.curve` turns µm into volts. It is the axis z_fine, and `acquisition.plane_um` apart are the planes.
+  Nobody has to take control of it (`Stage.can_be_lens`): no control box moves it, and it has no zero that could change.
+- *Lens that the board does not play* (`lens.played: false`, `drivers/stage/varioptic_lens.py`, UCLA 2P Miniscope): only the axis z_fine, one plane. The same adapter
+  switches the amplifier of the mirror (`mems.enabled_by_lens`). Two places of the array that the devices share keep the beam from standing still: `mirror_zero`
+  (scanner at 0 V, no scan) must be there before the amplifier goes on or off, and without `mirror_on` no scan starts and a running one ends, shutter first.
+- *Silicon detectors* (`drivers/detector/hamamatsu_c11204.py`): the gain in % is a voltage between `detectors.*.lowest_v` and `highest_v` at 25 °C. It is sent for the
+  present temperature with every reading of the state, because the supply corrects only a voltage that it stores.
+- *Rate of the inputs.* The outputs have a quarter of it (`mems.PER_OUTPUT`) and can do 3.33 MS/s. So 12.5 MS/s is the most, also with an NI PXIe-6386.
+- *Distortion* (`distortion.py`, `gridslide.py`, `gui/twophoton/distortion_page.py`). `find_crossings` looks for the grid at any turn, `fit` gives µm as a polynomial of
+  the place in the image; between two focuses the coefficients are interpolated. Only copies for the screen are corrected (`Correction.image`), in the
+  GUI process. `engine.regions` are on the image that is shown; `regions_now` gives the pixels of the raw image, so traces never use corrected images.
+  Kept in `distortion.yaml` beside the rig file, with the settings of the mirror for which it holds; `Distortion.block` goes into the `.ini`.
+
 **Two galvos** (`scan.mirrors: galvo_galvo`; no setup of the lab has them, `scan.mirror_types` refuses them on rig2-2p and rig4-2p). `ScanPlan` stays one of lines
 in both directions, so files, display, ROIs and data viewer are the same. Never run on hardware.
 
