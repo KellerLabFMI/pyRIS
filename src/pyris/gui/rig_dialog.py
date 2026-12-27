@@ -22,6 +22,7 @@ from ..engine import computer, lightpath, newrig, shared, streams
 from ..engine.config import installed_cameras, kind_of, load_config
 from . import theme
 from .machine_panel import MachinePanel
+from .report_window import RequestButton
 
 PAGES = ("Setup", "Devices", "Lines and ports", "Save")
 NOT_CHOSEN = "Not chosen yet"
@@ -81,6 +82,8 @@ class RigDialog(QtWidgets.QDialog):
         self.back_btn.clicked.connect(self._back)
         self.next_btn.clicked.connect(self._next)
         row.addWidget(self.cancel_btn)
+        self.request_btn = RequestButton(words="Not listed? Request it")
+        row.addWidget(self.request_btn)
         row.addStretch(1)
         row.addWidget(self.back_btn)
         row.addWidget(self.next_btn)

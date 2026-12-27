@@ -63,13 +63,13 @@ class Turned:
     def __init__(self):
         self.degrees, self.last, self._offset = 0.0, None, None
 
-    def add(self, q, held=()) -> None:
+    def add(self, q, held=(), nose=()) -> None:
         q = tuple(float(v) for v in q)
         length = math.sqrt(sum(v * v for v in q))
         if not math.isfinite(length) or length < 0.5:
             return
         q = tuple(v / length for v in q)
-        heading, pitch, _ = orientation.angles(orientation.level(q, held) if len(held) == 4 else q)[0]
+        heading, pitch, _ = orientation.angles(orientation.level(q, held, nose) if len(held) == 4 else q)[0]
         if self.last is not None:
             self.degrees += _about_vertical(self.last, q)
         self.last = q
@@ -187,10 +187,11 @@ class Commutator:
         return True
 
     def _read(self) -> None:
-        held = list((self.cfg.get("miniscope") or {}).get("held_level") or ())
+        about = self.cfg.get("miniscope") or {}
+        held, nose = list(about.get("held_level") or ()), list(about.get("nose") or ())
         with self._lock:
             while self._new:
-                self._turned.add(self._new.popleft(), held)
+                self._turned.add(self._new.popleft(), held, nose)
 
     def _send(self) -> None:
         s = self.s

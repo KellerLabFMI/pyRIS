@@ -11,6 +11,7 @@ from ...engine import journal, users
 from ...engine.quests.desk import Desk
 from ...engine.quests.training import Training
 from ..detach import Detacher, FewPages, OwnPlace
+from ..report_window import RequestButton
 from .page import QuestsPage
 from .training_page import TrainingPage
 
@@ -47,6 +48,8 @@ class TrainWindow(FewPages, QtWidgets.QMainWindow):
         row.addWidget(self.tabs)
         row.addStretch(1)
         row.addWidget(QtWidgets.QLabel("Train models"))
+        self.request_btn = RequestButton()
+        row.addWidget(self.request_btn)
         outer.addWidget(bar)
         self.pages = QtWidgets.QStackedWidget()
         outer.addWidget(self.pages, 1)

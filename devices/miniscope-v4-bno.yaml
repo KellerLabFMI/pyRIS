@@ -17,7 +17,7 @@ settings:
       gain: [[0x20, 0x05, 0x00, 0xCC, high, low]]
       gains: {Low: 225, Medium: 228, High: 36}  # 1x, 2x, 3.5x
       rate: [[0x20, 0x05, 0x00, 0xC9, high, low]]
-      rates: {2: 50000, 5: 20000, 10: 10000, 15: 6667, 20: 5000, 25: 4000, 30: 3300}
+      rates: {5: 20000, 10: 10000, 15: 6667, 20: 5000, 25: 4000, 30: 3300}
       focus: [[0xEE, 0x08, value, 0x02]]  # electrowetting lens
       focus_most: 127
       init:

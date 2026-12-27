@@ -17,7 +17,8 @@ What all windows share (top bar, contrast, profiles, settings) is described in [
 | Part | What works |
 |---|---|
 | miniscope | a UCLA Miniscope, see [Models](#models) |
-| DAQ | Miniscope DAQ, USB 3 |
+| DAQ | Miniscope DAQ, USB 3, with the makers' [firmware](https://github.com/Aharoni-Lab/Miniscope-DAQ-Cypress-firmware). Not known: whether the newer firmware of Open Ephys, which their Bonsai package of 2026 needs, still takes the same commands |
+| computer | Windows. Linux keeps old values of a USB camera's settings, so that lost images and the head orientation would be wrong; pyRIS says so there |
 | commutator | none, a passive one, or one with a motor: Open Ephys (coax and SPOC), or a stepper motor with a driver EZHR17EN |
 | camera above the arena | any that the [behaviour camera](behaviour-camera.md) can use |
 | NI board | not needed. Only for a start signal to other computers, and for stimulation |
@@ -28,7 +29,7 @@ All have 8 bits per pixel and one DAQ, whose [firmware](https://github.com/Aharo
 
 | Model | Pixels | Images/s | Focus | Head orientation |
 |---|---|---|---|---|
-| V4 | 608 x 608 | 2, 5, 10, 15, 20, 25, 30 | electric | with the sensor BNO055, or without |
+| V4 | 608 x 608 | 5, 10, 15, 20, 25, 30 | electric | with the sensor BNO055, or without |
 | V4 with two LEDs | 608 x 608 | as the V4 | electric | yes |
 | V3 | 752 x 480 | 10, 15, 20, 30, 60 | by hand | no |
 | MiniLFOV (large field of view) | 1296 x 972, 2 x 2 pixels added | 15, 22 | electric | yes |
@@ -57,19 +58,21 @@ Without an animal, on a fluorescent slide:
    nearer to 30.3.
 4. Record the same slide with the makers' program and compare the brightness. pyRIS takes the bytes as the sensor gave them; the makers' program lets Windows turn them
    into colours, which changes the values a little.
-5. Turn the miniscope in your hand: *Heading* grows to the left, *Pitch* when the front goes up, *Roll* when the right side goes down.
+5. Turn the miniscope in your hand, after *Head is level now* and *Nose is down now*: *Heading* grows to the left, *Pitch* when the front goes up, *Roll* when the right
+   side goes down.
 6. With a motor: [one full turn](#commutator), before a cable hangs on an animal.
 7. Pull the cable out during a recording and put it back: the images go on, and `_frames.csv` says which ones are missing.
 
 ## A session
 
 1. *Live*, then set light, focus and gain. All three can be changed while it records too, and are saved with every image.
-2. Hold the head level and press *Head is level now*, once for each time that the miniscope was put on.
+2. Hold the head level and press *Head is level now*, once for each time that the miniscope was put on. Then tilt its nose down by 30° or more and press *Nose is down now*:
+   once for each miniscope is enough.
 3. Look whether the cable is free, press *Cable is free now*, then *Follow the head*.
 4. *Record*.
 
 The light is on only while images are wanted. **If the cable breaks while it is on, pyRIS cannot switch it off**, because its command goes through the same
-cable; it says so.
+cable; it says so. The same holds if the computer stops, or if the part of pyRIS that has the camera crashes: unplug the miniscope then.
 
 ## Images that stand still
 
@@ -83,7 +86,8 @@ Both are for the screen only. Files have the images as they came.
 ## Head orientation
 
 The sensor on the miniscope gives a quaternion with each image. The window shows heading, pitch and roll of the last minute. The sensor sits at some angle on the head:
-*Head is level now* takes that out. Where the heading is 0 depends on the sensor. Its compass is disturbed by iron nearby, so compare
+*Head is level now* takes that out. It cannot say which way the nose points: *Nose is down now* does. Until then pitch and roll can be mixed up, and programs do not agree
+on them either: the makers' program and the Bonsai package of Open Ephys set the sensor's axes a quarter turn apart. The quaternions of pyRIS are those of the makers' program. Where the heading is 0 depends on the sensor. Its compass is disturbed by iron nearby, so compare
 headings within one arena only.
 
 Values that the sensor marks as unsound are left empty.

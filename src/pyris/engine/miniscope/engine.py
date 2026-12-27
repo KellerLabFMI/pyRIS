@@ -25,7 +25,7 @@ from ..files import record_folder, records_folder
 from ..journal import commands
 from . import orientation
 
-RATES = (2, 5, 10, 15, 20, 25, 30)
+RATES = (5, 10, 15, 20, 25, 30)
 FILE = "miniscope.csv"
 
 
@@ -106,11 +106,11 @@ class MiniscopeEngine(Engine):
     def _part_specs(self, job, part) -> dict:
         out = super()._part_specs(job, part)
         about, s = record_folder(records_folder(job["cfg"]), part["names"]["base"]), self._settings()
-        held = list(self.cfg["miniscope"]["held_level"])
+        held, nose = list(self.cfg["miniscope"]["held_level"]), list(self.cfg["miniscope"]["nose"])
         for spec in out.values():
             for o in spec["outputs"]:
                 o["values_csv"] = str(about / f"{part['names']['base']}_{FILE}")
-                o["values_more"] = partial(orientation.columns, held)
+                o["values_more"] = partial(orientation.columns, held, nose)
                 o["wii_extra"].update(LED_percent=f"{s['led_percent']:g}", Gain=s["gain"], Focus=f"{s['focus']:g}",
                                       Neuron_px=f"{self.cfg['miniscope']['neuron_px']:g}")
                 if "led2_percent" in s:
@@ -157,6 +157,12 @@ class MiniscopeEngine(Engine):
 
     job_fps = 20.0
 
+    def _check_job(self) -> None:
+        there = self.cam_info[0]
+        super()._check_job()
+        if there and not self.cam_info[0]:  # its process ended by itself: nobody has told the miniscope anything
+            self._msg("The light of the miniscope may still be on. Unplug the miniscope, or press Connect all on the Devices page, which switches it off.", "ERROR")
+
     def start_signal(self, after: int = 0) -> tuple[list[tuple[float, bool]], int, float]:
         """In place of a wire, for a camera on this computer (drivers/trigger_in/program.py): (changes from number `after` on, how many there are, known).
         A change is (time, high), by time.perf_counter(): high with the first image of each file. known: there are no others up to this time."""
@@ -177,13 +183,24 @@ class MiniscopeEngine(Engine):
         if not len(q):
             return np.zeros((0, 3))
         held = self.cfg["miniscope"]["held_level"]
-        return orientation.angles(orientation.level(q, held) if len(held) == 4 else q)
+        return orientation.angles(orientation.level(q, held, self.cfg["miniscope"]["nose"]) if len(held) == 4 else q)
 
     def hold_level(self, on: bool = True) -> None:
         """The head is held level and straight now: count the angles from here. False: those of the sensor again. The files keep what the sensor gave."""
         if on and self.pose is None:
             raise RuntimeError("The head orientation is not known yet. Start Live first.")
         self.cfg["miniscope"]["held_level"] = [float(v) for v in self.pose] if on else []
+        if not on:
+            self.cfg["miniscope"]["nose"] = []
+        if self.commutator is not None:
+            self.commutator.level_changed()
+
+    def nose_is_down(self) -> None:
+        """The head is held with its nose down now: from this and the pose that was held level follows what is pitch and what is roll."""
+        held = self.cfg["miniscope"]["held_level"]
+        if len(held) != 4 or self.pose is None:
+            raise RuntimeError("Hold the head level first and press Head is level now.")
+        self.cfg["miniscope"]["nose"] = list(orientation.nose(held, self.pose))
         if self.commutator is not None:
             self.commutator.level_changed()
 

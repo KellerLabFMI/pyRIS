@@ -30,5 +30,6 @@ MINISCOPE = _merge(DEFAULTS, {
         "focus": 0.0,  # of the electric lens
         "neuron_px": 12.0,  # width of a neuron in the image: what is much wider is taken for background
         "held_level": [],  # quaternion that the sensor gave while the head was held level; empty: the angles are those of the sensor itself
+        "nose": [],  # where the nose is, as a direction in the sensor; empty: along its x axis (orientation.py)
     },
 })

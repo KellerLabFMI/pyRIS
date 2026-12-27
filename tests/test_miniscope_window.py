@@ -90,6 +90,32 @@ def test_a_model_shows_only_what_it_has(window, tmp_path):
     assert ("qw" in head) == (model != "miniscope-v3") and ("led2_percent" in head) == (model == "miniscope-v4-two-leds")
 
 
+def test_level_and_nose_down_make_the_angles_those_of_the_head(window):
+    w, e = window, window.engine
+    from pyris.engine.miniscope.orientation import _times, from_angles
+    built_in = from_angles(90, 10, 0)  # the nose is at the side of the sensor
+    assert not w.head.nose_btn.isEnabled() and "mixed up" in w.head.nose_state.text()
+    e.pose = tuple(_times(from_angles(50, 0, 0), built_in))
+    w.head.level_btn.click()
+    w.head.nose_btn.click()  # not tilted
+    assert not w.cfg["miniscope"]["nose"]
+    tilted = tuple(_times(from_angles(50, -40, 0), built_in))
+    e.pose = tilted
+    w.head.nose_btn.click()
+    assert len(w.cfg["miniscope"]["nose"]) == 3 and "mixed up" not in w.head.nose_state.text()
+    assert e.angles([tilted])[0][1:] == pytest.approx((-40, 0), abs=1e-6)
+    w.head.sensor_btn.click()
+    assert not w.cfg["miniscope"]["held_level"] and not w.cfg["miniscope"]["nose"]
+
+
+def test_a_camera_process_that_dies_says_that_the_light_may_be_on(window):
+    w, e = window, window.engine
+    w._live()
+    w.until(lambda: e.state == "live" and e.latest_frame(0) is not None)
+    e.cam_proc[0].kill()
+    w.until(lambda: any("may still be on" in str(m) for m in e.messages))
+
+
 def test_the_commutator_is_chosen_in_the_settings(window):
     w = window
     w.show_page("Settings")

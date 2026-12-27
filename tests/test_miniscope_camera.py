@@ -35,6 +35,7 @@ class Daq:
         self.recording, self.edges = None, []  # numbers of the frames at whose end the Sync Output changed
         self.led = 0  # of 255, as sent: 255 is dark
         self.opened = 0
+        self.unreadable, self.numbers_stand = 0, False
 
     # what cv2.VideoCapture has
     def grab(self):
@@ -53,6 +54,9 @@ class Daq:
         return True
 
     def retrieve(self):
+        if self.unreadable:
+            self.unreadable -= 1
+            return False, None
         raw = np.zeros((1, 2 * self.width * self.height), np.uint8)
         raw[0, ::2], raw[0, 1::2] = 255 - self.led, 77  # brightness, colour
         return True, raw
@@ -70,6 +74,8 @@ class Daq:
 
     def get(self, name):
         if name == protocol.FRAME_NUMBER:
+            if self.numbers_stand:
+                return 7.0
             return float(self.frame & 0xFFFF)
         if name == protocol.TRIGGER:
             return float(self.trigger)
@@ -176,8 +182,8 @@ def test_images_values_and_order_of_the_first_commands(cam):
     assert values["led_percent"] == 50 and values["qw"] == 1 and values["sound"] == 1 and values["time_s"] == 0
     assert [v["daq_frame"] for _, _, v in got] == [(got[0][2]["daq_frame"] + k) & 0xFFFF for k in range(5)]
     sent = cam.daq.got
-    assert sent[:2] == [list(p) for p in protocol.SLOW_LINK]  # nothing else gets through before
-    assert sent[2:2 + len(cam.scope["init"])] == [list(p) for p in cam.scope["init"]]
+    assert sent[:4] == 2 * [list(p) for p in protocol.SLOW_LINK]  # nothing else gets through before
+    assert sent[4:4 + len(cam.scope["init"])] == [list(p) for p in cam.scope["init"]]
     assert cam.daq.recording == 1
 
 
@@ -265,9 +271,9 @@ def test_the_other_models_give_images_of_their_size(cam, model, fps):
         c.start()
         image, _, values = frames(c, 2)[-1]
         assert image.shape == (c.sensor_height, c.sensor_width) and ("qw" in values) == c.scope["head_orientation"] and "led2_percent" not in values
-        first = 2 + len(c.scope["init"])
-        assert c.daq.got[:2] == [list(p) for p in (protocol.SLOW_LINK if model == "miniscope-v3" else protocol.FAST_LINK)]
-        assert c.daq.got[2:first] == [list(p) for p in c.scope["init"]]
+        first = 4 + len(c.scope["init"])
+        assert c.daq.got[:4] == 2 * [list(p) for p in (protocol.SLOW_LINK if model == "miniscope-v3" else protocol.FAST_LINK)]
+        assert c.daq.got[4:first] == [list(p) for p in c.scope["init"]]
     finally:
         c.close()
 
@@ -303,6 +309,43 @@ def test_a_cable_that_comes_loose_does_not_end_the_recording(cam):
     assert cam.daq.led == 153 and cam.daq.got[:2] == [list(p) for p in protocol.SLOW_LINK]
     assert first[1] > 6 and first[2]["time_s"] > 0.1  # the gap was counted from the time
     assert len(cam.news()) == 2 and not cam.news()
+
+
+def test_an_image_that_cannot_be_read_is_a_lost_one_and_no_broken_cable(cam):
+    started(cam)
+    before = frames(cam, 5)[-1][1]
+    cam.daq.unreadable = 1
+    until(lambda: not cam.daq.unreadable)
+    got = [n for _, n, _ in frames(cam, 12)]
+    assert got[-1] == before + 13 and not cam.news()  # one is missing, nothing was opened anew
+    cam.daq.unreadable = 10 ** 6
+    until(lambda: any("can be read" in n for n in cam._news))
+
+
+def test_a_frame_number_that_stands_still_is_told_once(cam):
+    cam.daq.numbers_stand = True
+    started(cam)
+    values = frames(cam, 30)[-1][2]
+    assert values["sound"] == 0  # the orientation may be an old one too
+    assert len([n for n in cam.news() if "stands still" in n]) == 1
+
+
+def test_a_sensor_that_says_nothing_is_told_once(cam, monkeypatch):
+    monkeypatch.setattr("pyris.drivers.camera.miniscope.SILENT_S", 0.2)
+    cam.daq.quaternion = (0.0, 0.0, 0.0, 0.0)
+    started(cam)
+    frames(cam, 40)
+    assert len([n for n in cam.news() if "No orientation" in n]) == 1
+
+
+def test_a_daq_at_usb_2_is_said(cam, monkeypatch):
+    import sys
+    import types
+    seen = [types.SimpleNamespace(vid=protocol.VENDOR, pid=protocol.PRODUCT_USB2, path="", index=0)]
+    monkeypatch.setitem(sys.modules, "cv2_enumerate_cameras", types.SimpleNamespace(enumerate_cameras=lambda api: seen))
+    monkeypatch.setitem(sys.modules, "cv2", types.SimpleNamespace(CAP_V4L2=200, CAP_MSMF=1400, CAP_DSHOW=700))
+    with pytest.raises(_Lost, match="USB 2"):
+        cam._find()
 
 
 def test_what_is_missing_is_said(cam):
@@ -358,6 +401,34 @@ def test_the_tilt_of_the_sensor_is_taken_out():
     for turn, pitch, roll in ((30, 0, 0), (0, 20, 0), (0, 0, 15), (40, -20, 10)):
         got = orientation.angles(orientation.level([sensor(70 + turn, pitch, roll)], held))[0]
         np.testing.assert_allclose((got - (turn, pitch, roll) + 180) % 360, 180, atol=1e-6)
+
+
+def test_pitch_is_positive_when_the_nose_goes_up():
+    """By turning the nose itself, not by the way back of the same formula. x to the front, z up."""
+    nose = orientation._turned(orientation.from_angles(0, 20, 0), (1, 0, 0))
+    assert nose[2] == pytest.approx(np.sin(np.radians(20)))
+    right = orientation._turned(orientation.from_angles(0, 0, 15), (0, -1, 0))
+    assert right[2] == pytest.approx(-np.sin(np.radians(15)))
+    left = orientation._turned(orientation.from_angles(30, 0, 0), (1, 0, 0))
+    assert left[1] > 0
+
+
+@pytest.mark.parametrize("built_in", [0, 90, 180, 217])
+def test_nose_down_says_what_is_pitch_and_what_is_roll(built_in):
+    """However the sensor was built in, and whichever program's axes it has."""
+    tilt = orientation._times(orientation.from_angles(built_in, 0, 0), orientation.from_angles(0, 12, -8))
+
+    def sensor(*head):
+        return tuple(orientation._times(orientation.from_angles(*head), tilt))
+    held = sensor(70, 0, 0)
+    nose = orientation.nose(held, sensor(100, -35, 0))  # turned a little on the way
+    for held_now in (held, sensor(-120, 0, 0)):  # a new level pose of the same mounting keeps the nose
+        for turn, pitch, roll in ((0, 20, 0), (0, 0, 15), (40, -20, 10)):
+            start = 70 if held_now is held else -120
+            got = orientation.angles(orientation.level([sensor(start + turn, pitch, roll)], held_now, nose))[0]
+            np.testing.assert_allclose((got - (turn, pitch, roll) + 180) % 360, 180, atol=1e-6)
+    with pytest.raises(ValueError, match="tilted"):
+        orientation.nose(held, sensor(90, -5, 0))
 
 
 def test_heading_without_jumps():
