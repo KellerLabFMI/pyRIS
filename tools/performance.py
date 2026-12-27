@@ -35,7 +35,7 @@ MUCH = 1.25
 LEAST = {"s": 0.15, "ms": 1.0, "MB": 25.0}  # smaller differences are noise
 RESULT = "RESULT "
 # The fixed version. A newer one hides what was lost until then, so only the user decides to move it (CLAUDE.md).
-SINCE = "e7ebe2e183fe78babb745e45e2a0eb2dbfd3cbbe"  # 24 December 2026, with the speed work of #93
+SINCE = "b33e8dc985d2d27a629237600c153510d83c015a"  # 27 December 2026, common run 26 (#610); before: e7ebe2e, of 24 December
 
 
 # ------------------------------------------------------------------ what is measured, each in a process of its own
@@ -382,21 +382,15 @@ def measure_files():
     return out
 
 
-def measure_keeping_up():
-    """What has to be done again and again while a recording runs, faster than the data come."""
+# What has to be done again and again while a recording runs, faster than the data come. One function for each part of the program: what an older
+# version cannot do yet then costs only its own values.
+def measure_signal_files():
     import datetime
 
     import numpy as np
     from pyris.engine.auxrec.lvdfile import LvdWriter
-    from pyris.engine.config import load_config
-    from pyris.engine.ephys import detectors, oefile
-    from pyris.engine.fiber.traces import Roi as Fiber, roi_means
-    from pyris.engine.miniscope.background import without
-    from pyris.engine.registration import Reference
-    from pyris.engine.timing import AcqParams, Roi, SensorModel, solve
-    from pyris.engine.waveforms import Generator, OutputLines
+    from pyris.engine.ephys import oefile
     folder, rng, out = Path(tempfile.gettempdir()), np.random.default_rng(0), {}
-
     # 10 s of 16 channels at 10 kHz, in blocks of 0.1 s
     block, number = rng.normal(size=(1000, 16)), iter(range(1000))
 
@@ -416,87 +410,131 @@ def measure_keeping_up():
             w.write(electrodes)
         w.close()
     out["write 10 s of 64 electrodes, ms"] = _shortest(electrode_file, 5) * 1000
+    return out
 
+
+def measure_board_output():
+    from pyris.engine.config import load_config
+    from pyris.engine.timing import AcqParams, Roi, SensorModel, solve
+    from pyris.engine.waveforms import Generator, OutputLines
     cfg = load_config("does-not-exist.yaml")
     schedule = solve(AcqParams(mode="minimal_crosstalk", exposure_s=9e-3, roi=Roi(424, 470, 1200, 1108)), SensorModel())
     gen = Generator(schedule, OutputLines.from_config(cfg), None, park_v=cfg["galvo"]["park_v"])
-    out["output of the board for 10 s, ms"] = _shortest(lambda: [gen.chunk(k * 10000, 10000) for k in range(100)], 5) * 1000
+    return {"output of the board for 10 s, ms": _shortest(lambda: [gen.chunk(k * 10000, 10000) for k in range(100)], 5) * 1000}
 
-    # The closed loop: a tetrode at 30 kHz with spikes, in blocks of 8 samples, as with an answer within 1 ms
-    signal = rng.normal(0, 10, (6 * 30000, 4))
+
+def measure_closed_loop():
+    """A tetrode at 30 kHz with spikes, in blocks of 8 samples, as with an answer within 1 ms."""
+    import numpy as np
+    from pyris.engine.ephys import detectors
+    signal = np.random.default_rng(0).normal(0, 10, (6 * 30000, 4))
     for at in range(300, len(signal) - 100, 600):
         signal[at:at + 12] -= 150 * np.hanning(12)[:, None]
 
     def loop(kind, columns):
-        detector = detectors.make({"name": kind, "kind": kind, "on": True}, 30000.0)
-        x = signal[:, :columns]
-        for a in range(0, 4 * 30000, 8):
+        """The last 2 s: before, it learns what is usual."""
+        detector, x, learned = detectors.make({"name": kind, "kind": kind, "on": True}, 30000.0), signal[:, :columns], 4 * 30000
+        for a in range(0, learned, 8):
             detector.feed(x[a:a + 8], a)
-        n = 2 * 30000 // 8
         began = time.perf_counter()
-        for a in range(4 * 30000, 4 * 30000 + 8 * n, 8):
+        for a in range(learned, len(x), 8):
             detector.feed(x[a:a + 8], a)
         return time.perf_counter() - began
-    for kind, words in (("spikes", "spikes of a tetrode"), ("band", "strength of a band"), ("phase", "phase")):
-        out[f"closed loop, 2 s, {words}, ms"] = min(loop(kind, 4 if kind == "spikes" else 1) for _ in range(3)) * 1000
+    return {f"closed loop, 2 s, {words}, ms": min(loop(kind, columns) for _ in range(3)) * 1000
+            for kind, columns, words in (("spikes", 4, "spikes of a tetrode"), ("band", 1, "strength of a band"), ("phase", 1, "phase"))}
 
-    frame = rng.integers(0, 4000, (1200, 1920)).astype(np.uint16)
-    fibers = [Fiber(str(k), 200 + 180 * (k % 8), 200 + 250 * (k // 8), 60, number=k + 1) for k in range(24)]
+
+def measure_fiber_means():
+    import numpy as np
+    from pyris.engine.fiber.traces import Roi, roi_means
+    frame = np.random.default_rng(0).integers(0, 4000, (1200, 1920)).astype(np.uint16)
+    fibers = [Roi(str(k), 200 + 180 * (k % 8), 200 + 250 * (k // 8), 60, number=k + 1) for k in range(24)]
     roi_means(frame, fibers)
-    out["24 fibres in 100 frames, ms"] = _shortest(lambda: [roi_means(frame, fibers) for _ in range(100)], 5) * 1000
+    return {"24 fibres in 100 frames, ms": _shortest(lambda: [roi_means(frame, fibers) for _ in range(100)], 5) * 1000}
 
-    tissue = np.repeat(np.repeat(rng.gamma(0.5, 100, (110, 110)), 6, 0), 6, 1).astype(np.uint16)
-    images = [tissue[y:y + 600, x:x + 600] for y, x in ((20, 20), (22, 17), (18, 23), (21, 21))]
-    reference = Reference()
+
+def _moving() -> list:
+    """Images of a place that moves."""
+    import numpy as np
+    tissue = np.repeat(np.repeat(np.random.default_rng(0).gamma(0.5, 100, (110, 110)), 6, 0), 6, 1).astype(np.uint16)
+    return [tissue[y:y + 600, x:x + 600] for y, x in ((20, 20), (22, 17), (18, 23), (21, 21))]
+
+
+def measure_register():
+    from pyris.engine.registration import Reference
+    images, reference = _moving(), Reference()
     for image in images * 10:
         reference.find({0: image})
-    out["Register, 20 images, ms"] = _shortest(lambda: [reference.find({0: image}) for image in images * 5], 5) * 1000
-    out["miniscope, background of 20 images, ms"] = _shortest(lambda: [without(image, 12.0) for image in images * 5], 5) * 1000
-    return out
+    return {"Register, 20 images, ms": _shortest(lambda: [reference.find({0: image}) for image in images * 5], 5) * 1000}
 
 
-def measure_analysis():
-    """What the data viewer calculates, and what is done with the files after a recording."""
+def measure_background():
+    from pyris.engine.miniscope.background import without
+    images = _moving()
+    return {"miniscope, background of 20 images, ms": _shortest(lambda: [without(image, 12.0) for image in images * 5], 5) * 1000}
+
+
+# What the data viewer calculates, and what is done with the files after a recording
+def measure_traces():
     import numpy as np
-    from pyris.engine import combine, compression
     from pyris.engine.responses import Window, of_trace
     from pyris.engine.spikes import estimate
-    from pyris.engine.twophoton import cellactivity, hologram, render, sharpen
-    from pyris.engine.widfile import WidWriter, write_wii
-    from scipy import ndimage
-    folder, rng, out = Path(tempfile.gettempdir()), np.random.default_rng(0), {}
-
+    rng = np.random.default_rng(0)
     trace = np.convolve(rng.random(60000) < 0.01, np.exp(-np.arange(90) / 20))[:60000] * 200 + rng.normal(1000, 10, 60000)
-    out["Estimate spikes, 60000 frames, ms"] = _shortest(lambda: estimate(trace, 30.0, 0.7), 3) * 1000
     window = Window(2.0, 5.0, 2.0, 0.0, 1.0)
-    out["mean response to 300 stimuli, 10 ROIs, ms"] = _shortest(lambda: [of_trace(trace, 30.0, np.arange(10, 1910, 6.33), window) for _ in range(10)], 5) * 1000
+    return {"Estimate spikes, 60000 frames, ms": _shortest(lambda: estimate(trace, 30.0, 0.7), 3) * 1000,
+            "mean response to 300 stimuli, 10 ROIs, ms": _shortest(
+                lambda: [of_trace(trace, 30.0, np.arange(10, 1910, 6.33), window) for _ in range(10)], 5) * 1000}
 
-    pieces = rng.normal(100, 10, (120, 200, 300)).astype(np.float32)
+
+def measure_cells():
+    import numpy as np
+    from pyris.engine.twophoton import cellactivity
+    pieces = np.random.default_rng(0).normal(100, 10, (120, 200, 300)).astype(np.float32)
     for k in range(20):
         y, x = 20 + 40 * (k // 7), 20 + 40 * (k % 7)
         pieces[5 * k:5 * k + 8, y:y + 10, x:x + 10] += 60
-    out["cells by their activity, ms"] = _shortest(lambda: cellactivity.find(pieces, (1.0, 1.0), 12.0, likely=0.2), 3) * 1000
+    return {"cells by their activity, ms": _shortest(lambda: cellactivity.find(pieces, (1.0, 1.0), 12.0, likely=0.2), 3) * 1000}
 
+
+def measure_z_series():
+    import numpy as np
+    from pyris.engine.twophoton import hologram, render, sharpen
+    from scipy import ndimage
+    rng, size = np.random.default_rng(0), (2.0, 0.5, 0.5)
     volume = np.zeros((40, 256, 256), np.float32)
     volume[tuple(rng.integers(0, n, 400) for n in volume.shape)] = 1000
     volume = ndimage.gaussian_filter(volume, (1.5, 2, 2)) + rng.random(volume.shape).astype(np.float32) * 0.2
-    scene = render.make_scene(volume, (2.0, 0.5, 0.5))
-    out["Hologram, one view, ms"] = _shortest(lambda: hologram.draw([scene], render.turned(20, 30), hologram.Look("through"), [(0, 255, 0)]), 5) * 1000
+    scene = render.make_scene(volume, size)
+    return {"Hologram, one view, ms": _shortest(
+                lambda: hologram.draw([scene], render.turned(20, 30), hologram.Look("through"), [(0, 255, 0)]), 5) * 1000,
+            "Deconvolve, 5 rounds, ms": _shortest(lambda: sharpen.sharpen(volume, size, (4.0, 1.0, 1.0), rounds=5), 3) * 1000}
 
-    out["Deconvolve, 5 rounds, ms"] = _shortest(lambda: sharpen.sharpen(volume, (2.0, 0.5, 0.5), (4.0, 1.0, 1.0), rounds=5), 3) * 1000
 
-    records = folder / "recording"
-    records.mkdir()
-    base = "S1-T350001"
-    w = WidWriter(records / f"{base}_ch525.wid")
+def _recording() -> Path:
+    import numpy as np
+    from pyris.engine.widfile import WidWriter, write_wii
+    rng, folder = np.random.default_rng(0), Path(tempfile.gettempdir()) / "recording"
+    folder.mkdir()
+    w = WidWriter(folder / "S1-T350001_ch525.wid")
     for _ in range(100):
         w.write(rng.poisson(800, (512, 512)).astype(np.uint16))
     w.close()
-    write_wii(records / f"{base}_ch525.wii", 10.0, 10, [0, 0, 512, 512], (512, 512))
-    out["compress 100 frames, ms"] = _shortest(
-        lambda: compression.compress_wid(records / f"{base}_ch525.wid", folder / f"{time.perf_counter_ns()}.h5"), 3) * 1000
-    out["one file for a recording, ms"] = _shortest(lambda: combine.combine(base, [records], folder, images=True, again=True, say=lambda *_: None), 3) * 1000
-    return out
+    write_wii(folder / "S1-T350001_ch525.wii", 10.0, 10, [0, 0, 512, 512], (512, 512))
+    return folder
+
+
+def measure_compression():
+    from pyris.engine import compression
+    wid, number = _recording() / "S1-T350001_ch525.wid", iter(range(100))
+    return {"compress 100 frames, ms": _shortest(lambda: compression.compress_wid(wid, wid.with_name(f"{next(number)}.h5")), 3) * 1000}
+
+
+def measure_one_file():
+    from pyris.engine import combine
+    folder = _recording()
+    return {"one file for a recording, ms": _shortest(
+        lambda: combine.combine("S1-T350001", [folder], folder.parent, images=True, again=True, say=lambda *_: None), 3) * 1000}
 
 
 MEASURE = {n.removeprefix("measure_"): f for n, f in list(globals().items()) if n.startswith("measure_")}
