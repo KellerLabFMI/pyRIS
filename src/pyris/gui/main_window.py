@@ -45,7 +45,7 @@ from .stim_trace import StimStrip, StimSwitch
 from .triggers import share
 from labstyle import SIZE, plot_pen
 
-from . import pages_part, theme
+from . import pages_part, shared_part, theme
 from .reset_view import ResetView
 
 CHANNEL_LABELS = {"separate": "Separate cameras (one channel per camera)", "single": "Single channel",
@@ -243,8 +243,9 @@ class MainWindow(BaseWindow):
 
     def _settings_page(self, sections=None, **more) -> SettingsPage:
         return SettingsPage(self.engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
-                            sections=[*(sections or default_sections(self.cfg)), computers.SECTION, share.section(), pages_part.SECTION],
-                            parts={"Computers": computers.ComputersPart(self.cfg, self.HERE), "Pages": pages_part.PagesPart(self), "Triggers": share.State(self.link_state)}, **more)
+                            sections=[*(sections or default_sections(self.cfg)), shared_part.SECTION, computers.SECTION, share.section(), pages_part.SECTION],
+                            parts={shared_part.NAME: shared_part.SharedPart(self.cfg), "Computers": computers.ComputersPart(self.cfg, self.HERE),
+                                   "Pages": pages_part.PagesPart(self), "Triggers": share.State(self.link_state)}, **more)
 
     @property
     def optics(self) -> OpticsTab:

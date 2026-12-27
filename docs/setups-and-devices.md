@@ -105,6 +105,26 @@ to the devices, and all messages. Old files are deleted. When something went wro
 
 The command line shows in short what is done (`Stage: moving to a location`). With `--debug` it shows everything that goes into the log file.
 
+## Main and Listeners on several computers
+
+The Main keeps one small folder, `data/shared` in its pyRIS folder, with all that its Listeners need: the running stack ID, where each machine saves, and which
+machine has which modules. A Listener is told only where this folder is, and adds its own details there.
+
+1. **On the Main:** start pyRIS once with its setup. *Settings, Main and Listeners* shows the folder. Share it in Windows (Properties, Sharing, Advanced Sharing)
+   under the name `pyRIS`. The Windows users of the Listeners need the permission Change in the sharing, and Modify on the page Security. pyRIS shares nothing by itself.
+2. **On each Listener:** nothing, if the private settings name the computer of the Main (`rig.computers`): it looks at `\\<computer>\pyRIS`. Otherwise enter the
+   folder when you make the setup, or in *Settings, Main and Listeners*. The same page says whether the folder can be reached and written to. Start pyRIS
+   again after a change.
+
+- The Main knows its Listeners from the same folder: the page lists each with its computer, its modules and where it saves. A Listener that was made on its own computer
+  counts for the locked pages of the Main from its next start on. Of two that have the same number or module, the one that told last counts. To take one out, delete its file in
+  `data/shared/<setup>/setups/`.
+- Share only this folder, not all of pyRIS: the Listeners write into it, and nobody else should be able to change the program of the Main.
+- What is entered is kept on that computer, in `rigs/shared_folders.yaml`, which git ignores. For all Listeners of a Main it can be in the private settings of the Main,
+  `rig: {shared_folder: ...}`.
+- The save folders are shared separately, to read only is enough: the *Data viewer* then shows the recordings of all machines.
+- The lab's stack IDs come from the NAS (`stack_id_folder`), and only the Main needs that folder.
+
 ## Private settings
 
 pyRIS holds nothing that could not be public. What belongs to the lab is in the private repository
@@ -125,7 +145,7 @@ It has a `pyris/rigs/<setup>/rig.yaml` for each setup, which is merged over the 
 
 | Private repository | Here |
 |---|---|
-| network folders (`stack_id_folder`, `current_stack_id_file`, `mouse_folder`) | devices |
+| network folders (`stack_id_folder`, `mouse_folder`) | devices |
 | Windows names of the PCs (`rig.computers`) | wiring and ports |
 | save folders, other folders and files on a PC (`digitizer.bitfile`) | limits, `ready` |
 
@@ -134,7 +154,7 @@ It has a `pyris/rigs/<setup>/rig.yaml` for each setup, which is merged over the 
   (`data/users_dummy_server`), and the start window warns of it. At the first start with the real folder everything is copied to it.
 - **If the file of a setup is missing,** its hardware is not used, and the start dialog says what to do. `--simulate` works without it, and
   so does `--config`, which reads only the file it names.
-- **The three network folders** cannot be changed on the Settings page, and no profile keeps them, once the private settings have them. So a
+- **These network folders** cannot be changed on the Settings page, and no profile keeps them, once the private settings have them. So a
   new address there reaches every user.
 - **Passwords and tokens** go into neither repository, but into environment variables of the PC. pyRIS needs none today.
 
