@@ -757,7 +757,7 @@ class BehaviourEngine(StartsUp):
             x0, y0, w, h = 0, 0, width, height  # a body part that was clicked is outside the region
         own = t["method"] == "network" and str(t["model"]).strip() not in ("", EXAMPLE)
         self.training.send(labels, {"binning": int(t["binning"]) if own else binning_for(w, h), "region": None if (w, h) == (width, height) else [x0, y0, w, h],
-                                    "size": [width, height]})
+                                    "size": [width, height], "any_direction": bool(self.cfg["training"]["any_direction"])})
 
     def being_written(self, path) -> bool:
         """It belongs to a recording that is not complete yet. Nobody else may open it: Windows would not let it get its name."""

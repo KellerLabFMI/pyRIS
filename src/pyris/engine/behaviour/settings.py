@@ -86,6 +86,7 @@ BEHAVIOUR: dict = {
     "training": {
         "labels_folder": "data/behaviour_labels",  # on this computer
         "folder": "",  # shared with the computer that trains, usually on the NAS. Its path does not belong into the repository
+        "any_direction": False,  # the animal can face any direction in the image, as from below or above: the network learns the images turned by any angle
         "images": 20,  # that are taken from a recording at a time
     },
     "session_info": {},
@@ -93,7 +94,7 @@ BEHAVIOUR: dict = {
                 "parts": {},  # name of a body part: true or false, whether it is drawn. Not named: true, but false on the edge of a pupil
                 "marker_px": 11},  # size of the marks of the body parts in the image, in pixels of the screen
     "simulation": {"first_s": 3.0, "high_s": 8.0, "period_s": 14.0, "speed": 1.0, "fps": 30.0, "exposure_ms": 10.0, "width": 744, "height": 480,
-                   "lose_frames": [], "own_clock": False, "file": ""},  # file: play this .avi or .eye file of a real recording
+                   "lose_frames": [], "own_clock": False, "view": "eye", "file": ""},  # view: eye | below, a mouse on a transparent floor; file: play this .avi or .eye file of a real recording
 }
 
 FORMATS = {"avi 1": "Motion JPEG (.avi), finest, about 4 times smaller", "avi 2": "Motion JPEG (.avi), about 10 times smaller",
