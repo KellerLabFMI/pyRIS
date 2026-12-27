@@ -22,7 +22,7 @@ from ...engine.vr.settings import FLAT, FOLLOWS, LEAST, LONGEST_S, MOST, ON_DISP
 from .. import pages_part, tables, theme
 from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
-from ..devices_page import _Card
+from ..devices_page import _Card, where
 from ..settings_page import SettingsPage
 from ..triggers import share
 from .page import problem_to_host, tell_host
@@ -329,7 +329,7 @@ class DevicesPage(QtWidgets.QWidget):
         for kind, title, address in (("vr_screen", "Displays" if flat else "Projector", f"screen {number}" if number else ""),
                                      ("vr_position", "Input for the position", ", ".join(x for x in inputs(cfg).values() if x)),
                                      ("vr_marker", "Marker outputs", ", ".join((*analog_lines(cfg), *digital_lines(cfg))))):
-            c = self.cards[kind] = _Card(title, "simulated" if is_simulated(cfg, kind) else address or "not entered")
+            c = self.cards[kind] = _Card(title, where(cfg, kind, address or "not entered"))
             v.addWidget(c)
         self.connect_btn = QtWidgets.QPushButton("Connect all")
         self.connect_btn.setIcon(icon("plug"))
