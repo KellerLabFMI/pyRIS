@@ -22,7 +22,7 @@ from ...engine.ephys.host import called
 from ...engine.ephys.settings import LOWEST_MS, RECORDED, check, kind
 from ...engine.files import SOURCES, SPACE, FolderWatch
 from ...engine.manipulator import INWARD, NAMES
-from .. import theme
+from .. import pages_part, theme
 from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
 from ..detach import seen
@@ -227,7 +227,8 @@ class EphysWindow(BaseWindow):
             self.stim = StimPage(engine, self.stim_views, [(self.tip, tuple(self.stim_views))])
             self.stim.parts_made.connect(self.detach.restore)
         for w in (page, *([self.stim] if self.stim else []), ChannelsPage(engine), self.devices,
-                  SettingsPage(engine, sections=sections(self.cfg, host is not None and engine.host.here == "imaging"), check=check,
+                  SettingsPage(engine, sections=[*sections(self.cfg, host is not None and engine.host.here == "imaging"), *([pages_part.SECTION] if host is None else [])],
+                               check=check, parts={"Pages": pages_part.PagesPart(self)} if host is None else None,
                                on_applied=self._applied)):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)

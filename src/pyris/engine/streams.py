@@ -9,7 +9,7 @@ of each one is:
     vr: {rig4-2p-aux: aux}
     behaviour: {behaviour-camera: aux}
 
-A setup named there stands for its parts too (rigs.py): the VR controller and the virtual reality of rig4-2p-aux.
+A setup named there stands for its parts too (rigs.py): the VR controller and the virtual reality of rig4-2p-aux, the behaviour camera of rig2-wf-1c-aux.
 The setup of an auxiliary recorder needs no such line about the images: it is found from the other side, in the rig files. If the private settings name the computers
 of a setup (`rig.computers`), these count and not the word imaging or aux. The window locks the page of a stream whose device is not here, and shows
 the reason (page_list.py)."""
@@ -18,10 +18,11 @@ from __future__ import annotations
 
 import socket
 from dataclasses import dataclass
+from pathlib import Path
 
 from .. import drivers, rigs
-from . import renamed
-from .config import load_config, rig_name
+from . import machines, renamed
+from .config import load_config, rig_name, setup_id, whole_setup
 from .stim.control import PLACES
 
 
@@ -77,6 +78,16 @@ def choices(stream: str) -> dict:
     return {name: known[name] for name in dict.fromkeys(r.setup for r in known.values() if r.engine in STREAMS[stream].engines)}
 
 
+def offered(stream: str, cfg: dict) -> dict:
+    """The choices that make sense for these settings. The behaviour camera in the folder of another setup is on the computer of that one, so it is
+    left out, and a setup that uses its own needs no other. What the settings name is always there, so that it can be taken out again."""
+    found, named = choices(stream), cfg.get(stream) or {}
+    if stream != "behaviour":
+        return found
+    own = any(place and name in found and found[name].engine != stream for name, place in named.items())
+    return {name: r for name, r in found.items() if name in named or (r.engine == stream and not own)}
+
+
 def title(stream: str, name: str) -> str:
     """What a setup named in the settings stands for here, in words: a widefield setup whose part is the EEG is that EEG."""
     known = rigs.rigs()
@@ -113,12 +124,20 @@ def _computer(place: str, names=()) -> str:
     return PLACES[place] + (f" {' or '.join(n.upper() for n in names)}" if names else "")
 
 
-def elsewhere(rig, place: str, here: str) -> str:
-    """What the locked page says: which device it expects, and where the user is."""
+def _device_of(rig) -> str:
     try:
-        device = device_words(load_config(rig.path))
+        return device_words(load_config(rig.path))
     except (OSError, ValueError, KeyError):  # a page must not fail because the file of another setup is wrong
-        device = "the device"
+        return "the device"
+
+
+def _with_device(there: str, found) -> str:
+    return f"{there} Its device: {', '.join(_device_of(r) for r in found)}." if there else ""
+
+
+def elsewhere(rig, place: str, here: str) -> str:
+    """What the locked page says of a setup that belongs to no room: which device it expects, and where the user is."""
+    device = _device_of(rig)
     if place == here:  # the names of the computers say something else than the place
         there = f"the computer {' or '.join(n.upper() for n in rig.computers)}"
     else:
@@ -130,10 +149,15 @@ def lock_reasons(cfg: dict, here: str) -> dict:
     """page -> why the program for this computer (here: imaging | aux) cannot show it, or an empty text. Only from the settings; if the device answers
     is another question."""
     known = rigs.rigs()
-    return {s.page: _lock_reason(cfg, stream, here, known) for stream, s in STREAMS.items()}
+    path = Path(cfg.get("_path") or "")
+    own = setup_id(whole_setup(path) or path) if rig_name(cfg) else ""
+    there = machines.lock_reasons(rigs.setups(), own, lambda opens: known[opens].computers if opens in known else ())
+    return {**there, **{s.page: _lock_reason(cfg, stream, here, known, there.get(s.page, "")) for stream, s in STREAMS.items()}}
 
 
-def _lock_reason(cfg: dict, stream: str, here: str, known: dict) -> str:
+def _lock_reason(cfg: dict, stream: str, here: str, known: dict, there: str) -> str:
+    """there: on which machine of the setup the module is, if not on this one (machines.py). A device that the settings, or the names of the computers,
+    put here opens the page all the same."""
     s, own = STREAMS[stream], rig_name(cfg) or "these settings"
     you = f"You are on {_computer(here, (this_computer(),))}."
     if stream == {"imaging": "imaging", "aux": "auxrec"}[here]:
@@ -144,16 +168,16 @@ def _lock_reason(cfg: dict, stream: str, here: str, known: dict) -> str:
             return f"Expects a camera or a scanner. No imaging setup names {own} as its auxiliary recorder (auxrec in its rig.yaml). {you}"
         if "imaging" in found.values():
             return f"The images are recorded by the program of {', '.join(found)}, on this computer too. Open that setup: this recorder is a page there."
-        return " ".join(elsewhere(known[name], "imaging", here) for name in found)
+        return _with_device(there, (known[name] for name in found)) or " ".join(elsewhere(known[name], "imaging", here) for name in found)
     try:
         wanted = places(cfg, stream)
     except ValueError as error:
         return str(error)
     if not wanted:
-        return f"No setup for {s.words} belongs to {own} yet. Choose it in Settings, Computers. {you}"
+        return there or f"No setup for {s.words} belongs to {own} yet. Choose it in Settings, Computers. {you}"
     if missing := [name for name in wanted if name not in known]:
         return f"There is no setup {', '.join(missing)} for {s.words}."
     simulate = bool(cfg.get("_simulate"))
     if any(is_here(known[name], place, here, simulate) for name, place in wanted.items()):
         return ""
-    return " ".join(elsewhere(known[name], place, here) for name, place in wanted.items())
+    return _with_device(there, map(known.get, wanted)) or " ".join(elsewhere(known[name], place, here) for name, place in wanted.items())

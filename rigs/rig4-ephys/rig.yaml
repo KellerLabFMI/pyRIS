@@ -6,6 +6,7 @@ rig:
   title: Electrophysiology of rig 4
   engine: ephys
   computers: []  # Windows name of the PC: in the lab's private settings
+  planned: true  # not installed yet (told on 26 December 2026); take this line out when it is
   ready: false  # true once everything is checked; until then only simulated devices
 
 hardware:

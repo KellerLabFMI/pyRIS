@@ -12,6 +12,23 @@ refuses to guess: the device then stays "not found", with the missing setting in
 
 **To confirm**
 
+- [ ] **Names of the NI boards.** NI MAX on this PC (26 December 2026) shows Dev1: PCIe-6363, Dev2: USB-6001, Dev3: USB-6001 with a red mark (usually a board that is entered but not found), and a
+      chassis PXIe-1073 whose modules are not known yet. `rig.yaml` has the names of the settings file of May 2020: scanner on Dev2, PMTs on Dev3. A USB-6001 cannot be the scanner's board: it has 2
+      analog outputs, port0 ends at line7, and its digital lines have no clock. Most likely the names moved by one, so that the scanner is on **Dev1** and the PMTs are on **Dev2**. Not
+      confirmed: unfold `PXIChassis1` in NI MAX (a PXIe board may be the scanner's), and read `Dev` in the settings file that Iris uses now. Then change `scanner.device`,
+      `flicker.clock_in` and `detectors` in `rig.yaml`. Until then every *Dev2* and *Dev3* of this PC in this list is the old name
+- [ ] **Connector panels** (photo of 26 December 2026): two BNC-2090A, both with the label *2PI Dev1*. Together they fit to one PCIe-6363, upper panel = connector 0, lower panel = connector 1. On the lower one
+      NI's labels mean other lines: AO0 is ao2, AO1 is ao3, P0.0 to P0.7 are port0/line8 to line15, PFI0 is port0/line16 (PFI0 is told so by NI's forum; check the others with NI's pinout).
+
+      | Seen on the photo | Fits to |
+      |---|---|
+      | Upper AO0: cable; upper AO1: free | y galvo on ao0 |
+      | Lower AO0 and AO1: a cable each, one with the label *PIEZO* | amplitude of the resonant scanner on ao2, piezo on ao3 |
+      | Upper panel: red wires from USER1 to PFI1 and from PFI2 to USER2 (by position, not readable), with cables at both USER sockets | line pulses on PFI1 and PFI2 |
+      | Lower panel: three wires side by side at P0.1 to P0.3 or P0.2 to P0.4 | flicker on line10, line11 and line12 |
+      | Lower panel: cable *SHT* at USER2, and its PFI0 socket is free | **does not fit**: `shutter_line` is line16. Where does the wire of USER2 go? |
+
+      Needed: photos from close by of both green terminal strips, with the black tape at their right ends lifted, and of the sockets AO0, AO1, PFI0, USER1 and USER2 of both panels
 - [ ] Resonant scanner: 12 kHz (follows from the 60 Hz frame rate that was given). Compare the rate with the real line trigger
       (`scan.resonance_hz`)
 - [ ] Imaging laser: Mai Tai or InSight. Either is found by itself, only its port is needed (`imaging_laser.com_port`)
@@ -35,6 +52,23 @@ refuses to guess: the device then stays "not found", with the missing setting in
       Also where the opto laser is coupled in
 - [ ] Windows name of the PC into `rig.computers` in the lab's private settings
 - [ ] Lines and ports in `rig.yaml` are still those of the old settings file
+
+**Opto laser: cable and lines** (told on 26 December 2026: the cable is probably not connected now)
+
+In the LabVIEW programs the light is given by the **auxiliary computer** (Listener), not by this one. The settings file of its programs (GK_RIG02.ini, March 2026) has `rms.AO_opto` = `Dev2/ao0`
+and `rms.AO_opto2` = `Dev2/ao1`; its Dev2 is a PCIe-6321 (NI MAX, 26 December 2026), which has exactly these two analog outputs. The programs of `Optogenetics`, `Project_AxA` and `Project_CAT` use
+them. The settings of Iris on this computer name no opto output, only a second flicker line, `Dev2/port0/line12`, most likely the gate. So pulses come from the Listener, and at most the gate from here.
+
+- [ ] Follow the cable with the label *OPTO*. On the photo it is in the top row of the unlabelled panel with numbered sockets above the two *2PI Dev1* panels, by position socket 8. That panel is no NI
+      connector: its terminals 1 to 16 are wired on, some by green wires to the digital lines (P0) of the upper *2PI Dev1* panel. Which terminal belongs to the *OPTO* socket, and where does its wire go?
+      If to a digital line of this computer, it is the gate and not the pulses
+- [ ] Where is its other end: at the laser (TTL or analog input?), or loose?
+- [ ] Is the laser itself connected and switched on: its USB or serial cable, key, interlock, fibre to the microscope?
+- [ ] Connect `Dev2/ao0` of the Listener to the input of the laser that the programs used. TTL or analog modulation? An analog input makes less light below 5 V
+- [ ] Is `Dev2/ao1` a second laser, or an LED? One label in that settings file is `Opto_led`
+- [ ] The same file also has `Dev2/ao0` for `vr.velM_scaling`, of another program. It must not run together with opto
+- [ ] Copy of the opto signal to an input of the auxiliary recorder (`rms.opto_channel` is 7 there; `rms.AI_opto_trigger` is on Dev4, which is no longer in the computer)
+- [ ] Before the light goes to an animal: pulse from the Listener, with an oscilloscope at the laser's input and a power meter at the objective; dark after Stop and when the program is closed
 
 **To find out or measure**
 

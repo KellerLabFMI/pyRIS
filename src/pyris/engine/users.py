@@ -353,6 +353,12 @@ def finish() -> None:
         _sync = None
 
 
+def again(say=lambda level, text: None) -> None:
+    """Another lab-config was chosen, which may name another folder."""
+    finish()
+    start(say)
+
+
 def state() -> tuple[str, str]:
     """(kind, words) about the NAS, for the start window."""
     if _sync is None:

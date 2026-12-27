@@ -170,7 +170,7 @@ class ScaleWindow(QtWidgets.QDialog):
         lay = self.layout_
         if self.step.value() != round(lay.step_um, 3):
             lay = lay.changed(self.movie.n, lay.frames, self.step.value(), lay.um_per_px)
-        self._start(Series(str(self.movie.path), str(self.movie.records or ""), lay, self.layer, self.stack, self.nm.value(),
+        self._start(Series(self.movie.source, str(self.movie.records or ""), lay, self.layer, self.stack, self.nm.value(),
                            self.movie.aspect if self.square.isChecked() else 0.0))
 
     def _moves(self) -> None:

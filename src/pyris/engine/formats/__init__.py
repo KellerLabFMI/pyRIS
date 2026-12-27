@@ -1,0 +1,153 @@
+"""Files that were not made by pyRIS, for the data viewer: images of other microscopes, TIFF of any kind, and NWB. Read only, no Qt.
+
+    movies = movies_of("mouse 3.czi", layer=0)    # one for each channel, used as every other playback.Movie
+    movies[0].layer_names                         # positions, scenes, or depths with a time series each: what the choice of the layer offers
+
+A module for each kind of file has a class made from other.File, which says what is in the file (other.Part) and reads one image of it. It is loaded, with
+the package that knows the format, when the first such file is opened: nothing of it is needed to start the program or to record.
+
+One file has several channels. Where only text goes on, to another process or into a plan, a channel is `source`: the path, "|" and its number. No path on
+Windows can have a "|" in it.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import threading
+import weakref
+from importlib import import_module
+from pathlib import Path
+
+KINDS = {".czi": ("Zeiss CZI", "zeiss"), ".lsm": ("Zeiss LSM", "tiff"), ".nd2": ("Nikon ND2", "nikon"), ".lif": ("Leica LIF", "leica"),
+         ".lof": ("Leica LOF", "leica"), ".oib": ("Olympus OIB", "olympus"), ".oif": ("Olympus OIF", "olympus"), ".ims": ("Imaris", "imaris"),
+         ".stk": ("MetaMorph STK", "tiff"), ".tif": ("TIFF", "tiff"), ".tiff": ("TIFF", "tiff"), ".btf": ("TIFF", "tiff"), ".nwb": ("NWB", "nwb"), ".xml": ("Bruker Prairie View", "bruker")}
+WITH_SIGNALS = ("nwb", "bruker")  # modules that have signals_of(path, zero)
+OF_FIBERS = ("_config.h5", "_aux.h5")  # beside the .tif of a fiber recording, which is not one of these
+_NUMBER = re.compile(r"\d+(?=\D*$)")  # the last one in a name
+
+_BRUKER = re.compile(r"(.+)_Cycle\d+_")  # any file of a cycle; the .xml of the recording has the name before that
+
+_open: weakref.WeakValueDictionary = weakref.WeakValueDictionary()  # (path, when it was written): File
+_lock = threading.Lock()
+
+
+def kind_of(path) -> tuple[str, str] | None:
+    """(what it is in words, module that reads it), or None: it is a file of pyRIS, or no images."""
+    path = Path(path)
+    kind = KINDS.get(path.suffix.lower())
+    if kind and path.suffix == ".tif" and any(path.with_name(path.stem + end).exists() for end in OF_FIBERS):
+        return None
+    if kind and kind[1] == "bruker" and not _is_bruker(path):
+        return None
+    return kind
+
+
+def _is_bruker(path) -> bool:
+    """Many things are .xml."""
+    try:
+        with open(path, "rb") as f:
+            return not _BRUKER.match(Path(path).name) and b"<PVScan" in f.read(500)
+    except OSError:
+        return False
+
+
+def main_of(path) -> Path:
+    """The file that stands for the whole recording: for a file of a cycle of Bruker its .xml, else the file itself."""
+    path = Path(path)
+    if (m := _BRUKER.match(path.name)) and _is_bruker(whole := path.with_name(f"{m[1]}.xml")):
+        return whole
+    return path
+
+
+def beside(name: str) -> tuple:
+    """How the names of the other files of this recording begin: those of Bruker."""
+    return (f"{name[:-4]}_Cycle", f"{name[:-4]}.") if name.lower().endswith(".xml") else ()
+
+
+def split(source) -> tuple[Path, int]:
+    """(path, number of the channel) of a `source`."""
+    path, bar, channel = str(source).rpartition("|")
+    return (Path(path), int(channel)) if bar and channel.isdecimal() else (Path(source), 0)
+
+
+def stem_of(source) -> str:
+    """For the name of a file that is made from a channel."""
+    path, channel = split(source)
+    return f"{path.name}_{channel + 1}" if "|" in str(source) else path.stem
+
+
+def open_file(path):
+    """The other.File, the same one for all that use it. It is closed when nobody does any more. OSError or ValueError if it cannot be read."""
+    path = Path(path)
+    kind = kind_of(path)
+    if kind is None:
+        raise ValueError(f"{path.name} is no file that this can read.")
+    key = str(path), path.stat().st_mtime_ns
+    with _lock:
+        file = _open.get(key)
+        if file is None:
+            module = import_module(f".{kind[1]}", __package__)
+            try:
+                file = module.open_file(path)
+            except (OSError, ValueError):
+                raise
+            except Exception as error:  # the packages raise what comes up: a damaged file must not end the thread that opens it
+                raise ValueError(f"{path.name} cannot be read: {type(error).__name__} {error}") from error
+            _open[key] = file
+        return file
+
+
+def movies_of(path, layer: int = 0) -> list:
+    """All channels. Empty: the file has no images, only signals (NWB)."""
+    from .other import OtherMovie
+    file = open_file(path)
+    return [OtherMovie(file, layer, k) for k in range(len(file.layers[min(layer, len(file.layers) - 1)][0].channels))] if file.layers else []
+
+
+def movie_of(source, layer: int = 0):
+    from .other import OtherMovie
+    path, channel = split(source)
+    return OtherMovie(open_file(path), layer, channel)
+
+
+def entry_of(path) -> dict:
+    """As those of playback.find_recordings. The whole name of the file is that of the recording: two that differ only in their ending are two, and a number
+    at the end of the name is no stack ID."""
+    path = Path(path)
+    return {"base": path.name, "folder": str(path.parent), "modified": path.stat().st_mtime, "channels": {kind_of(path)[0]: str(path)}, "meta": None,
+            "signals": {}}
+
+
+def found_in(folder, names, stop=lambda: False) -> list[dict]:
+    """Entries of the files in this folder that belong into a list of recordings. A TIFF does if it has more than one image: others are figures, or masks.
+    Of files that are numbered, one image each, only the first is listed. stop: asked before each TIFF that has to be opened for that."""
+    folder, there, out = Path(folder), set(names), []
+    numbered: dict = {}  # name with # for its number: those files, as long as each of them may have one image only
+    for name in sorted(names):
+        stem, ending = os.path.splitext(name)
+        if (m := _BRUKER.match(name)) and f"{m[1]}.xml" in there or ending.lower() == ".xml" and (stop() or not _is_bruker(folder / name)):
+            continue
+        if ending.lower() not in KINDS or any(stem + end in there for end in OF_FIBERS):
+            continue
+        if KINDS[ending.lower()][0] == "TIFF":
+            numbered.setdefault(_NUMBER.sub("#", stem) + ending, []).append(name)
+        else:
+            out.append(name)
+    for alike in numbered.values():
+        from .tiff import NUMBERED, several_images
+        for name in alike:
+            if stop():
+                break
+            several, one = several_images(folder / name)
+            if several or one and len(alike) >= NUMBERED:
+                out.append(name)
+            if one and len(alike) >= NUMBERED:
+                break
+    entries = []
+    for name in out:
+        try:
+            entries.append(entry_of(folder / name))
+        except OSError:  # deleted since
+            continue
+    return entries

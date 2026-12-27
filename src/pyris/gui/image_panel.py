@@ -1092,6 +1092,8 @@ class ImagePanel(QtWidgets.QWidget):
                 txt += "  {} x {} px".format(*info["size"])
             if sat:
                 txt += f"  {sat} saturated px"
+            if "moved" in info:  # registered: how far the animal is from where it was at first
+                txt += "  moved {:+d}, {:+d} px".format(*info["moved"]) if info["moved"] else "  not registered: too little to see"
             self.info.setText(txt)
 
     def clear_frame(self):

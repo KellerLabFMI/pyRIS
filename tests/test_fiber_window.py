@@ -232,7 +232,7 @@ def test_the_laser_panel_says_which_laser_it_is(window):
 def test_another_laser_is_chosen_from_its_panel(window, tmp_path):
     w = window
     w.laser_panel.choose_btn.click()
-    assert w.PAGES[w.nav.currentRow()] == "Settings" and w.settings._current()[0] == "General"
+    assert w.PAGES[w.pages.currentIndex()] == "Settings" and w.settings._current()[0] == "General"
     laser = next(f.widget for f in w.settings._current()[3] if f.path == ("hardware", "laser"))
     assert laser.currentData() == "obis-473" and laser.isEnabled()
     laser.setCurrentIndex(laser.findData("obis-637"))

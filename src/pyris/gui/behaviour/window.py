@@ -18,12 +18,12 @@ from labstyle import SIZE, icon, plot_pen, set_kind
 from ...drivers import choices
 from ...engine.auxrec.settings import START_IN
 from ...engine.behaviour.engine import FREE
-from ...engine.behaviour.settings import FORMATS, LOOKS, METHODS, NETWORKS, format_of
+from ...engine.behaviour.settings import FOLDER, FORMATS, LOOKS, METHODS, NETWORKS, format_of, offered, present
 from ...engine.behaviour.small import part_of
 from ...engine.behaviour.trackers import PUPIL, SHAPE
 from ...engine.behaviour.training import set_name
 from ...engine.files import SPACE, FolderWatch
-from .. import tables, theme
+from .. import pages_part, tables, theme
 from ..auxrec.page import as_page
 from ..base_window import BaseWindow
 from ..detach import seen
@@ -172,6 +172,8 @@ class BehaviourWindow(BaseWindow):
 
     def __init__(self, engine, host=None):
         """host: the window with the page Behaviour camera (page.py) that shows this one."""
+        if host is None:  # the log is on the page Devices (all_pages.py)
+            self.PAGES, self.PAGE_ICONS = zip(*((p, i) for p, i in zip(PAGES, PAGE_ICONS) if p != "Log"))
         super().__init__(engine, host)
         self.resize(1600, 1000)
         self._auto = True  # listen as soon as the devices are connected
@@ -207,10 +209,11 @@ class BehaviourWindow(BaseWindow):
         right.addWidget(self._build_traces(), 2)
         row.addLayout(right, 1)
         self.log = LogPanel(engine)
-        self.settings = SettingsPage(engine, sections=sections(self.cfg, host is not None), check=engine.check)
-        for w in (page, self.log, self.settings):
+        self.settings = SettingsPage(engine, sections=[*sections(self.cfg, host is not None), *([pages_part.SECTION] if host is None else [])], check=engine.check,
+                                     parts={"Pages": pages_part.PagesPart(self)} if host is None else None)
+        for w in (page, *([self.log] if host is not None else []), self.settings):
             self.pages.addWidget(w)
-        self.nav.currentRowChanged.connect(self._page_changed)
+        self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
         self._show_saving()
         self._show_method()
@@ -363,7 +366,7 @@ class BehaviourWindow(BaseWindow):
         g.body.addWidget(theme.form_field("Method", self.method))
         self.model = theme.ShortCombo()
         self.model.addItem("None", "")
-        for file, words in NETWORKS.items():
+        for file, words in offered().items():
             self.model.addItem(words, file)
         self.model.activated.connect(lambda _i: self._use_network(self.model.currentData()))
         pick = theme.icon_button("folder-open", "Choose the file of a network of your own. It is made from one that was trained in DeepLabCut.",
@@ -591,7 +594,7 @@ class BehaviourWindow(BaseWindow):
 
     def _enter_input(self):
         """Where the copy of the stimulation comes in."""
-        self.nav.setCurrentRow(PAGES.index("Settings"))
+        self.show_page("Settings")
         self.settings.show_field(("stimulation", "inputs", 0, "line"))
 
     def _show_saving(self):
@@ -663,6 +666,7 @@ class BehaviourWindow(BaseWindow):
 
     def _show_network(self, path: str):
         """One's own networks have the names of their files, and stay in the list while the window is open."""
+        path = present(path)
         if self.model.findData(path) < 0:
             self.model.addItem(Path(path).name, path)
         self.model.setCurrentIndex(self.model.findData(path))
@@ -674,7 +678,7 @@ class BehaviourWindow(BaseWindow):
             self._tracking(model=path, pupil_points=None)  # its body parts have other names
 
     def _choose_model(self):
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Network", str(self.cfg["tracking"]["model"]), "Networks for pyRIS (*.onnx)")
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Network", str(self.cfg["tracking"]["model"]) or str(FOLDER), "Networks for pyRIS (*.onnx)")
         if path:
             self._use_network(path)
 

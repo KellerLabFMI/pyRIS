@@ -3,17 +3,16 @@ device (engine/viewer.py)."""
 
 from __future__ import annotations
 
-from types import SimpleNamespace
+from PySide6 import QtCore, QtWidgets
 
-from PySide6 import QtCore, QtGui, QtWidgets
-
-from labstyle import SIZE, ProblemStrip
+from labstyle import SIZE
 
 from ..engine import viewing
 from ..engine.viewer import Viewer
 from .base_window import BaseWindow
-from .detach import Detacher
+from .detach import Detacher, FewPages
 from .playback_page import PlaybackPage
+from .problem_strip import ProblemStrip
 
 
 class FolderPage(PlaybackPage):
@@ -53,19 +52,22 @@ class FolderPage(PlaybackPage):
                 w.close()
 
 
-class ViewerWindow(QtWidgets.QMainWindow):
+class ViewerWindow(FewPages, QtWidgets.QMainWindow):
     PAGES = ("Playback",)
     open_windows = BaseWindow.open_windows  # errors that nobody expected are told in all of them
 
-    def __init__(self, user: str = "", viewer: Viewer | None = None):
+    def __init__(self, user: str = "", viewer: Viewer | None = None, host: BaseWindow | None = None):
+        """host: the window that this one is a page of (all_pages.py)."""
         super().__init__()
         self.setWindowTitle("pyRIS: data viewer")
         self.resize(1700, 1000)
         self.engine = viewer or Viewer(user)
         self.cfg, gap = self.engine.cfg, SIZE["gap"]
-        self.host, self.nav, self.page_list = None, QtWidgets.QWidget(self), SimpleNamespace(locked=())  # there is no list of pages
-        self.nav.hide()
-        self.open_windows.add(self)
+        self.host = host
+        if host is None:
+            self.open_windows.add(self)
+        else:
+            self.setWindowFlags(QtCore.Qt.WindowType.Widget)
         self._last_problem = ""
         self.detach = Detacher(self)
         self.playback = FolderPage(self.engine)
@@ -77,7 +79,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         outer.setSpacing(0)
         body = QtWidgets.QWidget()
         lay = QtWidgets.QVBoxLayout(body)
-        lay.setContentsMargins(*4 * (gap,))
+        lay.setContentsMargins(*(4 * (gap,) if host is None else (0, gap, 0, 0)))
         lay.setSpacing(gap)
         lay.addWidget(self.problems)
         self.pages = QtWidgets.QStackedWidget()
@@ -86,12 +88,13 @@ class ViewerWindow(QtWidgets.QMainWindow):
         outer.addWidget(body, 1)
         self.playback.problem.connect(self._problem)
         self.playback.color_chosen.connect(self._color_chosen)
-        self.playback.opened.connect(self.detach.restore)
+        self.playback.opened.connect((host or self).detach.restore)
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self._tick)
         self.timer.start(200)
-        self.detach.place_main()
-        QtCore.QTimer.singleShot(0, self.detach, self.detach.restore)
+        if host is None:  # otherwise its parts are those of the window around it
+            self.detach.place_main()
+            QtCore.QTimer.singleShot(0, self.detach, self.detach.restore)
         self.playback.folder_edit.browse.setFocus()
         self.playback.refresh()
 
@@ -118,14 +121,12 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.cfg["display"].setdefault("channel_colors", {})[suffix] = color
         self.playback.update_colors()
 
-    def contextMenuEvent(self, ev: QtGui.QContextMenuEvent):
-        self.detach.context_menu(self, ev)
-
     def closeEvent(self, ev):
         self.timer.stop()
         self.playback.timer.stop()
-        self.detach.store()
-        self.detach.end()
+        if self.host is None:
+            self.detach.store()
+            self.detach.end()
         self.playback.close_all()
         viewing.keep_or_say(self.cfg)
         try:

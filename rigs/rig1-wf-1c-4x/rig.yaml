@@ -6,12 +6,16 @@
 rig:
   title: "Widefield, four setups A to D, one camera each"
   engine: widefield
+  room: rig1
+  setup: Widefield 4x parallel
+  machines:  # which modules are on which: src/pyris/engine/machines.py
+    main: [imaging, vr, behaviour, training, auxrec]
   computers: []  # Windows name of the setup's PC: in the lab's private settings
   ready: false  # true once the wiring is entered; until then only simulated devices
 hardware:
   camera: auto
   usual_camera: pco-panda-42  # tried first, and simulated
-  board: auto
+  board: ni-usb-6001  # NI MAX, 26 December 2026. Lines by software only, enough for one LED that stays on
   laser: auto
   opto: false
 cameras:

@@ -17,7 +17,7 @@ OLD = {
     "rig1-wf-2cx": "rig1-wf-2c-aux",
     "rig1-wf-2c-vrcontrol": "rig1-wf-2c-aux/vrcontrol",
     "rig2-2p-vrcontrol": "rig2-2p-aux",
-    "rig2-wf-1c-vrcontrol": "rig2-wf-1c-aux",
+    "rig2-wf-1c-vrcontrol": "rig2-wf-1c-aux/vrcontrol",
     "rig1-wf-optostim-vrcontrol": "rig1-wf-optostim-aux",
     "rig1-wf-1c-4x-vrcontrol": "rig1-wf-1c-4x-aux",
     "rig1-wf-1c-4x-vr": "rig1-wf-1c-4x-aux/vr",

@@ -6,9 +6,11 @@ If a step failed the panel stays until somebody closes it, and so does the progr
 from __future__ import annotations
 
 import threading
+import traceback
 
 from PySide6 import QtCore, QtWidgets
 
+from ..engine import journal
 from .checklist_panel import ChecklistPanel
 
 
@@ -39,6 +41,7 @@ def _work(engine, checklist) -> None:
         engine.shutdown(checklist)
     except Exception as error:  # an error in the program; the steps themselves never raise
         checklist.add_failure("Program", f"{type(error).__name__}: {error}. Check that everything is off, and report this.")
+        journal.ended_by(traceback.format_exc())  # the next start offers to report it
 
 
 def shut_down(windows, main: QtWidgets.QWidget | None = None) -> ShutdownPanel:

@@ -166,7 +166,7 @@ def test_part_of_the_settings(engine):
         w.resize(1920, 1080)
         w.show()
         w.settings.show_field(("stage", "axes", "z_fine", "motor"))
-        w.nav.setCurrentRow(w.PAGES.index("Settings"))
+        w.show_page("Settings")
         p = w.stage_values[1]
         p.caret.click()
         p.update_state()

@@ -157,7 +157,7 @@ class CellsWindow(QtWidgets.QWidget):
         job = self.job
         if job.result is None:
             return None
-        channel = [str(m.path) for m in self._rec.movies].index(job.plan.movie)
+        channel = [m.source for m in self._rec.movies].index(job.plan.movie)
         return channel, job.picture(), "mean, maximum and activity together" if job.about["activity"] else "mean and maximum together"
 
     def _path(self) -> str:

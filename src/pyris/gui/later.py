@@ -38,6 +38,11 @@ class Later(QtWidgets.QWidget):
         self.layout().addWidget(self._page)
         self.built.emit()
 
+    def refresh(self) -> None:
+        """For the pages of all_pages.py that are brought up to date while they are on the screen."""
+        if self.made and hasattr(self._page, "refresh"):
+            self._page.refresh()
+
     def setVisible(self, on: bool) -> None:
         if on:
             self.make()  # before it is on the screen
