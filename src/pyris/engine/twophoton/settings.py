@@ -180,6 +180,11 @@ TWOPHOTON: dict = {
         "backlash_um": 10.0,  # play: every go-to ends with a move of this length from above (searching: also in x and y)
         "max_goto_um": 500.0,  # a go-to moves only fine z; a depth farther away is refused: bring coarse z nearer first
         "max_goto_xy_um": 5000.0,  # the same for x and y
+        # From where Take control was pressed: so far pyRIS may move it. Counted from there, so a new zero of the controller does not matter
+        "room_xy_um": 2500.0,
+        "room_up_um": 2000.0,
+        "room_down_um": 500.0,
+        "room_deg": 10.0,
         "unexpected_um": 10.0,  # farther than this from its place or its way: moved by something else, the stage is stopped
         "unexpected_deg": 0.5,
         "calibration_um": 30.0,  # moved in x and y to measure how the image moves with the stage
@@ -362,6 +367,7 @@ TWOPHOTON: dict = {
         "not_connected": [],  # kinds of devices that cannot be opened (tests)
         "noise": None,  # a number: the same noise in every scan (tests)
         "stage_um_per_s": 1500.0,
+        "stage_taken": False,  # as if somebody pressed Take control at the start (tests)
         "line_offset": 0,  # the offset at which the simulated lines are in line (tests)
         "tissue_at": [0.0, 0.0, 0.0, 0.0],  # x, y, z, turn: the mouse is mounted differently (tests, trying it out)
         "scan_head": [4.0, 1.06, 14.0, -9.0],  # how the simulated scan head is mounted: turned, scaled, shifted in x and y (pixels)

@@ -5,13 +5,13 @@ from __future__ import annotations
 import multiprocessing as mp
 import queue
 import shutil
-import tempfile
 import threading
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
 
+from .. import helpers
 from .zlayout import Layout
 
 FRAMES = 200  # of a recording without depths: so many are averaged, from its middle
@@ -109,7 +109,7 @@ class Finding:
         self.state = "waits" if self.waits() else "working"
         if self.state == "waits":
             return
-        self._folder = tempfile.mkdtemp(prefix="pyris_scale_")
+        self._folder = helpers.scratch("scale")
         ctx = mp.get_context("spawn")
         self._say = ctx.Queue()
         process = ctx.Process(target=_work, args=(self._asked, self._folder, self._say), name="size of a pixel", daemon=True)
