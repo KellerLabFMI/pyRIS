@@ -877,7 +877,7 @@ after a restart because devices are opened at start.
   puts entries of `find_recordings` together that have the same stack ID and no file of the same kind; otherwise both are listed. `places` and `records` in an entry
   say where its other files are, so that opening one does not search all folders again. `helpers.recording` holds the search and the player: unlike in an imaging
   program nobody here knows whether cameras and disk of the program that records keep up. Kept: folder and look of the window in `data/viewer/<user>.yaml`, not on the NAS.
-- **The same on every setup** (`engine/viewing.py`; issue #420): `stack3d`, `hologram`, `cells` and what the page keeps in `display` (`viewing.DISPLAY`) belong to the user, not to a
+- **The same on every setup** (`engine/viewing.py`; issue #420): `stack3d`, `hologram`, `cells`, `saved_lifetimes` and what the page keeps in `display` (`viewing.DISPLAY`) belong to the user, not to a
   setup. `PlaybackPage` puts them into the settings of any engine with `viewing.take`, from `users/<user>/viewer/choices.yaml`, which goes to the NAS with the profiles;
   `viewing.keep` writes what was changed, when the page is shown and at the end. Profiles do not hold them (`viewing.without`): each profile had a copy of the defaults of
   the version that saved it, and a size of a pixel that was entered in one program was unknown in the others. A new choice of the page goes into one of these places, never into
@@ -888,9 +888,10 @@ after a restart because devices are opened at start.
   size with times, depths and channels) and `plane()`, which reads one image, or some lines of it if `by_lines`. `other.OtherMovie` makes a `playback.Movie` of each
   channel. One file is a whole recording with all its channels, so what goes to another process as text is `Movie.source`: the path, "|" and the number of the
   channel. `Movie.layout` gives the z series, `Movie.whole_frames` says that a strip costs as much as a whole image. Signals: `signals_of()` of a module in `WITH_SIGNALS`,
-  asked by `trace.find`. Recordings of Trodes (`trodes.py`) have only signals: they are read piece by piece, and missing samples are found from the numbers of the samples by halves,
+  asked by `trace.find`. Files with lifetimes (`lifetimes.LifetimeFile`: `ptu.py`, `sdt.py`, `flimage.py`; issue #675) give `summed()`, the photons of each pixel and step of time, and `clock_of()`;
+  `twophoton/flim/saved.py` makes of them the same `View` as of live photons, and `offline.py` of the photons of pyRIS. Recordings of Trodes (`trodes.py`) have only signals: they are read piece by piece, and missing samples are found from the numbers of the samples by halves,
   so a file of many gigabytes opens at once. `find_recordings` does not know these files: the list of a setup shows only its own recordings until a folder is chosen, and `listing.Listing` asks
-  `formats.found_in`. The packages (czifile, nd2, liffile, oiffile, imagecodecs) are BSD-3-Clause; nd2 is installed without dask and ome-types, which reading does not need
+  `formats.found_in`. The packages (czifile, nd2, liffile, oiffile, ptufile, sdtfile, imagecodecs) are BSD-3-Clause; nd2 is installed without dask and ome-types, which reading does not need
   (`tool.uv.dependency-metadata` in pyproject.toml).
 - **Filters for the signals of electrodes and of a cell** (`engine/ephys/filters.py`, `gui/signal_filter.py`; issue #345), only for the view: each frequency of the
   signal is multiplied by 1 / (1 + q⁴), with q = 1 at the limits and the frequencies scaled as in a digital filter. That is `filtfilt(butter(2, ...))`, compared in

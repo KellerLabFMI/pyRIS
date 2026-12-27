@@ -16,7 +16,7 @@ from . import journal, users
 from .config import REPO_ROOT, _merge, read_yaml
 from .twophoton.settings import TWOPHOTON
 
-SECTIONS = ("stack3d", "hologram", "cells")
+SECTIONS = ("stack3d", "hologram", "cells", "saved_lifetimes")
 DISPLAY = ("event_trace", "signals_keep_percent", "ephys_traces", "responses")  # of the section display
 SIZES = ("um_per_px", "um_by_zoom")  # of stack3d: sizes of a pixel, see zlayout.um_for
 KEPT = REPO_ROOT / "data" / "viewer"  # choices of the program without a setup, one file per user (viewer.py)

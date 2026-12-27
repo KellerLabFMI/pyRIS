@@ -254,6 +254,9 @@ The files are only read.
 | Olympus | `.oib`, `.oif` with its folder | `.oif`: real files |
 | Femtonics (MESc, MES) | `.mesc`, and `.mes` of MES up to version 7 | `.mesc`: short real time series; everything else: made-up files |
 | Imaris | `.ims`, from version 5.5 on | files made by the tests |
+| PicoQuant (SymPhoTime, Leica and others) | `.ptu` with images, with [lifetimes](flim.md#lifetimes-in-the-data-viewer) | time series and single images: real files; z series: made by the tests |
+| Becker & Hickl (SPCM) | `.sdt` with images, with lifetimes | one and two boards: real files; several images of a board: made by the tests |
+| FLIMage | `.flim`, with lifetimes; at least 10 numbered files with one image each are one time series | two channels, `Linear`: real files; z series and other orders of the numbers: made by the tests |
 | Trodes (SpikeGadgets) | `.rec`: electrodes, digital and analog inputs, motion sensors | files made by the tests |
 | NWB | `.nwb`: image series, all signals with a time, trials | real files with signals; images: files made by the tests |
 
@@ -280,7 +283,8 @@ The files are only read.
 - **Trodes:** also recordings of loggers without a cable, once Trodes or its *DataLoggerGUI* has made a `.rec` file of them. The electrodes are named by their nTrode, `3-1` is the first one of
   nTrode 3; of the other inputs, those that were displayed in Trodes are there. A Trodes file has no images. Missing samples, as of a radio link, leave a gap at the right
   time, and a message says how many. A recording in several parts is opened part by part. Position tracking and spikes that Trodes keeps in files beside it are not shown.
-- **In the list,** a TIFF counts as a recording if it has more than one image. Figures and masks are left out.
+- **In the list,** a TIFF counts as a recording if it has more than one image. Figures and masks are left out. A `.ptu` counts if it has images; the photons that pyRIS has saved beside its
+  own images are not listed, *Open file* opens their recording.
 
 ## Borders between panels
 

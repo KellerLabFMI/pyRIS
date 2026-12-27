@@ -480,6 +480,11 @@ TWOPHOTON: dict = {
         "likely": 0.5, "misfit": 0.4, "picture": "", "over_time": True, "found_by": "first",  # see cells.Settings
         "follow": True,  # their traces are read where the animal has moved the cells to in each frame
     },
+    "saved_lifetimes": {  # data viewer, files with lifetimes (gui/twophoton/saved_lifetimes_window.py)
+        "tau_ns": [1.0, 3.5], "least_photons": 20, "smooth": 3,  # as those of the live images, see lifetime
+        "laser_mhz": 80.0,  # for files that do not say how often the laser pulses
+        "calibration": [],  # measured with a dye: see flim/saved.keep
+    },
     "storage": {
         "record_nwb": False,  # the images go straight into one .nwb file per channel that has its settings in it, instead of .bin and .ini (../nwbmovie.py)
         "limit_file": True,  # off: a recording is one file, however long it is

@@ -29,6 +29,8 @@ dependencies = [
     "liffile>=2026.12.12",  # Leica
     "nd2>=0.12.1",  # Nikon
     "oiffile>=2026.10.15",  # Olympus
+    "ptufile>=2026.11.18",  # photons with their times (lifetimes): PicoQuant
+    "sdtfile>=2026.12.4",  # Becker & Hickl
 ]
 
 [project.optional-dependencies]

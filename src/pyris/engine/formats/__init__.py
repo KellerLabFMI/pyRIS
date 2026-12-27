@@ -12,6 +12,7 @@ Windows can have a "|" in it.
 
 from __future__ import annotations
 
+import glob
 import os
 import re
 import threading
@@ -23,12 +24,14 @@ KINDS = {".czi": ("Zeiss CZI", "zeiss"), ".lsm": ("Zeiss LSM", "tiff"), ".nd2": 
          ".lof": ("Leica LOF", "leica"), ".oib": ("Olympus OIB", "olympus"), ".oif": ("Olympus OIF", "olympus"), ".ims": ("Imaris", "imaris"),
          ".mesc": ("Femtonics MESc", "femtonics"), ".mes": ("Femtonics MES", "femtonics_mes"),
          ".stk": ("MetaMorph STK", "tiff"), ".tif": ("TIFF", "tiff"), ".tiff": ("TIFF", "tiff"), ".btf": ("TIFF", "tiff"), ".nwb": ("NWB", "nwb"), ".xml": ("Bruker Prairie View", "bruker"),
-         ".rec": ("Trodes", "trodes")}
+         ".rec": ("Trodes", "trodes"), ".ptu": ("PicoQuant PTU", "ptu"), ".sdt": ("Becker & Hickl SDT", "sdt"), ".flim": ("FLIMage", "flimage")}
 RECORDED = re.compile(r"([a-z0-9-]*[a-z-]\d+)_([^_.]+)(_\d+)?\.nwb", re.I)  # name of images that pyRIS has recorded straight into NWB (nwbmovie.py), see is_recorded
 WITH_SIGNALS = ("nwb", "bruker", "trodes", "femtonics")  # modules that have signals_of(path, zero)
 OF_PYRIS = re.compile(r"_[^_.]+\.(wid|bin|oebin|nwb)$|\.lvd$|_config\.h5$")  # what the viewer lists of pyRIS. Without them its NWB file is listed
 OF_FIBERS = ("_config.h5", "_aux.h5")  # beside the .tif of a fiber recording, which is not one of these
 _NUMBER = re.compile(r"\d+(?=\D*$)")  # the last one in a name
+
+_PHOTONS = re.compile(r"(.+)_photons(_\d+)?\.ptu", re.I)  # beside the images of a recording of pyRIS with lifetimes (twophoton/flim/)
 
 _BRUKER = re.compile(r"(.+)_Cycle\d+_")  # any file of a cycle; the .xml of the recording has the name before that
 
@@ -77,11 +80,27 @@ def _is_bruker(path) -> bool:
 
 
 def main_of(path) -> Path:
-    """The file that stands for the whole recording: for a file of a cycle of Bruker its .xml, else the file itself."""
+    """The file that stands for the whole recording: for a file of a cycle of Bruker its .xml, for the photons of a recording of pyRIS its images, else the
+    file itself."""
     path = Path(path)
+    if m := _PHOTONS.fullmatch(path.name):
+        return next((p for p in sorted(path.parent.glob(f"{glob.escape(m[1])}_*")) if _is_image_of(m[1], p)), path)
     if (m := _BRUKER.match(path.name)) and _is_bruker(whole := path.with_name(f"{m[1]}.xml")):
         return whole
     return path
+
+
+def _is_image_of(base: str, path, names=None) -> bool:
+    """Of this recording of pyRIS. names: of all files in its folder, if they are known."""
+    from ..endings import format_of  # which needs KINDS
+    path = Path(path)
+    return path.stem.rpartition("_")[0] == base and format_of(path, names) in (".bin", ".h5", ".nwb")
+
+
+def with_lifetimes(path) -> bool:
+    """A file whose photons were timed (lifetimes.py)."""
+    from .lifetimes import LifetimeFile
+    return isinstance(open_file(path), LifetimeFile)
 
 
 def beside(name: str) -> tuple:
@@ -145,9 +164,10 @@ def entry_of(path) -> dict:
 
 def found_in(folder, names, stop=lambda: False) -> list[dict]:
     """Entries of the files in this folder that belong into a list of recordings. A TIFF does if it has more than one image: others are figures, or masks.
-    Of files that are numbered, one image each, only the first is listed. stop: asked before each TIFF that has to be opened for that."""
+    Of files that are numbered, one image each, only the first is listed. A .ptu does if it has images. stop: asked before each TIFF that has to be opened for that."""
     from ..endings import format_of  # which needs KINDS
     folder, there, out = Path(folder), set(names), []
+    pages: dict = {}  # the same of FLIMage
     numbered: dict = {}  # name with # for its number: those files, as long as each of them may have one image only
     for name in sorted(names):
         stem, ending = os.path.splitext(name)
@@ -159,10 +179,22 @@ def found_in(folder, names, stop=lambda: False) -> list[dict]:
             continue
         if ending.lower() not in KINDS or any(stem + end in there for end in OF_FIBERS):
             continue
-        if KINDS[ending.lower()][0] == "TIFF":
+        if m := _PHOTONS.fullmatch(name):
+            if m[2] or any(n.startswith(f"{m[1]}_") and _is_image_of(m[1], folder / n, there) for n in there):
+                continue  # of a recording that is listed itself, or of its second board
+        if ending.lower() == ".ptu":
+            from .ptu import has_images
+            if stop() or not has_images(folder / name):
+                continue
+        if KINDS[ending.lower()][0] == "FLIMage":
+            pages.setdefault(_NUMBER.sub("#", stem), []).append(name)
+        elif KINDS[ending.lower()][0] == "TIFF":
             numbered.setdefault(_NUMBER.sub("#", stem) + ending, []).append(name)
         else:
             out.append(name)
+    for alike in pages.values():
+        from .flimage import NUMBERED, one_image
+        out += alike[:1] if len(alike) >= NUMBERED and not stop() and one_image(folder / alike[0]) else alike
     for alike in numbered.values():
         from .tiff import NUMBERED, several_images
         for name in alike:
