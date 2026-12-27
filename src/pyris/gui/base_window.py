@@ -36,6 +36,7 @@ from .live_view import LiveView
 from .page_list import PageList
 from .pages import Room
 from .problem_strip import ProblemStrip
+from .report_window import RequestButton
 from .profile_dialog import NewUser, ProfileDialog, ask_name
 from .resources_bar import ResourcesBar
 from .session_page import details_on
@@ -473,6 +474,8 @@ class BaseWindow(QtWidgets.QMainWindow):
             a.setData(name)
         self.profile_btn.setMenu(menu)
         lay.addWidget(self.profile_btn)
+        self.request_btn = RequestButton(lambda: self.cfg)
+        lay.addWidget(self.request_btn)
         self.clock = theme.label("00:00:00", "numbers")
         lay.addWidget(self.clock)
         return h

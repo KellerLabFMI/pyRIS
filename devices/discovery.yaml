@@ -1,0 +1,11 @@
+name: Coherent Chameleon Discovery
+what: "Tuneable laser for two-photon imaging, 660 to 1320 nm, with a second beam at 1040 nm that pyRIS does not use, over a COM port"
+kind: imaging_laser
+driver: discovery
+automatic: false  # it cannot say its name
+settings:
+  imaging_laser:
+    name: Discovery
+    baud: 19200
+    min_nm: 660  # CHECK against its data sheet: the first Discovery starts at 680
+    max_nm: 1320  # the first Discovery ends at 1300

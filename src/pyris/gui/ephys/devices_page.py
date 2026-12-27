@@ -10,7 +10,7 @@ from ...drivers import catalogue, devices, expected, is_simulated
 from ...engine.ephys import amplifier
 from .. import theme
 from ..borders import SIDE, Borders
-from ..devices_page import TestPanel, _Card
+from ..devices_page import TestPanel, _Card, where
 from ..log_panel import LogPanel
 
 
@@ -57,7 +57,7 @@ class DevicesPage(QtWidgets.QWidget):
     def _address(self, kind: str) -> str:
         cfg = self.engine.cfg
         name = expected(cfg, kind)
-        return "simulated" if is_simulated(cfg, kind) else devices()[name].name if name in devices() else name or "the first one that is found"
+        return where(cfg, kind, devices()[name].name if name in devices() else name or "the first one that is found")
 
     def _wires(self, kind: str) -> QtWidgets.QGridLayout:
         """What is entered for the device. The inputs of the channels are on the page Channels."""
