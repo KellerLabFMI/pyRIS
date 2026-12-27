@@ -296,7 +296,7 @@ class TourPanel(theme.Panel):
             out = [float(p) for p in parts]
         except ValueError:
             out = []
-        if not 1 <= len(out) <= at_most:
+        if not 1 <= len(out) <= at_most or not all(map(math.isfinite, out)):
             raise ValueError(f"{words}: enter a number" + (", or two such as 15 to 25." if at_most > 1 else "."))
         return out
 

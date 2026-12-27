@@ -4,6 +4,7 @@ whether the current channels suit them. All numbers come from engine/optics.py."
 from __future__ import annotations
 
 import copy
+import itertools
 import shutil
 from pathlib import Path
 
@@ -331,15 +332,14 @@ class OpticsTab(QtWidgets.QWidget):
                 if typ == "measured":
                     if not c.get("measured"):
                         raise ValueError("import a CSV for a measured filter")
-                elif c.get("measured") and typ != c.get("type"):
-                    new.pop("measured", None)
-                    new["type"] = typ
                 else:
                     new["type"] = typ
+                    if new.pop("measured", None):
+                        spec = ""  # it says how many points were measured
                     if typ in ("longpass", "shortpass", "dichroic"):
                         new["edge"] = float(spec.split("-")[0].split("/")[0]) if spec else 500.0
                         new.pop("bands", None)
-                    elif not c.get("measured"):
+                    else:
                         new["bands"] = om.parse_bands(spec) if spec else [[500, 550]]
                         new.pop("edge", None)
                 comps[r] = new
@@ -549,6 +549,14 @@ class OpticsTab(QtWidgets.QWidget):
         self._fill_sample()
         self.refresh()
 
+    def _place_for(self, folder: Path, path: Path, name: str) -> Path:
+        """Its own name, or with a number behind it if that file belongs to another spectrum."""
+        others = {Path(x["file"]).name.lower() for x in self.optics.get("imported_spectra", []) if x["name"] != name}
+        for k in itertools.count(1):
+            dest = folder / (path.name if k == 1 else f"{path.stem}_{k}{path.suffix}")
+            if dest.name.lower() not in others or dest.is_file() and dest.read_bytes() == path.read_bytes():
+                return dest
+
     def _import_dye(self):
         path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Spectrum (CSV: wavelength, excitation, emission)", "",
                                                         "CSV or text (*.csv *.txt *.tsv);;All files (*)")
@@ -565,7 +573,7 @@ class OpticsTab(QtWidgets.QWidget):
             om.dye_from_csv(path, name.strip(), kind)
             dest_dir = resolve_path(self.cfg, "config/spectra")
             dest_dir.mkdir(parents=True, exist_ok=True)
-            dest = dest_dir / Path(path).name
+            dest = self._place_for(dest_dir, Path(path), name.strip())
             if Path(path).resolve() != dest.resolve():
                 shutil.copyfile(path, dest)
         except Exception as error:

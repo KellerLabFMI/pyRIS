@@ -614,8 +614,12 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.left.addWidget(g)
         return g
 
+    def nothing_waits(self):
+        """What waited for the end of the live view does not start any more."""
+        self._record_pending, self._live_pending = None, False
+
     def _stop(self):
-        self._record_pending, self._live_pending = None, False  # what waited for the end of the live view does not start any more
+        self.nothing_waits()
         if self.starter is not None and self.starter.stop():
             return
         if self.engine.state == "recording" and self.engine.job:

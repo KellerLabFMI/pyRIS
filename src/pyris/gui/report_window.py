@@ -148,6 +148,11 @@ class ReportWindow(QtWidgets.QDialog):
         """On this computer, also one that goes on after a crash of its program."""
         return helpers.recording() or bool(alone.running())
 
+    def done(self, result: int) -> None:
+        """Also with Esc, which gives no closeEvent."""
+        self.timer.stop()
+        super().done(result)
+
     def _buttons(self, on: bool) -> None:
         self.open_btn.setEnabled(on)
         self.copy_btn.setEnabled(self.report is not None)

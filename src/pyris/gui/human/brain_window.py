@@ -259,6 +259,8 @@ class BrainWindow(QtWidgets.QWidget):
             self.view.picture = None
             self.view.update()
             self._load()
+        elif self.mesh is None and not self.worker.doing:  # it was closed or stopped before the brain was there
+            self._load()
         self._sources()
 
     def _load(self) -> None:
@@ -792,4 +794,5 @@ class BrainWindow(QtWidgets.QWidget):
     def closeEvent(self, ev) -> None:
         self.timer.stop()
         self.worker.stop()
+        self.head_btn.setEnabled(True)
         super().closeEvent(ev)

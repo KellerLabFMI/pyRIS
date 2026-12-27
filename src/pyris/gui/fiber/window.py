@@ -417,6 +417,10 @@ class FiberWindow(MainWindow):
         self._accepted = bool(self._record_pending)
         self._show_region()
 
+    def nothing_waits(self):
+        super().nothing_waits()
+        self._after_live, self._live_after_scan, self._accepted = None, False, False
+
     def _protocol_accepted(self, ask: bool = True) -> bool:
         """ask=False: the ephys on the other computer has started already, so no question may hold the images up."""
         self._look_at_use()

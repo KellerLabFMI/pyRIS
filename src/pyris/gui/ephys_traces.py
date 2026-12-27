@@ -184,6 +184,9 @@ class EphysTraces(QtCore.QObject):
         self.found.emit(found)
 
     def _use(self, sources) -> None:
+        for r in self.readers:
+            r.close()
+        self.data, self.scales = {}, {}  # their keys are the places in the list of sources
         self.sources, self.readers = sources, [Reader(s, self.waits) for s in sources]
         self.names = {f"{s.kind} {name}": (k, c) for k, s in enumerate(sources) for c, (name, _) in enumerate(s.channels)}
         groups = [(name_of(s), [(f"{s.kind} {name}", name) for name, _ in s.channels]) for s in sources if s.channels]

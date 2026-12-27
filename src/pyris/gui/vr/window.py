@@ -8,6 +8,7 @@ Nothing is saved here, and the top bar says so.
 from __future__ import annotations
 
 import copy
+import math
 import time
 
 import pyqtgraph as pg
@@ -87,7 +88,7 @@ class Conditions(QtWidgets.QTableWidget):
         c = self.settings["conditions"][r]
         try:
             values = [float(x) for x in text.split(",")] if text else []
-            if len(values) > 1 and name != "volts" or not values and name in ("direction_deg", "volts"):
+            if len(values) > 1 and name != "volts" or not values and name in ("direction_deg", "volts") or not all(map(math.isfinite, values)):
                 raise ValueError
         except ValueError:
             self.fill()  # not a number: the old value comes back
@@ -437,7 +438,8 @@ class VRWindow(BaseWindow):
         self.forms.addWidget(self.gratings)
         self.forms.addWidget(self.patches)
         if "lfm" in kinds:
-            self.forms.addWidget(GratingSettings(self.cfg, "wall_patches"))
+            self.wall_patches = GratingSettings(self.cfg, "wall_patches")
+            self.forms.addWidget(self.wall_patches)
             self.forms.addWidget(self._noise_form())
         if "stripes" in kinds:
             self.forms.addWidget(self._stripes_form())

@@ -480,6 +480,7 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
             if StopDialog(done, self, words).exec() != QtWidgets.QDialog.DialogCode.Accepted:
                 return
         for w in wins.values():
+            w.nothing_waits()
             if w.engine.state != "idle":
                 w.engine.stop()
                 w.engine.make_safe()

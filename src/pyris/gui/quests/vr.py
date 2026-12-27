@@ -196,7 +196,7 @@ class InVr(QtCore.QObject):
                     if self._rebuilt is None or self._rebuilt[0] is not play:
                         self._rebuilt = play, vr.Rebuilt(play.q)
                     shapes = self._rebuilt[1].scenes(got, spines)
-            except (ValueError, MemoryError) as error:
+            except Exception as error:  # whatever it is: the next image has to come
                 got = f"This image cannot be shown in the headset: {error}"
             self._made.append((play, how, got, shapes))
         threading.Thread(target=make, name="dendrite for the headset", daemon=True).start()

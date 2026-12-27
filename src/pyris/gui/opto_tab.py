@@ -354,6 +354,8 @@ class OptoTab(QtWidgets.QWidget):
             old = getattr(t, k)
             value = item.text().strip()
             if k == "name":
+                if not value or any(o.name == value for o in self.plan.targets if o is not t):
+                    raise ValueError(f"There is another target named {value}." if value else "A target needs a name.")
                 for e in self.plan.events:
                     e.targets = [value if n == old else n for n in e.targets]
                 setattr(t, k, value)

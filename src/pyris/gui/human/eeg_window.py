@@ -230,6 +230,7 @@ class EegWindow(QtWidgets.QWidget):
 
     def _loaded(self, eeg, slow, rate, bad) -> None:
         before = self.chosen_names()
+        self._band = self._map_at = None  # they are of the electrodes before
         self.eeg, self.slow, self.rate, self.bad = eeg, slow, rate, bad | eeg.bads  # slow: with fewer samples, all that is calculated here needs no more
         names = [eeg.channels[k][0] for k in eeg.electrodes()]
         self.list.blockSignals(True)
@@ -357,9 +358,11 @@ class EegWindow(QtWidgets.QWidget):
             self.map.show_values(v - np.median(v), f"Voltage at {now:.2f} s, from the mean of the second around it; most {np.abs(v).max():.3g} µV", True, self.bad)
         elif self._band is not None:
             whole = self._map_at is None
-            k = int(s / engine.STEP_S)
-            part = self._band if whole else self._band[max(0, k - 10):k + 10]
-            if len(part):
+            k = int(s // engine.STEP_S)
+            part = self._band if whole else self._band[max(0, k - 10):max(0, k + 10)]
+            if not len(part):
+                self.map.words.setText("The EEG has no samples at the time in view.")
+            else:
                 v = part.mean(0)
                 self.map.show_values(v, f"{self.low.value():g} to {self.high.value():g} Hz, {'the whole recording' if whole else f'2 s around {now:.1f} s'}: "
                                      f"{v.min():.3g} to {v.max():.3g} µV²", False, self.bad)

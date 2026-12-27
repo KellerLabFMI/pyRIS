@@ -986,7 +986,6 @@ class TwoPhotonWindow(BaseWindow):
         possible = state == "idle" and self._scan is not None and not touring
         self.live_btn.setEnabled(possible)
         self._show_record()
-        self.stop_btn.setEnabled(state in ("live", "recording") or touring or self.starter.busy)
         for w in filter(None, (self.draw_btn, self.full_btn, self.folder, *self.save_boxes.values())):
             w.setEnabled(state != "recording" and not touring)
         if state != "live" and not (state == "recording" and self.live_rec.isChecked()):  # no new frames come

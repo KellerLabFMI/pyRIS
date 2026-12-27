@@ -375,7 +375,8 @@ class BehaviourWindow(BaseWindow):
         self.format_field = theme.form_field("File format", self.format)
         g.body.addWidget(self.format_field)
         g.body.addWidget(self._region_row("save"))
-        self.word_edit = QtWidgets.QLineEdit(str(save["ending"]))
+        self._word = str(save["ending"])  # as it is shown
+        self.word_edit = QtWidgets.QLineEdit(self._word)
         self.word_edit.setMaxLength(20)
         self.word_edit.setToolTip("The end of the file names, S1-T350000_eye.avi, for example eye, or eyeR for the right eye. Each camera needs "
                                   "its own; its clicked images and networks belong to it")
@@ -660,6 +661,7 @@ class BehaviourWindow(BaseWindow):
 
     def _ending_changed(self):
         if (word := self.word_edit.text().strip()) != self.cfg["save"]["ending"]:
+            self._word = None  # shown again as it counts, also if it was refused
             self._saving(ending=word)
 
     def _enter_input(self):
@@ -675,7 +677,9 @@ class BehaviourWindow(BaseWindow):
         self.every_field.setVisible(images == "some")
         self.format_field.setVisible(images == "all" or nothing)
         self.few_note.setVisible(images != "all")
-        self.word_edit.setText(str(self.cfg["save"]["ending"]))
+        if (word := str(self.cfg["save"]["ending"])) != self._word:  # this comes with every image: what is being typed stays
+            self._word = word
+            self.word_edit.setText(word)
         self.finished.view = set_name(self.cfg)
         if nothing:
             self.few_note.setText("Nothing is followed now, so all images are saved.")

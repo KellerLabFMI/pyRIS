@@ -103,7 +103,8 @@ class _Field:
             w.setCurrentIndex(w.findData(catalogue.light(v)))
         elif self.kind == "choice":
             i = w.findData(v)
-            w.setCurrentIndex(max(0, i))
+            w.setPlaceholderText("" if i >= 0 or v in (None, "") else f"{v}: not in this list")
+            w.setCurrentIndex(i)  # -1: empty, never another choice than the one that counts
         elif self.kind == "int":
             w.setValue(int(v or 0))
         elif self.kind == "float":
@@ -740,6 +741,13 @@ class SettingsPage(QtWidgets.QWidget):
         """The settings with the device settings that were applied but wait for a restart."""
         return {**self.cfg, **(self.cfg.get("_pending") or {})}
 
+    @staticmethod
+    def _seen(field):
+        try:
+            return field.value()
+        except ValueError:
+            return None
+
     def load(self, cfg=None):
         cfg = cfg or self._wanted()
         name, _keys, _note, spec = self._current()
@@ -749,7 +757,7 @@ class SettingsPage(QtWidgets.QWidget):
                 self._sh_row(sh)
         else:
             fixed = fixed_settings(self.cfg)
-            self._loading = True
+            self._loading, self._as_loaded = True, {}
             for f in spec:
                 device = fixed.get(tuple(f.path))
                 lab = labformats.fixed(self.cfg, *f.path)
@@ -758,9 +766,11 @@ class SettingsPage(QtWidgets.QWidget):
                                     f"Set for the lab in {LAB_REPO}: change it there." if lab else f.tip)
                 try:
                     f.load(cfg)
+                    self._as_loaded[f] = None, _get(cfg, f.path)
                 except (KeyError, IndexError, TypeError):
                     pass
             self._loading = False
+            self._as_loaded = {f: (self._seen(f), value) for f, (_, value) in self._as_loaded.items()}  # some fields fill others
             if name == "Storage":
                 self._show_file_limit()
         self.msg.clear()
@@ -818,7 +828,10 @@ class SettingsPage(QtWidgets.QWidget):
             else:
                 for f in spec:
                     if f.kind != "light" and not (f.box and f.box.isHidden()):
-                        _set(new, f.path, f.value())
+                        shown, value = self._as_loaded.get(f, (None, None))
+                        now = f.value()
+                        # a field may show less than the setting has (decimals, limits, a list): what nobody touched stays as it was
+                        _set(new, f.path, copy.deepcopy(value) if f in self._as_loaded and now == shown else now)
                     if f.path == ("raw_ending",):
                         raw_ending(new, f.usual)
             if name == "LEDs":

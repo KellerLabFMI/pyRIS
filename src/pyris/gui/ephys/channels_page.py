@@ -146,12 +146,15 @@ class ChannelsPage(QtWidgets.QWidget):
         return item.text().strip() if item is not None else ""
 
     def _names(self) -> None:
+        """A chosen channel is followed when it gets another name. When it is taken out, nothing is chosen, which cannot be applied."""
         names = [n for r in range(self.table.rowCount()) if (n := self._text(r, 0))]
         for key, box in self.boxes.items():
-            now = box.currentText()
+            now, at = box.currentText(), box.currentIndex()
+            words = names if self.cell or key != "trigger" else [*(f"TTL{k}" for k in range(1, 17) if not of_person(self.cfg)), NO_CHANNEL, *names]
+            same = len(words) == box.count()
             box.clear()
-            box.addItems(names if self.cell or key != "trigger" else [*(f"TTL{k}" for k in range(1, 17) if not of_person(self.cfg)), NO_CHANNEL, *names])
-            box.setCurrentIndex(max(0, box.findText(now, QtCore.Qt.MatchFlag.MatchExactly)))
+            box.addItems(words)
+            box.setCurrentIndex(at if same else words.index(now) if now in words else -1)
 
     def _channel(self, r: int) -> dict:
         out = {}
@@ -172,6 +175,8 @@ class ChannelsPage(QtWidgets.QWidget):
             return
         new = copy.deepcopy(self._wanted())
         try:
+            if any(box.currentIndex() < 0 for box in self.boxes.values()):
+                raise ValueError("A channel that was chosen below is not in the table any more: choose another one.")
             new["channels"] = [self._channel(r) for r in range(self.table.rowCount())]
             trigger = self.boxes["trigger"].currentText()
             new["trigger"] = {"channel": "" if trigger == NO_CHANNEL else trigger, "threshold": self.threshold.value()}

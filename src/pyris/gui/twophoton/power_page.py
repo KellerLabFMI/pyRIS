@@ -201,6 +201,8 @@ class PowerPage(QtWidgets.QWidget):
             return
         self.table.clearSelection()
         self._try(self.power.start, self.note.text().strip())
+        if self.power.busy:
+            self.there.setChecked(False)  # holds for one measurement, also for one that is stopped: during it the limit for animals does not count
 
     def _enter(self):
         if self.power.waits_for is not None:
