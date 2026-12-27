@@ -246,6 +246,7 @@ def test_a_script_has_the_roi_beside_the_traces(still, imaging):  # noqa: F811
     assert not s.board.fired
     play(still, np.ones(1000), licks=[500])
     until(lambda: s.board.fired == ["tms"])
+    s.abort()  # ends the process of the script
 
 
 def test_two_parts_of_one_clock_cannot_both_follow_the_start_and_wait(still):  # noqa: F811
