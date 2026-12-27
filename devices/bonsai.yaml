@@ -1,0 +1,6 @@
+name: Bonsai, over the network
+what: Another program (bonsai-rx.org) that gets start, stop, triggers and values of pyRIS, and gives values and events that can start what is armed for them
+kind: exchange
+driver: bonsai
+automatic: false
+settings: {}

@@ -108,6 +108,8 @@ The setups that come with pyRIS, those of the Keller lab, are listed with their 
 | [Training](docs/training.md) | water and air puffs for licks: the Training page of the auxiliary recorder |
 | [Stimulation](docs/stimulation.md) | the Stimulation page: opto, ECT, TMS, DBS, transcranial, tTIS and tDCS stimulation, the page Sensory stimuli with sound and air puffs, and which computer gives the pulses |
 | [Triggers and behaviour events](docs/triggers.md) | start a stimulation, an air puff, water or your own event by any recorded trace, or by a script of your own |
+| [Bonsai](docs/bonsai.md) | exchange values, events and triggers with a workflow of Bonsai |
+| [Harp Behavior board](docs/harp.md) | its valves, lights, tones, servo motors, inputs and camera triggers beside the auxiliary recorder; untested |
 | [Widefield](docs/widefield.md) | the widefield window: imaging modes, opto stimulation, optics, several setups in one window |
 | [Fiber photometry](docs/fiber.md) | the fiber window: fibers, fiber scan, stimulation protocols |
 | [Miniscope](docs/miniscope.md) | one-photon imaging of a freely moving mouse: head orientation, commutator, arena camera. For new setups, not tried with a real one |
