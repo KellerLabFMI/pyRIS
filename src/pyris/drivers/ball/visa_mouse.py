@@ -1,5 +1,5 @@
 """A USB mouse at the ball, read through NI-VISA (pyvisa) as VR_controller.vi does. It needs the driver for the mouse that
-was made with NI's Driver Wizard: see "Installing mouse sensor driver" in the lab wiki.
+was made with NI's Driver Wizard. The drivers, and how to install one: drivers/ball-mouse in lab-config, the lab's private repository.
 
 Not yet run with a sensor.
 """
