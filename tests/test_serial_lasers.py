@@ -205,7 +205,9 @@ def clock(monkeypatch):
     """Time that passes only while the driver waits."""
     now = [0.0]
     # only the driver's own `time`: threads that an earlier test left would otherwise move this clock too
-    monkeypatch.setattr("pyris.drivers.serial_laser.time", types.SimpleNamespace(monotonic=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s)))
+    own = types.SimpleNamespace(monotonic=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s))
+    monkeypatch.setattr("pyris.drivers.serial_laser.time", own)
+    monkeypatch.setattr("pyris.drivers.laser.stradus.time", own)
     return now
 
 
