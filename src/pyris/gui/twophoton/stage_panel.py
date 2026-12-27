@@ -367,7 +367,7 @@ class StagePanel(theme.Panel):
         locked = self.engine.stage_locked
         self.fold.set_mark("lock" if locked else "")
         self.stop.setVisible(not locked)
-        self.control.setVisible(not locked and not lens.present(self.engine.cfg))  # such a lens has no control box
+        self.control.setVisible(not locked and (bool(released) or not lens.present(self.engine.cfg)))  # a lens has no control box, but pyRIS lets go of it after a fault
         self.who.setVisible(bool(released) and not locked)
         self.who.setText("Moved by the control box", detail=released)
         s, room = self.engine.cfg["stage"], self.engine.stage_room

@@ -14,6 +14,7 @@ START = {"x": 0.0, "y": 0.0, "z_fine": 150.0, "z_coarse": 0.0, "rotation": 0.0}
 
 class SimulatedStage(Stage):
     driver, title, simulated = "simulated", "Simulated stage", True
+    can_be_lens = True
 
     def open(self):
         self._sim_open("stage")

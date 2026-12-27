@@ -307,6 +307,7 @@ def test_planes_and_focus_of_the_lens(cfg, monkeypatch):
     world = np.zeros(len(WORLD))
     scanner, digitizer = opened(cfg, world)
     stage = drivers.connect(cfg, "stage", world=world)[0]
+    assert not stage.released  # no control box, so nobody has to press Take control
     assert stage.position() == {"z_fine": -100.0} and board.volts["Dev1/ao2"] == 1.0
     stage.move_to({"z_fine": -40.0})
     assert stage.position() == {"z_fine": -100.0}  # not before the board has done it
@@ -351,6 +352,8 @@ def test_recording_with_a_miniscope(tmp_path):
     try:
         e.wait_ready()
         assert e.cfg["scan"]["mirrors"] == MEMS and e.cfg["lens"]["present"]
+        e.poll()
+        assert not e.stage_released and not e.stage_room
         e.cfg["acquisition"].update(layers=2, plane_um=25.0)
         light(e)
         info = e.start_recording()

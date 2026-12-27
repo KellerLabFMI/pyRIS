@@ -1119,6 +1119,7 @@ directions, so files, display and ROIs are the same.
 - *Pixels.* Samples are sorted into pixels of equal width by the cosine of the mirror (`mems.edges`) and averaged. `mems.fill` is the used share of a line.
 - *No jumps.* A thread writes the samples `mems.ahead_s` ahead, so that start and stop are ramps and the lens can move during a scan. It has no part in the timing.
 - *Lens.* `lens.curve` turns µm into volts. It is the axis z_fine, and `acquisition.plane_um` apart are the planes.
+  Nobody has to take control of it (`Stage.can_be_lens`): no control box moves it, and it has no zero that could change.
 - *Lens that the board does not play* (`lens.played: false`, `drivers/stage/varioptic_lens.py`, UCLA 2P Miniscope): only the axis z_fine, one plane. The same adapter
   switches the amplifier of the mirror (`mems.enabled_by_lens`). Two places of the array that the devices share keep the beam from standing still: `mirror_zero`
   (scanner at 0 V, no scan) must be there before the amplifier goes on or off, and without `mirror_on` no scan starts and a running one ends, shutter first.

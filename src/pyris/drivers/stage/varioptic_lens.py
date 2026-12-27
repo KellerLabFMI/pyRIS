@@ -41,6 +41,7 @@ def steps(volts: float) -> int:
 
 class VariopticLens(Stage):
     driver, title = "varioptic_lens", "Varioptic lens on an NI USB-845x"
+    can_be_lens = True
     wiring = (
         Wire("lens.resource", "Name of the NI USB-845x in NI MAX", "visa"),
         Wire("lens.slow_ms", "The lens has arrived after (ms)", "number", start=True, hint="Not known for this lens: measure it with a slide"),

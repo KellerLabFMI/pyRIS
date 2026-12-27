@@ -17,6 +17,7 @@ from ...engine.twophoton.devices import WORLD, Stage
 
 class FocusLens(Stage):
     driver, title = "focus_lens", "Focus lens of a miniscope"
+    can_be_lens = True
     wiring = (
         Wire("lens.lowest_v", "Lowest voltage at the input of the lens driver (V)", "number", start=True),
         Wire("lens.highest_v", "Highest voltage at the input of the lens driver (V)", "number", start=True),

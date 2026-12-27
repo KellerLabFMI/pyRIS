@@ -334,13 +334,16 @@ class Stage(Device):
     Drivers implement _move, position and _stop. All methods but check() are called in the thread of the device."""
 
     SETTLE_S = 2.0  # after Stop: the time to come to rest
+    can_be_lens = False  # drivers of a focus lens (lens.py): no control box moves it, it has no zero that could change, and it cannot touch anything.
+    # So nobody has to take control of it, and it may use its whole travel. Never True for a stage with motors
 
     def __init__(self, cfg, world=None):
         super().__init__(cfg, world)
         self.d = cfg["stage"]
         lens.set_reach(cfg)
         self.axes = tuple(a for a in AXES if a in self.d["axes"])
-        self.released = LOCKED if locked(cfg) else NOT_TAKEN  # why the control box has the stage; empty: it is moved from here
+        self.alone = self.can_be_lens and lens.present(cfg)
+        self.released = LOCKED if locked(cfg) else "" if self.alone else NOT_TAKEN  # why the control box has the stage; empty: it is moved from here
         self.room = {}  # axis: (low, high), from take() until the control box has it again. Coarse z has none: it is never moved from here
         self._taken_at = {}
         self._before = {}  # the reading before this one
@@ -449,7 +452,7 @@ class Stage(Device):
             raise RuntimeError(self._new_zero(at))
         side, turn = float(self.d["room_xy_um"]), float(self.d["room_deg"])
         by = {"x": (side, side), "y": (side, side), "z_fine": (float(self.d["room_up_um"]), float(self.d["room_down_um"])), "rotation": (turn, turn)}
-        self.room = {a: (at[a] - by[a][0], at[a] + by[a][1]) for a in at if a in by}
+        self.room = {} if self.alone else {a: (at[a] - by[a][0], at[a] + by[a][1]) for a in at if a in by}
         self._taken_at = at
         self._rest(at)
         self.released = ""

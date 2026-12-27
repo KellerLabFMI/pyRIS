@@ -333,3 +333,10 @@ def test_the_images_of_the_fast_mirror_are_made_in_time(monkeypatch):
 def test_a_simulated_lens_stays_within_its_voltages(cfg):
     cfg["lens"]["curve"], cfg["_simulate"] = [], True
     assert lens.curve(cfg)[:, 0].min() == 24.4 and lens.curve(cfg)[:, 0].max() == 60 and lens.reach(cfg) == (0, 240)
+
+
+def test_a_stage_with_motors_is_never_taken_for_a_lens(cfg):
+    from pyris.drivers.stage.mcm5000 import Mcm5000
+    from pyris.engine.twophoton.devices import NOT_TAKEN
+    cfg["stage"]["shared_line"] = False
+    assert cfg["lens"]["present"] and Mcm5000(cfg).released == NOT_TAKEN
