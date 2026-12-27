@@ -955,6 +955,17 @@ Widefield only. It replaces the ROI templates of the LabVIEW program and its cal
 - After the merge, `.github/workflows/speed-note.yml` writes the table as a comment on the pull request and adds it to the branch
   `speed-history` (`tools/speed_note.py`): all values in `history.csv`, and in its `README.md` the change of each merge against the fixed version.
 
+## Test coverage (.github/workflows/coverage.yml)
+
+- Once a night, if `master` has changed, GitHub runs all tests on Windows and Linux with coverage.py and joins both: a line counts as covered
+  if a test ran it on one of the two. It is a workflow of its own, so that the merge queue does not get slower. No merge depends on the result.
+- The branch `coverage` has the result (`tools/coverage_note.py`): the percentage per folder and the files with most lines left in its `README.md`,
+  every night in `history.csv`. The page of the run has a report with every line (`coverage-lines`).
+- Lines in processes that pyRIS starts count too. A process that is killed writes nothing, so the true value is a little higher.
+- Linux draws the virtual reality without a graphics card (extra `vr`). `engine/vr/scene.py` is left out: it runs only on the card, never in Python.
+- Low values are expected for `drivers/`: the tests have only simulated devices. A covered line was run, which does not mean that its result was checked.
+- By hand: `uv run --group coverage --extra twophoton --extra behaviour coverage run tools/part_of_tests.py 1/1`, then `coverage combine` and `coverage report`.
+
 ## User profiles
 
 - `engine/users.py`, `engine/profiles.py`, `gui/profile_dialog.py`. `users/<user>/user.yaml` has what belongs to the user on every setup (the
