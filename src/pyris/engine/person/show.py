@@ -2,7 +2,7 @@
 
 The engine sends commands: ("start", settings), ("stop",), ("settings", settings), ("open",), ("do", what), ("end",). It gets events back:
 ("opened", {kind: label}, {kind: error}, {what to enter in a headset}), ("started", plan as numbers, start), ("shown", [(trial, when, name)]), ("over",), ("log", text, level), ("failed", why),
-("words", kind, text), ("ended", problem). Numbers that change all the time are in `numbers`: pictures, late, rate_hz.
+("words", kind, text), ("ended", problem), and of the virtual reality (walk.py) ("walked", rows of walk.HEAD). Numbers that change all the time are in `numbers`: pictures, late, rate_hz.
 """
 
 from __future__ import annotations
@@ -10,18 +10,23 @@ from __future__ import annotations
 import queue
 import time
 
+import numpy as np
+
 from ... import drivers
 from . import plan as plans
-from .settings import NOTHING, screen_of
+from .settings import NOTHING, WORLD_, amplitude, screen_of
+from .walk import Loop, Someone, Walk, in_headset, on_screen, turned
+from .world import refused
 
 KINDS = ("person_screen", "person_sound")
 LATE_TOLD_S = 10.0
 
 
-def run(cfg: dict, commands, events, numbers) -> None:
+def run(cfg: dict, commands, events, numbers, values=None) -> None:
+    """values: replica.Values, for the small picture of the virtual reality in the window."""
     from ..workers import _high_priority, _program_gone
     _high_priority()
-    problem, d = "", Show(cfg, commands, events, numbers)
+    problem, d = "", Show(cfg, commands, events, numbers, values)
     try:
         d.loop(_program_gone)
     except KeyboardInterrupt:
@@ -36,8 +41,10 @@ def run(cfg: dict, commands, events, numbers) -> None:
 class Show:
     MARGIN_S = 0.004  # a picture is drawn so long before the screen takes it
 
-    def __init__(self, cfg, commands, events, numbers):
-        self.cfg, self.commands, self.events, self.numbers = cfg, commands, events, numbers
+    WALKED = 30  # rows of the way are given on together
+
+    def __init__(self, cfg, commands, events, numbers, values=None):
+        self.cfg, self.commands, self.events, self.numbers, self.values = cfg, commands, events, numbers, values
         self.devices: dict = {}
         self.labels: dict = {}
         self.outlet = None  # markers for other programs
@@ -48,6 +55,8 @@ class Show:
         self._words = None
         self._next = None  # settings that count once nothing is shown
         self._late_told = 0.0
+        self.walk = self._who = self._tone = None  # of the virtual reality on a flat screen
+        self._ways: list = []
 
     # ------------------------------------------------------------------ devices
     def open(self) -> None:
@@ -119,7 +128,17 @@ class Show:
         alone = screen is not None and screen.by_itself  # the headset has its own sound
         if screen is not None and not alone:
             screen_of(settings, self.simulated)  # refuses if a measure is missing
-        plan = plans.make(settings, screen.LEAD_S if alone else 0.2)
+        world = settings["show"] == WORLD_
+        if world:
+            w = settings["world"]
+            if screen is None:
+                raise RuntimeError("There is no screen or headset for the virtual reality.")
+            if why := refused(w, alone or self.simulated):
+                raise RuntimeError(why)
+        plan = (Walk if world else plans.make)(settings, screen.LEAD_S if alone else 0.2)
+        if world:
+            self._start_world(plan, screen, sound, alone)
+            return
         if screen is None and any(c["pattern"] != NOTHING for c in plan.conditions):
             raise RuntimeError("There is no screen for the pictures.")
         sounds = any(c["tone_hz"] for c in plan.conditions)
@@ -140,9 +159,31 @@ class Show:
         self.plan, self._told, self._last = plan, -1, time.perf_counter()  # making it took longer than a picture
         self.events.put(("started", {"seed": plan.seed, "trials": len(plan), "lasts_s": plan.lasts, **plan.as_json(), "names": [c["name"] for c in plan.conditions]}, self.start))
 
+    def _start_world(self, plan: Walk, screen, sound, alone: bool) -> None:
+        r, s = plan.world["reward"], plan.settings["sound"]
+        self._tone = None
+        if r["tone_hz"] and plan.kind == "tunnel_2d" and not alone:
+            from .device import tone
+            if sound is None:
+                raise RuntimeError("There is no sound card for the sound at the target (Settings, Stimuli for a person).")
+            a = tone(r["tone_hz"], r["tone_ms"], amplitude({**r, "name": "The tone at the target"}, s, drivers.is_simulated(self.cfg, "person_sound")), s["ramp_ms"], sound.rate)
+            self._tone = np.stack([a, a], 1)
+        self._no_outlet()
+        if name := str(plan.settings["stream"]).strip():
+            from ...drivers.scalp import Outlet
+            self.outlet = Outlet(name)
+        for k in range(3):
+            self.numbers[k] = 0.0
+        self.start = time.perf_counter()
+        if alone:
+            screen.give(plan, self.start)
+        self.plan, self.walk, self._who, self._told, self._ways, self._last = plan, Loop(plan.plan), Someone(plan.plan), -1, [], time.perf_counter()
+        self.events.put(("started", {"seed": plan.seed, "trials": 0, "lasts_s": plan.lasts, "title": plan.plan["title"], "begins": [plan.begins]}, self.start))
+
     def _halt(self) -> None:
         """Grey and silence."""
-        self.plan = None
+        self.plan, self.walk = None, None
+        self._give_way(1)
         if (sound := self.devices.get("person_sound")) is not None:
             sound.stop()
         screen = self.devices.get("person_screen")
@@ -191,13 +232,26 @@ class Show:
         # half a picture is added, so that a trial begins with the picture that is nearest to its time
         t = due + screen.period_s / 2 - self.start
         base = {**plans.screen_values(screen_of(settings, self.simulated or plan is None)), **plans.dot_of(settings)}
+        if isinstance(plan, Walk):
+            self._world_picture(screen, plan, base, due, t - plan.begins)
+            return
         k = -1
         if plan is None:
             picture = {"grey": float(settings["grey"]), "sensor_on": 0.0, **plans.EMPTY}
         else:
             k, on = plan.at(t)
             picture = plans.picture_of(plan, k, on, t)
-        screen.show({**base, **picture})
+        now = self._put(screen, {**base, **picture}, due)
+        if plan is not None and k > self._told:
+            if k > self._told + 1:
+                self.events.put(("log", f"Trials {self._told + 2} to {k} were not shown: the computer was too slow.", "ERROR"))
+            self._told = k
+            if plan.conditions[plan.which[k]]["pattern"] != NOTHING or not plan.conditions[plan.which[k]]["tone_hz"]:
+                self._shown([(k, now)])
+
+    def _put(self, screen, picture: dict, due: float) -> float:
+        """Returns when it was shown."""
+        screen.show(picture)
         now = time.perf_counter()
         if not screen.waits:
             if now < due:
@@ -205,12 +259,40 @@ class Show:
             now = max(due, time.perf_counter())
         self._count(now - self._last, screen.period_s)
         self._last = now
-        if plan is not None and k > self._told:
-            if k > self._told + 1:
-                self.events.put(("log", f"Trials {self._told + 2} to {k} were not shown: the computer was too slow.", "ERROR"))
-            self._told = k
-            if plan.conditions[plan.which[k]]["pattern"] != NOTHING or not plan.conditions[plan.which[k]]["tone_hz"]:
-                self._shown([(k, now)])
+        return now
+
+    def _world_picture(self, screen, plan: Walk, base: dict, due: float, t: float) -> None:
+        loop, blank = self.walk, {"scene": 0, "blank": plan.plan["background"]}
+        going = 0.0 <= t < plan.lasts - plan.begins
+        picture = loop.step(t, self._who(t) if self.simulated else (0.0,) * 5) if going else blank
+        if going or loop.t is not None:
+            values = on_screen(plan, loop, picture, base)
+        else:
+            values = {"shape": 2, "background": blank["blank"], "turned": turned(0.0), "away": 0.0, "sensor_on": 0.0, **{k: base[k] for k in ("flat_screen", "eye", "sensor", "gamma")}, **blank}
+        values["fixation"] = base["fixation"]
+        now = self._put(screen, values, due)
+        if self.values is not None:
+            self.values.put(values)
+        if not going:
+            return
+        if loop.reward and self._tone is not None:
+            self.devices["person_sound"].give([(0, now, self._tone)])
+        told, loop.told = loop.told, []
+        self._shown([(self._told + 1 + k, now, name) for k, name in enumerate(told)])
+        self._told += len(told)
+        self._ways.append([now, *loop.row(float(plan.world["eye_height_m"]))])
+        self._give_way(self.WALKED)
+
+    def _give_way(self, least: int) -> None:
+        if len(self._ways) >= least:
+            self.events.put(("walked", self._ways))
+            self._ways = []
+
+    def _look(self, look: dict | None) -> None:
+        """What the headset draws, for the window: the middle 90 degrees of the view."""
+        if self.values is None or look is None or not isinstance(self.plan, Walk):
+            return
+        self.values.put(in_headset(self.plan, look))
 
     def _count(self, took: float, period: float) -> None:
         n = self.numbers
@@ -227,7 +309,7 @@ class Show:
         screen, sound = self.devices.get("person_screen"), self.devices.get("person_sound")
         if sound is not None:
             told, plan = sound.told(), self.plan
-            if plan is not None:  # with a picture, the picture counts
+            if plan is not None and not isinstance(plan, Walk):  # with a picture, the picture counts
                 self._shown([(k, at) for k, at in told if plan.conditions[plan.which[k]]["pattern"] == NOTHING and plan.conditions[plan.which[k]]["tone_hz"]])
             if text := sound.problem():
                 self.events.put(("log", text, "ERROR"))
@@ -238,14 +320,17 @@ class Show:
                 self.events.put(("words", *words))
             if told := screen.told():
                 self._shown(told)
+            if walked := screen.walked():
+                self.events.put(("walked", walked))
+            self._look(screen.look())
         if self.plan is not None and time.perf_counter() > self.start + self.plan.lasts + 0.5 + (screen is not None and screen.by_itself):
             self._halt()
             self.events.put(("over", True))
 
-    def _shown(self, told: list[tuple[int, float]]) -> None:
+    def _shown(self, told: list[tuple]) -> None:
         if not told or self.plan is None:
             return
-        rows = [(k, at, self.plan.name(k)) for k, at in told if 0 <= k < len(self.plan)]
+        rows = told if isinstance(self.plan, Walk) else [(k, at, self.plan.name(k)) for k, at in told if 0 <= k < len(self.plan)]
         if self.outlet is not None:
             for _, at, name in rows:
                 self.outlet.send(name, at)

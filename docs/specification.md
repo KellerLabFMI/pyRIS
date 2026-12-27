@@ -2319,6 +2319,12 @@ Shreyas, 2026-12-24: the EEG recorded so far with Open Ephys and HACER-MAN has t
   `plan.look` works out the same with numpy, for the picture in the window and to test the shader against. Sizes are angles, azimuth and elevation from the eye, not flat: at 25° a check drawn flat would be 20 % too large.
   The headset draws by its own clock and tells when; the offset of the clocks is that of the quickest answer of the last ones. No sound is given without a calibration, and none above the limit: refused, not made quieter.
   The settings cannot be changed while stimuli run, because the files have one set for each recording.
+- **Virtual reality for a person** (issue #664; `engine/person/world.py`, `walk.py`, `way.py`). The worlds are those of the mice: one shader (`engine/vr/scene.py`), with two more displays, `shape` 2 (flat screen, the ray of each pixel goes from
+  the eye at the viewing distance through its place on the screen) and 3 (an eye of a headset, by the tangents of its field of view). `walk.Walk` draws everything by lot before the start: when a mismatch comes and which, gains, order, dots.
+  `walk.Loop` makes each picture from that plan and from where the person is. In the headset the same class runs in JavaScript (`headset.html`), because a way over the network with each picture would let the world lag behind
+  the head; `tests/test_person_world.py` feeds both with the same steps and compares every number. A change in one needs the same in the other. The headset sends the way of the person, a row per picture, and repeats what was
+  not confirmed. Its times are put into the time of the recording at the end, by the events that both files have (`way.give_time`). In straight tunnels the gain is only for the way along them: a head that moves aside
+  sees what a head sees. A run in the 2D tunnel begins in the direction in which the person looks, other than for a mouse, which cannot turn round on the ball.
 - **EEG or a cell leads a setup without imaging** (`shared.led_by_a_board`): the recorder and the camera beside it read the stack ID in the shared folder of this setup, as they do from an imaging. With simulated devices
   they follow it through `ephys/host.Led` in place of the wire.
 - **Lost samples** (`drivers/counted.py`): the boards number their samples. Missing ones are filled with the last value and counted; a gap of more

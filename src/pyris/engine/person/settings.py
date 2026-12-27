@@ -8,6 +8,9 @@ from __future__ import annotations
 import copy
 import math
 
+from . import world as world_
+from .world import WORLD
+
 NOTHING, GRATING, CHECKERBOARD = "none", "grating", "checkerboard"
 PATTERNS = {CHECKERBOARD: "Checkerboard", GRATING: "Grating", NOTHING: "Only the grey"}
 CIRCLE, SQUARE, FULL = "circle", "square", "full"
@@ -22,6 +25,8 @@ EYES = {"both": "Both", "left": "Left only", "right": "Right only"}
 DOTS = {"red": (1.0, 0.0, 0.0), "black": (0.0, 0.0, 0.0), "white": (1.0, 1.0, 1.0), "none": None}
 CORNERS = {"none": "None", "lower left": "Lower left", "lower right": "Lower right", "upper left": "Upper left", "upper right": "Upper right"}
 PULSES = {"none": "None: both channels have the sound", "right": "Right channel: a pulse with each event, no sound"}
+TRIALS, WORLD_ = "trials", "world"
+SHOWN = {TRIALS: "Pictures and sounds in trials", WORLD_: "Virtual reality, as for the mice"}
 MOST_TRIALS = 20000
 LOUDEST_DB = 100.0  # nobody can set the limit higher
 FLASHES_HZ = (3.0, 60.0)  # can start a seizure in people with photosensitive epilepsy
@@ -38,6 +43,8 @@ CONDITION: dict = {
     "share": 1.0}  # how often it comes, with the random order and among the rare ones of an oddball
 
 PERSON_STIMULI: dict = {
+    "show": TRIALS,  # or the virtual reality of the mice for a person: `world`, engine/person/world.py
+    "world": copy.deepcopy(WORLD),
     "protocol": "Checkerboard",  # its name in the files
     "conditions": [{**CONDITION, "name": "reversal", "size_deg": 53.0, "check_deg": 3.0}],
     "trial_s": [2.0, 4.0],  # drawn between these two, for each trial
@@ -125,6 +132,11 @@ def _range(value, words: str, least: float) -> None:
 
 def check(s: dict) -> None:
     """ValueError with the reason when these settings cannot be used."""
+    _of(s["show"], SHOWN, "What is shown")
+    if s["show"] == WORLD_:
+        world_.check(s["world"])
+        if s["world"]["reward"]["tone_hz"] and s["world"]["reward"]["level_db"] > s["sound"]["limit_db"]:
+            raise ValueError(f"The tone at the target is above the limit of {s['sound']['limit_db']:g} dB (Sound, Not louder than).")
     _range(s["trial_s"], "The duration of a trial", 0.02)
     _range(s["gap_s"], "The time between two trials", 0.0)
     for key, all_, words in (("order", ORDERS, "Order"), ("between", BETWEEN, "Between two trials"), ("dot", DOTS, "Fixation dot")):
@@ -216,6 +228,8 @@ def amplitude(c: dict, sound: dict, simulated: bool = False) -> float:
 
 def cautions(s: dict) -> list[str]:
     """What somebody has to know before a person sees it."""
+    if s["show"] == WORLD_:
+        return world_.cautions(s["world"])
     low, high = FLASHES_HZ
     longest = float(s["trial_s"][0]) + float(s["gap_s"][0])
 

@@ -27,7 +27,7 @@ Reference and ground are entered in Settings, *Person*; they go into the files.
 
 pyRIS shows pictures and gives sounds to the person, on **a flat screen or projector** or in **a VR headset** (Meta Quest 3), and writes each trial into the EEG
 recording. Choose the screen or headset and the sound card in *New setup* beside the amplifier, or later in Settings, *Stimuli for a person*. The setup then has the page
-**Sensory stimuli**. None of it has been tried in front of a person yet: go through the checks for the first use.
+**Sensory stimuli**, for trials or for a [virtual reality](#virtual-reality). None of it has been tried in front of a person yet: go through the checks for the first use.
 
 **Before anybody looks: ask about epilepsy.** Pictures that flicker between 3 and 60 Hz can start a seizure in people with photosensitive epilepsy. pyRIS says so when a
 protocol does that; it does not know the person.
@@ -45,6 +45,34 @@ Each one fills in the conditions, their order and their times. All of it can be 
 | Movement with halts | a grating that moves for 10 to 15 s and stands still for 0.5 s | halts of visual flow |
 | Sound oddball | 1000 Hz, and 1200 Hz in 10 % of the trials, after at least 5 standards | mismatch negativity |
 | Visual oddball | two directions, 20 % rare | P300 |
+
+### Virtual reality
+
+*Virtual reality, as for the mice* on the page **Sensory stimuli** has the stimuli of the [virtual reality of the mice](auxiliary-and-vr.md), drawn for the eyes of a person: tunnel, 2D tunnel with a target, tunnel with
+patches that stand still (LFM), gratings on the walls, on the screen and in patches, sparse noise and stripes. They have the same options, except those of the ball and its water, and the same number gives the same order.
+
+**Projection.** On a flat screen each pixel shows what lies behind it, seen from the viewing distance, so the screen is a window into the tunnel. In the headset each eye gets its own picture
+from its own place. All angles are true in both. The world is made so large that its floor is
+where the feet are, from *Height of the eyes*; *A unit is* makes it smaller or larger. Patches and gratings keep their angles, whatever the size of the person.
+
+**What moves the world:**
+
+| | In the headset | Flat screen |
+|---|---|---|
+| **The person walks** | the place of the head, measured by the headset: 1 m in the room is 1 m in the tunnel, times the *gain* | no |
+| **The person leans** | the farther the person leans, the faster they go | no |
+| **The person moves the thumbstick** | of a controller, in the direction in which they look | no |
+| **By itself, steadily** | yes | yes |
+| **As recorded before** | a recorded way once more, without the control of the person (open loop) | yes |
+
+A flat screen does not know where the person is, so pyRIS refuses the first three there. To compare closed and open loop, record while the person walks, and then choose the `_walk.csv` of that recording for *As recorded before*, in the headset or on the screen.
+
+**Mismatches** stop the visual flow, or leave a part of it, for one of several durations, if you wish only while the person moves, and if you wish the turning too. The **gain** can change between several values. Both come at random intervals.
+In the headset they are worked out in the headset, so that the picture follows the head with the next frame, whatever the network does.
+
+**Before the person stands up:** a world that stops or does not fit the own movement can make people dizzy or fall. Somebody has to stand beside them, or let them sit. Enter the *Free space around the start*: farther out
+the world is replaced by grey. pyRIS only counts from where the person was at the start, and does not know the walls and the furniture; draw the boundary of the headset too. The number of metres that a tunnel needs is told
+before the start if the free space is too small for it.
 
 ### Viewing distance and size
 
@@ -117,6 +145,7 @@ For the stack ID 350012, beside the other parts of the recording:
 | `S1-T350012_EEG.npy`, `.oebin` | number of each sample, and the description, as for other electrodes, with `sample_format: float32`, reference and ground |
 | `S1-T350012_EEG.vhdr`, `.vmrk` | the same recording in the format of BrainVision, on the same `.dat`. MNE, EEGLAB, FieldTrip and BrainVision Analyzer open the `.vhdr` |
 | `S1-T350012_EEG_events.csv` | in the folder for the details of recordings: all events with sample and time. A marker has its text in *name* and its kind in *unit* |
+| `S1-T350012_EEG_walk.csv` | after a virtual reality, a line for each picture: time in the recording; place of the head in m from the start (right, ahead), height of the eyes, turned to the left in degrees; place and direction in the world; way of the visual flow in m; number of the mismatch (0: none); gain. The mismatches are markers in the EEG too |
 
 In MNE: `mne.io.read_raw_brainvision("S1-T350012_EEG.vhdr")`. The three files of BrainVision name each other, so rename them only together. The Data viewer, the
 combined file and NWB take these recordings as they take those of other electrodes.

@@ -325,7 +325,7 @@ def page(tmp_path, monkeypatch):
 
     class Person(types.SimpleNamespace):
         settings = property(lambda self: self.cfg["person_stimuli"])
-    person = Person(headset=False, starting=False, showing=False, ended=False, errors={}, problem="", plan={}, shown=[], numbers=[0, 0, 0], address={}, words=("idle", ""), cfg=cfg)
+    person = Person(headset=False, world=False, starting=False, showing=False, ended=False, errors={}, problem="", plan={}, shown=[], numbers=[0, 0, 0], address={}, words=("idle", ""), cfg=cfg)
 
     def change(sections):
         try:

@@ -450,6 +450,22 @@ def measure_human_eeg():
     _signals(_made("human-eeg", "electrodes", electrodes="openbci-cyton"), _listens, _shows_traces)
 
 
+def measure_person_world():
+    """The virtual reality for a person: what each picture needs before it is drawn."""
+    from pyris.engine.person import settings, walk
+    from pyris.engine.person.plan import screen_values
+    s = {**settings.PERSON_STIMULI, "show": settings.WORLD_, "seed": 1}
+    s["world"] = {**s["world"], "stimulus": "tunnel_2d", "by": "stick", "mismatch": {**s["world"]["mismatch"], "on": True}}
+    plan, screen = walk.Walk(s), screen_values({**s["screen"], **settings.SIMULATED_SCREEN})
+
+    def pictures():
+        loop, someone = walk.Loop(plan.plan), walk.Someone(plan.plan)
+        for k in range(12000):
+            t = k / 120
+            walk.on_screen(plan, loop, loop.step(t, someone(t)), screen)
+    return {"virtual reality for a person, 12000 pictures, ms": _shortest(pictures, 3) * 1000, "its plan, ms": _shortest(lambda: walk.Walk(s), 5) * 1000}
+
+
 def measure_neuropixels():
     """All 384 channels of a probe."""
     _signals(_made("neuropixels", "electrodes", electrodes="neuropixels-pxi"), _listens, _shows_traces)

@@ -14,11 +14,13 @@ from labstyle import SIZE
 from ...drivers import NONE, is_simulated
 from ...engine.person import plan as plans
 from ...engine.person import settings as s_
-from ...engine.person.settings import CONDITION, GRATING, LISTED, NOTHING, ODDBALL, PATTERNS, PROTOCOLS, STILL, cautions, check, screen_of, with_protocol
+from ...engine.person import world as w_
+from ...engine.person.settings import CONDITION, GRATING, LISTED, NOTHING, ODDBALL, PATTERNS, PROTOCOLS, STILL, WORLD_, cautions, check, screen_of, with_protocol
 from .. import tables, theme
 from ..borders import SIDE, UP, Borders
 from ..twophoton.headset_window import CABLE_TIP, FIREWALL
 from .fields import Fields, Item
+from .person_world import WorldPanels
 
 DEG = {"suffix": "°", "decimals": 2}
 SECONDS = {"suffix": " s", "decimals": 3, "high": 3600.0}
@@ -81,12 +83,18 @@ class PersonPage(QtWidgets.QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         columns = Borders(SIDE, "columns")
         lay.addWidget(columns)
-        columns.add(self._scrolled([self._build_protocol(), self._build_times()]), 480)
+        self.world = WorldPanels(self.person, lambda w: self._set(world=w), tell)
+        columns.add(self._scrolled([self._build_protocol(), self.world.moving, self._build_times()]), 480)
         middle = columns.add(Borders(UP, "rows"), share=1)
         middle.add(self._build_view(), share=3)
-        middle.add(self._build_conditions(), share=4)
+        below = QtWidgets.QWidget()  # the one or the other
+        lay = QtWidgets.QVBoxLayout(below)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(self._build_conditions(), 1)
+        lay.addWidget(self.world.options, 1)
+        middle.add(below, share=4)
         columns.add(self._scrolled([self._build_headset(), self._build_screen(), self._build_sound()]), 420)
-        self.groups = [self.protocol, self.times, self.order, self.look, self.rest, self.fields, self.lines, self.tone, self.screen, self.in_headset, self.sound, self.add_btn, self.remove_btn]
+        self.groups = [self.show_, self.protocol, self.times, self.order, self.look, self.rest, self.fields, self.lines, self.tone, self.screen, self.in_headset, self.sound, self.add_btn, self.remove_btn]
         self.load()
 
     def _scrolled(self, panels) -> QtWidgets.QScrollArea:
@@ -112,6 +120,9 @@ class PersonPage(QtWidgets.QWidget):
 
     def _build_protocol(self):
         p = theme.TextPanel("Protocol")
+        self.show_ = self._fields([Item("show", "Shown", "choice", options=_options(s_.SHOWN), tip="Trials with pictures and sounds, or the stimuli of the virtual reality of the mice, moved by the person")],
+                                  lambda k, v: self._set(**{k: v}), 1)
+        p.body.addWidget(self.show_)
         self.protocol = theme.ShortCombo()
         for name in PROTOCOLS:
             self.protocol.addItem(name, name)
@@ -140,7 +151,7 @@ class PersonPage(QtWidgets.QWidget):
         return p
 
     def _build_times(self):
-        p = theme.TextPanel("Trials")
+        p = theme.TextPanel("Order and times")
         self.order = self._fields([
             Item("trials", "Trials", "whole", 1, s_.MOST_TRIALS, tip="In all, of all conditions together"),
             Item("order", "Order", "choice", options=_options(s_.ORDERS), tip="In which order the conditions come"),
@@ -157,7 +168,7 @@ class PersonPage(QtWidgets.QWidget):
             Item("trial_s 1", "to", low=0.02, tip="The longest trial", **SECONDS),
             Item("gap_s 0", "Between trials from", tip="Time from the end of a trial to the next one, also drawn by lot", **SECONDS),
             Item("gap_s 1", "to", tip="The longest time between two trials", **SECONDS),
-            Item("first_after_s", "First trial after", tip="From the start of the stimuli", **SECONDS),
+            Item("first_after_s", "Begins after", tip="From the start of the stimuli", **SECONDS),
             Item("between", "Between two trials", "choice", options=_options(s_.BETWEEN), tip="What is seen between them")], self._time_changed)
         self.look = self._fields([
             Item("grey", "Grey", low=0, high=100, suffix=" %", tip="Luminance of the grey, of the brightest that the screen can give. Contrasts are around it"),
@@ -177,7 +188,7 @@ class PersonPage(QtWidgets.QWidget):
         return p
 
     def _build_conditions(self):
-        p = theme.Panel("Conditions")
+        p = self.conditions_panel = theme.Panel("Conditions")
         self.table = QtWidgets.QTableWidget()
         tables.set_up(self.table, HEAD, ("Contrast", "Size"), read_only=True)
         self.table.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.Stretch)
@@ -347,7 +358,14 @@ class PersonPage(QtWidgets.QWidget):
         self.at = min(self.at, len(rows) - 1)
         c, odd = rows[self.at], s["order"] == ODDBALL
         self.protocol.setCurrentIndex(self.protocol.findData(s["protocol"]))
+        world = s["show"] == WORLD_
+        self.show_.show_values(s)
+        for w, there in ((self.protocol, not world), (self.conditions_panel, not world), (self.world.moving, world), (self.world.options, world)):
+            w.setVisible(there)
+        if world:
+            self.world.load()
         self.rest.show_values(s)
+        self.rest.inputs["ends_recording"].setText("End it with the virtual reality" if world else "End it after the last trial")
         self.order.show_values({**s, "rare": 100 * s["rare"]})
         self.times.show_values({**s, **{f"{k} {n}": s[k][n] for k in ("trial_s", "gap_s") for n in (0, 1)}})
         self.look.show_values({**s, "grey": 100 * s["grey"]})
@@ -359,6 +377,7 @@ class PersonPage(QtWidgets.QWidget):
         grating, whole = c["pattern"] == GRATING, c["shape"] == s_.FULL
         for f, hidden in (
                 (self.order, {"rare": not odd, "standards_between": not odd, "break_s": not s["block"]}),
+                (self.times, {}), (self.in_headset, {"fixed": world and w_.follows(s["world"]), "distance_m": world and s["world"]["stimulus"] in w_.EYE}),
                 (self.fields, {"share": s["order"] not in (s_.RANDOM, ODDBALL)}),
                 (self.lines, {**dict.fromkeys(("cycles_per_deg", "direction_deg", "drift_hz"), not grating), "check_deg": grating,
                               **dict.fromkeys(("size_deg", "inner_deg", "right_deg", "up_deg"), whole)}),
@@ -366,7 +385,7 @@ class PersonPage(QtWidgets.QWidget):
                 (self.screen, {"sensor_cm": s["screen"]["sensor"] == "none"}),
                 (self.sound, {"pulse": self.person.headset, "pulse_ms": self.person.headset or s["sound"]["pulse"] == "none"}),
                 (self.tone, dict.fromkeys(("tone_ms", "level_db"), not c["tone_hz"]))):
-            f.show_only(k for k in f.items if not hidden.get(k))
+            f.show_only(k for k in f.items if not hidden.get(k) and (not world or f not in (self.order, self.times, self.look) or k in ("seed", "first_after_s", "dot", "dot_deg")))
         self.lines.setVisible(c["pattern"] != NOTHING)
         self._fill(rows)
         told = cautions(s)
@@ -397,6 +416,11 @@ class PersonPage(QtWidgets.QWidget):
             return "busy", "Connecting"
         if p.errors:
             return "error", p.device_error
+        if p.showing and p.plan and "title" in p.plan:
+            late = f". {p.numbers[1]:.0f} pictures came late" if p.numbers[1] else ""
+            last = p.shown[-1][2] if p.shown else "waits for its start"
+            words = last if last.startswith(p.plan["title"]) else f"{p.plan['title']}: {last}"
+            return "warning" if late else "active", f"{words}. {_duration(max(0.0, p.plan['lasts_s'] - p.now()))} to go{late}"
         if p.showing and p.plan:
             done, n = len({k for k, *_ in p.shown}), p.plan["trials"]
             words = f"Trial {done} of {n}"
@@ -410,9 +434,15 @@ class PersonPage(QtWidgets.QWidget):
             check(p.settings)
             if self.has_screen and not p.headset:
                 screen_of(p.settings, self.simulated)
-            lasts = self._lasts()
+            if p.world and (why := w_.refused(p.settings["world"], p.headset or self.simulated)):
+                return "warning", why
+            if p.world and self.world.problem:
+                return "warning", self.world.problem
+            lasts = self.world.lasts() if p.world else self._lasts()
         except ValueError as error:
             return "warning", str(error)
+        if p.world:
+            return "idle", f"Ready. {w_.WORDS[p.settings['world']['stimulus']]}, about {_duration(lasts)}"
         return "idle", f"Ready. {p.settings['trials']} trials, about {_duration(lasts)}"
 
     def _lasts(self) -> float:
@@ -430,6 +460,7 @@ class PersonPage(QtWidgets.QWidget):
         self.stop_btn.setEnabled(p.showing and not p.ended)
         for w in self.groups:
             w.setEnabled(not p.showing)  # the files have one set of settings for each recording
+        self.world.lock(not p.showing)
         self.remove_btn.setEnabled(not p.showing and len(p.settings["conditions"]) > 1)
         if self._headset != p.headset:
             self._headset = p.headset
@@ -457,6 +488,9 @@ class PersonPage(QtWidgets.QWidget):
     def _draw(self) -> None:
         """While stimuli run, what is shown just now; otherwise the chosen condition. Only what has changed is drawn."""
         p, s = self.person, self.person.settings
+        if p.world:
+            self._draw_world()
+            return
         try:
             view = self._view()
             if p.showing and p.shown:
@@ -482,6 +516,21 @@ class PersonPage(QtWidgets.QWidget):
             wide, high, _ = view["flat_screen"]
             w = DRAWN[0]
             self.picture.show_picture(plans.look({**view, **picture}, (w, max(16, min(2 * w, round(w * high / wide))))))
+
+    def _draw_world(self) -> None:
+        """A process of its own draws it, from the same numbers as the screen or as the headset tells."""
+        p = self.person
+        if not p.showing:
+            self.world.rehearse()
+        words = "Now, drawn once more from the same numbers: not a picture from the screen" if p.showing else "The chosen stimulus, as if somebody moved"
+        self.view_words.setText(p.replica.problem or words + (f". {SEEN_DEG:g}° of the view" if p.headset else ""))
+        pixels = p.replica.picture("person")
+        if pixels is not None:
+            if not p.headset and (screen := screen_of(p.settings, True)):  # the replica has one shape, the screen has its own
+                high = max(16, round(pixels.shape[1] * screen["height_cm"] / screen["width_cm"]))
+                pixels = pixels[np.minimum(np.arange(high) * pixels.shape[0] // high, pixels.shape[0] - 1)]
+            self._drawn = None
+            self.picture.show_picture(np.repeat(pixels[..., None], 3, axis=2))
 
     def _plan_of(self, k: int) -> plans.Plan:
         s = self.person.settings

@@ -575,6 +575,12 @@ class EphysEngine(StartsUp):
 
     # ------------------------------------------------------------------ state
     @property
+    def writes_to(self) -> tuple | None:
+        """(folder of the raw data, beginning of the names of the files) of the recording that runs."""
+        f = next(iter(reversed(list(self._files.values()))), None)
+        return None if f is None else (f["folder"], f"{f['base']}_{f['ending']}")
+
+    @property
     def state(self) -> str:
         """starting | idle | live (listening) | recording"""
         if self._files or self._changes:
@@ -1495,6 +1501,8 @@ class EphysEngine(StartsUp):
         if f["samples"] is None:  # the process has died
             f["samples"] = repair(raw / f"{temporary}{files[0]}") if (raw / f"{temporary}{files[0]}").exists() else 0
         protocols = self._protocols_of(f, raw / f"{temporary}{files[0]}") if self.cell else []
+        if self.person:
+            self.person.finish(f"{temporary}_{ending}")
         base = self._name(raw, records, temporary, f"{self.cfg['file_prefix']}{number}", files, ending, problems) if number is not None else temporary
         where = record_folder(records, base)
         if of_person(s) and f["samples"]:
@@ -1502,6 +1510,8 @@ class EphysEngine(StartsUp):
                 brainvision.write(raw / f"{base}{files[0]}", self._events_file(where, raw, base, ending), f["samples"], f["started"] - datetime.timedelta(seconds=(f["rise"] - f["first"]) / f["rate"]))
             except (OSError, ValueError, KeyError) as error:
                 problems.append(f"the files for other programs (.vhdr, .vmrk) could not be written, the raw data are complete: {error}")
+        if self.person and (walk := raw / f"{base}_{ending}_walk.csv").is_file() and (problem := self.person.give_time(walk, self._events_file(where, raw, base, ending))):
+            problems.append(problem)
         about = {"stack_id": number, "recording": {"file": f["file"], "first_stack_id": f["first_number"]},  # of a long one that goes on in the next file
                  "recorded_as": temporary, "setup": rig_name(self.cfg), "computer": socket.gethostname().lower(),
                  "started": f["started"].isoformat(timespec="milliseconds"), "sample_rate_hz": f["rate"], "samples": f["samples"],
@@ -1509,7 +1519,7 @@ class EphysEngine(StartsUp):
                  "start_trigger_at_sample": f["rise"] - f["first"],
                  "start_trigger_low_at_sample": None if f["fall"] is None else f["fall"] - f["first"],
                  **({"start_trigger_of_images": images} if s["started_by"] == "here" else {}),  # which followed. None: not known
-                 "problems": problems, "protocols": protocols, "stimulation": f["stimulation"], "board": {"name": self.label, **self.about}, "impedances": self.impedances,
+                 "problems": problems, "protocols": protocols, **({"stimuli_for_the_person": self.person.about()} if self.person else {}), "stimulation": f["stimulation"], "board": {"name": self.label, **self.about}, "impedances": self.impedances,
                  "shunts": self.shunts if self.about.get("finds_shunts", True) else None,
                  "manipulator": f["tip"], **({"tetrodes": f["drive"]} if f["drive"] else {}), "amplifier": self._amplifier_of(f),
                  "settings": {k: s[k] for k in ("started_by", "patch", "amplifier", "electrodes", "channels", "trigger", "lines", "sync", "recorder", "storage", "command",
@@ -1540,7 +1550,7 @@ class EphysEngine(StartsUp):
     def _name(self, raw: Path, records: Path, temporary: str, name: str, files: list[str], ending: str, problems: list[str]) -> str:
         """All files of a recording get its stack ID. Returns the name that the raw data have then. They come first, and what fails with the others does
         not keep them from it."""
-        to, details = record_folder(records, name), [f"_{ending}_{k}.csv" for k in ("events", "estim", "units")]
+        to, details = record_folder(records, name), [f"_{ending}_{k}.csv" for k in ("events", "estim", "units", "walk")]
         if any(p.exists() for p in [*(raw / f"{name}{e}" for e in files), *(f / f"{name}{e}" for f in (raw, to) for e in (*details, f"_{ending}_ephys.json"))]):
             problems.append(f"there are files of {name}_{ending} already, they were not touched")
             return temporary

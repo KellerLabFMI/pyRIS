@@ -18,8 +18,12 @@ class Painter:
         text = Path(__file__).with_name("field.py").read_text(encoding="utf-8")
         self.program = context.program(vertex_shader=Mouse.VERTEX, fragment_shader=translate(text, "field.py"))
         self.triangle = context.vertex_array(self.program, [])
+        self.world = Mouse(context)  # draws the virtual reality of the mice
 
     def draw(self, target, picture: dict) -> None:
+        if "scene" in picture:
+            self.world.draw(target, picture)
+            return
         target.use()
         for name, value in picture.items():
             self.program[name].value = value
@@ -65,9 +69,17 @@ class RunsItself(PersonScreen):
     def stop(self) -> None:
         raise NotImplementedError
 
-    def told(self) -> list[tuple[int, float]]:
-        """(number of the trial, when it was shown), since the last call. Each once."""
+    def told(self) -> list[tuple]:
+        """(number of the trial, when it was shown), or (number, when, name) for the events of the virtual reality, since the last call. Each once."""
         raise NotImplementedError
+
+    def walked(self) -> list[list[float]]:
+        """Where the head was with each picture, since the last call: walk.HEAD, with the time by time.perf_counter()."""
+        return []
+
+    def look(self) -> dict | None:
+        """What one eye sees of the virtual reality just now, as values of its shader."""
+        return None
 
     def address(self) -> dict:
         """What to enter in the headset: {"addresses": [...], "port": ..., "code": ...}"""

@@ -32,7 +32,7 @@ def translate(text: str, name: str = "the shader", browser: bool = False) -> str
 class _Translation:
     def __init__(self, name: str, browser: bool = False):
         self.name = name
-        self.lines = ["#version 300 es", "precision highp float; precision highp int; out vec4 colour;"] if browser else ["#version 330", "out vec4 colour;"]
+        self.lines = ["#version 300 es", "precision highp float; precision highp int; precision highp sampler2DArray; out vec4 colour;"] if browser else ["#version 330", "out vec4 colour;"]
 
     def refuse(self, node, why: str):
         raise SyntaxError(f"{why} ({self.name}, line {node.lineno})")
