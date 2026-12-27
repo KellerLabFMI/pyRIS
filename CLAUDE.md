@@ -38,7 +38,8 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
   `pyris/rigs/<setup>/rig.yaml` of the lab's private repository (`LAB_REPO` in `engine/config.py`), passwords and tokens into neither (environment variables
   of the PC). If the private settings are missing, the program says so and uses no hardware.
 - What a security check found in `master` (CodeQL, Dependabot, a private report) is not named in issues, pull requests, commits or logs before the
-  correction is in `master` (`SECURITY.md`). Tell the user instead.
+  correction is in `master`. Tell the user instead, at once if somebody may already use it or something is in danger: a person then decides on a public
+  warning (`SECURITY.md`).
 - Do not guess hardware or wiring of a setup: what is not known goes into its `TODO.md`, and `ready` stays false.
 - Every device has a simulated version; keep them in step with the real ones.
 - All of pyRIS is under the GPL, version 3 only; files need no note about it. A file with code from elsewhere (Open Ephys, for example) names the
