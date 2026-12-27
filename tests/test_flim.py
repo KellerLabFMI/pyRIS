@@ -573,8 +573,8 @@ def test_the_window_for_lifetimes(window):
     assert f.picture.image.shape == (80 - e.flim.view.info["flyback"], 128, 3) and np.ptp(f.picture.image, axis=2).max() > 20  # coloured
     f.parts.setCurrentIndex(1)
     f.known[0].setValue(sim.FREE_NS), f.known[1].setValue(sim.BOUND_NS)
-    wait(lambda: f.table.item(0, 4).text())
-    assert 0 < float(f.table.item(0, 4).text()) < 60 and "with the second one" in f.words.text()
+    wait(lambda: 0 < float(f.table.item(0, 4).text() or 0) < 60)  # the first ones are from few photons and can be 0
+    assert "with the second one" in f.words.text()
     f.parts.setCurrentIndex(0)
     wait(lambda: f.fit_btn.isEnabled())
     f.fit_btn.click()
