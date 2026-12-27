@@ -373,6 +373,12 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
   the window, it made a setup with four windows open a third slower. New parts are announced to the Detacher (`parts_made`).
 - The page shows the modules of `stim.added`: those of the setup (`rig.yaml`), then what the user adds or takes off (kept in the profile). `keys()` is everything that this setup can have and is
   the list of *Add module*. What is used is always shown. Views are made when a module is looked at for the first time.
+- **Two pages, one `engine.stim`:** `Module.sensory` says whether a module is on *Sensory stimuli* (sound, and own modules with `sensory: true` in `stim_modules`, set by the page on which they are
+  made) or on *Stimulation*. `StimPage(sensory=True)` lists only those, and always the ones of pyRIS; both draw the pulses of everything that is used. Messages name the page (`Module.page`).
+- **The page Sensory stimuli** (`gui/sensory_page.py`) is called `VR` in the code and the settings, as before it had the sound. Its views are `VRPlace` and that `StimPage`; the first belongs to the module `vr` of a
+  setup, the second to `stim`, the third to `training` (`engine/machines.py`). Where the recorder is a page of the imaging program, the sound and the air puff are those of the recorder's engine.
+- **Its view Air puff** is `EventsView(engine, only="puff")` (`gui/auxrec/events_view.py`), a second view of the behaviour event `puff` that the page *Training* has too. There is one event with one line, so it
+  cannot be given twice; each view follows what is changed in the other, and arming it here adds it to the list there.
 - Looking and using are apart: the button with the name (`StimPage.buttons`) only shows a module, the one beside it (`use_btns`) uses it or leaves it out.
 - A line without a value is a placeholder: the module cannot be armed and nothing is driven. The same line twice, or one of a camera, LED, laser or
   shutter, is refused.
@@ -910,6 +916,14 @@ Widefield only. It replaces the ROI templates of the LabVIEW program and its cal
   recording runs, nothing waits for a file server: free space is asked in threads (`SPACE`), and starting one of four units looks after the
   others meanwhile (`in_time(meanwhile=)`). The auxiliary recorder keeps the folder that was checked when it began to listen.
 
+## What is in the pyRIS folder (engine/cleanup.py, gui/clean_up.py)
+
+- `look` counts the files of each kind (`KINDS`); a folder with no line of its own is counted under *Recordings and other files*. It takes seconds, so it runs in a thread.
+- `delete` takes only what has the name of a log file of pyRIS, or of a folder made by `helpers.scratch`, and only of a process that has ended. So a new kind of data is
+  safe without a line in this file. Every folder for temporary files has to be made with `helpers.scratch`, whose name holds the number of the process.
+- Links are neither followed nor counted. Both stop at the next file when a recording begins, here, in another pyRIS or after a crash of its program (`alone.running`).
+- Nothing is deleted without a press of the button. `tell` looks once, a minute after the start, and says so above `MUCH_GB`.
+
 ## Log file and command line (engine/journal.py, engine/words.py, gui/actions.py)
 
 - Each start of the program writes one file, `logs/pyris_<date>_<time>_<process>.log` in the pyRIS folder (not in git), in every mode.
@@ -1013,7 +1027,7 @@ Widefield only. It replaces the ROI templates of the LabVIEW program and its cal
   Everything on every page can be detached: `tests/test_detach_everywhere.py` opens all pages of each kind of program and fails if a panel,
   plot, image or table is in no part. A new engine needs a setup in its list.
 - The light tests on Devices go off when nobody sees them any more: their page is left, or their own window closes while another page is open.
-- What is made after the start, such as the setups on the page VR controller, calls `restore()` when it is there and `leave()` before it is deleted.
+- What is made after the start, such as the setups in the view VR controller, calls `restore()` when it is there and `leave()` before it is deleted.
   `add()` gives the Detacher parts that are on none of its pages: the page that several setups have together, and with `join()` Spine3D and
   Hologram. When such a window closes, its parts go back, and they come out again at the same place with it.
 - A window that belongs to no setup (`FewPages`: Train models, the overview of several setups) keeps its parts with its place (`OwnPlace.display`),
@@ -1696,7 +1710,7 @@ One general module in place of the many LabVIEW programs for licks, water and ai
 - **A recorder in the imaging program** has its own engine, settings file and threads; it takes the stack ID straight from the imaging engine.
   The page is built when it is first opened.
 
-### The page VR controller (engine/vr/host.py, gui/vr/page.py)
+### The view VR controller of the page Sensory stimuli (engine/vr/host.py, gui/vr/page.py)
 
 - **It holds the windows of the separate programs** (`VRWindow`, `VRControlWindow`, `UnitsWindow` of either), without their top bars. They are `guests` of the window
   around them: started, asked and closed with it. Their engines draw and give signals in processes of their own.
