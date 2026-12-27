@@ -242,7 +242,7 @@ class BehaviourEvents:
         for k in stim.keys():
             for used in stim.lines(k).values():
                 if _bare(used) == _bare(line):
-                    out.append(f"{line} is the line of {stim.modules[k].name} (Stimulation page).")
+                    out.append(f"{line} is the line of {stim.modules[k].name} (page {stim.modules[k].page}).")
                 elif k in stim.armed and _same_clock(used, line):
                     out.append(f"{stim.modules[k].name} is armed on port0 of the same board, which has one clock for all its lines. Use a counter output, such as Dev1/ctr0.")
         run = training.run

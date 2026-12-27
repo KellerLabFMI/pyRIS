@@ -91,7 +91,7 @@ def test_page_list_shows_icons_and_can_show_names(window):
     from pyris.gui.page_list import in_order, page_title
     PAGES = window.PAGES
     titles = [page_title(p) for p in in_order(PAGES)]
-    assert titles[:7] == ["Imaging", "Electrophysiology", "Stimulation", "VR controller", "Behaviour", "Training", "Auxiliary recorder"]
+    assert titles[:7] == ["Imaging", "Electrophysiology", "Stimulation", "Sensory stimuli", "Behaviour", "Training", "Auxiliary recorder"]
     w = window
     w.elsewhere.clear()  # as if the devices of all pages were on this computer
     for page in w.PAGES:

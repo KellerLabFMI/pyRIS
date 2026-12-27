@@ -91,6 +91,11 @@ class Device:
     tried: bool = False  # has pyRIS been used with a real one?
     entry: dict = field(default_factory=dict)  # of ENTRY_KINDS: {list of the rig file: the entry for it}
 
+    @property
+    def words(self) -> str:
+        """Its name, as it is shown where a device is chosen."""
+        return self.name if self.tried or not self.driver else f"{self.name} (untested)"
+
 
 def kinds(cfg: dict) -> tuple:
     """The kinds of devices that this setup has."""
@@ -149,8 +154,8 @@ def _read(folder: Path) -> dict:
 def choices(kind: str) -> list[tuple[str, str]]:
     """(value, words) for the settings."""
     out = [(NONE, "None") if kind in OPTIONAL else (AUTO, "Found automatically"), (SIMULATED, "Simulated")]
-    out += [(d.id, d.name) for d in devices(kind).values()]
-    return out + [(n, f"{n} (driver only)") for n in drivers(kind) if n != SIMULATED]
+    out += [(d.id, d.words) for d in devices(kind).values()]
+    return out + [(n, f"{n} (driver only, untested)") for n in drivers(kind) if n != SIMULATED]
 
 
 def is_simulated(cfg: dict, kind: str) -> bool:
@@ -184,6 +189,27 @@ def _candidates(cfg: dict, kind: str) -> list[tuple]:
     if choice in known:
         return [(None, choice)]
     raise ValueError(f"hardware.{kind}: there is no device or driver called {choice!r}.")
+
+
+def untested(cfg: dict) -> dict:
+    """Kind -> name of the devices that this setup uses and pyRIS has never run (no `tried: true` in their file). Not the simulated ones."""
+    out = {}
+    for kind in kinds(cfg):
+        if is_simulated(cfg, kind) or kind == "laser" and not cfg["hardware"].get("opto", True):
+            continue
+        try:
+            here = _candidates(cfg, kind)
+        except ValueError:
+            continue  # it says so itself when it is connected
+        if not any(d is not None and d.tried for d, _ in here):
+            d, driver = here[0] if here else (None, "")
+            chosen = cfg["hardware"][kind] != AUTO or expected(cfg, kind) not in ("", AUTO)
+            out[kind] = KIND_NAMES[kind].lower() if not (chosen and here) else d.name if d is not None else title(kind, driver)
+    used = {led["driver"] for led in cfg.get("leds") or [] if led.get("driver") and "board" in kinds(cfg) and not is_simulated(cfg, "board")}
+    used -= {d.driver for d in devices("led").values() if d.tried}
+    if used:
+        out["led"] = ", ".join(title("led", name) for name in sorted(used))
+    return out
 
 
 def apply(cfg: dict, device_id: str, index: int = 0) -> None:

@@ -1,7 +1,8 @@
 # Setups and devices
 
 **On this page:** [The setups](#the-setups) · [Installing and starting](#installing-and-starting) · [Private settings](#private-settings) ·
-[Where the settings are](#where-the-settings-are) · [Cooling](#cooling-of-the-cameras) · [Swapping a device](#swapping-a-device) · [Adding a device](#adding-a-device) ·
+[Where the settings are](#where-the-settings-are) · [Cooling](#cooling-of-the-cameras) · [Swapping a device](#swapping-a-device) ·
+[Devices of other laboratories](#devices-of-other-laboratories) · [Untested devices](#untested-devices) · [Adding a device](#adding-a-device) ·
 [Adding a setup](#adding-a-setup) · [The computer](#the-computer)
 
 ## The setups
@@ -43,6 +44,8 @@
 | none (simulated devices) | `uv sync` | |
 | pco cameras | `uv sync --extra hardware` | pco.sdk with the Silicon Software (Basler) ME4 Camera Link runtime |
 | Photometrics camera | `uv sync --extra photometrics` | PVCAM runtime |
+| Hamamatsu ORCA camera | `uv sync --extra cameras` (adds pylablib-lightweight) | Hamamatsu's DCAM-API |
+| Andor Zyla, Sona or Marana camera | `uv sync --extra cameras` | Andor's SDK3, which comes with Solis |
 | two-photon | `uv sync --extra twophoton` (adds nifpga) | |
 | Open Ephys acquisition board | `uv sync` | the libraries that the Open Ephys program installs |
 | Micromanipulator with the SM-5 | `uv sync` | its control box at a serial port |
@@ -71,7 +74,7 @@ settings. On any other PC it offers all setups, with simulated devices.
 Setups are grouped by room. A setup has one **Main** machine, which starts the recordings, and any number of **Listeners** with a number, which follow its start signal. The
 start window asks for the room, the setup and which of its machines this is.
 
-The modules of a setup are *Imaging*, *Electrophysiology*, *Stimulation*, *VR controller*, *Behaviour*, *Training* and *Auxiliary recorder*. Each is on one machine only. All
+The modules of a setup are *Imaging*, *Electrophysiology*, *Stimulation*, *VR controller*, *Behaviour*, *Training* and *Auxiliary recorder*. *VR controller* is a view of the page *Sensory stimuli*, beside the sound, which goes with *Stimulation*, and the air puff, which goes with *Training*. Each is on one machine only. All
 machines show all modules: those of another machine are locked and stand below the others, and the mouse shows on which machine they are. *Data viewer*, *Recordings*, *Backup*,
 *Channels*, *Devices* and *Settings* can be opened on every machine. *Quests* and *Optics* need no device, so every machine of a setup can have them: they are switched on or
 off for each machine in *Settings, Pages*. On a Listener, *Optics* has the filters and dyes of the setup from the files on that computer (not those in a user profile of the Main),
@@ -216,6 +219,40 @@ the devices in `devices/` one after the other at the start, takes the first that
 **What cannot say who it is** has to be entered in `rig.yaml`: LEDs, galvos, shutters and filters, and the serial numbers of two equal cameras
 (otherwise nothing tells which one sees which channel).
 
+## Devices of other laboratories
+
+These are used in many laboratories, but not in this one. **pyRIS has never been used with a real one of them.** The drivers were written from the makers' documents, compared with
+other programs that run the same device, and tried with imitations only. They are never found by themselves: choose them in *Settings* or when a setup is made.
+
+| Device | Sources of the driver | To check first |
+|---|---|---|
+| Hamamatsu ORCA-Flash4.0 V3, ORCA-Fusion, ORCA-Fusion BT | Hamamatsu's manuals, navigate, pylablib | first trigger and first frame, delay from trigger to exposure |
+| Andor Zyla 4.2, Sona and Marana 4.2B-11 | Andor's hardware guides, Micro-Manager, pylablib | the same |
+| Sutter MPC-200 (MOM microscope, MP-285, MP-225, MP-845) | Sutter's manual, ACQ4 | small moves, direction of z |
+| Scientifica SliceScope and HyperScope (Motion Card 2 and 3) | ACQ4, Micro-Manager; Scientifica's own list was not available | the positions against the display of LinLab, direction of z |
+| ASI MS-2000 and Tiger | ASI's manual, Micro-Manager, navigate | letters of the axes, direction of z |
+| Thorlabs MCM3000 (Cerna microscopes) | Thorlabs' description of the commands, two Python programs | Stop, direction of z |
+| Zaber stages | Zaber's manual, Micro-Manager, zaber-motion | direction of z. Home it in Zaber's program first |
+| Thorlabs Elliptec ELL14 with a half-wave plate | pylablib, Micro-Manager | the angle with the least light. It turns once when pyRIS connects: shutter closed |
+| Acousto-optic modulator on an analog output | the same driver as the Pockels cell | voltages with the least and the most light |
+| Coherent Chameleon Discovery | Coherent's manual, ACQ4 | the form of its answers |
+
+- **Two-photon lasers with a second beam** (Discovery, Spectra-Physics InSight): pyRIS does not open the second beam. The page Devices says when it is open, and it is closed with the program.
+- **Dispersion compensation** (DeepSee of the InSight) stays as it is set in the maker's program.
+- **Lights with a TTL input** (CoolLED, Lumencor, Thorlabs DC2200, Prizmatix) need no driver: take *LED of another wavelength* and enter its line.
+- **Not supported on purpose:** the older Sutter MP-285 controller. It can crash when its knob box is used while a computer talks to it (documentation of ACQ4).
+- **These cameras are read with 16 bit only.** If one gives fewer, pyRIS refuses it, because it would not see when an image is saturated.
+- **Zero of the stage.** The controllers of ASI have a button for a new zero, and those of Scientifica may have one. As with the MCM5000, pyRIS then takes control only if the zero lies
+  away from the allowed travel: see [the two-photon page](two-photon.md). At the MPC-200, the MCM3000 and Zaber's stages nobody can set a new zero by hand.
+
+## Untested devices
+
+A device that pyRIS has never been used with is called **untested**: in the lists where it is chosen, on the page Devices, in the checklist at the start and in the log file. This
+does not mean that something is wrong with it. It means that nobody has seen yet that it does the right thing, so look at it the first time, with nothing in reach that could be damaged.
+
+Once it has done what it should on a setup, write `tried: true` in its file in `devices/` and open a pull request that says what was checked. It then is no longer called untested,
+on all setups.
+
 ## Adding a device
 
 - **Known maker:** copy a file in `devices/` and change it.
@@ -233,7 +270,8 @@ What the lab has, and what of it is in `devices/`: [Hardware of the lab](lab-har
 **Two-photon scan heads:** the scanner says which mirrors it has (`scan.mirrors` in its file), and the digitizer has to fit it. See
 [Scan mirrors](two-photon.md#scan-mirrors).
 
-In each file, `what` says in one sentence what the device is for, and `tried: true` that pyRIS has been used with a real one.
+In each file, `what` says in one sentence what the device is for, and `tried: true` that pyRIS has been used with a real one. Without it the device is called
+[untested](#untested-devices).
 
 ## Adding a setup
 

@@ -207,10 +207,12 @@ class BaseWindow(QtWidgets.QMainWindow):
         if self.HERE and host is None:
             from .ephys.page import EphysPage
             from .ephys.starter import Starter
+            from .sensory_page import why_locked
             self.ephys = EphysPage(self)
             self.elsewhere = lock_reasons(self.cfg, self.HERE)
             if getattr(engine, "has_opto", False):  # its laser is on this computer, whatever the rig file says of the machines
                 self.elsewhere["Stim"] = ""
+            self.view_locks, self.elsewhere["VR"] = why_locked(self.elsewhere)
             if self.HERE == "imaging":
                 self.starter = Starter(self.ephys)
                 self.toolbar.layout().insertWidget(self.toolbar.layout().indexOf(self.snap_btn) + 1, self.starter)
