@@ -274,8 +274,22 @@ def test_laser_behind_a_modulator(cfg, monkeypatch):
 
 
 def test_present_setups_have_none_of_it():
+    from PySide6.QtWidgets import QApplication
+
     from pyris import rigs
+    from pyris.engine import newrig
     from pyris.engine.config import load_config
+    from pyris.gui.twophoton.settings import sections
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+
+    def shown(c):
+        found = {s[0]: s for s in sections(c)}
+        return "Opto scan head" in found, any(f.path == ("laser", "power_control") for f in found["Laser"][3])
+
     for rig in ("rig2-2p", "rig4-2p"):
         c = load_config(rigs.RIG_FOLDER / rig / "rig.yaml")
         assert not c["hardware"]["opto_scan_head"] and c["laser"]["power_control"] == "usb" and not c["galvo"]["device"]
+        assert shown(c) == (False, False)
+        c["hardware"]["opto_scan_head"] = True  # its tick box in the Settings brings the rest
+        assert shown(c) == (True, True)
+    assert shown(newrig.empty("twophoton")) == (True, True)
