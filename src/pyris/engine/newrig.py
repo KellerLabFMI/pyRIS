@@ -21,11 +21,15 @@ import yaml
 
 from . import computer
 from ..drivers import NONE, SIMULATED, catalogue
-from . import lab_shared, profiles, users
-from .config import LAB_KEYS, LAB_REPO, _merge, camera_timed, complete, defaults, installed_cameras, load_config, private_file, read_rig, read_yaml, shared_lab
+from . import lab_shared, lightpath, profiles, users
+from .config import LAB_KEYS, LAB_REPO, _merge, camera_timed, complete, defaults, installed_cameras, kind_of, load_config, private_file, read_rig, read_yaml, setup_id, shared_lab
 from .ephys.device import usual_channels
 from .savefile import read_bytes, write_text
 
+IMAGING = ("widefield", "twophoton", "fiber")
+RECORDERS = ("auxrec", "photometry")
+FOLLOWERS = ("ephys", "electrodes", "behaviour", "vr", "vrcontrol")  # pages in the window of the imaging or of the auxiliary recorder
+AGAIN = (*IMAGING, *RECORDERS, "ephys", "electrodes", "behaviour")  # a setup can have several of these; one VR page has all screens
 MOST_LIGHTS = 2  # that the widefield engine can switch in turn
 _NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 BEGIN, END = "<!-- pyRIS writes this part anew: begin -->", "<!-- end -->"
@@ -52,6 +56,40 @@ def check_public(text: str) -> str:
     if host() and host().lower() in text.lower():
         return "This contains the name of this computer, and the setups of pyRIS are public. Choose another one."
     return ""
+
+
+def placing(main: str, kinds, recorder: bool = False) -> dict:
+    """How further kinds of devices go with a setup whose own engine is main: kind -> ("page", imaging | aux), a page in its window that follows its
+    recordings, or ("beside", shared | separate), a window beside it with recordings of its own. recorder: it has an auxiliary recorder as a page."""
+    out, camera = {}, False
+    for name in kinds:
+        kind = kind_of(name)
+        again = kind == "behaviour" and camera  # there is one page for it
+        camera = camera or kind == "behaviour"
+        if kind in FOLLOWERS and main in IMAGING + RECORDERS and not again:
+            out[name] = "page", "imaging" if main in IMAGING else "aux"
+        elif kind in RECORDERS and main in IMAGING and not recorder:
+            out[name], recorder = ("page", "imaging"), True
+        else:  # of two kinds of imaging it is safe to say that they share the path, until somebody says something else
+            out[name] = "beside", lightpath.SHARED if kind in IMAGING and main in IMAGING else lightpath.SEPARATE
+    return out
+
+
+def tell_boards_apart(cfgs: dict, new) -> None:
+    """The boards for cells and electrodes of a setup: each gets an ending for its files that no other one has, because all record the same stack ID into the same
+    folders. Without imaging or an auxiliary recorder the first one starts the recordings of the others. new: the names of those that are not saved yet."""
+    boards = {k: c for k, c in cfgs.items() if c["rig"].get("engine") in ("ephys", "electrodes")}
+    taken = {str(c["file_ending"]).lower() for k, c in boards.items() if k not in new}
+    for k, cfg in boards.items():
+        if k not in new:
+            continue
+        own = "EEG" if cfg["hardware"].get("electrodes") == "openephys-board" and cfg["file_ending"] == "LFP" else str(cfg["file_ending"])
+        plain = own.rstrip("0123456789")
+        cfg["file_ending"] = next(e for e in (own, *(f"{plain}{n}" for n in range(2, 20))) if e.lower() not in taken)
+        taken.add(cfg["file_ending"].lower())
+    first = next(iter(cfgs), "")
+    if first in new and len(boards) > 1 and first in boards and not cfgs[first]["rig"].get("machine"):
+        cfgs[first]["started_by"] = "here"
 
 
 # ------------------------------------------------------------------ the settings
@@ -243,18 +281,18 @@ def rig_file(cfg: dict) -> dict:
     return out
 
 
-def write(path: Path, cfg: dict) -> None:
-    """rig.yaml and TODO.md of this setup. What is different in the user's settings and profiles stays; what was the same follows."""
+def write(path: Path, cfg: dict, whole: computer.Wanted | None = None) -> None:
+    """rig.yaml and TODO.md of this setup. whole: the computer for everything on it, if that is more than this. What is different in the user's settings and profiles stays; what was the same follows."""
     new = rig_file(cfg)
     before = load_config(path) if path.exists() else None
     path.parent.mkdir(parents=True, exist_ok=True)
-    name = path.parent.name
+    name = setup_id(path)
     head = (f"# Setup {name}, made in the start window of pyRIS, which writes this file anew at every change there: no comments here.\n"
             "# Lines and ports that are '' or null (serial numbers: 0) are not entered yet, and pyRIS does not use them. See TODO.md beside this file.\n"
             "# What is not said here has the program's default. Public: no computer names and no network folders.\n")
     write_text(path, head + yaml.safe_dump(new, sort_keys=False, allow_unicode=True, width=130))
     todo = path.with_name("TODO.md")
-    write_text(todo, _todo(name, cfg, todo.read_text(encoding="utf-8") if todo.exists() else ""))
+    write_text(todo, _todo(name, cfg, todo.read_text(encoding="utf-8") if todo.exists() else "", whole))
     if before is not None:
         now = complete(_merge(before, new))
         now = {k: now[k] for k in new if k != "rig"}
@@ -294,16 +332,16 @@ def _follow(at, before, now) -> bool:
     return changed
 
 
-def _todo(name: str, cfg: dict, old: str) -> str:
+def _todo(name: str, cfg: dict, old: str, whole: computer.Wanted | None = None) -> str:
     from ..drivers import devices
     known, lines = devices(), [BEGIN, "", "Devices:", ""]
     for kind in catalogue.present(cfg):
         d = known.get(cfg["hardware"][kind])
         lines.append(f"- {catalogue.kind_name(kind)}: " + (f"{d.name}{'' if d.tried else ' (pyRIS has not been used with a real one yet)'}" if d else "not chosen yet"))
     lines += [f"- Light source: {led['name']}" for led in cfg.get("leds") or []]
-    wanted = computer.wanted(cfg)
+    wanted = whole or computer.wanted(cfg)
     if wanted:
-        lines += ["", "Recommended computer, for this setup alone:", "", *(f"- {what}: {words}. {why}" for what, words, why in wanted.rows)]
+        lines += ["", f"Recommended computer, for {'all devices of this computer together' if whole else 'this setup alone'}:", "", *(f"- {what}: {words}. {why}" for what, words, why in wanted.rows)]
     lines += ["", "Not entered or not right yet:", ""]
     lines += [f"- [ ] {text}" for text in not_ready(cfg)] or ["- nothing"]
     empty_ = [p.label for p in catalogue.places(cfg) if not p.needed and p.value(cfg) is None]

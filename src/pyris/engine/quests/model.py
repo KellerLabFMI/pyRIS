@@ -30,17 +30,21 @@ EVERY = 0.12  # µm between two balls
 class Model:
     """The dendrites around one mark, in about a second. Then a picture for the marks as they are takes some milliseconds."""
 
-    def __init__(self, views: Sides, at_um):
+    def __init__(self, views: Sides, at_um, reach_um=None, way=None):
+        """reach_um: how far around the place in z, y, x, else as far as the 3D view shows. way: [place, (z, y, x)] in µm from the corner of the views, if the dendrite is known: then it is the only one."""
         self.views, self.at_um, self.size = views, np.array(at_um, float), np.array(views.size_um)
         light = views.light(list(views.images)[-1], True)
-        reach = np.array((ROUND[0], ROUND[1], ROUND[1])) + MORE_UM
+        reach = np.array((ROUND[0], ROUND[1], ROUND[1]) if reach_um is None else reach_um) + MORE_UM
         low = np.clip(((self.at_um - reach) / self.size).astype(int), 0, np.array(light.shape) - 2)
         high = np.clip(np.ceil((self.at_um + reach) / self.size).astype(int), low + 2, light.shape)
         light, self.first_um = light[tuple(slice(a, b) for a, b in zip(low, high))], low * self.size
         self.smooth = ndimage.gaussian_filter(light, [0, *(FINE_UM / self.size[1:])])
-        turn = views.turn(self.at_um)
-        own = turn.back(turn.half[0], turn.half[1] + turn.line[turn.half[0]] / GRID)  # where the dendrite of the mark is
-        self.ways = _ways(dendrite.Finder(light, self.size), np.array(own) - self.first_um[1:], self.at_um[1:] - self.first_um[1:])
+        if way is None:
+            turn = views.turn(self.at_um)
+            own = turn.back(turn.half[0], turn.half[1] + turn.line[turn.half[0]] / GRID)  # where the dendrite of the mark is
+            self.ways = _ways(dendrite.Finder(light, self.size), np.array(own) - self.first_um[1:], self.at_um[1:] - self.first_um[1:])
+        else:
+            self.ways = [dendrite.evenly(np.asarray(way, float) - self.first_um)]
         some = self.smooth[:, ::2, ::2]
         self.noise = 1.48 * float(np.median(np.abs(some - np.median(some))))
         pieces = [piece for way in self.ways for piece in self._seen(way)]
@@ -83,7 +87,17 @@ class Model:
         return ((np.asarray(at_um) - corner - extent / 2) * (Z_DRAWN if short else 1, 1, 1))[::-1]
 
     def solid(self, short: bool, spines) -> solid.Solid:
-        """What is around the mark, as large as the scene of `Sides.scene` that belongs to it. short: z is drawn short. spines: [(number, mask [depth, line, pixel], µm of a voxel,
+        """What is around the mark, as large as the scene of `Sides.scene` that belongs to it. short: z is drawn short. spines: as for `balls`."""
+        balls, numbers = self.balls(spines)
+        near = np.hypot(*(balls[:, 1:3] - self.at_um[1:]).T) < ROUND[1]
+        near &= np.abs(balls[:, 0] - self.at_um[0]) < ROUND[0] + MORE_UM
+        corner, extent = self._reach()
+        drawn = np.array((Z_DRAWN if short else 1, 1, 1))
+        places = ((balls[near, :3] - corner - extent / 2) * drawn)[:, ::-1]
+        return solid.Solid(extent * drawn, np.column_stack([places, balls[near, 3]]).astype(np.float32), numbers[near].astype(np.int32), np.zeros((2, 2), np.uint8))
+
+    def balls(self, spines) -> tuple[np.ndarray, np.ndarray]:
+        """([ball, (z, y, x, radius)] in µm from the corner of the views, number of the dendrite, or minus that of the spine). spines: [(number, mask [depth, line, pixel], µm of a voxel,
         µm from the corner of the views to that of the mask)]"""
         balls, numbers = [np.zeros((0, 4))], [np.zeros(0, int)]
         for k, (way, radius) in enumerate(zip(self.ways, self.widths)):
@@ -99,13 +113,7 @@ class Model:
                 some[:, :3] += np.array([s.start for s in more]) * um + first
                 balls.append(some)
                 numbers.append(np.full(len(some), -number))
-        balls, numbers = np.concatenate(balls), np.concatenate(numbers)
-        near = np.hypot(*(balls[:, 1:3] - self.at_um[1:]).T) < ROUND[1]
-        near &= np.abs(balls[:, 0] - self.at_um[0]) < ROUND[0] + MORE_UM
-        corner, extent = self._reach()
-        drawn = np.array((Z_DRAWN if short else 1, 1, 1))
-        places = ((balls[near, :3] - corner - extent / 2) * drawn)[:, ::-1]
-        return solid.Solid(extent * drawn, np.column_stack([places, balls[near, 3]]).astype(np.float32), numbers[near].astype(np.int32), np.zeros((2, 2), np.uint8))
+        return np.concatenate(balls), np.concatenate(numbers)
 
 
 def _ways(finder, first, middle) -> list[np.ndarray]:

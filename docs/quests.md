@@ -36,7 +36,8 @@ pyRIS marks what it believes to be a spine, a cell or a body part, and asks abou
 | A | the tools of [Feeling adventurous?](#feeling-adventurous) |
 | Space | skips this image, without an answer (S does it as well) |
 
-After the last mark it asks whether one is missing. If so, click it; the arrow to the right says that none is. In *Spine by me* the mouse wheel turns through the depths.
+After the last mark it asks whether one is missing. If so, click it; the arrow to the right says that none is. In *Spine by me* you can then choose the shape of the spine that you clicked, and
+the mouse wheel turns through the depths. The choices *Deconvolved*, *Background removed* and *3D* stay there; in 3D, click in the picture of one depth to the right.
 
 **A small keyboard** above the contrast shows what each key does at this moment; keys without a function are grey, and the keys can be clicked as well. It is there for 20 seconds when you
 are new to a quest. The button in its corner brings it back and hides it. In a small window there is no room for it. The keys do the same in all three quests, as far as they have a meaning there.
@@ -94,6 +95,37 @@ pyRIS follows the bright lines in the images for the reconstruction, so an axon 
 *Deconvolved* and *Background removed* change the hologram too. The reconstruction is always made from the clearest images. Untick them to see what was recorded. They are only to look at: the network learns from the images as they were recorded, averaged over the frames of each depth.
 Questions that were made before have no such views, and show the depth of the mark with the one before and the one after.
 
+### In a VR headset
+
+**VR**, beside *3D*, shows the dendrite in a Meta Quest 3, with **all its marks at once**: you answer them in any order, move them and add those that are missing, with your hands. The headset is
+connected as for [the hologram](two-photon.md#in-a-vr-headset): a window shows the address and the code. While you play there, the page shows how far you are.
+
+| In the headset | With a controller | With bare hands |
+|---|---|---|
+| this mark is a spine | tip at the mark, trigger | pinch at the mark |
+| it is none | A or X | choose *No spine* on the panel, then pinch |
+| not clear | B or Y | choose *Not clear* on the panel, then pinch |
+| move a mark (it is a spine then) | hold the trigger | hold the pinch |
+| add one | trigger where no mark is | pinch where no mark is |
+| the shape of a spine | tip at the spine, stick left or right; or on the panel | on the panel, for the last spine |
+| take back | press the stick | *Take back* on the panel |
+| hold and turn the dendrite | grip; both grips make it larger or smaller | pinch where nothing is bright |
+
+A ring in short pieces is not answered yet, a whole one is a spine, two halves are not clear, a cross is none. A mark that you set or move goes to the brightest place beside the tip. The panel at the right
+has the four [shapes](#the-shape-of-a-spine), for the spine that you answered or touched last, the choices *Longer dendrites*, *Reconstruction*, *Deconvolved*, *Background removed* and *Control the z-spread*, and *Next open mark*, *Hide marks*, *Skip this one*, and the contrast. At the end choose *Done, none missing*, or *Done, not sure* if a spine may have no mark. Marks that you leave open are not learned from.
+
+- **Longer dendrites** (tick it on the page or in the headset): up to about 44 µm of a dendrite in one piece instead of an image of 17 µm. pyRIS makes these from your z series when you ask for them, which
+  can take a minute, and shows them only in VR. What is more than 5 µm away from the dendrite is not shown, and nothing is learned from it.
+- **Reconstruction** (tick it on the page or in the headset): the dendrite and its spines as solid shapes, green and pink, in place of the images, as [in 3D](#in-3d). All marks are there but those that you
+  have said are none, so a mark is no proof of a spine. You can answer, move and add marks there too: a new one goes to the brightest place of the images, although you do not see them. A longer dendrite is
+  shown alone, without those that cross or branch off. **If the two differ, believe the images.**
+- **Compare it with the screen:** answers from VR are saved under your name with `-vr`, for example `Anna-vr`. Every eighth image is one that
+  has an answer already, so some of them also come on the screen, and it can be seen if you say the same there.
+- **The shape** of a spine is not asked for each one in VR: a spine without one is saved as *shape unclear*.
+- **VR shows no more than was recorded.** The microscope blurs z most, so a spine that points straight up or down is as uncertain there as on the screen.
+- *Back to the screen* keeps what you said about this image, and you go on with the rest. A longer dendrite is put back.
+- It was tried in an emulated headset only, not yet in a real one.
+
 ## The shape of a spine
 
 *Spine by me* asks in one step whether something is a spine and which shape it has. Click a drawing or press its letter. If it is a spine, but its shape is not clear, press the arrow to
@@ -123,7 +155,7 @@ which shape a spine has, so usual rules decide:
 several µm long in z, so volumes, surfaces and small heads look much larger than they are. In the cortex the shapes also run into each other
 ([Ofer et al. 2021](https://doi.org/10.1002/dneu.22829), in the same tissue): if you cannot decide, say so.
 
-A missing spine that you click at the end is not asked for its shape. The shapes are saved with your answer. No network learns from them yet: the training of the spine network uses yes, no and
+A missing spine that you click at the end can get its shape too: the four drawings are for the one that you clicked last. The shapes are saved with your answer. No network learns from them yet: the training of the spine network uses yes, no and
 cannot tell, as before.
 
 ## Feeling adventurous?
@@ -187,7 +219,7 @@ computer. `quest_parts` in the same file are the body parts that *Say cheese* as
 |---|---|
 | `recordings/<setup>/` | the list of recordings: a small file for each, with its path |
 | `<game>/<setup>/<question>.npz` | an image and what is proposed in it. Made once, never changed |
-| `<game>/<setup>/<question>.<person>.npz` | what this person has answered |
+| `<game>/<setup>/<question>.<person>.npz` | what this person has answered; `<person>-vr` in a VR headset. Questions with a number from 1000 on are longer dendrites |
 | `<game>/networks/` | the networks, with how good each one is (`.json`) |
 | `<game>/training.json` | how far the training is |
 | `dendrites/<setup>/` | dendrites that were chosen and corrected in the 3D window: images (`.npz`) and the lines of each person (`.json`), see `src/pyris/engine/twophoton/corrected.py` |

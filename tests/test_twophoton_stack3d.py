@@ -15,7 +15,7 @@ from scipy import ndimage
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pyris.engine.playback import open_movie
-from pyris.engine.twophoton import corrected, reconstruct, render, sharpen, spines, stackcheck, stacklook, zlayout, zstack
+from pyris.engine.twophoton import corrected, headset, reconstruct, render, sharpen, spines, stackcheck, stacklook, zlayout, zstack
 from pyris.engine.twophoton.binfile import BinWriter, write_ini
 
 SIZE = (1.0, 0.1, 0.1)
@@ -887,7 +887,7 @@ def test_errors_are_said_and_stop_ends_the_process(tmp_path):
 
 
 # ---------------------------------------------------------------------- the window
-def test_the_window_in_playback(tmp_path):
+def test_the_window_in_playback(tmp_path, monkeypatch):
     pytest.importorskip("onnxruntime")
     from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
@@ -977,6 +977,28 @@ def test_the_window_in_playback(tmp_path):
         assert w.job.has("find") and w.job.result is found and w.table.rowCount() == len(found["spines"])
         w.flat.click()
         pump(lambda: w.job.plan.flat and w.job.state == "idle")
+
+        # the headset shows what the window shows, and one can switch there
+        monkeypatch.setattr(headset, "PORT", 0)
+        monkeypatch.setattr(headset, "own_folder", lambda: tmp_path / "key")
+        w.headset_btn.click()
+        offer = w.headset_window.offer
+        pump(lambda: offer._shown is not None)
+        now, look = offer._shown, lambda: headset.about(offer._shown)
+        assert [(c.name, c.shape) for c in now.channels] == [("Images", False), ("Dendrites", True), ("Spines", True)] and now.look.way == "brightest"
+        assert look()["ways"] == [["brightest", "Images"], ["solid", "Model"]] and all(np.allclose(c.scene.extent_um, w._seen.extent_um) and len(c.scene.points) for c in now.channels)
+        offer._wish(b'{"done": 3, "way": "solid", "channels": {"volume": [0.1, 0.5, 2]}}')
+        pump(lambda: offer._shown.look.way == "solid")
+        assert w.as_model.isChecked() and w.lut.levels() == pytest.approx((25.5, 127.5)) and look()["done"] == 3 and offer._shown.same_points(now)
+        w.show_parts["spines"].click()
+        pump(lambda: len(offer._shown.channels) == 2)
+        w.show_parts["spines"].click()
+        w.as_images.click()
+        w.lut.put(None)
+        pump(lambda: offer._shown.look.way == "brightest" and len(offer._shown.channels) == 3)
+        w.headset_window.close()
+        assert w.headset_window.offer is None
+        w.view.look(render.turned(0, 0))
 
         # one dendrite: a click on it is enough
         def screen(y, x):
@@ -1439,3 +1461,21 @@ def test_the_data_viewer_goes_through_averaged_depths(tmp_path):
         page.close()
         e.shutdown()
     assert path.read_bytes() == before
+
+
+def test_the_files_go_as_soon_as_nobody_holds_them(tmp_path, monkeypatch):
+    folder, delete, tries = tmp_path / "job", reconstruct.shutil.rmtree, []
+    folder.mkdir()
+    (folder / "images.npz").write_bytes(b"1")
+
+    def held(path, **how):  # as on Windows, while a virus scanner reads the file
+        tries.append(path)
+        if len(tries) > 2:
+            delete(path, **how)
+    monkeypatch.setattr(reconstruct.shutil, "rmtree", held)
+    reconstruct._delete(folder)
+    assert folder.exists()  # it does not wait
+    end = time.time() + 10
+    while folder.exists() and time.time() < end:
+        time.sleep(0.05)
+    assert not folder.exists() and len(tries) == 3
