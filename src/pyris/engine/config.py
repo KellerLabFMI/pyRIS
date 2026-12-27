@@ -18,7 +18,9 @@ import yaml
 
 from . import lightpath, renamed
 from .confocal.settings import DISK, LASER, POWER
+from .focus import FOCUS
 from .savefile import write_text
+from .splitter import SPLITTER
 from .stim.settings import stim_defaults
 from .triggers.share import SHARE
 
@@ -74,6 +76,8 @@ DEFAULTS: dict = {
     "disk": DISK,
     "imaging_laser": LASER,
     "power": POWER,
+    "focus": FOCUS,
+    "splitter": SPLITTER,
     # Two cameras; a rig file can have any number, all of one model. 'suffix' becomes the file name suffix (S1-T123_ch525.wid).
     # 'led' is the index of the LED that excites the fluorophore this camera records.
     # 'fan_speed', 'temperature_c': cooling, set on the Devices page as far as the camera has it; empty: left as it is.

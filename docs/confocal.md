@@ -20,12 +20,13 @@ In the start window, press **New setup** and choose the devices. A setup is comp
 | Yokogawa CSU-X1, CSU-W1 | speed, motor, shutter, disk in and out of the light path, filters, dichroic, camera port, on a COM port |
 | CrestOptics X-Light V3, X-Light V2, CARV II | motor, disk in and out, filters, dichroic, camera slider; CARV II also the shutter. The speed is fixed |
 | Andor Diskovery | motor, choice of the disk, iris, filters. The speed is fixed |
-| Yokogawa CSU-MP (two photons), CSU-10, CSU-22, any other or an own build | set by hand: you enter the speed and press **Disk stands** once it turns |
+| Yokogawa CSU-22 | speed, shutter, neutral filter, on a COM port. No command stops its motor; the filter cubes are changed by hand |
+| Yokogawa CSU-MP (two photons), CSU-10, any other or an own build | set by hand: you enter the speed and press **Disk stands** once it turns |
 
 The X-Light units are made for light of 400 to 750 nm, so they are not for two photons.
 
-Not built, because only the makers' closed libraries control them: Andor Dragonfly, VisiTech iSIM. Not built either: beamlet arrays that galvos
-move over the camera, a tunable lens for volumes, and an image splitter as two channels of one camera.
+Not built, because their commands are not public: Andor Dragonfly, VisiTech iSIM. Not built either: beamlet arrays that galvos move over the camera, and
+Aurox Clarity, whose images need the maker's processing.
 
 ## Panel "Spinning disk"
 
@@ -57,6 +58,33 @@ disk did no visible harm and 190 mW did. Find out what your preparation bears.
 
 The Optics page does not calculate excitation and crosstalk of a laser above 700 nm, because its spectra are for one photon.
 
+## Volumes with a tunable lens or a piezo
+
+For every camera setup, with or without a disk. Any controller that follows a voltage fits, for example Optotune ICC-1C or Lens Driver 4i, or a piezo
+controller with an analog input. Wire it to a free analog output of the board that gives the camera triggers, and enter in Settings, **Focus steps**:
+
+- the output, how far the focus moves for 1 V (measured at the sample), and the voltage at 0 µm
+- the lowest and the highest voltage. Take what the controller bears, and less if the objective could touch the preparation. A plane outside is refused
+- the time to settle. It has to be enough for the return from the last plane to the first, the largest step
+
+The panel **Focus** has the number of planes, the first and the last one, and the plane on the screen. One frame of every channel is taken in each plane. The
+focus moves after the last row of the last camera has ended, so no row sees it move. After a run, on Stop and after an error the output goes back to 0 µm.
+
+- The output goes to the voltage of 0 µm when pyRIS starts. A board has 0 V before that: with another value a piezo then moves.
+- Each channel stays one file, plane after plane, with whole volumes. The `.wii` has `Focus_planes`, `Focus_um` and `Focus_V`. The Data viewer opens one plane at
+  a time (**Layer**).
+- Wire the exposure output of the camera to the board. Without it, a trigger that the camera misses shifts all planes after it; pyRIS warns.
+- Not possible with a camera that runs at its own rate, or a board without a clock for its outputs.
+- A tunable lens changes the magnification with the depth, unless the optics are telecentric there. pyRIS does not correct it.
+
+## Image splitter
+
+Cairn OptoSplit, Hamamatsu W-VIEW GEMINI, Photometrics DualView and others put two colours beside each other on one sensor. Choose the layout in Settings,
+**Image splitter**, and enter where the second image begins if that is not the middle. The setting holds for all cameras of the setup.
+
+The file stays one, with the whole frame as the camera gave it. The Data viewer shows it as two channels, cut to the part that both have. A region that has
+no such part is refused. Align the two images at the splitter: pyRIS does not shift them.
+
 ## Pinhole of a scan head
 
 A pinhole works only for light that came back over the scan mirrors. Two-photon imaging does not need one: leave it wide open.
@@ -68,5 +96,5 @@ With the emission wavelength, the magnification between sample and pinhole, and 
 
 ## What is saved
 
-In the `.wii` file of a camera setup: disk unit, speed, scans per exposure, filters, wavelength, laser power in % and in mW. In `_acq.json`, if it is switched
+In the `.wii` file of a camera setup: planes and voltages of the focus, layout of the image splitter, disk unit, speed, scans per exposure, filters, wavelength, laser power in % and in mW. In `_acq.json`, if it is switched
 on, also each change during the recording. In the `.ini` file of a two-photon setup: `pinhole_um` and `pinhole_airy_units`.

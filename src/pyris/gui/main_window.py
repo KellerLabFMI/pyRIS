@@ -17,6 +17,7 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from ..engine import focus
 from ..engine.config import fast_mode, resolve_path, top_count
 from ..engine.ephys.drawing import FULL
 from ..engine.files import drive_use, file_minutes, recording_folders
@@ -152,6 +153,12 @@ class MainWindow(BaseWindow):
             self.confocal.changed.connect(self._disk_changed)
             self.confocal.exposure_wanted.connect(self._take_exposure)
             self.left.addWidget(self.confocal)
+        self.focus = None
+        if focus.present(self.cfg):
+            from .focus_panel import FocusPanel
+            self.focus = FocusPanel(engine)
+            self.focus.changed.connect(self._focus_changed)
+            self.left.addWidget(self.focus)
         self._build_channels()
         self._build_roi()
         self._build_recording()
@@ -443,6 +450,10 @@ class MainWindow(BaseWindow):
         for w in (self.enforce_exp, self.enforce_fps):
             w.toggled.connect(self._update_timing)
 
+    def _focus_changed(self):
+        self._update_timing()
+        self._restart_live_if_running()
+
     def _disk_changed(self):
         if self.engine.state != "recording":
             self._update_timing()
@@ -722,6 +733,8 @@ class MainWindow(BaseWindow):
         self._sched = sched
         self._show_timing_fields(params, sched)
         self._label_panels(sched)
+        if self.focus is not None:
+            self.focus.update_state(sched)
         ms = 1e3 / sched.sample_rate_hz
         self.timing_text.setText(f"Cycle {sched.cycle_ticks * ms:.2f} ms, camera exposure "
                                  f"{sched.exposure_ticks * ms:.2f} ms, readout {sched.readout_ticks * ms:.2f} ms",
@@ -1150,7 +1163,7 @@ class MainWindow(BaseWindow):
         self._draw_targets()
 
     def _fixed_while_recording(self) -> tuple:
-        return self.mode, self.binning, self.draw_btn, self.duration
+        return self.mode, self.binning, self.draw_btn, self.duration, *(self.focus.fixed() if self.focus is not None else ())
 
     def _tick(self):
         before = self.engine.state

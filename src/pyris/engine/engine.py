@@ -24,7 +24,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import journal, ledswitch, lightpath, opto as opto_mod, stackid
+from . import focus, journal, ledswitch, lightpath, opto as opto_mod, splitter, stackid
 from .board import exposure_inputs, hand_outputs, sine_problem
 from .calibration import GalvoCalibration, calibrate, grid_points
 from .. import drivers
@@ -503,6 +503,12 @@ class Engine(StartsUp):
         sched = solve(replace(params or self.params(), board_clock=self.board_clock), self.sensor)
         if self.confocal is not None:
             self.confocal.tell(sched)
+        errors, warnings = focus.problems(self.cfg, self.board_clock, [e["camera"] for e in sched.cameras])
+        p = params or self.params()
+        if divided := splitter.problem(self.cfg, (p.roi or full_roi(self.sensor)).as_list(), p.binning):
+            errors.append(divided)
+        sched.errors += errors
+        sched.warnings += warnings
         return sched
 
     def roi_from_drawing(self, x0, y0, w, h, binning=None) -> Roi:
@@ -554,13 +560,24 @@ class Engine(StartsUp):
     def _job_common(self, params: AcqParams, sched: Schedule, gen) -> dict:
         roi = (params.roi or full_roi(self.sensor)).as_list()
         job = {"roi": roi, "binning": params.binning, "exposure_s": sched.exposure_s, "mode": "external",
-               "fps": sched.fps}
+               "fps": sched.fps, "planes": self._planes_shown(gen)}
         if gen.camera_waits:
             n = len(sched.cameras)  # all on one camera (timing._camera_timed_errors)
             least = gen.burst_ticks if gen.follows is not None else sched.exposure_ticks if self.leds_apart else -2
             job.update(mode="internal", camera_fps=sched.fps * n,
                        min_period_s=(least + 2) / sched.sample_rate_hz)
         return job
+
+    def _planes_shown(self, gen) -> tuple | None:
+        n = gen.focus.planes if gen.focus is not None else 1
+        return (n, min(n, max(1, int(self.cfg["focus"]["shown"]))) - 1) if n > 1 else None
+
+    def show_plane(self, number: int) -> None:
+        """The plane of a volume that is on the screen, from 1. All of them are recorded."""
+        self.cfg["focus"]["shown"] = int(number)
+        if self.job and self.job.get("gen") is not None and (planes := self._planes_shown(self.job["gen"])):
+            for c in [*self.job["cams"], *self.job.get("shown", [])]:
+                self.cam_cmd[c].put(("plane", planes))
 
     def _generator(self, sched: Schedule, n_cycles: int | None, table=None, dark=False, **kw):
         """What the board plays. With a camera that runs at its own rate: a pattern for each of its exposures, or, for
@@ -573,7 +590,7 @@ class Engine(StartsUp):
                             shutters={n: sh for n, sh in lines.shutters.items() if table is not None and len(table.laser_on) and "laser" in sh["covers"]})
             return Generator(sched, lines, n_cycles, table, **kw)
         if not self.camera_timed:
-            return Generator(sched, lines, n_cycles, table, **kw)
+            return Generator(sched, lines, n_cycles, table, focus=focus.steps(self.cfg), **kw)
         cam = sched.cameras[0]["camera"]
         if self._follows(cam, n_cycles is not None):
             return ExposureClocked(sched, lines, n_cycles, cam, **kw)
@@ -748,9 +765,10 @@ class Engine(StartsUp):
         self._require_devices(() if dark else {e["camera"] for e in sched.cameras})
         if self.confocal is not None and not dark:
             self.confocal.require({e["led"] for e in sched.cameras})
-        n_cycles = int(round(duration_s * sched.fps))
+        n_cycles, planes = int(round(duration_s * sched.fps)), 1 if dark or (steps := focus.steps(self.cfg)) is None else steps.planes
+        n_cycles -= n_cycles % planes  # whole volumes
         if n_cycles < 1:
-            raise ValueError("The recording is shorter than one frame.")
+            raise ValueError("The recording is shorter than one frame." if planes == 1 else f"The recording is shorter than one volume of {planes} planes.")
         table, errors = self.expand_opto(sched, duration_s)
         if errors:
             raise ValueError("Stimulation plan:\n" + "\n".join(errors))
@@ -790,6 +808,8 @@ class Engine(StartsUp):
         led = stackid.Led.of(stack, self.read_leader, self._msg, self.meanwhile)
         minutes = led.minutes if led else file_minutes(self.cfg)
         per_file = int(round(minutes * 60 * sched.fps)) if saved else 0
+        if per_file > 0:  # a file begins with the first plane
+            per_file = max(planes, per_file - per_file % planes)
         per_file = min(n_cycles, per_file) if per_file > 0 else n_cycles
         stack, names = stackid.in_time(lambda: self._new_files(self.cfg, chans, stack), meanwhile=self.meanwhile)
         self.told = led is not None or self._tell_auxiliary(self.cfg, names["base"], [stack], minutes if per_file < n_cycles else 0.0, self.meanwhile)
@@ -980,6 +1000,10 @@ class Engine(StartsUp):
                     extra["Bits_per_pixel"] = fast["bits"]
                 if job["confocal"]:
                     extra.update(self.confocal.for_wii(job["confocal"]))
+                if (steps := job["gen"].focus) is not None and steps.moves:
+                    extra.update(Focus_planes=steps.planes, Focus_um=";".join(f"{u:g}" for u in steps.um), Focus_V=";".join(f"{v:.4f}" for v in steps.volts),
+                                 Focus_settle_ms=f"{steps.settle_s * 1e3:g}")
+                extra.update(splitter.for_wii(job["cfg"]))
                 if job["n_files"] > 1:
                     extra.update(File_of_recording=f"{part['index'] + 1} of {job['n_files']}",
                                  First_StackID=job["parts"][0]["stack"], First_frame_in_recording=part["first"])

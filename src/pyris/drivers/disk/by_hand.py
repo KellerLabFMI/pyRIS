@@ -1,4 +1,4 @@
-"""A disk unit without commands for a program, or whose maker does not publish them: Yokogawa CSU-MP, CSU-10, CSU-22, own builds. Its speed is typed in, and
+"""A disk unit without commands for a program, or whose maker does not publish them: Yokogawa CSU-MP, CSU-10, own builds. Its speed is typed in, and
 somebody says that the disk turns. pyRIS cannot see whether that is true."""
 
 from ...engine.confocal.device import Disk

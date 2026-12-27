@@ -122,6 +122,50 @@ class Yokogawa:
         return ":A"
 
 
+class Csu22:
+    """rsm: speed; rsn: shutter and filter in the bits of the third character."""
+
+    def __init__(self):
+        self.rpm, self.shut, self.full, self.heard = 1800, False, True, []
+
+    def __call__(self, c):
+        self.heard.append(c)
+        if c == "rsm":
+            return f"{self.rpm}"
+        if c == "rsn":
+            return f"nA{2 * self.shut + 4 * self.full}"
+        if c[:2] == "ms":
+            self.rpm = int(c[2:])
+        elif c in ("sh0", "sh1"):
+            self.shut = c == "sh1"
+        elif c in ("nd0", "nd1") and self.shut:
+            self.full = c == "nd1"
+        else:
+            return ":N"
+        return ":A"
+
+
+def test_csu22(monkeypatch):
+    fake = Csu22()
+    d, port = unit(monkeypatch, "yokogawa-csu-22", fake)
+    s = d.status()
+    assert (s["rpm"], s["shutter"], s["spinning"], s["parts"]) == (1800, False, True, {"neutral": 2})  # opening it closes the shutter
+    d.set_speed(5000)
+    d.set_shutter(True)
+    del fake.heard[:]
+    d.set_part("neutral", 1)
+    assert fake.heard == ["rsn", "sh1", "nd0", "sh0"] and d.status()["parts"] == {"neutral": 1} and d.status()["shutter"]
+    for wrong in (1499, 5001):
+        with pytest.raises(ValueError):
+            d.set_speed(wrong)
+    with pytest.raises(RuntimeError, match="did not understand"):
+        d.tell("xx")
+    with pytest.raises(RuntimeError, match="own controls"):
+        d.spin(False)
+    d.close()
+    assert fake.shut and port.closed
+
+
 def test_yokogawa(monkeypatch):
     fake = Yokogawa()
     d, port = unit(monkeypatch, "yokogawa-csu-w1", fake)

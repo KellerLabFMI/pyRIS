@@ -15,6 +15,7 @@ from itertools import zip_longest
 
 import numpy as np
 
+from . import focus as focus_mod
 from .config import START_OUT, board_simulated, camera_timed, leds_apart, plays_opto, stands_in
 from .opto import PulseTable
 from .timing import Schedule, rest_ticks
@@ -148,6 +149,7 @@ class Generator:
 
     follows: int | None = None  # number of the camera whose exposures clock the samples (ExposureClocked)
     stim = ()  # pulses on further lines (stim/control.py): (bit, on, off), in ticks from the first trigger like the laser's
+    focus: focus_mod.Steps | None = None  # a volume, or one depth, during this run
     camera_waits = False  # the camera starts only when this is playing, and not the other way round
 
     def __init__(self, schedule: Schedule, lines: OutputLines, n_cycles: int | None,
@@ -155,14 +157,16 @@ class Generator:
                  tail_s: float = 0.02, leds_enabled: bool = True, blank_laser_during_led: bool = False,
                  power_analog: dict | None = None, laser_static_on: bool = False, active_signal: bool = False,
                  manual_shutters_open=(), recording_signal: bool = False, cycles_per_file: int | None = None,
-                 file_gap_s: float = 0.01, until_stopped: bool = False):
-        self.s = schedule
+                 file_gap_s: float = 0.01, until_stopped: bool = False, focus: focus_mod.Steps | None = None):
+        self.s, self.focus = schedule, focus
         # auto shutters: open for the whole run (the preroll covers their opening time);
         # manual shutters: as set by the user, may be changed while the run plays
         self.auto_shutter_word = lines.shutter_word(lines.auto_shutters())
         self.manual_shutter_word = lines.shutter_word(manual_shutters_open)
         self.led_lead = int(schedule.led_lead_ticks)  # the first LED is on this long before the first trigger
         preroll_s = max(preroll_s, lines.shutter_preroll_s(), self.led_lead / schedule.sample_rate_hz + 1e-3)
+        if focus is not None:  # it goes to the first plane when the run starts
+            preroll_s = max(preroll_s, focus.settle_s + 1e-3)
         self.lines = lines
         self.n_cycles = n_cycles
         self.table = table or PulseTable.empty()
@@ -211,6 +215,16 @@ class Generator:
         out = []
         for c in self.s.cameras:
             out.append(int((tick_from_first_trigger - c["trigger"]) // self.s.cycle_ticks))
+        return out
+
+    def focus_v(self, start: int, n: int) -> np.ndarray | None:
+        """Volts for the focus in this range of ticks. None: it stays at 0 µm."""
+        if self.focus is None:
+            return None
+        t = np.arange(start, start + n, dtype=np.int64) - self.preroll
+        out = self.focus.at(t, self.s.focus_ticks, self.s.cycle_ticks)
+        if self.n_cycles is not None:  # back as soon as the last frame has ended
+            out[t >= (self.active_end if self.focus.planes == 1 else (self.n_cycles - 1) * self.s.cycle_ticks + self.s.focus_ticks)] = self.focus.rest_v
         return out
 
     def chunk(self, start: int, n: int) -> tuple[np.ndarray, np.ndarray]:
@@ -387,7 +401,7 @@ class SineGenerator:
     An axis that is not tested waits at the centre."""
 
     total_ticks = None
-    follows, camera_waits = None, False
+    follows, camera_waits, focus = None, False, None
     preroll = 0
     manual_shutter_word = 0  # part of word
 

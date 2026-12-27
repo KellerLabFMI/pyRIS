@@ -12,7 +12,7 @@ from ..twophoton.devices import Device, do_all
 
 PART_NAMES = {"emission": "Emission filter", "emission_2": "Emission filter 2", "excitation": "Excitation filter", "dichroic": "Dichroic", "disk": "Disk",
               "port": "Camera port", "aperture": "Aperture", "frap": "FRAP", "magnifier": "Magnifier", "camera_mirror": "Camera slider",
-              "iris": "Iris", "filter_t": "Filter T"}
+              "iris": "Iris", "filter_t": "Filter T", "neutral": "Neutral filter (1: 10 %)"}
 
 
 class Disk(Device):
