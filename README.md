@@ -95,7 +95,7 @@ pyRIS has drivers for these devices. None of them has been tried on a real setup
 | **Electrophysiology** | MultiClamp, Open Ephys acquisition board, XDAQ, Neuropixels (PXIe, OneBox, XDAQ), micromanipulator SM-5 |
 | **Signals** | NI boards for triggers, analog signals, valves and sound |
 
-Something is missing? [Add a device](docs/setups-and-devices.md#adding-a-device), or ask for it in an [issue](https://github.com/KellerLabFMI/pyRIS/issues).
+Something is missing? [Add a device](docs/setups-and-devices.md#adding-a-device), or [request it](docs/window.md#requesting-a-feature) from inside pyRIS.
 The setups that come with pyRIS, those of the Keller lab, are listed with their state in [Setups and devices](docs/setups-and-devices.md#the-setups).
 
 ## Read more
