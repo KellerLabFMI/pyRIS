@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from test_behaviour import make, record, spot, until  # noqa: F401  make is a fixture
+from test_behaviour import lines, make, record, spot, until  # noqa: F401  make is a fixture
 from test_behaviour_window import make as window  # noqa: F401  a fixture
 
 from pyris.engine.behaviour import camera, model, tracking
@@ -288,3 +288,20 @@ def test_the_tracking_does_not_give_way_if_not_every_image_is_saved():
     for level in range(4):
         room.level = level
         assert room.step.tracking_hz == math.inf and "tracking 5 times" not in room.step.words
+
+
+def test_a_recording_of_values_begins_while_the_tracking_gives_way(make, tmp_path):  # noqa: F811
+    """As when another program records: the tracking goes on from its first image, and the log says it."""
+    e = make(first_s=60, save={"images": "none"})
+    e.room.look = lambda *_: False  # the step stays as it is set here
+    e.room.level = 3
+    e._make_room()
+    assert e.tracking_status == "ready" and e.room.step == STEPS[3]
+    e.record_by_hand(True)
+    until(lambda: (e.current() or {"images": 0})["images"] > 10)
+    assert e.room.step.tracking_hz == math.inf
+    e.record_by_hand(False)
+    until(lambda: e.recordings)
+    e.shutdown()
+    assert "This recording needs the values of every image, so the tracking goes on. Live view paused from now on." in [text for *_, text in e.log]
+    assert lines(tmp_path / "data" / f"{e.recordings[0]['base']}_eye_points.csv")

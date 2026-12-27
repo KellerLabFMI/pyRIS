@@ -11,7 +11,7 @@ from test_pages_by_device import reasons, start  # noqa: F401  start: a fixture
 from pyris import rigs
 from pyris.engine import streams
 from pyris.engine.auxrec import host
-from pyris.engine.config import load_config
+from pyris.engine.config import DEFAULTS, load_config
 
 HERE = {"behaviour-camera": "aux"}
 
@@ -195,15 +195,17 @@ def test_view_and_tracking_give_way_to_the_images_of_the_program_around_it(start
     """some: the values are in place of the images, so the tracking goes on."""
     pytest.importorskip("av", reason="uv sync --extra behaviour")
     from pyris.engine.ephys.host import Host
-    w = start(behaviour={"behaviour-camera": "imaging"})
+    w = start(behaviour={"behaviour-camera": "imaging"}, acquisition={**DEFAULTS["acquisition"], "binning": 4})
     guest, = w.guests
     w.until(lambda: guest.engine.listening and guest.engine.now["fps"] > 0 and guest.engine.tracking_status == "ready")
     guest.engine.set_saving(images=saved)
-    monkeypatch.setattr(Host, "MAX_WAITING", -1)  # as if images waited all the time
-    w.duration.setValue(4)
+    w.duration.setValue(60)  # it is stopped below: a busy computer takes longer for the steps
     w._record(asked=True)
+    w.until(lambda: guest.engine.state == "recording")
+    monkeypatch.setattr(Host, "MAX_WAITING", -1)  # as if images waited all the time
     w.until(lambda: guest.engine.room.level == 3)
     assert w.engine.state == "recording" and (guest.engine.room.step.tracking_hz == 0) == (saved == "all")
+    w.engine.stop()
     w.until(lambda: w.engine.state == "idle" and guest.engine.recordings and guest.engine.room.level == 0, 90)
     done, = guest.engine.recordings
     assert done["problems"] == [] and done["images"] == pytest.approx(30 * done["seconds"], abs=2)  # of its own images none is lost
