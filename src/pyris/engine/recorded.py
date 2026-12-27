@@ -47,6 +47,7 @@ WHAT = [(re.compile(ending + "$", re.IGNORECASE), words) for ending, words in (
     (r"_([^_.]+)_units\.csv", "Firing rate and other numbers of each unit, {0}"),
     (r"_photometry\.csv", "Fibre photometry: every pulse of light"),
     (CAMERA + r"(?:_repaired)?\.avi", "Images of the behaviour camera, {0}"),
+    (r"_few\.([^\W_]+)", "A few images of the behaviour camera, {0}, uncompressed"),
     (r"\.(eye[^\W_]*)", "Images of the behaviour camera, {0}, uncompressed"),
     (CAMERA + r"_times\.csv", "Time of every image of the behaviour camera, {0}"),
     (CAMERA + r"_points(?:_\d+)?\.csv", "Body parts and pupil, {0}"),

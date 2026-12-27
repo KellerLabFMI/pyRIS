@@ -19,12 +19,13 @@ from test_recorded import found_of
 from pyris.drivers.behaviour_camera.imaqdx import ImaqdxCamera
 from pyris.drivers.behaviour_camera.simulated import SimulatedBehaviourCamera
 from pyris.engine.auxrec.follower import Follower
+from pyris.engine.behaviour import frames as memory
 from pyris.engine.behaviour import offline, trackers, video
 from pyris.engine.behaviour.camera import Recorder
 from pyris.engine.behaviour.engine import BehaviourEngine
 from pyris.engine.behaviour.eyefile import EyeWriter, PointsWriter, read_eye
 from pyris.engine.behaviour.film import FilmReader
-from pyris.engine.behaviour.frames import MANY, PLACES, Frames, many
+from pyris.engine.behaviour.frames import MANY, PLACES, Frames, Line
 from pyris.engine.behaviour.model import PoseModel
 from pyris.engine.behaviour.settings import BEHAVIOUR, NETWORKS, check, offered, present
 from pyris.engine.behaviour.small import in_the_image, part_of, small
@@ -33,7 +34,7 @@ from pyris.engine.playback import find_recordings
 
 for library in ("av", "onnxruntime"):
     pytest.importorskip(library, reason="uv sync --extra behaviour")
-SAVE = {**BEHAVIOUR["save"], "format": "eye"}  # without losses, so that images can be compared
+SAVE = {**BEHAVIOUR["save"], "images": "all", "format": "eye"}  # without losses, so that images can be compared
 
 
 def settings(**tracking):
@@ -301,7 +302,7 @@ def test_a_point_that_was_not_found_is_empty_in_the_file(tmp_path):
 
 def test_the_newest_image_is_taken_and_never_a_torn_one():
     frames = Frames(20000)
-    other = Frames(20000, frames.name)
+    other = Frames(*frames.shared)
     try:
         assert other.newest() is None
         stop = threading.Event()
@@ -336,6 +337,7 @@ class Plan:
     def __init__(self, high):
         self.high = high
         self.at = self.seen = self.shown = 0.0  # n + 0.5: before image n
+        self.stopped = False  # the signal is not read any more
 
 
 class Camera:
@@ -361,7 +363,7 @@ class Camera:
             return None
         self.wait_before(n)
         self.plan.at = n + 0.5
-        until(lambda: self.plan.shown >= n + 0.5)
+        until(lambda: self.plan.shown >= n + 0.5 or self.plan.stopped)
         return np.full((4, 8), n, np.uint8), n, time.perf_counter()
 
 
@@ -380,14 +382,28 @@ class Signal:
         return any(a <= plan.shown < b for a, b in plan.high)
 
 
-def record(tmp_path, high, by_hand=(), save=None, stop_at=None, give_every_s=0.0, longest_s=0.0, all_given=False, **camera):
-    """all_given: an image comes only when the one before was given away. Else those are left out for which a slow computer has no time."""
+def record(tmp_path, high, by_hand=(), save=None, stop_at=None, give_every_s=0.0, longest_s=0.0, all_given=False, follow=lambda frame: False, places=0, **camera):
+    """all_given: an image comes only when the one before was given away. Else those are left out for which a slow computer has no time.
+    follow(frame): whether the values of an image in the line are saved, in place of the tracking and the engine. places: of the line."""
     told, given = queue.Queue(), []
     plan = Plan(high)
     camera = Camera(plan, **camera)
     if all_given:
         camera.wait_before = lambda n: until(lambda: len(given) >= n)
-    r = Recorder(camera, Signal(plan), told.put, lambda *a: given.append(a[1:]))
+    line, over = Line(camera.width * camera.height, places=places), threading.Event()
+
+    def track():
+        after = -1
+        while not over.is_set():
+            if (frame := line.next(after)) is None:
+                time.sleep(0.001)
+                continue
+            after = frame.count
+            if follow(frame):
+                line.done(after)
+    tracking = threading.Thread(target=track)
+    tracking.start()
+    r = Recorder(camera, Signal(plan), told.put, lambda *a, waits: given.append(a[1:]), line=line)
     r.SILENT_S, r.give_every_s, r.longest_s = 0.1, give_every_s, longest_s
     r.listen(tmp_path, {**SAVE, **(save or {})})
     for a, b in by_hand:
@@ -397,8 +413,12 @@ def record(tmp_path, high, by_hand=(), save=None, stop_at=None, give_every_s=0.0
         r.by_hand = False
     if stop_at:
         until(lambda: plan.at >= stop_at)
+        plan.stopped = True
         r.stop()
     r.join()
+    over.set()
+    tracking.join()
+    line.close()
     told = [told.get() for _ in range(told.qsize())]
     return [m[1] for m in told if m[0] == "began"], [m[1] for m in told if m[0] == "ended"], given, told
 
@@ -441,21 +461,86 @@ def test_a_long_recording_by_hand_goes_on_in_a_new_file(tmp_path):
     assert [e["fall"] for e in ended[:-2]] == [b["rise"] for b in hand[1:]] and {file for _, _, file, _, _ in given} == set(range(len(began) + 1))
 
 
-def test_only_some_images_and_a_region_are_saved_if_that_is_chosen(tmp_path):
-    save = {"images": "some", "some_every_s": 0.05, "region": [2, 1, 4, 2], "ending": "body"}
-    began, ended, given, _ = record(tmp_path, [(5.5, 45.5)], save=save, all_given=True)
-    meta, images = read_eye(tmp_path / f"{began[0]['base']}.body")
-    assert images.shape[1:] == (2, 4) and ended[0]["images"] == 40 and 1 < len(images) == ended[0]["saved"] <= 40
-    assert (np.diff(meta[:, 1]) >= 50).all() and [saved for *_, saved in given if saved >= 0] == list(range(len(images)))
-    assert [index for _, _, _, index, _ in given if index >= 0] == list(range(40))
+def times_of(folder, base, ending="eye"):
+    """Of a recording that does not keep every image: one line for each of them, in their order, and those in the file with the images are named one after the other.
+    Gives the lines, and [which one of the recording] each image in that file is."""
+    rows, file = lines(folder / f"{base}_{ending}_times.csv"), folder / f"{base}_few.{ending}"
+    kept = [r for r in rows if r["saved"]]
+    assert [int(r["image"]) for r in rows] == list(range(len(rows))) and [int(r["saved"]) for r in kept] == list(range(len(kept)))
+    assert (np.diff([float(r["clock_ms"]) for r in rows]) > 0).all() and file.exists() == bool(kept)
+    if kept:
+        assert np.allclose(read_eye(file)[0][:, :2], [[float(r["ms"]), float(r["clock_ms"])] for r in kept], atol=0.001)
+    return rows, [int(r["image"]) for r in kept]
 
 
-def test_without_images_the_time_of_each_is_saved_and_every_one_is_given_to_the_tracking(tmp_path):
-    began, ended, given, _ = record(tmp_path, [(10.5, 50.5)], save={"images": "none"}, give_every_s=float("inf"))
-    base, rows = began[0]["base"], lines(tmp_path / f"{began[0]['base']}_eye_times.csv")
-    assert [p.name for p in tmp_path.iterdir()] == [f"{base}_eye_times.csv"] and ended[0]["images"] == 40 and ended[0]["saved"] == ended[0]["unsaved"] == 0
-    assert [(r["saved"], int(r["image"])) for r in rows] == [("", k) for k in range(40)] and (np.diff([float(r["clock_ms"]) for r in rows]) > 0).all()
-    assert [(n, file, index, saved) for n, _, file, index, saved in given] == [(n, 1, n - 10, -1) for n in range(10, 50)]  # and none of those between
+def test_a_few_images_and_a_region_are_saved_if_that_is_chosen(tmp_path):
+    save, followed = {"images": "some", "some_every_s": 0.05, "region": [2, 1, 4, 2], "ending": "body"}, []
+    began, ended, given, _ = record(tmp_path, [(5.5, 45.5)], save=save, follow=lambda f: followed.append((f.image.shape, f.index, int(f.image[0, 0]))) or True, all_given=True)
+    base = began[0]["base"]
+    rows, kept = times_of(tmp_path, base, "body")
+    meta, images = read_eye(tmp_path / f"{base}_few.body")
+    assert images.shape[1:] == (2, 4) == ended[0]["size"][::-1] and [n - 5 for n in images[:, 0, 0]] == kept and kept[0] == 0 and len(kept) == ended[0]["saved"] > 1
+    assert (np.diff(meta[:, 1]) >= 50).all() and len(rows) == ended[0]["images"] == 40 and ended[0]["instead"] == ended[0]["unsaved"] == 0
+    assert followed == [((4, 8), k, k + 5) for k in range(40)]  # the tracking gets every image, and all of it
+    assert [(index, saved) for _, _, file, index, saved in given if file] == [(k, -1) for k in range(40)]
+
+
+def test_without_images_there_is_only_the_time_of_each(tmp_path):
+    began, ended, given, _ = record(tmp_path, [(10.5, 50.5)], save={"images": "none"}, follow=lambda f: True, give_every_s=float("inf"))
+    rows, kept = times_of(tmp_path, began[0]["base"])
+    assert len(rows) == ended[0]["images"] == 40 and not kept and not given and ended[0]["saved"] == ended[0]["instead"] == ended[0]["unsaved"] == 0
+    assert [p.name for p in tmp_path.iterdir()] == [f"{began[0]['base']}_eye_times.csv"]
+
+
+@pytest.mark.parametrize("which", ["some", "none"])
+def test_an_image_without_values_is_saved_itself(tmp_path, monkeypatch, which):
+    """The tracking ends in the middle of the first recording. Both are complete all the same, and their images in the right order."""
+    monkeypatch.setattr(memory, "WAIT_S", 0.5)
+    taken = []
+    began, ended, _, told = record(tmp_path, [(5.5, 30.5), (32.5, 45.5)], save={"images": which, "some_every_s": 1000.0}, follow=lambda f: taken.append(f) or len(taken) <= 10)
+    for b, e, first, last in zip(began, ended, (5, 32), (30, 45)):
+        rows, kept = times_of(tmp_path, b["base"])
+        images = read_eye(tmp_path / f"{b['base']}_few.eye")[1]
+        assert len(rows) == e["images"] == last - first and not e["unsaved"] and not e["problems"]
+        assert [n - first for n in images[:, 0, 0]] == kept and len(kept) == e["saved"] == e["instead"] + (which == "some" and first == 5)
+        assert set(range(10 if first == 5 else 0, last - first)) <= set(kept)
+    assert len(kept) == 13 and [m[1]["file"] for m in told if m[0] == "ended"] == [1, 2]
+    assert [m[0] for m in told if m[0] in ("began", "fell", "ended")] in (["began", "fell", "began", "ended", "fell", "ended"], ["began", "fell", "ended", "began", "fell", "ended"],
+                                                                         ["began", "fell", "began", "fell", "ended", "ended"])
+
+
+def test_the_oldest_image_is_saved_itself_when_the_line_is_full(tmp_path, monkeypatch):
+    monkeypatch.setattr(memory, "WAIT_S", 60.0)
+    read, go_on = Camera.read, threading.Event()
+
+    def reads(self):
+        if self.n == 40:
+            go_on.set()
+        return read(self)
+    monkeypatch.setattr(Camera, "read", reads)
+    began, ended, _, _ = record(tmp_path, [(10.5, 50.5)], save={"images": "none"}, follow=lambda f: go_on.wait(20), places=8)  # until then it hangs
+    rows, kept = times_of(tmp_path, began[0]["base"])
+    assert len(rows) == 40 and kept[:20] == list(range(20)) and len(kept) == ended[0]["instead"] < 40 and not ended[0]["problems"]
+
+
+def test_a_recording_is_stopped_while_images_wait(tmp_path, monkeypatch):
+    monkeypatch.setattr(memory, "WAIT_S", 0.5)
+    began, ended, _, told = record(tmp_path, [(10.5, 100)], save={"images": "none"}, stop_at=30.5)
+    rows, kept = times_of(tmp_path, began[0]["base"])
+    assert len(rows) == len(kept) == ended[0]["images"] >= 20 and ended[0]["problems"] == ["ended before the signal went low: listening was stopped"] and told[-1][0] == "stopped"
+
+
+def test_values_are_still_taken_when_the_few_images_cannot_be_written(tmp_path, monkeypatch):
+    write, followed = EyeWriter.write, []
+
+    def full(self, image, *times):
+        if image[0, 0] >= 20:
+            raise OSError("no space left")
+        write(self, image, *times)
+    monkeypatch.setattr(EyeWriter, "write", full)
+    began, ended, _, told = record(tmp_path, [(5.5, 45.5)], save={"images": "some", "some_every_s": 1e-6}, follow=lambda f: followed.append(f.index) or True)
+    assert followed == list(range(40)) and ended[0]["saved"] == 15 and ended[0]["unsaved"] == 25 and "no space left" in ended[0]["problems"][0]
+    assert sum(m[0] == "error" and "images are being lost" in m[1] for m in told) == 1 and times_of(tmp_path, began[0]["base"])[1] == list(range(15))
 
 
 def test_a_recording_as_a_video_holds_the_same_images(tmp_path):
@@ -678,6 +763,8 @@ import json, sys, time
 from pyris.engine.behaviour.engine import BehaviourEngine
 e = BehaviourEngine(json.loads(sys.argv[1]))
 e.wait_ready()
+while e.tracking_status == "loading":
+    time.sleep(0.01)
 e.listen()
 e.record_by_hand(sys.argv[2] == "by hand")
 while (e.current() or {"images": 0})["images"] < 10:
@@ -687,12 +774,13 @@ time.sleep(600)
 """
 
 
-@pytest.mark.parametrize("started, format", [("signal", "avi"), ("by hand", "eye")])
+@pytest.mark.parametrize("started, format", [("signal", "avi"), ("by hand", "eye"), ("signal", "few")])
 def test_a_recording_goes_on_to_its_end_when_the_program_with_the_window_crashes(tmp_path, started, format):
-    cfg = settings(on=False)
+    """few: not every image is saved. The tracking ends with the program, so from then on each one is."""
+    cfg = settings(on=format == "few")
     cfg.update(save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0, _path=str(tmp_path / "rig.yaml"))
     cfg["simulation"].update(first_s=0.5 if started == "signal" else 600, high_s=6.0, period_s=10.0)
-    cfg["save"]["format"] = format
+    cfg["save"].update({"images": "some"} if format == "few" else {"format": format})
     program = subprocess.Popen([sys.executable, "-c", PROGRAM, json.dumps(cfg), started], stdout=subprocess.PIPE, text=True)
     assert program.stdout.readline() == "recording\n"
     program.kill()
@@ -711,10 +799,13 @@ def test_a_recording_goes_on_to_its_end_when_the_program_with_the_window_crashes
     end = saved_s()
     time.sleep(0.5)
     assert saved_s() == end and (end < 7 or started == "by hand")
-    assert sorted(p.suffix for p in (tmp_path / "data").iterdir()) == ([".avi", ".csv"] if format == "avi" else [".eye"])
+    assert sorted(p.suffix for p in (tmp_path / "data").iterdir()) == {"avi": [".avi", ".csv"], "eye": [".eye"], "few": [".csv", ".csv", ".eye"]}[format]
     if format == "avi":
         times, images = video.read_images(next((tmp_path / "data").glob("*.avi")))
         assert len(times) == len(images) > 100
+    elif format == "few":
+        times, rows = (lines(next((tmp_path / "data").glob(f"*_eye_{what}.csv"))) for what in ("times", "points"))
+        assert {r["image"] for r in times if not r["saved"]} <= {r["image"] for r in rows} and len(times) > 170 and all(r["saved"] for r in times[-100:])
     found, = find_recordings(tmp_path / "data", signals=True)  # in the data viewer
     camera, = found_of(found["base"], tmp_path / "data").sources
     assert list(found["signals"]) == ["Camera"] and camera.film.ends[1] == pytest.approx(end, abs=0.001)
@@ -867,81 +958,186 @@ def test_points_in_the_image():
     assert in_the_image(np.array([[0, 0, 1.0]]), [10, 20, 64, 64], 100, 100, 4).tolist() == [[11.5, 21.5, 1]]
 
 
-# ------------------------------------------------------------------ only the values
-def test_one_image_after_the_other_from_the_shared_memory():
-    frames = Frames(64, places=6)
+# ------------------------------------------------------------------ not every image is saved
+def test_the_line_first_in_first_out(monkeypatch):
+    line = Line(64, places=8)
+    other = Line(*line.shared)
+
+    def put(n, t=None):
+        return line.put(np.full((8, 8), n, np.uint8), n, time.perf_counter() if t is None else t, 1, n, waits=True)
     try:
-        assert frames.next() is None
-        for n in range(4):
-            frames.put(np.full((8, 8), n, np.uint8), n, n)
-        assert [frames.next(k).image[0, 0] for k in (-1, 0, 1, 2)] == [0, 1, 2, 3] and frames.next(3) is None
-        for n in range(4, 20):
-            frames.put(np.full((8, 8), n, np.uint8), n, n)
-        assert frames.next(3).number == 15 and frames.newest().number == 19  # the oldest that is not written over next
+        assert line.places == other.places == 8 and other.next() is None
+        t = time.perf_counter()
+        assert [put(n, t) for n in range(4)] == [0, 1, 2, 3]
+        assert [other.next(k).image[0, 0] for k in (-1, 0, 1, 2)] == [0, 1, 2, 3] and other.next(3) is None and other.next().waits
+        assert not any(line.is_done(n) or line.must_go(n, t) for n in range(4))
+        other.done(0), other.done(2)
+        assert [line.is_done(n) for n in range(4)] == [True, False, True, False] and other.next().number == 1 and other.next(1).number == 3
+        for n in range(4, 8):
+            put(n)
+        assert line.must_go(0, t) and not line.must_go(1, t) and (line.image(1) == 1).all() and line.image(1).shape == (8, 8)  # the next one needs the place of 0
+        assert put(8) == 8 and not line.is_done(8) and line.must_go(1, t)
+        other.done(0)  # too late: 8 has this place now
+        assert not line.is_done(8) and other.next(5).number == 6 and other.next().number == 3  # 1 has less than a quarter of the line before it
+        monkeypatch.setattr(memory, "WAIT_S", 0.0)
+        assert other.next() is None and line.must_go(8, t)  # it has waited too long
     finally:
-        frames.close()
-    assert many(744 * 480) == MANY and many(5000 * 5000) == PLACES
+        other.close()
+        line.close()
+    for pixels, places in ((744 * 480, MANY), (5000 * 5000, PLACES)):
+        line = Line(pixels)
+        assert line.places == places
+        line.close()
 
 
 PUPIL = {"method": "pupil", "pupil": {**BEHAVIOUR["tracking"]["pupil"], "pad": [0, 380, 200, 100]}}
 
 
-def test_only_the_values_are_saved_and_no_image_is_left_out(make, tmp_path):
-    e = make(tracking=PUPIL, save={"images": "none", "format": "avi"}, period_s=8.0)
+def picture(k):
+    """Its first pixel says which one it is, and so does the place of the bright spot: (12 + k / 2, 20)."""
+    image = np.full((96, 128), k, np.uint8)
+    image[17:24, 9 + k // 2:16 + k // 2] = 255
+    return image
+
+
+@pytest.fixture
+def pictures(tmp_path):
+    """For simulation.file: 150 of them, over and over."""
+    writer = EyeWriter(tmp_path / "film.eye")
+    for k in range(150):
+        writer.write(picture(k), k, k)
+    writer.close()
+    return str(tmp_path / "film.eye")
+
+
+def of_the_pictures(folder, base="S1-T1"):
+    """(what its .json says, the lines with the values, {which image of the recording: which one in the file}) of a recording that does not keep every image.
+    Of each image there are the values or the image itself."""
+    about, times = json.loads((folder / f"{base}_eye.json").read_text()), lines(folder / f"{base}_eye_times.csv")
+    rows = lines(folder / f"{base}_eye_points.csv") if (folder / f"{base}_eye_points.csv").exists() else []
+    assert [int(r["image"]) for r in times] == list(range(about["images"])) and np.all(np.diff([float(r["clock_ms"]) for r in times]) > 0)
+    kept = {int(r["image"]): int(r["saved"]) for r in times if r["saved"]}
+    assert list(kept.values()) == list(range(about["images_in_file"])) and about["images_lost"] == about["images_not_saved"] == 0
+    if kept:
+        meta, images = read_eye(folder / f"{base}_few.eye")
+        assert len(images) == len(kept) and all(meta[k, 1] == pytest.approx(float(times[n]["clock_ms"]), abs=0.001) for n, k in kept.items())
+        first = int(images[0, 0, 0]) - next(iter(kept))
+        assert all((images[k] == picture((first + n) % 150)).all() for n, k in kept.items())  # the right ones
+    valued = {int(r["image"]) for r in rows}
+    assert valued | set(kept) == set(range(about["images"])) and about["images_without_values"] == about["images"] - len(valued) <= about["images_instead_of_values"]
+    assert all((r["ms"], r["clock_ms"]) == (times[int(r["image"])]["ms"], times[int(r["image"])]["clock_ms"]) for r in rows)
+    return about, rows, kept
+
+
+def test_only_the_values_are_saved(make, tmp_path):
+    e = make(tracking=PUPIL, save={"images": "none", "format": "avi"}, period_s=20.0)
     until(lambda: e.state == "recording")
-    assert e.current()["values_only"] and 0 < e.file_bytes_per_s < 1e4
-    with pytest.raises(ValueError, match="Without images"):
-        e.set_tracking(on=False)
+    assert e.current()["saved"] == "none" and 0 < e.file_bytes_per_s < 1e4
     until(lambda: e.recordings)
     assert not e.recordings[0]["problems"] and e.recordings[0]["bytes"] > 1000
     data = tmp_path / "data"
-    assert {p.name for p in data.iterdir() if p.name.startswith("S1-T1_")} == {"S1-T1_eye.json", "S1-T1_eye_points.csv", "S1-T1_eye_times.csv"}
     rows, times, about = lines(data / "S1-T1_eye_points.csv"), lines(data / "S1-T1_eye_times.csv"), json.loads((data / "S1-T1_eye.json").read_text())
-    assert [(r["image"], r["ms"], r["clock_ms"]) for r in rows] == [(r["image"], r["ms"], r["clock_ms"]) for r in times] and len(rows) == about["images"] > 20
-    assert about["images_without_values"] == about["images_in_file"] == 0 and about["saved"]["images"] == "none"
+    assert about["images"] == len(times) > 20 and about["saved"]["images"] == "none" and about["images_without_values"] <= about["images_instead_of_values"] == about["images_in_file"]
+    names = {p.name for p in data.iterdir() if p.name.startswith("S1-T1_")} - {"S1-T1_few.eye"}  # it is only there if this computer was too busy for some images
+    assert names == {"S1-T1_eye.json", "S1-T1_eye_points.csv", "S1-T1_eye_times.csv"}
     assert all(r[c] for r in rows for c in ("pupil_x", "pupil_y", "pupil_diameter", "whisker_pad_x", "whisker_pad_y")) and not any(r["saved"] for r in rows)
     camera, = found_of("S1-T1", data).sources
-    assert camera.film is None and camera.samples == len(rows) and not camera.problems
+    assert camera.samples == len(rows) > 5 and not camera.problems
+    assert [(r["base"], list(r["signals"])) for r in find_recordings(data, signals=True)] == [("S1-T1", ["Camera"])]  # listed, also without any image
 
 
-def test_images_without_values_are_counted(make, tmp_path):
-    e = make(tracking=PUPIL, save={"images": "none"}, period_s=8.0)
-    put, dropped = e._put_points, []
-    e._put_points = lambda *v: dropped.append(v) if v[1] in (3, 4) else put(*v)  # the tracking did not get to them
+def test_a_few_images_are_saved_and_the_values_of_all(make, tmp_path, pictures):
+    e = make(tracking={"min_likelihood": 0.0}, save={"images": "some", "some_every_s": 0.5}, file=pictures, high_s=2.0, period_s=20.0)
+    until(lambda: e.state == "recording")
+    assert e.current()["saved"] == "some" and 0 < e.file_bytes_per_s < 1e5
     until(lambda: e.recordings)
-    about = json.loads((tmp_path / "data" / "S1-T1_eye.json").read_text())
-    assert len(dropped) == about["images_without_values"] == 2 and e.recordings[0]["status"] == "Problem"
-    assert about["problems"] == [f"2 of {about['images']} images have no values and were not saved: they were not followed"]
+    e.shutdown()
+    data = tmp_path / "data"
+    about, rows, kept = of_the_pictures(data)
+    assert not about["problems"] and about["images"] > 50 and 0 in kept and len(rows) > 5
+    due = [n for n in kept if n not in {int(r["image"]) for r in rows}] if about["images_instead_of_values"] else list(kept)
+    assert about["images_instead_of_values"] or 4 <= len(due) <= 5 and all(12 <= d <= 18 for d in np.diff(due))
+    look = found_of("S1-T1", data)
+    camera, = look.sources  # in the data viewer each point is at its image
+    assert camera.few and camera.film.count == len(kept) and camera.samples == len(rows) and {p.name for p in look.files} == {p.name for p in data.iterdir()}
+    images, valued = read_eye(data / "S1-T1_few.eye")[1], {int(r["image"]) for r in rows}
+    for n, k in kept.items():
+        at = camera.points(k)[0][0, :2]
+        assert np.allclose(at, (12 + int(images[k, 0, 0]) // 2, 20), atol=1) if n in valued else np.isnan(at).all()
+    assert [(r["base"], list(r["signals"])) for r in find_recordings(data, signals=True)] == [("S1-T1", ["Camera"])]
 
 
-def test_the_images_are_saved_as_long_as_nothing_gives_the_values(make, tmp_path):
-    e = make(tracking=PUPIL, save={"images": "none"}, period_s=4.0, listen=False)
+@pytest.mark.parametrize("which", ["some", "none"])
+def test_when_the_tracking_dies_the_images_are_saved_from_then_on(make, tmp_path, pictures, which):
+    e = make(save={"images": which}, file=pictures, high_s=120, period_s=150)
+    until(lambda: len(e._points) > 10 and e.current())
+    e._tracking_process.kill()
+    until(lambda: e.tracking_status == "failed")
+    assert e.tracking_error == "The tracking has ended unexpectedly. All images are saved from now on."
+    until(lambda: e.current()["instead"] > 10)
+    e.set_tracking(on=True)  # again, without stopping
+    until(lambda: e.tracking_status == "ready", 60)
+    since = e.current()["images"]
+    until(lambda: any(p[0] > e._current.rise + since / 30 for p in list(e._points)))
+    e.stop()
+    until(lambda: e.recordings)
+    about, rows, kept = of_the_pictures(tmp_path / "data")
+    assert about["images_instead_of_values"] > 10 and int(rows[-1]["image"]) > since and e.recordings[0]["status"] == "Problem"  # only because it was stopped
+    assert len(about["problems"]) == 1 and "listening was stopped" in about["problems"][0]
+    assert any(level == "WARN" and "were saved for want of their values" in text for _, level, text in e.log)
+
+
+def test_values_that_cannot_be_written_are_saved_as_images(make, tmp_path, pictures, monkeypatch):
+    write = PointsWriter.write
+
+    def full(self, *values):
+        if self.lines == 10:
+            raise OSError(28, "No space left on device")
+        write(self, *values)
+    monkeypatch.setattr(PointsWriter, "write", full)
+    e = make(save={"images": "none"}, file=pictures, high_s=2.0, period_s=20.0)
+    until(lambda: e.recordings)
+    about, rows, kept = of_the_pictures(tmp_path / "data")
+    assert len(rows) == 10 and len(kept) >= about["images"] - 10 > 40 and "the points could not be written" in about["problems"][0]
+
+
+@pytest.mark.parametrize("save", [{"images": "some", "format": "avi"}, {"images": "none"}])
+def test_the_images_are_saved_as_long_as_nothing_gives_the_values(make, tmp_path, save):
+    e = make(tracking=PUPIL, save=save, period_s=4.0, listen=False)
+    assert e.gives_values
     e._tracking_process.kill()
     until(lambda: e.tracking_status == "failed")
     e.listen()
     until(lambda: e.recordings)
-    images = read_eye(tmp_path / "data" / "S1-T1.eye")[1]
-    assert len(images) == e.recordings[0]["images"] > 20 and any("so the images are saved too" in text for _, _, text in e.log)
+    ending = "_eye.avi" if "format" in save else ".eye"
+    images = video.read_images(tmp_path / "data" / f"S1-T1{ending}")[1]
+    assert len(images) == e.recordings[0]["images"] > 20 and any("so all images are saved" in text for _, _, text in e.log)
     e.set_tracking()  # it is started again
     until(lambda: e.tracking_status == "ready" and e.state == "live" and not e._files)  # one that began before is in the list
     done = len(e.recordings)
     until(lambda: len(e.recordings) > done)
-    assert not e.recordings[-1]["problems"] and not (tmp_path / "data" / f"{e.recordings[-1]['base']}.eye").exists()
+    assert not e.recordings[-1]["problems"] and not (tmp_path / "data" / f"{e.recordings[-1]['base']}{ending}").exists()
+
+
+@pytest.mark.parametrize("tracking", [{"on": False}, {"model": ""}])
+def test_without_anything_to_follow_all_images_are_saved(make, tmp_path, tracking):
+    e = make(tracking=tracking, save={"images": "some"})
+    assert not e.gives_values
+    until(lambda: e.recordings)
+    assert not e.recordings[0]["problems"] and len(read_eye(tmp_path / "data" / "S1-T1.eye")[1]) == e.recordings[0]["images"] > 20
+    assert not any(level == "WARN" for _, level, _ in e.log)
+
+
+def test_the_example_network_gives_no_values_of_a_real_camera(make):
+    e = make(listen=False)
+    assert e.gives_values
+    e.cfg["hardware"]["behaviour_camera"] = "imaqdx"
+    assert not e.gives_values and e._saving()["images"] == "all"
+    e.cfg["tracking"]["clicked"] = ["snout"]
+    assert e.gives_values
 
 
 def test_the_values_of_a_recording_may_come_before_it_is_known(make):
     e = make(listen=False, tracking=PUPIL)
-    e._take(5, 0, -1, 1.0, 1.0, 1.0, np.zeros((2, 3)), (0.0,) * 6)
-    assert [v[0] for v in e._early] == [5]
-
-
-def test_without_anything_to_follow_the_images_have_to_be_saved():
-    for tracking, fine in (({"on": False}, False), ({"model": ""}, False), ({"model": "", "clicked": ["snout"]}, True), ({"model": "", "method": "pupil"}, True)):
-        cfg = settings(**tracking)
-        check(cfg)
-        cfg["save"]["images"] = "none"
-        if fine:
-            check(cfg)
-        else:
-            with pytest.raises(ValueError, match="Without images"):
-                check(cfg)
+    e._take(5, 0, -1, 1.0, 1.0, 1.0, np.zeros((2, 3)), (0.0,) * 6, 0)
+    assert [v[0] for v in e._early] == [5] and not e._line.is_done(0)

@@ -31,7 +31,7 @@ from .eyefile import FIRST, POINT, open_eye
 from .trackers import PUPIL, SHAPE
 from .video import AviImages
 
-FILE = re.compile(r"_([^\W_]+)(?:(?:_repaired)?\.avi|_points\.csv|\.json)|\.(eye[^\W_]*)", re.IGNORECASE)
+FILE = re.compile(r"_([^\W_]+)(?:(?:_repaired)?\.avi|_points\.csv|\.json)|(?:_few)?\.(eye[^\W_]*)", re.IGNORECASE)
 NOT_THESE = {"acq", "rois"}  # .json files of the imaging programs
 PROGRAM = "pyRIS behaviour camera"
 UNITS = {"pupil_diameter": "px", "pupil_long_axis": "px", "pupil_short_axis": "px", "pupil_angle": "°"}
@@ -71,12 +71,18 @@ class Camera(Timed):
             raise Nothing(f"{about.name} is of another program")
         self.kind, self.label = ("Camera", "Behaviour camera") if word == "eye" else (f"Camera {word}", f"Behaviour camera, {word}")
         self.by_hand, self.problems = told.get("started_by") == "hand", list(told.get("problems") or ())
-        self.film = _film(about, base, word, told.get("image_size"))
+        self.film, self.few = _film(about, base, word, told.get("image_size"))
         self.corner = tuple(((told.get("saved") or {}).get("region") or (0, 0))[:2])  # where its first pixel is in the whole image of the camera
         points = about.with_name(f"{base}_{word}_points.csv")
         columns = _table(points) if points.exists() else {c: np.zeros(0) for c in FIRST}
         if missing := [c for c in FIRST if c not in columns]:
             raise ValueError(f"{points.name} has no column {missing[0]}")
+        times = about.with_name(f"{base}_{word}_times.csv")
+        if self.few and times.exists():  # it says which ones are in the film
+            t = {c: v for c, v in _table(times).items()}
+            there = np.flatnonzero(np.isfinite(t["saved"]))
+            _, line, k = np.intersect1d(columns["image"], t["image"][there], return_indices=True)
+            columns["saved"][line] = t["saved"][there[k]]
         values = self._body_parts(columns, told.get("tracking") or {})
         self._fill(columns["ms"][:, None] / 1000, values, None if self.by_hand else told.get("seconds"))
 
@@ -131,14 +137,16 @@ class Camera(Timed):
 
 
 # ------------------------------------------------------------------ images
-def _film(about: Path, base: str, word: str, size):
-    """size: (width, height) of the images, if it is known."""
+def _film(about: Path, base: str, word: str, size) -> tuple:
+    """(the images, whether these are only a few of the recording). size: (width, height) of the images, if it is known."""
     times = about.with_name(f"{base}_{word}_times.csv")
     for name in (f"{base}_{word}_repaired.avi", f"{base}_{word}.avi"):  # the first is a copy with an index
         if (path := about.with_name(name)).exists():
-            return Video(path, times, size)
-    path = about.with_name(f"{base}.{word}")
-    return Raw(path) if path.exists() and path.stat().st_size else None
+            return Video(path, times, size), False
+    for name, few in ((f"{base}.{word}", False), (f"{base}_few.{word}", True)):
+        if (path := about.with_name(name)).exists() and path.stat().st_size:
+            return Raw(path), few
+    return None, False
 
 
 class Video:

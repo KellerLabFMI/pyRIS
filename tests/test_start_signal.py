@@ -140,13 +140,13 @@ def test_images_belong_to_the_recording_by_the_time_of_the_edges(name, tmp_path)
 
     times, told, given = [], [], []
     trigger, _, _ = connect({"hardware": {"trigger_in": "recorder-start-signal"}, "_start_signal": name}, "trigger_in")
-    r = Recorder(Camera(), trigger, told.append, lambda *a: given.append(a))
+    r = Recorder(Camera(), trigger, told.append, lambda *a, waits: given.append(a))
     r.UNHEARD_S = 0.3
     tells = Teller(name)
     tells.begin(RATE, 0.05)
     zero = time.perf_counter()
     signal = block(230, 780, 790, 1210, n=1500)
-    r.listen(tmp_path, {**BEHAVIOUR["save"], "format": "eye"})
+    r.listen(tmp_path, {**BEHAVIOUR["save"], "images": "all", "format": "eye"})
     for k in range(0, 1500, 50):
         while time.perf_counter() < zero + (k + 50) / RATE:
             time.sleep(0.001)

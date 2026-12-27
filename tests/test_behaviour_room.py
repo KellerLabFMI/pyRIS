@@ -18,7 +18,7 @@ from test_behaviour_window import make as window  # noqa: F401  a fixture
 from pyris.engine.behaviour import camera, model, tracking
 from pyris.engine.behaviour.engine import DRAWN, BehaviourEngine
 from pyris.engine.behaviour.eyefile import EyeWriter, read_eye
-from pyris.engine.behaviour.frames import Frames
+from pyris.engine.behaviour.frames import Frames, Line
 from pyris.engine.behaviour.room import STEPS, Room
 
 
@@ -193,11 +193,21 @@ class Slow:
         return np.array([[seen, 0, 1.0]]), ()
 
 
+@pytest.fixture
+def slow():
+    """tracking._Tracking with the tracker above, as in its process. told: its messages."""
+    t = tracking._Tracking(Frames(64), Line(64, places=40), Frames(64), threading.Semaphore(0), queue.Queue())
+    t.tracker, t.threads, t.told = Slow(), tracking.ThreadPoolExecutor(4), lambda: [t.messages.get() for _ in range(t.messages.qsize())]
+    yield t
+    t.end_threads()
+    for memory in (t.images, t.line, t.results):
+        memory.close()
+
+
 @pytest.mark.parametrize("most", [math.inf, 1])
-def test_more_images_are_followed_with_several_at_the_same_time_and_their_points_stay_in_order(most):
-    images, results, new, told = Frames(64), Frames(64), threading.Semaphore(0), queue.Queue()
-    t = tracking._Tracking(images, results, new, told)
-    t.tracker, t.threads, t.most = Slow(), tracking.ThreadPoolExecutor(4), most
+def test_more_images_are_followed_with_several_at_the_same_time_and_their_points_stay_in_order(slow, most):
+    t, images, new = slow, slow.images, slow.new_image
+    t.most = most
     end = threading.Event()
 
     def camera_process():
@@ -208,64 +218,73 @@ def test_more_images_are_followed_with_several_at_the_same_time_and_their_points
         end.set()
     began = time.perf_counter()
     threading.Thread(target=camera_process).start()
-    try:
-        while not end.is_set() or t.work:
-            new.acquire(timeout=0.05)
-            t.finish()
-            if not end.is_set():
-                t.begin()
-        one_by_one = 10 * (time.perf_counter() - began)  # so many images at most, because each one takes 0.1 s. It is more on a slow computer
-        points = [told.get()[1] for _ in range(told.qsize())]
-        order = [index for _, index, *_ in points]
-        assert order == sorted(set(order)) == t.tracker.placed and [p[6][0, 0] for p in points] == order  # each point belongs to its image
-        assert 5 < len(order) <= one_by_one if most == 1 else min(one_by_one, 50) < len(order) <= 4 * one_by_one
-        assert max(t.tracker.at_work) == min(most, 4)
-        assert all(took >= 100 for *_, took, _, _ in points) and results.newest().index == order[-1]
-    finally:
-        t.end_threads()
-        images.close()
-        results.close()
+    while not end.is_set() or t.work:
+        new.acquire(timeout=0.05)
+        t.finish()
+        if not end.is_set():
+            t.begin()
+    one_by_one = 10 * (time.perf_counter() - began)  # so many images at most, because each one takes 0.1 s. It is more on a slow computer
+    points = [value for _, value in t.told()]
+    order = [index for _, index, *_ in points]
+    assert order == sorted(set(order)) == t.tracker.placed and [p[6][0, 0] for p in points] == order  # each point belongs to its image
+    assert 5 < len(order) <= one_by_one if most == 1 else min(one_by_one, 50) < len(order) <= 4 * one_by_one
+    assert max(t.tracker.at_work) == min(most, 4)
+    assert all(p[5] >= 100 and p[8] == -1 for p in points) and t.results.newest().index == order[-1]
 
 
-def test_a_tracker_that_fails_is_told_and_the_others_images_are_forgotten():
-    images, results, told = Frames(64), Frames(64), queue.Queue()
-    t = tracking._Tracking(images, results, threading.Semaphore(0), told)
-    t.tracker, t.threads = Slow(), tracking.ThreadPoolExecutor(4)
+def test_a_tracker_that_fails_is_told_and_the_others_images_are_forgotten(slow):
+    t = slow
     t.tracker.place = lambda *_: 1 / 0
-    try:
-        for n in range(3):
-            images.put(np.full((8, 8), n, np.uint8), n, time.perf_counter())
-            t.begin()
-        assert len(t.work) == 3
-        t.finish(all_of_them=True)
-        assert t.tracker is None and not t.work and told.get() == ("failed", "division by zero") and told.empty()
+    for n in range(3):
+        t.images.put(np.full((8, 8), n, np.uint8), n, time.perf_counter())
         t.begin()
-        assert not t.work
-    finally:
-        t.end_threads()
-        images.close()
-        results.close()
+    assert len(t.work) == 3
+    t.finish(all_of_them=True)
+    assert t.tracker is None and not t.work and t.told() == [("failed", "division by zero")]
+    t.begin()
+    assert not t.work
 
 
-def test_without_images_the_tracking_catches_up_and_does_not_give_way():
-    images, results, new, told = Frames(64, places=32), Frames(64), threading.Semaphore(0), queue.Queue()
-    t = tracking._Tracking(images, results, new, told)
-    t.tracker, t.threads, t.every = Slow(), tracking.ThreadPoolExecutor(4), True
-    try:
-        for n in range(20):  # all at once
-            images.put(np.full((8, 8), n, np.uint8), n, time.perf_counter(), 1, n)
-        end = time.monotonic() + 30
-        while (len(t.tracker.placed) < 20 or t.work) and time.monotonic() < end:
-            t.begin()
-            new.acquire(timeout=0.05)
-            t.finish()
-        assert t.tracker.placed == list(range(20)) == [told.get()[1][1] for _ in range(told.qsize())]
-    finally:
-        t.end_threads()
-        images.close()
-        results.close()
+def test_images_in_the_line_are_followed_one_after_the_other_before_the_newest_one(slow):
+    t = slow
+
+    def put(n, waits):
+        image, now = np.full((8, 8), n, np.uint8), time.perf_counter()
+        if waits:
+            assert t.line.put(image, n, now, 1, n, waits=True) == n
+        t.images.put(image, n, now, 1, n, waits=waits)
+    for n in range(12):  # all at once
+        put(n, True)
+    end = time.monotonic() + 30
+    while (len(t.tracker.placed) < 12 or t.work) and time.monotonic() < end:
+        t.begin()
+        t.new_image.acquire(timeout=0.05)
+        t.finish()
+    points = [value for _, value in t.told()]
+    assert t.tracker.placed == list(range(12)) == [p[1] for p in points] == [p[8] for p in points]
+    assert not any(t.line.is_done(n) for n in range(12))  # the engine says that, once the values are in the file
+    t.begin()
+    assert not t.work  # the newest image is the last one of the line
+    put(12, False)
+    t.begin()
+    t.finish(all_of_them=True)
+    assert t.tracker.placed[-1] == 12 and t.told()[0][1][8] == -1
+
+
+def test_what_the_highest_rate_leaves_out_does_not_wait_for_values(slow):
+    t, now = slow, time.perf_counter()
+    t.least_s = 0.8 / 10
+    for n in range(12):  # 30 per second
+        t.line.put(np.full((8, 8), n, np.uint8), n, now + n / 30, 1, n, waits=True)
+    while t.after_line < 11 or t.work:
+        t.begin()
+        t.finish(all_of_them=True)
+    assert t.tracker.placed == [0, 3, 6, 9] and [n for n in range(12) if not t.line.is_done(n)] == [0, 3, 6, 9]
+
+
+def test_the_tracking_does_not_give_way_if_not_every_image_is_saved():
     room = Room(lambda *_: None)
-    room.values_only = True
+    room.keep_tracking = True
     for level in range(4):
         room.level = level
         assert room.step.tracking_hz == math.inf and "tracking 5 times" not in room.step.words

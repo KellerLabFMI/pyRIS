@@ -112,7 +112,8 @@ def test_on_the_computer_of_the_auxiliary_recorder_it_records_along(recorder, ow
     w.until(lambda: guest.engine.recordings and w.engine.recordings)
     done, = guest.engine.recordings
     assert done["base"] == w.engine.recordings[0]["base"] == "S1-T1" and done["problems"] == [] and w.problem_text() == ""
-    assert {"S1-T1_eye.avi", "S1-T1_eye.json"} <= {p.name for p in own_folder.iterdir()}
+    names = {p.name for p in own_folder.iterdir()}
+    assert "S1-T1_eye.json" in names and names & {"S1-T1_few.eye", "S1-T1_eye.avi"}  # the second one if the tracking was not ready yet
 
 
 def test_on_the_imaging_computer_it_records_along(start, own_folder, tmp_path):  # noqa: F811
@@ -139,21 +140,24 @@ def test_images_that_wait_are_seen():
         assert not Host(Program(cfg={}, state="recording", **said), "imaging").behind()
 
 
-def test_view_and_tracking_give_way_to_the_images_of_the_program_around_it(start, own_folder, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("saved, words", [("all", "Live view and tracking paused"), ("some", "Live view paused")])
+def test_view_and_tracking_give_way_to_the_images_of_the_program_around_it(start, own_folder, monkeypatch, saved, words):  # noqa: F811
+    """some: the values are in place of the images, so the tracking goes on."""
     pytest.importorskip("av", reason="uv sync --extra behaviour")
     from pyris.engine.ephys.host import Host
     w = start(behaviour={"behaviour-camera": "imaging"})
     guest, = w.guests
-    w.until(lambda: guest.engine.listening and guest.engine.now["fps"] > 0)
+    w.until(lambda: guest.engine.listening and guest.engine.now["fps"] > 0 and guest.engine.tracking_status == "ready")
+    guest.engine.set_saving(images=saved)
     monkeypatch.setattr(Host, "MAX_WAITING", -1)  # as if images waited all the time
     w.duration.setValue(4)
     w._record(asked=True)
     w.until(lambda: guest.engine.room.level == 3)
-    assert w.engine.state == "recording" and guest.engine.tracking_state()[0] == "warning"
+    assert w.engine.state == "recording" and (guest.engine.room.step.tracking_hz == 0) == (saved == "all")
     w.until(lambda: w.engine.state == "idle" and guest.engine.recordings and guest.engine.room.level == 0, 90)
     done, = guest.engine.recordings
     assert done["problems"] == [] and done["images"] == pytest.approx(30 * done["seconds"], abs=2)  # of its own images none is lost
-    assert "The images of the imaging wait for the disk. Live view and tracking paused from now on." in [text for *_, text in guest.engine.log]
+    assert f"The images of the imaging wait for the disk. {words} from now on." in [text for *_, text in guest.engine.log]
 
 
 def test_a_camera_that_does_not_answer_locks_the_page(start, own_folder, monkeypatch):  # noqa: F811

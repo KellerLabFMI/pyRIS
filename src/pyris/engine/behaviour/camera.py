@@ -8,7 +8,13 @@ An image belongs to a recording if it arrived after the signal rose and before i
 signal after the image arrived, so a busy computer changes nothing about that. Each image is saved first and only then given away, and none is
 while others wait. How long images waited is told to the engine, which then lets window and network do less (room.py).
 
-If only the values are saved (save.images: none), the times of the images take the place of their file, and every image is given away.
+If not every image is saved (save.images: some or none), each one goes into a waiting line (frames.py, Line), first in, first out:
+
+    [writer] -> line -> tracking -> engine: values in the file -> the image leaves the line
+                  |---> it has waited too long, or its place is needed: saved here
+
+So of every image there are the values or the image itself, also if the tracking is too slow, fails or ends. When an image leaves the line, its time is
+written, and which one it is in the file with the images, if it is there. A recording is complete when all of its images have left the line.
 
 What happens is told to the engine (engine.py), which knows the stack IDs, saves the points and gives the files their names. If the program with
 the engine and the window crashes, a recording goes on until its signal falls. Then its files keep the names that they have here.
@@ -24,12 +30,15 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import NamedTuple
+
+import numpy as np
 
 from ... import drivers
 from ..workers import _high_priority, _keep_awake, _program_gone
 from . import video
 from .eyefile import EyeWriter, TimesWriter, ends
-from .frames import Frames
+from .frames import Frames, Line
 from .settings import pulse_inputs
 
 FOLLOWS_S = 1.0  # the signal low for less: next file of the same recording of the Main computer
@@ -46,13 +55,38 @@ def _short_sleeps(on: bool) -> None:
 class _File:
     def __init__(self, number: int, rise: float, level: str, save: dict):
         self.number, self.rise, self.level = number, rise, level
+        self.fall: float | None = None
         self.save = save  # cfg["save"] when it began: what is changed later counts from the next one on
-        self.images: EyeWriter | video.AviWriter | TimesWriter | None = None
+        self.files: dict[str, Path] = {}
+        self.images: EyeWriter | video.AviWriter | None = None
+        self.times: TimesWriter | None = None  # if not every image is saved
         self.count = self.lost = self.unsaved = 0
-        self.first_t = self.last_t = self.saved_t = 0.0
+        self.waiting = 0  # in the line
+        self.instead = 0  # saved because their values did not come in time
+        self.first_t = self.last_t = 0.0
+        self.due_t = -float("inf")  # the first image from then on is one of the few
         self.problems: list[str] = []
         self.failed = False
         self.size = None  # (width, height) of the saved images
+
+    @property
+    def bytes(self) -> int:
+        return sum(file.bytes for file in (self.images, self.times) if file is not None)
+
+    def cut(self, image: np.ndarray) -> np.ndarray:
+        """The part of it that is saved."""
+        x, y, w, h = self.save["region"] or (0, 0, *image.shape[::-1])
+        self.size = w, h
+        return image[y:y + h, x:x + w]
+
+
+class _Waiting(NamedTuple):
+    """An image in the line."""
+    file: _File
+    count: int  # in the line
+    index: int  # in the recording
+    t: float  # when it arrived
+    due: bool  # one of the few that are saved in any case
 
 
 class Recorder:
@@ -68,10 +102,11 @@ class Recorder:
     UNHEARD_S = 2.0  # the start signal cannot be known for so long: it is said
     TOLD_S = 0.2
 
-    def __init__(self, camera, trigger, send, give=lambda *_: None, pulse_in=None):
-        """give(image, number, t, file, index, saved): the newest image, after it was saved. index, saved: which one it is of this recording and
-        in its file, from 0, else -1. pulse_in(): the open device.PulseIn; None: no pulses are followed."""
-        self.camera, self.trigger, self.send, self.give, self.pulse_in = camera, trigger, send, give, pulse_in
+    def __init__(self, camera, trigger, send, give=lambda *_, **__: None, pulse_in=None, line: Line | None = None):
+        """give(image, number, t, file, index, saved, waits=): the newest image, after it was saved. index, saved: which one it is of this recording and
+        in its file, from 0, else -1. waits: it is in the line. pulse_in(): the open device.PulseIn; None: no pulses are followed. line: for recordings
+        that do not keep every image."""
+        self.camera, self.trigger, self.send, self.give, self.pulse_in, self.line = camera, trigger, send, give, pulse_in, line
         self.by_hand = False  # a recording without the signal
         self.longest_s = 0.0  # it goes on in a new file after this time. 0: never
         self.give_every_s = 0.0  # at least so long between two images that are given away. inf: none
@@ -81,6 +116,8 @@ class Recorder:
         self._halt = threading.Event()
         self._numbers = 0
         self._file: _File | None = None
+        self._over: collections.deque[_File] = collections.deque()  # their signal fell, and images of them may still wait. Oldest first
+        self._waiting: collections.deque[_Waiting] = collections.deque()  # oldest first
         self._fell: float | None = None  # when the signal of the last recording did
 
     @property
@@ -256,6 +293,7 @@ class Recorder:
         reason = ""
         try:
             while True:
+                self._settle()
                 try:
                     got = images.get(timeout=0.2)
                 except queue.Empty:
@@ -277,31 +315,37 @@ class Recorder:
                 before = number
                 self.lost += missing
                 f = self._file
-                saved = self._save(f, image, t, missing) if f is not None else -1
+                saved = self._save(f, image, number, t, missing) if f is not None else -1
                 late = max(late, time.perf_counter() - max(since, t))
-                every = f is not None and f.save["images"] == "none"  # nothing else is kept of it
-                if image is not None and (every or images.qsize() <= held and t - given >= self.give_every_s):
+                if image is not None and images.qsize() <= held and t - given >= self.give_every_s:
                     given = t
-                    self.give(image, number, t, f.number if f else 0, f.count - 1 if f else -1, saved)
+                    self.give(image, number, t, f.number if f else 0, f.count - 1 if f else -1, saved, waits=f is not None and f.save["images"] != "all")
                 times.append(t)
                 if t - told > self.TOLD_S:
                     told = t
                     self.fps = (len(times) - 1) / max(times[-1] - times[0], 1e-6)
                     self.send(("now", {"t": t, "fps": self.fps, "lost": self.lost, "high": self.high, "by_hand": self.by_hand,
-                                       "images": f.count if f else 0, "bytes": f.images.bytes if f and f.images else 0,
+                                       "images": f.count if f else 0, "bytes": f.bytes if f else 0, "instead": f.instead if f else 0,
                                        "waiting": images.qsize(), "late": late}))
                     late = 0.0
             self._follow_signal(float("inf"))
             if self._file is not None:
                 self._file.problems.append(f"ended before the signal went low: {reason or 'listening was stopped'}")
                 self._end(None)
+            while self._over:  # the values of the last images are on their way
+                time.sleep(0.005)
+                self._settle()
         except Exception as error:  # not expected: nothing is saved from here on, so it has to be seen
             self.send(("error", f"Recording has failed: {type(error).__name__}: {error}"))
             reason = reason or str(error)
             halt.set()
+            self._waiting.clear()
+            for f in (*self._over, *([self._file] if self._file is not None else [])):
+                f.problems.append(f"incomplete: {error}")
+                f.waiting = 0
             if self._file is not None:
-                self._file.problems.append(f"incomplete: {error}")
                 self._end(None)
+            self._settle()
         finally:
             self.send(("stopped", reason))
 
@@ -325,18 +369,17 @@ class Recorder:
         if level == SIGNAL and not seen:
             f.problems.append("the signal was high already when listening started")
         started, n = datetime.datetime.now(), 0
-        while f.images is None and not f.failed:
+        while f.images is None and f.times is None and not f.failed:
             n += 1
             base = f"behaviour_{started:%Y%m%d_%H%M%S}" + (f"_{n}" if n > 1 else "")
-            files = {what: self.folder / f"{base}{end}" for what, end in endings.items()}
+            f.files = files = {what: self.folder / f"{base}{end}" for what, end in endings.items()}
             if any(file.exists() for file in files.values()):
                 continue
             try:
-                if f.save["images"] == "none":
-                    f.images = TimesWriter(files["times"])
+                if f.save["images"] != "all":
+                    f.times = TimesWriter(files["times"])  # that for images is made when there is one
                 elif f.save["format"] == "avi":
-                    rate = self.fps if f.save["images"] == "all" else 1 / float(f.save["some_every_s"])
-                    f.images = video.AviWriter(files["images"], files["times"], rate, f.save["quality"])
+                    f.images = video.AviWriter(files["images"], files["times"], self.fps, f.save["quality"])
                 else:
                     f.images = EyeWriter(files["images"])
             except FileExistsError:
@@ -352,65 +395,99 @@ class Recorder:
         f.problems.append(f"writing failed: {error}")
         self.send(("error", f"{base} cannot be written, images are being lost: {error}"))
 
-    def _save(self, f, image, t, missing) -> int:
-        """Which one it is in the file, -1: it is not in it."""
+    def _save(self, f, image, number, t, missing) -> int:
+        """Which one it is in the file, -1: it is not in it, or it waits in the line."""
         if f.count:
             f.lost += missing
         else:
             f.first_t = t
         f.last_t = t
         f.count += 1
-        if f.failed or image is None:
+        if image is None:
             if not f.failed and not f.unsaved:
                 self.send(("error", f"{f.base}: images are being lost, writing them to the disk is too slow."))
             f.unsaved += 1
             return -1
-        if f.save["images"] == "some" and f.images.images and t - f.saved_t < float(f.save["some_every_s"]):
-            return -1
-        if f.save["region"]:
-            x, y, w, h = f.save["region"]
-            image = image[y:y + h, x:x + w]
-        try:
-            f.images.write(image, 1000 * (t - f.rise), 1000 * (t - self._zero), f.count - 1)
-            f.size = image.shape[::-1]
-        except OSError as error:
-            self._failed(f, f.base, error)
-            f.unsaved += 1
-            return -1
-        f.saved_t = t
-        return f.images.images - 1
+        part = f.cut(image)
+        if f.save["images"] == "all":
+            return self._store(f, part, f.count - 1, t)
+        due = f.save["images"] == "some" and t >= f.due_t
+        if due:
+            f.due_t = t + float(f.save["some_every_s"])
+        count = self.line.put(image, number, t, f.number, f.count - 1, waits=True)  # its place is free: _settle() has run since the last one
+        self._waiting.append(_Waiting(f, count, f.count - 1, t, due))
+        f.waiting += 1
+        return -1
+
+    def _store(self, f, image, index, t) -> int:
+        """Into the file with the images. Which one it is there, -1: that was not possible."""
+        if not f.failed:
+            try:
+                if f.images is None:
+                    f.images = EyeWriter(f.files["images"])
+                f.images.write(image, *self._ms(f, t), index)
+                return f.images.images - 1
+            except OSError as error:
+                self._failed(f, f.base, error)
+        f.unsaved += 1
+        return -1
+
+    def _ms(self, f, t) -> tuple[float, float]:
+        """Since the start signal rose, and on the clock of the files."""
+        return 1000 * (t - f.rise), 1000 * (t - self._zero)
+
+    def _settle(self) -> None:
+        """Images leave the line, oldest first, and recordings that are over are completed."""
+        while self._waiting:
+            f, count, index, t, due = self._waiting[0]
+            followed = self.line.is_done(count)
+            if not followed and not self.line.must_go(count, t):
+                break
+            saved = self._store(f, f.cut(self.line.image(count)), index, t) if due or not followed else -1
+            f.instead += saved >= 0 and not followed
+            if not f.failed:
+                try:
+                    f.times.write(saved, index, *self._ms(f, t))
+                except OSError as error:
+                    self._failed(f, f.base, error)
+            f.waiting -= 1
+            self._waiting.popleft()
+        while self._over and not self._over[0].waiting:
+            self._complete(self._over.popleft())
 
     def _end(self, fall):
+        """Its signal fell. It is complete when none of its images waits any more."""
         f = self._file
         if f.level == SIGNAL:
             self._fell = fall
-        self._file = None
+        self._file, f.fall = None, fall
+        self._over.append(f)
         self.send(("fell", f.number))
-        if f.images is not None:
+        self._settle()
+
+    def _complete(self, f):
+        for file in (f.images, f.times):
             try:
-                f.images.close()
+                if file is not None:
+                    file.close()
             except OSError as error:
                 f.problems.append(f"the file could not be completed: {error}")
-        self.send(("ended", {"file": f.number, "fall": fall, "images": f.count, "saved": f.images.images if f.images else 0, "lost": f.lost,
+        self.send(("ended", {"file": f.number, "fall": f.fall, "images": f.count, "saved": f.images.images if f.images else 0, "instead": f.instead, "lost": f.lost,
                              "unsaved": f.unsaved, "size": f.size, "first_t": f.first_t, "last_t": f.last_t, "problems": f.problems}))
 
 
 def camera_worker(cfg: dict, commands, messages, new_image) -> None:
-    """commands: ("open",), ("listen", folder, cfg["save"], (most pixels, name, places) of the shared memory), ("save", cfg["save"]), ("stop",),
+    """commands: ("open",), ("listen", folder, cfg["save"], Frames.shared, Line.shared), ("save", cfg["save"]), ("stop",),
               ("by_hand", on, seconds of the longest file, 0: no limit), ("exposure", ms), ("give", at least so many seconds between two images),
               ("signal", on) for a simulated start signal, ("quit",)
     messages: those of Recorder, ("opened", {...}), ("not_opened", [why]), ("exposure", ms), ("closed", problem)"""
     _high_priority()
-    camera = trigger = pulses = recorder = frames = None
+    camera = trigger = pulses = recorder = frames = line = None
     alone = False  # the program with the window has gone
 
     def send(message):
         if not alone:
             messages.put(message)
-
-    def give(*image):
-        frames.put(*image)
-        new_image.release()  # never waits, whatever the other process does
 
     def pulse_in():
         """Tried again with every listen command, if it could not be opened."""
@@ -438,7 +515,7 @@ def camera_worker(cfg: dict, commands, messages, new_image) -> None:
             send(("not_opened", problems))
             return
         there = cfg["hardware"]["pulse_in"] != drivers.NONE and pulse_inputs(cfg, drivers.is_simulated(cfg, "pulse_in"))
-        recorder = Recorder(camera, trigger, send, give, pulse_in if there else None)
+        recorder = Recorder(camera, trigger, send, pulse_in=pulse_in if there else None)
         send(("opened", {"camera": camera.label, "trigger": trigger.label, "width": int(camera.width), "height": int(camera.height),
                          "exposure_range": camera.exposure_range()}))
 
@@ -463,7 +540,8 @@ def camera_worker(cfg: dict, commands, messages, new_image) -> None:
                 continue
             elif command == "listen" and not recorder.listening:
                 if frames is None:
-                    frames = Frames(*values[2])
+                    frames, line = Frames(*values[2], new_image), Line(*values[3], new_image)
+                    recorder.give, recorder.line = frames.put, line
                 _keep_awake(True)
                 recorder.listen(values[0], values[1])
             elif command == "stop":
@@ -495,8 +573,9 @@ def camera_worker(cfg: dict, commands, messages, new_image) -> None:
                 device.close()
     except Exception as error:
         problem = str(error) or type(error).__name__
-    if frames is not None:
-        frames.close()
+    for memory in (frames, line):
+        if memory is not None:
+            memory.close()
     if _program_gone():
         messages.cancel_join_thread()  # nobody reads the messages any more
     else:

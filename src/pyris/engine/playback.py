@@ -79,10 +79,13 @@ def _signals_in(name: str, beside) -> tuple[str, str] | None:
         return stem, "Aux"
     if name.endswith("_photometry.csv"):
         return stem.removesuffix("_photometry"), "Photometry"
-    if ext in (".eye", ".eyeR") or f"{stem}_{ext[1:]}.json" in beside:  # a behaviour camera with another word, uncompressed
-        return stem, "Camera"
-    base, _ = _split_name(stem.removesuffix("_repaired")) if ext == ".avi" else ("", "")
-    return (base, "Camera") if base else None
+    base = stem.removesuffix("_few")
+    if ext in (".eye", ".eyeR") or f"{base}_{ext[1:]}.json" in beside:  # a behaviour camera with another word, uncompressed
+        return base, "Camera"
+    base = stem.removesuffix("_repaired").removesuffix("_times")
+    if ext == ".avi" or name.endswith("_times.csv") and f"{base}.json" in beside:  # there is no image at all if only the values were saved
+        return _split_name(base)[0], "Camera"
+    return None
 
 
 def _movie_at(path) -> Path | None:
