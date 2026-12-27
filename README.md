@@ -26,7 +26,7 @@ that is there, records on one computer or on several together, and keeps all fil
 
 ## What it does
 
-| | |
+| Part | What pyRIS does |
 |---|---|
 | **Imaging** | [two-photon](docs/two-photon.md) and [widefield](docs/widefield.md), with one or more cameras |
 | **Electrophysiology** | [patch clamp, EEG, electrodes and Neuropixels](docs/ephys.md), with spike sorting and closed loop |
@@ -85,7 +85,7 @@ If something goes wrong, press [*Report…*](docs/window.md#reporting-an-error).
 
 pyRIS has drivers for these devices. None of them has been tried on a real setup yet.
 
-| | |
+| Kind | Devices |
 |---|---|
 | **Cameras** | pco.edge and pco.panda, Photometrics Prime 95B, behaviour cameras through NI-IMAQdx |
 | **Two-photon** | resonant and galvo scanners, PMTs, NI FlexRIO and NI analog inputs, stage MCM5000, Chameleon and Spectra-Physics lasers |
