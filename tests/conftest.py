@@ -98,6 +98,22 @@ def own_shared_folder(tmp_path_factory):
 
 
 @pytest.fixture
+def first_checks_done(monkeypatch):
+    """For tests of how a driver speaks with its device: as if its checklist had worked. What is refused before is in test_firstuse.py."""
+    from pyris.engine import firstuse
+    monkeypatch.setattr(firstuse, "limit", lambda *a: None)
+
+
+@pytest.fixture(autouse=True)
+def own_first_use(tmp_path_factory):
+    """No test sees or changes what was answered on this computer about untested devices."""
+    from pyris.engine import firstuse
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(firstuse, "FOLDER", tmp_path_factory.mktemp("first_use"))
+        yield
+
+
+@pytest.fixture
 def copied_ephys_setups(tmp_path, monkeypatch):
     """The page ephys of a window opens copies of the ephys setups, so that the last settings beside the real ones stay as they are."""
     import dataclasses

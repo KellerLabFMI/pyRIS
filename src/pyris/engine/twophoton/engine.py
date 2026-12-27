@@ -1071,6 +1071,13 @@ class TwoPhotonEngine(StartsUp):
             self.links["stage"].driver.check({"z_fine": v - float(now.get("z_coarse", 0.0))})
             if lens.present(self.cfg):
                 lens.check_planes(self.cfg, make_plan(self.cfg), v)
+        first = getattr(self.links["stage"].driver, "first_use", None) if plan.uses_z else None
+        if first and first.most("um") is not None:  # not in the middle of a recording
+            raise ValueError(f"No z series yet. {first.why('um')}")
+        powers = [s.power for s in plan.segments if s.power is not None]
+        first = getattr(self.links["power"].driver, "first_use", None) if powers else None
+        if first:
+            first.check("Laser power in the depth", max(powers), "percent")
 
     @property
     def file_bytes_per_s(self) -> float:

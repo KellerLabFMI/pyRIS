@@ -12,6 +12,8 @@ from pyris.engine.manipulator import Manipulator
 from test_ephys_window import make as window  # noqa: F401
 from test_manipulator import arrived, make, until  # noqa: F401
 
+pytestmark = pytest.mark.usefixtures("first_checks_done")
+
 AXES = {"x": {"unit": 1}, "y": {"unit": 2}, "z": {"unit": 3, "deeper": 1}, "approach": {"unit": 4, "deeper": 1}}
 TIMEOUT, INVALID = -3, -4
 

@@ -528,6 +528,9 @@ class Engine(StartsUp):
         if self.camera_timed and self.opto_plan.events:
             return opto_mod.PulseTable.empty(), [self.NO_OPTO]
         lc = dict(self.cfg["laser"])
+        if self.laser.connected:  # less than in the settings until the first checks of an untested laser are done: known before anything starts
+            lc["max_power_mw"] = min(float(lc["max_power_mw"]), self.laser.max_mw)
+            lc["why"] = self.laser.first_use.why("percent") if self.laser.first_use else ""
         return opto_mod.expand(self.opto_plan, self.calibration, schedule.sample_rate_hz, self.cfg["galvo"], lc,
                                duration_s=duration_s)
 

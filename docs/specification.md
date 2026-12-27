@@ -76,7 +76,10 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
 - `rig.engine` chooses engine and window (`ENGINES` in `rigs.py`), so another kind of setup does not touch this engine.
 - Settings that a device brings along are not stored in profiles and do not make a profile "changed".
 - **Untested devices** (`Device.words`, `drivers.untested`): without `tried: true` in its file a real device is called "untested" where it is chosen or listed. If a setup uses one, the
-  startup checklist gets a line for it and the log a warning. It stops nothing. Simulated devices are never in it.
+  startup checklist gets a line for it and the log a warning. The line stops nothing. Simulated devices are never in it.
+- **First use of an untested device** (`engine/firstuse.py`, `drivers/checks.yaml`, `gui/firstuse_window.py`): `drivers.connect()` gives a stage, manipulator, laser or power control without `tried: true` a
+  `first_use` limit before it is opened. The base classes ask it at each order and refuse, never clip, what is above `most` of the checks that have not worked yet. The answers count for one state of the driver:
+  its code, its wiring and its scales. The window sends nothing to a device but Stop. See [Untested devices](setups-and-devices.md#untested-devices).
 - **Stages on a COM port** (`drivers/serial_stage.py`): motor numbers, travel and counts per µm have to be entered, else the port is not opened. If a move is refused or an answer is missing, all axes
   are stopped. None is ever sent home from here. `ZERO_BY_HAND`: can somebody give the controller a new zero at its panel? Then the zero has to lie away from the travel, as with the MCM5000
   (`zero_too_near`). It is false only where the maker's manual rules it out (MPC-200, MCM3000, Zaber).

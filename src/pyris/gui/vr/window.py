@@ -23,6 +23,7 @@ from .. import pages_part, tables, theme
 from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
 from ..devices_page import _Card, where
+from ..firstuse_window import TryButton
 from ..settings_page import SettingsPage
 from ..triggers import share
 from .page import problem_to_host, tell_host
@@ -335,7 +336,8 @@ class DevicesPage(QtWidgets.QWidget):
         self.connect_btn.setIcon(icon("plug"))
         self.connect_btn.setToolTip("Try again to connect what is not connected. Changed settings need a restart.")
         self.connect_btn.clicked.connect(engine.connect)
-        v.addWidget(self.connect_btn, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
+        self.try_btn = TryButton(engine)
+        v.addLayout(theme.side_by_side((self.connect_btn, 0), (self.try_btn, 0), (QtWidgets.QWidget(), 1)))
         v.addStretch(1)
         columns.add(p, 520)
         p = theme.Panel("Log")
