@@ -145,7 +145,7 @@ class Writer(threading.Thread):
         def change(new):
             """More of this file than planned. new: what its details have to say now."""
             a, b = new["mean_of"]
-            if a >= n:  # its reference image comes from what follows
+            if a >= n and total is not None:  # its reference image comes from what follows
                 total[:], count[:] = 0, 0
             for old, ini in zip(part["ini"], new["ini"]):
                 if old["time_now"]:
@@ -177,7 +177,10 @@ class Writer(threading.Thread):
             if "ahead" not in part:
                 write_frames_csv([f.path for f in files], lost.numbers, n, part["records"], self._insist)
             lost.delete()
-            mean = None if total is None else np.clip(total / np.maximum(count, 1)[:, None, None, None], -32768, 32767).astype(np.int16)
+            try:
+                mean = None if total is None else np.clip(total / np.maximum(count, 1)[:, None, None, None], -32768, 32767).astype(np.int16)
+            except MemoryError:
+                mean = None
             self.tell("part_done", {"index": part["index"], "written": n, "lost": len(lost.numbers), "mean": mean,
                                     "error": problem})
         try:
@@ -201,7 +204,10 @@ class Writer(threading.Thread):
                         change(said)
                 if not is_open:
                     n, lost, files = 0, LostFrames(part["lost_file"]), []
-                    total = np.zeros((self.plan.layers, self.plan.channels, *self.plan.shape), np.int64)
+                    try:
+                        total = np.zeros((self.plan.layers, self.plan.channels, *self.plan.shape), np.int64)
+                    except MemoryError:  # there is no mean image then; the frames are saved
+                        total = None
                     count = np.zeros(self.plan.layers, int)
                     if "ahead" in part:
                         files = part["ahead"].take()
@@ -217,7 +223,7 @@ class Writer(threading.Thread):
                 if blank:
                     lost.add(n)
                     frame = np.zeros((self.plan.channels, *self.plan.shape), np.int16)
-                elif part["mean_of"][0] <= n < part["mean_of"][1]:
+                elif total is not None and part["mean_of"][0] <= n < part["mean_of"][1]:
                     total[n % self.plan.layers] += frame
                     count[n % self.plan.layers] += 1
                 for f, k in zip(files, part["channels"]):

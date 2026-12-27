@@ -1,4 +1,4 @@
-"""A disk that is full, or a file server that is gone, for a moment: no recording ends and nothing is lost."""
+"""A disk that is full, a file server that is gone or too little memory, for a moment: no recording ends and nothing is lost."""
 
 import errno
 import time
@@ -6,7 +6,7 @@ import time
 import numpy as np
 import pytest
 
-from pyris.engine import growing, recorder
+from pyris.engine import framelog, growing, recorder
 from pyris.engine.nwbmovie import NwbWriter
 from pyris.engine.recorder import InfoWriter, Recorder
 from pyris.engine.twophoton import worker
@@ -23,6 +23,7 @@ class Disk:
 
     def __init__(self, monkeypatch, *kinds):
         self.n, self.at, self.also, self.bad, self.failed = 0, 5, None, 3, 0
+        self.error = OSError(errno.ENOSPC, "No space left on device")
         for kind in kinds:
             monkeypatch.setattr(kind, "_put", self._broken(kind._put))
         monkeypatch.setattr(growing, "AGAIN_S", 0.01)
@@ -34,9 +35,12 @@ class Disk:
                 self.failed += 1
                 put(file, at, memoryview(data)[:len(data) // 2])
                 getattr(file, "_drop", lambda: None)()
-                raise OSError(errno.ENOSPC, "No space left on device")
+                raise self.error
             put(file, at, data)
         return write
+
+
+NO_MEMORY = MemoryError()  # as Python raises it: without a word
 
 
 def _spec_wid(tmp_path, k):
@@ -72,6 +76,23 @@ def test_a_widefield_recording_goes_on(tmp_path, monkeypatch):
         assert (tmp_path / f"{k}.wii").exists()
     notes = [d for kind, d in told if kind == "note"]
     assert len(notes) == 2 and "No space left" in notes[0] and "being written again" in notes[1]
+
+
+def test_too_little_memory_for_an_image_does_not_end_a_recording(tmp_path, monkeypatch):
+    disk = Disk(monkeypatch, growing.GrowingFile)
+    disk.error = NO_MEMORY
+    r, told = _record(tmp_path)
+    r.close()
+    got = WidReader(tmp_path / "0.wid")
+    assert disk.failed == 3 and r.error is None and [int(got.frame(i)[0, 0]) for i in range(len(got))] == list(range(20))
+    assert "not enough memory" in next(d for kind, d in told if kind == "note")
+
+
+def test_what_is_only_said_about_a_frame_does_not_end_a_recording():
+    class Frame:
+        def max(self):
+            raise NO_MEMORY
+    assert framelog.as_text(framelog.saturated(Frame(), 5)) == ""
 
 
 def test_the_files_after_the_first_wait_for_the_folder(tmp_path, monkeypatch):
@@ -131,9 +152,20 @@ def test_an_nwb_recording_goes_on(tmp_path, monkeypatch):
     assert all(np.array_equal(images[i], _image(i)) for i in range(20)) and _valid(tmp_path / "S1-T5_ch525.nwb")
 
 
-def test_a_two_photon_recording_goes_on(tmp_path, monkeypatch):
+@pytest.mark.parametrize("short_of", ["disk", "memory"])
+def test_a_two_photon_recording_goes_on(tmp_path, monkeypatch, short_of):
+    """memory: there is none for the mean image either, which is then left out."""
     disk = Disk(monkeypatch, growing.GrowingFile)
     monkeypatch.setattr(growing.NewText, "__call__", _half_first(growing.NewText.__call__))
+    zeros = np.zeros
+
+    def none_for_sums(shape, dtype=float, **more):
+        if dtype is np.int64:
+            raise NO_MEMORY
+        return zeros(shape, dtype, **more)
+    if short_of == "memory":
+        disk.error = NO_MEMORY
+        monkeypatch.setattr(worker.np, "zeros", none_for_sums)
     plan, told, n = make_plan(make(tmp_path)), [], 12
     w = worker.Writer(plan, lambda kind, data: told.append((kind, data)))
     w.parts.put({"index": 0, "frames": n, "lost_file": str(tmp_path / "lost.txt"), "records": str(tmp_path), "mean_of": (0, n),
@@ -144,6 +176,7 @@ def test_a_two_photon_recording_goes_on(tmp_path, monkeypatch):
     w.finish()
     assert disk.failed == 3 and not w.error and not [d for kind, d in told if kind == "error"]
     assert dict(told)["part_done"]["written"] == n and not dict(told)["part_done"]["error"]
+    assert (dict(told)["part_done"]["mean"] is None) == (short_of == "memory")
     for c in "ab":
         got = BinReader(tmp_path / f"{c}.bin")
         assert got.total == n and [int(got.frame(i)[0, 0]) for i in range(n)] == [0 if i == 7 else i for i in range(n)]

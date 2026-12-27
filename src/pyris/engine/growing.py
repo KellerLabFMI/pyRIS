@@ -78,19 +78,19 @@ class Insist:
         self._since = None  # nothing more comes in, and since then nothing could be written
 
     def __call__(self, do, where=""):
-        """Only an OSError is tried again. A file that is there already stays an error, and is never written over."""
+        """Only an OSError is tried again, and what found no memory. A file that is there already stays an error, and is never written over."""
         while True:
             try:
                 done = do()
             except FileExistsError:
                 raise
-            except OSError as error:
+            except (OSError, MemoryError) as error:
                 if self.ended():
                     self._since = self._since or time.monotonic()
                     if time.monotonic() - self._since > (GIVE_UP_S if self.give_up_s is None else self.give_up_s):  # what is still to be written does not wait once more
                         raise
                 if not self.trouble:
-                    self.say(f"{self.what} cannot be written now: {error}. {self.waits} until {where or 'the disk'} can be written again.")
+                    self.say(f"{self.what} cannot be written now: {str(error) or 'there is not enough memory'}. {self.waits} until {where or 'the disk'} can be written again.")
                 self.trouble = str(error) or type(error).__name__
                 time.sleep(AGAIN_S)
             except Exception:  # given up from outside: what comes next is a new case
