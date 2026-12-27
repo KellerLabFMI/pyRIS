@@ -450,15 +450,17 @@ Three more views in the Optics tab (gui/lightpath.py, gui/spectrum_view.py):
   the TTL and goes `shutter_close_ms` after it. Both are measured at the setup; without them no opto plan runs. A pulse is at least as long as the opening, the
   mirrors wait for the closing before they move, and several points in one event are refused.
 - Ray diagram (engine/rays.py, gui/ray_view.py): elements in space (x, y the table, z the height), kept per microscope in optics.yaml under
-  `rays`; without it the example is shown. `trace()` follows rays in space for the drawing and for the light lost at the edge; `Path` unfolds the
+  `rays`; without it the layout follows the light path (engine/ray_start.py, see below). `trace()` follows rays in space for the drawing and for the light lost at the edge; `Path` unfolds the
   axis of each source and calculates planes, magnification, focus and aperture with ray transfer matrices. Thin lenses, ideal for `surface: aspherical`; a spherical one
   bends each ray at both surfaces (Snell's law, N-BK7, no thickness, no dispersion) in `trace()`, while the planes stay those close to the axis. The slope at the
   sample stands for n·sin(angle), so that the pupil of an objective has the radius f·NA. Each source has one wavelength, and a dichroic either
   reflects or passes it. XY scan head, beam expander and beam condenser are two elements
   with the same `group` number: they move, turn and are deleted together. The view *Laid out flat* is the one from the side with the
   depth (y) added to x (`VIEWS` in gui/ray_view.py). Image planes are conjugate to the sample, pupil planes to the back focus of the objective. A two-photon focus is
-  given by the formulas of Zipfel et al. 2003, for an evenly filled pupil. It uses no data of the setup except the first LED, the first
-  channel, the sensor width and the imaging wavelength, for the example. Calculated only while the view is open, and when something is changed.
+  given by the formulas of Zipfel et al. 2003, for an evenly filled pupil. Calculated only while the view is open, and when something is changed.
+  engine/ray_start.py makes the layout from the light path: LEDs, filters, dichroics (`bands`: what passes, where one edge does not say it), splitters, cameras or
+  PMTs, scan mirrors and laser of the setup, and one sample for each colour, at the middle of what reaches its detector. All other values (places, focal lengths,
+  objective, how LEDs are combined) are assumed so that everything is in focus. They stand in `assumed` of the element until the user types in another one.
 - Spectrum explorer: tick any fluorophore, opsin, LED (bare or as delivered at the sample), filter,
   dichroic (T and R), camera detection path or the laser; linear or log scale (blocking), with a
   readout of every ticked curve at the cursor (values below 1 % also as OD).
