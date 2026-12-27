@@ -50,7 +50,7 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
 
 ## 2a. Setups, devices and drivers (rigs.py, drivers/)
 
-- Merged in this order, later wins: `DEFAULTS` → `rigs/<setup>/rig.yaml` → the same file in the lab's private settings (see `setups-and-devices.md`) → `settings.yaml` and `session.yaml` (or the
+- Merged in this order, later wins: `DEFAULTS` → `rigs/<setup>/rig.yaml` → the lab's private settings, one file per computer with sections for its parts (`read_private`; see `setups-and-devices.md`) → `settings.yaml` and `session.yaml` (or the
   profile) → the settings of the device in use from `devices/`. Exception: `laser.max_power_mw` is the lower one.
 - `drivers.connect` opens a device where it lives (camera and board in their processes, the laser in the engine) and
   reports which one it is; the engine then applies the same settings, so both sides plan with the same numbers.
@@ -1733,7 +1733,12 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
 - **In the data viewer** (`film.py`) are the points that the window showed: those below the setting *Likelihood* of that recording are left out. The marks are the same
   (`gui/behaviour/marks.py: Marks`). Any word can be in the names of its files, so a camera is known by its `.json`, `.avi` or `_points.csv`.
 - **As a page** (`gui/behaviour/page.py`) of the auxiliary recorder or of an imaging program it is the window and the engine of the program of its own, with a `host`
-  (`engine/ephys/host.py`) that gives the stack ID, and with simulated devices the start signal. With a real camera the start signal comes over its own wire here too.
+  (`engine/ephys/host.py`) that gives the stack ID, and with simulated devices the start signal. With a real camera the start signal comes over its own wire here too,
+  or from the trigger channel of the auxiliary recorder on this computer.
+- **The start signal from the recorder** (`engine/auxrec/start_signal.py`, driver `trigger_in/recorder.py`): the read loop of the recorder writes the time of each edge and up to when all
+  are known into a named piece of memory (no file, no lock, nobody waits). The time of a sample is that of the earliest block of the last 10 s, so a late block does not move an edge. The writer of
+  the camera process holds each image until the signal is known at its time, at most one block (`analog_in.block_ms`), or 1 s if the recorder falls silent; that is not
+  counted as waiting for the disk. A recorder that does not listen ends no recording. Simulated recorders tell nothing, so that they cannot start real recordings
 - **Only the values** (`save.images: none`): the points are the raw data then. The camera process writes the time of each image (`eyefile.TimesWriter`) and gives every one of them away;
   the tracking takes one after the other (`Frames.next`, `frames.MANY` places) and is not slowed down (`room.VALUES_STEPS`). Images without points are counted and are a problem of
   the recording. While the tracking is not ready, the camera process is told to save the images (`BehaviourEngine._save_what`).
@@ -1869,7 +1874,7 @@ Lights in turn through one fibre, one detector: the 405 and 561 nm lasers of rig
 - **Lights** go on only by the button and stay on between recordings, so that the seconds before a trigger have light too. They go off with Lights off, Stop
   listening, any error of the board, closing, and if the copy of a light shows no pulse for 2 s. If switching off is not confirmed, it says so.
 - **Power** of a laser with a `device` is set over its own port, refused above the lower limit of setup and device. Its emission is off while the lights are off.
-- Not run on a real board: `rigs/rig1-wf-optostim-photometry/TODO.md`.
+- Not run on a real board: `rigs/rig1-wf-optostim/photometry/TODO.md`.
 
 ## VR controller (engine/vrcontrol/, gui/vrcontrol/, drivers/ball/, drivers/analog_out/)
 
@@ -1904,7 +1909,7 @@ ported; its sensor is (`drivers/ball/rotary_encoder.py`).
 - **One board, two programs**: each has its own tasks and closes only those. The device is never reset.
 - **A process of its own** (`process.py`), at high priority on Windows: one thread there reads the sensor and sets the outputs, and shares
   Python with nothing that the window does. The window has a stand-in for the engine with the same commands and values. This holds for the program, for the page
-  *VR controller* and for each of several setups on one computer (`rig1-wf-1c-4x-aux`, `gui/vrcontrol/units_window.py`). Commands and changed settings go through a pipe, the
+  *VR controller* and for each of several setups on one computer (`rig1-wf-1c-4x vrcontrol`, `gui/vrcontrol/units_window.py`). Commands and changed settings go through a pipe, the
   values for the display come back 30 times a second. A process that has ended is told with an error on its page and is started again with
   Connect all; the others do not notice. If the program of the window is gone, each process sets its outputs to 0 V and ends.
   `settings.shared_by_units` refuses two setups with the same board, sensor or file.
@@ -2208,7 +2213,7 @@ sparse noise.
 - **Markers**: voltage of the condition while it is shown, 0 V otherwise. Set by software just after the first picture was taken.
 - **Closing** ends the process, which sets the marker outputs to 0 V; it says so if that failed.
 - Not run with a real projector or board: `rigs/rig4-2p-aux/vr/TODO.md`. Not there yet: patches that the VR controller asks for (`lfmSensoryMap.py`).
-- **Two flat displays in a V** (`screen.shape: flat`, `drivers/vr_screen/displays.py`, setup `rig1-wf-1c-4x-aux vr`): the shader takes the place of each pixel in
+- **Two flat displays in a V** (`screen.shape: flat`, `drivers/vr_screen/displays.py`, setup `rig1-wf-1c-4x vr`): the shader takes the place of each pixel in
   cm and from it the direction from the eye; everything after that is the same as for the ring. One picture over both displays, so that they change
   together. The place of the displays is measured and entered (`screen.flat`); without it only the grey is shown. Simulated displays have a place of their own.
 - **Drawn on the glass**: `stripes` and `screen_gratings`, for flat displays only, take the place of the two stimuli of the lab's program for

@@ -32,7 +32,12 @@ The behaviour camera is a page of the auxiliary recorder and of the imaging prog
 *Computers*: that of the auxiliary recorder, or that of the imaging. There the page is open, and on the other one it is locked and says where the camera is
 ([how pages and computers belong together](setups-and-devices.md#pages-and-computers)).
 
-- It listens by itself as soon as the camera is connected, and records along with the start signal, under the stack ID of the images. The signal needs its wire here too.
+- It listens by itself as soon as the camera is connected, and records along with the start signal, under the stack ID of the images.
+- **The start signal** comes from one of two places (*Settings*, *Start signal*):
+  - *Trigger channel of the auxiliary recorder*: the recorder on the same computer has the signal already (*Shutter*), so no wire is needed. The recorder has to be
+    listening; if it is not, the window says so in red, and a recording that runs goes on until the signal is known again. Picture and points come later by up to the time that
+    the recorder reads at once (`analog_in.block_ms`). No image is lost by that: each is assigned by the time of the signal on the board.
+  - *NI board, one digital input*: a wire of its own. It works without the recorder.
 - It has its own settings, its own save folder, and its own processes for camera and tracking: neither the images nor the auxiliary inputs wait for it.
 - *Record by hand*, networks and clicked body parts work as in the program of its own.
 

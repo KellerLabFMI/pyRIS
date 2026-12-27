@@ -11,7 +11,7 @@ from pyris.engine import helpers
 from pyris.engine.config import load_config
 
 # one setup for each kind of program, with as many pages as possible
-KINDS = ("rig1-wf-optostim", "rig4-2p", "rig8-fiber", "rig4-2p-aux", "rig4-ephys", "rig2-wf-1c eeg", "behaviour-camera", "rig1-wf-optostim-photometry",
+KINDS = ("rig1-wf-optostim", "rig4-2p", "rig8-fiber", "rig4-2p-aux", "rig4-ephys", "rig2-wf-1c eeg", "behaviour-camera", "rig1-wf-optostim photometry",
          "rig4-2p-aux vr", "rig4-2p-aux vrcontrol")
 
 
