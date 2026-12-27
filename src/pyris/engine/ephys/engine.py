@@ -208,8 +208,8 @@ class EphysEngine(StartsUp):
         self._start_core()
         self.person = None
         if of_person(cfg):
-            from ..person.engine import PersonStimuli, has_one  # with the virtual reality: no other setup needs it
-            self.person = PersonStimuli(cfg, self._msg, self._mark, self) if has_one(cfg) else None
+            from ..person.engine import PersonStimuli, has_one as has_stimuli  # with the virtual reality: no other setup needs it
+            self.person = PersonStimuli(cfg, self._msg, self._mark, self) if has_stimuli(cfg) else None
         self._led = self.simulated and (main is not None or host is not None and cfg["started_by"] == "trigger")
         if self._led:
             threading.Thread(target=self._follow_host, name="start trigger", daemon=True).start()
