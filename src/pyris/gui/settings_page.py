@@ -46,9 +46,10 @@ def _set(cfg, path, value):
 class _Field:
     """One input bound to a config path."""
 
-    def __init__(self, path, label, kind="text", options=None, lo=None, hi=None, decimals=2, suffix="", tip="", warning="", off=None):
+    def __init__(self, path, label, kind="text", options=None, lo=None, hi=None, decimals=2, suffix="", tip="", warning="", off=None,
+                 empty="not known"):
         """kind "not": a tick box for a setting that is off with the tick, and on while nothing was entered. warning: a line below a tick box.
-        off: {value: why} of a choice: shown, but it cannot be chosen."""
+        off: {value: why} of a choice: shown, but it cannot be chosen. empty: what a number means that is not entered."""
         self.path, self.label, self.kind = path, label, kind
         self.options = options or []
         self.tip, self.warning = tip, warning
@@ -71,9 +72,9 @@ class _Field:
             w.setRange(int(lo if lo is not None else 0), int(hi if hi is not None else 2_000_000_000))
             if suffix:
                 w.setSuffix(suffix)
-        elif kind == "number":  # may be empty: not known
+        elif kind == "number":  # may be empty
             w = QtWidgets.QLineEdit()
-            w.setPlaceholderText("not known")
+            w.setPlaceholderText(empty)
         elif kind == "float":
             w = QtWidgets.QDoubleSpinBox()
             w.setRange(float(lo if lo is not None else 0), float(hi if hi is not None else 1e9))

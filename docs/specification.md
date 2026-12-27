@@ -2217,7 +2217,16 @@ the one of the lab's protocol (Jordan 2021): Luigs & Neumann Mini 25, SM-5.
 - **Driver** (`drivers/manipulator/sm5.py`): from the maker's description of the interface V1.8. The messages are compared in a test with those that
   LandNSM5 (Michael Graupner) and holypipette (Romain Brette) send to real boxes. An answer does not say to which message it belongs, except that to the beginning of a
   connection: after silence everything begins with this one, so that a late answer is not taken for the next one.
-- Not run with a real box.
+- **Sensapex uMp** (`drivers/manipulator/ump.py`, issue #604): the maker's library libum, called with ctypes from their package `sensapex`. The Python part of that package is not
+  used: it repeats and corrects moves by itself, up to five times, and frees a stuck axis with a relative step, which moves twice if it arrives twice.
+  - The device says whether it still moves (`moves`), how far its axes go (`travel`), how near it comes (`arrived_um`), and keeps to the speed of the way (`keeps_speed`). One that
+    stands still beside its place gets the same order again after 0.3 s, five times in all.
+  - Pieces of 0.25 s, not 0.1 s: ACQ4 has found that shorter movements miss their place by much. Never below 1 µm/s: sensapex-py says that this crashes it.
+  - The library gives 0 for the position of an axis that it does not know. A step from there would drive the tip through its whole travel. So each position is read twice,
+    fresh and from the library's memory, where such an axis is left out.
+  - Numbers from 20 on are refused: these are Sensapex's stages and pressure controls.
+  - Tried with the maker's library 1.504.7 on Linux against an imitated uMp-4 in the network: ways, stop, lost confirmations, silence.
+- Not run with a real box or a real uMp.
 
 ## Virtual reality (engine/vr/, gui/vr/, drivers/vr_screen/, vr_position/, vr_marker/)
 
