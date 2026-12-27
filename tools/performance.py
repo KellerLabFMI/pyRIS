@@ -685,6 +685,9 @@ def measure_spikegadgets_driver():
     unit = t.Unit(electrodes=256)
     patch.setattr(t.sg, "socket", unit.socket)
     patch.setattr(t.sg, "select", unit.select)
+    if hasattr(t.sg, "udp_ports"):  # not in versions before #637
+        patch.setattr(t.sg.udp_ports, "own_address", lambda *_: "192.168.0.2")
+        patch.setattr(t.sg.udp_ports, "program_at", lambda *_: "")
     board = t.sg.SpikeGadgets(t.settings(*(f"H1-{k + 1}" for k in range(256))))
     board.open()
     board.start()
