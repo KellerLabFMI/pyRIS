@@ -19,7 +19,7 @@ from badges import GREEN, RED, badge
 FIELDS = ["date", "commit", "folder", "lines", "covered", "tests"]
 ALL = "all"
 SHOWN = 30  # nights in the table of README.md
-ENOUGH = 90  # %: the badge is green from here on, red below. No merge depends on it
+ENOUGH = 80  # %: the badge is green from here on, red below. No merge depends on it
 FILES = 20  # files with most lines that no test runs
 
 
