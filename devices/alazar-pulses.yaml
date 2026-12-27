@@ -1,0 +1,16 @@
+name: AlazarTech digitizer, for each pulse of the laser
+what: "Reads the detectors with each pulse of a laser for three photons: many samples for one number, without the background. With two galvos, which an NI board moves"
+kind: digitizer
+driver: alazar_pulses
+automatic: false  # used only where a rig file names it
+settings:
+  digitizer: {clock: laser}
+details:
+  Connection: "PCI Express"
+  ATS9371: "2 inputs, 12 bit, 1 GS/s, ±400 mV; a record takes at least 256 samples, and it is ready again after 256"
+  ATS9352: "2 inputs, 12 bit, 500 MS/s, ±100 mV to ±4 V"
+limits:
+  - "Only with two galvos on an NI board with two free counters. The output of the first one goes by a cable to the trigger input of the card."
+  - "The record of a pulse, and the time until the card is ready again, have to fit between two pulses: at 1 MHz that takes about 1 GS/s."
+  - "If a trigger gets lost, the card does not say so."
+source: https://pdf.directindustry.com/pdf/alazartech/ats9371/247829-1018377.html

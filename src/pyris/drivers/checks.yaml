@@ -591,6 +591,12 @@ drivers:
     checks:
       - {id: trigger, do: "Laser off: look at the line clock at the trigger input of the card, on an oscilloscope.", see: "Two ticks for each period of the resonant scanner, within the range of the trigger input.", ask: "Volts and Hz", risk: true}
       - {id: still, do: "Record a slide that does not move for as long as an experiment.", see: "It is at the same line in the last frame as in the first one.", ask: "Frames, lines moved", risk: true}
+  digitizer/alazar_pulses:
+    maker: "Driver of AlazarTech for the card, with ATSApi"
+    checks:
+      - {id: trigger, do: "Beam blocked, laser on: look at the pulses of the laser and at the trigger input of the card, on an oscilloscope, during Live.", see: "One tick for each pulse, within the range of the trigger input.", ask: "Volts, and ns from pulse to tick", risk: true}
+      - {id: light, do: "A bright slide at low power: look at the detector and at the trigger input, on an oscilloscope.", see: "The light of a pulse lies inside of the time that is entered for it.", ask: "ns from tick to light, and how long it lasts", risk: true}
+      - {id: still, do: "Record a slide that does not move for as long as an experiment.", see: "It is at the same place in the last frame as in the first one.", ask: "Frames, pixels moved", risk: true}
   electrodes/intan_rhx:
     maker: "RHX of Intan. Start it before pyRIS"
     note: "Current and impedances stay with RHX: skip the last two checks."

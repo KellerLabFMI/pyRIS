@@ -158,18 +158,18 @@ def _three_photons(cfg) -> bool:
 
 
 def _reads_pulses(cfg, beside=()) -> bool:
-    """One sample for each pulse of the laser. Only the NI board that moves two galvos can do that."""
+    """The detectors are read once for each pulse of the laser."""
     return _clock_could(cfg) and by_laser(as_chosen(cfg))
 
 
 def _clock_could(cfg) -> bool:
     cfg, digitizer = as_chosen(cfg), driver_of(cfg, "digitizer")
-    return cfg["scan"]["mirrors"] == GALVOS and digitizer is not None and any(w.path == "digitizer.clock" for w in digitizer.wiring)
+    return cfg["scan"]["mirrors"] == GALVOS and digitizer is not None and digitizer.reads_pulses
 
 
 def _pulse_words(cfg) -> str:
     return ("Detectors that are read once for each pulse of this laser: with only a few pulses in a pixel, inputs that run on their own miss most of the light."
-            + ("" if _clock_could(cfg) else " That takes two galvos, and the detectors on the NI board that moves them."))
+            + ("" if _clock_could(cfg) else " That takes two galvos, and the detectors on the NI board that moves them or on a card of AlazarTech that reads each pulse."))
 
 
 def _light_fits(cfg, beside=()) -> bool:
@@ -197,8 +197,8 @@ def _laser_light(cfg, beside=()) -> bool:
     return any(led.get("laser") for led in cfg.get("leds") or [])
 
 
-DIGITIZER = {RESONANT: "an FPGA digitizer or a card of AlazarTech", GALVOS: "detectors on the analog inputs of the NI board that moves the mirrors"}
-DIGITIZER[MEMS] = DIGITIZER[GALVOS]
+DIGITIZER = {RESONANT: "an FPGA digitizer or a card of AlazarTech", MEMS: "detectors on the analog inputs of the NI board that moves the mirrors"}
+DIGITIZER[GALVOS] = f"{DIGITIZER[MEMS]}, or for a laser with few pulses a card of AlazarTech that reads each pulse"
 SCANNER = {RESONANT: "a resonant scanner", GALVOS: "two galvos", MEMS: "a MEMS mirror"}
 
 

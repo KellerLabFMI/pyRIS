@@ -326,6 +326,11 @@ def _resonant(b, cfg, n) -> None:
         n.know.append("Its digital lines have no clock: no monitor flicker.")
 
 
+def _reads(cfg) -> bool:
+    """The detectors are at the board of the galvos, and not at a card of AlazarTech."""
+    return cfg["hardware"].get("digitizer") not in ("alazar-pulses", "alazar_pulses")
+
+
 def _galvos(b, cfg, n) -> None:
     least = 2 + (len(beam.modulators(cfg)) if beam.timed(cfg) else 0)  # Pockels cells and AOMs that are switched with the mirrors are on this board too
     outputs, pixel, detectors = least + bool(cfg["scanner"]["piezo"]) * (b.ao is None or b.ao > least), _pixel_us(cfg), len(cfg["channels"])
@@ -333,7 +338,8 @@ def _galvos(b, cfg, n) -> None:
            f"Galvo x and y and the modulator{'s' * (least > 3)} of the imaging laser{'s' * (least > 3)} need {least} analog outputs of the same board.")
     if b.ao == least:
         n.know.append("No analog output is left for a piezo, so there are no layers.")
-    n.need(b.ai, 1, "The detectors need analog inputs of the same board.")
+    if _reads(cfg):
+        n.need(b.ai, 1, "The detectors need analog inputs of the same board.")
     if b.ao and b.ao_hz == 0:
         n.cannot.append("Its analog outputs have no clock, so they cannot give a value for each pixel.")
         return
@@ -357,10 +363,10 @@ def _with_pulses(b, cfg, n, outputs: int, detectors: int) -> None:
     """One value of each output and one sample of each input for each pulse of the laser (ni_laser_clock.py)."""
     hz = 1e6 * input_mhz(cfg)
     n.need(b.pulses, 2, "The pulses of the laser as clock need two counters, one of which gives pulses.")
-    if detectors > 1 and b.ai and not b.ai_at_once:
+    if _reads(cfg) and detectors > 1 and b.ai and not b.ai_at_once:
         n.cannot.append("It reads its inputs one after the other, so only one detector would meet the light of a pulse. Two need a board that reads all inputs at once, such "
                         "as a PCIe-6374.")
-    slow = [(what, most) for what, most in ((f"{outputs} analog outputs", b.ao and b.outputs_hz(outputs)), (f"{detectors} detectors", b.ai and b.inputs_hz(detectors)))
+    slow = [(what, most) for what, most in ((f"{outputs} analog outputs", b.ao and b.outputs_hz(outputs)), (f"{detectors} detectors", _reads(cfg) and b.ai and b.inputs_hz(detectors)))
             if most and most < hz]
     if slow:
         n.cannot.append(f"It is too slow for {hz / 1e6:g} million pulses per second: " + " and ".join(f"{what} get {rate(most)} each" for what, most in slow) + ".")

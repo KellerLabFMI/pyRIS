@@ -184,6 +184,10 @@ TWOPHOTON: dict = {
         "counter": "",  # of the same board: makes the line clock, which also triggers the card
         "delay_us": 0.0,  # from the pulse to the first tick of the line clock; the pulse has to come when the mirror turns round
         "delay_counter": "",  # needed for it
+        # Two galvos and a laser with few pulses: a record for each pulse (drivers/digitizer/alazar_pulses.py)
+        "card_rate_mhz": None,  # samples of the card. digitizer.sample_rate_mhz is then the rate of the pulses
+        "signal_from_ns": 100.0, "signal_ns": 100.0,  # the time with the light, after the trigger
+        "background_ns": 50.0,  # the mean of so long before it is taken away. 0: nothing
     },
     "detectors": [  # one per channel
         {"name": "PMT 1", "gain_line": "", "on_line": "", "default_percent": 50.0,

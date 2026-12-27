@@ -131,6 +131,7 @@ class Scanner(Device):
 
 class Digitizer(Device):
     mirrors = (RESONANT,)
+    reads_pulses = False  # can it take one value for each pulse of the laser (digitizer.clock)?
     line_offset = 0  # samples, on top of digitizer.start_delay
     pulses = None  # of the opto laser in this run: only the simulated one looks at them
     keeper = None

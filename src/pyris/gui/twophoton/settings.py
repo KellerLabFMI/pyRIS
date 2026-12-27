@@ -96,7 +96,19 @@ def _lens(cfg: dict) -> list:
             F(("lens", "settle_ms"), "Focus lens: is at the next plane after", "float", lo=0, hi=1000, decimals=2, suffix=" ms")]
 
 
+def _pulses_of_the_laser() -> list:
+    return [F(("digitizer", "clock_in"), "Pulses of the laser: terminal", tip="For example /Dev1/PFI0. A TTL output of the laser with one pulse for each pulse of light, "
+                                                                          "also while its shutter is closed"),
+            F(("digitizer", "clock_counters"), "Two free counters for these pulses", "list", tip="For example ctr0, ctr1"),
+            F(("digitizer", "clock_delay_us"), "From such a pulse to the sample", "float", lo=0.02, hi=100, decimals=2, suffix=" µs",
+              tip="Change it in small steps until the image is brightest")]
+
+
 def _digitizer(cfg: dict) -> list:
+    known = devices("digitizer").get(cfg["hardware"]["digitizer"])
+    driver = known.driver if known else cfg["hardware"]["digitizer"]
+    if driver == "alazar_pulses":
+        return _alazar_pulses()
     if cfg["scan"]["mirrors"] != RESONANT:
         laser = by_laser(cfg)
         return [F(("digitizer", "inputs"), "Analog inputs of the detectors, in their order", "list", tip="On the board of the scanner, for example ai0, ai1"),
@@ -105,16 +117,11 @@ def _digitizer(cfg: dict) -> list:
                 *([F(("digitizer", "clock"), "The inputs are read", "choice", [(BOARD, "All the time"), (LASER, "Once for each pulse of the laser")],
                      tip="With each pulse for lasers of a few MHz or less, as for three photons. The mirrors then move on the same pulses")]
                   if cfg["scan"]["mirrors"] == GALVOS else []),
-                *([F(("digitizer", "clock_in"), "Pulses of the laser: terminal", tip="For example /Dev1/PFI0. A TTL output of the laser with one pulse for each pulse of light, "
-                                                                                    "also while its shutter is closed"),
-                   F(("digitizer", "clock_counters"), "Two free counters for these pulses", "list", tip="For example ctr0, ctr1"),
-                   F(("digitizer", "clock_delay_us"), "From such a pulse to the sample", "float", lo=0.02, hi=100, decimals=2, suffix=" µs",
-                     tip="Change it in small steps until the image is brightest")] if laser else
+                *(_pulses_of_the_laser() if laser else
                   [F(("digitizer", "input_rate_mhz"), "Samples of each input", "float", lo=0.01, hi=100, decimals=3, suffix=" MS/s",
                      tip="A pixel has a whole number of them, which are averaged")]),
                 F(("digitizer", "buffer_s"), "Buffer", "float", lo=0.1, hi=60, suffix=" s")]
-    known = devices("digitizer").get(cfg["hardware"]["digitizer"])
-    if (known.driver if known else cfg["hardware"]["digitizer"]) == "alazar":
+    if driver == "alazar":
         return _alazar()
     return [F(("digitizer", "resource"), "FPGA card"), F(("digitizer", "bitfile"), "Bitfile"),
             F(("digitizer", "signature"), "Signature of the bitfile"),
@@ -131,7 +138,7 @@ def _z_controller(cfg) -> list:
     return [F(("stage", "z_device"), "Controller of fine z", "choice", options), F(("stage", "z_com_port"), "Serial port of the controller of fine z")] if options else []
 
 
-def _alazar() -> list:
+def _alazar_card(rate) -> list:
     """A card of AlazarTech. What it cannot do, its library refuses."""
     return [F(("digitizer", "inputs"), "Inputs of the detectors, in their order", "list", tip="Letters of the card, for example A, B"),
             F(("digitizer", "polarity"), "More light gives", "choice", [(None, "not known"), (1, "a higher voltage"), (-1, "a lower voltage")]),
@@ -141,18 +148,31 @@ def _alazar() -> list:
             F(("alazar", "bandwidth_limit"), "Limit the bandwidth of the inputs", "bool", tip="The card then takes out fast noise. Its data sheet says from which frequency on"),
             F(("alazar", "clock"), "Sample clock", "choice", [("internal", "of the card"), ("external", "from outside"), ("external slow", "from outside, slow (TTL)")],
               tip="From outside: for example the pulses of the laser"),
-            F(("digitizer", "sample_rate_mhz"), "Samples of each input", "float", lo=1, hi=10000, decimals=3, suffix=" MS/s", tip="With a clock from outside: its frequency"),
+            F(rate, "Samples of each input", "float", lo=1, hi=10000, decimals=3, suffix=" MS/s", tip="With a clock from outside: its frequency"),
+            F(("alazar", "rearm_samples"), "Ready for the next trigger after (samples)", "number", tip="Re-arm time in the data sheet of the card"),
+            F(("alazar", "trigger_range"), "Range of the trigger input", "choice", [(k, k) for k in ("5 V", "2.5 V", "1 V", "TTL")], tip="Has to hold the ticks of the NI board, mostly 5 V"),
+            F(("alazar", "trigger_level_v"), "Level of the trigger", "float", lo=-5, hi=5, decimals=2, suffix=" V", tip="About half the height of the ticks of the NI board"),
+            F(("alazar", "system"), "System", "int", lo=1, hi=16, tip="As the program AlazarDSO counts them. 1 with a single card"), F(("alazar", "board"), "Board", "int", lo=1, hi=16, tip="As the program AlazarDSO counts them"),
+            F(("digitizer", "buffer_s"), "Buffer", "float", lo=0.1, hi=60, suffix=" s")]
+
+
+def _alazar_pulses() -> list:
+    return [*_alazar_card(("alazar", "card_rate_mhz")),
+            F(("alazar", "signal_from_ns"), "Light of a pulse: from", "float", lo=0, hi=100000, decimals=1, suffix=" ns", tip="After the trigger, as an oscilloscope shows it. Change it in small steps "
+                                                                                                                             "until the image is brightest"),
+            F(("alazar", "signal_ns"), "Light of a pulse: for", "float", lo=0.1, hi=100000, decimals=1, suffix=" ns", tip="As long as the signal lasts, and 20 ns more, because the ticks come in steps of 10 ns"),
+            F(("alazar", "background_ns"), "Taken away: the mean of the time before it", "float", lo=0, hi=100000, decimals=1, suffix=" ns", tip="What the detector gives without light. 0: nothing is taken away"),
+            *_pulses_of_the_laser()]
+
+
+def _alazar() -> list:
+    return [*_alazar_card(("digitizer", "sample_rate_mhz")),
             F(("digitizer", "samples_per_pixel"), "Samples of a pixel, which are averaged", "int", lo=1, hi=1000, tip="More give less noise, as long as a line fits into half a period of the scanner"),
             F(("digitizer", "start_delay"), "Start delay (brings both scan directions in line)", "int", lo=0, hi=1000000, suffix=" samples"),
-            F(("alazar", "rearm_samples"), "Ready for the next trigger after (samples)", "number", tip="Re-arm time in the data sheet of the card"),
-            F(("alazar", "trigger_range"), "Range of the trigger input", "choice", [(k, k) for k in ("5 V", "2.5 V", "1 V", "TTL")], tip="Has to hold the ticks of the line clock, mostly 5 V"),
-            F(("alazar", "trigger_level_v"), "Level of the trigger", "float", lo=-5, hi=5, decimals=2, suffix=" V", tip="About half the height of the ticks of the line clock"),
             F(("alazar", "sync_in"), "Pulse of the resonant scanner", tip="Terminal of the scanner's NI board, for example /Dev1/PFI0"),
             F(("alazar", "counter"), "Counter that makes the line clock", tip="Of the scanner's NI board, for example ctr0. A cable takes its output to the trigger input of the card."),
             F(("alazar", "delay_us"), "Line clock later than the pulse by", "float", lo=0, hi=1000, decimals=2, suffix=" µs", tip="Only if the pulse does not come where the mirror turns round"),
-            F(("alazar", "delay_counter"), "Second counter, for this delay", tip="Another one of the same NI board, for example ctr1. Empty: no delay"),
-            F(("alazar", "system"), "System", "int", lo=1, hi=16, tip="As the program AlazarDSO counts them. 1 with a single card"), F(("alazar", "board"), "Board", "int", lo=1, hi=16, tip="As the program AlazarDSO counts them"),
-            F(("digitizer", "buffer_s"), "Buffer", "float", lo=0.1, hi=60, suffix=" s")]
+            F(("alazar", "delay_counter"), "Second counter, for this delay", tip="Another one of the same NI board, for example ctr1. Empty: no delay")]
 
 
 def _lifetime(cfg: dict) -> list:

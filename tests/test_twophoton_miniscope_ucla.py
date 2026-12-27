@@ -331,9 +331,7 @@ def test_the_images_of_the_fast_mirror_are_made_in_time(monkeypatch):
     c = fast(12.5)
     plan, d = make_plan(c), NiAnalog(c)
     monkeypatch.setitem(sys.modules, "nidaqmx", None)
-    d.plan, d.edges, d.per_line, d.latest, d.n, d.filled = plan, mems.edges(plan), plan.line_samples, 2 * plan.line_samples, 0, 0
-    d.per_frame = d.per_line * plan.roi[3]
-    d.samples = np.empty((2, d.per_frame + d.latest), np.int16)
+    d._prepare(plan)
     d.room = np.empty(d.samples.size, np.int16)
     d.task = types.SimpleNamespace(in_stream=types.SimpleNamespace(avail_samp_per_chan=10 ** 9))
     d.reader = types.SimpleNamespace(read_int16=lambda out, **k: out.fill(100))
