@@ -38,3 +38,10 @@ def test_a_night_is_added_and_the_same_commit_replaced(tmp_path):
     assert nights.index("bbbbbbb") < nights.index("aaaaaaa") and nights.count("aaaaaaa") == 1 and "72.5 %" in nights
     assert "90 %" in (tmp_path / "coverage.svg").read_text(encoding="utf-8")
     assert "tests: passing on Windows and Linux" in (tmp_path / "tests.svg").read_text(encoding="utf-8")
+
+
+def test_the_badges_are_green_or_red(tmp_path):
+    for covered, failed, coverage, tests in ((80, False, note.GREEN, note.GREEN), (79, False, note.RED, note.GREEN), (95, True, note.GREEN, note.RED)):
+        note.add(tmp_path, report(**{"src/pyris/main.py": (100, covered)}), "a" * 40, "2026-12-27", failed=failed)
+        assert coverage in (tmp_path / "coverage.svg").read_text(encoding="utf-8")
+        assert tests in (tmp_path / "tests.svg").read_text(encoding="utf-8")
