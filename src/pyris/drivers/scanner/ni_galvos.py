@@ -21,7 +21,7 @@ from ...engine.config import plays_opto
 from ...engine.device import Wire
 from ...engine.twophoton.devices import do_all
 from ...engine.twophoton.scan import GALVOS, waveforms
-from .aim import AimOutput
+from ..ni_aim import AimOutput
 from .ni_resonant import AIM, NiResonant, PulseOutput, has_head
 
 

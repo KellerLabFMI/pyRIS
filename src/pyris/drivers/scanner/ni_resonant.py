@@ -22,7 +22,7 @@ from ...engine.device import Wire
 from ...engine.twophoton.devices import Device, Scanner, do_all
 from ...engine.twophoton.flicker import is_timed, pattern, problem
 from ...engine.twophoton.scan import waveforms
-from .aim import AimOutput
+from ..ni_aim import AimOutput
 
 
 class PulseOutput:
@@ -236,7 +236,7 @@ def has_head(cfg):
     return plays_opto(cfg) and bool(cfg["hardware"].get("opto_scan_head"))
 
 
-AIM = (  # a scan head for the opto laser, see aim.py
+AIM = (  # a scan head for the opto laser, see ../ni_aim.py
     Wire("hardware.opto_scan_head", "The opto laser is aimed", "choice", start=True, applies=plays_opto,
          options=((False, "no, it lights the whole field"), (True, "by two galvos of its own"))),
     Wire("galvo.device", "Board of the opto laser's galvos, in NI MAX", "board", applies=has_head, hint="Not the board of the imaging scanner"),

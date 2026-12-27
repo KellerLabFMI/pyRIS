@@ -14,7 +14,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pyris import drivers  # noqa: E402
-from pyris.drivers.scanner.aim import AimOutput, level_volts  # noqa: E402
+from pyris.drivers.ni_aim import AimOutput, level_volts  # noqa: E402
 from pyris.engine.opto import OptoPlan, OptoTarget, StimEvent  # noqa: E402
 from pyris.engine.twophoton.head import mark_plan, nominal_calibration  # noqa: E402
 from pyris.engine.twophoton.opto import LEAD_S, make_pulses, write_stim  # noqa: E402

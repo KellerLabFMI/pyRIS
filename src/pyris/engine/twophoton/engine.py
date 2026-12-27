@@ -746,8 +746,9 @@ class TwoPhotonEngine(StartsUp):
         return new
 
     # ------------------------------------------------------------------ planning, ROIs, display
-    def plan(self, settings: dict | None = None) -> tuple[ScanPlan | None, Acquisition]:
-        """What the present settings give, or those of one of several locations (tour.py); what is wrong with them is in .errors."""
+    def plan(self, settings: dict | None = None, opto: OptoPlan | None = None) -> tuple[ScanPlan | None, Acquisition]:
+        """What the present settings give, or those of one of several locations (tour.py), with its own stimulation; what is wrong with them is in .errors."""
+        opto = self.opto_plan if opto is None else opto
         try:
             scan = make_plan(self.cfg)
             waveforms(scan, self.cfg["scanner"], self.cfg["piezo"])
@@ -755,12 +756,12 @@ class TwoPhotonEngine(StartsUp):
             return None, Acquisition(self.cfg["acquisition"]["type"], errors=[str(error)])
         nm = max(self._on_the_way(), key=lambda v: mw_at(self.cfg["power"], 100, v, self.cfg.get("_power_curves")) or 0)  # the one with the most light
         plan = plan_acquisition(settings or self.cfg, scan, nm)
-        if self.stim.uses("opto") and self.opto_plan.events:
+        if self.stim.uses("opto") and opto.events:
             if plan.uses_z:
                 plan.errors.append("Opto stimulation needs a time series: during a z series the stage moves between the depths. "
                                    "Delete the events or choose Time series.")
             else:
-                plan.pulses, errors, warnings = self.opto_pulses(scan, self.opto_plan, plan.seconds)
+                plan.pulses, errors, warnings = self.opto_pulses(scan, opto, plan.seconds)
                 plan.errors += [f"Opto stimulation, {e}" for e in errors]
                 plan.warnings += warnings
         return scan, plan
@@ -988,8 +989,9 @@ class TwoPhotonEngine(StartsUp):
         if problem:
             raise RuntimeError(problem)
 
-    def start_recording(self, notes: str = "", settings: dict | None = None, place: dict | None = None, stack: int | None = None) -> dict:
-        """settings, place: of one of several locations, see tour.py. The stage is there already. stack: the stack ID that the program which leads
+    def start_recording(self, notes: str = "", settings: dict | None = None, place: dict | None = None, stack: int | None = None,
+                        opto: OptoPlan | None = None) -> dict:
+        """settings, place, opto: of one of several locations, see tour.py. The stage is there already. stack: the stack ID that the program which leads
         this recording has taken."""
         self._require_idle()
         self._require_light()
@@ -1008,7 +1010,7 @@ class TwoPhotonEngine(StartsUp):
             led.shares = False  # a stack of depths stays in one file
         elif led and saved:
             settings = {**settings, "storage": {**settings["storage"], "limit_file": True, "max_file_min": led.minutes}}
-        scan, plan = self.plan(settings)
+        scan, plan = self.plan(settings, opto)
         if plan.errors:
             raise ValueError("\n".join(plan.errors))
         self._check_light(float(self.links["power"].state.get("percent") or 0.0))  # the limit may be known only since it was set
@@ -1033,7 +1035,7 @@ class TwoPhotonEngine(StartsUp):
             if place:
                 place = {**place, "first_stack_id": place["first_stack_id"] or names["stack"]}
             job = self._begin(scan, "record", plan=plan, cfg=cfg, channels=saved, notes=notes, parts=[], started=time.time(), changes=[], pulses=plan.pulses,
-                              opto_plan=copy.deepcopy(self.opto_plan), place=place, led=led, reserve=None, units=0, wanted=None,
+                              opto_plan=copy.deepcopy(self.opto_plan if opto is None else opto), place=place, led=led, reserve=None, units=0, wanted=None,
                               session=dict(self.session), at_start=self._settings_now(), segments_done=0, writing=threading.Lock())
             part = self._add_part(job, names)
             start = {"run": job["run"], "plan": scan, "pulses": plan.pulses, "rounds": plan.rounds, "sizes": [n * scan.layers for n in plan.files],
@@ -1140,6 +1142,10 @@ class TwoPhotonEngine(StartsUp):
     def stop(self) -> None:
         """End live view or recording: shutter closed, galvo parked; files stay valid."""
         self._cancel_jobs()
+        self._stop_scan()
+
+    def _stop_scan(self) -> None:
+        """The scan alone, not the job it belongs to."""
         if self.job is not None:
             self.job["stop"].set()
             self.job["stopped"] = True

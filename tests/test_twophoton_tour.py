@@ -247,3 +247,181 @@ def test_the_table(tmp_path):
         w.close()
         if e.process.is_alive():
             e.shutdown()
+
+
+# ---------------------------------------------------------------------- drift, and a stimulation of its own for each place
+def spots(*targets, start=0.05):
+    from dataclasses import asdict
+
+    from pyris.engine.opto import OptoTarget, StimEvent
+    return {"name": "uncaging", "targets": [asdict(OptoTarget(n, "point", x, y)) for n, x, y in targets],
+            "events": [asdict(StimEvent(start, [n for n, _, _ in targets[:1]], pulse_ms=4, freq_hz=20, n_pulses=2, power_mw=10))]}
+
+
+def drifting(e, monkeypatch, by):
+    """The tissue moves after the first round: here the stage finds another place at its numbers."""
+    from pyris.engine.twophoton import drift
+    look = drift.look
+
+    def moved(job, home, frames):
+        away = {a: home[a] + by.get(a, 0.0) for a in ("x", "y", "z_fine")}
+        job._to(away)
+        out = look(job, away, frames)
+        job._to(home)
+        out.at = {a: home[a] for a in out.at}
+        return out
+    monkeypatch.setattr(drift, "look", moved)
+
+
+def lit(e):
+    e.cfg["acquisition"]["roi"] = None  # the full field: more to recognise
+    light(e)
+    until(e, lambda: e.links["power"].state.get("percent") == 15 and e.links["detector"].state["gain"] == [50.0, 50.0])
+
+
+def known(e):
+    e.map.set_calibration([[-2.0, 0.0], [0.0, -1 / 0.75]], 0.0)
+
+
+def test_the_stage_follows_the_tissue(engine, monkeypatch):
+    e, by = engine, {"x": 3.0, "y": -2.0, "z_fine": 2.5}
+    lit(e)
+    a = place(e, 100, 50, 150, duration_s=0.2)
+    at = dict(a.at)
+    with pytest.raises(ValueError, match="Calibrate"):
+        e.tour.start([a], rounds=2, follow=True)
+    known(e)
+    with pytest.raises(ValueError, match="two rounds"):
+        e.tour.start([a], follow=True)
+    drifting(e, monkeypatch, by)
+    e.tour.start([a], rounds=3, follow=True)
+    e.wait_idle(120)
+    assert e.tour.error == "" and a.at == at  # the saved location stays
+    seen = [m["location"] for m in metas(e)]
+    assert len(seen) == 3 and seen[0]["drift"]["moved_um"] == {"x": 0.0, "y": 0.0, "z_fine": 0.0}
+    for m in seen[1:]:
+        assert m["drift"]["recognised"]
+        assert m["drift"]["moved_um"]["x"] == pytest.approx(3, abs=0.5) and m["drift"]["moved_um"]["y"] == pytest.approx(-2, abs=0.6)
+        assert m["drift"]["moved_um"]["z_fine"] == pytest.approx(2.5, abs=1.0) and m["at"]["x"] == pytest.approx(103, abs=0.5)
+    assert e.state == "idle" and not e.job
+
+
+def test_it_follows_no_farther_than_allowed(engine, monkeypatch):
+    e = engine
+    lit(e)
+    known(e)
+    a = place(e, 100, 50, 150, duration_s=0.2)
+    e.cfg["drift"]["most_um"] = 5.0
+    drifting(e, monkeypatch, {"x": 9.0})
+    e.tour.start([a], rounds=2, follow=True)
+    e.wait_idle(120)
+    assert "more than the allowed 5 µm" in e.tour.error and len(metas(e)) == 1 and e.state == "idle"
+    assert e.position()["x"] == pytest.approx(100, abs=0.5)
+
+
+def test_stop_while_it_looks(engine):
+    e = engine
+    lit(e)
+    known(e)
+    a = place(e, 100, 50, 150, duration_s=0.2)
+    e.cfg["drift"]["frames"] = 200
+    e.tour.start([a], rounds=2, follow=True)
+    until(e, lambda: e.state == "live")
+    e.stop()
+    e.wait_idle(30)
+    assert e.tour.error == "Stopped." and not metas(e)
+
+
+def test_each_place_has_its_own_uncaging(tmp_path, monkeypatch):
+    cfg = make(tmp_path, speed=20)
+    cfg["hardware"]["opto_scan_head"] = True
+    e = TwoPhotonEngine(cfg)
+    try:
+        from pyris.engine.opto import OptoPlan
+        from pyris.engine.twophoton.head import nominal_calibration
+        e.wait_ready()
+        lit(e)
+        known(e)
+        e.calibration = nominal_calibration(e.cfg)
+        a, b = place(e, 100, 50, 150, duration_s=0.3), place(e, -60, 0, 150, duration_s=0.3)
+        a.record["opto"] = {"plan": spots(("S1", 300, 150)), "rounds": [2, 2]}
+        e.opto_plan = OptoPlan.from_dict(spots(("page", 200, 200)))
+        drifting(e, monkeypatch, {"x": 0.3})  # less than is worth a move: the laser is aimed at where the spine is now
+        e.tour.start([a, b], rounds=3, follow=True)
+        e.wait_idle(180)
+        assert e.tour.error == "", e.log
+        got = [(m["location"]["name"], m["location"]["round"], (m["opto"] or {}).get("pulses", 0)) for m in metas(e)]
+        assert got == [("L1", 1, 0), ("L2", 1, 0), ("L1", 2, 2), ("L2", 2, 0), ("L1", 3, 0), ("L2", 3, 0)]
+        from test_twophoton_engine import about
+        m = next(m for m in metas(e) if m["opto"])
+        target, = OptoPlan.load(about(e) / f"{m['base']}_opto.yaml").targets
+        assert target.x - 300 == pytest.approx(m["location"]["drift"]["left_px"][0], abs=0.01) and abs(target.x - 300) > 0.2
+        # a target that the head cannot reach is refused before the first place
+        a.record["opto"]["plan"] = spots(("S1", 30000, 150))
+        with pytest.raises(ValueError, match="L1"):
+            e.tour.start([a, b], rounds=3)
+        # a place that is not recognised gets no light
+        a.record["opto"] = {"plan": spots(("S1", 300, 150)), "rounds": [1, 3]}
+        n = len(metas(e))
+        drifting(e, monkeypatch, {"x": 900.0, "y": 700.0})
+        e.tour.start([a], rounds=2, follow=True)
+        e.wait_idle(120)
+        assert "cannot be aimed" in e.tour.error and len(metas(e)) == n + 1
+    finally:
+        e.shutdown()
+
+
+def test_panel_with_pulses_and_drift(tmp_path):
+    from pyris.engine.opto import OptoPlan
+    from pyris.engine.twophoton.stage import StageMap
+    from pyris.gui.twophoton.window import TwoPhotonWindow
+    from PySide6 import QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    cfg = make(tmp_path, speed=20)
+    cfg["hardware"]["opto_scan_head"] = cfg["drift"]["offered"] = True
+    e = TwoPhotonEngine(cfg)
+    w = TwoPhotonWindow(e)
+    told = []
+    w.tour.problem = told.append
+    w.show()
+    try:
+        until(e, lambda: e.state == "idle")
+        lit(e)
+        a, b = place(e, 0, 0, 0, duration_s=0.3), place(e, 40, 0, 0, duration_s=0.3)
+        w.acq.across.click()
+        w.tour.fill()
+        t, p = w.tour.table, w.tour
+        assert p.follow.isVisible() and p.pulses.isVisible()
+        col = {t.horizontalHeaderItem(c).text(): c for c in range(t.columnCount())}["Pulses in round"]
+        t.selectRow(0)
+        p.pulses.click()
+        assert "no events" in told.pop() and "opto" not in a.record
+        e.opto_plan = OptoPlan.from_dict(spots(("S1", 300, 150)))
+        p.rounds.setValue(3)
+        p.pulses.click()
+        assert a.record["opto"]["rounds"] == [2, 2] and t.item(0, col).text() == "2" and "opto" not in b.record
+        t.item(0, col).setText("2 to 3")
+        assert a.record["opto"]["rounds"] == [2, 3] and t.item(0, col).text() == "2 to 3"
+        t.item(0, col).setText("3 to 2")
+        assert told.pop() and a.record["opto"]["rounds"] == [2, 3]
+        p.rounds.setValue(1)
+        assert any("round 2" in x for x in p._errors["L1"])
+        p.same.click()  # targets stay with their location
+        assert "opto" not in b.record
+        p.take.click()
+        assert a.record["opto"]["rounds"] == [2, 3]
+        assert "opto" in StageMap.load(e.map.path).locations[0].record
+        t.item(0, col).setText("")
+        assert "opto" not in a.record and t.item(0, col).text() == ""
+    finally:
+        w.close()
+        if e.process.is_alive():
+            e.shutdown()
+
+
+def test_the_present_setups_have_neither(tmp_path):
+    from pyris.engine.config import load_config
+    from pyris import rigs
+    for rig in ("rig2-2p", "rig4-2p"):
+        cfg = load_config(rigs.RIG_FOLDER / rig / "rig.yaml")
+        assert cfg["drift"]["offered"] is False and cfg["hardware"]["opto_scan_head"] is False

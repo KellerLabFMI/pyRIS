@@ -196,7 +196,7 @@ TWOPHOTON: dict = {
         "name": "OBIS",
         "com_port": "",
         "max_power_mw": 50.0,
-        "power_control": "usb",  # usb: one power for a recording | analog: a Pockels cell or AOM sets that of each event (drivers/scanner/aim.py)
+        "power_control": "usb",  # usb: one power for a recording | analog: a Pockels cell or AOM sets that of each event (drivers/ni_aim.py)
         "analog_line": "",  # of the modulator, on the board galvo.device
         "zero_v": None,  # its voltages with the least and the most light
         "full_v": None,
@@ -271,6 +271,13 @@ TWOPHOTON: dict = {
         "sensor_max_mw": None,  # the most that the sensor takes: the measurement ends before it
         "settle_s": 2.0,  # after each step; a thermal sensor is slow
         "readings": 10,  # averaged at each step
+    },
+    "drift": {  # correction between the rounds at several locations (drift.py)
+        "offered": True,  # False: the table of the locations has no tick box for it
+        "frames": 30,  # of the live image that are compared
+        "range_um": 6.0,  # above and below each location in the first round
+        "step_um": 2.0,
+        "most_um": 15.0,  # it never follows farther from where the first round was
     },
     "psf": {  # point spread function, measured with fluorescent beads (psf.py)
         "folder": "data/psf",  # all measurements and their log

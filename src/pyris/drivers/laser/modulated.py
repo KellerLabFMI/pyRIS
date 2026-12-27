@@ -1,5 +1,5 @@
 """A laser that is on all the time, behind a Pockels cell or AOM: for uncaging and two-photon stimulation, mostly the second beam or the fixed beam of a femtosecond
-laser. The modulator is an analog output of the board that aims (drivers/scanner/aim.py), and that plays its levels during a scan. Here is only what holds between
+laser. The modulator is an analog output of the board that aims (drivers/ni_aim.py), and that plays its levels during a scan. Here is only what holds between
 the scans: no light. The wavelength is set at the laser. Not tried on hardware."""
 
 import time
@@ -32,7 +32,7 @@ class ModulatedLaser(Laser):
         self.whole = cfg
 
     def open(self):
-        from ..scanner.aim import AimOutput, level_volts
+        from ..ni_aim import AimOutput, level_volts
         if self.cfg["power_control"] != "analog":
             raise RuntimeError("laser.power_control has to be analog for a laser behind a modulator")
         missing = AimOutput.missing(self.whole, aims=False)
