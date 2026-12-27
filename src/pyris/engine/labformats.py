@@ -34,6 +34,7 @@ EXTRAS: dict[str, dict] = {
     "details_file": {True: {"storage.save_details": True}, False: {"storage.save_details": False}},
 }
 ENDING = "raw_ending"  # setting: of the names of the raw files
+CAN_END = ("wid", "bin", "lvd", "dat")  # formats whose files can have it. Other programs open .tif, .avi and .eye by their ending
 
 
 def _entries(lab: dict) -> dict:
@@ -56,7 +57,11 @@ def _of_source(name: str, value) -> tuple[str, str]:
     ending = str(entry.get("ending") or "").removeprefix(".")
     if ending and not re.fullmatch(r"[A-Za-z0-9]{1,16}", ending):
         raise ValueError(f"formats: {name}: the ending can only have letters and digits, at most 16, not {ending}.")
-    return kind, "" if ending.lower() == kind else ending
+    if ending.lower() == kind:
+        ending = ""
+    if ending and kind not in CAN_END:
+        raise ValueError(f"formats: {name}: files of the format {kind} cannot have another ending, because other programs open them by it.")
+    return kind, ending
 
 
 def unknown(lab: dict, cfg: dict | None = None) -> list[str]:

@@ -38,8 +38,8 @@ formats:
 | `details_file` | Settings, *Storage* | `true`, `false`: `_acq.json` with all details beside the movies | |
 
 - Where only one format stands, pyRIS can write no other one yet. The entry then changes nothing, and keeps the lab at this format when there is a choice later.
-- An ending of its own for the raw file, with the same content: `widefield: {format: wid, ending: raw}`. Only for sources with the setting `raw_ending`; for others the start
-  window says that it is not used.
+- An ending of its own for the raw file, with the same content: `widefield: {format: wid, ending: raw}`. Not for `tif`, `avi` and `eye`, which other
+  programs open by their ending. A version of pyRIS that cannot do it yet says so in the start window.
 - An entry counts from the next start of pyRIS on, for every setup that has the setting. It comes before Settings and profiles, and the input is locked.
 - What is not entered stays the choice of each user. A setup with the setting in its own private `rig.yaml` keeps that one.
 - A value that does not exist is told when pyRIS starts. An entry that this version does not know is not used, and the start window says so.

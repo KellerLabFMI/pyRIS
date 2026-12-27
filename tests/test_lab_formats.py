@@ -69,7 +69,7 @@ def test_saved_settings_and_profiles_do_not_hide_it(private_settings, monkeypatc
         assert not newrig.rig_file(cfg).get("storage", {}).get("save_details") and cfg["storage"]["save_details"]
 
 
-@pytest.mark.parametrize("formats", [{"compressed_copy": "zip"}, {"details_file": "no"}, {"details_file": 1}, {"behaviour_camera": ["avi"]}, {"widefield": "tif"}, {"widefield": {"form": "wid"}}, {"two_photon": {"ending": "a.b"}},
+@pytest.mark.parametrize("formats", [{"compressed_copy": "zip"}, {"details_file": "no"}, {"details_file": 1}, {"behaviour_camera": ["avi"]}, {"widefield": "tif"}, {"widefield": {"form": "wid"}}, {"two_photon": {"ending": "a.b"}}, {"fibers": {"ending": "raw"}},
                                      {"compressed_copy": False}, ["details_file"]])
 def test_a_wrong_value_is_told_at_the_start(private_settings, formats):
     write(private_settings, "lab.yaml", formats=formats)
@@ -105,6 +105,8 @@ def test_an_own_ending_counts_for_its_source_only_and_is_told_where_there_is_non
     assert labformats.apply(two, lab, []) == ["raw_ending"] and two["raw_ending"] == "raw"
     assert labformats.apply(wide, lab, []) == [] and wide["raw_ending"] == ""
     assert labformats.unknown(lab, two) == [] and labformats.unknown(lab, {"rig": {"engine": "twophoton"}}) == ["two_photon: ending"]
-    write(private_settings, "lab.yaml", formats={"fibers": {"ending": "raw"}})
+    write(private_settings, "lab.yaml", formats={"auxiliary_recorder": {"ending": "raw"}})
     known = rigs.rigs()
-    assert "fibers: ending" in rigs.not_used(known["rig8-fiber"]) and not rigs.not_used(known[RIG])
+    aux = next(r for r in known.values() if r.engine == "auxrec")
+    can = "raw_ending" in load_config(aux.path, session=False)
+    assert ("auxiliary_recorder: ending" in rigs.not_used(aux)) != can and not rigs.not_used(known[RIG])
