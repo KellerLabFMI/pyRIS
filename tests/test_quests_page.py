@@ -21,6 +21,7 @@ from labstyle import apply_style
 from pyris.engine.quests import files, look, sources
 from pyris.engine.quests.desk import ROUND, Desk
 from pyris.engine.quests.files import NO, NOT_ASKED, UNSURE, YES
+from pyris.engine.quests.play import Play
 from pyris.engine.quests.shapes import SIZES, SPINE_SHAPES
 from pyris.engine.twophoton import sideviews
 from pyris.gui import theme
@@ -178,8 +179,8 @@ def test_a_spine_is_answered_with_its_shape(app, opened):
         QTest.keyClick(page, Key.Key_Backspace)
         assert page.play.at == 0 and page.play.said[0] == NOT_ASKED
     QTest.mouseClick(shapes.buttons[2], left), QTest.mouseClick(shapes.others[YES], left), QTest.mouseClick(shapes.others[NO], left)
-    assert "missing" in page.title.text() and page.answers.isVisible() and not shapes.isVisible()
-    QTest.keyClick(page, Key.Key_Q)  # is not asked now
+    assert "missing" in page.title.text() and shapes.isVisible() and shapes.others[NO].isHidden()
+    QTest.keyClick(page, Key.Key_Q)  # none was clicked
     assert page.play.stage == "missing"
     QTest.keyClick(page, Key.Key_F)  # none is missing
     page.wait(lambda: not page.desk.unsaved)
@@ -438,7 +439,7 @@ def test_a_spine_from_above_along_its_dendrite_and_across(opened, sided):
     scales = [v.vb.viewPixelSize() for v in (b.middle, b.around, b.left)]
     assert np.ptp(scales) < 0.03 * np.mean(scales)  # all with the same size of a µm, but for z
     confirm(page, len(q.places))
-    assert b.turn is None and not b.switches.isVisible() and [v.words.text() for v in b.views] == ["Depth 2 of 5", "Depth 3 of 5", "Depth 4 of 5", "All depths in one"]
+    assert b.turn is None and b.switches.isVisible() and [v.words.text() for v in b.views[:3]] == ["All depths in one", "Depth 3 of 5. Wheel: the others", "Depth 4 of 5"]
     page.back()
     assert b.turn is not None and b.switches.isVisible()
 
@@ -519,7 +520,7 @@ def test_the_views_have_room_in_large_and_small_windows(opened, sided, size):
         shown = [w.geometry() for w in ((b.model, b.model_words, b.round, b.round_words, b.right) if solid else b.views) if w.isVisible()] + [w.geometry() for w in (b.switches, b.ask, b.lut, b.keyboard) if w.isVisible()]
         assert not any(r.intersects(other) for k, r in enumerate(shown) for other in shown[k + 1:]) and all(b.rect().contains(r) for r in shown), size
         boxes = [w for w in b.switches.findChildren(QtWidgets.QAbstractButton) if w.isVisible()]
-        assert len(boxes) == (5 if solid else 4) and all(w.width() >= w.sizeHint().width() and w.height() >= w.sizeHint().height() for w in boxes), size
+        assert len(boxes) == (6 if solid else 5) and all(w.width() >= w.sizeHint().width() and w.height() >= w.sizeHint().height() for w in boxes), size
     QtWidgets.QApplication.processEvents()
     before = [w.geometry() for w in (*b.views, b.switches, b.ask, b.lut)]
     page.tools.open(True)
@@ -560,7 +561,8 @@ def test_a_spine_in_3d_can_be_turned_and_answered(opened, sided):
     assert r._image is None  # never the marker of this mark on the picture of the one before
     page.wait(lambda: r._image is not None)
     confirm(page, 1), page.say(NO)
-    assert not b.in_3d and not r.isVisible() and all(v.isVisible() for v in b.views)  # is one missing?
+    assert b.in_3d and r.isVisible()  # is one missing? No mark is asked about
+    page.wait(lambda: r.place is None)
     page.back()
     assert b.in_3d and r.isVisible()
     QTest.keyClick(page, Key.Key_3)
@@ -1135,3 +1137,59 @@ def test_only_recordings_of_real_devices_come_into_the_list(tmp_path, monkeypatc
     engine.recordings.append({"folder": str(tmp_path), "base": "S1-T1"})
     f.look(), f.look()
     assert added == [("rig-a", str(tmp_path), "S1-T1")] * listed
+
+
+# ---------------------------------------------------------------------- is a spine missing?
+def test_the_choices_and_the_shapes_stay_when_it_is_asked_what_is_missing(app, opened, sided):
+    page = opened("spines")
+    b, s = page.board, page.board.switches
+    confirm(page, 3)
+    assert page.play.stage == "missing" and s.isVisible() and b.around.isHidden() and page.shapes.isVisible()
+    assert not any(s.geometry().intersects(v.geometry()) for v in b.views if v.isVisible())
+    assert not any(button.isEnabled() for button in page.shapes.buttons) and page.shapes.others[NO].isHidden() and "missing" in page.shapes.others[YES].text()
+    before = b._images.copy()
+    s.sharp.setChecked(False)
+    assert not np.array_equal(before, b._images) and b._images.shape == before.shape
+    QTest.keyClick(page, Key.Key_3)
+    page.wait(lambda: b.round.isVisible() and b.right.isVisible() and b.left.isHidden())
+    d, y, x = MISSED
+    b.turn_depth(d - b._depth)
+    click(app, b.right, y, x)
+    assert len(page.play.added) == 1 and b.model.chosen == 4 and "which shape" in page.which.text() and page.shapes.buttons[0].isEnabled()
+    QTest.keyClick(page, Key.Key_3)
+    assert b.left.isVisible() and b.round.isHidden() and s.isVisible()
+
+
+def test_a_missing_spine_gets_its_shape(app, opened):
+    page = opened("spines")  # images with nothing around them have it too
+    confirm(page, 3)
+    QTest.keyClick(page, Key.Key_E)  # of which one?
+    assert page.play.stage == "missing" and not page.play.added
+    click(app, page.board.around, *MISSED[1:])
+    assert page.board.keyboard.names["E"] == "Mushroom" and page.board.keyboard.names["F"] == "None missing"
+    QTest.keyClick(page, Key.Key_E)
+    QTest.keyClick(page, Key.Key_W)
+    assert "thin" in page.which.text() and page.play.shape_of(3) == 1
+    QTest.keyClick(page, Key.Key_Backspace)
+    assert page.play.shape_of(3) == NOT_ASKED and len(page.play.added) == 1
+    page.shapes.buttons[2].click()
+    name = page.play.q.name
+    QTest.keyClick(page, Key.Key_F)
+    page.wait(lambda: name in answers(opened.folder))
+    a = answers(opened.folder)[name]
+    assert a.spine_shapes.tolist() == [1, 1, 1, 2] and a.whole
+
+
+def test_the_shape_goes_with_a_spine_that_was_added():
+    p = Play(spines(), ask_shape=True)
+    for _ in range(3):
+        p.say(YES, 0)
+    p.name_shape(3)  # none was clicked
+    p.click(*MISSED)
+    p.name_shape(3)
+    p.click(0, 100, 20)
+    p.name_shape(2)
+    p.put(*MISSED)
+    assert p.corrected == 3
+    p.remove()
+    assert [p.shape_of(k) for k in range(5)] == [0, 0, 0, 2, NOT_ASKED] and len(p.added) == 1

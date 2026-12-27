@@ -118,6 +118,13 @@ class Sides:
         """flat: without the background."""
         return self.images[name] - self.low[name] if flat else self.images[name]
 
+    def depths(self, name: str, flat: bool, shape, size_um, first_um) -> np.ndarray:
+        """The part of the images that begins at first_um (z, y, x), with voxels of size_um: so the depths of a question are seen deconvolved, or without the background."""
+        out = self.light(name, flat)
+        for axis, (n, size, first, own) in enumerate(zip(shape, size_um, first_um, self.size_um)):
+            out = _linear(out, np.clip(((np.arange(n) + 0.5) * size + first) / own - 0.5, 0, out.shape[axis] - 1), axis)
+        return out
+
     def _best(self) -> np.ndarray:
         """In which the dendrite is looked for, whatever is shown: the views do not turn when somebody switches between the images."""
         return self.light(list(self.images)[-1], True)

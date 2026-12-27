@@ -73,6 +73,17 @@ def test_any_part_is_drawn_as_finely_as_it_is_seen(model):
     assert np.allclose(spine.mean(0), (120, 160), atol=8) and len(spine) == pytest.approx(25 * (whole == -7).sum(), rel=0.35)
 
 
+def test_the_headset_gets_the_shapes_in_the_box_of_the_images(model):
+    for z_drawn in (1.0, 0.108):
+        extent = model.extent_um * (z_drawn, 1, 1)
+        like = render.Scene(0.1, extent, np.zeros((0, 3), np.float32), np.zeros(0, np.uint8), z_drawn=z_drawn)
+        for part, own in zip(solid.scenes(model, like), (model.numbers > 0, model.numbers < 0), strict=True):
+            assert part.cube_um == like.cube_um and np.array_equal(part.extent_um, extent) and (np.diff(part.values.astype(int)) >= 0).all()
+            at, balls = part.points[part.values > 128] * 0.1, model.balls[own]
+            reach = (np.abs(balls[:, :3] * (1, 1, z_drawn)) + balls[:, 3:]).max(0)
+            assert np.abs(at).max(0) == pytest.approx(np.minimum(reach, extent[::-1] / 2), abs=0.25)  # what is thicker than the box ends at its side
+
+
 def test_nothing_found_is_only_the_flat_picture():
     empty = np.zeros(SHAPE, np.int32)
     s = solid.make(empty, empty, SIZE, np.full((4, 4), 200, np.uint8))
