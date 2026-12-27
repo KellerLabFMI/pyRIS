@@ -5,3 +5,9 @@ kind: power_meter
 driver: thorlabs
 automatic: true
 settings: {}
+details:
+  Models: "PM100D, PM100USB, PM101, PM16, PM400"
+  Software: "Thorlabs TLPM library"
+limits:
+  - "It measures only on the Laser power page, not during a recording."
+  - "Its sensor has a highest power of its own: see its data sheet."

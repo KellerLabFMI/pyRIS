@@ -27,3 +27,9 @@ settings:
     timestamp: none  # the number comes with each frame
     readout_overlap: false  # CHECK: as with the Prime 95B, where it was measured
     frame_overhead_us: 100  # CHECK
+details:
+  Software: "PVCAM"
+  Connection: "PCIe or USB"
+limits:
+  - "Over USB only 39 images per second at full frame. pyRIS does not know which cable is used: plan no more than that, or use a smaller region."
+  - "The faster modes with 12 and 8 bit are full with 1,000 and 200 instead of 15,000 electrons."

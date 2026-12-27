@@ -5,3 +5,10 @@ driver: imaqdx
 match: DMK 22BUC03
 automatic: false
 settings: {}
+details:
+  Connection: "USB"
+  Software: "NI-IMAQdx (NI Vision Acquisition Software)"
+limits:
+  - "Size, rate and kind of its images are set in NI MAX, not in pyRIS. Only 8-bit mono, YUY2 or UYVY."
+  - "It times itself, at the rate that is set. For the true time of each image record its exposure output with the auxiliary recorder."
+  - "Only one program at a time can use the camera: close that of its maker."

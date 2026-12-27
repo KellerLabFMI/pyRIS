@@ -5,3 +5,7 @@ driver: ni
 match: PCIe-6363
 automatic: false
 settings: {}
+limits:
+  - "At most two LEDs, in turn."
+  - "It uses all four counters of the board, so no counter is left for valves or pulses."
+  - "Nothing may be plugged into PFI12 and PFI13: they give pulses."

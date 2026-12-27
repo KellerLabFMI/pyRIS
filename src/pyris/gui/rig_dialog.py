@@ -22,6 +22,7 @@ from ..engine import computer, lightpath, newrig, shared, streams
 from ..engine.behaviour import several as several_cameras
 from ..engine.config import installed_cameras, kind_of, load_config
 from . import theme
+from .device_details import BoardLines, DeviceLines, board_hover, hover_in
 from .machine_panel import MachinePanel
 from .report_window import RequestButton
 
@@ -57,6 +58,8 @@ class RigDialog(QtWidgets.QDialog):
         self.fields = {}  # path of a wire -> (place, input, its status)
         self.wrong = {}  # path of a wire -> what is wrong with what is typed there
         self.on_computer: dict = {}
+        self.lines: dict = {}  # kind -> DeviceLines, on the page Devices
+        self.board_lines: list = []
         self.this_computer = None  # computer.Here, as soon as it is known
         self.setWindowTitle(f"pyRIS: change the setup {self.name}" if path else "pyRIS: new setup")
         self.setMinimumSize(860, 640)
@@ -523,6 +526,7 @@ class RigDialog(QtWidgets.QDialog):
     # ------------------------------------------------------------------ devices
     def _fill_devices(self):
         self._empty(self.devices_lay)
+        self.lines = {}
         engine = self.cfg["rig"]["engine"]
         known = catalogue.for_engine(engine)
         for kind in catalogue.engine_kinds(engine):
@@ -550,9 +554,10 @@ class RigDialog(QtWidgets.QDialog):
             if box.findData(now) < 0:  # chosen in the settings: found automatically, or a driver alone
                 box.addItem(now, now)
             box.setCurrentIndex(box.findData(now))
-        what = theme.label("", wrap=True)
-        box.currentIndexChanged.connect(lambda _i: self._choose(kind, box, what))
-        self._describe(box, what)
+        hover_in(box)
+        what = self.lines[kind] = DeviceLines(lambda: self.cfg)
+        what.show_device(box.currentData())
+        box.currentIndexChanged.connect(lambda _i: self._choose(kind, box))
         panel.body.addWidget(box)
         panel.body.addWidget(what)
         if kind == "camera" and self.cfg["rig"]["engine"] == "widefield":
@@ -565,23 +570,19 @@ class RigDialog(QtWidgets.QDialog):
             panel.body.addWidget(theme.form_field("How many of them", number))
         return panel
 
-    def _choose(self, kind, box, what):
+    def _choose(self, kind, box):
         chosen = box.currentData()
         if kind == "laser" and "opto" in self.cfg["hardware"]:
             self.cfg["hardware"]["opto"] = chosen is not None
         newrig.choose(self.cfg, kind, chosen or "")
-        self._describe(box, what)
+        self.lines[kind].show_device(chosen)
+        for lines in self.lines.values():  # opto stimulation, for example, needs more of the board
+            lines.again()
         self._recommend()
 
     def _set_cameras(self, n):
         newrig.set_cameras(self.cfg, n)
         self._recommend()
-
-    @staticmethod
-    def _describe(box, what):
-        d = devices().get(box.currentData() or "")
-        what.setText("" if d is None else f"{d.what}. " + ("Used with pyRIS before." if d.tried else "Untested: pyRIS has not been used with a real one yet."))
-        what.setVisible(d is not None)
 
     def _entries_panel(self, kind, known) -> Panel:
         """Light sources, or signals: as many as the setup has."""
@@ -599,7 +600,10 @@ class RigDialog(QtWidgets.QDialog):
         box.setObjectName(f"add {kind}")
         for d in known:
             box.addItem(d.words, d.id)
-            box.setItemData(box.count() - 1, d.what, QtCore.Qt.ItemDataRole.ToolTipRole)
+        hover_in(box)
+        what = DeviceLines(lambda: self.cfg)
+        what.show_device(box.currentData())
+        box.currentIndexChanged.connect(lambda _i: what.show_device(box.currentData()))
         button = QtWidgets.QPushButton("Add")
         button.setObjectName(f"add {kind} button")
         nm = QtWidgets.QSpinBox()
@@ -615,6 +619,7 @@ class RigDialog(QtWidgets.QDialog):
         nm.setVisible(newrig.asks_wavelength(devices()[box.currentData()]))
         row.addWidget(button)
         panel.body.addLayout(row)
+        panel.body.addWidget(what)
         return panel
 
     def _add(self, device_id, nm=None):
@@ -639,7 +644,7 @@ class RigDialog(QtWidgets.QDialog):
     # ------------------------------------------------------------------ lines and ports
     def _fill_wires(self):
         self._empty(self.wires_lay)
-        self.fields, self.wrong = {}, {}
+        self.fields, self.wrong, self.board_lines = {}, {}, []
         groups: dict = {}
         for p in catalogue.places(self.cfg):
             groups.setdefault(p.kind, []).append(p)
@@ -647,6 +652,8 @@ class RigDialog(QtWidgets.QDialog):
             panel = Panel(catalogue.kind_name(kind))
             for note in catalogue.notes(self.cfg, kind):
                 panel.body.addWidget(theme.Status("warning", note))
+            self.board_lines.append(BoardLines(kind))
+            panel.body.addWidget(self.board_lines[-1])
             grid = QtWidgets.QGridLayout()
             grid.setHorizontalSpacing(SIZE["gap"])
             grid.setColumnStretch(0, 3)
@@ -673,6 +680,19 @@ class RigDialog(QtWidgets.QDialog):
         if not groups:
             self.wires_lay.addWidget(theme.label("Choose devices first: there is nothing to enter yet."))
         self.wires_lay.addStretch(1)
+        self._look_at_boards()
+
+    def _look_at_boards(self):
+        """What the boards that are entered can do for each kind, if this computer has them."""
+        for lines in self.board_lines:
+            lines.look(self.cfg, self.on_computer.get("about", {}))
+
+    def _fill_names(self, edit, kind):
+        """The boards or ports of this computer as choices, with what they are on hover."""
+        about = self.on_computer.get("about", {})
+        for name in self.on_computer.get(kind, []):
+            edit.addItem(name)
+            edit.setItemData(edit.count() - 1, board_hover(about.get(name)), QtCore.Qt.ItemDataRole.ToolTipRole)
 
     def _wire_row(self, grid, r, p):
         value, status = p.value(self.cfg), theme.Status()
@@ -689,7 +709,7 @@ class RigDialog(QtWidgets.QDialog):
         elif p.wire.kind in ("board", "com"):
             edit = QtWidgets.QComboBox()
             edit.setEditable(True)
-            edit.addItems(self.on_computer.get(p.wire.kind, []))
+            self._fill_names(edit, p.wire.kind)
             edit.setCurrentText("" if value is None else str(value))
             edit.lineEdit().setPlaceholderText(f"e.g. {p.wire.example}")
             edit.currentTextChanged.connect(lambda text: self._entered(p, text))
@@ -725,6 +745,7 @@ class RigDialog(QtWidgets.QDialog):
         except ValueError as error:
             self.wrong[p.path] = str(error)
         self._tell(p)
+        self._look_at_boards()
         if p.wire.kind == "choice" and [q.path for q in catalogue.places(self.cfg)] != list(self.fields) \
                 or {q.path: q.needed for q in catalogue.places(self.cfg)} != {q.path: q.needed for q, *_ in self.fields.values()}:
             QtCore.QTimer.singleShot(0, self, self._fill_again)  # another choice needs other lines; not inside the signal of this field
@@ -763,9 +784,10 @@ class RigDialog(QtWidgets.QDialog):
                 text = edit.currentText()
                 edit.blockSignals(True)
                 edit.clear()
-                edit.addItems(self.on_computer[p.wire.kind])
+                self._fill_names(edit, p.wire.kind)
                 edit.setCurrentText(text)  # nothing is chosen for the user
                 edit.blockSignals(False)
+        self._look_at_boards()
 
     # ------------------------------------------------------------------ save
     def _path(self) -> Path:

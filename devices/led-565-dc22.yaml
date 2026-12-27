@@ -4,3 +4,9 @@ kind: led
 driver: dc22
 entry:
   leds: {name: LED 565, do_line: '', suffix: ch610, center_nm: 565, fwhm_nm: 30, driver: dc22, current_percent: 80}
+details:
+  Input: "TTL, on from 2.6 to 5 V, up to 1 kHz"
+  Software: "Thorlabs DC22 and DC40 software"
+limits:
+  - "The light cannot follow faster than 1 kHz."
+  - "Only one program at a time can use the driver: close that of Thorlabs."

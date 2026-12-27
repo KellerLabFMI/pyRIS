@@ -12,3 +12,7 @@ settings:
     wavelength_nm: 405
     max_power_mw: 50.0  # careful start value; the lower one of this and the rig file's value holds
     min_pulse_us: 20
+details:
+  Connection: "USB, as a COM port"
+limits:
+  - "Only one OBIS is found by itself. With several, enter the COM port."

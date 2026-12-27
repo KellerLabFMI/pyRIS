@@ -4,3 +4,5 @@ kind: analog_in
 driver: ni
 automatic: false
 settings: {}
+limits:
+  - "A board samples its analog inputs for one program at a time: no second program can use inputs of the same board."

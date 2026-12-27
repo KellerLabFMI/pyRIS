@@ -5,3 +5,5 @@ driver: no_board
 automatic: false
 engines: [miniscope]
 settings: {}
+limits:
+  - "Nothing with a board of its own can record along, and there is no stimulation."

@@ -4,3 +4,5 @@ kind: trigger_in
 driver: recorder
 automatic: false
 settings: {}
+limits:
+  - "The auxiliary recorder on this computer has to be listening."
