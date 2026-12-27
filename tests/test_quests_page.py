@@ -1072,11 +1072,11 @@ def test_the_options_show_everything(opened):
     page = opened("spines")
     page._open_options()
     o = page.options
-    QtWidgets.QApplication.processEvents()
+    page._show_state()  # it comes every second and can bring a longer text: the layout follows a moment later
+    page.wait(lambda: o.network.height() >= o.network.heightForWidth(o.network.width()))
     seen = [w for w in (o.who, o.of_all, o.of_mine, o.network) if w.isVisible()]
     rects = [QtCore.QRect(w.mapTo(o, QtCore.QPoint(0, 0)), w.size()) for w in seen]
     assert len(seen) == 4 and all(o.rect().contains(r) for r in rects) and not any(r.intersects(t) for k, r in enumerate(rects) for t in rects[k + 1:])
-    assert o.network.height() >= o.network.heightForWidth(o.network.width())
     o.close()
 
 
