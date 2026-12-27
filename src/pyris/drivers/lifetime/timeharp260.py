@@ -1,7 +1,7 @@
 """PicoQuant TimeHarp 260: a PCIe card in this computer. The P (PICO) times in steps of 25 ps, the N (NANO) in 250 ps.
 
-Its sync input times at most 40 million pulses per second. A laser with 80 MHz is divided by two: the unit then times every second pulse, a time is up to 25 ns
-long, and pyRIS folds it into one laser period. Markers need the version DUAL.
+Its sync input has to stay below 40 million pulses per second, so a laser with 80 MHz is divided by four, as the maker's manual says. pyRIS folds the times into
+one laser period. The P is blind for 25 ns after each photon of an input, two pulses of such a laser. Markers need the version DUAL.
 """
 
 from ...engine.device import Wire

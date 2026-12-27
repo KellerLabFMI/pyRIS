@@ -1,7 +1,11 @@
 """From the records of a photon timing unit to photons with a pixel.
 
-A resonant mirror is so quick that a pixel lasts about 20 ns: hardly longer than the time from one laser pulse to the next. So counting pulses is not
-enough to say where a photon came from. Its place is its whole time after the pulse of its line: the pulses since then, and the time after the last one.
+A resonant mirror is so quick that a pixel lasts about 20 ns: hardly longer than the time from one laser pulse to the next. Two things follow.
+
+- The place of a photon is where the mirror was at the laser pulse that made it, not when the photon came. By its arrival the late photons of a cell would land
+  in the next pixel: the lifetimes at one edge would be too short, and at the other too long.
+- The unit knows the pulse of a line only to one laser pulse. Counted from there, some pixels would always get two laser pulses and others one: fixed
+  stripes. The mirror is regular, so the exact time of a line follows from the lines around it (Lines.exact).
 
 Lines are numbered by the time between their pulses, not only counted: where a pulse is missing, the next line has the right number all the same.
 """
@@ -100,10 +104,15 @@ class Lines:
     """The number of each line, from 0 at the first pulse. Also says what is wrong with the pulses."""
 
     NEAR = 0.2  # of a line: a pulse farther from its place than this is not one of a line
+    AGAIN = 8  # so many pulses in a row, each a line after the one before, are those of the lines, whatever was before
+    AROUND = 48  # lines of the same direction before and after one, from which its exact time follows
 
     def __init__(self, per_line: float):
         """per_line: laser pulses from one line to the next, about."""
         self.per_line, self.last, self.line, self.missed, self.extra = per_line, None, -1, 0, 0
+        self.lost = 0  # so many times the pulses went on at another place: the laser pulses had failed, and with them the clock
+        self._others: list = []  # pulses in a row that were not at their place
+        self._past = np.zeros((2, 0), np.int64)  # number and pulse of the last lines
 
     def feed(self, at: np.ndarray) -> np.ndarray:
         """Number of the line of each marker; -1: it was none."""
@@ -125,10 +134,46 @@ class Lines:
             n = round(step)
             if n < 1 or abs(step - n) > self.NEAR + 0.002 * n:
                 self.extra, out[k] = self.extra + 1, -1
+                if self._others and abs((now - self._others[-1]) / self.per_line - 1) > self.NEAR:
+                    self._others = []
+                self._others.append(now)
+                if len(self._others) == self.AGAIN:  # nobody knows how many lines were lost: only a frame pulse can tell
+                    self.lost, self.extra = self.lost + 1, self.extra - self.AGAIN
+                    self.last, self.line, out[k] = now, self.line + max(1, n), self.line + max(1, n)
+                    self._others, self._past = [], self._past[:, :0]
                 continue
+            self._others = []
             self.missed += n - 1
             self.last, self.line, out[k] = now, self.line + n, self.line + n
         return out
+
+    def exact(self, number: np.ndarray, at: np.ndarray, step: int = 1) -> np.ndarray:
+        """When the lines began, in parts of a counted pulse: at a pulse the unit knows only that a line began in the time up to the next one (step: up to so
+        many counts later). A straight line through the lines around each one, for each direction by itself: their pulses need not be evenly apart."""
+        if not len(at):
+            return at.astype(float)
+        n, t = (np.concatenate([old, new]) for old, new in zip(self._past, (number, at)))
+        self._past = np.stack([n, t])[:, -2 * self.AROUND:]
+        out = np.empty(len(n))
+        for way in (0, 1):
+            k = np.flatnonzero(n % 2 == way)
+            if not len(k):
+                continue
+            x, y = (n[k] - n[k[0]]).astype(float), (t[k] - t[k[0]]).astype(float)
+            y -= x * self.per_line  # small numbers: the sums below stay exact
+            lo, hi = np.maximum(np.arange(len(k)) - self.AROUND, 0), np.minimum(np.arange(len(k)) + self.AROUND + 1, len(k))
+            sums = [np.concatenate([[0.0], np.cumsum(a)]) for a in (np.ones(len(k)), x, y, x * x, x * y)]
+            c, sx, sy, sxx, sxy = (a[hi] - a[lo] for a in sums)
+            spread = c * sxx - sx * sx
+            slope = np.divide(c * sxy - sx * sy, spread, out=np.zeros(len(k)), where=spread > 0.5)
+            out[k] = (sy + slope * (c * x - sx)) / c + x * self.per_line + t[k[0]]
+        middle = out[-len(at):] + step / 2  # a count is always the last pulse before the line began
+        return np.clip(middle, at, at + step)
+
+    def moved(self, by: int) -> None:
+        """The number of the line was wrong by so many."""
+        self.line -= by
+        self._past = self._past[:, :0]
 
 
 @dataclass
@@ -146,17 +191,42 @@ class Placer:
 
     FIRST = 24  # line pulses that show how the unit counts
 
-    def __init__(self, plan, raster: Raster, unit: dict, sync_hz: float):
-        """unit: {"resolution_ps", "divider", "line_marker", "frame_marker"}. sync_hz: laser pulses per second."""
+    ENOUGH = 3000  # photons of an input that show when the light of a pulse arrives
+    BEFORE_NS = 0.5  # the response of the instrument begins so much before its middle
+
+    def __init__(self, plan, raster: Raster, unit: dict, sync_hz: float, arrival: dict | None = None):
+        """unit: {"resolution_ps", "divider", "line_marker", "frame_marker"}. sync_hz: laser pulses per second. arrival: {input: when the light of a pulse
+        arrives, in ns}, from the calibration; of other inputs it is found from their photons."""
         self.plan, self.raster, self.unit, self.sync_hz = plan, raster, unit, sync_hz
+        self.period = 1e9 / sync_hz
+        self.arrival, self._seen = dict(arrival or {}), {}
         self.pulse_us = None  # from one counted pulse to the next, once it is known
-        self.lines, self.at, self.number, self.slipped = None, None, -1, 0  # at, number: the last line pulse
+        self.lines, self.at, self.number, self.slipped = None, None, -1, 0  # at, number: of the last line
         self._waiting: list = []
         self.problem = ""
 
     @property
     def missed(self) -> int:
         return self.lines.missed if self.lines else 0
+
+    @property
+    def lost(self) -> int:
+        return self.lines.lost if self.lines else 0
+
+    def _pulse_of(self, b: Block) -> np.ndarray:
+        """The laser pulse that made each photon, in laser pulses after the one that its record names. With a divider that one can be some pulses before."""
+        late, out = b.dtime * (self.unit["resolution_ps"] * 1e-3), np.zeros(len(b.dtime))
+        for k in np.flatnonzero(np.bincount(b.input)) if len(b.input) else ():
+            mine = b.input == k
+            if k not in self.arrival:
+                clock = self._seen.setdefault(int(k), np.zeros(int(self.period / 0.1)))
+                clock += np.bincount((late[mine] % self.period / self.period * len(clock)).astype(int).clip(0, len(clock) - 1), minlength=len(clock))
+                if clock.sum() < self.ENOUGH:
+                    continue
+                even = (np.roll(clock, 2) + np.roll(clock, 1) + clock + np.roll(clock, -1) + np.roll(clock, -2)) / 5
+                self.arrival[int(k)] = float((np.argmax(np.roll(even, -2) - np.roll(even, 2)) + 0.5) * self.period / len(clock))
+            out[mine] = np.floor((late[mine] - self.arrival[int(k)] + self.BEFORE_NS) / self.period)
+        return out
 
     def feed(self, block: Block) -> Placed | None:
         """None: not enough line pulses yet to know the clock, or they are not those of this scan (problem)."""
@@ -195,14 +265,15 @@ class Placer:
         number = self.lines.feed(at)
         good = number >= 0
         at, before, number = at[good], before[good], number[good]
+        begins = self.lines.exact(number, at, max(1, round(self.unit["divider"] * self.period * 1e-3 / self.pulse_us)))
         if self.unit["frame_marker"] and len(number):
             number = self._by_frames(b.marker[(b.bits & 1 << self.unit["frame_marker"] - 1) != 0], at, number)
         gaps = np.diff(np.concatenate([[0], before, [len(b.pulse)]]))
         line = np.repeat(np.concatenate([[self.number], number]), gaps)
-        start = np.repeat(np.concatenate([[self.at or 0], at]), gaps)
+        start = np.repeat(np.concatenate([[self.at or 0.0], begins]), gaps)
         if len(at):
-            self.at, self.number = int(at[-1]), int(number[-1])
-        t = ((b.pulse - start) * self.pulse_us + b.dtime * (self.unit["resolution_ps"] * 1e-6)).astype(np.float64)
+            self.at, self.number = float(begins[-1]), int(number[-1])
+        t = (b.pulse - start) * self.pulse_us + self._pulse_of(b) * (self.period * 1e-3)
         later = np.floor(t / self.raster.line_us).astype(np.int64)  # lines whose own pulse is missing
         begun = line >= 0  # photons before the first line pulse belong nowhere
         line, t = line + later, t - later * self.raster.line_us
@@ -223,6 +294,6 @@ class Placer:
             if off:
                 number = number.copy()
                 number[k:] -= off
-                self.lines.line -= off
+                self.lines.moved(off)
                 self.slipped += 1
         return number

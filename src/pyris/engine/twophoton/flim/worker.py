@@ -21,8 +21,8 @@ import numpy as np
 from .... import drivers
 from ...alone import Alone
 from ...workers import _high_priority, _queue_bytes
-from .decay import Clock
-from .images import Collector, masks
+from .decay import Clock, arrivals, responses
+from .images import Collector, masks, pulses_per_pixel
 from .ptu import PtuWriter
 from .records import Decoder, Placer, raster_of
 
@@ -70,7 +70,7 @@ class Show(threading.Thread):
         self.digitizer, self.lifetime, self.sync = digitizer, dict(lifetime), rates["sync"]
         self.line_offset = job["line_offset"]
         self.decoder = Decoder()
-        self.placer = Placer(self.plan, self._raster(job["show"]), unit, self.sync)
+        self.placer = Placer(self.plan, self._raster(job["show"]), unit, self.sync, arrivals(responses(lifetime["calibration"], len(inputs)), inputs))
         self.clock = Clock(unit["resolution_ps"], 1e9 / self.sync, unit["divider"])
         self.collector = None
         self.left_out, self._problem, self._t = 0, "", time.monotonic()
@@ -133,13 +133,15 @@ class Show(threading.Thread):
             self._t = now
             view = self.collector.view()
             if view is not None:
-                view.info = {**self.state(), "layer": self.collector.layer, "roi": self.plan.roi, "flyback": self.plan.flyback_lines, "aspect": self.plan.aspect}
+                view.info = {**self.state(), "layer": self.collector.layer, "pulses_per_pixel": pulses_per_pixel(self.plan, self.placer.raster, self.sync, view.scans),
+                             "roi": self.plan.roi, "flyback": self.plan.flyback_lines, "aspect": self.plan.aspect}
+                view.info["crowded"] = view.crowded()
                 self.tell("view", view)
 
     def state(self) -> dict:
         p = self.placer
         return {"missed_lines": p.missed, "extra_pulses": p.lines.extra if p.lines else 0, "slipped": p.slipped, "left_out": self.left_out,
-                "lines": p.number + 1, "pulse_us": p.pulse_us}
+                "lost": p.lost, "lines": p.number + 1, "pulse_us": p.pulse_us}
 
     def finish(self) -> None:
         self.todo.append(None)
@@ -164,6 +166,7 @@ class Run:
         self.writer = Writer(PtuWriter(job["path"], self.about, self.details, job["room"])) if job["path"] else None
         self.show = Show(job, self.about, rates, unit.used, unit.cfg["digitizer"], unit.d, tell)
         self.photons, self.problem, self.heard = 0, "", time.monotonic()
+        self.trouble: dict = {}  # in this scan, in words; also in the file
         self._rates_at, self._lines = time.monotonic(), 0
         try:
             unit.start(job["plan"])
@@ -181,6 +184,10 @@ class Run:
                 self.writer.put(records)
             self.photons += int(np.count_nonzero(records < 1 << 31))
             self.show.offer(records)
+        for name, words in self.unit.trouble.items():
+            if name not in self.trouble:
+                self.trouble[name] = words
+                self.tell("trouble", words)
         now = time.monotonic()
         if now - self._rates_at > RATES_S:
             self._rates_at = now
@@ -208,8 +215,8 @@ class Run:
             pulse = out["pulse_us"]
             out["records"] = self.writer.file.records
             try:
-                self.writer.file.close({**self.details, **(details or {}), "problem": self.problem, "scanned_lines": out["lines"],
-                                        **{k: out[k] for k in ("missed_lines", "slipped", "pulse_us")}},
+                self.writer.file.close({**self.details, **(details or {}), "problem": self.problem, "trouble": list(self.trouble.values()), "scanned_lines": out["lines"],
+                                        **{k: out[k] for k in ("missed_lines", "slipped", "lost", "pulse_us")}},
                                        pulse and pulse * 1e-6)
             except (OSError, ValueError) as error:
                 self.problem = self.problem or str(error)

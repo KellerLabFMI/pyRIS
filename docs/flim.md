@@ -37,20 +37,25 @@ Do not connect a detector to the digitizer and the unit with a T piece: split it
 
 ## Resonant scanning: what is different
 
-- A pixel lasts about 20 ns with 12 kHz, the laser pulses come every 12.5 ns. So photons are placed by their whole time after the line pulse, not by counted pixels.
-- The line pulse itself is only known to one laser pulse: an edge is blurred by up to 12.5 ns, about half a pixel.
+- A pixel lasts about 20 ns with 12 kHz, the laser pulses come every 12.5 ns. A photon belongs to the pixel in
+  which its laser pulse came, not to the one in which it arrived: else the lifetimes would be too short at one edge of each cell and too long at the other.
+- The unit knows the line pulse only to one laser pulse. pyRIS finds its exact time from the lines around it. Without that, some pixels would always get two
+  laser pulses and others one: fixed stripes of 13 %.
 - Most pixels get no photon in one scan. The live image has the photons of the last seconds, and each pixel can be averaged with those around it. ROIs have enough much earlier.
 - A missing line pulse does not shift the image: lines are numbered by time. The status line says how many were missing.
 - Pixels last equally long, as in the .bin files, so that ROIs fit on both. **Places as the mirror moves** makes straight images instead.
-- The TimeHarp 260 times at most 40 million laser pulses per second. pyRIS lets it time every second pulse of an 80 MHz laser and folds the times into one period.
+- The units cannot time any number of laser pulses: less than 40 million per second with a TimeHarp 260, 78 with a MultiHarp 150, 81 with a PicoHarp 330. pyRIS
+  sets their divider for it (4, 2 and 1 with an 80 MHz laser) and folds the times into one period.
+- If the laser pulses fail for a time, the clock of the unit stands still. pyRIS says it; a frame pulse (marker 2) puts the lines back in their places.
 - The unit's line pulse comes over another cable than the digitizer's: **Align lines** once, on bright cells.
 
 ## Calibration
 
-A lifetime is counted from when the light of a pulse arrives, which depends on cables and detector. Fill the field with a dye whose lifetime you know, enter it, and press
-**Dye of this lifetime**. **Take from the fit** needs no dye, but is less exact. Again after any change of cables, detectors, trigger levels or the wavelength.
+A lifetime is counted from when the light of a pulse arrives, which depends on cables and detector, so each detector has a calibration of its own. Fill the field with a dye whose lifetime you know, enter it, and press
+**Dye of this lifetime**: every detector that sees it is calibrated. **Take from the fit** needs no dye, but is less exact, and is for the detector that is shown. Again after any change of cables, detectors, trigger levels or the wavelength.
 
-Keep the photon rate of each detector below 5 % of the laser pulses (4 million per second with 80 MHz); the status line warns above. More light makes lifetimes too short.
+Keep the photon rate of each detector below 5 % of the laser pulses (4 million per second with 80 MHz); the status line warns above, and also when only the
+brightest places have more than 10 %. More light makes lifetimes too short. A TimeHarp 260 PICO is blind for 25 ns after each photon.
 How exact a lifetime is depends on the number of photons: about 0.03 ns for 2.6 ns with 18,000 photons.
 
 ## First steps with a real unit
@@ -60,4 +65,20 @@ How exact a lifetime is depends on the number of photons: about 0.03 ns for 2.6 
 3. Live view of bright beads: do they lie at the same places as in the image of the digitizer? Then **Align lines**.
 4. Measure a dye that is known, then a second one, and compare.
 
-With a PicoHarp 330 also check that pyRIS stops with a message when there is far too much light (its flags are taken to be those of the MultiHarp).
+With a PicoHarp 330 also check that pyRIS warns when there is far too much light (its flags are taken to be those of the MultiHarp).
+
+## Compared with FLIMage
+
+[FLIMage](https://github.com/ryoheiyasuda/FLIMage) of the Yasuda laboratory was read for comparison; no code of it is in pyRIS (its licence allows academic use only).
+
+| | FLIMage | pyRIS |
+|---|---|---|
+| Units | TimeHarp 260, MultiHarp 150, Becker & Hickl SPC-150, several boards | TimeHarp 260, MultiHarp 150, PicoHarp 330, one unit |
+| Place of a photon | whole laser pulses since the line; a pixel lasts a whole number of them, so not for pixels of 20 ns | laser pulses since the exact time of the line |
+| Saved | histograms of each frame | every photon |
+| Lifetime of a pixel | mean arrival time minus an offset | phasor, which counts the light left from the pulse before |
+| Mean of neighbouring pixels | each lifetime counts the same | by photons |
+| Fit | least squares with weights from the counts | likelihood of counted photons |
+| Missing line pulses | corrected at the next frame pulse, if there is one | corrected at once, and counted |
+| Laser pulses that fail | not noticed | said, and written in the file |
+| Fast z with a TAG lens, automatic uncaging, drift control | yes | no |

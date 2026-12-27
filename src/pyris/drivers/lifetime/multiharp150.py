@@ -1,4 +1,5 @@
-"""PicoQuant MultiHarp 150: a box on USB 3 with 4, 8 or 16 inputs. The P times in steps of 5 ps, the N in 80 ps. It times every pulse of an 80 MHz laser."""
+"""PicoQuant MultiHarp 150: a box on USB 3 with 4, 8 or 16 inputs. The P times in steps of 5 ps, the N in 80 ps. Its sync input
+has to stay below 78 million pulses per second: a laser with 80 MHz is divided by two."""
 
 from ...engine.device import Wire
 from ...engine.twophoton.flim.device import EDGES, wires

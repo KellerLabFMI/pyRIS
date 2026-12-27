@@ -16,7 +16,7 @@ from ...config import save_overrides
 from ...savefile import write_text
 from ...shutdown import NotUsed, end_process
 from ..scan import line_shift
-from .decay import Response, response_from
+from .decay import Response, response_from, responses
 from .images import View
 from .worker import flim_worker
 
@@ -48,25 +48,33 @@ class Flim:
 
     # ------------------------------------------------------------------ settings
     @property
-    def response(self) -> Response | None:
-        c = self.d["calibration"]
-        return Response(float(c["t0_ns"]), float(c["sigma_ns"]), str(c.get("source", ""))) if c else None
+    def responses(self) -> list:
+        """Of each detector; None: not calibrated."""
+        return responses(self.d["calibration"], len(self.e.channels))
 
-    def calibrate(self, response: Response) -> None:
-        """Kept for the setup: it depends on the cables and the detector, not on the sample."""
-        self.d["calibration"] = {"t0_ns": round(response.t0_ns, 4), "sigma_ns": round(response.sigma_ns, 4), "source": response.source,
-                                 "made": time.strftime("%Y-%m-%d %H:%M")}
+    def calibrate(self, k: int, response: Response) -> None:
+        """Of one detector. Kept for the setup: it depends on the cables and the detector, not on the sample."""
+        n = len(self.e.channels)
+        kept = [dict(c or {}) for c in (list(self.d["calibration"]) + [{}] * n)[:n]]
+        kept[k] = {"t0_ns": round(response.t0_ns, 4), "sigma_ns": round(response.sigma_ns, 4), "source": response.source, "made": time.strftime("%Y-%m-%d %H:%M")}
+        self.d["calibration"] = kept
         self._save()
-        self.e._msg(f"Lifetime calibration: the light of a pulse comes at {response.t0_ns:.2f} ns, spread {response.sigma_ns * 1000:.0f} ps ({response.source})")
+        self.e._msg(f"Lifetime calibration of {self.e.channels[k]}: the light of a pulse comes at {response.t0_ns:.2f} ns, spread {response.sigma_ns * 1000:.0f} ps ({response.source})")
 
-    def calibrate_with(self, k: int, tau_ns: float) -> None:
-        """With a dye whose lifetime is known, all over the image."""
+    def calibrate_with(self, tau_ns: float) -> list:
+        """With a dye whose lifetime is known, all over the image: every detector that sees enough of it. Returns them."""
         if self.view is None:
             raise RuntimeError("There are no photons yet: start the live view first.")
-        phasor, n = self.view.phasor_of(k, 0)
-        if n < 10_000:
-            raise RuntimeError(f"{n:.0f} photons are too few for a calibration: at least 10,000 are needed.")
-        self.calibrate(response_from(phasor, tau_ns, self.view.clock.omega))
+        view, done, most = self.view, [], 0.0
+        for row, k in enumerate(view.detectors):
+            phasor, n = view.phasor_of(row, 0)
+            most = max(most, n)
+            if n >= 10_000:
+                self.calibrate(k, response_from(phasor, tau_ns, view.clock.omega))
+                done.append(k)
+        if not done:
+            raise RuntimeError(f"{most:.0f} photons are too few for a calibration: at least 10,000 are needed.")
+        return done
 
     def set(self, **values) -> None:
         """seconds, sine, tau_ns, least_photons, smooth."""
@@ -133,7 +141,7 @@ class Flim:
             details = {"stack_id": names["stack"], "base": names["base"], "pixels": scan.roi[2], "lines": scan.roi[3], "scan": scan.to_dict(),
                        "line_offset": int(self.e.cfg["acquisition"]["line_offset"]), "shift_us": float(self.d["shift_us"]),
                        "digitizer": {k: d[k] for k in ("start_delay", "samples_per_pixel", "sample_rate_mhz")},
-                       "channels": list(self.e.channels), "calibration": dict(self.d["calibration"] or {}), "segments": []}
+                       "channels": list(self.e.channels), "calibration": [dict(c or {}) for c in self.d["calibration"]], "segments": []}
         room = 8192 + 60 * len(job["plan"].segments) if path else 0
         self.run = {"run": job["run"], "path": path, "plan": scan, "job": job, "dark": 0, "ready": False, "problem": "", "show": self._show()}
         self.commands.put(("start", {"run": job["run"], "plan": scan, "path": path, "details": details, "room": room, "show": self.run["show"],
@@ -207,6 +215,10 @@ class Flim:
             self.rates = data
         elif kind == "warning":
             self.e._msg(f"Lifetime: {data}", "WARN")
+        elif kind == "trouble":
+            self.e._msg(f"Lifetime: {data}.", "WARN")
+            if run is not None and run["job"]["kind"] == "record":
+                run["job"]["errors"].append(data)
         elif kind == "show_failed":
             self.e._msg(f"The lifetime images stopped, the photons are still saved: {data}", "ERROR")
         elif kind == "failed":
@@ -228,11 +240,12 @@ class Flim:
 
     # ------------------------------------------------------------------ time courses
     def _course(self, view: View) -> None:
-        response, now = self.response, time.monotonic() - self._begun
-        if response is None:
-            return
+        now, known = time.monotonic() - self._begun, self.responses
         from .decay import corrected, tau_of
         for row, k in enumerate(view.detectors):
+            response = known[k]
+            if response is None:
+                continue
             for r, name in enumerate(view.names):
                 z, n = view.phasor_of(row, r)
                 self.courses.append((round(now, 2), k, name, int(n), float(tau_of(*corrected(z.real, z.imag, response, view.clock.omega), view.clock.omega))))

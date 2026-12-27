@@ -51,6 +51,11 @@ class Response:
     sigma_ns: float
     source: str = ""  # how it was found
 
+    @classmethod
+    def of(cls, c: dict | None) -> Response | None:
+        """From the settings or a file."""
+        return cls(float(c["t0_ns"]), float(c["sigma_ns"]), str(c.get("source", ""))) if c else None
+
     def phasor(self, omega: float) -> complex:
         return np.exp(1j * omega * self.t0_ns - (omega * self.sigma_ns) ** 2 / 2)
 
@@ -178,6 +183,16 @@ def _guess(counts, clock: Clock) -> Response:
     c = (np.roll(c, 1) + c + np.roll(c, -1)) / 3
     k = int(np.argmax(np.roll(c, -1) - np.roll(c, 1)))
     return Response(float(clock.centers[k]), 0.1)
+
+
+def responses(kept, n: int) -> list:
+    """Of each of n detectors, None where it is not calibrated. Each has its own cable and its own delay."""
+    return [Response.of(c) for c in (list(kept or []) + [None] * n)[:n]]
+
+
+def arrivals(responses: list, inputs: list) -> dict:
+    """{input of the unit: when the light of a pulse arrives, in ns}, for Placer."""
+    return {i: r.t0_ns for r, i in zip(responses, inputs) if r is not None and i is not None}
 
 
 def pile_up(photons: float, pulses: float) -> float:

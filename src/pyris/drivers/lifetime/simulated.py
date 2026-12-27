@@ -15,26 +15,30 @@ T0_NS, SIGMA_NS = 2.0, 0.12
 PER_COUNT = 8e-3  # photons in one passage of a pixel for each count of the digitizer
 
 
-def photons(rng, light, bound, plan, raster, first, n, background=0.0):
-    """Photons of n scanned lines from number first on: (time after the start in µs, time after the laser pulse in ns). light: photons per pixel, bound: share
-    of the molecules with the short lifetime, both [line, pixel] of the frame."""
+def photons(rng, light, bound, plan, raster, first, n, sync_mhz):
+    """Photons of n scanned lines from number first on: (number of the laser pulse that made it, time after this pulse in ns). light: photons per pixel, bound:
+    share of the molecules with the short lifetime, both [line, pixel] of the frame. Light is made only at the pulses: a pixel gets one or two of them."""
     number = np.arange(first, first + n)
     y = number % plan.swept_lines // plan.line_average
-    amount = light[y]
+    most = int(np.ceil(raster.pixel_us * sync_mhz))  # pulses that a pixel can get
+    amount = light[y] * (most / (raster.pixel_us * sync_mhz))
     total = rng.poisson(amount.sum())
     at = np.searchsorted(np.cumsum(amount, dtype=float), rng.random(total) * amount.sum(), side="right").clip(0, amount.size - 1)
     line, x = np.divmod(at, amount.shape[1])
+    column = np.where(number[line] % 2 == 1, raster.width - 1 - x - raster.x0, x + raster.x0)
+    begins = (number[line] * raster.line_us + raster.delay_us + column * raster.pixel_us) * sync_mhz
+    pulse = np.ceil(begins).astype(np.int64) + rng.integers(0, most, total)
+    real = pulse < begins + raster.pixel_us * sync_mhz
+    line, x, pulse, total = line[real], x[real], pulse[real], int(real.sum())
     b = bound[y[line], x]
     short = rng.random(total) < b * BOUND_NS / (b * BOUND_NS + (1 - b) * FREE_NS)
     late = T0_NS + rng.normal(0, SIGMA_NS, total) + rng.exponential(1.0, total) * np.where(short, BOUND_NS, FREE_NS)
-    x = x + raster.x0
-    column = np.where(number[line] % 2 == 1, raster.width - 1 - x, x) + rng.random(total)
-    return number[line] * raster.line_us + raster.delay_us + column * raster.pixel_us, late
+    return pulse, late
 
 
-def records(t_us, late_ns, lines_us, line_bit, sync_mhz, resolution_ps, source=0, frames_us=(), frame_bit=0):
-    """What a unit makes of photons and line pulses."""
-    pulse = np.floor(np.asarray(t_us) * sync_mhz).astype(np.int64) + np.floor(np.asarray(late_ns) * sync_mhz / 1000).astype(np.int64)
+def records(made, late_ns, lines_us, line_bit, sync_mhz, resolution_ps, source=0, frames_us=(), frame_bit=0):
+    """What a unit makes of photons (made: number of their laser pulse) and line pulses."""
+    pulse = np.asarray(made, np.int64) + np.floor(np.asarray(late_ns) * sync_mhz / 1000).astype(np.int64)
     dtime = (np.asarray(late_ns) % (1000 / sync_mhz) * 1000 / resolution_ps).astype(np.int64)
     marks = [(np.floor(np.asarray(at) * sync_mhz).astype(np.int64), bit) for at, bit in ((lines_us, line_bit), (frames_us, frame_bit)) if len(at)]
     pulse_all = np.concatenate([pulse, *(m for m, _ in marks)])
@@ -91,7 +95,7 @@ class SimulatedLifetime(LifetimeUnit):
             t, late, source = [], [], []
             for k, used in enumerate(self.used):
                 if used is not None:
-                    a, b = photons(self.rng, light[k], bound, self.plan, self.raster, self.done, n)
+                    a, b = photons(self.rng, light[k], bound, self.plan, self.raster, self.done, n, float(self.d["laser_mhz"]))
                     t.append(a), late.append(b), source.append(np.full(len(a), used))
             self._rate = round(len(t[0]) / n * self.plan.line_rate_hz)
             lines = np.arange(self.done, self.done + n) * self.raster.line_us

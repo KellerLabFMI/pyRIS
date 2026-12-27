@@ -24,6 +24,7 @@ from ..reset_view import ResetView
 COLORS = "CET-I1"  # all equally bright: only photons make a pixel brighter
 COLUMNS = ("ROI", "Photons", "Lifetime (ns)", "Fit (ns)", "Bound (%)")
 TOO_MANY = 0.05  # photons per laser pulse
+CROWDED = 0.1  # the same at the brightest places
 FIT_S = 0.05  # for the fits of all ROIs at one update; the rest has its turn at the next ones
 
 
@@ -55,7 +56,7 @@ class FlimWindow(QtWidgets.QWidget):
         self.setWindowTitle("Lifetimes")
         self.engine, self.flim = engine, engine.flim
         self.d = self.flim.d
-        self.saved = None  # (view, response) of a file that is open
+        self.saved = None  # (view, responses of the detectors) of a file that is open
         self._drawn, self._fit, self._job = None, None, None
         self._fits, self._next = {}, 0  # of the ROIs by name; the one whose turn it is
         self._part = 0.0
@@ -246,7 +247,7 @@ class FlimWindow(QtWidgets.QWidget):
         self.dye.setValue(4.0)
         self.dye.setSuffix(" ns")
         self.dye.setAccessibleName("Lifetime of the dye")
-        self.dye_btn = self._button("Dye of this lifetime", "Fill the whole image with a dye whose lifetime you know, and start the live view", self._with_dye)
+        self.dye_btn = self._button("Dye of this lifetime", "Fill the whole image with a dye whose lifetime you know, and start the live view. Calibrates every detector that sees it", self._with_dye)
         self.fit_btn = self._button("Take from the fit", "When the light of a pulse arrives and how much it is spread, from the fit of the decay that is shown. "
                                     "Less exact than a dye that is known", self._from_fit)
         body.addLayout(theme.side_by_side((self.dye, 0), (self.dye_btn, 1), (self.fit_btn, 1)))
@@ -288,8 +289,10 @@ class FlimWindow(QtWidgets.QWidget):
         super().closeEvent(ev)
 
     def shown(self):
-        """(view, response) that is on the screen."""
-        return self.saved or (self.flim.view, self.flim.response)
+        """(view, response of the detector that is chosen) on the screen."""
+        view, known = self.saved or (self.flim.view, self.flim.responses)
+        k = view.detectors[self._row(view)] if view else self.detector.currentData()
+        return view, known[k] if k is not None and k < len(known) else None
 
     def _model(self, *_):
         self.known[1].setEnabled(self.parts.currentData() == 2)
@@ -332,7 +335,7 @@ class FlimWindow(QtWidgets.QWidget):
         self.open_btn.setEnabled(self._job is None and self.engine.state != "recording")
         r = self.shown()[1]
         self.calibration.setText(f"Light arrives at {r.t0_ns:.2f} ns, spread {1000 * r.sigma_ns:.0f} ps ({r.source})" if r else
-                                 "Not calibrated: the image has no lifetimes yet.")
+                                 "This detector is not calibrated: its image has no lifetimes yet.")
         if self._job is not None:
             self.status.set("busy", "Reading the file")
         elif saved:
@@ -348,7 +351,12 @@ class FlimWindow(QtWidgets.QWidget):
             share = decay.pile_up(most, f.rates["sync"])
             words = f"{most / 1e6:.2f} million photons per second, {100 * share:.1f} % of the laser pulses"
             info = f.view.info if f.view else {}
-            if share > TOO_MANY:
+            crowded = info.get("crowded", 0.0)
+            if info.get("lost") and not self.d["frame_marker"]:
+                self.status.set("warning", "The laser pulses failed for a time, so the lines can be at the wrong place: stop and start again")
+            elif crowded > CROWDED and share <= TOO_MANY:
+                self.status.set("warning", f"{words}, but {100 * crowded:.0f} % at the brightest places: lifetimes there get too short. Use less laser power")
+            elif share > TOO_MANY:
                 self.status.set("warning", f"{words}. Above {100 * TOO_MANY:.0f} % the lifetimes get too short: use less laser power")
             elif info.get("left_out"):
                 self.status.set("warning", f"{words}. This computer cannot show all of them; the file has them all")
@@ -452,7 +460,7 @@ class FlimWindow(QtWidgets.QWidget):
         self._drawn = None
 
     def _with_dye(self):
-        self._try(lambda: self.flim.calibrate_with(self._row(self.flim.view), self.dye.value()))
+        self._try(lambda: self.flim.calibrate_with(self.dye.value()))
 
     def _from_fit(self):
         """From a fit of the same decay in which nothing about the instrument is taken as known."""
@@ -463,7 +471,7 @@ class FlimWindow(QtWidgets.QWidget):
             f = self.fit_of(view, self._row(view), max(0, self.table.currentRow()), None)
             if isinstance(f, str):
                 raise RuntimeError(f)
-            self.flim.calibrate(decay.Response(f.t0, f.sigma, "from a fit"))
+            self.flim.calibrate(view.detectors[self._row(view)], decay.Response(f.t0, f.sigma, "from a fit"))
         self._try(go)
 
     def _align(self):
@@ -515,7 +523,7 @@ class FlimWindow(QtWidgets.QWidget):
             QtWidgets.QMessageBox.warning(self, "Lifetimes", got)
         elif got is not None:
             view, response = got
-            self.saved = view, response or self.flim.response
+            self.saved = view, response if any(response) else self.flim.responses
             self._draw_again()
 
     def _live(self):

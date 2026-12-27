@@ -272,7 +272,7 @@ TWOPHOTON: dict = {
         "serial": "",
         "library": "",
         "shift_us": 0.0,  # the unit gets the line pulse by so much earlier than the digitizer (Align in the window for lifetimes)
-        "calibration": {},  # t0_ns, sigma_ns: when the light of a pulse arrives, and its spread. Measured in the window for lifetimes
+        "calibration": [],  # of each detector, {} if it has none: t0_ns, sigma_ns: when the light of a pulse arrives, and its spread. Measured in the window for lifetimes
         "seconds": 5.0,  # the images are made from the photons of this time
         "sine": False,  # places as the mirror moves, instead of the pixels of the .bin files
         "tau_ns": [1.0, 3.5],  # colours of the image

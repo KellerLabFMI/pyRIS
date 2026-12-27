@@ -3,6 +3,7 @@
 import ctypes
 import os
 import time
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -19,7 +20,7 @@ from pyris.engine.playback import Region
 from pyris.engine.twophoton.engine import TwoPhotonEngine
 from pyris.engine.twophoton.flim import decay, ptu
 from pyris.engine.twophoton.flim.images import Collector, masks
-from pyris.engine.twophoton.flim.records import Decoder, Placer, encode, raster_of
+from pyris.engine.twophoton.flim.records import Decoder, Lines, Placer, encode, raster_of
 from pyris.engine.twophoton.scan import make_plan
 
 
@@ -77,20 +78,16 @@ def collect(cfg, plan, records, unit, sync=80e6, regions=(), sine=False):
     return c.view(), p
 
 
-def taken(cfg, plan, image, bound=0.0, sync=80.0, frames=4, resolution=25.0, drop=(), half=False, mirror_hz=None, frame_marks=False):
-    """Records of a scan. half: the unit times every second laser pulse. mirror_hz: the mirror is not as fast as the settings say."""
+def taken(cfg, plan, image, bound=0.0, sync=80.0, frames=4, resolution=25.0, drop=(), half=False, mirror_hz=12000.7, frame_marks=False):
+    """Records of a scan. half: the unit times every second laser pulse. mirror_hz: the mirror is not as fast as the settings say, and never in step with the laser."""
     rng = np.random.default_rng(3)
-    raster = raster_of(plan, cfg["digitizer"], 0, cfg["lifetime"])
+    raster = replace(raster_of(plan, cfg["digitizer"], 0, cfg["lifetime"]), line_us=1e6 / (2 * mirror_hz))
     n = frames * plan.swept_lines
-    t, late = sim.photons(rng, image, np.full(plan.shape, bound), plan, raster, 0, n)
+    made, late = sim.photons(rng, image, np.full(plan.shape, bound), plan, raster, 0, n, sync)
     lines = np.arange(n) * raster.line_us
-    if mirror_hz:
-        k = np.floor(t / raster.line_us)
-        real = 1e6 / (2 * mirror_hz)
-        t, lines = t + k * (real - raster.line_us), np.arange(n) * real
     marks = lines[::plan.swept_lines] if frame_marks else ()
     lines = np.delete(lines, list(drop))
-    pulse, dtime, what, special = sim.records(t, late, lines, 1, sync, resolution, 0, marks, 2)
+    pulse, dtime, what, special = sim.records(made, late, lines, 1, sync, resolution, 0, marks, 2)
     if half:  # a time counts from the last pulse with an even number
         dtime = dtime + np.where(special == 0, pulse % 2, 0) * round(1e6 / sync / resolution)
         pulse = pulse // 2 * (2 if half == "all" else 1)
@@ -104,12 +101,60 @@ def test_photons_are_at_their_pixels(tmp_path):
     view, placer = collect(cfg, plan, records, unit_of(cfg))
     got = view.counts[0]
     assert got.sum() > 0.985 * n and placer.missed == 0 and view.scans == pytest.approx(40)
-    # a line pulse is only known to the laser pulse, 12.5 ns; a pixel lasts 20 ns
-    near = np.maximum(np.maximum(np.roll(image, 1, 1), np.roll(image, -1, 1)), image) > 0
-    assert got[~near].sum() < 0.002 * n
-    # whole width of each stripe, as its edges are blurred
-    full, half, last = got[20:60, 98:105].sum() / 120, got[200:220, 638:702].sum() / 1200, got[390:, 3:11].sum() / 40
+    assert got[image == 0].sum() < 0.03 * n  # hardly any in a pixel beside its own
+    full, half, last = got[20:60, 100:103].mean(), got[200:220, 640:700].mean(), got[390:, 5:9].mean()
     assert half / full == pytest.approx(0.5, abs=0.04) and last / full == pytest.approx(0.8, abs=0.1)
+
+
+@pytest.mark.parametrize("divider", [1, 2, 4])
+def test_no_stripes_and_no_false_lifetimes_at_edges(tmp_path, divider):
+    """A pixel lasts 1.6 laser pulses. Were lines counted in whole pulses, some pixels would always get two of them and others one; were photons placed by their
+    arrival, the late ones would be in the next pixel. Both would show here."""
+    cfg, plan = scene(tmp_path)
+    image = np.zeros(plan.shape)
+    image[30:370, 100:103], image[30:370, 300:600] = 4.0, 0.25
+    records, _ = taken(cfg, plan, image, frames=30)
+    if divider > 1:
+        records = timed(records, divider)
+    view, placer = collect(cfg, plan, records, unit_of(cfg, divider=divider))
+    n = view.counts[0][30:370].sum(axis=0)
+    flat = n[305:595]
+    assert flat.std() / flat.mean() < 1.4 / np.sqrt(flat.mean())  # nothing but the noise of the photons
+    assert n[98] + n[104] < 0.01 * n[101] and n[100:103].std() < 0.03 * n[101]
+    w = view.clock.omega
+    for x in (100, 101, 102):
+        g, s = (np.nansum(a[0][30:370, x] * view.counts[0][30:370, x]) / n[x] for a in (view.g, view.s))
+        assert decay.tau_of(*decay.corrected(g, s, decay.Response(sim.T0_NS, sim.SIGMA_NS), w), w) == pytest.approx(sim.FREE_NS, abs=0.1), x
+
+
+def timed(records, divider, res=500):
+    """As a unit whose divider lets only some laser pulses through, and that counts only those."""
+    b = Decoder().feed(records)
+    special = np.concatenate([np.zeros(len(b.pulse), int), np.ones(len(b.marker), int)])
+    pulse = np.concatenate([b.pulse, b.marker])
+    dtime = np.concatenate([b.dtime + (b.pulse % divider) * res, np.zeros(len(b.marker), int)])
+    order = np.lexsort((1 - special, pulse))
+    return encode(pulse[order] // divider, dtime[order], np.concatenate([b.input, b.bits])[order], special[order])
+
+
+def test_the_exact_time_of_a_line():
+    """Lines begin anywhere between two laser pulses; the unit tells only the pulse before. The two directions need not be evenly apart."""
+    lines, number = Lines(3333.0), np.arange(6000)
+    real = 17.3 + number * 3331.871 + np.where(number % 2, 40.6, 0) + 5 * np.sin(number / 4000)
+    got = []
+    for part in np.array_split(number, 9):
+        at = np.floor(real[part]).astype(np.int64)
+        got.append(lines.exact(lines.feed(at), at))
+    off = np.concatenate(got) - real
+    assert np.abs(off).max() < 1 and off[100:].std() < 0.1 and abs(off.mean()) < 0.05
+
+
+def test_lines_after_the_laser_failed():
+    lines = Lines(3333.0)
+    at = np.arange(200) * 3333
+    assert np.array_equal(lines.feed(at), np.arange(200))
+    after = lines.feed(at[-1] + 1200 + np.arange(1, 60) * 3333)  # the counter stood still for a time
+    assert lines.lost == 1 and (after[:7] == -1).all() and (np.diff(after[7:]) == 1).all() and after[-1] > 200
 
 
 @pytest.mark.parametrize("half", ["all", "timed"])
@@ -120,8 +165,7 @@ def test_a_unit_that_times_every_second_pulse(tmp_path, half):
     records, n = taken(cfg, plan, image, half=half)
     view, placer = collect(cfg, plan, records, unit_of(cfg, divider=2))
     assert placer.pulse_us == pytest.approx(0.0125 if half == "all" else 0.025)
-    near = sum(np.roll(image, k, 1) for k in (-2, -1, 0, 1, 2)) > 0
-    assert view.counts[0].sum() > 0.97 * n and view.counts[0][~near].sum() < 0.002 * n
+    assert view.counts[0].sum() > 0.97 * n and view.counts[0][image == 0].sum() < 0.05 * n
     assert decay.fit(view.decays[0, 0], view.clock).taus[0] == pytest.approx(sim.FREE_NS, rel=0.03)
 
 
@@ -274,13 +318,13 @@ def test_a_recording_with_its_photons(engine):
 def test_live_view_and_lifetimes(engine, tmp_path):
     e = engine
     light(e)
-    e.flim.calibrate(decay.Response(sim.T0_NS, sim.SIGMA_NS, "known"))
+    [e.flim.calibrate(k, decay.Response(sim.T0_NS, sim.SIGMA_NS, "known")) for k in (0, 1)]
     e.start_live()
     until(e, lambda: e.flim.count >= 4)
     v = e.flim.view
     f = decay.fit(v.decays[0, 0], v.clock)
     assert sim.BOUND_NS < f.tau_mean < sim.FREE_NS + 0.1 and e.flim.courses and e.flim.finished is None
-    tau, n = v.tau(0, e.flim.response, 3)
+    tau, n = v.tau(0, e.flim.responses[0], 3)
     assert tau.shape == v.counts[0].shape and np.nanmedian(tau[n > 30]) > 1.0
     e.set_regions([Region("R1", "circle", 250, 130, radius=8)])
     until(e, lambda: e.flim.view is not None and "R1" in e.flim.view.names)
@@ -313,6 +357,19 @@ def test_lines_are_brought_in_line(tmp_path, wrong_us):
         e.wait_idle(20)
     finally:
         e.shutdown()
+
+
+def test_each_detector_has_its_own_calibration(engine):
+    """Their cables are not equally long. A dye calibrates all that see it."""
+    e = engine
+    light(e)
+    e.start_live()
+    until(e, lambda: e.flim.view is not None and e.flim.view.decays[:, 0].sum(axis=1).min() > 12_000)
+    assert e.flim.calibrate_with(2.0) == [0, 1] and None not in e.flim.responses
+    e.flim.calibrate(1, decay.Response(5.0, 0.2, "x"))
+    assert e.flim.responses[0].source == "dye of 2 ns" and e.flim.responses[1].t0_ns == 5.0 and len(e.cfg["lifetime"]["calibration"]) == 2
+    e.stop()
+    e.wait_idle(20)
 
 
 def test_images_go_on_without_the_unit(engine):
@@ -428,7 +485,7 @@ def test_a_unit_opens_measures_and_closes(tmp_path, monkeypatch, name):
     u, library = unit(tmp_path, monkeypatch, name, Library(prefix, model, base_ps=base, records=(a, b)))
     u.open()
     assert u.connected and u.serial == "0123456" and u.model == model
-    assert u.divider == (2 if name == "timeharp260" else 1) and ("SetSyncDiv", 0, u.divider) in library.calls
+    assert u.divider == {"timeharp260": 4, "multiharp150": 2, "picoharp330": 1}[name] and ("SetSyncDiv", 0, u.divider) in library.calls
     assert u.resolution_ps == base and u.resolution_ps * 32768 >= 12_500 * u.divider  # the finest one that still covers a period
     names = [c[0] for c in library.calls]
     assert names.index("OpenDevice") < names.index("Initialize") < names.index("SetSyncDiv") < names.index("SetMarkerEnable")
@@ -437,10 +494,12 @@ def test_a_unit_opens_measures_and_closes(tmp_path, monkeypatch, name):
     assert u.rates() == {"sync": 80_000_000, "inputs": [1000, 2000]}
     u.start(None)
     assert np.array_equal(u.read(), a) and np.array_equal(u.read(), b) and len(u.read()) == 0
-    for flag, words in ((0x2, "too slow"), (u.dropped, "too much light"), (0x10, "hardware")):
+    for flag, words in ((0x2, "too slow"), (0x10, "hardware")):
         library.flags = flag
         with pytest.raises(RuntimeError, match=words):
             u.read()
+    library.flags = u.dropped | 0x4  # the scan goes on, and says it
+    assert len(u.read()) == 0 and set(u.trouble) == {"dropped", "sync_lost"}
     u.close()
     names = [c[0] for c in library.calls]
     assert names.count("StartMeas") == names.count("StopMeas") == 1 and names[-1] == "CloseDevice"
@@ -505,7 +564,7 @@ def test_the_window_for_lifetimes(window):
     w.lifetime_btn.click()
     f = w.lifetimes
     assert f.isVisible() and f.detector.count() == 2 and not f.align_btn.isEnabled()
-    e.flim.calibrate(decay.Response(sim.T0_NS, sim.SIGMA_NS, "known"))
+    [e.flim.calibrate(k, decay.Response(sim.T0_NS, sim.SIGMA_NS, "known")) for k in (0, 1)]
     e.start_live()
     wait(lambda: f.table.rowCount() == 2 and f.table.item(0, 2).text())
     assert [f.table.item(r, 0).text() for r in (0, 1)] == ["Whole image", "R1"] and sim.BOUND_NS < float(f.table.item(0, 2).text()) < sim.FREE_NS + 0.1
@@ -517,14 +576,14 @@ def test_the_window_for_lifetimes(window):
     f.parts.setCurrentIndex(0)
     wait(lambda: f.fit_btn.isEnabled())
     f.fit_btn.click()
-    assert e.flim.response.source == "from a fit" and e.flim.response.t0_ns == pytest.approx(sim.T0_NS, abs=0.3)
+    assert [r.source for r in e.flim.responses] == ["from a fit", "known"] and e.flim.responses[0].t0_ns == pytest.approx(sim.T0_NS, abs=0.3)
     e.stop()
     wait(lambda: e.state == "idle" and e.flim.run is None)
     e.start_recording()
     wait(lambda: e.state == "idle" and e.flim.finished)
     f.read(e.flim.finished["path"])
     wait(lambda: f.saved and f.table.rowCount() == 2 and "File" in f.status.text())
-    assert f.saved[0].counts.sum() > 0.8 * e.flim.finished["photons"] and f.saved[1].source == "from a fit"
+    assert f.saved[0].counts.sum() > 0.8 * e.flim.finished["photons"] and f.saved[1][0].source == "from a fit"
     f.live_btn.click()
     f.close()
     assert not f.timer.isActive()

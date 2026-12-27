@@ -10,7 +10,6 @@ WITH A REAL UNIT. CHECK there: the rates that are shown against those of the mak
 from __future__ import annotations
 
 import ctypes
-import math
 import os
 import time
 from ctypes import byref, c_double, c_int, c_uint32, create_string_buffer
@@ -26,6 +25,7 @@ LONGEST_MS = 360_000_000  # 100 hours
 FIFO_FULL = 0x0002
 SYNC_LOST = 0x0004
 HARDWARE_ERROR = 0x0010
+NO_COUNTS = 0x0010  # warning: no photons. Before a scan there is no light yet
 RATES_AFTER_S = 0.2  # the unit needs 150 ms for its first rates
 
 
@@ -37,7 +37,7 @@ class PicoQuantUnit(LifetimeUnit):
     asks_size = False  # ReadFiFo wants to be told how many there is room for
     clock_source = True  # Initialize has an argument for it
     dropped = 0x0040  # flag: photons were left out because there were too many
-    most_sync_mhz = 1e9  # that it can time without a divider
+    most_sync_mhz = 78.0  # it can time fewer pulses than this without a divider, the maker's manual says; above it loses some
     text = 24  # characters of the model
     dll, number, measures = None, None, False
 
@@ -134,7 +134,10 @@ class PicoQuantUnit(LifetimeUnit):
         n = self.d["sync_divider"]
         if n:
             return int(n)
-        return 2 ** max(0, math.ceil(math.log2(float(self.d["laser_mhz"]) / self.most_sync_mhz)))
+        divider = 1
+        while float(self.d["laser_mhz"]) / divider >= self.most_sync_mhz:
+            divider *= 2
+        return divider
 
     def _levels(self, used) -> None:
         sync, light = int(self.d["sync_level_mv"]), int(self.d["input_level_mv"])
@@ -165,7 +168,7 @@ class PicoQuantUnit(LifetimeUnit):
 
     def warnings(self):
         """Only valid after the rates were read."""
-        found = self._get("GetWarnings")
+        found = self._get("GetWarnings") & ~NO_COUNTS
         if not found:
             return ""
         words = create_string_buffer(16384)
@@ -174,6 +177,7 @@ class PicoQuantUnit(LifetimeUnit):
 
     def start(self, plan):
         self.stop()
+        self.trouble = {}
         self.buffer = np.empty(self.block, np.uint32)
         self._call("StartMeas", LONGEST_MS)
         self.measures = True
@@ -183,7 +187,9 @@ class PicoQuantUnit(LifetimeUnit):
         if flags & FIFO_FULL:
             raise RuntimeError("photons were lost: the memory of the unit is full, because this computer was too slow or there is too much light")
         if flags & self.dropped:
-            raise RuntimeError("photons were lost: there is too much light for the unit")
+            self.trouble["dropped"] = "the unit left out photons because too many came at once: bright places are too dark. Use less laser power"
+        if flags & SYNC_LOST:
+            self.trouble["sync_lost"] = "the unit lost the pulses of the laser for a time. Lifetimes from then on can be wrong: check the laser and its cable"
         if flags & HARDWARE_ERROR:
             raise RuntimeError("the unit reports an error of its hardware")
         n = c_int()

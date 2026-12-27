@@ -41,6 +41,7 @@ class LifetimeUnit(Device):
     model = serial = ""
     resolution_ps = 0.0  # of the time after the pulse
     divider = 1  # only every so many laser pulses are timed
+    trouble: dict = {}  # what went wrong in this scan although it goes on: {name: words}
 
     def __init__(self, cfg, world=None):
         super().__init__(cfg, world)

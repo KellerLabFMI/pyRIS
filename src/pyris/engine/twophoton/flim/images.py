@@ -36,6 +36,14 @@ class View:
             g, s = corrected(g / n, s / n, response, self.clock.omega)
         return tau_of(g, s, self.clock.omega), n
 
+    def crowded(self) -> float:
+        """Photons per laser pulse in the brightest places, of about 5 x 5 pixels. There lifetimes get too short long before the mean of the image shows it."""
+        from scipy.ndimage import uniform_filter
+        pulses = self.info.get("pulses_per_pixel", 0.0)
+        if pulses < 60:  # too few to tell
+            return 0.0
+        return max(float(uniform_filter(n, 5, mode="constant").max()) for n in self.counts) / pulses
+
     def phasor_of(self, k: int, roi: int) -> tuple[complex, float]:
         """(phasor as measured, photons) of a ROI."""
         d = self.decays[k, roi]
@@ -135,6 +143,11 @@ class Collector:
         lines = until - (self.lines0 or 0)
         return View(np.rint(n).astype(np.float32).reshape(shape), g, s, np.maximum(self.sum[1], 0), [r[0] for r in self.regions], self.clock,
                     lines / self.plan.swept_lines, lines / self.plan.line_rate_hz, list(self.detectors))
+
+
+def pulses_per_pixel(plan, raster, sync_hz: float, scans: float) -> float:
+    """Laser pulses that each pixel of the image got."""
+    return raster.pixel_us * 1e-6 * sync_hz * plan.line_average * scans / plan.layers
 
 
 def masks(regions, plan) -> list:
