@@ -44,7 +44,7 @@ def test_one_file_holds_images_and_settings(tmp_path, saved):
     w.finish({"Frames_saved": w.frames})
     images, settings = _all(path)
     assert len(images) == saved and all(np.array_equal(a, _image(i)) for i, a in enumerate(images))
-    assert settings == {"FrameRate": "50", "LED": "470 nm", "Frames_saved": str(saved)}
+    assert settings == {"FrameRate": "50", "Images_per_second": "50.0", "LED": "470 nm", "Frames_saved": str(saved)}
     assert _valid(path) == 50 and [p.name for p in tmp_path.iterdir()] == [path.name]
     if saved:
         movie = Nwb(path)
@@ -95,6 +95,17 @@ def test_a_program_that_is_killed_leaves_a_readable_file(tmp_path):
     assert nwbmovie.complete(path) == 37
     images, _ = _all(path)
     assert len(images) == 37 and np.array_equal(images[-1], _image(36)) and _valid(path) and not nwbmovie.beside(path).exists()
+
+
+def test_lost_images_do_not_end_a_file_that_was_cut_off(tmp_path):
+    """They are saved as zeros. Nothing was noted: it is killed in the first second."""
+    w = _writer(tmp_path / "a_ch525.nwb", 900)
+    for i in range(60):
+        w.write(_image(i) * (not 20 <= i < 50))
+    w._shut(False)
+    with h5py.File(w.path, "r+") as f:
+        f[nwbmovie.WRITTEN][0] = 0
+    assert len(list(nwbmovie.images_by_places(w.path))) == 60 and nwbmovie.complete(w.path) == 60
 
 
 def test_nothing_is_written_over(tmp_path):

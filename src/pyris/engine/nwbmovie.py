@@ -3,10 +3,11 @@
 An HDF5 file that is being written by the HDF5 library cannot be read any more if the program is killed. So the library does nothing during the recording:
 
   before     the file is made whole, with all settings and room for all planned images, and closed. Where each image goes is noted
-  recording  each image is written to its place as plain bytes, as into a .wid. After it, how many there are (general/pyris/images_written)
+  recording  each image is written to its place as plain bytes, as into a .wid, and nothing else by that thread. Another one notes about every second how many
+             there are (general/pyris/images_written): to write that after each image would hold up the images while the system brings the same place to the disk
   after      the room that is not used is given back, and what is only known now is added to the settings
 
-So the file can be opened at any moment. After a kill it has its planned length, and images_written says how many images are real: complete() ends such a file.
+So the file can be opened at any moment. After a kill it has its planned length, and what was not written is zero: complete() finds the last image and ends such a file.
 Until it is closed there is a small file beside it (.nwb.places) with the place of each image: with it the images are found even if the inside of the file is damaged.
 
   acquisition/<channel>/data      [image, line, pixel], as the camera gives them. One piece for each image, not compressed
@@ -22,6 +23,7 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import threading
 import uuid
 from pathlib import Path
 
@@ -29,6 +31,7 @@ import numpy as np
 
 OURS, SETTINGS, WRITTEN = "general/pyris", "general/pyris/settings", "general/pyris/images_written"
 PLACES = ".places"  # added to the name of the file while it is open
+NOTE_S = 1.0  # so often it is noted how many images there are
 AXES = ("image", "line", "pixel")  # labels of the dimensions
 
 
@@ -59,7 +62,7 @@ def make(path: Path, channel: str, frame_shape, images: int, fps: float, setting
         about = dict(h[name].attrs)
         del h[name]
         kept = h.require_group(SETTINGS)
-        for k, v in settings.items():
+        for k, v in {**settings, "Images_per_second": fps}.items():
             kept.attrs[k] = str(v)
         how = h5py.h5p.create(h5py.h5p.DATASET_CREATE)
         how.set_layout(h5py.h5d.CONTIGUOUS)
@@ -98,6 +101,8 @@ class NwbWriter:
         self.frames = 0  # in all files
         self.files: list[list] = []  # [path, images in it]
         self._f = None
+        self._over = threading.Event()
+        self._noter = None
         self._open(self.path)
 
     def _open(self, path: Path) -> None:
@@ -108,7 +113,23 @@ class NwbWriter:
                                             "number_at": self._number_at, "settings": {k: str(v) for k, v in self.settings.items()}, "places": self._places}))
         self._f = open(path, "r+b", buffering=0)
         os.fsync(self._f.fileno())  # the inside of the file is on the disk before the first image
-        self.files.append([path, 0])
+        self.files.append(now := [path, 0])
+        self._over = threading.Event()
+        self._noter = threading.Thread(target=self._note, args=(path, self._number_at, now, self._over), name="images written", daemon=True)
+        self._noter.start()
+
+    @staticmethod
+    def _note(path: Path, at: int, now: list, over: threading.Event) -> None:
+        try:
+            with open(path, "r+b", buffering=0) as f:
+                last = 0
+                while not over.wait(NOTE_S):
+                    if now[1] != last:
+                        last = now[1]
+                        f.seek(at)
+                        f.write(last.to_bytes(8, "little"))
+        except OSError:  # the images are found without it, only not as fast
+            pass
 
     def write(self, frame: np.ndarray) -> None:
         if frame.shape != self.shape:
@@ -119,7 +140,6 @@ class NwbWriter:
         now = self.files[-1]
         self._put(self._places[now[1]], memoryview(np.ascontiguousarray(frame, "<u2")).cast("B"))
         now[1] += 1
-        self._put(self._number_at, now[1].to_bytes(8, "little"))
         self.frames += 1
 
     def _put(self, at: int, data) -> None:
@@ -132,6 +152,9 @@ class NwbWriter:
         pass  # nothing is held back
 
     def _shut(self, wait_for_disk: bool) -> None:
+        self._over.set()
+        if self._noter:
+            self._noter.join(5)
         if self._f and not self._f.closed:
             if wait_for_disk:
                 os.fsync(self._f.fileno())
@@ -142,7 +165,7 @@ class NwbWriter:
 
     def finish(self, settings: dict) -> None:
         for path, images in self.files:
-            complete(path, settings if path == self.path else {**settings, "Frames_saved": images})
+            complete(path, settings if path == self.path else {**settings, "Frames_saved": images}, images)
 
 
 def beside(path: Path) -> Path:
@@ -164,18 +187,31 @@ def _data(f):
 
 
 def written(f) -> int:
-    """How many images of this open file are real."""
-    return min(int(f[WRITTEN][0]), len(_data(f)))
+    """How many images of this open file are real. After a kill there may be more than were noted: they are looked for."""
+    data = _data(f)
+    return _last(int(f[WRITTEN][0]), len(data), lambda i: bool(np.any(data[i])), float(f[SETTINGS].attrs["Images_per_second"]))
 
 
-def complete(path, settings: dict | None = None) -> int:
-    """The end of a recording, also of one that was cut off: only the images that were written stay. Returns their number."""
+def _last(noted: int, planned: int, is_there, fps: float) -> int:
+    """An image of zeros can be one that was lost: only after many of them nothing more is expected."""
+    n = at = min(noted, planned)
+    patience = max(200, int(10 * NOTE_S * fps))
+    while at < planned and at - n < patience:
+        at += 1
+        if is_there(at - 1):
+            n = at
+    return n
+
+
+def complete(path, settings: dict | None = None, images: int | None = None) -> int:
+    """The end of a recording, also of one that was cut off: only the images that were written stay. images: how many, if it is known. Returns their number."""
     import h5py
     path = Path(path)
     with h5py.File(path, "r+") as f:
-        n, data = written(f), _data(f)
+        n, data = written(f) if images is None else images, _data(f)
         if len(data) != n:
             data.resize(n, 0)
+        f[WRITTEN][0] = n
     with h5py.File(path, "r+") as f:  # again, so that the room behind the images is given back first
         for k, v in (settings or {}).items():
             f[SETTINGS].attrs[k] = str(v)
@@ -191,8 +227,12 @@ def images_by_places(path):
     path = Path(path)
     about = json.loads(beside(path).read_text())
     n_lines, line_length = about["shape"]
+    places = about["places"]
     with open(path, "rb") as f:
+        def image(i: int) -> np.ndarray:
+            f.seek(places[i])
+            data = np.frombuffer(f.read(2 * n_lines * line_length), about["dtype"])
+            return data.reshape(n_lines, line_length) if data.size == n_lines * line_length else np.zeros((n_lines, line_length), "<u2")
         f.seek(about["number_at"])
-        for at in about["places"][:int.from_bytes(f.read(8), "little")]:
-            f.seek(at)
-            yield np.frombuffer(f.read(2 * n_lines * line_length), about["dtype"]).reshape(n_lines, line_length)
+        for i in range(_last(int.from_bytes(f.read(8), "little"), len(places), lambda i: bool(np.any(image(i))), about["fps"])):
+            yield image(i)
