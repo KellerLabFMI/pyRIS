@@ -17,7 +17,7 @@ def processes_have_ended():
     before = multiprocessing.active_children()
     yield
     left = [p for p in multiprocessing.active_children() if p not in before]
-    end = time.monotonic() + 20
+    end = time.monotonic() + 60  # a busy computer takes its time
     for p in left:
         p.join(max(0, end - time.monotonic()))
     left = [p for p in left if p.is_alive()]

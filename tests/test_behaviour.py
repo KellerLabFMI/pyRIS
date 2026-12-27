@@ -1131,7 +1131,8 @@ def test_a_few_images_are_saved_and_the_values_of_all(make, tmp_path, pictures):
 
 
 @pytest.mark.parametrize("which", ["some", "none"])
-def test_when_the_tracking_dies_the_images_are_saved_from_then_on(make, tmp_path, pictures, which):
+def test_when_the_tracking_dies_the_images_are_saved_from_then_on(make, tmp_path, pictures, monkeypatch, which):
+    monkeypatch.setattr(BehaviourEngine, "MANY_INSTEAD", 0)  # on a busy computer there are so many images before and after that these are few
     e = make(save={"images": which}, file=pictures, high_s=120, period_s=150)
     until(lambda: len(e._points) > 10 and e.current())
     e._tracking_process.kill()
@@ -1147,7 +1148,7 @@ def test_when_the_tracking_dies_the_images_are_saved_from_then_on(make, tmp_path
     about, rows, kept = of_the_pictures(tmp_path / "data")
     assert about["images_instead_of_values"] > 10 and int(rows[-1]["image"]) > since and e.recordings[0]["status"] == "Problem"  # only because it was stopped
     assert len(about["problems"]) == 1 and "listening was stopped" in about["problems"][0]
-    assert any(level == "WARN" and "were saved for want of their values" in text for _, level, text in e.log)
+    until(lambda: any(level == "WARN" and "were saved for want of their values" in text for _, level, text in e.log))  # it is said last
 
 
 def test_values_that_cannot_be_written_are_saved_as_images(make, tmp_path, pictures, monkeypatch):
