@@ -39,8 +39,7 @@ def fixed() -> dict[str, str]:
     """File name and picture of each badge in docs/badges. Licence and Python version are read from pyproject.toml."""
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     python = re.fullmatch(r">=(3\.\d+),<3\.\d+", project["requires-python"])[1]
-    return {"security.svg": badge("security", "checked"),  # only that CodeQL runs (SECURITY.md), never what it found
-            "license.svg": badge("license", project["license"].removesuffix("-only")),
+    return {"license.svg": badge("license", project["license"].removesuffix("-only")),
             "python.svg": badge("python", python),
             "platform.svg": badge("platform", "Windows | Linux (simulated devices)"),
             "nwb.svg": badge("NWB", "opens in the data viewer"),

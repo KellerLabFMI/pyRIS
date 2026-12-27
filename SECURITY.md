@@ -19,5 +19,5 @@ The problem is published here once a corrected version is out. Only the newest `
 | the packages that pyRIS installs | whenever a new vulnerability becomes known | GitHub (Dependabot) |
 | passwords and tokens in the repository | at every push | GitHub (secret scanning) |
 
-The badge in the README says only that the code is checked, never what was found. What is found in `master` is seen by the maintainers alone.
+What is found in `master` is seen by the maintainers alone.
 What is found in a change that is still a pull request can be read there by everybody.
