@@ -23,7 +23,7 @@ SURFACES = ("dendrites", "spines")
 Z_DRAWN = 0.108  # of its length, without the spread. Chosen by eye on z series of the lab; the shape of a focus that is 6 to 8 µm long, by the optics, too
 
 
-@dataclass
+@dataclass(eq=False)  # equal only if it is the same one: arrays cannot be compared like numbers
 class Scene:
     cube_um: float
     extent_um: np.ndarray  # z, y, x, as they are drawn
