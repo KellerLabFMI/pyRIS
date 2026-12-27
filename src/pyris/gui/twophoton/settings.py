@@ -77,6 +77,26 @@ def _digitizer(cfg: dict) -> list:
             F(("digitizer", "buffer_s"), "Buffer", "float", lo=0.1, hi=60, suffix=" s")]
 
 
+def _lifetime(cfg: dict) -> list:
+    edge = [("falling", "falls"), ("rising", "rises")]
+    return [F(("lifetime", "laser_mhz"), "Pulses of the laser", "float", lo=1, hi=1000, decimals=3, suffix=" MHz"),
+            *(F(("lifetime", "inputs", k), f"{d['name']}: input of the unit", "int", lo=0, hi=64, tip="1 is the first one. 0: not connected")
+              for k, d in enumerate(cfg["detectors"]) if k < len(cfg["lifetime"]["inputs"])),
+            F(("lifetime", "line_marker"), "Marker input with the line pulses", "int", lo=1, hi=4),
+            F(("lifetime", "frame_marker"), "Marker input with the start of each frame", "int", lo=0, hi=4, tip="0: none"),
+            F(("lifetime", "lens_marker"), "Marker input with the pulses of a TAG lens", "int", lo=0, hi=4, tip="0: there is no such lens"),
+            F(("lifetime", "marker_edge"), "A marker begins when the voltage", "choice", edge),
+            F(("lifetime", "sync_level_mv"), "Trigger level of the laser pulses (mV)", "number"),
+            F(("lifetime", "input_level_mv"), "Trigger level of the photons (mV)", "number"),
+            F(("lifetime", "sync_offset_ps"), "Laser pulses: delay", "int", lo=-99999, hi=99999, suffix=" ps"),
+            F(("lifetime", "input_offset_ps"), "Photons: delay", "int", lo=-99999, hi=99999, suffix=" ps"),
+            F(("lifetime", "serial"), "Serial number of the unit", tip="Only needed if several are connected"),
+            F(("lifetime", "library"), "Library of its maker", tip="Folder or file. Only needed if Windows does not find it"),
+            *(F(("lifetime", "boards", k), f"{d['name']}: number of its board", "int", lo=1, hi=4, tip="With several boards at once. Each needs the pulses of the laser and of the lines")
+              for k, d in enumerate(cfg["detectors"]) if k < len(cfg["lifetime"]["boards"])),
+            *(F(("lifetime", "serials", k), f"Board {k + 1}: serial number", tip="Only with several boards") for k in range(len(cfg["lifetime"]["serials"])))]
+
+
 def sections(cfg: dict) -> list[tuple]:
     detectors = []
     for k, d in enumerate(cfg["detectors"]):
@@ -190,6 +210,7 @@ def sections(cfg: dict) -> list[tuple]:
             F(("laser", "shutter_close_ms"), "Shutter: closing time", "float", lo=0, hi=1000, suffix=" ms",
               tip="From the edge of the TTL until the light is gone"),
             F(("laser", "max_power_mw"), "Maximum power (refused above)", "float", lo=0, hi=10000, suffix=" mW")]),
+        *([("Photon timing unit", ("lifetime",), RESTART, _lifetime(cfg))] if cfg["hardware"]["lifetime"] != "none" else []),
         ("Averaging", ("averaging",), LIVE, [
             *([F(("averaging", "lines"), "Line averaging", "bool",
                  tip="Shows a field on the Imaging page: how many times each line is scanned, for the mean of them, in live view and recordings")]

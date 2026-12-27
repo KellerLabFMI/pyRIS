@@ -60,7 +60,7 @@ from .worker import BinPreview, scan_worker
 HANDED_OVER = "Left to it in pyRIS."  # why the control box has the stage
 INTERRUPTED = "The connection was interrupted, so pyRIS did not see where it went."
 NAMES = {"scanner": "Scanner", "digitizer": "Digitizer", "detector": "PMTs", "imaging_laser": "Imaging laser",
-         "power": "Laser power", "stage": "Stage", "laser": "Opto laser", "power_meter": "Power meter"}
+         "power": "Laser power", "stage": "Stage", "laser": "Opto laser", "power_meter": "Power meter", "lifetime": "Photon timing unit"}
 
 
 @commands(but=("poll", "read_leader", "latest_frame", "device_state", "power_mw", "opto_pulses", "light_state", "position",
@@ -164,7 +164,11 @@ class TwoPhotonEngine(StartsUp):
         self.guard = Guard(cfg)  # switches PMTs, power and lasers off if this process is gone
         self.guard.follow(self.process)
         self.nm_range = (float(cfg["imaging_laser"]["min_nm"]), float(cfg["imaging_laser"]["max_nm"]))
-        self.links = {k: self._link(k) for k in self.kinds if k not in ("scanner", "digitizer")}
+        self.links = {k: self._link(k) for k in self.kinds if k not in ("scanner", "digitizer", "lifetime")}
+        self.flim = None  # fluorescence lifetimes, only with a photon timing unit
+        if "lifetime" in self.kinds:
+            from .flim.control import Flim
+            self.flim = Flim(self)
 
     # ------------------------------------------------------------------ devices
     def _link(self, kind: str) -> Link:
@@ -206,7 +210,7 @@ class TwoPhotonEngine(StartsUp):
         if kind in self.links:
             link = self.links[kind]
             return {"connected": link.connected if link.answered else None, "label": link.label, "error": link.error}
-        s = self.scan_state.get(kind)
+        s = self.flim.state if kind == "lifetime" else self.scan_state.get(kind)
         return {"connected": None if s is None else "error" not in s, "label": (s or {}).get("label", ""),
                 "error": (s or {}).get("error", "")}
 
@@ -220,6 +224,8 @@ class TwoPhotonEngine(StartsUp):
                 raise RuntimeError("The acquisition process has ended: restart the program.")
             self.scan_state = {k: v for k, v in self.scan_state.items() if "error" not in v}
             self.commands.put(("open",))
+        if self.flim:
+            self.flim.reopen()
         self._told = {k for k in self.kinds if self.device_state(k)["connected"]}  # these stay as they are
         self.state = "starting"
 
@@ -813,6 +819,8 @@ class TwoPhotonEngine(StartsUp):
 
     def update_display(self) -> None:
         """After a change of the averaging, the layer on screen, or the live view during recording."""
+        if self.flim:
+            self.flim.show_again()
         if self.job:
             more = {} if self.regions else self._traced(self.job["scan"])
             self.commands.put(("display", self._display(**more)))
@@ -846,6 +854,8 @@ class TwoPhotonEngine(StartsUp):
         """ROIs in pixels of the full field. Their live traces start again."""
         self.regions = list(regions)
         self.traces.set_regions(self.regions)
+        if self.flim:
+            self.flim.show_again()
         if self.job:
             self.commands.put(("display", self._display(**self._traced(self.job["scan"]))))
 
@@ -947,6 +957,8 @@ class TwoPhotonEngine(StartsUp):
             except Exception:
                 self.job = None
                 raise
+        if self.flim:
+            self.flim.begin(scan, job)
         self.state = "live"
         self.commands.put(("start", {"run": job["run"], "plan": scan, "pulses": pulses, "means": list(means), "timing": self._timing(),
                                      "line_offset": self.cfg["acquisition"]["line_offset"],
@@ -1020,7 +1032,7 @@ class TwoPhotonEngine(StartsUp):
             if "z_fine" not in stage.state["axes"]:
                 raise RuntimeError("The stage has no fine z axis.")
             self.check_depths(plan, self.position())
-        self.check_space(self.bytes_of(scan, plan))
+        self.check_space(self.bytes_of(scan, plan) + (self.flim.bytes_for(plan.seconds) if self.flim else 0))
         if plan.pulses is not None:
             self._need("laser")
             self.links["laser"].driver.check_power(plan.pulses.power_mw)
@@ -1034,13 +1046,15 @@ class TwoPhotonEngine(StartsUp):
                 place = {**place, "first_stack_id": place["first_stack_id"] or names["stack"]}
             job = self._begin(scan, "record", plan=plan, cfg=cfg, channels=saved, notes=notes, parts=[], started=time.time(), changes=[], pulses=plan.pulses,
                               opto_plan=copy.deepcopy(self.opto_plan), place=place, led=led, reserve=None, units=0, wanted=None,
-                              session=dict(self.session), at_start=self._settings_now(), segments_done=0, writing=threading.Lock())
+                              session=dict(self.session), at_start=self._settings_now(), segments_done=0, rounds_at=[], writing=threading.Lock())
             part = self._add_part(job, names)
             start = {"run": job["run"], "plan": scan, "pulses": plan.pulses, "rounds": plan.rounds, "sizes": [n * scan.layers for n in plan.files],
                      "timing": self._timing(),
                      "line_offset": self.cfg["acquisition"]["line_offset"], "part": self._part_spec(job, part),
                      "display": self._display(True, **self._traced(scan))}
             self.before_start()
+            if self.flim:
+                self.flim.begin(scan, job)
         except Exception:
             self.job = None
             if plan.pulses is not None:
@@ -1104,6 +1118,7 @@ class TwoPhotonEngine(StartsUp):
                     if kind == "segment_done" and done["number"] == k:
                         break
                 job["segments_done"] = k + 1
+                job["rounds_at"].append(done["round"])
             complete = True
         except Exception as error:
             if not stop.is_set():
@@ -1238,6 +1253,8 @@ class TwoPhotonEngine(StartsUp):
                 extra.update(laser_power_percent=round(first.power, 3), laser_power_mw="differs with depth")
             now = {**now, "detector": {"gain": first.gains or now["detector"].get("gain")}}
             extra.update(z_start_um=job["plan"].depths[0], z_stop_um=job["plan"].depths[-1], z_depths=len(job["plan"].depths))
+        if self.flim and self.flim.record and self.flim.connected:
+            extra["photon_file"] = f"{job['parts'][0]['names']['base']}_photons.ptu"
         block = scan_block(cfg, scan, job["plan"], job["channels"], job["at_start"], self.finder.um_per_px() or cfg["scan"]["um_per_px"])
         ini = []
         numbers = [self.channels.index(s) for s in job["channels"]]
@@ -1464,6 +1481,8 @@ class TwoPhotonEngine(StartsUp):
     def poll(self) -> None:
         """To be called regularly (the GUI does it 30 times a second)."""
         self._read_messages()
+        if self.flim:
+            self.flim.poll()
         if self.job is not None and self.job["kind"] == "record" and "ended" not in self.job:
             self._next_file(self.job)
         if self.job is not None and "ended" in self.job:
@@ -1575,6 +1594,9 @@ class TwoPhotonEngine(StartsUp):
                 self.flicker = {"mode": "off", "times": []}
                 self._note("Monitor flicker stopped, lit all the time")
                 self._msg(f"Monitor flicker: {data['error']}", "ERROR")
+        elif kind == "running":
+            if self.flim and self.flim.run and self.flim.run["run"] == data["run"]:
+                self.flim.run["dark"] = data["dark"]
         elif kind == "display_failed":
             self._msg(f"The live images and traces stopped, the scan goes on: {data}", "ERROR")
         elif kind == "part_started" and job is not None:
@@ -1626,6 +1648,8 @@ class TwoPhotonEngine(StartsUp):
         job["stop"].set()
         if job.get("pulses") is not None:
             self.make_safe()
+        if self.flim:
+            self.flim.finish(job if job["kind"] == "record" else None)
         self.job, self.state = None, "idle"
         if job["kind"] != "record":
             return
@@ -1661,7 +1685,7 @@ class TwoPhotonEngine(StartsUp):
 
     def wait_idle(self, timeout_s: float | None = None) -> dict | None:
         end = time.time() + (timeout_s or 1e9)
-        while self.state != "idle" or self.tour.busy:
+        while self.state != "idle" or self.tour.busy or self.flim and self.flim.run:
             self.poll()
             if time.time() > end:
                 raise TimeoutError("Still running.")
@@ -1677,6 +1701,7 @@ class TwoPhotonEngine(StartsUp):
         steps = [(k, do) for k, do in (("scanner", self._start_scanner), ("imaging_laser", self._start_imaging_laser),
                                        ("power", self._start_power), ("detector", self._start_detector),
                                        ("laser", self._start_opto_laser), ("digitizer", self._start_digitizer),
+                                       ("lifetime", lambda item: self._opened("lifetime")),
                                        ("stage", self._start_stage)) if k in self.kinds]
         return [(NAMES[k], do) for k, do in steps]
 
@@ -1763,7 +1788,7 @@ class TwoPhotonEngine(StartsUp):
             steps.append((NAMES["power_meter"], lambda item: self._end_link(self.sample_power.meter, "Connection closed", "")))
         steps += [("Recording", self._end_files), link("stage", "Standing, connection closed", "Check that it stands still."),
                   *([("Mouse folder", lambda item: self.mouse.close())] if self.mouse.mouse or self.mouse.folders.waiting() else []),
-                  ("Scanner and digitizer", self._end_scanner), ("Data viewer", lambda item: self.player.shutdown() or "Files closed"),
+                  ("Scanner and digitizer", self._end_scanner), *([(NAMES["lifetime"], self.flim.shutdown)] if self.flim else []), ("Data viewer", lambda item: self.player.shutdown() or "Files closed"),
                   ("Processes and memory", self._end_processes)]
         c.work(*steps)
         for item in c.failed:
