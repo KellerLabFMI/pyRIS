@@ -356,7 +356,7 @@ class VRControlWindow(BaseWindow):
     def _browse(self):
         now = self.file.text()
         folder = str(resolve_path(self.cfg, now).parent) if now else ""
-        name, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Recording to play", folder, "Auxiliary recordings (*.lvd)")
+        name, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Recording to play", folder, "Auxiliary recordings (*.lvd);;All files (*)")
         if name:
             self.file.setText(name)
 

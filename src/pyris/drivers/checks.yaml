@@ -3,7 +3,8 @@
 # packages:  a Python package that a driver loads -> what it is called on PyPI, how it is installed, and what of the maker it needs.
 #            Which of them a driver loads is read from its file, so a new driver needs no entry here.
 # kinds:     a kind of device (drivers.KINDS, led) -> before, checks. A kind that is not here gets those of `any`.
-# drivers:   <kind>/<driver> -> maker (what else has to be installed), library (its file), note, checks (after those of the kind)
+# drivers:   <kind>/<driver> -> maker (what else has to be installed), library (its file), note, before and checks (after those of the kind; with instead: true
+#            in place of them), needs (packages that its file does not import by name)
 #
 # A check:   id     stays the same for ever: the answers are kept under it
 #            do     what the person does, in the ordinary pages of pyRIS. The checklist itself never moves, lights or switches anything
@@ -22,7 +23,8 @@ packages:
   pco: {name: pco, install: uv sync --extra hardware, maker: pco.sdk and the Silicon Software ME4 Camera Link runtime}
   pyvcam: {name: pyvcam, install: uv sync --extra photometrics, maker: PVCAM runtime of Photometrics, library: pvcam64}
   pylablib: {name: pylablib-lightweight, install: uv sync --extra cameras}
-  harvesters: {name: harvesters, install: uv sync --extra behaviour, maker: "Software of the camera's maker with its GenTL producer (Basler pylon, FLIR Spinnaker, Vimba X)"}
+  harvesters: {name: harvesters, install: "uv sync --extra behaviour (behaviour camera) or --extra cameras (imaging camera)", maker: "Software of the camera's maker with its GenTL producer (Basler pylon, FLIR Spinnaker, Vimba X)"}
+  sensapex: {name: sensapex, install: uv sync --extra manipulators, maker: "Network connection to the control unit of Sensapex"}
   pyvisa: {name: pyvisa, install: uv sync --extra vrcontrol, maker: NI-VISA, library: visa64}
   pyxdaq: {name: pyxdaq, install: uv sync --extra xdaq, maker: XDAQ driver of KonteX}
   pylibxdaq: {name: pylibxdaq, install: uv sync --extra xdaq, maker: XDAQ driver of KonteX}
@@ -159,8 +161,8 @@ kinds:
     checks:
       - {id: idle, do: "Look and listen after the start of pyRIS.", see: "The mirrors stand still and the shutter is closed."}
       - {id: command, do: "Mirror drivers off: start Live and look at the commands on an oscilloscope.", see: "They have the form and size that you expect, within the limits.", ask: "Volts and rate", risk: true}
-      - {id: small, do: "Mirror drivers on: start Live with the highest zoom.", see: "The mirrors run without other sounds.", risk: true}
-      - {id: full, do: "Go to zoom 1 in steps.", see: "No other sounds, no fault at the mirror driver.", risk: true}
+      - {id: small, do: "Mirror drivers on: page PSF, show the image with the highest zoom.", see: "The mirrors run without other sounds.", risk: true}
+      - {id: full, do: "Go to the lowest zoom there in steps, then start Live.", see: "No other sounds, no fault at the mirror driver.", risk: true}
       - {id: shutter, do: "Start and stop Live.", see: "The shutter opens with the scan and closes with its end.", risk: true}
       - {id: stop, do: "Press Stop.", see: "The shutter closes, the y mirror is parked.", risk: true}
       - {id: close, do: "Close pyRIS.", see: "All mirrors stand still.", risk: true}
@@ -281,6 +283,18 @@ kinds:
       - {id: limit, do: "Enter a command above the limits.", see: "pyRIS refuses it, and nothing comes out.", risk: true}
       - {id: close, do: "Close pyRIS.", see: "The command is at 0 V.", risk: true}
 
+  commutator:
+    before:
+      - No cable is in the commutator, and no animal is at the setup
+      - I see the commutator and can switch it off by hand
+    checks:
+      - {id: start, do: "Look at the commutator while pyRIS starts.", see: "Nothing turns."}
+      - {id: small, do: "Turn it by the smallest step with the buttons in the panel, then back.", see: "It turns in the direction of the button, by this step.", risk: true}
+      - {id: turn, do: "Turn it by one whole turn with the buttons.", see: "It is exactly one turn. More or less would twist the cable.", ask: "Turns ordered, turned", risk: true}
+      - {id: follow, do: "Follow the head: turn the miniscope by hand, half a turn to each side.", see: "It turns the same way and as far.", risk: true}
+      - {id: stop, do: "Switch Follow the head off, then turn the miniscope.", see: "The commutator stands still.", risk: true}
+      - {id: close, do: "Close pyRIS.", see: "Nothing turns.", risk: true}
+
   amplifier:
     checks:
       - {id: told, do: "Change mode, gain and filter at the amplifier or in the program of its maker.", see: "pyRIS shows the change.", ask: "What pyRIS shows"}
@@ -294,6 +308,26 @@ kinds:
 drivers:
   camera/dcam: {maker: DCAM-API of Hamamatsu, library: dcamapi}
   camera/andor: {maker: "SDK3 of Andor, which comes with Solis"}
+  camera/thorlabs:
+    maker: ThorCam of Thorlabs
+    checks:
+      - {id: binning, do: "Compare the counts with and without binning, at the same exposure.", see: "They are what pyRIS says, and full pixels are shown as full.", ask: "Counts without, with"}
+  camera/genicam:
+    note: "Its trigger input may be slow (opto-isolated). Look at the delay before you use lights in turn."
+    checks:
+      - {id: level, do: "Look at the exposure output on an oscilloscope beside the trigger.", see: "It is on while the camera exposes, and starts right after the trigger.", ask: "Delay in µs"}
+      - {id: binning, do: "Compare the counts with and without binning, at the same exposure.", see: "They are what pyRIS says, and full pixels are shown as full.", ask: "Counts without, with"}
+  laser/cobolt_06: &dark
+    checks:
+      - {id: dark, do: "Emission on with the line of the board low: look at the power meter for 1 minute.", see: "No light, also while the laser starts.", ask: "Highest mW, seconds to start", risk: true, most: {percent: 10}}
+  laser/omicron: *dark
+  laser/stradus:
+    note: "Its digital input takes 70 mA. A line of a board needs a line driver between."
+    checks:
+      - {id: dark, do: "Emission on with the line of the board low: look at the power meter for 1 minute.", see: "No light, also while the laser starts.", ask: "Highest mW, seconds to start", risk: true, most: {percent: 10}}
+  manipulator/ump:
+    needs: [sensapex]
+    note: "Its calibrations of zero and load drive every axis to its end. Do them only at the control unit, with nothing mounted."
   behaviour_camera/imaqdx: {maker: NI-IMAQdx (NI Vision Acquisition Software), library: niimaqdx}
   led/dc22: {maker: DC22 and DC40 software of Thorlabs}
   power_meter/thorlabs: {maker: Optical Power Monitor of Thorlabs}
@@ -303,6 +337,69 @@ drivers:
   amplifier/multiclamp: {maker: MultiClamp Commander of Molecular Devices}
   power/elliptec:
     note: "It turns once when pyRIS connects, so there can be light for a moment: block the beam before you start pyRIS."
+  scanner/ni_mems:
+    instead: true
+    note: "The mirror breaks if its voltage or frequency is wrong, or changes at once. Do not connect it before the checks without it have worked."
+    before:
+      - "The mirror is not connected, until a check asks for it"
+      - The laser shutter is closed and the beam is blocked
+      - "Frequency, voltages and limits in Settings are from the data sheet of this very mirror"
+      - No animal is at the setup
+    checks:
+      - {id: idle, do: "Measure the outputs after the start of pyRIS.", see: "0 V at both axes."}
+      - {id: command, do: "Without the mirror: start Live and look at both axes on an oscilloscope.", see: "Amplitude, offset and frequency are those of the data sheet.", ask: "Volts and Hz", risk: true}
+      - {id: ramp, do: "Without the mirror: look at the start of Live and at Stop.", see: "The swing grows and ends slowly, without a jump.", ask: "Length of both in ms", risk: true}
+      - {id: closed, do: "Without the mirror: close pyRIS during Live. Then once more, and end it in the task manager.", see: "Closed: slowly to 0 V. Ended: note what the outputs do.", ask: "What the outputs do", risk: true}
+      - {id: amplifier, do: "Without the mirror: measure the filter clocks and the line that switches the amplifier.", see: "The clocks are right. The amplifier is off without pyRIS.", ask: "Clocks in Hz", risk: true}
+      - {id: small, do: "Close pyRIS, connect the mirror, start again. Beam blocked: page PSF, show the image with the highest zoom.", see: "It runs without a fault at the amplifier.", risk: true}
+      - {id: full, do: "Beam blocked: go to the lowest zoom there in steps, then start Live.", see: "It runs without a fault at the amplifier.", risk: true}
+      - {id: shutter, do: "Start and stop Live.", see: "The shutter opens after the mirror swings, and closes before it stops.", risk: true}
+      - {id: late, do: "With little light on a grid or beads: set Line offset.", see: "Even and odd lines fit.", ask: "Line offset", risk: true}
+  stage/focus_lens:
+    instead: true
+    before:
+      - The laser shutter is closed
+      - "The lowest and highest voltage in Settings are allowed for this lens"
+      - No animal is at the setup
+    checks:
+      - {id: idle, do: "Lens not connected: measure its voltage after the start of pyRIS.", see: "It is within the allowed range."}
+      - {id: volts, do: "Lens not connected: go to its lowest and highest depth and measure.", see: "The voltages are those of the curve in Settings.", ask: "Volts at both ends", risk: true}
+      - {id: deeper, do: "Lens connected, a slide with beads below: go 10 µm deeper.", see: "The focus is deeper in the slide.", risk: true}
+      - {id: curve, do: "Move the slide by known steps and find the focus again with the lens.", see: "The lens moves by the same steps.", ask: "Steps of slide and lens", risk: true}
+      - {id: series, do: "Record a z series of the slide.", see: "The beads are at the right depths, and no image is blurred by the way there.", ask: "Settling time", risk: true}
+      - {id: close, do: "Close pyRIS.", see: "The lens goes to rest.", risk: true}
+  stage/varioptic_lens:
+    instead: true
+    maker: NI-845x driver of NI
+    library: ni845x
+    note: "It also switches the amplifier of the mirror. Do not connect the mirror before that line was measured."
+    before:
+      - The mirror is not connected
+      - The laser shutter is closed
+      - "The highest voltage in Settings is allowed for this lens"
+      - No animal is at the setup
+    checks:
+      - {id: off, do: "Without pyRIS: measure the line that switches the amplifier of the mirror.", see: "It is low: the amplifier is off.", ask: "Volts"}
+      - {id: amplifier, do: "Start pyRIS and measure the line and the inputs of the amplifier. Then close pyRIS.", see: "It goes high only while the inputs are at 0 V, and low at the end.", ask: "Volts", risk: true}
+      - {id: deeper, do: "A slide with beads below: go 10 µm deeper.", see: "The focus is deeper in the slide.", risk: true}
+      - {id: curve, do: "Move the slide by known steps and find the focus again with the lens.", see: "The lens moves by the same steps.", ask: "Steps of slide and lens", risk: true}
+      - {id: slow, do: "Go from one end to the other and watch Live.", see: "The image stands still after the time in Settings.", ask: "Time in ms", risk: true}
+      - {id: series, do: "Record a z series of the slide.", see: "The beads are at the right depths.", risk: true}
+  detector/hamamatsu_c11204:
+    instead: true
+    note: "The supplies give up to 90 V, and switch it on by themselves when they get power. Keep the detectors dark until pyRIS is connected."
+    before:
+      - The room is dark and the laser shutter is closed
+      - "The voltages for 0 and 100 % in Settings are from the sheet of this very detector"
+      - I touch no contact of the supply while it has power
+      - I can switch off the supplies by hand
+    checks:
+      - {id: idle, do: "Look at the detectors after the start of pyRIS.", see: "All are off."}
+      - {id: which, do: "In the dark: switch one on at a gain of 0 %, then off.", see: "The right one goes on and off.", ask: "COM port and detector", risk: true}
+      - {id: voltage, do: "Gain 0 %, in the dark: measure the voltage at the detector.", see: "It is right for this gain and temperature.", ask: "Volts and °C", risk: true}
+      - {id: gain, do: "In the dark: raise the gain in small steps to the highest that you need, and measure.", see: "Voltage and noise rise evenly.", ask: "Highest gain and volts", risk: true}
+      - {id: warm, do: "Read voltage and temperature again when the detector has become warmer.", see: "The voltage follows, by about 54 mV for each °C.", ask: "Volts and °C", risk: true}
+      - {id: close, do: "Close pyRIS.", see: "All are off.", risk: true}
   stage/mcm3000:
     note: Stop is the first thing to be sure of. Keep a hand at the switch of the controller.
   stage/mpc200:

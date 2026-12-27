@@ -7,7 +7,7 @@ import yaml
 from PySide6 import QtWidgets
 
 from pyris import rigs
-from pyris.engine import config, helpers, lab_config, lab_shared, users
+from pyris.engine import config, helpers, lab_config, lab_shared, labformats, users
 from pyris.engine.config import REPO_ROOT, read_rig
 from pyris.gui.lab_config_dialog import LabConfigDialog
 from pyris.gui.profile_dialog import ProfileDialog
@@ -62,6 +62,7 @@ def test_every_example_can_be_used_as_it_stands(lab):
                 part = next(f / name / "rig.yaml" for f in (path.parent, path.parent.parent) if (f / name / "rig.yaml").exists())
                 assert section and set(section) <= set(read_rig(part)) and config.on_computer_of(part) == path, (file, name)
         else:
+            assert set(data["formats"]) == {*labformats.SOURCES, *labformats.EXTRAS} and labformats.settings(data, "behaviour") and not labformats.unknown(data)
             assert {"file_prefix", "user_folder", "quest_folder", "backup_folders", "notes_folder"} <= set(data) and not config.prefix_problem(data["file_prefix"])
     assert "serial" in (lab / "pyris/rigs" / RIG / "rig.yaml").read_text(encoding="utf-8")
     assert "bitfile" in (lab / "pyris/rigs/rig4-2p/rig.yaml").read_text(encoding="utf-8")

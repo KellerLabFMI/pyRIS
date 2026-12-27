@@ -53,6 +53,13 @@ def _file() -> dict:
     return yaml.load((REPO_ROOT / "src" / "pyris" / "drivers" / "checks.yaml").read_text(encoding="utf-8"), Loader=YAML_LOADER)
 
 
+def _asked(kind: str, driver: str) -> tuple[tuple, tuple]:
+    """(before, checks) of a driver: those of its kind and then its own, or only its own (instead)."""
+    about, own = _file()["kinds"].get(kind) or _file()["kinds"]["any"], _file()["drivers"].get(f"{kind}/{driver}") or {}
+    of = [own] if own.get("instead") else [about, own]
+    return tuple(b for x in of for b in x.get("before") or ()), tuple(c for x in of for c in x.get("checks") or ())
+
+
 # ------------------------------------------------------------------ the answers
 _lock = threading.Lock()
 _answers: dict[Path, dict] = {}  # as in the files: check -> {"is", "text", "print", "day", "version"}
@@ -96,11 +103,10 @@ class Trial:
         if device is not None:
             drivers.apply(self.cfg, device.id)
         self.name = device.name if device is not None else drivers.title(kind, driver)
-        about = _file()["kinds"].get(kind) or _file()["kinds"]["any"]
         self.own = _file()["drivers"].get(f"{kind}/{driver}") or {}
         self.note = self.own.get("note", "")
-        self.before = tuple(about.get("before") or ())
-        self.checks = tuple(Check(**c) for c in (*about["checks"], *(self.own.get("checks") or ())))
+        self.before, checks = _asked(kind, driver)
+        self.checks = tuple(Check(**c) for c in checks)
         try:
             self.print = _print(self.cfg, kind, driver)
         except Exception as error:  # something is missing in the settings, which the driver says better. Until then no answer counts
@@ -195,6 +201,8 @@ def _print(cfg: dict, kind: str, driver: str) -> str:
     if kind in ("stage", "manipulator"):  # with the direction
         axes = {a: {k: v for k, v in x.items() if k not in ("min", "max")} for a, x in cfg[kind]["axes"].items()}
         parts.append(json.dumps(axes, sort_keys=True, default=str))
+    if kind == "stage" and _is_lens(cfg):
+        parts.append(json.dumps(cfg["lens"], sort_keys=True, default=str))
     return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:16]
 
 
@@ -206,6 +214,10 @@ def _sources(kind: str, driver: str) -> tuple[str, ...]:
     used = {getattr(x, "__module__", None) or "" for m in own for x in vars(sys.modules[m]).values() if inspect.isclass(x) or inspect.isfunction(x)}
     files = {sys.modules[m].__file__ for m in own | {m for m in used if m.startswith("pyris.drivers.")}}
     return tuple(Path(f).read_text(encoding="utf-8") for f in sorted(files))
+
+
+def _is_lens(cfg: dict) -> bool:
+    return bool((cfg.get("lens") or {}).get("present"))
 
 
 def _code(kind: str, driver: str) -> str:
@@ -269,7 +281,7 @@ class Limit:
 
 def limit(cfg: dict, kind: str, driver: str, device) -> Limit | None:
     """For drivers.connect(). None: this device is known to work, or cannot do damage by a large value."""
-    if device is not None and device.tried or not any(c.get("most") for c in (_file()["kinds"].get(kind) or {}).get("checks", ())):
+    if device is not None and device.tried or not any(c.get("most") for c in _asked(kind, driver)[1]):
         return None
     return Limit(Trial(cfg, kind, driver, device))
 
@@ -278,6 +290,13 @@ def limits(cfg: dict, kind: str) -> tuple[str, str]:
     """(the limits that are entered, those that are missing), in words."""
     def number(v):
         return "?" if v is None else f"{float(v):,g}"
+    if kind == "stage" and _is_lens(cfg):
+        from .twophoton import lens
+        try:
+            low, high = lens.reach(cfg)
+        except ValueError as error:
+            return str(error).rstrip("."), "the curve of the lens"
+        return f"The lens goes from {number(low)} to {number(high)} µm, with {number(cfg['lens']['lowest_v'])} to {number(cfg['lens']['highest_v'])} V", ""
     if kind == "stage":
         used = {a: x for a, x in cfg["stage"]["axes"].items() if x.get("motor") is not None or "motor" not in x}
         words = "; ".join(f"{a.replace('_', ' ')} {number(x.get('min'))} to {number(x.get('max'))} {'°' if a == 'rotation' else 'µm'}" for a, x in used.items())
@@ -290,6 +309,11 @@ def limits(cfg: dict, kind: str) -> tuple[str, str]:
         return f"Highest power: {number(cfg['laser']['max_power_mw'])} mW", ""
     if kind == "power":
         return f"Highest power at the sample: {number(cfg['power']['max_power_mw'])} mW, at most {number(cfg['power']['max_percent'])} %", ""
+    if kind == "scanner" and cfg["scan"]["mirrors"] == "mems":
+        m = cfg["mems"]
+        asked = {"min_hz": "lowest frequency", "max_hz": "highest frequency", "fast_limit_v": "limit of the fast axis", "slow_limit_v": "limit of the slow axis"}
+        return (f"The mirror gets at most ±{number(m.get('fast_limit_v'))} V (fast axis) and ±{number(m.get('slow_limit_v'))} V (slow axis), at "
+                f"{number(m.get('min_hz'))} to {number(m.get('max_hz'))} Hz", ", ".join(words for k, words in asked.items() if m.get(k) in (None, "")))
     if kind == "scanner":
         s = cfg["scanner"]
         return f"Mirror commands: at most ±{number(s['galvo_limit_v'])} V (galvo), {number(s['resonant_limit_v'])} V (resonant)", ""
@@ -309,7 +333,7 @@ def driver_state(trial: Trial) -> list[Found]:
     out, makers = [], {}
     code = _code(trial.kind, trial.driver)
     for module, p in _file()["packages"].items():
-        if not re.search(rf"^\s*(?:from|import) {module}\b", code, re.MULTILINE):
+        if module not in trial.own.get("needs", ()) and not re.search(rf"^\s*(?:from|import) {module}\b", code, re.MULTILINE):
             continue
         try:
             out.append(Found(f"Package {p['name']}", "ok", f"Version {importlib.metadata.version(p['name'])}"))
@@ -360,6 +384,8 @@ def device_state(engine, kind: str) -> tuple[bool | None, str]:
         part = getattr(e, kind)
         there = part.connected if kind == "manipulator" else bool(part.told)
         return (True, part.label) if there else (None, "") if part.starting else (False, part.error)
+    if kind == "commutator" and getattr(e, kind, None) is not None:
+        return (True, e.commutator.label) if e.commutator.ready else (False, e.commutator.error) if e.commutator.error else (None, "")
     if kind == "camera" and hasattr(e, "cam_info"):
         here = list(e.installed)
         if all(e.cam_info[i] for i in here):
@@ -387,6 +413,8 @@ def stopper(engine, kind: str):
         return engine.stop_stage
     if kind == "manipulator" and getattr(engine, "manipulator", None) is not None:
         return engine.manipulator.halt
+    if kind == "commutator" and getattr(engine, "commutator", None) is not None:
+        return lambda: engine.commutator.follow(False)
     if kind in ("laser", "modulation") and hasattr(engine, "lights_off"):
         return engine.lights_off
     if not (hasattr(engine, "stop") and hasattr(engine, "make_safe")):

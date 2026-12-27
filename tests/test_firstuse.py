@@ -63,9 +63,13 @@ def test_every_check_is_complete_and_what_can_do_damage_has_safeguards():
         assert any(c.get("risk") for c in file["kinds"][kind]["checks"]), kind
     for kind in ("stage", "manipulator", "laser", "power"):
         assert any(c.get("most") for c in file["kinds"][kind]["checks"]), kind
-    for name in file["drivers"]:
+    for name, own in file["drivers"].items():
         kind, _, driver = name.partition("/")
         assert driver in drivers.drivers(kind), name
+        before, checks = firstuse._asked(kind, driver)
+        checks = [firstuse.Check(**c) for c in checks]
+        assert len({c.id for c in checks}) == len(checks) and all(c.do.endswith(".") and c.see.endswith(".") for c in checks), name
+        assert not own.get("instead") or before and any(c.risk for c in checks) and not checks[0].risk, name
 
 
 def test_every_driver_can_be_looked_at(cfg):
@@ -277,6 +281,42 @@ def test_what_the_checklist_answers_is_what_the_driver_asks(rig, monkeypatch):
         assert t.print and dev.first_use.most(next(iter(t.most()))) is not None
         do(t)
         assert dev.first_use.trial.most() == {}, kind
+
+
+def test_a_focus_lens_has_no_limit_of_moves_but_its_own_checks():
+    """It cannot touch anything, and a z series is one of its checks."""
+    cfg = load_config(REPO_ROOT / "rigs" / "rig2-2p" / "rig.yaml", session=False)
+    cfg["hardware"].update(stage="varioptic-lens", scanner="ucla-mems", detector="sipm-c11204")
+    for kind in ("stage", "scanner"):
+        drivers.apply(cfg, cfg["hardware"][kind])
+    cfg["lens"]["curve"] = [[30, 150], [55, 0]]
+    d = drivers.devices()["varioptic-lens"]
+    assert firstuse.limit(cfg, "stage", d.driver, d) is None
+    t = {t.kind: t for t in firstuse.trials(cfg)}
+    assert t["stage"].print and not t["stage"].most() and firstuse.limits(cfg, "stage") == ("The lens goes from 0 to 150 µm, with 24.4 to 60 V", "")
+    assert "lowest frequency" in firstuse.limits(cfg, "scanner")[1]
+    before = t["stage"].print
+    cfg["lens"]["curve"] = [[30, 140], [55, 0]]
+    assert next(x for x in firstuse.trials(cfg) if x.kind == "stage").print != before
+
+
+def test_the_limit_of_a_laser_is_not_taken_for_its_highest_power(monkeypatch):
+    """Else 10 % would stay after the checks, or 10 % of 10 % be left."""
+    from pyris.drivers.serial_laser import SerialLaser
+    import re
+    for file in (REPO_ROOT / "src" / "pyris" / "drivers").rglob("*.py"):
+        assert not re.search(r"self\.max_mw = min\(self\.max_mw", file.read_text(encoding="utf-8")), file
+    d = SerialLaser.__new__(SerialLaser)
+    share = [10]
+    d.first_use, d._max_mw = SimpleNamespace(most=lambda unit: share[0]), 100.0
+    assert d.max_mw == 10
+    share[0] = None
+    assert d.max_mw == 100
+
+
+def test_what_a_driver_needs_without_an_import(cfg):
+    t = firstuse.Trial(cfg, "manipulator", "ump")
+    assert "Package sensapex" in [f.name for f in firstuse.driver_state(t)]
 
 
 def test_broken_settings_keep_the_lowest_limit(trial, monkeypatch):

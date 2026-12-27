@@ -218,7 +218,7 @@ page or start Live or a recording.
   stay.
 - A grey setting belongs to a device: change it in `devices/`.
 
-![Settings](screenshots/settings_1_cameras.png)
+![Settings](screenshots/settings_2_cameras.png)
 
 ## Data viewer for any folder
 

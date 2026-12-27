@@ -1,9 +1,9 @@
-"""Andor sCMOS cameras (Zyla, Neo, Sona, Marana) through Andor SDK3, by the package pylablib-lightweight. Needs Andor's SDK3 (or Solis) on the computer.
+"""Andor sCMOS cameras (Zyla 4.2 and 5.5, Neo 5.5, Sona, Marana) through Andor SDK3, by the package pylablib-lightweight. Needs Andor's SDK3 (or Solis) on the computer.
 
 Checked against Micro-Manager (AndorSDK3), which runs them with the same features: it also switches the cooling on when it connects. Andor's hardware guides of
 the Zyla and the Sona for the times.
 
-Raw data: the filter for noisy pixels and the correction of blemishes are switched off. If the memory for images overflows, Andor's driver does not say which
+Raw data: the filter for noisy pixels and the correction of blemishes are switched off, unless the user has chosen them. If the memory for images overflows, Andor's driver does not say which
 frames are gone, so the recording ends with an error then.
 
 Not yet run with a real one. CHECK there: that the first frame belongs to the first trigger; the delay from trigger to exposure; the exposure output.
@@ -49,7 +49,10 @@ class AndorCamera(PylablibCamera):
                 raise RuntimeError(f"the camera has no {name}")
             return
         if p.get_value() != value:
-            p.set_value(value)
+            try:
+                p.set_value(value)
+            except self.cam.Error as error:
+                raise RuntimeError(f"the camera does not take {value} for {name}: {error}") from None
             if p.get_value() != value:
                 raise RuntimeError(f"the camera did not take {value} for {name}, it has {p.get_value()}")
 
@@ -72,24 +75,37 @@ class AndorCamera(PylablibCamera):
             except self.cam.Error:
                 pass
         self._set("SensorCooling", True, needed=False)
-        self._set("ElectronicShutteringMode", "Rolling", needed=False)
+        shutter = self.sensor["shutter"]
+        self._set("ElectronicShutteringMode", "Global" if shutter == "global" else "Rolling", needed=shutter == "global")
+        # a camera keeps what another program has set, for a light sheet for example. Micro-Manager has the same settings
+        self._set("AlternatingReadoutDirection", False, needed=False)
+        self._set("ScanSpeedControlEnable", False, needed=False)
+        self._set("ExternalTriggerDelay", 0.0, needed=False)
+        if self.sensor["dual_half_readout"]:
+            self._choose("SensorReadoutMode", lambda values: "Centre Out Simultaneous" if "Centre Out Simultaneous" in values else None)
 
-        def sixteen(values):
-            return next((v for v in values if "16-bit" in str(v).lower() or "16 bit" in str(v).lower()), None)
-        for name in ("GainMode", "SimplePreAmpGainControl"):
-            if self._choose(name, sixteen):
-                break
-        self._set("PixelEncoding", "Mono16")
+        bits, gain = int(self.sensor["bits"]), str(self.sensor.get("gain") or "").lower()
+
+        def fitting(values):  # "12-bit (low noise)", "16-bit (low noise & high well capacity)"
+            return next((v for v in values if re.search(rf"\b{bits}[- ]bit", str(v).lower()) and gain in str(v).lower()), None)
+        found = any(self._choose(name, fitting) for name in ("GainMode", "SimplePreAmpGainControl"))
+        if gain and not found:
+            raise RuntimeError(f"the camera has no mode with {bits} bits, {gain}")
+        self._set("PixelEncoding", f"Mono{bits}")  # 12 bits come in 16 too; packed ones would have to be taken apart for each image
         depth = self._ask("BitDepth")
-        if depth and "16" not in str(depth):  # fewer bits would never reach the value at which pyRIS says that an image is saturated
-            raise RuntimeError(f"the camera gives {depth} in this mode, and pyRIS needs its 16-bit mode")
+        if depth and str(bits) not in str(depth):  # fewer bits would never reach the value at which pyRIS says that an image is saturated
+            raise RuntimeError(f"the camera gives {depth} in this mode, and the settings say {bits} bits")
 
-        def fastest(values):
+        def rate(values):
             rates = {float(m[0]): v for v in values if (m := re.match(r"\d+(\.\d+)?", str(v)))}
-            return rates[max(rates)] if rates else None
-        self._choose("PixelReadoutRate", fastest)
+            return rates[min(rates) if self.sensor.get("speed") == "slow" else max(rates)] if rates else None
+        chosen = self._choose("PixelReadoutRate", rate)
+        if self.sensor.get("speed") == "slow" and not chosen:
+            raise RuntimeError("the camera does not let its readout speed be chosen")
         self.cam.enable_metadata(False)
-        return self._ask("RowReadTime")
+        said = self._ask("RowReadTime")
+        # a Sona 4.2B-11 with 12 bits reads two rows in this time (Andor's hardware guide), and the settings have the time of one
+        return None if said and abs(said / self.line_s - 2) < 0.1 else said
 
     def _exposure_output(self):
         output = "AuxOut1" if self._feature("AuxOut1") else "AuxiliaryOutSource"
@@ -97,8 +113,9 @@ class AndorCamera(PylablibCamera):
         return f"{output} = FireRow1 (up when the first row starts)"
 
     def _settings(self, mode):
-        for name in ("SpuriousNoiseFilter", "StaticBlemishCorrection", "Overlap", "RollingShutterGlobalClear"):
-            self._set(name, False, needed=False)
+        clear = [("RollingShutterGlobalClear", self.sensor["shutter"] == "reset")] if self.sensor["shutter"] != "global" else []  # of the rolling shutter only
+        for name, on in (("SpuriousNoiseFilter", self.sensor.get("noise_filter")), ("StaticBlemishCorrection", self.sensor.get("blemishes")), ("Overlap", False), *clear):
+            self._set(name, bool(on), needed=bool(on))
         self.check_readout(self._ask("ReadoutTime"))
         self._set("TriggerMode", "Internal")
         self.check_set("exposure", self.exposure_s, self.cam.set_exposure(self.exposure_s))

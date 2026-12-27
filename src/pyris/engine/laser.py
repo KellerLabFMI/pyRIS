@@ -38,6 +38,7 @@ def shortest_pulse_us(laser_cfg: dict) -> float:
 
 class Laser(Driver):
     label = "laser"
+    START_S = 0.0  # the longest time from its command until the emission is on
 
     def __init__(self, cfg: dict):
         self.cfg = cfg["laser"]

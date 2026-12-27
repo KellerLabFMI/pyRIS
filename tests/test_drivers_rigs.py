@@ -71,8 +71,8 @@ def test_every_driver_and_device_file_can_be_used():
         if d.kind in drivers.ENTRY_KINDS:
             continue  # an entry of a list: test_catalogue.py
         # its settings go into sections that exist; the opto lasers are on both kinds of setups
-        engines = [e for e in ("widefield", "twophoton", "auxrec", "vrcontrol", "vr", "photometry", "ephys", "electrodes", "behaviour")
-                   if all(k == "camera" or k in defaults(e) for k in d.settings)
+        engines = [e for e in ("widefield", "twophoton", "auxrec", "vrcontrol", "vr", "photometry", "ephys", "electrodes", "behaviour", "miniscope")
+                   if (not d.engines or e in d.engines) and all(k == "camera" or k in defaults(e) for k in d.settings)
                    and d.kind in defaults(e)["hardware"]]
         assert engines, d.id
         have = {}
@@ -81,7 +81,7 @@ def test_every_driver_and_device_file_can_be_used():
             drivers.apply(cfg, d.id)
             for section in d.settings:
                 have.setdefault(section, set()).update(
-                    DEFAULTS["cameras"][0] if section == "camera" else defaults(e)[section])
+                    defaults(e)["cameras"][0] if section == "camera" else defaults(e)[section])
         for section, values in d.settings.items():
             assert not set(values) - have[section], d.id
 

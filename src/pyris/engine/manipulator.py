@@ -33,9 +33,17 @@ from .journal import commands
 
 NAMES = {"x": "x", "y": "y", "z": "z", "approach": "Approach"}  # approach: along the pipette
 INWARD = ("z", "approach")  # those that can go into the brain
+LONGEST_PIECE_S = 5.0
 
 MANIPULATOR: dict = {
     "com_port": "",  # COM3
+    # Of manipulators in a network (Sensapex):
+    "device_number": None,  # as at its control unit
+    "address": "",  # of the network. Empty: the maker's
+    "group": 0,  # at the control unit 0 is called A
+    "max_acceleration_um_s2": 0,  # 0: its own
+    "soft_start": None,  # true | false. null: as at the control unit, also the next one
+    "own_slow_speed": None,
     # unit: number of the axis in the control box. null: not entered, the axis is not used.
     # deeper: 1 or -1, whether its count goes up or down while the tip goes deeper. null: not known, then there is no way into the brain
     "axes": {
@@ -45,6 +53,9 @@ MANIPULATOR: dict = {
         "approach": {"unit": None, "deeper": None},
     },
     "goes_in_with": "approach",  # approach | z
+    "travel_um": None,  # each axis goes from 0 to here. null: not known, then the end stops are the only limit
+    "arrived_um": None,  # so near to a place it has arrived. null: as good as this kind of manipulator can
+    "piece_s": None,  # a way is gone in pieces of this length, only where it keeps to the speed of pyRIS. null: usual for this kind
     "steps_um": [1, 2, 5, 10, 20, 50, 100],
     "step_um": 2.0,
     "speed_um_s": 30.0,
@@ -61,8 +72,17 @@ MANIPULATOR: dict = {
 class ManipulatorDevice(Driver):
     """All methods are called in the thread of the Manipulator. Positions in µm as the control box counts them."""
 
+    arrived_um = 0.3  # it comes at least so near to a place that it was sent to
+    period_s = 0.1  # time for one piece of a way
+    keeps_speed = False  # a piece is gone at speed_um_s, not at a speed that is set at the control box
+    speed_um_s = 0.0  # of the way for which go() is called
+
     def __init__(self, cfg: dict):
         self.d = cfg["manipulator"]
+        if self.d["arrived_um"] is not None:
+            self.arrived_um = float(self.d["arrived_um"])
+        if self.keeps_speed and self.d["piece_s"] is not None:
+            self.period_s = float(self.d["piece_s"])
         self.axes = {a: x["unit"] for a, x in self.d["axes"].items() if x.get("unit") is not None}
 
     def open(self) -> str:
@@ -82,9 +102,15 @@ class ManipulatorDevice(Driver):
         """The other counter of the same axis: the difference between the two only changes when one of them is set to 0."""
         raise NotImplementedError
 
+    def travel(self, axis: str) -> tuple | None:
+        """The lowest and the highest place where this axis can be. None: not known."""
+
     def go(self, axis: str, um: float) -> None:
         """Start to go to this position."""
         raise NotImplementedError
+
+    def moves(self) -> bool | None:
+        """Is the last go() still under way? None: this control box does not say."""
 
     def stop(self, axis: str) -> None:
         raise NotImplementedError
@@ -107,6 +133,8 @@ class _Way:
     last: float  # between these two it may be now
     sent: float
     since: float = 0.0  # when the last step was ordered
+    again: float = 0.0  # when its order was sent for the last time
+    orders: int = 0  # how often
     step: bool = False
     out: bool = False  # the tip leaves the brain for good
 
@@ -129,9 +157,17 @@ def check(cfg: dict) -> None:
         raise ValueError("manipulator.axes: each unit is a whole number from 1 on, and none is there twice.")
     if any(s["axes"].get(a, {}).get("deeper") not in (None, 1, -1) for a in INWARD):
         raise ValueError("manipulator.axes: deeper is 1 or -1.")
-    for key in ("fastest_um_s", "fastest_in_um_s", "deepest_um", "longest_um", "out_um", "unexpected_um", "speed_um_s", "step_um"):
+    for key in ("fastest_um_s", "fastest_in_um_s", "deepest_um", "longest_um", "out_um", "unexpected_um", "speed_um_s", "step_um",
+                *(k for k in ("travel_um", "arrived_um", "piece_s") if s[k] is not None)):
         if not (isinstance(s[key], (int, float)) and math.isfinite(s[key]) and s[key] > 0):
             raise ValueError(f"manipulator.{key} has to be a number above 0.")
+    if s["arrived_um"] is not None and s["arrived_um"] >= s["unexpected_um"]:
+        raise ValueError("manipulator.arrived_um has to be smaller than manipulator.unexpected_um.")
+    if s["piece_s"] is not None and s["piece_s"] > LONGEST_PIECE_S:
+        raise ValueError(f"manipulator.piece_s is at most {LONGEST_PIECE_S:g} s: a tip whose computer fails goes on to the end of a piece.")
+    for key, lowest in (("device_number", 1), ("group", 0), ("max_acceleration_um_s2", 0)):
+        if s[key] is not None and (isinstance(s[key], bool) or not isinstance(s[key], int) or s[key] < lowest):
+            raise ValueError(f"manipulator.{key} is a whole number from {lowest} on.")
 
 
 def has_one(cfg: dict) -> bool:
@@ -144,10 +180,10 @@ class Manipulator:
 
     LOOK_S = 0.2  # between two readings while nothing moves
     QUIET_S = 2.0  # the same during a recording, which might pick up the messages. The control box ends the connection after 3 s without one
-    PERIOD_S = 0.1  # between two steps of a way
+    STILL_UM = 0.3  # what moves less between two readings stands still
     SMALLEST_UM = 1.0  # step of a way: a slow way has fewer steps per second, not smaller ones
-    ARRIVED_UM = 0.3
-    LATE_S = 3.0  # a step has to have arrived within this
+    LATE_S = 3.0  # a step has to have arrived within this, and the time that it takes
+    REST_S, ORDERS = 0.3, 5  # one that stands still beside its place gets its order again after this, so often in all
     ANSWER_S = 5.0
     CORRECTED_UM = 50.0  # the surface can still be set anew when the tip is only so deep: it was set too early
 
@@ -195,6 +231,11 @@ class Manipulator:
             return "", False
         left = abs(way.target - self.at.get(way.axis, way.target)) / way.speed
         return way.words + (f", {left:.0f} s left" if left >= 1 else ""), way.step
+
+    @property
+    def _near(self) -> float:
+        """It has arrived when it is so near."""
+        return self._device.arrived_um
 
     @property
     def busy(self) -> str:
@@ -384,7 +425,7 @@ class Manipulator:
             self._device.leave()
         except Exception:
             pass
-        self._tell(f"Micromanipulator: {error} It is left to the hand control. Look at the tip before you take control again."
+        self._tell(f"Micromanipulator: {str(error).rstrip('.')}. It is left to the hand control. Look at the tip before you take control again."
                    + (self.FORGOTTEN if forgotten else ""), "ERROR")
 
     def _stop_all(self, why: str) -> None:
@@ -434,7 +475,7 @@ class Manipulator:
         first = {a: d.position(a) for a in d.axes}
         time.sleep(0.15)
         at = {a: d.position(a) for a in d.axes}
-        if any(abs(at[a] - first[a]) > self.ARRIVED_UM for a in at):
+        if any(abs(at[a] - first[a]) > self.STILL_UM for a in at):
             d.leave()
             raise Refused("The manipulator is moving. Wait until it stands still, then take control.")
         self._offsets = {}
@@ -469,14 +510,14 @@ class Manipulator:
         d, before, anew = self._device, self.at, ""
         self.at = {a: d.position(a) for a in d.axes}
         for a, v in self.at.items():
-            at_zero = abs(v) <= self.ARRIVED_UM < abs(before.get(a, 0.0))
+            at_zero = abs(v) <= self.STILL_UM < abs(before.get(a, 0.0))
             if not at_zero and a not in axes:
                 continue
             second, again = d.second(a), d.position(a)
-            if abs(v - again) > self.ARRIVED_UM:
+            if abs(v - again) > self.STILL_UM:
                 continue  # it moves: next time
             last, self._offsets[a] = self._offsets.get(a), v - second
-            if last is not None and abs(last - self._offsets[a]) > 2 * self.ARRIVED_UM or at_zero and abs(second) <= self.ARRIVED_UM:
+            if last is not None and abs(last - self._offsets[a]) > 2 * self.STILL_UM or at_zero and abs(second) <= self.STILL_UM:
                 anew = anew or a
         return anew
 
@@ -515,6 +556,9 @@ class Manipulator:
                 raise Refused(f"{to:,.0f} µm is deeper than allowed ({float(s['deepest_um']):,.0f} µm).")
         elif abs(target - here) > float(s["longest_um"]):
             raise Refused(f"A way of {abs(target - here):,.0f} µm is longer than allowed ({float(s['longest_um']):,.0f} µm).")
+        reach = self._device.travel(axis)
+        if reach is not None and not reach[0] <= target <= reach[1]:
+            raise Refused(f"{NAMES[axis]} goes from {reach[0]:,.0f} to {reach[1]:,.0f} µm. {target:,.0f} µm is outside.")
         first = self._device.first_use
         if first and not out:  # the way out of the brain is always free
             try:
@@ -539,6 +583,8 @@ class Manipulator:
         largest = max(float(v) for v in self.s["steps_um"])
         if not 0 < abs(um) <= largest:
             raise Refused(f"A step has at most {largest:g} µm.")
+        if abs(um) <= self._near:
+            raise Refused(f"A step has more than {self._near:g} µm: so far from its place counts as arrived.")
         speed = float(self.s["speed_um_s"])
         self._begin(axis, min(speed, float(self.s["fastest_in_um_s"])) if axis in INWARD else speed, "One step", by=um, step=True)
 
@@ -564,7 +610,7 @@ class Manipulator:
         if (self.depth or 0) > self.CORRECTED_UM:
             raise Refused(f"The tip is {self.depth:,.0f} µm deep already. Take it out first.")
         self._read([self.axis])
-        if abs(self._device.position(self.axis) - self.at[self.axis]) > self.ARRIVED_UM:  # every depth hangs on this one
+        if abs(self._device.position(self.axis) - self.at[self.axis]) > self.STILL_UM:  # every depth hangs on this one
             raise Refused("It moves. Wait until it stands still, then set the surface.")
         self.surface = self.at[self.axis]
         self._tell("Micromanipulator: the tip is at the surface of the brain.")
@@ -597,6 +643,7 @@ class Manipulator:
     # ------------------------------------------------------------------ on the way
     def _way_on(self) -> None:
         w, d, now = self._way, self._device, time.monotonic()
+        d.speed_um_s = w.speed
         at = d.position(w.axis)
         margin = float(self.s["unexpected_um"])
         if not min(w.last, w.sent) - margin <= at <= max(w.last, w.sent) + margin:
@@ -608,12 +655,17 @@ class Manipulator:
             self.at = {**self.at, other: v}
             if abs(v - w.others[other]) > margin:
                 raise RuntimeError(f"{NAMES[other]} moved without an order from pyRIS. Was the hand control used?")
-        if abs(at - w.sent) > self.ARRIVED_UM:
-            if now - w.since > self.LATE_S:
+        moves = d.moves()
+        if moves or abs(at - w.sent) > self._near:
+            stuck = moves is False and now - w.again > self.REST_S
+            if stuck and w.orders < self.ORDERS:
+                w.again, w.orders = now, w.orders + 1
+                d.go(w.axis, w.sent)
+            elif stuck or now - w.since > self.LATE_S + abs(w.sent - w.last) / w.speed:
                 raise RuntimeError(f"{NAMES[w.axis]} did not arrive. " + (d.hindered(w.axis) or "Is it blocked, or switched off at the control box?"))
             return
         left = w.target - at
-        if abs(left) <= self.ARRIVED_UM:
+        if abs(left) <= self._near:
             self._way = None
             if w.out:
                 self._drop_surface()
@@ -622,9 +674,9 @@ class Manipulator:
                 depth = self.depth
                 self._tell("Micromanipulator: " + (f"at a depth of {depth:,.0f} µm." if depth is not None else "arrived."))
             return
-        size = max(self.SMALLEST_UM, w.speed * self.PERIOD_S)
+        size = max(self.SMALLEST_UM, 2 * self._near, w.speed * d.period_s)
         if now - w.since < size / w.speed or self._halt.is_set():  # not before its time: this is what makes the speed
             return
         step = left if abs(left) < 1.5 * size else math.copysign(size, left)
-        w.last, w.sent, w.since = at, at + step, now
+        w.last, w.sent, w.since, w.again, w.orders = at, at + step, now, now, 1
         d.go(w.axis, w.sent)

@@ -1,0 +1,9 @@
+# In a network with its control unit. A PC cannot tell which of several manipulators is meant, so a rig file has to give its number.
+name: Sensapex uMp-3
+what: Micromanipulator with three axes, X tilted by up to 45°, moved from the Stimulation page
+kind: manipulator
+driver: ump
+automatic: false
+settings:
+  manipulator:
+    travel_um: 20000  # manual 2.2, technical specifications: 20 mm for each axis

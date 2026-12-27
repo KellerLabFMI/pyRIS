@@ -3,11 +3,13 @@
 import copy
 import re
 import struct
+import time
 
 import pytest
 import serial
 
 from pyris import drivers
+from pyris.drivers.stage import mpc200
 from pyris.engine import startup
 from pyris.engine.config import DEFAULTS, complete, defaults
 from pyris.engine.shutdown import UNTESTED, Checklist
@@ -138,6 +140,30 @@ def test_mpc200(monkeypatch):
     assert c.closed
 
 
+@pytest.mark.usefixtures("first_checks_done")
+def test_mpc200_that_never_tells_the_end_of_a_move(monkeypatch):
+    c = Mpc(monkeypatch)
+    dev = stage("mpc-200", 16)
+    now = [time.monotonic()]
+    monkeypatch.setattr(mpc200.time, "monotonic", lambda: now[0])
+    dev.move_to({"x": 3000})
+    now[0] += 4.9  # 2 mm, and 3 s to spare
+    assert dev.read()["x"] == 1000 and not dev.released
+    now[0] += 0.2
+    c.at = [30000, 32000, 48000]
+    assert dev.read()["x"] == 1875 and "did not tell the end of a move" in dev.released and c.going is None  # stopped, and asked where it is
+    with pytest.raises(RuntimeError, match="Take control"):
+        dev.move_to({"x": 1900})
+    dev.take()
+    dev.move_to({"x": 3000})
+    monkeypatch.setattr(c, "answer", lambda data: b"")  # the cable
+    now[0] += 6
+    monkeypatch.setattr(mpc200.time, "monotonic", lambda: now.__setitem__(0, now[0] + 0.3) or now[0])
+    with pytest.raises(RuntimeError, match="does not answer any more"):
+        dev.read()
+    assert "did not confirm Stop" in dev.released
+
+
 def test_mpc200_needs_its_scale(monkeypatch):
     Mpc(monkeypatch)
     with pytest.raises(RuntimeError, match="counts"):
@@ -204,12 +230,17 @@ class Asi(Line):
     def __init__(self, monkeypatch):
         super().__init__(monkeypatch)
         self.at = {"X": 30000.0, "Y": -40000.0, "Z": 50005.0}
+        self.set, self.busy = {"UM": 10000.0, "B": 0.0, "S": 5.74592}, False
 
     def answer(self, data):
         text = data.decode().strip()
+        if text == "/":
+            return b"B\r\n" if self.busy else b"N\r\n"
+        if (m := re.fullmatch(r"(UM|B|S) ([XYZ])\?", text)) and m[1] in self.set:
+            return f"{':A ' if m[1] == 'S' else ':'}{m[2]}={self.set[m[1]]:.6f}{'' if m[1] == 'S' else ' A'}\r\n".encode()
         if text == "HALT":
             return self.stops
-        if m := re.fullmatch(r"W ([XYZ])", text):
+        if (m := re.fullmatch(r"W ([XYZ])", text)) and m[1] in self.at:
             return f":A {self.at[m[1]]:g} \r\n".encode()
         if text.startswith("M "):
             self.at.update({k: float(v) for k, v in (p.split("=") for p in text[2:].split())})
@@ -232,6 +263,77 @@ def test_asi(monkeypatch, device, baud):
         dev.stop()
     c.stops = b":A\r\n"
     dev.close()
+
+
+def test_asi_with_other_units(monkeypatch):
+    c = Asi(monkeypatch)
+    c.set["UM"] = -100000.0  # 0.01 µm. Micro-Manager gives x a minus: places and moves both have it, so nothing changes here
+    c.at = {"X": 300000.0, "Y": -400000.0, "Z": -500050.0}
+    dev = stage("asi-ms-2000", **AWAY)
+    assert dev.position() == {"x": 3000, "y": -4000, "z_fine": -5000.5}
+    dev.move_to({"x": 3010.0})
+    assert c.at["X"] == 301000
+    dev.close()
+    c.set["UM"] = 100.0  # 10 µm
+    with pytest.raises(RuntimeError, match="in steps of 10 µm"):
+        stage("asi-ms-2000", **AWAY)
+    c.set["UM"] = 10000.0
+    c.at["X"] = 30000.0
+    c.set["S"] = 29.0
+    with pytest.raises(RuntimeError, match=r"moves x with up to 29 mm/s.*S X=5"):
+        stage("asi-ms-2000", **AWAY)
+
+
+@pytest.mark.usefixtures("first_checks_done")
+def test_asi_comes_to_each_target_from_the_same_side(monkeypatch):
+    c = Asi(monkeypatch)
+    c.set["B"] = 0.04
+    dev = stage("asi-ms-2000", **{**AWAY, "z_fine": {**AWAY["z_fine"], "invert": True}})
+    dev.move_to({"x": 2900.0})
+    c.busy = True
+    for at in (29500, 29001, 28700, 28600, 28800, 28999):  # past the target, and back
+        c.at["X"] = at
+        dev.read()
+        assert not dev.released and not dev.arrived, at
+    c.at["X"], c.busy = 29000, False
+    dev.read()
+    assert dev.arrived
+    c.at["X"] = 28850  # now it has to stay
+    dev.read()
+    assert "moved without an order" in dev.released
+    c.at["X"] = 29000
+    dev.take()
+    dev.check({"z_fine": -5000.5 + 460})  # it may go 500 µm deeper
+    with pytest.raises(ValueError, match="goes 40 µm past each target"):
+        dev.check({"z_fine": -5000.5 + 461})
+    with pytest.raises(ValueError, match="outside the allowed travel 2000 to 9000. The controller goes 40 µm past"):
+        dev.check({"x": 2030})
+    del c.set["B"], c.set["UM"]  # an old one that does not know them
+    dev = stage("asi-ms-2000", **{**AWAY, "z_fine": {**AWAY["z_fine"], "invert": True}})
+    assert dev._beyond("x") == 40 and dev.position()["x"] == 2900
+
+
+def test_what_the_motors_count_before_any_axis_is_entered(monkeypatch):
+    """For finding motor, direction and travel by hand (stagevalues.py). Where the maker fixes the length of a count, 10 are 1 µm."""
+    def once(device):
+        cfg = cfg_of("stage", device)  # still locked: shared_line is not answered
+        return drivers.named(cfg, "stage").counts_once(cfg)
+    c = Asi(monkeypatch)
+    c.set["UM"] = 100000.0
+    del c.at["Z"]
+    assert once("asi-tiger") == {1: (3000, None), 2: (-4000, None)} and c.baudrate == 115200 and c.closed
+    c = Mpc(monkeypatch)
+    assert once("mpc-200") == {1: (16000, None), 2: (32000, None), 3: (48000, None)} and c.baudrate == 128000 and c.sent == [b"C"] * 4
+    MotionCard(monkeypatch)  # version 3: 100 for each µm
+    assert once("scientifica-motion-card") == {1: (30000, None), 2: (-40000, None), 3: (-50000, None)}
+    c = Mcm(monkeypatch)
+    assert once("mcm3000").keys() == {1, 2, 3} and c.closed
+    ZaberChain(monkeypatch)
+    with pytest.raises(NotImplementedError):  # its numbers are in the data sheet, and any device of the chain can be meant
+        once("zaber")
+    c = Asi(monkeypatch)
+    c.at["Z"] = -50000.0
+    assert stage("asi-ms-2000", **AWAY).counts()[1] == (30000, None)  # also while it is connected
 
 
 # --- Thorlabs MCM3000 -----------------------------------------------
