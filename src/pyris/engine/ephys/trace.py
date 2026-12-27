@@ -421,7 +421,8 @@ class Head(Timed):
     """The table of a miniscope: how the head was held, and light, focus and trigger input. One line for each saved image, so it is in line with the images."""
 
     kind, ENDING = "Miniscope", "_miniscope.csv"
-    SHOWN = (("heading", "Heading", "°"), ("pitch", "Pitch", "°"), ("roll", "Roll", "°"), ("led_percent", "Light", "%"), ("focus", "Focus", ""), ("trigger", "Trigger input", ""))
+    SHOWN = (("heading", "Heading", "°"), ("pitch", "Pitch", "°"), ("roll", "Roll", "°"), ("led_percent", "Light", "%"), ("led2_percent", "LED 2", "%"),
+             ("focus", "Focus", ""), ("trigger", "Trigger input", ""))
 
     def __init__(self, table):
         from ..framevalues import read

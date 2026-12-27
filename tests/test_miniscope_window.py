@@ -12,13 +12,14 @@ from pyris.engine.widfile import read_wii
 
 
 @pytest.fixture
-def window(tmp_path, monkeypatch):
+def window(request, tmp_path, monkeypatch):
+    camera = getattr(request, "param", "miniscope-v4-bno")
     from PySide6 import QtWidgets
 
     from labstyle import apply_plot_style, apply_style
     monkeypatch.setattr(rigs, "RIG_FOLDER", tmp_path / "rigs")
     cfg = newrig.empty("miniscope")
-    for kind, device in (("camera", "miniscope-v4-bno"), ("board", "no-board"), ("commutator", "open-ephys-commutator")):
+    for kind, device in (("camera", camera), ("board", "no-board"), ("commutator", "open-ephys-commutator")):
         newrig.choose(cfg, kind, device)
     path = tmp_path / "rigs" / "rig9-miniscope" / "rig.yaml"
     newrig.write(path, cfg)
@@ -67,6 +68,26 @@ def test_a_recording_with_light_focus_and_commutator(window, tmp_path):
     wii, = (tmp_path / "raw").rglob("*.wii")
     assert read_wii(wii)["Bits_per_pixel"] == "8"
     assert list((tmp_path / "records").rglob("*_miniscope.csv")), e.messages
+
+
+@pytest.mark.parametrize("window", ["miniscope-v3", "miniscope-v4-two-leds", "miniscope-lfov"], indirect=True)
+def test_a_model_shows_only_what_it_has(window, tmp_path):
+    w, e = window, window.engine
+    model = w.cfg["hardware"]["camera"]
+    assert w.focus.isVisibleTo(w) == (model != "miniscope-v3") and w.light2.isVisibleTo(w) == (model == "miniscope-v4-two-leds")
+    assert (e.commutator is None) == (model == "miniscope-v3") == (not w.head.isVisibleTo(w))
+    w.light._box.setValue(20)
+    w.light2._box.setValue(30)
+    w._send()
+    e.start_recording(duration_s=1.0)
+    w.until(lambda: e.state == "idle" and e.recordings)
+    assert e.recordings[-1]["status"] == "Saved", e.messages
+    wii, = (tmp_path / "raw").rglob("*.wii")
+    about = read_wii(wii)
+    assert about["LED_percent"] == "20" and about.get("LED2_percent") == ("30" if model == "miniscope-v4-two-leds" else None)
+    table, = (tmp_path / "records").rglob("*_miniscope.csv")
+    head = table.read_text(encoding="utf-8").splitlines()[0].split(",")
+    assert ("qw" in head) == (model != "miniscope-v3") and ("led2_percent" in head) == (model == "miniscope-v4-two-leds")
 
 
 def test_the_commutator_is_chosen_in_the_settings(window):

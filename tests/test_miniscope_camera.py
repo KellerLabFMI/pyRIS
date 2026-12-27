@@ -26,7 +26,8 @@ def unpack(words):
 class Daq:
     """A Miniscope DAQ with a V4. Packets take effect after the next frame, as in the real one."""
 
-    def __init__(self):
+    def __init__(self, width=W, height=H):
+        self.width, self.height = width, height
         self.there, self.answers, self.refuses = True, True, False
         self.frame, self.jump, self.speed, self.trigger = 65530, 0, 0.02, 0  # the number goes round soon
         self.quaternion = (1.0, 0.0, 0.0, 0.0)
@@ -52,7 +53,7 @@ class Daq:
         return True
 
     def retrieve(self):
-        raw = np.zeros((1, 2 * W * H), np.uint8)
+        raw = np.zeros((1, 2 * self.width * self.height), np.uint8)
         raw[0, ::2], raw[0, 1::2] = 255 - self.led, 77  # brightness, colour
         return True, raw
 
@@ -132,8 +133,11 @@ def test_packets_arrive_as_they_were_meant():
         with pytest.raises(ValueError):
             protocol.words(wrong)
     assert protocol.fill([0x20, "high", "low"], 0x1234) == [0x20, 0x12, 0x34]
-    with pytest.raises(ValueError):
-        protocol.fill([0x20, "value"], 256)
+    assert protocol.fill([0xB8, 5, "high", "low", "second_high", "second_low"], [750, 1250, 1720]) == [0xB8, 5, 0x02, 0xEE, 0x04, 0xE2]
+    assert protocol.fill([0xB8, 11, "third_high", "third_low"], [750, 1250, 1720]) == [0xB8, 11, 0x06, 0xB8]
+    for template, wrong in (([0x20, "value"], 256), ([0x20, "high"], 0x10000), ([0x20, "low"], -1), ([0x20, "low"], [1, 0x10000])):
+        with pytest.raises(ValueError):
+            protocol.fill(template, wrong)
 
 
 def test_a_loss_is_told_once_and_a_number_read_too_late_is_none():
@@ -147,15 +151,18 @@ def test_a_loss_is_told_once_and_a_number_read_too_late_is_none():
 
 def test_every_model_has_what_the_driver_sends():
     found = [d for d in drivers.devices("camera").values() if d.driver == "miniscope"]
-    assert {d.id for d in found} == {"miniscope-v4", "miniscope-v4-bno"}
+    assert {d.id for d in found} == {"miniscope-v3", "miniscope-v4", "miniscope-v4-bno", "miniscope-v4-two-leds", "miniscope-lfov", "miniscope-lfov-full"}
     for d in found:
         cfg = complete(copy.deepcopy(defaults("miniscope")))
         drivers.apply(cfg, d.id)
         c = MiniscopeCamera(cfg, 0)
         for packets in (*(c._light(v) for v in (0, 33.3, 100)), *(c._gain(g) for g in c.scope["gains"]), *(c._rate(r) for r in c.scope["rates"]),
-                        *(c._focus(v) for v in (-127, 0, 127)), c.scope["init"]):
+                        *(c._focus(v) for v in (-127, 0, 127) if c.scope["focus_most"]), c.scope["init"]):
             assert packets and all(unpack(protocol.words(p)) == list(p) for p in packets)
-        assert c._light(0)[0][-1] == 255 and c._light(100)[0][-1] == 0  # turned round in the miniscope
+        dark, full = c._light(0)[0][1:], c._light(100)[0][1:]
+        assert (dark, full) == ([0, 0], [0x0F, 0xF0]) if d.id == "miniscope-v3" else (dark[-1], full[-1]) == (255, 0)  # turned round, but for the V3
+        assert ([0x50, 0x3D, 0x0C] in c.scope["init"]) == c.scope["head_orientation"]  # its sensor is only asked if it was switched on
+        assert c._focus(5) == [] or c.scope["focus_most"] == 127
         assert not d.automatic and d.engines == ["miniscope"]  # never opened while another camera is looked for
 
 
@@ -217,6 +224,61 @@ def test_light_gain_and_focus_change_while_it_records(cam):
     with pytest.raises(ValueError):
         cam.adjust({"led_percent": 101})
     assert cam.settings["led_percent"] == 100 and cam.settings["gain"] == "High"
+
+
+def other(cam, model):
+    """The same camera as another model."""
+    drivers.apply(cam.cfg, model)
+    c = Camera(cam.cfg, 0)
+    c.daq = Daq(c.sensor_width, c.sensor_height)
+    return c
+
+
+def test_both_leds_go_on_and_off_together(cam):
+    c = other(cam, "miniscope-v4-two-leds")
+    try:
+        c.open()
+        c.adjust({"led_percent": 100, "led2_percent": 60})
+        until(lambda: [0x20, 0x04, 0x03] in c.daq.got)
+        before = c.daq.got[:c.daq.got.index([0x20, 0x04, 0x03])]
+        assert all(p in before for p in ([0x20, 1, 255], [0x20, 2, 255], [0x58, 0, 255], [0x58, 1, 255]))  # dark when they are switched on
+        assert not [p for p in c.daq.got if p[:2] == [0x20, 2] and p[2] != 255]
+        c.configure([0, 0, W, H], 1, 0.03, "internal", 30)
+        c.start()
+        values = frames(c, 2)[-1][2]
+        assert values["led_percent"] == 100 and values["led2_percent"] == 60
+        assert [0x20, 1, 0] in c.daq.got and [0x20, 2, 102] in c.daq.got and [0x58, 1, 102] in c.daq.got
+        c.stop()
+        for led in ([0x20, 1], [0x20, 2], [0x58, 0], [0x58, 1]):
+            until(lambda: [p for p in c.daq.got if p[:2] == led][-1][2] == 255)
+    finally:
+        c.close()
+
+
+@pytest.mark.parametrize("model, fps", [("miniscope-v3", 60), ("miniscope-lfov", 22), ("miniscope-lfov-full", 10)])
+def test_the_other_models_give_images_of_their_size(cam, model, fps):
+    c = other(cam, model)
+    try:
+        c.open()
+        c.adjust({"led_percent": 50})
+        c.configure([0, 0, c.sensor_width, c.sensor_height], 1, 1 / fps, "internal", fps)
+        c.start()
+        image, _, values = frames(c, 2)[-1]
+        assert image.shape == (c.sensor_height, c.sensor_width) and ("qw" in values) == c.scope["head_orientation"] and "led2_percent" not in values
+        first = 2 + len(c.scope["init"])
+        assert c.daq.got[:2] == [list(p) for p in (protocol.SLOW_LINK if model == "miniscope-v3" else protocol.FAST_LINK)]
+        assert c.daq.got[2:first] == [list(p) for p in c.scope["init"]]
+    finally:
+        c.close()
+
+
+def test_another_rate_than_the_one_set_is_told_once(cam, monkeypatch):
+    monkeypatch.setattr("pyris.drivers.camera.miniscope.RATE_AFTER_S", 0.3)
+    cam.daq.speed = 0.06  # at most 17 images/s
+    started(cam, fps=30)
+    frames(cam, 14)
+    said = cam.news()
+    assert len(said) == 1 and "not the 30 that are set" in said[0]
 
 
 def test_lost_frames_leave_a_gap_in_the_numbers(cam):

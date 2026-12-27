@@ -94,7 +94,7 @@ class Camera(Driver):
         return out
 
     def adjust(self, settings: dict) -> None:
-        """Settings that can change while frames come (a miniscope: led_percent, gain, focus). They hold for the next runs too."""
+        """Settings that can change while frames come (a miniscope: led_percent, led2_percent, gain, focus). They hold for the next runs too."""
 
     def news(self) -> list[str]:
         """What the user should know since the last call, for example that the connection was broken for a while."""

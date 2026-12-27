@@ -1,4 +1,4 @@
-"""UCLA Miniscope V4 on a Miniscope DAQ (USB), as a camera that runs at its own rate. Not yet tried with a real one.
+"""UCLA Miniscope (V3, V4, V4 with two LEDs, MiniLFOV) on a Miniscope DAQ (USB), as a camera that runs at its own rate. Not yet tried with a real one.
 
 Images: 8 bits per pixel, which the DAQ sends as the brightness of a YUY2 video. They are taken as they are. Windows would turn them into colours and back, which
 changes the values, so the raw bytes are asked for (Media Foundation). `cameras.0.read_with: directshow` reads them the way the makers' program does it, with that change.
@@ -30,6 +30,8 @@ SKIP = 4  # frames after a command until it surely shows in the image: the DAQ p
 WAIT_WORD_S = 0.0002  # between two words of a packet: the DAQ is slow in taking them (at least 0.1 ms)
 RATE_WAIT_S = 0.5  # the makers' program gives the link this long after its mode was set
 BROKEN_S = 1.0  # without a frame, on top of three frame periods
+RATE_AFTER_S = 5.0  # images of this time are counted to see whether the frame rate is the one that was set
+RATE_OFF = 0.05  # told if it is off by more than this part
 AGAIN_S = (1.0, 2.0, 5.0)  # waits before the next tries to connect; then always the last one
 
 
@@ -47,7 +49,9 @@ class MiniscopeCamera(Camera):
         super().__init__(cfg, index)
         self.scope = dict(self.cam_cfg.get("scope") or {})
         self.settings = {"led_percent": 0.0, "gain": next(iter(self.scope.get("gains") or {"": 0})), "focus": 0.0}
-        self.fps = 20.0
+        if self.scope.get("led2"):
+            self.settings["led2_percent"] = 0.0
+        self.fps = min(map(float, self.scope.get("rates") or (20,)), key=lambda r: abs(r - 20))  # until configure()
         self.values = None
         self.frames: queue.Queue = queue.Queue(maxsize=int(cfg["sensor"]["fifo_frames"]))
         self._news: deque = deque(maxlen=50)
@@ -74,14 +78,14 @@ class MiniscopeCamera(Camera):
         return {"model": self.name, "sensor": (self.sensor_width, self.sensor_height), "line_time_s": 0, "serial": 0}
 
     def adjust(self, settings: dict) -> None:
-        """led_percent, gain, focus: at once, also while frames come."""
+        """led_percent, led2_percent, gain, focus: at once, also while frames come."""
         new = {**self.settings, **{k: v for k, v in settings.items() if k in self.settings}}
-        packets = {"led_percent": self._light, "gain": self._gain, "focus": self._focus}
+        packets = {"led_percent": self._light, "led2_percent": self._light2, "gain": self._gain, "focus": self._focus}
         out = [(k, packets[k](new[k])) for k in new if new[k] != self.settings[k]]  # raises before anything is changed
         with self._changed:
             self.settings = new
             for k, sent in out:
-                if k != "led_percent" or self._delivers:
+                if k not in ("led_percent", "led2_percent") or self._delivers:
                     self._send(sent)
 
     def configure(self, roi, binning, exposure_s, mode, fps=20.0) -> None:
@@ -100,9 +104,9 @@ class MiniscopeCamera(Camera):
         while not self.frames.empty():
             self.frames.get_nowait()
         with self._changed:
-            self._send(self._light(self.settings["led_percent"]))
+            self._send(self._lights())
             self._numbers.clear()
-            self._count, self._last_at, self._t0 = 0, None, None
+            self._count, self._last_at, self._t0, self._rate_seen = 0, None, None, False
             self._delivers, self._skip = True, SKIP
 
     def read(self, timeout_s=0.5):
@@ -144,12 +148,23 @@ class MiniscopeCamera(Camera):
         n = protocol.scaled(percent, (0, 100), self.scope["led_off_full"])
         return [protocol.fill(p, n) for p in self.scope["led"]]
 
+    def _light2(self, percent) -> list:
+        n = protocol.scaled(percent, (0, 100), self.scope["led_off_full"])
+        return [protocol.fill(p, n) for p in self.scope["led2"]]
+
+    def _lights(self, on: bool = True) -> list:
+        """All LEDs as they are set, or dark."""
+        s = self.settings
+        return self._light(s["led_percent"] if on else 0) + (self._light2(s["led2_percent"] if on else 0) if "led2_percent" in s else [])
+
     def _gain(self, word) -> list:
         if word not in self.scope["gains"]:
             raise ValueError(f"The gain is one of {', '.join(map(str, self.scope['gains']))}, not {word}.")
         return [protocol.fill(p, self.scope["gains"][word]) for p in self.scope["gain"]]
 
     def _focus(self, value) -> list:
+        if not self.scope.get("focus"):  # the lens is moved by hand
+            return []
         most = float(self.scope["focus_most"])
         return [protocol.fill(p, protocol.scaled(value, (-most, most), (0, round(2 * most)))) for p in self.scope["focus"]]
 
@@ -166,7 +181,7 @@ class MiniscopeCamera(Camera):
         self._sent.clear()
 
     def _dark(self) -> None:
-        self._send(self._light(0))
+        self._send(self._lights(on=False))
         self._commands.append(("record", False))
 
     # ------------------------------------------------------------------ the thread that has the connection
@@ -266,7 +281,7 @@ class MiniscopeCamera(Camera):
             with self._changed:
                 self._commands.clear()
                 s, on = self.settings, self._delivers
-                self._send([*self._rate(self.fps), *self._gain(s["gain"]), *self._focus(s["focus"]), *self._light(s["led_percent"] if on else 0)])
+                self._send([*self._rate(self.fps), *self._gain(s["gain"]), *self._focus(s["focus"]), *self._lights(on)])
                 self._commands.append(("record", False))  # on again with the first image that is wanted
                 self._skip = SKIP
                 self._numbers.clear()  # those of the DAQ may have begun anew
@@ -367,6 +382,11 @@ class MiniscopeCamera(Camera):
             missing = max(0, round((at - self._last_at) * self.fps) - 1)
         loss.known, self._last_at = True, at
         self._count += 1 + missing
+        if not self._rate_seen and at - self._t0 >= RATE_AFTER_S:
+            self._rate_seen, rate = True, (self._count - 1) / (at - self._t0)
+            if abs(rate / self.fps - 1) > RATE_OFF:
+                self._news.append(f"The miniscope gives {rate:.1f} images per second, not the {self.fps:g} that are set: a recording gets the number of images that was "
+                                  "planned and takes longer or shorter. The time of every image is in _miniscope.csv.")
         values.update(time_s=at - self._t0, clock_s=at, **light)
         try:
             self.frames.put_nowait((frame, self._count, values))

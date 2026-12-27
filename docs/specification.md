@@ -1647,7 +1647,7 @@ For new setups only. Nothing of it has met a real device.
 
 - **Images:** the DAQ is a USB camera. Its YUY2 stream carries the 8-bit image as brightness. The raw bytes are asked for (Media Foundation, no conversion), because DirectShow converts to
   colours, which changes values. One thread of the camera process keeps the connection, since the DAQ passes on commands only while images come.
-- **Commands** are I2C packets, written to three properties of the USB camera (`protocol.py`); what a model needs is in `devices/miniscope-*.yaml`. The number of an image and
+- **Commands** are I2C packets, written to three properties of the USB camera (`protocol.py`); what a model needs is in `devices/miniscope-*.yaml`: another model on the same DAQ is another file. The number of an image and
   the quaternion are read back from other properties.
 - **What a camera says about each frame** (`Camera.values`) goes with the row of the frame through the recorder into a table (`framevalues.py`), and also to the engine
   in small groups (`ValueFeed`). The movie comes first: a table that cannot be written is told once.

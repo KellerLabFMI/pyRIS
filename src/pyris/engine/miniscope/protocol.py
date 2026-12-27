@@ -40,13 +40,17 @@ def words(packet) -> tuple[int, int, int]:
     return tuple(sent[k] | sent[k + 1] << 8 for k in (0, 2, 4))
 
 
-def fill(template, value: int) -> list[int]:
-    """A packet of devices/*.yaml, where value, high and low stand for the number, its upper and its lower byte."""
-    value = int(value)
-    if not 0 <= value <= 0xFFFF or "value" in template and value > 255:
+PLACES = {"value": (0, 0), "low": (0, 0), "high": (0, 1),  # (which number, which of its bytes)
+          "second_low": (1, 0), "second_high": (1, 1), "third_low": (2, 0), "third_high": (2, 1)}
+
+
+def fill(template, value) -> list[int]:
+    """A packet of devices/*.yaml, where value, high and low stand for the number, its upper and its lower byte; second_high, third_high and so on for
+    those of a second and third number. value: the number, or a list of them."""
+    numbers = [int(v) for v in (value if isinstance(value, (list, tuple)) else [value])]
+    if any(not 0 <= n <= 0xFFFF for n in numbers) or "value" in template and numbers[0] > 255:
         raise ValueError(f"{value} cannot be sent to the miniscope.")
-    known = {"value": value, "high": value >> 8, "low": value & 0xFF}
-    return [known[b] if isinstance(b, str) else int(b) for b in template]
+    return [numbers[PLACES[b][0]] >> 8 * PLACES[b][1] & 0xFF if isinstance(b, str) else int(b) for b in template]
 
 
 def scaled(value: float, given: tuple[float, float], sent: tuple[int, int]) -> int:

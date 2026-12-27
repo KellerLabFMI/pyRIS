@@ -1,6 +1,6 @@
 # Miniscope
 
-One-photon imaging of a freely moving mouse with a UCLA Miniscope V4 on a Miniscope DAQ (USB): light, gain and focus, images that stand still on the
+One-photon imaging of a freely moving mouse with a UCLA Miniscope (V3, V4 or MiniLFOV) on a Miniscope DAQ (USB): light, gain and focus, images that stand still on the
 screen, the orientation of the head, and a commutator that turns with it. A camera above the arena can follow the animal at the same time.
 
 > **Nobody has tried it with a real miniscope, commutator or arena camera yet.** It was written from the makers' documents and programs, and tested with imitated
@@ -8,7 +8,7 @@ screen, the orientation of the head, and a commutator that turns with it. A came
 
 What all windows share (top bar, contrast, profiles, settings) is described in [The window](window.md).
 
-**On this page:** [Hardware](#hardware) · [Make a setup](#make-a-setup) · [The first time](#the-first-time) · [A session](#a-session) · [Images that stand still](#images-that-stand-still) ·
+**On this page:** [Hardware](#hardware) · [Models](#models) · [Make a setup](#make-a-setup) · [The first time](#the-first-time) · [A session](#a-session) · [Images that stand still](#images-that-stand-still) ·
 [Head orientation](#head-orientation) · [Commutator](#commutator) · [The animal in its arena](#the-animal-in-its-arena) · [In line with other recordings](#in-line-with-other-recordings) ·
 [Files](#files) · [Corrected copy](#corrected-copy) · [What it cannot do](#what-it-cannot-do)
 
@@ -16,11 +16,29 @@ What all windows share (top bar, contrast, profiles, settings) is described in [
 
 | Part | What works |
 |---|---|
-| miniscope | UCLA Miniscope V4, with or without the sensor for the orientation of the head (BNO055). 608 x 608 pixels, 8 bits, 2 to 30 images/s |
+| miniscope | a UCLA Miniscope, see [Models](#models) |
 | DAQ | Miniscope DAQ, USB 3 |
 | commutator | none, a passive one, or one with a motor: Open Ephys (coax and SPOC), or a stepper motor with a driver EZHR17EN |
 | camera above the arena | any that the [behaviour camera](behaviour-camera.md) can use |
 | NI board | not needed. Only for a start signal to other computers, and for stimulation |
+
+### Models
+
+All have 8 bits per pixel and one DAQ, whose [firmware](https://github.com/Aharoni-Lab/Miniscope-DAQ-Cypress-firmware) knows them all.
+
+| Model | Pixels | Images/s | Focus | Head orientation |
+|---|---|---|---|---|
+| V4 | 608 x 608 | 2, 5, 10, 15, 20, 25, 30 | electric | with the sensor BNO055, or without |
+| V4 with two LEDs | 608 x 608 | as the V4 | electric | yes |
+| V3 | 752 x 480 | 10, 15, 20, 30, 60 | by hand | no |
+| MiniLFOV (large field of view) | 1296 x 972, 2 x 2 pixels added | 15, 22 | electric | yes |
+| MiniLFOV, all pixels | 2592 x 1944 | about 10 | electric | no |
+
+- **Two LEDs**: each has its own light, but both are on together. There is one image of both, not one of each.
+- **MiniLFOV**: the names of some rates and gains in the makers' settings do not agree with the data sheet of the sensor. Those are left out. With all pixels the makers' settings say 14
+  images/s, but at the pixel clock given there it is about 10. A movie then has 100 MB/s.
+- pyRIS counts the images of the first 5 s and says so if the rate is off by more than 5 %.
+- A model without head orientation has no [commutator](#commutator) that follows.
 
 Install pyRIS with `uv sync --extra miniscope`, for a camera above the arena also `--extra behaviour`. Close the makers' program: only one program can have the DAQ.
 
@@ -109,7 +127,7 @@ The movies are `.wid` and `.wii` as those of the [widefield](files.md), 8-bit va
 | `trigger` | level of the trigger input of the DAQ |
 | `qw`, `qx`, `qy`, `qz`, `sound` | quaternion as the sensor gave it, and whether it can be trusted |
 | `heading`, `pitch`, `roll` | degrees, with the level that was held. Heading from 0 to 360 |
-| `led_percent`, `gain`, `focus` | as set when the image came |
+| `led_percent`, `gain`, `focus` | as set when the image came. `led2_percent` too, if there are two LEDs |
 
 The data viewer shows them in line with the images.
 
@@ -124,6 +142,9 @@ and its mean added again, counts times 16. `_ch525-corrected.csv` says how far e
 
 ## What it cannot do
 
-- Miniscope V3, two-channel, two-photon or wireless miniscopes.
-- Start images by a trigger: the V4 runs at its own rate.
+- Miniscopes without a cable: they record to a card on the animal.
+- MiniXL: the settings that its makers announce are not in their repository yet.
+- Two-photon miniscopes.
+- An image for each of two LEDs in turn.
+- Start images by a trigger: the miniscope runs at its own rate.
 - A part of the sensor, or binning.
