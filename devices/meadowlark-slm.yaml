@@ -1,0 +1,8 @@
+# Any other one with the present Blink library (Blink_C_wrapper.dll, Create_SDK with 2 arguments). Its pixels are asked from the unit and have to be those of the
+# settings. Older cards for 512 pixels have another library. Not run on a rig yet.
+name: Meadowlark SLM on a PCIe card, another one
+what: "Splits the beam of the stimulation laser into one spot for each target; enter its pixels and their size"
+kind: slm
+driver: meadowlark
+automatic: false
+settings: {}

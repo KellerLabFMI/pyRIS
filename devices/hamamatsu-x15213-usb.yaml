@@ -1,0 +1,11 @@
+# Data sheet LCOS-SLM X15213: 15.9 x 12.8 mm, 256 levels. Rise and fall by version, for example 27 and 83 ms (-03, 1050 nm),
+# 13 and 145 ms (-08): slm.settle_ms. The grey value for 2π and the picture for the correction are in the papers of the unit. Not run on a rig yet.
+name: Hamamatsu LCOS-SLM X15213 on USB
+what: "Splits the beam of the stimulation laser into one spot for each target; over the maker's library"
+kind: slm
+driver: hamamatsu
+automatic: false
+settings:
+  slm:
+    pixels: [1272, 1024]
+    pitch_um: 12.5

@@ -20,6 +20,7 @@ from ...engine.endings import raw_ending
 from ...engine.files import SPACE, FolderWatch
 from ...engine.optics import load_optics
 from ...engine.twophoton.devices import locked
+from ...engine.twophoton.scan import layer_names
 from ...engine.twophoton.settings import check_channels, pmt_name
 from .. import computers, pages_part, shared_part, theme
 from ..auxrec.page import AuxRecPage
@@ -174,6 +175,7 @@ class TwoPhotonWindow(BaseWindow):
         self.left.setContentsMargins(0, 0, 4, 0)
         self.left.setSpacing(SIZE["gap"])
         self.laser = LaserPanel(engine)
+        self.laser.changed.connect(self._settings_changed)
         self.left.addWidget(self.laser)
         self.pinhole = None
         if "pinhole" in engine.kinds:
@@ -301,6 +303,12 @@ class TwoPhotonWindow(BaseWindow):
             self.lifetime_btn.setToolTip("Fluorescence lifetimes from the photon timing unit: image, decays, phasors and ROIs, in a window of their own")
             self.lifetime_btn.clicked.connect(self._open_lifetimes)
             self.show_row.addWidget(self.lifetime_btn)
+        self.fret = None  # as above
+        if self.cfg["fret"]["offered"] and len(self.panels) > 1:
+            self.fret_btn = QtWidgets.QPushButton("FRET")
+            self.fret_btn.setToolTip("The ratio of two channels: image, traces of the ROIs, and what is taken off for the light of the other molecule, in a window of its own")
+            self.fret_btn.clicked.connect(self._open_fret)
+            self.show_row.addWidget(self.fret_btn)
 
         # ---- the other pages
         self.playback = PlaybackPage(engine, self.guests)
@@ -314,6 +322,7 @@ class TwoPhotonWindow(BaseWindow):
                 p.color_chosen.connect(self._color_chosen)
             self.opto.live_requested.connect(lambda on: self._live() if on else self._stop())
             self.opto.settings_changed.connect(self._settings_changed)
+            self.opto.frap_planned.connect(self._frap_planned)
         self.stim = self.ephys.stim_page({"opto": self.opto})
         self.stim.parts_made.connect(self.detach.restore)
         self._optics_then = load_optics(self.cfg)  # read now: the profile can be deleted or damaged before the page is opened
@@ -474,12 +483,12 @@ class TwoPhotonWindow(BaseWindow):
                 self.roi_label.setText(f"{w} x {h} at {x}, {y}", detail=f"{w} x {h} pixels at {x}, {y}, as in the .bin files. In the first {skip} "
                                        "lines the galvo flies back; the image shows them only with the button above it.")
                 self.thumb.set_roi((x, y, w, h - skip), (scan.full[0], scan.full[1] - skip), scan.aspect)  # it begins below the flyback
-            self.f_rate.setText(f"{scan.frame_rate_hz:.1f} Hz" + (f", {scan.rate_hz:.1f} Hz per layer" if scan.layers > 1 else "")
+            self.f_rate.setText(f"{scan.frame_rate_hz:.1f} Hz" + (f", {scan.rate_hz:.1f} Hz per " + ("layer" if scan.lasers == 1 else "layer and laser" if scan.depths > 1 else "laser") if scan.layers > 1 else "")
                                 + (", averaged" if scan.line_average * scan.frame_average > 1 else ""))
             for p in self.panels:
                 p.offer_flyback(skip, p.flyback_btn.isChecked())
                 p.place(scan)
-            self.rois.set_layers(scan.layers)
+            self.rois.set_layers(scan.layers, layer_names(scan.layers, scan.lasers, (self.engine.wavelength_nm, self.engine.cfg["second_laser"]["nm"])))
             if self.psf_place.made:
                 self.psf.show_scan(scan)
             if self.distortion_place and self.distortion_place.made:
@@ -901,6 +910,18 @@ class TwoPhotonWindow(BaseWindow):
             from .flim_window import FlimWindow
             self.lifetimes = FlimWindow(self.engine, self)
         self.lifetimes.open()
+
+    def _open_fret(self):
+        if self.fret is None:
+            from .fret_window import FretWindow, LiveSource
+            self.fret = FretWindow(LiveSource(self), self)
+            self.closed.connect(self.fret.close)
+        self.fret.open()
+
+    def _frap_planned(self, seconds: float):
+        """The recording that the bleach needs. The type and length can be changed before the start as always."""
+        self.acq.duration.setValue(seconds)
+        self.acq.types["time"].click()
 
     def _tick(self):
         before = self.engine.state

@@ -716,7 +716,112 @@ blocked and look at the signals on an oscilloscope.
 - **Targets** are drawn on the image or taken from the ROIs. Several spots can be visited within one pulse.
 - **By itself at saved locations:** see [Recording at several locations](#recording-at-several-locations).
 
-Not included: holographic stimulation of many cells at once with a spatial light modulator, and uncaging with the imaging beam itself.
+Without a second laser, the [imaging beam itself](#stimulation-with-the-imaging-beam) can do it on a setup with two galvos.
+
+Not included: holographic stimulation of many cells at once with a spatial light modulator.
+
+## Imaging laser switched together with the mirrors
+
+For new setups with a Pockels cell or an AOM. **Tried with simulated devices and an imitated NI board only:** block the laser first, and look at the mirrors and the modulator together on
+an oscilloscope. In Settings, **Laser power**: *The board switches it together with the mirrors*. The voltage of the modulator is then played by a board on the clock of the mirrors,
+not set by the computer.
+
+| Mirrors | Where the modulator is | How exact | What it allows |
+|---|---|---|---|
+| Two galvos | an output of the board that moves them | one pixel | dark while the mirrors turn, two lasers in turn, stimulation with the imaging beam |
+| Resonant and galvo | a second NI board that gets the line pulse of the scanner | one line | dark while the galvo returns, two lasers in turn |
+| MEMS | not possible yet | | |
+
+- **Another power** set during a scan arrives 0.5 s later, during a time series 2 s later (both can be changed): the voltages wait in the board that long, so that a busy computer
+  cannot interrupt them. *Stop* does not wait.
+- **After an error**, on *Stop*, and when the clock stops, the modulator goes to its voltage with the least light. With two galvos the shutter closes, too.
+- The voltages of the modulator are checked against the limits from its data sheet. What is outside is refused.
+
+### The modulator
+
+Named devices, with the numbers of their makers: Conoptics 302RM, other Conoptics amplifiers (302A, 275, 25A), and the AOM drivers of AA Opto-Electronic, Gooch & Housego, IntraAction and Isomet.
+Anything else with a control voltage is *Pockels cell or AOM on an NI board*. Before you connect one:
+
+- **Its input.** An output of an NI board gives 5 mA at most. That is 0.25 V into 50 Ω: too little for nearly all of them. Set the input to 1 kΩ if it can be switched, or put an amplifier
+  between them.
+- **Its voltages** with the least and the most light. Measure them behind the modulator: they depend on the wavelength, and for a Pockels cell on its bias.
+
+### Two lasers in turn
+
+For two wavelengths in one recording. Both lasers go through one scan path, each behind its own modulator on the same board. In Settings, **Laser power**: *A second imaging laser on the same
+path*. The panel Laser then has *Two lasers in turn* and the power of the second one.
+
+![Panel Laser with the second laser](screenshots/twophoton_two_lasers.png)
+
+- One frame with the first laser, the next with the second: each has half of the frames per second. With a piezo both lasers image a depth before it moves on.
+- They are saved as layers in the same file. The layer list, live and in the Data viewer, has the wavelengths.
+- pyRIS controls only the modulator of the second laser, not its wavelength or its shutter. Enter its wavelength and its power at the sample in Settings.
+- The files say both wavelengths and powers.
+
+What it is good for: two indicators that need different wavelengths, or [FRET without the directly excited acceptor](fret-frap.md#two-lasers-the-acceptor-that-is-excited-directly).
+
+### Stimulation with the imaging beam
+
+Uncaging, two-photon stimulation, or a bleach for [FRAP](fret-frap.md#frap-recovery-after-bleaching) with one laser and one pair of mirrors. It needs two galvos and a modulator as above. Choose
+*The imaging laser itself* as the laser for stimulation.
+
+![Page Stimulation with targets for the imaging beam](screenshots/twophoton_imaging_beam_stimulation.png)
+
+- At the time of an event the beam goes dark, moves to the target, gives its pulses, and goes back to the place where the image is by then. Every frame keeps its time.
+- **The lines meanwhile are dark in the images.** pyRIS says for how long in all, and saves the times of each pulse and of the dark lines in the `_stim.csv` file.
+- **Wavelength:** the one of the images. It cannot be changed while such a recording runs. Uncaging of MNI-glutamate needs about 720 nm, where few indicators are bright: with one laser this is
+  a choice between good images and good uncaging.
+- **Power** of an event is entered in mW at the sample, so measure the power at this wavelength first. The limit for stimulation holds.
+- There is nothing to calibrate: targets are places in the image, corrected for the delay of the mirrors.
+- A resonant mirror cannot stop at a target. Such a setup needs a second laser path with its own galvos, as above.
+
+### PMTs with a gate
+
+A gate makes a PMT blind while the stimulation light is on. In Settings, **Detectors**, give each such PMT the digital line of its gate and the level that closes it, both from its data sheet. The
+lines are on the board that gives the light, so they switch with it.
+
+- Closed 10 µs before the light until 10 µs after it. Both can be changed.
+- *Closed at most*: enter it from the data sheet. The H11706 of Hamamatsu, for example, allows 10 ms. A longer pulse is refused.
+- Some modules are open without a voltage, others closed. pyRIS cannot tell, and refuses a gate without this answer.
+- PMTs without a gate stay on. pyRIS says so before a bleach.
+
+## Many targets at once, with a light modulator
+
+For new setups, not tried with a real one yet. A spatial light modulator (SLM) in the path of the stimulation laser splits its beam into one spot for each target (a hologram), so all targets of an
+event get their light at the same time. *Hologram* in the Data viewer is something else: a 3D view of z series.
+
+![Page Stimulation with holograms](screenshots/twophoton_holograms.png)
+
+**What it needs:** a stimulation laser of its own (not the imaging beam), and an SLM that is imaged onto the back aperture of the objective. A
+[modulator](#uncaging-and-stimulation-of-single-spines-or-cells) for this laser (Pockels cell or AOM) is needed for events with different numbers of targets or powers. Galvos behind the SLM are not
+needed; if there are any (*scan head of its own*), they stand still or move all spots together in a small spiral during each pulse (Settings, **Light modulator**).
+
+| SLM | Connection |
+|---|---|
+| Meadowlark, 1024 x 1024 (HSP, UHSP) and others with the present Blink library | PCIe card, with the maker's library |
+| Hamamatsu X15213 | USB with the maker's library, or DVI as a screen |
+| Meadowlark 1920 x 1200, HOLOEYE PLUTO-2.1, and any other one that Windows shows as a screen | HDMI, DVI, DisplayPort |
+
+Before the first use:
+
+1. **Block the light that is not bent** (zero order) in the light path. It stays in the middle and is strong. pyRIS refuses targets nearer than 15 µm to it.
+2. Ask the maker whether your laser is within what the SLM stands. pyRIS does not know its power or its pulses on the SLM.
+3. Enter the settings in Settings, **Light modulator**: above all the focal length of the objective divided by the magnification with which the SLM is imaged onto it.
+4. Compare the power of one spot with a power meter under the objective, near the middle and at the edge. Far from the middle an SLM is weaker; pyRIS calculates how much from the size of its
+   pixels, or uses measured values (`slm.efficiency` in the rig file).
+5. Press *Calibrate…* on the Opto stimulation page, with a slide that bleaches. It finds which place of the hologram is which pixel of the image.
+6. Go through its checklist on the page Devices (*Try untested devices…*). Until its first checks have worked, pyRIS refuses more than 10 % of the highest power of the laser.
+
+Then draw targets or take them from the ROIs, and put several into one event.
+
+- **Power** of an event is that of each target. pyRIS makes the spots equal, sets the laser so that no target gets more than you entered, and saves what each one got. Two limits hold: for each target
+  (30 mW at first), and for all together, the maximum power of the laser.
+- **One spot for each target**, at its middle. The size of a target does not count.
+- **Depth:** targets above and below the imaging plane are possible once `Real depth / calculated depth` has been measured.
+- **From one group of targets to the next** it takes about 1 s in the dark with the first settings; the SLM itself needs 2 to 150 ms. The pattern is changed only between pulses, and a pulse gets light
+  only if its pattern is on the SLM. If the SLM is late, the pulse stays dark, pyRIS says so, and the `_stim.csv` file has `light` 0 for it.
+- Pulses with the same targets can follow each other as fast as without an SLM.
+- The `_stim.csv` file has one row for each target of a pulse.
 
 ## Monitor flicker
 

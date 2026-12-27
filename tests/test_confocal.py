@@ -537,8 +537,9 @@ def test_no_setup_of_the_lab_has_any_of_it(rig):
 def test_power_and_laser_have_the_settings_that_their_drivers_know():
     """Those of the two-photon setups: a key that a new driver there needs must not be missing here."""
     ours, theirs = defaults("widefield"), defaults("twophoton")
+    with_mirrors = {"curve", "timed", "clock_in", "dark_return", "ahead_s", "ahead_recording_s"}  # a camera setup has no mirrors to switch it with (beam.py)
     for kind in ("power", "imaging_laser"):
-        assert set(theirs[kind]) == set(ours[kind])
+        assert set(theirs[kind]) - with_mirrors == set(ours[kind])
 
 
 def test_a_setup_without_it_has_no_part_of_it(tmp_path):

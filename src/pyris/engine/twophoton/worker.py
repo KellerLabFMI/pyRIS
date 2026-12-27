@@ -474,6 +474,7 @@ class Run:
             self.no_frames_s += 2 / self.plan.scan_rate_hz
         self.windows = list(job.get("means") or [])  # [first, end) of frames whose mean images are wanted (head.py)
         self._mean = [0, None, 0]  # which window, sum, frames
+        self.keeper, self._dark_told = None, 0  # of the holograms: pulses that got no light
         self.grab = None  # {"number", "layer", "from", "left", "halves"}
         first = job.get("segment")
         if first:  # from the very first frame
@@ -494,6 +495,7 @@ class Run:
         if not self.dark:
             self.scanner.set_shutter(True)
         self.digitizer.start(self.plan)
+        self.keeper = self.scanner.keeper or self.digitizer.keeper if pulses is not None and pulses.patterns else None
         if self.rests:
             self._light_when_moving()
         elif self.dark:
@@ -616,6 +618,10 @@ class Run:
 
     def progress(self, waiting=0):
         w = self.writer
+        dark = self.keeper.dark[self._dark_told:] if self.keeper is not None else ()
+        if dark:
+            self._dark_told += len(dark)
+            self.tell("no_light", {"run": self.job["run"], "pulses": list(dark)})
         self.tell("progress", {"frames": self.next, "saved": w.written if w else 0, "lost": self.lost,
                                "queue": (w.q.qsize() if w else 0) + waiting, "behind": self.display.paused,
                                "saving": self.segment is not None and self.next > self.segment[1]})

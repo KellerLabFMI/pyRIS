@@ -1,0 +1,12 @@
+# Data sheet LCOS-SLM X15213: 15.9 x 12.8 mm, 256 levels. Rise and fall by version, for example 27 and 83 ms (-03, 1050 nm),
+# 13 and 145 ms (-08): slm.settle_ms. The grey value for 2π and the picture for the correction are in the papers of the unit. Not run on a rig yet.
+# Its screen has 1280 x 1024 pixels; the first 1272 of a line are those of the SLM.
+name: Hamamatsu LCOS-SLM X15213 on DVI
+what: "Splits the beam of the stimulation laser into one spot for each target; connected as a screen"
+kind: slm
+driver: monitor
+automatic: false
+settings:
+  slm:
+    pixels: [1272, 1024]
+    pitch_um: 12.5

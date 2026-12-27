@@ -1,0 +1,9 @@
+# AA Opto-Electronic, driver MODA with a fixed frequency: 0 to 5 V below 180 MHz (0 to 1 V from 180 MHz on), 50 ohm; 500 ohm on request. Not run on a rig yet.
+name: AA Opto-Electronic AOM, driver MODA below 180 MHz
+what: "AOM with the driver MODA, 0 to 5 V. Not for one from 180 MHz on, which takes 1 V at most. Its input has 50 ohm: use an amplifier, or order it with 500 ohm"
+kind: power
+driver: pockels_cell
+automatic: false
+settings:
+  power:
+    limit_v: [0.0, 5.0]

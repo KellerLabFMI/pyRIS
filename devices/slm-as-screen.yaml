@@ -1,0 +1,7 @@
+# HOLOEYE, Santec, Thorlabs EXULUS and others that Windows shows as a screen. Not run on a rig yet.
+name: Any SLM that is connected as a screen
+what: "Splits the beam of the stimulation laser into one spot for each target; enter its pixels and their size"
+kind: slm
+driver: monitor
+automatic: false
+settings: {}

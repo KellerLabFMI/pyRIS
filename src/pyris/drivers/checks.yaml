@@ -345,6 +345,24 @@ kinds:
       - {id: dye, do: "Measure a dye of known lifetime, then a second one.", see: "The decay rises on the left, and the second lifetime is right.", ask: "Dyes, ns found", risk: true}
       - {id: file, do: "Record for 1 minute and open the file of the photons.", see: "Image and lifetimes are the same, and no line pulses are missing.", risk: true}
 
+  slm:
+    before:
+      - The stimulation laser is off, or its beam ends in a beam block in front of the light modulator
+      - "The laser stays below the power that the maker allows on the modulator, for this wavelength and size of the beam"
+      - "The spot that the modulator does not bend is blocked, or nothing that it can damage is there"
+      - Everybody in the room wears the right laser goggles, and the warning light is on
+      - No animal is under the objective
+    checks:
+      - {id: found, do: "Compare pixels and size of a pixel in Settings with the data sheet, and wavelength and level for 2π with the test sheet.", see: "They are the same."}
+      - {id: idle, do: "Look at the modulator after the start of pyRIS, at its screen or in the program of its maker.", see: "Its pattern is even: nothing is bent."}
+      - {id: one, do: "Fluorescent slide, low power: one target in Live, 50 µm to the right of the middle.", see: "One spot, at this place. If it is mirrored, turned or at another distance, change the settings before you go on.", ask: "Where the spot is", risk: true, most: {percent: 10}}
+      - {id: calibrate, do: "Calibrate the hologram on the page Opto, then three targets that are not on a line.", see: "Each spot is at its target.", ask: "Largest distance in µm", risk: true, most: {percent: 10}}
+      - {id: rest, do: "Power meter behind the objective: one target, then the light that goes on without being bent.", see: "Most of the light is in the target, and the rest is blocked.", ask: "mW", risk: true, most: {percent: 10}}
+      - {id: change, do: "Two groups of targets that take turns, as fast as pyRIS allows it.", see: "Each group is lit alone. No light is seen while the pattern changes.", ask: "Seconds between the groups", risk: true, most: {percent: 10}}
+      - {id: stop, do: "Press Stop during a pulse.", see: "The light goes off at once.", risk: true, most: {percent: 10}}
+      - {id: full, do: "Slide: raise the power in steps to the highest that you need, with all targets.", see: "The spots stay equally bright, and the modulator does not get warm.", ask: "Highest mW", risk: true}
+      - {id: close, do: "Close pyRIS during a pulse.", see: "The light goes off.", risk: true}
+
   exchange:
     before:
       - Nothing that the other program switches by itself can do damage
@@ -495,6 +513,26 @@ drivers:
       - {id: shutter, do: "Beam blocked, power at 0 %: start Live, then press Stop.", see: "The shutter opens with Live and closes with Stop.", risk: true}
       - {id: close, do: "Close pyRIS during Live.", see: "The shutter is closed.", risk: true}
       - {id: ended, do: "End pyRIS in the task manager during Live.", see: "The shutter closes. If it does not, note it: close the laser by hand each time.", ask: "What the shutter does", risk: true}
+  laser/imaging_beam:
+    instead: true
+    note: "The beam of the imaging laser leaves the image and stands still at the targets: there it is much stronger for a cell than during a scan. Do the checks of the laser power control first."
+    before: *beam
+    checks:
+      - {id: volts, do: "Laser off: measure the voltage for the modulator after the start of pyRIS.", see: "It is that of the least light.", ask: "Volts"}
+      - {id: scope, do: "Laser off: one pulse at a target during Live, with the modulator and one mirror on an oscilloscope.", see: "The mirror has arrived before the voltage rises, and the voltage falls before the mirror leaves.", ask: "ms between them", risk: true, most: {percent: 10}}
+      - {id: place, do: "Fluorescent slide, low power: a long pulse at a target near an edge.", see: "The bleached spot is at the target.", ask: "Distance in µm", risk: true, most: {percent: 10}}
+      - {id: power, do: "Power meter behind the objective: long pulses at two low powers.", see: "They have the power that pyRIS says.", ask: "Set and measured mW", risk: true, most: {percent: 10}}
+      - {id: stop, do: "Press Stop during a pulse.", see: "The light goes off at once.", risk: true, most: {percent: 10}}
+      - {id: limit, do: "Enter a power above the highest one.", see: "pyRIS refuses it.", risk: true, most: {percent: 10}}
+      - {id: full, do: "Slide: raise the power in steps to the highest that you need.", see: "The spots get larger evenly, and the image is as before.", ask: "Highest mW", risk: true}
+      - {id: close, do: "Close pyRIS during a pulse.", see: "The modulator lets no light through.", risk: true}
+  power/pockels_cell:
+    note: "If the board switches it together with the mirrors, or a second laser takes turns, do the last three checks too. Else skip them."
+    checks:
+      - {id: input, do: "Laser off, its cable at an oscilloscope and at the modulator: go from 0 to 5 %.", see: "The voltage goes from that with the least light a little up, and never outside the limits of the modulator.", ask: "Volts at 0 and 5 %", risk: true}
+      - {id: turns, do: "Laser off, switched with the mirrors: Live, with the voltage and one mirror on an oscilloscope.", see: "The voltage is that of the least light whenever the mirrors turn round.", risk: true}
+      - {id: second, do: "Two lasers in turn, both at low power: block one after the other.", see: "Only the images of the blocked laser get dark.", risk: true}
+      - {id: cable, do: "Laser off, a second board: pull the cable with the line pulse during Live.", see: "The voltage goes to that of the least light, and pyRIS says it.", risk: true}
   laser/modulated:
     instead: true
     note: "The laser itself stays on all the time: only the modulator keeps its light away, so its voltage with the least light has to be right."

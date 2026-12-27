@@ -64,7 +64,7 @@
 | SpikeGadgets Main Control Unit at USB | `uv sync` | [the D2XX driver of FTDI](ephys.md#at-the-usb-socket) |
 | behaviour camera | `uv sync --extra behaviour-camera` (adds PyAV, ONNX Runtime and Harvesters) | the software of the camera's maker ([Basler, FLIR, Allied Vision](behaviour-camera.md#cameras-of-basler-flir-and-allied-vision)), or NI-IMAQdx (NI Vision Acquisition Software) |
 | optical mouse at the ball (VR controller) | `uv sync --extra ball-mouse` (adds pyvisa) | NI-VISA, and the driver for this mouse |
-| virtual reality on a projector or on displays | `uv sync --extra vr-screen` (adds GLFW and ModernGL) | |
+| virtual reality on a projector or on displays; a light modulator that is a screen of the PC | `uv sync --extra vr-screen` (adds GLFW and ModernGL) | |
 | finding cells and spines in the Data viewer and in Quests | `uv sync --extra find-cells-spines` (adds ONNX Runtime) | |
 | every setup | | NI-DAQmx driver, and the [private settings](#private-settings) |
 
@@ -256,7 +256,8 @@ other programs that run the same device, and tried with imitations only. They ar
 | PI C-884 and C-863 with motor stages | PI's drivers for EPICS and Micro-Manager, Odemis, the manual of the C-863.12 | *Stop*, direction of z. Find its reference position and switch its motors on in PIMikroMove first |
 | Thorlabs Elliptec ELL14 with a half-wave plate | pylablib, Micro-Manager | the angle with the least light. It turns once when pyRIS connects; pyRIS closes a shutter first, and without one does not connect it |
 | Thorlabs K10CR1, or PRM1-Z8 at a KDC101 or TDC001, with a half-wave plate | Thorlabs' protocol as pylablib sends it | the same; after its power was off it turns to its zero, for up to a minute |
-| Acousto-optic modulator on an analog output | the same driver as the Pockels cell | voltages with the least and the most light |
+| Pockels cells with a Conoptics amplifier (302RM, 302A, 275, 25A), AOMs with a driver of AA Opto-Electronic, Gooch & Housego, IntraAction or Isomet, any other modulator on an analog output | the makers' data sheets | its input (50 Ω needs an amplifier), voltages with the least and the most light, [mirrors and modulator together on an oscilloscope](two-photon.md#imaging-laser-switched-together-with-the-mirrors) |
+| Light modulators (SLM) for holographic stimulation: Meadowlark on PCIe, Hamamatsu X15213, HOLOEYE PLUTO-2.1, any that is a screen of the PC | the makers' data sheets; the meaning of the library calls from slmsuite (MIT) | with the laser blocked: how long a pattern takes; with a power meter: the light is in the spots, not in the zero order; [the steps before the first use](two-photon.md#many-targets-at-once-with-a-light-modulator) |
 | Coherent Chameleon Discovery | Coherent's manual, ACQ4 | the form of its answers |
 | Cobolt 06-MLD and 06-DPL (stimulation) | Cobolt's manual of the 12 V series, pycobolt, Cobolt's adapter for Micro-Manager | that it stays dark while it starts, how long the start takes |
 | Omicron LuxX, LuxX+, PhoxX (stimulation) | data sheet of the LuxX+, Omicron's adapter for Micro-Manager, navigate; Omicron's list of commands is not public | the start, the enable input |
@@ -317,7 +318,8 @@ press *Create* on GitHub. Please report too when everything works.
 | Stage | moves of at most 10 µm or 1° | 100 µm or 5°, then 1,000 µm or 10° until Stop, the limits and the hand control are checked |
 | Micromanipulator | moves inwards of at most 10 µm; the way out is always free | 100 µm, then 1,000 µm |
 | Laser, also those of the photometry | 10 % of its highest power | the highest power in *Settings* |
-| Two-photon laser power | 5 %; no z series that raises the power above it | the highest power in *Settings* |
+| Two-photon laser power, also that of a second laser and of pulses with the imaging beam | 5 %; no z series that raises the power above it | the highest power in *Settings* |
+| Light modulator for holograms | 10 % of the highest power of the stimulation laser | the highest power in *Settings* |
 
 - The checklist itself moves, lights and switches nothing. It only has a Stop button.
 - A check with a risk opens only when all checks above it are done, none has failed, everything is ticked, the device answers and nothing is recorded.

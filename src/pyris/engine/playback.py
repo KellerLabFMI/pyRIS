@@ -338,6 +338,13 @@ class Movie:
                 yield np.frombuffer(buf, dtype="<u2").reshape(y1 - y0, w)
 
 
+def _number(text) -> float | None:
+    try:
+        return float(text)
+    except (TypeError, ValueError):
+        return None
+
+
 def _cut_off(path, images) -> list[str]:
     return [f"{path.name} was cut off while it was recorded: it has {len(images)} images"] if images.cut_off else []
 
@@ -393,6 +400,7 @@ class BinMovie(Movie):
     def __init__(self, path, layer: int = 0, records=None, images=None):
         """images: nwbmovie.Images of a .nwb."""
         from .twophoton.binfile import BinReader, read_ini
+        from .twophoton.scan import layer_names
         self.path, self.records = Path(path), records
         self.suffix = _split_name(self.path.stem)[1] or self.path.stem
         self.problems, self._images = _cut_off(self.path, images) if images else [], images
@@ -402,6 +410,8 @@ class BinMovie(Movie):
             self.layers = max(1, int(float(self.info.get("piezo.nbrlayers", 1))))
         except ValueError:
             self.layers = 1
+        self.lasers = 2 if self.info.get("pyris.scan.lasers") == "2" and self.layers % 2 == 0 else 1  # that took turns, frame by frame
+        self.layer_names = layer_names(self.layers, self.lasers, [_number(self.info.get(f"pyris.scan.{k}")) for k in ("wavelength_nm", "second_wavelength_nm")])
         self.layer = min(int(layer), self.layers - 1)
         self._bin = _LayerOf(images, self.layers, self.layer) if images else BinReader(self.path, self.layers, self.layer)
         # first lines, not part of the image. Older files do not say it
@@ -567,7 +577,7 @@ class Recording:
         for p in entry["channels"].values():
             self.movies += open_movies(p, self.layer, self.records)
         self.layers = max((getattr(m, "layers", 1) for m in self.movies), default=1)
-        self.layer_names = next((m.layer_names for m in self.movies if m.other), None) or [f"{k + 1} of {self.layers}" for k in range(self.layers)]
+        self.layer_names = next((m.layer_names for m in self.movies if m.other or getattr(m, "lasers", 1) > 1), None) or [f"{k + 1} of {self.layers}" for k in range(self.layers)]
         self.notes = list(dict.fromkeys(note for m in self.movies if m.other for note in m.notes))  # what the user should know, but is no problem
         self.other = next((Path(p) for p in entry["channels"].values() if formats.kind_of(p)), None)  # the file, if it was not made by pyRIS
         self.entry = entry
