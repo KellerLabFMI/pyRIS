@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import time
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
+from shiboken6 import invalidate
 
 
 class _Inside(QtWidgets.QWidget):
@@ -79,7 +80,11 @@ class Wheel(QtCore.QObject):
     def watch(cls, window: QtWidgets.QWidget) -> None:
         """Call it whenever the window is shown: only then there is something to watch, and it can be another one than before."""
         wheel = window.findChild(cls, options=QtCore.Qt.FindChildOption.FindDirectChildrenOnly) or cls(window)
-        window.windowHandle().installEventFilter(wheel)
+        handle = window.windowHandle()
+        if not isinstance(handle, QtGui.QWindow):  # what Python remembers of an item of a layout that Qt has deleted, and whose memory this window got
+            invalidate(handle)
+            handle = window.windowHandle()
+        handle.installEventFilter(wheel)
 
     def __init__(self, window: QtWidgets.QWidget):
         super().__init__(window)
