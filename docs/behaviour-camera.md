@@ -330,7 +330,7 @@ picture. This is how many of the paws they found, within 10 pixels, in 300 other
 | without the tick | 99.7 % | 20 % |
 | *The animal can face any direction* | 100 % | 100 % |
 
-A real animal, whose paws are blurred, hidden and crossed, is much harder: expect to click more images. One image took 15 ms on 4 cores, so not every image of 125 per second is followed live there.
+A real animal, whose paws are blurred, hidden and crossed, is much harder: expect to click more images. One image took 15 ms with 2 cores, so not every image of 125 per second is followed live there.
 
 ## Stimulation
 
