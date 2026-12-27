@@ -6,7 +6,7 @@ A camera that takes the nearest value it can do, or reads more slowly than the s
 from __future__ import annotations
 
 from ..engine.camera import Camera
-from ..engine.config import camera_timed, installed_cameras, line_time_us
+from ..engine.config import camera_timed, installed_cameras, line_time_us, sensor
 from ..engine.device import Wire
 from ..engine.resources import share_of_memory
 from ..engine.timing import SensorModel
@@ -33,6 +33,7 @@ class CheckedCamera(Camera):
 
     def __init__(self, cfg: dict, index: int, **_):
         super().__init__(cfg, index)
+        self.sensor = sensor(cfg)  # in the modes that the user has chosen
         self.line_s = line_time_us(cfg) * 1e-6  # of a row. A driver replaces it by what the camera says
 
     @property

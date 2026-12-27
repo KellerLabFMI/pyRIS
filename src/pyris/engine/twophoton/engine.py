@@ -172,6 +172,8 @@ class TwoPhotonEngine(StartsUp):
     # ------------------------------------------------------------------ devices
     def _link(self, kind: str) -> Link:
         def connect():
+            if kind == "power" and not drivers.is_simulated(self.cfg, kind) and drivers.named(self.cfg, kind).light_while_opening:
+                self._close_light()
             links = {} if kind == "laser" else {"world": self.world}
             dev, _, found = drivers.connect(self.cfg, kind, **links)
             drivers.apply(self.cfg, found)
@@ -187,6 +189,27 @@ class TwoPhotonEngine(StartsUp):
             return dev
         read = self._read_stage if kind == "stage" else (lambda d: d.status())
         return Link(NAMES[kind], connect, read, {"stage": 0.1, "power": 0.1}.get(kind, 0.5))
+
+    def _close_light(self) -> None:
+        """Before the laser power is connected, in its thread. Raises if no shutter is known to keep the light from the sample."""
+        def close(d):
+            d.set_shutter(False)
+            return d.status()
+        end, why = time.monotonic() + self.READY_S, "the imaging laser is not connected"
+        while time.monotonic() < end and not self._closing.is_set():
+            laser = getattr(self, "links", {}).get("imaging_laser")  # the links are made one after the other
+            if laser is not None and laser.connected:
+                if laser.do(close, quiet=True).result(self.ANSWER_S)["shutter"] in (False, 0):  # None: it does not say
+                    return
+                why = "the imaging laser does not say that its shutter is closed"
+            scanner = self.scan_state.get("scanner") or {}  # it closes its shutter when it opens, and opens that only for a scan
+            if "label" in scanner and self.cfg["scanner"]["shutter_line"]:
+                return
+            if laser is not None and laser.answered and not laser.connected and scanner:
+                break
+            time.sleep(0.05)
+        raise RuntimeError(f"not connected, because the plate lets all light through while it finds its zero: {why}, and the scanner gives no shutter line that "
+                           "pyRIS could keep closed. Connect the laser first, or enter the line of the shutter (Settings, Scanner)")
 
     def _read_stage(self, d) -> dict:
         try:
@@ -407,7 +430,8 @@ class TwoPhotonEngine(StartsUp):
             d.set_power(pulses.power_mw)
             d.set_emission(True)
         try:
-            self.links["laser"].do(do, quiet=True).result(timeout=5)
+            link = self.links["laser"]
+            link.do(do, quiet=True).result(timeout=5 + getattr(link.driver, "START_S", 0.0))
         except Exception as error:
             self.make_safe()
             raise RuntimeError(f"Opto laser: {str(error) or 'no answer'}") from None

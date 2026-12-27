@@ -14,7 +14,8 @@ settings:
     pixel_um: 6.5
     line_time_us: 12.136
     bits: 16
-    fast_mode: {}  # full speed is with 16 bit: fewer would not be faster (data sheet)
+    start_delay_rows: 2  # from the trigger to the exposure; the exact value depends on the settings (manual)
+    modes: {}  # one pixel rate and one shutter (manual)
     dual_half_readout: false  # one block, top to bottom
     roi_x_step: 32
     roi_y_step: 8

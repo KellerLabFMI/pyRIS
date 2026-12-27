@@ -14,7 +14,12 @@ settings:
     pixel_um: 3.45
     line_time_us: 7.18  # from 68 Hz of the sensor with 12 bit; the images need longer through the cable, and more than it can take is refused
     bits: 12
-    fast_mode: {}
+    shutter: global
+    modes:
+      Pixel format:
+        12 bit: {}
+        8 bit: {bits: 8, line_time_us: 6.51, note: "8 bit: more images through the USB cable, in coarser steps."}  # 75 Hz at full frame
+      Gain: {number: gain_db, lo: 0, hi: 47, unit: dB, note: "Gain makes dim images brighter, and a pixel is full with less light."}
     dual_half_readout: false
     roi_x_step: 16  # CHECK: a region that it does not take is refused
     roi_y_step: 4

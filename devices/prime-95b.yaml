@@ -1,4 +1,4 @@
-# Photometrics Prime 95B, 16 bit (combined gain), or 12 bit in half the time (fast_mode, only if it is switched on in the settings). It reads row by row; only the number of rows matters for the speed.
+# Photometrics Prime 95B, 16 bit (combined gain), or 12 bit in half the time (if it is chosen in the settings). It reads row by row; only the number of rows matters for the speed.
 name: Photometrics Prime 95B
 what: "Back-illuminated sCMOS camera, 1200 x 1200, 16 bit"
 kind: camera
@@ -14,7 +14,13 @@ settings:
     line_time_us: 20.56  # measured with FiberQuest: 12.336 ms for 600 rows
     bits: 16
     # 12 bit: 12.5 ms for 1200 rows (manual). CHECK: not measured. A pixel is full with about 10,000 instead of 80,000 electrons (data sheet)
-    fast_mode: {bits: 12, line_time_us: 10.42}
+    # 12 bit: 12.5 ms for 1200 rows (manual). CHECK: not measured
+    modes:  # all of its data sheet
+      Readout:
+        "Combined gain, 16 bit": {}
+        "Full well, 12 bit": {bits: 12, gain: 1, line_time_us: 10.42, note: "Full well: a pixel is full with about 10,000 instead of 80,000 electrons."}
+        "Balanced, 12 bit": {bits: 12, gain: 2, line_time_us: 10.42, note: "Balanced: a pixel is full with fewer electrons than in Full well, and there is less noise."}
+        "Sensitivity, 12 bit": {bits: 12, gain: 3, line_time_us: 10.42, note: "Sensitivity: of the three with 12 bit the least noise, and a pixel is full first."}
     dual_half_readout: false
     roi_x_step: 4  # CHECK: the camera may take finer steps
     roi_y_step: 4

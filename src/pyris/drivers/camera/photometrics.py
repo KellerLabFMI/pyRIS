@@ -12,14 +12,14 @@ import time
 import numpy as np
 
 from ...engine.camera import Camera
-from ...engine.config import installed_cameras, line_time_us, pixel_bits
+from ...engine.config import installed_cameras, line_time_us, pixel_bits, sensor
 from ...engine.device import Wire
 from ...engine.timing import SensorModel
 
 PRIME_95B = "GS144BSI"  # its chip, the only name it gives
-# port, speed, gain of the Prime 95B by bits, as its table says (read from the camera with FiberQuest). 16 bit was used there, 12 bit was not. Of
-# the three gains with 12 bit this is "Full well": the one in which a pixel takes the most light
-MODES = {16: (0, 1, 1), 12: (0, 0, 1)}
+# port and speed of the Prime 95B by bits, as its table says (read from the camera with FiberQuest). 16 bit was used there, 12 bit was not. With
+# 12 bit there are three gains: 1 "Full well", in which a pixel takes the most light, 2 "Balanced", 3 "Sensitivity"
+MODES = {16: (0, 1), 12: (0, 0)}
 FAILED_AFTER_S = 3.0  # free running: "not active" this long after the last frame is an error
 
 
@@ -40,7 +40,10 @@ class PhotometricsCamera(Camera):
     def __init__(self, cfg: dict, index: int, **_):
         super().__init__(cfg, index)
         self.cam = self.pvc = self.const = None
-        self.readout = MODES.get(pixel_bits(cfg))  # port, speed, gain; open() looks for those of another model
+        self.sensor = sensor(cfg)  # in the modes that the user has chosen
+        known = MODES.get(pixel_bits(cfg))
+        gain = self.sensor.get("gain")
+        self.readout = (*known, gain if isinstance(gain, int) else 1) if known else None  # port, speed, gain; open() looks for those of another model
         self._running = False
         self._setpoint = None  # °C, as set by the user
         self._last = 0.0  # time of the last frame
@@ -64,9 +67,9 @@ class PhotometricsCamera(Camera):
             raise RuntimeError(f"found a camera with {size[0]} x {size[1]} pixels (chip {model or 'without a name'}), not {self.sensor_width} x {self.sensor_height}")
         bits = pixel_bits(self.cfg)
         if PRIME_95B not in model:
-            self.readout = self._fastest(bits)
+            self.readout = self._find_readout(bits)
         if self.readout is None:
-            raise RuntimeError(f"the camera has no readout with {bits} bit")
+            raise RuntimeError(f"the camera has no readout with {bits} bit" + (f" and the gain {gain}" if (gain := self.sensor.get("gain")) else ""))
         self._set_readout()
         if int(self.cam.bit_depth) != bits:
             raise RuntimeError("the camera reads {} bit with port {}, speed {}, gain {}, not {}".format(self.cam.bit_depth, *self.readout, bits))
@@ -84,13 +87,16 @@ class PhotometricsCamera(Camera):
             info["exposure_output"] = "expose out = Any Row (up when the first row starts)"
         return info
 
-    def _fastest(self, bits: int) -> tuple | None:
-        """Port, speed and gain of the fastest readout with so many bits, from the table that PyVCAM reads when it opens the camera; of its gains the
-        first. CHECK with each new model."""
+    def _find_readout(self, bits: int) -> tuple | None:
+        """Port, speed and gain of the fastest readout with so many bits (of the slowest one with speed: slow), from the table that PyVCAM reads when it opens
+        the camera; of its gains the one whose name has the words of the settings, or the first. CHECK with each new model."""
+        wanted = str(self.sensor.get("gain") or "").lower()
         found = [(speed["pixel_time"], port["port_value"], speed["speed_index"], gain["gain_index"])
                  for port in self.cam.port_speed_gain_table.values()
                  for speed in port.values() if isinstance(speed, dict)
-                 for gain in speed.values() if isinstance(gain, dict) and int(gain["bit_depth"]) == bits]
+                 for name, gain in speed.items() if isinstance(gain, dict) and int(gain["bit_depth"]) == bits and wanted in name.lower()]
+        if self.sensor.get("speed") == "slow" and found:
+            found = [f for f in found if f[0] == max(found)[0]]
         return min(found)[1:] if found else None
 
     def _set_readout(self) -> None:

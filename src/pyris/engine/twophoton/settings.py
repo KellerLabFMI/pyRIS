@@ -199,6 +199,7 @@ TWOPHOTON: dict = {
         "max_power_mw": 50.0,
         "min_pulse_us": 20,
         "switched_by": "modulation",  # what its TTL line does: modulation | shutter (in the beam, see engine/laser.py)
+        "input": "digital",  # of the laser, where that line is plugged in: digital | enable, each also with _analog (drivers/serial_laser.py)
         "shutter_open_ms": 0.0,  # from the edge of the TTL until the light is full; 0: not measured
         "shutter_close_ms": 0.0,  # until it is gone
         "wavelength_nm": 0,

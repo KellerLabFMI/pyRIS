@@ -14,7 +14,12 @@ settings:
     pixel_um: 5.86
     line_time_us: 5.08  # from 164 Hz at 1200 rows; the value that the camera reports is used
     bits: 12
-    fast_mode: {}
+    shutter: global
+    modes:
+      Pixel format:
+        12 bit: {}
+        8 bit: {bits: 8, note: "8 bit: more images through the USB cable, in coarser steps."}
+      Gain: {number: gain_db, lo: 0, hi: 36, unit: dB, note: "Gain makes dim images brighter, and a pixel is full with less light."}
     dual_half_readout: false
     roi_x_step: 16  # CHECK: a region that it does not take is refused
     roi_y_step: 4

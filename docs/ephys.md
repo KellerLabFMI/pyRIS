@@ -292,8 +292,8 @@ With an XDAQ and a headstage for stimulation, any electrode can give current whi
 ## Micromanipulator
 
 It holds the pipette or the electrodes. Known so far: the Mini 25 of Luigs & Neumann with the control box SM-5, as in the lab's
-[protocol for whole-cell recordings](https://doi.org/10.1016/j.xpro.2021.100347). It has only been tried with an imitated control box. Its panel is on
-the page *Stimulation*, beside the patch clamp or the stimulation through electrodes.
+[protocol for whole-cell recordings](https://doi.org/10.1016/j.xpro.2021.100347), and the [Sensapex uMp-3 and uMp-4](#sensapex-ump). They have only been tried
+with imitated ones. The panel is on the page *Stimulation*, beside the patch clamp or the stimulation through electrodes.
 
 - **The hand control has it** until *Take control* is pressed, and again after *Leave to the hand*. Before that pyRIS moves nothing.
 - **Surface is here:** press it when the tip touches the brain. From then on the panel shows the depth, *Go to depth* counts from there, and nothing
@@ -311,6 +311,22 @@ the page *Stimulation*, beside the patch clamp or the stimulation through electr
 
 To enter in the settings: the COM port, the number of each axis in the control box, and in which direction its count goes on the way into the
 brain. Try the directions without a pipette.
+
+### Sensapex uMp
+
+The uMp-3 and the uMp-4 are in a network with their control unit; the computer is connected to the control unit or to the same switch. Install pyRIS with
+`uv sync --extra manipulators`, which brings the maker's library, and allow pyRIS in the firewall. One manipulator can be used at a time.
+
+- **To enter** (Settings, *Micromanipulator*): the number that the manipulator has at its control unit, and which of its axes X, Y, Z and D is which. *Approach* is D in a
+  uMp-4. In a uMp-3 it is X, tilted by hand; leave *x* at *Not used* then.
+- **Speed:** a uMp keeps to the speed that is entered in the panel. A way is gone in pieces of 0.25 s. Longer ones, up to 5 s, move more smoothly, for example for a silicon
+  probe, but if the computer or the cable fails, the tip goes on to the end of the piece. *Stop* works at any time. Below 1 µm/s there are pauses, because
+  a lower speed can crash the manipulator.
+- **How near it comes:** it can miss a place by about half a micrometre. Its order is then sent again, up to five times, before the way ends with an error. Another distance
+  can be entered.
+- **Also in the settings:** group and address of the network, highest acceleration, soft start, the maker's custom slow speed. What is left empty stays as it is at the control unit.
+- **Only at the control unit:** the calibrations of zero and load, because they drive every axis to its end. Take pipettes and probes off first.
+- **Light:** the position sensors in the axes shine red (manual, 5.5), and the lamp at the back is green while it moves. The brightness that is set at the control unit does not dim the sensors.
 
 ## Recording
 

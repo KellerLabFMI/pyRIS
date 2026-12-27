@@ -80,12 +80,13 @@ def camera(monkeypatch):
 
     about, nodes = {}, {}
 
-    def connect(kind, device, serial="", exposure_in="", **own):
+    def connect(kind, device, serial="", exposure_in="", modes=None, **own):
         maker, model, its = kind(**own)
         about.update(vendor=maker, model=model, serial_number="7", tl_type="U3V")
         nodes.update(its)
         cfg = complete(copy.deepcopy(DEFAULTS))
         cfg["hardware"]["camera"], cfg["cameras"][0]["serial"], cfg["board"]["camera_exposure_in"] = device, serial, [exposure_in]
+        cfg["sensor"]["chosen"] = modes or {}
         cam, info, _ = drivers.connect(cfg, "camera")
         return cam, info, nodes
     monkeypatch.setattr(genicam.GenicamCamera, "__init__", begin)
@@ -150,6 +151,24 @@ def test_a_basler_camera_at_its_own_rate(camera):
         cam.configure([4, 0, 1600, 1200], 1, 0.005, "external", 40.0)
     with pytest.raises(RuntimeError, match="does not take ExposureTime"):
         cam.configure([0, 0, 1936, 1216], 1, 1e-6, "external", 40.0)
+
+
+@pytest.mark.parametrize("kind, device", [(flir, "flir-bfs-u3-51s5m"), (basler, "basler-aca1920-155um")])
+def test_8_bit_and_a_gain_if_they_are_chosen(camera, kind, device):
+    cam, _, nodes = camera.connect(kind, device, modes={"Pixel format": "8 bit", "Gain": 6.0})
+    assert values(nodes, "PixelFormat", "Gain") == ["Mono8", 6.0] and ("AdcBitDepth" not in nodes or nodes["AdcBitDepth"].value == "Bit10")
+    cam.configure([0, 0, 1600, 1200], 1, 0.01, "external", 20.0)
+    counts = np.arange(1200 * 1600, dtype=np.uint32).reshape(1200, 1600).astype(np.uint8)
+    camera.images.append((counts, 0, 1.0, None))
+    image, _ = cam.read()
+    assert image.dtype == np.uint16 and image.max() == 255 and np.array_equal(image, counts)
+
+
+def test_a_gain_that_the_camera_cannot_do_is_refused(camera):
+    with pytest.raises(RuntimeError, match="cannot amplify by 30 dB, only by 0 to 24 dB"):
+        camera.connect(basler, "basler-aca1920-155um", modes={"Gain": 30.0}, Gain=Node(0.0, low=0.0, high=24.0))
+    with pytest.raises(RuntimeError, match="did not take a gain of 30.5 dB"):
+        camera.connect(basler, "basler-aca1920-155um", modes={"Gain": 30.5}, Gain=Node(0.0, low=0.0, high=36.0, step=2.0))
 
 
 @pytest.mark.parametrize("own, words", [

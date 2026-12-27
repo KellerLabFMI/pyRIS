@@ -235,6 +235,15 @@ class StageValues:
             return f
         return replace(f, counts=counts, steps=steps, confirms=True)
 
+    def _by_the_maker(self, f: Found) -> Found:
+        """A controller that always counts the same is more exact than a distance measured by hand, and the driver goes by it."""
+        known = (self.e.links["stage"].driver or drivers.named(self.e.cfg, "stage")).COUNTS  # a simulated one has its own
+        if not known:
+            return f
+        if abs(f.counts / known - 1) > NEAR:
+            raise ValueError(f"The motor counted {f.counts:g} per µm, and this controller always counts {known:g}. Was the stage moved by {self.course.by:g} µm?")
+        return replace(f, counts=float(known))
+
     def _take(self, now: dict, steps: dict) -> None:
         c = self.course
         if c.readings and now.keys() != c.readings[0].keys():
@@ -243,7 +252,7 @@ class StageValues:
         if c.kind == "counts" and len(readings) > 1:
             here = (c.readings[0], c.steps[0]), (readings[1], [*c.steps, steps][1])
             steps_of(None, *here)
-            found = scale(c.axis, readings, c.by, bool(self.entered(c.axis).get("invert")))
+            found = self._by_the_maker(scale(c.axis, readings, c.by, bool(self.entered(c.axis).get("invert"))))
             each = steps_of(found.motor, *here)
             self.found = found if each is None else self._confirmed(replace(found, steps=round(each * found.counts, 4)))
         elif c.kind == "travel":

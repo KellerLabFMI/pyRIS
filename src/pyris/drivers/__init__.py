@@ -53,7 +53,7 @@ from pathlib import Path
 
 import yaml
 
-from ..engine.config import REPO_ROOT, YAML_LOADER
+from ..engine.config import DEFAULTS, REPO_ROOT, YAML_LOADER
 
 WIDEFIELD = ("camera", "board", "laser")
 KINDS = ("camera", "board", "laser", "scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "power_meter",
@@ -71,6 +71,7 @@ KIND_NAMES = {"camera": "Camera", "board": "Board for triggers and lights", "las
               "behaviour_camera": "Behaviour camera", "trigger_in": "Input for the start signal",
               "pulse_in": "Inputs for copies of the stimulation", "led_switch": "Board that switches the LEDs of the Main", "led": "Light source", "signal": "Signal"}
 OPTIONAL = ("pulse_out", "sound_out", "valves", "amplifier", "lines", "manipulator", "pulse_in", "led_switch")  # a setup is complete without them
+OF_ONE_CAMERA = ("shutter", "start_delay_rows", "min_exposure_rows", "max_exposure_ms", "raw_columns", "frame_overhead_rows", "modes")  # not in every camera's file
 DEVICE_FOLDER = REPO_ROOT / "devices"
 SIMULATED = "simulated"
 AUTO = "auto"
@@ -218,6 +219,8 @@ def apply(cfg: dict, device_id: str, index: int = 0) -> None:
     d = devices().get(device_id)
     if d is None:
         return
+    if d.kind == "camera" and "sensor" in d.settings:  # what a file does not name is as with most cameras, not as with the camera before
+        cfg["sensor"].update(copy.deepcopy({key: DEFAULTS["sensor"][key] for key in OF_ONE_CAMERA}))
     for section, values in copy.deepcopy(d.settings).items():
         if section == "camera":
             cfg["cameras"][index].update(values)

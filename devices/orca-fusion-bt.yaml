@@ -14,7 +14,18 @@ settings:
     pixel_um: 6.5
     line_time_us: 4.867647  # fast scan; the value that the camera reports is used
     bits: 16
-    fast_mode: {}  # pyRIS reads it with 16 bit only
+    frame_overhead_rows: 5  # 4 rows and the rest of one, by the manual's formula for the edge trigger
+    modes:
+      Readout:
+        Fast scan: {}
+        Standard scan: {speed: 2, line_time_us: 18.64706, note: "Standard scan: less noise than Fast."}
+        Ultra quiet scan: {speed: 1, line_time_us: 80.0, note: "Ultra quiet scan: the least noise."}
+      Shutter:
+        Rolling: {}
+        Global reset: {shutter: reset, note: "Global reset: all rows start together. Use light only while all of them expose."}
+      Defective pixels:
+        "As measured": {}
+        "Corrected": {defects: true, note: "The camera replaces pixels: the images are no longer raw data."}
     dual_half_readout: false  # from the top to the bottom
     roi_x_step: 4
     roi_y_step: 4
@@ -22,4 +33,4 @@ settings:
     pixel_rate_hz: 0
     timestamp: none  # the number comes with each frame
     readout_overlap: false  # edge trigger: exposure, then readout
-    frame_overhead_us: 25  # CHECK: that of the ORCA-Fusion
+    frame_overhead_us: 0  # as rows, above

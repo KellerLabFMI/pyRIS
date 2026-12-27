@@ -4,7 +4,7 @@ their program ThorCam, and with their Scientific Camera Interfaces.
 Checked against Micro-Manager (adapter TSI) and pylablib (Thorlabs/TLCamera), which run these cameras with the same calls, and Thorlabs' user manual of the
 compact scientific cameras. The two waits (WAKE_S, REST_S) are pylablib's: it found the library more stable with them.
 
-Raw data: the correction of hot pixels is off and the gain is the lowest one. The black level is left as it is in the camera.
+Raw data: the correction of hot pixels is off and the gain is the lowest one, unless the user has chosen something else. The black level is left as it is in the camera.
 
 The Kiralux cameras have a global shutter: all rows expose together. pyRIS plans them like a rolling shutter, row after row. The images are right, but with
 lights in turn the camera could be faster.
@@ -43,6 +43,7 @@ CALLS = {"open_sdk": (), "close_sdk": (), "discover_available_cameras": (c_char_
          "get_sensor_width": (c_void_p, _i), "get_sensor_height": (c_void_p, _i), "get_sensor_readout_time": (c_void_p, _i), "get_frame_time": (c_void_p, _i),
          "set_is_hot_pixel_correction_enabled": (c_void_p, c_int), "get_is_hot_pixel_correction_enabled": (c_void_p, _i),
          "get_gain_range": (c_void_p, _i, _i), "get_gain": (c_void_p, _i), "set_gain": (c_void_p, c_int),
+         "convert_decibels_to_gain": (c_void_p, c_double, _i),
          "get_is_data_rate_supported": (c_void_p, c_int, _i), "set_data_rate": (c_void_p, c_int),
          "get_is_led_supported": (c_void_p, _i), "set_is_led_on": (c_void_p, c_int),
          "get_is_eep_supported": (c_void_p, _i), "set_is_eep_enabled": (c_void_p, c_int),
@@ -135,9 +136,8 @@ class ThorlabsCamera(CheckedCamera):
         self._call("disarm", self.cam)  # after a crash it can still be armed (Micro-Manager)
         if self._get("is_data_rate_supported", FASTEST_RATE):
             self._call("set_data_rate", self.cam, FASTEST_RATE)
-        self._set("is_hot_pixel_correction_enabled", 0)
-        lowest = self._get("gain_range", n=2)[0]
-        self._set("gain", lowest)
+        self._set("is_hot_pixel_correction_enabled", int(bool(self.sensor.get("hot_pixels"))))
+        self._set("gain", self._gain())
         if self._get("is_led_supported"):
             self._call("set_is_led_on", self.cam, 0)  # so that the rig stays dark
         if self._get("is_eep_supported"):
@@ -148,6 +148,17 @@ class ThorlabsCamera(CheckedCamera):
         if self.exposure_is_read:
             info["exposure_output"] = "STROBE_OUT (up while it exposes)"
         return info
+
+    def _gain(self) -> int:
+        """The camera counts its gain in steps of its own."""
+        (low, high), wanted = self._get("gain_range", n=2), float(self.sensor.get("gain_db") or 0)
+        if not wanted:
+            return low
+        step = c_int()
+        self._call("convert_decibels_to_gain", self.cam, wanted, byref(step))
+        if not low <= step.value <= high:
+            raise RuntimeError(f"the camera cannot amplify by {wanted:g} dB")
+        return step.value
 
     def _region(self, x0, y0, w, h, binning) -> None:
         for axis in ("binx", "biny"):

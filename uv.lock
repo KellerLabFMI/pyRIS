@@ -843,6 +843,9 @@ cameras = [
 hardware = [
     { name = "pco" },
 ]
+manipulators = [
+    { name = "sensapex" },
+]
 photometrics = [
     { name = "pyvcam" },
 ]
@@ -905,9 +908,10 @@ requires-dist = [
     { name = "pyxdaq", marker = "extra == 'xdaq'", specifier = ">=0.8,<0.9" },
     { name = "pyyaml" },
     { name = "scipy" },
+    { name = "sensapex", marker = "extra == 'manipulators'", specifier = ">=1.504.7,<1.505" },
     { name = "tifffile", specifier = ">=2026.12.12" },
 ]
-provides-extras = ["hardware", "photometrics", "cameras", "twophoton", "spines", "behaviour", "vrcontrol", "xdaq", "vr"]
+provides-extras = ["hardware", "photometrics", "cameras", "twophoton", "spines", "behaviour", "vrcontrol", "xdaq", "manipulators", "vr"]
 
 [package.metadata.requires-dev]
 coverage = [{ name = "coverage", specifier = ">=7.10" }]
@@ -1135,6 +1139,20 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/91/4c/075e4f66471bac101141ac739e9e135549be1bae584571bd03a530c056e1/scipy-1.18.1-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:d2924a03db38dc2e848bca2fe9f077dafb891480b91a00a0963a8cf86dfc31c1", size = 37480330, upload-time = "2026-08-21T23:24:19.608Z" },
     { url = "https://files.pythonhosted.org/packages/39/e7/979fd14e75008623df31ba70d6bb144700f68feadcea042021c06a05bf82/scipy-1.18.1-cp312-cp312-win_amd64.whl", hash = "sha256:5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2", size = 36658278, upload-time = "2026-08-21T23:24:25.463Z" },
     { url = "https://files.pythonhosted.org/packages/c7/0b/e1525354ff9d7d5feb6d1b31af6d14072e5c91e9607b421fa1ec889660b3/scipy-1.18.1-cp312-cp312-win_arm64.whl", hash = "sha256:d65d448389b8436493abcf629cc94ad0cf32aecaf06e1acca1de53cc795f2f12", size = 24400588, upload-time = "2026-08-21T23:24:30.579Z" },
+]
+
+[[package]]
+name = "sensapex"
+version = "1.504.7"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/3e/9c/ce29d9ea20ec5ed281d33fed3ce4da9acc1fd43b257d0012b7a49e8d19c3/sensapex-1.504.7.tar.gz", hash = "sha256:708c6146ef3d4ac0a43b56f7a3e94dd7ef11bc39cb3fa22784a9f4d6a62dbc77", size = 48565, upload-time = "2026-12-17T18:16:43.35Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f9/ed/bcbc07c1ebcf63f49502084a587a44370fae57e85bf971ebfda36b88ce2f/sensapex-1.504.7-py3-none-macosx_11_0_arm64.whl", hash = "sha256:fecedf7e857eccae26a6ac12182bac0615a40ad035da6c9a11606cd751dc2ee3", size = 83814, upload-time = "2026-12-17T18:16:40.142Z" },
+    { url = "https://files.pythonhosted.org/packages/4b/29/7348f440fcdc2d3b7658792dcdc74a7239833d2a501d34e5e127b781cfbf/sensapex-1.504.7-py3-none-manylinux2014_x86_64.whl", hash = "sha256:a49c4e09c96e693f9d1cc2becbf8ef74d054fd7507b873ba2ee526c1051fb5e9", size = 73586, upload-time = "2026-12-17T18:16:41.304Z" },
+    { url = "https://files.pythonhosted.org/packages/31/23/fba532643d98a318c3d42d7c9cc95e2589855b72f354384b9afb711f3cb3/sensapex-1.504.7-py3-none-win_amd64.whl", hash = "sha256:da858890d79b89f3e9101c2e69d3a4a99139ab5aa88a03c70b8759400bfce126", size = 104576, upload-time = "2026-12-17T18:16:42.437Z" },
 ]
 
 [[package]]
