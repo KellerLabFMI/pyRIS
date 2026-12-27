@@ -7,8 +7,14 @@ Motor number, counts and steps per µm (rotation: per degree) and the allowed tr
 without them is not used, and without any the driver refuses to open.
 
 The encoder counts one thing and A takes another: x has 2 counts and 25.6 steps per µm, in Iris (getPosMCM5000.vi,
-moveAbsMCM5000.vi) and in Thorlabs' own program. Before a move the steps (?0) have to agree with the encoder. If they do not,
+moveAbsMCM5000.vi) and in Thorlabs' own program (ThorBScope of ThorImageLS, from 2013 until today). Before a move the steps (?0) have to agree with the encoder. If they do not,
 nothing moves, because A would end somewhere else. The move is ordered from the steps that belong to the present place.
+
+At the very end of its travel an axis answers LL or UL instead of a number. Both programs leave 50 ms to each command; Thorlabs' notes that less
+"may cause bad communications". So does this driver.
+
+The panel of the controller can do more than turn a motor: set the zero, change the objective (it moves fine z), and let one knob move several
+axes at once. After a new zero, min and max of that axis are no longer true.
 
 The commands have no checksum. The control box beside the microscope moves the same motors: Stage in
 engine/twophoton/devices.py watches for movement that was not ordered. If the box shares the serial line of this PC, no
@@ -18,19 +24,29 @@ Not yet run on a rig. CHECK there with small moves, first of all the direction o
 """
 
 import re
+import time
 
 from ...engine.device import Wire
 from ...engine.twophoton.devices import Stage, do_all
 
 
 MOTORS = (1, 2, 3, 4, 5)  # in Iris: x, y, fine z, rotation, coarse z
+PAUSE_S = 0.05  # from one command to the next, at least
+
+
+def _exchange(port, text) -> str:
+    """Sends one command and returns the answer."""
+    began = time.monotonic()
+    port.reset_input_buffer()
+    port.write(f"{text}\r".encode("ascii"))
+    answer = port.read_until(b"\r").decode("ascii", errors="replace").strip()
+    time.sleep(max(0.0, began + PAUSE_S - time.monotonic()))
+    return answer
 
 
 def _counts_of(port, motor, what=8) -> tuple:
     """(what the motor counts, or None if this is no valid answer; the answer). what: 8 encoder, 0 the steps that were ordered."""
-    port.reset_input_buffer()
-    port.write(f"/{motor}?{what}R\r".encode("ascii"))
-    answer = port.read_until(b"\r").decode("ascii", errors="replace").strip()
+    answer = _exchange(port, f"/{motor}?{what}R")
     m = re.fullmatch(r"/0(-?\d+)R", answer)
     return (int(m.group(1)) if m else None), answer
 
@@ -78,9 +94,7 @@ class Mcm5000(Stage):
         self.connected = True
 
     def _ask(self, axis, command):
-        self.port.reset_input_buffer()
-        self.port.write(f"/{self.d['axes'][axis]['motor']}{command}\r".encode("ascii"))
-        return self.port.read_until(b"\r").decode("ascii", errors="replace").strip()
+        return _exchange(self.port, f"/{self.d['axes'][axis]['motor']}{command}")
 
     def _factor(self, axis, what="counts"):
         x = self.d["axes"][axis]
@@ -132,7 +146,8 @@ class Mcm5000(Stage):
         return round(((before + after) / 2 + v - at) * per)
 
     def _stop(self):
-        do_all(*(lambda a=a: self._stop_axis(a) for a in self.axes))
+        first = sorted(self.axes, key=lambda a: not a.startswith("z"))  # z can touch something
+        do_all(*(lambda a=a: self._stop_axis(a) for a in first))
 
     def _stop_axis(self, axis):
         for _ in range(3):  # a command can be lost if something else is on the line

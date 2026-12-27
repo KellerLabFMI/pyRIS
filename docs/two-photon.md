@@ -186,6 +186,8 @@ in Settings, *Stage x, y, rotation* and *Stage z*, finds this. You move the stag
 5. *Enter in the settings*. It holds from the next start.
 
 **Travel:** press *Measure travel*, go to one end that is safe, *Read*, go to the other end, *Read*. An end is as far as nothing touches, not as far as the motor goes.
+Where the motor goes no farther, the controller tells no position: move back a little, then *Read*. If the zero is set again at the touch panel of the controller, the travel and the saved
+places are no longer true: measure again.
 
 **Zero after power off:** the travel and the saved places are only right if the controller keeps its count. *Check the zero* reads it before and after you switch the
 controller off and on. First raise the objective, because z may sink without power.
