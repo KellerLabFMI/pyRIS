@@ -1,4 +1,4 @@
-"""The page VR controller below Stimulation: one list for the screen of the mouse (dome, or two flat displays in a V), and what is opened then."""
+"""The view VR controller of the page Sensory stimuli, below Stimulation: one list for the screen of the mouse (dome, or two flat displays in a V), and what is opened then."""
 
 import copy
 import shutil
@@ -65,7 +65,7 @@ def test_the_page_is_directly_below_stimulation_everywhere():
     for window in (MainWindow, FiberWindow, TwoPhotonWindow, AuxRecWindow):
         assert window.PAGES[window.PAGES.index("Stim") + 1] == "VR" and len(window.PAGES) == len(window.PAGE_ICONS)
         assert window.PAGE_ICONS[window.PAGES.index("VR")] == "virtual-reality"
-    assert TITLES["VR"] == "VR controller"
+    assert TITLES["VR"] == "Sensory stimuli"
 
 
 @pytest.fixture

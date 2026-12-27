@@ -17,7 +17,7 @@ MODULES = ("Acquire", "ePhys", "Stim", "VR", "Behaviour", "Training", "Record", 
 LAST = "Quests"  # below all others that can be opened
 AT_THE_BORDER = ("Channels", "Devices", "Settings")  # apart from the others, at the lower border of the window
 TITLES = {"Acquire": "Imaging", "ePhys": "Electrophysiology", "Record": "Auxiliary recorder", "Stim": "Stimulation",
-          "VR": "VR controller", "Playback": "Data viewer"}
+          "VR": "Sensory stimuli", "Playback": "Data viewer"}
 SAME = {"Control": "VR", "Stimulus": "VR"}  # pages of the programs of the virtual reality that are this module
 
 

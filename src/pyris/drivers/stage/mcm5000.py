@@ -14,7 +14,8 @@ At the very end of its travel an axis answers LL or UL instead of a number. Both
 "may cause bad communications". So does this driver.
 
 The panel of the controller can do more than turn a motor: set the zero, change the objective (it moves fine z), and let one knob move several
-axes at once. After a new zero, min and max of that axis are no longer true.
+axes at once. After a new zero, min and max of that axis are no longer true. Stage in engine/twophoton/devices.py says what is done about it; here
+take() asks for a travel that is away from 0, so that a new zero shows at the next reading.
 
 The commands have no checksum. The control box beside the microscope moves the same motors: Stage in
 engine/twophoton/devices.py watches for movement that was not ordered. If the box shares the serial line of this PC, no
@@ -27,7 +28,7 @@ import re
 import time
 
 from ...engine.device import Wire
-from ...engine.twophoton.devices import Stage, do_all
+from ...engine.twophoton.devices import Stage, do_all, zero_too_near
 
 
 MOTORS = (1, 2, 3, 4, 5)  # in Iris: x, y, fine z, rotation, coarse z
@@ -124,6 +125,13 @@ class Mcm5000(Stage):
             return _all_counts(port)
         finally:
             port.close()
+
+    def take(self):
+        for a in self.axes:
+            why = zero_too_near(a, *self._travel(a))
+            if why:
+                raise RuntimeError(why)
+        super().take()
 
     def _move(self, target):
         for a in target:

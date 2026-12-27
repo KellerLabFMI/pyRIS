@@ -1,4 +1,5 @@
-"""The Stim page: all stimulation of a setup, in every window that has some.
+"""The Stim page: all stimulation of a setup, in every window that has some. A second one, with the modules that the animal sees or hears (Module.sensory),
+is a view of the page Sensory stimuli (sensory_page.py); each draws the pulses of both.
 
 On the left the modules (engine/stim/modules.py) that were added; "Add module" has the others and makes new ones. The button with the name only shows the module;
 it is lit while the experiment uses it. The button beside it uses the module or leaves it out, the last one takes it off the list. On the right the shown one: its times,
@@ -15,6 +16,7 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE, set_kind
 
 from ..engine.stim.modules import MODULES
+from ..engine.stim.own import PREFIX
 from ..engine.stim.rows import Row, line_name, source_nm
 from . import theme
 from .borders import SIDE, Borders
@@ -29,6 +31,9 @@ AXIS, LINE = 36, 18  # height of the time axis of the plot, and of one line in i
 INFO = "Add module: the list has every module that this setup can have, and Make my own for an output with a function generator.\n" \
        "Press a name to look at a module. Lit: this experiment uses it. Leave out keeps it in the list, the cross takes it off; its settings stay in both cases.\n" \
        "Several modules can be used together, each with a start of its own."
+SENSORY_INFO = "Sound is always in the list. Add module, Make my own is for an output with a function generator, such as a masking light.\n" \
+               "Press a name to look at a module. Lit: this experiment uses it. The cross takes a module of your own off the list; its settings stay.\n" \
+               "The modules of the page Stimulation can be used together with these, and their pulses are drawn here too."
 
 
 class ModuleView(QtWidgets.QWidget):
@@ -253,19 +258,22 @@ class _Shown(QtWidgets.QWidget):
 class StimPage(QtWidgets.QWidget):
     """Its contents are made when it is opened for the first time: most windows have this page, and it would make each of them open later."""
     parts_made = QtCore.Signal()
+    has_all_own = False  # True: also the modules that a user has made as sensory stimuli, because the other page has those of another board
 
-    def __init__(self, engine, views: dict | None = None, panels=(), stim=None):
+    def __init__(self, engine, views: dict | None = None, panels=(), stim=None, sensory: bool = False, beside: dict | None = None):
         """views: module -> widget that is shown for it when it is controlled by this program, in place of the common one.
         panels: (widget, modules): a device that belongs to these modules, such as a micromanipulator. It is on the right while one of them
         is shown, wherever their lines are, and also while they are not used: an electrode is placed before the experiment.
-        stim: in place of engine.stim (engine/stim/joined.py)."""
+        stim: in place of engine.stim (engine/stim/joined.py).
+        sensory: with the modules that the animal sees or hears, in place of all others. beside: the views of the other page, for their pulses."""
         super().__init__()
         self.engine, self.stim = engine, stim or engine.stim
         self.own = {k: w for k, w in (views or {}).items() if w is not None}
+        self.sensory, self.beside = sensory, beside or {}
         self.shown = ""
         self._shown = None
         self.made = False
-        self.keys = self.stim.added()
+        self.keys = self._listed()
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         self.columns = Borders(SIDE, "columns")
@@ -284,6 +292,17 @@ class StimPage(QtWidgets.QWidget):
                 raise ValueError(f"There is no module {', '.join(sorted(unknown))}.")
             self.columns.add(w)
 
+    def _belongs(self, key: str) -> bool:
+        return self.stim.modules[key].sensory == self.sensory or self.has_all_own and key.startswith(PREFIX)
+
+    def _listed(self) -> list[str]:
+        """The modules in the list: those that were added. What pyRIS has for the page Sensory stimuli is always there."""
+        always = [k for k in self.stim.keys() if self._fixed(k)] if self.sensory else []
+        return [*always, *(k for k in self.stim.added() if self._belongs(k) and k not in always)]
+
+    def _fixed(self, key: str) -> bool:
+        return self.sensory and self._belongs(key) and not key.startswith(PREFIX)
+
     def setVisible(self, on: bool) -> None:
         if on:
             self.make()  # before it is on the screen
@@ -296,7 +315,7 @@ class StimPage(QtWidgets.QWidget):
         self.made = True
         self.list_panel = theme.Panel("Modules")
         self.about = theme.label("Lit modules are used in this experiment", wrap=True)
-        self.list_panel.body.addLayout(theme.side_by_side((self.about, 1), (theme.info_sign(INFO), 0)))
+        self.list_panel.body.addLayout(theme.side_by_side((self.about, 1), (theme.info_sign(SENSORY_INFO if self.sensory else INFO), 0)))
         grid = self.grid = QtWidgets.QGridLayout()
         grid.setVerticalSpacing(4)
         self._list_modules()
@@ -369,7 +388,7 @@ class StimPage(QtWidgets.QWidget):
             w = self.grid.takeAt(0).widget()
             w.hide()
             w.deleteLater()
-        self.keys = self.stim.added()
+        self.keys = self._listed()
         self.buttons, self.use_btns, self.off_btns, self.states = {}, {}, {}, {}
         self.grid.setColumnStretch(0, 1)
         for r, key in enumerate(self.keys):
@@ -381,6 +400,7 @@ class StimPage(QtWidgets.QWidget):
             off = self.off_btns[key] = theme.icon_button("x", f"Take {self.stim.modules[key].name} off the list. Its settings and lines stay", lambda k=key: self._take_off(k), own=False)
             self.grid.addWidget(use, 3 * r, 1)
             self.grid.addWidget(off, 3 * r, 2)
+            off.setVisible(not self._fixed(key))
             self.grid.addWidget(self.states[key], 3 * r + 1, 0, 1, 3)
             self.grid.setRowMinimumHeight(3 * r + 2, SIZE["gap"])
 
@@ -396,7 +416,7 @@ class StimPage(QtWidgets.QWidget):
         s = self.stim
         self.add_menu.clear()
         for key in s.keys():
-            if key not in self.keys:
+            if key not in self.keys and self._belongs(key):
                 place = "" if s.is_here(key) else f" ({s.places().find(s.place(key)).words})"
                 self.add_menu.addAction(s.modules[key].name + place, lambda k=key: self._add(k)).setToolTip(s.modules[key].about)
         if self.add_menu.actions():
@@ -417,7 +437,7 @@ class StimPage(QtWidgets.QWidget):
             self._list_refused = ""
         except Exception as error:
             self._list_refused = str(error)
-        self._modules_changed(show if show in self.stim.added() else "")
+        self._modules_changed(show if show in self._listed() else "")
 
     _list_refused = ""
 
@@ -428,7 +448,7 @@ class StimPage(QtWidgets.QWidget):
     def new_module(self) -> None:
         self.make()
         try:
-            key = self.stim.create()
+            key = self.stim.create(sensory=self.sensory)
             self._list_refused = ""
         except Exception as error:
             self._list_refused = str(error)
@@ -497,9 +517,9 @@ class StimPage(QtWidgets.QWidget):
             self.off_btns[key].setEnabled(not s.busy())
 
     # ------------------------------------------------------------------ display
-    def update_state(self) -> None:
-        """Called again and again; draws only after a change."""
-        if seen(self):
+    def update_state(self, outside: bool = False) -> None:
+        """Called again and again; draws only after a change. outside: a part of it is in a window of its own."""
+        if seen(self) or outside and self.made:
             s = self.stim
             s.look_around()
             now = repr((s.settings(self.shown) if self.shown else "", s.trigger(self.shown) if self.shown else "", self.engine.state, s.rate(), sorted(s.armed), s.busy(),
@@ -507,7 +527,7 @@ class StimPage(QtWidgets.QWidget):
                         [(p.cfg["stim"], p.cfg["stim_lines"]) for p in s.parts],
                         [s.state(k) for k in self.keys if k in s.armed or s.own_page(k)]))
             if now != self._shown:
-                if s.added() != self.keys:
+                if self._listed() != self.keys:
                     self._modules_changed()
                 self.refresh()
                 self._shown = now
@@ -539,8 +559,8 @@ class StimPage(QtWidgets.QWidget):
 
     def _pulses(self, key) -> list[Row]:
         m = self.stim.modules[key]
-        if key in self.own:
-            give = getattr(self.own[key], "pulses", None)
+        if view := self.own.get(key) or self.beside.get(key):
+            give = getattr(view, "pulses", None)
             return [Row(m.name, *give(), nm=source_nm(self.engine.cfg, key, m.name))] if give else []
         rate, lines, (edges, forms) = self.stim.rate(), self.stim.lines(key), self.stim.shapes(key)
         if m.device:  # the volts are not known before the device is; the plot shows the shape in any case

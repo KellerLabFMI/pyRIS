@@ -68,7 +68,7 @@ def pulse_table(schedule, fiber_volts: dict, fiber_px: dict, sched, cfg) -> Puls
     for trial in schedule.trials:
         c = trial.condition
         volts = tuple(float(v) for v in fiber_volts[c.fiber])
-        if not max(abs(v) for v in volts) <= limit:  # nor what is not a number
+        if not all(abs(v) <= limit for v in volts):  # nor what is not a number
             raise ValueError(f"Fiber {c.fiber} needs {volts[0]:.2f}, {volts[1]:.2f} V, outside the galvo limits (±{limit:g} V).")
         move_t.append(trial.start_frame * cycle)
         move_v.append(volts)
