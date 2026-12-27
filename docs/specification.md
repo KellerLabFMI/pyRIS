@@ -82,6 +82,8 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
   at 1 in each recording; with Hamamatsu it has the gaps that the stamp of the camera shows. Andor's driver does not say which images are gone when its memory is full: the recording ends with an error then.
 - **Thorlabs cameras** (`drivers/camera/thorlabs.py`): own calls of the maker's library, because those of pylablib need numba. The same checks (`drivers/checked_camera.py`). Their global shutter is
   planned like a rolling one: right, but slower than possible with lights in turn.
+- **Basler and FLIR for imaging** (`drivers/camera/genicam.py`, on `drivers/genicam.py`, which the behaviour cameras use too): FLIR puts its 12 bits at the upper end of 16. They are moved down, and
+  every image is checked for bits below them, so that nothing is lost and no calculation in the camera goes unseen.
 - **`sensor.bits`**: how many bits of a pixel the camera uses, 16 for most. `pixel_bits(cfg)` takes the faster readout into account. `Bits_per_pixel` is in the `.wii` only if there are fewer than 16.
 - Camera, light sources and laser can be changed in Settings (from `drivers.choices` and `devices("led")`, never a list of its own). An LED
   is replaced at its place in `leds` and keeps its line, so that the length of the list never changes. What belonged to one camera or laser
