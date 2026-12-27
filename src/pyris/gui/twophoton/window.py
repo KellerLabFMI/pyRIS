@@ -803,7 +803,7 @@ class TwoPhotonWindow(BaseWindow):
                     return
             self._recording_begins()
             if self.acq.across.isChecked():
-                self.engine.tour.start(self.tour.chosen(), self.tour.rounds.value(), self.note())  # _tick sees each recording begin
+                self.engine.tour.start(self.tour.chosen(), self.tour.rounds.value(), self.note(), self.tour.follow.isChecked())  # _tick sees each recording begin
                 self._final = None
             else:
                 self._recording_started(self.engine.start_recording(self.note(), stack=stack))

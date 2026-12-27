@@ -215,7 +215,23 @@ def sections(cfg: dict) -> list[tuple]:
               tip="Only for a laser whose TTL line moves a shutter: from the edge of the TTL until the light is full"),
             F(("laser", "shutter_close_ms"), "Shutter: closing time", "float", lo=0, hi=1000, suffix=" ms",
               tip="From the edge of the TTL until the light is gone"),
-            F(("laser", "max_power_mw"), "Maximum power (refused above)", "float", lo=0, hi=10000, suffix=" mW")]),
+            F(("laser", "max_power_mw"), "Maximum power (refused above)", "float", lo=0, hi=10000, suffix=" mW"),
+            F(("laser", "power_control"), "Its power is set", "choice", (("usb", "At the laser, once for a recording"), ("analog", "By a Pockels cell or AOM, for each event"))),
+            F(("laser", "analog_line"), "Modulator: analog output", tip="On the board of the scan head, for example ao2"),
+            F(("laser", "zero_v"), "Modulator: voltage with the least light (V)", "number"),
+            F(("laser", "full_v"), "Modulator: voltage with the most light (V)", "number"),
+            F(("laser", "limit_v"), "Modulator: lowest and highest voltage (V)", "pair", tip="Nothing outside is ever sent to it"),
+            F(("laser", "mw_at_full"), "Modulator: power at the sample with the most light (mW)", "number", tip="Measured with a power meter at the wavelength that is used"),
+            F(("laser", "curve"), "Modulator: the light follows the voltage", "choice", (("sine", "As a squared sine (Pockels cell, AOM)"), ("line", "In proportion"))),
+            F(("laser", "gate"), "The pulses come from", "choice", (("ttl", "The digital line of the pulses"), ("modulator", "The modulator alone, in whole lines")))]),
+        ("Opto scan head", ("galvo",), RESTART, [
+            F(("galvo", "device"), "NI board of its galvos and of the modulator", tip="Not the board of the imaging scanner, whose outputs already have a clock"),
+            F(("galvo", "galvo_x"), "X galvo output"), F(("galvo", "galvo_y"), "Y galvo output"),
+            F(("galvo", "clock_in"), "Clock of the imaging scanner on that board", tip="A terminal, for example /Dev3/PFI0, that gets its line pulse; with two "
+              "imaging galvos the pulse for each pixel. Over a cable or RTSI"),
+            F(("galvo", "limit_v"), "Limit (±)", "float", lo=0, hi=10, suffix=" V"),
+            F(("galvo", "park_v"), "Park position x, y (V), outside the field", "pair"),
+            F(("galvo", "settle_us"), "Settle time", "float", lo=0, hi=100000, decimals=0, suffix=" µs", tip="Dark while the galvos move")]),
         *([("Photon timing unit", ("lifetime",), RESTART, _lifetime(cfg))] if cfg["hardware"]["lifetime"] != "none" else []),
         ("Averaging", ("averaging",), LIVE, [
             *([F(("averaging", "lines"), "Line averaging", "bool",
@@ -226,6 +242,12 @@ def sections(cfg: dict) -> list[tuple]:
         ("Z series", ("zseries",), LIVE, [
             F(("zseries", "settle_frames"), "Frames left out after each move", "int", lo=1, hi=1000,
               tip="As the scanner makes them, before frames are averaged")]),
+        *([("Drift correction", ("drift",), LIVE, [
+            F(("drift", "frames"), "Images compared at each location", "int", lo=4, hi=1000, tip="Of the live view, before each recording at several locations"),
+            F(("drift", "range_um"), "Depths looked at in the first round, up to ±", "float", lo=1, hi=50, suffix=" µm"),
+            F(("drift", "step_um"), "Distance between them", "float", lo=0.5, hi=10, suffix=" µm"),
+            F(("drift", "most_um"), "Farthest that the stage follows", "float", lo=1, hi=100, suffix=" µm",
+              tip="Counted from the position in the first round. If the tissue has moved farther, the series stops")])] if cfg["drift"]["offered"] else []),
         ("Power meter", ("power_meter",), LIVE, [
             F(("power_meter", "folder"), "Folder of the measured laser powers and their log"),
             F(("power_meter", "library"), "TLPM library of Thorlabs"),

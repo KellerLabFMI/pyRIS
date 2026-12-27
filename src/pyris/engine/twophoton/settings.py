@@ -89,6 +89,7 @@ TWOPHOTON: dict = {
         "shutter_open_ms": 20,  # waited after opening it, and after closing it before the beam stops moving
         "resonant_start_ms": 500,  # until the resonant scanner swings fully, when it is turned on; it then stays on until the program closes
         "no_frames_s": 3.0,  # without a frame for so long the scan is ended and the shutter closed
+        "pixel_clock_out": "",  # two galvos: terminal that gives a pulse for each pixel to the board of the opto laser's scan head
         "opto_line": "",  # digital line to the TTL input of the opto laser; hardware timed, for example port0/line1
         "opto_counters": ["", ""],  # two free counters of the board: they place the light in the turn-round of every line
         "turn_margin_us": 1.0,  # dark between the last pixel and the light, and between the light and the next pixel
@@ -201,6 +202,14 @@ TWOPHOTON: dict = {
         "name": "OBIS",
         "com_port": "",
         "max_power_mw": 50.0,
+        "power_control": "usb",  # usb: one power for a recording | analog: a Pockels cell or AOM sets that of each event (drivers/ni_aim.py)
+        "analog_line": "",  # of the modulator, on the board galvo.device
+        "zero_v": None,  # its voltages with the least and the most light
+        "full_v": None,
+        "limit_v": [0.0, 2.0],  # nothing outside is ever sent to it
+        "mw_at_full": None,  # at the sample, measured
+        "curve": "sine",  # sine | line: how the light follows the voltage
+        "gate": "ttl",  # ttl: the pulses are on scanner.opto_line | modulator: it makes them itself
         "min_pulse_us": 20,
         "switched_by": "modulation",  # what its TTL line does: modulation | shutter (in the beam, see engine/laser.py)
         "shutter_open_ms": 0.0,  # from the edge of the TTL until the light is full; 0: not measured
@@ -208,6 +217,10 @@ TWOPHOTON: dict = {
         "wavelength_nm": 0,
     },
     "galvo": {  # scan head of the opto laser, only with hardware.opto_scan_head
+        "device": "",  # NI board of its galvos and of the modulator; not the one of the imaging scanner
+        "galvo_x": "",
+        "galvo_y": "",
+        "clock_in": "",  # terminal of that board with the line pulse of the scanner; with two imaging galvos the pulse for each pixel
         "limit_v": 10.0,
         "park_v": [8.0, 8.0],  # outside the field of view
         "settle_us": 300,  # dark while it moves
@@ -295,6 +308,13 @@ TWOPHOTON: dict = {
         "tau_ns": [1.0, 3.5],  # colours of the image
         "least_photons": 20,  # pixels with fewer have no colour
         "smooth": 3,  # lifetime of a pixel from so many pixels in each direction
+    },
+    "drift": {  # correction between the rounds at several locations (drift.py)
+        "offered": True,  # False: the table of the locations has no tick box for it
+        "frames": 30,  # of the live image that are compared
+        "range_um": 6.0,  # above and below each location in the first round
+        "step_um": 2.0,
+        "most_um": 15.0,  # it never follows farther from where the first round was
     },
     "psf": {  # point spread function, measured with fluorescent beads (psf.py)
         "folder": "data/psf",  # all measurements and their log
