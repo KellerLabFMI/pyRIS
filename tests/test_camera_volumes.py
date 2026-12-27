@@ -335,9 +335,9 @@ def test_the_window_has_the_panel_only_with_an_output(make):
     e = make(volumes)
     w = MainWindow(e)
     try:
-        w.focus.planes.setValue(3)
-        assert w._sched.focus_ticks and "volumes per second" in w.focus.words.text()
-        w.focus.last.setValue(900)
+        w.focus_steps.planes.setValue(3)
+        assert w._sched.focus_ticks and "volumes per second" in w.focus_steps.words.text()
+        w.focus_steps.last.setValue(900)
         assert "outside" in " ".join(w._sched.errors)
     finally:
         w.close()

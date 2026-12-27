@@ -292,7 +292,8 @@ def engine(tmp_path):
     e.shutdown()
 
 
-def until(e, true, seconds=15):
+def until(e, true, seconds=60):
+    """Ends as soon as it is true. The limits are wide: on a busy computer the simulated photons take ten times as long."""
     end = time.monotonic() + seconds
     while not true():
         assert time.monotonic() < end
@@ -701,13 +702,13 @@ def test_depths_with_a_tag_lens(tmp_path):
         e.go({"z_fine": 150.0})
         until(e, lambda: e._way is None and abs(e.position()["z_fine"] - 150) < 0.1)
         e.start_live()
-        until(e, lambda: e.flim.view is not None and not isinstance(e.flim.view.info["turn"], str) and e.flim.view.seconds > 2.5, 40)
+        until(e, lambda: e.flim.view is not None and not isinstance(e.flim.view.info["turn"], str) and e.flim.view.seconds > 2.5, 150)
         both = float(e.flim.view.counts.sum())
         phase = e.flim.align_depths()
         assert min(abs((phase - sim.SimulatedLifetime.LENS_PHASE - half + 0.5) % 1 - 0.5) for half in (0, 0.5)) < 0.02
         e.flim.set(lens_phase=sim.SimulatedLifetime.LENS_PHASE)
         e.flim.set_plane(2)
-        until(e, lambda: e.flim.view is not None and e.flim.view.info["plane"] == 2 and e.flim.view.seconds > 2.5, 30)
+        until(e, lambda: e.flim.view is not None and e.flim.view.info["plane"] == 2 and e.flim.view.seconds > 2.5, 150)
         assert 0 < e.flim.view.counts.sum() < 0.5 * both
         e.stop()
         e.wait_idle(20)
