@@ -11,7 +11,7 @@ It takes the place of the LabVIEW program eye_monitor. **It has not run with a r
 
 What all windows share (top bar, contrast, profiles, settings) is described in [The window](window.md).
 
-**On this page:** [Try it](#try-it) · [Beside other recordings](#beside-other-recordings) · [Several cameras](#several-cameras) · [Recording](#recording) · [Files](#files) · [In the data viewer](#in-the-data-viewer) ·
+**On this page:** [Try it](#try-it) · [Beside other recordings](#beside-other-recordings) · [Several cameras](#several-cameras) · [Recording](#recording) · [True times of the images](#true-times-of-the-images) · [Files](#files) · [In the data viewer](#in-the-data-viewer) ·
 [Motion JPEG or uncompressed](#motion-jpeg-or-uncompressed) · [Only the values](#only-the-values) · [Live tracking](#live-tracking) · [The recording goes first](#the-recording-goes-first) · [Click a body part](#click-a-body-part) · [Stimulation](#stimulation) · [Pupil](#pupil) ·
 [Networks that come with pyRIS](#networks-that-come-with-pyris) · [Make a network](#make-a-network) · [How fast is it?](#how-fast-is-it)
 
@@ -75,9 +75,34 @@ files of the start signal are as long as those of the Main computer.
 - *Saved part*: draw a rectangle in the image, and only that is saved. *Saved are*: all images, one every few seconds, or [only the values](#only-the-values). The body parts
   are followed in each case, and saved.
 - The camera is used as it is set in NI MAX: size, kind of image, images per second. Only the exposure time can be changed here.
-- **The images follow the clock of the camera**, as its trigger input is not used. Each has the time at which it arrived, counted from the start signal.
+- **The images follow the clock of the camera**, as its trigger input is not used. Each has the time at which it arrived, counted from the start signal. The time
+  at which it was taken needs [one more cable](#true-times-of-the-images).
 - **Contrast, gamma and colour** of the picture are set at its right, with the same histogram as for all other images ([how](window.md#images-and-contrast)).
   They change the picture only, neither the files nor what the tracking gets.
+
+## True times of the images
+
+An image arrives some time after it was taken: after its exposure come the readout of the sensor and the transfer, and the computer may be busy. At 30 images per second this
+hardly matters. At 125 per second the next image is taken before this one has arrived, so the time of arrival does not say which moment the image shows.
+
+**The remedy is a pulse for each exposure.** Many cameras have an output for it (*exposure active* or *strobe*). It goes to a free input of the auxiliary recorder:
+
+1. Connect the exposure output of the camera to an analog input of the recorder's board. Many of these outputs are open collectors and need a pull-up resistor; the manual of
+   the camera says so. Switch the output on in the software of the camera.
+2. Add the channel at the auxiliary recorder, for example with the name *BehCamExp*. The recorder has to take at least 5 samples per exposure: with an
+   exposure of 1 ms, 5000 per second or more.
+3. Enter this name in *Settings*, *Exposure pulses*, of the behaviour camera, and restart pyRIS. The recorder has to run on the same computer. Each camera needs a channel of its own.
+
+Then every recording has a file `_exposures.csv` with begin and end of the exposure of each image, **on the clock of the auxiliary recorder**, counted from its start signal: the same
+clock as for running, visual flow and everything else that it records. The data viewer places the images accordingly. The times of arrival stay in their file.
+
+- **Lost images are found**, also those that the driver of the camera did not notice: their exposures are in the file without the number of an image.
+- **Listen with the recorder first, then with the camera.** The first image belongs to the first pulse, and from there on they are counted. If pyRIS did not see the first pulse, it
+  takes the exposure that ended last before the image arrived. That can be wrong by whole images, so the log says it, and the `.json` has `certain: false`. The data viewer then
+  keeps to the times of arrival. The same holds for a camera that gives pulses even while nobody takes its images.
+- The `.json` says how long the images took from the end of the exposure until they arrived (`arrival_after_ms`). The first image of a camera that throws away its first
+  exposure would be matched wrongly without a notice. So **check it once** with a new camera: film an LED that the recorder sees too.
+- Not tried with a real camera yet.
 
 ## Files
 
@@ -88,6 +113,7 @@ any other word of letters and numbers.
 |---|---|
 | `S1-T350000_eye.avi` | the images at full size, Motion JPEG |
 | `S1-T350000_eye_times.csv` | when each image of the video was taken, in ms since the start signal rose. With [only the values](#only-the-values): of every image |
+| `S1-T350000_eye_exposures.csv` | begin and end of the exposure of each image in ms, and its arrival, if the [exposure pulses](#true-times-of-the-images) are recorded |
 | `S1-T350000_eye_points.csv` | the body parts of every image that was followed: x, y and likelihood of each |
 | `S1-T350000_eye_stim.csv` | the pulses of the [stimulation](#stimulation), if there were any |
 | `S1-T350000_eye.json` | camera, network, settings, lost images |

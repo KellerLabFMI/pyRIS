@@ -511,12 +511,13 @@ def test_a_disk_that_is_too_slow_costs_images_and_not_the_recording(tmp_path, mo
 def make(tmp_path):
     made = []
 
-    def make(first_s=0.4, high_s=1.0, period_s=2.5, tracking=None, save=None, listen=True, **simulation):
+    def make(first_s=0.4, high_s=1.0, period_s=2.5, tracking=None, save=None, listen=True, exposures=None, **simulation):
         cfg = settings(**(tracking or {}))
         cfg.update(save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0, _path=str(tmp_path / "rig.yaml"))
         cfg["training"]["labels_folder"] = str(tmp_path / "labels")
         cfg["simulation"].update(first_s=first_s, high_s=high_s, period_s=period_s, **simulation)
         cfg["save"].update(save or {})
+        cfg["exposures"].update(exposures or {})
         e = BehaviourEngine(cfg)
         made.append(e)
         e.wait_ready()

@@ -1721,6 +1721,10 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
   are known into a named piece of memory (no file, no lock, nobody waits). The time of a sample is that of the earliest block of the last 10 s, so a late block does not move an edge. The writer of
   the camera process holds each image until the signal is known at its time, at most one block (`analog_in.block_ms`), or 1 s if the recorder falls silent; that is not
   counted as waiting for the disk. A recorder that does not listen ends no recording. Simulated recorders tell nothing, so that they cannot start real recordings
+- **True times of the images** (`exposures.py`, `engine/auxrec/edges.py`): the recorder writes the edges of its digital channels, in samples, into a named piece of memory for each. After a
+  recording the program matches them to the images: counted from the first pulse after the start of the camera, with the numbers of the driver. An image can be late, never early, so the shortest way
+  from the end of a pulse to the arrival is the same all the time; if it grows for good by one period, an image was lost unnoticed. The times are samples since the edge of the start signal on
+  the same board, so no clock of a computer is in them. The simulated camera gives its pulses itself.
 - **Only the values** (`save.images: none`): the points are the raw data then. The camera process writes the time of each image (`eyefile.TimesWriter`) and gives every one of them away;
   the tracking takes one after the other (`Frames.next`, `frames.MANY` places) and is not slowed down (`room.VALUES_STEPS`). Images without points are counted and are a problem of
   the recording. While the tracking is not ready, the camera process is told to save the images (`BehaviourEngine._save_what`).

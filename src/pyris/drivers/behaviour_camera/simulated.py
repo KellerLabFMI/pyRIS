@@ -1,5 +1,6 @@
 """Simulated behaviour camera: a drawn eye in fur, with a bright pupil that moves and changes its size, a small reflection and
-noise. truth() says what was drawn. With simulation.file it plays the beginning of a real recording (.avi, .eye) instead, over and over.
+noise. truth() says what was drawn. If a channel with
+the pulses of its exposures is entered, it gives them too, in place of the auxiliary recorder. With simulation.file it plays the beginning of a real recording (.avi, .eye) instead, over and over.
 """
 
 from __future__ import annotations
@@ -9,6 +10,7 @@ import time
 
 import numpy as np
 
+from ...engine.auxrec.edges import EdgeTeller, place
 from ...engine.behaviour.device import BehaviourCamera
 from ...engine.behaviour.video import read_images
 from ...engine.config import resolve_path
@@ -16,6 +18,7 @@ from ...engine.config import resolve_path
 
 class SimulatedBehaviourCamera(BehaviourCamera):
     driver, title, simulated = "simulated", "Simulated behaviour camera", True
+    PULSES_HZ = 10_000.0
     MOVIE_BYTES = 4e8  # so much of a recording is played: from the memory, because a camera does not wait for the disk
 
     def __init__(self, cfg: dict, **_):
@@ -23,7 +26,8 @@ class SimulatedBehaviourCamera(BehaviourCamera):
         self.s = cfg["simulation"]
         self._movie = None
         self._n = self._t0 = 0
-        self._exposure = 10.0
+        self._exposure = float(self.s["exposure_ms"])
+        self._tells = None  # the pulses of the exposures
 
     def open(self) -> str:
         self.width, self.height = int(self.s["width"]), int(self.s["height"])
@@ -37,6 +41,11 @@ class SimulatedBehaviourCamera(BehaviourCamera):
         return self.label
 
     def start(self) -> None:
+        if (channel := str(self.cfg["exposures"]["channel"]).strip()) and self.cfg.get("_edges_from"):
+            self._tells = self._tells or EdgeTeller([place(self.cfg["_edges_from"], channel)])
+            self._tells.begin(self.PULSES_HZ, 1 / self.PULSES_HZ)
+            self._tells.feed(self._low(np.zeros(int(self.PULSES_HZ), bool)))  # it listened for a second already
+            self._told = 0
         self._n, self._t0 = 0, time.perf_counter()
 
     def read(self, timeout_s: float = 1.0):
@@ -48,7 +57,20 @@ class SimulatedBehaviourCamera(BehaviourCamera):
         wait = self._t0 + (n + 1) / float(self.s["fps"]) / float(self.s["speed"]) - time.perf_counter()
         if wait > 0:
             time.sleep(wait)
-        return image, n, time.perf_counter()
+        now = time.perf_counter()
+        if self._tells is not None:
+            self._tell(now)
+        return image, n, now
+
+    def _low(self, high: np.ndarray) -> np.ndarray:
+        return (high != bool(self.cfg["exposures"]["low"]))[:, None]
+
+    def _tell(self, now: float) -> None:
+        """Image n is exposed from n / fps on, and is here at (n + 1) / fps."""
+        n, rate = int((now - self._t0) * self.PULSES_HZ), float(self.s["fps"]) * float(self.s["speed"])
+        since = np.arange(self._told, n) / self.PULSES_HZ
+        self._told = n
+        self._tells.feed(self._low(since * rate % 1 < min(self._exposure / 1000 * rate, 0.8)), now)
 
     def exposure_range(self):
         return 0.1, 1000 / float(self.s["fps"])

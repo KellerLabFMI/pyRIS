@@ -49,6 +49,7 @@ WHAT = [(re.compile(ending + "$", re.IGNORECASE), words) for ending, words in (
     (CAMERA + r"(?:_repaired)?\.avi", "Images of the behaviour camera, {0}"),
     (r"\.(eye[^\W_]*)", "Images of the behaviour camera, {0}, uncompressed"),
     (CAMERA + r"_times\.csv", "Time of every image of the behaviour camera, {0}"),
+    (CAMERA + r"_exposures\.csv", "Exposure of every image of the behaviour camera, {0}"),
     (CAMERA + r"_points(?:_\d+)?\.csv", "Body parts and pupil, {0}"),
     (CAMERA + r"_tracked\.csv", "Body parts and pupil, followed again after the recording, {0}"),
     (r"_([^_.]+)_ephys\.json", "Settings of the {0}"),

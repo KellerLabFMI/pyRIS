@@ -27,6 +27,7 @@ import copy
 import json
 import math
 import multiprocessing as mp
+import os
 import queue
 import shutil
 import socket
@@ -40,6 +41,7 @@ import numpy as np
 from ... import drivers
 from .. import journal, savefile, stackid
 from ..auxrec.follower import Follower
+from ..auxrec.start_signal import name_for
 from ..config import check_save_folder, resolve_path, save_session
 from ..files import check_folders, file_minutes
 from ..journal import commands
@@ -49,6 +51,7 @@ from . import settings as defaults
 from . import several, video
 from .camera import camera_worker
 from .clicked import binning_for
+from .exposures import SETTLED_S, Exposures, ExposuresWriter
 from .eyefile import PointsWriter, PulseWriter, ends, join_points
 from .frames import Frame, Frames, many
 from .labels import Labels, Points, part_name
@@ -78,6 +81,7 @@ class _File:
         self.pulses: list[tuple] = []  # those that are over and not in the file yet: stimulation.Pulses
         self.stim: PulseWriter | None = None
         self.stim_lost = ""
+        self.exposures: dict = {}  # about the file with them
         self.given: collections.Counter = collections.Counter()  # pulses in the file, of each input
         self.closed = False  # points and pulses that come now are too late
         self.newest_t = 0.0  # of the images with points, also those after this recording
@@ -91,13 +95,14 @@ class _File:
         return self.save["images"] == "none"
 
 
-@commands(but=("wait_ready", "stack_id_state", "stimulation_state", "stimulation", "tracking_state", "folder", "networks_folder", "new_network", "latest", "values", "current", "check_region",
+@commands(but=("wait_ready", "stack_id_state", "stimulation_state", "exposure_state", "stimulation", "tracking_state", "folder", "networks_folder", "new_network", "latest", "values", "current", "check_region",
                "being_written"))
 class BehaviourEngine(StartsUp):
     LOOK_S = 5.0  # try again to read the file of the Main computer
     LATE_S = 1.0  # points of the last image may come so late, or three times what the tracking takes for one image
     VALUES_LATE_S = 10.0  # if nothing else is saved
     PULSES_LATE_S = 0.05
+    EXPOSURES_LATE_S = 1.5  # until the recorder has told them, and some images later have shown whether one was lost
     STUCK_S = 5.0  # no points for so long, or for three images: it is said
     OPEN_S = 30.0
     LEAST_IMAGES = 4  # with clicked body parts, for a training
@@ -125,6 +130,11 @@ class BehaviourEngine(StartsUp):
         self.still: tuple[str, dict] = ("", {})  # what the network found in a still image: its name, {body part: (x, y, likelihood)}
         there = cfg["hardware"]["pulse_in"] != drivers.NONE
         self.pulses = Pulses(i["name"] for i in (pulse_inputs(cfg, drivers.is_simulated(cfg, "pulse_in")) if there else ()))  # of the stimulation
+        # Simulated cameras give their pulses themselves
+        self._edges_from = f"pyris-simulated-{os.getpid()}-{id(self)}" if drivers.is_simulated(cfg, "behaviour_camera") else name_for(cfg, False)
+        channel = str(cfg["exposures"]["channel"]).strip()
+        self.exposures = Exposures(self._edges_from, channel, bool(cfg["exposures"]["low"])) if channel else None
+        self._exposures_lock = threading.Lock()
         self.signal_lost = ""  # why it is not known whether the Main computer records
         self.pulses_from = self.pulses_error = ""  # what reads their inputs, and why it does not
         self.simulated = drivers.is_simulated(cfg, "trigger_in")
@@ -220,7 +230,7 @@ class BehaviourEngine(StartsUp):
                 self._opened.clear()
                 self._begun = 0
                 self._commands, messages, self._new_image = self._ctx.Queue(), self._ctx.Queue(), self._ctx.Semaphore(0)
-                cfg = {**copy.deepcopy(self.cfg), "current_stack_id_file": str(self.stack_id_file or ""), "_in_a_page": self.host is not None}
+                cfg = {**copy.deepcopy(self.cfg), "current_stack_id_file": str(self.stack_id_file or ""), "_in_a_page": self.host is not None, "_edges_from": self._edges_from}
                 p = self._camera_process = self._ctx.Process(target=camera_worker, args=(cfg, self._commands, messages, self._new_image),
                                                              name="behaviour camera", daemon=True)
                 p.start()
@@ -338,6 +348,12 @@ class BehaviourEngine(StartsUp):
                 self._make_room()
             if (f := self._current) is not None and self.pulses.names:
                 self._save_pulses(f, value["t"])
+        elif what == "came":
+            with self._exposures_lock:
+                self.exposures.arrived(value)
+                self.exposures.look()
+                if not self._files:
+                    self.exposures.tidy()
         elif what == "pulses":
             with self._lock:
                 over = self.pulses.changed(*value)
@@ -361,6 +377,10 @@ class BehaviourEngine(StartsUp):
             self._zero = value
             with self._lock:
                 self.pulses.restart()
+            if self.exposures is not None:
+                with self._exposures_lock:
+                    self.exposures.begin(value)
+                    self.exposures.look()
         elif what == "began":
             self._began(value)
         elif what == "fell":
@@ -838,6 +858,8 @@ class BehaviourEngine(StartsUp):
                 if frames is not None:
                     self._shown = None
                     frames.close()
+            if self.exposures is not None:
+                self.exposures.close(drivers.is_simulated(self.cfg, "behaviour_camera"))
             if self._simulated_main is not None:
                 self._simulated_main.cleanup()
         return c
@@ -956,6 +978,8 @@ class BehaviourEngine(StartsUp):
         if self.pulses.names:
             time.sleep(self.PULSES_LATE_S)  # those of the last moment are on their way
             self._end_pulses(f, told.get("fall") or told.get("last_t") or self.now.get("t", f.rise))
+        if self.exposures is not None and told and told["images"]:
+            self._save_exposures(f)
         with self._lock:
             f.closed = True
         if f.points is not None:
@@ -1004,6 +1028,50 @@ class BehaviourEngine(StartsUp):
             self._msg(f"{f.base}: this computer was too busy to follow the body parts. The images are saved, and the body parts can be found in them "
                       "afterwards, see docs/behaviour-camera.md.", "WARN")
 
+    def _save_exposures(self, f) -> None:
+        """The true times of the images, beside those of their arrival. Whatever happens here, the recording is complete without them."""
+        e, last, end = self.exposures, f.told["last_t"], time.monotonic() + self.EXPOSURES_LATE_S
+        while self.listening and self.now.get("t", 0.0) < last + SETTLED_S and time.monotonic() < end or not e.known(last) and time.monotonic() < end:
+            time.sleep(0.02)
+            with self._exposures_lock:
+                e.look()
+        try:
+            with self._exposures_lock:
+                match = e.match(f.number, f.rise)
+            if match is None:
+                f.problems.append(f"no exposure pulses of the camera on {e.channel}" + (f": {e.problem}" if e.problem else "") + ". The images have only their times of arrival")
+                return
+            writer = ExposuresWriter(f.folder / f"{f.base}{f.ends['exposures']}")
+            try:
+                writer.write(match, f.rise)
+            finally:
+                writer.close()
+        except Exception as error:
+            f.problems.append(f"the exposures of the images could not be saved: {error or type(error).__name__}")
+            return
+        lost = sum(r.index < 0 for r in match.rows)
+        f.exposures = {"channel": e.channel, "certain": match.certain, "times_from": "recorder" if match.by_board else "this program", "without_image": lost,
+                       "images_without_pulse": match.without, "exposure_ms": round(match.exposure_ms, 3),
+                       "arrival_after_ms": dict(zip(("shortest", "median", "longest"), (round(ms, 2) for ms in match.delay_ms)))}
+        if lost > f.told["lost"]:
+            f.problems.append(f"{lost} images were exposed but did not arrive")
+        if match.without:
+            f.problems.append(f"{match.without} images have no exposure pulse on {e.channel}")
+        if not match.certain:
+            self._msg(f"{f.base}: which exposure belongs to which image is not certain, it may be off by whole images. Listen with the camera only while the auxiliary "
+                      "recorder is listening already, and let the camera give its pulses only while it runs.", "WARN")
+
+    def exposure_state(self) -> tuple[str, str]:
+        """(status kind, words) for the window. Empty words: the setup does not use the exposure pulses."""
+        e = self.exposures
+        if e is None:
+            return "idle", ""
+        if not self.listening:
+            return "idle", "Exposure pulses: not watched"
+        if e.problem:
+            return "warning", f"Exposure pulses are not seen: {e.problem}"
+        return ("ok", f"Exposure pulses on {e.channel}: {1 / e.period:.1f} per second") if e.period else ("warning", f"No exposure pulses on {e.channel} yet")
+
     def _about(self, f, temporary, number) -> dict:
         told, c = f.told, self.cfg
         span = told.get("last_t", 0) - told.get("first_t", 0)
@@ -1022,7 +1090,7 @@ class BehaviourEngine(StartsUp):
                 **({"images_without_values": images - len(f.delays)} if f.values_only else {}),
                 "exposure_ms": c["exposure_ms"], "camera": {**c["camera"], "found": self.camera.get("camera", ""),
                                                             "size": [self.camera.get("width"), self.camera.get("height")]},
-                "start_signal": self.camera.get("trigger", ""), "tracking": tracking,
+                "start_signal": self.camera.get("trigger", ""), "tracking": tracking, **({"exposures": f.exposures} if f.exposures else {}),
                 **({"stimulation": {"inputs": self.pulses.names, "read_by": self.pulses_from, "pulses": dict(f.given)}} if self.pulses.names else {}),
                 "problems": f.problems}
 

@@ -10,7 +10,7 @@ Which files there are, says eyefile.py. Another word than eye in their names is 
 recording: a body part has no place where its likelihood was below the least one.
 
 Times are s from the start signal, by the clock of the computer with the camera. The end of the signal shows how much that clock differs from the one of the
-images, as for all other devices.
+images, as for all other devices. An image is at the beginning of its exposure if that was recorded (exposures.py) and is certain, else at its arrival.
 """
 
 from __future__ import annotations
@@ -71,12 +71,15 @@ class Camera(Timed):
             raise Nothing(f"{about.name} is of another program")
         self.kind, self.label = ("Camera", "Behaviour camera") if word == "eye" else (f"Camera {word}", f"Behaviour camera, {word}")
         self.by_hand, self.problems = told.get("started_by") == "hand", list(told.get("problems") or ())
-        self.film = _film(about, base, word, told.get("image_size"))
+        exposed = _exposures(about.with_name(f"{base}_{word}_exposures.csv")) if (told.get("exposures") or {}).get("certain") else None
+        self.film = _film(about, base, word, told.get("image_size"), exposed)
         self.corner = tuple(((told.get("saved") or {}).get("region") or (0, 0))[:2])  # where its first pixel is in the whole image of the camera
         points = about.with_name(f"{base}_{word}_points.csv")
         columns = _table(points) if points.exists() else {c: np.zeros(0) for c in FIRST}
         if missing := [c for c in FIRST if c not in columns]:
             raise ValueError(f"{points.name} has no column {missing[0]}")
+        if exposed is not None and len(columns["image"]):
+            columns["ms"] = _when(columns["image"], columns["ms"], exposed)
         values = self._body_parts(columns, told.get("tracking") or {})
         self._fill(columns["ms"][:, None] / 1000, values, None if self.by_hand else told.get("seconds"))
 
@@ -130,13 +133,29 @@ class Camera(Timed):
         return self.places[line], ellipse if np.isfinite(ellipse).all() else None
 
 
+def _exposures(path) -> dict[str, np.ndarray] | None:
+    """The exposures that have an image."""
+    try:
+        columns = _table(path)
+        there = np.isfinite(columns["image"])
+    except (OSError, KeyError):
+        return None
+    return {c: values[there] for c, values in columns.items()} if there.any() else None
+
+
+def _when(image: np.ndarray, arrived: np.ndarray, exposed: dict) -> np.ndarray:
+    """The time in ms of each of these images: the beginning of its exposure, where that is not known its arrival."""
+    began = dict(zip(exposed["image"].tolist(), exposed["on_ms"].tolist()))
+    return np.array([began.get(n, t) for n, t in zip(image.tolist(), arrived.tolist())], float)
+
+
 # ------------------------------------------------------------------ images
-def _film(about: Path, base: str, word: str, size):
-    """size: (width, height) of the images, if it is known."""
+def _film(about: Path, base: str, word: str, size, exposed=None):
+    """size: (width, height) of the images, if it is known. exposed: of _exposures()."""
     times = about.with_name(f"{base}_{word}_times.csv")
     for name in (f"{base}_{word}_repaired.avi", f"{base}_{word}.avi"):  # the first is a copy with an index
         if (path := about.with_name(name)).exists():
-            return Video(path, times, size)
+            return Video(path, times, size, exposed)
     path = about.with_name(f"{base}.{word}")
     return Raw(path) if path.exists() and path.stat().st_size else None
 
@@ -144,9 +163,12 @@ def _film(about: Path, base: str, word: str, size):
 class Video:
     """Motion JPEG, and its times in a file beside it. Without that one it has only a rate."""
 
-    def __init__(self, path, times, size=None):
+    def __init__(self, path, times, size=None, exposed=None):
         self.path, self.size, self.count, self._images = path, tuple(size or ()), 0, None  # count: of the images, once it is open
-        at = _table(times).get("ms") if times.exists() else None
+        columns = _table(times) if times.exists() else {}
+        at = columns.get("ms")
+        if at is not None and exposed is not None and "image" in columns:
+            at = _when(columns["image"], at, exposed)
         self._at = None if at is None else at / 1000
         self.ends = () if at is None or not len(at) else (self.at(0), self.at(-1))  # when its first and its last image were taken, if that is known
         self.slow = False  # to open: so it stays open

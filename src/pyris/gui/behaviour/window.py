@@ -64,6 +64,11 @@ def sections(cfg: dict) -> list[tuple]:
               tip="The trigger channel of the auxiliary recorder needs no wire here, but the recorder has to be listening on this computer"),
             F(("trigger", "device"), "Board, name in NI MAX"),
             F(("trigger", "line"), "Digital input", tip="Not used with the trigger channel of the auxiliary recorder")]),
+        ("Exposure pulses", ("exposures",), RESTART, [
+            F(("exposures", "channel"), "Channel of the auxiliary recorder",
+              tip="The name of the channel that has the exposure (strobe) output of this camera. The recorder has to be on this computer. "
+                  "Then the true time of each image is saved too, and lost images are found. Empty: not used"),
+            F(("exposures", "low"), "The line is low during the exposure", "bool")]),
         (STIMULATION, ("hardware", "stimulation"), RESTART, [
             F(("hardware", "pulse_in"), "Read by", "choice", choices("pulse_in")),
             F(("stimulation", "device"), "Board, name in NI MAX", tip="Empty: the board with the start signal"),
@@ -302,6 +307,7 @@ class BehaviourWindow(BaseWindow):
         self.trigger_state = theme.Status("idle", "")
         self.stack_id_state = theme.Status("idle", "", short=True)
         self.stim_state = theme.Status("idle", "", short=True)
+        self.exposure_state = theme.Status("idle", "", short=True)
         self.room_state = theme.Status("warning", "")
         self.room_state.setToolTip("Images waited until they were saved. They are all kept in the memory meanwhile; what is on the screen gives way.\n"
                                    "It comes back step by step when the recording has caught up.")
@@ -310,6 +316,7 @@ class BehaviourWindow(BaseWindow):
         g.body.addWidget(self.trigger_state)
         g.body.addWidget(self.stack_id_state)
         g.body.addWidget(self.stim_state)
+        g.body.addWidget(self.exposure_state)
         save = self.cfg["save"]
         self.what = QtWidgets.QComboBox()
         self.what.addItem("All images", "all")
@@ -850,6 +857,8 @@ class BehaviourWindow(BaseWindow):
         self.tracking_state.set(*e.tracking_state())
         self.room_state.setVisible(e.room.level > 0)
         self.room_state.set("warning", f"The recording goes first. {e.room.step.words}")
+        self.exposure_state.set(*e.exposure_state())
+        self.exposure_state.setVisible(e.exposures is not None)
         self.stim_state.set(*e.stimulation_state())
         self.stim_state.setVisible(bool(e.pulses.names))
         if recording and self._drawing:

@@ -14,6 +14,7 @@ _eye.avi and _eye_times.csv: the images as Motion JPEG and their times, instead 
 _eye_times.csv alone: no images were saved, only the values (save.images: none), see TimesWriter.
 _eye_points.csv: one line per image that was followed, see PointsWriter. Not every image is: compare the column `image`.
 _eye_stim.csv: one line per pulse at the inputs for the stimulation, see PulseWriter. Not there if there was none.
+_eye_exposures.csv: when each image was exposed, if the pulses of the camera are recorded, see exposures.py.
 _eye.json: the settings, the camera, what followed the body parts, what was lost, and problems.
 
 tools/deeplabcut/ uses this file on the computer with DeepLabCut, where only numpy is there: of others nothing is imported here.
@@ -34,11 +35,11 @@ POINT = ("x", "y", "likelihood")
 
 
 def ends(save: dict) -> dict[str, str]:
-    """What follows the name of the recording in its files: images, points, pulses of the stimulation, everything about it, and the times if the
+    """What follows the name of the recording in its files: images, points, pulses of the stimulation, exposures, everything about it, and the times if the
     images are a video or are not saved. save: cfg["save"]"""
     e = save["ending"]
     times = {"times": f"_{e}_times.csv"}
-    names = {"images": f".{e}", "points": f"_{e}_points.csv", "stim": f"_{e}_stim.csv", "about": f"_{e}.json"}
+    names = {"images": f".{e}", "points": f"_{e}_points.csv", "stim": f"_{e}_stim.csv", "exposures": f"_{e}_exposures.csv", "about": f"_{e}.json"}
     if save["images"] == "none":
         del names["images"]
         return {**names, **times}
