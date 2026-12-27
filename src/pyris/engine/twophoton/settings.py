@@ -6,8 +6,10 @@ None and empty texts stand for what is not known: a driver refuses to start with
 import re
 
 from ..stim.settings import stim_defaults
+from ..triggers.share import SHARE
 
 TWOPHOTON: dict = {
+    "traces": dict(SHARE),  # what other computers may take for triggers: engine/triggers/share.py
     **stim_defaults(),  # stim_lines, stim: the modules of the Stim page
     "save_folder": "data",
     "stack_id_folder": "",

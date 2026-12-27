@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from ..events.settings import BEHAVIOUR_EVENTS, OWN_EVENTS
 from ..licks.settings import LICK_TRAINING, VALVES
 from ..stim.settings import stim_defaults
+from ..triggers.share import SHARE
 
 # Name of the trigger channel in the window. In the .ach file the channel keeps its own name ("shutter"): the analysis programs
 # of the lab look for that name.
@@ -51,13 +53,21 @@ AUXREC: dict = {
     **stim_defaults(),
     "valves": VALVES,  # lines of the training for water and air puffs. Nothing is preset
     "lick_training": LICK_TRAINING,  # each setting with its explanation: engine/licks/settings.py
+    "behaviour_events": BEHAVIOUR_EVENTS,  # air puffs, water and others that wait for a trigger: engine/events/settings.py
+    "own_events": OWN_EVENTS,
     "analog_in": {
         "device": "Dev1",
         "sample_rate_hz": 1000.0,  # per channel
         "range_v": 10.0,  # -10 to 10 V
         "terminal": "RSE",  # RSE | NRSE | DIFF | DEFAULT. RSE is what AuxRec used
         "block_ms": 50.0,  # read at once
+        "trigger_block_ms": 5.0,  # while something waits for a trigger in the traces (engine/triggers/): what it starts comes sooner. Written in blocks as before
         "buffer_s": 60.0,  # memory of the driver: the program may stand still that long
+    },
+    # What this program records for the triggers of other computers, and the other way round: engine/triggers/link.py
+    "traces": {
+        **SHARE,
+        "from": "",  # names of the computers whose data can start something here, with ; between them. A name of a computer belongs into the private settings
     },
     # In the order in which they are in the file. values, key and description only go into the .ach file. show: False, not drawn in the
     # window; save: False, sampled but not in the files (the trigger channel is always saved). Neither has to be there.

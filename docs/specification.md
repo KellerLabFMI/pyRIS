@@ -370,6 +370,8 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
   is armed. Only modules whose line is on this computer are controlled here. Lines are kept for the next start; what is armed is not.
 - `StimPage.make()` makes the contents of the page when it is opened for the first time, or when one of its parts was left in a window of its own. Made with
   the window, it made a setup with four windows open a third slower. New parts are announced to the Detacher (`parts_made`).
+- The page shows the modules of `stim.added`: those of the setup (`rig.yaml`), then what the user adds or takes off (kept in the profile). `keys()` is everything that this setup can have and is
+  the list of *Add module*. What is used is always shown. Views are made when a module is looked at for the first time.
 - Looking and using are apart: the button with the name (`StimPage.buttons`) only shows a module, the one beside it (`use_btns`) uses it or leaves it out.
 - A line without a value is a placeholder: the module cannot be armed and nothing is driven. The same line twice, or one of a camera, LED, laser or
   shutter, is refused.
@@ -393,10 +395,8 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
   `Module.draws`: the auxiliary recorder adds `drawn_with` to the settings, another number after each recording, and it is written into the `.ach` file. Lines: laser (`trigger`), `control`, and
   `mismatch`, 100 ms to `outputs.start` of the VR controller. Power needs an analog output; a digital one is refused, never rounded.
 - Photoconversion (`photoconversion.py`) is offered only on setups that name it in `stim_lines` (`Module.everywhere`). At fixed times it is played like the others.
-  At events (`Module.on_events`) the board has one stimulus loaded, and `fire()` starts it: its length is timed by the board, its beginning by the program,
-  one block of the inputs after the event. `events.py` finds them: speed is the way in 100 ms; presets from O'Toole, Oyibo and Keller 2023. Only during a
-  recording, never more than the set number, and no other module on the board at the same time. Unknown inputs (`events`) or an unknown
-  calibration (`cm_per_v`) are refused.
+  At events it has the fields of its own (`own_start`), and otherwise works like every module that waits for a trigger (6f). `events.py` finds the events: speed is the way in 100 ms; presets from
+  O'Toole, Oyibo and Keller 2023. Unknown inputs (`events`) or an unknown calibration (`cm_per_v`) are refused.
 - Currents (`current.py`: tTIS, tDCS): one block of current is one pulse whose shape is a text (`Block`: sine or steady, length, ramps), so that a block of an hour is computed a piece at a
   time and the files say what it was. What is connected to the lines (`Module.device`: mA for 1 V, highest current) is kept in `stim_lines`, with the setup and not with the experiment or the
   user, and is a part of `settings(key)`. `Module.refused` holds back the arming while something is not entered or too much; the plot shows the module nevertheless. tDCS is armed for one recording.
@@ -416,6 +416,38 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
   the x axis of the plot above it, in s from the start of the recording, and draws only what is seen. The live widefield trace takes its times from
   the frame numbers, not from when an image was displayed. One `StimSwitch` per window, kept in `display.stim_trace`. The data viewer has a second strip with
   `EventSwitch` (`display.event_trace`) for digital inputs, events and spikes.
+
+## 6f. Triggers and behaviour events (engine/triggers/, engine/events/, gui/triggers/)
+
+For users: [Triggers](triggers.md).
+
+- **Where:** only the program with the auxiliary recorder finds triggers (`StimControl.finds_triggers`). In an imaging program a trigger is refused with these words, not ignored. A board that
+  plays the triggers of the cameras could not start a pulse in between either.
+- **A trigger** (`settings.py`) is a dict: what starts it, a trace with a level, after_s, gap_s, most, or the text of a script. `stim.triggers.<module>` and `behaviour_events.set.<event>.trigger`
+  have the same one, the panel `TriggerFields` the same fields.
+- **Way of a trigger:** reader thread → `Watch.feed(block)` → finder (`finders.py`) → `AuxStim._give` → `fire(name)` of the board, all in the reader thread, without a disk or a lock that a disk
+  holds. A finder keeps its state from block to block, so the result does not depend on their size. The state before a recording counts: what is high already gives nothing.
+- **Small blocks:** while something waits for a trigger (or another computer takes the traces) the inputs are read every `analog_in.trigger_block_ms` (5 ms). They are put together to the usual blocks for the
+  file and the display, so the files are the same.
+- **The board** has the pulses of each waiting module loaded under its name (`on_call`), and plays them on its own clock once it is told. One part of a board (port0, or its analog outputs) has one
+  clock: modules that wait for triggers take turns on it, and one that starts with the recording cannot share it (`_clash`, refused when arming).
+- **Scripts** (`script.py`) run in a process of their own, spawned when the module is armed. The reader lays each block into a queue and never waits. Samples that a slow script has not
+  fetched come in one piece, so none is missed; no answer for 5 s ends the script, disarms the module and is an error. `look_at` checks names and brackets without running it;
+  `tried` runs it on the last seconds, in a process as well. The script is written beside each recording that it was used in.
+- **Everything else that is recorded** (`live.py`, `sources.py`): each window offers its engine to the `Hub` of the program. For each kind of engine a `Source` says which signals there are, and takes
+  what is new from what the engine keeps for its display. This happens in a thread of its own, every 5 ms, and only while somebody asks (`want`): a trigger that is armed, a window, another computer. No
+  engine waits for it, and none of it comes from a file. A `Series` keeps the values with the time at which they came, and how old they were. `Beside` lays them over the next block of the recorder in
+  their order, so none is missed; the last one stays. So finders and scripts have one kind of block, and the clock of the recorder counts. nan until there is a value; nothing begins with nan.
+  ROIs and fibers are computed in the process that reads the device. They come from there through a small queue of their own (`quick.py`), only while they are wanted, because the window asks its processes
+  only 30 times a second. A full queue leaves values out; it never waits.
+- **Data of other computers** (`link.py`): a TCP connection. A program gives (`traces.give`, off by default), the one with the auxiliary recorder takes (`traces.from`, several names). Up to three programs of
+  a computer give, each at its own port; of two givers in one program only the first has the live values. Values are sent only while the other side wants them for itself, so two programs that give
+  to each other do not keep each other awake, and a program does not take its own. Messages are JSON and raw float32, nothing
+  is unpickled, and the giver only answers pings: nothing can be changed through it. The reader lays blocks into a queue; who is more than 2 s behind is let go. Both sides count from the start
+  trigger, which each sees at its own input. The delay that is shown is the age of the sample at the other computer, plus half of the way there and back, measured every second; a live value brings its age in the same way.
+- **Behaviour events** (`engine/events/control.py`): lines of `valves` (air puff, water) and of `own_events`, opened by a `Valves` driver of their own for a time that the board counts. A line that
+  the training, a module or another output has is refused. The reader puts an event into a queue; a thread of its own opens the valve. The file is written with those of the recording, by the thread that ends them.
+- **Not run on a board.** What to check: `rigs/rig4-2p-aux/TODO.md`.
 
 ## 6b. Optics (engine/optics.py, gui/optics_tab.py)
 
@@ -1726,7 +1758,7 @@ to use it: `quests.md`.
 - **The shape of a spine** (`engine/quests/shapes.py`, `gui/quests/shapes.py`) is said together with the yes, in one step: Q, W, E and R lie side by side under one hand, with F (none) and D
   (cannot tell) below them. It stands in the answer beside the yes (`Answer.spine_shapes`), not as other answers than yes: the trainings, the second look and older answers stay as they are.
   The places in the list `SPINE_SHAPES` are what is saved: new ones only at its end. The sizes below the drawings are measured in open electron microscopy of the cortex
-  (`tools/quests/cortex_spines.py`), because no table of sizes for each shape in the cortex was found that could be read. No published model was
+  ([script](https://github.com/KellerLabFMI/pyRIS/blob/38d9d144/tools/quests/cortex_spines.py), no longer part of pyRIS), because no table of sizes for each shape in the cortex was found that could be read. No published model was
   taken over: those for shapes in 3D (SpineTool, NeuronStudio) are made for confocal images of 0.1 µm or finer in z. The answers are to show whether the lab's own images tell the shapes apart.
 - **The picture of the keyboard** (`gui/quests/keyboard.py`) stands above the contrast, and names what each key does now. A click on a key does the same as the key, and the keys
   mean the same in all quests (Q yes, F no, D cannot tell). It and the sizes of the shapes are shown for 20 s to somebody new to a quest, counted while an image is seen; which

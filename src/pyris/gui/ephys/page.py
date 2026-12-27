@@ -13,8 +13,8 @@ from labstyle import SIZE, StatusDot, set_kind
 
 from ...engine.config import load_config, save_overrides
 from ...engine.ephys import host
-from ...engine.stim.control import PLACES
 from ...engine.stim.joined import JoinedStim
+from ...engine.stim.places import AUX, IMAGING, Places
 from .. import theme
 from ..stim_page import StimPage
 from .window import EphysWindow
@@ -37,13 +37,14 @@ class Boards(QtWidgets.QWidget):
         grid.setVerticalSpacing(SIZE["gap"])
         grid.setColumnStretch(1, 1)
         self.known, self.boxes, self.states = host.setups(), {}, {}
+        there = Places(self.cfg, self.here)
         kinds = page.kinds(self.known)
         for row, (name, rig) in enumerate(self.known.items()):
             box = self.boxes[name] = QtWidgets.QComboBox()
             box.setAccessibleName(f"Board of {name}")
             box.addItem("Not used with this setup", None)
-            for place, words in PLACES.items():
-                box.addItem(words[4].upper() + words[5:] + (" (this one)" if place == self.here else ""), place)
+            for place in (IMAGING, AUX):
+                box.addItem(there.computer(place) + (" (this one)" if place == self.here else ""), place)
             box.activated.connect(lambda _: self._edited())
             self.states[name] = theme.Status()
             grid.addWidget(QtWidgets.QLabel(kinds[name]), 2 * row, 0)
@@ -202,7 +203,7 @@ class EphysPage(QtWidgets.QWidget):
         if place is None:
             return "idle", ""
         if place != self.win.HERE:
-            return "idle", f"On {PLACES[place]}: control it there. The data viewer shows its recordings here too."
+            return "idle", f"On {Places(self.win.cfg, self.win.HERE).said(place)}: control it there. The data viewer shows its recordings here too."
         return ("ok", "On this page") if name in self.names else ("warning", "On this page when pyRIS is started again")
 
     def kind_changed(self) -> None:
