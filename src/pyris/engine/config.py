@@ -72,6 +72,7 @@ DEFAULTS: dict = {
     # pco.edge 4.2 CL sensor model. The line time is read from the camera when it opens;
     # the value here is used by the simulator and for planning without a camera.
     "sensor": {
+        "pixel_um": None,  # size of a pixel, from the file of the camera in devices/; only for the ray diagram
         "width": 2048,
         "height": 2048,
         "line_time_us": 9.76,  # fast scan (272 MHz), about 100 Hz full frame
