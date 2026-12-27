@@ -308,3 +308,21 @@ def test_the_length_of_the_tunnel_goes_to_the_screen_and_into_the_settings(engin
     e.begin_again()
     until(lambda: e.numbers()["units"] < 1)
     assert not errors(e)
+
+
+def test_a_finished_run_is_kept_for_the_vrd_file_and_the_next_start_has_its_length(engine):
+    e = engine
+    e.cfg["stimulus"] = "tunnel_2d"
+    e.start()
+    began, run = time.time(), {"run": 1, "took_s": 9.5, "ran": 0, "length": 28.0, "initial": 20.0, "rewards": 1, "interval_s": 10.0}
+    e._events.put(("run", {**run, "at": began}))
+    until(lambda: any(s["events"] for s in runs.shown(e.runs.file, 0, began + 100)))
+    assert runs.shown(e.runs.file, 0, began + 100)[0]["events"] == [{**run, "at": began}] and e.cfg["tunnel_2d"]["length"] == 28
+
+
+@pytest.mark.parametrize("lines, warned", [([], True), (["Dev1/ao0"], False)])
+def test_only_without_a_marker_output_it_is_said_that_the_recording_does_not_know(engine, lines, warned):
+    e = engine
+    e.cfg["marker"]["lines"], e.cfg["stimulus"] = lines, "gratings"
+    e.start()
+    assert any("No marker output is entered" in text for _, _, text in e.log) is warned
