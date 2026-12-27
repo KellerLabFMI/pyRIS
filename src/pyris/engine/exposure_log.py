@@ -146,6 +146,20 @@ def first_image(counter: int) -> int:
     return 1 if 1 <= int(counter) <= 50 else int(counter)
 
 
+class EveryExposure:
+    """An exposure log known in advance: a Listener's board switches the LEDs (ledswitch.py), exposure e has the light of channel e % n_out, and
+    nothing about it comes here during the recording."""
+
+    def __init__(self, n_out: int, frames_per_channel: int):
+        self.n_out, self.total = n_out, n_out * frames_per_channel
+
+    def __len__(self):
+        return self.total
+
+    def __getitem__(self, e: int) -> tuple[int, int]:
+        return e // self.n_out, e % self.n_out
+
+
 class FrameAssigner:
     """Camera side: frames in arrival order + the exposure log -> (channel, frame number) for each,
     with blank frames where a trigger started no exposure or a frame was lost.
@@ -158,7 +172,7 @@ class FrameAssigner:
         self.n_out = n_out
         self.frames_per_channel = frames_per_channel
         self.wait_s = wait_s
-        self.log: list[tuple[int, int]] = []  # (cycle, slot) per exposure, in order
+        self.log: list[tuple[int, int]] | EveryExposure = []  # (cycle, slot) per exposure, in order
         self.log_total = None  # set when the board has finished: number of exposures
         self.sent_cycles = 0  # cycles whose triggers the board sent (known when it has finished)
         self._last_e = -1
@@ -168,6 +182,10 @@ class FrameAssigner:
         self.blanks = [0] * n_out
         self.fallback = 0  # frames placed without the log (log late or not wired)
         self.notes: list[str] = []
+
+    def by_count(self) -> None:
+        self.log = EveryExposure(self.n_out, self.frames_per_channel)
+        self.log_total, self.sent_cycles = len(self.log), self.frames_per_channel
 
     def add_log(self, item) -> None:
         kind, data = item
@@ -197,6 +215,7 @@ class FrameAssigner:
                 cyc, slot, *tick = self.log[e]
             elif self.camera_timed and self.log_total is not None:  # made after the last LED pattern
                 self.pending.popleft()
+                self._last_e = e  # so all before it have come, or were lost
                 continue
             elif flush or (self.log_total is not None) or now_s - arrival > self.wait_s:
                 # no log entry for it: keep arrival order (as without the exposure log)

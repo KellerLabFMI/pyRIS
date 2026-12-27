@@ -73,12 +73,12 @@ class IrisFpga(Digitizer):
         self.session.registers[name].write(value)
 
     def start(self, plan):
-        x0, _, width, height = plan.roi
+        x0, _, width, _ = plan.roi
         if plan.channels > self.CHANNELS:
             raise RuntimeError(f"The FPGA card has {self.CHANNELS} channels, not {plan.channels}.")
         per_pixel = int(self.d["samples_per_pixel"])
         self.plan, self.n = plan, 0
-        self.per_frame = height * width * (1 if self.d["packing"] == "two_int16" else self.CHANNELS)
+        self.per_frame = plan.swept_lines * width * (1 if self.d["packing"] == "two_int16" else self.CHANNELS)
         self.left = 0
         self.took, begin = {}, time.perf_counter()
 
@@ -88,7 +88,7 @@ class IrisFpga(Digitizer):
         self.fifo = self.session.fifos[self.FIFO]
         # The buffer is made once and kept, as in the present software: it takes long, and after the reset the card already gets ready for
         # its first frame.
-        asked = int(self.per_frame * plan.frame_rate_hz * float(self.d["buffer_s"]))
+        asked = int(self.per_frame * max(4, plan.scan_rate_hz * float(self.d["buffer_s"])))
         if asked != self.asked:
             self.asked = None
             self.fifo.stop()
@@ -139,7 +139,7 @@ class IrisFpga(Digitizer):
         if self.left + self.per_frame >= self.room:  # what did not fit is gone, and all later pixels would be at wrong places
             raise RuntimeError("this computer was too slow: the buffer of the FPGA card is full")
         data = self.numbers.view(np.int32)
-        (h, w), c = self.plan.shape, self.plan.channels
+        h, w, c = self.plan.swept_lines, self.plan.roi[2], self.plan.channels
         if self.d["packing"] == "two_int16":
             lines = data.astype("<i4").view("<i2").reshape(h, w, 2).transpose(2, 0, 1)[:c]
         else:

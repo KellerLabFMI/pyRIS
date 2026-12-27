@@ -349,6 +349,9 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
             except queue.Empty:
                 break
         assigner = FrameAssigner(n_out, int(record["frames_per_channel"]), camera_timed=camera_timed)
+        if job["exposure_log"] == "by count":
+            assigner.by_count()
+    by_count = assigner is not None and job["exposure_log"] == "by count"
     blank = np.zeros(cam.frame_shape, dtype=np.uint16)
 
     # fiber photometry: the mean of each region in every frame, for the traces on the screen
@@ -450,7 +453,7 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
                 if stop_at is None:
                     stop_at = time.perf_counter() + 2.0
                 # (a camera that runs at its own rate goes on in the dark: only what the exposure log still names)
-                wanted = record and (assigner is not None or not camera_timed)
+                wanted = record and (assigner is not None and not by_count or not camera_timed)
                 got = cam.read(timeout_s=0.05) if wanted and time.perf_counter() < stop_at else None
                 if got is None:
                     break
@@ -458,7 +461,7 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
                 got = cam.read(timeout_s=0.2)
                 if got is None:
                     continue
-                if camera_timed and assigner is None:
+                if camera_timed and (assigner is None or by_count):
                     commands()
                     if stop_requested:
                         break  # the LED may have gone off during this frame
@@ -502,6 +505,8 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
 
         if assigner is not None:
             # place what is left: wait briefly for the board's last exposures, then pad the end
+            if by_count and stop_requested:
+                assigner.sent_cycles = 0  # no blank frames for what was not recorded
             t_end = time.perf_counter() + 3.0
             while assigner.log_total is None and time.perf_counter() < t_end:
                 pull_log()

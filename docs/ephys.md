@@ -10,7 +10,7 @@ simulated devices, never with a real board (issue #116).
 It is also a page of the imaging programs and of the auxiliary recorder, see [below](#as-a-page-of-the-imaging-program).
 
 **On this page:** [As a page](#as-a-page-of-the-imaging-program) · [Devices](#devices-and-wiring) · [Patch clamp](#patch-clamp) · [Electrodes](#electrodes) · [Micromanipulator](#micromanipulator) · [Recording](#recording) ·
-[Events](#events) · [Spike sorting](#spike-sorting) · [Closed loop](#closed-loop) · [Around an event](#around-an-event) · [Files](#files) · [What comes from Open Ephys](#what-comes-from-open-ephys)
+[Events](#events) · [Spike sorting](#spike-sorting) · [Neuropixels probes](#neuropixels-probes) · [Closed loop](#closed-loop) · [Around an event](#around-an-event) · [Files](#files) · [What comes from Open Ephys](#what-comes-from-open-ephys)
 
 ## As a page of the imaging program
 
@@ -45,7 +45,8 @@ micromanipulator.
   used. The inputs of the channels are on the page *Channels*.
 - **Test outputs**, to check the wires with a scope or by eye: start trigger, sync pulse and pulse outputs. Press *Stop* first, because this is only possible while the
   board is not read. A line stays high until you switch it off, a pulse output gives one pulse of 0.1 s. All go off when you leave the page, and before the
-  program listens again. A start trigger given by hand starts the other programs as a real one does.
+  program listens again. A start trigger given by hand starts the other programs as a real one does. They are also on the page *Channels*, below *Test inputs*:
+  what each input reads now, its lowest and highest value in the last 2 s, and the signal of the one you choose. The inputs are only read while the program listens.
 - The command to a cell and the current of electrodes are not among them. For the first use a [seal test](#patch-clamp), for the second a train on the page Stimulation.
 - **Log:** what happened, with the time.
 
@@ -94,6 +95,8 @@ wired to. In the Commander, membrane potential and membrane current have to be a
 |---|---|
 | Open Ephys acquisition board with Open Ephys's own FPGA | the libraries that the Open Ephys program has installed. That program must be closed |
 | XDAQ of KonteX | `uv sync --extra xdaq`, and the maker's driver |
+| Neuropixels probe at a PXIe basestation or a OneBox | see [Neuropixels probes](#neuropixels-probes) |
+| Neuropixels 2.0 probe at an XDAQ | the same |
 | for the lines below: any NI board | NI-DAQmx |
 
 - **Display:** all electrodes under each other, the other inputs below. Beside them the spectrum of one electrode, or the sorted spikes. What is chosen for
@@ -133,7 +136,45 @@ Inputs, as they are entered on the page *Channels*:
 | `A1-7` | electrode 7 of the first headstage at port A of the Open Ephys board (`A2-7`: the second one there) |
 | `1-7` | electrode 7 of the headstage at HDMI port 1 of the XDAQ, one for stimulation and recording (RHS2116). Those that only record are not known yet |
 | `1-7dc` | the same, unfiltered |
+| `P1-7` | channel 7 of the 384 of a [Neuropixels probe](#neuropixels-probes) |
+| `P1-7lfp` | the LFP band of the same channel, of a probe 1.0 or Opto |
 | `ADC1` | analog input 1 of the board |
+
+## Neuropixels probes
+
+> **Not tried with a probe yet.** The drivers were written from the makers' and Open Ephys's published code, and tried with imitations of their libraries. What to
+> check with a real one is at the top of each driver.
+
+| System | Probes | Needed on the PC |
+|---|---|---|
+| PXIe basestation of imec | 1.0; 2.0 with one or four shanks; Opto at its own basestation | Windows, the driver of the PXIe chassis, Open Ephys with its plugin *Neuropixels PXI* (it brings imec's library) |
+| OneBox of imec | 1.0; 2.0 with one or four shanks | Windows, Open Ephys with the same plugin, the driver for the OneBox's USB chip (FTDI D3XX) |
+| XDAQ of KonteX with ports for Neuropixels | 2.0 with one or four shanks | `uv sync --extra xdaq`, and the maker's driver |
+
+1. Install what is in the table. Open Ephys shows whether the probe answers, and can bring its firmware up to date. Close it before pyRIS listens.
+2. Put the calibration of the probe, which imec sends with it (`<serial number>_gainCalValues.csv`, for 1.0 and Opto also `_ADCCalibration.csv`, for Opto also
+   `_optoCalibration.csv`), into the folder `CalibrationInfo/<serial number>` of Open Ephys, or enter its folder in *Settings*. Without these files
+   pyRIS does not use the probe, unless *Use it without calibration* is ticked.
+3. Choose the board when you make a [new setup](setups-and-devices.md), or in *Settings*, *Board*. A new setup gets all 384 channels; in one that is there
+   already, use *Usual channels* on the page *Channels*. If only one probe is connected, nothing else has to be entered.
+
+- **Electrodes:** the probe has more of them than channels. *Settings*, *Neuropixels probe* takes ranges, counted from 0 at the tip: `384-767`, or for four shanks
+  `1:0-95, 2:0-95, 3:0-95, 4:0-95`. Two electrodes with the same channel cannot be recorded together; pyRIS then names them.
+- **In the file** each channel also has its shank, electrode and place on the probe in µm (in the `.oebin`), for spike sorters.
+- **LFP:** a probe 2.0 gives one signal with everything. A probe 1.0 or Opto gives two; add the LFP band as inputs like `P1-7lfp`. It has 2500 values per
+  second, so each is in the file 12 times.
+- **Start trigger:** into the SMA socket of the basestation or OneBox, or digital input 1 of the XDAQ. It is `TTL1`.
+- **Opto:** *Site for blue light* and *Site for red light* lead the light to one of 14 sites each. The lasers are not part of the probe: pyRIS switches them like any other
+  light. The page shows how much of the light the site lets through, from the calibration.
+
+What is not possible:
+
+- more than one probe at a time in one setup: each headstage has a clock of its own
+- impedances, and current through the electrodes. An XDAQ has one mode at a time: with a Neuropixels probe it does not stimulate and reads no other headstage
+- probes 1.0 at an XDAQ: the maker's package for Python has no function that loads the calibration of their converters
+- to look back 57 s in the live view: with 384 channels it keeps the last 8 s. The file has everything
+- the analog inputs of the OneBox: they run on another clock
+- other probes (NHP, Ultra, 2.0 quad base, 3.0): pyRIS names the probe that it found and does not use it
 
 ## Stimulation through electrodes
 
