@@ -24,7 +24,7 @@ import numpy as np
 from ..calibration import GalvoCalibration
 from ..laser import shortest_pulse_us, shutter_ms
 from ..opto import OptoPlan, expand
-from .scan import GALVOS, ScanPlan, pixel_time, turn_pixels
+from .scan import GALVOS, MEMS, ScanPlan, pixel_time, turn_pixels
 
 LEAD_S = 0.001  # a modulator is at its level so long before the gate opens
 MIN_TURN_US = 1.0  # less light per line than this is no stimulation
@@ -108,6 +108,8 @@ def turn_round(cfg: dict, line_rate_hz: float) -> tuple[float, float]:
 def make_pulses(plan: OptoPlan, cfg: dict, line_rate_hz: float, duration_s: float | None = None,
                 calibration: GalvoCalibration | None = None) -> tuple[Pulses | None, list, list]:
     """(pulses, errors, warnings). With an error nothing may be played."""
+    if cfg["scan"]["mirrors"] == MEMS and plan.events:
+        return None, ["pulses of the opto laser are not possible yet with a MEMS mirror."], []
     head = bool(cfg["hardware"].get("opto_scan_head"))
     errors, warnings, turn = _wrong(plan, cfg, line_rate_hz, head), [], None
     analog = cfg["laser"].get("power_control") == "analog"

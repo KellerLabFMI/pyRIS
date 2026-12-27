@@ -52,7 +52,7 @@ class SimulatedBoard(Board):
     def _light(self, gen: Generator, camera: int, tick: int, samples=None) -> dict:
         """What the camera sees in the frame that starts at this tick. samples: (digital, analog) if not those of gen."""
         s = gen.s
-        n = s.exposure_ticks + s.readout_ticks
+        n = s.exposing_ticks
         do, ao = samples or gen.chunk(tick, n)
         leds = []
         for b in self.lines.led:
@@ -85,7 +85,7 @@ class SimulatedBoard(Board):
 
     def _pulse_before(self, gen, tick):
         """(galvo x, galvo y, mW) of a laser pulse in the dark gap before the frame that starts at this tick, or None."""
-        gap = gen.s.cycle_ticks - gen.s.exposure_ticks - gen.s.readout_ticks
+        gap = gen.s.cycle_ticks - gen.s.exposing_ticks
         if gap <= 0 or self.lines.laser is None or not len(gen.table.power_t):
             return None
         do, ao = gen.chunk(tick - gap, gap)
@@ -154,7 +154,7 @@ class SimulatedBoard(Board):
         at = 5 + 2 * cam
         self.playing.set()
         t_start = time.perf_counter()
-        dark = np.full(s.exposure_ticks + s.readout_ticks, gen.auto_shutter_word, dtype=np.uint32)
+        dark = np.full(s.exposing_ticks, gen.auto_shutter_word, dtype=np.uint32)
         still = np.tile(np.reshape(self.park, (2, 1)), len(dark))
         k = 0  # exposure of the camera
         while not self._stop.is_set():

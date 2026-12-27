@@ -7,6 +7,7 @@ from PySide6 import QtWidgets
 from labstyle import icon
 
 from ...drivers import is_simulated
+from ...engine.twophoton.devices import shutter_words
 from ...engine.twophoton.engine import NAMES
 from ...engine.twophoton.settings import pmt_name
 from .. import theme
@@ -28,7 +29,7 @@ class DevicesPage(QtWidgets.QWidget):
         v.setSpacing(8)
         sim = [k for k in engine.kinds if is_simulated(cfg, k)]
         address = {"scanner": cfg["scanner"]["device"], "digitizer": cfg["digitizer"]["resource"],
-                   "detector": ", ".join(d["gain_line"] for d in cfg["detectors"]),
+                   "detector": ", ".join(d.get("com_port") or d["gain_line"] for d in cfg["detectors"]),
                    **{k: cfg[k]["com_port"] for k in ("imaging_laser", "power", "stage", "laser")},
                    "lifetime": cfg["lifetime"]["serial"] or "found by itself",
                    "pinhole": "wheel" if cfg["pinhole"]["library_folder"] else "set by hand"}
@@ -70,7 +71,7 @@ class DevicesPage(QtWidgets.QWidget):
             return ("active", "Running", label) if e.state in ("live", "recording") else ("ok", "Connected", label)
         if k == "imaging_laser":
             return ("ok" if s.get("ready") else "warning", s.get("text") or "Connected",
-                    f"{label}, {s.get('wavelength_nm') or 0:g} nm, shutter {'open' if s.get('shutter') else 'closed'}")
+                    f"{label}, {s.get('wavelength_nm') or 0:g} nm, shutter {shutter_words(s)}")
         if k == "power":
             return "ok", "Connected", f"{label}, {s.get('percent', 0):.1f} %"
         if k == "detector":

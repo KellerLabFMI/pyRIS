@@ -13,7 +13,7 @@ from ...engine.ephys.detectors import DEFAULTS, KINDS, channels_of, waits_ms
 from ...engine.ephys.drawing import FULL_MS, WORDS
 from ...engine.ephys.electrical import at_events
 from ...engine.ephys.host import source_of
-from ...engine.ephys.settings import COMMAND, LOWEST_MS, MODES, TOO_QUICK, electrodes, kind, latency_ms
+from ...engine.ephys.settings import COMMAND, LOWEST_MS, MODES, TOO_QUICK, electrodes, kind, latency_ms, tetrodes
 from ...engine.ephys.timing import QUICK_MS, of_loop
 from .. import tables, theme
 from ..stim_timing import Needs
@@ -191,8 +191,7 @@ class DetectorList(_List):
 
     def _tetrodes(self) -> list[list[str]]:
         """Four electrodes each, in the order of the channels."""
-        names = electrodes(self.cfg)
-        return [names[i:i + 4] for i in range(0, len(names) - 3, 4)]
+        return tetrodes(self.cfg)
 
     def _short(self, channels: list[str]) -> str:
         return f"{channels[0]} to {channels[-1]}" if channels in self._tetrodes() else ", ".join(channels)

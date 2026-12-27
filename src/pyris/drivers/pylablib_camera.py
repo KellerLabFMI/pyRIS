@@ -9,40 +9,18 @@ import time
 
 import numpy as np
 
-from ..engine.camera import Camera
-from ..engine.config import camera_timed, installed_cameras, line_time_us
-from ..engine.device import Wire
-from ..engine.resources import share_of_memory
-from ..engine.timing import SensorModel
-
-SERIAL = Wire("cameras.*.serial", "Serial number", "serial", needed=lambda cfg: len(installed_cameras(cfg)) > 1,
-              hint="With two cameras it tells which one sees which channel")
+from .checked_camera import CheckedCamera, ring_frames, same_serial
 
 
-def ring_frames(camera: Camera) -> int:
-    """How many images may wait in the driver: as many as the settings say, but never so many that the other cameras and the file writing get no memory."""
-    rows, columns = camera.frame_shape
-    return int(max(16, min(int(camera.cfg["sensor"]["fifo_frames"]), min(share_of_memory(), camera.most_memory) / (2 * rows * columns))))
-
-
-def same_serial(wanted, found) -> bool:
-    """No serial number in the settings: any. Makers write them with words around the digits ("S/N: 001234")."""
-    if not wanted:
-        return True
-    return str(wanted).strip().lstrip("0").lower() == str(found).split(":")[-1].strip().lstrip("0").lower()
-
-
-class PylablibCamera(Camera):
+class PylablibCamera(CheckedCamera):
     """A driver implements _all (number of cameras), _one (opens one), _identity (model, serial number), _prepare and _settings."""
 
-    wiring = (SERIAL,)
     PRETENDS = ()  # words in the name of cameras that the maker's driver only imitates
     BUSY_S = 5.0  # each camera has a process of its own: another one may hold this camera for a moment, to read its serial number
 
     def __init__(self, cfg: dict, index: int, **_):
         super().__init__(cfg, index)
         self.cam = None
-        self.line_s = 0.0
 
     def _all(self) -> int:
         raise NotImplementedError
@@ -57,6 +35,10 @@ class PylablibCamera(Camera):
         """What is the same for all recordings: 16 bit, the fastest readout. Gives the time of a row (s) if the camera tells it."""
         raise NotImplementedError
 
+    def time_of_a_row(self, said: float | None) -> float | None:
+        """said: what the camera calls its time per row. If it reads two rows at once, the settings have half of it; then those count."""
+        return None if said and abs(said / self.line_s - 2) < 0.1 else said
+
     def _settings(self, mode: str) -> None:
         """Trigger, exposure and what else makes the images raw data. The region is already set."""
         raise NotImplementedError
@@ -64,28 +46,6 @@ class PylablibCamera(Camera):
     def _exposure_output(self) -> str:
         """Sets it, and says what it does."""
         raise NotImplementedError
-
-    @property
-    def camera_timed(self) -> bool:
-        return camera_timed(self.cfg)
-
-    @staticmethod
-    def check_set(what: str, wanted_s: float, got_s: float) -> None:
-        """The camera takes the nearest value that it can do."""
-        if abs(got_s - wanted_s) > max(0.01 * wanted_s, 20e-6):
-            raise RuntimeError(f"the camera took {got_s * 1000:.3f} ms for the {what} instead of {wanted_s * 1000:.3f} ms")
-
-    def check_rate(self, shortest_s: float | None) -> None:
-        """A camera leaves out triggers that come too fast (region, exposure, or its cable), and does not say so."""
-        if shortest_s and shortest_s > 1.001 / self.fps:
-            raise RuntimeError(f"the camera can take {1 / shortest_s:.2f} frames per second with this region and exposure, not {self.fps:.2f}")
-
-    def check_readout(self, read_s: float | None) -> None:
-        """The lights are switched by the readout time of the settings. If the camera is slower, light of one channel falls into the images of the other."""
-        wanted_s = SensorModel.from_config(self.cfg, self.line_s).readout_s(self.roi[3], self.roi[1])
-        if read_s and read_s > 1.02 * wanted_s + 2 * self.line_s:
-            raise RuntimeError(f"the camera needs {read_s * 1000:.3f} ms to read this region, the settings say {wanted_s * 1000:.3f} ms. They are for another "
-                               "model or mode (sensor.line_time_us, sensor.dual_half_readout)")
 
     def _find(self, wanted) -> tuple:
         end = time.monotonic() + self.BUSY_S
@@ -117,13 +77,11 @@ class PylablibCamera(Camera):
     def open(self) -> dict:
         model, serial = self._find(self.cam_cfg.get("serial"))
         self.check_identity(model)
-        size, known = tuple(int(v) for v in self.cam.get_detector_size()), (self.sensor_width, self.sensor_height)
-        if size != known:  # then the times of the settings are not those of this camera either
-            raise RuntimeError(f"{model} has {size[0]} x {size[1]} pixels, the settings are for one with {known[0]} x {known[1]} (sensor)")
-        self.line_s = self._prepare() or line_time_us(self.cfg) * 1e-6
+        size = tuple(int(v) for v in self.cam.get_detector_size())
+        self.check_size(model, size)
+        self.line_s = self._prepare() or self.line_s
         info = {"model": model, "sensor": size, "line_time_s": self.line_s, "serial": serial}
-        ins = self.cfg["board"].get("camera_exposure_in") or []
-        if self.index < len(ins) and ins[self.index]:
+        if self.exposure_is_read:
             info["exposure_output"] = self._exposure_output()
         return info
 

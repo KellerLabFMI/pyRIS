@@ -242,7 +242,7 @@ def test_what_comes_around_an_event(make):
 # ------------------------------------------------------------------ electrodes
 def test_electrodes_are_listened_to_and_recorded(make):
     w = make(ELECTRODES, hardware={**ELECTRODES["hardware"], "lines": "simulated"}, lines={**ELECTRODES["lines"], "sync": "Dev2/port0/line0"})
-    assert [w.parts.tabText(k) for k in range(w.parts.count())] == ["Electrodes", "Impedances", "Events", "Closed loop", "Recordings"]
+    assert [w.parts.tabText(k) for k in range(w.parts.count()) if w.parts.isTabVisible(k)] == ["Electrodes", "Impedances", "Events", "Closed loop", "Recordings"]
     w.until(lambda: w.source.found.text() == "A1: 32 electrodes" and w.source.sync.text() == "Sync pulse on Dev2/port0/line0")
     assert w.source.values["high_hz"].text() == "7,500 Hz"
     w.until(lambda: w.state_shown() == ("active", "Recording") and w.rec_name.text() == "S1-T1")
@@ -552,3 +552,20 @@ def test_a_board_that_cannot_stimulate_has_no_page_for_it_and_all_others_are_in_
     for page, cls in (("Channels", ChannelsPage), ("Settings", SettingsPage)):
         w.show_page(page)
         assert isinstance(w.pages.currentWidget(), cls)
+
+
+def test_a_spikegadgets_unit_has_its_fields_and_tells_its_electrodes(make):
+    from pyris.gui.ephys import window
+    from pyris.gui.ephys.channels_page import ChannelsPage
+    cfg = {**ELECTRODES, "hardware": {**ELECTRODES["hardware"], "electrodes": "spikegadgets-mcu"}}
+    assert "SpikeGadgets" in [title for title, *_ in window.sections(cfg)] and "SpikeGadgets" not in [title for title, *_ in window.sections(ELECTRODES)]
+    w = make(ELECTRODES)
+    page = w.findChild(ChannelsPage)
+    usual = next(b for b in page.findChildren(QtWidgets.QPushButton) if b.text() == "Usual channels")
+    w.engine.cfg["_pending"] = {"hardware": cfg["hardware"]}  # another board is there still, whatever it tells
+    w.engine.about = {**w.engine.about, "electrodes": {"H1": 128}}
+    usual.click()
+    assert page.table.rowCount() == 32
+    w.engine.cfg.pop("_pending")
+    usual.click()
+    assert page.table.rowCount() == 128 and [page.table.item(127, c).text() for c in range(3)] == ["CH128", "H1-128", "uV"]

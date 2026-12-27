@@ -1,0 +1,7 @@
+# The same unit as spikegadgets-mcu.yaml at its USB socket. Needs the D2XX driver of FTDI (ftdichip.com). It cannot stimulate this way.
+name: SpikeGadgets Main Control Unit at USB
+what: Records from the electrodes of a SpikeGadgets headstage over USB, for a computer without a free network card. For many electrodes take Ethernet
+kind: electrodes
+driver: spikegadgets_usb
+automatic: false
+settings: {}

@@ -21,7 +21,7 @@ from ...engine.ephys.engine import ARMED
 from ...engine.ephys.host import called
 from ...engine.ephys.settings import LOWEST_MS, RECORDED, check, kind
 from ...engine.files import SOURCES, SPACE, FolderWatch
-from ...engine.manipulator import INWARD, NAMES
+from ...engine.manipulator import FLATTEST_DEG, INWARD, LONGEST_PIECE_S, NAMES
 from .. import pages_part, shared_part, theme
 from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
@@ -29,12 +29,13 @@ from ..detach import seen
 from ..live_view import NoView
 from ..manipulator_panel import ManipulatorPanel
 from ..recording_list import RecordingsPanel
-from ..settings_page import RESTART, SettingsPage, _Field as F, file_limit
+from ..settings_page import RESTART, SettingsPage, _Field as F, file_limit, nwb_file, own_ending
 from ..stim_page import StimPage
 from ..triggers import share
 from .cell_panel import CellPanel
 from .channels_page import ChannelsPage
 from .devices_page import DevicesPage
+from .drive_panel import DrivePanel
 from .electrode_panel import ElectrodePanel
 from .fields import Fields, Item
 from .lists import ACCEPTABLE, DetectorList, RuleList
@@ -52,10 +53,12 @@ BY_HAND = "From the manual of the amplifier. Not used if the amplifier tells it"
 def sections(cfg: dict, imaging: bool = False) -> list[tuple]:
     """imaging: as a page of an imaging program, whose own page Settings has what counts for all its recordings."""
     return [
-        ("General", ("file_prefix", "records_folder", "stack_id_folder", "min_free_disk_gb"), RESTART, [
+        ("General", ("file_prefix", "raw_ending", "nwb", "records_folder", "stack_id_folder", "min_free_disk_gb"), RESTART, [
             F(("stack_id_folder",), "Folder with the stack IDs", tip="Only needed if this is the main program, the one that starts the recordings"),
             F(("records_folder",), "Folder for events and settings of the recordings", tip="The save folder gets only the raw data"),
             F(("file_prefix",), "File name prefix"),
+            *own_ending(cfg, ".dat"),
+            *([] if imaging else nwb_file(cfg)),
             F(("min_free_disk_gb",), "Tell when less is free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB")]),
         ("Storage", (), "The limit for the length of a file is set for all recordings of this program together, on its own page Settings (Storage, Limit the "
          "length of a file).", []) if imaging else
@@ -67,7 +70,7 @@ def sections(cfg: dict, imaging: bool = False) -> list[tuple]:
         ("Closed loop", ("closed_loop",), "The same field is on the page Electrophysiology, beside the rules.", [
             F(("closed_loop", "latency_ms"), "Acceptable delay", "float", lo=0.01, hi=1000, decimals=2, suffix=" ms",
               tip=f"{ACCEPTABLE}. The shortest possible is {LOWEST_MS:g} ms")]),
-        _manipulator_section(),
+        _manipulator_section(cfg),
         *([("Pulse outputs", ("pulse_outputs",), RESTART, [
             F(("pulse_outputs", k, key), words, tip=tip) for k in range(len(cfg["pulse_outputs"])) for key, words, tip in (
                 ("name", "Name", "Of the output in the rules of the closed loop"), ("counter", "Counter of the board", "For example ctr0"),
@@ -103,15 +106,25 @@ def _patch_sections() -> list[tuple]:
     ]
 
 
-def _manipulator_section() -> tuple:
+def _manipulator_section(cfg: dict) -> tuple:
     def limit(key, words, suffix, tip=""):
         return F(("manipulator", key), words, "float", lo=1, hi=20000, decimals=0, suffix=suffix, tip=tip)
-    units = [(None, "Not used"), *((n, str(n)) for n in range(1, 10))]
+    name = cfg["hardware"].get("manipulator")
+    driver = devices("manipulator")[name].driver if name in devices("manipulator") else name
+    in_network = driver == "ump"
+    axes = {"ump": SENSAPEX_AXES, "scientifica": SCIENTIFICA_AXES}.get(driver)
+    number = "Number of {} in the control box" if axes is None else "{} is the axis"
+    units = axes or [(None, "Not used"), *((n, str(n)) for n in range(1, 10))]
     ways = [(None, "Not known"), (1, "Up"), (-1, "Down")]
     return ("Micromanipulator", ("hardware", "manipulator"), RESTART, [
         F(("hardware", "manipulator"), "Micromanipulator", "choice", choices("manipulator")),
-        F(("manipulator", "com_port"), "COM port", tip="Of the control box, for example COM3"),
-        *(F(("manipulator", "axes", a, "unit"), f"Number of {words} in the control box", "choice", units) for a, words in NAMES.items()),
+        *(_sensapex_fields(name in devices("manipulator")) if in_network else [F(("manipulator", "com_port"), "COM port", tip="Of the control box, for example COM3")]),
+        *(F(("manipulator", "axes", a, "unit"), number.format(words), "choice",
+             units if a == "approach" or driver != "scientifica" else units[:-1]) for a, words in NAMES.items()),
+        *([F(("manipulator", "approach_deg"), "Angle of the pipette above the horizontal (°)", "number", tip=f"{FLATTEST_DEG} to {90 - FLATTEST_DEG}. For the way "
+             "along the pipette"),
+           F(("manipulator", "approach_x"), "Along the pipette, the count of X goes", "choice", [(None, "Not known"), (1, "As that of Z"), (-1, "Against that of Z")],
+             tip="Without a pipette, look at the positions while the approach switch of the hand control is on")] if driver == "scientifica" else []),
         *(F(("manipulator", "axes", a, "deeper"), f"The count of {NAMES[a]} goes, on the way into the brain", "choice", ways,
             tip="Try it without a pipette. Until it is known, only single steps are possible") for a in INWARD),
         F(("manipulator", "goes_in_with"), "Into the brain goes", "choice", [(a, NAMES[a]) for a in INWARD]),
@@ -120,6 +133,28 @@ def _manipulator_section() -> tuple:
         limit("deepest_um", "Deepest below the surface of the brain", " µm", "More is refused"),
         limit("longest_um", "Longest way while no surface is set", " µm", "More is refused"),
         limit("out_um", "Take out ends above the brain at", " µm")])
+
+
+SENSAPEX_AXES = [(None, "Not used"), (1, "X"), (2, "Y"), (3, "Z"), (4, "D")]
+SCIENTIFICA_AXES = [(None, "Not used"), (1, "X"), (2, "Y"), (3, "Z"), (4, "X and Z together, along the pipette")]
+
+
+def _sensapex_fields(defined: bool) -> list:
+    """Of a manipulator in a network. What its maker's library lets one choose; the calibrations drive every axis to its end and stay with the control unit.
+    defined: its file in devices/ says how far it goes."""
+    as_there = [(None, "As at the control unit"), (True, "On"), (False, "Off")]
+    return [
+        F(("manipulator", "device_number"), "Number of the manipulator", "choice", [(None, "Not entered"), *((n, str(n)) for n in range(1, 20))],
+          tip="As in the settings of its control unit"),
+        F(("manipulator", "group"), "Group", "choice", [(n, "ABCDEFGHIJ"[n]) for n in range(10)], tip="As in the settings of its control unit"),
+        F(("manipulator", "address"), "Address of its network", tip="Empty: the maker's, 169.254.255.255"),
+        *([] if defined else [F(("manipulator", "travel_um"), "Travel of each axis, µm", "number", tip="From 0 to here. More is refused")]),
+        F(("manipulator", "piece_s"), "A way is gone in pieces of, s", "number", empty="0.25", tip="Longer pieces are smoother. If the computer or the cable fails, the tip goes on "
+          f"to the end of a piece. Stop works at any time. At most {LONGEST_PIECE_S:g} s"),
+        F(("manipulator", "arrived_um"), "It has arrived when it is so near, µm", "number", empty="0.5", tip="Until it is, its order is sent again, five times at most"),
+        F(("manipulator", "max_acceleration_um_s2"), "Highest acceleration", "int", lo=0, hi=1_000_000, suffix=" µm/s²", tip="0: its own"),
+        F(("manipulator", "soft_start"), "Soft start", "choice", as_there, tip="It starts and turns gently. The maker advises against it with the slowest speed of the wheel"),
+        F(("manipulator", "own_slow_speed"), "Slow speed of its own", "choice", as_there, tip="The maker's custom slow speed, for the wheel")]
 
 
 def _electrode_sections(cfg: dict) -> list[tuple]:
@@ -136,7 +171,18 @@ def _electrode_sections(cfg: dict) -> list[tuple]:
               tip="While the closed loop is on, less is read at once: see its acceptable delay"),
             F(("electrodes", "impedance_hz"), "Impedances are measured at", "float", lo=20, hi=5000, decimals=0, suffix=" Hz"),
             F(("electrodes", "library"), "Folder with the maker's libraries", tip="Open Ephys board, and Neuropixels with imec's library. Empty: where Open Ephys has put them")]),
-        *_probe_section(cfg),
+        *_probe_section(cfg), *_spikegadgets_section(cfg),
+        ("Movable tetrodes", ("tetrode_drive",), "For tetrodes that are moved by turning screws by hand. pyRIS then has a tab Depth, where each turn is "
+         "entered, and saves their depths with every recording.", [
+            F(("tetrode_drive", "on"), "Log how far each tetrode is turned", "bool"),
+            F(("tetrode_drive", "tetrodes"), "Tetrodes that can be moved", "number", tip="Offered when the log of a mouse begins"),
+            F(("tetrode_drive", "um_per_turn"), "One turn moves a tetrode by, µm", "number", tip="The pitch of the screws. Offered when the log of a mouse "
+              "begins; a log that has begun keeps its own")]),
+        ("Mouse folder", ("mouse_folder", "mouse_folder_local", "mouse_folder_keep_days"), RESTART, [
+            F(("mouse_folder",), "Folder of the mice on the server", tip="With the logs of the tetrodes. Empty: that of the imaging program around this page, "
+              "or none"),
+            F(("mouse_folder_local",), "Folder on this computer", tip="Everything is written here first and then copied to the server"),
+            F(("mouse_folder_keep_days",), "Delete on this computer when not used for", "int", lo=1, hi=3650, suffix=" days")]),
         ("Stimulator", ("stimulator",), RESTART, [
             F(("stimulator", "limit_ua"), "Highest current of an electrode, µA", "number", tip="For the electrodes that are used. More is refused. Empty: not "
               "known, then a real headstage gives no current"),
@@ -155,10 +201,27 @@ def _electrode_sections(cfg: dict) -> list[tuple]:
     ]
 
 
+def _driver_of(cfg: dict) -> str:
+    name = cfg["hardware"]["electrodes"]
+    return devices("electrodes")[name].driver if name in devices("electrodes") else name
+
+
+def _spikegadgets_section(cfg: dict) -> list[tuple]:
+    if _driver_of(cfg) not in ("spikegadgets", "spikegadgets_usb"):
+        return []
+    ethernet = [] if _driver_of(cfg) == "spikegadgets_usb" else [
+        F(("spikegadgets", "address"), "Address of the Main Control Unit", tip="In the network. 192.168.0.254 unless somebody has changed it in Trodes"),
+        F(("spikegadgets", "stimulate"), "The headstage may give current", "bool", tip="Needs the maker's Stimulation Headstage Combiner Unit. Nobody has tried it with "
+          "pyRIS: before an animal, look at the current with a resistor on an oscilloscope")]
+    return [("SpikeGadgets", ("spikegadgets",), RESTART, [
+        *ethernet,
+        F(("spikegadgets", "adc_bit_v"), "Volts for 1 at the analog inputs", "number", tip="Of the Environmental Control Unit. The maker does not publish it: "
+          "measure a known voltage. Empty: not known, the analog inputs are then not recorded")])]
+
+
 def _probe_section(cfg: dict) -> list[tuple]:
     """Only for a setup with a Neuropixels probe."""
-    name = cfg["hardware"]["electrodes"]
-    if not (devices("electrodes")[name].driver if name in devices("electrodes") else name).startswith("neuropixels"):
+    if not _driver_of(cfg).startswith("neuropixels"):
         return []
     from ...drivers.neuropixels import COLOURS, GAINS, REFERENCES, SITES
 
@@ -222,9 +285,10 @@ class EphysWindow(BaseWindow):
         self.source = CellPanel(engine, self._change, self._problem) if self.engine.cell else \
             ElectrodePanel(engine, self._change, self._problem, self._listen)
         self.detectors, self.rules = DetectorList(engine, self._change), RuleList(engine, self._change)
+        self.drive = None if self.engine.cell else DrivePanel(engine, self._problem)
         done = RecordingsPanel(("name", "started", "duration", "status"), "Made since the program started, newest first", kind="Recordings since the start")
         self.table = done.table
-        parts = {"Cell": self.source} if self.engine.cell else {"Electrodes": self.source, "Impedances": self.source.impedance_panel}
+        parts = {"Cell": self.source} if self.engine.cell else {"Electrodes": self.source, "Impedances": self.source.impedance_panel, "Depth": self.drive}
         parts.update({"Events": self.detectors, "Closed loop": self.rules, "Recordings": done})
         self.part_names = tuple(parts)
         for name, w in parts.items():
@@ -235,6 +299,8 @@ class EphysWindow(BaseWindow):
             area.setWidget(w)
             self.parts.addTab(name)
             self.stack.addWidget(area)
+        if self.drive:
+            self.parts.setTabVisible(self.part_names.index("Depth"), engine.drive.on)
         self.parts.currentChanged.connect(self._part)
         self.left = lay
         self._build_recording()
@@ -653,6 +719,8 @@ class EphysWindow(BaseWindow):
     def _draw(self, busy):
         for w in (self.source, self.detectors, self.rules):
             w.update_status()
+        if self.drive:
+            self._show_drive()
         if about := self.engine.about:  # of a board for electrodes
             self.parts.setTabVisible(self.part_names.index("Impedances"), bool(about["can_measure"]))
         now = self.engine.now
@@ -670,6 +738,11 @@ class EphysWindow(BaseWindow):
         if seen(self.main_page) and self.live_view.due("signals"):
             self.signals.draw()
             self.answers.draw()
+
+    def _show_drive(self) -> None:
+        self.parts.setTabVisible(self.part_names.index("Depth"), self.engine.drive.on)
+        if self.engine.drive.on or self.engine.drive.used:
+            self.drive.update_status()
 
     def _show_list(self):
         done = self.engine.recordings

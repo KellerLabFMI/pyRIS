@@ -1,0 +1,9 @@
+name: PI C-884 or C-863
+what: "Controller of motor stages of Physik Instrumente (as the M-112 of MINI2P setups), on a COM port"
+kind: stage
+driver: pi
+automatic: false
+settings:
+  stage:
+    name: PI
+    baud: 115200

@@ -5,7 +5,8 @@ ends: C asks for the drive and X, Y, Z (4 bytes each, lowest first), M and three
 MP-285, MP-225, MP-265, 3DMS and MOM, 21.333 for MP-845, MP-865 and MPC-x8, 12.8 for MT-800.
 
 A move is answered when it is over. Until then the controller takes no command but Stop, so there is no position to be read: position() then gives the
-last known one, and the true one as soon as the answer has come. A move of less than 16 microsteps (1 µm) is ignored and never answered (found by the
+last known one, and the true one as soon as the answer has come. If it does not come in time, the stage is stopped and left to
+the box. A move of less than 16 microsteps (1 µm) is ignored and never answered (found by the
 authors of ACQ4), so it is refused here.
 
 One controller has up to four drives, and a move goes to the one that is selected at the box. pyRIS keeps to the drive that is selected when it connects and
@@ -26,6 +27,7 @@ STOP = b"\x03"
 SMALLEST = 16  # microsteps
 HIGHEST = 1066667  # 50 mm, the longest axis that Sutter lists. Positions below zero must never be sent
 PAUSE_S = 0.002  # between two commands (manual)
+SLOWEST_UM_S, SPARE_S = 1000, 3.0  # for the end of a move to be told: rather too long, ACQ4 counts with 4650 µm/s
 
 
 class Mpc200(SerialStage):
@@ -39,6 +41,7 @@ class Mpc200(SerialStage):
         self._now = None  # counts of X, Y, Z
         self._moving = False
         self._heard = b""  # of the answer to a move
+        self._until = 0.0  # when that has to be there
 
     def _hello(self):
         self._ask_position()
@@ -70,9 +73,18 @@ class Mpc200(SerialStage):
         return not self._moving
 
     def _read_counts(self):
+        if not self._over() and time.monotonic() > self._until:
+            self.release("The controller did not tell the end of a move.")
+            if self._moving:
+                raise RuntimeError("the stage does not answer any more. If it moves, switch the controller off")
         if self._over():
             self._now = self._ask_position()
         return {a: self._now[int(self._motor(a)) - 1] for a in self.axes}
+
+    def _counted(self, motor):
+        if self._over():
+            self._now = self._ask_position()
+        return self._now[motor - 1]
 
     def _send(self, counts):
         if not self._over():
@@ -92,6 +104,7 @@ class Mpc200(SerialStage):
             raise ValueError(f"The MPC-200 does not move by less than {SMALLEST} microsteps (1 µm), this would be {way}.")
         self._heard = b""
         self._moving = True
+        self._until = time.monotonic() + SPARE_S + way / min(abs(self._factor(a)) for a in self.axes) / SLOWEST_UM_S
         self._write(b"M" + struct.pack("<3i", *to))
 
     def _stop(self):

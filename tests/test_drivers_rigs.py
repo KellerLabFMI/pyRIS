@@ -71,8 +71,8 @@ def test_every_driver_and_device_file_can_be_used():
         if d.kind in drivers.ENTRY_KINDS:
             continue  # an entry of a list: test_catalogue.py
         # its settings go into sections that exist; the opto lasers are on both kinds of setups
-        engines = [e for e in ("widefield", "twophoton", "auxrec", "vrcontrol", "vr", "photometry", "ephys", "electrodes", "behaviour")
-                   if all(k == "camera" or k in defaults(e) for k in d.settings)
+        engines = [e for e in ("widefield", "twophoton", "auxrec", "vrcontrol", "vr", "photometry", "ephys", "electrodes", "behaviour", "miniscope")
+                   if (not d.engines or e in d.engines) and all(k == "camera" or k in defaults(e) for k in d.settings)
                    and d.kind in defaults(e)["hardware"]]
         assert engines, d.id
         have = {}
@@ -81,7 +81,7 @@ def test_every_driver_and_device_file_can_be_used():
             drivers.apply(cfg, d.id)
             for section in d.settings:
                 have.setdefault(section, set()).update(
-                    DEFAULTS["cameras"][0] if section == "camera" else defaults(e)[section])
+                    defaults(e)["cameras"][0] if section == "camera" else defaults(e)[section])
         for section, values in d.settings.items():
             assert not set(values) - have[section], d.id
 
@@ -371,14 +371,14 @@ def test_cobolt_laser(monkeypatch):
 
 def test_chameleon_laser(monkeypatch):
     import serial
-    state = {"nm": "920", "shutter": "0", "tuning": "0"}
+    state = {"nm": "920", "shutter": "0", "tuning": "0", "locked": "1"}
 
     def reply(text):
         if text.startswith("WAVELENGTH="):
             state.update(nm=text[11:], tuning="1")
         if text.startswith("SHUTTER="):
             state["shutter"] = text[8:]
-        answer = {"PRINT WAVELENGTH": state["nm"], "?S": state["shutter"], "?TS": state["tuning"], "?UF": "2100"}.get(text, "")
+        answer = {"?VW": state["nm"], "?S": state["shutter"], "?TS": state["tuning"], "?MDLK": state["locked"], "?UF": "2100"}.get(text, "")
         return f"CHAMELEON> {text} {answer}\r\n"  # with echo and prompt, in case it does not switch them off
     port = Talks(reply)
     monkeypatch.setattr(serial, "Serial", port)
@@ -389,6 +389,10 @@ def test_chameleon_laser(monkeypatch):
     laser.set_shutter(True)
     laser.set_wavelength(1000)
     assert laser.status()["text"] == "Tuning" and laser.status()["shutter"]
+    state["tuning"] = "0"
+    for locked, words in (("0", "Off"), ("2", "Not mode-locked"), ("1", "Ready")):
+        state["locked"] = locked
+        assert (laser.status()["text"], laser.status()["ready"]) == (words, locked == "1")
     with pytest.raises(ValueError):
         laser.set_wavelength(1200)
     laser.close()

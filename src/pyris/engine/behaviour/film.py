@@ -29,13 +29,14 @@ import numpy as np
 from ..ephys.trace import Nothing, Timed
 from ..stim.rows import rows_of_files
 from .eyefile import FIRST, POINT, open_eye
+from .arena import UNITS as OF_ARENA
 from .trackers import PUPIL, SHAPE
 from .video import AviImages
 
-FILE = re.compile(r"_([^\W_]+)(?:(?:_repaired)?\.avi|_points\.csv|\.json)|\.(eye[^\W_]*)", re.IGNORECASE)
+FILE = re.compile(r"_([^\W_]+)(?:(?:_repaired)?\.avi|_points\.csv|\.json)|(?:_few)?\.(eye[^\W_]*)", re.IGNORECASE)
 NOT_THESE = {"acq", "rois"}  # .json files of the imaging programs
 PROGRAM = "pyRIS behaviour camera"
-UNITS = {"pupil_diameter": "px", "pupil_long_axis": "px", "pupil_short_axis": "px", "pupil_angle": "°"}
+UNITS = {"pupil_diameter": "px", "pupil_long_axis": "px", "pupil_short_axis": "px", "pupil_angle": "°", **OF_ARENA}
 
 
 def cameras_of(folder, base: str) -> list[Path]:
@@ -75,12 +76,18 @@ class Camera(Timed):
         exposed = _exposures(about.with_name(f"{base}_{word}_exposures.csv")) if (told.get("exposures") or {}).get("certain") else None
         if exposed is None:
             exposed = _stamps(about.with_name(f"{base}_{word}_camera.csv"))
-        self.film = _film(about, base, word, told.get("image_size"), exposed)
+        self.film, self.few = _film(about, base, word, told.get("image_size"), exposed)
         self.corner = tuple(((told.get("saved") or {}).get("region") or (0, 0))[:2])  # where its first pixel is in the whole image of the camera
         points = about.with_name(f"{base}_{word}_points.csv")
         columns = _table(points) if points.exists() else {c: np.zeros(0) for c in FIRST}
         if missing := [c for c in FIRST if c not in columns]:
             raise ValueError(f"{points.name} has no column {missing[0]}")
+        times = about.with_name(f"{base}_{word}_times.csv")
+        if self.few and times.exists():  # it says which ones are in the film
+            t = _table(times)
+            there = np.flatnonzero(np.isfinite(t["saved"]))
+            _, line, k = np.intersect1d(columns["image"], t["image"][there], return_indices=True)
+            columns["saved"][line] = t["saved"][there[k]]
         if exposed is not None and len(columns["image"]):
             columns["ms"] = _when(columns["image"], columns["ms"], exposed)
         values = self._body_parts(columns, told.get("tracking") or {})
@@ -102,7 +109,7 @@ class Camera(Timed):
         self.channels = [*((_in_words(c), UNITS.get(c, "")) for c in others), *((f"{_in_words(p)} {c}", "px") for p in parts for c in "xy"),
                          *((f"{_in_words(p)} likelihood", "") for p in parts)]
         edge = tracking.get("pupil_points") or ()
-        self.at_first = [k for k, c in enumerate(others) if c == SHAPE[0]] + [a + 2 * k + i for k, p in enumerate(parts) if p not in edge for i in (0, 1)]
+        self.at_first = [k for k, c in enumerate(others) if c == SHAPE[0] or c in OF_ARENA] + [a + 2 * k + i for k, p in enumerate(parts) if p not in edge for i in (0, 1)]
         self.part = {c: (c - a) // 2 if c < b else c - b for c in range(a, len(self.channels))}
         if PUPIL in parts:
             self.part.update({k: parts.index(PUPIL) for k, c in enumerate(others) if c.startswith(PUPIL)})
@@ -163,14 +170,27 @@ def _when(image: np.ndarray, arrived: np.ndarray, exposed: dict) -> np.ndarray:
 
 
 # ------------------------------------------------------------------ images
-def _film(about: Path, base: str, word: str, size, exposed=None):
-    """size: (width, height) of the images, if it is known. exposed: of _exposures() or _stamps()."""
+def _film(about: Path, base: str, word: str, size, exposed=None) -> tuple:
+    """(the images, whether these are only a few of the recording). size: (width, height) of the images, if it is known. exposed: of _exposures() or _stamps()."""
     times = about.with_name(f"{base}_{word}_times.csv")
     for name in (f"{base}_{word}_repaired.avi", f"{base}_{word}.avi"):  # the first is a copy with an index
         if (path := about.with_name(name)).exists():
-            return Video(path, times, size, exposed)
-    path = about.with_name(f"{base}.{word}")
-    return Raw(path) if path.exists() and path.stat().st_size else None
+            return Video(path, times, size, exposed), False
+    if (path := about.with_name(f"{base}.{word}")).exists() and path.stat().st_size:
+        return Raw(path), False
+    if (path := about.with_name(f"{base}_few.{word}")).exists() and path.stat().st_size:
+        return Raw(path, _when_saved(times, exposed)), True
+    return None, False
+
+
+def _when_saved(times: Path, exposed) -> dict[int, float]:
+    """The time in s of each of the few images, where another one than that of its arrival is known."""
+    if exposed is None or not times.exists():
+        return {}
+    columns = _table(times)
+    there = np.isfinite(columns["saved"])
+    ms = _when(columns["image"][there], columns["ms"][there], exposed)
+    return dict(zip(columns["saved"][there].astype(int).tolist(), (ms / 1000).tolist()))
 
 
 class Video:
@@ -213,8 +233,9 @@ class Video:
 class Raw:
     """An .eye file. The time of each image is beside it, all over a long file: only those that are needed are read."""
 
-    def __init__(self, path):
-        self.path, self.slow, self._times = path, False, {}
+    def __init__(self, path, times=()):
+        """times: in s, of the images for which it is not the one in the file."""
+        self.path, self.slow, self._times = path, False, dict(times)
         self.open()
         self.size = self._data["image"].shape[:0:-1]
         self.ends = (self.at(0), self.at(self.count - 1)) if self.count else ()
