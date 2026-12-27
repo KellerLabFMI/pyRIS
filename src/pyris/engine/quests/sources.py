@@ -20,7 +20,8 @@ from pathlib import Path
 from .. import helpers
 from ..behaviour.labels import part_name
 from ..config import REPO_ROOT, private_file, read_yaml
-from ..formats import RECORDED
+from ..endings import format_of
+from ..formats import is_recorded
 from ..savefile import write_bytes
 from ..users import LAB_FILE
 
@@ -190,10 +191,10 @@ def _info(movie: Path) -> dict:
 
 def game_of(movie: Path) -> str:
     """For which game it is good, without a look at its images. Empty: for none."""
-    end = movie.suffix.lower()
+    end = format_of(movie).lower()
     if end in VIDEOS:
         return "pose"
-    if RECORDED.fullmatch(movie.name):
+    if is_recorded(movie):
         from ..nwbmovie import settings_of
         info, two = settings_of(movie)
         return "" if not two else "spines" if is_z_series(info) else "cells"

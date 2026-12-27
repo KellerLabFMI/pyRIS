@@ -39,25 +39,52 @@ def name_for(cfg: dict, simulated: bool) -> str:
     return cfg.get("_start_signal") or ("" if simulated else NAME)
 
 
-def _memory(name: str) -> mmap.mmap:
+def _folder() -> str:
+    return "/dev/shm" if os.path.isdir("/dev/shm") else "/tmp"
+
+
+def forget(name: str) -> None:
+    """Nobody uses it any more. Windows does this by itself."""
+    if sys.platform != "win32" and os.path.exists(f"{_folder()}/{name}"):
+        os.unlink(f"{_folder()}/{name}")
+
+
+def memory(name: str, size: int) -> mmap.mmap:
     """Made if it is not there yet, filled with zeros."""
     if sys.platform == "win32":
-        return mmap.mmap(-1, SIZE, tagname=name)
-    folder = "/dev/shm" if os.path.isdir("/dev/shm") else "/tmp"
-    file = os.open(f"{folder}/{name}", os.O_RDWR | os.O_CREAT, 0o600)
+        return mmap.mmap(-1, size, tagname=name)
+    file = os.open(f"{_folder()}/{name}", os.O_RDWR | os.O_CREAT, 0o600)
     try:
-        os.ftruncate(file, SIZE)
-        return mmap.mmap(file, SIZE)
+        os.ftruncate(file, size)
+        return mmap.mmap(file, size)
     finally:
         os.close(file)
 
 
+class BlockClock:
+    """When the first sample was taken, from when each block of them arrived."""
+
+    def __init__(self, rate: float):
+        self._rate = rate
+        self._offsets: collections.deque = collections.deque()  # (when, start of the samples as seen from this block), the best one first
+
+    def start(self, samples: int, now: float) -> float:
+        """samples: how many there are by now, with the block that has just arrived."""
+        offset = now - samples / self._rate
+        while self._offsets and self._offsets[-1][1] >= offset:
+            self._offsets.pop()
+        self._offsets.append((now, offset))
+        while now - self._offsets[0][0] > BEST_S:
+            self._offsets.popleft()
+        return self._offsets[0][1]
+
+
 class _Shared:
     def __init__(self, name: str):
-        memory = _memory(name)  # goes with the last array that looks at it
-        self.numbers = np.ndarray((_NUMBERS,), np.int64, memory)
-        self.times = np.ndarray((_TIMES,), np.float64, memory, 8 * _NUMBERS)
-        self.changes = np.ndarray((PLACES, 3), np.float64, memory, 8 * (_NUMBERS + _TIMES))  # time, high, was the edge seen
+        shared = memory(name, SIZE)  # goes with the last array that looks at it
+        self.numbers = np.ndarray((_NUMBERS,), np.int64, shared)
+        self.times = np.ndarray((_TIMES,), np.float64, shared, 8 * _NUMBERS)
+        self.changes = np.ndarray((PLACES, 3), np.float64, shared, 8 * (_NUMBERS + _TIMES))  # time, high, was the edge seen
 
     def heard(self, now: float) -> bool:
         """Is there a recorder that listens?"""
@@ -78,7 +105,7 @@ class Teller(_Shared):
         if self.numbers[_OWNER] != self._me and self.heard(time.perf_counter()):
             raise RuntimeError("another recorder on this computer does that already")
         self._rate, self._samples, self._high = rate, 0, None
-        self._offsets: collections.deque = collections.deque()  # (when, start of the samples as seen from this block), the best one first
+        self._clock = BlockClock(rate)
         self.numbers[_LISTENS] = 0
         self.times[_KNOWN], self.times[_BLOCK_S] = 0.0, block_s
         self.numbers[_OWNER] = self._me
@@ -89,13 +116,7 @@ class Teller(_Shared):
         """The next samples, as soon as they have been read. now: for tests"""
         now = time.perf_counter() if now is None else now
         before, self._samples = self._samples, self._samples + len(high)
-        offset = now - self._samples / self._rate
-        while self._offsets and self._offsets[-1][1] >= offset:
-            self._offsets.pop()
-        self._offsets.append((now, offset))
-        while now - self._offsets[0][0] > BEST_S:
-            self._offsets.popleft()
-        start, known = self._offsets[0][1], float(self.times[_KNOWN])
+        start, known = self._clock.start(self._samples, now), float(self.times[_KNOWN])
         first = self._high is None
         edges = np.flatnonzero(np.diff(high, prepend=not high[0] if first else self._high)) if len(high) else ()
         for k in edges:

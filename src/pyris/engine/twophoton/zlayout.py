@@ -105,7 +105,7 @@ def layout_of(movie, um_per_px=(0.0, 0.0)) -> Layout | None:
     if (own := getattr(movie, "layout", None)) is not None:
         return own if min(own.um_per_px) > 0 else replace(own, um_per_px=tuple(float(v) for v in um_per_px))
     info = getattr(movie, "info", None)
-    if info is None or movie.path.suffix != ".bin" and not getattr(movie, "two_photon", False):
+    if info is None or getattr(movie, "format", movie.path.suffix) != ".bin":
         return None
 
     def one(key, other=0.0):

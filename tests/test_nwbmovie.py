@@ -194,3 +194,21 @@ def test_lost_images_are_noted_in_the_file(tmp_path):
     assert np.flatnonzero(movie.blank).tolist() == [2, 5] and movie.n == 8
     with h5py.File(movie.path) as f:
         assert f["general/pyris/frames/camera_counter"][:].tolist() == [1, 2, -1, 4, 5, -1, 7, 8]
+
+
+def test_a_prefix_of_the_lab_and_files_of_others_with_such_a_name(tmp_path):
+    """With a prefix of its own a recording is found and opened, and sub-01_ophys.nwb of another laboratory stays one of theirs."""
+    from pyris.engine import formats
+    from pyris.engine.playback import find_recordings
+    w = nwbmovie.NwbWriter(tmp_path / "Lab-A12_ch525.nwb", "ch525", SHAPE, 4, 50.0, {"Images_per_second": 50.0})
+    for i in range(4):
+        w.write(_image(i))
+    w.close()
+    w.finish({"Frames_saved": 4})
+    with h5py.File(tmp_path / "sub-01_ophys.nwb", "w") as f:
+        f["acquisition/x"] = np.zeros(3)
+    assert formats.is_recorded(tmp_path / "Lab-A12_ch525.nwb") and not formats.is_recorded(tmp_path / "sub-01_ophys.nwb")
+    assert formats.kind_of(tmp_path / "sub-01_ophys.nwb") == ("NWB", "nwb") and formats.kind_of(tmp_path / "Lab-A12_ch525.nwb") is None
+    assert open_movie(tmp_path / "Lab-A12_ch525.nwb").n == 4
+    found = {r["base"]: set(r["channels"]) for r in find_recordings(tmp_path)}
+    assert found["Lab-A12"] == {"ch525"} and "sub-01" not in found

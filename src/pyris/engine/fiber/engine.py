@@ -47,6 +47,7 @@ class FiberEngine(Engine):
 
     def __init__(self, cfg: dict):
         cfg["storage"].update(online_compression=False, record_nwb=False)  # its formats are not those of .wid
+        cfg["raw_ending"] = ""  # TIFF stays TIFF
         if not cfg["storage"]["max_file_min"]:  # saved by a pyRIS that had no limit here
             cfg["storage"]["max_file_min"] = DEFAULTS["storage"]["max_file_min"]
         self.fibers: list = []  # traces.Roi in sensor pixels

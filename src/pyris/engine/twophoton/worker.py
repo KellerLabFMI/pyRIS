@@ -32,7 +32,7 @@ from ..alone import Alone
 from ..workers import Preview, _high_priority, _keep_awake, _queue_bytes
 from ..nwbmovie import TWO_PHOTON, Ahead, NwbWriter
 from .binfile import BinWriter, ini_texts, ini_time, write_frames_csv, write_ini
-from .scan import GALVOS
+from .scan import GALVOS, MEMS
 
 
 class BinPreview(Preview):
@@ -441,9 +441,10 @@ class Run:
         self._t = 0.0
         # the first frames of the card, which do not count
         self.dark = math.ceil(float(scanner.cfg["digitizer"]["dark_ms"]) / 1000 * self.plan.look_rate_hz) * self.plan.layers
-        self.rests = self.plan.mirrors == GALVOS  # without a resonant mirror the beam stands still until the scan has begun
+        self.ramp_s = float(scanner.cfg["mems"]["ramp_ms"]) / 1000 if self.plan.mirrors == MEMS else 0.0  # until the mirror swings fully
+        self.rests = self.plan.mirrors in (GALVOS, MEMS)  # without a resonant mirror the beam stands still until the scan has begun
         if self.rests:  # these are over once the shutter is open
-            opens_s = float(scanner.cfg["scanner"]["shutter_open_ms"]) / 1000 + self.MOVES_S
+            opens_s = float(scanner.cfg["scanner"]["shutter_open_ms"]) / 1000 + self.MOVES_S + self.ramp_s
             self.dark = max(self.dark, math.ceil(opens_s * self.plan.look_rate_hz) * self.plan.layers)
         self.early = None
         self.origin = 0  # the round with which the first segment began
@@ -466,6 +467,7 @@ class Run:
         if pulses is not None and self.dark:  # they are counted from the first line of the card, all else from the first frame with light
             pulses = pulses.later(self.dark * self.plan.swept_lines)
         self.digitizer.pulses = pulses
+        self.scanner.calm = self.segment is not None
         self.scanner.start(self.plan, pulses)
         self.digitizer.set_line_offset(self.job.get("line_offset", 0))
         if not self.dark:
@@ -483,8 +485,8 @@ class Run:
         while not self.scanner.moving():
             if self.scanner.problem:
                 raise RuntimeError(self.scanner.problem)
-            if time.monotonic() - begin > 2:
-                raise RuntimeError("the galvos do not start to move, so the shutter stays closed.")
+            if time.monotonic() - begin > 2 + self.ramp_s:
+                raise RuntimeError("the mirrors do not start to move, so the shutter stays closed.")
             time.sleep(0.005)
         self.scanner.set_shutter(True)
         begun = math.ceil((time.monotonic() - begin) * self.plan.scan_rate_hz)
@@ -739,6 +741,8 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world, quic
                     elif run is not None and kind == "display":
                         run.display.tell(data)
                     continue
+                if run is None and "scanner" in device:
+                    device["scanner"].rest()
                 if run is not None:
                     run.step()
                     if run.ended:

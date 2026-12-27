@@ -28,6 +28,7 @@ from pathlib import Path
 
 from . import checksums, helpers, nwb
 from .config import REPO_ROOT, private_file, read_yaml, resolve_path, rig_name
+from .endings import format_of
 from .linked import from_outside
 from .savefile import write_bytes, write_text
 from .stackid import PER_FOLDER
@@ -228,7 +229,8 @@ class Notes:
         ours, out = re.compile(re.escape(base) + f"(?:{mine})", re.IGNORECASE), []
         for folder in map(Path, folders):
             try:
-                names = sorted(e.name for e in os.scandir(folder) if ours.fullmatch(e.name))
+                there = {e.name for e in os.scandir(folder)}
+                names = sorted(n for n in there if n.startswith(base) and (ours.fullmatch(n) or ours.fullmatch(os.path.splitext(n)[0] + format_of(folder / n, there))))
             except OSError:
                 continue
             outside = from_outside(folder) if names else ""

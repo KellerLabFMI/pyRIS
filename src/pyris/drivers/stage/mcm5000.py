@@ -37,11 +37,11 @@ PAUSE_S = 0.05  # from one command to the next, at least
 
 def _exchange(port, text) -> str:
     """Sends one command and returns the answer."""
-    began = time.monotonic()
     port.reset_input_buffer()
     port.write(f"{text}\r".encode("ascii"))
+    sent = time.perf_counter()  # not monotonic(): on Windows that goes in steps of 16 ms, and the pause could be so much too short
     answer = port.read_until(b"\r").decode("ascii", errors="replace").strip()
-    time.sleep(max(0.0, began + PAUSE_S - time.monotonic()))
+    time.sleep(max(0.0, sent + PAUSE_S - time.perf_counter()))
     return answer
 
 

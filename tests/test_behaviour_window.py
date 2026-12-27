@@ -23,12 +23,13 @@ def make(tmp_path):
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     made = []
 
-    def make(tracking=None, **simulation):
+    def make(tracking=None, lab=(), **simulation):
         cfg = copy.deepcopy(BEHAVIOUR)
         cfg.update(save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0, _path=str(tmp_path / "rig.yaml"))
         cfg["training"]["labels_folder"] = str(tmp_path / "labels")
         cfg["simulation"].update({"first_s": 1.0, "high_s": 1.5, "period_s": 60.0, **simulation})
         cfg["tracking"].update(tracking or {"model": "example"})
+        cfg["_lab_formats"] = list(lab)
         w = BehaviourWindow(BehaviourEngine(cfg))
         made.append(w)
         w.show()
@@ -44,22 +45,30 @@ def make(tmp_path):
     yield make
     for w in made:
         w._may_close = True
-        w.close()
+        assert w.close() and not any(p.is_alive() for p in (w.engine._camera_process, w.engine._tracking_process) if p is not None)
         w.deleteLater()
     app.processEvents()
 
 
 def record_by_hand(w):
     """One that begins when the test is ready for it. The simulated start signal does not wait for a slow computer."""
+    before = len(w.engine.recordings)
+    w.until(lambda: w.engine.state != "recording" and not w.engine.now["images"])  # those of the recording before are not counted
     w.engine.record_by_hand(True)
     w.until(lambda: w.engine.state == "recording" and w.engine.now["images"] > 5)
     w.engine.record_by_hand(False)
-    w.until(lambda: w.table.rowCount() == 1)
+    w.until(lambda: len(w.engine.recordings) == w.table.rowCount() == before + 1)
 
 
 def drawn(line) -> int:
     """Points of a trace: none before its first drawing."""
     return 0 if line.xData is None else len(line.xData)
+
+
+def test_a_file_format_of_the_lab_is_locked(make):
+    w = make(lab=("save.format", "save.quality"))
+    w.until(lambda: w.state_shown() == ("idle", "Listening, not saving") and w.what.isEnabled())
+    assert not w.format.isEnabled() and "lab-config" in w.format.help
 
 
 def test_it_listens_by_itself_records_with_the_signal_and_shows_the_points(make):
@@ -168,8 +177,8 @@ def test_the_pupil_from_the_points_of_a_network(make):
     # its outline shows the points on the edge: they are drawn only if one wants to see them
     assert w.parts_table.shown() == [True, False, False, False, False, True] and [what for what, *_ in w.plots] == [0, "x", "y"]
     assert w.edge_value.text() == "Ellipse through 4 points" and not w.looks.isVisibleTo(w)
-    truth = w.engine.latest().others[0]
-    assert 0.08 * 480 < truth < 0.27 * 480 and abs(w.pupil.rect().width() - truth) < 8
+    diameter = w.engine._shown.others[0]  # of the image that is drawn: latest() would fetch a newer one, in which the pupil has another size
+    assert 0.08 * 480 < diameter < 0.27 * 480 and abs(w.pupil.rect().width() - diameter) < 8
     w.until(lambda: drawn(w.plots[0][2][0]) > 5 and np.nanmax(w.plots[0][2][0].yData) < 0.27 * 480)
     w.parts_table.boxes[2].setChecked(True)
     assert w.cfg["display"]["parts"] == {"bottom_2": True} and w.plots[1][2][2].isVisible() and not w.plots[1][2][1].isVisible()
@@ -233,34 +242,58 @@ def test_a_network_that_cannot_be_used_is_said_and_the_recording_goes_on(make, t
 def test_the_format_counts_from_the_next_recording_on(make, tmp_path):
     w = make(first_s=60)
     w.until(lambda: w.engine.listening)
-    assert w.format.currentText().startswith("Motion JPEG") and not w.every_field.isVisibleTo(w)
-    w.format.setCurrentIndex(w.format.findData("eye"))
-    w.format.activated.emit(w.format.currentIndex())
-    w.what.setCurrentIndex(w.what.findData("some"))
-    w.what.activated.emit(w.what.currentIndex())
-    assert w.cfg["save"]["format"] == "eye" and w.cfg["save"]["images"] == "some" and w.every_field.isVisibleTo(w) and w.few_note.isVisibleTo(w)
-    w.cfg["save"]["some_every_s"] = 1000.0
+    assert w.what.currentData() == w.cfg["save"]["images"] == "all"  # as it comes: the whole video, and the values beside it
+    assert w.format.currentText().startswith("Motion JPEG") and w.format_field.isVisibleTo(w) and not (w.every_field.isVisibleTo(w) or w.few_note.isVisibleTo(w))
+    choose(w.format, "eye")
+    assert w.cfg["save"]["format"] == "eye"
     record_by_hand(w)
     file, = (tmp_path / "data").glob("*.eye")
-    assert file.stat().st_size == 72 + 744 * 480
+    assert file.stat().st_size == w.engine.recordings[0]["images"] * (72 + 744 * 480) and not file.stem.endswith("_few")
 
 
-def test_only_the_values_can_be_chosen_and_the_window_says_so(make, tmp_path):
+def choose(combo, data):
+    """As the user does it."""
+    combo.setCurrentIndex(combo.findData(data))
+    combo.activated.emit(combo.currentIndex())
+
+
+def test_not_every_image_is_saved_and_the_window_says_so(make, tmp_path):
     w = make(first_s=60)
     w.until(lambda: w.engine.listening and w.engine.tracking_status == "ready")
-    w.what.setCurrentIndex(w.what.findData("none"))
-    w.what.activated.emit(w.what.currentIndex())
-    assert w.few_note.isVisibleTo(w) and "No images are saved" in w.few_note.text() and not w.every_field.isVisibleTo(w)
-    w.follow.click()  # nothing would be left
-    assert w.follow.isChecked() and w.cfg["tracking"]["on"] and "Without images" in w.state_label.text()
+    choose(w.what, "some")
+    assert w.cfg["save"]["images"] == "some" and w.every_field.isVisibleTo(w) and not w.format_field.isVisibleTo(w)
+    assert w.few_note.isVisibleTo(w) and "Of the others only the values are saved" in w.few_note.text()
+    choose(w.what, "none")
+    assert "No images are saved" in w.few_note.text() and not (w.every_field.isVisibleTo(w) or w.format_field.isVisibleTo(w))
     w.engine.record_by_hand(True)
-    w.until(lambda: "only values" in w.counter.text())
+    w.until(lambda: "as values" in w.counter.text() or "without values in time" in w.counter.text())
     w.engine.record_by_hand(False)
     w.until(lambda: w.engine.recordings)
     assert not list((tmp_path / "data").glob("*.avi")) and list((tmp_path / "data").glob("*_eye_points.csv"))
+    w.follow.click()
+    w.until(lambda: "Nothing is followed now, so all images are saved" in w.few_note.text() and w.format_field.isVisibleTo(w))
+    record_by_hand(w)
+    assert len(list((tmp_path / "data").glob("*.avi"))) == 1
 
 
 def test_the_marks_of_many_body_parts_differ():
     from pyris.gui.behaviour.marks import mark_of
     assert len({mark_of(k) for k in range(25)}) == 25
     assert np.all([len(mark_of(k)) == 2 for k in range(64)])
+
+
+def test_an_animal_in_an_arena(make):
+    w = make({"method": "arena"}, first_s=60.0)  # no recording meanwhile: it would refuse other settings
+    assert w.arena_row.isVisibleTo(w) and not w.pupil_row.isVisibleTo(w) and not w.model_field.isVisibleTo(w) and not w.pad_field.isVisibleTo(w)
+    w.until(lambda: w.engine.ready)
+    if not w.engine.listening:
+        w.engine.listen()
+    w.until(lambda: len(w._parts) == 2 and w.plots and len(w.engine._points) > 10)
+    assert [title for _, title in w._rows] == ["Speed (cm/s)", "To the right (px)", "Down (px)"]
+    speed = w.plots[0]
+    w.until(lambda: drawn(speed[2][0]) > 5)
+    assert "for a centimetre" in w.sees.text()
+    w.numbers["arena.width_cm"].setValue(60)
+    assert w.cfg["tracking"]["arena"]["width_cm"] == 60 and w.cfg["tracking"]["arena"]["length_cm"] == 8
+    w.numbers["arena.width_cm"].setValue(5)  # narrower than the animal is long
+    assert w.cfg["tracking"]["arena"]["width_cm"] == 60 and w.numbers["arena.width_cm"].value() == 60

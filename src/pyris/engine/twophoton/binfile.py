@@ -19,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .scan import RESONANT
+from .scan import MEMS, RESONANT
 
 HEADER = struct.Struct("<hh")
 
@@ -187,8 +187,11 @@ def scan_block(cfg: dict, scan, plan, saved, now: dict, um_per_px) -> dict:
     if (scan.line_average, scan.frame_average) != (1, 1):  # a file that does not say it has nothing averaged
         out.update(line_average=scan.line_average, frame_average=scan.frame_average, scan_rate_hz=float(scan.scan_rate_hz))
     if scan.mirrors != RESONANT:  # a file that does not say it is from a resonant and a galvo mirror
-        out.update(mirrors=scan.mirrors, pixel_us=scan.pixel_us, turn_us=scan.turn_px * scan.pixel_us,
-                   mirror_lag_us=float(cfg["scan"]["mirror_lag_us"]))
+        out.update(mirrors=scan.mirrors, pixel_us=scan.pixel_us)
+        out.update({"mems_hz": scan.line_rate_hz / 2, "mems_fill": scan.fill, "mems_phase_us": float(cfg["mems"]["phase_us"])} if scan.mirrors == MEMS else
+                   {"turn_us": scan.turn_px * scan.pixel_us, "mirror_lag_us": float(cfg["scan"]["mirror_lag_us"])})
+    if scan.planes_um:
+        out["lens_planes_um"] = [float(v) for v in scan.planes_um]  # each layer below the focus, which is the z of the stage
     if not plan.uses_z:
         out["duration_s"] = plan.rounds / scan.rate_hz
     else:

@@ -7,7 +7,8 @@ finishes the old file (flush to disk, frames csv, .wii), so neither the camera n
 A part is one file per channel of this camera, under one stack ID:
   {"index": 0, "outputs": [{"wid", "wii", "frames_csv", "wii_extra"}, ...],
    "lost_file": the temporary file of lostframes.py}
-The frames csv is written only if frames were lost. Of a .nwb it is inside, as the settings are (nwbmovie.py).
+The frames csv is written only if frames were lost. Of a .nwb it is inside, as the settings are (nwbmovie.py). An output with "values_csv" also gets what the
+camera says about every frame (framevalues.py).
 The first part comes with the job; the engine sends each next one well before it is needed.
 
 The frames are counted in units of the longest file. Each unit after the first is either the beginning of a new part
@@ -25,6 +26,7 @@ import time
 from functools import partial
 
 from .exposure_log import BLANK
+from .framevalues import ValuesFile
 from .lostframes import LostFrames
 from .widfile import WidWriter, check_counters, wii_values, write_wii
 
@@ -57,6 +59,7 @@ class _Part:
         self.outputs = spec["outputs"]
         self.writers = ahead.take() if ahead else [open_writer(o, info) for o in self.outputs]
         self.rows = [[] for _ in self.outputs]
+        self.values = [ValuesFile(o["values_csv"], o.get("values_more")) if o.get("values_csv") else None for o in self.outputs]
         self.lost = LostFrames(spec["lost_file"])  # numbers in this file; before a gap in the counter: of the next frame
         self.counters: list[int] = []
         self.last_counter = last_counter  # of the frame before this part: a loss between two files is seen
@@ -180,6 +183,12 @@ class Recorder:
         part.before = self._open[-1] if self._open else None
         self._open.append(part)
         self._part_of[unit] = part
+        for o in part.outputs:
+            if o.get("wii_extra", {}).get("Raw_ending"):  # without it nothing says what the movie is, should the program be cut off
+                try:
+                    self.write_info(o["wii"], dict(o["wii_extra"]))
+                except OSError:  # it is written again at the end
+                    pass
         self.send("part_started", {"index": part.index})
         return part
 
@@ -240,6 +249,8 @@ class Recorder:
         writer.write(frame)
         if hasattr(writer, "write_row"):
             writer.write_row(frame, row)
+        if part.values[k] is not None and (problem := part.values[k].add(row["frame"] - part.first, row)):
+            self.send("note", problem)
         part.rows[k].append(row)
         if row["status"] == BLANK:
             self._blank += 1
@@ -260,6 +271,8 @@ class Recorder:
             for k, o in enumerate(part.outputs):
                 try:
                     part.writers[k].close(wait_for_disk=not self._writer.is_alive())
+                    if part.values[k] is not None and (problem := part.values[k].close()):
+                        self.send("note", problem)
                     if result["lost"] and not in_nwb(o):
                         self._write_rows(o["frames_csv"], part.rows[k], part.first)
                     extra = dict(o.get("wii_extra", {}))

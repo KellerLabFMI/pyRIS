@@ -1,15 +1,70 @@
 # Files
 
-**On this page:** [Where they are](#where-they-are) · [Widefield](#widefield) · [Two-photon](#two-photon) · [Fiber photometry](fiber.md#files) ·
+**On this page:** [Where they are](#where-they-are) · [Another ending](#another-ending-for-the-raw-files) · [Widefield](#widefield) · [Two-photon](#two-photon) · [Fiber photometry](fiber.md#files) ·
 [Lost frames](#lost-frames) · [PSF](#psf-measurements) · [Laser power](#laser-power) · [Compression](#compression) · [Stack IDs](#stack-ids) ·
 [NWB files](#nwb-files) · [Checksums](#checksums) · [All files of a recording in one](#all-files-of-a-recording-in-one)
 
 The files of the auxiliary recorder are described [with that program](auxiliary-and-vr.md#auxiliary-recorder), those of ePhys
 [there](ephys.md#files), those of the behaviour camera [on its page](behaviour-camera.md#files).
 
+## Standard formats of a lab
+
+A lab can enter its file formats once for all setups, under `formats` in `pyris/rigs/lab.yaml` of its [private settings](setups-and-devices.md#private-settings):
+
+```yaml
+formats:
+  widefield: wid
+  miniscope: wid
+  two_photon: bin
+  fibers: tif
+  photometry: lvd
+  auxiliary_recorder: lvd
+  patch_clamp: dat
+  electrodes: dat
+  behaviour_camera: avi
+  compressed_copy: none
+  details_file: false
+  nwb_file: false
+```
+
+| Entry | Page | Formats | Files that go with it |
+|---|---|---|---|
+| `widefield` | Imaging, widefield | `wid`, or `nwb`: [straight into NWB](#images-straight-into-nwb) | `.wii`, with `nwb` none |
+| `miniscope` | Imaging, one-photon miniscope | `wid`, `nwb` | `.wii`, with `nwb` none |
+| `two_photon` | Imaging, two-photon | `bin`, `nwb` | `.ini`, with `nwb` none |
+| `fibers` | Imaging, fibers | `tif` | `_config.h5`, `_aux.h5` |
+| `photometry` | Photometry with a detector | `lvd` | `.ach`, `_photometry.csv` |
+| `auxiliary_recorder` | Auxiliary recorder | `lvd` | `.ach`, `.vrd` of the virtual reality |
+| `patch_clamp` | Electrophysiology | `dat` | `.npy`, `.oebin` |
+| `electrodes` | Electrophysiology: EEG, LFP, tetrodes, Neuropixels | `dat` | `.npy`, `.oebin`, `_DIs.npy`, `_DIt.npy` |
+| `behaviour_camera` | Behaviour camera, *File format* | `avi`, `avi_finest`, `avi_coarse`, `eye` (uncompressed) | `_times.csv`, `_points.csv`, `.json` |
+| `compressed_copy` | Settings, *Storage* | `none`, `zstd`, `gzip`: a lossless `.h5` beside the `.wid`, made while recording. Whether the `.wid` is deleted afterwards stays a setting of its own | |
+| `details_file` | Settings, *Storage* | `true`, `false`: `_acq.json` with all details beside the movies | |
+| `nwb_file` | Settings, *General* | `true`, `false`: one [NWB file](#nwb-files) of each recording, made after it. The raw files stay | |
+
+- Where only one format stands, pyRIS can write no other one yet. The entry then changes nothing, and keeps the lab at this format when there is a choice later.
+- An ending of its own for the raw file, with the same content: `widefield: {format: wid, ending: raw}`. Not for `tif`, `avi` and `eye`, which other
+  programs open by their ending. A version of pyRIS that cannot do it yet says so in the start window.
+- An entry counts from the next start of pyRIS on, for every setup that has the setting. It comes before Settings and profiles, and the input is locked.
+- What is not entered stays the choice of each user. A setup with the setting in its own private `rig.yaml` keeps that one.
+- A value that does not exist is told when pyRIS starts. An entry that this version does not know is not used, and the start window says so.
+
 ## Where they are
 
 All files of one recording share the name `S1-T<stackID>`.
+
+**Another prefix than `S1-T`:** enter it once for all setups in `pyris/rigs/lab.yaml` of the lab's [private settings](setups-and-devices.md#private-settings):
+
+```yaml
+file_prefix: 'Mouse-'     # Mouse-350012_ch525.wid
+```
+
+- It counts from the next start of pyRIS on, on every computer that reads this lab-config. It then comes before Settings and profiles, where it can no longer
+  be changed. A setup with a `file_prefix` in its own private `rig.yaml` keeps that one.
+- Without a lab-config: Settings, *General*, *File name prefix*. Enter the same on the Main and on all Listeners, in each program, otherwise the *Data viewer*
+  does not put their files together.
+- Letters, digits and `-`, at most 30. Not a digit at the end, because the stack ID follows, and no `_` or `.`, because they begin what stands behind the stack ID.
+- Recordings keep their names. The *Data viewer* opens those with any prefix. The stack IDs go on as before.
 
 | Folder | What is in it |
 |---|---|
@@ -25,6 +80,19 @@ All files of one recording share the name `S1-T<stackID>`.
   backup**, or enter one on the file server.
 - The data viewer finds the details from the name of the recording, and lists all of its files, also those in the folders of other computers.
 - Older recordings have these files beside the movies and are read as they are.
+
+### Another ending for the raw files
+
+`.wid`, `.bin`, `.lvd` and `.dat` (ePhys) are the usual endings. A setup that was made in the start window can have one of its own, for example
+`.raw`: Settings, *General*, *Ending of the raw files*, after a restart. In a rig file written by hand it is `raw_ending: raw`. Each program of a setup has
+its own setting.
+
+- Letters and digits. Endings of other files (`.h5`, `.json`, `.tif`, ...) are refused.
+- Only the end of the name changes, not what is in the file. Programs that look for the usual ending do not find it.
+- **Keep the settings file beside the raw file** (`.wii`, `.ini`, `.ach`, `.oebin`). Its ending stays, and it says which ending the raw file has. That is how the data
+  viewer finds the recording, on every computer.
+- If the settings file is lost, or the auxiliary recorder was cut off before it wrote one, give the raw file its usual ending: it can then be opened.
+- Fiber movies stay `.tif`. The behaviour camera has a [word of its own](behaviour-camera.md#files) in its names.
 
 ### Recordings on the linked computers
 
@@ -57,6 +125,8 @@ the details of the recordings (events, ROIs, frame lists) share the folder for t
 | `.h5` | optional: a lossless compressed copy beside the `.wid`, verified against it. The Imaging page says when it is on |
 | `_chXXX_frames.csv` | only when frames were lost. Per frame: camera counter (gaps are lost frames), arrival time, and whether it is a blank one in the place of a lost frame |
 | `_stim.csv` | every laser pulse: time, target, galvo volts, power, and the frame of each camera |
+| `_miniscope.csv` | only of a [miniscope](miniscope.md#files): per image its times, the orientation of the head, light, gain and focus |
+| `_ch525-corrected.wid`, `.wii`, `.csv` | only if it was asked for in the data viewer: a [corrected copy](miniscope.md#corrected-copy) of a miniscope recording |
 | `_brain.json` | only with [Brain areas](widefield.md#brain-areas) in use: name, place and size of every region in pixels of the sensor (x to the right, y down, from the corner of the first pixel), lambda and bregma or ICV, µm per pixel, and how the first day was found |
 | `_training.csv` | events of the [training](training.md#files) during a recording of the auxiliary recorder: trials, licks, water, air puffs |
 | `_events.csv`, `_trigger_….py` | [behaviour events](triggers.md#files) of the auxiliary recorder: air puffs, water and events of your own, with the time of the trigger; and the scripts that were used as triggers |

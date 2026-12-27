@@ -284,6 +284,12 @@ class PointsWindow(QtWidgets.QDialog):
         self.folder.setPlaceholderText("A folder on the NAS")
         self.folder.editingFinished.connect(self._folder_changed)
         g.body.addWidget(theme.form_field("Folder shared with the computer that trains", theme.folder_row(self.folder, self._choose_folder)))
+        self.any_direction = QtWidgets.QCheckBox("The animal can face any direction")
+        self.any_direction.setToolTip("For a camera under a transparent floor, or above the animal. In the training the images are turned by any angle.\n"
+                                      "Leave it off if the animal is always seen the same way round: then the network learns that better.")
+        self.any_direction.setChecked(bool(self.engine.cfg["training"]["any_direction"]))
+        self.any_direction.toggled.connect(lambda on: self.engine.set_training(any_direction=on))
+        g.body.addWidget(self.any_direction)
         self.training = TrainingState(self.engine, self._try)
         g.body.addWidget(self.training)
         self.send_btn = QtWidgets.QPushButton("Send for training")
@@ -405,8 +411,9 @@ class PointsWindow(QtWidgets.QDialog):
     def _list_recordings(self) -> None:
         menu = self.from_btn.menu()
         menu.clear()
+        word = self.engine.cfg["save"]["ending"]
         for r in list(reversed(self.engine.recordings))[:RECORDINGS]:
-            files = [f for f in (Path(r["folder"]) / f"{r['base']}{end}" for end in (f"_{self.engine.cfg['save']['ending']}.avi", f".{self.engine.cfg['save']['ending']}")) if f.is_file()]
+            files = [f for f in (Path(r["folder"]) / f"{r['base']}{end}" for end in (f"_{word}.avi", f".{word}", f"_few.{word}")) if f.is_file()]
             if files:
                 menu.addAction(f"{r['base']}, {r['seconds']:.0f} s", lambda file=files[0]: self.take_from(file))
         menu.addSeparator()

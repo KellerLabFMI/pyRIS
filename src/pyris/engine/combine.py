@@ -59,9 +59,10 @@ from .auxrec.lvdfile import HEAD, read_head
 from .behaviour.eyefile import META, open_eye
 from .behaviour.film import Camera, Video
 from .compression import _filter_kwargs, _set_low_priority, h5_to_wid
+from .endings import format_of, raw_beside
 from .ephys.trace import Board, Fibers, Lights, Recorder
 from .files import stack_id_of
-from .formats import RECORDED
+from .formats import is_recorded
 from .nwbmovie import TWO_PHOTON, Images, settings_of
 from .playback import FIBER_H5, open_movie
 from .recorded import base_of, everything, files_of
@@ -84,16 +85,16 @@ WIDEFIELD, TWOPHOTON, FIBERS = "widefield", "twophoton", "fibers"
 IMAGES = (".wid", ".bin")  # left where they are, if nobody wants them in it
 
 
-def images_in(path: Path) -> str:
+def images_in(o: Original) -> str:
     """What images of pyRIS a file has: of the camera, the scanner, or the fibers. Empty: none."""
-    if RECORDED.fullmatch(path.name):
-        return TWOPHOTON if settings_of(path)[1] else WIDEFIELD
-    return {".wid": WIDEFIELD, ".bin": TWOPHOTON, ".tif": FIBERS}.get(path.suffix.lower(), "")
+    if is_recorded(o.path):
+        return TWOPHOTON if settings_of(o.path)[1] else WIDEFIELD
+    return {".wid": WIDEFIELD, ".bin": TWOPHOTON, ".tif": FIBERS}.get(o.end, "")
 
 
-def is_apart(path: Path) -> bool:
+def is_apart(o: Original) -> bool:
     """Images that stay a file of their own, if nobody wants them in it."""
-    return path.suffix.lower() in IMAGES or bool(RECORDED.fullmatch(path.name))
+    return o.end in IMAGES or is_recorded(o.path)
 
 
 class CombineError(Exception):
@@ -136,9 +137,9 @@ class Layout:
         return self.dtype.newbyteorder("<")
 
 
-def layout_of(path: Path) -> Layout | None:
-    """None: a file that is kept as it is. ValueError, OSError: it is damaged, or of a kind that is not known."""
-    end, size = path.suffix.lower(), path.stat().st_size
+def layout_of(path: Path, end: str) -> Layout | None:
+    """end: the usual ending of what is in it. None: a file that is kept as it is. ValueError, OSError: it is damaged, or of a kind that is not known."""
+    size = path.stat().st_size
     if end == ".wid":
         with open(path, "rb") as f:
             w, h = WID_HEADER.unpack(_exactly(f, WID_HEADER.size))
@@ -148,7 +149,7 @@ def layout_of(path: Path) -> Layout | None:
             out = Layout(np.dtype("<i2"), BIN_HEADER.unpack(_exactly(f, BIN_HEADER.size)), 0, BIN_HEADER.size)
     elif end == ".tif":
         return _tif(path)
-    elif RECORDED.fullmatch(path.name):  # all but its images is `rest`
+    elif is_recorded(path):  # all but its images is `rest`
         images = Images(path, alone=True)
         if not len(images):
             raise ValueError(f"{path.name} has no data")
@@ -257,6 +258,7 @@ def put_together(data, rest: np.ndarray, lay: Layout, step: int, between=lambda:
 @dataclass
 class Original:
     path: Path
+    end: str  # the usual ending of what is in it: .wid also for a widefield movie with an ending of its own (endings.py)
     sums: dict  # its checksums
     bytes: int
     source: str = ""  # who has recorded it, from the notes
@@ -293,11 +295,12 @@ def collect(base: str, folders, noted: list[dict], temp: Path, say=print, checks
     places: dict[str, list[Path]] = {}
     for p in paths:
         if p.suffix == ".h5" and not p.name.endswith(FIBER_H5):  # the compressed copy of a .wid
-            wid = p.with_suffix(".wid").name
+            wid = raw_beside(p.with_suffix(".wii")).name
             if wid in names:
                 continue
-            say(f"{p.name} is unpacked: its .wid is not there")
-            p = h5_to_wid(p, temp / wid)
+            say(f"{p.name} is unpacked: its {Path(wid).suffix} is not there")
+            places.setdefault(wid, []).append(h5_to_wid(p, (temp / wid).with_suffix(".wid")))
+            continue
         places.setdefault(p.name, []).append(p)
     for name, found in sorted(places.items()):
         note, about = told.get(name, ({}, {}))
@@ -313,10 +316,10 @@ def collect(base: str, folders, noted: list[dict], temp: Path, say=print, checks
         sums = dict(sums)
         if any(sums[kind] != value for kind, value in before.items()):
             words = f"{path} is not the file that {note['setup']} has recorded: its content has changed since then"
-            if RAW.search(name):
+            if RAW.search(Path(name).stem + format_of(path)):
                 raise CombineError(f"{words}. Nothing was combined.")
             out.problems.append(words)
-        out.originals[name] = Original(path, sums, path.stat().st_size, " ".join(note[k] for k in ("setup", "kind") if k in note))
+        out.originals[name] = Original(path, format_of(path).lower(), sums, path.stat().st_size, " ".join(note[k] for k in ("setup", "kind") if k in note))
     if not out.originals:
         raise CombineError(f"There are no files of {base} in {', '.join(map(str, folders))}.")
     out.missing = _missing(out, told)
@@ -325,10 +328,10 @@ def collect(base: str, folders, noted: list[dict], temp: Path, say=print, checks
 
 def _missing(files: Files, told) -> list[str]:
     out = [f"{name}, recorded by {note['setup']}" for name, (note, _) in sorted(told.items())
-           if name not in files.originals and not (name.endswith(".h5") and Path(name).with_suffix(".wid").name in files.originals)]
+           if name not in files.originals and not (name.endswith(".h5") and any(o.end == ".wid" and Path(n).stem == Path(name).stem for n, o in files.originals.items()))]
     out += [f"{n['setup']} ({n['kind']}) began to record and has not said that its files are complete" for n in files.notes if not n.get("finished")]
     there = {n["kind"] for n in files.notes}
-    there |= {kind for kind, end in (("auxiliary", ".lvd"), ("ephys", ".oebin"), ("camera", ".avi")) if any(n.endswith(end) for n in files.originals)}
+    there |= {kind for kind, end in (("auxiliary", ".lvd"), ("ephys", ".oebin"), ("camera", ".avi")) if any(o.end == end for o in files.originals.values())}
     expected = {(e["kind"], e["setup"]) for n in files.notes for e in n.get("expects") or ()}
     return out + [f"{setup} ({kind}) belongs to this setup, and there is nothing of it" for kind, setup in sorted(expected) if kind not in there]
 
@@ -374,11 +377,12 @@ class _Build:
 
     def _started(self) -> tuple[datetime.datetime, bool]:
         texts = [self.meta.get("started"), *(n.get("started") for n in self.files.notes)]
-        if (lvd := self.at.get(f"{self.base}.lvd")) and lvd.stat().st_size >= HEAD:
-            texts.append(f"{np.fromfile(lvd, '>f8', 4)[2]:.0f}")
+        lvd = next((o for name, o in self.files.originals.items() if o.end == ".lvd" and Path(name).stem == self.base), None)
+        if lvd and lvd.bytes >= HEAD:
+            texts.append(f"{np.fromfile(lvd.path, '>f8', 4)[2]:.0f}")
         texts += [self._json(name[len(self.base):]).get("started") for name in self.at if name.endswith(".json")]
         texts += [read_ini(path).get("time") for name, path in self.at.items() if name.endswith(".ini")]
-        texts += [settings_of(path)[0].get("Started") for name, path in self.at.items() if RECORDED.fullmatch(name)]
+        texts += [settings_of(path)[0].get("Started") for name, path in self.at.items() if is_recorded(path)]
         for text in filter(None, texts):
             for read in (datetime.datetime.fromisoformat, lambda t: datetime.datetime.strptime(t, "%Y%m%d%H%M%S")):
                 with contextlib.suppress(ValueError, TypeError):
@@ -418,7 +422,7 @@ class _Build:
         """Into the movies of the imaging computer. Returns how long the images lasted, None: there are none, or their files do not say it."""
         lasted = []
         for name, o in self.files.originals.items():
-            if not (kind := images_in(o.path)) or o.layout is None:
+            if not (kind := images_in(o)) or o.layout is None:
                 continue
             numbers = lineup.image_numbers(o.path, o.layout, wait) if kind == WIDEFIELD else None
             try:
@@ -451,8 +455,8 @@ class _Build:
         channels = {c.get("suffix"): c for c in self.meta.get("channels") or () if isinstance(c, dict)}
         for name, (fps, layers, skip, numbers) in self._movies.items():
             o = self.files.originals[name]
-            end = o.path.suffix.lower()
-            suffix = name[len(self.base):-len(end)].strip("_")
+            end = o.end
+            suffix = Path(name).stem[len(self.base):].strip("_")
             kind = self._kinds[name]
             called = self._name(f"{kind}_{suffix}" if suffix else kind)
             nm = re.search(r"([3-9]\d\d)$", suffix)
@@ -466,9 +470,9 @@ class _Build:
                 words += f". The images of {layers} layers follow each other: layer 1, 2, ... {layers}, 1, 2, ..."
             if skip:
                 words += f". The first {skip} lines of each are not part of the image (the scanner flies back)"
-            first = int(settings_of(o.path)[0].get("First_frame_in_movie", 0)) if RECORDED.fullmatch(name) else 0  # it is the rest of another file
+            first = int(settings_of(o.path)[0].get("First_frame_in_movie", 0)) if is_recorded(o.path) else 0  # it is the rest of another file
             times, clock = self._times(o, fps and float(fps * layers), numbers, sources, first)
-            if self.with_images or not is_apart(o.path):
+            if self.with_images or not is_apart(o):
                 where = {"data": self._empty(called, o, True)}
             else:
                 words += f". They are in {o.path.name}, not in this file"
@@ -559,7 +563,7 @@ class _Build:
     def videos(self) -> None:
         """Those that no program of the lab's knows: only their name says that they belong to the recording."""
         for name, o in self.files.originals.items():
-            if o.path.suffix.lower() == ".avi" and name not in self._shown:
+            if o.end == ".avi" and name not in self._shown:
                 called = self._name(f"video{name[len(self.base):-4]}")
                 rate = self._video(called, o, None, "A video. It is beside this file, and there are no times of its images")
                 self.clocks[called] = {"words": "Not lined up: no file says when its images were taken. The first is at 0 s" + ("" if rate else ", with 30 images per second"),
@@ -624,17 +628,17 @@ def combine(base: str, folders, out=None, noted=(), codec: str = "gzip", level: 
         warnings.filterwarnings("ignore", module=r"(hdmf|pynwb)\b.*")
         warnings.filterwarnings("ignore", message=".*(compression may not be available|does not end with|\\.nwb).*")
         files = collect(base, folders, list(noted), Path(temp), say, checksum)
-        total = sum(o.bytes for o in files.originals.values() if images or not is_apart(o.path))
+        total = sum(o.bytes for o in files.originals.values() if images or not is_apart(o))
         if (free := shutil.disk_usage(folder).free) < 1.05 * total + 1e8:
             raise CombineError(f"The disk of {folder} has {free / 1e9:.1f} GB free, up to {total / 1e9:.1f} GB are needed.")
         if final.exists():
             _nothing_lost(final, files)
         for name, o in files.originals.items():
             try:
-                o.layout = layout_of(o.path)
+                o.layout = layout_of(o.path, o.end)
             except (ValueError, OSError) as error:
                 files.problems.append(f"{name} is kept only as it is: {error}")
-            if not images and is_apart(o.path):
+            if not images and is_apart(o):
                 o.keep, o.at = LEFT, _way(folder, o.path, Path(temp))
         b = _Build(files, codec, level, images)
         seconds = b.look()

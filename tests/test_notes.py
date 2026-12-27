@@ -64,6 +64,16 @@ def test_a_program_signs_in_and_out(imaging, own_notes, tmp_path):
     assert not list((own_notes / "local").rglob("*.json")) and not imaging.said
 
 
+def test_raw_files_with_an_ending_of_their_own(imaging, own_notes, tmp_path):
+    (tmp_path / "S1-T7_ch525.raw").write_bytes(b"x")
+    (tmp_path / "S1-T7_ch525.wii").write_text("[widefield config]\nRaw_ending = raw\n")
+    (tmp_path / "S1-T7.raw").write_bytes(b"x")  # of the auxiliary recorder, as its settings file says
+    (tmp_path / "S1-T7.ach").write_text('[main]\npyris.raw_ending = "raw"\n')
+    imaging.sign_out(CFG, 7, "S1-T7", [tmp_path], [], False)
+    until(lambda: not imaging.waiting)
+    assert [f["name"] for f in read(own_notes / "shared", 7)[0]["files"]] == ["S1-T7_ch525.raw", "S1-T7_ch525.wii"]
+
+
 def test_no_file_is_read_while_something_is_recorded(imaging, own_notes, busy, tmp_path):
     (tmp_path / "S1-T7_ch525.wid").write_bytes(b"x" * 100)
     busy.append(1)

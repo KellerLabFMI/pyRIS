@@ -249,6 +249,8 @@ def two_photon(cfg: dict, optics: dict, nm: float) -> tuple[list[dict], list[str
     if (cfg.get("scan") or {}).get("mirrors", "resonant_galvo") == "resonant_galvo":
         head[0]["name"], head[1]["name"] = "Resonant scanner", "Galvo"
         bench.notes.append("Which scan mirror comes first is not known.")
+    elif cfg["scan"]["mirrors"] == "mems":
+        bench.notes.append("One MEMS mirror tilts around both axes. It is drawn as two mirrors.")
     bench.elements += [assume(e) for e in head]
     bench.add("lens", (-255, 0, 130) + d, RIGHT, "Scan lens", f=40, size=30)
     bench.add("lens", (-55, 0, 130) + d, RIGHT, "Tube lens", f=160, size=40)

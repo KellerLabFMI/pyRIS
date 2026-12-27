@@ -20,7 +20,7 @@ KNOWN = "The file says the size of a pixel: {:.3g} × {:.3g} µm. An estimate ca
 ENTERED = "In use: {:.3g} × {:.3g} µm, as entered. This file does not say it."
 UNKNOWN = "This file does not say the size of a pixel. Lengths, volumes, deconvolution and the search for spines depend on it."
 WAITS = "Something is being recorded. It goes on by itself afterwards."
-FILES = "Two-photon recordings (*.bin *.nwb)"
+FILES = "Two-photon recordings (*.bin *.nwb);;All files (*)"
 
 
 def show(parent, before, *what) -> "ScaleWindow":

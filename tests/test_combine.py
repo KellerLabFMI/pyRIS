@@ -392,6 +392,46 @@ def test_a_movie_that_is_there_only_compressed(recording, tmp_path):
     assert {p.name: p.read_bytes() for p in combine.restore(made, tmp_path / "back", say=quiet)} == before
 
 
+def own_endings(folders):
+    """The same recording, made with raw_ending: raw. Only the names and the settings files are others."""
+    for f in folders:
+        for usual, settings, words in ((".wid", ".wii", "Raw_ending = raw\n"), (".lvd", ".ach", 'pyris.raw_ending = "raw"\n'), (".dat", ".oebin", None)):
+            for raw in f.glob(f"*{usual}"):
+                about = raw.with_suffix(settings)
+                text = about.read_text()
+                about.write_text(json.dumps({**json.loads(text), "raw_ending": "raw"}) if words is None else text.rstrip("\n") + "\n" + words)
+                raw.rename(raw.with_suffix(".raw"))
+
+
+@pytest.mark.parametrize("compressed", [False, True])
+def test_raw_files_with_an_ending_of_their_own(recording, tmp_path, compressed):
+    folders, movies, aux, eeg = recording
+    own_endings(folders)
+    before = files_in(*folders)
+    assert sum(name.endswith(".raw") for name in before) == 4
+    if compressed:
+        raw = folders[0] / f"{BASE}_ch525.raw"
+        compress_wid(raw)
+        raw.unlink()
+    noted = [note("imaging", "rig1", folders[0], [f"{BASE}_ch525.raw", f"{BASE}_ch610.raw"])] if not compressed else []
+    made = whole(BASE, folders, tmp_path, say=quiet, noted=noted)
+    with NWBHDF5IO(str(made), "r") as io:
+        a = io.read().acquisition
+        assert all(np.array_equal(a[f"widefield_{c}"].data[:].swapaxes(1, 2), movies[c]) and a[f"widefield_{c}"].rate == FPS for c in movies if c == "ch610" or not compressed)
+        assert np.array_equal(a["widefield_ch525"].data[:].swapaxes(1, 2), movies["ch525"])
+        assert np.array_equal(a["auxiliary"].data[:], aux, equal_nan=True) and np.array_equal(a["patch"].data[:], eeg)
+    assert {p.name: p.read_bytes() for p in combine.restore(made, tmp_path / "back", say=quiet)} == before
+
+
+def test_the_viewer_lists_the_recording_and_not_also_its_nwb_file(recording):
+    from pyris.engine.playback import find_recordings
+    folders, *_ = recording
+    own_endings(folders)
+    whole(BASE, folders, folders[0], say=quiet, ending=".nwb")
+    found, = find_recordings(folders[0])
+    assert list(found["channels"]) == ["ch525", "ch610"]
+
+
 def test_two_files_with_one_name(recording, tmp_path):
     folders, *_ = recording
     copy = tmp_path / "copy"

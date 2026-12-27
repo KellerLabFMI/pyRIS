@@ -6,6 +6,7 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from ..engine.endings import format_of
 from ..engine.files import stack_id_of
 from ..engine.recorded import base_of, what_is
 from . import tables, theme
@@ -41,7 +42,7 @@ class FilesPanel(theme.Panel):
         self.table.setRowCount(len(self.paths))
         names = {p.name for p in self.paths}
         for row, path in enumerate(self.paths):
-            for column, text in enumerate((path.name, what_is(path.name, names))):
+            for column, text in enumerate((path.name, what_is(path.stem + format_of(path), names))):
                 item = QtWidgets.QTableWidgetItem(text)
                 item.setToolTip(f"{text}\n{path.parent}")
                 self.table.setItem(row, column, item)
