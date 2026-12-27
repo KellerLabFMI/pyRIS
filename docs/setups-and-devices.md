@@ -51,6 +51,10 @@
 | Micromanipulator with the SM-5 | `uv sync` | its control box at a serial port |
 | XDAQ | `uv sync --extra xdaq` | the maker's driver; Thunderbolt 3 or USB4 |
 | [Harp Behavior board](harp.md) | `uv sync --extra harp` (adds harp-serial and harp-behavior) | |
+| [Arduino, Teensy, Pico, ESP32](microcontrollers.md) | `uv sync --extra harp` (the same protocol) | the firmware of pyRIS on the board |
+| [LabJack](other-boards.md#labjack), inputs and valves | `uv sync --extra analog-in-labjack` (adds labjack-ljm) | the maker's LJM library |
+| [Measurement Computing](other-boards.md#measurement-computing), inputs and valves | `uv sync --extra analog-in-mcc` (adds mcculw or uldaq) | InstaCal with the Universal Library, or libuldaq |
+| [Bpod](other-boards.md#bpod) | `uv sync` | its firmware 22 or 23 |
 | Neuropixels at a PXIe basestation or OneBox | `uv sync` | [Windows, Open Ephys with its plugin *Neuropixels PXI*, the calibration of the probe](ephys.md#neuropixels-probes) |
 | Neuropixels 2.0 at an XDAQ | `uv sync --extra xdaq` | the maker's driver, the calibration of the probe |
 | behaviour camera | `uv sync --extra behaviour` (adds PyAV, ONNX Runtime and Harvesters) | the software of the camera's maker ([Basler, FLIR, Allied Vision](behaviour-camera.md#cameras-of-basler-flir-and-allied-vision)), or NI-IMAQdx (NI Vision Acquisition Software) |

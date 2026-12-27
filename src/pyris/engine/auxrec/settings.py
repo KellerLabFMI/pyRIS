@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ..events.settings import BEHAVIOUR_EVENTS, OWN_EVENTS
 from ..licks.harpboard import SETTINGS as HARP_BOARD
+from ..licks.mcu import SETTINGS as MICROCONTROLLER
 from ..licks.settings import LICK_TRAINING, VALVES
 from ..stim.settings import stim_defaults
 from ..triggers.share import SHARE
@@ -28,12 +29,12 @@ AUXREC: dict = {
     "test_stack_id_folder": "data/stackid_test",  # simulated devices take their numbers here
     "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
     "hardware": {
-        "analog_in": "simulated",  # ni | simulated
+        "analog_in": "simulated",  # ni | labjack | mcc | simulated
         "pulse_out": "simulated",  # ni | simulated: the lines of the stimulation. Opened only when a module of the Stim page is armed
         "sound_out": "simulated",  # ni-pci-6738 | ni | simulated: the sound card. Opened only when sound is armed
-        "valves": "simulated",  # ni | simulated: water and air puffs of the training. Opened only when the training starts or a valve is tested
+        "valves": "simulated",  # ni | harp-behavior-valves | microcontroller | labjack | mcc | bpod | simulated: water and air puffs of the training. Opened only when the training starts or a valve is tested
         "exchange": "none",  # bonsai | simulated | none: another program that gets and gives values and events, see bonsai
-        "behaviour_board": "none",  # harp-behavior | simulated | none: a board with a clock of its own, whose inputs become traces, see harp
+        "behaviour_board": "none",  # harp | microcontroller | simulated | none: a board with a clock of its own, whose inputs become traces, see harp and microcontroller
         "led_switch": "none",  # ni | simulated | none: see led_switch
         "opto": False,  # True: this computer has the line of the opto laser (stim_lines.opto)
         "opto_from": "aux",
@@ -83,6 +84,12 @@ AUXREC: dict = {
     },
     # The Harp Behavior board: for its outputs (hardware.valves) and its inputs (hardware.behaviour_board)
     "harp": {**HARP_BOARD},
+    # An Arduino, Teensy, Pico or ESP32 with the firmware of pyRIS, for outputs and inputs in the same way: docs/microcontrollers.md
+    "microcontroller": {**MICROCONTROLLER},
+    # Boards that are not from NI: docs/other-boards.md. Empty: the only one that is connected
+    "labjack": {"device": ""},  # serial number, IP address or name
+    "mcc": {"device": ""},  # serial number
+    "bpod": {"port": ""},  # COM6
     # In the order in which they are in the file. values, key and description only go into the .ach file. show: False, not drawn in the
     # window; save: False, sampled but not in the files (the trigger channel is always saved). Neither has to be there.
     "channels": [

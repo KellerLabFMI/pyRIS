@@ -1,0 +1,17 @@
+name: Microcontroller, inputs
+what: "Digital and analog inputs and an encoder at an Arduino Uno or Mega, Teensy 4, Raspberry Pi Pico or ESP32 with the firmware of pyRIS, as traces for triggers. Also triggers for two cameras"
+kind: behaviour_board
+driver: microcontroller
+automatic: false
+details:
+  Digital inputs: "8, at pins that you choose"
+  Analog inputs: "up to 4, 1,000 values a second each, 100 on an Arduino Uno or Mega"
+  Encoder: "1"
+  Camera triggers: "2"
+  Connection: "USB"
+limits:
+  - "It cannot be the clock of an imaging setup."
+  - "Its analog inputs are too slow and too coarse for electrophysiology."
+  - "An input takes at most 3.3 V, except on an Arduino Uno or Mega (5 V)."
+source: https://github.com/KellerLabFMI/pyRIS/blob/master/docs/microcontrollers.md
+settings: {}

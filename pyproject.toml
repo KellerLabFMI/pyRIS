@@ -72,6 +72,16 @@ harp = [
     "harp-behavior>=3.4,<4",
 ]
 
+# For a LabJack T4, T7 or T8: analog inputs and valves. The maker's LJM library has to be installed as well.
+analog-in-labjack = [
+    "labjack-ljm>=1.23,<2",
+]
+# For a board of Measurement Computing (Digilent), such as the USB-1808X: analog inputs and valves. The maker's Universal Library has to be installed as well.
+analog-in-mcc = [
+    "mcculw>=1.0,<2; sys_platform == 'win32'",
+    "uldaq>=1.2.3,<2; sys_platform != 'win32'",
+]
+
 # For the virtual reality: pyRIS draws the picture for the projector itself.
 vr = [
     "glfw",
