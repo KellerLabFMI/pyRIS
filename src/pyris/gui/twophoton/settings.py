@@ -170,7 +170,9 @@ def sections(cfg: dict) -> list[tuple]:
             F(("display", "flip_y"), "Flip the PMT images top to bottom (view only, not the saved files)", "bool")]),
         ("Imaging laser", ("imaging_laser", "power"), RESTART, [
             F(("imaging_laser", "name"), "Name"),
-            *([F(("imaging_laser", "com_port"), "Serial port"), F(("imaging_laser", "baud"), "Baud rate", "int")] if cfg["imaging_laser"]["own_shutter"] else
+            *([F(("imaging_laser", "com_port"), "Serial port"), F(("imaging_laser", "baud"), "Baud rate", "int"),
+               F(("imaging_laser", "dispersion"), "Set its dispersion compensation in pyRIS", "bool", tip="For a DeepSee, a Chameleon Vision or a Discovery. "
+                 "Without the tick it stays as set in the maker's program")] if cfg["imaging_laser"]["own_shutter"] else
               [F(("imaging_laser", "nm"), "Wavelength (nm)", "number", tip="As the laser has it: pyRIS does not ask it. The laser power at the sample "
                                                                                   "and the PSF are kept for each wavelength")]),
             F(("power", "max_percent"), "Highest power (refused above)", "float", lo=0, hi=100, suffix=" %"),

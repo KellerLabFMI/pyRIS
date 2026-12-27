@@ -253,7 +253,9 @@ other programs that run the same device, and tried with imitations only. They ar
   run by hand*. The laser is switched on, and its shutter moved, at the laser; pyRIS needs its wavelength and says everywhere that it cannot see its shutter. The microscope
   should have a shutter of its own (`scanner.shutter_line`). A modulator inside the laser is the device *Acousto-optic modulator*: enter its voltage with the least and the
   most light, for Axon TPC and ALCOR XSight between 0 and 5 V.
-- **Dispersion compensation** (DeepSee of the InSight) stays as it is set in the maker's program.
+- **Dispersion compensation** (DeepSee of the InSight and the Mai Tai, Chameleon Vision, Discovery) stays as it is set in the maker's program, unless "Set its
+  dispersion compensation in pyRIS" is ticked in Settings, Imaging laser. Then the Laser panel shows it, within the limits that the laser gives for its wavelength.
+  A Chameleon can follow its own curve again; a DeepSee goes to the value of its own table whenever the wavelength changes.
 - **Stimulation lasers that the board switches** (Cobolt 06, Omicron, Stradus): *Settings*, *Laser*, *Light follows* says at which input of the laser the TTL line is plugged in, and *Power is
   set by* whether the laser itself or an analog voltage of the board makes the power. Before each use pyRIS sets the laser to that input and reads it back. Then it switches the
   emission on while its line is low, and looks at the laser's own power reading: if there is light, the cable is at another input or at none, and the laser goes off again.

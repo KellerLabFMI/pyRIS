@@ -282,6 +282,14 @@ class TwoPhotonEngine(StartsUp):
         self.links["imaging_laser"].do(lambda d: d.set_wavelength(nm), "nm")
         self._note(f"Wavelength {nm:g} nm")
 
+    def set_dispersion(self, value: float | None) -> None:
+        """Of the pulses, in the unit that the laser tells. None: the laser follows its own curve again."""
+        self._not_recording("The dispersion compensation")
+        self._not_finding()  # shorter pulses give a brighter image at the same power
+        self._not_measuring_power()
+        self.links["imaging_laser"].do(lambda d: d.follow_curve() if value is None else d.set_dispersion(value), "dispersion")
+        self._note("Dispersion compensation by the laser's curve" if value is None else f"Dispersion compensation {value:g}")
+
     def _on_the_way(self, wanted: float | None = None) -> list[float]:
         """The wavelengths that the light can have now: while the laser tunes, all up to the one it goes to."""
         now = self.wavelength_nm
