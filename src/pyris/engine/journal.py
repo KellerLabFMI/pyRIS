@@ -120,6 +120,16 @@ def _on_command_line(text: str) -> None:
     out.flush()
 
 
+def is_log(name: str) -> bool:
+    """A log file of pyRIS, or the file with where a crash was."""
+    return _NAME.fullmatch(name) is not None
+
+
+def program_of(name: str) -> int:
+    """The number of the process that wrote this log file."""
+    return int(name.split(".")[0].split("_")[3])
+
+
 def _delete_old(folder: Path) -> None:
     files = []
     for path in folder.iterdir():

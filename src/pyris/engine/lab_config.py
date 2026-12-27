@@ -2,10 +2,9 @@
 
   <lab-config>/README.md                             what belongs into each part
   <lab-config>/pyris/rigs/lab.yaml                   what holds for all setups
-  <lab-config>/pyris/rigs/<setup>/rig.yaml           what is private about one setup
-  <lab-config>/pyris/rigs/<setup>/<part>/rig.yaml    and about its units and parts, such as the VR controller
+  <lab-config>/pyris/rigs/<setup>/rig.yaml           what is private about one computer: the setup it opens, and below `parts` what else runs there
 
-Only the structure, with examples in comments: nothing in here is known about any lab, because pyRIS is public. The file of a setup says
+Only the structure, with examples in comments: nothing in here is known about any lab, because pyRIS is public. The file of a computer says
 `rig: template: true` until somebody has filled it in, and counts as missing until then (config.private_missing), so no hardware is used."""
 
 from __future__ import annotations
@@ -13,7 +12,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from .config import REPO_ROOT, kind_of, private_folder, read_rig, shared_lab
+from .config import REPO_ROOT, on_computer_of, place_in, private_folder, read_rig, shared_lab
 
 README = """# lab-config
 
@@ -32,16 +31,17 @@ Or have a clone of it beside the folder of pyRIS on every computer, or name its 
 | Where | What belongs there |
 |---|---|
 | `pyris/rigs/lab.yaml` | what holds for all setups: the folders on the file server for users, Quests and backups |
-| `pyris/rigs/<setup>/rig.yaml` | what is private about one setup: the names of its computers, network folders, serial numbers, files on its computer |
-| `pyris/rigs/<setup>/<part>/rig.yaml` | the same for a part or unit of a setup: VR controller, EEG, one of several cameras |
+| `pyris/rigs/<setup>/rig.yaml` | one file for each computer, named after the setup that it opens: the name of the computer, network folders, serial numbers, files on it |
+| section `parts:` in it | what is private about the other programs on this computer: VR controller, behaviour camera, EEG, one of several cameras |
 | `pyris/brain-map/` | own outlines of cortical areas for the widefield setups, if the lab has any |
 
-## How to fill in a setup
+## How to fill in a computer
 
 1. Open `pyris/rigs/<setup>/rig.yaml`. It has the settings that are usually private, as examples behind a `#`. Any other setting of the setup can be
    entered too. What stands here comes over the file of the same name in pyRIS; what does not is as there.
 2. Take the `#` away from a line that you need, and enter the value of your lab.
-3. Delete the line `template: true`. Until then pyRIS uses simulated devices only.
+3. The other programs on this computer have a section each below `parts:`. The name of the computer counts for all of them, so it is entered once.
+4. Delete the line `template: true`. Until then pyRIS uses simulated devices only.
 
 Delete the folders of setups that your lab does not have. A setup that is made in the start window of pyRIS (*New setup*) gets its file here by itself.
 
@@ -75,7 +75,7 @@ TOP = """# Private settings of {name}, which come over rigs/{place}/rig.yaml of 
 rig:
 """
 MARK = "  template: true  # delete this line when the file is filled in. Until then {until}\n"
-COMPUTERS = """  computers: []  # Windows names of the computers that start with this setup, for example [PC-NAME] (hostname in a terminal)
+COMPUTERS = """  computers: []  # Windows name of the computer, once for all that runs on it, for example [PC-NAME] (hostname in a terminal)
   # aliases: {main: 'Microscope PC', 1: 'Dome PC'}  # names of the machines in the start window
   # shared_folder: '//server/pyRIS'  # shared folder of the Main, only if it is not shared as pyRIS on the computer named above
 """
@@ -110,17 +110,17 @@ def _examples(path: Path) -> str:
     return "\n".join([*out, ""]) if out else ""
 
 
-def _setup(path: Path) -> str:
-    """The template for this rig file."""
-    place = path.parent.relative_to(REPO_ROOT / "rigs").as_posix()
-    text = TOP.format(name=place, place=place)
-    if "/" not in place:
-        text += MARK.format(until="no hardware of the setup is used") + COMPUTERS
-    elif kind_of(path.parent.name):
-        text += MARK.format(until="it counts as if it was not there")
-    else:
-        text = text.removesuffix("rig:\n")
-    return text + _examples(path)
+def _setup(path: Path, others: list[Path]) -> str:
+    """The template for the computer that opens this setup. others: the rig files of what else runs there."""
+    name = path.parent.name
+    text = TOP.format(name=name, place=name) + MARK.format(until="no hardware of this computer is used") + COMPUTERS + _examples(path)
+    sections = [(place_in(p, path), _examples(p)) for p in others]
+    if any(found for _, found in sections):
+        text += "\n# The other programs on this computer\nparts:\n"
+        for place, found in sections:
+            if found:
+                text += f"  {place}:\n" + "".join(f"    {line}\n" for line in found.splitlines() if line)
+    return text
 
 
 def template(folder: Path | None = None) -> dict:
@@ -128,8 +128,10 @@ def template(folder: Path | None = None) -> dict:
     folder = Path(folder or private_folder().parent)
     out = {folder / "README.md": README, folder / "pyris" / "rigs" / "lab.yaml": LAB}
     setups = REPO_ROOT / "rigs"
-    for path in sorted([*setups.glob("*/rig.yaml"), *setups.glob("*/*/rig.yaml")]):
-        out[folder / "pyris" / path.relative_to(REPO_ROOT)] = _setup(path)
+    files = sorted([*setups.glob("*/rig.yaml"), *setups.glob("*/*/rig.yaml")])
+    for path in files:
+        if on_computer_of(path) == path:
+            out[folder / "pyris" / path.relative_to(REPO_ROOT)] = _setup(path, [p for p in files if p != path and on_computer_of(p) == path])
     return out
 
 

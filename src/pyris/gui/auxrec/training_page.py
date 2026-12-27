@@ -355,7 +355,11 @@ class TrainingPage(QtWidgets.QWidget):
                 e.setText(self.engine.cfg["valves"][o]["line"])
         self._show_what_counts(s)
         self._show_kinds(s)
+        self._wired = self._lines_now()
         self.update_state(anew=True)
+
+    def _lines_now(self) -> list:
+        return [self.engine.cfg["valves"][o]["line"] for o in OUTPUTS]
 
     def _show_what_counts(self, s) -> None:
         """Only the fields that count with these rules."""
@@ -397,6 +401,9 @@ class TrainingPage(QtWidgets.QWidget):
         """Whatever changes by itself. Called about ten times per second."""
         t = self.training
         if not anew and not seen(self):
+            return
+        if not anew and self._wired != self._lines_now():  # entered in a view of the behaviour events
+            self.refresh()
             return
         if self.views.currentIndex() == 1:
             self.events.update_state()

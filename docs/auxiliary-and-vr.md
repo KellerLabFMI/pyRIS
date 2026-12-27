@@ -45,25 +45,25 @@ imaging, an EEG or an ephys recorder, on the same computer or on another one.
   - Above 10,000 Hz per channel a tip works out what that means for your board and channels: the time between two inputs, crosstalk, and the size of the file.
   - Above 2,000 Hz the Record page draws the lowest and the highest value of each millisecond. The file has every sample.
 
-- **Stimulation:** the page *Stimulation* gives the pulses for ECT, TMS, opto and so on, started by the start trigger: see [Stimulation](stimulation.md).
+- **Stimulation:** the page *Stimulation* gives the pulses for ECT, TMS, opto and so on, started by the start trigger, and the page *Sensory stimuli* sound and air puffs: see [Stimulation](stimulation.md).
 - **Training:** the page *Training* gives the mouse water or an air puff for its licks: see [Training](training.md).
 - **Triggers:** every trace, and what the other programs record (ROIs, electrophysiology, behaviour camera and so on), can start a stimulation, an air puff, water or an event of your own, also from another
   computer: see [Triggers](triggers.md).
 
-## The page VR controller
+## The view VR controller
 
-The virtual reality and the VR controller, which are described below, are also a page of the auxiliary recorder and of the imaging programs, directly below
-*Stimulation*. It can be opened on the computer that has the projector or displays, or the board of the controller.
+The virtual reality and the VR controller, which are described below, are also in the auxiliary recorder and the imaging programs: on the page *Sensory stimuli*, directly below
+*Stimulation*, as the view *VR controller*. The other views have [sound and the air puff](stimulation.md#the-page-sensory-stimuli). It can be opened on the computer that has the projector or displays, or the board of the controller.
 
-- **Screen of the mouse** is the list at the top: *Dome: projector and mirror* (rig4-2p-aux) or *Two flat displays in a V*, setups A to D (rig1-wf-1c-4x-aux). A change
+- **Screen of the mouse** is the list at the top: *Dome: projector and mirror* (rig4-2p-aux) or *Two flat displays in a V*, setups A to D (rig1-wf-1c-4x). A change
   asks first if a stimulus is on the screen.
 - **Display for the mouse** has the stimuli, what the mouse sees, the choice of the projector, and the buttons to rotate and flip.
 - **Ball and signals** is the VR controller that goes with this screen.
 - **Which setups belong to a setup** is in its `rig.yaml`, or chosen in *Settings, Computers*: `vr: {rig4-2p-aux: aux}`, which stands for the VR controller and the screen of that computer. With real devices only these
   open, and only when they are checked (`ready: true`). With simulated devices every screen can be tried.
-- **Recordings come first:** each picture is drawn in a process of its own. Nothing is opened or changed on this page while something is recorded; it follows when
+- **Recordings come first:** each picture is drawn in a process of its own. Nothing is opened or changed in this view while something is recorded; it follows when
   the recording has ended. A stimulus can be started and stopped at any time.
-- On rig1-wf-1c-4x the four setups have this page together. It opens with the tab of the setup from which it was opened.
+- On rig1-wf-1c-4x the four setups have this view together. It opens with the tab of the setup from which it was opened.
 
 Do not start the same virtual reality as a program of its own at the same time.
 
@@ -108,7 +108,7 @@ A playback can also give the light of the recording again (`outputs.light_playba
 
 rig1-wf-1c-4x has four setups, each with a mouse, a ball and a virtual reality of its own. Their controllers open in one window:
 
-    uv run pyris --rig rig1-wf-1c-4x-aux --simulate
+    uv run pyris --rig "rig1-wf-1c-4x vrcontrol" --simulate
 
 - **All setups** shows the state and the signals of each. *Feedback*, *Arm playback* and *Stop* work for the ticked ones.
 - **Each setup has its own page,** the usual window with its own settings, profile and calibration of the ball.
@@ -216,7 +216,7 @@ Both tunnels, the patches on the walls and the sparse noise are only for the tor
 rig1-wf-1c-4x has two flat displays in front of each mouse, which meet in a V. The four virtual realities open in one window, each drawn in a process of
 its own:
 
-    uv run pyris --rig "rig1-wf-1c-4x-aux vr" --simulate
+    uv run pyris --rig "rig1-wf-1c-4x vr" --simulate
 
 The displays are like two windows to the tunnel or the gratings: each pixel shows what the mouse would see in its direction. For that pyRIS has to know where
 the displays are, so measure at each setup, and enter on the page Stimulus:

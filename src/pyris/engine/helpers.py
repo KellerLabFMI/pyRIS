@@ -25,6 +25,11 @@ JOBS = 64  # so many can be under way
 MARK_S, FRESH_S = 1.0, 4.0  # how often a recording is marked, and how long a mark counts
 
 
+def scratch(name: str) -> str:
+    """A new folder for temporary files. With the number of this program, so that cleanup.py finds what a killed one has left behind."""
+    return tempfile.mkdtemp(prefix=f"pyris_{name}_{os.getpid()}_")
+
+
 def cores() -> int:
     """Those that this program may use."""
     return len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1

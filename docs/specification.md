@@ -50,7 +50,7 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
 
 ## 2a. Setups, devices and drivers (rigs.py, drivers/)
 
-- Merged in this order, later wins: `DEFAULTS` → `rigs/<setup>/rig.yaml` → the same file in the lab's private settings (see `setups-and-devices.md`) → `settings.yaml` and `session.yaml` (or the
+- Merged in this order, later wins: `DEFAULTS` → `rigs/<setup>/rig.yaml` → the lab's private settings, one file per computer with sections for its parts (`read_private`; see `setups-and-devices.md`) → `settings.yaml` and `session.yaml` (or the
   profile) → the settings of the device in use from `devices/`. Exception: `laser.max_power_mw` is the lower one.
 - `drivers.connect` opens a device where it lives (camera and board in their processes, the laser in the engine) and
   reports which one it is; the engine then applies the same settings, so both sides plan with the same numbers.
@@ -96,7 +96,8 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
 pco.edge 4.2 CLHS (fibre optic): as the Camera Link version, with 9.68 µs per row, region steps 16 x 1, no symmetry needed,
 274 instead of 272 MHz. The driver takes the pixel rate of the camera nearest to the one in `devices/`, within 2 %.
 
-Prime 95B: rules from FiberQuest's tests: port 0, speed 1, gain 1 is the only 16 bit mode; clearing "Never"; ask the camera
+Prime 95B: rules from FiberQuest's tests: port 0, speed 1, gain 1 is the only 16 bit mode; speed 0 has 12 bit with three
+gains, of which pyRIS takes the first, "Full well" (only with `sensor.fast_readout`, never tried; other models: the fastest entry of PyVCAM's table with these bits); clearing "Never"; ask the camera
 nothing but frames while it runs (its readout time, asked then, ends the run); all filters in the camera off, or no start.
 
 ### Several setups on one computer (gui/units_window.py)
@@ -372,6 +373,12 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
   the window, it made a setup with four windows open a third slower. New parts are announced to the Detacher (`parts_made`).
 - The page shows the modules of `stim.added`: those of the setup (`rig.yaml`), then what the user adds or takes off (kept in the profile). `keys()` is everything that this setup can have and is
   the list of *Add module*. What is used is always shown. Views are made when a module is looked at for the first time.
+- **Two pages, one `engine.stim`:** `Module.sensory` says whether a module is on *Sensory stimuli* (sound, and own modules with `sensory: true` in `stim_modules`, set by the page on which they are
+  made) or on *Stimulation*. `StimPage(sensory=True)` lists only those, and always the ones of pyRIS; both draw the pulses of everything that is used. Messages name the page (`Module.page`).
+- **The page Sensory stimuli** (`gui/sensory_page.py`) is called `VR` in the code and the settings, as before it had the sound. Its views are `VRPlace` and that `StimPage`; the first belongs to the module `vr` of a
+  setup, the second to `stim`, the third to `training` (`engine/machines.py`). Where the recorder is a page of the imaging program, the sound and the air puff are those of the recorder's engine.
+- **Its view Air puff** is `EventsView(engine, only="puff")` (`gui/auxrec/events_view.py`), a second view of the behaviour event `puff` that the page *Training* has too. There is one event with one line, so it
+  cannot be given twice; each view follows what is changed in the other, and arming it here adds it to the list there.
 - Looking and using are apart: the button with the name (`StimPage.buttons`) only shows a module, the one beside it (`use_btns`) uses it or leaves it out.
 - A line without a value is a placeholder: the module cannot be armed and nothing is driven. The same line twice, or one of a camera, LED, laser or
   shutter, is refused.
@@ -909,6 +916,14 @@ Widefield only. It replaces the ROI templates of the LabVIEW program and its cal
   recording runs, nothing waits for a file server: free space is asked in threads (`SPACE`), and starting one of four units looks after the
   others meanwhile (`in_time(meanwhile=)`). The auxiliary recorder keeps the folder that was checked when it began to listen.
 
+## What is in the pyRIS folder (engine/cleanup.py, gui/clean_up.py)
+
+- `look` counts the files of each kind (`KINDS`); a folder with no line of its own is counted under *Recordings and other files*. It takes seconds, so it runs in a thread.
+- `delete` takes only what has the name of a log file of pyRIS, or of a folder made by `helpers.scratch`, and only of a process that has ended. So a new kind of data is
+  safe without a line in this file. Every folder for temporary files has to be made with `helpers.scratch`, whose name holds the number of the process.
+- Links are neither followed nor counted. Both stop at the next file when a recording begins, here, in another pyRIS or after a crash of its program (`alone.running`).
+- Nothing is deleted without a press of the button. `tell` looks once, a minute after the start, and says so above `MUCH_GB`.
+
 ## Log file and command line (engine/journal.py, engine/words.py, gui/actions.py)
 
 - Each start of the program writes one file, `logs/pyris_<date>_<time>_<process>.log` in the pyRIS folder (not in git), in every mode.
@@ -954,6 +969,17 @@ Widefield only. It replaces the ROI templates of the LabVIEW program and its cal
   against the fixed version is only reported.
 - After the merge, `.github/workflows/speed-note.yml` writes the table as a comment on the pull request and adds it to the branch
   `speed-history` (`tools/speed_note.py`): all values in `history.csv`, and in its `README.md` the change of each merge against the fixed version.
+
+## Test coverage (.github/workflows/coverage.yml)
+
+- Once a night, if `master` has changed, GitHub runs all tests on Windows and Linux with coverage.py and joins both: a line counts as covered
+  if a test ran it on one of the two. It is a workflow of its own, so that the merge queue does not get slower. No merge depends on the result.
+- The branch `coverage` has the result (`tools/coverage_note.py`): the percentage per folder and the files with most lines left in its `README.md`,
+  every night in `history.csv`. The page of the run has a report with every line (`coverage-lines`).
+- Lines in processes that pyRIS starts count too. A process that is killed writes nothing, so the true value is a little higher.
+- Linux draws the virtual reality without a graphics card (extra `vr`). `engine/vr/scene.py` is left out: it runs only on the card, never in Python.
+- Low values are expected for `drivers/`: the tests have only simulated devices. A covered line was run, which does not mean that its result was checked.
+- By hand: `uv run --group coverage --extra twophoton --extra behaviour coverage run tools/part_of_tests.py 1/1`, then `coverage combine` and `coverage report`.
 
 ## User profiles
 
@@ -1001,7 +1027,7 @@ Widefield only. It replaces the ROI templates of the LabVIEW program and its cal
   Everything on every page can be detached: `tests/test_detach_everywhere.py` opens all pages of each kind of program and fails if a panel,
   plot, image or table is in no part. A new engine needs a setup in its list.
 - The light tests on Devices go off when nobody sees them any more: their page is left, or their own window closes while another page is open.
-- What is made after the start, such as the setups on the page VR controller, calls `restore()` when it is there and `leave()` before it is deleted.
+- What is made after the start, such as the setups in the view VR controller, calls `restore()` when it is there and `leave()` before it is deleted.
   `add()` gives the Detacher parts that are on none of its pages: the page that several setups have together, and with `join()` Spine3D and
   Hologram. When such a window closes, its parts go back, and they come out again at the same place with it.
 - A window that belongs to no setup (`FewPages`: Train models, the overview of several setups) keeps its parts with its place (`OwnPlace.display`),
@@ -1667,7 +1693,7 @@ One general module in place of the many LabVIEW programs for licks, water and ai
 - **A recorder in the imaging program** has its own engine, settings file and threads; it takes the stack ID straight from the imaging engine.
   The page is built when it is first opened.
 
-### The page VR controller (engine/vr/host.py, gui/vr/page.py)
+### The view VR controller of the page Sensory stimuli (engine/vr/host.py, gui/vr/page.py)
 
 - **It holds the windows of the separate programs** (`VRWindow`, `VRControlWindow`, `UnitsWindow` of either), without their top bars. They are `guests` of the window
   around them: started, asked and closed with it. Their engines draw and give signals in processes of their own.
@@ -1723,7 +1749,12 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
 - **In the data viewer** (`film.py`) are the points that the window showed: those below the setting *Likelihood* of that recording are left out. The marks are the same
   (`gui/behaviour/marks.py: Marks`). Any word can be in the names of its files, so a camera is known by its `.json`, `.avi` or `_points.csv`.
 - **As a page** (`gui/behaviour/page.py`) of the auxiliary recorder or of an imaging program it is the window and the engine of the program of its own, with a `host`
-  (`engine/ephys/host.py`) that gives the stack ID, and with simulated devices the start signal. With a real camera the start signal comes over its own wire here too.
+  (`engine/ephys/host.py`) that gives the stack ID, and with simulated devices the start signal. With a real camera the start signal comes over its own wire here too,
+  or from the trigger channel of the auxiliary recorder on this computer.
+- **The start signal from the recorder** (`engine/auxrec/start_signal.py`, driver `trigger_in/recorder.py`): the read loop of the recorder writes the time of each edge and up to when all
+  are known into a named piece of memory (no file, no lock, nobody waits). The time of a sample is that of the earliest block of the last 10 s, so a late block does not move an edge. The writer of
+  the camera process holds each image until the signal is known at its time, at most one block (`analog_in.block_ms`), or 1 s if the recorder falls silent; that is not
+  counted as waiting for the disk. A recorder that does not listen ends no recording. Simulated recorders tell nothing, so that they cannot start real recordings
 - **Only the values** (`save.images: none`): the points are the raw data then. The camera process writes the time of each image (`eyefile.TimesWriter`) and gives every one of them away;
   the tracking takes one after the other (`Frames.next`, `frames.MANY` places) and is not slowed down (`room.VALUES_STEPS`). Images without points are counted and are a problem of
   the recording. While the tracking is not ready, the camera process is told to save the images (`BehaviourEngine._save_what`).
@@ -1859,7 +1890,7 @@ Lights in turn through one fibre, one detector: the 405 and 561 nm lasers of rig
 - **Lights** go on only by the button and stay on between recordings, so that the seconds before a trigger have light too. They go off with Lights off, Stop
   listening, any error of the board, closing, and if the copy of a light shows no pulse for 2 s. If switching off is not confirmed, it says so.
 - **Power** of a laser with a `device` is set over its own port, refused above the lower limit of setup and device. Its emission is off while the lights are off.
-- Not run on a real board: `rigs/rig1-wf-optostim-photometry/TODO.md`.
+- Not run on a real board: `rigs/rig1-wf-optostim/photometry/TODO.md`.
 
 ## VR controller (engine/vrcontrol/, gui/vrcontrol/, drivers/ball/, drivers/analog_out/)
 
@@ -1894,7 +1925,7 @@ ported; its sensor is (`drivers/ball/rotary_encoder.py`).
 - **One board, two programs**: each has its own tasks and closes only those. The device is never reset.
 - **A process of its own** (`process.py`), at high priority on Windows: one thread there reads the sensor and sets the outputs, and shares
   Python with nothing that the window does. The window has a stand-in for the engine with the same commands and values. This holds for the program, for the page
-  *VR controller* and for each of several setups on one computer (`rig1-wf-1c-4x-aux`, `gui/vrcontrol/units_window.py`). Commands and changed settings go through a pipe, the
+  *VR controller* and for each of several setups on one computer (`rig1-wf-1c-4x vrcontrol`, `gui/vrcontrol/units_window.py`). Commands and changed settings go through a pipe, the
   values for the display come back 30 times a second. A process that has ended is told with an error on its page and is started again with
   Connect all; the others do not notice. If the program of the window is gone, each process sets its outputs to 0 V and ends.
   `settings.shared_by_units` refuses two setups with the same board, sensor or file.
@@ -2198,7 +2229,7 @@ sparse noise.
 - **Markers**: voltage of the condition while it is shown, 0 V otherwise. Set by software just after the first picture was taken.
 - **Closing** ends the process, which sets the marker outputs to 0 V; it says so if that failed.
 - Not run with a real projector or board: `rigs/rig4-2p-aux/vr/TODO.md`. Not there yet: patches that the VR controller asks for (`lfmSensoryMap.py`).
-- **Two flat displays in a V** (`screen.shape: flat`, `drivers/vr_screen/displays.py`, setup `rig1-wf-1c-4x-aux vr`): the shader takes the place of each pixel in
+- **Two flat displays in a V** (`screen.shape: flat`, `drivers/vr_screen/displays.py`, setup `rig1-wf-1c-4x vr`): the shader takes the place of each pixel in
   cm and from it the direction from the eye; everything after that is the same as for the ring. One picture over both displays, so that they change
   together. The place of the displays is measured and entered (`screen.flat`); without it only the grey is shown. Simulated displays have a place of their own.
 - **Drawn on the glass**: `stripes` and `screen_gratings`, for flat displays only, take the place of the two stimuli of the lab's program for

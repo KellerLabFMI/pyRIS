@@ -59,12 +59,13 @@ class Recorder:
     """Works in three threads, and one more for the stimulation. send((what, value)) tells the engine:
 
     ("live", zero of the clock), ("began", {...}), ("fell", file), ("ended", {...}), ("now", {...}), ("missed", why),
-    ("error", text), ("stopped", why), ("pulses_from", what they come from), ("pulses", (time, states)), ("pulses_lost", why)"""
+    ("signal", why it is not known, or an empty text), ("error", text), ("stopped", why), ("pulses_from", what they come from), ("pulses", (time, states)), ("pulses_lost", why)"""
 
     WAITING_BYTES = 1e9  # of images that wait for the disk. What comes then is not saved, so that the memory does not fill up; the recording goes on
     POLL_S = 0.002
     MISSED_S = 0.009  # not looked at the signal for so long: the gap of 10 ms between two files may have been missed
     SILENT_S = 5.0  # no image for so long is an error
+    UNHEARD_S = 2.0  # the start signal cannot be known for so long: it is said
     TOLD_S = 0.2
 
     def __init__(self, camera, trigger, send, give=lambda *_: None, pulse_in=None):
@@ -108,7 +109,7 @@ class Recorder:
         self.camera.start()
         self.send(("live", self._zero))
         self._threads = [threading.Thread(target=work, args=args, name=name, daemon=True) for work, args, name in (
-            (self._watch, (halt,), "watch signal"), (self._read, (halt, images), "read camera"), (self._write, (halt, images), "write"))]
+            (self._watch_timed if self.trigger.timed else self._watch, (halt,), "watch signal"), (self._read, (halt, images), "read camera"), (self._write, (halt, images), "write"))]
         for t in self._threads:
             t.start()
         if self.pulse_in is not None and not (self._pulses and self._pulses.is_alive()):
@@ -150,6 +151,45 @@ class Recorder:
                 self.high = high
                 self._looked = before = now
                 time.sleep(self.POLL_S)  # not halt.wait: on Windows that takes 16 ms
+        except Exception as error:
+            self.send(("error", f"Not listening any more: the start signal cannot be read: {error or type(error).__name__}"))
+            halt.set()
+        finally:
+            self._looked = float("inf")  # nothing more will come
+            _short_sleeps(False)
+
+    def _watch_timed(self, halt):
+        """For a start signal whose changes come a little later, with their times. The writer waits until the signal is known at the time of an image."""
+        why, newest, high = None, 0.0, False  # newest: time of the last change
+        unheard, told = None, False
+        _short_sleeps(True)
+
+        def change(t, level, seen):
+            nonlocal why, newest
+            if level != why:
+                newest = max(newest, t)
+                self._changes.append((newest, level, seen))
+                why = level
+
+        try:
+            while not halt.is_set():
+                now = time.perf_counter()
+                changes, known, problem, gap = self.trigger.look()
+                if gap and self.high:
+                    self.send(("missed", "changes of the signal may have been missed, because the auxiliary recorder was not heard for a while"))
+                for t, high, seen in changes:
+                    self.by_hand = self.by_hand and not high  # the signal goes before
+                    change(t, SIGNAL if high else HAND if self.by_hand else "", seen)
+                self.by_hand = self.by_hand and not high
+                # while it is not known it stays as it was: nothing ends a recording but the signal
+                change(known, SIGNAL if high else HAND if self.by_hand else "", True)
+                self.high = high
+                self._looked = max(self._looked, known)
+                unheard = (unheard or now) if problem else None
+                if told != (late := unheard is not None and now - unheard > self.UNHEARD_S):
+                    told = late
+                    self.send(("signal", problem))
+                time.sleep(self.POLL_S)
         except Exception as error:
             self.send(("error", f"Not listening any more: the start signal cannot be read: {error or type(error).__name__}"))
             halt.set()
@@ -212,6 +252,7 @@ class Recorder:
     def _write(self, halt, images):
         before, times, told = None, collections.deque(maxlen=60), 0.0
         late, given = 0.0, -1e9
+        held = 0  # images that came while the signal was not known yet: they do not wait for the disk
         reason = ""
         try:
             while True:
@@ -225,17 +266,21 @@ class Recorder:
                     break
                 image, number, t = got  # image None: there was no memory for it
                 self._done += image is not None
-                while self._looked < t:
-                    time.sleep(0.0005)
+                since, held = t, max(0, held - 1)
+                if self._looked < t:
+                    while self._looked < t:
+                        time.sleep(0.0005)
+                    if self.trigger.timed:
+                        since, held = time.perf_counter(), images.qsize()
                 self._follow_signal(t)
                 missing = 0 if before is None else max(0, number - before - 1)
                 before = number
                 self.lost += missing
                 f = self._file
                 saved = self._save(f, image, t, missing) if f is not None else -1
-                late = max(late, time.perf_counter() - t)
+                late = max(late, time.perf_counter() - max(since, t))
                 every = f is not None and f.save["images"] == "none"  # nothing else is kept of it
-                if image is not None and (every or images.empty() and t - given >= self.give_every_s):
+                if image is not None and (every or images.qsize() <= held and t - given >= self.give_every_s):
                     given = t
                     self.give(image, number, t, f.number if f else 0, f.count - 1 if f else -1, saved)
                 times.append(t)

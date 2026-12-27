@@ -14,6 +14,7 @@ from labstyle import SIZE
 from ..engine import brainmap
 from ..engine.brainalign import Shot
 from ..engine.brainmap import FOURTEEN, SECOND, Placement
+from ..engine.config import top_count
 from . import theme
 from .image_panel import MANY, ImagePanel
 from .regions import go_on
@@ -91,6 +92,7 @@ class BrainWindow(QtWidgets.QDialog):
         lay.setContentsMargins(*[SIZE["padding"]] * 4)
         lay.setSpacing(SIZE["gap"])
         self.image = ImagePanel("", (self.engine.sensor.width, self.engine.sensor.height))
+        self.image.set_top_count(top_count(self.engine.cfg))
         lay.addWidget(self.image, 1)
         self.overlay = BrainOverlay(self.image)
         self.points = [pg.TargetItem(movable=True, size=14) for _ in range(2)]

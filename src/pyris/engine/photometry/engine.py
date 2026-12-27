@@ -13,7 +13,7 @@ The lights are on from Lights on until Lights off, also between recordings: a st
 seconds before the trigger. They go off with the listening, with an error, and when the program closes.
 
 Script use:
-    eng = PhotometryEngine(load_config("rigs/rig1-wf-optostim-photometry/rig.yaml")); eng.wait_ready()
+    eng = PhotometryEngine(load_config("rigs/rig1-wf-optostim/photometry/rig.yaml")); eng.wait_ready()
     eng.listen(); eng.lights_on(); ...; eng.lights_off(); eng.stop(); eng.shutdown()
 """
 

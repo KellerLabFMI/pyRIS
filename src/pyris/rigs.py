@@ -12,7 +12,7 @@ The computer beside an imaging setup is one setup too, <setup>-aux. What its rig
 reality, which run on the same computer, are its parts: folders vrcontrol and vr in its folder, each with settings of its own. They open as a page of
 the recorder, or alone (--rig "rig4-2p-aux vrcontrol"), and the start window does not list them. Where the inputs of the recorder are not known yet,
 the rig.yaml of the setup is that of the VR controller. The behaviour camera is a part too: folder behaviour. The EEG on the computer of an imaging setup is a part of that one: folder eeg, its page
-Electrophysiology."""
+Electrophysiology. A setup on a single computer has no -aux: its VR controller, virtual reality and photometry are parts of it (rig1-wf-optostim, rig1-wf-1c-4x)."""
 
 from __future__ import annotations
 
@@ -24,7 +24,9 @@ from pathlib import Path
 import yaml
 
 from .engine import aliases, config, shared
-from .engine.config import REPO_ROOT, _merge, around_part, kind_of, part_files, private_file, private_missing, read_rig, read_yaml, setup_id
+from .engine.config import (
+    REPO_ROOT, _merge, around_part, kind_of, on_computer_of, part_files, private_file, private_missing, read_private, read_rig, read_yaml, setup_id,
+    unknown_parts)
 from .engine.renamed import carry_files, new_name
 
 RIG_FOLDER = REPO_ROOT / "rigs"
@@ -104,16 +106,15 @@ class Rig:
 
 
 def read(path: Path) -> Rig:
-    whole = _merge(read_yaml(path), read_yaml(private_file(path)))
+    whole = _merge(read_yaml(path), read_private(path))
     data = whole.get("rig") or {}
     engine = data.get("engine", "widefield")
     if engine not in ENGINES:
         raise ValueError(f"{path}: there is no engine {engine!r}.")
     made = bool(data.get("made_in_pyris"))
-    if (whole_path := around_part(path)) and not data.get("computers"):
+    if (host := on_computer_of(path)) != path and not data.get("computers"):
         # a part goes with its setup, unless it names another one: the EEG of a Main can be on its Listener
-        there = whole_path.parent.parent / data["computers_of"] / "rig.yaml" if data.get("computers_of") else whole_path
-        data = {**data, "computers": read(there).computers}
+        data = {**data, "computers": (_merge(read_yaml(host), read_private(host)).get("rig") or {}).get("computers")}
     return Rig(id=setup_id(path), path=path, title=data.get("title", ""), engine=engine,
                computers=tuple(str(c).lower() for c in data.get("computers") or ()), made=made,
                auxrec=tuple((whole.get("auxrec") or {}).items()), vr=tuple((whole.get("vr") or {}).items()),
@@ -197,6 +198,12 @@ def for_computer(known: dict, computer: str | None = None) -> list[Rig]:
     """Setups that name this computer."""
     computer = (computer or socket.gethostname()).lower()
     return [r for r in known.values() if computer in r.computers and not r.is_part]
+
+
+def not_used(rig: Rig) -> str:
+    """Sections in the private file of this setup that no program reads, for example because of a typing mistake, or an empty text."""
+    wrong = [] if on_computer_of(rig.path) != rig.path else unknown_parts(rig.path)
+    return f"{private_file(rig.path)}: not used, because nothing with this name runs on the computer of {rig.id}: {', '.join(wrong)} (under parts)." if wrong else ""
 
 
 def last_choice(folder: Path | None = None) -> dict:

@@ -5,7 +5,7 @@ on it goes on working; a note with a button to put it back keeps its place. cfg[
 where, and where the main window is; cfg["display"]["borders"] which borders between them were dragged (borders.py). It is kept with the other settings, so
 every user profile has its own. A main window without a saved place opens maximised (fill). One that has no profile: OwnPlace.
 
-What is made later (another setup on the page VR controller, a 3D window) is told with restore(), add() or join(), and leave() before it goes.
+What is made later (another setup on the view VR controller, a 3D window) is told with restore(), add() or join(), and leave() before it goes.
 """
 
 from __future__ import annotations
