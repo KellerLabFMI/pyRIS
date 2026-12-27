@@ -975,15 +975,17 @@ def test_the_window_in_playback(tmp_path, monkeypatch):
         w.flat.click()  # only the picture is made anew
         pump(lambda: not w.job.plan.flat and w.job.state == "idle")
         assert w.job.has("find") and w.job.result is found and w.table.rowCount() == len(found["spines"])
-        w.flat.click()
-        pump(lambda: w.job.plan.flat and w.job.state == "idle")
 
         # the headset shows what the window shows, and one can switch there
         monkeypatch.setattr(headset, "PORT", 0)
         monkeypatch.setattr(headset, "own_folder", lambda: tmp_path / "key")
         w.headset_btn.click()
         offer = w.headset_window.offer
-        pump(lambda: offer._shown is not None)
+        pump(lambda: offer._shown is not None and len(offer._shown.channels) == 3)
+        before = offer._shown
+        w.flat.click()  # the images are made and loaded again while the headset looks: it gets the new ones
+        pump(lambda: w.job.plan.flat and w.job.state == "idle" and w._shown == (w.job, w.job.scene_number) and offer._shown.channels[0].scene is w._seen)
+        assert not offer._shown.same_points(before)
         now, look = offer._shown, lambda: headset.about(offer._shown)
         assert [(c.name, c.shape) for c in now.channels] == [("Images", False), ("Dendrites", True), ("Spines", True)] and now.look.way == "brightest"
         assert look()["ways"] == [["brightest", "Images"], ["solid", "Model"]] and all(np.allclose(c.scene.extent_um, w._seen.extent_um) and len(c.scene.points) for c in now.channels)

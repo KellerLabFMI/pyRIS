@@ -22,7 +22,7 @@ import yaml
 from . import computer
 from ..drivers import NONE, SIMULATED, catalogue
 from . import lab_shared, lightpath, profiles, users
-from .config import LAB_KEYS, LAB_REPO, _merge, camera_timed, complete, defaults, installed_cameras, kind_of, load_config, private_file, read_rig, read_yaml, setup_id, shared_lab
+from .config import DEFAULT_CONFIG_PATH, LAB_KEYS, LAB_REPO, _merge, camera_timed, complete, defaults, installed_cameras, kind_of, lab_wide, load_config, private_file, read_rig, read_yaml, setup_id, shared_lab
 from .ephys.device import usual_channels
 from .savefile import read_bytes, write_text
 
@@ -62,12 +62,10 @@ def check_public(text: str) -> str:
 def placing(main: str, kinds, recorder: bool = False) -> dict:
     """How further kinds of devices go with a setup whose own engine is main: kind -> ("page", imaging | aux), a page in its window that follows its
     recordings, or ("beside", shared | separate), a window beside it with recordings of its own. recorder: it has an auxiliary recorder as a page."""
-    out, camera = {}, False
+    out = {}
     for name in kinds:
         kind = kind_of(name)
-        again = kind == "behaviour" and camera  # there is one page for it
-        camera = camera or kind == "behaviour"
-        if kind in FOLLOWERS and main in IMAGING + RECORDERS and not again:
+        if kind in FOLLOWERS and main in IMAGING + RECORDERS:
             out[name] = "page", "imaging" if main in IMAGING else "aux"
         elif kind in RECORDERS and main in IMAGING and not recorder:
             out[name], recorder = ("page", "imaging"), True
@@ -276,7 +274,8 @@ def rig_file(cfg: dict) -> dict:
     engine = cfg["rig"]["engine"]
     base = complete(copy.deepcopy(defaults(engine)))
     catalogue.blank(base)
-    own = {k: v for k, v in cfg.items() if k in base and k not in ("optics_file", *LAB_KEYS)}
+    of_lab = set(LAB_KEYS) - ({"file_prefix"} if not lab_wide(DEFAULT_CONFIG_PATH) else set())  # a prefix of this setup alone stays in its file
+    own = {k: v for k, v in cfg.items() if k in base and k != "optics_file" and k not in of_lab}
     out = {"rig": {**cfg["rig"], "computers": []},
            "hardware": {k: v for k, v in cfg["hardware"].items() if k in catalogue.engine_kinds(engine) or v != base["hardware"].get(k)}}
     if "opto" in cfg["hardware"]:

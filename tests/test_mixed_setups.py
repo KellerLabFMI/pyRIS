@@ -421,7 +421,7 @@ def test_cameras_of_the_same_kind_need_their_serial_numbers(folder, app, monkeyp
 
 def test_what_only_listens_beside_reads_the_file_of_the_setup():
     assert newrig.placing("widefield", ["behaviour", "behaviour-2", "auxrec", "auxrec-2", "twophoton-2"]) == {
-        "behaviour": ("page", "imaging"), "behaviour-2": ("beside", "separate"), "auxrec": ("page", "imaging"), "auxrec-2": ("beside", "separate"),
+        "behaviour": ("page", "imaging"), "behaviour-2": ("page", "imaging"), "auxrec": ("page", "imaging"), "auxrec-2": ("beside", "separate"),
         "twophoton-2": ("beside", "shared")}
     assert [config.kind_of(n) for n in ("widefield-2", "fiber", "A", "widefield-x", "widefield-")] == ["widefield", "fiber", "", "", ""]
 

@@ -11,7 +11,7 @@ from PySide6 import QtCore, QtWidgets
 
 from ..drivers import catalogue, choices, devices, drivers, fixed_settings
 from ..engine import newrig
-from ..engine.config import LAB_REPO, START_OUT, complete, defaults, has_opto, installed_cameras, save_overrides
+from ..engine.config import LAB_REPO, START_OUT, complete, defaults, has_opto, installed_cameras, prefix_problem, save_overrides
 from . import clean_up, tables, theme
 from .ephys_traces import SETTING as EPHYS_FOLDERS
 from .pages import Room
@@ -42,6 +42,11 @@ def _set(cfg, path, value):
     v[path[-1]] = value
 
 
+# of settings that every program has on its own page
+TIPS = {("file_prefix",): "How the names of the files begin; the stack ID follows: S1-T350012. Main and Listeners need the same one, else their files are not "
+                          f"put together. For all setups at once: file_prefix in pyris/rigs/lab.yaml of {LAB_REPO}."}
+
+
 class _Field:
     """One input bound to a config path."""
 
@@ -50,7 +55,7 @@ class _Field:
         off: {value: why} of a choice: shown, but it cannot be chosen."""
         self.path, self.label, self.kind = path, label, kind
         self.options = options or []
-        self.tip, self.warning = tip, warning
+        self.tip, self.warning = tip or TIPS.get(tuple(path), ""), warning
         self.missing = None  # cfg -> why the tick cannot be set at present, or ""; its words stand below it
         self.new_row, self.box = kind == "light", None  # box: its cell on the page; hidden while it does not apply
         if kind in ("bool", "not"):
@@ -82,8 +87,8 @@ class _Field:
                 w.setSuffix(suffix)
         else:  # text, list (comma separated), pair (two floats), points (pairs with ; between them)
             w = QtWidgets.QLineEdit()
-        if tip:
-            w.setToolTip(tip)
+        if self.tip:
+            w.setToolTip(self.tip)
         self.widget = w
 
     def load(self, cfg):
@@ -660,6 +665,8 @@ class SettingsPage(QtWidgets.QWidget):
                         _set(new, f.path, f.value())
             if name == "LEDs":
                 _check_leds(new)
+            if new.get("file_prefix") != old.get("file_prefix") and (problem := prefix_problem(new["file_prefix"])):
+                raise ValueError(problem)
             if self.check is not None:
                 self.check(new)
         except Exception as error:

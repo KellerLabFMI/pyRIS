@@ -10,6 +10,19 @@ The files of the auxiliary recorder are described [with that program](auxiliary-
 
 All files of one recording share the name `S1-T<stackID>`.
 
+**Another prefix than `S1-T`:** enter it once for all setups in `pyris/rigs/lab.yaml` of the lab's [private settings](setups-and-devices.md#private-settings):
+
+```yaml
+file_prefix: 'Mouse-'     # Mouse-350012_ch525.wid
+```
+
+- It counts from the next start of pyRIS on, on every computer that reads this lab-config. It then comes before Settings and profiles, where it can no longer
+  be changed. A setup with a `file_prefix` in its own private `rig.yaml` keeps that one.
+- Without a lab-config: Settings, *General*, *File name prefix*. Enter the same on the Main and on all Listeners, in each program, otherwise the *Data viewer*
+  does not put their files together.
+- Letters, digits and `-`, at most 30. Not a digit at the end, because the stack ID follows, and no `_` or `.`, because they begin what stands behind the stack ID.
+- Recordings keep their names. The *Data viewer* opens those with any prefix. The stack IDs go on as before.
+
 | Folder | What is in it |
 |---|---|
 | save folder of the Imaging page | the movies with their settings (`.wid` and `.wii`, `.bin` and `.ini`, or `.tif` and `.h5`), and what is switched on in Settings, *Storage*: `_acq.json` and the compressed copy |
