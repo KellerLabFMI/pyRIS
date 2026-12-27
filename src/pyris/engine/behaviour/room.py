@@ -5,7 +5,7 @@ but they still take processor time and memory. So if images wait longer than usu
 then the tracking go down one step after the other, until the recording has caught up. After a quiet time it is tried one step up again. Each time
 that this was too early, the quiet time is doubled.
 
-Where only the values are saved (save.images: none), the tracking does not give way.
+In a recording that does not keep every image, the tracking does not give way.
 
 As a page of an imaging program they give way in the same way when the images of that program wait for the disk, and with several behaviour cameras on this
 computer when those of another one wait.
@@ -31,7 +31,7 @@ STEPS = (Step(20, 1, math.inf, math.inf, "Full live view and tracking"),
          Step(0, 1, 0, 1, "Live view and tracking paused"))
 
 
-# where only the values are saved they are the raw data: the tracking goes on
+# where not every image is saved the values are the raw data: the tracking goes on
 VALUES_STEPS = tuple(step._replace(tracking_hz=math.inf, words=words) for step, words in zip(STEPS, (
     "Full live view", "Smaller live view, 5 times per second, and tracking with fewer cores", "Live view once per second", "Live view paused")))
 
@@ -45,14 +45,14 @@ class Room:
         """tell(words, level): into the log."""
         self.tell = tell
         self.level = 0
-        self.values_only = False  # no images are saved
+        self.keep_tracking = False  # not every image of this recording is saved
         self._quiet_s = self.QUIET_S
         self._since: float | None = None  # images are late without a break, or have been since the last step down
         self._late = self._up = -math.inf  # when images were late, and when it went one step up
 
     @property
     def step(self) -> Step:
-        return (VALUES_STEPS if self.values_only else STEPS)[self.level]
+        return (VALUES_STEPS if self.keep_tracking else STEPS)[self.level]
 
     def look(self, recording: bool, now: float, late_s: float, around: str = "") -> bool:
         """For each message of the camera process. late_s: the longest that an image has waited since the message before. around: whose

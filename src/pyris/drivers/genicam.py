@@ -38,7 +38,7 @@ class GenicamCamera:
         try:
             from harvesters.core import Harvester, ParameterKey, ParameterSet
         except ImportError as error:
-            raise RuntimeError(f"The packages for GenICam cameras are not installed ({error}). In the folder of pyRIS: uv sync --extra behaviour") from None
+            raise RuntimeError(f"The packages for GenICam cameras are not installed ({error}). In the folder of pyRIS: uv sync --extra cameras (imaging) or --extra behaviour") from None
         self._harvesters, self._camera, self._running = [], None, False
         files = producers()
         if not files:

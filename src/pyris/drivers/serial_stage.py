@@ -6,6 +6,8 @@ the setup can say (motor, invert). The travel has to be entered: a stage without
 
 from __future__ import annotations
 
+import copy
+
 from ..engine.device import Wire
 from ..engine.twophoton.devices import Stage, zero_too_near
 
@@ -23,7 +25,7 @@ def wiring(counts_hint: str = "", counts_needed: bool = False) -> tuple:
 
 
 class SerialStage(Stage):
-    """A driver implements _hello (after opening), _read_counts, _send and _stop."""
+    """A driver implements _hello (after opening), _read_counts, _send and _stop; and _counted, so that motor and travel can be found by hand (stagevalues.py)."""
 
     COUNTS = None  # per µm, the same for all axes of this controller. None: has to be entered for each axis
     MOTORS = (1, 2, 3)
@@ -60,6 +62,32 @@ class SerialStage(Stage):
             self.port = None
             raise
         self.connected = True
+
+    def _counted(self, motor: int) -> float | None:
+        """What a motor counts, also one that is entered for no axis; in COUNTS per µm, if this driver knows how long its counts are. None: there is none."""
+        raise NotImplementedError("This stage does not tell what its motors count.")
+
+    def counts(self):
+        return {m: (round(c), None) for m in self.MOTORS or (1,) if (c := self._counted(m)) is not None}
+
+    @classmethod
+    def counts_once(cls, cfg):
+        """Also while the stage is locked: the caller has asked the user that nobody touches the control box now. It only asks for positions."""
+        import serial
+
+        from . import apply, expected
+        cfg = copy.deepcopy(cfg)
+        apply(cfg, expected(cfg, "stage"))  # its baud rate
+        if not cfg["stage"]["com_port"]:
+            raise RuntimeError("The serial port of the stage is not entered (Settings, Stage).")
+        dev = cls(cfg)
+        dev.axes = ()  # none is needed for this
+        dev.port = serial.Serial(dev.d["com_port"], int(dev.d["baud"]), timeout=cls.TIMEOUT_S, write_timeout=1)
+        try:
+            dev._hello()
+            return dev.counts()
+        finally:
+            dev.port.close()
 
     def _motor(self, axis):
         return self.d["axes"][axis]["motor"]

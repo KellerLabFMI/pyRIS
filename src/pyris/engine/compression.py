@@ -15,7 +15,7 @@ frame, plus the .wii settings as attributes. Codecs:
          MATLAB needs the HDF5 plugin folder: setenv('HDF5_PLUGIN_PATH', <hdf5plugin.PLUGIN_PATH>)
          before h5read (print it with `pyris-compress --plugin-path`).
   gzip   built into every HDF5 reader, plain MATLAB h5read works; slower to write.
-`pyris-compress --to-wid file.h5` restores the exact original .wid (verified byte for byte).
+`pyris-compress --to-wid file.h5` restores the exact original .wid (verified byte for byte), with the ending that it had (endings.py).
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .endings import raw_beside
 from .savefile import replace
 from .widfile import HEADER, WidReader, WidWriter, read_wii
 
@@ -158,9 +159,10 @@ def verify(wid_path, h5_path, wait=lambda: None) -> bool:
 def h5_to_wid(h5_path, wid_path=None) -> Path:
     import h5py
     h5_path = Path(h5_path)
-    wid_path = Path(wid_path) if wid_path else h5_path.with_suffix(".wid")
-    w = WidWriter(wid_path)
+    wid_path = Path(wid_path) if wid_path else None
     with h5py.File(h5_path, "r") as f:
+        wid_path = wid_path or h5_path.with_suffix(f".{f.attrs.get('Raw_ending', 'wid')}")
+        w = WidWriter(wid_path)
         ds = f["frames"]
         for i in range(0, ds.shape[0], 32):
             for fr in ds[i:i + 32]:
@@ -236,8 +238,8 @@ def main(argv=None) -> int:
         return 0
     files = []
     for path in map(Path, a.paths):
-        pattern = "*.h5" if a.to_wid else "*.wid"
-        files.extend(sorted(path.rglob(pattern)) if path.is_dir() else [path])
+        found = path.rglob("*.h5") if a.to_wid else {*path.rglob("*.wid"), *(p for wii in path.rglob("*.wii") if (p := raw_beside(wii)).exists())}
+        files.extend(sorted(found) if path.is_dir() else [path])
     status = 0
     for path in files:
         t0 = time.time()

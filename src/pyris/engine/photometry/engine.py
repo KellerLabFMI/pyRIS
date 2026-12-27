@@ -226,7 +226,7 @@ class PhotometryEngine(AuxRecEngine):
         if f.switched_later:
             f.problems.append("the lights were switched during the recording")
         used = {**self.cfg, "photometry": f.photometry, "channels": f.channels}  # as they are in the file
-        pulses = from_file(folder / f"{f.base}.lvd", *places(used), float(f.photometry["threshold_v"]), settle_samples(used, f.rate),
+        pulses = from_file(folder / f"{f.base}{f.raw}", *places(used), float(f.photometry["threshold_v"]), settle_samples(used, f.rate),
                            lags(used, f.rate))
         if not len(pulses):
             return f.lit

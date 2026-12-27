@@ -2,6 +2,7 @@
 
 import csv
 import json
+import threading
 import time
 
 import numpy as np
@@ -84,6 +85,20 @@ def test_the_start_trigger_that_does_not_come_is_told(make, tmp_path):  # noqa: 
     assert "the start trigger did not come" in e.recordings[0]["problems"][0] and e.recordings[0]["seconds"] > 0.5
 
 
+def test_it_waits_only_once_it_knows_the_last_recording():
+    """Whoever starts a recording on the other computer before that would get no images: the page must not say yet that the imaging waits."""
+    answers = threading.Event()
+    w = Waiting(lambda: answers.wait(10) and {"stack_ids": [5], "recording": "S1-T5"})
+    try:
+        time.sleep(0.05)
+        assert not w.ready
+        answers.set()
+        until(lambda: w.ready)
+        assert w.take() is None
+    finally:
+        w.end()
+
+
 def test_waiting_for_a_new_stack_id():
     told = [{"stack_ids": [5], "recording": "S1-T5"}]
 
@@ -93,7 +108,7 @@ def test_waiting_for_a_new_stack_id():
         return told[0]
     w = Waiting(read)
     try:
-        time.sleep(0.3)
+        until(lambda: w.ready)
         assert w.take() is None and w.error == ""  # what is there at first is an old one
         told[0] = RuntimeError("The folder cannot be reached")
         until(lambda: w.error == "The folder cannot be reached")
@@ -193,7 +208,6 @@ def test_the_eeg_on_the_other_computer_starts(start, tmp_path, kind):  # noqa: F
     w.until(lambda: w.engine.state == "live" and w.rec_btn.isEnabled())
     w.rec_btn.click()
     w.until(lambda: w.state_shown() == ("active", "Listener: waits until EEG starts") and not w.rec_btn.isEnabled())
-    time.sleep(0.3)
     (tmp_path / "records").mkdir(exist_ok=True)
     (tmp_path / "records" / "S1-T41_EEG_events.csv").write_text("", encoding="utf-8")  # the other program may write into the same folder
     stackid.write_current(file, "S1-T41", "rig2-wf-1c eeg", [41])
