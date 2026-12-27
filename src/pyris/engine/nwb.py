@@ -399,9 +399,11 @@ def make(path: Path, say=print) -> str:
     import h5py
 
     from .combine import OURS, TEMP, combine
-    from .nwbmovie import beside as unfinished, recover
+    from .nwbmovie import beside as unfinished, recover, written_elsewhere
     r, began = _read(path), time.time()
     for movie in [f / name for f in folders_of(r) for name, *_ in files_now(r) if (f / name).is_file() and unfinished(f / name).exists()]:
+        if computer := written_elsewhere(movie):
+            raise RuntimeError(f"{computer} still records into {movie.name}, or was switched off meanwhile.")
         recover(movie)  # its program was killed while it recorded
     files, folders = files_now(r), folders_of(r)
     out, base = folders[0], r["base"]

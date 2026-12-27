@@ -1681,6 +1681,8 @@ class Engine(StartsUp):
         if (laser or galvo is not None or sweep is not None) and not self.has_opto:
             raise RuntimeError("The opto stimulation is controlled by the auxiliary computer (Settings, General)." if self.opto_on_aux
                                else "This rig has no opto stimulation (Settings, General).")
+        if galvo is not None and not all(abs(float(v)) <= float(self.cfg["galvo"]["limit_v"]) for v in galvo):  # nor what is not a number
+            raise ValueError("This place is outside the galvo limits.")
         if laser:
             if not self.laser.connected:
                 raise RuntimeError(f"The laser is not connected. {self.laser.message}")
@@ -1940,9 +1942,13 @@ class Engine(StartsUp):
         results = job.get("results", {})
         spots = [results.get(c, {}).get("spots", []) for c in range(self.n_cams)]
         n = len(job["volts"])
-        spots = [(s + [None] * n)[:n] for s in spots]
+        missing = [c for c in range(self.n_cams) if (r := results.get(c, {})).get("error") or r.get("missing") or len(spots[c]) != n]
+        spots = [[None] * n if c in missing else s for c, s in enumerate(spots)]  # after a lost image the others are not those of their place
         cc = self.cfg["calibration"]
         try:
+            if job["camera"] in missing:
+                why = str(job.get("error") or "").split("\n")[0].rstrip(".") or ("it was stopped" if job.get("stop_requested") else f"camera {job['camera']} has lost images")
+                raise RuntimeError(f"{why}. The calibration before it stays.")
             cal = calibrate(job["volts"], spots, camera=job["camera"], model=cc["model"], min_snr=float(cc["min_snr"]))
         except Exception as error:
             self._msg(f"Calibration failed: {error}", "ERROR")

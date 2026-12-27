@@ -169,9 +169,9 @@ class Notes:
             write_text(self._waiting(job), json.dumps(job, indent=1))
             if job["nwb"]:
                 nwb.ask(job["number"], job["base"], job["files"]["folders"], self._top(job), job["test"], self.say, job["checksum"])
-        folder = self.local / "waiting"
+        folder, no_number = self.local / "waiting", len(pauses)
         for path in sorted(folder.glob("*.json"), key=lambda p: p.name) if folder.is_dir() else ():
-            if self._new:  # a recording has just begun
+            if len(self._new) > no_number:  # a recording has just begun
                 return 0
             try:
                 job = json.loads(path.read_text(encoding="utf-8"))

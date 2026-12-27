@@ -78,7 +78,7 @@ class Show(threading.Thread):
         self.placers = [Placer(self.plan, raster, u, u["sync_hz"], arrivals(known, own)) for u, own in zip(units, inputs)]
         self.clock = Clock(units[0]["resolution_ps"], 1e9 / self.sync, units[0]["divider"])
         self.collector = None
-        self.left_out, self._problem, self._t = 0, "", time.monotonic()
+        self.left_out, self._problem, self._t, self.failed = 0, "", time.monotonic(), False
         self.todo, self.wake = deque(), threading.Event()
         self._set(job["show"])
         self.start()
@@ -102,6 +102,8 @@ class Show(threading.Thread):
         return max(p.number for p in self.placers)
 
     def offer(self, what) -> None:
+        if self.failed:  # nobody takes it any more: hours of photons would fill the memory
+            return
         self.todo.append(what)
         self.wake.set()
 
@@ -110,23 +112,23 @@ class Show(threading.Thread):
             self.wake.wait()
             time.sleep(self.EACH_S)
             self.wake.clear()
-            while self.todo:
-                what = self.todo.popleft()
-                if isinstance(what, tuple):
-                    board, more = what[0], [what[1]]
-                    while self.todo and isinstance(self.todo[0], tuple) and self.todo[0][0] == board:
-                        more.append(self.todo.popleft()[1])
-                    what = board, np.concatenate(more)
-                if what is None:
-                    return
-                try:
-                    if isinstance(what, dict):
-                        self._set(what)
+            try:
+                while self.todo:
+                    what = self.todo.popleft()
+                    if isinstance(what, tuple):
+                        board, more = what[0], [what[1]]
+                        while self.todo and isinstance(self.todo[0], tuple) and self.todo[0][0] == board:
+                            more.append(self.todo.popleft()[1])
+                        self._records(board, np.concatenate(more))
+                    elif what is None:
+                        return
                     else:
-                        self._records(*what)
-                except Exception as error:
-                    self.tell("show_failed", str(error) or type(error).__name__)
-                    return
+                        self._set(what)
+            except Exception as error:
+                self.failed = True
+                self.todo.clear()
+                self.tell("show_failed", str(error) or type(error).__name__)
+                return
 
     def _records(self, board: int, records) -> None:
         placer = self.placers[board]
@@ -232,7 +234,7 @@ class Run:
             every = [u.rates() for u in self.units]
             self.tell("rates", {"sync": every[0]["sync"], "inputs": [n for r in every for n in r["inputs"]], "photons": self.photons,
                                 "queue": sum(w.waiting for w in self.writers)})
-            if self.show.number != self._line:
+            if self.show.number != self._line or came and self.show.failed:
                 self._line, self.heard = self.show.number, now
         return came
 

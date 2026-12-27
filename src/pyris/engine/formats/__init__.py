@@ -43,6 +43,7 @@ _BRUKER = re.compile(r"(.+)_Cycle\d+_")  # any file of a cycle; the .xml of the 
 _open: weakref.WeakValueDictionary = weakref.WeakValueDictionary()  # (path, when it was written): File
 _lock = threading.Lock()
 _ours: dict[tuple, bool] = {}  # (path, when it was written): see is_recorded
+_combined: dict[tuple, bool] = {}  # the same for is_combined
 
 
 def is_recorded(path) -> bool:
@@ -62,6 +63,24 @@ def is_recorded(path) -> bool:
     except OSError:
         return False
     return _ours[key]
+
+
+def is_combined(path) -> bool:
+    """All files of a recording in one .h5 (combine.py), which is called as the recording. With a prefix that is not the usual one a look into the file decides."""
+    path = Path(path)
+    if path.suffix != ".h5" or not re.fullmatch(r"[A-Za-z0-9-]*[A-Za-z-]\d+", path.stem):
+        return False
+    if re.match(r"S\d+-T\d", path.name):
+        return True
+    try:
+        key = str(path), path.stat().st_mtime_ns
+        if key not in _combined:
+            import h5py
+            with h5py.File(path, "r") as f:
+                _combined[key] = "general/pyris/originals" in f
+    except OSError:
+        return False
+    return _combined[key]
 
 
 def kind_of(path) -> tuple[str, str] | None:

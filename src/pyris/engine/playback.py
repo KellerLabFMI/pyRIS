@@ -33,7 +33,6 @@ from __future__ import annotations
 import csv
 import json
 import os
-import re
 import threading
 import time
 from concurrent.futures import FIRST_COMPLETED, BrokenExecutor, CancelledError, wait
@@ -100,9 +99,6 @@ def _movie_at(path) -> Path | None:
     return None
 
 
-COMBINED = re.compile(r"S1-T\d+")  # an .h5 of this name
-
-
 def find_recordings(folders, limit: int = 100, base: str = "", signals: bool = False) -> list[dict]:
     """Recordings in one or several folders, newest first; also those made by the older LabVIEW
     program (only .wid and .wii files). Channels in different folders are put together: by the file
@@ -127,7 +123,7 @@ def find_recordings(folders, limit: int = 100, base: str = "", signals: bool = F
                 continue
             if ext not in (".wid", ".h5", ".bin", ".tif") and not own and not e.name.endswith("_acq.json") and not beside or e.name.endswith(FIBER_H5):
                 continue
-            if ext == ".h5" and COMBINED.fullmatch(stem):  # all files of a recording in one (combine.py): no movie
+            if ext == ".h5" and formats.is_combined(folder / e.name):  # no movie
                 continue
             try:
                 modified = e.stat().st_mtime

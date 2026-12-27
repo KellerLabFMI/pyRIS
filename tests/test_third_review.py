@@ -1,0 +1,264 @@
+"""Regression tests for the faults found in the review of all code of 2026-12-27."""
+
+import copy
+import csv
+import json
+import os
+import queue
+import threading
+import time
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from pyris.engine import alone, compression, journal, ledswitch, nwb, nwbmovie, recorder, workers
+from pyris.engine.calibration import calibrate, grid_points
+from pyris.engine.config import load_config
+from pyris.engine.lostframes import LostFrames
+from pyris.engine.notes import Notes
+from pyris.engine.opto import LOG_HEADER, write_log
+from pyris.engine.playback import find_recordings
+from pyris.engine.widfile import WidReader, WidWriter
+from test_flim import scene, unit_of
+from test_recording_first import FakeCamera
+from test_widefield_engine import make, poll, said, with_laser  # noqa: F401
+
+
+def movie(path, frames=5):
+    w = WidWriter(path)
+    for i in range(frames):
+        w.write(np.full((8, 8), i, np.uint16))
+    w.close()
+    return path
+
+
+# ---------------------------------------------------------------- recording
+def test_a_camera_that_does_not_start_leaves_no_file_open(tmp_path, monkeypatch):
+    class Dead(FakeCamera):
+        def start(self):
+            raise RuntimeError("no answer")
+    made = []
+    monkeypatch.setattr(recorder.Recorder, "__init__", lambda self, *a, _i=recorder.Recorder.__init__, **k: (made.append(self), _i(self, *a, **k))[1])
+    monkeypatch.setattr("pyris.drivers.connect", lambda *a, **k: (Dead(3), {"model": "fake"}, ""))
+    cmd, status, preview = queue.Queue(), queue.Queue(), workers.Preview(None, 64, create=True)
+    part = {"index": 0, "lost_file": str(tmp_path / "lost.txt"),
+            "outputs": [{"wid": str(tmp_path / "a.wid"), "wii": str(tmp_path / "a.wii"), "frames_csv": str(tmp_path / "a.csv")}]}
+    cmd.put(("start", {"roi": [0, 0, 8, 8], "binning": 1, "exposure_s": 0.01, "mode": "external", "fps": 100,
+                       "record": {"part": part, "frames_per_file": 3, "n_frames": 3, "frames_per_channel": 3}}))
+    cmd.put(("quit",))
+    workers.camera_worker({}, 0, cmd, status, preview.name, 64)
+    preview.close(unlink=True)
+    got = {kind: d for _, kind, d in status.queue}
+    assert "no answer" in got["error"] and "no answer" in got["record_done"]["error"] and got["record_done"]["written"] == 0 and "armed" not in got
+    r, = made
+    assert not r._writer.is_alive() and not r._finisher.is_alive() and not (tmp_path / "lost.txt").exists()
+
+
+def test_the_file_of_lost_frames_never_ends_a_recording(tmp_path):
+    lost = LostFrames(tmp_path / "lost.txt")
+
+    def full():
+        raise OSError(28, "No space left on device")
+    lost._f.close()
+    lost._f = SimpleNamespace(close=full)
+    lost.delete()
+    assert not (tmp_path / "lost.txt").exists()
+
+
+def test_a_process_that_recorded_alone_ends_although_its_note_is_open_elsewhere(monkeypatch):
+    a = alone.Alone("Camera")
+
+    def held(missing_ok):
+        raise PermissionError(13, "in use")
+    a._file = SimpleNamespace(unlink=held)
+    a.end()
+
+
+# ---------------------------------------------------------------- calibration
+def test_a_calibration_that_was_stopped_does_not_take_the_place_of_the_one_before(make):  # noqa: F811
+    e = make(with_laser)
+    e.set_target_mode(True)
+    e.calibration = before = object()
+    e.run_calibration(n=8, half_range_v=2.0)
+    poll(e, lambda: e.cam_progress[int(e.cfg["calibration"]["camera"])].get("received", 0) >= 10)
+    e.stop()
+    e.wait_idle(60)
+    assert e.calibration is before and not os.path.exists(e.cfg["calibration"]["file"]) and not e.laser.emission
+    assert said(e, "it was stopped. The calibration before it stays")
+
+
+def test_spots_on_a_line_are_no_calibration():
+    volts = grid_points((0, 0), 2, 5)
+    spots = [[{"sx": 180 * x + 1000, "sy": 175 * y + 1000, "snr": 50 if y == 0 else 1} for x, y in volts]]
+    with pytest.raises(ValueError, match="on one line"):
+        calibrate(volts, spots)
+
+
+def test_a_third_camera_can_be_calibrated():
+    volts = grid_points((0, 0), 2, 4)
+    spots = [{"sx": 180 * x + 1000, "sy": 175 * y + 1000, "snr": 50} for x, y in volts]
+    cal = calibrate(volts, [spots, spots, spots], camera=2)
+    assert cal.cam_b_to_a is None and cal.pixel_to_volts(1000, 1000) == pytest.approx((0, 0), abs=1e-6)
+
+
+# ---------------------------------------------------------------- outputs switched by hand
+def test_what_the_board_refuses_does_not_come_with_the_next_command():
+    from pyris.drivers.board.simulated import SimulatedBoard
+    cfg = load_config("does-not-exist.yaml")
+    board = SimulatedBoard(cfg)
+    board.open()
+    try:
+        before = copy.deepcopy(board.static)
+        for wrong in ({"laser": True, "leds": {0: True}, "galvo": (99.0, 0.0)}, {"laser": True, "galvo": (float("nan"), 0.0)},
+                      {"leds": [True, True], "tests": {"no such line": True}}, {"laser": True, "power_v": "much"}):
+            with pytest.raises(ValueError):
+                board.set_static(**wrong)
+            assert board.static == before
+        name = next(iter(board.lines.shutters), None)
+        with pytest.raises(ValueError, match="No shutter"):
+            board.set_shutters({**({name: True} if name else {}), "no such shutter": True})
+        assert board.static == before
+        board.set_static(leds={1: False})
+        assert not board.static["laser"] and not any(board.static["leds"])
+    finally:
+        board.close()
+
+
+def test_the_laser_stays_off_for_a_place_that_the_mirrors_cannot_reach(make):  # noqa: F811
+    e = make(with_laser)
+    e.calibration = SimpleNamespace(pixel_to_volts=lambda x, y: (99.0, 0.0), summary=lambda: "")
+    with pytest.raises(ValueError, match="outside the galvo limits"):
+        e.aim_pixel(1, 1, laser=True, power_mw=1.0)
+    assert not e.laser.emission
+
+
+def test_the_end_of_the_led_process_is_heard(monkeypatch):
+    host, told = ledswitch.LedSwitchHost.__new__(ledswitch.LedSwitchHost), []
+    host.tell, host.busy, host.commands, host.status = lambda text, level: told.append((level, text)), True, queue.Queue(), queue.Queue()
+    host.status.put(("error", "Messages about the LEDs of the Main: no network"))
+    host.process = SimpleNamespace(is_alive=lambda: True)
+    host.poll()
+    assert host.busy and told.pop()[0] == "ERROR"  # they are still on
+    host.process = SimpleNamespace(is_alive=lambda: False, join=lambda s: host.status.put(("failed", "could not be switched off")))
+    host.close()
+    assert told == [("ERROR", "could not be switched off")] and host.process is None
+
+
+def test_names_with_a_comma_stay_in_their_column(tmp_path):
+    name, target = 'left, then "right"', "V1, medial"
+    write_log(SimpleNamespace(log=[(10, 20, name, 1, 0, target, 1.0, 2.0, 0.1, 0.2, 3.0), (30, 40, "event 2", 0, 0, "A", 1.0, 2.0, 0.1, 0.2, 3.0)]),
+              tmp_path / "a_stim.csv", 1000.0)
+    text = (tmp_path / "a_stim.csv").read_text(encoding="utf-8").splitlines()
+    assert text[2].startswith("30,40,0.030000,0.040000,event 2,0,0,A,1.00")  # as always
+    rows = list(csv.reader(text))
+    assert all(len(r) == len(LOG_HEADER.split(",")) for r in rows) and rows[1][4] == name and rows[1][7] == target
+
+
+# ---------------------------------------------------------------- copies of the raw data
+def test_a_raw_movie_is_never_written_over(tmp_path, capsys):
+    raw = movie(tmp_path / "S1-T1_ch525.wid")
+    compression.compress_wid(raw)
+    raw.write_bytes(was := raw.read_bytes() + b"more")
+    assert compression.main(["--to-wid", str(tmp_path)]) == 1 and "stays as it is" in capsys.readouterr().out
+    assert raw.read_bytes() == was and len(list(tmp_path.iterdir())) == 2
+    raw.unlink()
+    assert compression.main(["--to-wid", str(tmp_path)]) == 0 and len(WidReader(raw)) == 5
+
+
+@pytest.mark.parametrize("ended", [True, False])
+def test_the_raw_movie_is_deleted_only_when_the_recorder_has_closed_it(tmp_path, monkeypatch, ended):
+    monkeypatch.setattr(compression, "SILENT_S", 0.3)
+    raw, says = movie(tmp_path / "a.wid"), queue.Queue()
+    if ended:
+        (tmp_path / "a.wid.done").touch()
+    compression.online_worker(str(raw), str(raw) + ".done", "gzip", 1, True, says)
+    _, _, d = says.get_nowait()
+    assert d["ok"] and raw.exists() != ended and ("raw deleted" in d["message"]) == ended
+
+
+def test_the_copy_does_not_wait_for_ever_for_a_movie_that_never_began(tmp_path, monkeypatch):
+    monkeypatch.setattr(compression, "SILENT_S", 0.3)
+    monkeypatch.setattr(compression, "_left_alone", lambda: True)
+    with pytest.raises(ValueError, match="has ended"):
+        compression.compress_wid(tmp_path / "a.wid", follow_done_file=tmp_path / "a.wid.done")
+
+
+def test_a_movie_that_another_computer_records_is_left_alone(tmp_path, monkeypatch):
+    path = tmp_path / "S1-T5_ch525.nwb"
+    w = nwbmovie.NwbWriter(path, "ch525", (8, 8), 10, 50.0)
+    w.write(np.ones((8, 8), np.uint16))
+    assert not nwbmovie.written_elsewhere(path)
+    monkeypatch.setattr(nwbmovie.socket, "gethostname", lambda: "Other-PC")
+    assert nwbmovie.written_elsewhere(path)
+    request = tmp_path / "S1-T5.json"
+    request.write_text(json.dumps({"number": 5, "base": "S1-T5", "folders": [str(tmp_path)], "since": 1.0, "notes": ""}))
+    with pytest.raises(RuntimeError, match="still records"):
+        nwb.make(request)
+    w.write(np.ones((8, 8), np.uint16))  # it still can
+    w.close()
+    assert nwbmovie.beside(path).exists()
+    os.utime(path, (time.time() - 2 * 86400,) * 2)
+    assert not nwbmovie.written_elsewhere(path)  # that computer does not come back
+
+
+@pytest.mark.parametrize("prefix", ["S1-T", "Mouse-"])
+def test_a_combined_file_is_no_movie_whatever_the_prefix(tmp_path, prefix):
+    import h5py
+    movie(tmp_path / f"{prefix}7_ch525.wid")
+    with h5py.File(tmp_path / f"{prefix}7.h5", "w") as f:
+        f.create_group("general/pyris/originals")
+    compression.compress_wid(movie(tmp_path / "test-8.wid"))  # another program's name for its only movie
+    (tmp_path / "test-8.wid").unlink()
+    found = {r["base"]: sorted(r["channels"].values()) for r in find_recordings(tmp_path)}
+    assert [p.rsplit(os.sep)[-1] for p in map(str, found[f"{prefix}7"])] == [f"{prefix}7_ch525.wid"]
+    assert [p for ps in found.values() for p in map(str, ps) if p.endswith("test-8.h5")]
+
+
+# ---------------------------------------------------------------- notes, log
+def test_notes_wait_without_work_for_a_number_that_is_not_known_yet(own_notes, monkeypatch):
+    notes = Notes("auxiliary", rests=lambda: True)  # something is recorded: what has ended before waits
+    rounds, work = [], notes._work
+    monkeypatch.setattr(notes, "_work", lambda: (rounds.append(1), work())[1])
+    look = SimpleNamespace(done=threading.Event(), number=None)
+    cfg = {"_path": "rigs/rig9-wf/rig.yaml"}
+    notes.sign_out(cfg, 11, "S1-T11", [], [], True)
+    notes.sign_in(cfg, look, "", True)
+    time.sleep(0.6)
+    assert len(rounds) < 10
+    notes.rests = lambda: False
+    look.number = 12
+    look.done.set()
+    end = time.monotonic() + 20
+    while notes.waiting:
+        assert time.monotonic() < end
+        time.sleep(0.01)
+
+
+def test_the_log_goes_on_when_no_other_file_can_be_made(tmp_path, monkeypatch):
+    f = journal._File(tmp_path)
+    monkeypatch.setattr(journal, "FILE_MB", 0)
+    monkeypatch.setattr(f, "start", os.path.join("no such folder", "a"))
+    with pytest.raises(OSError):
+        f.write("one\n")
+    monkeypatch.setattr(journal, "FILE_MB", 20)
+    f.write("two\n")
+    f.close()
+    assert f.path.read_text(encoding="utf-8") == "one\ntwo\n"
+
+
+# ---------------------------------------------------------------- lifetimes
+def test_photons_do_not_pile_up_when_the_images_of_them_have_failed(tmp_path):
+    from pyris.engine.twophoton.flim.worker import Show
+    cfg, plan = scene(tmp_path)
+    told = []
+    job = {"plan": plan, "line_offset": 0, "show": {"shift_us": 0.0, "sine": False, "regions": [], "seconds": None, "layer": 0}}
+    unit = {**unit_of(cfg), "sync_hz": 80e6}
+    show = Show(job, [unit], [[0]], cfg["digitizer"], {**cfg["lifetime"], "calibration": {}}, lambda kind, data: told.append((kind, data)))
+    show.offer((0, "no records"))
+    show.join(10)
+    assert not show.is_alive() and told[0][0] == "show_failed"
+    for _ in range(100):
+        show.offer((0, np.zeros(1000, np.uint32)))
+    assert not show.todo
+    show.finish()

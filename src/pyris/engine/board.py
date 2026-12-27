@@ -273,6 +273,15 @@ class Board(Driver):
         not named stays as it is. Aiming the galvos (galvo) ends it."""
         if self.running and not self.sweeping:
             raise RuntimeError("Stop the acquisition first.")
+        # all is checked before anything changes: what was refused must not come with the next command
+        if galvo is not None:
+            galvo = float(galvo[0]), float(galvo[1])
+            if not all(abs(v) <= self.limit for v in galvo):  # nor what is not a number
+                raise ValueError(f"Galvo position {galvo[0]:.3f}, {galvo[1]:.3f} V is outside ±{self.limit} V.")
+        for key in tests or {}:
+            if key not in hand_outputs(self.lines):
+                raise ValueError(f"No output called {key}.")
+        power_v = float(power_v or 0.0)
         if sweep is not None:
             problem = sine_problem(self.cfg, sweep["amplitude_v"], sweep["hz"])
             if problem:
@@ -287,17 +296,11 @@ class Board(Driver):
         if laser is not None:
             self.static["laser"] = bool(laser)
         if galvo is not None:
-            x, y = float(galvo[0]), float(galvo[1])
-            if not (abs(x) <= self.limit and abs(y) <= self.limit):  # nor what is not a number
-                raise ValueError(f"Galvo position {x:.3f}, {y:.3f} V is outside ±{self.limit} V.")
-            self.static["galvo"] = (x, y)
-            self.static["sweep"] = None
+            self.static["galvo"], self.static["sweep"] = galvo, None
         for key, on in (tests or {}).items():
-            if key not in hand_outputs(self.lines):
-                raise ValueError(f"No output called {key}.")
             self.static["tests"][key] = bool(on)
         if laser is not None or not self.static["laser"]:
-            self.static["power_v"] = float(power_v or 0.0) if self.static["laser"] else 0.0
+            self.static["power_v"] = power_v if self.static["laser"] else 0.0
         self._apply_static()
 
     def _apply_static(self) -> None:
@@ -330,7 +333,7 @@ class Board(Driver):
                 raise ValueError(f"No shutter called {name}.")
             if sh["mode"] != "manual":
                 raise ValueError(f"Shutter {name} opens automatically during acquisition.")
-            self.static["shutters"][name] = bool(on)
+        self.static["shutters"].update({name: bool(on) for name, on in states.items()})
         if self.running and not self.sweeping and self._gen is not None:
             self._gen.manual_shutter_word = self.lines.shutter_word(
                 [n for n, o in self.static["shutters"].items() if o])

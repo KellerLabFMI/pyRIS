@@ -98,16 +98,16 @@ class _File:
         self._open()
 
     def _open(self) -> None:
-        self.path = self.folder / (self.start + (f"_{self.part}" if self.part > 1 else "") + ".log")
-        self.file = open(self.path, "a", encoding="utf-8")
+        path = self.folder / (self.start + (f"_{self.part}" if self.part > 1 else "") + ".log")
+        self.path, self.file = path, open(path, "a", encoding="utf-8")
 
     def write(self, text: str) -> None:
         self.file.write(text)
         self.file.flush()  # it has to be there after a crash
         if self.file.tell() > FILE_MB * 1e6:
-            self.file.close()
-            self.part += 1
-            self._open()
+            full, self.part = self.file, self.part + 1
+            self._open()  # if that fails the lines go on in the full one
+            full.close()
 
     def close(self) -> None:
         self.file.close()

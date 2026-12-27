@@ -89,7 +89,10 @@ class Alone:
 
     def end(self) -> None:
         if self._file is not None:
-            self._file.unlink(missing_ok=True)
+            try:
+                self._file.unlink(missing_ok=True)
+            except OSError:  # another program looks into it; it counts as old after a while
+                pass
 
 
 def _stop_file(program: int) -> Path:
