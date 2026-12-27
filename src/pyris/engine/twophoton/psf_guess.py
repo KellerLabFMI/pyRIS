@@ -24,7 +24,9 @@ THINNEST = 0.4  # share of the fits that counts
 APART_UM = 3.0
 SIDE_UM, DEEP_UM = 1.6, 8.0  # around a place: what a fit sees, to each side and up and down
 STEEPEST = 3.0  # µm up or down for each µm sideways
-WIDE_UM, LONG_UM = (0.2, 2.5), (0.5, 12.0)  # beyond these it is no PSF of a two-photon microscope
+WIDE_UM, LONG_UM = (0.1, 2.5), (0.3, 12.0)  # beyond these it is no PSF of a confocal or two-photon microscope
+DEEP_ENOUGH = 1.5  # depth of the z series, in lengths of the PSF, at least. In made-up tissue it was right with 1.0 still
+PART = 100e6  # voxels: a larger stack is looked at in parts, because this takes three times the memory of the images
 SMOOTH_UM, SMOOTH_DEEP_UM = 0.4, 1.0  # sigma, only to find the processes
 
 
@@ -128,13 +130,24 @@ def line_at(images: np.ndarray, size_um, at, noise: float) -> tuple | str:
 
 def fits_in(images: np.ndarray, size_um, step=lambda done, of: None, lost: list | None = None) -> np.ndarray:
     """Rows (width, length in z) in µm, the thinnest first. lost: gets for each other place why it was left out."""
-    some = places(images, size_um)
+    parts = int(np.ceil(images.size / PART))
+    if parts > 1:
+        side = 1 + int(np.argmax(images.shape[1:]))
+        fits = [_fits(a, size_um, lambda done, of, k=k: step(k + done, parts), lost, parts) for k, a in enumerate(np.array_split(images, parts, side))]
+        return np.array(sorted(tuple(f) for some in fits for f in some)).reshape(-1, 2)
+    return _fits(images, size_um, step, lost, 1)
+
+
+def _fits(images, size_um, step, lost, parts: int) -> np.ndarray:
+    """Of one of so many parts, each with its share of the places."""
+    some = places(images, size_um, PLACES // parts)
     noise = noise_of(images) if len(some) else 0.0
+    enough = -(-ENOUGH // parts)
     fits = []
     for k, at in enumerate(some):
-        if len(fits) == ENOUGH:
+        if len(fits) == enough:
             break
-        step(max(k / len(some), len(fits) / ENOUGH), 1)
+        step(max(k / len(some), len(fits) / enough), 1)
         one = fit(images, size_um, at, noise)
         if not isinstance(one, str):
             fits.append(one)
@@ -145,13 +158,15 @@ def fits_in(images: np.ndarray, size_um, step=lambda done, of: None, lost: list 
 
 def guess(images: np.ndarray, size_um, step=lambda done, of: None) -> Guess:
     """images [depth, line, pixel], one for each depth, in line with each other; size_um of a voxel in z, y, x."""
-    if len(images) < 5 or size_um[0] * len(images) < LONG_UM[0] * 10:
+    if len(images) < 5:
         return Guess(why="the z series has too few depths")
     fits = fits_in(images, size_um, step)
     if len(fits) < LEAST:
         return Guess(fits=len(fits), why=f"it shows too few thin, bright dendrites or axons ({len(fits)} of the {LEAST} that are needed)")
     thin = fits[:max(LEAST, int(len(fits) * THINNEST))]
     wide, long_ = np.median(thin, 0)
+    if size_um[0] * len(images) < DEEP_ENOUGH * long_:
+        return Guess(fits=len(fits), why=f"the z series is not deep enough: {size_um[0] * len(images):.3g} µm, and the blur is about {long_:.2g} µm long")
     quarters = np.percentile(thin, (25, 75), axis=0)
     spread = quarters[1] - quarters[0]
     return Guess((float(long_), float(wide), float(wide)), (float(spread[1]), float(spread[0])), len(fits))

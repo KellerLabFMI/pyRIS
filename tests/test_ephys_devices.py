@@ -1,4 +1,4 @@
-"""The page Devices of an ePhys setup: states, wires, outputs by hand, and the log."""
+"""The page Devices of an ephys setup: states, wires, outputs by hand, and the log."""
 
 import copy
 import time

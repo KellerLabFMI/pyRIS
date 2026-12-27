@@ -82,8 +82,8 @@ class BinReader:
         return next(self.rows([i], 0, self.shape[0]))
 
 
-def write_ini(path, values: dict) -> None:
-    """Values that are numbers are written plainly: readini takes them as numbers although they are in quotes."""
+def ini_texts(values: dict) -> dict:
+    """The values of an .ini as it has them, also for a file that has them inside (../nwbmovie.py)."""
     def text(v):
         if isinstance(v, bool):
             return str(int(v))
@@ -92,9 +92,14 @@ def write_ini(path, values: dict) -> None:
         if isinstance(v, float):
             return f"{v:.10g}"
         return str(v).replace('"', "'").replace("\n", " ").replace("=", ":")  # readini divides the line at "="
+    return {k: text(v) for k, v in values.items()}
+
+
+def write_ini(path, values: dict) -> None:
+    """Values that are numbers are written plainly: readini takes them as numbers although they are in quotes."""
     with open(path, "x", encoding="latin-1", errors="replace", newline="\r\n") as f:
-        for k, v in values.items():
-            f.write(f'{k}="{text(v)}"\n')
+        for k, v in ini_texts(values).items():
+            f.write(f'{k}="{v}"\n')
 
 
 def read_ini(path) -> dict:
@@ -179,7 +184,8 @@ def scan_block(cfg: dict, scan, plan, saved, now: dict, um_per_px) -> dict:
         "monitor_flicker": flicker["mode"],
         "monitor_flicker_us": flicker["lit_dark_lit_dark_us"],
     }
-    if (scan.line_average, scan.frame_average) != (1, 1):  # a file that does not say it has nothing averaged
+    details = cfg["storage"]["frame_details"]
+    if (scan.line_average, scan.frame_average) != (1, 1) or details:  # a file that does not say it has nothing averaged
         out.update(line_average=scan.line_average, frame_average=scan.frame_average, scan_rate_hz=float(scan.scan_rate_hz))
     if scan.lasers > 1:  # frame by frame in turn, so each depth is there twice in `layers`: first with the imaging laser
         d = cfg["second_laser"]
@@ -191,6 +197,8 @@ def scan_block(cfg: dict, scan, plan, saved, now: dict, um_per_px) -> dict:
         out.update(mirrors=scan.mirrors, pixel_us=scan.pixel_us)
         out.update({"mems_hz": scan.line_rate_hz / 2, "mems_fill": scan.fill, "mems_phase_us": float(cfg["mems"]["phase_us"])} if scan.mirrors == MEMS else
                    {"turn_us": scan.turn_px * scan.pixel_us, "mirror_lag_us": float(cfg["scan"]["mirror_lag_us"])})
+    elif details:  # the same for all pixels: what differs along a line is the way that the mirror makes meanwhile
+        out["dwell_us"] = int(cfg["digitizer"]["samples_per_pixel"]) / float(cfg["digitizer"]["sample_rate_mhz"])
     if scan.planes_um:
         out["lens_planes_um"] = [float(v) for v in scan.planes_um]  # each layer below the focus, which is the z of the stage
     if not plan.uses_z:

@@ -113,7 +113,7 @@ def write_current(file, recording: str, setup: str, stack_ids: list[int], file_m
 
 
 class Led:
-    """A recording that another program has started, for a listener: the ePhys on the other computer is main, and the imaging records along. If the main
+    """A recording that another program has started, for a listener: the ephys on the other computer is main, and the imaging records along. If the main
     program divides its recording, the files of both are equally long and have the same stack IDs."""
 
     def __init__(self, read, first: int):

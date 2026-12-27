@@ -20,7 +20,7 @@ What all windows share (top bar, contrast, profiles, settings) is described in [
 ## Try it
 
 ```
-uv sync --extra behaviour
+uv sync --extra behaviour-camera
 uv run pyris --rig behaviour-camera --simulate
 ```
 
@@ -150,7 +150,7 @@ camera yet**, only with a simulated one.
 
 1. Install the software of the maker, with the GenTL producer: pylon (Basler), Spinnaker (FLIR, Teledyne) or Vimba X (Allied Vision). Look there whether the camera gives images,
    then close that program: only one at a time can have the camera.
-2. In the folder of pyRIS: `uv sync --extra behaviour`. Restart the computer or log in again, so that pyRIS sees `GENICAM_GENTL64_PATH`, which the installation has set.
+2. In the folder of pyRIS: `uv sync --extra behaviour-camera`. Restart the computer or log in again, so that pyRIS sees `GENICAM_GENTL64_PATH`, which the installation has set.
 3. Choose the camera when a new setup is made, or in *Settings*, *Camera*, and enter its serial number.
 
 *Settings*, *GenICam camera* has the images per second, the output that is on during each exposure (for the [exposure pulses](#true-times-of-the-images)), and *Other settings*: any
@@ -233,7 +233,7 @@ The page *Data viewer* of the imaging programs shows a finished recording of thi
 - **The pulses at its inputs** are in the strip of the digital inputs (button with the wave), with "(camera)" after their names.
 - **A recording of this camera alone** is in the list too, also one that was made by hand. That one has no stack ID, and its times count from its own beginning.
 
-If another computer has the camera, enter its save folder in *Settings*, *General*, *Folders with ePhys and auxiliary recordings*. To show videos the extra `behaviour`
+If another computer has the camera, enter its save folder in *Settings*, *General*, *Folders with ephys and auxiliary recordings*. To show videos the extra `behaviour-camera`
 ([Try it](#try-it)) has to be on the computer with the data viewer too. The images are only read while nothing is recorded there.
 
 ## Motion JPEG or uncompressed
@@ -258,7 +258,7 @@ The *File format* counts when [all images](#which-images-are-saved) are saved. M
 - calliopy reads only `.eye` files so far. Choose *Uncompressed*, or make one of a video. The losses of the video stay in it:
 
 ```
-uv run --extra behaviour python -m pyris.engine.behaviour.video S1-T350000_eye.avi --to-eye
+uv run --extra behaviour-camera python -m pyris.engine.behaviour.video S1-T350000_eye.avi --to-eye
 ```
 
 **Save to a disk of this computer.** If a file cannot be written any more, because the disk is full or a network folder is gone, what was saved so
@@ -296,7 +296,7 @@ image is set below the list of the body parts.
 To follow the body parts again in the saved images, or to compare two networks on the same recording:
 
 ```
-uv run --extra behaviour python -m pyris.engine.behaviour.offline S1-T350000_eye.avi --model face.onnx --binning 2
+uv run --extra behaviour-camera python -m pyris.engine.behaviour.offline S1-T350000_eye.avi --model face.onnx --binning 2
 ```
 
 ## One animal in an arena
@@ -371,7 +371,7 @@ A camera under a transparent floor or maze sees all four paws. To follow each of
 5. **Look at the points** in recordings of your own, above all where paws cross or are exchanged, click these images too, and train again.
 
 **Live, or every image?** Few processors follow 125 images per second live ([how fast it is](#how-fast-is-it)). So keep *Saved are: All images* ([why](#which-images-are-saved)). Then the network leaves out images while
-recording, and all of them can be followed afterwards: `uv run --extra behaviour python -m pyris.engine.behaviour.offline S1-T350000_eye.avi --model paws.onnx --binning 2`.
+recording, and all of them can be followed afterwards: `uv run --extra behaviour-camera python -m pyris.engine.behaviour.offline S1-T350000_eye.avi --model paws.onnx --binning 2`.
 
 **Tried with drawn mice only**, not with an animal (`simulation.view: below`, 640 x 480 pixels, binning 2). Two networks were trained with the same 32 images, in which the mouse goes only to the right half of the
 picture. This is how many of the paws they found, within 10 pixels, in 300 other images:

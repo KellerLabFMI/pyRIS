@@ -42,11 +42,21 @@ class Laser(Driver):
 
     def __init__(self, cfg: dict):
         self.cfg = cfg["laser"]
-        self.max_mw = float(self.cfg["max_power_mw"])
+        self._max_mw = float(self.cfg["max_power_mw"])
         self.connected = False
         self.emission = False
         self.power_mw = 0.0
         self.message = ""
+
+    @property
+    def max_mw(self) -> float:
+        """The highest power that may be used now. Less while the first checks of an untested laser are not done (firstuse.py)."""
+        share = self.first_use.most("percent") if self.first_use else None
+        return self._max_mw if share is None else self._max_mw * share / 100
+
+    @max_mw.setter
+    def max_mw(self, mw: float) -> None:
+        self._max_mw = float(mw)
 
     def open(self) -> None:
         self.connected = True
@@ -64,7 +74,9 @@ class Laser(Driver):
 
     def check_power(self, mw: float) -> None:
         if not 0 <= mw <= self.max_mw:  # nor what is not a number
-            raise ValueError(f"{mw} mW is outside 0..{self.max_mw} mW (laser.max_power_mw in the config).")
+            why = self.first_use.why("percent") if self.first_use and 0 <= mw <= self._max_mw else ""
+            raise ValueError(f"{mw} mW is outside 0..{self.max_mw:g} mW. {why}" if why else
+                             f"{mw} mW is outside 0..{self.max_mw} mW (laser.max_power_mw in the config).")
 
     def set_power(self, mw: float) -> None:
         self.check_power(mw)

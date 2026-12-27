@@ -7,7 +7,8 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
 ## Environment
 
 - uv, Python 3.12 (the `pco` package supports up to 3.12). `uv sync`, `uv run python -m pyris.main` (or `uv run pyris`), `uv run pytest`.
-- Rig: `uv sync --extra hardware`. Never use the conda `defaults` channel (no license); conda-forge/bioconda only if conda is ever needed.
+- Rig: `uv sync` with an extra for each device that needs a package (`--extra camera-pco`; the list is in `README.md`). A new one is called `<kind>-<maker or model>`,
+  after the folder of its driver, or, for a function, after what it does (`tests/test_extras.py`). Never use the conda `defaults` channel (no license); conda-forge/bioconda only if conda is ever needed.
 
 ## Rules
 
@@ -58,13 +59,15 @@ The open issues and draft pull requests on GitHub are the work plan.
   "Merge when ready" puts the pull request into the merge queue, where it is joined with the newest `master`, tested ("All tests on
   Windows", "All tests on Linux", "Speed against master"), and merged only if all pass. The tests run in parts at the same
   time (`tools/part_of_tests.py`); the check passes only if every part did. Only on the user's word. Nothing is run for the pull request itself, so
-  test it on a Windows PC before (`uv run --locked --extra twophoton --extra behaviour pytest`, the whole suite), and mark it ready only when it is meant to be merged.
+  test it on a Windows PC before (`uv run --locked --extra digitizer-ni-flexrio --extra behaviour-camera pytest`, the whole suite), and mark it ready only when it is meant to be merged.
   A failed, skipped or unfinished run is not a pass: find the cause, or open an issue and ask the user. Never switch a test off to
   get a merge. The pull request says what was run and what was not (hardware, FPGA bitfiles).
-- **Much slower than `master` is not merged without a review by a person.** "Speed against master" (`tools/performance.py`) fails if the start,
-  opening the windows, live view, Find reference, writing files, the data viewer or memory got worse by more than a quarter. Then tell the user what got
-  slower and why, and change it, or have them decide. Only a person sets the label `performance reviewed`, after the last commit; never Claude or another
-  agent, not even when asked to get the merge done. What is not seen by these measurements but costs time gets a measurement of its own there.
+- **Much slower than `master` is not merged without a review by a person.** "Speed against master" (`tools/performance.py`) fails if something
+  that it measures (opening windows and pages, live view, memory, what keeps up with a recording, the data viewer and finished files) got worse by more
+  than a quarter. A new module, a driver that has to keep up with a recording, a new window or a new calculation that users wait for gets a
+  measurement there, on a setup of its own (`_made`), also if no rig of the lab has it. Then tell the user what got slower and why, and change it,
+  or have them decide. Only a person sets the label `performance reviewed`, after the last commit; never Claude or another agent, not even when
+  asked to get the merge done. What is not seen by these measurements but costs time gets a measurement of its own there.
 - **Small losses that add up:** each merge is also measured against a fixed older version (`SINCE` in `tools/performance.py`). The table is written
   as a comment on the merged pull request, and all merges are listed on the branch `speed-history`. If it says "much more since the fixed
   version", tell the user and open an issue; the merge itself is not stopped. `SINCE` is moved only on the user's word, because that hides the loss.

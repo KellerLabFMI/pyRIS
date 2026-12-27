@@ -125,7 +125,7 @@ class BaseWindow(QtWidgets.QMainWindow):
     builds its pages in __init__ (self.pages, in the order of PAGES; self.left for the panels of _group), and ends with _start(). It
     gives _params(), _record(), _live(), _snapshot(), _tick() and frames_saved()."""
 
-    HERE = ""  # imaging | aux: the program of that computer, which has the page ePhys (ephys/page.py)
+    HERE = ""  # imaging | aux: the program of that computer, which has the page ephys (ephys/page.py)
     PAGES: tuple = ()
     PAGE_ICONS: tuple = ()
     FIRST_PAGE = ""  # that is open at the start, if it is not the first of PAGES
@@ -202,7 +202,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.led_switch = None  # the LEDs of the Main that the board of this computer switches
         if host is None and switches(self.cfg):
             self.led_switch = LedSwitchHost(self.cfg, self._say_leds)
-        self.starter = None  # of an imaging program: does it start the recordings, or a board of the page ePhys?
+        self.starter = None  # of an imaging program: does it start the recordings, or a board of the page ephys?
         if self.HERE and host is None:
             from .ephys.page import EphysPage
             from .ephys.starter import Starter
@@ -396,7 +396,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         return self.progress.value() / self.progress.maximum() if self.engine.state == "recording" and self.progress.maximum() > 0 else None
 
     def planned_s(self) -> float:
-        """Length of a recording as it is set now, for the space that the page ePhys needs meanwhile."""
+        """Length of a recording as it is set now, for the space that the page ephys needs meanwhile."""
         return 0.0
 
     def _profile_optics(self):
@@ -451,7 +451,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         lay.addWidget(self.rec_name)
         self.counter = theme.label("", "numbers")
         lay.addWidget(self.counter)
-        self.guest_states = QtWidgets.QHBoxLayout()  # what the page ePhys is doing, seen from every page
+        self.guest_states = QtWidgets.QHBoxLayout()  # what the page ephys is doing, seen from every page
         self.guest_states.setSpacing(SIZE["padding"])
         self.guest_states.setContentsMargins(SIZE["padding"], 0, 0, 0)
         lay.addLayout(self.guest_states)
@@ -591,7 +591,8 @@ class BaseWindow(QtWidgets.QMainWindow):
         box.show()
 
     def _save_folder_tip(self, movie, settings):
-        return (f"Gets only the movies ({movie}) with their settings ({settings}).\nEverything else about a recording is in "
+        kinds = "the movies with their settings inside (.nwb)" if self.cfg["storage"].get("record_nwb") else f"the movies ({movie}) with their settings ({settings})"
+        return (f"Gets only {kinds}.\nEverything else about a recording is in "
                 f"{records_folder(self.cfg)} (Settings, General).")
 
     def _group(self, title):

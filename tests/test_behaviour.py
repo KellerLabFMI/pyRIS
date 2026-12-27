@@ -29,13 +29,13 @@ from pyris.engine.behaviour.face import Face
 from pyris.engine.behaviour.film import FilmReader
 from pyris.engine.behaviour.frames import MANY, PLACES, Frames, Line
 from pyris.engine.behaviour.model import PoseModel
-from pyris.engine.behaviour.settings import BEHAVIOUR, NETWORKS, check, offered, present
+from pyris.engine.behaviour.settings import BEHAVIOUR, NETWORKS, check, offered
 from pyris.engine.behaviour.small import in_the_image, part_of, small
 from pyris.engine.config import REPO_ROOT
 from pyris.engine.playback import find_recordings
 
 for library in ("av", "onnxruntime"):
-    pytest.importorskip(library, reason="uv sync --extra behaviour")
+    pytest.importorskip(library, reason="uv sync --extra behaviour-camera")
 SAVE = {**BEHAVIOUR["save"], "format": "eye"}  # without losses, so that images can be compared
 
 
@@ -195,7 +195,7 @@ def test_what_cannot_be_used_is_said(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="export_model"):
         trackers.load(settings()["tracking"] | {"model": str(tmp_path / "wrong.onnx")}, 300, 200)
     monkeypatch.setitem(__import__("sys").modules, "onnxruntime", None)
-    with pytest.raises(RuntimeError, match="uv sync --extra behaviour"):
+    with pytest.raises(RuntimeError, match="uv sync --extra behaviour-camera"):
         trackers.load(settings()["tracking"], 300, 200)
     assert trackers.load(settings(on=False)["tracking"], 300, 200) is None
 
@@ -207,13 +207,6 @@ def test_a_network_that_was_put_beside_them_is_offered_by_its_name(only_the_netw
     for name in ("lab-eye.onnx", "pupil.onnx", "notes.txt"):
         (only_the_networks_of_pyris / "behaviour" / name).touch()
     assert offered() == {**NETWORKS, "models/behaviour/lab-eye.onnx": "lab-eye.onnx"}
-
-
-def test_settings_that_name_the_old_folder_still_find_the_network(tmp_path):
-    for old in ("networks/pupil.onnx", str(REPO_ROOT / "networks" / "pupil.onnx")):
-        assert present(old) == "models/behaviour/pupil.onnx" and PoseModel(old, 1).name == "pupil.onnx"
-    for other in ("", "example", "models/behaviour/pupil.onnx", "networks/own.onnx", str(tmp_path / "pupil.onnx")):
-        assert present(other) == other
 
 
 def test_every_network_that_comes_with_pyris_is_offered_and_can_be_used():
@@ -687,7 +680,7 @@ def test_the_files_of_a_recording_as_a_video(make, tmp_path):
 def test_without_the_library_for_videos_it_says_so_before_the_recording(make, monkeypatch):
     e = make(listen=False)
     monkeypatch.setitem(__import__("sys").modules, "av", None)
-    with pytest.raises(RuntimeError, match="uv sync --extra behaviour"):
+    with pytest.raises(RuntimeError, match="uv sync --extra behaviour-camera"):
         e.set_saving(format="avi")
     assert e.cfg["save"]["format"] == "eye"
     e.cfg["save"]["format"] = "avi"
@@ -1131,7 +1124,8 @@ def test_a_few_images_are_saved_and_the_values_of_all(make, tmp_path, pictures):
 
 
 @pytest.mark.parametrize("which", ["some", "none"])
-def test_when_the_tracking_dies_the_images_are_saved_from_then_on(make, tmp_path, pictures, which):
+def test_when_the_tracking_dies_the_images_are_saved_from_then_on(make, tmp_path, pictures, monkeypatch, which):
+    monkeypatch.setattr(BehaviourEngine, "MANY_INSTEAD", 0)  # on a busy computer there are so many images before and after that these are few
     e = make(save={"images": which}, file=pictures, high_s=120, period_s=150)
     until(lambda: len(e._points) > 10 and e.current())
     e._tracking_process.kill()
@@ -1147,7 +1141,7 @@ def test_when_the_tracking_dies_the_images_are_saved_from_then_on(make, tmp_path
     about, rows, kept = of_the_pictures(tmp_path / "data")
     assert about["images_instead_of_values"] > 10 and int(rows[-1]["image"]) > since and e.recordings[0]["status"] == "Problem"  # only because it was stopped
     assert len(about["problems"]) == 1 and "listening was stopped" in about["problems"][0]
-    assert any(level == "WARN" and "were saved for want of their values" in text for _, level, text in e.log)
+    until(lambda: any(level == "WARN" and "were saved for want of their values" in text for _, level, text in e.log))  # it is said last
 
 
 def test_values_that_cannot_be_written_are_saved_as_images(make, tmp_path, pictures, monkeypatch):

@@ -69,8 +69,7 @@ def basler(**own):
         "ResultingFrameRate": Node(80.0, fixed=True), "AcquisitionFrameRateEnable": Node(False), "DeviceLinkThroughputLimitMode": Node("On", ("Off", "On"))} | own)
 
 
-@pytest.fixture
-def camera(monkeypatch):
+def imitated(monkeypatch):
     """connects to an imitated camera; .images is what it will give"""
     images, opened = [], []
 
@@ -93,6 +92,11 @@ def camera(monkeypatch):
     monkeypatch.setattr(genicam.GenicamCamera, "start", lambda self: None)
     monkeypatch.setattr(genicam.GenicamCamera, "fetch", lambda self, timeout_s: images.pop(0) if images else None)
     return SimpleNamespace(connect=connect, images=images, opened=opened)
+
+
+@pytest.fixture
+def camera(monkeypatch):
+    return imitated(monkeypatch)
 
 
 def test_what_another_program_left_in_the_camera_is_put_back(camera):

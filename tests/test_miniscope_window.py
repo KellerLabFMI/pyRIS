@@ -8,7 +8,8 @@ import yaml
 from pyris import rigs
 from pyris.engine import computer, newrig
 from pyris.engine.config import load_config, top_count
-from pyris.engine.widfile import read_wii
+from pyris.engine.miniscope import corrected
+from pyris.engine.playback import open_movie
 
 
 @pytest.fixture
@@ -65,8 +66,9 @@ def test_a_recording_with_light_focus_and_commutator(window, tmp_path):
     e.start_recording(duration_s=1.0)
     w.until(lambda: e.state == "idle" and e.recordings)
     assert e.recordings[-1]["status"] == "Saved", e.messages
-    wii, = (tmp_path / "raw").rglob("*.wii")
-    assert read_wii(wii)["Bits_per_pixel"] == "8"
+    file, = (tmp_path / "raw").rglob("*_ch*")  # a new setup records straight into NWB
+    movie = open_movie(file)
+    assert file.suffix == ".nwb" and str(movie.info["Bits_per_pixel"]) == "8" and corrected.fits(movie)
     assert list((tmp_path / "records").rglob("*_miniscope.csv")), e.messages
 
 
@@ -82,8 +84,8 @@ def test_a_model_shows_only_what_it_has(window, tmp_path):
     e.start_recording(duration_s=1.0)
     w.until(lambda: e.state == "idle" and e.recordings)
     assert e.recordings[-1]["status"] == "Saved", e.messages
-    wii, = (tmp_path / "raw").rglob("*.wii")
-    about = read_wii(wii)
+    file, = (tmp_path / "raw").rglob("*_ch*.nwb")
+    about = {k: str(v) for k, v in open_movie(file).info.items()}
     assert about["LED_percent"] == "20" and about.get("LED2_percent") == ("30" if model == "miniscope-v4-two-leds" else None)
     table, = (tmp_path / "records").rglob("*_miniscope.csv")
     head = table.read_text(encoding="utf-8").splitlines()[0].split(",")

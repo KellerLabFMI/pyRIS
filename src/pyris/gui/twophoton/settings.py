@@ -7,7 +7,7 @@ from ...engine.twophoton.engine import NAMES
 from ...engine.twophoton.scan import GALVOS, MEMS, MIRRORS, RESONANT, why_not
 from ..ephys_traces import SETTING as EPHYS_FOLDERS
 from ..image_panel import FLIP_NOTE
-from ..settings_page import LIVE, RESTART, _Field as F, file_limit, nwb_file, own_ending
+from ..settings_page import LIVE, RESTART, _Field as F, file_limit, nwb_file, own_ending, record_nwb
 
 AXES = {"x": "x", "y": "y", "z_fine": "Fine z", "z_coarse": "Coarse z", "rotation": "Rotation"}
 
@@ -269,7 +269,7 @@ def sections(cfg: dict) -> list[tuple]:
                   "Recordings made before a change are then found only without these."),
             F(("ephys_folders",), EPHYS_FOLDERS,
               tip="Only for folders that are not found by themselves. Those of the linked computers are, if they are shared in Windows. "
-                  "The save folders of ePhys, auxiliary recorder, photometry, behaviour camera, and the folder of the ePhys program for events and settings, with ; between them. The data viewer then shows all of it in line with the images."),
+                  "The save folders of ephys, auxiliary recorder, photometry, behaviour camera, and the folder of the ephys program for events and settings, with ; between them. The data viewer then shows all of it in line with the images."),
             F(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
             *(F(("hardware", k), NAMES[k], "choice", choices(k), off=_other_heads(cfg, k)) for k in kinds(cfg)),
             F(("hardware", "opto"), "An optogenetic laser is on this setup", "bool"),
@@ -392,13 +392,17 @@ def sections(cfg: dict) -> list[tuple]:
             F(("psf", "middle"), "Measure beads only in this middle part of the lines", "float", lo=0.1, hi=1, decimals=2,
               tip="A resonant scanner is slower near the ends of the lines, so the pixels are narrower there")]),
         ("Storage", ("storage",), LIVE, [
-            *file_limit(),
+            *file_limit(), record_nwb(".bin and .ini"),
             F(("storage", "max_lost_percent"), "Stop at the next file if more frames than this were lost", "float", lo=0,
               hi=100, suffix=" %"),
             F(("storage", "save_details"), "Save all details of each recording in a file beside the movies (_acq.json)", "bool",
               tip="A text file with everything pyRIS knows about a recording. Only in this file: session details and notes, devices, "
                   "changes made during the recording, which frames are of which depth, and the result of the frame check.\n"
-                  "Off: only the movies and their .ini files are saved.")]),
+                  "Off: only the movies and their .ini files are saved."),
+            F(("storage", "frame_details"), "Save the details of each frame in a table (_framelog.csv)", "bool",
+              tip="One row for each frame: stage, laser power, PMTs, imaging laser, averaged and lost scans, saturated pixels and light of the "
+                  "opto laser. Each device has the age of its reading. The NWB file has the same table.\n"
+                  "The .ini file then also has the averaging and the dwell time of a pixel in every case.")]),
         ("Display", ("display",), LIVE, [
             F(("display", "session_details"), "Session details and notes", "bool",
               tip="Experimenter, project, experiment, state and notes on the Recordings page, and a note for each recording on the "

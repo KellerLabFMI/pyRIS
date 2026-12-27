@@ -1,4 +1,4 @@
-"""The button "Reference and filter" of the Data viewer: a low-pass, high-pass, band-pass or ready-made filter for each kind of ePhys signal, a notch for the
+"""The button "Reference and filter" of the Data viewer: a low-pass, high-pass, band-pass or ready-made filter for each kind of ephys signal, a notch for the
 hum of the mains, and the reference of the electrodes, as in the live view. Only for the view. What they do: engine/ephys/filters.py."""
 
 from __future__ import annotations
@@ -182,7 +182,7 @@ class FilterChoice(QtWidgets.QPushButton):
         if font.horizontalAdvance(words) > WIDTH:  # what is filtered, and the tooltip says how
             words = font.elidedText(", ".join(on), QtCore.Qt.TextElideMode.ElideRight, WIDTH)
         self.setText(words)
-        self.setToolTip("Reference of the electrodes, and low-pass, high-pass, band-pass and notch for the ePhys signals. "
+        self.setToolTip("Reference of the electrodes, and low-pass, high-pass, band-pass and notch for the ephys signals. "
                         "Only for the view: the files are not changed."
                         + "".join(f"\n{name}: {w}" for name, w in on.items()))
 

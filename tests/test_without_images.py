@@ -1,4 +1,4 @@
-"""Record with no channel ticked: start trigger, stack ID, ePhys and stimulation as always, no images."""
+"""Record with no channel ticked: start trigger, stack ID, ephys and stimulation as always, no images."""
 
 import json
 import time

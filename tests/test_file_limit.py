@@ -7,10 +7,9 @@ import numpy as np
 import pytest
 import yaml
 
-from pyris.engine.config import DEFAULTS, REPO_ROOT, load_config
+from pyris.engine.config import DEFAULTS, load_config
 from pyris.engine.engine import Engine
 from pyris.engine.fiber import fiberfile, protocol as p
-from pyris.engine.fiber.engine import FiberEngine
 from pyris.engine.files import file_minutes
 from pyris.engine.twophoton.acquisition import plan_acquisition
 from pyris.engine.twophoton.scan import make_plan
@@ -103,19 +102,6 @@ def test_fiber_without_the_limit(fiber):  # noqa: F811
     fiber.wait_idle()
     config = fiberfile.read_h5(started["names"]["wii0"])
     assert started["files"] == 1 and config["frames_saved"] == started["frames"] and "recording" not in config
-
-
-def test_fiber_settings_from_before(tmp_path):
-    """They have 0 minutes, because there was no limit: it is on now, with the usual length."""
-    cfg = load_config(REPO_ROOT / "rigs" / "rig8-fiber" / "rig.yaml")
-    cfg.update(_simulate=True, _path=str(tmp_path / "rig.yaml"))
-    cfg["storage"]["max_file_min"] = 0
-    e = FiberEngine(cfg)
-    try:
-        assert file_minutes(cfg) == 5
-        e.wait_ready()
-    finally:
-        e.shutdown()
 
 
 def storage_page(settings):
