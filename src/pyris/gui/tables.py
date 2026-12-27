@@ -117,3 +117,10 @@ def set_up(table: QtWidgets.QTableWidget, headers, numbers=(), read_only: bool =
         table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
         table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
         table.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.SingleSelection)
+
+
+def widen(table: QtWidgets.QTableWidget, column: int) -> None:
+    """This column takes the width that the others leave, so that the header does not end before the table does."""
+    head = table.horizontalHeader()
+    head.setMinimumSectionSize(48)
+    head.setSectionResizeMode(column, QtWidgets.QHeaderView.ResizeMode.Stretch)

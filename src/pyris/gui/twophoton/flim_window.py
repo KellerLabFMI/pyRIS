@@ -20,6 +20,7 @@ from ...engine.twophoton.flim.lens import ALL
 from ...engine.twophoton.settings import pmt_name
 from .. import tables, theme
 from ..image_panel import view_flip
+from ..plots import Axis
 from ..reset_view import ResetView
 
 COLORS = "CET-I1"  # all equally bright: only photons make a pixel brighter
@@ -40,7 +41,7 @@ def colored(tau, photons, low: float, high: float, least: float) -> np.ndarray:
     return (rgb * np.clip(photons / max(full, 1), 0, 1)[..., None]).astype(np.uint8)
 
 
-class _Decades(pg.AxisItem):
+class _Decades(Axis):
     """Of a logarithm: words only at 100, 1000, ... The others would lie over each other."""
 
     def logTickStrings(self, values, scale, spacing):

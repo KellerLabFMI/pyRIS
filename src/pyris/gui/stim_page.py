@@ -59,7 +59,9 @@ class ModuleView(QtWidgets.QWidget):
         v = QtWidgets.QVBoxLayout(self.controls)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(SIZE["gap"])
-        v.addWidget(theme.label(m.about, wrap=True))
+        about = theme.label(m.about, wrap=True)
+        about.setMinimumHeight(2 * about.fontMetrics().lineSpacing())  # the page has to know its height, or the fields below are cut on a small screen
+        v.addWidget(about)
         self.fields = grid = QtWidgets.QGridLayout()
         grid.setSpacing(SIZE["gap"])
         self.boxes, self.form = {}, {}
@@ -68,6 +70,7 @@ class ModuleView(QtWidgets.QWidget):
             box = self._choice(f) if f.choices else self._text(f) if f.text else number_box(f)
             if not f.choices and not f.text:
                 box.valueChanged.connect(lambda value, k=f.key: self._changed(k, value))
+            box.setMinimumHeight(SIZE["control_height"])  # on a small screen the page scrolls, and the fields are not cut
             self.boxes[f.key], self.form[f.key] = box, theme.form_field(f.name, box)
         for c in range(4):
             grid.setColumnStretch(c, 1)
@@ -88,8 +91,8 @@ class ModuleView(QtWidgets.QWidget):
             self.place.setItemData(self.place.count() - 1, about, QtCore.Qt.ItemDataRole.ToolTipRole)
         self.place.setToolTip("The computer of this setup whose board has the lines. Only pyRIS on that computer controls this stimulation")
         self.place_field = theme.form_field("The lines are on", self.place)
-        self.place_field.setVisible(key != "opto")
         b.addWidget(self.place_field)
+        self.place_field.setVisible(key != "opto")
         self.edits = {}
         self.line_fields = QtWidgets.QWidget()
         fields = QtWidgets.QVBoxLayout(self.line_fields)
@@ -406,7 +409,8 @@ class StimPage(QtWidgets.QWidget):
             off = self.off_btns[key] = theme.icon_button("x", f"Take {self.stim.modules[key].name} off the list. Its settings and lines stay", lambda k=key: self._take_off(k), own=False)
             self.grid.addWidget(use, 3 * r, 1)
             self.grid.addWidget(off, 3 * r, 2)
-            off.setVisible(not self._fixed(key))
+            if self._fixed(key):
+                off.hide()
             self.grid.addWidget(self.states[key], 3 * r + 1, 0, 1, 3)
             self.grid.setRowMinimumHeight(3 * r + 2, SIZE["gap"])
 

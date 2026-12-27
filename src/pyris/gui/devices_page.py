@@ -229,7 +229,10 @@ class TestPanel(theme.Panel):
         v = self.body_of = theme.body_layout(self)
         about = theme.label(self.WORDS, wrap=True)
         about.setMinimumHeight(2 * about.fontMetrics().lineSpacing())  # the page has to know its height, or the fields below are cut on a small screen
-        v.addWidget(about)
+        self.off = QtWidgets.QPushButton("All off")
+        self.off.setToolTip("Switches off every output of this panel at once")
+        self.off.clicked.connect(self.all_off)
+        v.addLayout(theme.side_by_side((about, 1), (self.off, 0)))  # above the outputs, so that it is in view however many there are
         self.about, self.rows, self.power, self._given = about, {}, None, {}  # _given: output -> the wave that the engine was told last
         self._clock = self._has_clock()
         self.status = theme.Status()
@@ -239,10 +242,6 @@ class TestPanel(theme.Panel):
         v.addWidget(self.outputs)
         self._fill()
         v.addWidget(self.status)
-        self.off = QtWidgets.QPushButton("All off")
-        self.off.setToolTip("Switches off every output of this panel at once")
-        self.off.clicked.connect(self.all_off)
-        v.addLayout(theme.side_by_side((self.off, 0), (QtWidgets.QWidget(), 1)))
         v.addStretch(1)
         self.update_state()
 
@@ -472,6 +471,7 @@ class DevicesPage(QtWidgets.QWidget):
         self.cooling = CoolingPanel(engine)
         ml.addWidget(self.cooling)
         ml.addWidget(self.tests, 1)
+        ml.addStretch(0)  # takes the room while the tests are on the page Channels
         columns.add(middle, 500)
 
         self.log = LogPanel(engine)

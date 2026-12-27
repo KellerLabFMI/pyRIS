@@ -19,6 +19,7 @@ from ...engine.stim.base import Field
 from .. import tables, theme
 from ..borders import SIDE, Borders
 from ..detach import seen
+from ..pages import Views
 from ..stim_generator import number_box
 from .events_view import EventsView
 
@@ -77,12 +78,10 @@ class TrainingPage(QtWidgets.QWidget):
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SIZE["gap"])
-        self.views = QtWidgets.QTabBar()
-        for words in VIEWS:
-            self.views.addTab(words)
+        self.views = theme.Tabs(*VIEWS)
         self.views.currentChanged.connect(self._view_chosen)
-        lay.addWidget(self.views)
-        self.stack = QtWidgets.QStackedWidget()
+        lay.addWidget(self.views, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
+        self.stack = Views()
         lay.addWidget(self.stack, 1)
         self.events: EventsView | None = None  # made when it is opened for the first time
         columns = Borders(SIDE, "training")

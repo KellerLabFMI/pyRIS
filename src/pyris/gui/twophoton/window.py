@@ -294,8 +294,8 @@ class TwoPhotonWindow(BaseWindow):
         self.overlay_btn.setToolTip("Shows the channels on top of each other in one image, each in its own colour and contrast. Off: side by side. "
                                     "Display only. Needs two recorded channels")
         self.overlay_btn.toggled.connect(self._apply_show)
-        self.overlay_btn.setVisible(len(self.panels) > 1)
         self.show_row.addWidget(self.overlay_btn)
+        self.overlay_btn.setVisible(len(self.panels) > 1)
         self.lifetimes = None  # its window, once it was opened
         if engine.flim:
             self.lifetime_btn = QtWidgets.QPushButton("Lifetimes")

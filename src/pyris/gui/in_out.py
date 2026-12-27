@@ -297,9 +297,7 @@ class InOut(QtWidgets.QWidget):
             f.refill()
         self.outputs.change_with(engines)
         self.inputs.change_with(())
-        self.tabs, stack = QtWidgets.QTabBar(), QtWidgets.QStackedWidget()
-        self.tabs.setDrawBase(False)
-        self.tabs.setExpanding(False)
+        self.tabs, stack = theme.Tabs(), QtWidgets.QStackedWidget()
         for words, w, f in (("Inputs", inputs, self.filters[INPUTS]), ("Outputs", outputs, self.filters[OUTPUTS])):
             self.tabs.addTab(words)
             page = QtWidgets.QWidget()

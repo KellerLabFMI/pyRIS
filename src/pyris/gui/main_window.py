@@ -51,7 +51,7 @@ from . import pages_part, shared_part, theme
 from .reset_view import ResetView
 
 CHANNEL_LABELS = {"separate": "Separate cameras (one channel per camera)", "single": "Single channel",
-                  "multiplexed": "One camera, LEDs multiplexed"}
+                  "multiplexed": "LEDs multiplexed (one camera)"}
 MODE_LABELS = {"simultaneous": "Simultaneous",
                "minimal_crosstalk": "Minimal crosstalk (alternating + guard)",
                "sequential": "Sequential (LED from before the first row to after the last)"}
@@ -76,8 +76,8 @@ class _SettingsColumn(QtWidgets.QScrollArea):
     """The settings of the Acquire page. The timing diagram gives way first when the window is low or a
     message needs lines, so that every setting stays in view; only a very low window scrolls."""
 
-    DIAGRAM = (72, 130)  # px, lowest and full height
-    ROW = 13  # px for each camera and LED: with more than two of each the diagram gets higher
+    DIAGRAM = (62, 130)  # px, lowest and full height
+    ROW = 16  # px for each camera and LED, so that their names are below each other
     diagram = None
     rows = 4
 
@@ -94,7 +94,7 @@ class _SettingsColumn(QtWidgets.QScrollArea):
         lay = w.layout()
         width = self.viewport().width()
         need = lay.heightForWidth(width) if lay.hasHeightForWidth() else lay.sizeHint().height()
-        low, full = (max(px, self.ROW * self.rows + 26) if self.rows > 4 else px for px in self.DIAGRAM)
+        low, full = (max(px, self.ROW * self.rows + 26) for px in self.DIAGRAM)
         height = max(low, min(full, self.viewport().height() - (need - self.diagram.height())))
         if height != self.diagram.height():
             self.diagram.setFixedHeight(height)
@@ -241,8 +241,8 @@ class MainWindow(BaseWindow):
         self._offered = {}  # number of a panel: (key, info) of the newest image that was given to the registration
         self.register_btn = RegisterButton(self.cfg, "Not on an image on which opto targets are placed")
         self.register_btn.toggled.connect(self._register_switched)
-        self.register_btn.setVisible(self.REGISTER)
         self.show_row.addWidget(self.register_btn)
+        self.register_btn.setVisible(self.REGISTER)
         self._moving = None  # the region while it is being moved in the overview of several setups
         self._dev_t = 0.0
         self._update_timing()
@@ -483,7 +483,7 @@ class MainWindow(BaseWindow):
         self.ch_cam = theme.ShortCombo()
         self.ch_cam.help = "The camera that records"
         for i in cams:
-            self.ch_cam.addItem(f"Camera {i} ({self.cfg['cameras'][i]['suffix']})", i)
+            self.ch_cam.addItem(f"{i} ({self.cfg['cameras'][i]['suffix']})", i)
         self.ch_led = theme.ShortCombo()
         self.ch_led.help = "The LED that is on while this camera records"
         for j, led in enumerate(self.cfg["leds"]):
@@ -509,7 +509,7 @@ class MainWindow(BaseWindow):
         self._cam_cell = theme.form_field("Camera", self.ch_cam)
         self._led_cell = theme.form_field("LED", self.ch_led)
         self._leds_cell = theme.form_field("LEDs", row)
-        v.addLayout(theme.side_by_side((theme.form_field("Recorded", self.ch_mode), 3), (self._cam_cell, 3),
+        v.addLayout(theme.side_by_side((theme.form_field("Recorded", self.ch_mode), 5), (self._cam_cell, 3),
                                        (self._led_cell, 3), (self._leds_cell, 4),
                                        (self._device_menu(), 0)))
         for w in (self.ch_mode, self.ch_cam, self.ch_led):
@@ -588,7 +588,8 @@ class MainWindow(BaseWindow):
         two = len(self.engine.installed) > 1
         self.split_folders = QtWidgets.QCheckBox("Own folder for each camera")
         self.split_folders.setChecked(any(own) and two)
-        self.split_folders.setVisible(two)
+        if not two:
+            self.split_folders.hide()
         self.split_folders.setToolTip("Movies of each camera go to its own folder, for example on two drives")
         self.folder.setToolTip(self._save_folder_tip(raw_ending(self.cfg, ".wid"), ".wii"))
         v.addLayout(theme.side_by_side((theme.label("Save folder"), 1), (self.split_folders, 0)))
@@ -657,8 +658,8 @@ class MainWindow(BaseWindow):
         if self.engine.test_numbers:
             self.numbers_note.set("warning", "Test stack IDs" + (
                 "" if self.cfg.get("_simulate") else ": the lab's folder is not entered in Settings, General"))
-        self.numbers_note.setVisible(self.engine.test_numbers)
         v.addWidget(self.numbers_note)
+        self.numbers_note.setVisible(self.engine.test_numbers)
         self.live_note = theme.ElidedLabel()
         self.live_note.hide()
         v.addWidget(self.live_note)
@@ -928,8 +929,8 @@ class MainWindow(BaseWindow):
                 self.diag.addItem(poly)
             k = cam.get("channel", 0)
             name = suffixes[k] if k < len(suffixes) else f"ch{k}"
-            label = pg.TextItem(f"{name} (cam {cam['camera']})", color=t.text2, anchor=(1, 0))
-            label.setPos(-d["lead_ms"], y)
+            label = pg.TextItem(f"{name} (cam {cam['camera']})", color=t.text2, anchor=(1, 0.5))
+            label.setPos(-d["lead_ms"], y + 0.35)
             self.diag.addItem(label)
             y += 1
         for led, spans in d["leds"].items():
@@ -940,10 +941,13 @@ class MainWindow(BaseWindow):
                 r.setBrush(pg.mkBrush(color))
                 r.setPen(pg.mkPen(None))
                 self.diag.addItem(r)
-            label = pg.TextItem(self.cfg["leds"][led]["name"], color=color, anchor=(1, 0))
-            label.setPos(-d["lead_ms"], y)
+            label = pg.TextItem(self.cfg["leds"][led]["name"], color=color, anchor=(1, 0.5))
+            label.setPos(-d["lead_ms"], y + 0.35)
             self.diag.addItem(label)
             y += 1
+        if y != self.left_scroll.rows:
+            self.left_scroll.rows = y
+            self.left_scroll.fit()
         self._diag_range = (-0.5 * d["cycle_ms"], 2 * d["cycle_ms"]), (-0.2, y + 0.2)
         self.diag.invertY(True)
         self.reset_diag.reset()

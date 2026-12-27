@@ -32,11 +32,11 @@ UNDO = 50
 
 
 class RayDiagram(QtWidgets.QWidget):
-    changed = QtCore.Signal(object)  # the elements to keep, None: the light path of the set-up again
+    changed = QtCore.Signal(object)  # the elements to keep, None: the light path of the setup again
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.elements, self._start, self._notes = [], [], []  # _start: made from the light path of this set-up, _notes: what is missing there
+        self.elements, self._start, self._notes = [], [], []  # _start: made from the light path of this setup, _notes: what is missing there
         self.selected = 0
         self._undo = []
         self._busy = False
@@ -114,7 +114,7 @@ class RayDiagram(QtWidgets.QWidget):
         self.undo_button.setToolTip("Takes back the last change")
         self.undo_button.clicked.connect(self.undo)
         self.again_button = QtWidgets.QPushButton("Start again")
-        self.again_button.setToolTip("Start again from the light path of this set-up. Undo brings yours back")
+        self.again_button.setToolTip("Start again from the light path of this setup. Undo brings yours back")
         self.again_button.clicked.connect(self._start_again)
         col.addLayout(theme.side_by_side(self.add_button, self.delete_button))
         col.addLayout(theme.side_by_side(self.undo_button, self.again_button))

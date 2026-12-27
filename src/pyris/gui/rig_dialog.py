@@ -177,11 +177,9 @@ class RigDialog(QtWidgets.QDialog):
             cfgs[kind] = {**cfg, "hardware": {**hardware, "camera": usual}} if hardware.get("camera") == "auto" and usual else cfg
         return computer.together(list(cfgs.values()), [c for k, c in cfgs.items() if k in sharing])
 
-    def _tabs(self) -> QtWidgets.QTabBar:
+    def _tabs(self) -> theme.Tabs:
         """Which kind is asked for, if there are several."""
-        tabs = QtWidgets.QTabBar()
-        tabs.setDrawBase(False)
-        tabs.setExpanding(False)
+        tabs = theme.Tabs()
         tabs.currentChanged.connect(self._to_kind)
         return tabs
 

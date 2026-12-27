@@ -91,10 +91,11 @@ class OpticsTab(QtWidgets.QWidget):
         v.addWidget(theme.label("Bands as 500-550 or 525/50, several separated by commas. A dichroic transmits "
                                 "above its edge and reflects below. OD is the blocking outside the bands.", wrap=True))
         self.table = QtWidgets.QTableWidget()
-        tables.set_up(self.table, ("Name", "Type", "Bands / edge (nm)", "T max", "OD"), ("T max", "OD"), count=True)
+        tables.set_up(self.table, ("Name", "Type", "Bands (nm)", "T max", "OD"), ("T max", "OD"), count=True)
+        self.table.horizontalHeaderItem(2).setToolTip("What it lets through. Of a dichroic, longpass or shortpass: its edge")
         hh = self.table.horizontalHeader()
         hh.setSectionResizeMode(2, QtWidgets.QHeaderView.ResizeMode.Stretch)
-        for col, w in ((0, 175), (1, 115), (3, 55), (4, 45)):
+        for col, w in ((0, 125), (1, 96), (3, 50), (4, 38)):
             self.table.setColumnWidth(col, w)
         self.table.setMinimumHeight(220)
         self.table.itemChanged.connect(self._table_edited)
@@ -123,7 +124,7 @@ class OpticsTab(QtWidgets.QWidget):
 
         # --- right: spectra and assessment
         rows = columns.add(Borders(UP, "rows"), share=1)
-        upper = rows.add(mark(QtWidgets.QWidget(), "Light path and spectra"), share=3)
+        upper = rows.add(mark(QtWidgets.QWidget(), "Light path and spectra"), share=2)
         rl = QtWidgets.QVBoxLayout(upper)
         rl.setContentsMargins(0, 0, 0, 0)
         rl.setSpacing(8)
@@ -135,9 +136,7 @@ class OpticsTab(QtWidgets.QWidget):
         self.reset.add(self.plot)
         self._whole()
         self.legend = ToggleLegend(self.plot)
-        self.view_bar = QtWidgets.QTabBar()
-        self.view_bar.setDrawBase(False)
-        self.view_bar.setExpanding(False)
+        self.view_bar = theme.Tabs()
         for name in ("Channels", "Light path", "Ray diagram", "Spectrum explorer"):
             self.view_bar.addTab(name)
         self.view_stack = QtWidgets.QStackedWidget()
@@ -188,7 +187,7 @@ class OpticsTab(QtWidgets.QWidget):
         rs.setWidgetResizable(True)
         rs.setWidget(self.report)
         av.addWidget(rs)
-        rows.add(p, share=2)
+        rows.add(p, share=1)
 
         self._fill_scopes()
 
@@ -269,7 +268,7 @@ class OpticsTab(QtWidgets.QWidget):
         self._fill_scopes()
 
     def _rename_scope(self):
-        name, ok = QtWidgets.QInputDialog.getText(self, "Rename set-up", "Name", text=self.scope["name"])
+        name, ok = QtWidgets.QInputDialog.getText(self, "Rename setup", "Name", text=self.scope["name"])
         name = name.strip()
         if ok and name and name not in {x["name"] for x in self.optics["microscopes"]}:
             self.scope["name"] = name
@@ -290,7 +289,9 @@ class OpticsTab(QtWidgets.QWidget):
         self.table.setRowCount(len(comps))
         for r, c in enumerate(comps):
             comp = om.Component.from_dict(c)
-            self.table.setItem(r, 0, QtWidgets.QTableWidgetItem(comp.name))
+            name = QtWidgets.QTableWidgetItem(comp.name)
+            name.setToolTip(comp.name)
+            self.table.setItem(r, 0, name)
             box = QtWidgets.QComboBox()
             box.setToolTip("What kind of filter it is. It decides how Bands or edge is read")
             box.addItems(TYPES)
@@ -304,6 +305,7 @@ class OpticsTab(QtWidgets.QWidget):
             else:
                 spec = ", ".join(f"{a:g}-{b:g}" for a, b in comp.bands)
             item = QtWidgets.QTableWidgetItem(spec)
+            item.setToolTip(spec)
             if comp.measured:
                 item.setFlags(item.flags() & ~QtCore.Qt.ItemFlag.ItemIsEditable)
             self.table.setItem(r, 2, item)
@@ -582,7 +584,7 @@ class OpticsTab(QtWidgets.QWidget):
             self._apply_live(force=True)
 
     def channels_changed(self):
-        """Called by the main window when the channel set-up changes."""
+        """Called by the main window when the channel setup changes."""
         self._fill_sample()
         self.refresh()
 
@@ -679,7 +681,7 @@ class OpticsTab(QtWidgets.QWidget):
         self.view_bar.setCurrentIndex(self.view_stack.indexOf(self.explorer))
 
     def _ray_start(self) -> tuple[list[dict], list[str]]:
-        """The ray diagram until the user changes it, and what is missing there: made from the light path of this set-up."""
+        """The ray diagram until the user changes it, and what is missing there: made from the light path of this setup."""
         return ray_start.widefield(self.cfg, self.optics, self.channels())
 
     def _rays_changed(self, elements):
@@ -707,7 +709,7 @@ class OpticsTab(QtWidgets.QWidget):
         try:
             res = self._evaluate()
         except Exception as error:
-            self.report.set_error(f"Cannot assess this set-up: {error}")
+            self.report.set_error(f"Cannot assess this setup: {error}")
             return
         self.plot.clear()
         self.legend.clear()
