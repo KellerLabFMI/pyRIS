@@ -41,6 +41,7 @@ from ..triggers.sources import place_of
 from ..vr import runs
 from ..vrcontrol import status
 from .device import input_problem
+from .edges import TRIGGER, EdgeTeller, place
 from .follower import Follower
 from .lvdfile import LvdWriter, write_ach
 from .outside import Outside
@@ -466,11 +467,25 @@ class AuxRecEngine(StartsUp):
             self._msg(f"The start signal is not told to the behaviour camera: {error}", "WARN")
             return None
 
+    def _tell_edges(self, trigger: str):
+        """(what tells other programs on this computer when the digital channels changed, edges.py; which columns these are). (None, []): nothing is told."""
+        if not (teller := name_for(self.cfg, self.simulated)):
+            return None, []
+        digital = [k for k, c in enumerate(self.cfg["channels"]) if c["name"] == trigger or "analog" not in str(c.get("key", ""))]
+        try:
+            tells = EdgeTeller([place(teller, TRIGGER if (name := self.cfg["channels"][k]["name"]) == trigger else name) for k in digital])
+            tells.begin(self.device.rate, self.device.block / self.device.rate)
+            return tells, digital
+        except Exception as error:
+            self._msg(f"Pulses of a behaviour camera are not told to its program: {error}", "WARN")
+            return None, []
+
     def _read_loop(self, halt, blocks):
         reason = ""
         trigger = self.cfg["trigger"]
         k = [c["name"] for c in self.cfg["channels"]].index(trigger["channel"])
         tells = self._tell_signal()
+        edges, digital = self._tell_edges(trigger["channel"])
         quick = max(1, min(self._block, round(self.device.rate * float(self.cfg["analog_in"]["trigger_block_ms"]) / 1000)))
         parts, first = [], 0  # of the next block for the disk; samples since the start of listening
 
@@ -493,6 +508,12 @@ class AuxRecEngine(StartsUp):
                         tells = None
                         self._msg(f"The start signal is not told to the behaviour camera any more: {error}", "WARN")
                 self.stim.feed(high, self.device.rate, block)  # before the disk, which may be slow
+                if edges is not None:
+                    try:
+                        edges.feed(block[:, digital] > float(trigger["threshold_v"]))
+                    except Exception as error:
+                        edges = None
+                        self._msg(f"Pulses of a behaviour camera are not told to its program any more: {error}", "WARN")
                 since = self.stim.recording_since
                 self.events.feed(block, self.device.rate, since)
                 if self.giver is not None:
@@ -508,8 +529,9 @@ class AuxRecEngine(StartsUp):
         except Exception as error:
             reason = str(error) or type(error).__name__
         finally:
-            if tells is not None:
-                tells.end()
+            for told in (tells, edges):
+                if told is not None:
+                    told.end()
             if parts and not reason.startswith("The disk"):
                 try:
                     pass_on()

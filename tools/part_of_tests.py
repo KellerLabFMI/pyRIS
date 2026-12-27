@@ -15,12 +15,18 @@ from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
 SLOW = {  # seconds on GitHub's Windows computer, only for a better balance
-    "test_twophoton_mouse": 202, "test_units_cameras": 134, "test_who_starts": 89, "test_fiber_engine": 87, "test_twophoton_engine": 81,
-    "test_detach": 73, "test_ephys_safe": 57, "test_twophoton_parts": 55, "test_ephys_page": 53, "test_acquire_layout": 53,
-    "test_borders": 52, "test_resources": 46, "test_twophoton_flip": 46, "test_pages_by_device": 44, "test_fiber_window": 40,
-    "test_twophoton_opto": 37, "test_ephys_window": 34, "test_twophoton_psf": 30, "test_rig_options": 30, "test_without_images": 30,
-    "test_camera_timed": 30, "test_file_limit": 29, "test_shutdown": 29, "test_startup": 28, "test_ephys": 28,
-    "test_rois_and_locations": 28, "test_ephys_traces": 26, "test_second_review": 26, "test_reset_view": 25,
+    "test_twophoton_stack3d": 244, "test_quests_page": 214, "test_twophoton_mouse": 201, "test_detach_everywhere": 157, "test_who_starts": 120,
+    "test_mixed_setups": 111, "test_detach": 102, "test_twophoton_engine": 101, "test_fiber_laser_light": 93, "test_behaviour": 91,
+    "test_fiber_engine": 91, "test_units_cameras": 84, "test_ephys_files": 83, "test_resources": 81, "test_twophoton_cells": 80,
+    "test_twophoton_flip": 80, "test_ephys_window": 78, "test_fiber_window": 70, "test_viewer_window": 66, "test_psf_guess": 63, "test_borders": 60,
+    "test_pixel_size_by_stage": 58, "test_ephys_safe": 57, "test_widefield_engine": 55, "test_behaviour_page": 54, "test_quests_vr": 53,
+    "test_ephys_page": 51, "test_fibers_panel": 49, "test_hologram": 49, "test_acquire_layout": 47, "test_startup": 47, "test_ephys_units": 45,
+    "test_manipulator": 43, "test_twophoton_parts": 41, "test_vr_page": 40, "test_no_stack_id": 39, "test_all_pages": 37, "test_pages_by_device": 37,
+    "test_quests_making": 37, "test_triggers": 37, "test_camera_timed": 36, "test_shutdown": 36, "test_small_screen": 36, "test_vrcontrol": 35,
+    "test_alone": 34, "test_linked": 34, "test_live_values": 34, "test_second_review": 34, "test_twophoton_psf": 34, "test_sensory_page": 33,
+    "test_twophoton_opto": 33, "test_without_images": 33, "test_behaviour_window": 32, "test_licks": 32, "test_rig_options": 32, "test_file_limit":
+    31, "test_patch_safe": 31, "test_rois_and_locations": 30, "test_shared_panels": 29, "test_electrodes": 28, "test_rays": 28, "test_ephys_traces":
+    27, "test_reset_view": 27, "test_ephys_images": 26, "test_electrical_recording": 25, "test_ephys": 25, "test_registration": 25,
 }
 TEST_S = 0.7  # of a test in the other files
 

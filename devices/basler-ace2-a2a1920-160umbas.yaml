@@ -1,0 +1,7 @@
+name: Basler ace 2 a2A1920-160umBAS
+what: USB 3 camera for the behaviour of the mouse, 160 images per second at full size, through GenICam
+kind: behaviour_camera
+driver: genicam
+match: a2A1920-160umBAS
+automatic: false
+settings: {}

@@ -283,6 +283,18 @@ wheels = [
 ]
 
 [[package]]
+name = "genicam"
+version = "1.6.0"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b7/84/0dc939a435deef267d82bc6aaa4b7ed9c89510766454640622608d0e7ce5/genicam-1.6.0-cp312-cp312-macosx_13_0_arm64.whl", hash = "sha256:d0becabb469d0f51f9d4820d655d2788c620a8ee1c8abcfa4703cac87ba27f53", size = 2557117, upload-time = "2026-09-01T08:27:03.87Z" },
+    { url = "https://files.pythonhosted.org/packages/07/68/499657bf3e5111fe1c87e3364c2ae6b59fe912d7184fccf591eafd762ceb/genicam-1.6.0-cp312-cp312-manylinux2014_aarch64.whl", hash = "sha256:3a1a16b89fec69d52142781f280ce2c01a4c1422da1cd08893ed1cd630d11c30", size = 2607960, upload-time = "2026-09-01T08:27:05.149Z" },
+    { url = "https://files.pythonhosted.org/packages/8f/ac/3b8496c446715008e77dda7439735c428f163aab0a3f643352407a259a52/genicam-1.6.0-cp312-cp312-manylinux2014_armv7l.whl", hash = "sha256:b65beca4b425442922a2f2beefae1e3109ce166cfd726fcd9d2ac59ff1d57e24", size = 2189851, upload-time = "2026-09-01T08:27:06.516Z" },
+    { url = "https://files.pythonhosted.org/packages/30/9c/49d68f5055e970e4e4d834bc3df686a01f7bd82e070888fc7ad2c86e2eaf/genicam-1.6.0-cp312-cp312-manylinux2014_x86_64.whl", hash = "sha256:83da90404da189a87273864f2c97c761c1807fc6fc532fabd3bf50c0ae28f8ae", size = 2799503, upload-time = "2026-09-01T08:27:07.963Z" },
+    { url = "https://files.pythonhosted.org/packages/a3/4a/e643cac4031ad7b1780ab19bcdeb6b0545e829b2ee10ea37ca1185d9417d/genicam-1.6.0-cp312-cp312-win_amd64.whl", hash = "sha256:1d2bb3f39443c5bc248fcbde83a3a973370ca43588a7c1ded7d7324d7d9427d3", size = 1802200, upload-time = "2026-09-01T08:27:09.766Z" },
+]
+
+[[package]]
 name = "glcontext"
 version = "3.3.0"
 source = { registry = "https://pypi.org/simple" }
@@ -389,6 +401,19 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/5d/7d/2a8a97edc3c63258d77d124c77f4fc7ec685d5c80884944c6a05bffc0c35/harp_serial-0.5.0.tar.gz", hash = "sha256:192d202d6e2ca48923ada2d185c8a68d90dce47843591d251fa2c793d1e2a713", size = 4120, upload-time = "2026-08-25T23:01:42.442Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/ee/5f/a995eb0e17064690d72c90bb2af85224ea37f9162b1ce076a2752953810a/harp_serial-0.5.0-py3-none-any.whl", hash = "sha256:e1fd7d1b547d2e470e5d3dfff9dbcbfdf445b8b1ba323cc774b071b9dc4cc280", size = 4562, upload-time = "2026-08-25T23:01:38.1Z" },
+]
+
+[[package]]
+name = "harvesters"
+version = "1.4.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "genicam" },
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/d3/18/ee45d896fee51dee2e35df9d371e2d213ed4488ddea4dd4bd1df6f92a5fb/harvesters-1.4.3.tar.gz", hash = "sha256:c237dd402735a66ebd570865113a3e80ae19161a21706aed80691627a8cb7da2", size = 104391, upload-time = "2024-05-16T17:09:41.805Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9a/ab/295e5ec52cc2859ad8fa0d56f953cefa26f3e1eb28cc937162d7df7df872/harvesters-1.4.3-py3-none-any.whl", hash = "sha256:74994cedc941051b9ce9527c5b336e611589a1bc209bc03186c49102a55f1f1f", size = 100253, upload-time = "2024-05-16T17:09:27.933Z" },
 ]
 
 [[package]]
@@ -830,6 +855,7 @@ dependencies = [
 [package.optional-dependencies]
 behaviour = [
     { name = "av" },
+    { name = "harvesters" },
     { name = "onnxruntime" },
 ]
 cameras = [
@@ -883,6 +909,7 @@ requires-dist = [
     { name = "h5py" },
     { name = "harp-behavior", marker = "extra == 'harp'", specifier = ">=3.4,<4" },
     { name = "harp-serial", marker = "extra == 'harp'", specifier = ">=0.5,<0.6" },
+    { name = "harvesters", marker = "extra == 'behaviour'", specifier = ">=1.4.3,<1.5" },
     { name = "hdf5plugin" },
     { name = "imagecodecs" },
     { name = "liffile", specifier = ">=2026.12.12" },

@@ -1,5 +1,6 @@
 """Simulated behaviour camera: a drawn eye in fur, with a bright pupil that moves and changes its size, a small reflection and
-noise. truth() says what was drawn. With simulation.file it plays the beginning of a real recording (.avi, .eye) instead, over and over.
+noise; or with simulation.view: below a mouse that walks on a transparent floor. truth() says what was drawn. If a channel with
+the pulses of its exposures is entered, it gives them too, in place of the auxiliary recorder. With simulation.own_clock its images have time stamps. With simulation.file it plays the beginning of a real recording (.avi, .eye) instead, over and over.
 """
 
 from __future__ import annotations
@@ -9,21 +10,26 @@ import time
 
 import numpy as np
 
+from ...engine.auxrec.edges import EdgeTeller, place
 from ...engine.behaviour.device import BehaviourCamera
+from ...engine.behaviour.from_below import Mouse
 from ...engine.behaviour.video import read_images
 from ...engine.config import resolve_path
 
 
 class SimulatedBehaviourCamera(BehaviourCamera):
     driver, title, simulated = "simulated", "Simulated behaviour camera", True
+    PULSES_HZ = 10_000.0
+    CLOCK_NS, FASTER = 7_000_000_000, 3e-5  # of its own clock, with simulation.own_clock: when the first image is taken, and by how much it is faster
     MOVIE_BYTES = 4e8  # so much of a recording is played: from the memory, because a camera does not wait for the disk
 
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)
         self.s = cfg["simulation"]
-        self._movie = None
+        self._movie = self._mouse = None
         self._n = self._t0 = 0
-        self._exposure = 10.0
+        self._exposure = float(self.s["exposure_ms"])
+        self._tells = None  # the pulses of the exposures
 
     def open(self) -> str:
         self.width, self.height = int(self.s["width"]), int(self.s["height"])
@@ -32,11 +38,18 @@ class SimulatedBehaviourCamera(BehaviourCamera):
             self.height, self.width = movie.shape[1:]
             self._movie = np.array([movie[k] for k in range(min(len(movie), int(self.MOVIE_BYTES // (self.height * self.width)) or 1))])
             self.label = f"Playing a recorded file, {self.width} x {self.height}"
+        elif self.s["view"] == "below":
+            self._mouse = Mouse(self.width, self.height)
         else:
             self._scene()
         return self.label
 
     def start(self) -> None:
+        if (channel := str(self.cfg["exposures"]["channel"]).strip()) and self.cfg.get("_edges_from"):
+            self._tells = self._tells or EdgeTeller([place(self.cfg["_edges_from"], channel)])
+            self._tells.begin(self.PULSES_HZ, 1 / self.PULSES_HZ)
+            self._tells.feed(self._low(np.zeros(int(self.PULSES_HZ), bool)))  # it listened for a second already
+            self._told = 0
         self._n, self._t0 = 0, time.perf_counter()
 
     def read(self, timeout_s: float = 1.0):
@@ -48,7 +61,22 @@ class SimulatedBehaviourCamera(BehaviourCamera):
         wait = self._t0 + (n + 1) / float(self.s["fps"]) / float(self.s["speed"]) - time.perf_counter()
         if wait > 0:
             time.sleep(wait)
-        return image, n, time.perf_counter()
+        now = time.perf_counter()
+        if self.s["own_clock"]:
+            self.stamp = self.CLOCK_NS + round(1e9 * (1 + self.FASTER) * n / float(self.s["fps"]) / float(self.s["speed"]))
+        if self._tells is not None:
+            self._tell(now)
+        return image, n, now
+
+    def _low(self, high: np.ndarray) -> np.ndarray:
+        return (high != bool(self.cfg["exposures"]["low"]))[:, None]
+
+    def _tell(self, now: float) -> None:
+        """Image n is exposed from n / fps on, and is here at (n + 1) / fps."""
+        n, rate = int((now - self._t0) * self.PULSES_HZ), float(self.s["fps"]) * float(self.s["speed"])
+        since = np.arange(self._told, n) / self.PULSES_HZ
+        self._told = n
+        self._tells.feed(self._low(since * rate % 1 < min(self._exposure / 1000 * rate, 0.8)), now)
 
     def exposure_range(self):
         return 0.1, 1000 / float(self.s["fps"])
@@ -76,6 +104,8 @@ class SimulatedBehaviourCamera(BehaviourCamera):
     def truth(self, n: int) -> dict:
         """What image n shows, in pixels."""
         t, h = n / float(self.s["fps"]), self.height
+        if self._mouse is not None:
+            return self._mouse.truth(t)
         jump = [(0, 0), (0.04, -0.012), (-0.03, 0.008), (0.017, 0.02)][int(t / 3.1) % 4]  # saccades
         return {"x": 0.5 * self.width + h * (jump[0] + 0.008 * math.sin(0.7 * t)),
                 "y": h * (0.47 + jump[1] + 0.004 * math.sin(0.45 * t)),
@@ -91,6 +121,8 @@ class SimulatedBehaviourCamera(BehaviourCamera):
         part[...] = part + (value - part.astype(np.float32)) * inside
 
     def draw(self, n: int) -> np.ndarray:
+        if self._mouse is not None:
+            return self._mouse.draw(n / float(self.s["fps"]))
         g, h = self.truth(n), self.height
         image = self._still.copy()
         self._disc(image, g["x"], g["y"], g["diameter"] / 2, 165)

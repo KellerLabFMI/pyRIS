@@ -19,10 +19,11 @@ HERE = {"behaviour-camera": "aux"}
 @pytest.fixture
 def own_folder(tmp_path, monkeypatch):
     """The camera saves here, and its last settings are kept here, not beside the real ones."""
-    settings, setup = host.own_settings, tmp_path / "behaviour-camera"
-    setup.mkdir()
+    settings = host.own_settings
 
     def own(rig, simulate, profile=""):
+        setup = tmp_path / rig.id
+        setup.mkdir(exist_ok=True)
         cfg = {**settings(rig, simulate, profile), "save_folder": str(tmp_path / "eye"), "min_free_disk_gb": 0, "_path": str(setup / "rig.yaml")}
         cfg["training"]["labels_folder"] = str(tmp_path / "labels")
         return cfg
@@ -61,7 +62,7 @@ def recorder(tmp_path):
     yield make
     for w in made:
         w._may_close = True
-        w.close()
+        assert w.close() and not any(p.is_alive() for g in w.guests for p in (g.engine._camera_process, g.engine._tracking_process) if p is not None)
         w.deleteLater()
     app.processEvents()
 
@@ -127,6 +128,56 @@ def test_on_the_imaging_computer_it_records_along(start, own_folder, tmp_path): 
     assert done["base"] == "S1-T1" and done["problems"] == [] and w.problem_text() == ""  # the stack ID of the images
     assert done["seconds"] > 1.4  # simulated, the signal is there while the program records, from before its first image on
     assert json.loads((own_folder / "S1-T1_eye.json").read_text(encoding="utf-8"))["stack_id"] == 1
+
+
+TWO = {**HERE, "rig1-wf-2c-aux": "aux"}  # both cameras on the computer of the recorder
+
+
+def test_two_cameras_record_along_under_the_same_stack_id(recorder, own_folder):
+    pytest.importorskip("av", reason="uv sync --extra behaviour")
+    w = recorder(behaviour=TWO)
+    first, second = w.guests
+    every = w.behaviour.together
+    assert "two cameras had the same word" in w.problem_text() and [g.cfg["save"]["ending"] for g in w.guests] == ["eye", "eye2"]
+    assert first.engine.others == (second.engine,) and second.engine.others == (first.engine,)
+    w.until(lambda: every.host_state._label.text() == "Behaviour, 2 cameras: listening, not saving")
+    w.show_page("Behaviour")
+    assert [every.tabs.tabText(i) for i in range(3)] == ["All cameras", "Camera eye", "Camera eye2"]
+    w.until(lambda: all(t.image.isVisible() and t._size for t in every.tiles))  # the images of both beside each other
+    w.until(lambda: all(g.engine.recordings for g in w.guests) and w.engine.recordings)
+    for g in w.guests:
+        assert g.engine.recordings[0]["base"] == "S1-T1" and g.engine.recordings[0]["problems"] == []
+    assert {"S1-T1_eye.avi", "S1-T1_eye.json", "S1-T1_eye2.avi", "S1-T1_eye2.json"} <= {p.name for p in own_folder.iterdir()}
+
+
+def test_each_camera_has_its_tab_and_a_word_that_no_other_has(recorder, own_folder):
+    pytest.importorskip("av", reason="uv sync --extra behaviour")
+    w = recorder(behaviour=TWO)
+    first, second = w.guests
+    every = w.behaviour.together
+    w.show_page("Behaviour")
+    w.until(lambda: all(g.engine.listening for g in w.guests))
+    every.tabs.setCurrentIndex(2)
+    assert second.record_page.isVisible() and not first.record_page.isVisible() and not every.tiles[0].isVisible()
+    w.until(lambda: every.stop_btn.isEnabled() and all(g.stop_btn.isEnabled() for g in w.guests))  # between two recordings
+    every.stop_btn.click()
+    w.until(lambda: every.listen_btn.isEnabled() and not every.stop_btn.isEnabled())
+    for word, now in (("EYE", "eye2"), ("no space", "eye2"), ("body", "body")):  # taken, not possible, free
+        second.word_edit.setText(word)
+        second.word_edit.editingFinished.emit()
+        assert second.word_edit.text() == second.cfg["save"]["ending"] == now
+    w.until(lambda: every.tabs.tabText(2) == "Camera body")
+
+
+def test_a_camera_that_cannot_be_opened_does_not_keep_the_others_from_it(recorder, own_folder, monkeypatch):
+    pytest.importorskip("av", reason="uv sync --extra behaviour")
+    why_not = host.why_not
+    monkeypatch.setattr(host, "why_not", lambda rig, simulate: "not finished" if rig.id == "behaviour-camera" else why_not(rig, simulate))
+    w = recorder(behaviour=TWO)
+    guest, = w.guests
+    assert guest.cfg["_path"].endswith("rig.yaml") and "rig1-wf-2c-aux behaviour" in guest.cfg["_path"] and w.behaviour.together is None
+    w.until(lambda: guest.engine.listening and guest.host_state._label.text().startswith("Behaviour: "))
+    assert "Behaviour" not in w.page_list.locked
 
 
 def test_images_that_wait_are_seen():

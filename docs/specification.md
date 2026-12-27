@@ -796,7 +796,8 @@ after a restart because devices are opened at start.
   size with times, depths and channels) and `plane()`, which reads one image, or some lines of it if `by_lines`. `other.OtherMovie` makes a `playback.Movie` of each
   channel. One file is a whole recording with all its channels, so what goes to another process as text is `Movie.source`: the path, "|" and the number of the
   channel. `Movie.layout` gives the z series, `Movie.whole_frames` says that a strip costs as much as a whole image. Signals: `signals_of()` of a module in `WITH_SIGNALS`,
-  asked by `trace.find`. `find_recordings` does not know these files: the list of a setup shows only its own recordings until a folder is chosen, and `listing.Listing` asks
+  asked by `trace.find`. Recordings of Trodes (`trodes.py`) have only signals: they are read piece by piece, and missing samples are found from the numbers of the samples by halves,
+  so a file of many gigabytes opens at once. `find_recordings` does not know these files: the list of a setup shows only its own recordings until a folder is chosen, and `listing.Listing` asks
   `formats.found_in`. The packages (czifile, nd2, liffile, oiffile, imagecodecs) are BSD-3-Clause; nd2 is installed without dask and ome-types, which reading does not need
   (`tool.uv.dependency-metadata` in pyproject.toml).
 - **Filters for the signals of electrodes and of a cell** (`engine/ephys/filters.py`, `gui/signal_filter.py`; issue #345), only for the view: each frequency of the
@@ -1772,6 +1773,10 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
 - **Motion JPEG** (`video.py`): each image is compressed for itself, so there is no delay, any image can be read alone, and a file that
   was cut off can be read up to there. H.264 makes smaller files, but needs three to six times longer for an image, and loses the end of a file that was cut off.
   Lossless formats save only half. The `.csv` with the times is needed because the images follow the clock of the camera.
+- **GenICam cameras** (`drivers/genicam.py`, used by `drivers/behaviour_camera/genicam.py`): through the maker's GenTL producer with Harvesters (Apache 2.0) and the package genicam (EMVA,
+  free licence; installed, not copied), so one driver does for all makers and none of their own Python packages is needed. The packages hold all threads of Python while they wait, so the driver
+  asks without waiting, every half millisecond. An image that arrived damaged is thrown away there, which shows as a gap in the numbers.
+- **Time stamps of the camera** (`stamps.py`): mapped to the clock of the computer after each recording, by the images that came soonest in each second.
 - **Uncompressed** (`eyefile.py`): the `.eye` format of eye_monitor, for programs that read only that. `video.py --to-eye` makes it of a video.
 - **A changed setting** of the files counts from the next recording on. Of the tracking only on/off and rate can be changed during one: the likelihood decides
   which points make the pupil, so it has one value for a whole file.
@@ -1780,10 +1785,17 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
 - **As a page** (`gui/behaviour/page.py`) of the auxiliary recorder or of an imaging program it is the window and the engine of the program of its own, with a `host`
   (`engine/ephys/host.py`) that gives the stack ID, and with simulated devices the start signal. With a real camera the start signal comes over its own wire here too,
   or from the trigger channel of the auxiliary recorder on this computer.
+- **Several cameras on one computer** (`engine/behaviour/several.py`, `gui/behaviour/together.py`): each has an engine of its own with its own processes, so none can hold up another
+  one. The engines know each other only for the word in the names of the files, the number of cores, and to make room together (`Room.look(around=...)`) when images of any of them wait.
+  The page shows the window of each camera in a tab, and one with the images of all, drawn by the windows themselves at the rate that their recording leaves.
 - **The start signal from the recorder** (`engine/auxrec/start_signal.py`, driver `trigger_in/recorder.py`): the read loop of the recorder writes the time of each edge and up to when all
   are known into a named piece of memory (no file, no lock, nobody waits). The time of a sample is that of the earliest block of the last 10 s, so a late block does not move an edge. The writer of
   the camera process holds each image until the signal is known at its time, at most one block (`analog_in.block_ms`), or 1 s if the recorder falls silent; that is not
   counted as waiting for the disk. A recorder that does not listen ends no recording. Simulated recorders tell nothing, so that they cannot start real recordings
+- **True times of the images** (`exposures.py`, `engine/auxrec/edges.py`): the recorder writes the edges of its digital channels, in samples, into a named piece of memory for each. After a
+  recording the program matches them to the images: counted from the first pulse after the start of the camera, with the numbers of the driver. An image can be late, never early, so the shortest way
+  from the end of a pulse to the arrival is the same all the time; if it grows for good by one period, an image was lost unnoticed. The times are samples since the edge of the start signal on
+  the same board, so no clock of a computer is in them. The simulated camera gives its pulses itself.
 - **Only the values** (`save.images: none`): the points are the raw data then. The camera process writes the time of each image (`eyefile.TimesWriter`) and gives every one of them away;
   the tracking takes one after the other (`Frames.next`, `frames.MANY` places) and is not slowed down (`room.VALUES_STEPS`). Images without points are counted and are a problem of
   the recording. While the tracking is not ready, the camera process is told to save the images (`BehaviourEngine._save_what`).

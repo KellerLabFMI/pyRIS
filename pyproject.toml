@@ -1,7 +1,7 @@
 [project]
 name = "pyris"
 version = "0.1.0"
-description = "pyRIS: acquisition for the lab's widefield, fibre photometry and two-photon setups"
+description = "pyRIS: one program to record neural activity, structure and behaviour"
 readme = "README.md"
 license = "GPL-3.0-only"
 license-files = ["LICENSE", "labstyle/fonts/*.md", "labstyle/fonts/*.txt", "labstyle/icons/*.txt", "src/pyris/drivers/*/LICENSE-*"]
@@ -52,9 +52,10 @@ spines = [
     "onnxruntime",
 ]
 # For the behaviour camera: av writes videos (Motion JPEG), onnxruntime runs networks that were trained in DeepLabCut on another computer.
-# Without them it only records, uncompressed.
+# Without them it only records, uncompressed. harvesters reads GenICam cameras (Basler, FLIR, Allied Vision); it also needs the software of the camera's maker.
 behaviour = [
     "av",
+    "harvesters>=1.4.3,<1.5",
     "onnxruntime",
 ]
 # For the VR controller. Also needs NI-VISA and the driver for the mouse at the ball installed on the computer.

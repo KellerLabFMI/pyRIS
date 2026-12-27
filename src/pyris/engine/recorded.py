@@ -49,6 +49,7 @@ WHAT = [(re.compile(ending + "$", re.IGNORECASE), words) for ending, words in (
     (CAMERA + r"(?:_repaired)?\.avi", "Images of the behaviour camera, {0}"),
     (r"\.(eye[^\W_]*)", "Images of the behaviour camera, {0}, uncompressed"),
     (CAMERA + r"_times\.csv", "Time of every image of the behaviour camera, {0}"),
+    (CAMERA + r"_exposures\.csv", "Exposure of every image of the behaviour camera, {0}"),
     (CAMERA + r"_points(?:_\d+)?\.csv", "Body parts and pupil, {0}"),
     (CAMERA + r"_tracked\.csv", "Body parts and pupil, followed again after the recording, {0}"),
     (r"_([^_.]+)_ephys\.json", "Settings of the {0}"),
@@ -77,7 +78,7 @@ def what_is(name: str, beside=()) -> str:
     """What a file is, in words. beside: the names of the files with which it is in a folder."""
     stem, ending = os.path.splitext(name)
     if (kind := formats.KINDS.get(ending.lower())) and ending != ".xml" and not (ending == ".tif" and (not beside or any(stem + end in beside for end in formats.OF_FIBERS))):
-        return f"Images, {kind[0]}" if ending != ".nwb" else "Everything of the session, NWB"
+        return {".nwb": "Everything of the session, NWB", ".rec": "Electrodes and other inputs, Trodes"}.get(ending.lower(), f"Images, {kind[0]}")
     if ending == ".xml" and any(n.startswith(f"{stem}_Cycle") for n in beside):
         return "All details of the recording, Bruker Prairie View"
     for ending, words in WHAT:
