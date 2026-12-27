@@ -3,10 +3,10 @@
 # packages:  a Python package that a driver loads -> what it is called on PyPI, how it is installed, and what of the maker it needs.
 #            Which of them a driver loads is read from its file, so a new driver needs no entry here.
 # kinds:     a kind of device (drivers.KINDS, led) -> before, checks. A kind that is not here gets those of `any`.
-# drivers:   <kind>/<driver> -> maker (what else has to be installed), library (its file), note, before and checks (after those of the kind; with instead: true
-#            in place of them), needs (packages that its file does not import by name)
+# drivers:   <kind>/<driver> -> maker (what else has to be installed), library (its file), note, before and checks (after those of the kind, or with instead: true
+#            in place of them; one with `most` comes before the first risk of the kind without), needs (packages that its file does not import by name)
 #
-# A check:   id     stays the same for ever: the answers are kept under it
+# A check:   id     stays the same for ever: the answers are kept under it. "on" and "off" in quotation marks, otherwise YAML reads true and false
 #            do     what the person does, in the ordinary pages of pyRIS. The checklist itself never moves, lights or switches anything
 #            see    what should happen
 #            ask    (optional) a value that the person writes down
@@ -35,6 +35,9 @@ packages:
   mcculw: {name: mcculw, install: uv sync --extra analog-in-mcc, maker: InstaCal with the Universal Library of Measurement Computing, library: cbw64}
   uldaq: {name: uldaq, install: uv sync --extra analog-in-mcc, maker: libuldaq of Measurement Computing}
   pycbsdk: {name: pycbsdk, install: uv sync --extra electrodes-blackrock, maker: Network connection to the instrument of Blackrock}
+  brainflow: {name: brainflow, install: uv sync --extra human-eeg, maker: "Driver of the dongle or Bluetooth, as the maker of the amplifier says"}
+  pylsl: {name: pylsl, install: uv sync --extra human-eeg}
+  sounddevice: {name: sounddevice, install: uv sync --extra person-stimuli}
 
 kinds:
   any:
@@ -85,7 +88,7 @@ kinds:
     checks:
       - {id: idle, do: "Look at the light after the start of pyRIS.", see: "It is off."}
       - {id: current, do: "Compare the current in pyRIS with the display of its driver.", see: "Both are the same.", ask: "Current"}
-      - {id: on, do: "Test outputs: switch it on, then off.", see: "The right light goes on and off.", risk: true}
+      - {id: "on", do: "Test outputs: switch it on, then off.", see: "The right light goes on and off.", risk: true}
       - {id: stop, do: "Press Stop during Live.", see: "The light goes off at once.", risk: true}
 
   laser: &laser
@@ -98,7 +101,7 @@ kinds:
     checks:
       - {id: idle, do: "Look at the laser after the start of pyRIS.", see: "Emission is off."}
       - {id: name, do: "Compare name, wavelength and highest power with the label of the laser.", see: "They are the same."}
-      - {id: on, do: "Switch it on at the lowest power, then off.", see: "It goes on and off, and pyRIS shows it.", risk: true, most: {percent: 10}}
+      - {id: "on", do: "Switch it on at the lowest power, then off.", see: "It goes on and off, and pyRIS shows it.", risk: true, most: {percent: 10}}
       - {id: power, do: "Measure two low powers with a power meter, for example 5 and 10 % of the highest.", see: "They are what pyRIS says.", ask: "Set and measured mW", risk: true, most: {percent: 10}}
       - {id: stop, do: "Press Stop while there is light.", see: "The light goes off at once.", risk: true, most: {percent: 10}}
       - {id: limit, do: "Enter a power above the highest one.", see: "pyRIS refuses it, and the power stays.", risk: true, most: {percent: 10}}
@@ -193,7 +196,7 @@ kinds:
     checks:
       - {id: idle, do: "Look at the PMT supply after the start of pyRIS.", see: "All are off."}
       - {id: voltage, do: "PMTs unplugged: set a low gain and measure the control voltage.", see: "It is right for this gain, and on the right line.", ask: "Gain and volts", risk: true}
-      - {id: on, do: "In the dark: switch one PMT on at a low gain, then off.", see: "The right one goes on and off, with few counts in its channel.", risk: true}
+      - {id: "on", do: "In the dark: switch one PMT on at a low gain, then off.", see: "The right one goes on and off, with few counts in its channel.", risk: true}
       - {id: gain, do: "In the dark: raise the gain in small steps.", see: "Noise rises evenly, no overload.", ask: "Highest gain tried", risk: true}
       - {id: close, do: "Close pyRIS.", see: "All are off.", risk: true}
 
@@ -311,6 +314,32 @@ kinds:
       - {id: place, do: "Start the virtual reality.", see: "It fills the right screen, turned the right way."}
       - {id: smooth, do: "Let the picture move at a steady speed for 1 minute.", see: "It moves evenly, no picture is left out.", ask: "Pictures per second"}
       - {id: stop, do: "Press Stop.", see: "The screen shows its resting picture."}
+
+  person_screen:
+    before:
+      - "Nobody wears the headset, or looks at the screen, until a check asks for it"
+      - "Whoever looks has been asked about epilepsy, and knows how to stop: look away, or take the headset off"
+    checks:
+      - {id: place, do: "Start the protocol Checkerboard on the page Sensory stimuli.", see: "It is on the right screen, fills it, and is turned the right way."}
+      - {id: size, do: "Measure a checkerboard of 10° on the screen with a ruler, or compare it in the headset with something of known size.", see: "On a screen 17.5 cm for each metre of viewing distance.", ask: "Measured, expected"}
+      - {id: grey, do: "Measure the luminance of black, of the grey and of white in the middle.", see: "The grey is halfway between black and white.", ask: "Three values in cd/m²"}
+      - {id: smooth, do: "Run Movement with halts for 5 minutes.", see: "It moves evenly, and pyRIS tells of no late pictures.", ask: "Late pictures"}
+      - {id: delay, do: "Record a light sensor at the screen together with the markers, for 200 trials.", see: "The picture comes after its marker by the same time in each trial.", ask: "ms, shortest and longest"}
+      - {id: stop, do: "Press Stop stimuli during a trial.", see: "Grey at once. The recording goes on."}
+      - {id: person, do: "Look at it yourself, before anybody else does.", see: "Nothing is unpleasant, and the dot is easy to look at.", risk: true}
+
+  person_sound:
+    before:
+      - "Nobody wears the headphones until a check asks for it"
+      - "The volume of the computer is at its lowest"
+      - "I know how to silence it by hand"
+    checks:
+      - {id: limit, do: "Enter a level above the limit.", see: "pyRIS refuses it."}
+      - {id: level, do: "Play a quiet tone of 1000 Hz and measure it at the headphones with a sound level meter.", see: "The level that is entered in pyRIS.", ask: "Entered, measured in dB SPL", risk: true}
+      - {id: steps, do: "The same 10 and 20 dB louder.", see: "So much louder on the meter.", ask: "Three values in dB SPL", risk: true}
+      - {id: delay, do: "Record the sound, by a microphone or a cable, together with its markers, for 200 trials.", see: "It comes after its marker by the same time in each trial.", ask: "ms, shortest and longest", risk: true}
+      - {id: stop, do: "Press Stop stimuli during a tone.", see: "Silence at once.", risk: true}
+      - {id: person, do: "Listen yourself, before anybody else does.", see: "No clicks, nothing too loud.", risk: true}
 
   disk:
     before:
@@ -463,7 +492,7 @@ drivers:
       - "The highest voltage in Settings is allowed for this lens"
       - No animal is at the setup
     checks:
-      - {id: off, do: "Without pyRIS: measure the line that switches the amplifier of the mirror.", see: "It is low: the amplifier is off.", ask: "Volts"}
+      - {id: "off", do: "Without pyRIS: measure the line that switches the amplifier of the mirror.", see: "It is low: the amplifier is off.", ask: "Volts"}
       - {id: amplifier, do: "Start pyRIS and measure the line and the inputs of the amplifier. Then close pyRIS.", see: "It goes high only while the inputs are at 0 V, and low at the end.", ask: "Volts", risk: true}
       - {id: deeper, do: "A slide with beads below: go 10 µm deeper.", see: "The focus is deeper in the slide.", risk: true}
       - {id: curve, do: "Move the slide by known steps and find the focus again with the lens.", see: "The lens moves by the same steps.", ask: "Steps of slide and lens", risk: true}
@@ -582,6 +611,22 @@ drivers:
     note: "Current and impedances stay with RHX: skip the last two checks."
   electrodes/blackrock:
     note: "pyRIS changes which channels the instrument sends. Do not record with Central meanwhile. pyRIS gives no current through it: skip the last two checks."
+  electrodes/brain_flow: &scalp
+    instead: true
+    note: "pyRIS is no medical device and only listens to the amplifier. Follow the maker's rules for people."
+    before:
+      - "The amplifier runs on its battery, or its maker says that it is isolated from the mains and may be connected to a person"
+      - "The amplifier is not damaged, and nothing else at the mains touches the person"
+      - "The person has agreed to it, as the rules here ask for"
+    checks:
+      - {id: found, do: "No person connected: look at what pyRIS says about the amplifier.", see: "Number of electrodes, rate and the other channels are right.", ask: "What was found"}
+      - {id: noise, do: "No person connected: all inputs connected with reference and ground, listen.", see: "Low even noise on all channels.", ask: "Noise in µV"}
+      - {id: known, do: "No person connected: put a small known sine on the inputs (below 1 mV) from a source with a battery.", see: "Right amplitude, frequency and order of the channels.", ask: "Put in, shown", risk: true}
+      - {id: eyes, do: "With a person: close and open the eyes every 10 s, then blink.", see: "Waves of about 10 Hz at the back of the head while they are closed, blinks at the front.", ask: "Where, µV", risk: true}
+      - {id: times, do: "Give a sound or a flash together with its marker, and record it at an input or a light sensor too.", see: "The same time between the two again and again.", ask: "ms between them, shortest and longest", risk: true}
+      - {id: record, do: "Record for 10 minutes, and once more in the maker's program.", see: "No samples lost, right length in the file, signals of the same size.", ask: "Samples planned, saved", risk: true}
+  electrodes/lsl: *scalp
+  electrodes/brainvision_rda: *scalp
   electrodes/onix:
     instead: true
     maker: "Open Ephys's driver of the PCI Express card, and liboni"

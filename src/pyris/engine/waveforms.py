@@ -10,13 +10,14 @@ chunk while the previous ones play.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import zip_longest
 
 import numpy as np
 
 from . import focus as focus_mod
 from .config import START_OUT, board_simulated, camera_timed, leds_apart, own_outputs, plays_opto, stands_in
+from .galvo_steps import HandMoves, Steps, divide
 from .opto import PulseTable
 from .timing import Schedule, rest_ticks
 
@@ -142,6 +143,9 @@ def pulses_at(on: np.ndarray, off: np.ndarray, t: np.ndarray) -> np.ndarray:
     return high
 
 
+FROM_THE_START = 2 ** 40  # ticks before the first trigger: a place that the mirrors have when the run starts
+
+
 class Generator:
     """Produces (digital, analog) samples for any range of ticks.
 
@@ -173,6 +177,10 @@ class Generator:
         self.lines = lines
         self.n_cycles = n_cycles
         self.table = table or PulseTable.empty()
+        self.steps = self._hand = None  # see limit_steps
+        moves = self.table.galvo_t
+        if len(moves) and -FROM_THE_START < moves[0] < 0:  # the way to the first place takes longer than the start of the run
+            preroll_s = max(preroll_s, -int(moves[0]) / schedule.sample_rate_hz + 1e-3)
         self.park = np.asarray(park_v, dtype=float)
         rate = schedule.sample_rate_hz
         self.preroll = int(round(preroll_s * rate))
@@ -206,7 +214,25 @@ class Generator:
     def total_ticks(self) -> int | None:
         if self.n_cycles is None:
             return None
-        return self.preroll + self.n_cycles * self.s.cycle_ticks + self.tail
+        extra = self.steps.dark + (self.steps.most + 1) * self.steps.settle if self.steps else 0  # to park in steps
+        return self.preroll + self.n_cycles * self.s.cycle_ticks + self.tail + extra
+
+    def limit_steps(self, steps: Steps | None) -> None:
+        """Before the run: the mirrors never move further at once than steps.volts, also at its end and by hand. The moves of the table are
+        divided where it is made (galvo_steps.divide), so that a plan without the time for it is refused before anything starts."""
+        self.steps = steps
+        if steps is None:
+            return
+        self._hand, tb = HandMoves(steps), self.table
+        first = 1 if len(tb.galvo_t) and tb.galvo_t[0] <= -FROM_THE_START else 0  # there already when the run starts
+        places = tb.galvo_v if first else np.vstack([self.park, tb.galvo_v])
+        if steps.longest(places) > 1:
+            raise RuntimeError(f"A move of the mirrors is longer than the largest step ({steps.volts:g} V).")
+        if self.n_cycles is not None and steps.count(places[-1], self.park) > 1:
+            begin = max(self.quiet_from, int(tb.galvo_t[-1]) + steps.settle, int(tb.laser_off[-1]) + steps.dark if len(tb.laser_off) else 0)
+            way = steps.path(places[-1], self.park)
+            self.table = replace(tb, galvo_t=np.concatenate([tb.galvo_t, begin + steps.settle * np.arange(len(way), dtype=np.int64)]),
+                                 galvo_v=np.vstack([tb.galvo_v, way]))
 
     def frame_tick(self, channel: int, frame: int) -> int:
         """Board tick of a channel's trigger for one frame (frame counted from 0)."""
@@ -288,15 +314,19 @@ class Generator:
 
         # Laser TTL and galvo from the pulse table (ticks counted from the first trigger).
         laser = np.zeros(n, dtype=bool)
-        tb, hand = self.table, self.by_hand
-        if self.laser_blocked:
-            pass
-        elif hand is not None:
-            laser[:] = hand[2]
+        tb, hand, by_hand = self.table, self.by_hand, None
+        if hand is not None:
+            if self._hand is None:
+                laser[:] = hand[2]
+            else:
+                end = None if self.quiet_from is None else self.preroll + self.quiet_from
+                by_hand, laser = self._hand.at(hand, start, n, self.park, end)
         elif self.laser_static_on:
             laser[:] = True
         elif len(tb.laser_on):
             laser = pulses_at(tb.laser_on, tb.laser_off, t)
+        if self.laser_blocked:
+            laser[:] = False
         if self.blank:
             laser &= ~any_led
         if self.lines.laser is not None:
@@ -307,7 +337,7 @@ class Generator:
 
         ao = np.empty((self.n_ao, n), dtype=np.float64)
         if hand is not None:
-            ao[0], ao[1] = hand[0], hand[1]
+            ao[:2] = by_hand if by_hand is not None else np.reshape(hand[:2], (2, 1))
         elif len(tb.galvo_t):
             gi = np.searchsorted(tb.galvo_t, t, side="right") - 1
             ao[0] = np.where(gi >= 0, tb.galvo_v[np.clip(gi, 0, None), 0], self.park[0])
@@ -328,8 +358,9 @@ class Generator:
             end = t >= self.quiet_from
             if end.any():
                 do[end] = 0
-                ao[0, end] = self.park[0]
-                ao[1, end] = self.park[1]
+                if self.steps is None:  # else in steps, as limit_steps has planned it
+                    ao[0, end] = self.park[0]
+                    ao[1, end] = self.park[1]
                 if self.power_analog:
                     ao[2, end] = 0.0
         do |= np.uint32(self.auto_shutter_word | self.manual_shutter_word)
@@ -390,7 +421,7 @@ def pulse_generator(cfg: dict, lines: OutputLines, seconds: float, galvo_v=None,
     rate = float(cfg["board"]["sample_rate_hz"])
     n = max(1, int(round(seconds * rate)))
     s = Schedule("test", rate, n + 1, n, 0, 1)
-    before = np.array([-(2 ** 40)], dtype=np.int64)  # from the start of the run
+    before = np.array([-FROM_THE_START], dtype=np.int64)  # from the start of the run
     park = cfg["galvo"]["park_v"]
     table = PulseTable(np.array([0], dtype=np.int64), np.array([n], dtype=np.int64), before,
                        np.asarray([galvo_v if galvo_v is not None else park], dtype=float),
@@ -399,16 +430,23 @@ def pulse_generator(cfg: dict, lines: OutputLines, seconds: float, galvo_v=None,
     return Generator(s, lines, 1, table, park_v=park, power_analog=power_analog)
 
 
+def steps_time(steps: Steps | None, volts) -> int:
+    """Ticks that the longest way of a grid takes beyond that of a single step."""
+    return 0 if steps is None else (steps.longest(volts) - 1) * steps.settle
+
+
 def calibration_generator(schedule: Schedule, lines: OutputLines, volts: np.ndarray, park_v, settle_ticks: int,
                           preroll_s: float = 0.05, power_mw: float = 0.0,
-                          power_analog: dict | None = None) -> tuple[Generator, int]:
+                          power_analog: dict | None = None, steps: Steps | None = None) -> tuple[Generator, int]:
     """Frame 0: laser closed (background). Frame k>=1: laser at grid point k-1.
 
     The laser is open from the trigger until the last row has finished exposing, and the
     galvos move right after, so every row sees the spot for its whole exposure.
+    settle_ticks: dark time of one step. A grid with places further apart than the largest step needs steps_time() between them.
     Returns the generator and the number of frames per camera.
     """
     s = schedule
+    settle_ticks += steps_time(steps, volts)
     on_len = s.exposing_ticks
     n_points = len(volts)
     on, off, gt, gv = [], [], [], []
@@ -425,6 +463,7 @@ def calibration_generator(schedule: Schedule, lines: OutputLines, volts: np.ndar
     pt = np.zeros(1 if power_analog else 0, dtype=np.int64)
     table = PulseTable(np.array(on, dtype=np.int64), np.array(off, dtype=np.int64), np.array(gt, dtype=np.int64),
                        np.asarray(gv, dtype=float).reshape(-1, 2), pt, np.full(len(pt), float(power_mw)), [], [])
+    table = divide(table, park_v, steps, s.sample_rate_hz)
     gen = Generator(s, lines, n_points + 1, table, park_v=park_v, preroll_s=preroll_s, leds_enabled=False,
                     power_analog=power_analog)
     return gen, n_points + 1

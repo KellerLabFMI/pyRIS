@@ -157,7 +157,8 @@ def layout_of(path: Path, end: str) -> Layout | None:
     elif end == ".lvd":
         out = Layout(np.dtype(">f8"), (read_head(path)[1],), 0, HEAD)
     elif end == ".dat":
-        out = Layout(np.dtype("<i2"), (Board(path.with_suffix(".oebin")).count,), 0)
+        board = Board(path.with_suffix(".oebin"))
+        out = Layout(board.dtype, (board.count,), 0)
     elif end.startswith(".eye"):
         out = Layout(np.dtype("u1"), open_eye(path)["image"].shape[1:], 0, 0, 8 * META)
     else:

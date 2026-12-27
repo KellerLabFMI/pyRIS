@@ -175,7 +175,7 @@ DEFAULTS: dict = {
         "limit_v": 10.0,
         "park_v": [8.0, 8.0],  # outside the field of view
         "settle_us": 300,  # small step settle time; laser is blanked during moves
-        "max_step_v": 20.0,
+        "max_step_v": 20.0,  # a longer way is made in several steps, in the dark (engine/galvo_steps.py); twice limit_v: no limit
     },
     **stim_defaults(),  # stim_lines, stim: the modules of the Stim page (engine/stim/settings.py)
     # Optional shutters on board DO lines (high = open). mode auto: open during live view, recording and

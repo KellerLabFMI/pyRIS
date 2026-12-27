@@ -539,3 +539,36 @@ def test_boards_that_wait_for_another_computer_share_its_stack_id(electrophysiol
     until(app, lambda: first.engine.state == "live")
     until(app, lambda: first.engine.state == other.engine.state == "recording" and first.engine.current_stack_id(), 60)
     until(app, lambda: other.engine.current_stack_id() == first.engine.current_stack_id())
+
+
+def test_a_recorder_and_a_camera_go_along_with_the_eeg_of_a_person(folder, app, tmp_path):  # noqa: F811
+    from pyris.gui.units_window import window_of
+    d = make({"auxrec": None, "behaviour": None}, main="electrodes")
+    d.next_btn.click()
+    newrig.choose(d.cfgs["electrodes"], "electrodes", "openbci-cyton")
+    d.cfgs["electrodes"]["hardware"].update(person_screen="screen-for-a-person", person_sound="sound-card")
+    for cfg in d.cfgs.values():
+        cfg["save_folder"], cfg["min_free_disk_gb"] = str(tmp_path / "data"), 1
+    d.cfgs["electrodes"]["records_folder"] = str(tmp_path / "data")
+    through(d)
+    files = {load_config(p)["current_stack_id_file"] for p in tmp_path.rglob("rig.yaml")}
+    assert len(files) == 1 and Path(files.pop()).name == "current_stackid.json"  # with real devices they read there what the EEG writes
+    rig = rigs.rigs()["rig9-mix"]
+    w = window_of(rig)(rig, True, "")
+    try:
+        eeg = w.wins["electrodes"].engine
+        until(app, lambda: not eeg.person.starting and all(not x.engine.starting for x in w.wins.values()), 60)
+        until(app, lambda: all(x.engine.state == "live" for x in w.wins.values()), 60)
+        eeg.apply({"person_stimuli": {**eeg.cfg["person_stimuli"], "trials": 4, "trial_s": [0.5, 0.5], "first_after_s": 1.0}})
+        eeg.record()
+        until(app, lambda: all(x.engine.state == "recording" for x in w.wins.values()))
+        until(app, lambda: eeg.recordings and all(x.engine.state == "live" for x in w.wins.values()), 60)
+        assert len(eeg.person.shown) == 4
+        names = lambda: {p.name for p in (tmp_path / "data").rglob("S1-T1*")}  # noqa: E731
+        until(app, lambda: {"S1-T1_EEG.dat", "S1-T1.lvd", "S1-T1_eye.avi"} <= names())
+    finally:
+        w.timer.stop()
+        for x in w.wins.values():
+            x.timer.stop()
+            x.engine.shutdown()
+        w.deleteLater()

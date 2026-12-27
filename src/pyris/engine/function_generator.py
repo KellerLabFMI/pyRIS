@@ -48,6 +48,7 @@ class Limits:
     centre_v: float = 0.0
     step_v: float = 0.0  # galvos: the largest step
     low_v: float | None = None  # None: -limit_v
+    rate_hz: float = 0.0  # galvos: samples of the board, for the step from one to the next of a smooth wave
 
     @property
     def lowest_v(self) -> float:
@@ -71,7 +72,7 @@ def limits(cfg: dict, key: str, shutters: dict, clock: bool = True) -> Limits:
     if kind == "galvo":
         g = cfg["galvo"]
         return Limits(tuple(ANALOG), GALVO_HZ, 0.0, JUMP_HZ, float(g["limit_v"]), float(cfg["calibration"]["center_v"]["xy".index(name)]),
-                      float(g["max_step_v"]))
+                      float(g["max_step_v"]), rate_hz=float(cfg["board"]["sample_rate_hz"]))
     if kind == "shutter":
         out = Limits(max_hz=SHUTTER_HZ, shortest_ms=max(SHUTTER_MS, float(shutters[name]["open_ms"])))
     elif kind == "recording":
@@ -100,6 +101,9 @@ def problem(wave: dict, most: Limits) -> str:
             return f"±{amplitude:g} V around {offset:g} V is outside {limits_}."
         if shape in JUMPS and 2 * amplitude > most.step_v:
             return f"{NAMES[shape]}: its jump of {2 * amplitude:g} V is more than the largest step of the galvos ({most.step_v:g} V)."
+        steepest = {"sine": 2 * np.pi, "triangle": 4.0}.get(shape, 0.0) * amplitude * hz  # V/s
+        if most.rate_hz and steepest / most.rate_hz > most.step_v:
+            return f"{NAMES[shape]}: it moves further from sample to sample than the largest step of the galvos ({most.step_v:g} V)."
         return ""
     high = high_ms(wave)
     if not min(high, 1000 / hz - high) >= most.shortest_ms * (1 - 1e-9):

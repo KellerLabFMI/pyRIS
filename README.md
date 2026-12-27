@@ -33,7 +33,7 @@ that is there, records on one computer or on several together, and keeps all fil
 | **Fibre photometry** | with a [camera](docs/fiber.md) for many fibres, or with a [detector](docs/photometry.md) for one |
 | **Stimulation** | [opto, ECT, TMS, DBS, transcranial, tTIS and tDCS](docs/stimulation.md), started by hand, by a plan or by [any recorded trace](docs/triggers.md) |
 | **Behaviour** | [camera with live tracking](docs/behaviour-camera.md) of body parts, [running and virtual reality](docs/auxiliary-and-vr.md), sound and air puffs, [training with licks](docs/training.md) |
-| **Looking at data** | [data viewer](docs/window.md#data-viewer-for-any-folder) for recordings of pyRIS, [other microscopes, TIFF and NWB](docs/window.md#files-of-other-microscopes-and-nwb): ROIs, ΔF/F, spikes, responses to stimuli, z series in 3D |
+| **Looking at data** | [data viewer](docs/window.md#data-viewer-for-any-folder) for recordings of pyRIS, [other microscopes, TIFF and NWB](docs/window.md#files-of-other-microscopes-and-nwb), [fMRI, EEG and videos of people](docs/human-recordings.md): ROIs, ΔF/F, spikes, responses to stimuli, z series in 3D |
 | **Networks** | [short labelling games](docs/quests.md) that teach networks to find spines, cells and body parts |
 
 Recording comes first: display and analysis give way, so that they never cost a frame or delay a signal.
@@ -86,6 +86,9 @@ To look at recordings in any folder, no setup is needed: press [Data viewer](doc
    |---|---|---|
    | Behaviour camera | `uv sync --extra behaviour-camera` | writing videos, live tracking of body parts and the pupil, cameras of Basler, FLIR and Allied Vision |
    | Virtual reality | `uv sync --extra vr-screen` | drawing the scene on a projector or on displays |
+   | Recordings of people | `uv sync --extra human-fmri-eeg` | fMRI, EEG and DeepLabCut files in the [Data viewer](docs/human-recordings.md), with the brain in 3D |
+   | EEG of people | `uv sync --extra human-eeg` | amplifiers of OpenBCI, g.tec, Muse and others, and every one with a stream of the Lab Streaming Layer; events of programs for stimuli |
+   | Stimuli for a person | `uv sync --extra person-stimuli` | pictures on a flat screen or a projector, and sounds. A VR headset needs no package |
    | Finding cells and spines | `uv sync --extra find-cells-spines` | networks that find cells in time series and spines in z series, in the Data viewer and in Quests |
 
    Everything else, such as NI boards, Thorlabs cameras, stages, lasers and the Open Ephys board, needs only `uv sync`. What the computer needs besides:
@@ -114,7 +117,7 @@ pyRIS has drivers for these devices. None of them has been tried on a real setup
 | **Two-photon** | resonant and galvo scanners, PMTs, NI FlexRIO and NI analog inputs; lasers Coherent Chameleon and Discovery, Spectra-Physics Mai Tai and InSight, others run by hand |
 | **Stages** | Thorlabs MCM5000 and MCM3000, Sutter MPC-200, Scientifica, ASI, Zaber, PI |
 | **Light** | LEDs switched by TTL, Coherent OBIS and Cobolt lasers, Thorlabs power meter |
-| **Electrophysiology** | MultiClamp, Open Ephys acquisition board, XDAQ, Neuropixels (PXIe, OneBox, XDAQ), Intan controllers through RHX, Blackrock Cerebus, NeuroPort and Gemini, ONIX with headstage-64, micromanipulators Luigs & Neumann, Sensapex, Scientifica |
+| **Electrophysiology** | MultiClamp, Open Ephys acquisition board, XDAQ, Neuropixels (PXIe, OneBox, XDAQ), Intan controllers through RHX, Blackrock Cerebus, NeuroPort and Gemini, ONIX with headstage-64, for people OpenBCI, g.tec Unicorn, Muse, BrainVision Recorder and amplifiers with the Lab Streaming Layer, micromanipulators Luigs & Neumann, Sensapex, Scientifica |
 | **Signals** | NI boards for triggers, analog signals, valves and sound |
 
 Something is missing? [Add a device](docs/setups-and-devices.md#adding-a-device), or [request it](docs/window.md#requesting-a-feature) from inside pyRIS.
@@ -145,6 +148,7 @@ The setups that come with pyRIS, those of the Keller lab, are listed with their 
 | [Fibre photometry with a detector](docs/photometry.md) | lights in turn through one fibre, one trace for each |
 | [Ephys](docs/ephys.md) | patch clamp, EEG and other electrodes, detection of events, spike sorting, closed loop |
 | [Behaviour camera](docs/behaviour-camera.md) | record the mouse and follow body parts live with DeepLabCut |
+| [Recordings of people](docs/human-recordings.md) | fMRI, EEG and DeepLabCut files in the data viewer, lined up with each other, and the brain in 3D |
 | [Quests](docs/quests.md) | labelling spines, cells and body parts as short games, and the networks that learn from the answers |
 | [Files](docs/files.md) | every output file, compression, stack IDs |
 | [Setups and devices](docs/setups-and-devices.md) | hardware and state of each setup, several computers, private settings, how to add a device or a setup |

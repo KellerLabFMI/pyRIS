@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pyRIS stimuli</title>
+<!-- Served by drivers/person_screen/headset.py, which puts the shaders in (field.py, and scene.py of the mice) and the patterns of the walls. Everything is in this one file: the headset loads nothing from elsewhere.
+     The colours are those of the browser. -->
+<style>
+:root { color-scheme: light dark; }
+body { margin: 0; padding: 32px; font: 20px/1.5 system-ui, sans-serif; max-width: 40em; }
+input, button { min-height: 56px; padding: 0 24px; font: inherit; }
+input { width: 8em; letter-spacing: .15em; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>pyRIS stimuli</h1>
+<form id="ask">
+  <label for="code">Code from the window of pyRIS</label>
+  <input id="code" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="000000">
+  <button>Open</button>
+</form>
+<button id="begin" hidden>Begin</button>
+<p id="say" role="status"></p>
+<script>
+"use strict";
+const FIELD = /*field*/, SCENE = /*scene*/, PATTERNS = /*patterns*/;
+const $ = id => document.getElementById(id), say = words => { $("say").textContent = words; };
+const canvas = document.createElement("canvas"), gl = canvas.getContext("webgl2", { xrCompatible: true, alpha: false, antialias: false });
+
+/* ---------------------------------------------------------------- the picture */
+let field = null, scene = null;      // [program, places of its values]
+function made(text) {
+  const shader = (kind, text) => {
+    const s = gl.createShader(kind); gl.shaderSource(s, text); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  };
+  const program = gl.createProgram();
+  gl.attachShader(program, shader(gl.VERTEX_SHADER, `#version 300 es
+void main() { gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0); }`));
+  gl.attachShader(program, shader(gl.FRAGMENT_SHADER, text));
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+  return [program, {}];
+}
+function prepare() {
+  field = made(FIELD); scene = made(SCENE);
+  gl.bindVertexArray(gl.createVertexArray());
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.useProgram(scene[0]);
+  Object.entries(PATTERNS).forEach(([name, [w, h, layers, repeats, data]], unit) => {   // as in ../vr/device.py
+    const kind = layers ? gl.TEXTURE_2D_ARRAY : gl.TEXTURE_2D, bytes = data === null ? new Uint8Array(w * h) : Uint8Array.from(atob(data), c => c.charCodeAt(0));
+    gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(kind, gl.createTexture());
+    if (layers) gl.texImage3D(kind, 0, gl.R8, w, h, layers, 0, gl.RED, gl.UNSIGNED_BYTE, bytes); else gl.texImage2D(kind, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, bytes);
+    if (data !== null) gl.generateMipmap(kind);
+    gl.texParameteri(kind, gl.TEXTURE_MIN_FILTER, data === null ? gl.LINEAR : gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(kind, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(kind, gl.TEXTURE_WRAP_S, repeats[0] ? gl.REPEAT : gl.CLAMP_TO_EDGE); gl.texParameteri(kind, gl.TEXTURE_WRAP_T, repeats[1] ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+    gl.uniform1i(gl.getUniformLocation(scene[0], name), unit);
+  });
+}
+const WHOLE = new Set(["view", "pattern", "shape", "scene", "same_over_height"]);
+function set([program, places], values) {
+  for (const [name, v] of Object.entries(values)) {
+    if (!(name in places)) places[name] = gl.getUniformLocation(program, name);
+    const at = places[name];
+    if (at === null) continue;
+    if (name === "turned") gl.uniformMatrix3fv(at, false, v);
+    else if (Array.isArray(v)) gl[`uniform${v.length}fv`](at, v);
+    else if (WHOLE.has(name)) gl.uniform1i(at, v); else gl.uniform1f(at, v);
+  }
+}
+/* The dots of the sparse noise into their texture: ../vr/noise.py, pixels */
+let dotsOf = null;
+function drawDots(p, k) {
+  if (dotsOf === p.world.noise[k]) return;
+  dotsOf = p.world.noise[k];
+  const { size, blank } = p.world.section, side = 256, out = new Uint8Array(side * side).fill(blank);
+  for (const [around, up, white] of dotsOf) {
+    const a = Math.round(around - size / 2), u = Math.round(up - size / 2);
+    for (let i = a; i < Math.min(a + size, side); i++) out.fill(white ? 255 : 0, i * side + u, i * side + Math.min(u + 2 * size, side));
+  }
+  gl.activeTexture(gl.TEXTURE0 + Object.keys(PATTERNS).indexOf("noise"));
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, side, side, gl.RED, gl.UNSIGNED_BYTE, out);
+}
+const EMPTY = { pattern: 0, shape: 0, contrast: 0, place: [0, 0], extent: [0, 0], stripes: [0, 0, 1], phase: 0, over: 1 };
+/* The newest trial at t seconds, -1 before the first: plan.py, Plan.at */
+function newest(p, t) {
+  let a = 0, b = p.begins.length;
+  while (a < b) { const m = (a + b) >> 1; if (p.begins[m] <= t) a = m + 1; else b = m; }
+  return a - 1;
+}
+/* As plan.py, picture_of */
+function pictureOf(p, k, t) {
+  const on = k >= 0 && t < p.ends[k];
+  if (k < 0 || !on && !p.still) return EMPTY;
+  const { drift_hz, reversal_hz, ...c } = p.conditions[p.which[k]], since = Math.min(t, p.ends[k]) - p.begins[k], phase = p.turns[k] + drift_hz * since;
+  return { ...c, phase: phase - Math.floor(phase), over: p.over[k] * (Math.floor(reversal_hz * since + 1e-9) % 2 ? -1 : 1) };
+}
+
+/*loop*/
+/* What a person sees of the virtual reality at a time, and how it moves with them. The same as class Loop of walk.py, line by line; the tests compare both */
+const TAU = 2 * Math.PI, deg = Math.PI / 180, mod = (a, b) => a - b * Math.floor(a / b), clamp = (x, a, b) => Math.min(Math.max(x, a), b);
+const turnedBy = (x, y, a) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
+const nearest = a => a - TAU * Math.round(a / TAU);
+class Training {               // tunnels.py
+  constructor(c) { this.c = c.training; this.length = this.initial = c.length; this.last = 0; this.rewards = 0; this.intervals = []; }
+  rewarded(now) {
+    this.intervals.push(Math.max(now - this.last, 1e-3)); if (this.intervals.length > this.c.every) this.intervals.shift();
+    this.last = now; this.rewards++;
+    if (!this.c.on || this.rewards % this.c.every || this.length >= this.c.longest) return;
+    const mean = this.intervals.reduce((a, b) => a + b, 0) / this.intervals.length, faster = clamp(this.c.interval_s / mean, 1, 1.5);
+    this.length = Math.max(Math.min(Math.ceil(Math.round(faster * this.length) / 4) * 4, this.c.longest), this.initial);
+  }
+}
+class Loop {
+  constructor(plan) {
+    Object.assign(this, { p: plan, t: null, room: [0, 0, 0], along: 0, across: 0, flow: [0, 0], swing: 0, speed: 0, outside: false, halts: 0, halt: 0, haltEnds: 0,
+      haltDue: plan.halts.length ? plan.halts[0][0] : null, patch: null, patchAt: 0, patchEnded: null, gains: 0, factor: 1, gainEnds: 0, k: -1, run: 0, pauseEnds: null, length: 0, turnAt: -1,
+      reward: false, training: plan.kind === "tunnel_2d" ? new Training(plan.section) : null, replayed: 0, told: [] });
+  }
+  way(t, dt, room) {           // in m and in the axes of the world, before the gain
+    const p = this.p, by = p.by, [right, ahead, yaw] = room;
+    if (by === "replay") {
+      const rows = p.replay, [a, b] = [t - dt, t].map(x => rows[Math.min(rows.length - 1, Math.floor(Math.max(0, x) / 0.02))]);
+      if (b[3] !== this.replayed) { this.replayed = b[3]; this.told.push(b[3] ? "mismatch, shown again" : "mismatch ends"); }
+      return [b[0] - a[0], b[1] - a[1]];
+    }
+    if (by === "steady") return p.kind === "tunnel_2d" ? turnedBy(0, p.speed * dt, yaw + this.swing) : [0, p.speed * dt];
+    let way;
+    if (by === "walk") way = [right - this.room[0], ahead - this.room[1]];
+    else if (by === "lean") {
+      const far = Math.hypot(right, ahead), fast = p.speed * clamp((far - p.rest) / (p.full - p.rest), 0, 1) * dt / Math.max(far, 1e-6);
+      way = [right * fast, ahead * fast];
+    } else way = turnedBy(room[3] * p.speed * dt, room[4] * p.speed * dt, yaw);
+    return turnedBy(way[0], way[1], this.swing);
+  }
+  step(t, room) {
+    const p = this.p, first = this.t === null;
+    let dt = first ? 0 : Math.max(0, t - this.t);
+    if (dt > 0.25) dt = 0;
+    this.reward = false;
+    if (first) {
+      this.told.push(`${p.title} begins`); this.room = room.slice(0, 3);
+      if (p.kind === "tunnel_2d") { this.training.last = t; this.begin(room[2]); }
+    }
+    this.t = t;
+    const outside = Math.hypot(room[0], room[1]) > p.room - (this.outside ? 0.2 : 0);
+    if (outside !== this.outside) { this.outside = outside; this.told.push(outside ? "too far from the start" : "back"); }
+    if (!p.follows) { this.room = room.slice(0, 3); return outside ? this.grey() : this.inTurn(t); }
+    let [x, y] = this.way(t, dt, room);
+    const turned = room[2] - this.room[2];
+    this.room = room.slice(0, 3);
+    if (dt > 0) this.speed += (Math.hypot(x, y) / dt - this.speed) * Math.min(1, dt / 0.3);
+    if (outside) return this.grey();
+    if (this.pauseEnds === null) { this.mismatch(t); this.gain(t); }
+    const left = this.halt && p.patches[this.halt - 1].wall === "none" ? p.left : 1;
+    if (p.turning) this.swing += (left - 1) * nearest(turned);
+    const f = p.by === "replay" ? 1 : p.gain * this.factor * left, aside = p.kind === "tunnel_2d" || p.by === "replay" ? f : left;
+    if (this.pauseEnds !== null) {
+      if (t < this.pauseEnds) return this.grey();
+      this.begin(room[2]); x = y = 0;
+    }
+    this.flow = [this.flow[0] + x * aside, this.flow[1] + y * f];
+    this.across += x * aside / p.unit; this.along += y * f / p.unit;
+    return { tunnel: this.tunnel, stripes: this.stripes, tunnel_2d: this.tunnel2d, lfm: this.lfm }[p.kind].call(this, t);
+  }
+  mismatch(t) {
+    const p = this.p, all = p.halts;
+    if (this.halt && t >= this.haltEnds) { this.halt = 0; this.patchEnded = this.along; this.haltDue = t + all[this.halts % all.length][0]; this.told.push("mismatch ends"); }
+    if (p.kind === "lfm" && this.patch !== null && this.patchEnded !== null &&
+        (this.along > Math.max(this.patchAt + p.section.next_after, this.patchEnded + p.section.far + 3) || this.patch.wall === "none")) this.patch = null;
+    if (this.halt || this.haltDue === null || t < this.haltDue || this.speed < p.moving || p.kind === "lfm" && this.patch !== null) return;
+    const [, long, which] = all[this.halts % all.length];
+    this.halts++; this.halt = which + 1; this.haltEnds = t + long;
+    this.patch = p.patches[which]; this.patchAt = this.along; this.patchEnded = null;
+    this.told.push(this.patch.name);
+  }
+  gain(t) {
+    const all = this.p.gains;
+    if (!all.length || this.halt || t < this.gainEnds) return;
+    const [factor, wait, name] = all[this.gains % all.length];
+    this.factor = factor; this.gains++; this.gainEnds = t + wait; this.told.push(name);
+  }
+  grey() { return { scene: 0, blank: this.p.background }; }
+  inTurn(t) {
+    const { times, noise, pictures } = this.p;
+    let k = this.k;
+    while (k + 1 < times.length && (noise.length ? times[k + 1] : times[k + 1][0]) <= t) k++;
+    const fresh = k !== this.k; this.k = k;
+    if (noise.length) { if (fresh) this.told.push("dots"); return { noise: k }; }
+    const [at, which] = times[k], one = pictures[which], out = Object.assign({}, one.values);
+    if (fresh) this.told.push(one.name);
+    if (one.rate) { const g = out.grating; out.grating = [g[0], g[1], mod(g[2] + one.rate * (t - at), TAU), g[3]]; }
+    return out;
+  }
+  held(most) { this.across = clamp(this.across, -most, most); }
+  tunnel() {
+    const c = this.p.section; this.held(0.8 * c.half_width);
+    return { scene: 1, position: mod(this.along, c.period), pose: [this.across, 0], tunnel: [c.half_width, c.height, c.period, this.p.eye] };
+  }
+  stripes() {
+    const c = this.p.section;
+    return { scene: 4, position: mod(this.flow[1] * c.cm_per_m, c.period_cm), pose: [0, 0], tunnel: [1, 1, c.period_cm, 0] };
+  }
+  lfm() {
+    const c = this.p.section, patch = this.patch; let wall = [0, 0, 0, 0], along = [0, 0, 0];
+    this.held(0.8 * 3);
+    if (patch !== null && patch.wall !== "none") {
+      wall = [patch.wall === "left" ? -1 : 1, patch.low, patch.high, 0];
+      const at = this.patchEnded === null ? this.along : this.patchEnded;
+      along = [c.near + at - this.along, c.far + at - this.along, at - this.patchAt];
+    }
+    return { scene: 7, position: mod(this.along, 16 * 90), pose: [this.across, 0], tunnel: [3, 4, 16, 2], patch_wall: wall, patch_along: along };
+  }
+  begin(yaw) {
+    this.along = this.across = 0; this.swing = -yaw; this.pauseEnds = null; this.length = this.training.length;
+    const at = this.p.runs[this.run % this.p.runs.length][0];
+    this.turnAt = at >= 0 ? at * this.length : -1;
+  }
+  tunnel2d(t) {
+    const p = this.p, length = this.length;
+    this.along = Math.max(0, this.along); this.held(2);
+    if (this.turnAt >= 0 && this.turnAt < this.along) {
+      const sign = p.runs[this.run % p.runs.length][1];
+      this.turnAt = -1; this.swing += sign * p.section.perturbation.degrees * deg; this.told.push(sign > 0 ? "turned to the left" : "turned to the right");
+    }
+    if (this.along > length - 2) {
+      this.run++; this.pauseEnds = t + p.section.pause_s; this.reward = true; this.training.rewarded(t); this.told.push("target reached");
+      return this.grey();
+    }
+    return { scene: 6, position: this.along, pose: [this.across, 0], tunnel: [4, 4, 4.5, 1], course: [-2.25, Math.floor(length / 9) * 4.5 - 2.25, length * 4.5 - 2.25, length] };
+  }
+  heading() { return nearest(this.room[2] + this.swing); }
+  row(eyeHeight) {
+    return [this.room[0], this.room[1], eyeHeight, this.room[2] / deg, this.along, this.across, this.heading() / deg, ...this.flow, this.p.by === "replay" ? this.replayed : this.halt, this.p.gain * this.factor];
+  }
+}
+/* For an eye that is so far (units) from the middle of the head: walk.py, eyed */
+function eyed(q, right, ahead, up) {
+  if (![1, 6, 7, 8].includes(q.scene)) return q;
+  const out = Object.assign({}, q, { position: (q.position || 0) + ahead, pose: [(q.pose ? q.pose[0] : 0) + right, 0], tunnel: [q.tunnel[0], q.tunnel[1], q.tunnel[2], q.tunnel[3] + up] });
+  if (q.patch_along) out.patch_along = [q.patch_along[0] - ahead, q.patch_along[1] - ahead, q.patch_along[2]];
+  if (q.scene === 8) out.course = [q.course[0] - ahead, q.course[1] - ahead, q.course[2], q.course[3]];
+  return out;
+}
+/*end of loop*/
+
+/* ---------------------------------------------------------------- the clock of the computer */
+let asked = [];                // [how long the answer took, clock of the computer less ours], in ms, the last ones
+const clock = () => asked.reduce((best, x) => x[0] < best[0] ? x : best, [Infinity, 0]);
+
+/* ---------------------------------------------------------------- the sound */
+let audio = null, sounds = [], next = 0, playing = [];
+function makeSounds(p) {
+  const rate = audio.sampleRate;
+  next = 0;
+  sounds = p.tones.map(([hz, ms], c) => {
+    const n = hz ? Math.max(1, Math.round(ms / 1000 * rate)) : 0, pulse = Math.round(p.pulse_ms / 1000 * rate), all = Math.max(n, pulse);
+    if (!all) return null;
+    const b = audio.createBuffer(2, all, rate), left = b.getChannelData(0), right = b.getChannelData(1), k = Math.min(n >> 1, Math.round(p.ramp_ms / 1000 * rate));
+    for (let i = 0; i < n; i++) {
+      const edge = Math.min(i, n - 1 - i), up = edge < k ? Math.sin(Math.PI / 2 * edge / k) ** 2 : 1;
+      left[i] = right[i] = p.levels[c] * up * Math.sin(2 * Math.PI * hz * i / rate);
+    }
+    if (pulse) for (let i = 0; i < all; i++) right[i] = i < pulse ? 1 : 0;
+    return b;
+  });
+}
+function play(b, at) {         // at: by our clock, ms
+  const s = audio.createBufferSource();
+  s.buffer = b; s.connect(audio.destination); s.start(Math.max(audio.currentTime, heardAt(at)));
+  playing.push(s); s.onended = () => { playing = playing.filter(x => x !== s); };
+}
+/* The time of the sound card at which something is heard at `at`, by our clock in ms */
+function heardAt(at) {
+  const s = audio.getOutputTimestamp ? audio.getOutputTimestamp() : null;
+  if (s && s.performanceTime > 0) return s.contextTime + (at - s.performanceTime) / 1000;
+  return audio.currentTime + (at - performance.now()) / 1000 - (audio.outputLatency || audio.baseLatency || 0);
+}
+function sound() {             // what comes within the next second is given to the sound card
+  if (!plan || !audio || plan.world) return;
+  const now = performance.now();
+  for (; next < plan.which.length && zero + 1000 * plan.begins[next] < now + 1000; next++) {
+    const b = sounds[plan.which[next]], at = zero + 1000 * plan.begins[next];
+    if (b && at >= now - 20) play(b, at);
+  }
+}
+function silence() { for (const s of playing) try { s.stop(); } catch (error) { /* had ended */ } playing = []; }
+
+/* ---------------------------------------------------------------- in the headset */
+let session = null, room = null, head = null, floor = false, plan = null, run = 0, zero = 0;   // zero: our clock at the start of the plan, ms
+let rest = { grey: 0.5 }, last = -1, shown = [], late = 0, hz = 0, before = 0, period = 0, start = null, hidden = false;
+let loop = null, events = 0, walked = [], look = null;                           // of the virtual reality; walked: where the head was with each picture
+/* start: where the person was and looked at the start, [x, z, heading, height], in the axes of the room of WebXR (x right, y up, z back) */
+const beginning = h => [h[12], h[14], Math.atan2(h[8], h[10]), h[13]];
+/* Into the axes of the start: to the right, ahead, up */
+const about = (v, a) => [Math.cos(a) * v[0] - Math.sin(a) * v[2], -Math.sin(a) * v[0] - Math.cos(a) * v[2], v[1]];
+function stick() {             // the thumbstick that is pushed farthest: to the right, ahead
+  let best = [0, 0];
+  for (const s of session.inputSources) {
+    const a = s.gamepad && s.gamepad.axes;
+    if (a && a.length > 3 && Math.hypot(a[2], a[3]) > Math.max(0.1, Math.hypot(...best))) best = [a[2], -a[3]];
+  }
+  return best;
+}
+/* The values for the shader of the virtual reality, for each eye. walk.py and scene.py say what they are */
+function drawWorld(p, t, at, pose, seen, layer) {
+  const w = p.world, h = pose.transform.matrix;
+  let picture = { scene: 0, blank: w.background };
+  if (t >= p.begins && t < p.lasts) {
+    if (loop === null) { loop = new Loop(w); start = beginning(h); }
+    const [right, ahead] = about([h[12] - start[0], 0, h[14] - start[1]], start[2]), yaw = nearest(Math.atan2(h[8], h[10]) - start[2]);
+    picture = loop.step(t - p.begins, [right, ahead, yaw, ...stick()]);
+    for (const name of loop.told) shown.push([events++, at, name]);
+    loop.told = [];
+    if (loop.reward && sounds[0]) play(sounds[0], performance.now());
+    walked.push([at, ...loop.row(floor ? h[13] : 0)]);
+  } else if (loop !== null && !loop.over) { loop.over = true; shown.push([events++, at, "end"]); }
+  if ("noise" in picture) { drawDots(p, picture.noise); picture = { scene: 9 }; }
+  const swing = loop && w.follows ? loop.swing : 0, toHead = p.fixed === "head" && !w.follows, turn = toHead ? 0 : start[2], b = seen.transform.matrix;
+  const inWorld = v => { const [x, y, z] = about(v, turn); return [...turnedBy(x, y, swing), z]; };
+  const taller = toHead ? 0 : h[13] - start[3], distance = p.distance_m || ([4, 5].includes(picture.scene) ? 2 : 0);
+  const values = { view: 0, shape: 3, background: w.background, blank: w.background, pose: [0, 0], position: 0, display: [100 * p.panel[0], 100 * p.panel[1], 0, 0], away: distance, gamma: p.gamma, fixation: p.fixation };
+  gl.useProgram(scene[0]);
+  let first = true;
+  for (const v of seen.views) {
+    const o = layer.getViewport(v), m = v.transform.matrix, f = v.projectionMatrix, eye = inWorld([m[12] - b[12], m[13] - b[13], m[14] - b[14]]);
+    const sees = p.eyes === "both" || v.eye === "none" || v.eye === p.eyes, back = inWorld([m[8], m[9], m[10]]);
+    const turned = [...inWorld([m[0], m[1], m[2]]), -back[0], -back[1], -back[2], ...inWorld([m[4], m[5], m[6]])];
+    const mine = eyed(picture, eye[0] / w.unit, eye[1] / w.unit, (taller + eye[2]) / w.unit);
+    gl.viewport(o.x, o.y, o.width, o.height);
+    set(scene, { ...values, ...mine, ...(sees ? {} : { scene: 0, fixation: [0, 0, 0, 0] }), size: [o.width, o.height], corner: [o.x, o.y], eye, turned,
+                 tangents: [(f[8] - 1) / f[0], (f[8] + 1) / f[0], (f[9] - 1) / f[5], (f[9] + 1) / f[5]] });
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (first) look = { ...mine, turned, ...(picture.scene === 9 ? { noise: loop.k } : {}) };
+    first = false;
+  }
+}
+function frame(now, xr) {
+  session.requestAnimationFrame(frame);
+  const at = xr.predictedDisplayTime || now;
+  if (before) {
+    const took = now - before;
+    if (took > 0) period = period ? Math.min(period * 1.001, took) : took;       // the shortest is that of the display
+    hz = hz ? 0.95 * hz + 50 / Math.max(took, 1) : 1000 / Math.max(took, 1);
+    if (plan) late += Math.max(0, Math.round(took / period) - 1);
+  }
+  before = now;
+  const p = plan, t = (at - zero) / 1000, toHead = p && p.fixed === "head", pose = xr.getViewerPose(room), seen = toHead && !(p.world && p.world.follows) ? xr.getViewerPose(head) : pose;
+  const layer = session.renderState.baseLayer;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
+  gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  if (!pose || !seen) return;
+  const h = pose.transform.matrix, b = seen.transform.matrix;
+  if (start === null) start = beginning(h);                                      // straight ahead is where the person looked at the start
+  if (p && p.world) { drawWorld(p, t, at, pose, seen, layer); return; }
+  if (p && t >= 0) {
+    const yaw = nearest(Math.atan2(h[8], h[10]) - start[2]) / deg;
+    walked.push([at, ...about([h[12] - start[0], 0, h[14] - start[1]], start[2]).slice(0, 2), floor ? h[13] : 0, yaw, 0, 0, yaw, 0, 0, 0, 1]);
+  }
+  const k = p ? newest(p, t) : -1;
+  const values = { ...EMPTY, ...(p ? pictureOf(p, k, t) : {}), grey: p ? p.grey : rest.grey, gamma: p ? p.gamma : 2.2, away: p ? p.distance_m : 0,
+                   fixation: p ? p.fixation : [0, 0, 0, 0], sensor: [0, 0, 0], sensor_on: 0, view: 1, flat_screen: [1, 1, 1] };
+  const around = v => { const [x, y, z] = about(v, toHead ? 0 : start[2]); return [x, z, -y]; };
+  gl.useProgram(field[0]);
+  for (const v of seen.views) {
+    const w = layer.getViewport(v), m = v.transform.matrix, f = v.projectionMatrix;
+    const eye = around([m[12] - b[12], m[13] - b[13], m[14] - b[14]]);           // from the middle of the head: walking changes no size
+    const sees = !p || p.eyes === "both" || v.eye === "none" || v.eye === p.eyes;
+    gl.viewport(w.x, w.y, w.width, w.height);
+    set(field, { ...values, ...(sees ? {} : { pattern: 0, fixation: [0, 0, 0, 0] }), size: [w.width, w.height], corner: [w.x, w.y], eye,
+                 tangents: [(f[8] - 1) / f[0], (f[8] + 1) / f[0], (f[9] - 1) / f[5], (f[9] + 1) / f[5]],
+                 turned: [...around([m[0], m[1], m[2]]), ...around([m[4], m[5], m[6]]), ...around([m[8], m[9], m[10]])] });
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  if (p && k > last) { for (let i = last + 1; i <= k; i++) if (i === k) shown.push([k, at]); last = k; }
+}
+async function begin() {
+  try {
+    audio = audio || new AudioContext({ latencyHint: "interactive" });
+    await audio.resume();
+    const s = await navigator.xr.requestSession("immersive-vr", { optionalFeatures: ["local-floor"] });
+    await gl.makeXRCompatible();
+    s.updateRenderState({ baseLayer: new XRWebGLLayer(s, gl, { antialias: false, depth: false, stencil: false, alpha: false }) });
+    head = await s.requestReferenceSpace("viewer");
+    try { room = await s.requestReferenceSpace("local-floor"); floor = true; } catch (error) { room = await s.requestReferenceSpace("local"); floor = false; }
+    session = s; before = 0; period = 0; start = null; hidden = false;
+    s.addEventListener("visibilitychange", () => { hidden = s.visibilityState !== "visible"; });
+    s.addEventListener("end", () => { session = null; silence(); say("Press Begin to go on."); });
+    s.requestAnimationFrame(frame);
+  } catch (error) { say(`The headset does not show it: ${error.message}`); }
+}
+
+/* ---------------------------------------------------------------- the computer */
+let code = "", running = false;
+async function tell() {
+  const [off, shift] = clock(), mine = shown.slice(0, 200), way = walked.slice(0, 200), at = performance.now();
+  const body = { there: !session ? "page" : hidden ? "hidden" : "vr", run, has: run, shown: mine.map(([k, t, ...name]) => [k, (t + shift) / 1000, ...name]),
+                 walked: way.map(([t, ...x]) => [(t + shift) / 1000, ...x.map(v => Math.round(v * 1e4) / 1e4)]), look: plan && plan.world ? look : null, off_ms: isFinite(off) ? off / 2 : 1000, hz, late };
+  const r = await fetch("/tell", { method: "POST", headers: { "X-Code": code }, cache: "no-store", body: JSON.stringify(body) });
+  const back = performance.now();
+  if (r.status === 403) {
+    const why = (await r.json()).error;
+    running = false; $("ask").hidden = false; $("begin").hidden = true;
+    say(why === "blocked" ? "Too many wrong codes. Press New code in the window of pyRIS." : "This is not the code. The window of pyRIS shows it.");
+    return;
+  }
+  if (!r.ok) throw new Error(r.status);
+  const a = await r.json();
+  asked.push([back - at, a.now * 1000 - (at + back) / 2]); if (asked.length > 50) asked.shift();
+  shown = shown.slice(mine.length); walked = walked.slice(way.length);
+  rest = a.rest;
+  if (a.plan) {
+    silence();
+    plan = a.plan; run = a.run; last = -1; shown = []; late = 0; start = null; loop = null; events = 0; walked = []; look = null; dotsOf = null;
+    zero = a.start * 1000 - clock()[1];
+    if (audio) makeSounds(plan);
+  } else if (a.run !== run) { plan = null; run = a.run; loop = null; silence(); }
+  sound();
+}
+async function follow() {
+  while (running) {
+    try {
+      await tell();
+      if (running && !session) say(navigator.xr ? "Connected. Press Begin." : "This browser has no VR. Open the same address in the browser of the headset.");
+    } catch (error) { if (!session) say("No connection to pyRIS."); sound(); }
+    await new Promise(done => setTimeout(done, asked.length < 20 || walked.length > 200 ? 30 : 100));
+  }
+}
+$("ask").addEventListener("submit", ev => {
+  ev.preventDefault(); code = $("code").value.trim();
+  if (!code || running) return;
+  running = true; $("ask").hidden = true; $("begin").hidden = false; follow();
+});
+$("begin").addEventListener("click", begin);
+if (!gl) say("This browser cannot draw in 3D (WebGL 2 is missing)."); else try { prepare(); } catch (error) { say(`This browser cannot draw it: ${error.message}`); }
+</script>
+</body>
+</html>
