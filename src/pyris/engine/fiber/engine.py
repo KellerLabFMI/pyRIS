@@ -24,7 +24,7 @@ import numpy as np
 
 from . import fiber_sets, protocol as protocols, stimulation
 from .. import journal
-from ..config import DEFAULTS
+from ..config import DEFAULTS, pixel_bits
 from ..engine import Engine
 from ..files import recording_names
 from ..journal import commands
@@ -391,7 +391,7 @@ class FiberEngine(Engine):
                                                     "first_frame: how many frames of the recording are in the movies before. The trials "
                                                     "are those whose stimulation starts in this movie, and their frames count from its start."}
         camera = {"exposure_ms": 1000 * sched.exposure_s, "frame_rate_hz": sched.fps, "binning": params.binning, "roi_x": roi.x0,
-                  "roi_y": roi.y0, "roi_width": roi.width, "roi_height": roi.height, "bit_depth": 16,
+                  "roi_y": roi.y0, "roi_width": roi.width, "roi_height": roi.height, "bit_depth": pixel_bits(cfg),
                   "readout_ms": 1000 * sched.readout_s, "offset_counts": self.offset_counts, "fan_speed": cam["fan_speed"],
                   "temperature_setpoint_c": cam["temperature_c"], "sensor_temperature_c": "",
                   "serial": info.get("serial", "")}
@@ -610,7 +610,7 @@ class FiberEngine(Engine):
 
     def _by_hand(self, volts, on: bool) -> None:
         limit = float(self.cfg["galvo"]["limit_v"])
-        if not max(abs(v) for v in volts) <= limit:  # nor what is not a number
+        if not all(abs(v) <= limit for v in volts):  # nor what is not a number
             raise ValueError(f"{volts[0]:.2f}, {volts[1]:.2f} V is outside the galvo limits (±{limit:g} V).")
         if self.state == "calibrating" or (self.job or {}).get("protocol"):
             raise RuntimeError("The program moves the mirrors now.")

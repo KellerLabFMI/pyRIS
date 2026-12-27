@@ -10,7 +10,7 @@ import time
 import numpy as np
 
 from ...engine.camera import Camera
-from ...engine.config import exposure_inputs, light_places
+from ...engine.config import exposure_inputs, light_places, line_time_us, top_count
 from ...engine.registration import simulated_movement
 from ...engine.widfile import encode_pco_timestamp
 
@@ -58,7 +58,7 @@ class SimulatedCamera(Camera):
         if self.fibers is None:
             self._make_world()
         return {"model": self.name, "sensor": (self.sensor_width, self.sensor_height),
-                "line_time_s": float(self.cfg["sensor"]["line_time_us"]) * 1e-6, "serial": 1000 + self.index}
+                "line_time_s": line_time_us(self.cfg) * 1e-6, "serial": 1000 + self.index}
 
     FANS = ["High", "Medium", "Low"]
 
@@ -194,7 +194,7 @@ class SimulatedCamera(Camera):
         t = time.perf_counter() - self._t0
         if self.fibers is not None:
             self.frame_time_s = self.counter * (self.period_s or 0.0)
-            return self.fibers.render(light, t)
+            return np.minimum(self.fibers.render(light, t), np.uint16(top_count(self.cfg)))
         scale = np.float32(900.0 * exp_ms / 10.0)
         if self.target_mode:
             img = np.full(self._base.shape, 100.0 + 0.02 * scale, np.float32)
@@ -225,7 +225,7 @@ class SimulatedCamera(Camera):
                 gy = np.exp(-((self._ys[rows] - py) ** 2) / (2 * self.spot_sigma ** 2))
                 img[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1] += (amp * np.outer(gy, gx)).astype(np.float32)
         img += self._noise[self.counter % len(self._noise)]
-        np.clip(img, 0, 65535, out=img)
+        np.clip(img, 0, top_count(self.cfg), out=img)
         frame = img.astype(np.uint16)
         encode_pco_timestamp(frame, self.counter + 1, _dt.datetime.now())
         return frame

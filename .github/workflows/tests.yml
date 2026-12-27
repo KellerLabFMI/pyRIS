@@ -59,10 +59,10 @@ jobs:
       QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1  # for Qt
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1  # for Qt, and to draw the virtual reality without a graphics card
       - run: pipx install uv
-      - run: uv sync --locked --extra twophoton --extra behaviour
-      - run: uv run --locked --extra twophoton --extra behaviour python tools/part_of_tests.py ${{ matrix.part }}/${{ strategy.job-total }} -ra --durations=15
+      - run: uv sync --locked --extra twophoton --extra behaviour --extra vr
+      - run: uv run --locked --extra twophoton --extra behaviour --extra vr python tools/part_of_tests.py ${{ matrix.part }}/${{ strategy.job-total }} -ra --durations=15
 
   linux:
     name: All tests on Linux

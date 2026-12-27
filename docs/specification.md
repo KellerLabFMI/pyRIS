@@ -96,7 +96,8 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
 pco.edge 4.2 CLHS (fibre optic): as the Camera Link version, with 9.68 µs per row, region steps 16 x 1, no symmetry needed,
 274 instead of 272 MHz. The driver takes the pixel rate of the camera nearest to the one in `devices/`, within 2 %.
 
-Prime 95B: rules from FiberQuest's tests: port 0, speed 1, gain 1 is the only 16 bit mode; clearing "Never"; ask the camera
+Prime 95B: rules from FiberQuest's tests: port 0, speed 1, gain 1 is the only 16 bit mode; speed 0 has 12 bit with three
+gains, of which pyRIS takes the first, "Full well" (only with `sensor.fast_readout`, never tried; other models: the fastest entry of PyVCAM's table with these bits); clearing "Never"; ask the camera
 nothing but frames while it runs (its readout time, asked then, ends the run); all filters in the camera off, or no start.
 
 ### Several setups on one computer (gui/units_window.py)
@@ -372,6 +373,12 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
   the window, it made a setup with four windows open a third slower. New parts are announced to the Detacher (`parts_made`).
 - The page shows the modules of `stim.added`: those of the setup (`rig.yaml`), then what the user adds or takes off (kept in the profile). `keys()` is everything that this setup can have and is
   the list of *Add module*. What is used is always shown. Views are made when a module is looked at for the first time.
+- **Two pages, one `engine.stim`:** `Module.sensory` says whether a module is on *Sensory stimuli* (sound, and own modules with `sensory: true` in `stim_modules`, set by the page on which they are
+  made) or on *Stimulation*. `StimPage(sensory=True)` lists only those, and always the ones of pyRIS; both draw the pulses of everything that is used. Messages name the page (`Module.page`).
+- **The page Sensory stimuli** (`gui/sensory_page.py`) is called `VR` in the code and the settings, as before it had the sound. Its views are `VRPlace` and that `StimPage`; the first belongs to the module `vr` of a
+  setup, the second to `stim`, the third to `training` (`engine/machines.py`). Where the recorder is a page of the imaging program, the sound and the air puff are those of the recorder's engine.
+- **Its view Air puff** is `EventsView(engine, only="puff")` (`gui/auxrec/events_view.py`), a second view of the behaviour event `puff` that the page *Training* has too. There is one event with one line, so it
+  cannot be given twice; each view follows what is changed in the other, and arming it here adds it to the list there.
 - Looking and using are apart: the button with the name (`StimPage.buttons`) only shows a module, the one beside it (`use_btns`) uses it or leaves it out.
 - A line without a value is a placeholder: the module cannot be armed and nothing is driven. The same line twice, or one of a camera, LED, laser or
   shutter, is refused.
@@ -909,6 +916,14 @@ Widefield only. It replaces the ROI templates of the LabVIEW program and its cal
   recording runs, nothing waits for a file server: free space is asked in threads (`SPACE`), and starting one of four units looks after the
   others meanwhile (`in_time(meanwhile=)`). The auxiliary recorder keeps the folder that was checked when it began to listen.
 
+## What is in the pyRIS folder (engine/cleanup.py, gui/clean_up.py)
+
+- `look` counts the files of each kind (`KINDS`); a folder with no line of its own is counted under *Recordings and other files*. It takes seconds, so it runs in a thread.
+- `delete` takes only what has the name of a log file of pyRIS, or of a folder made by `helpers.scratch`, and only of a process that has ended. So a new kind of data is
+  safe without a line in this file. Every folder for temporary files has to be made with `helpers.scratch`, whose name holds the number of the process.
+- Links are neither followed nor counted. Both stop at the next file when a recording begins, here, in another pyRIS or after a crash of its program (`alone.running`).
+- Nothing is deleted without a press of the button. `tell` looks once, a minute after the start, and says so above `MUCH_GB`.
+
 ## Log file and command line (engine/journal.py, engine/words.py, gui/actions.py)
 
 - Each start of the program writes one file, `logs/pyris_<date>_<time>_<process>.log` in the pyRIS folder (not in git), in every mode.
@@ -954,6 +969,17 @@ Widefield only. It replaces the ROI templates of the LabVIEW program and its cal
   against the fixed version is only reported.
 - After the merge, `.github/workflows/speed-note.yml` writes the table as a comment on the pull request and adds it to the branch
   `speed-history` (`tools/speed_note.py`): all values in `history.csv`, and in its `README.md` the change of each merge against the fixed version.
+
+## Test coverage (.github/workflows/coverage.yml)
+
+- Once a night, if `master` has changed, GitHub runs all tests on Windows and Linux with coverage.py and joins both: a line counts as covered
+  if a test ran it on one of the two. It is a workflow of its own, so that the merge queue does not get slower. No merge depends on the result.
+- The branch `coverage` has the result (`tools/coverage_note.py`): the percentage per folder and the files with most lines left in its `README.md`,
+  every night in `history.csv`. The page of the run has a report with every line (`coverage-lines`).
+- Lines in processes that pyRIS starts count too. A process that is killed writes nothing, so the true value is a little higher.
+- Linux draws the virtual reality without a graphics card (extra `vr`). `engine/vr/scene.py` is left out: it runs only on the card, never in Python.
+- Low values are expected for `drivers/`: the tests have only simulated devices. A covered line was run, which does not mean that its result was checked.
+- By hand: `uv run --group coverage --extra twophoton --extra behaviour coverage run tools/part_of_tests.py 1/1`, then `coverage combine` and `coverage report`.
 
 ## User profiles
 
@@ -1001,7 +1027,7 @@ Widefield only. It replaces the ROI templates of the LabVIEW program and its cal
   Everything on every page can be detached: `tests/test_detach_everywhere.py` opens all pages of each kind of program and fails if a panel,
   plot, image or table is in no part. A new engine needs a setup in its list.
 - The light tests on Devices go off when nobody sees them any more: their page is left, or their own window closes while another page is open.
-- What is made after the start, such as the setups on the page VR controller, calls `restore()` when it is there and `leave()` before it is deleted.
+- What is made after the start, such as the setups in the view VR controller, calls `restore()` when it is there and `leave()` before it is deleted.
   `add()` gives the Detacher parts that are on none of its pages: the page that several setups have together, and with `join()` Spine3D and
   Hologram. When such a window closes, its parts go back, and they come out again at the same place with it.
 - A window that belongs to no setup (`FewPages`: Train models, the overview of several setups) keeps its parts with its place (`OwnPlace.display`),
@@ -1278,9 +1304,9 @@ always ends downwards by `stage.backlash_um`. Farther than `stage.max_goto_um` (
 
 **The control box moves the same stage** (`devices.Stage`). Every reading is compared with what pyRIS ordered: an axis stays where it rests or on
 its way to the target, within `stage.unexpected_um`. If two readings in a row say otherwise, or a move does not arrive in `timeout_s`, the stage is
-stopped and left to the box: pyRIS moves nothing until *Take control*, which is refused while the stage moves. *Leave to box* does the same by
+stopped and left to the box: pyRIS moves nothing until *Take control*, which is refused while the stage moves. The box also has it after every start and every new connection. *Leave to box* does the same by
 hand. Jobs and z series that are under way end with an error. Stop goes before everything that waits, drops the moves that wait, and has to be
-confirmed by the controller (three tries). All this lowers the risk; it cannot rule out a collision. The commands of the MCM5000 have no
+confirmed by the controller (three tries); z is stopped first. All this lowers the risk; it cannot rule out a collision. The commands of the MCM5000 have no
 checksum, so two senders on one serial line can garble a move into another valid one. So as long as `stage.shared_line` is
 not `false`, moving the stage with pyRIS is locked (`devices.locked`), and that is how every setup starts. It is one lock for everything that moves the stage
 (arrows, *Go to*, *Move there*, *Calibrate*, a search in depth, z series, recordings at several locations): their buttons are grey and say on hover to use only
@@ -1288,6 +1314,18 @@ the physical controller, and the engine and the device refuse too. A real stage 
 then gives no positions. The simulated stage shows them. What moves nothing still works: *Set origin*, the relative z, the reference images, and *Measure shift* in x and y.
 Settings, Stage, *Move the stage with pyRIS* sets `shared_line: false`, after a window that says why it is dangerous, for the next start; taking the tick away
 stops and locks the stage at once. pyRIS never sends home (`Z`, through the whole travel) and never sets a new zero (`z`).
+
+**A new zero.** The panel of the MCM5000 can set one (`z`), and no command tells that it happened; then `min` and `max` and all saved places are wrong. So:
+- `take` gives a room around the place where the stage stands (`Stage.room`; `stage.room_xy_um`, `room_up_um`, `room_down_um`, `room_deg`), while somebody looks at the
+  microscope. It is counted from there, so a new zero from before cannot shift it. `check` refuses a target outside of it or outside of `min` and `max`. It ends when the
+  box gets the stage.
+- `take` is refused while an axis stands outside of its travel, and says that this can be a new zero.
+- While pyRIS has the stage, a new zero is a jump. At rest it is seen at once. During a move the count begins at 0 and goes on to the same number, so the first
+  reading after it, about 0.3 s later, has to lie outside of the travel: the MCM5000 is taken only if the travel of x and y begins 2 mm from 0, and the zero lies 2 mm deeper than the
+  travel of fine z (`zero_too_near`). Until it is stopped, fine z then goes up. Thorlabs' program lets these axes run at 5.8 mm/s; the speed on the rigs is to be checked.
+- An axis under way may not go back behind an earlier reading.
+- The rotation is left out, because its zero is in the middle: a new zero during one of its single steps can shift its room by at most that step.
+- x and y go on for one or two readings, until they are stopped. Only a switch that disconnects everything else while pyRIS has the stage prevents this.
 
 **Size of a pixel, from moves of the stage** (`pixelsize.py`, `gui/twophoton/pixel_size.py`, in the Stage panel). Images at the start, after x, back, after y,
 back, and after z if wanted: by pyRIS (`alone`, only while it may move the stage; fine z goes up) or one by one while the user moves (`begin`, `image`), which moves
@@ -1298,6 +1336,15 @@ matrix. The shift with depth is kept too (`calibration.sideways`, µm per µm), 
 writes the volts of the resonant scanner and the whole range of the y galvo. `enter` takes the size from the user, width and height apart
 (`calibration.size_entered`), and leaves that matrix alone too; a later measurement replaces it. The Stage panel shows the size in use, with where it
 comes from, in the heading of this part, which is a line that is there anyway: Saved locations has to stay in view on a screen of 1080 lines. The page PSF does not, because it measures at a zoom of its own.
+
+**Values of the axes, found by hand** (`stagevalues.py`, `gui/twophoton/stage_values.py`, in Settings, Stage x, y, rotation and Stage z). The user moves one axis, pyRIS
+reads the counts of all five motors (`Stage.counts`; `counts_once` if the stage is not open, which opens the port for this reading alone). It sends only `?8` (encoder)
+and `?0` (steps that were ordered), with at least 50 ms for each command, as Iris and Thorlabs' own program do. At the very end of its travel a motor answers `LL` or `UL` instead of a number: the user moves it back a little and reads again. While the stage is
+locked, `begin` and `read` need `hands_off` for each reading: the user says that nobody touches the control box and that Iris is closed. The box may stay connected, its display and Iris read side by side too; the tick goes out after each. The lock stays as it is.
+Two readings in a row, of at most four, have to agree within 3 counts, encoders and steps: an answer that was garbled or meant for the display of the box is not taken. The motor is the one that counted most; if another moved by more than 5 % of it, the measurement is refused. The counts are the mean
+of the way there and the way back; more than 2 % between them is a warning. z has to be moved up, which gives its direction. The travel is what lies between the two ends that the
+user went to. pyRIS reads the encoder and orders steps, and one µm is not the same number of both (Iris: x 2 counts, 25.6 steps), so an axis has `counts` and `steps`, both from
+the same move (`steps_of`). Before a move the driver asks for both. If they put the axis at places that differ by more than `unexpected_um`, it refuses, because wrong numbers or a lost zero would send the stage somewhere else. A measurement within 5 % of the entered counts, and with the same steps for each count, confirms the entered numbers instead of replacing them. New counts take out a travel that was entered for others, and without one the real stage is not opened. *Enter in the settings* saves for the next start.
 
 **Finding a reference again** (`register.py`, `finder.py`).
 
@@ -1656,7 +1703,7 @@ One general module in place of the many LabVIEW programs for licks, water and ai
 - **A recorder in the imaging program** has its own engine, settings file and threads; it takes the stack ID straight from the imaging engine.
   The page is built when it is first opened.
 
-### The page VR controller (engine/vr/host.py, gui/vr/page.py)
+### The view VR controller of the page Sensory stimuli (engine/vr/host.py, gui/vr/page.py)
 
 - **It holds the windows of the separate programs** (`VRWindow`, `VRControlWindow`, `UnitsWindow` of either), without their top bars. They are `guests` of the window
   around them: started, asked and closed with it. Their engines draw and give signals in processes of their own.

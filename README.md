@@ -7,6 +7,8 @@
 
 Acquisition and control software across all lab setups: two-photon, widefield, ePhys, fibre photometry and everything else.
 
+[![Test coverage](https://raw.githubusercontent.com/KellerLabFMI/pyRIS/coverage/coverage.svg)](https://github.com/KellerLabFMI/pyRIS/tree/coverage)
+
 One program for all of them. It recognises the setup it runs on and the hardware that is there.
 
 > **State:** two-photon and widefield imaging, the auxiliary recorder, the VR controller, patch clamp, EEG and fiber photometry work
@@ -76,7 +78,7 @@ Each imaging setup is followed by its auxiliary computer (`-aux`), if it has one
 |---|---|
 | [Two-photon](docs/two-photon.md) | the two-photon window: scanning, stage, saved locations, opto stimulation, laser power, PSF |
 | [Training](docs/training.md) | water and air puffs for licks: the Training page of the auxiliary recorder |
-| [Stimulation](docs/stimulation.md) | the Stimulation page: opto, ECT, TMS, DBS, transcranial, tTIS and tDCS stimulation, and which computer gives the pulses |
+| [Stimulation](docs/stimulation.md) | the Stimulation page: opto, ECT, TMS, DBS, transcranial, tTIS and tDCS stimulation, the page Sensory stimuli with sound and air puffs, and which computer gives the pulses |
 | [Triggers and behaviour events](docs/triggers.md) | start a stimulation, an air puff, water or your own event by any recorded trace, or by a script of your own |
 | [Widefield](docs/widefield.md) | the widefield window: imaging modes, opto stimulation, optics, several setups in one window |
 | [Fiber photometry](docs/fiber.md) | the fiber window: fibers, fiber scan, stimulation protocols |
@@ -97,6 +99,7 @@ Each imaging setup is followed by its auxiliary computer (`-aux`), if it has one
 
 Read [CLAUDE.md](CLAUDE.md) first: the rules there hold for people and for Claude. The open issues and draft pull requests are the
 work plan. `uv run pytest` runs the tests.
+[How much of the code they run](https://github.com/KellerLabFMI/pyRIS/tree/coverage) is measured every night.
 
 ## Licence
 

@@ -6,7 +6,7 @@ belongs to another command, or it changes only what is on the screen. {0}, {1}: 
 
 from __future__ import annotations
 
-OWNERS = {"finder": "Reference", "pixel_size": "Size of a pixel", "psf": "PSF", "psf.log": "PSF", "tour": "Several locations", "sample_power": "Laser power",
+OWNERS = {"finder": "Reference", "pixel_size": "Size of a pixel", "stage_values": "Stage", "psf": "PSF", "psf.log": "PSF", "tour": "Several locations", "sample_power": "Laser power",
           "power.log": "Laser power", "head": "Opto scan head", "map": "Stage", "mouse": "Mouse", "job": "Stage", "playback": "Data viewer",
           "stim": "Stimulation", "events": "Behaviour events", "manipulator": "Micromanipulator", "tetrodes": "Tetrodes"}
 
@@ -145,6 +145,10 @@ WORDS = {
     "pixel_size.image": "Size of a pixel: image after a move of the stage",
     "pixel_size.give_up": "Size of a pixel: ended",
     "pixel_size.use": "Size of a pixel: the measured one is in use",
+    "stage_values.begin": "Stage: measuring {kind} of {axis}, moved by hand",
+    "stage_values.read": "Stage: reading what the motors count",
+    "stage_values.give_up": "Stage: measuring by hand ended",
+    "stage_values.use": "Stage: what was measured is entered, for the next start",
     "pixel_size.enter": "Size of a pixel: entered",
     "psf.show": "PSF: live view",
     "psf.measure": "PSF: measuring",

@@ -81,3 +81,37 @@ def test_roi_off_centre_reads_out_as_its_larger_half():
     assert s.readout_s(1000, 524) == pytest.approx(500 * s.line_time_s)  # symmetric
     assert s.readout_s(1000, 24) == pytest.approx(1000 * s.line_time_s)  # all rows in the upper half
     assert s.readout_s(1000, 324) == pytest.approx(700 * s.line_time_s)
+
+
+NAN = float("nan")
+
+
+@pytest.mark.parametrize("bad", [NAN, float("inf"), 1e6])
+def test_a_voltage_or_power_that_is_not_a_number_is_refused_like_one_that_is_too_high(bad):
+    """Every comparison with it is false, so `if v > limit` lets it pass."""
+    from pyris.drivers.board.simulated import SimulatedBoard
+    from pyris.drivers.laser.simulated import SimulatedLaser
+    board, laser = SimulatedBoard(CFG), SimulatedLaser(CFG)
+    for galvo in ((bad, 0.0), (0.0, bad)):
+        with pytest.raises(ValueError, match="outside"):
+            board.set_static(galvo=galvo)
+    assert board.static["galvo"] == board.park
+    with pytest.raises(ValueError, match="outside"):
+        laser.set_power(bad)
+    assert laser.power_mw == 0
+
+
+def test_the_mirrors_are_not_aimed_by_what_is_not_a_number():
+    from types import SimpleNamespace
+
+    from pyris.engine.engine import Engine
+    from pyris.engine.fiber.engine import FiberEngine
+    e = SimpleNamespace(cfg=CFG, state="idle", job=None)
+    for volts in ((NAN, 0.0), (0.0, NAN)):
+        with pytest.raises(ValueError, match="limits"):
+            FiberEngine._by_hand(e, volts, False)
+        e.__dict__.update(_require_idle=lambda: None, _require_light=lambda: None, _require_devices=lambda cams: None,
+                          calibration=SimpleNamespace(pixel_to_volts=lambda x, y: volts),
+                          laser=SimpleNamespace(connected=True))
+        with pytest.raises(ValueError, match="limits"):
+            Engine.laser_pulse(e, 10, 10, 0.1, 3)

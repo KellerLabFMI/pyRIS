@@ -17,7 +17,7 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..engine.config import resolve_path
+from ..engine.config import fast_mode, resolve_path, top_count
 from ..engine.ephys.drawing import FULL
 from ..engine.files import drive_use, file_minutes, recording_folders
 from ..engine.optics import load_optics, wavelength_color
@@ -36,11 +36,11 @@ from .later import Later
 from .live_view import NoView, RegisterButton
 from .optics_tab import OpticsTab
 from .playback_page import PlaybackPage
+from .sensory_page import SensoryPage
 from .session_page import MouseField, SessionPage, details_on
 from .device_menu import DeviceMenu
 from .settings_page import SettingsPage, default_sections
 from .quests.place import QuestsPlace
-from .vr.page import VRPlace
 from .stim_trace import StimStrip, StimSwitch
 from .triggers import share
 from labstyle import SIZE, plot_pen
@@ -166,6 +166,7 @@ class MainWindow(BaseWindow):
         for i, p in enumerate(self.panels):
             rows_[i * len(rows_) // len(self.panels)].add(p, share=1)
             p.color_chosen.connect(self._color_chosen)
+            p.set_top_count(top_count(self.cfg))
         self._build_beside_images(images)
         self.panels[self.ref].clicked.connect(self._image_clicked)
         below = QtWidgets.QWidget()
@@ -196,8 +197,9 @@ class MainWindow(BaseWindow):
         self.stim = self.ephys.stim_page({"opto": opto})
         self.stim.parts_made.connect(self.detach.restore)
         self.auxrec, self.behaviour = AuxRecPage(self), BehaviourPage(self)
-        self.vr, self.quests = VRPlace(self), QuestsPlace(self)
-        for w in (self.ephys, self.auxrec, self.behaviour, self.stim, self.vr, self.playback, self.quests):
+        self.sensory, self.quests = SensoryPage(self, self.stim, self.auxrec.guest), QuestsPlace(self)
+        self.vr = self.sensory.vr
+        for w in (self.ephys, self.auxrec, self.behaviour, self.stim, self.sensory, self.playback, self.quests):
             self.pages.addWidget(w)
         if opto is not None:
             self._build_calibration()
@@ -599,6 +601,10 @@ class MainWindow(BaseWindow):
         self.compression_note = theme.Status(short=True)
         v.addWidget(self.compression_note)
         self._show_compression()
+        if fast := fast_mode(self.cfg):  # changed only by a restart
+            self.fast_note = theme.Status("active", f"Faster readout with {fast['bits']} bits is on", short=True)
+            self.fast_note.setToolTip(f"A pixel is full at {top_count(self.cfg):,} counts. Change it in Settings, Cameras.")
+            v.addWidget(self.fast_note)
         self.live_rec = QtWidgets.QCheckBox("Live view")
         self.live_rec.setChecked(bool(self.cfg["display"].get("live_during_recording", True)))
         self.live_rec.setToolTip("Update the images while recording. They are copies for the display; the files are "
@@ -1184,6 +1190,7 @@ class MainWindow(BaseWindow):
                 self._draw_traces()
             self.live_view.instead(state == "recording", self.done_share(), self.counter.text())
             self.stim.update_state()
+            self.sensory.update_state()
         busy = state != "idle"
         self.live_btn.setEnabled(not busy and bool(self._sched and self._sched.ok))
         self._show_record()

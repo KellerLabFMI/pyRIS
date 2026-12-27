@@ -12,7 +12,7 @@ import math
 from PySide6 import QtCore, QtWidgets
 
 from ..engine import profiles, users
-from ..engine.config import load_config
+from ..engine.config import load_config, top_count
 from ..engine.engine import Engine
 from ..engine.files import camera_folder, check_disks, recording_folders, records_folder, shared_drives
 from ..engine.timing import move_roi
@@ -132,6 +132,7 @@ class _Tile(QtWidgets.QFrame):
         size = (e.sensor.width, e.sensor.height)
         if self.panel.sensor_size != size:
             self.panel.set_sensor_size(*size)
+        self.panel.set_top_count(top_count(win.cfg))
         a = win.cfg["acquisition"]
         self.panel.set_region(a.get("roi"))
         slot = min(win._by_slot, default=0)
@@ -164,7 +165,7 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
     """Widefield setups. Those of another kind have a subclass with their own overview (vrcontrol/units_window.py)."""
 
     TILE = _Tile
-    SHARED_VR = True  # one page VR controller for all of them
+    SHARED_VR = True  # one view VR controller for all of them
     ALL = "All setups"  # the tab of the overview
     PAGES = (ALL,)  # of its own; each setup has a whole window with pages
 
@@ -186,7 +187,7 @@ class UnitsWindow(FewPages, QtWidgets.QMainWindow):
         self.resize(1700, 1000)
         self.place = OwnPlace(self, rig.id, profiles.split(user or "")[0], users.folder(rig.path))  # the profiles are those of the single setups
         self._closing = self._closed_all = False
-        self.guests: list = []  # windows of the page VR controller, which all setups have together
+        self.guests: list = []  # windows of the view VR controller, which all setups have together
         self.vr_page = None
         self.wins: dict[str, MainWindow] = {}
         central = QtWidgets.QWidget()
