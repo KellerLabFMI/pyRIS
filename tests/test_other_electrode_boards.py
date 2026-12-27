@@ -230,21 +230,21 @@ class Mode(enum.IntEnum):
 class Session:
     """In place of pycbsdk.Session: 64 electrodes (channels 1 to 64), 16 analog inputs (257 on), the digital port (279)."""
 
-    last = None
+    last, front = None, 64
 
     def __init__(self, device, callback_queue_depth):
         Session.last = self
-        self.group = {k: 5 if k <= 4 else 0 for k in [*range(1, 65), *range(257, 273)]}
+        self.group = {k: 5 if k <= 4 else 0 for k in [*range(1, self.front + 1), *range(257, 273)]}
         self.mode, self.closed, self.synced, self.proc_ident = Mode.DISABLED, False, 0, "Gemini NSP 1"
 
     def sync(self, timeout=5.0):
         self.synced += 1
 
     def get_matching_channel_ids(self, kind):
-        return {0: list(range(1, 65)), 1: list(range(257, 273)), 4: [279]}[int(kind)]
+        return {0: list(range(1, self.front + 1)), 1: list(range(257, 273)), 4: [279]}[int(kind)]
 
     def get_channel_conversion(self, channel):
-        return {"scale": 0.25, "offset": 0.0, "unit": "uV"} if channel <= 64 else {"scale": 5 / 32767, "offset": 0.0, "unit": "V"}
+        return {"scale": 0.25, "offset": 0.0, "unit": "uV"} if channel <= self.front else {"scale": 5 / 32767, "offset": 0.0, "unit": "V"}
 
     def get_group_channels(self, group):
         return [k for k, g in self.group.items() if g == int(group)]
@@ -279,19 +279,21 @@ class Session:
             self.event(types.SimpleNamespace(time=10 ** 18 + round(at * 1e9 / 30000 * (1 + 1e-5))), (port & 255, port >> 8))
 
 
-@pytest.fixture
-def nsp(monkeypatch):
+def imitated_nsp(patch, *inputs, **wish):
+    """The driver with Session in place of the instrument. tools/performance.py uses it too."""
     sdk = types.SimpleNamespace(
         Session=Session, DigitalInputMode=Mode, SampleRate=enum.IntEnum("SampleRate", {f"G{k}": k for k in range(7)}),
         DeviceType=enum.IntEnum("DeviceType", ["LEGACY_NSP", "NSP", "HUB1", "HUB2", "HUB3", "NPLAY"], start=0),
         ChannelType=enum.IntEnum("ChannelType", ["FRONTEND", "ANALOG_IN", "ANALOG_OUT", "AUDIO", "DIGITAL_IN"], start=0))
-    monkeypatch.setattr(blackrock.Blackrock, "_library", lambda self: sdk)
+    patch.setattr(blackrock.Blackrock, "_library", lambda self: sdk)
+    cfg = settings("blackrock", inputs, **wish)
+    cfg["electrodes"]["block_ms"] = 0.5
+    return blackrock.Blackrock(cfg)
 
-    def of(*inputs, **wish):
-        cfg = settings("blackrock", inputs, **wish)
-        cfg["electrodes"]["block_ms"] = 0.5
-        return blackrock.Blackrock(cfg)
-    return of
+
+@pytest.fixture
+def nsp(monkeypatch):
+    return lambda *inputs, **wish: imitated_nsp(monkeypatch, *inputs, **wish)
 
 
 def test_blackrock_samples_and_the_digital_port_go_together(nsp):

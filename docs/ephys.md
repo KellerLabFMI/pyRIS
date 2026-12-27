@@ -1,5 +1,7 @@
 # Ephys
 
+The EEG of people has a page of its own: [EEG of people](human-eeg.md).
+
 Electrophysiology in pyRIS: patch clamp, and electrodes (EEG, LFP, spikes), with stimulation through some of them. All of it has only run with
 simulated devices, never with a real board (issue #116).
 

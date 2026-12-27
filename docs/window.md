@@ -157,6 +157,7 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 - **Copy button** beside every stack ID (top bar, overview of several setups, lists of recordings, open recording in the data viewer): copies the
   number alone, for your notes. For a recording in several files the top bar copies all of them, "350012, 350013".
 - **Recordings page:** today's recordings with their status.
+- **Backup page:** their [backup](files.md#backup) by Calliopy or by pyRIS, and all folders with recorded data.
 - **Data viewer:** plays a finished recording and plots the mean of the ROIs you draw (rectangle, circle, polygon). *Images*, "ΔF/F" shows
   every pixel divided by its median over the recording (baseline 1). Settings, Display can open it whenever a recording has ended (off by
   default). Everything else that was recorded with the same stack ID is shown in line with the images: EEG, LFP, patch clamp, the traces of fibers and of
@@ -256,6 +257,8 @@ The files are only read.
 | Imaris | `.ims`, from version 5.5 on | files made by the tests |
 | Trodes (SpikeGadgets) | `.rec`: electrodes, digital and analog inputs, motion sensors | files made by the tests |
 | NWB | `.nwb`: image series, all signals with a time, trials | real files with signals; images: files made by the tests |
+
+fMRI, EEG and results of DeepLabCut have [a page of their own](human-recordings.md).
 
 - **Time series or z series?** If there are more times than depths, each depth is a time series, and *Layer* chooses it, as with a piezo. Otherwise it is
   a z series, or several one after the other. ImageJ calls all images "slices" if nobody has told it what they are: more than 200 without a step in z are taken

@@ -68,12 +68,15 @@
 | [AlazarTech digitizer](other-boards.md#alazartech), two-photon | `uv sync` | the maker's driver |
 | [Intan controller](ephys.md#intan-through-rhx) | `uv sync` | Intan's program RHX |
 | [Blackrock Cerebus, NeuroPort, Gemini](ephys.md#blackrock) | `uv sync --extra electrodes-blackrock` (adds pycbsdk) | a network card with the address that Blackrock gives |
+| [Amplifiers for the EEG of people](human-eeg.md) | `uv sync --extra human-eeg` (adds brainflow and pylsl) | the program or driver of the amplifier |
+| [Stimuli for a person](human-eeg.md#stimuli-from-pyris) on a screen, and sounds | `uv sync --extra person-stimuli` (adds GLFW, ModernGL and sounddevice) | |
 | [ONIX with a headstage-64](ephys.md#onix) | `uv sync` | the driver of its PCI Express card, liboni |
 | SpikeGadgets Main Control Unit | `uv sync` | [a network card of its own](ephys.md#spikegadgets) |
 | SpikeGadgets Main Control Unit at USB | `uv sync` | [the D2XX driver of FTDI](ephys.md#at-the-usb-socket) |
 | behaviour camera | `uv sync --extra behaviour-camera` (adds PyAV, ONNX Runtime and Harvesters) | the software of the camera's maker ([Basler, FLIR, Allied Vision](behaviour-camera.md#cameras-of-basler-flir-and-allied-vision)), or NI-IMAQdx (NI Vision Acquisition Software) |
 | optical mouse at the ball (VR controller) | `uv sync --extra ball-mouse` (adds pyvisa) | NI-VISA, and the driver for this mouse |
 | virtual reality on a projector or on displays; a light modulator that is a screen of the PC | `uv sync --extra vr-screen` (adds GLFW and ModernGL) | |
+| [fMRI, EEG and videos of people](human-recordings.md) in the Data viewer | `uv sync --extra human-fmri-eeg` (adds nibabel, MNE-Python, PyAV and ONNX Runtime) | |
 | finding cells and spines in the Data viewer and in Quests | `uv sync --extra find-cells-spines` (adds ONNX Runtime) | |
 | every setup | | NI-DAQmx driver, and the [private settings](#private-settings) |
 
@@ -99,7 +102,7 @@ Setups are grouped by room. A setup has one **Main** machine, which starts the r
 start window asks for the room, the setup and which of its machines this is.
 
 The modules of a setup are *Imaging*, *Electrophysiology*, *Stimulation*, *VR controller*, *Behaviour*, *Training* and *Auxiliary recorder*. *VR controller* is a view of the page *Sensory stimuli*, beside the sound, which goes with *Stimulation*, and the air puff, which goes with *Training*. Each is on one machine only. All
-machines show all modules: those of another machine are locked and stand below the others, and the mouse shows on which machine they are. *Data viewer*, *Recordings*,
+machines show all modules: those of another machine are locked and stand below the others, and the mouse shows on which machine they are. *Data viewer*, *Recordings*, *Backup*,
 *Channels*, *Devices* and *Settings* can be opened on every machine. *Quests* and *Optics* need no device, so every machine of a setup can have them: they are switched on or
 off for each machine in *Settings, Pages*. On a Listener, *Optics* has the filters and dyes of the setup from the files on that computer (not those in a user profile of the Main),
 and does not show what is lit at the moment. `rig.room`, `rig.setup` and `rig.machines` in the `rig.yaml` of the Main say which machine has which
@@ -198,6 +201,7 @@ parts:
 - **For all setups together** there is `pyris/rigs/lab.yaml`, also for the [prefix of the file names](files.md#where-they-are) (`file_prefix`). To do: enter `user_folder` there, the folder on the NAS for the users with their
   profiles. It must exist and be writable from the PCs of the setups. Until then `rigs/lab.yaml` here names a dummy on the same PC
   (`data/users_dummy_server`), and the start window warns of it. At the first start with the real folder everything is copied to it.
+  Also there: `enforce_calliopy` or `storage_path`, for the [backup](files.md#backup).
 - **If the file of a setup is missing,** its hardware is not used, and the start dialog says what to do. `--simulate` works without it, and
   so does `--config`, which reads only the file it names.
 - **These network folders** cannot be changed on the Settings page, and no profile keeps them, once the private settings have them. So a

@@ -17,7 +17,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
 from ..drivers import fixed_settings
-from ..engine import checksums, helpers, journal, page_switch, profiles, report, shared, users, viewing
+from ..engine import checksums, data_paths, helpers, journal, page_switch, profiles, report, shared, users, viewing
 from ..engine.config import rig_name
 from ..engine.files import SOURCES, raw_folder, recording_folders, records_folder, stack_id_of
 from ..engine.ledswitch import LedSwitchHost, switches
@@ -43,7 +43,7 @@ from .session_page import details_on
 from .shutdown_panel import shut_down
 from labstyle import SIZE, icon, set_kind
 
-from . import theme
+from . import backup_panel, theme
 
 
 class _Unseen(QtCore.QObject):
@@ -198,6 +198,8 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._open_anyway = set()  # pages that the user wants to open without the device
         self._locks_t = 0.0
         self.linked = Linked(self.cfg, bool(getattr(engine, "simulated", False))) if host is None else None  # where the other computers save
+        self._data_paths = data_paths.Teller() if host is None else None
+        self._asked_others = 0.0
         if host is None:
             shared.tell_at_start(self.cfg, bool(getattr(engine, "simulated", False)))  # what this machine is, for the others of the setup
         self.led_switch = None  # the LEDs of the Main that the board of this computer switches
@@ -221,6 +223,10 @@ class BaseWindow(QtWidgets.QMainWindow):
     def windows(self) -> list["BaseWindow"]:
         """This one and its guests: started, checked and closed together."""
         return [self, *self.guests]
+
+    def all_settings(self) -> list[dict]:
+        """Of this program and of those that are pages of it: each has its own save folder."""
+        return [w.cfg for w in self.windows]
 
     def _start(self):
         """At the end of the subclass's __init__."""
@@ -302,6 +308,10 @@ class BaseWindow(QtWidgets.QMainWindow):
             if "records_folder" in cfg:
                 records.append(records_folder(cfg))
         self.linked.saves_to(folders, dict.fromkeys(records))
+        if time.monotonic() - self._asked_others > data_paths.AGAIN_S:  # one that was opened later, or saves somewhere else now
+            self._asked_others = time.monotonic()
+            self.linked.folders()
+        self._data_paths.look(self.all_settings(), self.linked.places())
 
     def _doing(self) -> str:
         return getattr(self.engine, "mode", "") or self.engine.state  # the VR controller has modes
@@ -756,7 +766,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         """For the next recording. A note that is not shown is not saved."""
         return self.notes.text() if details_on(self.cfg) else ""
 
-    def may_close(self, recording_asked=False) -> bool:
+    def may_close(self, recording_asked=False, backup_asked=False) -> bool:
         """Ask what has to be asked before closing. False: stay open."""
         touring = getattr(getattr(self.engine, "tour", None), "busy", "")  # on the way between two recordings
         if (any(w.engine.state == "recording" for w in self.windows) or touring) and not recording_asked:
@@ -764,6 +774,8 @@ class BaseWindow(QtWidgets.QMainWindow):
                     QtWidgets.QMessageBox.StandardButton.Yes:
                 return False
         if not recording_asked and not all(ask_to_stop(w) for w in self.windows):
+            return False
+        if not backup_asked and self.next_profile is None and not backup_panel.may_close(self, [self]):
             return False
         if self.led_switch is not None and self.led_switch.busy and QtWidgets.QMessageBox.question(
                 self, "LEDs", "The board of this computer switches the LEDs for the Main, which is imaging. Quit all the same? Its images are dark then.") != \

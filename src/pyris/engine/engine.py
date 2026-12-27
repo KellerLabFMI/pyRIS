@@ -35,6 +35,7 @@ from .config import (START_OUT, board_simulated, camera_modes, camera_timed, che
 from .journal import commands
 from .endings import raw_ending, said
 from .files import camera_folder, check_disks, file_minutes, recording_folders, recording_names, records_folder
+from .galvo_steps import Steps
 from .guard import Guard
 from .laser import MissingLaser, NoLaser
 from .optics import laser_label
@@ -46,7 +47,7 @@ from .shutdown import Checklist, NotUsed, end_process, files_told, wait_for
 from .startup import StartsUp
 from .timing import (AcqParams, Roi, SensorModel, Schedule, build_schedule, channels_from_config, full_roi,
                      snap_roi, solve)
-from .waveforms import ExposureClocked, Generator, OutputLines, calibration_generator, line_bit, pulse_generator
+from .waveforms import ExposureClocked, Generator, OutputLines, calibration_generator, line_bit, pulse_generator, steps_time
 from .triggers.quick import Quick
 from .workers import Preview, board_worker, camera_worker
 
@@ -912,7 +913,7 @@ class Engine(StartsUp):
     def _new_files(self, cfg, chans, given: int | None = None) -> tuple[int, dict]:
         """The next stack ID and the file names for it. A number whose files already exist (test numbers in a
         folder that has some) is passed over: recorded data is never written over. given: the one that another program has taken."""
-        info = {"setup": rig_name(cfg), "experimenter": self.session.get("experimenter", "")}
+        info = {"setup": rig_name(cfg), "experimenter": self.session.get("experimenter", ""), "mouse": self.session.get("mouse_id", "")}
         raw_ending(cfg, ".wid")  # one that cannot be used is refused before a number is taken
         while True:
             stack = given if given is not None else stackid.take_next(cfg, self.test_numbers, info)
@@ -1902,14 +1903,15 @@ class Engine(StartsUp):
         settle = int(round(float(self.cfg["galvo"]["settle_us"]) * 1e-6 * rate)) + int(1e-3 * rate)
         exp = int(round(params.exposure_s * rate))
         base = build_schedule(params, self.sensor, exp, 10 ** 9)
-        cycle = exp + base.readout_ticks + settle + int(round(self.sensor.frame_overhead_s * rate)) + 1
+        steps = Steps.of(self.cfg["galvo"], self.cfg["laser"], rate)
+        cycle = exp + base.readout_ticks + settle + steps_time(steps, volts) + int(round(self.sensor.frame_overhead_s * rate)) + 1
         sched = build_schedule(params, self.sensor, exp, cycle)
         sched.errors = [e for e in sched.errors if "LED" not in e]
         if not sched.ok:
             raise ValueError("\n".join(sched.errors))
         gen, n_frames = calibration_generator(sched, OutputLines.from_config(self.cfg), volts,
                                               self.cfg["galvo"]["park_v"], settle, power_mw=power,
-                                              power_analog=self._power_analog())
+                                              power_analog=self._power_analog(), steps=steps)
         common = self._job_common(params, sched, gen)
         self.tests_off()
         self._laser_on(power)  # every check has passed

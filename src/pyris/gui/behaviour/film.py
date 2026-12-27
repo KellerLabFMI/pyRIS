@@ -82,7 +82,7 @@ class _View(QtWidgets.QWidget):
 
     def _show_parts(self) -> None:
         places, outline = self.camera.points(self.shown.number if self.shown and self.parts_btn.isChecked() else -1)
-        self.marks.show(self.camera.parts, places, outline)
+        self.marks.show(self.camera.parts, places, outline, getattr(self.camera, "joints", ()))
 
 
 class CameraImages:

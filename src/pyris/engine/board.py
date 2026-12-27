@@ -13,9 +13,10 @@ import time
 
 import numpy as np
 
-from .config import exposure_inputs
+from .config import exposure_inputs, plays_opto
 from .device import Driver
 from .exposure_log import ExposureFollower, ExposureMatcher
+from .galvo_steps import Steps
 from .waveforms import Generator, OutputLines, SineGenerator
 
 LOOK_S = 0.002  # so often a board without a clock is given what has changed
@@ -38,6 +39,8 @@ def sine_problem(cfg: dict, amplitude_v: float, hz: float) -> str:
         return f"A sine of ±{amplitude_v:g} V around the centre is outside the galvo limits (±{limit:g} V)."
     if not 0 < hz <= SINE_MAX_HZ:
         return f"The galvo test runs at up to {SINE_MAX_HZ:g} Hz, not {hz:g} Hz."
+    if 2 * np.pi * hz * amplitude_v / float(cfg["board"]["sample_rate_hz"]) > float(cfg["galvo"]["max_step_v"]):
+        return f"This sine moves further from sample to sample than the largest step ({float(cfg['galvo']['max_step_v']):g} V)."
     return ""
 
 
@@ -53,6 +56,8 @@ class Board(Driver):
         self.rate = float(cfg["board"]["sample_rate_hz"])
         self.park = tuple(float(v) for v in cfg["galvo"]["park_v"])
         self.limit = float(cfg["galvo"]["limit_v"])
+        self.steps = Steps.of(cfg["galvo"], cfg["laser"], self.rate) if plays_opto(cfg) else None  # None: every way in one step
+        self.at = None  # volts that the mirrors were given last; None: not known yet
         self.ticks_done = 0
         self.total = None
         self.running = False
@@ -94,7 +99,46 @@ class Board(Driver):
         if self.running:
             raise RuntimeError("The board is already running.")
         gen.manual_shutter_word = self.lines.shutter_word([n for n, o in self.static["shutters"].items() if o])
+        if self.steps is not None:
+            first = self.park  # of a run that follows a camera
+            if gen.follows is None:
+                gen.limit_steps(self.steps)
+                first = tuple(float(v) for v in gen.chunk(0, 1)[1][:2, 0])
+            if self.at is None or self.steps.count(self.at, first) > 1:  # from where they were aimed by hand
+                self._move(self._static_word() & ~self._laser_bit, first)
         self._play(gen, on_done)
+
+    @property
+    def _laser_bit(self) -> int:
+        return 0 if self.lines.laser is None else 1 << self.lines.laser
+
+    def _move(self, word: int, galvo) -> None:
+        """Untimed outputs. A way longer than the largest step is made in several, in the dark; the laser's line follows when they are done."""
+        galvo = tuple(float(v) for v in galvo)
+        if self.steps is not None:
+            if self.at is None:
+                self.at = self._hw_galvos()
+            way = self.steps.path(self.at, galvo) if self.at is not None else [galvo]
+            if len(way) > 1:
+                dark = word & ~self._laser_bit
+                self._hw_static(dark, self.at)
+                time.sleep(self.steps.dark / self.rate)
+                for place in way:
+                    self._hw_static(dark, place)
+                    self.at = place
+                    time.sleep(self.steps.settle / self.rate)
+        self._hw_static(word, galvo)
+        self.at = galvo
+
+    def _find_mirrors(self, gen) -> None:
+        """Where a run has left the mirrors: as measured if it was ended early, else as in its last sample."""
+        if self.steps is None or gen.follows is not None or not self.clocked:
+            return
+        ended = gen.total_ticks is not None and self.ticks_done >= gen.total_ticks
+        found = None if ended else self._hw_galvos()
+        if found is None and self.ticks_done > 0:
+            found = tuple(float(v) for v in gen.chunk(int(self.ticks_done) - 1, 1)[1][:2, 0])
+        self.at = found or self.at
 
     def _play(self, gen, on_done=None) -> None:
         self.ticks_done = 0
@@ -117,6 +161,10 @@ class Board(Driver):
                 except Exception as error:
                     self.error = (self.error or "") + f" / exposure log: {error}"
                 self._gen = None
+                try:
+                    self._find_mirrors(gen)
+                except Exception as error:
+                    self.error = (self.error or "") + f" / position of the mirrors: {error}"
                 try:
                     # a normal end keeps the manual shutters as the user set them; an error closes them
                     self.make_safe(keep_shutters=self.error is None)
@@ -261,10 +309,10 @@ class Board(Driver):
             self.static = static
         word, sweep = self._static_word(), static["sweep"]
         if sweep is None:
-            self._hw_static(word, static["galvo"])
+            self._move(word, static["galvo"])
             return
         center = tuple(float(v) for v in self.cfg["calibration"]["center_v"])
-        self._hw_static(word, center)
+        self._move(word, center)
         self.sweeping = True
         self._play(SineGenerator(self.rate, word, center, sweep["axes"], sweep["amplitude_v"], sweep["hz"],
                                  static["power_v"]), self._sweep_ended)
@@ -310,7 +358,7 @@ class Board(Driver):
         """All TTLs low (LEDs and laser off, shutters closed unless kept), galvos parked."""
         shutters = dict(self.static.get("shutters", {})) if keep_shutters else self._closed_shutters()
         self.static = self._all_off(shutters)
-        self._hw_static(self._static_word(), self.park)
+        self._move(self._static_word(), self.park)
 
     def focus_row(self, gen, start: int, n: int) -> np.ndarray:
         """Volts for the output of the focus: at 0 µm whenever a run does not say otherwise."""
@@ -378,6 +426,9 @@ class Board(Driver):
     def _hw_close(self): ...
 
     def _hw_static(self, word: int, galvo) -> None: ...
+
+    def _hw_galvos(self) -> tuple[float, float] | None:
+        """Volts that are on the outputs of the mirrors now, if the board can measure them."""
 
     def _hw_play(self, gen: Generator) -> None:
         """Play gen from its first sample on the board's own clock. Sets self.playing once it runs."""

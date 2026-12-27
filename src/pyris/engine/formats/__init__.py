@@ -1,4 +1,4 @@
-"""Files that were not made by pyRIS, for the data viewer: images of other microscopes, TIFF of any kind, NWB, and recordings of Trodes. Read only, no Qt.
+"""Files that were not made by pyRIS, for the data viewer: images of other microscopes, TIFF of any kind, NWB, recordings of Trodes, and fMRI, EEG and videos of people. Read only, no Qt.
 
     movies = movies_of("mouse 3.czi", layer=0)    # one for each channel, used as every other playback.Movie
     movies[0].layer_names                         # positions, scenes, or depths with a time series each: what the choice of the layer offers
@@ -23,9 +23,17 @@ KINDS = {".czi": ("Zeiss CZI", "zeiss"), ".lsm": ("Zeiss LSM", "tiff"), ".nd2": 
          ".lof": ("Leica LOF", "leica"), ".oib": ("Olympus OIB", "olympus"), ".oif": ("Olympus OIF", "olympus"), ".ims": ("Imaris", "imaris"),
          ".mesc": ("Femtonics MESc", "femtonics"), ".mes": ("Femtonics MES", "femtonics_mes"),
          ".stk": ("MetaMorph STK", "tiff"), ".tif": ("TIFF", "tiff"), ".tiff": ("TIFF", "tiff"), ".btf": ("TIFF", "tiff"), ".nwb": ("NWB", "nwb"), ".xml": ("Bruker Prairie View", "bruker"),
-         ".rec": ("Trodes", "trodes")}
+         ".rec": ("Trodes", "trodes"),
+         ".nii": ("NIfTI", "nifti"), ".gz": ("NIfTI", "nifti"), ".hdr": ("Analyze", "nifti"), ".mgz": ("FreeSurfer MGZ", "nifti"), ".mgh": ("FreeSurfer MGH", "nifti"),
+         ".mnc": ("MINC", "nifti"), ".head": ("AFNI", "nifti"), ".par": ("Philips PAR/REC", "nifti"),
+         ".vhdr": ("EEG, BrainVision", "human_eeg"), ".edf": ("EEG, EDF", "human_eeg"), ".bdf": ("EEG, BDF", "human_eeg"), ".gdf": ("EEG, GDF", "human_eeg"),
+         ".set": ("EEG, EEGLAB", "human_eeg"), ".cnt": ("EEG, Neuroscan", "human_eeg"), ".fif": ("EEG, FIF", "human_eeg"), ".nxe": ("EEG, eXimia", "human_eeg"),
+         ".lay": ("EEG, Persyst", "human_eeg"), ".eeg": ("EEG, Nihon Kohden", "human_eeg"),
+         ".mp4": ("Video", "video"), ".mov": ("Video", "video"), ".mkv": ("Video", "video"), ".m4v": ("Video", "video")}
+SCANS = ("nifti",)  # modules of files that a scanner has made of a person
+NO_IMAGES = {".nwb": "Everything of the session, NWB", ".rec": "Electrodes and other inputs, Trodes"}  # what the file is, where "Images" would be wrong
 RECORDED = re.compile(r"([a-z0-9-]*[a-z-]\d+)_([^_.]+)(_\d+)?\.nwb", re.I)  # name of images that pyRIS has recorded straight into NWB (nwbmovie.py), see is_recorded
-WITH_SIGNALS = ("nwb", "bruker", "trodes", "femtonics")  # modules that have signals_of(path, zero)
+WITH_SIGNALS = ("nwb", "bruker", "trodes", "femtonics", "human_eeg", "video")  # modules that have signals_of(path, zero)
 OF_PYRIS = re.compile(r"_[^_.]+\.(wid|bin|oebin|nwb)$|\.lvd$|_config\.h5$")  # what the viewer lists of pyRIS. Without them its NWB file is listed
 OF_FIBERS = ("_config.h5", "_aux.h5")  # beside the .tif of a fiber recording, which is not one of these
 _NUMBER = re.compile(r"\d+(?=\D*$)")  # the last one in a name
@@ -62,9 +70,23 @@ def kind_of(path) -> tuple[str, str] | None:
     kind = KINDS.get(path.suffix.lower()) if not is_recorded(path) else None
     if kind and path.suffix == ".tif" and any(path.with_name(path.stem + end).exists() for end in OF_FIBERS):
         return None
-    if kind and kind[1] == "bruker" and not _is_bruker(path):
+    if kind and kind[1] == "bruker" and not _is_bruker(path) or kind and not _whole(path):
         return None
     return kind
+
+
+def _whole(path: Path) -> bool:
+    """Endings that other files have too, or that only the second file of a recording has."""
+    ending, name = path.suffix.lower(), path.name.lower()
+    if ending == ".gz":
+        return name.endswith((".nii.gz", ".mgh.gz"))
+    if ending == ".hdr":
+        return path.with_suffix(".img").exists()
+    if ending == ".eeg":  # of BrainVision these are only the values
+        return not path.with_suffix(".vhdr").exists()
+    if ending == ".vhdr":  # pyRIS writes it beside its own EEG, for other programs
+        return not path.with_suffix(".oebin").exists()
+    return True
 
 
 def _is_bruker(path) -> bool:
@@ -157,7 +179,7 @@ def found_in(folder, names, stop=lambda: False) -> list[dict]:
             continue  # made by pyRIS of the files beside it (nwb.py): they are listed themselves
         if (m := _BRUKER.match(name)) and f"{m[1]}.xml" in there or ending.lower() == ".xml" and (stop() or not _is_bruker(folder / name)):
             continue
-        if ending.lower() not in KINDS or any(stem + end in there for end in OF_FIBERS):
+        if ending.lower() not in KINDS or not _whole(folder / name) or any(stem + end in there for end in OF_FIBERS):
             continue
         if KINDS[ending.lower()][0] == "TIFF":
             numbered.setdefault(_NUMBER.sub("#", stem) + ending, []).append(name)

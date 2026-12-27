@@ -63,7 +63,7 @@ def test_every_example_can_be_used_as_it_stands(lab):
                 assert section and set(section) <= set(read_rig(part)) and config.on_computer_of(part) == path, (file, name)
         else:
             assert set(data["formats"]) == {*labformats.SOURCES, *labformats.EXTRAS} and labformats.settings(data, "behaviour") and not labformats.unknown(data)
-            assert {"file_prefix", "user_folder", "quest_folder", "backup_folders", "notes_folder"} <= set(data) and not config.prefix_problem(data["file_prefix"])
+            assert {"file_prefix", "user_folder", "quest_folder", "storage_path", "notes_folder"} <= set(data) and not config.prefix_problem(data["file_prefix"])
     assert "serial" in (lab / "pyris/rigs" / RIG / "rig.yaml").read_text(encoding="utf-8")
     assert "bitfile" in (lab / "pyris/rigs/rig4-2p/rig.yaml").read_text(encoding="utf-8")
 

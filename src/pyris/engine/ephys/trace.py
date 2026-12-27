@@ -42,6 +42,7 @@ from ..endings import raw_beside
 from ..files import record_folder
 from ..stim.rows import Row, source_nm
 from .filters import Filter
+from .oefile import format_of
 
 BIN = 256  # samples
 AT_ONCE = 4_000_000  # bytes that are read before the reader looks whether something else is wanted
@@ -153,6 +154,7 @@ class Board(Source):
         try:
             about = json.loads(path.read_text(encoding="utf-8"))
             stream = about["continuous"][0]
+            self.dtype = format_of(about)
             self.rate, self.count = float(stream["sample_rate"]), int(stream["num_channels"])
             self.channels = [(str(c["channel_name"]), str(c.get("units") or "uV")) for c in stream["channels"]]
             self._lfp = {k for k, c in enumerate(stream["channels"]) if str(c.get("input") or "").lower().endswith("lfp")}  # a band beside the electrode
@@ -163,7 +165,7 @@ class Board(Source):
             raise ValueError(f"{path.name} contradicts itself")
         self.path = raw_beside(path)
         self.kind = path.stem.rpartition("_")[2]  # EEG, LFP, patch
-        self.samples = self.path.stat().st_size // (2 * self.count)
+        self.samples = self.path.stat().st_size // (self.dtype.itemsize * self.count)
         trigger = about.get("start_trigger") or {}
         self.own = trigger.get("high_at_sample")
         if "start_trigger_of_images" in about:  # it was started here
