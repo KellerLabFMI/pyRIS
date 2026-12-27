@@ -93,7 +93,7 @@ TIPS = {
     "galvo.limit_v": "No voltage beyond this is ever sent to the mirrors",
     "galvo.park_v": "Where the mirrors point when the laser is not used. It has to be outside the field, on something that takes the light",
     "galvo.settle_us": "The laser stays dark for this long after a move, until the mirrors stand still",
-    "galvo.max_step_v": "Kept with the settings of the mirrors. pyRIS does not check it at present; the voltage limit is what holds",
+    "galvo.max_step_v": "A mirror never moves further than this at once. Longer ways are made in several steps with the settle time after each, and the laser is off meanwhile",
     "laser.name": "How the laser is called in pyRIS and in the files",
     "laser.com_port": SERIAL_PORT,
     "laser.max_power_mw": "A higher power is refused everywhere in pyRIS. What the tissue, fiber or objective can take",
