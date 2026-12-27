@@ -126,6 +126,23 @@ def test_the_wheel_changes_fields_where_nothing_can_be_scrolled(app, two_pages):
     assert w.box.value() == 49 and w.choice.currentIndex() == 1
 
 
+def test_a_window_in_the_memory_of_an_item_of_a_layout_can_be_shown(app):
+    """Python keeps the item of a widget that Qt has moved out of a layout. If Qt puts a new window into the same memory, windowHandle() is that item."""
+    import shiboken6
+    from PySide6 import QtGui, QtWidgets
+    w = QtWidgets.QWidget()
+    w.create()
+    handle = w.windowHandle()
+    address = shiboken6.getCppPointer(handle)[0]
+    shiboken6.invalidate(handle)
+    del handle
+    old = shiboken6.wrapInstance(address, QtWidgets.QWidgetItem)
+    assert w.windowHandle() is old
+    Wheel.watch(w)
+    assert isinstance(w.windowHandle(), QtGui.QWindow) and w.findChild(Wheel)
+    w.deleteLater()
+
+
 @pytest.fixture
 def setup(request, app, tmp_path, monkeypatch, copied_ephys_setups):
     """The window of a setup, with simulated devices."""

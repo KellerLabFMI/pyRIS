@@ -1,24 +1,50 @@
+<div align="center">
+
 <h1>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/logo/pyris-dark-background.svg">
-    <img src="docs/logo/pyris-light-background.svg" alt="pyRIS" width="355">
+    <img src="docs/logo/pyris-light-background.svg" alt="pyRIS" width="377">
   </picture>
 </h1>
 
-Acquisition and control software across all lab setups: two-photon, widefield, ePhys, fibre photometry and everything else.
+One program to record neural activity, structure and behaviour: two-photon, widefield, ePhys, fibre photometry and more.
 
+[![Tests of the last night](https://raw.githubusercontent.com/KellerLabFMI/pyRIS/coverage/tests.svg)](https://github.com/KellerLabFMI/pyRIS/tree/coverage#night-by-night)
 [![Test coverage](https://raw.githubusercontent.com/KellerLabFMI/pyRIS/coverage/coverage.svg)](https://github.com/KellerLabFMI/pyRIS/tree/coverage)
+[![license: GPL-3.0](docs/badges/license.svg)](LICENSE)
+[![python: 3.12](docs/badges/python.svg)](#try-it)
+[![platform: Windows | Linux (simulated devices)](docs/badges/platform.svg)](docs/setups-and-devices.md#installing-and-starting)
+[![NWB: opens in the data viewer](docs/badges/nwb.svg)](docs/window.md#files-of-other-microscopes-and-nwb)
+[![documentation: read](docs/badges/documentation.svg)](#read-more)
 
-One program for all of them. It recognises the setup it runs on and the hardware that is there.
+</div>
 
-> **State:** two-photon and widefield imaging, the auxiliary recorder, the VR controller, patch clamp, EEG and fiber photometry work
-> with simulated devices. Nothing has run on a real setup yet.
+> **State:** everything below works with simulated devices. Nothing has run on a real setup yet. "Tests passing" means tested without hardware.
+
+pyRIS is made for laboratories that record from the brain, with the setups they have or with new ones. It recognises the setup it runs on and the hardware
+that is there, records on one computer or on several together, and keeps all files of a recording under one number.
+
+## What it does
+
+| Part | What pyRIS does |
+|---|---|
+| **Imaging** | [two-photon](docs/two-photon.md) and [widefield](docs/widefield.md), with one or more cameras |
+| **Electrophysiology** | [patch clamp, EEG, electrodes and Neuropixels](docs/ephys.md), with spike sorting and closed loop |
+| **Fibre photometry** | with a [camera](docs/fiber.md) for many fibres, or with a [detector](docs/photometry.md) for one |
+| **Stimulation** | [opto, ECT, TMS, DBS, transcranial, tTIS and tDCS](docs/stimulation.md), started by hand, by a plan or by [any recorded trace](docs/triggers.md) |
+| **Behaviour** | [camera with live tracking](docs/behaviour-camera.md) of body parts, [running and virtual reality](docs/auxiliary-and-vr.md), sound and air puffs, [training with licks](docs/training.md) |
+| **Looking at data** | [data viewer](docs/window.md#data-viewer-for-any-folder) for recordings of pyRIS, [other microscopes, TIFF and NWB](docs/window.md#files-of-other-microscopes-and-nwb): ROIs, ΔF/F, spikes, responses to stimuli, z series in 3D |
+| **Networks** | [short labelling games](docs/quests.md) that teach networks to find spines, cells and body parts |
+
+Recording comes first: display and analysis give way, so that they never cost a frame or delay a signal.
 
 ## Try it
 
 You need [uv](https://docs.astral.sh/uv/). No hardware is needed: any PC can run every finished setup with simulated devices.
 
 ```
+git clone https://github.com/KellerLabFMI/pyRIS
+cd pyRIS
 uv sync
 uv run pyris
 ```
@@ -27,11 +53,11 @@ The program asks which setup to open. To go straight to one: `uv run pyris --rig
 
 To look at recordings in any folder, no setup is needed: press [Data viewer](docs/window.md#data-viewer-for-any-folder) in the start window.
 
-## On the PC of a setup
+## Use it on your setup
 
 1. Install the drivers of the devices: NI-DAQmx on every setup, and those of the cameras
    ([list](docs/setups-and-devices.md#installing-and-starting)).
-2. Install pyRIS with what the setup needs:
+2. Install pyRIS with what the setup needs. For several, put them in one command (`uv sync --extra hardware --extra behaviour`):
 
    | Setup | Command |
    |---|---|
@@ -40,38 +66,37 @@ To look at recordings in any folder, no setup is needed: press [Data viewer](doc
    | Hamamatsu, Andor, Basler or FLIR camera | `uv sync --extra cameras` |
    | two-photon | `uv sync --extra twophoton` |
    | behaviour camera | `uv sync --extra behaviour` |
+   | electrodes with an XDAQ | `uv sync --extra xdaq` |
+   | optical mouse at the ball (VR controller) | `uv sync --extra vrcontrol` |
+   | virtual reality | `uv sync --extra vr` |
+   | spines in 3D | `uv sync --extra spines` |
 
-3. Clone the lab's private settings, [lab-config](https://github.com/KellerLabFMI/lab-config), beside the pyRIS folder.
-   Without them only simulated devices are used.
-   Or choose one folder on the file server for all computers in the start window (*Choose lab-config*), where a lab without one can also make it.
-4. Start it with `uv run pyris`.
+3. Start it with `uv run pyris`. For a setup that is not in the list, press *New setup*: choose what it records and its devices, and enter the lines you know
+   ([how](docs/setups-and-devices.md#adding-a-setup)).
+4. Choose the folder for what belongs to your lab alone, such as names of computers and network folders: *Choose lab-config* in the start window
+   makes one from a template ([private settings](docs/setups-and-devices.md#private-settings)). The Keller lab has its own,
+   [lab-config](https://github.com/KellerLabFMI/lab-config). Without one, the setups in this repository use only simulated devices.
 
-Until the wiring of a setup has been checked (`ready: true` in its `rig.yaml`), it runs with simulated devices only.
+A setup runs with simulated devices until somebody has checked its wiring and said so. Try every light, laser and stage by itself, at low power
+and small steps, before the first recording.
 
-If something goes wrong, send the newest file in `logs/` along.
+If something goes wrong, press [*Report…*](docs/window.md#reporting-an-error). It takes private names out of the report and opens it as an issue on GitHub.
 
-## Setups
+## Hardware
 
-Each imaging setup is followed by its auxiliary computer (`-aux`), if it has one, and by what else belongs to it.
+pyRIS has drivers for these devices. None of them has been tried on a real setup yet; pyRIS calls them [untested](docs/setups-and-devices.md#untested-devices) until somebody has.
 
-| Setup | What it is | To do |
-|---|---|---|
-| rig1-wf-2c | widefield, two cameras | [list](rigs/rig1-wf-2c/TODO.md) |
-| rig1-wf-2c-aux | auxiliary computer beside rig1-wf-2c: auxiliary recorder, VR controller | [recorder](rigs/rig1-wf-2c-aux/TODO.md), [VR controller](rigs/rig1-wf-2c-aux/vrcontrol/TODO.md) |
-| rig1-wf-optostim | widefield with opto stimulation, VR controller and fibre photometry on one PC | [imaging](rigs/rig1-wf-optostim/TODO.md), [VR controller](rigs/rig1-wf-optostim/vrcontrol/TODO.md), [photometry](rigs/rig1-wf-optostim/photometry/TODO.md) |
-| rig1-wf-1c-4x | four widefield setups on one PC, each with a VR controller and displays | [imaging](rigs/rig1-wf-1c-4x/TODO.md), [VR controllers](rigs/rig1-wf-1c-4x/vrcontrol/TODO.md), [displays](rigs/rig1-wf-1c-4x/vr/TODO.md) |
-| rig2-wf-1c | widefield, one camera, with EEG | [imaging](rigs/rig2-wf-1c/TODO.md), [EEG](rigs/rig2-wf-1c/eeg/TODO.md) |
-| rig2-wf-1c-aux | auxiliary computer beside rig2-wf-1c: EEG, auxiliary recorder, VR controller | [recorder](rigs/rig2-wf-1c-aux/TODO.md), [VR controller](rigs/rig2-wf-1c-aux/vrcontrol/TODO.md) |
-| rig2-2p | two-photon | [list](rigs/rig2-2p/TODO.md) |
-| rig2-2p-aux | auxiliary computer beside rig2-2p: VR controller | [list](rigs/rig2-2p-aux/TODO.md) |
-| rig4-2p | two-photon | [list](rigs/rig4-2p/TODO.md) |
-| rig4-2p-aux | auxiliary computer beside rig4-2p: auxiliary recorder, VR controller, dome display | [recorder](rigs/rig4-2p-aux/TODO.md), [VR controller](rigs/rig4-2p-aux/vrcontrol/TODO.md), [display](rigs/rig4-2p-aux/vr/TODO.md) |
-| rig4-ephys | patch clamp with closed loop beside rig4-2p, planned, not installed yet | [list](rigs/rig4-ephys/TODO.md) |
-| rig8-wf-2c | widefield, two channels on one camera (planned) | [list](rigs/rig8-wf-2c/TODO.md) |
-| rig8-wf-2c-aux | auxiliary computer beside rig8-wf-2c, with the XDAQ: electrodes, auxiliary recorder (planned) | [list](rigs/rig8-wf-2c-aux/TODO.md) |
-| xdaq-lfp | electrodes with an XDAQ, on rig8-wf-2c-aux (planned) | [list](rigs/xdaq-lfp/TODO.md) |
-| rig8-fiber | fiber photometry | [list](rigs/rig8-fiber/TODO.md) |
-| behaviour-camera | camera at the eye, face or body of the mouse | [list](rigs/behaviour-camera/TODO.md) |
+| Kind | Devices |
+|---|---|
+| **Cameras** | pco.edge and pco.panda, Photometrics Prime 95B, Hamamatsu ORCA, Andor sCMOS, behaviour cameras through NI-IMAQdx |
+| **Two-photon** | resonant and galvo scanners, PMTs, NI FlexRIO and NI analog inputs; lasers Coherent Chameleon, Spectra-Physics Mai Tai and InSight |
+| **Stages** | Thorlabs MCM5000 and MCM3000, Sutter MPC-200, Scientifica, ASI, Zaber |
+| **Light** | LEDs switched by TTL, Coherent OBIS and Cobolt lasers, Thorlabs power meter |
+| **Electrophysiology** | MultiClamp, Open Ephys acquisition board, XDAQ, Neuropixels (PXIe, OneBox, XDAQ), micromanipulator SM-5 |
+| **Signals** | NI boards for triggers, analog signals, valves and sound |
+
+Something is missing? [Add a device](docs/setups-and-devices.md#adding-a-device), or [request it](docs/window.md#requesting-a-feature) from inside pyRIS.
+The setups that come with pyRIS, those of the Keller lab, are listed with their state in [Setups and devices](docs/setups-and-devices.md#the-setups).
 
 ## Read more
 
@@ -83,14 +108,14 @@ Each imaging setup is followed by its auxiliary computer (`-aux`), if it has one
 | [Triggers and behaviour events](docs/triggers.md) | start a stimulation, an air puff, water or your own event by any recorded trace, or by a script of your own |
 | [Widefield](docs/widefield.md) | the widefield window: imaging modes, opto stimulation, optics, several setups in one window |
 | [Fiber photometry](docs/fiber.md) | the fiber window: fibers, fiber scan, stimulation protocols |
-| [The window](docs/window.md) | what all share: contrast, profiles, data viewer, settings, detached windows |
+| [The window](docs/window.md) | what all share: contrast, profiles, data viewer, settings, detached windows, reporting an error |
 | [Auxiliary recorder and VR controller](docs/auxiliary-and-vr.md) | the two programs that run beside the imaging |
 | [Fibre photometry with a detector](docs/photometry.md) | lights in turn through one fibre, one trace for each |
 | [ePhys](docs/ephys.md) | patch clamp, EEG and other electrodes, detection of events, spike sorting, closed loop |
 | [Behaviour camera](docs/behaviour-camera.md) | record the mouse and follow body parts live with DeepLabCut |
 | [Quests](docs/quests.md) | labelling spines, cells and body parts as short games, and the networks that learn from the answers |
 | [Files](docs/files.md) | every output file, compression, stack IDs |
-| [Setups and devices](docs/setups-and-devices.md) | hardware of each setup, private settings, how to add or swap a device |
+| [Setups and devices](docs/setups-and-devices.md) | hardware and state of each setup, several computers, private settings, how to add a device or a setup |
 | [Hardware of the lab](docs/lab-hardware.md) | what the lab has, on which setup, and what pyRIS can use of it |
 | [NI DAQ cards](docs/ni-cards.md) | to-do list: every NI card of the setups, its model and its limits |
 | [Specification](docs/specification.md) | design and the reasons for it |
