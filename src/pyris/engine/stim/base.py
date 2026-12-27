@@ -46,11 +46,17 @@ class Module:
     once = False  # armed for one recording only
     start = {}  # values that differ from those of Timing
     everywhere = True  # False: only on setups that name it in stim_lines
+    sensory = False  # True: the animal sees or hears it, so it is on the page Sensory stimuli and not on Stimulation
     board = "pulse_out"  # the kind of device on the auxiliary computer that plays it
     nm = None  # wavelength of its light, if it is always the same
     device: tuple = ()  # Fields of what is connected to its lines, such as mA for one volt. They are kept with the lines and are part of its settings
     row = ""  # what its trigger line is called in a plot, beside the name of the module
     example = ""  # of a line on the auxiliary computer, if only one kind will do
+
+    @property
+    def page(self) -> str:
+        """The page that has it, for messages."""
+        return "Sensory stimuli" if self.sensory else "Stimulation"
 
     def defaults(self) -> dict:
         known = {f.name: f.default for f in fields(Timing)}

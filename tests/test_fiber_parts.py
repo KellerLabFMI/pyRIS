@@ -551,3 +551,27 @@ def test_the_times_of_a_shutter_are_kept():
     assert "(6 ms)" in problem and "open fully" in problem
     cfg["laser"].update(shutter_open_ms=3.0, shutter_close_ms=6.0)
     assert "shutter closing 6 ms" in stimulation.problems(sched, cfg)[0]
+
+
+def test_each_trial_is_in_the_movie_where_its_stimulation_starts():
+    """A recording of several movies: every trial once, with frames that count from the start of its movie."""
+    schedule = p.make_schedule(example(), seed=2)
+    whole = p.schedule_table(schedule)
+    first_stim = whole["stim_frame"][3]  # so one movie begins with the first pulse of a trial, whose pre time is in the movie before
+    bounds = [0, first_stim, first_stim + 1, first_stim + 1500, schedule.total_frames]
+    movies = [p.schedule_table(schedule, a, b - a) for a, b in zip(bounds, bounds[1:])]
+    assert [n for m in movies for n in m["trial"]] == whole["trial"] and [len(m["trial"]) for m in movies[:2]] == [3, 1]
+    for a, m in zip(bounds, movies):
+        for i, n in enumerate(m["trial"]):
+            assert (m["stim_frame"][i] + a, m["start_frame"][i] + a) == (whole["stim_frame"][n - 1], whole["start_frame"][n - 1])
+            assert (m["fiber"][i], m["power_mw"][i]) == (whole["fiber"][n - 1], whole["power_mw"][n - 1])
+    assert movies[1]["stim_frame"] == [0] and movies[1]["start_frame"][0] < 0
+
+
+@pytest.mark.parametrize("name", ["baseline_before_ms", "baseline_after_ms", "pre_ms", "post_min_ms"])
+def test_no_time_at_all_is_allowed_but_not_less(name):
+    protocol = example()
+    setattr(protocol, name, 0)
+    assert not p.has_errors(p.check_protocol(protocol, FIBERS, max_power_mw=75))
+    setattr(protocol, name, -1)
+    assert p.has_errors(p.check_protocol(protocol, FIBERS, max_power_mw=75))

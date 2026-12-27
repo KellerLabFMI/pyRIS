@@ -1600,7 +1600,7 @@ class Engine(StartsUp):
         if not self.laser.connected:
             raise RuntimeError(f"The laser is not connected. {self.laser.message}")
         v = self.calibration.pixel_to_volts(sx, sy)
-        if max(abs(v[0]), abs(v[1])) > float(self.cfg["galvo"]["limit_v"]):
+        if not all(abs(x) <= float(self.cfg["galvo"]["limit_v"]) for x in v):  # nor what is not a number
             raise ValueError("This target is outside the galvo limits.")
         gen = pulse_generator(self.cfg, OutputLines.from_config(self.cfg), seconds, v, power_mw, self._power_analog())
         self.tests_off()
@@ -1780,7 +1780,7 @@ class Engine(StartsUp):
         cams = [i for i in self.installed if self.cam_info[i]]  # the other camera only adds the registration
         self._require_devices({camera, *cams})
         volts = grid_points(center_v or cc["center_v"], half_range_v or cc["half_range_v"], n or cc["grid_points"])
-        if np.any(np.abs(volts) > float(self.cfg["galvo"]["limit_v"])):
+        if not np.all(np.abs(volts) <= float(self.cfg["galvo"]["limit_v"])):
             raise ValueError("The calibration grid goes outside the galvo limits.")
         if not self.laser.connected:
             raise RuntimeError("The laser is not connected.")

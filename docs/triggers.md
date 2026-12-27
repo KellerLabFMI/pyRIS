@@ -3,7 +3,7 @@
 A stimulation module, an air puff, water or an event of your own can wait for a **trigger**: something that happens in what is recorded.
 
 - **Stimulation:** choose it on the page [Stimulation](stimulation.md), panel *Starts with*.
-- **Behaviour events:** choose it on the page *Training*, view [Behaviour events](#behaviour-events), panel *Given when*.
+- **Behaviour events:** choose it on the page *Training*, view [Behaviour events](#behaviour-events), panel *Given when*. The air puff is also on the page [*Sensory stimuli*](stimulation.md#air-puff).
 
 Triggers are found by the program with the [auxiliary recorder](auxiliary-and-vr.md#auxiliary-recorder), so the line has to be on that computer, usually the Listener. In the other programs
 everything starts with the recording. What they record can be used all the same, see [What can be used](#what-can-be-used).
@@ -91,6 +91,7 @@ The script runs in a process of its own. An error, or an answer that takes more 
 
 - The board times how long the line is open. *Stop all events* closes all of them; the recording goes on.
 - A line belongs to one part of the program. While events are armed, the training cannot use the same line, and the other way round.
+- The air puff is also on the page *Sensory stimuli*, view [*Air puff*](stimulation.md#air-puff): the same one, with the same settings.
 - Rewards that depend on trials and on what the mouse does are in the view *Training with licks*.
 
 ## How late
