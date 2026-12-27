@@ -110,7 +110,8 @@ def test_the_mirrors_are_not_aimed_by_what_is_not_a_number():
     for volts in ((NAN, 0.0), (0.0, NAN)):
         with pytest.raises(ValueError, match="limits"):
             FiberEngine._by_hand(e, volts, False)
-        e.__dict__.update(_require_idle=lambda: None, _require_devices=lambda cams: None, calibration=SimpleNamespace(pixel_to_volts=lambda x, y: volts),
+        e.__dict__.update(_require_idle=lambda: None, _require_light=lambda: None, _require_devices=lambda cams: None,
+                          calibration=SimpleNamespace(pixel_to_volts=lambda x, y: volts),
                           laser=SimpleNamespace(connected=True))
         with pytest.raises(ValueError, match="limits"):
             Engine.laser_pulse(e, 10, 10, 0.1, 3)
