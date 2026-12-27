@@ -8,6 +8,7 @@ import pytest
 from pyris.engine import focus, splitter
 from pyris.engine.config import DEFAULTS, complete, load_config
 from pyris.engine.engine import Engine
+from pyris.engine.nwbmovie import Images, NwbWriter
 from pyris.engine.playback import Movie, Recording, find_recordings, open_movie
 from pyris.engine.timing import AcqParams, SensorModel, solve
 from pyris.engine.waveforms import ExposureClocked, Generator, OutputLines
@@ -177,9 +178,11 @@ def make(tmp_path):
         e.shutdown()
 
 
-def test_a_recording_has_whole_volumes_and_opens_plane_by_plane(make):
+@pytest.mark.parametrize("nwb", [False, True])
+def test_a_recording_has_whole_volumes_and_opens_plane_by_plane(make, nwb):
     def change(cfg):
         volumes(cfg)
+        cfg["storage"]["record_nwb"] = nwb
         cfg["board"]["camera_exposure_in"] = ["PFI0", "PFI1"]
     e = make(change)
     assert not [w for w in e.plan().warnings if "exposure output" in w]
@@ -189,9 +192,12 @@ def test_a_recording_has_whole_volumes_and_opens_plane_by_plane(make):
     result = e.wait_idle(60)
     assert not result["problems"], result
     assert info["frames"] == 20
-    wii = read_wii(info["names"]["wii0"])
+    if nwb:
+        raw = Images(info["names"]["wid0"])
+        wii, raw.frame = raw.info, lambda i: next(raw.rows([i], 0, raw.shape[0]))
+    else:
+        raw, wii = WidReader(info["names"]["wid0"]), read_wii(info["names"]["wii0"])
     assert (wii["Focus_planes"], wii["Focus_um"], wii["Focus_V"]) == ("4", "0;50;100;150", "0.0000;1.0000;2.0000;3.0000")
-    raw = WidReader(info["names"]["wid0"])
     assert len(raw) == 20
     entry = find_recordings([e.cfg["save_folder"]])[0]
     light = []
@@ -292,6 +298,26 @@ def test_two_images_of_every_plane(tmp_path):
     rec = Recording({**find_recordings([tmp_path])[0], "layer": 2})
     assert rec.layers == 3 and rec.n == 2 and len(rec.movies) == 2
     assert rec.movies[1].frame(1)[0, 0] == 256 + 5000 * 5
+
+
+def test_both_in_one_nwb_file_as_in_a_wid(tmp_path):
+    (tmp_path / "wid").mkdir()
+    (tmp_path / "nwb").mkdir()
+    wid = _file(tmp_path / "wid", [0, 0, 2048, 64], 4, planes=3)
+    raw = WidReader(wid)
+    info = read_wii(wid.with_suffix(".wii"))
+    w = NwbWriter(tmp_path / "nwb" / "S1-T1_ch525.nwb", "ch525", raw.shape, len(raw), 20.0, info)
+    for i in range(len(raw)):
+        w.write(raw.frame(i))
+    w.close()
+    w.finish({"FrameRate": info["FrameRate"]})
+    for k in range(3):
+        a, b = (Recording({**find_recordings([tmp_path / kind])[0], "layer": k}).movies for kind in ("wid", "nwb"))
+        assert len(a) == len(b) == 2
+        for x, y in zip(a, b):
+            assert (x.suffix, x.n, x.layers, x.layer, x.height, x.width) == (y.suffix, y.n, y.layers, y.layer, y.height, y.width)
+            assert all((x.frame(i) == y.frame(i)).all() for i in range(x.n)) and (next(x.rows([1], 3, 9)) == next(y.rows([1], 3, 9))).all()
+            assert (open_movie(y.source, k).frame(1) == x.frame(1)).all() and y.sensor_region() == x.sensor_region()
 
 
 def test_a_region_that_cuts_one_image_off_is_refused(make):

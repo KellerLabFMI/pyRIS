@@ -185,8 +185,8 @@ def tables(build) -> None:
     """For combine.py: the table of each movie, with the times of its images there. One of a two-photon recording belongs to all channels, and has the times
     of the first."""
     files = build.files.originals
-    names = {Path(name).stem[len(build.base):].strip("_"): name for end in (".bin", ".wid") for name in build._movies if files[name].end == end}
-    movies = {suffix: {".bin": "twophoton_", ".wid": "widefield_"}[files[name].end] for suffix, name in names.items()}
+    names = {Path(name).stem[len(build.base):].strip("_"): name for kind in ("twophoton", "widefield") for name in build._movies if build._kinds[name] == kind}
+    movies = {suffix: f"{build._kinds[name]}_" for suffix, name in names.items()}
     for name, path in build.at.items():
         if not name.endswith(ENDING):
             continue

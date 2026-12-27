@@ -12,8 +12,8 @@ from pyris.drivers import devices
 from pyris.engine import newrig, optics, profiles
 from pyris.engine.config import light_places, load_config
 from pyris.engine.engine import Engine
+from pyris.engine.playback import open_movie
 from pyris.engine.timing import channels_from_config
-from pyris.engine.widfile import WidReader
 from pyris.gui.main_window import MainWindow
 from pyris.gui.optics_tab import OpticsTab
 
@@ -53,10 +53,10 @@ def test_three_cameras_record_together(mode, folder, tmp_path):  # noqa: F811
         assert r["status"] == "Saved" and r["channels"] == ["ch405", "ch525", "ch610"], e.messages
     finally:
         e.shutdown()
-    files = sorted((tmp_path / "data").glob("*.wid"))
+    files = sorted((tmp_path / "data").glob("S*_ch*.nwb"))
     assert [p.stem.split("_")[-1] for p in files] == ["ch405", "ch525", "ch610"] and len({p.stem.split("_")[0] for p in files}) == 1
-    movies = [WidReader(p) for p in files]
-    assert len({len(m) for m in movies}) == 1 and len(movies[0]) > 5
+    movies = [open_movie(p) for p in files]
+    assert len({m.n for m in movies}) == 1 and movies[0].n > 5
     assert all(m.frame(3).mean() > 150 for m in movies)  # each had its own light, the background is 100
 
 

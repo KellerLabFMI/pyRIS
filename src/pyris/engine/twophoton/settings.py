@@ -397,6 +397,7 @@ TWOPHOTON: dict = {
         "follow": True,  # their traces are read where the animal has moved the cells to in each frame
     },
     "storage": {
+        "record_nwb": False,  # the images go straight into one .nwb file per channel that has its settings in it, instead of .bin and .ini (../nwbmovie.py)
         "limit_file": True,  # off: a recording is one file, however long it is
         "max_file_min": 5.0,
         "disk_mb_per_s": 1000,

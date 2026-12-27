@@ -116,9 +116,9 @@ def test_widefield(tmp_path):
 
 
 def test_a_widefield_movie_is_known_before_its_recording_has_ended(tmp_path):
-    from pyris.engine.recorder import Recorder, info_writer
+    from pyris.engine.recorder import InfoWriter, Recorder
     (tmp_path / "x").mkdir()
-    write = info_writer({"fps": 50.0, "exposure_s": 0.01, "roi": [0, 0, 8, 4]}, (4, 8), False)
+    write = InfoWriter({"fps": 50.0, "exposure_s": 0.01, "roi": [0, 0, 8, 4]}, (4, 8), False)
     for name, more in (("a", {"Raw_ending": "raw"}), ("b", {})):
         raw, wii = tmp_path / f"{name}_ch1.{more.get('Raw_ending', 'wid')}", tmp_path / f"{name}_ch1.wii"
         spec = {"index": 0, "lost_file": str(tmp_path / "x" / name), "outputs": [{"wid": str(raw), "wii": str(wii), "frames_csv": "", "wii_extra": more}]}

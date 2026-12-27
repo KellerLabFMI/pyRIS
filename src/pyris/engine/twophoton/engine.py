@@ -33,6 +33,7 @@ from ..files import check_disks, record_folder, recording_folders, records_folde
 from ..guard import SWITCHED, Guard
 from ..lostframes import LostFrames, remove
 from ..notes import Notes
+from ..nwbmovie import recover, takes_all_room
 from ..opto import OptoPlan
 from ..stim.control import NoBoardStim
 from ..playback import Player, Region
@@ -1094,7 +1095,10 @@ class TwoPhotonEngine(StartsUp):
         if self.state != "recording" or not job or not job["channels"]:
             return []
         scan, plan = job["scan"], job["plan"]
-        frames = max(0, plan.rounds * scan.layers - int(self.progress.get("saved", 0)))
+        done = int(self.progress.get("saved", 0))
+        if takes_all_room(job["cfg"]):
+            done = max(done, sum(p["rounds"] for p in job["parts"]) * scan.layers)
+        frames = max(0, plan.rounds * scan.layers - done)
         return [(resolve_path(job["cfg"], job["cfg"]["save_folder"]), frames * scan.frame_bytes * len(job["channels"]))]
 
     def check_channels(self) -> None:
@@ -1284,13 +1288,13 @@ class TwoPhotonEngine(StartsUp):
         """The next stack ID and its file names, "bin" and "ini" for each of these channels. One whose files exist is passed over: nothing is written over.
         given: the one that another program has taken."""
         info = {"setup": rig_name(cfg), "experimenter": self.session.get("experimenter", "")}
-        raw = raw_ending(cfg, ".bin")
         while True:
             stack = given if given is not None else stackid.take_next(cfg, self.test_numbers, info)
             folder, base = resolve_path(cfg, cfg["save_folder"]), f"{cfg['file_prefix']}{stack}"
             about = record_folder(records_folder(cfg), base)
-            files = {"json": folder / f"{base}_acq.json", "bin": [folder / f"{base}_{s}{raw}" for s in channels],
-                     "ini": [folder / f"{base}_{s}.ini" for s in channels], "rois": about / f"{base}_rois.json",
+            movie, about_it = (".nwb", ".nwb") if cfg["storage"].get("record_nwb") else (raw_ending(cfg, ".bin"), ".ini")  # NWB has its settings inside
+            files = {"json": folder / f"{base}_acq.json", "bin": [folder / f"{base}_{s}{movie}" for s in channels],
+                     "ini": [folder / f"{base}_{s}{about_it}" for s in channels], "rois": about / f"{base}_rois.json",
                      "stim": about / f"{base}_stim.csv", "opto": about / f"{base}_opto.yaml",
                      "calibration": about / f"{base}_galvo_calibration.yaml", "details": about / f"{base}{ENDING}"}
             if given is not None:  # files of the other program are there
@@ -1354,7 +1358,7 @@ class TwoPhotonEngine(StartsUp):
         if now.get("pinhole"):
             um, airy = now["pinhole"].get("um"), now["pinhole"].get("airy")
             extra.update(pinhole_um="not known" if um is None else um, pinhole_airy_units="not known" if airy is None else round(airy, 3))
-        if own := said(raw_ending(cfg, ".bin"), ".bin"):
+        if not cfg["storage"].get("record_nwb") and (own := said(raw_ending(cfg, ".bin"), ".bin")):
             extra["raw_ending"] = own
         extra.update({f"fpga_{k}": v for k, v in self._fpga(cfg).items()})
         extra.update({f"stage_{a}_{'deg' if a == 'rotation' else 'um'}": round(v, 3) for a, v in now["stage"]["position"].items()})
@@ -1663,11 +1667,19 @@ class TwoPhotonEngine(StartsUp):
         saved = 0
         for part in job.get("parts", []):
             if part["result"] is None and all(p.exists() for p in part["names"]["bin"]):
-                frames = min((p.stat().st_size - 4) // job["scan"].frame_bytes for p in part["names"]["bin"])
-                frames, file, error = max(0, frames), self._lost_file(part["names"]), ""
+                file, error = self._lost_file(part["names"]), ""
+                nwb = [p for p in part["names"]["bin"] if p.suffix == ".nwb"]
+                try:
+                    frames = min([recover(p, LostFrames.read(file)) for p in nwb] or [(p.stat().st_size - 4) // job["scan"].frame_bytes for p in part["names"]["bin"]])
+                except (OSError, ValueError, KeyError) as e:
+                    frames, error = 0, str(e)
+                if nwb and not frames and not error:  # it was made ahead
+                    continue
+                frames = max(0, frames)
                 lost = [k for k in LostFrames.read(file) if k < frames]
                 try:
-                    write_frames_csv(part["names"]["bin"], lost, frames, part["names"]["records"])
+                    if not nwb:
+                        write_frames_csv(part["names"]["bin"], lost, frames, part["names"]["records"])
                     remove(file)
                 except OSError as e:
                     error = f"{e} (the lost frames are listed in {file})"

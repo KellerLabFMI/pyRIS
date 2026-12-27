@@ -29,7 +29,7 @@ from .config import REPO_ROOT
 MUCH_GB = 10  # in the pyRIS folder: then the program says so
 START_S = 60.0  # after the start of the program, which has the disk for itself until then
 _SCRATCH = re.compile(r"pyris_(?:3d|cells|scale|quests)_(\d+)_[a-z0-9_]{8}")
-MOVIES = (".wid", ".bin", ".h5", ".tif", ".tiff", ".avi", ".mkv", ".mp4", ".dat", ".lvd", ".ach")
+MOVIES = (".wid", ".bin", ".h5", ".tif", ".tiff", ".avi", ".mkv", ".mp4", ".dat", ".lvd", ".ach", ".nwb")
 
 # (words, folders in the pyRIS folder, what it is). A folder with a line of its own is not counted in the line of the folder around it
 KINDS = (
