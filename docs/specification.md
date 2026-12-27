@@ -241,7 +241,7 @@ it. It is the exception to "the board is the only clock": the light within a fra
   - Two LEDs take all four counters of an X Series board (`drivers/led_switch/ni.py`), because its only clock for digital outputs belongs to the stimulation. Counter 0
     makes two short pulses for each exposure, counter 1 counts them and turns its output over once per exposure, counter 2 lights the first LED when that rises and
     counter 3 the second when it falls. One LED that stays on is a static line.
-  - The two computers talk through small files beside `current_stack_id_file` (folder `..._leds`): what the Main asks for, and what the Listener answers. The Main asks
+  - The two computers talk through small files in the shared folder of the Main, beside the running stack ID (folder `..._leds`): what the Main asks for, and what the Listener answers. The Main asks
     before each run and starts the camera only after "armed". Without an answer imaging is refused with the reason, and nothing is written. During a recording
     nothing is sent that a light waits for: a slow or lost network changes nothing.
   - Frames go to their channels by the camera's own image counter (`FrameAssigner.by_count`): image k belongs to channel k % 2. The Listener samples the exposure output and
@@ -353,6 +353,10 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
   laser nor galvos, drives no line of theirs, and plays no pulses. The controls of the laser are hidden and only the Stimulation page says where to control it; the Optics page
   still counts the laser. `opto_from` is in `_acq.json`; the times of the pulses are only in the file of the auxiliary recorder. The
   other modules have the same choice in `stim_lines` (6d).
+- **More than two cameras** (`newrig.set_cameras`): `cameras`, `board.camera_trigger_lines` and `board.camera_exposure_in` get as many entries, `exposure_counters`
+  up to four. Nothing in the engine or the timing counts to two; more wired exposure outputs than counters are refused at the start. The state of LEDs beyond the
+  second one is behind the places of the cameras in `engine.static_state` (`config.light_places`). In the optics a camera path has its first splitter as before and
+  those behind it in `more`; `optics.splitters` gives all, `splitter_order` the order for the drawing. From four images on they are in two rows.
 - `cameras[i].installed: false`: no process is started for that camera and no channel offers it. Camera numbers stay
   as they are. One camera can still record two LEDs multiplexed; there is one display per LED at least.
 - An installed device that does not open is not fatal: it is reported, the rest is usable, Connect all on the Devices
@@ -742,8 +746,12 @@ after a restart because devices are opened at start.
   that a program writes and the data viewer does not know. A recording without movies has positions at 100 Hz (`RATE_HZ`) from its first to its last signal or pulse.
   A table in which every line has a time of its own is a `Timed`: photometry (`Lights`) and behaviour camera (`Camera` in `engine/behaviour/film.py`). It is in memory,
   and a gap in it is a gap in the trace. Folders of other computers (`ephys_folders`) are listed in a thread too, so that one that does not answer never holds the window.
+- **Shared folder of the Main** (`engine/shared.py`, `gui/shared_part.py`; issue #489): `data/shared/<setup>/` on the Main has the running stack ID, the save folders
+  (`linked.py`) and `setups/`, the section `rig` of each machine. `config.apply_lab` works out `current_stack_id_file` from it, only from settings: no server is asked while
+  a program starts. A Listener finds the folder from what was entered (`rigs/shared_folders.yaml`), from `rig.shared_folder` in the private settings of the Main, or from the name of its
+  computer. Only the Main makes it. An imaging program always uses its own. A path for `current_stack_id_file` in a rig file or its private file comes before all this; profiles never count.
 - **Recordings on the linked computers** (`engine/linked.py`; issue #383): each window (`BaseWindow._say_where`) writes where it saves into a small file beside
-  `current_stack_id_file`, which Main and Listeners share anyway, so nothing else has to be entered or linked. The path for the others comes from the shared folders
+  the one with the running stack ID, in the shared folder of the Main, so nothing else has to be entered or linked. The path for the others comes from the shared folders
   in the registry of Windows, or from the network folder behind a drive letter. pyRIS shares no folder and opens no port. The data viewer takes only folders that
   have answered, each tried in a thread of its own. The same file says that the computer records, at once when Record is pressed (`helpers.when_one_begins`)
   and then every 2 s: `EphysTraces.waits` and `Player.hold` are true then, and nothing is read from any linked computer. No news for 10 s counts as recording.

@@ -258,7 +258,7 @@ The choice is beside *Record* in the imaging programs and at the left of the ePh
   say so.
 - If the two computers do not say the same, the page of the auxiliary computer tells within 2 s that the images record without the board.
 - If the imaging is still busy when the next recording is started at the other computer, it says so: there are no images of that one.
-- For the start from the auxiliary computer, both need the same `current_stack_id_file`, and the ePhys setup the `stack_id_folder`. The imaging begins some
+- For the start from the auxiliary computer, both use the [shared folder of the Main](setups-and-devices.md#main-and-listeners-on-several-computers), and the ePhys setup the `stack_id_folder`. The imaging begins some
   tenths of a second after the board, more if *Live* has to stop first. **Keep "pyRIS start trigger in" connected in this case, too:** the ePhys files then say
   at which samples the images begin and end. Without it, images and signals can be lined up only roughly, and the *Data viewer* says so.
 - A program of an ePhys setup of its own has the same choice. When it is main, it also gives "pyRIS start trigger out" on `patch.start_line` or `lines.start_line`.

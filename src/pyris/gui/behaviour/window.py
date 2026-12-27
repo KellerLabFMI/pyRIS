@@ -23,7 +23,7 @@ from ...engine.behaviour.small import part_of
 from ...engine.behaviour.trackers import PUPIL, SHAPE
 from ...engine.behaviour.training import set_name
 from ...engine.files import SPACE, FolderWatch
-from .. import pages_part, tables, theme
+from .. import pages_part, shared_part, tables, theme
 from ..auxrec.page import as_page
 from ..base_window import BaseWindow
 from ..detach import seen
@@ -45,12 +45,9 @@ WITH_SIGNAL = "With the start signal, the files are as long as those of the Main
 REGIONS = {"save": ("Saved part", "Whole image"), "look": ("Tracked part", "Whole image"), "pad": ("Whisker pad", "Not followed")}  # words, and without a region
 
 
-def sections(cfg: dict, in_a_page: bool = False) -> list[tuple]:
-    """in_a_page: of another program, which has the stack ID."""
+def sections(cfg: dict) -> list[tuple]:
     return [
-        ("General", ("file_prefix", "current_stack_id_file", "min_free_disk_gb"), RESTART, [
-            *([] if in_a_page else [F(("current_stack_id_file",), "File with the stack ID, written by the Main computer",
-                                      tip=f"The computer that starts the recordings writes it before {START_IN} rises. Usually on the NAS.")]),
+        ("General", ("file_prefix", "min_free_disk_gb"), RESTART, [
             F(("file_prefix",), "File name prefix"),
             F(("min_free_disk_gb",), "Tell when less is free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB")]),
         ("Storage", ("storage",), LIVE,
@@ -210,8 +207,10 @@ class BehaviourWindow(BaseWindow):
         right.addWidget(self._build_traces(), 2)
         row.addLayout(right, 1)
         self.log = LogPanel(engine)
-        self.settings = SettingsPage(engine, sections=[*sections(self.cfg, host is not None), *([share.section(), pages_part.SECTION] if host is None else [])], check=engine.check,
-                                     parts={"Pages": pages_part.PagesPart(self), "Triggers": share.State(self.link_state)} if host is None else None)
+        self.settings = SettingsPage(engine, sections=[*sections(self.cfg),
+                                                       *([shared_part.SECTION, share.section(), pages_part.SECTION] if host is None else [])],
+                                     check=engine.check, parts={shared_part.NAME: shared_part.SharedPart(self.cfg), "Pages": pages_part.PagesPart(self),
+                                                                "Triggers": share.State(self.link_state)} if host is None else None)
         for w in (page, *([self.log] if host is not None else []), self.settings):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
