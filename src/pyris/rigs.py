@@ -24,7 +24,7 @@ from pathlib import Path
 import yaml
 
 from .engine import aliases, config, shared
-from .engine.config import PARTS, REPO_ROOT, _merge, around_part, private_file, private_missing, read_rig, read_yaml, setup_id
+from .engine.config import REPO_ROOT, _merge, around_part, kind_of, part_files, private_file, private_missing, read_rig, read_yaml, setup_id
 from .engine.renamed import carry_files, new_name
 
 RIG_FOLDER = REPO_ROOT / "rigs"
@@ -70,7 +70,18 @@ class Rig:
     @property
     def units(self) -> dict:
         """Name -> rig file of the units, empty for a usual setup."""
-        return {p.parent.name: p for p in sorted(self.path.parent.glob("*/rig.yaml")) if p.parent.name not in PARTS}
+        return {p.parent.name: p for p in sorted(self.path.parent.glob("*/rig.yaml")) if not kind_of(p.parent.name)}
+
+    @property
+    def beside(self) -> dict:
+        """Name -> rig file of the parts that record by themselves beside this setup, each in a window of its own (gui/mixed_window.py)."""
+        return {} if self.is_part or self.units else {
+            p.parent.name: p for p in part_files(self.path.parent) if (read_yaml(p).get("rig") or {}).get("beside")}
+
+    @property
+    def programs(self) -> dict:
+        """What opens side by side in one window, each with an engine of its own: the units, or the setup and what is beside it. Empty for a usual setup."""
+        return self.units or ({self.engine: self.path, **self.beside} if self.beside else {})
 
     @property
     def setup(self) -> str:
@@ -176,10 +187,9 @@ def computers_of(name: str) -> tuple:
 def _read_all(folder: Path) -> dict:
     out = {}
     for p in sorted(folder.glob("*/rig.yaml")):
-        for file in (p, *(p.parent / part / "rig.yaml" for part in PARTS)):
-            if file.exists():
-                rig = read(file)
-                out[rig.id] = rig
+        for file in (p, *part_files(p.parent)):
+            rig = read(file)
+            out[rig.id] = rig
     return out
 
 
@@ -253,9 +263,36 @@ def unit_problems(cfgs: dict) -> list[str]:
     return out
 
 
+def program_words(name: str, about: dict | None = None) -> str:
+    """A kind of recording in a setup: Widefield, and of a second one what it is called, or Widefield 2."""
+    if called := str((about or {}).get("called") or "").strip():
+        return called
+    kind = kind_of(name) or name
+    said = ENGINE_NAMES.get(kind, kind)
+    return said[0].upper() + said[1:] + name.removeprefix(kind).replace("-", " ")
+
+
+def beside_problems(rig: Rig) -> list[str]:
+    """Why a setup and what records beside it cannot be started together with their hardware: they have the same line, port or camera."""
+    from .drivers import catalogue, is_simulated
+    cfgs = {program_words(name, read(path).about): config.load_config(path) for name, path in rig.programs.items()}
+    out, models = catalogue.clashes(cfgs), {}
+    for name, cfg in cfgs.items():
+        for i in config.installed_cameras(cfg) if cfg.get("cameras") and not is_simulated(cfg, "camera") else ():
+            models.setdefault(cfg["hardware"]["camera"], []).append((name, cfg["cameras"][i].get("serial") or 0))
+    if "auto" in models:  # it takes whichever camera answers
+        models = {"auto": [one for found in models.values() for one in found]}
+    for found in models.values():
+        names = list(dict.fromkeys(name for name, _ in found))
+        if len(names) > 1 and (open_ := list(dict.fromkeys(name for name, serial in found if not serial))):
+            out.append(f"{' and '.join(names)} choose from the same cameras. Without a serial number for {' and '.join(open_)} pyRIS cannot tell them apart.")
+    return out
+
+
 def modules(rig: Rig) -> list[str]:
     """What load_class and the window of this setup need, to be loaded in advance (loader.py)."""
-    return [name.split(":")[0] for name in ENGINES[rig.engine]] + (["pyris.gui.units_window"] if rig.units else [])
+    return [name.split(":")[0] for name in ENGINES[rig.engine]] + (["pyris.gui.units_window"] if rig.programs else []) \
+        + [m.split(":")[0] for p in rig.beside.values() for m in ENGINES[read(p).engine]]
 
 
 def load_class(engine: str, window: bool = False):

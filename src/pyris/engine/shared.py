@@ -2,7 +2,8 @@
 
   data/shared/                              on the Main, shared once in Windows, by hand, under the name pyRIS
     <setup of the Main>/                    <setup>/A for one unit of several
-      current_stackid.json                  the stack IDs of the running recording (stackid.py)
+      current_stackid.json                  the stack IDs of the running recording (stackid.py). current_stackid-<part>.json: of a second imaging program
+                                            of the setup that can record at the same time (lightpath.py)
       current_stackid_computers/            who saves where, and who records now (linked.py)
       setups/<setup>.yaml                   what the rig file of each machine says of its room, modules and computers
 
@@ -141,11 +142,13 @@ def stack_id_file(path: Path) -> str | None:
     """For config.apply_lab. None: the settings say it themselves."""
     if config.private_file(path) is None or path.name != "rig.yaml":
         return None
-    files = [f for p in (config.whole_setup(path), path) if p is not None for f in (p, config.private_file(p))]
+    files = [f for p in (config.whole_setup(path) or config.beside(path), path) if p is not None for f in (p, config.private_file(p))]
     if any("current_stack_id_file" in config.read_yaml(f) for f in files):
         return None
     try:
-        return place(path).stack_id_file
+        where = place(path)
+        file = Path(where.stack_id_file)
+        return str(file.with_name(f"{file.stem}{config.own_numbers(path)}{file.suffix}")) if where.folder else ""
     except (OSError, ValueError):  # a wrong rig file is told by whoever opens it
         return None
 

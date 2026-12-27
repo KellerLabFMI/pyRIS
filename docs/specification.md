@@ -121,6 +121,27 @@ nothing but frames while it runs (its readout time, asked then, ends the run); a
   `optics_place.made` first. New pages that show nothing by themselves should be added in the same way.
 - With hardware, the program does not start if two units have the same camera serial number (or none) or the same board.
 
+### Several kinds of recording in one setup (gui/mixed_window.py, engine/lightpath.py)
+
+- A further kind is a part of the setup: `rigs/<setup>/<engine>/rig.yaml`, not merged with that of the setup. The part says itself how it goes with it, so the
+  rig file of the setup needs no change: `rig: {page: imaging|aux}`, a page of its window (`streams.named`), or `rig: {beside: shared|separate}`, a
+  window beside it (`Rig.beside`, `Rig.programs`). `newrig.placing` decides which.
+- What is beside has the stack ID folder, mouse folder and save folder of the setup (`config.read_rig`). On separate paths it writes its stack ID for listeners
+  into a file of its own, `<name>-<part>.json`, so that nobody reads the number of the other recording.
+- Shared path: each engine asks `other_light()` before anything shines, scans or detects (`_require_light`), and refuses with the reason. The other one
+  answers with `light_in_use`. A light or PMT that was just switched on counts for `lightpath.ANSWER_S`, until its device has told. What is not said, or
+  misspelt, is shared. Such a part cannot be opened alone, because then nothing would keep the other one dark.
+- With hardware, the program does not start if two of them have the same line, port or camera (`catalogue.clashes`).
+- Boards for cells and electrodes without imaging: the first one of the setup has `started_by: here`, the others `trigger` (`newrig.tell_boards_apart`, which also gives each its own
+  `file_ending`). They read its stack ID in the file `current_stack_id_file` that they share. Simulated ones have no wire: `EphysEngine(main=...)` gives them level and stack ID
+  of the first one. *Record* on the Overview presses only that of the Main.
+- Which imaging a page follows: `ephys/host.Host` holds the engines of all of them (`among`) and the one it follows now. Each imaging calls `Host.begins` through
+  `before_start`, before its start trigger rises, so the page never guesses from what is running. With `either` a page that is busy stays with its imaging. The
+  choice is `follows: {<setup of the page>: either | <name>}` in the settings of the setup. `engine.told` says whether the newest stack ID was written: if
+  not, the page gets none, rather than that of a recording it has not seen.
+- A second one of a kind is the folder `<kind>-2` (to 9), `config.kind_of`; its name is `rig: {called: ...}` (`rigs.program_words`). `rigs.beside_problems` refuses
+  the hardware of two that choose from the same cameras without serial numbers.
+
 ## 3. Timing (engine/timing.py)
 
 All times are ticks of the board sample clock (default 100 kHz, 10 µs). One cycle = one frame per camera.

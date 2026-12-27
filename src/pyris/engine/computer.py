@@ -139,6 +139,24 @@ def wanted(cfg: dict) -> Wanted | None:
                   rate, waiting, SPARE * rate, _next(DISK_TB, 3600 * rate / 1e12))
 
 
+def together(cfgs: list, sharing: list) -> Wanted | None:
+    """For everything that one computer does at the same time. sharing: those of cfgs on one optical path; only one of them runs, so the largest counts.
+    None: a camera is not chosen yet."""
+    each = [(wanted(cfg), any(cfg is s for s in sharing)) for cfg in cfgs]
+    if not each or any(w is None for w, _ in each):
+        return None
+    if len(each) == 1:
+        return each[0][0]
+    shared = [w for w, on in each if on]
+
+    def total(what) -> float:
+        return sum(what(w) for w, on in each if not on) + max(map(what, shared), default=0.0)
+    rate, waiting = total(lambda w: w.rate), total(lambda w: w.waiting)
+    at_once = len(each) - max(0, len(shared) - 1)
+    return Wanted(max(w.cores for w, _ in each) + FEW_CORES * (at_once - 1), max(LEAST_GB, _next(MEMORY_GB, SYSTEM_GB + ROOM * waiting / 1e9)),
+                  rate, waiting, SPARE * rate, _next(DISK_TB, 3600 * rate / 1e12))
+
+
 # ------------------------------------------------------------------ this computer
 def here() -> Here:
     """Can take some seconds if a disk sleeps: not in the thread of a window."""

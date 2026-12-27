@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from .config import PARTS, REPO_ROOT, private_folder, read_rig, shared_lab
+from .config import REPO_ROOT, kind_of, private_folder, read_rig, shared_lab
 
 README = """# lab-config
 
@@ -116,7 +116,7 @@ def _setup(path: Path) -> str:
     text = TOP.format(name=place, place=place)
     if "/" not in place:
         text += MARK.format(until="no hardware of the setup is used") + COMPUTERS
-    elif path.parent.name in PARTS:
+    elif kind_of(path.parent.name):
         text += MARK.format(until="it counts as if it was not there")
     else:
         text = text.removesuffix("rig:\n")

@@ -126,8 +126,10 @@ class EphysEngine(StartsUp):
     IMPEDANCE_S = 120.0  # and the impedances, one electrode after the other, within this
     LEFT = " The command output may still have its last value."
 
-    def __init__(self, cfg: dict, host=None):
-        """host: host.Host, if this is the page ePhys of another program."""
+    def __init__(self, cfg: dict, host=None, main=None):
+        """host: host.Host, if this is the page ePhys of another program. main: gives the engine of the board that starts the recordings of this one, if both
+        are open in one window without imaging (gui/mixed_window.py). With real devices they have only a wire and the file with the stack ID in common."""
+        self.main, self.told = main, None  # told: the stack IDs of the last recording that was started here, as stackid.read_current gives them
         self.cfg, self.host, self.source = cfg, host, source_of(cfg)
         cfg["closed_loop"]["on"] = False  # each day begins with nothing on, whatever was on when the program was closed
         self.cell = kind(cfg) == "patch"
@@ -197,7 +199,7 @@ class EphysEngine(StartsUp):
         self._amplified: list[tuple] = []  # since the start of listening: (sample, what it told)
         self._changing = threading.RLock()  # it changes the settings, and so does the window
         self._start_core()
-        self._led = host is not None and self.simulated and cfg["started_by"] == "trigger"
+        self._led = self.simulated and (main is not None or host is not None and cfg["started_by"] == "trigger")
         if self._led:
             threading.Thread(target=self._follow_host, name="start trigger", daemon=True).start()
         if self.cell and amplifier.has_one(cfg):
@@ -208,7 +210,7 @@ class EphysEngine(StartsUp):
         """Simulated boards have no wire with the start trigger: they get it here."""
         told = None
         while not self._ending:
-            now = self.host.running(), self._core
+            now = self.host.running() if self.host else self.main().runs, self._core
             if now != told and not self.starting and not self.device_error:
                 try:
                     self._ask("lead", now[0], wait=False)
@@ -234,7 +236,7 @@ class EphysEngine(StartsUp):
             self._failed(str(error))
             return
         cfg = copy.deepcopy({k: v for k, v in self.cfg.items() if not k.startswith("_")})
-        cfg.update({k: self.cfg[k] for k in ("_simulate", "_simulated") if k in self.cfg}, _led=self.host is not None)
+        cfg.update({k: self.cfg[k] for k in ("_simulate", "_simulated") if k in self.cfg}, _led=self.host is not None or self.main is not None)
         cfg["_folder"], cfg["_records"] = str(self.folder()), str(records_folder(self.cfg))
         if self.cell and again:
             try:
@@ -629,7 +631,7 @@ class EphysEngine(StartsUp):
         if self.host:
             return self.host.leader()
         if self.simulated:
-            return self._leader
+            return self.main().newest if self.main else self._leader
         if self.leader_file is None:
             raise RuntimeError("the shared folder of the Main is not known")
         return stackid.read_current(self.leader_file)
@@ -644,7 +646,7 @@ class EphysEngine(StartsUp):
             return ("error", f"Its stack ID cannot be read: {self.follower.error}") if self.follower.error \
                 else ("ok", "Listener: has the stack ID of this program's recordings")
         if self.simulated:
-            return "ok", "Listener: simulated main program, test stack IDs"
+            return "ok", f"Listener: has the stack ID of {called(self.main().cfg)}" if self.main else "Listener: simulated main program, test stack IDs"
         if self.leader_file is None:
             return "warning", "The shared folder of the Main is not known"
         if self.follower.error:
@@ -925,6 +927,8 @@ class EphysEngine(StartsUp):
         self.rate, self.digital = about["rate"], about["digital"]
         self._use_scale(about["per_bit"])
         self._amplified = [(0, self._amplifier_about(self.amplifier.told))] if self.amplifier else []
+        if self.main and self.simulated and self.cfg["started_by"] == "trigger":
+            self.follower.look_before()  # known at once, nothing is read from a disk: the main board can start as soon as this one listens
         with self._state:
             if self._stops != stops:  # its message was quicker than this thread
                 raise RuntimeError("The board stopped again at once. See the log.")
@@ -963,6 +967,7 @@ class EphysEngine(StartsUp):
             return stackid.in_time(lambda: stackid.take_next(cfg, test, {"setup": rig_name(self.cfg)}))
 
         def tell(numbers) -> None:
+            self.told = {"recording": f"{self.cfg['file_prefix']}{numbers[0]}", "stack_ids": list(numbers), "file_min": minutes}
             if here and self.leader_file is not None:
                 stackid.in_time(lambda: stackid.write_current(self.leader_file, f"{self.cfg['file_prefix']}{numbers[0]}", rig_name(self.cfg), numbers, minutes))
         number = take()
@@ -1024,6 +1029,16 @@ class EphysEngine(StartsUp):
     def alone(self) -> bool:
         """A recording runs that was started here."""
         return self._changes or any(f["alone"] and f["fall"] is None for f in list(self._files.values()))
+
+    @property
+    def runs(self) -> bool:
+        """A recording runs, whoever has started it: for simulated boards that this one is the main one of."""
+        return self._changes or any(f["fall"] is None for f in list(self._files.values()))
+
+    @property
+    def newest(self) -> dict | None:
+        """The stack ID that those boards get, as stackid.read_current: its own, or that of the program that it follows itself."""
+        return self.told if self.cfg["started_by"] == "here" or self.alone else self._leader
 
     def _arm(self, programs: list) -> None:
         """These electrodes get current in the next recordings, and only these. Listening stops for a moment if the board has to be prepared."""
