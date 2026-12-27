@@ -12,8 +12,9 @@ from pyris.engine.config import DEFAULTS, complete
 pytest.importorskip("pylablib", reason="extra cameras")
 
 
-def cfg_of(device, **camera):
+def cfg_of(device, modes=None, **camera):
     cfg = complete(copy.deepcopy(DEFAULTS))
+    cfg["sensor"]["chosen"] = modes or {}
     drivers.apply(cfg, device)
     cfg["hardware"]["camera"] = device
     cfg["cameras"][0].update(camera)
@@ -58,6 +59,7 @@ def test_hamamatsu_records_with_triggers(dcam):
     cam, info = opened(cfg_of("orca-flash4-v3"), "dcam")
     assert info["sensor"] == (2048, 2048) and "C13440" in info["model"] and info["line_time_s"] == pytest.approx(9.74436e-6)
     assert dcam.value("READOUT SPEED") == 2 and dcam.value("BIT PER CHANNEL") == 16
+    assert dcam.value("SENSOR MODE") == 1 and dcam.value("TRIGGER GLOBAL EXPOSURE") == 3  # another program had them otherwise
     cam.configure([512, 512, 1024, 1024], 2, 0.01, "external", 50.0)
     assert [dcam.value(n) for n in ("TRIGGER SOURCE", "TRIGGER ACTIVE", "TRIGGER MODE", "TRIGGER POLARITY", "TRIGGER DELAY", "DEFECT CORRECT MODE")] == \
         [2, 1, 1, 2, 0, 1]
@@ -109,10 +111,10 @@ def test_hamamatsu_refuses_what_the_camera_does_not_do(dcam):
         cam.configure([2, 0, 1022, 2048], 1, 0.01, "external", 20.0)
     with pytest.raises(RuntimeError, match="does not take this region"):
         cam.configure([0, 0, 2048, 2048], 8, 0.01, "external", 20.0)
-    dcam.props[0x00403850][5] *= 2.0  # it reads more slowly than the settings say
+    dcam.lines[2.0] *= 2.0  # it reads more slowly than the settings say
     with pytest.raises(RuntimeError, match="line_time_us"):
         cam.configure([0, 0, 2048, 2048], 1, 0.01, "external", 20.0)
-    dcam.props[0x00403850][5] /= 2.0
+    dcam.lines[2.0] /= 2.0
     cam.configure([0, 0, 2048, 2048], 1, 0.01, "external", 20.0)
     cam.start()
     dcam.give(0, np.uint8)
@@ -150,6 +152,8 @@ def test_andor_records_with_triggers(sdk3, gain):
     assert "ZYLA" in info["model"] and sdk3.opened == {2}  # not one of the simulated ones
     assert "16-bit" in sdk3.value(gain) and sdk3.value("PixelEncoding") == "Mono16" and sdk3.value("PixelReadoutRate") == "540 MHz"
     assert sdk3.value("SensorCooling") and not sdk3.value("MetadataEnable") and sdk3.value("ElectronicShutteringMode") == "Rolling"
+    assert sdk3.value("SensorReadoutMode") == "Centre Out Simultaneous"  # these four as another program had them
+    assert not any(sdk3.value(n) for n in ("AlternatingReadoutDirection", "ScanSpeedControlEnable", "ExternalTriggerDelay"))
     cam.configure([512, 512, 1024, 1024], 2, 0.01, "external", 30.0)
     assert sdk3.value("TriggerMode") == "External" and sdk3.value("ExposureTime") == pytest.approx(0.01)
     assert not any(sdk3.value(n) for n in ("SpuriousNoiseFilter", "StaticBlemishCorrection", "Overlap", "RollingShutterGlobalClear"))
@@ -173,8 +177,9 @@ def test_andor_refuses_what_the_camera_does_not_do(sdk3):
     cam.configure([0, 0, 2048, 2048], 1, 0.01, "internal", 20.0)
     assert sdk3.value("TriggerMode") == "Internal" and cam.period_s == pytest.approx(0.05)
     cam.close()
+    sdk3.f[sdk3.gain][1] = 0
     sdk3.f[sdk3.gain][3], sdk3.f["BitDepth"][3] = ["12-bit (high well capacity)", "12-bit (low noise)"], ["12 Bit", "12 Bit"]
-    with pytest.raises(RuntimeError, match="16-bit"):
+    with pytest.raises(RuntimeError, match="the settings say 16 bits"):
         opened(cfg_of("zyla-4.2"), "andor")
     sdk3.f["SensorWidth"][1] = 2560
     with pytest.raises(RuntimeError, match="2560 x 2048 pixels"):
@@ -186,3 +191,99 @@ def test_andor_exposure_output(sdk3):
     cfg["board"]["camera_exposure_in"] = ["PFI0", None]
     _, info = opened(cfg, "andor")
     assert "FireRow1" in info["exposure_output"] and sdk3.value("AuxiliaryOutSource") == "FireRow1"
+
+
+# ---------------------------------------------------------------------------- the modes that the user has chosen
+def test_hamamatsu_in_another_mode(dcam):
+    cam, info = opened(cfg_of("orca-flash4-v3", {"Readout": "Slow scan", "Shutter": "Global reset", "Defective pixels": "Corrected"}), "dcam")
+    assert info["line_time_s"] == pytest.approx(32.4812e-6) and dcam.value("READOUT SPEED") == 1 and dcam.value("TRIGGER GLOBAL EXPOSURE") == 5
+    cam.configure([0, 0, 2048, 2048], 1, 0.01, "external", 15.0)
+    assert dcam.value("DEFECT CORRECT MODE") == 2
+    cam.close()
+    dcam.props[0x001F0300][6] = (3, 4)
+    with pytest.raises(RuntimeError, match="cannot start all its rows together"):
+        opened(cfg_of("orca-flash4-v3", {"Shutter": "Global reset"}), "dcam")
+
+
+def test_a_zyla_55_with_its_global_shutter(sdk3):
+    sdk3.make_55()
+    cam, info = opened(cfg_of("zyla-5.5", {"Shutter": "Global", "Readout": "200 MHz"}), "andor")
+    assert sdk3.value("ElectronicShutteringMode") == "Global" and sdk3.value("PixelReadoutRate") == "200 MHz" and info["line_time_s"] == pytest.approx(25.41e-6)
+    cam.configure([0, 0, 2560, 2160], 1, 0.03, "external", 15.0)
+    cam.close()
+    _, info = opened(cfg_of("zyla-5.5"), "andor")
+    assert sdk3.value("ElectronicShutteringMode") == "Rolling" and info["line_time_s"] == pytest.approx(9.24e-6)
+    close_all()
+    sdk3.f["ElectronicShutteringMode"][3] = ["Rolling", "Rolling"]
+    with pytest.raises(RuntimeError, match="does not take Global for ElectronicShutteringMode"):
+        opened(cfg_of("zyla-5.5", {"Shutter": "Global"}), "andor")
+
+
+@pytest.mark.parametrize("gain, name", [("Low noise, 12 bit", "12-bit (low noise)"), ("High well, 12 bit", "12-bit (high well capacity)")])
+def test_andor_with_12_bits_and_its_filters(sdk3, gain, name):
+    on = {"Gain": gain, "Shutter": "Global clear", "Noise filter": "On", "Blemish correction": "On"}
+    cam, _ = opened(cfg_of("zyla-4.2", on), "andor")
+    assert sdk3.value(sdk3.gain) == name and sdk3.value("PixelEncoding") == "Mono12"
+    cam.configure([512, 512, 1024, 1024], 1, 0.03, "external", 15.0)
+    assert all(sdk3.value(n) for n in ("SpuriousNoiseFilter", "StaticBlemishCorrection", "RollingShutterGlobalClear")) and not sdk3.value("Overlap")
+    cam.start()
+    image = sdk3.give()
+    assert np.array_equal(cam.read(0.5)[0], image)
+
+
+# ---------------------------------------------------------------------------- cameras that read two rows at a time, and other models
+@pytest.mark.parametrize("readout, line_us, speed, sensor_mode, fps", [
+    ("Standard scan", 3.6, 2, 1, 60.0), ("Ultra quiet scan", 86.4, 1, 1, 4.0), ("Photon numbers", 86.4, 1, 18, 4.0)])
+def test_orca_quest(dcam, readout, line_us, speed, sensor_mode, fps):
+    dcam.make_quest()
+    if sensor_mode == 18:  # the speed property counts only for the other sensor mode
+        dcam.props[0x00400110][1] &= ~2
+    cam, info = opened(cfg_of("orca-quest", {"Readout": readout}), "dcam")
+    assert info["line_time_s"] == pytest.approx(line_us * 1e-6) and dcam.value("SENSOR MODE") == sensor_mode
+    assert dcam.value("READOUT SPEED") == speed
+    cam.configure([0, 200, 4096, 1200], 1, 0.005, "external", fps)  # not in the middle: it takes no longer than there
+    assert dcam.value("DEFECT CORRECT MODE") == 1
+    cam.start()
+    image = dcam.give(0)
+    got, n = cam.read(0.5)
+    assert n == 1 and got.shape == (1200, 4096) and np.array_equal(got, image)
+
+
+def test_other_hamamatsu_cameras_have_no_photon_numbers(dcam):
+    cfg = cfg_of("orca-flash4-v3")
+    cfg["sensor"]["photon_numbers"] = True
+    with pytest.raises(RuntimeError, match="does not give numbers of photons"):
+        opened(cfg, "dcam")
+
+
+@pytest.mark.parametrize("readout, speed, line_us", [("Standard scan", 1, 32.4812), ("Rapid rolling", 2, 10)])
+def test_orca_flash_lt(dcam, readout, speed, line_us):
+    dcam.make_lt()
+    dcam.lines[2.0] = 10e-6
+    cam, info = opened(cfg_of("orca-flash4-lt", {"Readout": readout}), "dcam")
+    assert dcam.value("READOUT SPEED") == speed and info["line_time_s"] == pytest.approx(line_us * 1e-6)
+    cam.configure([0, 0, 2048, 2048], 1, 0.005, "external", 20.0)
+
+
+def test_orca_flash_v2_is_not_taken_for_a_v3(dcam):
+    dcam.model = "C11440-22CU"
+    assert opened(cfg_of("orca-flash4-v2"), "dcam")[1]["model"] == "C11440-22CU"
+    close_all()
+    for other in ("orca-flash4-v3", "orca-flash4-lt", "orca-quest"):
+        with pytest.raises(RuntimeError, match="C11440-22CU"):
+            opened(cfg_of(other), "dcam")
+
+
+@pytest.mark.parametrize("readout, name, encoding, line_us", [
+    ("High dynamic range, 16 bit", "16-bit (high dynamic range)", "Mono16", 6.6), ("Low noise, 12 bit", "12-bit (low noise)", "Mono12", 11.2),
+    ("High speed, 11 bit", "11-bit (high speed)", "Mono12", 3.6)])
+def test_sona_6(sdk3, readout, name, encoding, line_us):
+    sdk3.make_sona6()
+    cam, info = opened(cfg_of("sona-4.2b-6", {"Readout": readout}), "andor")
+    assert sdk3.value(sdk3.gain) == name and sdk3.value("PixelEncoding") == encoding and info["line_time_s"] == pytest.approx(line_us * 1e-6)
+    cam.configure([0, 0, 2048, 2046], 1, 0.005, "external", 30.0)
+    close_all()
+    sdk3.f[sdk3.gain][3], sdk3.f["BitDepth"][3] = ["12-bit (low noise)", "12-bit (low noise)", "16-bit (high dynamic range)"], ["12 Bit", "12 Bit", "16 Bit"]
+    if "11" in readout:  # a camera from before 2023
+        with pytest.raises(RuntimeError, match="no mode with 11 bits"):
+            opened(cfg_of("sona-4.2b-6", {"Readout": readout}), "andor")

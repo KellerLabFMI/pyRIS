@@ -17,7 +17,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
 from ..drivers import fixed_settings
-from ..engine import helpers, journal, page_switch, profiles, report, shared, users, viewing
+from ..engine import checksums, helpers, journal, page_switch, profiles, report, shared, users, viewing
 from ..engine.config import rig_name
 from ..engine.files import SOURCES, raw_folder, recording_folders, records_folder, stack_id_of
 from ..engine.ledswitch import LedSwitchHost, switches
@@ -472,6 +472,11 @@ class BaseWindow(QtWidgets.QMainWindow):
             a = self.theme_menu.addAction(theme.theme_icon(name), t["title"], lambda n=name: self._choose_theme(n))
             a.setCheckable(True)
             a.setData(name)
+        self.checksum_menu = menu.addMenu("Checksums")
+        for kind, title in checksums.CHOICES.items():
+            a = self.checksum_menu.addAction(title, lambda k=kind: self._choose_checksum(k))
+            a.setCheckable(True)
+            a.setData(kind)
         self.profile_btn.setMenu(menu)
         lay.addWidget(self.profile_btn)
         self.request_btn = RequestButton(lambda: self.cfg)
@@ -631,6 +636,10 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.theme_menu.setEnabled(bool(name) and self.engine.state in ("idle", "live"))  # it belongs to a user
         for a in self.theme_menu.actions():
             a.setChecked(a.data() == theme.worn())
+        self.checksum_menu.setEnabled(bool(name))
+        kind = checksums.chosen(self.cfg)
+        for a in self.checksum_menu.actions():
+            a.setChecked(a.data() == kind)
 
     def _store_profile(self, name) -> bool:
         try:
@@ -702,6 +711,15 @@ class BaseWindow(QtWidgets.QMainWindow):
             self.next_profile = profile
             if not self.close():
                 self.next_profile = None
+
+    def _choose_checksum(self, kind: str) -> None:
+        """Of the user on all setups, from the next recording on. Files that are there keep theirs."""
+        path = self.cfg.get("_path")
+        try:
+            users.save(profiles.split(self.cfg["_profile"])[0], None, users.folder(path), kind)
+        except OSError as error:
+            self._problem(f"The choice could not be saved: {error}")
+        self._show_profile()
 
     def _keep_changes(self) -> bool:
         """Before closing: ask what to do with settings that are not in the profile. False: stay open."""

@@ -7,6 +7,7 @@ import time
 
 import numpy as np
 import pytest
+from test_notes import noted
 from test_recorded import found_of
 
 from pyris.engine import stackid
@@ -310,6 +311,7 @@ def test_recordings_are_the_samples_of_the_board_in_the_lab_format(run, tmp_path
         rise = 2000 + 6000 * k
         assert np.array_equal(data, e.device.signal(rise - 1000, 5000))  # 1 s before, 3 s high, 1 s after
         source, = found_of(f"S1-T{k + 1}", tmp_path / "data").sources
+        assert noted(e, f"S1-T{k + 1}", tmp_path / "data")["seconds"] == 5
         assert source.known and source.span == (-1, 4) and np.array_equal(source.data(), data)
         a = ach(tmp_path / "data" / f"S1-T{k + 1}.ach")
         assert a["auxrec.channel0"] == '"shutter"' and a["auxrec.channel1.physical_channel"] == '"Dev1/ai1"'

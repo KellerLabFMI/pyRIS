@@ -5,9 +5,10 @@ import time
 import numpy as np
 
 from ...engine.registration import simulated_movement
+from ...engine.twophoton.distortion import bend
 from ...engine.twophoton.devices import WORLD, Digitizer
 from ...engine.twophoton.head import simulated_head
-from ...engine.twophoton.scan import GALVOS, RESONANT, piezo_lines
+from ...engine.twophoton.scan import GALVOS, MEMS, RESONANT, piezo_lines
 
 PER_UM3 = 1 / 45_000  # cells in the tissue
 BOX = 1200.0  # the tissue repeats itself after this many µm
@@ -20,7 +21,7 @@ BEADS_PER_UM2, BEAD_BOX = 0.016, 120.0  # on the simulated slide, which repeats 
 class SimulatedDigitizer(Digitizer):
     driver, title, simulated = "simulated", "Simulated digitizer", True
 
-    mirrors = (RESONANT, GALVOS)
+    mirrors = (RESONANT, GALVOS, MEMS)
 
     def open(self):
         self.check_mirrors()
@@ -48,8 +49,10 @@ class SimulatedDigitizer(Digitizer):
         self.plan, self.n = plan, 0
         seed = self.cfg["simulation"]["noise"]
         self.per_v = self.cfg["piezo"]["um_per_v"] or UM_PER_V
-        lines = piezo_lines(plan, self.cfg["piezo"]).reshape(plan.layers, -1) if plan.layers > 1 else np.zeros((1, plan.swept_lines))
-        self.tilt = (lines - np.array(plan.piezo_v)[:, None]) * self.per_v if plan.layers > 1 else lines
+        self.planes = np.array(plan.planes_um or [v * self.per_v for v in plan.piezo_v])  # µm of each layer below the stage
+        moves = plan.layers > 1 and not plan.planes_um
+        lines = piezo_lines(plan, self.cfg["piezo"]).reshape(plan.layers, -1) if moves else np.zeros((plan.layers, plan.swept_lines))
+        self.tilt = (lines - np.array(plan.piezo_v)[:, None]) * self.per_v if moves else lines
         self.tilt = self.tilt.reshape(plan.layers, -1, plan.line_average).mean(axis=2)  # µm of each line from the depth of its layer
         self.seed = int(np.random.default_rng().integers(2 ** 31)) if seed is None else seed
         self._seen, self._driven = {}, np.zeros(len(self.cells))
@@ -88,7 +91,9 @@ class SimulatedDigitizer(Digitizer):
         tx, ty, tz, turn = self.cfg["simulation"]["tissue_at"]
         if self.plan.zoom != 1:
             return self._look_at_beads(w, layer)
-        depth = w["z_fine"] + w["z_coarse"] + self.plan.piezo_v[layer] * self.per_v - tz
+        if w["grid"]:
+            return self._look_at_grid(w, layer)
+        depth = w["z_fine"] + w["z_coarse"] + self.planes[layer] - tz
         key = (round(w["x"], 1), round(w["y"], 1), round(depth, 1), round(w["rotation"], 1))
         if self._seen.get(layer, (None,))[0] == key:
             return self._seen[layer][1:]
@@ -100,6 +105,8 @@ class SimulatedDigitizer(Digitizer):
         d = d @ np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]])
         dz = self.cells[:, 2] - depth
         fx, fy = self.plan.full
+        if self.plan.mirrors == MEMS:
+            d = self._bent(d, w["z_fine"] + self.planes[layer])
         px, py = d[:, 0] / um[0] + fx / 2 - x0, d[:, 1] / um[1] + fy / 2 - y0
         tilt = self.tilt[layer]
         dz = dz - tilt[np.clip(py, 0, high - 1).astype(int)]
@@ -118,6 +125,39 @@ class SimulatedDigitizer(Digitizer):
         base = np.full((high, wide), 0.10 if 0 < depth < 700 else 0.01, np.float32) * (1 + 0.15 * np.sin(5 * yy)).astype(np.float32)
         self._seen[layer] = (key, base, cells, depth)
         return base, cells, depth
+
+    def _seen_um(self, focus):
+        """µm from the middle of the field that each pixel of a MEMS mirror sees: [line, pixel, x and y]."""
+        (x0, y0, wide, high), (fx, fy), n = self.plan.roi, self.plan.full, self.plan.flyback_lines
+        uv = np.stack(np.meshgrid((np.arange(wide) + x0 + 0.5) / fx * 2 - 1, (np.arange(high) + y0 + 0.5 - n) / (fy - n) * 2 - 1), axis=-1)
+        return self._on_slide(uv, focus)
+
+    def _on_slide(self, uv, focus):
+        (fx, fy), n, um, tilt = self.plan.full, self.plan.flyback_lines, self.cfg["scan"]["um_per_px"], float(self.cfg["simulation"]["mirror_degrees"])
+        size = 1 + 0.08 * (focus / 240 - 0.5)  # the lens changes the magnification
+        return (bend(uv, tilt) if tilt else uv) * [um[0] * fx / 2 * size, um[1] * (fy - n) / 2 * size]
+
+    def _bent(self, d, focus):
+        """Where in the image a MEMS mirror shows what lies so many µm from the middle, as µm of an image that is not bent."""
+        (fx, fy), n, um = self.plan.full, self.plan.flyback_lines, self.cfg["scan"]["um_per_px"]
+        half = np.array([um[0] * fx / 2, um[1] * (fy - n) / 2])
+        uv = np.clip(d / half, -2, 2)
+        for _ in range(8):  # the image is bent little, so this comes to rest quickly
+            uv = np.clip(uv + (d - self._on_slide(uv, focus)) / half, -2, 2)
+        return uv * half + [0, n * um[1] / 2]
+
+    def _look_at_grid(self, w, layer):
+        """A slide with a dark grid on a fluorescent layer, laid down a bit turned. It is in focus at every depth."""
+        focus = w["z_fine"] + self.planes[layer]
+        key = ("grid", round(w["x"], 1), round(w["y"], 1), round(focus, 1))
+        if self._seen.get(layer, (None,))[0] != key:
+            at, turn, apart = self._seen_um(focus), np.deg2rad(4.0), float(self.cfg["mems"]["grid_um"])
+            at = (at + [w["x"], w["y"]]) @ np.array([[np.cos(turn), -np.sin(turn)], [np.sin(turn), np.cos(turn)]]) + [11.0, 6.0]
+            line = np.exp(-((np.abs((at / apart + 0.5) % 1 - 0.5) * apart / 3.0) ** 4)).max(axis=-1)
+            far = np.stack(np.meshgrid(np.linspace(-1, 1, line.shape[1]), np.linspace(-1, 1, line.shape[0])), axis=-1)
+            base = (0.05 + 0.5 * (1 - 0.9 * line) * (1 - 0.3 * (far ** 2).sum(axis=-1))).astype(np.float32)
+            self._seen[layer] = (key, base, [], 0.0)
+        return self._seen[layer][1:]
 
     def _look_at_beads(self, w, layer):
         """Beads on a slide, as the small field shows them: each blurred by the PSF of the simulated microscope."""

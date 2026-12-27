@@ -33,6 +33,7 @@ import json
 import math
 import multiprocessing as mp
 import queue
+import re
 import socket
 import sys
 import threading
@@ -47,9 +48,11 @@ from ... import drivers
 from .. import journal, savefile, stackid
 from ..auxrec.follower import Follower
 from ..config import START_OUT, resolve_path, rig_name, save_session
+from ..endings import raw_ending
 from ..files import SPACE, check_folders, file_minutes, record_folder, records_folder
 from ..journal import commands
 from ..manipulator import Manipulator, has_one
+from ..notes import Notes
 from ..shutdown import Checklist, NotUsed, end_process, wait_for
 from ..startup import StartsUp
 from ..stim.rows import Row, forms_of, name_of
@@ -57,6 +60,7 @@ from . import amplifier
 from .around import KEPT, PULSES, Around, Came
 from .core import DISK, MAY_GO_ON, START_LINE, SYNC_LINE, TEST_S, Given, run
 from .drawing import Drawing
+from .drive import Drive
 from .oefile import endings, repair
 from .protocol import command_hz, holding_volts, locate, protocol_volts, pulses, seal_volts, seen
 from .series import Series
@@ -73,7 +77,7 @@ SHOWN_PULSES = 100_000
 SHOWN_BYTES = 200e6
 REACH_S = 0.25  # the true start of a waveform is looked for so far around the one that the program knows
 LIVE = ("event_detectors", "closed_loop", "command", "recorder", "storage", "trigger", "seal", "protocol", "reference", "stimulator",
-        "file_ending")  # may be changed while listening
+        "file_ending", "tetrode_drive")  # may be changed while listening
 ARMED = "Stimulation is armed. Disarm it first."
 
 
@@ -137,6 +141,7 @@ class EphysEngine(StartsUp):
             cfg["command"].update(holding_pa=0.0, holding_mv=0.0)
         self.log: list[tuple] = []
         self.recordings: list[dict] = []  # since the start, oldest first
+        self.notes = Notes("ephys", self._msg)
         self.events: list[dict] = []  # newest last, for the window
         self.given: list[Given] = []  # pulses that began since the start of listening, the last ones
         self._longest = 0  # of them, in samples
@@ -190,6 +195,7 @@ class EphysEngine(StartsUp):
         self._waiting = 0
         self.drawing = Drawing(cfg, self._msg)  # what the windows may draw while the closed loop is on
         self.manipulator = Manipulator(cfg, self._msg, quiet=lambda: bool(self._files)) if has_one(cfg) else None
+        self.drive = None if self.cell else Drive(cfg, self._msg, host)  # the log of tetrodes that are turned by hand
         self._tip: dict | None = None  # where the tip was when the program was closed
         self.stim = EphysStim(self)
         self._pipe = self._core = self._memory = None
@@ -499,7 +505,12 @@ class EphysEngine(StartsUp):
     def _on_started(self, content):
         number, about = content
         f = {**about, "settings": copy.deepcopy({k: v for k, v in self.cfg.items() if not k.startswith("_")}), "look": None, "number": None, "file": None,
-             "first_number": None, "why": "", "fall": None, "tip": self.manipulator.where() if self.manipulator else None}
+             "first_number": None, "why": "", "fall": None, "tip": self.manipulator.where() if self.manipulator else None,
+             "drive": self.drive and self.drive.record()}
+        if self.drive and self.drive.on and f["drive"] is None:
+            self._msg("The depths of the tetrodes are not in the details of this recording: " + (
+                f"the log of {self.drive.mouse} is open, but the mouse is {self.drive.mouse_of_the_program}." if self.drive.log.begin else
+                "no log of a mouse is open (tab Depth)."), "WARN")
         if about["alone"]:
             if (s := self._series) is not None:
                 f["number"], f["file"] = s.began(number)
@@ -510,6 +521,7 @@ class EphysEngine(StartsUp):
             f["look"] = self.follower.rise(about["follows"], about["whole"])
             if about["whole"] and not about["follows"] and (names := self.stim.not_armed()):
                 self._msg(f"No stimulation in this recording by {', '.join(names)}: chosen, but not armed.", "ERROR")
+        self.notes.sign_in(self.cfg, f["number"] if f["look"] is None else f["look"], "", self._numbers()[1], role="main" if f["look"] is None else "listener")
         self.current = about["base"]
         self._files[number], self._changes = f, False  # from here on the window shows it
         self._check_disk()
@@ -534,6 +546,8 @@ class EphysEngine(StartsUp):
         f = {**self._files.pop(number), **about, "protocols": list(self._protocols), "rate": self.rate, "amplifier": list(self._amplified)}
         if self.manipulator:
             f["tip"] = {"at_start": f["tip"], "at_end": self._tip or self.manipulator.where()}
+        if self.drive and self.drive.on:
+            f["drive"] = {"at_start": f["drive"], "at_end": self.drive.record()}
         if f["look"] is not None:
             f["look"].fell.set()
         if not self._files and not self._changes:
@@ -1251,7 +1265,7 @@ class EphysEngine(StartsUp):
         self.cfg.update(copy.deepcopy(sections))
         if renamed:
             self.source = source_of(self.cfg)
-            self._msg(f"{called(self.cfg)} from now on: the raw data are called {self.cfg['file_prefix']}…_{self.cfg['file_ending']}.dat and go to "
+            self._msg(f"{called(self.cfg)} from now on: the raw data are called {self.cfg['file_prefix']}…_{self.cfg['file_ending']}{raw_ending(self.cfg, '.dat')} and go to "
                       f"{self.folder()}.")
         if {"event_detectors", "reference"} & set(sections):
             self._came.clear()  # what the old ones found
@@ -1297,7 +1311,7 @@ class EphysEngine(StartsUp):
 
     def _complete_old(self, folder: Path) -> None:
         """Recordings that were under way when the program or the computer ended: their files can be read after this."""
-        for dat in sorted(folder.glob("ephys_*.dat")):
+        for dat in sorted(folder.glob(f"ephys_*{raw_ending(self.cfg, '.dat')}")):
             try:
                 if time.time() - dat.stat().st_mtime < 60 or time.time() - dat.stat().st_mtime > 7 * 86400:  # another program may be writing it
                     continue
@@ -1349,7 +1363,8 @@ class EphysEngine(StartsUp):
             if self.manipulator:
                 self.manipulator.halt()  # at once. Whether it stands still is asked after the outputs, which must not wait for its control box
             c.work(("Outputs and recording", self._end_recording), *([("Micromanipulator", self._end_manipulator)] if self.manipulator else []),
-                   ("Files", self._end_files), ("Board", self._end_board))
+                   ("Files", self._end_files), ("Board", self._end_board),
+                   *([("Turns of the tetrodes", lambda item: self.drive.close())] if self.drive and self.drive.used else []))
             for item in c.failed:
                 self._msg(f"Closing, {item.name}: {item.text}", "ERROR")
             self._drop_memory()
@@ -1453,7 +1468,7 @@ class EphysEngine(StartsUp):
         s = f["settings"]
         images = {k: None if at is None else at - f["first"] for k, at in zip(("high_at_sample", "low_at_sample"), f.get("images") or ())} or None
         ending, digital = f["ending"], bool(self.digital)
-        files = endings(ending, digital)
+        files = endings(ending, digital, f["raw"])
         if f["samples"] is None:  # the process has died
             f["samples"] = repair(raw / f"{temporary}{files[0]}") if (raw / f"{temporary}{files[0]}").exists() else 0
         protocols = self._protocols_of(f, raw / f"{temporary}{files[0]}") if self.cell else []
@@ -1467,8 +1482,8 @@ class EphysEngine(StartsUp):
                  "start_trigger_low_at_sample": None if f["fall"] is None else f["fall"] - f["first"],
                  **({"start_trigger_of_images": images} if s["started_by"] == "here" else {}),  # which followed. None: not known
                  "problems": problems, "protocols": protocols, "stimulation": f["stimulation"], "board": {"name": self.label, **self.about}, "impedances": self.impedances,
-                 "shunts": self.shunts,
-                 "manipulator": f["tip"], "amplifier": self._amplifier_of(f),
+                 "shunts": self.shunts if self.about.get("finds_shunts", True) else None,
+                 "manipulator": f["tip"], **({"tetrodes": f["drive"]} if f["drive"] else {}), "amplifier": self._amplifier_of(f),
                  "settings": {k: s[k] for k in ("started_by", "patch", "amplifier", "electrodes", "channels", "trigger", "lines", "sync", "recorder", "storage", "command",
                                                 "pulse_outputs", "reference", "event_detectors", "closed_loop", "seal", "stim", "stimulator",
                                                 "session_info") if k in s}}
@@ -1482,6 +1497,8 @@ class EphysEngine(StartsUp):
         self.recordings.append({"base": base, "started": f["started"].strftime("%Y-%m-%d %H:%M:%S"), "seconds": f["samples"] / f["rate"],
                                 "stack_id": number, "status": "Problem" if problems else "Saved", "problems": list(problems),
                                 "folder": str(raw)})
+        self.notes.sign_out(self.cfg, number, base, [raw, where], problems, self._numbers()[1], mine=rf"_{re.escape(ending)}([._].*)?|_DI[st]\.npy",
+                            started=about["started"], seconds=f["samples"] / f["rate"])
         later = f", the images began {(f['images'][0] - f['rise']) / f['rate']:.2f} s after the start" if images else ""
         self._msg(f"{base}: {f['samples'] / f['rate']:.1f} s saved{later}" + "".join(f"; {p}" for p in problems) + ".",
                   "ERROR" if problems else "INFO")

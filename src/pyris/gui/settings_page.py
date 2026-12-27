@@ -10,8 +10,10 @@ import re
 from PySide6 import QtCore, QtWidgets
 
 from ..drivers import catalogue, choices, devices, drivers, fixed_settings
-from ..engine import newrig
-from ..engine.config import LAB_REPO, START_OUT, complete, defaults, has_opto, installed_cameras, prefix_problem, save_overrides
+from ..engine import labformats, newrig, nwb
+from ..engine.config import (LAB_REPO, START_OUT, camera_modes, complete, defaults, has_opto, installed_cameras, line_time_us, prefix_problem, save_overrides,
+                             top_count, usual_mode)
+from ..engine.endings import SETTINGS, raw_ending
 from ..engine.splitter import LAYOUTS
 from . import clean_up, tables, theme
 from .ephys_traces import SETTING as EPHYS_FOLDERS
@@ -23,7 +25,7 @@ NO_LIMIT = ("No limit: a recording is one file, however long it is. A file that 
             "there: the lab's MATLAB reader for .wid files refuses it. Lost frames are then only judged at the end of the recording. "
             "The free disk space is checked as before.")
 GOES_ON = "A longer recording goes on in a new file with its own stack ID, without a gap."
-FAST = "Faster readout with fewer bits per pixel"
+WIDE = ("bool", "not", "modes")  # fields that take both columns
 NO_LASER = {"name": "", "wavelength_nm": None, "com_port": ""}  # of one laser only
 NO_CAMERA = {"serial": 0, "interface": "", "fan_speed": "", "temperature_c": ""}  # of one camera only
 _FROM_NM = re.compile(r"LED \d+( \d+)?|led\d+(-\d+)?")  # a name that is only the wavelength, with a number if another LED has it too
@@ -51,13 +53,13 @@ TIPS = {("file_prefix",): "How the names of the files begin; the stack ID follow
 class _Field:
     """One input bound to a config path."""
 
-    def __init__(self, path, label, kind="text", options=None, lo=None, hi=None, decimals=2, suffix="", tip="", warning="", off=None):
+    def __init__(self, path, label, kind="text", options=None, lo=None, hi=None, decimals=2, suffix="", tip="", warning="", off=None,
+                 empty="not known"):
         """kind "not": a tick box for a setting that is off with the tick, and on while nothing was entered. warning: a line below a tick box.
-        off: {value: why} of a choice: shown, but it cannot be chosen."""
+        off: {value: why} of a choice: shown, but it cannot be chosen. empty: what a number means that is not entered."""
         self.path, self.label, self.kind = path, label, kind
         self.options = options or []
         self.tip, self.warning = tip or TIPS.get(tuple(path), ""), warning
-        self.missing = None  # cfg -> why the tick cannot be set at present, or ""; its words stand below it
         self.new_row, self.box = kind == "light", None  # box: its cell on the page; hidden while it does not apply
         if kind in ("bool", "not"):
             w = QtWidgets.QCheckBox(label)
@@ -77,16 +79,16 @@ class _Field:
             w.setRange(int(lo if lo is not None else 0), int(hi if hi is not None else 2_000_000_000))
             if suffix:
                 w.setSuffix(suffix)
-        elif kind == "number":  # may be empty: not known
+        elif kind == "number":  # may be empty
             w = QtWidgets.QLineEdit()
-            w.setPlaceholderText("not known")
+            w.setPlaceholderText(empty)
         elif kind == "float":
             w = QtWidgets.QDoubleSpinBox()
             w.setRange(float(lo if lo is not None else 0), float(hi if hi is not None else 1e9))
             w.setDecimals(decimals)
             if suffix:
                 w.setSuffix(suffix)
-        else:  # text, list (comma separated), pair (two floats)
+        else:  # text, list (comma separated), pair (two floats), points (pairs with ; between them)
             w = QtWidgets.QLineEdit()
         if self.tip:
             w.setToolTip(self.tip)
@@ -110,6 +112,8 @@ class _Field:
             w.setValue(int(v or 0))
         elif self.kind == "float":
             w.setValue(float(v or 0))
+        elif self.kind == "points":
+            w.setText("; ".join(f"{a:g} {b:g}" for a, b in v or []))
         elif self.kind in ("list", "pair"):
             w.setText(", ".join(str(x) for x in (v or [])))
         else:
@@ -132,6 +136,14 @@ class _Field:
                 raise ValueError(f"{self.label}: {w.text()} is not a number") from None
         if self.kind == "list":
             return [x.strip() for x in w.text().split(",") if x.strip()]
+        if self.kind == "points":
+            try:
+                points = [[float(x) for x in part.replace(",", " ").split()] for part in w.text().split(";") if part.strip()]
+            except ValueError:
+                points = [[]]
+            if any(len(p) != 2 for p in points):
+                raise ValueError(f"{self.label}: give pairs of numbers with ; between them, for example 0 240; 5 105; 10 0")
+            return points
         if self.kind == "pair":
             parts = [float(x) for x in w.text().replace(";", ",").split(",") if x.strip()]
             if len(parts) != 2:
@@ -165,21 +177,90 @@ def file_limit(without: str = NO_LIMIT, longer: str = GOES_ON) -> list[_Field]:
     return [box, _Field(("storage", "max_file_min"), "Longest file", "float", lo=0.1, hi=1440, decimals=1, suffix=" min", tip=longer)]
 
 
-def _no_fast_mode(cfg) -> str:
-    return "" if cfg["sensor"].get("fast_mode") else "This camera has none: pyRIS knows no mode of it that is faster with fewer bits than with 16."
+def own_ending(cfg: dict, usual: str) -> list[_Field]:
+    """The field for another ending of the raw files, beside that of the prefix. Only for setups that were made in the start window: the programs of the lab
+    that read its recordings look for the usual endings, so its setups do not have it. A rig file can always say raw_ending."""
+    if not (cfg.get("rig") or {}).get("made_in_pyris"):
+        return []
+    field = _Field(("raw_ending",), "Ending of the raw files",
+                   tip=f"Letters and digits, for example raw. Empty: {usual[1:]}. Only the end of the name changes, not what is in the file. The data viewer "
+                       f"finds these files by the settings file beside them ({SETTINGS[usual]}): keep the two together. Other programs may look for {usual}.")
+    field.widget.setPlaceholderText(usual[1:])
+    field.usual = usual
+    return [field]
 
 
-def _fast_words(cfg) -> str:
-    s = cfg["sensor"]
-    m = s["fast_mode"]
-    return (f"On: {m['bits']} instead of 16 bits, and a row is read in {m['line_time_us']:g} instead of {s['line_time_us']:g} µs. A pixel is then full with "
-            f"less light, at {2 ** m['bits'] - 1:,} counts, and counts cannot be compared with recordings at 16 bits. Not yet tried with a real camera.")
+def nwb_file(cfg: dict) -> list[_Field]:
+    """Not for a page or a Listener: there it depends on the program with the images."""
+    return [] if not nwb.can(cfg) else [_Field(("nwb",), "Make an NWB file of each recording, after it", "bool",
+                  tip="One file with everything of the recording, for example S1-T350001.nwb, that the programs of other laboratories can open. It is made of the raw files "
+                      "while nothing is recorded, and compared with them. They stay, so a recording needs up to twice the space.")]
 
 
-def fast_readout() -> _Field:
-    box = _Field(("sensor", "fast_readout"), FAST, "bool", warning=" ", tip="For a higher frame rate if it is needed. Off: 16 bits, as always.")
-    box.missing, box.words = _no_fast_mode, _fast_words
-    return box
+class CameraModes(_Field):
+    """What the maker of the camera lets one choose (sensor.modes in its file in devices/): a list or a number for each, and below them what the choice means.
+    Made anew when the page is shown, because the camera that answers can be another one than the setup expects."""
+
+    def __init__(self):
+        super().__init__(("sensor", "chosen"), "Modes of the camera")
+        self.kind = "modes"
+        self.widget = QtWidgets.QWidget()
+        self.lay = QtWidgets.QGridLayout(self.widget)
+        self.lay.setContentsMargins(0, 0, 0, 0)
+        self.lay.setHorizontalSpacing(10)
+        self.lay.setVerticalSpacing(10)
+        for k in (0, 1):
+            self.lay.setColumnStretch(k, 1)
+        self.boxes, self.modes, self.cfg = {}, {}, {"sensor": {}}
+        self.status = theme.Status("idle", " ")
+
+    def cell(self):
+        self.box = self.widget
+        return self.box
+
+    def load(self, cfg):
+        self.cfg = cfg
+        modes, now = cfg["sensor"].get("modes") or {}, camera_modes(cfg)
+        if modes != self.modes:
+            self.modes = modes
+            self.lay.removeWidget(self.status)
+            while self.lay.count():
+                self.lay.takeAt(0).widget().deleteLater()
+            self.boxes = {}
+            for k, (what, of) in enumerate(modes.items()):
+                if "number" in of:
+                    w = QtWidgets.QDoubleSpinBox()
+                    w.setRange(of["lo"], of["hi"])
+                    w.setDecimals(of.get("decimals", 1))
+                    w.setSuffix(f" {of['unit']}" if of.get("unit") else "")
+                    w.valueChanged.connect(self._say)
+                else:
+                    w = QtWidgets.QComboBox()
+                    w.addItems(list(of))
+                    w.currentIndexChanged.connect(self._say)
+                self.boxes[what] = w
+                self.lay.addWidget(theme.form_field(what, w), k // 2, k % 2)
+            self.lay.addWidget(self.status, len(modes), 0, 1, 2)
+        for what, w in self.boxes.items():
+            w.setCurrentText(now[what]) if isinstance(w, QtWidgets.QComboBox) else w.setValue(now[what])
+        self._say()
+
+    def _now(self) -> dict:
+        return {what: w.currentText() if isinstance(w, QtWidgets.QComboBox) else w.value() for what, w in self.boxes.items()}
+
+    def value(self) -> dict:
+        """Also what is as usual if it was chosen before: a rig file may say something else."""
+        before = self.cfg["sensor"].get("chosen") or {}
+        return {**before, **{what: mode for what, mode in self._now().items() if what in before or mode != usual_mode(self.modes[what])}}
+
+    def _say(self, *_):
+        if not self.boxes:
+            self.status.set("idle", "pyRIS knows only one mode of this camera.")
+            return
+        now = self._now()
+        cfg = {**self.cfg, "sensor": {**self.cfg["sensor"], "chosen": now}}
+        notes = [note for what, of in self.modes.items() if (note := of.get("note") if "number" in of else (of[now[what]] or {}).get("note"))]
+        self.status.set("idle", " ".join([f"A row is read in {line_time_us(cfg):g} µs, and a pixel is full at {top_count(cfg):,} counts.", *notes]))
 
 
 def volumes(cfg: dict) -> list[tuple]:
@@ -247,6 +328,7 @@ def confocal(cfg) -> list:
 
 def default_sections(cfg):
     """(name, top-level keys saved, note, [fields] or a custom builder name)."""
+    engine = (cfg.get("rig") or {}).get("engine") or "widefield"
     cams = []
     for i, _ in enumerate(cfg["cameras"]):
         cams += [_Field(("cameras", i, "installed"), f"Camera {i} is on this rig", "bool"),
@@ -264,7 +346,7 @@ def default_sections(cfg):
                           [("board", "The board of this computer"), ("listener", "The board of a Listener")],
                           tip="The board of a Listener: if the board of this computer has no clock for its digital lines and two LEDs are to take turns. "
                               "The LEDs and the exposure output of the camera are then wired to that board."))
-    cams += [fast_readout(),
+    cams += [CameraModes(),
              _Field(("sensor", "line_time_us"), "Line time (if not read from the camera)", "float", lo=1, hi=100,
                     decimals=3, suffix=" µs"),
              _Field(("sensor", "trigger_delay_us"), "Measured trigger delay", "float", lo=0, hi=10000, suffix=" µs"),
@@ -294,9 +376,12 @@ def default_sections(cfg):
              _Field(("led_limits", "min_off_us"), "Shortest off time", "float", lo=0, hi=100000, decimals=0,
                     suffix=" µs")]
     limits[0].new_row = True
+    inputs = catalogue.choices_of(cfg, "laser", "laser.input")
     sections = [
-        ("General", ("file_prefix", "stack_id_folder", "records_folder", "ephys_folders", "min_free_disk_gb", "hardware"), RESTART, [
+        ("General", ("file_prefix", "raw_ending", "nwb", "stack_id_folder", "records_folder", "ephys_folders", "min_free_disk_gb", "hardware"), RESTART, [
             _Field(("file_prefix",), "File name prefix"),
+            *(own_ending(cfg, ".wid") if (cfg.get("rig") or {}).get("engine", "widefield") in ("widefield", "miniscope") else []),  # fibers: TIFF
+            *nwb_file(cfg),
             _Field(("stack_id_folder",), "Folder with the lab's stack IDs",
                    tip="On the NAS, the same for all setups. Empty: test numbers of this computer."),
             _Field(("records_folder",), "Folder for the details of recordings",
@@ -306,8 +391,8 @@ def default_sections(cfg):
                    tip="Only for folders that are not found by themselves. Those of the linked computers are, if they are shared in Windows. "
                        "The save folders of ePhys, auxiliary recorder, photometry, behaviour camera, and the folder of the ePhys program for events and settings, with ; between them. The data viewer then shows all of it in line with the images."),
             _Field(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
-            _Field(("hardware", "camera"), "Cameras", "choice", choices("camera")),
-            _Field(("hardware", "board"), "Board", "choice", choices("board")),
+            _Field(("hardware", "camera"), "Cameras", "choice", choices("camera", engine)),
+            _Field(("hardware", "board"), "Board", "choice", choices("board", engine)),
             _Field(("hardware", "laser"), "Laser", "choice", choices("laser")),
             _Field(("hardware", "opto"), "Opto stimulation is on this rig (laser and galvos)", "bool",
                    tip="Off: the program works without laser and galvos, hides their pages, and does not use the "
@@ -327,8 +412,14 @@ def default_sections(cfg):
         ("LEDs", ("leds", "led_limits"), RESTART, leds + limits),
         ("Laser", ("laser", "board"), RESTART, [
             _Field(("laser", "name"), "Name"),
+            _Field(("laser", "wavelength_nm"), "Wavelength", "float", lo=0, hi=2000, decimals=0, suffix=" nm", tip="0: the number in its name"),
             _Field(("laser", "com_port"), "Serial port"),
             _Field(("laser", "max_power_mw"), "Maximum power (refused above)", "float", lo=0, hi=10000, suffix=" mW"),
+            *([_Field(("laser", "input"), "Light follows", "choice", inputs, tip="The input of the laser at which the TTL line is plugged in")] if inputs else []),
+            _Field(("laser", "power_control"), "Power is set by", "choice", [("usb", "The laser, before a recording"), ("analog", "A voltage of the board")],
+                   tip="With a voltage each pulse can have its own power. It goes to the analog input of the laser."),
+            _Field(("laser", "analog_line"), "Voltage for the power: output"),
+            _Field(("laser", "analog_v_per_mw"), "Voltage for 1 mW", "float", lo=0, hi=10, decimals=4, suffix=" V", tip="0: 5 V at the maximum power"),
             _Field(("laser", "min_pulse_us"), "Shortest pulse", "float", lo=1, hi=1e6, decimals=0, suffix=" µs"),
             _Field(("laser", "shutter_open_ms"), "Shutter: opening time", "float", lo=0, hi=1000, suffix=" ms",
               tip="Only for a laser whose TTL line moves a shutter: from the edge of the TTL until the light is full"),
@@ -468,9 +559,9 @@ class SettingsPage(QtWidgets.QWidget):
                     grid.setColumnStretch(k, 1)
                 r = c = 0
                 for f in spec:
-                    if c == 1 and (f.new_row or f.kind in ("bool", "not")):
+                    if c == 1 and (f.new_row or f.kind in WIDE):
                         r, c = r + 1, 0
-                    if f.kind in ("bool", "not"):
+                    if f.kind in WIDE:
                         grid.addWidget(f.cell(), r, 0, 1, 2)
                         r += 1
                         continue
@@ -650,14 +741,10 @@ class SettingsPage(QtWidgets.QWidget):
             self._loading = True
             for f in spec:
                 device = fixed.get(tuple(f.path))
-                lab = f.path[0] in self.cfg.get("_lab", ())
+                lab = labformats.fixed(self.cfg, *f.path)
                 f.widget.setEnabled(device is None and not lab)
                 f.widget.setToolTip(f"Belongs to the device {device}: change it in its file in devices/" if device else
                                     f"Set for the lab in {LAB_REPO}: change it there." if lab else f.tip)
-                if f.missing is not None:
-                    why, on = f.missing(cfg), bool(_get(cfg, f.path[:1]).get(f.path[-1]))
-                    f.widget.setEnabled(f.widget.isEnabled() and (on or not why))  # what is on can always be switched off
-                    f.status.set("idle", why or f.words(cfg))
                 try:
                     f.load(cfg)
                 except (KeyError, IndexError, TypeError):
@@ -674,6 +761,8 @@ class SettingsPage(QtWidgets.QWidget):
             while len(d[key]) < len(self.cfg[key]):
                 d[key].append(copy.deepcopy(self.cfg[key][len(d[key])]))
         d.update({k: self.cfg[k] for k in self.cfg.get("_lab", ())})
+        for setting in self.cfg.get("_lab_formats", ()):
+            labformats.put(d, setting, _get(self.cfg, setting.split(".")))
         self.load(complete(d))
         self.msg.setText("Defaults shown. Apply to keep them.")
 
@@ -693,7 +782,7 @@ class SettingsPage(QtWidgets.QWidget):
             for camera in new["cameras"]:
                 camera.update({k: v for k, v in NO_CAMERA.items() if k in camera})
             new["sensor"]["trigger_delay_us"] = 0  # was measured with the other one
-            new["sensor"]["fast_readout"] = False
+            new["sensor"]["chosen"] = dict.fromkeys(new["sensor"].get("chosen") or {}, "")  # not {}: a choice in the rig file would come back
         notes = []
         for j, (led, other) in enumerate(zip(old.get("leds") or [], new.get("leds") or [])):
             for i, camera in enumerate(new["cameras"] if led["suffix"] != other["suffix"] else []):
@@ -719,6 +808,8 @@ class SettingsPage(QtWidgets.QWidget):
                 for f in spec:
                     if f.kind != "light" and not (f.box and f.box.isHidden()):
                         _set(new, f.path, f.value())
+                    if f.path == ("raw_ending",):
+                        raw_ending(new, f.usual)
             if name == "LEDs":
                 _check_leds(new)
             if new.get("file_prefix") != old.get("file_prefix") and (problem := prefix_problem(new["file_prefix"])):

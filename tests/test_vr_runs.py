@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from pyris.engine.savefile import read_bytes
 from pyris.engine.vr import noise, runs
 from pyris.engine.vr.device import Painter  # noqa: F401
 from pyris.engine.vr.engine import VREngine
@@ -212,7 +213,7 @@ def test_sparse_noise_ends_by_itself_and_its_dots_are_in_the_file(tmp_path):
         began = time.time()
         e.start()
         until(lambda: not e.showing)
-        until(lambda: json.loads((tmp_path / "vr_simulated.json").read_text())["shows"][0]["until"])
+        until(lambda: json.loads(read_bytes(tmp_path / "vr_simulated.json"))["shows"][0]["until"])
         path, = runs.save_vrd(tmp_path / "vr_simulated.json", tmp_path / "S1-T7", began, time.time(), {})
         text = path.read_text()
         frames = [json.loads(line) for line in text.splitlines() if line.startswith("[[")]

@@ -11,7 +11,7 @@ from labstyle import SIZE
 from ...engine.auxrec.settings import START_IN
 from ...engine.config import save_overrides
 from ...engine.ephys.device import usual_channels
-from ...engine.ephys.settings import check, kind
+from ...engine.ephys.settings import UNITS, check, kind
 from .. import tables, theme
 from ..borders import SIDE, UP, Borders
 from ..input_tests import InputTests
@@ -124,9 +124,12 @@ class ChannelsPage(QtWidgets.QWidget):
         self._names()
 
     def _usual(self) -> None:
-        """Those that a new setup with this board gets, in place of all that are in the table."""
+        """All electrodes of the headstage if the board tells them, else those that a new setup with this board gets, in place of all that are in the table."""
         self.table.setRowCount(0)
-        for c in usual_channels(self._wanted()["hardware"]["electrodes"]):
+        name = self._wanted()["hardware"]["electrodes"]
+        found = self.engine.about.get("electrodes", {}) if name == self.cfg["hardware"]["electrodes"] else {}
+        inputs = [f"{headstage}-{k}" for headstage, count in found.items() for k in range(1, count + 1)]
+        for c in [{"name": f"CH{k}", "input": i, "units": UNITS["amp"]} for k, i in enumerate(inputs, 1)] or usual_channels(name):
             self._add(c)
         self._names()
 

@@ -24,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .eyefile import EyeWriter, _File, read_eye
+from .eyefile import EyeWriter, _File, about_of, read_eye
 
 MISSING = "The library for videos is not installed. In the folder of pyRIS: uv sync --extra behaviour. Or save the images uncompressed (.eye)."
 RATE = 30.0  # said in a video whose camera has only just started. The times are in the .csv
@@ -164,9 +164,17 @@ class AviImages:
 
 
 def times_of(path) -> Path:
-    """The .csv file with the times of the images of a video."""
-    path = Path(path)
-    return path.with_name(f"{path.stem}_times.csv")
+    """The .csv file with the times of the images, from the one with the images. There is none if all of them are in an .eye file."""
+    about = about_of(path)
+    return about.with_name(f"{about.stem}_times.csv")
+
+
+def numbers_of(path, images: int) -> list[int]:
+    """Which ones of the recording the images in its file are, as in the column `image` of the other files."""
+    if not (times := times_of(path)).is_file():
+        return list(range(images))
+    with open(times, newline="", encoding="utf-8") as f:
+        return [int(line["image"]) for line in csv.DictReader(f) if line["saved"] and line["clock_ms"]][:images]
 
 
 def read_images(path) -> tuple[np.ndarray, np.ndarray]:
@@ -177,9 +185,9 @@ def read_images(path) -> tuple[np.ndarray, np.ndarray]:
         meta, images = read_eye(path)
         return meta[:, :2], images
     images = AviImages(path)
-    if not times_of(path).is_file():
+    if not (times := times_of(path)).is_file():
         return np.repeat(1000 * np.arange(len(images))[:, None] / images.rate, 2, 1), images
-    with open(times_of(path), newline="", encoding="utf-8") as f:
+    with open(times, newline="", encoding="utf-8") as f:
         times = np.array([(float(line["ms"]), float(line["clock_ms"])) for line in csv.DictReader(f) if line["clock_ms"]]).reshape(-1, 2)
     n = min(len(times), len(images))  # not the same if the program ended between the two
     images.shape = n, *(_size_in(path.with_name(f"{path.stem}.json")) or images.shape[1:])

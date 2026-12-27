@@ -31,6 +31,9 @@ LASER: dict = {
     "min_nm": None,
     "max_nm": None,
     "shutter_line": "",  # of a laser of one wavelength
+    "nm": None,  # by_hand: the wavelength that the laser has
+    "own_shutter": True,  # False: pyRIS can neither move nor see the laser's own shutter
+    "dispersion": False,  # True: its dispersion compensation is set here
 }
 
 POWER: dict = {

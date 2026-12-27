@@ -49,16 +49,25 @@ class SimulatedCamera(Camera):
         if sim.get("fibers"):
             from ...engine.fiber.simulation import FiberWorld
             self.fibers = FiberWorld(cfg)
+        self.miniscope = None
+        if sim.get("miniscope"):
+            from ...engine.miniscope.simulation import MiniscopeWorld
+            self.miniscope = MiniscopeWorld(cfg)
+        self._stamps = self.fibers is None and self.miniscope is None  # the time in the first pixels, as pco cameras do
         self._fan, self._setpoint = "Medium", 0.0
         self.target_mode = False  # fluorescent slide instead of a brain
 
     def open(self) -> dict:
         if f"camera {self.index}" in (self.cfg["simulation"].get("not_connected") or []):
             raise RuntimeError("simulated: not connected")
-        if self.fibers is None:
+        if self._stamps:
             self._make_world()
         return {"model": self.name, "sensor": (self.sensor_width, self.sensor_height),
                 "line_time_s": line_time_us(self.cfg) * 1e-6, "serial": 1000 + self.index}
+
+    def adjust(self, settings) -> None:
+        if self.miniscope is not None:
+            self.miniscope.adjust(settings)
 
     FANS = ["High", "Medium", "Low"]
 
@@ -111,7 +120,7 @@ class SimulatedCamera(Camera):
         b = self.binning
         if self.fibers is not None:
             self.fibers.configure(self.roi, b, self.exposure_s)
-        else:
+        elif self.miniscope is None:
             self._configure_world(x0, y0, w, h, b)
         self._expose(0.0)
         wired = [i for i, term in enumerate(exposure_inputs(self.cfg)) if term]
@@ -195,6 +204,10 @@ class SimulatedCamera(Camera):
         if self.fibers is not None:
             self.frame_time_s = self.counter * (self.period_s or 0.0)
             return np.minimum(self.fibers.render(light, t), np.uint16(top_count(self.cfg)))
+        if self.miniscope is not None:
+            t = self.frame_time_s = self.counter * (self.period_s or 0.0)
+            self.values = self.miniscope.values(self.counter, t)
+            return self.miniscope.render(t)
         scale = np.float32(900.0 * exp_ms / 10.0 * math.exp(-abs(light.get("focus_um", 0.0)) / 100.0))  # dimmer away from 0 µm
         if self.target_mode:
             img = np.full(self._base.shape, 100.0 + 0.02 * scale, np.float32)
@@ -258,7 +271,7 @@ class SimulatedCamera(Camera):
                 light = {"led": [st[k] for k in light_places(self.cfg)] if self.static is not None else [1] * len(self.cfg["leds"]), "laser": st[2], "galvo": (st[3], st[4])}
         if self._ready_frames:
             frame = self._ready_frames[self.counter % len(self._ready_frames)].copy()
-            if self.fibers is None:
+            if self._stamps:
                 encode_pco_timestamp(frame, self.counter + 1, _dt.datetime.now())
         else:
             frame = self._render(light)

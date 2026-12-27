@@ -1,0 +1,7 @@
+name: Open Ephys commutator
+what: Turns the cable of a miniscope with the head. Coax or SPOC commutator of Open Ephys, at a USB port
+kind: commutator
+driver: open_ephys
+automatic: false
+engines: [miniscope]
+settings: {}

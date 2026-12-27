@@ -8,6 +8,7 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE
 from labstyle.widgets import SliderWithBox
 
+from ...engine.twophoton.devices import shutter_words
 from ...engine.twophoton.settings import pmt_name
 from .. import theme
 
@@ -51,6 +52,20 @@ class LaserPanel(theme.Panel):
         self.shutter.setFixedWidth(150)  # as the PMT buttons below it
         v.addLayout(theme.side_by_side((wavelength, 0), (theme.form_field(self.power_words, self.power), 1)))
         v.addLayout(theme.side_by_side((self.shutter, 0), (self.laser_state, 1)))
+
+        # ---- its dispersion compensation
+        self.dispersion = None
+        if cfg["imaging_laser"]["dispersion"]:
+            self.dispersion = QtWidgets.QDoubleSpinBox()
+            self.dispersion.setKeyboardTracking(False)
+            self.dispersion.setAccessibleName("Dispersion compensation")
+            self.dispersion.editingFinished.connect(self._dispersion)
+            self.by_curve = QtWidgets.QCheckBox("By the laser's own curve")
+            self.by_curve.setToolTip("The laser sets it by itself for each wavelength, from the curve that was made in its maker's program")
+            self.by_curve.clicked.connect(lambda on: self._try(lambda: self.engine.set_dispersion(None if on else self.dispersion.value())))
+            field = theme.form_field("Dispersion compensation", self.dispersion)
+            field.setFixedWidth(150)
+            v.addLayout(theme.side_by_side((field, 0), (self.by_curve, 1)))
 
         # ---- PMTs
         self.pmts = []
@@ -109,6 +124,32 @@ class LaserPanel(theme.Panel):
         if self.nm.value() != round(self.engine.wavelength_nm):
             self._try(lambda: self.engine.set_wavelength(float(self.nm.value())))
 
+    def _dispersion(self):
+        now = (self.engine.links["imaging_laser"].state.get("dispersion") or {}).get("value")
+        if now is not None and self.dispersion.value() != round(now, self.dispersion.decimals()):
+            self._try(lambda: self.engine.set_dispersion(self.dispersion.value()))
+
+    def _show_dispersion(self, laser):
+        d = laser.state.get("dispersion") if laser.connected else None
+        free = d is not None and self.engine.state != "recording"
+        self.dispersion.setEnabled(free)
+        self.by_curve.setVisible(d is not None and d["can_follow"])
+        self.by_curve.setEnabled(free)
+        if d is None:
+            self.dispersion.setToolTip("This laser has none that pyRIS can set" if laser.connected else "")
+            return
+        self.by_curve.setChecked(d["curve"] is not None)
+        if not self.dispersion.hasFocus():
+            self.dispersion.blockSignals(True)
+            self.dispersion.setDecimals(1 if d["unit"] == "%" else 0)
+            self.dispersion.setSingleStep(0.5 if d["unit"] == "%" else 100)
+            self.dispersion.setSuffix(f" {d['unit']}")
+            self.dispersion.setRange(min(d["lo"], d["value"]), max(d["hi"], d["value"]))
+            self.dispersion.setValue(d["value"])
+            self.dispersion.blockSignals(False)
+            self.dispersion.setToolTip(f"{d['lo']:g} to {d['hi']:g} {d['unit']} at this wavelength. Set it for the brightest image at the same laser power"
+                                       + ("" if d["can_follow"] else ". When the wavelength changes, the laser goes to the value of its own table"))
+
     def _power(self, percent):
         self._try(lambda: self.engine.set_power(percent))
         if not self.status.isHidden():
@@ -137,11 +178,14 @@ class LaserPanel(theme.Panel):
                 self.nm.blockSignals(False)
             self.shutter.set_lit(bool(s.get("shutter")))
             self.shutter.setChecked(bool(s.get("shutter")))
-            self.shutter.setText("Shutter open" if s.get("shutter") else "Shutter closed")
+            self.shutter.setText(f"Shutter {shutter_words(s)}")
+            self.shutter.setEnabled(s.get("shutter", False) is not None)
             watts = f", {s['output_w']:.2f} W" if s.get("output_w") is not None else ""
             self._dot("ok" if s.get("ready") else "warning", f"{s.get('text') or 'Ready'}{watts}")
         else:
             self._dot("error" if laser.answered else "busy", "Not connected" if laser.answered else "Connecting")
+        if self.dispersion is not None:
+            self._show_dispersion(laser)
         percent = float(power.state.get("percent", 0.0))
         self.power.setEnabled(power.connected)
         if not in_use(self.power):
