@@ -29,7 +29,7 @@ from .board import exposure_inputs, hand_outputs, sine_problem
 from .calibration import GalvoCalibration, calibrate, grid_points
 from .. import drivers
 from .brainmap import BrainMap
-from .config import (START_OUT, board_simulated, camera_timed, check_save_folder, fast_mode, installed_cameras, leds_apart, on_aux, plays_opto, resolve_path, rig_name,
+from .config import (START_OUT, board_simulated, camera_timed, check_save_folder, fast_mode, installed_cameras, leds_apart, on_aux, pixel_bits, plays_opto, resolve_path, rig_name,
                      save_session, save_overrides)
 from .journal import commands
 from .files import camera_folder, check_disks, file_minutes, recording_folders, recording_names, records_folder
@@ -343,7 +343,7 @@ class Engine(StartsUp):
         if self.cfg["sensor"].get("fast_readout"):
             fast = fast_mode(self.cfg)
             self._msg(f"Camera {i}: faster readout with {fast['bits']} bits, {fast['line_time_us']:g} µs per row" if fast else
-                      f"Camera {i} has no faster readout with fewer bits: it reads with 16 bits (Settings, Cameras).", "INFO" if fast else "WARN")
+                      f"Camera {i} has no faster readout with fewer bits: it reads with {pixel_bits(self.cfg)} bits (Settings, Cameras).", "INFO" if fast else "WARN")
 
     def _handle(self, src: str, kind: str, data) -> None:
         if kind == "closed":
@@ -955,8 +955,8 @@ class Engine(StartsUp):
                     "Acquisition_active_line": job["cfg"]["board"].get("acquisition_active_line", ""),
                     "Recording_trigger_line": job["cfg"]["board"].get("recording_trigger_line", ""),
                 }
-                if fast := fast_mode(job["cfg"]):  # only then, so that the usual files stay as they were
-                    extra["Bits_per_pixel"] = fast["bits"]
+                if (bits := pixel_bits(job["cfg"])) != 16:  # only then, so that the usual files stay as they were
+                    extra["Bits_per_pixel"] = bits
                 if job["n_files"] > 1:
                     extra.update(File_of_recording=f"{part['index'] + 1} of {job['n_files']}",
                                  First_StackID=job["parts"][0]["stack"], First_frame_in_recording=part["first"])

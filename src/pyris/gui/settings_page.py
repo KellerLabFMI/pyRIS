@@ -165,7 +165,7 @@ def file_limit(without: str = NO_LIMIT, longer: str = GOES_ON) -> list[_Field]:
 
 
 def _no_fast_mode(cfg) -> str:
-    return "" if cfg["sensor"].get("fast_mode") else "This camera has none: pyRIS knows no mode of it that is faster with fewer bits than with 16."
+    return "" if cfg["sensor"].get("fast_mode") else f"This camera has none: pyRIS knows no mode of it that is faster with fewer bits than with {cfg['sensor'].get('bits', 16)}."
 
 
 def _fast_words(cfg) -> str:

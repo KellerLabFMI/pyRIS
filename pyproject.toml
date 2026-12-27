@@ -39,8 +39,10 @@ hardware = [
 photometrics = [
     "pyvcam",
 ]
-# For a setup with a Hamamatsu or Andor camera. Also needs the maker's driver on the computer: Hamamatsu's DCAM-API, or Andor's SDK3 (it comes with Solis).
+# For a setup with a Hamamatsu, Andor, Basler or FLIR camera. Also needs the maker's driver on the computer: Hamamatsu's DCAM-API, Andor's SDK3 (it comes with
+# Solis), Basler pylon or FLIR Spinnaker. harvesters is for Basler and FLIR.
 cameras = [
+    "harvesters>=1.4.3,<1.5",
     "pylablib-lightweight>=1.4.3,<1.5",
 ]
 # For the two-photon setups. Also needs the NI R Series / FlexRIO driver (NI-RIO) installed on the computer.

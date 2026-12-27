@@ -1,0 +1,25 @@
+# Thorlabs Kiralux CS235MU, monochrome. Numbers: Thorlabs' user manual of the compact scientific cameras. Its exposure starts 61 µs after the trigger.
+name: Thorlabs Kiralux CS235MU
+what: "CMOS camera with a global shutter, 1920 x 1200, 40 Hz, 12 bit"
+kind: camera
+driver: thorlabs
+match: CS235MU
+automatic: false
+settings:
+  camera:
+    interface: ''
+  sensor:
+    width: 1920
+    height: 1200
+    pixel_um: 5.86
+    line_time_us: 20.99  # from 39.7 Hz at full frame; the value that the camera reports is used
+    bits: 12
+    fast_mode: {}
+    dual_half_readout: false
+    roi_x_step: 16  # the smallest region of the CS135MU is 16 x 2 (manual). CHECK the steps of this one: a region that it does not take is refused
+    roi_y_step: 2
+    roi_symmetric_vertical: false
+    pixel_rate_hz: 0
+    timestamp: none  # the number comes with each frame
+    readout_overlap: false  # with a trigger for each frame, the next exposure waits for the readout (manual)
+    frame_overhead_us: 100  # CHECK

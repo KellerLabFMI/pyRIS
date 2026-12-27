@@ -25,6 +25,11 @@ class Waiting:
         threading.Thread(target=self._look, name="wait for the start", daemon=True).start()
 
     @property
+    def ready(self) -> bool:
+        """It knows the last recording. One that starts before this is not seen."""
+        return self._known
+
+    @property
     def error(self) -> str:
         """Why a start would not be seen now."""
         return self._why or ("the file server does not answer" if time.monotonic() - self._answered > self.ANSWER_S else "")
@@ -38,15 +43,17 @@ class Waiting:
         self._over.set()
 
     def _look(self) -> None:
-        while not self._over.wait(self.EVERY_S):
+        while not self._over.is_set():
             try:
                 told, self._why = self._read(), ""
             except Exception as error:  # the file server may come back
                 self._why = str(error) or type(error).__name__
                 self._answered = time.monotonic()
+                self._over.wait(self.EVERY_S)
                 continue
             self._answered = time.monotonic()
             first = told["stack_ids"][0] if told and told["stack_ids"] else None  # the same for all files of a recording, whoever writes it
             if self._known and first is not None and first != self._last:
                 self._number = first
             self._last, self._known = first, True
+            self._over.wait(self.EVERY_S)

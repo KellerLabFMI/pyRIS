@@ -1,0 +1,25 @@
+# Thorlabs Kiralux CS505MU, monochrome. Numbers: Thorlabs' user manual of the compact scientific cameras. The CS505MU1 reaches only 35 Hz.
+name: Thorlabs Kiralux CS505MU
+what: "CMOS camera with a global shutter, 2448 x 2048, 53 Hz, 12 bit"
+kind: camera
+driver: thorlabs
+match: CS505MU
+automatic: false
+settings:
+  camera:
+    interface: ''
+  sensor:
+    width: 2448
+    height: 2048
+    pixel_um: 3.45
+    line_time_us: 9.18  # from 53.2 Hz at full frame; the value that the camera reports is used
+    bits: 12
+    fast_mode: {}
+    dual_half_readout: false
+    roi_x_step: 16  # the smallest region of the CS135MU is 16 x 2 (manual). CHECK the steps of this one: a region that it does not take is refused
+    roi_y_step: 2
+    roi_symmetric_vertical: false
+    pixel_rate_hz: 0
+    timestamp: none  # the number comes with each frame
+    readout_overlap: false  # with a trigger for each frame, the next exposure waits for the readout (manual)
+    frame_overhead_us: 100  # CHECK

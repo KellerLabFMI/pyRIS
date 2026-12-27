@@ -735,6 +735,7 @@ behaviour = [
     { name = "onnxruntime" },
 ]
 cameras = [
+    { name = "harvesters" },
     { name = "pylablib-lightweight" },
 ]
 hardware = [
@@ -778,6 +779,7 @@ requires-dist = [
     { name = "glfw", marker = "extra == 'vr'" },
     { name = "h5py" },
     { name = "harvesters", marker = "extra == 'behaviour'", specifier = ">=1.4.3,<1.5" },
+    { name = "harvesters", marker = "extra == 'cameras'", specifier = ">=1.4.3,<1.5" },
     { name = "hdf5plugin" },
     { name = "imagecodecs" },
     { name = "liffile", specifier = ">=2026.12.12" },
