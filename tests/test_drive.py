@@ -44,6 +44,12 @@ def opened(d, mouse=MOUSE, user="anneb"):
     return d
 
 
+def closed(d):
+    """At the end of the program it waits only 2 s for the server: a slow computer needs longer, and the rest would be copied at the next start."""
+    until(lambda: d.save_again() and not d.folders.waiting(), 60)
+    assert d.close() == "All files are in place"
+
+
 def depths(d):
     return [round(t.depth_um, 3) for t in d.table()]
 
@@ -70,7 +76,7 @@ def test_depth_is_the_sum_of_all_days_and_setups(drive, tmp_path, monkeypatch):
     first.turn(["Tetrode 1", "Tetrode 30"], 0.5)
     first.turn(["Tetrode 1"], -0.125)
     assert len(first.table()) == 30 and depths(first)[:2] == [220, 100] and depths(first)[29] == 260
-    assert first.close() == "All files are in place"
+    closed(first)
     written = {p.name: p.read_bytes() for p in (tmp_path / "mice" / "server").rglob("*_tetrodes.json")}
     assert len(written) == 1
 
@@ -88,7 +94,7 @@ def test_depth_is_the_sum_of_all_days_and_setups(drive, tmp_path, monkeypatch):
     assert depths(second)[0] == 220 and second.table()[0].today == 0 and second.table()[0].turns == 0.375
     second.turn(["Tetrode 1"], 1)
     assert second.table()[0].today == 1 and depths(second)[0] == 540
-    second.close()
+    closed(second)
     after = {p.name: p.read_bytes() for p in (tmp_path / "mice" / "server").rglob("*_tetrodes.json")}
     assert len(after) == 2 and written.items() <= after.items()  # an earlier day is never written again
     assert depths(opened(drive("one")))[0] == 540
@@ -106,7 +112,7 @@ def test_a_wrong_entry_is_taken_back_and_stays_in_the_file(drive):
         d.take_back(wrong)
     with pytest.raises(ValueError, match="later entries first"):
         d.take_back(d.log.begin["number"])
-    d.close()
+    closed(d)
     again = opened(drive())
     assert depths(again) == [0, 62.5, 0, 0] and wrong in [e["number"] for e in again.log.entries]
 
@@ -184,7 +190,7 @@ def test_a_disk_that_is_full_gets_the_entries_later(drive, monkeypatch):
 def test_the_server_is_away(drive, monkeypatch):
     d = opened(drive())
     d.begin(1, 250)
-    d.close()
+    closed(d)
 
     def away(self):
         raise RuntimeError("away")
@@ -202,7 +208,7 @@ def test_the_server_is_away(drive, monkeypatch):
 def test_a_file_that_cannot_be_read_gives_no_wrong_depth(drive, tmp_path):
     d = opened(drive())
     d.begin(1, 250)
-    d.close()
+    closed(d)
     for path in (tmp_path / "mice").rglob("*_tetrodes.json"):
         path.write_text("{", encoding="utf-8")
     d = drive()
