@@ -20,8 +20,9 @@ UP, DOWN, RIGHT, LEFT, AWAY = (0, 0, 1), (0, 0, -1), (1, 0, 0), (-1, 0, 0), (0, 
 class _Bench:
     """The elements so far. add() marks what is not known about each."""
 
-    def __init__(self, filters_known: bool):
-        self.elements, self.notes, self.filters_known = [], [], filters_known
+    def __init__(self, scope: dict):
+        self.elements, self.notes, self.own = [], [], []  # own: names of the filters and dichroics of the Optics page
+        self.not_entered = still_example(scope)
 
     def add(self, kind, pos, towards, name="", known=(), **fields) -> dict:
         e = new(kind, pos, towards, free_name(self.elements, kind, name), **fields)
@@ -31,10 +32,20 @@ class _Bench:
     def part(self, kind, pos, towards, component, size) -> dict:
         """A filter or dichroic of the Optics page."""
         bands = passes(component)
+        self.own.append(component.name)
         keys = ("bands", "low", "high", "edge")
-        e = self.add(kind, pos, towards, component.name, keys if self.filters_known else (), size=size)
+        e = self.add(kind, pos, towards, component.name, () if component.name in self.not_entered else keys, size=size)
         rays.set_bands(e, bands)
         return e
+
+    def filter_note(self) -> list[str]:
+        own = dict.fromkeys(self.own)  # each once, in their order
+        example = [name for name in own if name in self.not_entered]
+        if not example:
+            return []
+        if len(example) == len(own):
+            return ["Its filters and dichroics are still those of the example."]
+        return [f"Still those of the example: {', '.join(example)}."]
 
 
 def assume(e: dict, known=()) -> dict:
@@ -119,16 +130,15 @@ def _splitters(path: dict, comps) -> list[tuple[str, str]]:
     return [(s["splitter"], s.get("splitter_use") or "transmit") for s in steps if s.get("splitter") in comps]
 
 
-def _is_example(scope) -> bool:
-    """Nobody has entered the filters of this microscope yet."""
-    def what(m):
-        return [(c["name"], c.get("bands"), c.get("edge")) for c in m.get("components") or []]
-    return "not entered" in scope["name"].lower() or what(scope) == what(om.DEFAULT_OPTICS["microscopes"][0])
-
-
-def _filter_note(bench):
-    if not bench.filters_known:
-        bench.notes.append("Its filters and dichroics are still those of the example.")
+def still_example(scope: dict) -> set[str]:
+    """Filters and dichroics that nobody has entered for this microscope yet: those of the example, unchanged."""
+    def data(c):
+        return c.get("type"), c.get("bands"), c.get("edge")
+    own = scope.get("components") or []
+    if "not entered" in scope["name"].lower():
+        return {c["name"] for c in own}
+    example = {c["name"]: data(c) for c in om.DEFAULT_OPTICS["microscopes"][0]["components"]}
+    return {c["name"] for c in own if example.get(c["name"]) == data(c)}
 
 
 def camera_pixels(cfg: dict) -> tuple[float, float | None]:
@@ -147,8 +157,7 @@ def widefield(cfg: dict, optics: dict, channels: list[dict]) -> tuple[list[dict]
     scope, dyes = om.microscope(optics), om.all_dyes(cfg, optics)
     paths = om.light_paths(cfg, scope)
     comps, leds, cams = paths.components, cfg["leds"], installed_cameras(cfg)
-    bench = _Bench(not _is_example(scope))
-    _filter_note(bench)
+    bench = _Bench(scope)
     ways = scope.get("camera_paths") or {}
     branches = [(i, _splitters(ways.get(str(i)) or {}, comps), (ways.get(str(i)) or {}).get("emission")) for i in cams]
     several = max((len(b[1]) for b in branches), default=0) > 1
@@ -186,7 +195,7 @@ def widefield(cfg: dict, optics: dict, channels: list[dict]) -> tuple[list[dict]
         bench.notes += [f"How the light is split between {camera.name(i)} and {camera.name(b[0])} is not entered." for b in branches[1:]]
     if has_opto(cfg):
         bench.notes.append("Where the opto laser joins the light path is not known, so it is left out.")
-    return bench.elements, bench.notes
+    return bench.elements, bench.filter_note() + bench.notes
 
 
 def _lights(bench, scope, comps, leds):
@@ -231,8 +240,7 @@ def two_photon(cfg: dict, optics: dict, nm: float) -> tuple[list[dict], list[str
     scope, dyes = om.microscope(optics), om.all_dyes(cfg, optics)
     paths = tp.light_paths(cfg, scope)
     comps, channels = paths.components, tp.channels(cfg)
-    bench = _Bench(not _is_example(scope))
-    _filter_note(bench)
+    bench = _Bench(scope)
     reflects = scope.get("main_use", "reflect") == "reflect"  # what the primary dichroic does with the emission
     d = np.zeros(3) if reflects else np.array((-65.0, 0, -65.0))  # the way from tube lens to pupil keeps its length without the mirror
     bench.add("laser", (-289, -80, 118) + d, AWAY, str((cfg.get("imaging_laser") or {}).get("name") or "Imaging laser"), ("nm",) if nm else (),
@@ -277,4 +285,4 @@ def two_photon(cfg: dict, optics: dict, nm: float) -> tuple[list[dict], list[str
     _split(bench, comps, start + 36 * way, way, behind - 36, 28.0, branches, pmt, UP if reflects else RIGHT)
     if has_opto(cfg):
         bench.notes.append("Where the opto laser joins the light path is not known, so it is left out.")
-    return bench.elements, bench.notes
+    return bench.elements, bench.filter_note() + bench.notes

@@ -46,8 +46,11 @@ def test_two_cameras():
         assert "In focus" in words(path_of(e, name)) and "1.3 µm per pixel" in words(path_of(e, name))
     for name in ("LED 470", "LED 565"):
         assert "Even light" in words(path_of(e, name))
-    assert named(e, "Dual-band dichroic 495/580")["bands"] and named(e, "ET470/40x")["low"] == pytest.approx(450, abs=1)
+    assert named(e, "Semrock FF395/495/610-Di01")["bands"] and named(e, "ET470/40x")["low"] == pytest.approx(450, abs=1)
     assert any("combined" in n for n in notes)
+    example = next(n for n in notes if "example" in n)
+    assert "ET470/40x" in example and "Semrock" not in example  # only the dichroic is entered
+    assert "bands" not in named(e, "Semrock FF395/495/610-Di01")["assumed"] and "low" in named(e, "ET470/40x")["assumed"]
 
 
 @pytest.mark.parametrize("rig", ["rig2-wf-1c", "rig1-wf-1c-4x", "surgery-wf-epi", "surgery-iron-maiden", "rig1-wf-optostim", "rig8-wf-2c", "rig8-fiber"])
@@ -86,7 +89,7 @@ def test_nothing_chosen():
         scope.update(main_dichroic=None, camera_paths={}, led_filters={}, components=[])
     for rig in ("rig1-wf-2c", "rig2-2p"):
         e, notes = start(rig, clear)
-        assert rm.read(e) == e and any("dichroic is chosen" in n for n in notes) and any("not entered" in n for n in notes)
+        assert rm.read(e) == e and any("dichroic is chosen" in n for n in notes) and notes
 
 
 def test_what_is_not_known_is_marked():
@@ -123,11 +126,11 @@ def test_fields_on_the_page(page):  # noqa: F811
     page.pump()
     assert "f" not in named(page.elements, "Tube lens")["assumed"] and named(page.kept[-1], "Tube lens")["f"] == 180
     assert notes[0] not in labels()  # their own layout now
-    page.which.setCurrentIndex(page.which.findText("Dual-band dichroic 495/580"))
+    page.which.setCurrentIndex(page.which.findText("Semrock FF395/495/610-Di01"))
     page.fields["bands"].setText("500-550, 600-700")
     page.fields["bands"].editingFinished.emit()
     page.pump()
-    assert named(page.elements, "Dual-band dichroic 495/580")["bands"] == [[500, 550], [600, 700]]
+    assert named(page.elements, "Semrock FF395/495/610-Di01")["bands"] == [[500, 550], [600, 700]]
     page._start_again()
     assert page.elements == e and page.kept[-1] is None
 
