@@ -121,7 +121,8 @@ def train(shared: Shared, request: dict, folder: Path, command: list[str]) -> bo
     images, network, line = folder / "images", folder / "network.onnx", Line(shared, request)
     shutil.copytree(shared.labels.folder, images)  # so that nothing changes meanwhile, and that a slow server does not matter
     where = ["--region", *(str(int(v)) for v in request["region"])] if request.get("region") else []
-    program = Program([*command, str(images), "--out", str(network), "--binning", str(int(request["binning"])), *where, "--work", str(folder / "deeplabcut")],
+    turned = ["--any-direction"] if request.get("any_direction") else []
+    program = Program([*command, str(images), "--out", str(network), "--binning", str(int(request["binning"])), *where, *turned, "--work", str(folder / "deeplabcut")],
                       folder / "log.txt")
     shown = 0
     try:

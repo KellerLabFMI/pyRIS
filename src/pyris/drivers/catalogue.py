@@ -190,6 +190,8 @@ def _wires(cfg: dict) -> dict:
         name = str(value).lower().strip("/")
         if p.wire.kind in ("do", "do_timed", "ao", "ai", "counter"):
             out[p.wire.kind[:2], name if p.wire.full or p.kind not in boards else f"{boards[p.kind]}/{name}"] = p.label, value
+        elif p.path == ("camera", "name"):  # of a behaviour camera
+            out["camera", name] = p.label, value
         elif p.wire.kind in ("com", "visa", "serial"):
             out[p.kind if p.wire.kind == "serial" else "port", name] = p.label, value
     return out

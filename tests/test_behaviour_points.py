@@ -369,11 +369,12 @@ def test_from_the_clicks_to_the_new_network(make, tmp_path, monkeypatch):  # noq
             e.train()
         e.label(f"{k}.png", {"nose": (300.0 + k, 200.0), "tail": (600.0, 210.0)}, image)
     e.set_tracking(region=[250, 100, 200, 200])
+    e.set_training(any_direction=True)
     e.train()
     there = training.Shared(tmp_path / "nas", training.set_name(e.cfg))
     until(there.request)
     request = there.request()
-    assert request["binning"] == 2 and request["region"] is None and request["size"] == [744, 480]  # the tail is outside the region
+    assert request["binning"] == 2 and request["region"] is None and request["size"] == [744, 480] and request["any_direction"]  # the tail is outside the region
     there.give(request, pupil_points.FILE.read_bytes(), {"off_px": 1.5})
     until(lambda: e.training.network)
     e.fetch_network()

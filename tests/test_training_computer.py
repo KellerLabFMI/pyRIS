@@ -148,6 +148,25 @@ def test_images_for_the_training_are_those_that_the_tracking_sees(tmp_path):
     assert in_the_small_image([(20 + 1, 30 + 1)], region, w, h, 3).tolist() == [[0, 0]]  # the middle of the first 3 x 3 pixels
 
 
+def test_an_animal_that_can_face_any_direction_is_told_to_the_training(computer):
+    _, do, shared, labels = computer
+    for on in (False, True):
+        network = shared.folder / "networks"
+        shared.send(labels, {**HOW, "any_direction": on, "id": f"2026-01-0{1 + on}_000000"})
+        do()
+        assert (b"--any-direction" in max(network.glob("*.onnx")).read_bytes()) == on
+
+
+def test_images_are_turned_and_never_mirrored(tmp_path):
+    program, config = tool("train_clicked"), tmp_path / "pytorch_config.yaml"
+    config.write_text("data: {train: {crop_sampling: {}, affine: {p: 0.5, rotation: 30, scaling: [0.5, 1.25], translation: 0}, hflip: true}}\n"
+                      "runner: {snapshots: {}, scheduler: {params: {}}}\ntrain_settings: {}\n")
+    as_it_was = program.how_to_train(config, 100, 320, 240)["data"]["train"]
+    assert as_it_was["affine"]["rotation"] == 30
+    turned = program.how_to_train(config, 100, 320, 240, any_direction=True)["data"]["train"]
+    assert turned["affine"]["rotation"] == 180 and turned["affine"]["scaling"] == [0.8, 1.25] and turned["hflip"] is False
+
+
 def test_every_body_part_keeps_an_image_for_the_training():
     program = tool("train_clicked")
     images = [(f"{k}.png", None, {"snout": (1, 1), **({"tail_tip": (2, 2)} if k == 7 else {})}) for k in range(24)]

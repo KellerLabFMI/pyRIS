@@ -55,15 +55,27 @@ def sections(cfg: dict) -> list[tuple]:
                     f"A longer recording by hand goes on in a new file, without a gap. {WITH_SIGNAL}")),
         ("Camera", ("hardware", "camera"), RESTART, [
             F(("hardware", "behaviour_camera"), "Camera", "choice", choices("behaviour_camera")),
-            F(("camera", "name"), "Name in NI MAX"),
+            F(("camera", "name"), "Name or serial number", tip="With NI-IMAQdx its name in NI MAX, such as cam0. With GenICam its serial number"),
             F(("camera", "exposure_attribute"), "Attribute of the exposure time", tip="NI MAX, Camera Attributes"),
             F(("camera", "exposure_unit_ms"), "One unit of it", "float", lo=1e-6, hi=1e6, decimals=6, suffix=" ms"),
             F(("camera", "buffers"), "Memory of the driver", "int", lo=2, hi=10000, suffix=" images")]),
+        ("GenICam camera (Basler, FLIR, Allied Vision)", ("genicam",), RESTART, [
+            F(("genicam", "fps"), "Images per second", "float", lo=0, hi=2000, decimals=2, tip="0: left as it is in the camera"),
+            F(("genicam", "line"), "Output for the exposure pulses",
+              tip="Name of the output in the software of the maker, such as Line2. It is then on while an image is exposed. Empty: no output is changed"),
+            F(("genicam", "ptp"), "Clock follows the network (PTP)", "bool",
+              tip="For cameras with a network plug. The time stamps of all cameras and devices that do the same have one clock"),
+            F(("genicam", "settings"), "Other settings", "list", tip="By the names in the software of the maker, for example Width=1280, Gain=6")]),
         ("Start signal", ("hardware", "trigger"), RESTART, [
             F(("hardware", "trigger_in"), "Read by", "choice", choices("trigger_in"),
               tip="The trigger channel of the auxiliary recorder needs no wire here, but the recorder has to be listening on this computer"),
             F(("trigger", "device"), "Board, name in NI MAX"),
             F(("trigger", "line"), "Digital input", tip="Not used with the trigger channel of the auxiliary recorder")]),
+        ("Exposure pulses", ("exposures",), RESTART, [
+            F(("exposures", "channel"), "Channel of the auxiliary recorder",
+              tip="The name of the channel that has the exposure (strobe) output of this camera. The recorder has to be on this computer. "
+                  "Then the true time of each image is saved too, and lost images are found. Empty: not used"),
+            F(("exposures", "low"), "The line is low during the exposure", "bool")]),
         (STIMULATION, ("hardware", "stimulation"), RESTART, [
             F(("hardware", "pulse_in"), "Read by", "choice", choices("pulse_in")),
             F(("stimulation", "device"), "Board, name in NI MAX", tip="Empty: the board with the start signal"),
@@ -168,6 +180,8 @@ class BehaviourWindow(BaseWindow):
     TRACES_S = 0.15  # the plots and the numbers beside them
 
     host_state = None  # in the top bar of the window that this one is a page of
+    tile, told = None, None  # with several cameras on this computer: its image beside those of the others, and what is called after each look (together.py)
+    said = ("busy", "Connecting")  # what it does, as shown last
 
     def __init__(self, engine, host=None):
         """host: the window with the page Behaviour camera (page.py) that shows this one."""
@@ -230,8 +244,14 @@ class BehaviourWindow(BaseWindow):
         """Into the page Behaviour camera of another window."""
         as_page(self)
 
+    @property
+    def called(self) -> str:
+        """The name of this camera where there are several."""
+        return str(self.cfg["rig"].get("called") or "").strip() or f"Camera {self.cfg['save']['ending']}"
+
     def _show_state(self, kind: str, words: str) -> None:
         super()._show_state(kind, words)
+        self.said = kind, words
         if self.host_state is not None:
             self.host_state.set_status(kind, f"Behaviour: {words[0].lower()}{words[1:]}")
 
@@ -239,7 +259,7 @@ class BehaviourWindow(BaseWindow):
         """Also where the user is, if that is another page of the window around this one."""
         super()._problem(message)
         if self.host is not None and not seen(self.record_page):
-            self.host._problem(f"Behaviour camera: {message}")
+            self.host._problem(f"Behaviour camera{f', {self.called}' if self.engine.others else ''}: {message}")
 
     # ------------------------------------------------------------------ parts of the window
     def _build_toolbar(self):
@@ -294,6 +314,8 @@ class BehaviourWindow(BaseWindow):
         self.trigger_state = theme.Status("idle", "")
         self.stack_id_state = theme.Status("idle", "", short=True)
         self.stim_state = theme.Status("idle", "", short=True)
+        self.exposure_state = theme.Status("idle", "", short=True)
+        self.clock_state = theme.Status("idle", "", short=True)
         self.room_state = theme.Status("warning", "")
         self.room_state.setToolTip("Images waited until they were saved. They are all kept in the memory meanwhile; what is on the screen gives way.\n"
                                    "It comes back step by step when the recording has caught up.")
@@ -302,6 +324,8 @@ class BehaviourWindow(BaseWindow):
         g.body.addWidget(self.trigger_state)
         g.body.addWidget(self.stack_id_state)
         g.body.addWidget(self.stim_state)
+        g.body.addWidget(self.exposure_state)
+        g.body.addWidget(self.clock_state)
         save = self.cfg["save"]
         self.what = QtWidgets.QComboBox()
         self.what.addItem("All images", "all")
@@ -341,6 +365,12 @@ class BehaviourWindow(BaseWindow):
         self.few_note = theme.Status("warning", "Body parts cannot be followed again later in images that were not saved.")
         g.body.addWidget(self.few_note)
         g.body.addWidget(self._region_row("save"))
+        self.word_edit = QtWidgets.QLineEdit(str(save["ending"]))
+        self.word_edit.setMaxLength(20)
+        self.word_edit.setToolTip("It says which camera it was: S1-T350000_eye.avi. As in LabVIEW, eye, and eyeR for the right eye. With several cameras each needs its own word.\n"
+                               "The images in which body parts were clicked, and the networks trained with them, belong to this word.")
+        self.word_edit.editingFinished.connect(self._ending_changed)
+        g.body.addWidget(theme.form_field("Word in the names of the files", self.word_edit))
         self.folder_edit = theme.PathEdit(str(self.cfg["save_folder"]))
         self.folder_edit.editingFinished.connect(self._folder_changed)
         g.body.addWidget(theme.form_field("Save folder", theme.folder_row(self.folder_edit, self._choose_folder)))
@@ -593,6 +623,10 @@ class BehaviourWindow(BaseWindow):
         self._try(self.engine.set_saving, **settings)
         self._show_saving()
 
+    def _ending_changed(self):
+        if (word := self.word_edit.text().strip()) != self.cfg["save"]["ending"]:
+            self._saving(ending=word)
+
     def _enter_input(self):
         """Where the copy of the stimulation comes in."""
         self.show_page("Settings")
@@ -604,6 +638,8 @@ class BehaviourWindow(BaseWindow):
         self.what.setCurrentIndex(self.what.findData(images))
         self.every_field.setVisible(images == "some")
         self.few_note.setVisible(images != "all")
+        self.word_edit.setText(str(self.cfg["save"]["ending"]))
+        self.finished.view = set_name(self.cfg)
         self.few_note.set("warning", "No images are saved: what is not followed now is lost." if images == "none" else
                           "Body parts cannot be followed again later in images that were not saved.")
 
@@ -795,7 +831,7 @@ class BehaviourWindow(BaseWindow):
         self.hand_btn.setText("End recording by hand" if by_hand else "Record by hand")
         theme.show_icon(self.hand_btn, "stop" if by_hand else "record")
         self.hand_btn.setEnabled(e.ready and (by_hand or not recording))
-        for w in (self.folder_edit, self.folder_edit.browse):
+        for w in (self.folder_edit, self.folder_edit.browse, self.word_edit):
             w.setEnabled(not recording)
         if self._new_log_entries():
             self.log.refresh()
@@ -819,6 +855,9 @@ class BehaviourWindow(BaseWindow):
         if now - self._disk_t > 2:
             self._disk_t = now
             self._show_slow()
+        if self.tile is not None:
+            self.tile.show_state(self.called, *self.said, saved if recording else "")
+            self.told()
 
     def _draw(self, busy: bool, recording: bool):
         e = self.engine
@@ -827,6 +866,10 @@ class BehaviourWindow(BaseWindow):
         self.tracking_state.set(*e.tracking_state())
         self.room_state.setVisible(e.room.level > 0)
         self.room_state.set("warning", f"The recording goes first. {e.room.step.words}")
+        self.exposure_state.set(*e.exposure_state())
+        self.exposure_state.setVisible(e.exposures is not None)
+        self.clock_state.set(*(clock := e.clock_state()))
+        self.clock_state.setVisible(bool(clock[1]))
         self.stim_state.set(*e.stimulation_state())
         self.stim_state.setVisible(bool(e.pulses.names))
         if recording and self._drawing:
@@ -840,17 +883,22 @@ class BehaviourWindow(BaseWindow):
             self._make_plots(e.tracker["parts"], e.tracker["others"])
         self._show_edge()
         self._show_training(recording)
-        if not seen(self.record_page):
+        here, beside = seen(self.record_page), self.tile is not None and seen(self.tile)
+        if not here and not beside:
             return
         step, now = e.room.step, time.monotonic()
         if not step.view_hz or now - self._imaged < 0.8 / step.view_hz:  # 0.8: this comes at a little more than DRAWN_S
             return
         self._imaged = now
         frame = e.latest()
-        if frame is not None and (frame.count, frame.points is None) != self._count:
-            self._count = frame.count, frame.points is None
-            self._show_image(frame, step.pixels)
-        if now - self._traced > self.TRACES_S:
+        if frame is not None and (new := (frame.count, frame.points is None, here, beside)) != self._count:
+            self._count = new
+            marks = self._marks_of(frame)
+            if here:
+                self._show_image(frame, step.pixels, marks)
+            if beside:
+                self.tile.show_image(frame, step.pixels, self._parts, *marks, self.cfg["display"]["marker_px"])
+        if here and now - self._traced > self.TRACES_S:
             self._traced = now
             followed = frame is not None and frame.points is not None and len(frame.points) == len(self._parts)
             self.parts_table.set_values(frame.points if followed else None)
@@ -870,11 +918,21 @@ class BehaviourWindow(BaseWindow):
     def _color_chosen(self, _channel, color):
         """Kept with the other settings, as in the windows of the imaging."""
         self.cfg["display"].setdefault("channel_colors", {})[CHANNEL] = color
-        for panel in (self.image, *([self.points_window.image] if self.points_window else [])):
+        for panel in (self.image, *([self.points_window.image] if self.points_window else []), *([self.tile.image] if self.tile else [])):
             panel.set_color(color)
 
-    def _show_image(self, frame, every: int):
-        """every: only one of so many pixels, in x and in y."""
+    def _marks_of(self, frame) -> tuple:
+        """(places of the body parts that are shown, outline of the pupil) in this image, for Marks."""
+        places, outline = np.zeros((0, 3)), None
+        if frame.points is not None and len(frame.points) == len(self._parts):
+            shown = np.array(self.parts_table.shown(), dtype=bool)
+            places = np.where((shown & (frame.points[:, 2] >= self._least()))[:, None], frame.points, np.nan)
+            if self._others and shown[self._pupil_at()] and np.isfinite(frame.others[0]):
+                outline = *frame.points[self._pupil_at()][:2], *frame.others[1:len(SHAPE)]
+        return places, outline
+
+    def _show_image(self, frame, every: int, marks: tuple):
+        """every: only one of so many pixels, in x and in y. marks: of _marks_of."""
         h, w = frame.image.shape
         if (w, h) != self._size:
             self._size = w, h
@@ -882,13 +940,7 @@ class BehaviourWindow(BaseWindow):
             self.image.info.setText(f"{w} x {h} pixels")
             self._show_size()
         self.image.show_frame(frame.image[::every, ::every], (0, 0, w, h), every)
-        places, outline = np.zeros((0, 3)), None
-        if frame.points is not None and len(frame.points) == len(self._parts):
-            shown = np.array(self.parts_table.shown(), dtype=bool)
-            places = np.where((shown & (frame.points[:, 2] >= self._least()))[:, None], frame.points, np.nan)
-            if self._others and shown[self._pupil_at()] and np.isfinite(frame.others[0]):
-                outline = *frame.points[self._pupil_at()][:2], *frame.others[1:len(SHAPE)]
-        self.marks.show(self._parts, places, outline)
+        self.marks.show(self._parts, *marks)
 
     def _draw_traces(self, t, points, others):
         if len(t) and points.shape[1] != len(self._parts):

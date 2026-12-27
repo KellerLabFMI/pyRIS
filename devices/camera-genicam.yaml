@@ -1,0 +1,6 @@
+name: Other GenICam camera
+what: Any camera of Basler, FLIR (Teledyne), Allied Vision and others with USB3 Vision or GigE Vision, with the software of its maker
+kind: behaviour_camera
+driver: genicam
+automatic: false
+settings: {}

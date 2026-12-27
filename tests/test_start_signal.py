@@ -24,7 +24,8 @@ def name():
     name = f"pyris-test-{uuid.uuid4().hex}"
     yield name
     for folder in ("/dev/shm", "/tmp"):
-        Path(folder, name).unlink(missing_ok=True)
+        for file in Path(folder).glob(f"{name}*"):
+            file.unlink()
 
 
 def until(done, seconds=30):
@@ -126,7 +127,7 @@ def test_images_belong_to_the_recording_by_the_time_of_the_edges(name, tmp_path)
     from pyris.engine.behaviour.eyefile import read_eye
 
     class Camera:
-        n = 0
+        n, stamp, clock = 0, None, None
 
         def start(self):
             pass
