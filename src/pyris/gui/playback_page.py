@@ -150,7 +150,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.table.cellClicked.connect(self._row_clicked)
         self.which = p.which
         body.insertLayout(0, self._build_folder())
-        row = QtWidgets.QHBoxLayout()
+        self.list_row = row = QtWidgets.QHBoxLayout()
         self.refresh_btn = QtWidgets.QPushButton("Refresh list")
         self.refresh_btn.setIcon(icon("arrow-clockwise"))
         self.refresh_btn.clicked.connect(lambda: self.refresh())

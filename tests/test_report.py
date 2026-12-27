@@ -125,6 +125,47 @@ def test_a_long_log_in_several_files(tmp_path):
     assert "Somebody" in found.names and found.steps == ["12:30:00  warning: Somebody is late"] and found.setup.startswith("settings of its own")
 
 
+def test_the_last_lines_of_the_log(tmp_path):
+    file = journal.start(folder=tmp_path / "logs")
+    journal.write("INFO", f"Setup {report.REPO_ROOT / 'rigs' / 'rig1-wf-2c' / 'rig.yaml'}, profile Somebody/opto, simulated")
+    for i in range(150):
+        journal.write("INFO", f"line {i} of many")
+    journal.write("ACTION", "pyRIS rig1-wf-2c > Session > Mouse ID: = 'Zelda7'")
+    journal.write("ACTION", f"{report.WISH_TITLE} > Title: = 'more'")
+    journal.write("COMMAND", "set_folder('" + FOLDER + "')")
+    journal.write("DEVICE", "camera 0: start({roi: [1, 2], notes: 'the pup\\'s ear', by: \"Ann O'Hara\", fps: 30.5})")
+    journal.write("DONE", "names: ['Bob', 'cut off")
+    journal.write("INFO", f"Zelda7 is saved in {FOLDER}")
+    journal.write("ERROR", "It went wrong\n" + an_error())
+    written(file, "It went wrong")
+    journal.write("INFO", "after the error")
+    written(file, "after the error")
+    journal.stop()
+    r = report.of_problems(["It went wrong"], file)
+    lines = r.log.splitlines()
+    assert len(lines) == report.LOG_LINES and lines[-1].endswith("ERROR    It went wrong") and "after the error" not in r.log
+    assert lines[-2].endswith("INFO     <name> is saved in <path>") and lines[-5].endswith("COMMAND  set_folder")
+    assert lines[-4].endswith("camera 0: start({roi: [1, 2], notes: '…', by: '…', fps: 30.5})") and lines[-3].endswith("names: ['…', '…'")
+    assert lines[-6].endswith("Mouse ID: set") and "line 56 of many" in lines[0]
+    whole = report.of_crash(file, None)
+    assert "Setup rig1" not in whole.log and "after the error" in whole.log
+    for text in (r.log, whole.log):
+        assert not [p for p in PRIVATE if p in text]
+    assert report.LOG_HERE in r.text and "last 100 lines" in r.text and not report.too_long(r.title, r.text)
+    issue = report.with_log(r.text, r.log)
+    assert report.LOG_HERE not in issue and r.log in issue and len(issue) < 65_536
+    assert report.with_log("without the place", r.log) == "without the place"
+    first = tmp_path / "short.log"
+    first.write_text(f"10:00:00.000  INFO     Setup {report.REPO_ROOT / 'rigs' / 'rig1-wf-2c' / 'rig.yaml'}, profile Somebody/opto\n", encoding="utf-8")
+    assert report.of_crash(first, None).log == "10:00:00  INFO     Setup rig1-wf-2c, real devices"
+
+
+def test_a_request_for_a_feature():
+    r = report.of_wish({"_path": str(report.REPO_ROOT / "rigs" / "rig1-wf-2c" / "rig.yaml")}, {"Zelda7"})
+    assert r.title == "Feature request: " and report.WISHED in r.text and "- Setup: rig1-wf-2c\n" in r.text and not r.log
+    assert "Setup:" not in report.of_wish().text and r.cleaned("", "for Zelda7")[1] == "for <name>"
+
+
 def test_the_version_is_that_of_git(tmp_path):
     out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=report.REPO_ROOT, capture_output=True, text=True)
     if out.returncode:
@@ -215,7 +256,15 @@ def test_the_window(app, log, monkeypatch):
         w.open_btn.click()
         assert len(opened) == 1
         assert parse_qs(urlsplit(opened[0]).query) == {"title": [w.title.text()], "body": [w.text.toPlainText()]}
-        assert "press Create" in w.status.text()
+        assert "press Create" in w.status.text() and "Ctrl+V" in w.status.text()
+        assert w.log.isVisible() and QtWidgets.QApplication.clipboard().text() == report._block(w.log.toPlainText())
+        w.log.setPlainText(f"to {FOLDER}")  # what is changed there is looked through as well
+        w.open_btn.click()
+        assert len(opened) == 1 and w.log.toPlainText() == "to <path>"
+        QtWidgets.QApplication.clipboard().setText("mine")
+        w.text.setPlainText("Without the log")
+        w.open_btn.click()
+        assert len(opened) == 2 and QtWidgets.QApplication.clipboard().text() == "mine" and "Ctrl+V" not in w.status.text()
         w.text.setPlainText("long " * 3000)
         w._look()
         assert not w.open_btn.isEnabled() and "Too long" in w.status.text()
@@ -223,6 +272,36 @@ def test_the_window(app, log, monkeypatch):
         assert strip.report is None
         strip.clear()
         assert strip.isHidden()
+    finally:
+        window.close()
+        window.deleteLater()
+        app.processEvents()
+
+
+def test_the_window_for_a_request(app, monkeypatch):
+    from PySide6 import QtGui, QtWidgets
+
+    from pyris.engine import helpers
+    from pyris.gui.report_window import RequestButton
+    opened = []
+    monkeypatch.setattr(QtGui.QDesktopServices, "openUrl", lambda url: opened.append(bytes(url.toEncoded()).decode()) or True)
+    monkeypatch.setattr(helpers, "recording", lambda: False)
+    window = QtWidgets.QWidget()
+    button = RequestButton()
+    QtWidgets.QVBoxLayout(window).addWidget(button)
+    window.show()
+    button.click()
+    w = button.window_
+    try:
+        until(app, lambda: w.report is not None)
+        assert w.windowTitle() == report.WISH_TITLE and not w.log.isVisible()
+        assert not w.open_btn.isEnabled() and "title" in w.status.text()  # a title of its own first
+        w.title.setText(w.title.text() + "two mice at once")
+        w._look()
+        w.open_btn.click()
+        assert parse_qs(urlsplit(opened[0]).query)["title"] == ["Feature request: two mice at once"]
+        w.close()
+        assert button.window_ is None
     finally:
         window.close()
         window.deleteLater()
