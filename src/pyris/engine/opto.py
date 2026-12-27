@@ -27,6 +27,7 @@ from pathlib import Path
 import numpy as np
 import yaml
 
+from .galvo_steps import Steps, divide
 from .laser import shortest_pulse_us, shutter_ms
 from .savefile import write_text
 
@@ -207,6 +208,11 @@ def expand(plan: OptoPlan, calibration, rate_hz: float, galvo_cfg: dict, laser_c
     except ValueError as error:
         return PulseTable.empty(), [str(error)]
     analog = laser_cfg.get("power_control", "usb") == "analog"
+    try:
+        steps = Steps.of(galvo_cfg, laser_cfg, rate_hz)
+    except ValueError as error:
+        return PulseTable.empty(), [str(error)]
+    one_step = settle
 
     on, off, gt, gv, pt, pp, log = [], [], [], [], [], [], []
     powers = set()
@@ -235,6 +241,8 @@ def expand(plan: OptoPlan, calibration, rate_hz: float, galvo_cfg: dict, laser_c
         if ev.freq_hz <= 0 or ev.n_pulses < 1:
             errors.append(f"{tag}: frequency and number of pulses must be positive.")
             continue
+        # from point to point, with the steps of the longest way between two of them
+        settle = one_step * (steps.longest(volts, round_trip=True) if steps else 1)
         period = rate_hz / ev.freq_hz
         plen = int(round(ev.pulse_ms * 1e-3 * rate_hz))
         if plen < min_pulse:
@@ -256,7 +264,7 @@ def expand(plan: OptoPlan, calibration, rate_hz: float, galvo_cfg: dict, laser_c
             dwell = (plen - n * settle) // n
         if dwell < 1:
             errors.append(f"{tag}: {n} points do not fit in a {ev.pulse_ms} ms pulse "
-                          f"({galvo_cfg['settle_us']} µs settle per point). Use fewer points or longer pulses.")
+                          f"({settle / rate_hz * 1e6:g} µs settle per point). Use fewer points or longer pulses.")
             continue
         powers.add(ev.power_mw)
         # points that fit in one pulse; with a fixed dwell that is too long for all of them, the next
@@ -327,6 +335,13 @@ def expand(plan: OptoPlan, calibration, rate_hz: float, galvo_cfg: dict, laser_c
         power_t=np.asarray(pt, dtype=np.int64)[np.argsort(np.asarray(pt, dtype=np.int64), kind="stable")],
         power_mw=np.asarray(pp, dtype=float)[np.argsort(np.asarray(pt, dtype=np.int64), kind="stable")],
         log=[log[i] for i in order], powers_used=sorted(powers))
+    if steps and not errors:
+        try:
+            table = divide(table, park, steps, rate_hz)
+            if table.galvo_t[0] < 0:
+                errors.append(f"{spans[0][2]} starts too early: the mirrors go there in several steps (largest step {steps.volts:g} V) after the first frame.")
+        except ValueError as error:
+            errors.append(str(error))
     return table, errors
 
 

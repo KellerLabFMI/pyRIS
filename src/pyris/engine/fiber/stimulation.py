@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..galvo_steps import Steps, divide
 from ..laser import shortest_pulse_us, shutter_ms
 from ..opto import PulseTable
 
@@ -84,6 +85,8 @@ def pulse_table(schedule, fiber_volts: dict, fiber_px: dict, sched, cfg) -> Puls
             times.append(on[-1] + pulse + 1)
             values.append(value)
     on = np.array(on, dtype=np.int64)
-    return PulseTable(on, on + pulse, np.array(move_t, dtype=np.int64), np.array(move_v, dtype=float).reshape(-1, 2),
-                      np.array(power_t, dtype=np.int64), np.array(power, dtype=float), log,
-                      sorted({float(t.condition.power_mw) for t in schedule.trials}))
+    table = PulseTable(on, on + pulse, np.array(move_t, dtype=np.int64), np.array(move_v, dtype=float).reshape(-1, 2),
+                       np.array(power_t, dtype=np.int64), np.array(power, dtype=float), log,
+                       sorted({float(t.condition.power_mw) for t in schedule.trials}))
+    rate = sched.sample_rate_hz
+    return divide(table, park, Steps.of(cfg["galvo"], cfg["laser"], rate), rate)

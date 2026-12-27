@@ -399,6 +399,7 @@ against the `.wid` before the raw file may be deleted (off by default).
   dwell per point. A generator makes one event per target per block, in order or shuffled (seeded).
 - With several points in one pulse the galvos hop from point to point; the laser is blanked for the
   galvo settle time (300 µs) at each hop.
+- Largest step (`galvo.max_step_v`, `engine/galvo_steps.py`): see section 8.
 - Checks before the start: targets exist, galvo volts within limits, power ≤ `laser.max_power_mw`,
   pulses fit the train, events do not overlap and end inside the recording, a calibration exists.
   Different powers per event need analog power control (`laser.power_control: analog`); over USB one power is set per recording.
@@ -753,6 +754,12 @@ after a restart because devices are opened at start.
   100 Hz, default 1 Hz). The sine is a board waveform (`SineGenerator`), not a timer. An axis that is not tested waits
   at the centre. The laser stays as it is, so off unless it is switched on by hand. Every change of an output during the
   test stops the sine and starts it again, so a light switched off is off at once. Afterwards the galvos are parked.
+- Largest step of the galvos (`galvo.max_step_v`, widefield and fiber photometry): no mirror is moved further than this at once. A longer way is made in equal
+  steps, each followed by `galvo.settle_us`, and the laser is off from the first step until the mirrors stand still at the end. In a run the steps are samples of
+  the board: a move begins earlier if the next pulse needs it, and a plan without enough dark time for it is refused before the start. While nothing runs (aiming, parking,
+  after Stop) the steps are timed by software. Twice `galvo.limit_v` or more (the default, 20 V) divides nothing. Two moves can still be longer: the first one
+  after the program opens and the one after Stop, if the board cannot measure its own analog outputs (`_hw_galvos`), because then the place of the mirrors is not
+  known, or only as of the last samples counted. The two-photon scan heads do not have this setting.
 - Test inputs (`gui/input_tests.py`, Channels pages of the auxiliary recorder and of the ephys): only looks at what is read anyway, four times per second and only while the page is
   seen; with a closed loop that needs the computer as rarely as the other plots (`live_view.due`). The outputs of the ephys are on that page too.
 - The test pulse of the Opto page is a board waveform (`pulse_generator`), so its length does not depend on the window.
@@ -816,7 +823,7 @@ after a restart because devices are opened at start.
    with the PC busy (raise `board.buffer_s` if needed).
 3. LED rise/fall times against `led_limits.min_on_us` and the guard time.
 4. OBIS: digital modulation mode and the commands in `ObisLaser.COMMANDS`.
-5. Galvo scale and limits (`galvo.limit_v`, `galvo.park_v`, `galvo.settle_us`).
+5. Galvo scale and limits (`galvo.limit_v`, `galvo.park_v`, `galvo.settle_us`, `galvo.max_step_v`).
 6. Write speed of the data disk (`storage.disk_mb_per_s`; 1.0 GB/s measured on the PC this was written on, a RAID
    behind a PERC H730P; Windows takes more for a while by keeping it in memory): 2 cameras x 1200 x 1108 x 2 bytes x 100 Hz = 530 MB/s.
 7. Meaning of `ROI_Constant`, `ROI_height`, `ROI_width` in the existing `.wii` files.
