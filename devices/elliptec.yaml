@@ -1,0 +1,9 @@
+# Laser power with a half-wave plate in front of a polariser.
+name: Thorlabs Elliptec ELL14
+what: "Laser power with a half-wave plate in a motorised rotation mount, on a COM port"
+kind: power
+driver: elliptec
+automatic: false
+settings:
+  power:
+    motor: 0  # address of the module as delivered

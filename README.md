@@ -63,6 +63,7 @@ To look at recordings in any folder, no setup is needed: press [Data viewer](doc
    |---|---|
    | pco cameras | `uv sync --extra hardware` |
    | Photometrics camera | `uv sync --extra photometrics` |
+   | Hamamatsu or Andor camera | `uv sync --extra cameras` |
    | two-photon | `uv sync --extra twophoton` |
    | behaviour camera | `uv sync --extra behaviour` |
    | electrodes with an XDAQ | `uv sync --extra xdaq` |
