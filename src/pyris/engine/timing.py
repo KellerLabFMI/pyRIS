@@ -64,7 +64,7 @@ from __future__ import annotations
 import math
 from dataclasses import asdict, dataclass, field
 
-from .config import camera_timed, exposure_inputs, leds_apart
+from .config import camera_timed, exposure_inputs, leds_apart, line_time_us
 
 MAX_LEDS = 2  # that a Listener can switch in turn (ledswitch.py)
 MODES = ("simultaneous", "minimal_crosstalk", "sequential")
@@ -115,7 +115,7 @@ class SensorModel:
         s = cfg["sensor"]
         return cls(
             width=int(s["width"]), height=int(s["height"]),
-            line_time_s=float(line_time_s if line_time_s else s["line_time_us"] * 1e-6),
+            line_time_s=float(line_time_s if line_time_s else line_time_us(cfg) * 1e-6),
             dual_half_readout=bool(s["dual_half_readout"]),
             roi_x_step=int(s["roi_x_step"]), roi_y_step=int(s["roi_y_step"]),
             roi_symmetric_vertical=bool(s["roi_symmetric_vertical"]),

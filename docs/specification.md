@@ -96,7 +96,8 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
 pco.edge 4.2 CLHS (fibre optic): as the Camera Link version, with 9.68 µs per row, region steps 16 x 1, no symmetry needed,
 274 instead of 272 MHz. The driver takes the pixel rate of the camera nearest to the one in `devices/`, within 2 %.
 
-Prime 95B: rules from FiberQuest's tests: port 0, speed 1, gain 1 is the only 16 bit mode; clearing "Never"; ask the camera
+Prime 95B: rules from FiberQuest's tests: port 0, speed 1, gain 1 is the only 16 bit mode; speed 0 has 12 bit with three
+gains, of which pyRIS takes the first, "Full well" (only with `sensor.fast_readout`, never tried; other models: the fastest entry of PyVCAM's table with these bits); clearing "Never"; ask the camera
 nothing but frames while it runs (its readout time, asked then, ends the run); all filters in the camera off, or no start.
 
 ### Several setups on one computer (gui/units_window.py)
@@ -955,6 +956,17 @@ Widefield only. It replaces the ROI templates of the LabVIEW program and its cal
 - After the merge, `.github/workflows/speed-note.yml` writes the table as a comment on the pull request and adds it to the branch
   `speed-history` (`tools/speed_note.py`): all values in `history.csv`, and in its `README.md` the change of each merge against the fixed version.
 
+## Test coverage (.github/workflows/coverage.yml)
+
+- Once a night, if `master` has changed, GitHub runs all tests on Windows and Linux with coverage.py and joins both: a line counts as covered
+  if a test ran it on one of the two. It is a workflow of its own, so that the merge queue does not get slower. No merge depends on the result.
+- The branch `coverage` has the result (`tools/coverage_note.py`): the percentage per folder and the files with most lines left in its `README.md`,
+  every night in `history.csv`. The page of the run has a report with every line (`coverage-lines`).
+- Lines in processes that pyRIS starts count too. A process that is killed writes nothing, so the true value is a little higher.
+- Linux draws the virtual reality without a graphics card (extra `vr`). `engine/vr/scene.py` is left out: it runs only on the card, never in Python.
+- Low values are expected for `drivers/`: the tests have only simulated devices. A covered line was run, which does not mean that its result was checked.
+- By hand: `uv run --group coverage --extra twophoton --extra behaviour coverage run tools/part_of_tests.py 1/1`, then `coverage combine` and `coverage report`.
+
 ## User profiles
 
 - `engine/users.py`, `engine/profiles.py`, `gui/profile_dialog.py`. `users/<user>/user.yaml` has what belongs to the user on every setup (the
@@ -1280,7 +1292,7 @@ always ends downwards by `stage.backlash_um`. Farther than `stage.max_goto_um` (
 its way to the target, within `stage.unexpected_um`. If two readings in a row say otherwise, or a move does not arrive in `timeout_s`, the stage is
 stopped and left to the box: pyRIS moves nothing until *Take control*, which is refused while the stage moves. *Leave to box* does the same by
 hand. Jobs and z series that are under way end with an error. Stop goes before everything that waits, drops the moves that wait, and has to be
-confirmed by the controller (three tries). All this lowers the risk; it cannot rule out a collision. The commands of the MCM5000 have no
+confirmed by the controller (three tries); z is stopped first. All this lowers the risk; it cannot rule out a collision. The commands of the MCM5000 have no
 checksum, so two senders on one serial line can garble a move into another valid one. So as long as `stage.shared_line` is
 not `false`, moving the stage with pyRIS is locked (`devices.locked`), and that is how every setup starts. It is one lock for everything that moves the stage
 (arrows, *Go to*, *Move there*, *Calibrate*, a search in depth, z series, recordings at several locations): their buttons are grey and say on hover to use only
@@ -1298,6 +1310,15 @@ matrix. The shift with depth is kept too (`calibration.sideways`, µm per µm), 
 writes the volts of the resonant scanner and the whole range of the y galvo. `enter` takes the size from the user, width and height apart
 (`calibration.size_entered`), and leaves that matrix alone too; a later measurement replaces it. The Stage panel shows the size in use, with where it
 comes from, in the heading of this part, which is a line that is there anyway: Saved locations has to stay in view on a screen of 1080 lines. The page PSF does not, because it measures at a zoom of its own.
+
+**Values of the axes, found by hand** (`stagevalues.py`, `gui/twophoton/stage_values.py`, in Settings, Stage x, y, rotation and Stage z). The user moves one axis, pyRIS
+reads the counts of all five motors (`Stage.counts`; `counts_once` if the stage is not open, which opens the port for this reading alone). It sends only `?8` (encoder)
+and `?0` (steps that were ordered), with at least 50 ms for each command, as Iris and Thorlabs' own program do. At the very end of its travel a motor answers `LL` or `UL` instead of a number: the user moves it back a little and reads again. While the stage is
+locked, `begin` and `read` need `hands_off` for each reading: the user says that nobody touches the control box and that Iris is closed. The box may stay connected, its display and Iris read side by side too; the tick goes out after each. The lock stays as it is.
+Two readings in a row, of at most four, have to agree within 3 counts, encoders and steps: an answer that was garbled or meant for the display of the box is not taken. The motor is the one that counted most; if another moved by more than 5 % of it, the measurement is refused. The counts are the mean
+of the way there and the way back; more than 2 % between them is a warning. z has to be moved up, which gives its direction. The travel is what lies between the two ends that the
+user went to. pyRIS reads the encoder and orders steps, and one µm is not the same number of both (Iris: x 2 counts, 25.6 steps), so an axis has `counts` and `steps`, both from
+the same move (`steps_of`). Before a move the driver asks for both. If they put the axis at places that differ by more than `unexpected_um`, it refuses, because wrong numbers or a lost zero would send the stage somewhere else. A measurement within 5 % of the entered counts, and with the same steps for each count, confirms the entered numbers instead of replacing them. New counts take out a travel that was entered for others, and without one the real stage is not opened. *Enter in the settings* saves for the next start.
 
 **Finding a reference again** (`register.py`, `finder.py`).
 

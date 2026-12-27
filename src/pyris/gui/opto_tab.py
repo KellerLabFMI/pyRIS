@@ -16,6 +16,7 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
 from ..engine import opto as opto_mod
+from ..engine.config import top_count
 from ..engine.optics import wavelength_color
 from ..engine.stim.rows import source_nm
 from .borders import SIDE, UP, Borders
@@ -194,8 +195,9 @@ class OptoTab(QtWidgets.QWidget):
     def _make_images(self) -> list[ImagePanel]:
         e = self.engine
         first = e.installed[0]
-        return [ImagePanel(f"{e.cfg['cameras'][first]['suffix']} · camera {first}", (e.sensor.width, e.sensor.height),
-                           corner_thumbnail=True)]
+        panel = ImagePanel(f"{e.cfg['cameras'][first]['suffix']} · camera {first}", (e.sensor.width, e.sensor.height), corner_thumbnail=True)
+        panel.set_top_count(top_count(e.cfg))
+        return [panel]
 
     def _expand(self, duration_s):
         """(laser segments [(on, off, target)], ticks per second, errors, words about the plan)"""
