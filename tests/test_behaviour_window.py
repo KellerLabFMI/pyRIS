@@ -283,7 +283,7 @@ def test_the_marks_of_many_body_parts_differ():
 
 
 def test_an_animal_in_an_arena(make):
-    w = make({"method": "arena"})
+    w = make({"method": "arena"}, first_s=60.0)  # no recording meanwhile: it would refuse other settings
     assert w.arena_row.isVisibleTo(w) and not w.pupil_row.isVisibleTo(w) and not w.model_field.isVisibleTo(w) and not w.pad_field.isVisibleTo(w)
     w.until(lambda: w.engine.ready)
     if not w.engine.listening:
