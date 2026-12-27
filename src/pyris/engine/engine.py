@@ -913,7 +913,7 @@ class Engine(StartsUp):
     def _new_files(self, cfg, chans, given: int | None = None) -> tuple[int, dict]:
         """The next stack ID and the file names for it. A number whose files already exist (test numbers in a
         folder that has some) is passed over: recorded data is never written over. given: the one that another program has taken."""
-        info = {"setup": rig_name(cfg), "experimenter": self.session.get("experimenter", "")}
+        info = {"setup": rig_name(cfg), "experimenter": self.session.get("experimenter", ""), "mouse": self.session.get("mouse_id", "")}
         raw_ending(cfg, ".wid")  # one that cannot be used is refused before a number is taken
         while True:
             stack = given if given is not None else stackid.take_next(cfg, self.test_numbers, info)

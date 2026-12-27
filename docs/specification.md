@@ -333,6 +333,29 @@ to arrival order and says so.
 - Simulated devices never touch the lab's folder or the file for the auxiliary program.
 - Left for later: spare numbers on the computer for when the NAS is down.
 
+## 4b. Backup (engine/calliopy_backup.py, engine/backup.py, engine/backup_links.py, engine/data_paths.py, engine/lab_config.py, gui/backup_panel.py)
+
+- Calliopy makes the backup, with the ExpLog as the usual way. pyRIS only calls it: `engine/calliopy_call.py`, standard library only, is run by the Python that has Calliopy, and its log comes
+  back line by line. If Calliopy or its functions are missing, pyRIS makes the backup itself (`calliopy_backup.really`) and says so on the page and in the log. With `enforce_calliopy` in
+  Lab-Config it never does: nothing is copied then.
+- While `helpers.recording()`, the whole process of Calliopy is suspended (Windows: `NtSuspendProcess`, else `SIGSTOP`), so Calliopy needs to know nothing about recordings. It ends
+  when pyRIS ends.
+- `data/recorded_data.json` is written in a thread, never while recording, by each window for its programs; what other computers save comes from `linked.py`.
+- Before closing: a recording of the last 7 days counts as not backed up if no backup of this computer has finished it (`data/backed_up.json`) or a file of it is newer than that backup.
+
+The following is the backup by pyRIS itself.
+
+- After `primary_backup` and `check_backup` of the lab's MATLAB code. The experiment database that they ask for user and animal is replaced by the file of the
+  stack ID (`experimenter`, `mouse`): all computers read the same, so their files come into one folder. If that folder cannot be reached, nothing is copied.
+- One thread for each job. `Job._wait` is called before every piece of 4 MB: it waits while `helpers.recording()`, and ends the job after *Stop*.
+- Copied as `<name>.<computer>.part`, compared by the kind of [checksum](files.md#checksums) that the user has chosen, then renamed. Never written over, except a combined file by a newer one that is not smaller, and `_check.log` by one that begins with the old one.
+- Left out of the MATLAB code: the confirmation of the folders in a dialog, emails, data that should have been deleted, folders that are not in the
+  database, and the archive. The sizes of `.bin` and `.lvd` are compared within a mouse and day, not an experiment. "Three copies" is only told if they are in the same backup folder.
+- Other computers of the setup (`streams.linked`: what the rig files name, from any side) are asked by a file in `.pyris_backup` of the first folder of `storage_path`, or of the Main's shared folder if Lab-Config has none, and answer
+  there with their log. Nothing is read from another computer, because it may be recording. While a computer records it neither looks for requests nor answers, except once
+  that it waits. The window looks every 5 s, in a thread.
+- `S1-T<number>.nwb` is always copied: it may be the only copy left on the computer. `COMBINED_IN_USE` unlocks `S1-T<number>.h5`. Both are copied beside the original files, never in their place.
+
 ## 5. Compression
 
 The `.wid` is always written, unless images go straight into NWB (5a), which has no compressed copy. Online compression (off by default, switched on in Settings, *Storage*; the Imaging page only says that it is on) is a separate low-priority process that reads the
