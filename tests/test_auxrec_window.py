@@ -257,13 +257,13 @@ def test_the_line_under_the_save_folder_says_if_it_cannot_be_used(window, tmp_pa
 
 
 @no_recording
-def test_the_pencils_are_seen_only_in_the_column_under_the_mouse(window):
+def test_the_pencil_is_seen_only_in_the_cell_under_the_mouse(window):
     from PySide6 import QtCore, QtGui, QtWidgets
     window.show_page("Channels")
     table, typed = window.channels.table, window.channels.typed
 
-    def pencils(column):
-        """Is one drawn in the first row of this column?"""
+    def pencils(row, column):
+        """Is one drawn in this cell?"""
         seen = []
         typed.pencil = type("Pencil", (), {"paint": lambda self, painter, at: seen.append(at)})()
         picture = QtGui.QPixmap(400, 40)
@@ -271,20 +271,22 @@ def test_the_pencils_are_seen_only_in_the_column_under_the_mouse(window):
         option.initFrom(table)
         option.widget, option.rect = table, QtCore.QRect(0, 0, 300, 30)
         painter = QtGui.QPainter(picture)
-        typed.paint(painter, option, table.model().index(0, column))
+        typed.paint(painter, option, table.model().index(row, column))
         painter.end()
+        assert all(at.right() > 290 for at in seen)  # at the right end
         return len(seen)
 
-    def point(part, x):
-        at = QtCore.QPointF(x, 5)
+    def point(row, column):
+        part, at = table.viewport(), QtCore.QPointF(table.visualRect(table.model().index(row, column)).center())
         none = QtCore.Qt.MouseButton.NoButton
         QtWidgets.QApplication.sendEvent(part, QtGui.QMouseEvent(QtCore.QEvent.Type.MouseMove, at, part.mapToGlobal(at), none, none, QtCore.Qt.KeyboardModifier.NoModifier))
-    assert not pencils(3) and not pencils(6)
-    for part in (table.viewport(), table.horizontalHeader().viewport()):
-        point(part, table.columnViewportPosition(3) + 5)
-        assert pencils(3) and not pencils(6)
-        QtWidgets.QApplication.sendEvent(part, QtCore.QEvent(QtCore.QEvent.Type.Leave))
-        assert not pencils(3)
+    assert not pencils(0, 3)
+    point(0, 3)
+    assert pencils(0, 3) and not pencils(1, 3) and not pencils(0, 6)
+    point(1, 3)
+    assert pencils(1, 3) and not pencils(0, 3)
+    QtWidgets.QApplication.sendEvent(table.viewport(), QtCore.QEvent(QtCore.QEvent.Type.Leave))
+    assert not pencils(1, 3)
 
 
 def test_a_field_is_opened_with_the_pencil_beside_it(window):

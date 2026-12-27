@@ -209,7 +209,7 @@ because a setup can have several boards.
   inputs on its own page *Channels*.
 - *Outputs*: all lines that the boards give, and *Test outputs* beside them.
 - *Device* and *Module* above each table show only the lines of one board or one part of the setup, such as *Shutters* or *Light sources*.
-- The pencils change the name, the line, the board and the description. They are seen in the column that the mouse is on. Then press *Apply*. A name or a description counts at once, also in *Test outputs*. A line or a board
+- The pencils change the name, the line, the board and the description. Each is seen while the mouse is on its cell. Then press *Apply*. A name or a description counts at once, also in *Test outputs*. A line or a board
   of a device counts after a restart; lines for stimulation and valves at once. A line that another output has is refused. Where all lines of a device are on one
   board, another board counts for all of them.
 - *Add output*: a line of your own with a name, for whatever you connect, or a line that pyRIS knows and that has none yet. It is low except when you try it in
