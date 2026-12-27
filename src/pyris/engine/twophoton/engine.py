@@ -1752,6 +1752,15 @@ class TwoPhotonEngine(StartsUp):
                 return
             self._handle(kind, data)
 
+    def _read_the_last(self) -> None:
+        """While the acquisition process ends: it does so only when all that it has said was read, also the images that no job of the stage waits for any more."""
+        self._read_messages()
+        try:
+            while True:
+                self._steps.get_nowait()
+        except queue.Empty:
+            pass
+
     def _from_disk(self, job) -> int:
         """After the acquisition process has ended: what is in the files that it was writing, so that they are described. Returns
         the frames per channel of all files."""
@@ -2112,7 +2121,7 @@ class TwoPhotonEngine(StartsUp):
         used = [k for k in ("scanner", "digitizer") if "label" in self.scan_state.get(k, {})]
         self.commands.put(("quit",))
         if self._parking is None and self.process.exitcode is None:
-            if end_process(self.process, 10, self._read_messages):
+            if end_process(self.process, 10, self._read_the_last):
                 wait_for(lambda: self._closed is not None, 1, self._read_messages)
                 if self._closed is None:
                     raise RuntimeError(f"The acquisition process did not say that they are closed. {look}")

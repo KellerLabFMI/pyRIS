@@ -91,6 +91,20 @@ def test_no_images_any_more(start):
     assert details(e)["result"]["channels"]["ch525"]["written"] == 40
 
 
+def test_closing_does_not_wait_for_images_that_nobody_reads(start):
+    """Those that a job of the stage has asked for, which was then cancelled."""
+    e = start()
+    e.start_live()
+    until(lambda: e.state == "live" and e.progress.get("rate_hz", 1), e)
+    for number in range(3):
+        e.commands.put(("grab", {"number": number, "frames": 2, "layer": 0, "skip": 0}))
+        time.sleep(0.5)  # one after the other
+    assert not e._steps.empty()
+    began = time.monotonic()
+    c = e.shutdown()
+    assert not c.failed and time.monotonic() - began < 9
+
+
 def test_acquisition_process_dies(start):
     e = start()
     e.set_laser_shutter(True)
