@@ -26,7 +26,7 @@ from ...engine.renamed import new_name
 from .. import theme
 
 
-MAIN = "Main starts every recording and takes its stack ID. A listener waits for the start trigger and records along."
+MAIN = "Main starts every recording and takes its stack ID. A listener records along on its trigger."
 
 
 def roles(main: str, listeners) -> str:
@@ -87,7 +87,7 @@ class Starter(theme.ShortCombo):
 
     def _as_choice(self, box) -> None:
         box.setAccessibleName("Main and listener")
-        box.help = f"{MAIN} On the auxiliary computer: Record there, Listen here"
+        box.help = f"{MAIN} If it is another computer, press Listen here"
         for words, name in self._names():
             box.addItem(words, name)
         box.setCurrentIndex(max(0, box.findData(self.cfg.get("started_by", ""))))

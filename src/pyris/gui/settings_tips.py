@@ -1,6 +1,8 @@
 """What each setting does, in one or two lines, shown when the mouse is over its field. By its place in the settings; * is any one step of it.
 A field that needs words of its own setup gets them where it is made (tip=). tests/test_hover_texts.py finds a field without."""
 
+from ..engine.config import LAB_REPO
+
 SERIAL_PORT = "The COM port of the PC to which it is plugged in, as in the Device Manager of Windows, for example COM3"
 BAUD = "The speed of its serial line. It has to be the one that the device uses, see its manual"
 IN_NI_MAX = "The name that the board has in NI MAX, for example Dev1"
@@ -8,8 +10,8 @@ SIMULATED = "Simulated: made-up data, no hardware is used"
 
 TIPS = {
     # every program
-    "file_prefix": "How the names of the files begin; the stack ID follows: S1-T350012. Main and Listeners need the same one, else their files are "
-                   "not put together",
+    "file_prefix": "Stands before the stack ID in all file names. Main and Listeners need the same one. "
+                   f"For all setups at once: file_prefix in pyris/rigs/lab.yaml of {LAB_REPO}",
     "min_free_disk_gb": "A warning appears when less than this is free where recordings are saved",
     "mouse_folder_keep_days": "Only what is on the server with the same content",
     "display.playback_after_recording": "The recording is opened by itself on the page Data viewer as soon as its files are closed",

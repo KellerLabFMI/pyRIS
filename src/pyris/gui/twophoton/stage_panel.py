@@ -376,8 +376,8 @@ class StagePanel(theme.Panel):
         left = ", ".join(f"{NAMES[a]} by -{back:,.0f} to +{on:,.0f}{'°' if a == 'rotation' else ' µm'}" for a, (back, on) in room.items())
         self.control.setText("Take control" if released else "Leave to box")
         self.control.setToolTip(f"Let pyRIS move the stage. Look at the microscope first: it may move {s['room_xy_um']:,.0f} µm in x and y, "
-                                f"{s['room_up_um']:,.0f} up, {s['room_down_um']:,.0f} down, turn {s['room_deg']:g}° (Settings)" if released else
-                                "Stop the stage and leave it to the control box: pyRIS moves nothing until you take control again." +
+                                f"{s['room_up_um']:,.0f} µm up, {s['room_down_um']:,.0f} µm down, turn {s['room_deg']:g}° (Settings)" if released else
+                                "Stops the stage and leaves it to the control box until you take control again." +
                                 (f" From here pyRIS may still move {left}" if left else ""))
         self.control.setEnabled(link.connected)
         can_move = free and not released  # the origin and the kept z are only noted: the control box may have moved there
