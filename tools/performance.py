@@ -446,6 +446,26 @@ def measure_electrodes():
     _signals(_made("electrodes", "electrodes"), _listens, _shows_traces)
 
 
+def measure_human_eeg():
+    _signals(_made("human-eeg", "electrodes", electrodes="openbci-cyton"), _listens, _shows_traces)
+
+
+def measure_person_world():
+    """The virtual reality for a person: what each picture needs before it is drawn."""
+    from pyris.engine.person import settings, walk
+    from pyris.engine.person.plan import screen_values
+    s = {**settings.PERSON_STIMULI, "show": settings.WORLD_, "seed": 1}
+    s["world"] = {**s["world"], "stimulus": "tunnel_2d", "by": "stick", "mismatch": {**s["world"]["mismatch"], "on": True}}
+    plan, screen = walk.Walk(s), screen_values({**s["screen"], **settings.SIMULATED_SCREEN})
+
+    def pictures():
+        loop, someone = walk.Loop(plan.plan), walk.Someone(plan.plan)
+        for k in range(12000):
+            t = k / 120
+            walk.on_screen(plan, loop, loop.step(t, someone(t)), screen)
+    return {"virtual reality for a person, 12000 pictures, ms": _shortest(pictures, 3) * 1000, "its plan, ms": _shortest(lambda: walk.Walk(s), 5) * 1000}
+
+
 def measure_neuropixels():
     """All 384 channels of a probe."""
     _signals(_made("neuropixels", "electrodes", electrodes="neuropixels-pxi"), _listens, _shows_traces)
@@ -840,6 +860,120 @@ def measure_spikegadgets_driver():
         return len(data)
     board.data = SimpleNamespace(recv_into=receive)
     return {"read 1 s of 256 electrodes, SpikeGadgets, ms": _reads(board, prepare)}
+
+
+def _fed(board, feed) -> None:
+    """Before each read the library hands over what came meanwhile, in a real recording from a thread of its own. That costs time too."""
+    read = board.read
+
+    def both():
+        feed()
+        return read()
+    board.read = both
+
+
+def measure_intan_driver():
+    from types import SimpleNamespace
+
+    import numpy as np
+    t, patch = _imitation("test_other_electrode_boards")
+    rhx = t.Rhx("ControllerRecordUSB3", (("A", 128), ("B", 128)))
+    board = t.intan_rhx.IntanRHX(t.settings("intan", [f"{p}1-{k + 1}" for p in "AB" for k in range(128)], command_port=rhx.ports[0], data_port=rhx.ports[1]))
+    board.open()
+    blocks = np.zeros(300, board._block)  # more than 1 s
+    blocks["magic"] = t.intan_rhx.MAGIC
+    blocks["rows"]["values"] = np.random.default_rng(0).integers(30000, 35000, blocks["rows"]["values"].shape)
+    laid_out, at, first = memoryview(b""), 0, 0
+
+    def prepare():
+        nonlocal laid_out, at, first
+        blocks["rows"]["at"] = np.arange(first, first + blocks["rows"]["at"].size).reshape(blocks["rows"]["at"].shape)
+        first += blocks["rows"]["at"].size
+        laid_out, at = memoryview(bytes(laid_out[at:]) + blocks.tobytes()), 0
+
+    def receive(view):
+        nonlocal at
+        n = min(len(view), 65536)
+        view[:n] = laid_out[at:at + n]
+        at += n
+        return n
+    board.data = SimpleNamespace(recv_into=receive, settimeout=lambda s: None)
+    board.begin(first=None)
+    return {"read 1 s of 256 electrodes, Intan through RHX, ms": _reads(board, prepare)}
+
+
+def measure_blackrock_driver():
+    import numpy as np
+    t, patch = _imitation("test_other_electrode_boards")
+    patch.setattr(t.Session, "front", 256)
+    board = t.imitated_nsp(patch, *(f"H1-{k + 1}" for k in range(256)))
+    board.open()
+    board.start()
+    group, take = t.Session.last.batch
+    sent = t.Session.last.get_group_channels(group)
+    patch.setattr(t.Session, "get_group_channels", lambda self, group: sent)
+    samples = np.random.default_rng(0).integers(-3000, 3000, (30, len(sent))).astype(np.int16)
+    first = 0
+
+    def feed():  # 1 ms
+        nonlocal first
+        take(samples, 10 ** 18 + np.arange(first, first + 30, dtype=np.uint64) * 100000 // 3)
+        first += 30
+    feed()  # the newest packet always waits for the next one
+    _fed(board, feed)
+    return {"read 1 s of 256 electrodes, Blackrock, ms": _reads(board, lambda: None)}
+
+
+def measure_onix_driver():
+    """With the loop over the frames in drivers/oni.py, which takes most of the time. Per sample there come one frame of the headstage, one of the
+    digital inputs and four of the analog ones."""
+    from types import SimpleNamespace
+
+    import numpy as np
+    t, patch = _imitation("test_other_electrode_boards")
+    oni, card = t.oni, t.Card()
+    patch.setattr(t.onix.time, "sleep", lambda s: None)
+    patch.setattr(t.onix.Onix, "_library", lambda self: card)
+    board = t.onix.Onix(t.settings("onix", [*(f"A1-{k + 1}" for k in range(64)), "ADC1"], headstage="headstage-64"))
+    board.open()
+    board.start()
+    others = {device: np.zeros(len(held), np.uint8) for device, held in board._held.items()}
+
+    def frame(device, data):
+        return oni._Frame(0, device, len(data), data.ctypes.data)
+    beside = [frame(d, others[d]) for d in others for _ in range(4 if d == t.onix.ANALOG[0] else 1)]
+    laid_out, kept, first = iter(()), [], 0
+
+    def prepare():
+        nonlocal laid_out, first
+        rows = np.random.default_rng(0).integers(0, 255, (31000, t.onix.SIZE), np.uint8)
+        rows[:, :8] = (np.arange(first, first + len(rows)) * t.CLOCK // 30000).astype("<u8").view(np.uint8).reshape(-1, 8)
+        first += len(rows)
+        kept.append(rows)  # the frames only point to them
+        laid_out = iter([*laid_out, *(f for row in rows for f in (*beside, frame(board._hub, row)))])
+
+    def take(ctx, where):
+        where._obj.contents = next(laid_out)
+        return 0
+    library = SimpleNamespace(oni_read_frame=take, oni_destroy_frame=lambda pointer: None)
+    card.frames_with = lambda *a: oni.Oni.frames_with(SimpleNamespace(_lib=library, _ctx=None), *a)
+    return {"read 1 s of 64 electrodes, ONIX, ms": _reads(board, prepare)}
+
+
+def measure_alazar_driver():
+    """512 x 512 pixels of two detectors, both directions of a resonant scanner at 8 kHz."""
+    import numpy as np
+    from pyris.engine.twophoton.scan import make_plan
+    t, patch = _imitation("test_twophoton_alazar")
+    t.imitated_ni(patch)
+    cfg = t.config(scan__pixels=512, scan__lines=512, digitizer__samples_per_pixel=12, digitizer__start_delay=1000)
+    card = t.Card(np.zeros((4, 512, 512)), 12)
+    card.do_WaitAsyncBufferComplete = lambda *_: 512  # the buffers keep what is written into them below
+    digitizer = t.opened(patch, cfg, card)
+    digitizer.start(make_plan(cfg))
+    for k, buffer in enumerate(digitizer.buffers):
+        buffer[:] = np.random.default_rng(k).integers(0, 255, len(buffer), np.uint8)
+    return {"read 20 images of an AlazarTech card, ms": _shortest(lambda: [digitizer.read(1.0) for _ in range(20)], 5) * 1000}
 
 
 def _analog_images(digitizer, board, n: int = 20) -> float:

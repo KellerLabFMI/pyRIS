@@ -48,7 +48,7 @@ class FolderPage(PlaybackPage):
         return "A program on this computer is recording. The data viewer waits until it has finished."
 
     def close_all(self):
-        for w in (self.cells_window, self.stack_window, self.hologram_window):
+        for w in (self.cells_window, self.stack_window, self.hologram_window, self.together_window, self.eeg_window, self.brain_window):
             if w is not None:
                 w.close()
 

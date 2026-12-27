@@ -436,7 +436,7 @@ def default_sections(cfg):
             _Field(("galvo", "limit_v"), "Limit (±)", "float", lo=0, hi=10, suffix=" V"),
             _Field(("galvo", "park_v"), "Park position x, y (outside the field)", "pair"),
             _Field(("galvo", "settle_us"), "Settle time", "float", lo=0, hi=100000, decimals=0, suffix=" µs"),
-            _Field(("galvo", "max_step_v"), "Largest step", "float", lo=0, hi=20, suffix=" V"),
+            _Field(("galvo", "max_step_v"), "Largest step", "float", lo=0.5, hi=20, suffix=" V"),
         ]),
         ("Board", ("board",), RESTART, [
             _Field(("board", "device"), "Device"),

@@ -10,7 +10,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from labstyle import COLOR, SIZE
 
 from ...engine.ephys.device import GROUND, is_open
-from ...engine.ephys.settings import REFERENCES, electrodes, reference
+from ...engine.ephys.settings import REFERENCES, electrodes, of_person, reference
 from .. import tables, theme
 from .fields import Fields, Item
 
@@ -51,7 +51,8 @@ class ElectrodePanel(QtWidgets.QWidget):
 
     # ------------------------------------------------------------------ parts
     def _headstages(self):
-        p = theme.Panel("Headstages")
+        person = of_person(self.cfg)
+        p = theme.Panel("Amplifier" if person else "Headstages")
         self.found = theme.Status()
         p.body.addWidget(self.found)
         grid = QtWidgets.QGridLayout()
@@ -62,6 +63,7 @@ class ElectrodePanel(QtWidgets.QWidget):
             v = self.values[key] = theme.label("–", "numbers")
             cell = theme.form_field(words, v)
             cell.setToolTip(tip)
+            cell.setVisible(not person)  # such an amplifier does not tell its band
             grid.addWidget(cell, 0, n)
         p.body.addLayout(grid)
         self.sync = theme.Status()
@@ -72,7 +74,8 @@ class ElectrodePanel(QtWidgets.QWidget):
 
     def _reference(self):
         p = theme.Panel("Reference and view")
-        self.kind = Fields([Item("kind", "Reference of the electrodes", "choice", options=tuple(REFERENCES.items()),
+        kinds = {**REFERENCES, **({"": "Its reference electrode (as recorded)"} if of_person(self.cfg) else {})}
+        self.kind = Fields([Item("kind", "Reference of the electrodes", "choice", options=tuple(kinds.items()),
                                  tip="A mean is taken off all electrodes for the display, the detectors and the closed loop. The file always has "
                                      "each electrode against its reference input")])
         self.kind.changed.connect(self._kind_changed)
