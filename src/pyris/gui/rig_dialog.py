@@ -18,7 +18,7 @@ from labstyle import SIZE, Panel, set_kind
 
 from .. import rigs as rigs_mod
 from ..drivers import NONE, OPTIONAL, SIMULATED, catalogue, devices, found
-from ..engine import computer, lightpath, newrig, streams
+from ..engine import computer, lightpath, newrig, shared, streams
 from ..engine.config import installed_cameras, kind_of, load_config
 from . import theme
 from .machine_panel import MachinePanel
@@ -551,10 +551,10 @@ class RigDialog(QtWidgets.QDialog):
         self._describe(box, what)
         panel.body.addWidget(box)
         panel.body.addWidget(what)
-        if kind == "camera" and len(self.cfg["cameras"]) > 1:
+        if kind == "camera" and self.cfg["rig"]["engine"] == "widefield":
             number = QtWidgets.QComboBox()
             number.setObjectName("number of cameras")
-            for n in range(1, len(self.cfg["cameras"]) + 1):
+            for n in range(1, newrig.MOST_CAMERAS + 1):
                 number.addItem(f"{n} camera" + ("s" if n > 1 else ""), n)
             number.setCurrentIndex(number.findData(len(installed_cameras(self.cfg))))
             number.currentIndexChanged.connect(lambda _i: self._set_cameras(number.currentData()))
@@ -808,6 +808,9 @@ class RigDialog(QtWidgets.QDialog):
                 self.path = path  # saved: another try after an error below changes it
             if not self.by_hand:
                 newrig.write_private(path, self.here_box.isEnabled() and self.here_box.isChecked())
+            if self.machine.listener and self.machine.root:
+                shared.enter(all_[self.main_kind()]["rig"]["machine"]["of"], self.machine.root)
+                shared.tell_in_thread(path)
         except (OSError, ValueError) as error:
             self.msg.set("error", f"Not everything could be saved: {error}")
             return

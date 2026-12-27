@@ -17,7 +17,7 @@ from ...engine.files import SPACE, FolderWatch
 from ...drivers import choices
 from ...engine.auxrec.settings import LONGEST_S, START_IN, check, saves
 from ...engine.sampling import SHORT_US, n_channels, what_to_know, whole
-from .. import computers, pages_part, theme
+from .. import computers, pages_part, shared_part, theme
 from ..base_window import BaseWindow
 from ..behaviour.page import BehaviourPage
 from ..borders import SIDE, Borders
@@ -62,9 +62,7 @@ class RateTip(LimitTip):
 
 def sections(cfg: dict) -> list[tuple]:
     return [
-        ("General", ("file_prefix", "current_stack_id_file", "vr_controller_file", "vr_stimulus_file", "min_free_disk_gb"), RESTART, [
-            F(("current_stack_id_file",), "File with the stack ID, written by the main program",
-              tip=f"The main program is the one that starts the recordings. It writes this file before {START_IN} rises. Usually on the NAS."),
+        ("General", ("file_prefix", "vr_controller_file", "vr_stimulus_file", "min_free_disk_gb"), RESTART, [
              F(("vr_controller_file",), "File with the settings of the VR controller",
                tip="The VR controller on this computer writes it. The settings go into the .ach file. Empty: there is none."),
             F(("vr_stimulus_file",), "File with what the virtual reality shows",
@@ -134,7 +132,8 @@ class AuxRecWindow(BaseWindow):
         below = {"Board": self.rate_tip, "General": theme.Status("idle", FILES_FOLLOW), "Triggers": share.State(engine.link_state)}
         self.traces_tip = below["Triggers"]
         if host is None:
-            parts = [*parts, computers.SECTION, pages_part.SECTION]
+            parts = [*parts, shared_part.SECTION, computers.SECTION, pages_part.SECTION]
+            below[shared_part.NAME] = shared_part.SharedPart(self.cfg)
             below["Pages"] = pages_part.PagesPart(self)
             below["Computers"] = computers.ComputersPart(self.cfg, self.HERE)
         self.settings = SettingsPage(engine, sections=parts, check=self._check, parts=below)

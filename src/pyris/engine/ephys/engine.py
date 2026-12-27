@@ -221,7 +221,7 @@ class EphysEngine(StartsUp):
 
     @property
     def leader_file(self) -> Path | None:
-        name = str(self.cfg["current_stack_id_file"] or self.host and self.host.cfg.get("current_stack_id_file") or "").strip()
+        name = str(self.host and self.host.cfg.get("current_stack_id_file") or self.cfg["current_stack_id_file"] or "").strip()
         return resolve_path(self.cfg, name) if name and not self.simulated else None
 
     def _start_core(self, again: bool = False) -> None:
@@ -633,7 +633,7 @@ class EphysEngine(StartsUp):
         if self.simulated:
             return self.main().newest if self.main else self._leader
         if self.leader_file is None:
-            raise RuntimeError("no file with the stack ID is set")
+            raise RuntimeError("the shared folder of the Main is not known")
         return stackid.read_current(self.leader_file)
 
     def leader_state(self) -> tuple[str, str]:
@@ -648,7 +648,7 @@ class EphysEngine(StartsUp):
         if self.simulated:
             return "ok", f"Listener: has the stack ID of {called(self.main().cfg)}" if self.main else "Listener: simulated main program, test stack IDs"
         if self.leader_file is None:
-            return "warning", "No file with the stack ID is set"
+            return "warning", "The shared folder of the Main is not known"
         if self.follower.error:
             return "error", f"Stack ID of the main program cannot be read: {self.follower.error}"
         return ("ok", "Listener: has the stack ID of the main program") if self.follower.known else ("idle", "Not read yet")
@@ -915,7 +915,7 @@ class EphysEngine(StartsUp):
             self._looked_for_old = True
             self._complete_old(folder)
         if not self.simulated and self.cfg["started_by"] == "trigger" and self.leader_file is None and not self.host:
-            self._msg("No file with the stack ID is set: recordings will only get temporary names.", "WARN")
+            self._msg("The shared folder of the Main is not known (Settings, Main and Listeners): recordings will only get temporary names.", "WARN")
         self._ask("settings", {**{k: self.cfg[k] for k in LIVE if k in self.cfg}, "_folder": str(folder), "_records": str(records_folder(self.cfg))})
         self.follower.restart()
         self._protocols, self._leader, self.given, self._longest = [], None, [], 0

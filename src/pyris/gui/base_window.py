@@ -17,7 +17,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
 from ..drivers import fixed_settings
-from ..engine import helpers, journal, page_switch, profiles, report, users, viewing
+from ..engine import helpers, journal, page_switch, profiles, report, shared, users, viewing
 from ..engine.config import rig_name
 from ..engine.files import SOURCES, raw_folder, recording_folders, records_folder, stack_id_of
 from ..engine.ledswitch import LedSwitchHost, switches
@@ -196,6 +196,8 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._open_anyway = set()  # pages that the user wants to open without the device
         self._locks_t = 0.0
         self.linked = Linked(self.cfg, bool(getattr(engine, "simulated", False))) if host is None else None  # where the other computers save
+        if host is None:
+            shared.tell_at_start(self.cfg, bool(getattr(engine, "simulated", False)))  # what this machine is, for the others of the setup
         self.led_switch = None  # the LEDs of the Main that the board of this computer switches
         if host is None and switches(self.cfg):
             self.led_switch = LedSwitchHost(self.cfg, self._say_leds)
