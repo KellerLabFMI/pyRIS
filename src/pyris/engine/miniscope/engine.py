@@ -42,7 +42,6 @@ class MiniscopeEngine(Engine):
         super().__init__(cfg)
         self.commutator = Commutator(cfg, self._msg) if "commutator" in drivers.kinds(cfg) and self.head_orientation else None
 
-    top_count = 255  # the largest value of a pixel: 8 bits, in files of 16
 
     # ------------------------------------------------------------------ what can be set
     @property
@@ -103,7 +102,7 @@ class MiniscopeEngine(Engine):
             for o in spec["outputs"]:
                 o["values_csv"] = str(about / f"{part['names']['base']}_{FILE}")
                 o["values_more"] = partial(orientation.columns, held)
-                o["wii_extra"].update(Bits_per_pixel=8, LED_percent=f"{s['led_percent']:g}", Gain=s["gain"], Focus=f"{s['focus']:g}",
+                o["wii_extra"].update(LED_percent=f"{s['led_percent']:g}", Gain=s["gain"], Focus=f"{s['focus']:g}",
                                       Neuron_px=f"{self.cfg['miniscope']['neuron_px']:g}")
         return out
 

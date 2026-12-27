@@ -15,12 +15,10 @@ camera's own image number (from the pco time stamp), so gaps mean lost frames.
 from __future__ import annotations
 
 from .device import Driver
-from .widfile import MAX_COUNTS
 
 
 class Camera(Driver):
     name = "camera"
-    top_count = MAX_COUNTS  # a pixel with this value is saturated
     most_memory = float("inf")  # bytes that its images may take in the driver; else as many as sensor.fifo_frames says
 
     def __init__(self, cfg: dict, index: int):

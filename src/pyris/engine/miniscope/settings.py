@@ -13,7 +13,7 @@ MINISCOPE = _merge(DEFAULTS, {
                  "scope": {},  # what the model needs to be sent, from its file in devices/
                  "usb_path": "",  # which Miniscope DAQ, if there are several
                  "read_with": "media foundation"}],  # or directshow, see drivers/camera/miniscope.py
-    "sensor": {"width": 608, "height": 608, "line_time_us": 20, "dual_half_readout": False, "roi_x_step": 608, "roi_y_step": 608,
+    "sensor": {"width": 608, "height": 608, "bits": 8, "line_time_us": 20, "dual_half_readout": False, "roi_x_step": 608, "roi_y_step": 608,
                "roi_symmetric_vertical": False, "pixel_rate_hz": 0, "timestamp": "none", "frame_overhead_us": 0, "fifo_frames": 600},
     "leds": [{"name": "LED of the miniscope", "do_line": "", "suffix": "ch525", "center_nm": 470, "fwhm_nm": 25}],  # switched by the miniscope, not by a board
     "board": {"frames_started_by": "camera", "camera_trigger_lines": [""], "laser_line": "", "acquisition_active_line": "", "recording_trigger_line": "",

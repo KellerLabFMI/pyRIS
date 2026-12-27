@@ -22,6 +22,7 @@ NO_LIMIT = ("No limit: a recording is one file, however long it is. A file that 
             "there: the lab's MATLAB reader for .wid files refuses it. Lost frames are then only judged at the end of the recording. "
             "The free disk space is checked as before.")
 GOES_ON = "A longer recording goes on in a new file with its own stack ID, without a gap."
+FAST = "Faster readout with fewer bits per pixel"
 NO_LASER = {"name": "", "wavelength_nm": None, "com_port": ""}  # of one laser only
 NO_CAMERA = {"serial": 0, "interface": "", "fan_speed": "", "temperature_c": ""}  # of one camera only
 _FROM_NM = re.compile(r"LED \d+( \d+)?|led\d+(-\d+)?")  # a name that is only the wavelength, with a number if another LED has it too
@@ -50,6 +51,7 @@ class _Field:
         self.path, self.label, self.kind = path, label, kind
         self.options = options or []
         self.tip, self.warning = tip, warning
+        self.missing = None  # cfg -> why the tick cannot be set at present, or ""; its words stand below it
         self.new_row, self.box = kind == "light", None  # box: its cell on the page; hidden while it does not apply
         if kind in ("bool", "not"):
             w = QtWidgets.QCheckBox(label)
@@ -157,6 +159,23 @@ def file_limit(without: str = NO_LIMIT, longer: str = GOES_ON) -> list[_Field]:
     return [box, _Field(("storage", "max_file_min"), "Longest file", "float", lo=0.1, hi=1440, decimals=1, suffix=" min", tip=longer)]
 
 
+def _no_fast_mode(cfg) -> str:
+    return "" if cfg["sensor"].get("fast_mode") else "This camera has none: pyRIS knows no mode of it that is faster with fewer bits than with 16."
+
+
+def _fast_words(cfg) -> str:
+    s = cfg["sensor"]
+    m = s["fast_mode"]
+    return (f"On: {m['bits']} instead of 16 bits, and a row is read in {m['line_time_us']:g} instead of {s['line_time_us']:g} µs. A pixel is then full with "
+            f"less light, at {2 ** m['bits'] - 1:,} counts, and counts cannot be compared with recordings at 16 bits. Not yet tried with a real camera.")
+
+
+def fast_readout() -> _Field:
+    box = _Field(("sensor", "fast_readout"), FAST, "bool", warning=" ", tip="For a higher frame rate if it is needed. Off: 16 bits, as always.")
+    box.missing, box.words = _no_fast_mode, _fast_words
+    return box
+
+
 def default_sections(cfg):
     """(name, top-level keys saved, note, [fields] or a custom builder name)."""
     engine = (cfg.get("rig") or {}).get("engine") or "widefield"
@@ -177,7 +196,8 @@ def default_sections(cfg):
                           [("board", "The board of this computer"), ("listener", "The board of a Listener")],
                           tip="The board of a Listener: if the board of this computer has no clock for its digital lines and two LEDs are to take turns. "
                               "The LEDs and the exposure output of the camera are then wired to that board."))
-    cams += [_Field(("sensor", "line_time_us"), "Line time (if not read from the camera)", "float", lo=1, hi=100,
+    cams += [fast_readout(),
+             _Field(("sensor", "line_time_us"), "Line time (if not read from the camera)", "float", lo=1, hi=100,
                     decimals=3, suffix=" µs"),
              _Field(("sensor", "trigger_delay_us"), "Measured trigger delay", "float", lo=0, hi=10000, suffix=" µs"),
              _Field(("sensor", "frame_overhead_us"), "Extra time per frame", "float", lo=0, hi=10000, suffix=" µs"),
@@ -562,6 +582,10 @@ class SettingsPage(QtWidgets.QWidget):
                 f.widget.setEnabled(device is None and not lab)
                 f.widget.setToolTip(f"Belongs to the device {device}: change it in its file in devices/" if device else
                                     f"Set for the lab in {LAB_REPO}: change it there." if lab else f.tip)
+                if f.missing is not None:
+                    why, on = f.missing(cfg), bool(_get(cfg, f.path[:1]).get(f.path[-1]))
+                    f.widget.setEnabled(f.widget.isEnabled() and (on or not why))  # what is on can always be switched off
+                    f.status.set("idle", why or f.words(cfg))
                 try:
                     f.load(cfg)
                 except (KeyError, IndexError, TypeError):
@@ -597,6 +621,7 @@ class SettingsPage(QtWidgets.QWidget):
             for camera in new["cameras"]:
                 camera.update({k: v for k, v in NO_CAMERA.items() if k in camera})
             new["sensor"]["trigger_delay_us"] = 0  # was measured with the other one
+            new["sensor"]["fast_readout"] = False
         notes = []
         for j, (led, other) in enumerate(zip(old.get("leds") or [], new.get("leds") or [])):
             for i, camera in enumerate(new["cameras"] if led["suffix"] != other["suffix"] else []):

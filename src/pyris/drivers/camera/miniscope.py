@@ -42,7 +42,6 @@ class MiniscopeCamera(Camera):
     wiring = (Wire("cameras.*.usb_path", "Which one, if several Miniscope DAQs are connected (part of its path in the Device Manager)", "text", needed=False),)
     note = ("The Miniscope DAQ must have its present firmware (the makers' program says which one it has). Close that program: only one can use the DAQ.")
     name = "Miniscope"
-    top_count = 255
 
     def __init__(self, cfg: dict, index: int, trigger_queue=None, static_state=None):
         super().__init__(cfg, index)

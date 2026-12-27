@@ -29,6 +29,7 @@ from multiprocessing import shared_memory
 import numpy as np
 
 from .alone import QUIET_S, Alone
+from .config import top_count
 from .resources import share_of_memory
 from .widfile import MAX_COUNTS
 
@@ -380,7 +381,7 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
     names = list(job.get("preview_names") or [preview.name])
     previews = [preview if nm == preview.name else Preview(nm, preview.max_pixels, create=False) for nm in names]
     for p in previews:
-        p.saturated = cam.top_count
+        p.saturated = top_count(cam.cfg)
     frame_bytes = cam.frame_shape[0] * cam.frame_shape[1] * 2 + 4
     max_queue = max(16, int(_queue_bytes() // frame_bytes))
 
@@ -530,7 +531,7 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
             if record:
                 arrival.append(time.perf_counter() - t0)
                 if assigner is not None:
-                    assigner.add_frame(frame, counter, arrival[-1])
+                    assigner.add_frame(frame, counter, arrival[-1], cam.values)
                 else:
                     # blocks only if ~4 GB are waiting; the driver FIFO keeps buffering
                     emit(out_k, frame, {"frame": (received - 1) // n_out, "counter": int(counter),

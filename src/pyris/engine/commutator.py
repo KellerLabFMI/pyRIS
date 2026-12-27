@@ -27,7 +27,7 @@ from .miniscope import orientation
 STEEP = 65.0  # degrees of pitch
 DEFAULTS = {  # section commutator of a setup
     "com_port": "",
-    "gear_ratio": 1.0,  # turns of the motor for one of the cable: teeth of the wheel at the cable, divided by those of the wheel at the motor
+    "gear_ratio": None,  # not known; turns of the motor for one of the cable: teeth of the wheel at the cable, divided by those of the wheel at the motor
     "motor_address": 1,  # of a motor driver that shares its line with others
     "reversed": False,  # it turns the other way round: to be found out with the buttons beside Follow
     "turns_per_s": 0.5,  # of the cable
@@ -109,6 +109,7 @@ class Commutator:
         self._done = 0.0  # how far the commutator was sent since then
         self._hand = self._hand_done = 0.0  # of these by the buttons: asked for, and sent. They correct the place, so that they are not followed back
         self._at = 0.0  # where the device was sent, by its own count
+        self._freed = 0  # how often it was counted anew
         self._lock, self._ends = threading.Lock(), threading.Event()
         self._thread = threading.Thread(target=self._run, name="commutator", daemon=True)
         self._thread.start()
@@ -133,6 +134,7 @@ class Commutator:
     def free(self) -> None:
         with self._lock:
             self._zero, self._done, self._hand, self._hand_done = self._turned.degrees, 0.0, 0.0, 0.0
+            self._freed += 1
 
     def level_changed(self) -> None:
         with self._lock:
@@ -193,7 +195,7 @@ class Commutator:
     def _send(self) -> None:
         s = self.s
         with self._lock:
-            hand, more = self._hand, self._hand - self._hand_done
+            freed, hand, more = self._freed, self._hand, self._hand - self._hand_done
             turns = self._head() + hand - self._done if self.following else more
         if not more and abs(turns) * 360 < max(float(s["least_deg"]), 0.5):
             return
@@ -201,8 +203,9 @@ class Commutator:
         if self.device.go(to):
             with self._lock:
                 self._at = to
-                self._done += turns
-                self._hand_done += more
+                if freed == self._freed:  # not counted anew meanwhile
+                    self._done += turns
+                    self._hand_done += more
 
     def _failed(self, error) -> None:
         self.error, self.following = str(error) or type(error).__name__, False

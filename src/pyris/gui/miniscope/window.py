@@ -27,8 +27,6 @@ class MiniscopeWindow(MainWindow):
     def __init__(self, engine):
         super().__init__(engine)
         self.thumb.hide()  # there is no region
-        for p in self.panels:
-            p.set_top_count(engine.top_count)
         images = self.register_btn.images
         images.wide = float(self.cfg["miniscope"]["neuron_px"])
         self.background_btn = QtWidgets.QPushButton("Background")

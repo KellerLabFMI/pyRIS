@@ -35,9 +35,9 @@ class EzStepper(CommutatorDevice):
         import serial
         if not self.d["com_port"]:
             raise RuntimeError("its COM port is not entered (commutator.com_port)")
-        self.gear, number = float(self.d["gear_ratio"]), int(self.d["motor_address"])
+        self.gear, number = float(self.d["gear_ratio"] or 0), int(self.d["motor_address"])
         if not 0 < self.gear <= 1000 or not 1 <= number <= 9:
-            raise RuntimeError("the gear ratio has to be above 0, and the number of the motor 1 to 9")
+            raise RuntimeError("the gear ratio has to be entered, above 0 and up to 1000, and the number of the motor 1 to 9")
         self.address, self._last = str(number), 0.0
         self.port = serial.Serial(self.d["com_port"], 9600, timeout=0.3, write_timeout=0.5)
         try:

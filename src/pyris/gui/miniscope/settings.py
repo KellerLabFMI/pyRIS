@@ -36,7 +36,7 @@ def sections(cfg) -> list:
                 _Field(("commutator", "com_port"), "COM port"),
                 _Field(("commutator", "reversed"), "Turns the other way round", "bool", tip="If it turns to the right when the head turns to the left"),
                 _Field(("commutator", "least_deg"), "Follows from", "float", lo=1, hi=180, decimals=0, suffix="°", tip="Smaller turns of the head are left alone"),
-                _Field(("commutator", "gear_ratio"), "Turns of the motor for one of the cable", "float", lo=0.01, hi=1000, decimals=4,
+                _Field(("commutator", "gear_ratio"), "Turns of the motor for one of the cable", "number",
                        tip="Only for a motor with a driver of its own: teeth of the wheel at the cable, divided by those of the wheel at the motor.\n"
                            "If it is wrong, the cable twists more and more"),
                 _Field(("commutator", "turns_per_s"), "Speed of the cable", "float", lo=0.05, hi=5, decimals=2, suffix=" turns/s", tip="Only for a motor with a driver of its own"),
