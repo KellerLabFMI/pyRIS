@@ -1,0 +1,36 @@
+"""The table of the test coverage (tools/coverage_note.py)."""
+
+import importlib.util
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("coverage_note", Path(__file__).parents[1] / "tools" / "coverage_note.py")
+note = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(note)
+
+
+def report(**files):
+    return {"files": {p: {"summary": {"num_statements": n, "covered_lines": c, "missing_lines": n - c}} for p, (n, c) in files.items()}}
+
+
+FILES = {"src/pyris/main.py": (10, 5), "src/pyris/engine/a.py": (100, 100), "src/pyris/engine/ephys/b.py": (50, 40),
+         "src\\pyris\\drivers\\led\\c.py": (40, 0)}
+
+
+def test_folders_and_all():
+    assert note.per_folder(report(**FILES)) == {"all": (200, 145), "drivers": (40, 0), "engine": (100, 100), "engine/ephys": (50, 40), "pyris": (10, 5)}
+
+
+def test_only_every_line_is_100_percent():
+    assert note.percent(99_999, 100_000) == 99.9 and note.percent(7, 7) == 100
+
+
+def test_a_night_is_added_and_the_same_commit_replaced(tmp_path):
+    note.add(tmp_path, report(**FILES), "a" * 40, "2026-12-27", failed=True)
+    assert "Not all tests passed" in (tmp_path / "README.md").read_text(encoding="utf-8")
+    note.add(tmp_path, report(**FILES), "a" * 40, "2026-12-27", failed=False)
+    note.add(tmp_path, report(**{"src/pyris/main.py": (10, 9)}), "b" * 40, "2026-12-28", failed=False)
+    text = (tmp_path / "README.md").read_text(encoding="utf-8")
+    assert "run 90.0 % of the code" in text and "Not all tests passed" not in text
+    nights = text.split("## Night by night")[1]
+    assert nights.index("bbbbbbb") < nights.index("aaaaaaa") and nights.count("aaaaaaa") == 1 and "72.5 %" in nights
+    assert "90 %" in (tmp_path / "coverage.svg").read_text(encoding="utf-8")

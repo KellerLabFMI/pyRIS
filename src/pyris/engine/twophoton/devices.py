@@ -415,6 +415,16 @@ class Stage(Device):
     def position(self) -> dict:
         raise NotImplementedError
 
+    def counts(self) -> dict:
+        """What every motor of the controller counts, also one that is entered for no axis: motor -> (encoder, steps that were ordered, or None if it
+        does not tell them). Moves nothing."""
+        raise NotImplementedError("This stage does not tell what its motors count.")
+
+    @classmethod
+    def counts_once(cls, cfg) -> dict:
+        """counts() of a stage that is not open, because it is locked or its axes are not entered yet (stagevalues.py). Opens it only for this."""
+        raise NotImplementedError("This stage does not tell what its motors count.")
+
     def stop(self) -> None:
         self._ways, self._settling, self._last = {}, time.monotonic(), None
         self._stop()
