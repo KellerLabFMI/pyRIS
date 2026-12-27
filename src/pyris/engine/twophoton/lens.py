@@ -6,6 +6,9 @@ taken for granted beyond its ends: a depth outside is refused.
 
 It is fast, so it also takes the place of the piezo for planes that are imaged in turn: the first one at the focus, the others
 acquisition.plane_um deeper each. It moves in the first lines of each frame, those of the flyback.
+
+Others are too slow for this or get their voltage from somewhere else, as the liquid lens of the UCLA 2P Miniscope (lens.played is false,
+drivers/stage/varioptic_lens.py). They are only fine z.
 """
 
 from __future__ import annotations
@@ -14,11 +17,16 @@ import math
 
 import numpy as np
 
-ASSUMED = [[0.0, 240.0], [2.5, 170.0], [5.0, 105.0], [7.5, 48.0], [10.0, 0.0]]  # simulated, without a measured curve: V, µm
+ASSUMED = [[0.0, 240.0], [2.5, 170.0], [5.0, 105.0], [7.5, 48.0], [10.0, 0.0]]  # simulated, without a measured curve: share of the voltages in 10ths, µm
 
 
 def present(cfg: dict) -> bool:
     return bool(cfg["lens"]["present"])
+
+
+def played(cfg: dict) -> bool:
+    """Does its voltage come from the scanner's board, in step with the frames?"""
+    return present(cfg) and bool(cfg["lens"]["played"])
 
 
 def curve(cfg: dict) -> np.ndarray:
@@ -28,7 +36,8 @@ def curve(cfg: dict) -> np.ndarray:
         from ... import drivers
         if not drivers.is_simulated(cfg, "stage"):
             raise ValueError("The focus lens has no curve yet: enter which voltage gives which depth (lens.curve).")
-        points = ASSUMED
+        low, high = (float(cfg["lens"][k]) for k in ("lowest_v", "highest_v"))
+        points = [[low + (high - low) * v / 10, um] for v, um in ASSUMED]
     at = np.asarray(points, float)
     if at.ndim != 2 or at.shape[1] != 2 or len(at) < 2 or not np.isfinite(at).all():
         raise ValueError("The curve of the focus lens needs at least two pairs of V and µm (lens.curve).")
@@ -72,6 +81,8 @@ def set_reach(cfg: dict) -> None:
 
 def planes(cfg: dict, layers: int) -> tuple:
     """µm of each plane below the focus."""
+    if layers > 1 and not played(cfg):
+        raise ValueError("This focus lens does not move in step with the images, so only one plane is possible. For several depths record a z series.")
     apart = float(cfg["acquisition"]["plane_um"])
     if layers > 1 and not apart:
         raise ValueError("The planes need a distance (acquisition.plane_um).")

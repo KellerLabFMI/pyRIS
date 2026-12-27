@@ -23,6 +23,7 @@ import numpy as np
 
 CLOCK_HZ = 100e6  # of the NI boards (X series): the rates are this, divided by a whole number
 PER_OUTPUT = 4  # samples of the inputs for one of the outputs
+MOST_OUTPUT_HZ = 3.34e6  # two outputs of the NI boards (X series)
 ASSUMED = {"frequency_hz": 2000.0, "min_hz": 1.0, "max_hz": 1e5, "fast_v": 3.0, "slow_first_v": -3.0, "slow_last_v": 3.0, "fast_limit_v": 4.0,
            "slow_limit_v": 4.0}  # simulated, where the setup says nothing
 
@@ -50,7 +51,8 @@ def start_field(cfg: dict, before: str | None) -> None:
     if was and not now:
         cfg["scan"].update({k: usual[k] for k in ("pixels", "lines", "min_pixels")})
     elif now:
-        c = {**cfg, "mems": {**cfg["mems"], **settings[1].get("mems", {})}, "_simulate": True}
+        inputs = drivers.devices().get(cfg["hardware"]["digitizer"] or "")
+        c = {**cfg, "digitizer": {**cfg["digitizer"], **(inputs.settings.get("digitizer", {}) if inputs else {})}, "mems": {**cfg["mems"], **settings[1].get("mems", {})}, "_simulate": True}
         pixels = min(256, int(most_pixels(line_samples(c), float(c["mems"]["fill"])) * 0.95 // 8 * 8))  # room for a frequency beside it
         cfg["scan"].update(pixels=pixels, lines=256, min_pixels=min(pixels, usual["min_pixels"]))
 
@@ -60,7 +62,11 @@ def rate_hz(cfg: dict) -> float:
     wanted = float(cfg["digitizer"]["input_rate_mhz"]) * 1e6
     if not 0 < wanted <= CLOCK_HZ:
         raise ValueError("The rate of the inputs has to be more than 0 (digitizer.input_rate_mhz).")
-    return CLOCK_HZ / max(1, math.ceil(CLOCK_HZ / wanted - 1e-6))  # not more than the board can do
+    rate = CLOCK_HZ / max(1, math.ceil(CLOCK_HZ / wanted - 1e-6))  # not more than the board can do
+    if rate / PER_OUTPUT > MOST_OUTPUT_HZ:
+        raise ValueError(f"{rate / 1e6:.4g} MS/s are too many: the outputs, which move the mirror, have a quarter of it and can do 3.33 MS/s. "
+                         "Enter 12.5 MS/s or less (digitizer.input_rate_mhz).")
+    return rate
 
 
 def line_samples(cfg: dict) -> int:

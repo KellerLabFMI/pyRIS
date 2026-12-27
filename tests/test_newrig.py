@@ -136,16 +136,21 @@ def test_other_engines_open_simulated_without_lines(folder, tmp_path):
             e.shutdown()
 
 
-@pytest.mark.parametrize("scanner", ["mini2p-mems-l", "mini2p-mems-f", "ni-mems"])
-def test_a_miniscope_opens_simulated_before_the_values_of_its_mirror_are_entered(scanner, folder, tmp_path):
+@pytest.mark.parametrize("scanner, digitizer, stage, detector", [
+    ("mini2p-mems-l", "ni-analog-pmts", "focus-lens", "pmt-h7422"), ("mini2p-mems-f", "ni-analog-pmts", "focus-lens", "pmt-h7422"),
+    ("mini2p-mems-f", "ni-pxie-6386-pmts", "focus-lens", "pmt-h7422"), ("ucla-mems", "ni-analog-pmts", "varioptic-lens", "sipm-c11204"),
+    ("ni-mems", "ni-analog-pmts", "focus-lens", "pmt-h7422")])
+def test_a_miniscope_opens_simulated_before_the_values_of_its_mirror_are_entered(scanner, digitizer, stage, detector, folder, tmp_path):
     cfg = newrig.empty("twophoton")
-    for kind, device in (("digitizer", "ni-analog-pmts"), ("scanner", scanner), ("stage", "focus-lens")):
+    for kind, device in (("scanner", scanner), ("digitizer", digitizer), ("stage", stage), ("detector", detector)):
         newrig.choose(cfg, kind, device)
+    fast = digitizer == "ni-pxie-6386-pmts"
+    assert any("Samples of each input" in p.label for p in catalogue.places(cfg)) != fast
     newrig.write(folder / "a" / "rig.yaml", cfg)
     e = rigs.load_class("twophoton")(simulated(folder / "a" / "rig.yaml", tmp_path))
     try:
         e.wait_ready()
-        assert e.state == "idle" and e.cfg["scan"]["pixels"] < 256 and e.distortion.there
+        assert e.state == "idle" and (e.cfg["scan"]["pixels"] == 256) == fast and e.distortion.there
         e.start_live()
         end = time.time() + 30
         while e.latest_frame(0) is None:

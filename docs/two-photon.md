@@ -101,15 +101,27 @@ for each PMT. The FPGA card of the present setups cannot read such a scan, and p
 ## Miniscope with a MEMS mirror
 
 For new setups only: no setup of the lab has one. Written for the MINI2P (Zong et al. 2022, [doi 10.1016/j.cell.2022.02.017](https://doi.org/10.1016/j.cell.2022.02.017))
-and others that are built like it. Tested with simulated devices and a stand-in for the NI board, **never on hardware**.
+and the UCLA 2P Miniscope (Madruga et al. 2025, [doi 10.1038/s41467-025-62534-y](https://doi.org/10.1038/s41467-025-62534-y)), and for others that are
+built like them. Tested with simulated devices and stand-ins for the NI boards and the detector supplies, **never on hardware**.
 
-**A new setup:** in the start window choose the mirror as scanner (*MINI2P with the large field*, *with the fast mirror*, or *MEMS mirror on an NI
-board* for any other), *Analog inputs of the scanner's NI board* as digitizer, and *Focus lens of a miniscope* as stage if it has one.
+**A new setup:** in the start window choose
+
+| | MINI2P | UCLA 2P Miniscope | Another one |
+|---|---|---|---|
+| Scanner | *MINI2P with the large field* or *with the fast mirror* | *Mirror of the UCLA 2P Miniscope* | *MEMS mirror on an NI board* |
+| Digitizer | *Analog inputs of the scanner's NI board*, or *of an NI PXIe-6386* | *Analog inputs of the scanner's NI board* | as MINI2P |
+| Stage | *Focus lens of a miniscope* | *Varioptic lens of the UCLA 2P Miniscope* | either, or none |
+| Detectors | *Hamamatsu H7422 PMTs* | *Silicon detectors on Hamamatsu C11204 supplies* | either |
+
+One NI board moves the mirror and reads the detectors. How many pixels fit into a line depends on how fast its inputs are:
 
 | Mirror | Images | Samples that each input needs |
 |---|---|---|
-| MEMS-L, 2 kHz | 256 lines at 15 Hz | 1.9 MS/s for 256 pixels in a line; at most 142 pixels with 1 MS/s |
-| MEMS-F, 5.6 kHz | 256 lines at 43 Hz | 5 MS/s for 256 pixels; at most 174 pixels with 3.5 MS/s |
+| MINI2P MEMS-L, 2 kHz | 256 lines at 15 Hz | 1.9 MS/s for 256 pixels in a line; at most 142 pixels with 1 MS/s |
+| MINI2P MEMS-F, 5.6 kHz | 256 lines at 43 Hz | 5 MS/s for 256 pixels; at most 174 pixels with 3.5 MS/s (NI PCIe-6374, 6376) |
+| UCLA, 1.65 kHz | 512 lines at 6 Hz | 1.5 MS/s for 256 pixels; 3 MS/s for 512 |
+
+For 256 pixels with the fast mirror take an **NI PXIe-6386** (14 MS/s for each input). It needs a PXI Express chassis with a link to the computer. pyRIS runs it at 12.5 MS/s.
 
 - **Frequency and voltages** are on the data sheet of each single mirror. pyRIS refuses what lies outside the entered limits, because near its
   resonance a mirror that is driven too hard breaks. For the two MINI2P mirrors the range of the paper is there already.
@@ -117,6 +129,14 @@ board* for any other), *Analog inputs of the scanner's NI board* as digitizer, a
 - **Pixels:** the mirror moves like a pendulum, so the samples are sorted into pixels of the same width. The ends of each line are left out
   (*Used share of each line*). *Line offset*, or *Measure* beside it, brings both directions in line.
 - **Focus lens:** it is *Fine z*, and *Planes* images several depths in turn. Enter a few measured points of its curve, volt and µm: *Settings, Stage z*.
+- **Lens of the UCLA 2P Miniscope:** an NI USB-8451 or 8452 sets it, not the board of the scanner. It does not move in step with the images, so there are no
+  *Planes*: record a z series. Its curve is in volts: a step of the authors' control program (0 to 1000) is 0.0446 V, and 0 is 24.4 V. pyRIS refuses more than
+  60 V, the limit on the data sheet of the lens; that is step 799.
+- **Amplifier of the UCLA mirror:** the same NI USB-845x switches it on (DIO0 on the interface board of the authors), only while the scanner holds the mirror at
+  0 V. If the adapter is unplugged or the amplifier goes off, pyRIS ends the scan and closes the shutter, because the beam would stand still on the brain.
+- **Clocks of the amplifier's filters:** two counters of the NI board, on the two clock inputs of the interface board.
+- **Silicon detectors:** 0 % is the breakdown voltage and 100 % the highest voltage that you allow; both are on the sheet of each detector. pyRIS keeps the gain the
+  same when the temperature changes. **The supply switches the voltage on as soon as it has power**, until pyRIS connects and switches it off: room light off before.
 - **Not possible** with such a mirror: averaging of lines and monitor flicker.
 
 ### Image distortion

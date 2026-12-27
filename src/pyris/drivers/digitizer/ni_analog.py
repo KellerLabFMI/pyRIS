@@ -20,7 +20,14 @@ from ...engine.device import Wire
 from ...engine.twophoton.devices import Digitizer, turn_lines
 from ...engine.twophoton import mems
 from ...engine.twophoton.scan import GALVOS, MEMS
+from .. import devices
 from ..scanner.ni_galvos import same_rate
+
+
+def _any_rate(cfg):
+    """The device in devices/ does not say it."""
+    device = devices("digitizer").get(cfg["hardware"].get("digitizer"))
+    return device is None or "input_rate_mhz" not in device.settings.get("digitizer", {})
 
 
 class NiAnalog(Digitizer):
@@ -30,7 +37,7 @@ class NiAnalog(Digitizer):
         Wire("digitizer.inputs.*", "Analog input of the detector", "ai", hint="On the board that moves the mirrors"),
         Wire("digitizer.polarity", "More light gives", "choice", options=((1, "a higher voltage"), (-1, "a lower voltage"))),
         Wire("digitizer.input_range_v", "Range of the inputs (± V)", "number", start=True),
-        Wire("digitizer.input_rate_mhz", "Samples of each input (MS/s)", "number", start=True,
+        Wire("digitizer.input_rate_mhz", "Samples of each input (MS/s)", "number", start=True, applies=_any_rate,
              hint="As many as the board can do. A pixel has a whole number of them, which are averaged"),
     )
 

@@ -31,7 +31,8 @@ class PiezoPanel(theme.Panel):
 
     def __init__(self, engine, images, problem):
         self.lens = lens.present(engine.cfg)
-        super().__init__("Planes and lines" if self.lens else "Piezo and lines")
+        one_plane = self.lens and not lens.played(engine.cfg)
+        super().__init__("Lines" if one_plane else "Planes and lines" if self.lens else "Piezo and lines")
         self.part_kind = "Piezo and lines"
         self.engine, self.images, self.problem = engine, images, problem
         a, piezo = engine.cfg["acquisition"], engine.cfg["piezo"]
@@ -51,10 +52,14 @@ class PiezoPanel(theme.Panel):
                             "Volts where the movement through the layers begins. With one layer the piezo stands there.")
         cells = [theme.form_field("Amplitude", self.amplitude), theme.form_field("Offset", self.offset)]
         apart = theme.form_field("Distance", self.apart)
-        v.addLayout(theme.side_by_side(theme.form_field("Planes" if self.lens else "Piezo layers", self.layers), apart, *cells))
+        layers = theme.form_field("Planes" if self.lens else "Piezo layers", self.layers)
+        v.addLayout(theme.side_by_side(layers, apart, *cells))
+        if one_plane:
+            self.layers.setValue(1)
         for w in cells:
             w.setVisible(not self.lens)
-        apart.setVisible(self.lens)
+        layers.setVisible(not one_plane)
+        apart.setVisible(self.lens and not one_plane)
         self.steps = QtWidgets.QCheckBox("Stand still at each layer")
         self.steps.setChecked(a["piezo_movement"] == STEPS)
         lines = int(piezo["retrace_lines"])

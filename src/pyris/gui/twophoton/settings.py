@@ -73,14 +73,19 @@ def _scanner(cfg: dict) -> list:
             F(("scanner", "opto_line"), "Opto laser: digital line of the pulses"),
             F(("scanner", "shutter_line"), "Shutter line"),
             F(("scanner", "shutter_open_ms"), "Shutter opens in", "float", lo=0, hi=1000, suffix=" ms"),
-            *(_lens() if cfg["lens"]["present"] else [
+            *(_lens(cfg) if cfg["lens"]["present"] else [
                 F(("scanner", "piezo"), "Piezo output"), F(("piezo", "um_per_v"), "Piezo µm per volt", "number"),
                 F(("piezo", "limit_v"), "Piezo lowest and highest voltage (refused outside)", "pair"),
                 F(("piezo", "retrace_lines"), "Piezo goes back, or to the next layer, within", "int", lo=1, hi=1000, suffix=" lines")]),
             *last]
 
 
-def _lens() -> list:
+def _lens(cfg: dict) -> list:
+    curve = F(("lens", "curve"), "Focus lens: V and µm of each measured point", "points",
+              tip="Larger µm is deeper. Between the points it is calculated; depths beyond them are refused.")
+    if not cfg["lens"]["played"]:
+        return [F(("lens", "resource"), "Focus lens: name of its NI USB-845x"), curve,
+                F(("lens", "slow_ms"), "Focus lens: has arrived after", "float", lo=0, hi=5000, suffix=" ms")]
     return [F(("scanner", "piezo"), "Focus lens output"),
             F(("lens", "curve"), "Focus lens: V and µm of each measured point", "points",
               tip="For example 0 240; 2.5 170; 5 105; 7.5 48; 10 0. Larger µm is deeper. Between the points it is calculated; depths beyond them are refused."),
@@ -107,18 +112,22 @@ def _digitizer(cfg: dict) -> list:
 
 
 def sections(cfg: dict) -> list[tuple]:
-    detectors = []
+    chosen, detectors = devices("detector").get(cfg["hardware"]["detector"]), []
+    silicon = chosen is not None and chosen.driver == "hamamatsu_c11204"
     for k, d in enumerate(cfg["detectors"]):
         detectors += [F(("detectors", k, "name"), f"Detector {k + 1}: name", tip="Shown with the channel in brackets"),
                       F(("channels", k, "suffix"), f"Detector {k + 1}: channel",
                         tip="Shown in brackets, and the end of the file names (S1-T350000_ch525.bin): letters, digits and -. "
                             "The colour follows the number until you choose one."),
-                      F(("detectors", k, "gain_line"), f"{d['name']}: gain output"),
-                      F(("detectors", k, "on_line"), f"{d['name']}: on/off line")]
+                      *([F(("detectors", k, "com_port"), f"{d['name']}: serial port of its supply"),
+                         F(("detectors", k, "lowest_v"), f"{d['name']}: voltage at a gain of 0 %", "number", tip="At 25 °C: the breakdown voltage on its sheet"),
+                         F(("detectors", k, "highest_v"), f"{d['name']}: voltage at a gain of 100 % (refused above)", "number", tip="At 25 °C")]
+                        if silicon else
+                        [F(("detectors", k, "gain_line"), f"{d['name']}: gain output"), F(("detectors", k, "on_line"), f"{d['name']}: on/off line")])]
     detectors += [*(F(("detectors", k, "default_percent"), f"{d['name']}: gain at the start", "float", lo=0, hi=100, suffix=" %")
                     for k, d in enumerate(cfg["detectors"])),
                   F(("detector", "max_percent"), "Highest gain (refused above)", "float", lo=0, hi=100, suffix=" %"),
-                  F(("detector", "volts_at_100"), "Control voltage at 100 %", "float", lo=0, hi=10, suffix=" V")]
+                  *([] if silicon else [F(("detector", "volts_at_100"), "Control voltage at 100 %", "float", lo=0, hi=10, suffix=" V")])]
     stage = [F(("stage", "shared_line"), "Move the stage with pyRIS", "not",
                tip="Arrows, Go to, Move there, Calibrate, z series and recordings at several locations. Without the tick only the physical controller "
                    "moves the stage, and pyRIS does not open a real one at all.",

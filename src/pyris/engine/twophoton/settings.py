@@ -95,6 +95,7 @@ TWOPHOTON: dict = {
         "min_hz": None, "max_hz": None,  # the range in which this mirror may be driven; refused outside, because it can break near its resonance
         "fast_v": None,  # amplitude of the sine of the fast axis for the full field, at the input of the mirror's amplifier
         "slow_first_v": None, "slow_last_v": None,  # of the slow axis at the first and the last line of the full field
+        "enabled_by_lens": False,  # True: the driver of the lens switches the amplifier on (UCLA 2P Miniscope), and the scan ends if it is off
         "fast_limit_v": None, "slow_limit_v": None,  # + and -: what the data sheet of this mirror allows, at the input of its amplifier; refused above
         "phase_us": 0.0,  # by so much the fast axis follows its voltage late; then Line offset in the window
         "fill": 0.9,  # used share of the way of the fast axis; at its ends the mirror turns
@@ -108,10 +109,13 @@ TWOPHOTON: dict = {
         "fast_filter_hz": None, "slow_filter_hz": None,  # frequency of these clocks: 60 times the wanted limit of the filter (Mirrorcle PicoAmp)
     },
     "lens": {  # electrically tunable focus lens in the head, in place of a fine z axis (lens.py), on scanner.piezo
-        "present": False,  # the stage device focus-lens in devices/ says it
+        "present": False,  # the stage device in devices/ says it
+        "played": True,  # the board of the scanner plays its voltage. False: set by its own driver, without planes in turn
+        "resource": "",  # of a Varioptic lens: name of the NI USB-845x in NI MAX
         "curve": [],  # [[V, µm], ...] measured: which voltage gives which depth, larger is deeper
         "lowest_v": 0.0, "highest_v": 10.0,  # at the input of its driver; refused outside
         "settle_ms": 0.5,  # until it stands at the next plane
+        "slow_ms": 100.0,  # until one that is not played has arrived
     },
     "flicker": {  # of the monitor in front of the animal: dark while pixels are recorded (flicker.py). Lines of scanner.device
         "line": "",  # hardware timed digital line, high = lit
@@ -154,8 +158,9 @@ TWOPHOTON: dict = {
         "buffer_s": 2.0,
     },
     "detectors": [  # one per channel
-        {"name": "PMT 1", "gain_line": "", "on_line": "", "default_percent": 50.0},
-        {"name": "PMT 2", "gain_line": "", "on_line": "", "default_percent": 50.0},
+        {"name": "PMT 1", "gain_line": "", "on_line": "", "default_percent": 50.0,
+         "com_port": "", "lowest_v": None, "highest_v": None},  # of silicon detectors: their supply, and its voltages at a gain of 0 and 100 %
+        {"name": "PMT 2", "gain_line": "", "on_line": "", "default_percent": 50.0, "com_port": "", "lowest_v": None, "highest_v": None},
     ],
     "detector": {
         "volts_at_100": 1.0,  # as in Iris

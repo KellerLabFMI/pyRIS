@@ -17,6 +17,7 @@ from .scan import MIRRORS, RESONANT
 
 WORLD = ("x", "y", "z_fine", "z_coarse", "rotation", "power", "gain0", "gain1", "on0", "on1", "shutter", "beam", "nm",
          "focus", "focus_at", "focus_live",  # of a focus lens: where it shall be, where it is, does the scanner move it?
+         "mirror_zero", "mirror_on",  # MEMS mirror whose amplifier the lens driver switches (mems.enabled_by_lens): scanner at 0 V; amplifier on
          "grid")  # simulated: a slide with a grid is under the objective (distortion.py)
 AXES = ("x", "y", "z_fine", "z_coarse", "rotation")
 
@@ -160,7 +161,7 @@ def turn_lines(lines: np.ndarray, first_line: int = 0) -> np.ndarray:
 
 
 class Detector(Device):
-    """The PMTs. Gain in % of the highest control voltage, as the lab's present program gives it."""
+    """The PMTs, or silicon detectors. Gain in % of the highest control voltage, as the lab's present program gives it."""
 
     def __init__(self, cfg, world=None):
         super().__init__(cfg, world)

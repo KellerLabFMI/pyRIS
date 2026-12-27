@@ -247,7 +247,7 @@ def _mems(cfg: dict) -> tuple[tuple, dict]:
 def _with_lens(cfg: dict, full, roi, layers: int) -> ScanPlan:
     """The layers are planes of the focus lens. It is played together with the samples of a MEMS mirror, so it needs one."""
     if cfg["scan"]["mirrors"] != MEMS:
-        raise ValueError("The focus lens (lens.present) is played with the samples of a MEMS mirror: choose that one (scan.mirrors).")
+        raise ValueError("The focus lens (lens.present) belongs to a miniscope with a MEMS mirror: choose that one (scan.mirrors).")
     rate, more = _mems(cfg)
     planes = lens.planes(cfg, layers)
     lens.volts(cfg, [lens.reach(cfg)[0] + v - min(planes) for v in planes])  # they fit at some focus

@@ -1105,6 +1105,12 @@ directions, so files, display and ROIs are the same.
 - *Pixels.* Samples are sorted into pixels of equal width by the cosine of the mirror (`mems.edges`) and averaged. `mems.fill` is the used share of a line.
 - *No jumps.* A thread writes the samples `mems.ahead_s` ahead, so that start and stop are ramps and the lens can move during a scan. It has no part in the timing.
 - *Lens.* `lens.curve` turns µm into volts. It is the axis z_fine, and `acquisition.plane_um` apart are the planes.
+- *Lens that the board does not play* (`lens.played: false`, `drivers/stage/varioptic_lens.py`, UCLA 2P Miniscope): only the axis z_fine, one plane. The same adapter
+  switches the amplifier of the mirror (`mems.enabled_by_lens`). Two places of the array that the devices share keep the beam from standing still: `mirror_zero`
+  (scanner at 0 V, no scan) must be there before the amplifier goes on or off, and without `mirror_on` no scan starts and a running one ends, shutter first.
+- *Silicon detectors* (`drivers/detector/hamamatsu_c11204.py`): the gain in % is a voltage between `detectors.*.lowest_v` and `highest_v` at 25 °C. It is sent for the
+  present temperature with every reading of the state, because the supply corrects only a voltage that it stores.
+- *Rate of the inputs.* The outputs have a quarter of it (`mems.PER_OUTPUT`) and can do 3.33 MS/s. So 12.5 MS/s is the most, also with an NI PXIe-6386.
 - *Distortion* (`distortion.py`, `gridslide.py`, `gui/twophoton/distortion_page.py`). `find_crossings` looks for the grid at any turn, `fit` gives µm as a polynomial of
   the place in the image; between two focuses the coefficients are interpolated. Only copies for the screen are corrected (`Correction.image`), in the
   GUI process. `engine.regions` are on the image that is shown; `regions_now` gives the pixels of the raw image, so traces never use corrected images.

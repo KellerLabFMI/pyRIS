@@ -9,6 +9,7 @@ closed. The thread has no part in the timing. If it cannot keep up, the board re
 moves the lens: that takes effect with the next samples it writes, which is why the lens follows by mems.ahead_s while a scan runs.
 
 The amplifier of the mirror (Mirrorcle PicoAmp, for example) is switched on with 0 V at its inputs when the program starts, and off with 0 V when it ends.
+With the UCLA 2P Miniscope the driver of its lens does that (drivers/stage/varioptic_lens.py).
 Its low pass filters need a clock: without it they let nothing through.
 
 Not tried on hardware. CHECK on the first setup, before the mirror is connected, with an oscilloscope at the outputs:
@@ -34,7 +35,7 @@ from .ni_galvos import NiGalvos, same_rate
 def _has_lens(cfg):
     """Also in the window for a new setup, where the settings of the devices are not applied yet."""
     device = devices("stage").get(cfg["hardware"].get("stage"))
-    return lens.present(cfg) or (device is not None and device.driver == "focus_lens")
+    return lens.played(cfg) or (device is not None and device.driver == "focus_lens")
 
 
 def _any_mirror(cfg):
@@ -74,7 +75,7 @@ class NiMems(NiGalvos):
 
     def __init__(self, cfg, world=None):
         super().__init__(cfg, world)
-        self.m, self.has_lens = cfg["mems"], lens.present(cfg)
+        self.m, self.has_lens = cfg["mems"], lens.played(cfg)
         self.clocks, self.trouble, self.calm = [], "", False  # calm: a time series, nobody moves the lens soon
         self._thread, self._ending = None, threading.Event()
         self._lock = threading.Lock()
@@ -113,6 +114,7 @@ class NiMems(NiGalvos):
 
     def _mirror_at_zero(self):
         self._volts(["galvo_x", "galvo_y"], [0.0, 0.0])
+        self._tell(mirror_zero=1)
 
     def _enable(self, on):
         if not self.m["enable_line"]:
@@ -121,6 +123,11 @@ class NiMems(NiGalvos):
         with nidaqmx.Task() as t:
             t.do_channels.add_do_chan(f"{self.s['device']}/{self.m['enable_line']}")
             t.write(bool(on), auto_start=True)
+
+    def _amplifier_on(self):
+        """An error if it is another driver that switches it, and it is off: the beam would stand still."""
+        if self.m["enabled_by_lens"] and (self.world is None or not self.world[WORLD.index("mirror_on")]):
+            raise RuntimeError("the amplifier of the mirror is off. The focus lens switches it on: connect that first (Devices page).")
 
     def _filter_clock(self, counter, hz):
         import nidaqmx
@@ -143,6 +150,7 @@ class NiMems(NiGalvos):
         if pulses is not None:
             raise RuntimeError("pulses of the opto laser are not possible yet with a MEMS mirror")
         self._end_task()
+        self._amplifier_on()
         self.plan, self.per_line = plan, plan.line_samples // mems.PER_OUTPUT
         wave = waveforms_of(self.cfg, plan)
         rate = mems.rate_hz(self.cfg) / mems.PER_OUTPUT
@@ -160,6 +168,7 @@ class NiMems(NiGalvos):
             self.piezo_rest_v, self.layered, self.piezo_at = plan.piezo_offset_v, True, None
         elif self.s["piezo"]:
             self._put_piezo(plan.piezo_v[0])
+        self._tell(mirror_zero=0)
         self.length = max(1, round(float(self.m["ramp_ms"]) / 1000 * rate))  # of the ramps
         self.down = None  # the sample with which the swing begins to get smaller
         self.sent, self.trouble, self.moves = 0, "", deque()
@@ -213,6 +222,7 @@ class NiMems(NiGalvos):
         try:
             while True:
                 task.is_task_done()  # raises what went wrong on the board
+                self._amplifier_on()
                 done = task.out_stream.total_samp_per_chan_generated
                 while self.moves and done >= self.moves[0][0]:
                     self._tell(focus_at=self.moves.popleft()[1])
