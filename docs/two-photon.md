@@ -181,7 +181,7 @@ in Settings, *Stage x, y, rotation* and *Stage z*, finds this. You move the stag
    the sample; rotation: 10 degrees or more. Enter the distance and press *Read*.
 3. Go back to the start and press *Read*. If there and back differ by more than 2 %, measure again.
 4. If pyRIS says *as entered*, your measurement confirms the numbers of the setup, and they stay, because they are more exact than a distance measured by hand. If not, compare with Iris
-   and Thorlabs' own program: x and y 2 counts and 25.6 steps per µm, fine z 10 and 25.6. The rotation has 873 counts per degree and about 23,600 steps, coarse z 1 and 5 per µm (Iris only).
+   and Thorlabs' own program: x and y 2 counts and 25.6 steps per µm, fine z 10 and 25.6. The rotation has 873 counts and 23,728.1 steps per degree (Thorlabs; Iris has 23,571 steps), coarse z 1 and 5 per µm (Iris only).
    If yours are far from these, do not enter them.
 5. *Enter in the settings*. It holds from the next start.
 
