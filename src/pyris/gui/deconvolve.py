@@ -53,6 +53,7 @@ class Question(QtWidgets.QDialog):
         self.go = buttons.addButton("Use inferred PSF" if infer else go, QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
         self.cancel = buttons.addButton(QtWidgets.QDialogButtonBox.StandardButton.Cancel)
         self.cancel.setDefault(True)
+        self.cancel.setToolTip(theme.LEAVE)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         fields = []
