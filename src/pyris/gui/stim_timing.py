@@ -140,8 +140,8 @@ class TimingBar(theme.Panel):
         self.only.setText(in_words(p.step_us))
         self.only.setToolTip(p.limit)
         self.only.setVisible(not p.choices)
-        event = "" if p.after_event == "" else f"\nDelay after an event: {p.after_event or 'not measured yet'}."
-        self.delay.setText((f"Delay after the start trigger: {p.after_start}." if p.after_start else "") + event + (f"\n{p.limit}" if p.limit else ""))
+        event = "" if p.after_event == "" else f"Delay after an event: {p.after_event or 'not measured yet'}."
+        self.delay.setText("\n".join(words for words in (f"Delay after the start trigger: {p.after_start}." if p.after_start else "", event, p.limit) if words))
         self.needs_btn.setVisible(bool(p.needs))
         self.needs_btn.setEnabled(not busy)
         unmet, unknown = p.refused(), sum(n.met is None for n in p.needs)

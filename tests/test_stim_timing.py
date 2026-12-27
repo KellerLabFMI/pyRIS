@@ -224,7 +224,7 @@ def test_steps_of_10_us_unless_another_is_chosen(still):  # noqa: F811
 def test_events_are_answered_later_than_the_start_trigger(still):  # noqa: F811
     s = still.stim
     s.change("photoconversion", when="running")
-    assert "100 ms" in s.precision("photoconversion").after_event
+    assert "10 ms" in s.precision("photoconversion").after_event  # the samples are read more often while a trigger is looked for
 
 
 def test_what_the_board_cannot_do_is_refused_with_the_reason(still):  # noqa: F811
@@ -374,7 +374,7 @@ def test_a_two_photon_pulse_is_counted_in_lines_of_the_scanner():
     from pyris.engine.stim.control import NoBoardStim
     s = NoBoardStim(types.SimpleNamespace(cfg=load_config(str(REPO_ROOT / "rigs" / "rig2-2p" / "rig.yaml"))))
     p = s.precision("opto")
-    assert in_words(p.step_us) == "41.7 µs" and "auxiliary computer" in p.limit
+    assert in_words(p.step_us) == "41.7 µs" and "on Listener 1" in p.limit
     assert s.precision("tms").refused()
 
 

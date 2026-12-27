@@ -56,3 +56,9 @@ ai16 and ai19 as told on 24 December 2026)
 - [ ] ECT: `Dev1/port0/line7`. Confirm the line, and that high fires the shock. More about ECT, TMS and the other modules is in the
       [list of rig1-wf-2c](../rig1-wf-2c/TODO.md)
 - [ ] Does the start trigger arrive on `/Dev1/PFI0` (`pulse_out.start_in`)?
+
+**Triggers and behaviour events** (nothing of this has run on a board; first without an animal)
+
+- [ ] The same checks as in `rigs/rig4-2p-aux/TODO.md`: the delay from a trace to the pulse with an oscilloscope, reading every 5 ms for an hour, two modules with triggers of their own
+- [ ] Reading 10 kHz per channel every 5 ms: does the board keep up while everything is recorded?
+- [ ] Which lines have the air puff and the water spouts? None is entered until somebody knows

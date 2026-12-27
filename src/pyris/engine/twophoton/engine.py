@@ -35,6 +35,7 @@ from ..playback import Player, Region
 from ..shutdown import Checklist, NotUsed, end_process, files_told, wait_for
 from ..startup import StartsUp
 from ..savefile import replace as replace_file
+from ..triggers.quick import Quick
 from . import flicker
 from .acquisition import Acquisition, plan_acquisition
 from .binfile import ini_values, scan_block, write_frames_csv
@@ -147,9 +148,10 @@ class TwoPhotonEngine(StartsUp):
         self._seq = [-1] * len(self.previews)
         self.world = ctx.Array("d", len(WORLD), lock=False)
         self.commands, self.status_q, self._steps = ctx.Queue(), ctx.Queue(), ctx.Queue()
+        self.quick = Quick(ctx)  # (key of the ROIs, when the frame came, means), for triggers
         self.process = ctx.Process(target=scan_worker, name="pyris-scan", daemon=True,
                                    args=(cfg, self.commands, self.status_q, self._steps, [p.name for p in self.previews],
-                                         max_px, self.world))
+                                         max_px, self.world, self.quick))
         self.process.start()
         self.commands = journal.told(self, "scanner and digitizer", self.commands, but=("display", "grab"))
         self.guard = Guard(cfg)  # switches PMTs, power and lasers off if this process is gone
