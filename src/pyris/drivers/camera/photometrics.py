@@ -71,6 +71,8 @@ class PhotometricsCamera(Camera):
         if int(self.cam.bit_depth) != bits:
             raise RuntimeError("the camera reads {} bit with port {}, speed {}, gain {}, not {}".format(self.cam.bit_depth, *self.readout, bits))
         if PRIME_95B not in model:
+            if self.cam.check_param(self.const.PARAM_SCAN_MODE):  # a camera keeps what another program has set: rows one by one, for a light sheet
+                self.cam.set_param(self.const.PARAM_SCAN_MODE, self.const.PL_SCAN_MODE_AUTO)
             self._check_line_time()
         info = {"model": f"Photometrics {model}", "sensor": size,
                 # never asked from the camera: before a start its readout time is wrong, during a run the question

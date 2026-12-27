@@ -45,7 +45,10 @@ class GenicamImagingCamera(CheckedCamera):
         self.check_identity(c.model)
         self._in, self._out = self._lines()
         self.check_size(c.model, tuple(int(c.get(*names) or 0) for names in (("SensorWidth", "WidthMax"), ("SensorHeight", "HeightMax"))))
+        if c.try_set("Default", "UserSetSelector"):
+            c.do("UserSetLoad")  # as it left the factory: another program may have left what is not named here
         c.try_set("Continuous", "AcquisitionMode")
+        c.try_set("Inactive", "DeviceIndicatorMode")  # its lamp, so that the rig stays dark
         self._triggers_off()
         for value, *names in OFF:
             now = c.get(*names)

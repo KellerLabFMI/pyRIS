@@ -94,6 +94,16 @@ def camera(monkeypatch):
     return SimpleNamespace(connect=connect, images=images, opened=opened)
 
 
+def test_what_another_program_left_in_the_camera_is_put_back(camera):
+    """Every maker has the user set "Default", as the camera left the factory."""
+    done = []
+    chosen = Node("UserSet0", ("Default", "UserSet0"))
+    own = {"UserSetSelector": chosen, "UserSetLoad": SimpleNamespace(execute=lambda: done.append(chosen.value)), "DeviceIndicatorMode": Node("Active", ("Active", "Inactive"))}
+    for kind, device in (flir, "flir-bfs-u3-51s5m"), (basler, "basler-aca1920-155um"):
+        *_, nodes = camera.connect(kind, device, **own)
+        assert done.pop() == "Default" and not done and nodes["DeviceIndicatorMode"].value == "Inactive"
+
+
 def values(nodes, *names):
     return [nodes[n].value for n in names]
 

@@ -44,6 +44,7 @@ CALLS = {"open_sdk": (), "close_sdk": (), "discover_available_cameras": (c_char_
          "set_is_hot_pixel_correction_enabled": (c_void_p, c_int), "get_is_hot_pixel_correction_enabled": (c_void_p, _i),
          "get_gain_range": (c_void_p, _i, _i), "get_gain": (c_void_p, _i), "set_gain": (c_void_p, c_int),
          "get_is_data_rate_supported": (c_void_p, c_int, _i), "set_data_rate": (c_void_p, c_int),
+         "get_is_led_supported": (c_void_p, _i), "set_is_led_on": (c_void_p, c_int),
          "get_is_eep_supported": (c_void_p, _i), "set_is_eep_enabled": (c_void_p, c_int),
          "set_binx": (c_void_p, c_int), "get_binx": (c_void_p, _i), "set_biny": (c_void_p, c_int), "get_biny": (c_void_p, _i),
          "set_roi": (c_void_p, c_int, c_int, c_int, c_int), "get_roi": (c_void_p, _i, _i, _i, _i),
@@ -137,6 +138,8 @@ class ThorlabsCamera(CheckedCamera):
         self._set("is_hot_pixel_correction_enabled", 0)
         lowest = self._get("gain_range", n=2)[0]
         self._set("gain", lowest)
+        if self._get("is_led_supported"):
+            self._call("set_is_led_on", self.cam, 0)  # so that the rig stays dark
         if self._get("is_eep_supported"):
             self._call("set_is_eep_enabled", self.cam, 0)  # else the exposure output is up only while all rows expose
         self._region(0, 0, *size, 1)

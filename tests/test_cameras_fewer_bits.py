@@ -35,7 +35,7 @@ class Tsi:
     def __init__(self, cameras=("12345",), model="CS505MU", size=(2448, 2048), bits=12, sensor=0, step=(4, 2), rates=(1.0, 200.0), row_ns=9180):
         self.cameras, self.model, self.step, self.row_ns = cameras, model, step, row_ns
         self.values = {"camera_sensor_type": sensor, "bit_depth": bits, "sensor_width": size[0], "sensor_height": size[1], "gain_range": (0, 480), "gain": 100,
-                       "is_hot_pixel_correction_enabled": 1, "is_data_rate_supported": 0, "is_eep_supported": 0, "binx": 1, "biny": 1, "roi": (0, 0, size[0] - 1, size[1] - 1),
+                       "is_hot_pixel_correction_enabled": 1, "is_data_rate_supported": 0, "is_led_supported": 1, "is_led_on": 1, "is_eep_supported": 0, "binx": 1, "biny": 1, "roi": (0, 0, size[0] - 1, size[1] - 1),
                        "exposure_time": 10_000, "operation_mode": 0, "trigger_polarity": 1, "frame_rate_control_value_range": rates, "frame_rate_control_value": 10.0}
         self.log, self.frames, self.armed, self.is_open = [], deque(), 0, False
         self.kept = None  # the memory of the last image: used again for the next one
@@ -125,7 +125,7 @@ def test_thorlabs_records_with_triggers(tsi):
     fake = tsi()
     cam, info, device = connected(cfg_of("thorlabs-cs505mu"))
     assert device == "thorlabs-cs505mu" and info["model"] == "Thorlabs CS505MU" and info["serial"] == "12345" and info["line_time_s"] == pytest.approx(9.18e-6)
-    assert fake.values["gain"] == 0 and fake.values["is_hot_pixel_correction_enabled"] == 0  # raw data
+    assert fake.values["gain"] == 0 and fake.values["is_hot_pixel_correction_enabled"] == 0 and not fake.values["is_led_on"]  # raw data, and no light
     cam.configure([16, 4, 1600, 1200], 2, 0.01, "external", 30.0)
     assert fake.values["roi"] == (16, 4, 1615, 1203) and fake.values["exposure_time"] == 10_000
     assert fake.values["operation_mode"] == 1 and fake.values["trigger_polarity"] == 0 and ("set_frames_per_trigger_zero_for_unlimited", 1) in fake.log
@@ -206,6 +206,7 @@ class Pv:
 
     def __init__(self):
         self.readout_port, self.speed, self.gain, self.temp_setpoint, self.runs = 0, 0, 1, 0.0, 0
+        self.scan_mode = 1  # as a program for a light sheet leaves it
         self.sensor_size, self.serial_no, self.adc_offset, self.chip_name = self.size, "A1", 100, "not known"
         Pv.last = self
 
@@ -226,6 +227,13 @@ class Pv:
     def finish(self):
         self.runs += 1
 
+    def check_param(self, which):
+        return which == "scan mode"
+
+    def set_param(self, which, value):
+        assert which == "scan mode" and not self.runs, "before the time of a row is asked"
+        self.scan_mode = value
+
     def get_param(self, which, attr=None):
         assert which == "line time" and self.runs == 2, "known only after a run was prepared"
         if self.said_ns == "none":
@@ -238,6 +246,7 @@ def pvcam(monkeypatch):
     pkg, pvc, const, cam = (types.ModuleType(n) for n in ("pyvcam", "pyvcam.pvc", "pyvcam.constants", "pyvcam.camera"))
     pvc.init_pvcam = pvc.uninit_pvcam = lambda: None
     const.PARAM_SCAN_LINE_TIME, const.EXT_TRIG_EDGE_RISING, const.EXP_RES_ONE_MICROSEC = "line time", 1, 1
+    const.PARAM_SCAN_MODE, const.PL_SCAN_MODE_AUTO = "scan mode", 0
     fake = type("Fake", (Pv,), {})
     cam.Camera = fake
     pkg.pvc, pkg.constants, pkg.camera = pvc, const, cam
@@ -248,7 +257,7 @@ def pvcam(monkeypatch):
 
 def test_a_kinetix_gets_the_fast_one_of_its_16_bit_modes(pvcam):
     cam, info, _ = connected(cfg_of("kinetix"))
-    assert Pv.last.readout_port == 2 and info["line_time_s"] == pytest.approx(3.749e-6) and info["sensor"] == (3200, 3200)
+    assert Pv.last.readout_port == 2 and Pv.last.scan_mode == 0 and info["line_time_s"] == pytest.approx(3.749e-6) and info["sensor"] == (3200, 3200)
     cam, info, _ = connected(cfg_of("kinetix", fast=True))
     assert Pv.last.readout_port == 1 and info["line_time_s"] == pytest.approx(0.625e-6)
 
