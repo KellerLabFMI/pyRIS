@@ -15,7 +15,7 @@ from xml.sax.saxutils import escape, quoteattr
 
 ROOT = Path(__file__).parents[1]
 FOLDER = ROOT / "docs" / "badges"
-VIOLET, GREEN, RED = "#5b4a9e", "#1a7f37", "#b3261e"
+VIOLET, GREEN, YELLOW, RED = "#5b4a9e", "#1a7f37", "#e3b341", "#b3261e"
 WIDTHS = {**dict.fromkeys("ijl.,|:;'!I ", 4), **dict.fromkeys("frt()-/", 5), **dict.fromkeys("mwMW%", 11), **dict.fromkeys("ABCDGHNOQRUVXZ+=<>", 8)}
 
 
@@ -27,11 +27,12 @@ def width(text: str) -> int:
 def badge(label: str, value: str, color: str = VIOLET) -> str:
     left, right = width(label) + 12, width(value) + 12
     all_ = left + right
+    dark = ' fill="#1f2328"' if color == YELLOW else ""  # white cannot be read on it
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{all_}" height="20" role="img" aria-label={quoteattr(f"{label}: {value}")}>'
             f'<rect width="{all_}" height="20" rx="3" fill="#555"/><path d="M{left} 0h{right - 3}a3 3 0 0 1 3 3v14a3 3 0 0 1-3 3H{left}z" fill="{color}"/>'
             '<g fill="#fff" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11">'
             f'<text x="6" y="14" textLength="{left - 12}" lengthAdjust="spacingAndGlyphs">{escape(label)}</text>'
-            f'<text x="{left + 6}" y="14" textLength="{right - 12}" lengthAdjust="spacingAndGlyphs">{escape(value)}</text></g></svg>\n')
+            f'<text x="{left + 6}" y="14" textLength="{right - 12}" lengthAdjust="spacingAndGlyphs"{dark}>{escape(value)}</text></g></svg>\n')
 
 
 def fixed() -> dict[str, str]:
