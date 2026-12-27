@@ -5,6 +5,7 @@ import time
 import numpy as np
 
 from ...engine.registration import simulated_movement
+from ...engine.twophoton.distortion import bend
 from ...engine.twophoton.devices import WORLD, Digitizer
 from ...engine.twophoton.head import simulated_head
 from ...engine.twophoton.scan import GALVOS, MEMS, RESONANT, piezo_lines
@@ -89,6 +90,8 @@ class SimulatedDigitizer(Digitizer):
         tx, ty, tz, turn = self.cfg["simulation"]["tissue_at"]
         if self.plan.zoom != 1:
             return self._look_at_beads(w, layer)
+        if w["grid"]:
+            return self._look_at_grid(w, layer)
         depth = w["z_fine"] + w["z_coarse"] + self.planes[layer] - tz
         key = (round(w["x"], 1), round(w["y"], 1), round(depth, 1), round(w["rotation"], 1))
         if self._seen.get(layer, (None,))[0] == key:
@@ -101,6 +104,8 @@ class SimulatedDigitizer(Digitizer):
         d = d @ np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]])
         dz = self.cells[:, 2] - depth
         fx, fy = self.plan.full
+        if self.plan.mirrors == MEMS:
+            d = self._bent(d, w["z_fine"] + self.planes[layer])
         px, py = d[:, 0] / um[0] + fx / 2 - x0, d[:, 1] / um[1] + fy / 2 - y0
         tilt = self.tilt[layer]
         dz = dz - tilt[np.clip(py, 0, high - 1).astype(int)]
@@ -119,6 +124,39 @@ class SimulatedDigitizer(Digitizer):
         base = np.full((high, wide), 0.10 if 0 < depth < 700 else 0.01, np.float32) * (1 + 0.15 * np.sin(5 * yy)).astype(np.float32)
         self._seen[layer] = (key, base, cells, depth)
         return base, cells, depth
+
+    def _seen_um(self, focus):
+        """µm from the middle of the field that each pixel of a MEMS mirror sees: [line, pixel, x and y]."""
+        (x0, y0, wide, high), (fx, fy), n = self.plan.roi, self.plan.full, self.plan.flyback_lines
+        uv = np.stack(np.meshgrid((np.arange(wide) + x0 + 0.5) / fx * 2 - 1, (np.arange(high) + y0 + 0.5 - n) / (fy - n) * 2 - 1), axis=-1)
+        return self._on_slide(uv, focus)
+
+    def _on_slide(self, uv, focus):
+        (fx, fy), n, um, tilt = self.plan.full, self.plan.flyback_lines, self.cfg["scan"]["um_per_px"], float(self.cfg["simulation"]["mirror_degrees"])
+        size = 1 + 0.08 * (focus / 240 - 0.5)  # the lens changes the magnification
+        return (bend(uv, tilt) if tilt else uv) * [um[0] * fx / 2 * size, um[1] * (fy - n) / 2 * size]
+
+    def _bent(self, d, focus):
+        """Where in the image a MEMS mirror shows what lies so many µm from the middle, as µm of an image that is not bent."""
+        (fx, fy), n, um = self.plan.full, self.plan.flyback_lines, self.cfg["scan"]["um_per_px"]
+        half = np.array([um[0] * fx / 2, um[1] * (fy - n) / 2])
+        uv = np.clip(d / half, -2, 2)
+        for _ in range(8):  # the image is bent little, so this comes to rest quickly
+            uv = np.clip(uv + (d - self._on_slide(uv, focus)) / half, -2, 2)
+        return uv * half + [0, n * um[1] / 2]
+
+    def _look_at_grid(self, w, layer):
+        """A slide with a dark grid on a fluorescent layer, laid down a bit turned. It is in focus at every depth."""
+        focus = w["z_fine"] + self.planes[layer]
+        key = ("grid", round(w["x"], 1), round(w["y"], 1), round(focus, 1))
+        if self._seen.get(layer, (None,))[0] != key:
+            at, turn, apart = self._seen_um(focus), np.deg2rad(4.0), float(self.cfg["mems"]["grid_um"])
+            at = (at + [w["x"], w["y"]]) @ np.array([[np.cos(turn), -np.sin(turn)], [np.sin(turn), np.cos(turn)]]) + [11.0, 6.0]
+            line = np.exp(-((np.abs((at / apart + 0.5) % 1 - 0.5) * apart / 3.0) ** 4)).max(axis=-1)
+            far = np.stack(np.meshgrid(np.linspace(-1, 1, line.shape[1]), np.linspace(-1, 1, line.shape[0])), axis=-1)
+            base = (0.05 + 0.5 * (1 - 0.9 * line) * (1 - 0.3 * (far ** 2).sum(axis=-1))).astype(np.float32)
+            self._seen[layer] = (key, base, [], 0.0)
+        return self._seen[layer][1:]
 
     def _look_at_beads(self, w, layer):
         """Beads on a slide, as the small field shows them: each blurred by the PSF of the simulated microscope."""

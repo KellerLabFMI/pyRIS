@@ -18,6 +18,7 @@ import multiprocessing as mp
 import queue
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path, PureWindowsPath
 from types import SimpleNamespace
 
@@ -41,6 +42,7 @@ from .acquisition import Acquisition, plan_acquisition
 from .binfile import ini_values, scan_block, write_frames_csv
 from .devices import AXES, LOCKED, WORLD, check_power, locked, measured_nm, mw_at
 from .finder import Finder
+from .gridslide import GridSlide
 from .link import Link
 from .mouse import MousePlaces
 from .head import HeadCalibration, geometry
@@ -62,7 +64,7 @@ NAMES = {"scanner": "Scanner", "digitizer": "Digitizer", "detector": "PMTs", "im
 
 
 @commands(but=("poll", "read_leader", "latest_frame", "device_state", "power_mw", "opto_pulses", "light_state", "position",
-               "shown_position", "way_to", "plan", "roi_from_drawing", "update_display", "set_registered", "regions_now", "bytes_of",
+               "shown_position", "way_to", "plan", "roi_from_drawing", "update_display", "set_registered", "set_corrected", "change_correction", "regions_now", "bytes_of",
                "check_depths", "check_channels", "check_space", "still_needs", "need_stage_control", "finished_files", "wait_ready", "wait_idle"))
 class TwoPhotonEngine(StartsUp):
     DRIFT_EVERY_S = 0.5  # at most so often the ROIs are told where the animal is
@@ -119,6 +121,8 @@ class TwoPhotonEngine(StartsUp):
                 self.calibration = GalvoCalibration.load(self._calibration_file)
             except Exception as error:
                 self._msg(f"The calibration of the opto scan head cannot be read: {error}", "ERROR")
+        self.distortion = GridSlide(self, folder)
+        self._corrected_at = None  # focus for which the ROIs were last placed
         self.head = HeadCalibration(self)
         self.finder = Finder(self)
         self.place_image = PlaceImage(self)
@@ -425,7 +429,7 @@ class TwoPhotonEngine(StartsUp):
             raise RuntimeError(f"{what} cannot be changed during a recording.")
 
     def _not_finding(self):
-        for job in (self.finder, self.place_image, self.pixel_size, self.psf, self.sample_power):
+        for job in (self.finder, self.place_image, self.pixel_size, self.psf, self.sample_power, self.distortion):
             if job.busy:
                 raise RuntimeError(f"{job.busy}: wait, or press Stop.")
         self._not_touring()
@@ -447,10 +451,10 @@ class TwoPhotonEngine(StartsUp):
     def busy_with(self) -> str:
         """The job that has the stage or the live view for itself, in words."""
         return (self.finder.busy or self.place_image.busy or self.pixel_size.busy or self.psf.busy or self.head.busy or self.tour.busy
-                or self.sample_power.busy)
+                or self.sample_power.busy or self.distortion.busy)
 
     def _cancel_jobs(self) -> None:
-        for job in (self.finder, self.place_image, self.pixel_size, self.psf, self.tour, self.sample_power):
+        for job in (self.finder, self.place_image, self.pixel_size, self.psf, self.tour, self.sample_power, self.distortion):
             job.cancel()
 
     def _not_calibrating(self):
@@ -828,7 +832,47 @@ class TwoPhotonEngine(StartsUp):
 
     def regions_now(self) -> list:
         """The ROIs where their cells are in the images as they come."""
-        return [moved(r, -self.drift[1], -self.drift[0]) for r in self.regions] if any(self.drift) else self.regions
+        regions = self.regions
+        if self.distortion.on and self.job:
+            regions = self._bent(self.job["scan"], back=False)
+        return [moved(r, -self.drift[1], -self.drift[0]) for r in regions] if any(self.drift) else regions
+
+    def _bent(self, scan, back: bool) -> list:
+        """The ROIs from the corrected images on those as they are scanned; back: the other way. One that lies outside becomes a point beside the image,
+        so that the traces stay those of the same ROIs."""
+        out = []
+        for r in self.regions:
+            c = self.distortion.of(scan, r.layer)
+            out.append(r if c is None else c.region(r, back) or replace(r, shape="rect", x=-10.0, y=-10.0, width=1.0, height=1.0, corners=()))
+        return out
+
+    def set_corrected(self, on: bool) -> None:
+        """The images on screen are corrected for the distortion of the mirror from now on, or not any more. The ROIs stay on their cells."""
+        on = bool(on) and self.distortion.usable
+        if on == self.distortion.on:
+            return
+        scan = self.job["scan"] if self.job else self.plan()[0]
+        if self.regions and scan is not None and self.distortion.usable:
+            regions = self._bent(scan, back=on)
+            self.distortion.on = on
+            self.set_regions([r for r in regions if r.x > 0 or r.y > 0])
+        self.distortion.on = on
+
+    def change_correction(self, change) -> None:
+        """change(): another measurement holds afterwards. The ROIs stay on their cells."""
+        on = self.distortion.on
+        self.set_corrected(False)
+        change()
+        self.set_corrected(on)
+
+    def _follow_focus(self) -> None:
+        """With another focus the ROIs lie on other pixels of the images as they are scanned."""
+        if not (self.distortion.on and self.regions and self.job and self.state in ("live", "recording")):
+            return
+        at = round(self.distortion.focus_of(self.job["scan"], 0) / 2)
+        if at != self._corrected_at:
+            self._corrected_at = at
+            self.commands.put(("display", self._display(**self._traced(self.job["scan"]))))
 
     def set_live_during_recording(self, on: bool) -> None:
         self.cfg["display"]["live_during_recording"] = bool(on)
@@ -1239,6 +1283,7 @@ class TwoPhotonEngine(StartsUp):
             now = {**now, "detector": {"gain": first.gains or now["detector"].get("gain")}}
             extra.update(z_start_um=job["plan"].depths[0], z_stop_um=job["plan"].depths[-1], z_depths=len(job["plan"].depths))
         block = scan_block(cfg, scan, job["plan"], job["channels"], job["at_start"], self.finder.um_per_px() or cfg["scan"]["um_per_px"])
+        block.update({f"pyris.scan.{k}": v for k, v in self.distortion.block().items()})
         ini = []
         numbers = [self.channels.index(s) for s in job["channels"]]
         for k, path, suffix in zip(numbers, names["ini"], job["channels"]):
@@ -1431,6 +1476,7 @@ class TwoPhotonEngine(StartsUp):
             "at_start": job["at_start"], "changes": [{k: v for k, v in c.items() if k != "key"} for c in job["changes"]],
             "laser_power_measured": self.sample_power.log.for_recording(job["at_start"]["imaging_laser"].get("wavelength_nm")),
             "psf": self.psf.log.for_recording(job["at_start"]["imaging_laser"].get("wavelength_nm")),
+            "distortion": self.distortion.saved.to_dict() if self.distortion.usable else None,  # how to correct the images (distortion.py)
             "stage_locations": self.map.to_dict()["locations"],
             "result": {"channels": {s: {"written": written, "lost": r["lost"]} for s in job["channels"]}, "problems": problems},
         }
@@ -1476,6 +1522,7 @@ class TwoPhotonEngine(StartsUp):
         self.head.poll()
         self.tour.poll()
         self.sample_power.poll()
+        self._follow_focus()
         if self.state == "starting":
             self._check_start()
         elif not self.process.is_alive() and "digitizer" in self.scan_state and "error" not in self.scan_state["digitizer"]:

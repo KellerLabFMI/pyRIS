@@ -98,6 +98,8 @@ TWOPHOTON: dict = {
         "fast_limit_v": None, "slow_limit_v": None,  # + and -: what the data sheet of this mirror allows, at the input of its amplifier; refused above
         "phase_us": 0.0,  # by so much the fast axis follows its voltage late; then Line offset in the window
         "fill": 0.9,  # used share of the way of the fast axis; at its ends the mirror turns
+        "grid_um": 50.0,  # between two lines of the slide with which the distortion is measured
+        "grid_average": 30, "grid_channel": 0,  # frames, and the channel in which it is seen
         "ramp_ms": 500.0,  # until the mirror swings fully, and until it stands again; the shutter is closed meanwhile
         "ahead_s": 0.4,  # so far ahead the voltages are given to the board: also the delay after which the focus lens moves
         "ahead_recording_s": 1.0,  # the same during a time series
@@ -334,6 +336,7 @@ TWOPHOTON: dict = {
         "live_during_recording": True,
         "flip_x": False, "flip_y": False,  # left to right, top to bottom: the view only, never the files
         "overlay": False,  # Acquire: the channels on top of each other in one image, each in its own colour
+        "corrected": True,  # Acquire: images of a MEMS mirror without its distortion, once that was measured
         "check_after_go_to": False,  # Saved locations: after a go-to compare the live image with that of the place
         "playback_after_recording": False,
         "stim_trace": True,  # the stimulation in line with the traces
@@ -365,6 +368,7 @@ TWOPHOTON: dict = {
         "room_light_mw": 0.05,  # on the sensor of the simulated power meter
         "bead_um": 0.2,  # of the simulated slide, which is there while the scan is zoomed
         "psf_um": [0.55, 0.60, 3.5],  # width of the simulated PSF in x, y and z (FWHM), without the size of the beads
+        "mirror_degrees": 5.0,  # tilt of the simulated MEMS mirror at the edge of the field: the more, the more the image is bent. 0: not at all
         "speed": 1.0,  # faster than real time (tests)
         "moves_px": 0,  # how far the animal moves (to try the registration of the live images)
     },
