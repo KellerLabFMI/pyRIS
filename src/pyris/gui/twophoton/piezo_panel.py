@@ -1,4 +1,4 @@
-"""Piezo layers and line offset: what the scan does within one round of frames."""
+"""Piezo layers, or the planes of a focus lens, and line offset: what the scan does within one round of frames."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE
 
+from ...engine.twophoton import lens
 from ...engine.twophoton.scan import STEADY, STEPS
 from .. import theme
 
@@ -29,7 +30,9 @@ class PiezoPanel(theme.Panel):
     changed = QtCore.Signal()  # the scan has to start anew
 
     def __init__(self, engine, images, problem):
-        super().__init__("Piezo and lines")
+        self.lens = lens.present(engine.cfg)
+        super().__init__("Planes and lines" if self.lens else "Piezo and lines")
+        self.part_kind = "Piezo and lines"
         self.engine, self.images, self.problem = engine, images, problem
         a, piezo = engine.cfg["acquisition"], engine.cfg["piezo"]
         low, high = (float(v) for v in piezo["limit_v"])
@@ -37,14 +40,21 @@ class PiezoPanel(theme.Panel):
         v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
         self.layers = _spin(1, int(piezo["max_layers"]), int(a["layers"]), "", 1, 0,
                             "Planes that the piezo visits in turn, frame by frame. Each is seen at the frame rate divided by "
-                            "their number. 1: the piezo is off.")
+                            "their number. 1: the piezo is off." if not self.lens else
+                            "Planes that the focus lens visits in turn, frame by frame: the first at the focus, the others deeper. Each is seen at the frame rate "
+                            "divided by their number.")
+        self.apart = _spin(0.5, 1000, float(a["plane_um"]), " µm", 5, 1, "From each plane to the next deeper one. Planes beyond the reach of the lens are refused.")
         self.amplitude = _spin(0, 2 * (high - low), float(a["piezo_amplitude_v"]), " V", 0.1, 2,
                                "Volts by which the piezo would move in one whole round of layers, as in the LabVIEW program. The layers are "
                                "this divided by their number apart. Volts outside the limits of the setup are refused.")
         self.offset = _spin(low, high, float(a["piezo_offset_v"]), " V", 0.1, 2,
                             "Volts where the movement through the layers begins. With one layer the piezo stands there.")
-        v.addLayout(theme.side_by_side(theme.form_field("Piezo layers", self.layers), theme.form_field("Amplitude", self.amplitude),
-                                       theme.form_field("Offset", self.offset)))
+        cells = [theme.form_field("Amplitude", self.amplitude), theme.form_field("Offset", self.offset)]
+        apart = theme.form_field("Distance", self.apart)
+        v.addLayout(theme.side_by_side(theme.form_field("Planes" if self.lens else "Piezo layers", self.layers), apart, *cells))
+        for w in cells:
+            w.setVisible(not self.lens)
+        apart.setVisible(self.lens)
         self.steps = QtWidgets.QCheckBox("Stand still at each layer")
         self.steps.setChecked(a["piezo_movement"] == STEPS)
         lines = int(piezo["retrace_lines"])
@@ -52,6 +62,7 @@ class PiezoPanel(theme.Panel):
                               "the images are slightly tilted in z. "
                               f"On: it goes to the next layer in the first {lines} lines of each image and then stands still. "
                               "The layers are at the same depths, on and off.")
+        self.steps.setVisible(not self.lens)
         v.addWidget(self.steps)
         self.words = theme.ElidedLabel()
         v.addWidget(self.words)
@@ -64,7 +75,7 @@ class PiezoPanel(theme.Panel):
         self.auto.clicked.connect(self._measure)
         v.addLayout(theme.side_by_side((theme.form_field("Line offset", self.line), 2),
                                        (theme.form_field("From the live image", self.auto), 1)))
-        for w in (self.layers, self.amplitude, self.offset):
+        for w in (self.layers, self.amplitude, self.offset, self.apart):
             w.valueChanged.connect(self._changed)
         self.steps.toggled.connect(self._changed)
         self.line.valueChanged.connect(self._line)
@@ -74,7 +85,9 @@ class PiezoPanel(theme.Panel):
         self.engine.cfg["acquisition"].update(layers=self.layers.value(), piezo_amplitude_v=self.amplitude.value(),
                                               piezo_offset_v=self.offset.value(),
                                               piezo_movement=STEPS if self.steps.isChecked() else STEADY)
-        for w in (self.amplitude, self.steps):
+        if self.lens:
+            self.engine.cfg["acquisition"]["plane_um"] = self.apart.value()
+        for w in (self.amplitude, self.steps, self.apart):
             w.setEnabled(self.layers.value() > 1)
 
     def _changed(self, *_):
@@ -99,6 +112,8 @@ class PiezoPanel(theme.Panel):
     def show_plan(self, scan):
         if scan is None:
             self.words.setText("")  # what is wrong is said below the acquisition
+        elif self.lens:
+            self.words.setText(f"{scan.rate_hz:.4g} Hz" + (f" each, down to {scan.planes_um[-1]:g} µm below the focus" if scan.layers > 1 else ""))
         elif scan.layers == 1:
             self.words.setText(f"Piezo off, it stands at {scan.piezo_v[0]:g} V. {scan.rate_hz:.4g} Hz")
         else:
@@ -112,6 +127,6 @@ class PiezoPanel(theme.Panel):
         free = e.state != "recording" and not e.busy_with
         for w in (self.layers, self.offset, self.line):
             w.setEnabled(free)
-        for w in (self.amplitude, self.steps):
+        for w in (self.amplitude, self.steps, self.apart):
             w.setEnabled(free and self.layers.value() > 1)
         self.auto.setEnabled(free and e.state == "live")

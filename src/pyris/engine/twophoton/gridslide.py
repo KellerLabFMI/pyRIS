@@ -42,6 +42,7 @@ class GridSlide(StageJob):
         self.on = False  # the images on screen are corrected, and so are the places of the ROIs: engine.set_corrected
         self.saved: Distortion | None = None
         self.file = folder / f"distortion{'_simulated' if is_simulated(cfg, 'digitizer') else ''}.yaml" if folder and self.there else None
+        self.number = 0  # of images taken
         self.unreadable = ""  # then it is not written over
         if self.file is not None and self.file.exists():
             try:
@@ -116,6 +117,7 @@ class GridSlide(StageJob):
         self.full, self.skip = scan.full, scan.flyback_lines
         self.focus, self.image = focus, image.astype(np.float32)
         self.find(spacing_um)
+        self.number += 1
 
     def find(self, spacing_um: float) -> None:
         """The crossings anew, without what was changed by hand."""

@@ -273,6 +273,7 @@ def _best(uv: np.ndarray, grid: np.ndarray, highest: int = ORDERS[-1]) -> tuple[
 class Correction:
     """The one for one focus. "Corrected" places are pixels of the corrected image, counted like those of the full field."""
 
+    FAR = 1.05  # half fields: how far out the polynomial is used
     STEP = 8  # pixels between the places that are calculated; the image bends slowly
 
     def __init__(self, coef: np.ndarray, order: int, full, box, um):
@@ -292,20 +293,20 @@ class Correction:
         """The other way, by steps of Newton. NaN: outside the image."""
         x0, y0, skip = self.box
         want = (np.atleast_2d(np.asarray(xy, float)) - [0, skip]) * self.um + [x0, y0]
-        uv = np.clip(np.linalg.solve(self.coef[:, 1:3], (want - self.coef[:, 0]).T).T, -1.4, 1.4)
+        uv = np.linalg.solve(self.coef[:, 1:3], (want - self.coef[:, 0]).T).T
         powers = terms(self.order)
         for _ in range(12):
-            u, v = uv[:, 0], uv[:, 1]
-            miss = (self.coef @ _design(uv, self.order).T).T - want
+            near = np.clip(uv, -self.FAR, self.FAR)  # beyond it the image goes on evenly: a polynomial would turn back there
+            u, v = near[:, 0], near[:, 1]
             du = np.column_stack([a * u ** max(a - 1, 0) * v ** b for a, b in powers])
             dv = np.column_stack([b * u ** a * v ** max(b - 1, 0) for a, b in powers])
             (xu, yu), (xv, yv) = self.coef @ du.T, self.coef @ dv.T
+            beyond = uv - near
+            miss = (self.coef @ _design(near, self.order).T).T + np.column_stack([xu * beyond[:, 0] + xv * beyond[:, 1], yu * beyond[:, 0] + yv * beyond[:, 1]]) - want
             det = xu * yv - xv * yu
             det = np.where(np.abs(det) < 1e-9, np.nan, det)
-            step = np.column_stack([(yv * miss[:, 0] - xv * miss[:, 1]) / det, (xu * miss[:, 1] - yu * miss[:, 0]) / det])
-            uv = np.clip(uv - np.nan_to_num(step), -1.6, 1.6)
-        miss = np.linalg.norm((self.coef @ _design(uv, self.order).T).T - want, axis=1)
-        bad = (miss > 0.5 * max(self.um)) | (np.abs(uv) > 1.5).any(axis=1)
+            uv = uv - np.nan_to_num(np.column_stack([(yv * miss[:, 0] - xv * miss[:, 1]) / det, (xu * miss[:, 1] - yu * miss[:, 0]) / det]))
+        bad = (np.linalg.norm(miss, axis=1) > 0.5 * max(self.um)) | (np.abs(uv) > 1.5).any(axis=1)
         out = (uv + 1) / 2 * [self.full[0], self.full[1] - skip] + [0, skip]
         out[bad] = np.nan
         return out

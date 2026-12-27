@@ -160,6 +160,7 @@ class Movie:
     layout = None  # how the frames are divided into depths (zlayout.Layout), if it is known without the .ini of a two-photon recording
     first_s = 0.0  # time of its first frame, by the clock of the signals in the same file (NWB)
     other = False  # it is a file of formats/
+    distortion = None  # two-photon miniscope: how to put its images straight (twophoton/distortion.py)
 
     @property
     def source(self) -> str:
@@ -303,6 +304,22 @@ class BinMovie(Movie):
         if self.fps is None:
             self.problems.append(f"{self.path.name}: no frame rate in the .ini file")
         self.blank = self._blank_frames()
+        if self.info.get("pyris.scan.distortion_order") and self.full_field():
+            from .twophoton.distortion import Distortion
+            try:
+                self.distortion = Distortion.from_block({k.removeprefix("pyris.scan."): v for k, v in self.info.items()}, self.full_field(), self.skip)
+            except (KeyError, ValueError) as error:
+                self.problems.append(f"{self.path.name}: the distortion cannot be corrected ({error})")
+
+    def straight(self, z_um: float | None = None):
+        """The Correction of the images of this layer. z_um: depth in a z series (fine + coarse), None: where it was during a time series."""
+        try:
+            fine, coarse = (float(self.info.get(f"pyris.stage_z_{k}_um", 0) or 0) for k in ("fine", "coarse"))
+            focus = fine if z_um is None else float(z_um) - coarse
+            planes = [float(v) for v in str(self.info.get("pyris.scan.lens_planes_um", "")).split()]
+        except ValueError:
+            focus, planes = 0.0, []
+        return self.distortion.at(focus + (planes[self.layer] if self.layer < len(planes) else 0.0))
 
     def _blank_frames(self) -> np.ndarray:
         return self._read_blank(self._bin.total)[self.layer::self.layers][:self.n]

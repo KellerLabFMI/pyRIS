@@ -12,6 +12,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import SIZE
 
+from ...engine.twophoton import lens
 from ...engine.twophoton.devices import LOCKED
 from ...engine.twophoton.stage import ABOVE, BELOW, StageMap, depth
 from .. import theme
@@ -229,6 +230,7 @@ class StagePanel(theme.Panel):
             v.addWidget(self.origin)
 
         self.fold = theme.Fold("Move with pyRIS")
+        self.fold.caret.setChecked(lens.present(engine.cfg))  # the only way to move it
         v.addWidget(self.fold)
         # arrows as on a keyboard, with the turns at the sides of "up"; then a pair for fine z. None for coarse z: it is only shown
         keys = QtWidgets.QGridLayout()
@@ -247,7 +249,8 @@ class StagePanel(theme.Panel):
             b.setAutoRepeatInterval(200)
             keys.addWidget(b, r, c, QtCore.Qt.AlignmentFlag.AlignHCenter)
             self.buttons.append(b)
-        for words, c, span in (("x, y, rotation", 0, 3), ("Fine z", 4, 1)):
+        flat = any(a in self.axes for a in ("x", "y", "rotation"))
+        for words, c, span in (*([("x, y, rotation", 0, 3)] if flat else []), ("Fine z", 4, 1)):
             keys.addWidget(theme.label(words), 0, c, 1, span, QtCore.Qt.AlignmentFlag.AlignHCenter)
         keys.setColumnMinimumWidth(3, 2 * SIZE["padding"])
         keys.setColumnStretch(5, 1)
@@ -266,7 +269,9 @@ class StagePanel(theme.Panel):
         self.turn.setAccessibleName("Turn by")
         self.stop = theme.stop_motion_button("Stop stage", "Stop every axis of the stage now")
         self.stop.clicked.connect(lambda: self._try(engine.stop_stage))
-        self.fold.body.addLayout(theme.side_by_side(theme.form_field("Step", self.step), theme.form_field("Turn by", self.turn)))
+        turn = theme.form_field("Turn by", self.turn)
+        self.fold.body.addLayout(theme.side_by_side(theme.form_field("Step", self.step), turn))
+        turn.setVisible("rotation" in self.axes)
         self.pixel = PixelSizePart(engine, problem) if with_image is not None else None  # not on the page PSF: it measures at a zoom of its own
         if self.pixel is not None:
             v.addWidget(self.pixel)
@@ -361,8 +366,8 @@ class StagePanel(theme.Panel):
         released = self.engine.stage_released
         locked = self.engine.stage_locked
         self.fold.set_mark("lock" if locked else "")
-        for w in (self.stop, self.control):
-            w.setVisible(not locked)
+        self.stop.setVisible(not locked)
+        self.control.setVisible(not locked and not lens.present(self.engine.cfg))  # such a lens has no control box
         self.who.setVisible(bool(released) and not locked)
         self.who.setText("Moved by the control box", detail=released)
         self.control.setText("Take control" if released else "Leave to box")
