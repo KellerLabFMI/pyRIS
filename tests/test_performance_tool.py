@@ -137,3 +137,10 @@ def test_parts_on_several_computers_give_one_result(tmp_path):
     assert performance.report(performance.joined([result("x, ms", 10.0), result("y, ms", 10.0)]))[1] == 0
     with pytest.raises(SystemExit):
         performance.joined([result("x, ms", 10.0), result("y, ms", 10.0, before="bbbbbbb")])
+
+
+@pytest.mark.parametrize("name", [n for n, f in performance.MEASURE.items() if "_imitation" in f.__code__.co_names])
+def test_what_borrows_from_the_tests_can_still_be_measured(name):
+    """These use the imitated devices of tests/, so a change there or of a driver can break them. In the merge queue that would stop the merge."""
+    got = performance.run(name, FILE.parents[1])
+    assert "error" not in got and all(v > 0 for v in got.values()), got
