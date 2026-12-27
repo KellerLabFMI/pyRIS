@@ -100,6 +100,10 @@ class Device:
     what: str = ""  # what it is for, in one sentence
     tried: bool = False  # has pyRIS been used with a real one?
     entry: dict = field(default_factory=dict)  # of ENTRY_KINDS: {list of the rig file: the entry for it}
+    details: dict = field(default_factory=dict)  # name -> value, from the maker's data sheet. Not what `settings` say already (drivers/details.py)
+    limits: list = field(default_factory=list)  # in sentences: what it cannot do, or not with pyRIS
+    source: str = ""  # address of the data sheet
+    needs: list = field(default_factory=list)  # {words, kind, any: [devices or drivers]}: what only this model needs of the setup (drivers/needs.py)
     engines: list = field(default_factory=list)  # only for setups with one of these engines; empty: for all that have this kind
 
     @property
@@ -253,6 +257,15 @@ def apply(cfg: dict, device_id: str, index: int = 0) -> None:
             values["max_power_mw"] = min(float(values["max_power_mw"]), float(cfg["laser"]["max_power_mw"]))
         cfg[section].update(values)
     cfg.setdefault("_devices", {})[f"{d.kind} {index}" if d.kind == "camera" else d.kind] = d.id
+
+
+def as_chosen(cfg: dict) -> dict:
+    """A copy with the settings of all devices that are chosen, as the setup will have them. In the window for a new setup they are not in cfg yet."""
+    cfg = copy.deepcopy(cfg)
+    for kind, name in list(cfg["hardware"].items()):
+        if isinstance(name, str) and name in devices() and devices()[name].kind == kind:
+            apply(cfg, name)
+    return cfg
 
 
 def led_source(cfg: dict, j: int):

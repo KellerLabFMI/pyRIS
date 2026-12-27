@@ -28,3 +28,5 @@ settings:
     timestamp: none  # the number comes with each frame
     readout_overlap: false  # CHECK: as with the Prime 95B, where it was measured
     frame_overhead_us: 100  # CHECK
+details:
+  Software: "PVCAM"

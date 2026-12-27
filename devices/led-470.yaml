@@ -4,3 +4,7 @@ what: "Blue light, for green sensors such as GCaMP; switched by TTL"
 kind: led
 entry:
   leds: {name: LED 470, do_line: '', suffix: ch525, center_nm: 470, fwhm_nm: 25}
+details:
+  Input: "TTL, high is on"
+limits:
+  - "Its current is set by hand at its driver: pyRIS switches it, but does not know its brightness."

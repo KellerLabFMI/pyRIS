@@ -9,3 +9,7 @@ settings:
     name: OBIS 637
     wavelength_nm: 637
     max_power_mw: 50.0  # the lower one of this and the rig file's value holds
+details:
+  Connection: "USB, as a COM port"
+limits:
+  - "Only one OBIS is found by itself. With several, enter the COM port."

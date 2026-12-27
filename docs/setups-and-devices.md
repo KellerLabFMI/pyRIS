@@ -340,7 +340,7 @@ untested, on all setups, and the limits of the table are gone.
      `engine/board.py` or `engine/laser.py`.
   2. List in its `wiring` what only the person at the setup can know: lines, ports, serial numbers (`Wire` in `engine/device.py`). A line that
      nobody has entered is an empty text, and the driver must not use it.
-  3. Add its file in `devices/`. Nothing else has to be changed, unless the driver needs a Python package.
+  3. Add its file in `devices/`, with its [details and limits](#details-and-limits-of-a-device). Nothing else has to be changed, unless the driver needs a Python package.
   4. If it does, add an extra of its own in `pyproject.toml`, named `<kind>-<maker or model>` with the kind as its folder in `drivers/`, such as
      `camera-pco`. Never widen the extra of another maker. Add it to the tables in `README.md` and under [Installing and starting](#installing-and-starting).
   5. Look at the checks of its kind in `src/pyris/drivers/checks.yaml`. Under `drivers` there, add which program of the maker it needs and what is special about it.
@@ -356,16 +356,93 @@ What the lab has, and what of it is in `devices/`: [Hardware of the lab](lab-har
 In each file, `what` says in one sentence what the device is for, and `tried: true` that pyRIS has been used with a real one. Without it the device is called
 [untested](#untested-devices).
 
+### Details and limits of a device
+
+Who puts a setup together sees them on hover in the lists, below the choice, and all of them with *Details*. They stand in the file of the device:
+
+```yaml
+details:
+  Connection: "USB 3"
+limits:
+  - "It has no trigger input: it runs at its own rate."
+source: https://...
+```
+
+- `details`: name and value, from the maker's data sheet. What `settings` say already (pixels, shutter, wavelength, highest power) is shown by itself.
+- `limits`: whole sentences, the most important one first: the first three are shown below the choice. What the device cannot do, and what pyRIS cannot do with it.
+- `source`: the data sheet. Nothing is guessed: what is not known is left out.
+- What has to be known before the device is plugged in is the `note` of its driver.
+
+A device needs at least one detail or limit (`tests/test_device_details.py`).
+
+**NI boards:** `drivers/ni_models.py` has the values of each model and, for each task (triggers, inputs, scanner, valves and so on), what a board needs for it.
+After *Look on this computer* the page *Lines and ports* says for each board that is entered what it has and whether it fits. A model that is not in the
+list is asked for its values; what it does not tell is never a reason to call it unfit. Nothing is refused because of it.
+
+### What a device needs from the others
+
+Shown in a window when the device is chosen, below it, and on the last page. Nothing is refused because of it. A new device brings its needs with it:
+
+- **All devices of a kind:** `OF_KIND` in `drivers/needs.py`. A new kind needs an entry there, also if it is empty.
+- **A driver:** `needs` of its class, a tuple of `Need` (`engine/device.py`): the words, a function that says whether it is met, the kind of device that would
+  bring it, and for a harmless setting a `fix`, which a button enters. Without a `fix` it is only said: so for everything that can do damage by a wrong value.
+- **One model:** `needs` in its file in `devices/`:
+
+  ```yaml
+  needs:
+    - words: "A scanner with two galvos."
+      kind: scanner
+      any: [ni_galvos]  # devices or drivers; one of them is enough
+  ```
+
+- **An NI board:** choose its model below the device. Then its inputs, outputs, clocks and counters are compared with what all chosen devices together need of it
+  (`drivers/ni_models.py`), and on the page with the lines the same is done with the boards that this computer has. The model is only for this comparison and is not saved.
+
+What is compared, among others:
+
+| Device | Needs |
+|---|---|
+| Two galvos | a value for each pixel at all outputs, and a sample for each pixel and detector |
+| MEMS mirror | 256 pixels in a line, at the rate of the inputs, for all detectors |
+| Resonant scanner | a value for each line; for light of the opto laser between the lines, clocked lines and two counters |
+| Pockels cell or AOM of an uncaging laser | a value for each line, or for each pixel with two galvos, beside the galvos that aim it |
+| Opto laser | its shortest pulse fits between two lines |
+| Pockels cell for the imaging power | an output that the mirrors do not use. It is set by software, so any rate will do |
+| Photon timing unit | a resonant scanner, detectors and a pulsed laser. Its pulse rate needs no check: pyRIS sets the divider |
+| Patch clamp, recorded signals | the chosen rate for all signals at once |
+| Lights in turn, sound, stimulation | the rate at which they are played |
+| Rotary encoder | a counter that can read its two signals |
+
+### The hardware of your lab
+
+*Only hardware of this lab* in the window for a new setup offers
+
+- every device that a setup of the lab names in its `rig.yaml`. A setup is the lab's if its computer has a private file in the lab-config that is filled in;
+- every device in the list `devices` of `pyris/rigs/lab.yaml` there, for what is on the shelf, or what a setup only finds by itself (`auto`):
+
+  ```yaml
+  devices: [kinetix, ni-pcie-6363, obis-473]  # names of the files in devices/, without .yaml
+  ```
+
+- and what needs no further hardware: signals, and the other tasks of an NI board as soon as the lab has one.
+
+It is only a filter: a device that is chosen already stays. Without a lab-config, or if nothing is known, everything is shown. The list never goes into pyRIS
+itself, which is public.
+
 ## Adding a setup
 
 **In the start window:** choose the user, press Next, then New setup beside the list of setups.
 
 1. Choose what it does (widefield, two-photon, ...), what else is on this computer ([several kinds in one setup](#several-kinds-in-one-setup)), a short
    name and a title.
-2. Choose its devices from those that pyRIS supports. What you do not know yet can stay open. For an LED that is not in the list, take LED of
-   another wavelength and enter it. A widefield setup can have up to eight [cameras on one optical path](widefield.md#three-or-more-cameras).
+2. Choose its devices. If one needs something that is not there yet, such as a scanner that fits the digitizer, a window says so, and where to choose it. It
+   stands below the device until it is there. You can go on without it. *Only hardware of this lab* is ticked as long as the [lab-config says what the lab has](#the-hardware-of-your-lab); without the tick
+   you see everything that pyRIS supports. What you do not know yet can stay open. For an LED that is not in the list, take LED of
+   another wavelength and enter it. In the lists, hover over a device to read its details and limits; the most important limits also stand below what
+   you chose, and *Details* opens all of them. A widefield setup can have up to eight [cameras on one optical path](widefield.md#three-or-more-cameras).
    Below the list pyRIS says which [computer](#the-computer) it recommends for them.
 3. Enter the lines and ports that you know. Look on this computer lists its NI boards and COM ports; it opens and switches nothing.
+   It also says what each NI board that you enter has, and whether it fits.
 4. Save. The setup is in the list at once, with simulated devices.
 
 - **Images are recorded [straight into NWB](files.md#images-straight-into-nwb)**, one file per channel with its settings inside. Settings, *Storage* switches it off.

@@ -6,3 +6,12 @@ driver: timeharp260
 match: "TimeHarp 260"
 automatic: false
 settings: {}
+details:
+  Connection: "PCIe card"
+  Inputs: "2 (DUAL)"
+  Steps: "25 ps (P) or 250 ps (N)"
+  Laser pulses: "below 40 MHz; pyRIS divides a faster laser"
+limits:
+  - "Images need the version DUAL of the card."
+  - "The P takes only negative pulses, and is blind for 25 ns after each photon."
+  - "The maker's driver and library have to be installed; they are not part of pyRIS."

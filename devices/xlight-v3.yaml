@@ -6,3 +6,11 @@ driver: crestoptics
 automatic: false
 settings:
   disk: {name: CrestOptics X-Light V3, min_rpm: 15000, max_rpm: 15000, baud: 115200}
+details:
+  Connection: "COM port"
+  Speed: "15,000 rpm, fixed"
+  Light: "400 to 750 nm"
+limits:
+  - "Not for two photons: its light path is for 400 to 750 nm."
+  - "Do not use its touch screen while pyRIS moves something: this can stop its program."
+  - "The images in one turn are not known: ask the maker."

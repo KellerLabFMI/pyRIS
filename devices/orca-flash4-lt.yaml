@@ -35,3 +35,12 @@ settings:
     timestamp: none  # the number comes with each frame
     readout_overlap: false  # edge trigger: exposure, then readout
     frame_overhead_us: 0  # as rows, above
+details:
+  Software: "Hamamatsu DCAM-API"
+  Connection: "USB 3"
+  Noise: "1.5 electrons (rms) in standard scan"
+  Full pixel: "30,000 electrons"
+limits:
+  - "Only 30 images per second at full frame."
+  - "Two of them on one computer: not known whether Hamamatsu's driver allows it, because pyRIS runs each camera in a process of its own."
+source: https://hep.hamamatsu.com/eu/en/products/C11440-42U40.html

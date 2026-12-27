@@ -29,3 +29,12 @@ settings:
     timestamp: binary
     readout_overlap: true
     frame_overhead_us: 100  # from the frame rates in the data sheet: less than this. CHECK
+details:
+  Connection: "USB 3.1"
+  Software: "pco.sdk"
+  Noise: "1.9 electrons (rms)"
+  Full pixel: "48,000 electrons"
+limits:
+  - "Only 40 images per second at full frame."
+  - "pyRIS does not use its low light mode."
+source: https://www.excelitas.com/product/pcoedge-42-bi-usb-scmos-camera

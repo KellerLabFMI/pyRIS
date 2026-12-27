@@ -4,3 +4,11 @@ kind: exchange
 driver: bonsai
 automatic: false
 settings: {}
+details:
+  Connection: "OSC over TCP"
+  Package in Bonsai: "Bonsai.Osc"
+limits:
+  - "It cannot start or stop a recording, only what you have armed for it."
+  - "No password: name only computers that you trust."
+  - "Some ms late: for anything exact use a wire."
+source: https://bonsai-rx.org

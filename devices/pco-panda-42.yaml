@@ -24,3 +24,8 @@ settings:
     timestamp: binary
     readout_overlap: true
     frame_overhead_us: 345  # from the frame rate table: 2048 x 128 px at 528 Hz. CHECK, larger regions may need less
+details:
+  Connection: "USB 3.1"
+  Software: "pco.sdk"
+limits:
+  - "About 40 images per second at full frame. With several cameras on one computer the disk is the next limit."

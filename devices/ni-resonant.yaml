@@ -5,3 +5,6 @@ driver: ni_resonant
 automatic: false
 settings:
   scan: {mirrors: resonant_galvo}
+limits:
+  - "Opto pulses and monitor flicker need the same timing of the board: only one of them at a time."
+  - "It follows the line pulse of the FPGA digitizer, so it needs one of these."

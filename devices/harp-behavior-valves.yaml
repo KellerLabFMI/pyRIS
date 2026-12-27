@@ -4,3 +4,11 @@ kind: valves
 driver: harp
 automatic: false
 settings: {}
+details:
+  Connection: "USB, as a COM port"
+  Outputs for valves: "3 with 12 V, at the ports"
+  Length of an opening: "whole ms, at most 65,535"
+limits:
+  - "A servo motor stays where it is if the program is ended by force: the board cannot time its way back."
+  - "Each output has one use: DO0 is also a tone and the triggers of camera 0."
+source: https://harp-tech.org/device.behavior

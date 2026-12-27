@@ -7,9 +7,10 @@ board meanwhile, because one task has all its outputs.
 An output of an NI multifunction board gives 5 mA at most, so it cannot drive an input of 50 ohm to more than 0.25 V: such a modulator needs its input at 1 kohm
 (a switch on Conoptics' 302RM) or an amplifier in between. Not yet run on a rig."""
 
-from ...engine.device import Wire
+from ...engine.device import Need, Wire
 from ...engine.twophoton.beam import modulator_volts
 from ...engine.twophoton.devices import WORLD, Power
+from ..needs import beam_words, free_output, switches_beam
 
 TIMED = ((False, "no, it stays the same during a scan"), (True, "yes: dark in the turns, stimulation with the same beam, two lasers"))
 CURVES = (("sine", "as a squared sine (Pockels cell, AOM)"), ("line", "in proportion"))
@@ -30,6 +31,8 @@ def switched_by_line(cfg):
 class PockelsCell(Power):
     driver, title = "pockels_cell", "Pockels cell or AOM on an NI board"
     with_mirrors = True
+    needs = (Need("An analog output on another NI board: both outputs of the board that moves the mirrors are used by them.", free_output, applies=lambda cfg: not switched(cfg)),
+             Need(beam_words, switches_beam, "scanner", applies=switched))
     wiring = (Wire("power.analog_line", "Control voltage of the modulator", "ao", full=True,
                    hint="An output gives 5 mA at most: too little for an input of 50 ohm. Set the input to 1 kohm, or use an amplifier"),
               Wire("power.zero_v", "Voltage with the least light (V)", "number"), Wire("power.full_v", "Voltage with the most light (V)", "number"),

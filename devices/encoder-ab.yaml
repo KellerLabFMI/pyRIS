@@ -4,3 +4,8 @@ kind: ball
 driver: quadrature_encoder
 automatic: false
 settings: {}
+details:
+  Signals: "A and B, 5 V"
+  Counting: "every edge, by a counter of the board"
+limits:
+  - "It measures forwards and backwards only, not whether a ball turns."

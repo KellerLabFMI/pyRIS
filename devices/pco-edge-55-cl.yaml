@@ -35,3 +35,10 @@ settings:
     timestamp: binary
     readout_overlap: true
     frame_overhead_us: 20
+details:
+  Connection: "Camera Link"
+  Software: "pco.sdk and the runtime of the frame grabber"
+limits:
+  - "More than 1920 columns at full speed come compressed with loss, 12 bits per pixel: not raw data. Without loss they need slow scan, about 33 images per second."
+  - "A change of the shutter starts the camera anew, which takes more than 10 s."
+source: https://www.excelitas.com/file-download/download/public/102439?filename=pco_edge_3_1__4_2__4_2_LT_and_5_5_User_Manual.pdf

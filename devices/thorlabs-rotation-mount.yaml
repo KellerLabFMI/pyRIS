@@ -5,3 +5,8 @@ kind: power
 driver: kinesis
 automatic: false
 settings: {}
+details:
+  Connection: "USB, as a COM port"
+limits:
+  - "Slow: it cannot blank the beam within a line or change the power with depth quickly."
+  - "Kinesis has to be closed."

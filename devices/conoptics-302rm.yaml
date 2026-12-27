@@ -8,3 +8,12 @@ automatic: false
 settings:
   power:
     limit_v: [-1.0, 1.0]
+details:
+  Input: "2 V from lowest to highest, 50 ohm or 1 kohm by a switch"
+  Output: "up to 750 V"
+  Speed: "0 to 200 kHz"
+limits:
+  - "Set the switch at its back to 1 kohm: an NI output cannot drive 50 ohm."
+  - "Its voltages with the least and the most light have to be measured and entered."
+  - "It needs a free analog output of an NI board."
+source: https://www.polytec.com/fileadmin/website/optical-systems/laserzubehoer/pdf/PH_WL_CON_MPM.pdf

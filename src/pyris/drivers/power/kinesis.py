@@ -19,6 +19,7 @@ import time
 
 from ...engine.device import Wire
 from ...engine.twophoton.devices import Power
+from ..needs import SHUTTER
 
 HOST, UNIT, DATA = 0x01, 0x50, 0x80
 WHO, SILENT, HOME, MOVE, STOP, WHERE, STATE = 0x0005, 0x0012, 0x0443, 0x0453, 0x0465, 0x0411, 0x0429
@@ -31,6 +32,7 @@ STAGES = {6: "PRM1-Z8"}  # what a KDC101 or TDC001 says that it runs
 class Kinesis(Power):
     driver, title = "kinesis", "Half-wave plate in a Thorlabs rotation mount"
     light_while_opening = True
+    needs = (SHUTTER,)
     note = "The plate turns once when pyRIS connects after its power was off, to find its zero. pyRIS closes the laser's shutter before that."
     wiring = (Wire("power.com_port", "COM port of the rotation mount", "com"), Wire("power.zero_deg", "Angle with the least light (degrees)", "number"),
               Wire("power.counts_per_deg", "Counts per degree", "number", needed=False, hint="Only for a mount that is neither a K10CR1 nor a PRM1-Z8"))

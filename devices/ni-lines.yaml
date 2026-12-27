@@ -4,3 +4,5 @@ kind: lines
 driver: ni
 automatic: false
 settings: {}
+limits:
+  - "Start trigger and sync pulse are read and set by software: their times are known only to one block of samples. The recordings are lined up with the sync pulse."

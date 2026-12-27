@@ -8,3 +8,10 @@ automatic: false
 settings:
   laser:
     min_pulse_us: 20  # the laser itself follows 200 MHz (manual)
+details:
+  Connection: "USB or RS-232"
+  Digital input: "50 Ω, off below 0.8 V, on above 3.5 V, about 70 mA"
+limits:
+  - "A line of a board cannot drive its input: a 50 Ω line driver has to be between them."
+  - "It takes whole mW only."
+  - "Its light comes 5 s after it is switched on."

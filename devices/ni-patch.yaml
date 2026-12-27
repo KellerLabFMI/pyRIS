@@ -4,3 +4,5 @@ kind: patch
 driver: ni
 automatic: false
 settings: {}
+limits:
+  - "It needs a board of its own: no other program can use its analog inputs meanwhile."

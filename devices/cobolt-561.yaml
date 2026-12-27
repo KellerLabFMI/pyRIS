@@ -14,3 +14,8 @@ settings:
     max_power_mw: 50.0  # CHECK against its data sheet; the lower one of this and the rig file's value holds
     switched_by: shutter
     min_pulse_us: 10000  # a guess, never below the opening time. CHECK on the rig
+details:
+  Connection: "COM port"
+limits:
+  - "The board opens a shutter in its beam, so pulses are not shorter than the shutter allows: measure its times."
+  - "Its start can take minutes until there is light, and needs the key."

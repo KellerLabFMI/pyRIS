@@ -17,3 +17,10 @@ settings:
     # 100 cos and 100 sin of 2 pi 3.01 i / 32, i = 0 to 31 (ComputeCoeffcients.vi)
     cosine: [100, 83, 38, -20, -71, -98, -92, -54, 2, 57, 93, 98, 69, 17, -41, -85, -100, -81, -35, 23, 73, 99, 91, 52, -5, -60, -94, -97, -67, -14, 44, 86]
     sine: [0, 56, 93, 98, 70, 19, -39, -84, -100, -82, -36, 22, 72, 99, 91, 53, -3, -58, -94, -97, -68, -15, 42, 86, 100, 80, 34, -25, -74, -99, -90, -50]
+details:
+  Digitizer: "NI 5772, 2 channels, 800 MS/s for each"
+limits:
+  - "Only with a resonant scanner."
+  - "It needs the FPGA program (bitfile) of the lab, which is not part of pyRIS. Its path is entered in the private settings."
+  - "It always reads both channels."
+  - "Another FPGA program than the known one needs new values in its file and is refused."

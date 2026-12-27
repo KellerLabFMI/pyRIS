@@ -115,7 +115,7 @@ def _there(cfg: dict, path: tuple) -> bool:
     return k is None or (k < len(cfg["cameras"]) and cfg["cameras"][k].get("installed", True))
 
 
-def _drivers_of(cfg: dict):
+def drivers_of(cfg: dict):
     """(kind, driver) of what the rig file names. With `auto` it is any that can be found."""
     for kind in present(cfg):
         if cfg["hardware"][kind] != SIMULATED:
@@ -127,13 +127,13 @@ def _drivers_of(cfg: dict):
 
 def notes(cfg: dict, kind: str) -> list[str]:
     """What has to be known before the devices of this kind are plugged in."""
-    return [n for k, d in _drivers_of(cfg) if k == kind and (n := load(k, d).note)]
+    return [n for k, d in drivers_of(cfg) if k == kind and (n := load(k, d).note)]
 
 
 def places(cfg: dict, only: str | None = None) -> list[Place]:
     """Everything that has to be, or can be, entered for the devices of this setup, or for one kind of them."""
     out = {}
-    for kind, driver in _drivers_of(cfg):
+    for kind, driver in drivers_of(cfg):
         if only not in (None, kind):
             continue
         for w in _wiring(kind, driver):
@@ -150,7 +150,7 @@ def places(cfg: dict, only: str | None = None) -> list[Place]:
 
 def choices_of(cfg: dict, kind: str, path: str) -> list[tuple]:
     """(value, words) that the device of this kind offers for one setting. Empty: it does not have it, or it is simulated: then its driver is not loaded."""
-    wires = [] if is_simulated(cfg, kind) else [w for k, driver in _drivers_of(cfg) if k == kind for w in _wiring(kind, driver)]
+    wires = [] if is_simulated(cfg, kind) else [w for k, driver in drivers_of(cfg) if k == kind for w in _wiring(kind, driver)]
     return next(([(v, words[:1].upper() + words[1:]) for v, words in w.options] for w in wires if w.path == path and (w.applies is None or w.applies(cfg))), [])
 
 
@@ -166,7 +166,7 @@ def problems(cfg: dict) -> list[str]:
     out, used = [], {}
     board = {"board": "board.device", "scanner": "scanner.device", "modulation": "modulation.device"}  # to tell Dev1/ao0 from Dev2/ao0
     if "digitizer" in cfg["hardware"]:
-        scanner, digitizer = (next((load(k, d) for k, d in _drivers_of(cfg) if k == kind), None) for kind in ("scanner", "digitizer"))
+        scanner, digitizer = (next((load(k, d) for k, d in drivers_of(cfg) if k == kind), None) for kind in ("scanner", "digitizer"))
         if scanner and digitizer and not set(scanner.mirrors) & set(digitizer.mirrors):
             out.append(f"Scanner and digitizer do not fit together: {scanner.title}, {digitizer.title}. Choose another one of them.")
     for p in places(cfg):
