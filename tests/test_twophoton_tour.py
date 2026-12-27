@@ -392,7 +392,7 @@ def test_panel_with_pulses_and_drift(tmp_path):
         w.tour.fill()
         t, p = w.tour.table, w.tour
         assert p.follow.isVisible() and p.pulses.isVisible()
-        col = {t.horizontalHeaderItem(c).text(): c for c in range(t.columnCount())}["Pulses in round"]
+        col = {t.horizontalHeaderItem(c).text(): c for c in range(t.columnCount())}["Pulses"]
         t.selectRow(0)
         p.pulses.click()
         assert "no events" in told.pop() and "opto" not in a.record

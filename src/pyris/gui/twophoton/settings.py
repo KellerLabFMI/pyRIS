@@ -215,13 +215,12 @@ def sections(cfg: dict) -> list[tuple]:
         ("Z series", ("zseries",), LIVE, [
             F(("zseries", "settle_frames"), "Frames left out after each move", "int", lo=1, hi=1000,
               tip="As the scanner makes them, before frames are averaged")]),
-        ("Drift correction", ("drift",), LIVE, [
-            F(("drift", "offered"), "Offer it for recordings at several locations", "bool", when=RESTART),
+        *([("Drift correction", ("drift",), LIVE, [
             F(("drift", "frames"), "Images compared at each location", "int", lo=4, hi=1000, tip="Of the live view, before each recording at several locations"),
             F(("drift", "range_um"), "Depths looked at in the first round, up to ±", "float", lo=1, hi=50, suffix=" µm"),
             F(("drift", "step_um"), "Distance between them", "float", lo=0.5, hi=10, suffix=" µm"),
             F(("drift", "most_um"), "Farthest that the stage follows", "float", lo=1, hi=100, suffix=" µm",
-              tip="Counted from the position in the first round. If the tissue has moved farther, the series stops")]),
+              tip="Counted from the position in the first round. If the tissue has moved farther, the series stops")])] if cfg["drift"]["offered"] else []),
         ("Power meter", ("power_meter",), LIVE, [
             F(("power_meter", "folder"), "Folder of the measured laser powers and their log"),
             F(("power_meter", "library"), "TLPM library of Thorlabs"),

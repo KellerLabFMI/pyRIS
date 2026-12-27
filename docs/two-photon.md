@@ -295,13 +295,13 @@ its recording. In every later round the live image is compared with them, and th
 - If a location is not recognised, for example because there is too little to see, it is recorded where it was the last time, with a warning.
 - The saved locations stay as they are. The `_acq.json` says how far the stage followed.
 - Each look takes some seconds, in which the imaging laser is on: about 7 times 30 images in the first round, up to 3 times 30 later. Number of images,
-  depths and the limit are in the settings under *Drift correction*, where it can also be switched off altogether.
+  depths and the limit are in the settings under *Drift correction*. A setup without it: `drift: {offered: false}` in its rig file.
 
 **Uncaging at some of the locations by itself**, with a [scan head for the opto laser](#uncaging-and-stimulation-of-single-spines-or-cells):
 
 1. *Go to* the location, and on the Stimulation page set its targets and events.
 2. Select the location in the table and press *Take pulses*.
-3. Under *Pulses in round* enter when they are played: `2`, or `2 to 4`. Clear the field to remove them.
+3. In the column *Pulses* enter the rounds in which they are played: `2`, or `2 to 4`. Clear the field to remove them.
 
 As soon as one location has pulses of its own, those of the Stimulation page are not played at the others. With *Follow drift* the targets also
 move with what is left of the drift. If the tissue is not recognised in a round with pulses, the series stops, because the light could hit something else.

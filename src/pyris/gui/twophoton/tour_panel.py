@@ -74,7 +74,7 @@ class TourPanel(theme.Panel):
         v.addLayout(theme.side_by_side((self.words, 1), (self.rounds, 0), (self.follow, 0), (self.go, 0), (self.take, 0), (self.pulses, 0), (self.same, 0), (self.traces, 0)))
         self.table = QtWidgets.QTableWidget()
         self.light = [("Laser (%)", "Laser power. " + PAIR), *((f"{d['name']} (%)", "Gain. " + PAIR) for d in cfg["detectors"])]
-        aimed = [("Pulses in round", "Rounds in which this location is stimulated with its own targets and pulses: 2, or 2 to 4. Empty: never")]
+        aimed = [("Pulses", "Rounds in which this location is stimulated with its own targets and pulses: 2, or 2 to 4. Empty: never")]
         self.own = aimed if engine.has_scan_head else []  # else the light reaches the whole field, and one plan serves all
         titles = ["", "Location", "Recording", *(f[1] for f in FIELDS), *(w for w, _ in self.light + self.own), "State"]
         tables.set_up(self.table, titles, titles[3:-1])
@@ -85,8 +85,8 @@ class TourPanel(theme.Panel):
         self.table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.DoubleClicked | QtWidgets.QAbstractItemView.EditTrigger.EditKeyPressed
                                    | QtWidgets.QAbstractItemView.EditTrigger.AnyKeyPressed | QtWidgets.QAbstractItemView.EditTrigger.SelectedClicked)
         head = self.table.horizontalHeader()
-        for c, w in enumerate((30, 62, 168, *WIDTHS, *(66 for _ in self.light), *(104 for _ in self.own), 0)):
-            self.table.setColumnWidth(c, w)
+        for c, w in enumerate((30, 62, 168, *WIDTHS, *(66 for _ in self.light), *(58 for _ in self.own), 0)):
+            self.table.setColumnWidth(c, w - 12 if self.own and w in (88, 168) else w)  # room for one more
         head.setSectionResizeMode(len(titles) - 1, QtWidgets.QHeaderView.ResizeMode.Stretch)
         head.setMinimumSectionSize(24)
         self.table.verticalHeader().setDefaultSectionSize(SIZE["control_height"] + 4)
@@ -284,7 +284,7 @@ class TourPanel(theme.Panel):
             return
         v = self._numbers(text, 2, words)
         if any(x != int(x) or x < 1 for x in v) or v[0] > v[-1]:
-            raise ValueError(f"{words}: a round, or two such as 2 to 4.")
+            raise ValueError(f"{words}: enter a round, or two such as 2 to 4.")
         r["opto"] = {**r["opto"], "rounds": [int(v[0]), int(v[-1])]}
 
     @staticmethod

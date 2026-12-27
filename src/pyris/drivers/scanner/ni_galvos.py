@@ -97,7 +97,7 @@ class NiGalvos(NiResonant):
     def start(self, plan, pulses=None):
         """Armed: everything moves when the analog inputs start."""
         import nidaqmx
-        from nidaqmx.constants import AcquisitionType, RegenerationMode, Signal
+        from nidaqmx.constants import AcquisitionType, RegenerationMode
         if pulses is not None:
             if self._gated:
                 self.need(self.s, "scanner", "opto_line")
@@ -122,6 +122,7 @@ class NiGalvos(NiResonant):
         t.write(np.stack(list(wave.values())), auto_start=False)
         if AimOutput.needed(self.cfg, pulses):  # before the galvos, whose samples are the clock of all
             if self.s["pixel_clock_out"]:
+                from nidaqmx.constants import Signal
                 t.export_signals.export_signal(Signal.SAMPLE_CLOCK, str(self.s["pixel_clock_out"]))
             self.aim = AimOutput(self.cfg, pulses, plan.roi[2] + plan.turn_px)
             self.aim.start()
