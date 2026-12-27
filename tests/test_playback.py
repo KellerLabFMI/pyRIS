@@ -273,6 +273,20 @@ def test_frame_lists_and_rois_are_found_in_their_own_folder(tmp_path):
     assert not Recording(entry, records.parent).movies[0].blank.any()
 
 
+def test_files_beside_a_movie_count_only_where_there_is_no_records_folder(tmp_path):
+    import json
+    save = tmp_path / "save"
+    save.mkdir()
+    _make(save, n=10, suffixes=("ch525",), blank=(3,))
+    for end in ("rois", "brain"):
+        (save / f"S1-T1_{end}.json").write_text(json.dumps({"stage": {"mouse": "M7"}}))
+    (entry,) = find_recordings(save)
+    rec = Recording(entry, tmp_path / "records")
+    assert not rec.movies[0].blank.any() and rec.own_rois is rec.brain_regions is None and rec.mouse == ""
+    rec = Recording(entry)  # the data viewer without a setup
+    assert rec.movies[0].blank[3] and rec.mouse == "M7" and rec.brain_regions.parent == save
+
+
 def test_recordings_of_today_without_the_file_with_the_details(tmp_path):
     from pyris.engine.files import recordings_today
     cfg = {"save_folder": str(tmp_path), "records_folder": str(tmp_path / "records"), "cameras": [{"suffix": "ch525"}]}

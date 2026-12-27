@@ -19,7 +19,7 @@ from ...drivers import choices
 from ...engine import labformats
 from ...engine.auxrec.settings import START_IN
 from ...engine.behaviour.engine import FREE
-from ...engine.behaviour.settings import ANIMALS, FOLDER, FORMATS, LOOKS, METHODS, NETWORKS, format_of, offered, present
+from ...engine.behaviour.settings import ANIMALS, FOLDER, FORMATS, LOOKS, METHODS, NETWORKS, format_of, offered
 from ...engine.behaviour.small import part_of
 from ...engine.behaviour.trackers import PUPIL, SHAPE
 from ...engine.behaviour.training import set_name
@@ -750,7 +750,6 @@ class BehaviourWindow(BaseWindow):
 
     def _show_network(self, path: str):
         """One's own networks have the names of their files, and stay in the list while the window is open."""
-        path = present(path)
         if self.model.findData(path) < 0:
             self.model.addItem(Path(path).name, path)
         self.model.setCurrentIndex(self.model.findData(path))

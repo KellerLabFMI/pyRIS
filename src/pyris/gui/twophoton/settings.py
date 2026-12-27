@@ -310,7 +310,10 @@ def sections(cfg: dict) -> list[tuple]:
               hi=100, suffix=" %"),
             F(("storage", "save_details"), "Save all details of each recording in a file beside the movies (_acq.json)", "bool",
               tip="A text file with everything pyRIS knows about a recording, such as notes, devices, changes and the frame check. Off: only the "
-                  "movies and their .ini files are saved")]),
+                  "movies and their .ini files are saved"),
+            F(("storage", "frame_details"), "Save the details of each frame in a table (_framelog.csv)", "bool",
+              tip="One row for each frame: stage, laser power, PMTs, lost scans, saturated pixels, opto light, and the age of each reading. The "
+                  "NWB file has the same table, and the .ini file more fields")]),
         ("Display", ("display",), LIVE, [
             F(("display", "session_details"), "Session details and notes", "bool",
               tip="Shows fields for experimenter, project, experiment, state and notes. Off: the user profile is the experimenter. They are saved "

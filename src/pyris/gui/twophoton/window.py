@@ -56,7 +56,7 @@ from .stage_values import StageValuesPart
 from .tour_panel import TourPanel
 
 STAGE_MOVED = 1.0  # µm or degrees: farther, and registered images get a new reference
-PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
+PAGES = ("Acquire", "Ephys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
 PAGE_ICONS = ("camera", "ephys", "channels", "mouse", "lightning", "virtual-reality", "film-strip", "quests", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
 
 
@@ -840,12 +840,12 @@ class TwoPhotonWindow(BaseWindow):
         return super()._needs_the_cores() or bool(self.engine.tour.busy)  # on the way to a location the next recording is about to begin
 
     def _record(self, _checked=False, *, asked=False, stack=None):
-        """asked: for a recording without a mouse. stack: the ePhys on the other computer has started with this stack ID."""
+        """asked: for a recording without a mouse. stack: the ephys on the other computer has started with this stack ID."""
         try:
             self._params()
             if stack is None:
                 if self.starter.elsewhere and self.acq.across.isChecked():
-                    raise ValueError("Several locations cannot be recorded while the ePhys on the auxiliary computer is main: each of its recordings "
+                    raise ValueError("Several locations cannot be recorded while the ephys on the auxiliary computer is main: each of its recordings "
                                      "has one stack ID. Let the imaging start, or switch the locations off.")
                 if self.starter.record(bool(self.engine.saved_channels)):
                     return

@@ -214,7 +214,7 @@ class Video:
         try:
             self._images = AviImages(self.path, between)
         except RuntimeError:
-            raise ValueError("the library for videos is not installed. In the folder of pyRIS: uv sync --extra behaviour") from None
+            raise ValueError("the library for videos is not installed. In the folder of pyRIS: uv sync --extra behaviour-camera") from None
         if self._at is None:
             self._at = np.arange(len(self._images)) / self._images.rate
         self.count = min(len(self._images), len(self._at))  # not the same if the program ended between the two

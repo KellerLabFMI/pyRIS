@@ -24,21 +24,25 @@ FIND_SIZE = "Find the size of a pixel"
 WAITS_TIP = "Can be used when nothing is recorded any more"
 SIZE_QUESTION = "How large is a pixel of this z series?"
 SIZE_WORDS = "This file does not say the size of a pixel. Enter it here once: it is kept for further files, and can be changed in the window Spine3D."
+STEP_QUESTION = "How far apart are the depths of this z series?"
+STEP_WORDS = "This file does not say the step in z. It counts only for this file, until another one is opened."
 NO_SIZE = "This file does not say the size of a pixel or the step in z. Enter them in the window Spine3D, then press Deconvolve again."
 
 
 class Question(QtWidgets.QDialog):
-    """infer: there is no PSF, may it be inferred? size: the file does not say the size of a pixel."""
+    """infer: there is no PSF, may it be inferred? size, step: the file does not say the size of a pixel, or the step in z. go: words of the button."""
 
     WIDTH = 460  # of the text
 
-    def __init__(self, parent, infer: bool, size: bool):
+    def __init__(self, parent, infer: bool, size: bool, step: bool = False, go: str = WORDS):
         super().__init__(parent)
         self.setWindowTitle(WORDS)
         self.um: list[QtWidgets.QDoubleSpinBox] = []  # x, y
+        self.step: QtWidgets.QDoubleSpinBox | None = None
         lay = QtWidgets.QVBoxLayout(self)
-        self.words = [theme.label(QUESTION, "body", True), theme.label(ADVICE, wrap=True)] if infer else [theme.label(SIZE_QUESTION, "body", True)]
+        self.words = [theme.label(QUESTION, "body", True), theme.label(ADVICE, wrap=True)] if infer else [theme.label(SIZE_QUESTION if size else STEP_QUESTION, "body", True)]
         self.words += [theme.label(SIZE_WORDS, wrap=True)] if size else []
+        self.words += [theme.label(STEP_WORDS, wrap=True)] if step else []
         for w in self.words:
             w.setMinimumWidth(self.WIDTH)
             lay.addWidget(w)
@@ -46,31 +50,41 @@ class Question(QtWidgets.QDialog):
         self.help = QtWidgets.QPushButton(FIND_SIZE if size else "What to record")
         self.help.setToolTip("Estimates the size of a pixel from this z series, or finds it from images with a known move of the stage, and says what to record for it and for the PSF")
         self.help.setAutoDefault(False)
-        self.go = buttons.addButton("Use inferred PSF" if infer else WORDS, QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
+        self.go = buttons.addButton("Use inferred PSF" if infer else go, QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
         self.cancel = buttons.addButton(QtWidgets.QDialogButtonBox.StandardButton.Cancel)
         self.cancel.setDefault(True)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
+        fields = []
         if size:
-            for _ in "xy":
-                w = QtWidgets.QDoubleSpinBox()
-                w.setToolTip("How large a pixel is at the sample. The PSF is calculated from it")
-                w.setRange(0, 100)
-                w.setDecimals(4)
-                w.setSingleStep(0.01)
-                w.setSuffix(" µm")
-                theme.word_at_lowest(w, "enter it")
-                w.valueChanged.connect(self._entered)
-                self.um.append(w)
-            lay.addLayout(theme.side_by_side(*(theme.form_field(f"Pixel {k}", w) for k, w in zip("xy", self.um))))
+            self.um = [self._field(4, 0.01, "How large a pixel is at the sample. The PSF is calculated from it") for _ in "xy"]
+            fields += [theme.form_field(f"Pixel {k}", w) for k, w in zip("xy", self.um)]
+        if step:
+            self.step = self._field(3, 0.5, "How far the focus moved from one image to the next")
+            fields.append(theme.form_field("Step in z", self.step))
+        if fields:
+            lay.addLayout(theme.side_by_side(*fields))
             self._entered()
+        self.help.setVisible(infer or size)
         lay.addWidget(self.help)
         lay.addWidget(buttons)
 
+    def _field(self, decimals: int, by: float, tip: str) -> QtWidgets.QDoubleSpinBox:
+        w = QtWidgets.QDoubleSpinBox()
+        w.setRange(0, 100)
+        w.setDecimals(decimals)
+        w.setToolTip(tip)
+        w.setSingleStep(by)
+        w.setSuffix(" µm")
+        theme.word_at_lowest(w, "enter it")
+        w.valueChanged.connect(self._entered)
+        return w
+
     def _entered(self, *_) -> None:
-        there = all(w.value() > 0 for w in self.um)
-        self.go.setEnabled(there)
-        self.go.setToolTip("Calculates a sharper z series beside this one. The recorded file is not changed" if there else "Enter the size of a pixel first")
+        missing = ["the size of a pixel"] * any(w.value() <= 0 for w in self.um) + ["the step in z"] * (self.step is not None and self.step.value() <= 0)
+        self.go.setEnabled(not missing)
+        self.go.setToolTip(f"Enter {' and '.join(missing)} first" if missing else
+                           "Calculates a sharper z series beside this one. The recorded file is not changed")
 
 
 class Deconvolve:
@@ -171,7 +185,7 @@ class Deconvolve:
                 self.tick()
         elif self.page._rec is not None and self.page._layout is not None:
             self._choose_psf()
-            if self.psf is None and not self._inferred or min(self._layout().um_per_px) <= 0:
+            if self.psf is None and not self._inferred or min(self._layout().um_per_px) <= 0 or not self.page._layout.step_known:
                 self.button.setChecked(False)
                 self._ask()
             else:
@@ -194,7 +208,7 @@ class Deconvolve:
     def _ask(self) -> None:
         """Without holding the program: whatever runs goes on, and a recording may start."""
         self._close_box()
-        self.box = Question(self.page.window(), self.psf is None, min(self._size()) <= 0)
+        self.box = Question(self.page.window(), self.psf is None and not self._inferred, min(self._layout().um_per_px) <= 0, not self.page._layout.step_known)
         self.box.accepted.connect(self._answered)
         self.box.help.clicked.connect(self._find_scale)
         self.box.open()
@@ -205,12 +219,16 @@ class Deconvolve:
             from .twophoton import scale_window
         rec, box, check = self.page._rec, self.box, self.page._job
         lay = with_scale(self._layout(), [w.value() for w in box.um] or (0.0, 0.0))
+        if box.step is not None and box.step.value() > 0:
+            lay = lay.with_step(box.step.value())
         self.scale_window = scale_window.show(box, None, rec.movies[0], rec.layer, lay, check.stack if check else 0, self._waits, self.psf is not None)
         self.scale_window.found.connect(lambda *um: [w.setValue(v) for w, v in zip(box.um, um)])
 
     def _answered(self) -> None:
         if self.box.um:  # kept for the next file that does not say it, as in the 3D window
             keep_um(self.engine.cfg.setdefault("stack3d", {}), self.page._rec.movies[0], [w.value() for w in self.box.um])
+        if self.box.step is not None:
+            self.page.take_layout(self.page._layout.with_step(self.box.step.value()))
         self._inferred = True
         self.button.setChecked(True)
 

@@ -1,13 +1,17 @@
 """tools/performance.py: what it calls much slower. The measurements themselves run only there, not with the tests.
 tools/speed_note.py: what is kept of it for each merge."""
 
+import argparse
 import csv
 import importlib.util
+import re
 import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
+
+from pyris import rigs
 
 FILE = Path(__file__).parents[1] / "tools" / "performance.py"
 
@@ -96,3 +100,40 @@ def test_note_of_a_merge(speed_note, tmp_path):
         assert [(r["pull request"], r["now"], r["fixed"]) for r in csv.DictReader(f)] == [("1", "2.1", "2"), ("2", "1.3", "1"), ("3", "1.2", "")]
     lines = [line for line in (tmp_path / "README.md").read_text(encoding="utf-8").splitlines() if line.startswith("| 2026")]
     assert lines == ["| 2026-12-24 | #3 | fffffff | – |", "| 2026-12-24 | #2 | fffffff | **+30 %** |", "| 2026-12-24 | #1 | fffffff | +5 % |"]
+
+
+def test_a_long_list_is_in_groups(speed_note, tmp_path):
+    names = ["open rig1-wf-2c, s", "open widefield, s", "live images widefield, ms", "memory widefield, MB", "write 100 frames .wid, ms", "Playback, 20 frames, ms"]
+    assert [performance.GROUPS.index(performance.group(n)) for n in (*names, "all pages widefield, s", "start to window, s")] == [0, 1, 2, 3, 4, 5, 1, 0]
+    value = {"old": 2.0, "new": 2.0, "fixed": 2.0}
+    lines = performance.table({n: value for n in names}, True).splitlines()
+    assert len(lines) == 2 + len(names)  # a short one has no headings
+    lines = performance.table({f"{n.rsplit(', ', 1)[0]} {k}, {n.rsplit(', ', 1)[1]}": value for k in range(2) for n in names}, True).splitlines()
+    assert [line.split("**")[1] for line in lines if "**" in line] == list(performance.GROUPS)
+    assert len({line.count("|") for line in lines}) == 1  # as many columns in every row
+    speed_note.add(tmp_path, {"before": "a", "fixed": "f", "values": {n: value for n in names}}, 1, "1111111", "2026-12-27")
+    text = (tmp_path / "README.md").read_text(encoding="utf-8")
+    assert [line[3:] for line in text.splitlines() if line.startswith("## ")] == list(performance.GROUPS)
+    assert "| Merged | Pull request | Fixed version | open widefield |" in text
+
+
+def test_every_module_is_measured():
+    """A new kind of recording in rigs.ENGINES needs a measurement on a setup of its own, whether a rig of the lab has it or not."""
+    assert set(re.findall(r'_made\("[^"]+", "(\w+)"', FILE.read_text(encoding="utf-8"))) == set(rigs.ENGINES)
+
+
+def test_parts_on_several_computers_give_one_result(tmp_path):
+    parts = [performance.part(f"{k}/3") for k in (1, 2, 3)]
+    assert sorted(x for p in parts for x in p) == sorted(performance.MEASURE) and max(map(len, parts)) - min(map(len, parts)) <= 1
+    with pytest.raises(argparse.ArgumentTypeError):
+        performance.part("4/3")
+
+    def result(name, new, failed=None, before="aaaaaaa"):
+        return {"before": before, "fixed": "fffffff", "values": {name: {"old": 10.0, "new": new, "fixed": 10.0}}, "failed": failed or {}}
+    whole = performance.joined([result("x, ms", 10.0), result("y, ms", 20.0, {"window": "ImportError: gone"})])
+    text, code = performance.report(whole)
+    assert code == 1 and "Much slower than before: y." in text and "ImportError: gone" in text and "| x |" in text
+    assert performance.report(performance.joined([result("x, ms", 10.0), result("y, ms", 10.0, {"window": "gone"})]))[1] == 2
+    assert performance.report(performance.joined([result("x, ms", 10.0), result("y, ms", 10.0)]))[1] == 0
+    with pytest.raises(SystemExit):
+        performance.joined([result("x, ms", 10.0), result("y, ms", 10.0, before="bbbbbbb")])

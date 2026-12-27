@@ -119,7 +119,7 @@ class SerialLaser(CableLaser):
             limit = self._limit()
             if not limit > 0:
                 raise RuntimeError(f"it says that its highest power is {limit:g} mW")
-            self.max_mw = min(self.max_mw, limit)
+            self.max_mw = min(self._max_mw, limit)  # _max_mw: also while less is allowed (firstuse.py)
             self._ready(chosen)
             if not self.POWER_WHEN_ON and self._set_to() > self.max_mw * 1.001:  # a power set by another program must not stay above the limit
                 self._hold(self.max_mw)
@@ -190,9 +190,9 @@ class SerialLaser(CableLaser):
         self._ready(self.input)  # the start may have changed it
         time.sleep(0.2)
         if self._by_voltage or self.POWER_WHEN_ON:
-            self._hold(self.max_mw if self._by_voltage else self.power_mw)
+            self._hold(self._max_mw if self._by_voltage else self.power_mw)
         light = self._measured()
-        if light > max(self.DARK_MW, self.DARK_PART * self.max_mw):
+        if light > max(self.DARK_MW, self.DARK_PART * self._max_mw):
             raise RuntimeError(f"the laser gives {light:.3g} mW although the line of the board is low. Check that its cable is at the input that is chosen "
                                f"in the settings: {WORDS[self.input].split(',')[0]}")
 

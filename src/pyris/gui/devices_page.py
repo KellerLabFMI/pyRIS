@@ -13,6 +13,7 @@ from ..engine.optics import laser_label
 from . import theme
 from .borders import SIDE, Borders
 from .cooling_panel import CoolingPanel
+from .firstuse_window import TryButton
 from .log_panel import LogPanel
 
 
@@ -199,6 +200,8 @@ class TestPanel(theme.Panel):
                 ok = ready and (o["key"] != "laser" or self.engine.laser.connected)
                 row.show(bool(o["on"]), ok)
                 any_on |= bool(o["on"]) and row.kind != "shutter"
+        if self.power is not None:
+            self.power.setMaximum(float(self.engine.laser.status()["max_mw"]))  # less until the first checks of an untested laser are done
         self.off.setEnabled(ready and any_on)
 
 
@@ -244,6 +247,8 @@ class DevicesPage(QtWidgets.QWidget):
                                     "example after switching one on. Changed settings need a restart.")
         self.connect_btn.setIcon(icon("plug"))
         row.addWidget(self.connect_btn)
+        self.try_btn = TryButton(engine)
+        row.addWidget(self.try_btn)
         row.addStretch(1)
         v.addLayout(row)
         if sim:

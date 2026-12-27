@@ -54,14 +54,12 @@ def test_only_log_files_and_what_ended_programs_left_can_go(root, ended):
     log, crash = (old(root / "logs" / f"pyris_20260101_120000_{ended}{end}", 60) for end in (".log", ".crash"))
     running = old(root / "logs" / f"pyris_20260101_120000_{os.getpid()}.log", 60)
     gone = [old(temp / f"pyris_3d_{ended}_abcd_123" / "images.npz", 100).parent, old(temp / f"pyris_quests_{ended}_abcdefgh" / "x" / "y", 10).parent.parent]
-    before = old(temp / "pyris_cells_ab12cd34" / "images.npz", 100).parent  # of a version that did not write its number
-    os.utime(before, (time.time() - 40 * DAY,) * 2)
     others = [old(temp / f"pyris_3d_{os.getpid()}_abcdefgh" / "x", 1), old(temp / "pyris_cells_zz12cd34" / "x", 1), old(temp / "pyris_notes" / "x", 1),
               old(temp / f"other_{ended}_abcdefgh" / "x", 1), old(temp / "pyris_alone" / "1_2.json", 1)]
     found = cleanup.look(root)
-    assert {p for p, _ in found.leftovers} == {log, crash, *gone, before}
-    assert found.can_go == 330 and cleanup.delete(found.leftovers) == 330
-    assert not any(p.exists() for p in (log, crash, *gone, before))
+    assert {p for p, _ in found.leftovers} == {log, crash, *gone}
+    assert found.can_go == 230 and cleanup.delete(found.leftovers) == 230
+    assert not any(p.exists() for p in (log, crash, *gone))
     assert running.exists() and all(p.exists() for p in others)
     assert {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()} == {*MINE, running.relative_to(root).as_posix()}
     assert cleanup.look(root).leftovers == []

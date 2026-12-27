@@ -30,7 +30,7 @@ from .config import read_yaml
 
 ROOMS = {"rig1": "Rig 1", "rig2": "Rig 2", "rig4": "Rig 4", "rig8": "Rig 8", "surgery": "Surgery", "wetlab": "Wet lab"}
 # module: (its page in the windows, its name on the screen)
-DEVICES = {"imaging": ("Acquire", "Imaging"), "ephys": ("ePhys", "Electrophysiology"), "stim": ("Stim", "Stimulation"), "vr": ("VR", "VR controller"),
+DEVICES = {"imaging": ("Acquire", "Imaging"), "ephys": ("Ephys", "Electrophysiology"), "stim": ("Stim", "Stimulation"), "vr": ("VR", "VR controller"),
            "behaviour": ("Behaviour", "Behaviour"), "training": ("Training", "Training"), "auxrec": ("Record", "Auxiliary recorder")}
 EVERYWHERE = ("Playback", "Recordings", "Backup", "Channels", "Devices", "Settings")  # pages
 MAIN = 0  # its number

@@ -3,7 +3,7 @@
 The save folder gets only the movies with their settings (.wid and .wii, .bin and .ini), and if they are chosen in Settings, Storage,
 the _acq.json with all details (storage.save_details) and the compressed copy (.h5).
 Everything else about a recording is in records_folder, in subfolders of 1000 stack IDs like the stack IDs themselves, so that it is
-found from the name of the movie. Recordings from before have these files beside the movies; the readers look there first."""
+found from the name of the movie."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from pathlib import Path
 
 from .config import check_save_folder, resolve_path
 from .endings import raw_ending
+from .framelog import ENDING
 from .stackid import PER_FOLDER, in_time
 
 
@@ -110,6 +111,7 @@ def recording_names(cfg: dict, stack_id: int, suffixes: list[str] | None = None,
         out[f"wid{i}"] = stem.with_suffix(raw_ending(cfg, ".wid"))
         out[f"wii{i}"] = stem.with_suffix(".wii")
         out[f"frames{i}"] = about / f"{base}_{suffix}_frames.csv"
+        out[f"details{i}"] = about / f"{base}_{suffix}{ENDING}"
     out["json"] = folder / f"{base}_acq.json"
     out["stim"] = about / f"{base}_stim.csv"
     out["estim"] = about / f"{base}_estim.csv"

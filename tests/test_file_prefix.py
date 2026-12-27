@@ -45,8 +45,7 @@ def test_one_entry_counts_for_every_program_and_a_setup_can_have_its_own(private
     write(private_settings, "lab.yaml", file_prefix="Mouse-")
     found = all_prefixes()
     assert set(found.values()) == {"Mouse-"} and {RIG, "rig1-wf-1c-4x/A", "behaviour-camera", "rig2-2p", "rig8-fiber", "rig2-wf-1c/eeg"} <= set(found)
-    write(private_settings, "rig1-wf-1c-4x/rig.yaml", file_prefix="Four-")
-    write(private_settings, "rig1-wf-1c-4x/B/rig.yaml", file_prefix="B-")
+    write(private_settings, "rig1-wf-1c-4x/rig.yaml", file_prefix="Four-", parts={"B": {"file_prefix": "B-"}})
     found = all_prefixes()
     assert (found["rig1-wf-1c-4x/A"], found["rig1-wf-1c-4x/B"], found[RIG]) == ("Four-", "B-", "Mouse-")
 

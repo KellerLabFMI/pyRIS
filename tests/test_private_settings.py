@@ -58,10 +58,9 @@ def test_private_file_is_merged_over_the_public_one(private_settings):
     assert [r.id for r in rigs.for_computer(known, "pc-1")] == [RIG] and not known[RIG].missing
 
 
-def test_units_take_the_private_file_of_the_setup_and_their_own(private_settings):
+def test_units_take_the_private_file_of_the_setup_and_their_section(private_settings):
     setup = "rig1-wf-1c-4x"
-    write(private_settings, setup, stack_id_folder="//nas/ids")
-    write(private_settings, f"{setup}/B", save_folder="E:/B")
+    write(private_settings, setup, stack_id_folder="//nas/ids", parts={"B": {"save_folder": "E:/B"}})
     cfgs = {n: load_config(p) for n, p in rigs.rigs()[setup].units.items()}
     assert {c["stack_id_folder"] for c in cfgs.values()} == {"//nas/ids"}
     assert cfgs["B"]["save_folder"] == "E:/B" != cfgs["A"]["save_folder"]
@@ -94,12 +93,12 @@ def test_one_file_for_everything_on_a_computer(private_settings):
     assert four["B"] == "E:/B" and load_config(known["rig1-wf-1c-4x vrcontrol"].units["B"], session=False)["ball"]["input"] == "Dev9/ai0"
 
 
-def test_a_file_of_its_own_comes_over_the_section(private_settings):
+def test_a_file_of_its_own_is_not_read(private_settings):
     write(private_settings, "rig1-wf-2c-aux", rig={"computers": ["ONE"]}, parts={"behaviour": {"camera": {"name": "section"}, "save_folder": "E:/b"}})
     write(private_settings, "rig1-wf-2c-aux/behaviour", camera={"name": "own"}, rig={"computers": ["OTHER"]})
     camera = rigs.rigs()["rig1-wf-2c-aux behaviour"]
     cfg = load_config(camera.path, session=False)
-    assert cfg["camera"]["name"] == "own" and cfg["save_folder"] == "E:/b" and camera.computers == ("other",)
+    assert cfg["camera"]["name"] == "section" and cfg["save_folder"] == "E:/b" and camera.computers == ("one",)
 
 
 def test_the_files_of_the_main_do_not_count_for_what_runs_on_the_listener(private_settings):

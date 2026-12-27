@@ -89,7 +89,7 @@ def test_an_amplifier_that_tells_its_settings(make):
 
 def test_it_listens_by_itself_and_follows_the_start_trigger(make):
     w = make()
-    assert w.PAGES[0] == "ePhys" and w.rec_btn.text() == "Record alone"
+    assert w.PAGES[0] == "Ephys" and w.rec_btn.text() == "Record alone"
     w.until(lambda: w.state_shown() == ("idle", "Listening, not saving"))
     w.until(lambda: w.state_shown() == ("active", "Recording") and w.rec_name.text() == "S1-T1")
     assert not w.rec_btn.isEnabled()  # it ends with the start trigger
@@ -395,7 +395,7 @@ def test_channels_page_of_electrodes(make):
 
 def test_the_stim_page_has_the_protocol_and_the_micromanipulator(make):
     w = make(started_by="here", hardware={"patch": "simulated", "manipulator": "simulated"})
-    assert w.PAGES[:5] == ("ePhys", "Stim", "Channels", "Devices", "Settings")
+    assert w.PAGES[:5] == ("Ephys", "Stim", "Channels", "Devices", "Settings")
     w.show_page("Stim")
     view = w.stim_views["patch"]
     w.until(lambda: view.run.button.isEnabled() and w.tip.state.text() == "Moved by the hand control")

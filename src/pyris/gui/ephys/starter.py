@@ -1,10 +1,10 @@
 """Which program is the main one, the imaging or the electrophysiology, and what the Record button of an imaging program does then.
 
 Main and listener are the words in all windows: the main one starts every recording, takes the stack ID and gives the start trigger; a listener waits
-for it and records along. The choice stands beside Record, so it is seen on every page, and on the page ePhys. It is cfg["started_by"]: empty for the
-imaging, or the name of the ePhys setup.
+for it and records along. The choice stands beside Record, so it is seen on every page, and on the page ephys. It is cfg["started_by"]: empty for the
+imaging, or the name of the ephys setup.
 
-  - The imaging is main: the boards of the page ePhys wait for its start trigger, as the auxiliary recorder does.
+  - The imaging is main: the boards of the page ephys wait for its start trigger, as the auxiliary recorder does.
   - A board on this computer is main: its recording begins, then that of the imaging, whose start trigger takes over (EphysEngine.start_first).
     With no channel ticked and no stimulation of the imaging program there is nothing else to run: only the board records, and Live can go on.
   - A board on the other computer is main: Record becomes Listen, and every recording that is started there starts the imaging (waiting.py).
@@ -22,7 +22,6 @@ from labstyle import set_kind
 
 from ...engine.ephys.host import called
 from ...engine.ephys.waiting import Waiting
-from ...engine.renamed import new_name
 from .. import theme
 
 
@@ -52,15 +51,14 @@ class Starter(theme.ShortCombo):
     LETTERS = 32  # beside Record. The names of many boards end in an ellipsis; the list and the tooltip have them all
 
     def __init__(self, page):
-        """page: the page ePhys of an imaging program."""
+        """page: the page ephys of an imaging program."""
         super().__init__(self.LETTERS)
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed)
         self._late = {}  # window of a board that is still connecting -> since when
         self.page, self.win, self.cfg, self.engine = page, page.win, page.win.cfg, page.win.engine
         self.waiting: Waiting | None = None
-        self._second = []  # the same choice on the page ePhys
+        self._second = []  # the same choice on the page ephys
         self.places = page.places
-        self.cfg["started_by"] = new_name(self.cfg.get("started_by", ""))  # chosen when the ePhys setup had another name
         self._as_choice(self)
         self.setVisible(bool(self.places))
         for g in self.page.guests:
@@ -72,7 +70,7 @@ class Starter(theme.ShortCombo):
         return self.page.called
 
     def _names(self) -> list[tuple]:
-        """(words, name of the ePhys setup) of each choice."""
+        """(words, name of the ephys setup) of each choice."""
         out = [(roles("Imaging", self.called.values()), "")] if self.places else []
         for name, place in self.places.items():
             where = "" if place == self.win.HERE else " on the auxiliary computer"
@@ -109,7 +107,7 @@ class Starter(theme.ShortCombo):
 
     # ------------------------------------------------------------------ who it is
     def _window(self, name: str):
-        """Of this ePhys setup, None if it is not open on this computer."""
+        """Of this ephys setup, None if it is not open on this computer."""
         return dict(zip(self.page.names, self.page.guests)).get(name)
 
     @property

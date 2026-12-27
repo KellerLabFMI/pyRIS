@@ -121,7 +121,7 @@ def painter():
     try:
         import moderngl
     except ImportError:
-        missing("moderngl is not installed (extra vr)")
+        missing("moderngl is not installed (extra vr-screen)")
     for how in ({}, {"backend": "egl"}):
         try:
             context = moderngl.create_standalone_context(require=330, **how)

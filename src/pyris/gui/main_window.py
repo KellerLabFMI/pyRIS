@@ -56,7 +56,7 @@ MODE_LABELS = {"simultaneous": "Simultaneous",
                "minimal_crosstalk": "Minimal crosstalk (alternating + guard)",
                "sequential": "Sequential (LED from before the first row to after the last)"}
 PAGE_ICONS = ("camera", "ephys", "channels", "mouse", "lightning", "virtual-reality", "film-strip", "quests", "crosshair", "prism", "clipboard", "plug", "gear")
-PAGES = ("Acquire", "ePhys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Calibration", "Optics", "Recordings", "Devices", "Settings")
+PAGES = ("Acquire", "Ephys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Calibration", "Optics", "Recordings", "Devices", "Settings")
 FPS_TIP = "Frames per second of each channel. Set by hand if Frame rate above is chosen, else calculated from the exposure"
 TRACE_WINDOW_S = 60.0
 
@@ -256,7 +256,7 @@ class MainWindow(BaseWindow):
         """For what a subclass has at the right of the images of the Acquire page (Borders)."""
 
     def _build_more_pages(self) -> None:
-        """For pages that a subclass has between Acquire and ePhys in its PAGES."""
+        """For pages that a subclass has between Acquire and ephys in its PAGES."""
 
     def _settings_page(self, sections=None, **more) -> SettingsPage:
         return SettingsPage(self.engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
@@ -784,7 +784,7 @@ class MainWindow(BaseWindow):
                                        if files > 1 else ""))
         else:
             self.size_label.setText(f"No images are saved. Cameras and LEDs {'run for the live view' if self.live_rec.isChecked() else 'stay off'}",
-                                    detail="No channel is ticked. The start trigger, the stack ID, ePhys, the auxiliary recorder and the "
+                                    detail="No channel is ticked. The start trigger, the stack ID, ephys, the auxiliary recorder and the "
                                            "stimulation are the same as with images. With the live view the cameras and LEDs run and the "
                                            "images are shown; without it they stay off.")
         self._show_record()
@@ -1104,7 +1104,7 @@ class MainWindow(BaseWindow):
         self._show_record()
 
     def _record(self, _checked=False, *, asked=False, stack=None):
-        """asked: the missing mouse ID was accepted elsewhere (several setups started together). stack: the ePhys on the other computer has started
+        """asked: the missing mouse ID was accepted elsewhere (several setups started together). stack: the ephys on the other computer has started
         with this stack ID."""
         try:
             if stack is None and self.starter.record(self._saves_images()):

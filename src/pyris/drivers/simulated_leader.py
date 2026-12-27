@@ -1,4 +1,4 @@
-"""In place of the program that starts the recordings, for simulated boards of the ePhys page: its start trigger, and the stack IDs that it takes."""
+"""In place of the program that starts the recordings, for simulated boards of the ephys page: its start trigger, and the stack IDs that it takes."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ class SimulatedLeader:
         self.cfg, self.rate = cfg, rate
         self.told: dict | None = None  # as the main program's file on the NAS
         self._tells_at: float | None = None  # at this sample it gets a new one
-        # On the page ePhys of an imaging program its recordings lead: is one running? None: this leader has its own
+        # On the page ephys of an imaging program its recordings lead: is one running? None: this leader has its own
         self.led: bool | None = False if cfg.get("_led") else None
         self.follows = False  # is the start trigger of an imaging that listens high now?
         self._from = self._to = None  # samples at which its recording begins, and ends

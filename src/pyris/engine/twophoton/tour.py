@@ -114,7 +114,7 @@ class Tour(StageJob):
 
     # ------------------------------------------------------------------ before the start
     def complete(self) -> list:
-        """All saved locations of this setup; those from before this existed get the present settings, not ticked."""
+        """All saved locations of this setup; those without settings of their own, such as the origin and places from Iris, get the present ones, not ticked."""
         for p in self.e.map.locations:
             if "kind" not in p.record:
                 p.record = {"on": False, **present_settings(self.e, p.at)}
@@ -160,6 +160,9 @@ class Tour(StageJob):
         if rounds < 1:
             raise ValueError("At least one round is needed.")
         e.check_channels()
+        first = getattr(e.links["stage"].driver, "first_use", None)
+        if first and first.most("um") is not None:
+            raise ValueError(f"No tour yet. {first.why('um')}")
         if follow:
             if rounds < 2:
                 raise ValueError("Drift is corrected from the second round on: enter at least two rounds, or untick it.")

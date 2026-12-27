@@ -28,6 +28,7 @@ from ..config import check_save_folder, on_aux, plays_opto, resolve_path, rig_na
 from ..calibration import GalvoCalibration
 from ..journal import commands
 from ..endings import raw_ending, said
+from ..framelog import ENDING
 from ..files import check_disks, record_folder, recording_folders, records_folder, write_png16
 from ..guard import SWITCHED, Guard
 from ..lostframes import LostFrames, remove
@@ -45,6 +46,7 @@ from .binfile import ini_values, scan_block, write_frames_csv
 from .devices import AXES, LOCKED, NOT_TAKEN, WORLD, check_power, locked, measured_nm, mw_at, shutter_words
 from .finder import Finder
 from .gridslide import GridSlide
+from .framedetails import FrameDetails
 from .link import Link
 from .mouse import MousePlaces
 from .head import HeadCalibration, geometry
@@ -78,7 +80,7 @@ class TwoPhotonEngine(StartsUp):
 
     def __init__(self, cfg: dict):
         self.cfg = cfg
-        self.other_needs = lambda: []  # (folder, bytes) that recordings of the page ePhys will write meanwhile
+        self.other_needs = lambda: []  # (folder, bytes) that recordings of the page ephys will write meanwhile
         self.other_light = lambda: ""  # why nothing may shine or detect now: another engine uses the same optical path (lightpath.py)
         self.meanwhile = None  # called while a slow file server is asked: looks after the recordings of other engines
         self._pmt_asked = -lightpath.ANSWER_S  # when a PMT was last switched on: it answers a moment later
@@ -1069,6 +1071,13 @@ class TwoPhotonEngine(StartsUp):
             self.links["stage"].driver.check({"z_fine": v - float(now.get("z_coarse", 0.0))})
             if lens.present(self.cfg):
                 lens.check_planes(self.cfg, make_plan(self.cfg), v)
+        first = getattr(self.links["stage"].driver, "first_use", None) if plan.uses_z else None
+        if first and first.most("um") is not None:  # not in the middle of a recording
+            raise ValueError(f"No z series yet. {first.why('um')}")
+        powers = [s.power for s in plan.segments if s.power is not None]
+        first = getattr(self.links["power"].driver, "first_use", None) if powers else None
+        if first:
+            first.check("Laser power in the depth", max(powers), "percent")
 
     @property
     def file_bytes_per_s(self) -> float:
@@ -1150,7 +1159,7 @@ class TwoPhotonEngine(StartsUp):
                               session=dict(self.session), at_start=self._settings_now(), segments_done=0, rounds_at=[], writing=threading.Lock())
             part = self._add_part(job, names)
             start = {"run": job["run"], "plan": scan, "pulses": plan.pulses, "rounds": plan.rounds, "sizes": [n * scan.layers for n in plan.files],
-                     "timing": self._timing(),
+                     "timing": self._timing(), "details": self._wants_details(job),
                      "line_offset": self.cfg["acquisition"]["line_offset"], "part": self._part_spec(job, part),
                      "display": self._display(True, **self._traced(scan))}
             self.before_start()
@@ -1283,7 +1292,7 @@ class TwoPhotonEngine(StartsUp):
             files = {"json": folder / f"{base}_acq.json", "bin": [folder / f"{base}_{s}{raw}" for s in channels],
                      "ini": [folder / f"{base}_{s}.ini" for s in channels], "rois": about / f"{base}_rois.json",
                      "stim": about / f"{base}_stim.csv", "opto": about / f"{base}_opto.yaml",
-                     "calibration": about / f"{base}_galvo_calibration.yaml"}
+                     "calibration": about / f"{base}_galvo_calibration.yaml", "details": about / f"{base}{ENDING}"}
             if given is not None:  # files of the other program are there
                 there = any(f.exists() for v in files.values() for f in (v if isinstance(v, list) else [v]))
             else:
@@ -1382,6 +1391,16 @@ class TwoPhotonEngine(StartsUp):
         return {"index": part["index"], "unit": part["unit"], "frames": part["rounds"] * scan.layers, "mean_of": (a * scan.layers, b * scan.layers), "bin": [str(p) for p in names["bin"]],
                 "lost_file": str(self._lost_file(names)), "records": str(names["records"]),
                 "ini": ini, "channels": numbers}
+
+    @staticmethod
+    def _wants_details(job) -> bool:
+        return bool(job["cfg"]["storage"]["frame_details"] and job["channels"])
+
+    def _details_of(self, job, part) -> FrameDetails:
+        if part.get("details") is None:
+            part["details"] = FrameDetails(part["names"]["details"], self.cfg, self.links, job["scan"], job["plan"], job["channels"],
+                                           [self.channels.index(s) for s in job["channels"]], part["first"])
+        return part["details"]
 
     def _lost_file(self, names) -> Path:
         return resolve_path(self.cfg, self.cfg["lost_frames_folder"]) / f"{names['base']}.txt"
@@ -1509,6 +1528,8 @@ class TwoPhotonEngine(StartsUp):
             problems.append(f"{r['lost']} frames lost; blank ones are in their place (marked in the frames csv)")
         if r["error"]:
             problems.append(f"write error: {r['error']}")
+        if part.get("details") is not None and (missing := part["details"].close()):
+            self._msg(missing, "WARN")  # the images are not affected
         problems += job["errors"] if ended else []
         images = None if r["mean"] is None else {
             s: r["mean"][:, self.channels.index(s), scan.flyback_lines:] for s in job["channels"]}
@@ -1725,6 +1746,10 @@ class TwoPhotonEngine(StartsUp):
                 self._msg(f"Recording goes on in {part['names']['base']} (file {part['index'] + 1} of {len(job['plan'].files)})")
                 if len(job["parts"]) < len(job["plan"].files):
                     self._reserve_next(job)
+        elif kind == "frame_details" and job is not None:
+            details = self._details_of(job, job["parts"][data["index"]])
+            for note in data["notes"]:
+                details.put(note)
         elif kind == "part_wanted" and job is not None:
             if data["unit"] == job["units"]:
                 job["wanted"] = time.monotonic()
@@ -1739,6 +1764,8 @@ class TwoPhotonEngine(StartsUp):
         elif kind == "part_done" and job is not None:
             part = job["parts"][data["index"]]
             part["result"] = data
+            if part.get("details") is not None:
+                part["details"].close(wait=False)  # it is written while the rest goes on
             last = data["index"] == len(job["plan"].files) - 1
             if last or data["written"] < part["rounds"] * job["scan"].layers:
                 return  # saved when the run has ended, with what went wrong
@@ -1778,6 +1805,9 @@ class TwoPhotonEngine(StartsUp):
                 except Exception as error:
                     self._msg(f"The details of {part['names']['base']} could not be saved: {error}", "ERROR")
                     job["errors"].append(str(error))
+        for part in job["parts"]:
+            if part.get("details") is not None:
+                part["details"].close(wait=False)
         saved = [p for p in job["parts"] if p["saved"]]
         problems = [f"{p['names']['base']}: {x}" for p in saved for x in p["problems"]]
         if not saved:

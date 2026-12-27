@@ -16,15 +16,15 @@ settings and lines stay.
 | [Photoconversion](#photoconversion) | violet light at fixed times, or at running onset, visual onset or mismatch; two mirrors, if the setup has them | on setups that name it in `stim_lines`: rig4, rig2-wf-1c, rig1-wf-optostim |
 | ECT | one trigger for the shock generator, and a relay that disconnects the EEG from 200 ms before to 200 ms after | everywhere |
 | TMS | one trigger per pulse, in bursts and trains | everywhere |
-| DBS | the same; or [current through electrodes](ephys.md#stimulation-through-electrodes) | everywhere; the current in the ePhys program with an XDAQ |
+| DBS | the same; or [current through electrodes](ephys.md#stimulation-through-electrodes) | everywhere; the current in the ephys program with an XDAQ |
 | Transcranial | as DBS | as DBS |
 | [tTIS](#ttis-and-tdcs) | temporal interference: two sines of slightly different frequency for two current stimulators | everywhere, on the Listener |
 | [tDCS](#ttis-and-tdcs) | a steady voltage with ramps for a current stimulator | everywhere, on the Listener |
 | [Sound](#sound), on the page *Sensory stimuli* | tones or white noise from a sound card | everywhere, on the Listener with the card |
-| Patch clamp | current or voltage through the pipette, in sweeps | in the [ePhys program](ephys.md#patch-clamp), which has the amplifier |
+| Patch clamp | current or voltage through the pipette, in sweeps | in the [ephys program](ephys.md#patch-clamp), which has the amplifier |
 | [Your own](#your-own-module) | what you program: square pulses on a digital line, or waves in volts on an analog output | where the line can be driven, see there |
 
-ECT, TMS, DBS and transcranial are triggers. Current, strength and shape are set at the stimulator. Only the ePhys program with an XDAQ is itself the
+ECT, TMS, DBS and transcranial are triggers. Current, strength and shape are set at the stimulator. Only the ephys program with an XDAQ is itself the
 stimulator for DBS and transcranial: there the page sets the current of each electrode.
 
 > **Not tried on hardware yet.** The lines and what has to be checked are in the `TODO.md` of each setup. Before an animal is connected, look at the
@@ -85,12 +85,12 @@ ends, and the **delay** before the first pulse.
 | Listener | 10 µs; 0.1 ms can be chosen for a board that cannot | less than one step: the trigger starts the board itself |
 | Main, widefield and fiber photometry | 10 µs, one sample of its board | none: the pulses are played with the triggers of the cameras |
 | Main, two-photon (opto) | 42 µs at 12 kHz, one line of the scanner | none: counted in lines of the scanner |
-| [ePhys](ephys.md), patch clamp | 10 µs, or one sample of the inputs (50 µs at 20 kHz) | about 0.4 ms: the program sees the trigger and starts the command |
-| ePhys, DBS and transcranial through electrodes (XDAQ) | 33.3 µs at 30 kHz, one sample of the headstage; shorter is not possible | about 0.4 ms, in the same way |
+| [Ephys](ephys.md), patch clamp | 10 µs, or one sample of the inputs (50 µs at 20 kHz) | about 0.4 ms: the program sees the trigger and starts the command |
+| Ephys, DBS and transcranial through electrodes (XDAQ) | 33.3 µs at 30 kHz, one sample of the headstage; shorter is not possible | about 0.4 ms, in the same way |
 
-In the ePhys program an event can start the pulses, too: patch clamp, light and [current through electrodes](ephys.md#current-at-events), about 0.5 ms after it.
+In the ephys program an event can start the pulses, too: patch clamp, light and [current through electrodes](ephys.md#current-at-events), about 0.5 ms after it.
 
-These are the values by design; the delays of the ePhys program were measured with simulated boards. Nothing has been measured on a real board. For the ePhys modules the bar shows the delays
+These are the values by design; the delays of the ephys program were measured with simulated boards. Nothing has been measured on a real board. For the ephys modules the bar shows the delays
 of your own computer, as they are measured with each start and each answer of the closed loop.
 
 - **Requirements:** *Requirements and limits…* lists what the step needs. pyRIS asks the connected board and marks each point as met, not met, or to be checked by you.
@@ -307,9 +307,9 @@ user profile. *Delete module…* removes it for good.
 The stimulation is shown in line with the traces of the images, below them, with the same time axis:
 
 - **Imaging:** during a recording, for everything that this computer gives. What the Listener gives is not known here.
-- **Data viewer:** what was given, from `_stim.csv` and `_estim.csv` of the recording. Also what the [ePhys program](ephys.md#in-line-with-the-images) gave, if its folder
+- **Data viewer:** what was given, from `_stim.csv` and `_estim.csv` of the recording. Also what the [ephys program](ephys.md#in-line-with-the-images) gave, if its folder
   is entered.
-- **ePhys window:** the pulses of the last seconds, below the signals.
+- **Ephys window:** the pulses of the last seconds, below the signals.
 
 The perturbations of the VR controller are there too, in the data viewer, as the auxiliary recorder saw them (`events.mismatch` of its setup). They are
 controlled in the VR controller, on the page *Sensory stimuli*.

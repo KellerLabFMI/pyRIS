@@ -33,7 +33,7 @@ from labstyle import SIZE, icon, plot_pen
 from . import theme
 from .behaviour.film import CameraImages
 from .borders import SIDE, UP, Borders
-from .deconvolve import Deconvolve
+from .deconvolve import Deconvolve, Question
 from .detach import join, mark, seen
 from .downsample import KEEP_PERCENT
 from .ephys_traces import DEVICES, EphysTraces
@@ -51,7 +51,7 @@ from .stim_trace import EventSwitch, StimStrip, StimSwitch
 SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
 KINDS = {"mean": "mean", "dff": "ΔF/F", "spikes": "estimated spikes"}  # the plots of every channel, and their words. The last one is made when it is wanted
 OTHERS = " ".join(f"*{ending}" for ending in KINDS_OF_OTHERS)
-FILTER = f"Recordings (*.wid *.h5 *.bin *.oebin *.dat *.lvd *.avi *.eye *.eyeR {OTHERS});;Of other programs: Zeiss, Nikon, Leica, Olympus, Imaris, TIFF, NWB ({OTHERS});;All files of a recording (*)"
+FILTER = f"Recordings (*.wid *.h5 *.bin *.oebin *.dat *.lvd *.avi *.eye *.eyeR {OTHERS});;Of other programs: Zeiss, Nikon, Leica, Olympus, Femtonics, Imaris, TIFF, NWB ({OTHERS});;All files of a recording (*)"
 FEW = 10  # images: of so few nothing is a time series
 DEPTHS_PER_S = 5  # Play goes through the averaged depths so quickly, at speed 1
 BELOW = 100  # row under the plots of all channels
@@ -60,6 +60,8 @@ SCALE_TIP = "Estimates it from this z series, or finds it from images with a kno
 STACK_TIP = "Show this z series in 3D, and find its dendrites and spines"
 
 
+AS_DEPTHS, AS_TIMES = "Show as z series", "Show as time series"
+AS_DEPTHS_TIP = "This file names no frame rate. If its images are depths and not times, they can be deconvolved and seen in 3D"
 CELLS, CELLS_TIP = "Auto ROIs (experimental)", "Let a network look for the cells of this time series and make ROIs of them"
 PICTURE_TIP = "The whole recording in one image in which cells stand out: mean, maximum and activity together, or the frames as they were recorded. Display only."
 
@@ -93,7 +95,7 @@ class PlaybackPage(QtWidgets.QWidget):
     opened = QtCore.Signal()  # a recording is shown; there may be new images and plots
 
     def __init__(self, engine, guests=(), parent=None):
-        """guests: windows whose programs record on this computer too (the page ePhys)."""
+        """guests: windows whose programs record on this computer too (the page ephys)."""
         super().__init__(parent)
         self.engine = engine
         viewing.take(engine.cfg)
@@ -481,6 +483,12 @@ class PlaybackPage(QtWidgets.QWidget):
                               self._delete_region, self._clicked_twice)
         for w in (*self.shape_btns.values(), self.delete_btn, self.delete_all_btn, self.outlines_btn):
             row.addWidget(w)
+        self.depths_btn = QtWidgets.QPushButton(AS_DEPTHS)
+        self.depths_btn.setToolTip(AS_DEPTHS_TIP)
+        self.depths_btn.clicked.connect(self._depths_or_times)
+        self.depths_btn.hide()
+        self.depths_box = None  # its question
+        row.addWidget(self.depths_btn)
         self.cells_window, self._cells_later = None, False
         self.cells_btn = QtWidgets.QPushButton(CELLS)
         self.cells_btn.setToolTip(CELLS_TIP)
@@ -870,6 +878,9 @@ class PlaybackPage(QtWidgets.QWidget):
         if self.scale_window is not None:
             self.scale_window.close()  # of the recording before
         self.cells_btn.setVisible(_is_series(rec, self._layout))
+        self.depths_btn.setVisible(self._may_be_depths())
+        self.depths_btn.setText(AS_DEPTHS if self._layout is None else AS_TIMES)
+        self.depths_btn.setToolTip(AS_DEPTHS_TIP if self._layout is None else "They are times after all")
         self.brain_btn.setVisible(n > 0 and rec.brain_regions is not None and rec.movies[0].sensor_region() is not None)
         if self._brain_names and not self._same_file:  # they were at other places in another recording
             self.regions = [r for r in self.regions if r.name not in self._brain_names]
@@ -886,6 +897,50 @@ class PlaybackPage(QtWidgets.QWidget):
         self._say_what()
         self._regions_changed()
         self.opened.emit()
+
+    def _may_be_depths(self) -> bool:
+        return self._rec is not None and self._rec.other is not None and bool(self._rec.movies) and self._rec.movies[0].may_be_depths
+
+    def _depths_or_times(self):
+        """What a file has that does not say it. The file is not changed."""
+        if not self._may_be_depths():
+            return
+        rec, on = self._rec, self._layout is None
+        if not on:
+            return self._show_as(rec, None)
+        movie = rec.movies[0]
+        self.depths_box = box = Question(self.window(), False, min(um_for(self.engine.cfg["stack3d"], movie)) <= 0 and "pyris.scan.um_per_px" not in movie.info, True, AS_DEPTHS)
+
+        def answered():
+            if box.um:
+                keep_um(self.engine.cfg["stack3d"], movie, [w.value() for w in box.um])
+            if self._rec is rec:
+                self._show_as(rec, box.step.value())
+        box.accepted.connect(answered)
+        box.finished.connect(box.deleteLater)
+        box.help.hide()
+        box.open()
+
+    def _show_as(self, rec, step_um: float | None):
+        """Its images are depths, so far apart, or None: times."""
+        self.stack_check.leave()
+        self.deconvolve.leave()
+        self._stack_said = None
+        self.stack_status.clear()
+        for m in rec.movies:
+            m.as_depths(step_um is not None)
+            if step_um is not None:
+                m.layout = m.layout.with_step(step_um)
+        self._opened(rec)
+
+    def take_layout(self, layout):
+        """The step in z that the user has entered. The z series is checked again with it."""
+        self._layout = layout
+        for m in self._rec.movies:
+            if m.layout is not None:
+                m.layout = layout
+        self._job, self._checked = None, {}
+        self._move_stack()
 
     def _clear(self):
         """Nothing is open, because the last one could not be: what is on screen would be taken for it."""

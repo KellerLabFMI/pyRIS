@@ -1,4 +1,4 @@
-"""The window of a setup for electrophysiology: patch clamp, or electrodes (EEG, LFP). Its page ePhys has what is given to the cell or what is at
+"""The window of a setup for electrophysiology: patch clamp, or electrodes (EEG, LFP). Its page ephys has what is given to the cell or what is at
 the electrodes, and what is looked for, on the left; the signals on the right.
 
 It listens as soon as the board is there. Recordings are started by the start trigger of another program, the main one, or with Record if this is the
@@ -45,7 +45,7 @@ from .starter import MAIN, ask_to_end, roles
 from .traces import Traces
 from .views import CellAnswers, ElectrodeAnswers, Signals
 
-PAGES = {"ePhys": "ephys", "Stim": "lightning", "Channels": "bnc", "Devices": "plug", "Settings": "gear"}  # name: icon
+PAGES = {"Ephys": "ephys", "Stim": "lightning", "Channels": "bnc", "Devices": "plug", "Settings": "gear"}  # name: icon
 
 BY_HAND = "From the manual of the amplifier. Not used if the amplifier tells it"
 
@@ -254,7 +254,7 @@ class EphysWindow(BaseWindow):
     ALONE_S = 2.0  # so long after the start of its recording the start trigger is missing for certain
 
     def __init__(self, engine, host=None):
-        """host: the window with the page ePhys (page.py) that shows this one. Its page Stim has the stimulation then."""
+        """host: the window with the page ephys (page.py) that shows this one. Its page Stim has the stimulation then."""
         self.PAGES = tuple(p for p in PAGES if p != "Stim" or engine.stim.keys() and host is None)
         self.PAGE_ICONS = tuple(PAGES[p] for p in self.PAGES)
         super().__init__(engine, host)
@@ -480,7 +480,7 @@ class EphysWindow(BaseWindow):
         self.tip = ManipulatorPanel(m, self._problem) if m else None
 
     def as_page(self, page) -> None:
-        """Into the page ePhys of another window, which has the top bar and the list of pages."""
+        """Into the page ephys of another window, which has the top bar and the list of pages."""
         from .page import tabs_of
         self.ephys_page = page
         self.setWindowFlags(QtCore.Qt.WindowType.Widget)
@@ -516,7 +516,7 @@ class EphysWindow(BaseWindow):
         """Also where the user is, if that is another page of the window around this one."""
         super()._problem(message)
         if self.host is not None and not seen(self.main_page):
-            self.host._problem(f"ePhys: {message}")
+            self.host._problem(f"Ephys: {message}")
 
     # ------------------------------------------------------------------ what the user does
     def _params(self):
