@@ -9,7 +9,7 @@ The usual way is Calliopy with the ExpLog (calliopy_backup.py). This is for who 
 - It is a thread of its own. While something is recorded on this computer, in any pyRIS, it neither reads nor writes.
 - The recordings are only read. A file is copied under another name (.part) and compared with the original before it gets its own.
 - Nothing in the backup is written over or deleted. A file of the same name with something else in it is reported.
-- Only a combined file (S1-T350012.h5) is made again when more of the recording arrives, so there the newer one takes the place of the
+- Only a combined file (S1-T350012.h5 or .nwb) is made again when more of the recording arrives, so there the newer one takes the place of the
   older one. It never stands for the files that it was made of. Such files are not in use yet: COMBINED_IN_USE.
 
 The MATLAB code looked up user and animal in the experiment database. Here the file of the stack ID says them, which all computers can read
@@ -37,7 +37,8 @@ from .data_paths import own_folders
 from .savefile import replace, write_bytes
 from .stackid import PER_FOLDER, in_time
 
-COMBINED_IN_USE = False  # one .h5 for everything with the same stack ID. The window shows the choice, but locked, until that format is in use
+COMBINED = (".h5", ".nwb")
+COMBINED_IN_USE = False  # one file for everything with the same stack ID. The window shows the choice, but locked, until that format is in use
 NO_USER, NO_MOUSE = "no_user", "no_mouse_ID"
 BOX = ".pyris_backup"  # in the first backup folder: see backup_links.py. No user can have this name (_folder_name)
 UNFINISHED = (".part", ".partial", ".tmp")
@@ -194,6 +195,10 @@ def _entries(folder) -> list:
         return []  # nothing was recorded there yet
 
 
+def _is_combined(name: str, base: str) -> bool:
+    return name in [base + end for end in COMBINED]
+
+
 def _look_in(folder, name, choice, out, details, look) -> None:
     for e in _entries(folder):
         m = name.match(e.name)
@@ -205,7 +210,7 @@ def _look_in(folder, name, choice, out, details, look) -> None:
         except OSError:
             continue  # gone meanwhile, as a raw file that was compressed
         r = out.setdefault(m[1], Found(m[1], int(m[2])))
-        (r.combined if e.name == f"{m[1]}.h5" else r.files)[e.path] = stat
+        (r.combined if _is_combined(e.name, m[1]) else r.files)[e.path] = stat
         if details:
             r.details = max(r.details, stat.st_mtime)
         else:
@@ -245,12 +250,12 @@ def not_done(cfgs) -> list[int]:
 # ------------------------------------------------------------------ the work
 class Job:
     """what: backup or check. whole: compare all of each file, by its checksum (BLAKE2b, as in compression.py); else size, and for a check
-    also the time and a sample. cfgs: settings of the programs in the window. combined: also the combined .h5 files.
+    also the time and a sample. cfgs: settings of the programs in the window. combined: also the combined files.
     linked: other computers have files of these recordings too."""
 
     def __init__(self, what: str, cfgs, choice: Choice, whole: bool = True, combined: bool = False, linked: bool = False):
         if combined and not COMBINED_IN_USE:
-            raise ValueError("Combined .h5 files are not in use yet.")
+            raise ValueError("Combined files are not in use yet.")
         self.what, self.cfgs, self.choice, self.whole, self.combined = what, list(cfgs), choice, whole, combined
         self.linked = linked
         self.lines: list[tuple[str, str, str]] = []  # time, INFO, OK, WARN or ERROR, words
@@ -335,7 +340,7 @@ class Job:
         self._say(f"{_count(len(found), 'recording')} on this computer, {_count(sum(len(r.files) for r in found), 'file')}, "
                   f"{size_words(sum(s.st_size for r in found for s in r.files.values()))}")
         if not self.combined and any(r.combined for r in found):
-            self._say(f"{_count(sum(len(r.combined) for r in found), 'combined .h5 file')} left out: that format is not in use yet", "WARN")
+            self._say(f"{_count(sum(len(r.combined) for r in found), 'combined file (.h5, .nwb)')} left out: that format is not in use yet", "WARN")
         self._owners([root for root, _ in roots], found)
         for r in found:
             missing = [w for w, there in (("user", r.user or r.at), ("mouse ID", r.mouse)) if not there]
@@ -618,7 +623,7 @@ class Job:
                         continue
                     if m[1] not in wanted and not (self.choice.stacks and self.choice.has(int(m[2]))):
                         continue
-                    if e.name == f"{m[1]}.h5" and not self.combined:
+                    if _is_combined(e.name, m[1]) and not self.combined:
                         continue
                     try:
                         out.setdefault(e.name, (m[1], []))[1].append((Path(e.path), os.stat(e.path)))

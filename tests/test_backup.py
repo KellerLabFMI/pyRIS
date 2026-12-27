@@ -207,24 +207,27 @@ def test_which_recordings_and_whose(lab, tmp_path):
     assert len(r.place.parts) == 2 and ".." not in r.place.parts
 
 
-def test_combined_files_are_locked(lab, monkeypatch):
+@pytest.mark.parametrize("end", ("h5", "nwb"))
+def test_combined_files_are_locked(lab, monkeypatch, end):
     cfg, data, (a, _) = lab
-    h5 = put(data / "S1-T350012.h5", b"first")
+    one = put(data / f"S1-T350012.{end}", b"first")
     put(data / "S1-T350012_ch525.h5", b"compressed copy")
+    put(data / f"S1-T350012.{end}.partial", b"being made")
     with pytest.raises(ValueError):
         Job("backup", [cfg], Choice(), combined=True)
     job = run("backup", cfg)
     there = a / "Zoe" / "AB_1"
-    assert not (there / "S1-T350012.h5").exists() and (there / "S1-T350012_ch525.h5").exists() and "not in use yet" in text(job)
+    assert not (there / f"S1-T350012.{end}").exists() and (there / "S1-T350012_ch525.h5").exists() and "not in use yet" in text(job)
     monkeypatch.setattr(backup, "COMBINED_IN_USE", True)
-    assert "combined file S1-T350012.h5: missing" in text(run("check", cfg, combined=True))
-    assert run("backup", cfg, combined=True).result[0] == "ok" and (there / "S1-T350012.h5").read_bytes() == b"first"
-    h5.write_bytes(b"made again with more")
-    os.utime(h5, (time.time() + 60, time.time() + 60))
+    assert f"combined file S1-T350012.{end}: missing" in text(run("check", cfg, combined=True))
+    assert run("backup", cfg, combined=True).result[0] == "ok" and (there / f"S1-T350012.{end}").read_bytes() == b"first"
+    one.write_bytes(b"made again with more")
+    os.utime(one, (time.time() + 60, time.time() + 60))
     job = run("backup", cfg, combined=True)
-    assert job.result[0] == "ok" and (there / "S1-T350012.h5").read_bytes() == b"made again with more" and "in place of an older one" in text(job)
+    assert job.result[0] == "ok" and (there / f"S1-T350012.{end}").read_bytes() == b"made again with more" and "in place of an older one" in text(job)
     assert run("check", cfg, combined=True).result[0] == "ok"
 
+    assert not list(a.rglob("*.partial"))
 
 def test_buttons_and_log_on_the_page_backup(window, tmp_path):  # noqa: F811
     w, p = window, window.backup.panel
