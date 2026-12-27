@@ -35,7 +35,7 @@ from pyris.engine.playback import find_recordings
 
 for library in ("av", "onnxruntime"):
     pytest.importorskip(library, reason="uv sync --extra behaviour")
-SAVE = {**BEHAVIOUR["save"], "images": "all", "format": "eye"}  # without losses, so that images can be compared
+SAVE = {**BEHAVIOUR["save"], "format": "eye"}  # without losses, so that images can be compared
 
 
 def settings(**tracking):
@@ -950,6 +950,24 @@ def test_recorded_files_are_followed_again_and_can_be_played(tmp_path, capsys):
     camera.start()
     got = [camera.read() for _ in range(13)]
     assert (camera.width, camera.height) == (300, 200) and (got[12][0] == got[0][0]).all() and [n for _, n, _ in got] == list(range(13))
+
+
+@pytest.mark.parametrize("kind, off", [("avi", 0.5), ("eye", 0.001)])
+def test_the_values_beside_the_video_are_those_that_are_found_in_it_afterwards(make, tmp_path, kind, off):
+    """Video and values in parallel, as it comes: both can be compared before the video is left out."""
+    assert (BEHAVIOUR["save"]["images"], BEHAVIOUR["save"]["format"]) == ("all", "avi")
+    e = make(tracking={"method": "pupil"}, save={"format": kind}, high_s=2.0, period_s=20.0)
+    until(lambda: e.recordings)
+    video_file = tmp_path / "data" / ("S1-T1_eye.avi" if kind == "avi" else "S1-T1.eye")
+    offline.main([str(video_file), "--pupil", "--binning", str(e.cfg["tracking"]["binning"])])
+    live, after = ({r["image"]: r for r in lines(tmp_path / "data" / f"S1-T1_eye_{name}.csv")} for name in ("points", "tracked"))
+    assert len(after) == e.recordings[0]["images"] > 50 and len(live) > 5 and live.keys() <= after.keys()
+    for name in ("pupil_x", "pupil_y", "pupil_diameter"):
+        assert [float(r[name]) for r in live.values()] == pytest.approx([float(after[n][name]) for n in live], abs=off)
+    if kind == "eye":  # these two follow each grey value
+        for name in ("eye_brightness", "face_motion"):
+            both = [(float(r[name]), float(after[n][name])) for n, r in live.items() if r[name] and after[n][name]]
+            assert len(both) > 3 and all(a == pytest.approx(b, abs=0.001) for a, b in both)
 
 
 def test_the_simulated_eye_is_followed():

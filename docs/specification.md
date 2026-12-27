@@ -1764,7 +1764,8 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
   recording the program matches them to the images: counted from the first pulse after the start of the camera, with the numbers of the driver. An image can be late, never early, so the shortest way
   from the end of a pulse to the arrival is the same all the time; if it grows for good by one period, an image was lost unnoticed. The times are samples since the edge of the start signal on
   the same board, so no clock of a computer is in them. The simulated camera gives its pulses itself.
-- **Not every image is saved** (`save.images: some`, the default, or `none`): the values are the raw data then. The camera process puts every image into a line in shared memory
+- **Values and video in parallel** (`save.images: all`, the default): the values of the images that were followed are beside the video, so that both can be compared before the video is left out.
+- **Not every image is saved** (`save.images: some` or `none`): the values are the raw data then. The camera process puts every image into a line in shared memory
   (`frames.Line`: first in, first out), and the tracking takes them from there, the oldest first. The program says that an image is done when its values are in the file. Before the camera
   process puts the next one in, it looks at the oldest ones (`Recorder._settle`): one that is done goes; one that has waited for `WAIT_S`, or whose place is needed, is written into
   `_few.<ending>` itself. This one rule holds for whatever goes wrong with the tracking, the program or the file with the values, and it keeps times and images in their order. The

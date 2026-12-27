@@ -113,8 +113,7 @@ def test_on_the_computer_of_the_auxiliary_recorder_it_records_along(recorder, ow
     w.until(lambda: guest.engine.recordings and w.engine.recordings)
     done, = guest.engine.recordings
     assert done["base"] == w.engine.recordings[0]["base"] == "S1-T1" and done["problems"] == [] and w.problem_text() == ""
-    names = {p.name for p in own_folder.iterdir()}
-    assert "S1-T1_eye.json" in names and names & {"S1-T1_few.eye", "S1-T1_eye.avi"}  # the second one if the tracking was not ready yet
+    assert {"S1-T1_eye.avi", "S1-T1_eye.json"} <= {p.name for p in own_folder.iterdir()}
 
 
 def test_on_the_imaging_computer_it_records_along(start, own_folder, tmp_path):  # noqa: F811
@@ -148,7 +147,7 @@ def test_two_cameras_record_along_under_the_same_stack_id(recorder, own_folder):
     w.until(lambda: all(g.engine.recordings for g in w.guests) and w.engine.recordings)
     for g in w.guests:
         assert g.engine.recordings[0]["base"] == "S1-T1" and g.engine.recordings[0]["problems"] == []
-    assert {"S1-T1_few.eye", "S1-T1_eye.json", "S1-T1_few.eye2", "S1-T1_eye2.json"} <= {p.name for p in own_folder.iterdir()}
+    assert {"S1-T1_eye.avi", "S1-T1_eye.json", "S1-T1_eye2.avi", "S1-T1_eye2.json"} <= {p.name for p in own_folder.iterdir()}
 
 
 def test_each_camera_has_its_tab_and_a_word_that_no_other_has(recorder, own_folder):

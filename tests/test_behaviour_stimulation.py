@@ -174,7 +174,7 @@ def test_a_thread_of_its_own_reads_them(tmp_path):
     for pulse_in, first in ((Broken, ("pulses_from", "broken")), (lambda: 1 / 0, ("pulses_lost", "division by zero"))):
         messages, camera = [], Camera()
         r = Recorder(camera, signal, messages.append, pulse_in=pulse_in)
-        r.listen(tmp_path, {**BEHAVIOUR["save"], "images": "all", "format": "eye"})
+        r.listen(tmp_path, {**BEHAVIOUR["save"], "format": "eye"})
         until(lambda: camera.n > 20 and any(m[0] == "pulses_lost" for m in messages))
         assert r.listening
         r.stop()

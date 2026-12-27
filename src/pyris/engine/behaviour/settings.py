@@ -49,9 +49,10 @@ BEHAVIOUR: dict = {
         "inputs": [{"name": "Stimulation", "line": ""}, *({"name": f"Stimulation {n}", "line": ""} for n in (2, 3, 4))],
     },
     "save": {
-        # some: the values of every image, and one image every some_every_s, uncompressed | none: only the values | all: every image. With some and none
-        # an image whose values do not come in time is itself saved, and as long as nothing is followed every image is
-        "images": "some",
+        # all: every image, and beside them the values of those that were followed | some: the values of every image, and as a check one image every
+        # some_every_s, uncompressed | none: only the values. With some and none an image whose values do not come in time is itself saved, and as long as
+        # nothing is followed every image is
+        "images": "all",
         "some_every_s": 10.0,
         "region": None,  # [x, y, width, height] in pixels of the camera image. None: the whole image
         "format": "avi",  # if every image is saved. avi: Motion JPEG, see video.py | eye: uncompressed, the file of LabVIEW's eye_monitor, about 10 times larger

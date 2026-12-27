@@ -1,8 +1,8 @@
 # Behaviour camera
 
-One camera or [several](#several-cameras) at the eye, the face or the body of the mouse. pyRIS follows body parts live in every image: those that you
+One camera or [several](#several-cameras) at the eye, the face or the body of the mouse. pyRIS records every image, and follows body parts live: those that you
 [click in a still image](#click-a-body-part), or those of a network that was trained in [DeepLabCut](https://www.mackenziemathislab.org/deeplabcut).
-Saved are the values of all images, with [a few of the images or all of them](#which-images-are-saved).
+Their values are saved beside the images. Once they have proved good enough, [the images can be left out](#which-images-are-saved).
 It needs no graphics card, and is meant for the computer that has the camera, most likely that of the auxiliary recorder.
 
 It takes the place of the LabVIEW program eye_monitor. **It has not run with a real camera yet**: eye_monitor stays in use until the
@@ -74,8 +74,9 @@ A long recording by hand goes on in a new file after 5 minutes, without a gap. *
 files of the start signal are as long as those of the Main computer.
 
 - **Nothing is lost if something is slow.** The camera and the file have a process of their own. Tracking, picture and window can be slow, stop or
-  crash: an image whose values cannot be had is [saved itself](#which-images-are-saved). If the window crashes, the recording goes on until the start signal falls. Its files then keep
-  the names that they have meanwhile (`behaviour_` with date and time), and the camera is free for a new start of pyRIS only after that.
+  crash: no image is lost by that. If [not every image is to be saved](#which-images-are-saved), one whose values cannot be had is saved itself.
+- **If the window crashes,** the recording goes on until the start signal falls. Its files then keep the names that they have meanwhile (`behaviour_` with date and time), and the
+  camera is free for a new start of pyRIS only after that.
 - *Saved part*: draw a rectangle in the image, and only that is saved.
 - The camera is used as it is set in the software of its maker or in NI MAX: size, images per second. The exposure time can be changed here, and more with a
   [GenICam camera](#cameras-of-basler-flir-and-allied-vision).
@@ -90,19 +91,20 @@ files of the start signal are as long as those of the Main computer.
 
 | | Images | Values (body parts, pupil) | Per hour, 565 x 393 pixels, 30 per second |
 |---|---|---|---|
-| **A few images** (chosen at first) | one every 10 s, or as often as you like, uncompressed | of every image | 0.1 GB |
-| **All images** | every one, as a [video or uncompressed](#motion-jpeg-or-uncompressed) | of the images for which the tracking has time | 2.5 GB, or 24 GB |
+| **All images** (chosen at first) | every one, as a [video or uncompressed](#motion-jpeg-or-uncompressed) | of the images for which the tracking has time | 2.5 GB, or 24 GB |
+| **A few images** | as a check one every 10 s, or as often as you like, uncompressed | of every image | 0.1 GB |
 | **Only the values** | none | of every image | 0.02 GB |
 
-**What was not followed, or followed wrongly, cannot be found again later in images that were not saved.** So take *All images*
+**What was not followed, or followed wrongly, cannot be found again later in images that were not saved.** So record both for a while first, with *All images*, and compare the
+values with those that are found in the video afterwards ([command](#live-tracking)). If they are good enough, the video can be left out. *All images* stays the right choice
 
-- with a new network, a new body part or another light, until you have compared the values with what is seen in the images,
+- with a new network, a new body part or another light, until the values were compared again,
 - for recordings from which [a network is to be trained](#make-a-network),
 - if a trigger needs the values soon, and the network is slower than the camera.
 
-Without all images, **there are the values of an image or the image itself**. The images wait in a line in the memory. The tracking takes the oldest one first, and an
-image leaves the line when its values are in the file. If that takes more than 4 s, it is saved itself, in the file with the few images. So is the oldest image if the
-line is full: it has room for 128, or for fewer if they are larger than 0.8 megapixels. This holds for a busy computer, for a tracking that hangs or fails, for values that
+With *A few images* and *Only the values*, **there are the values of an image or the image itself**. The images wait in a line in the memory. The tracking takes the oldest one
+first, and an image leaves the line when its values are in the file. If that takes more than 4 s, it is saved itself, in the file with the few images. So is the oldest image if
+the line is full: it has room for 128, or for fewer if they are larger than 0.8 megapixels. This holds for a busy computer, for a tracking that hangs or fails, for values that
 cannot be written, and if the window crashes.
 
 - **How many were saved in place of their values** is in the log and in the `.json` (`images_instead_of_values`).
@@ -186,20 +188,20 @@ any other word of letters and numbers.
 
 | File | Content |
 |---|---|
-| `S1-T350000_eye_points.csv` | the values of every image that was followed: x, y and likelihood of each body part, and [those of the pupil](#pupil) |
+| `S1-T350000_eye.avi` | every image at full size, Motion JPEG |
 | `S1-T350000_eye_times.csv` | when each image was taken, in ms since the start signal rose, and which one it is in the file with the images |
-| `S1-T350000_few.eye` | the few images, and those that were saved in place of their values, uncompressed |
+| `S1-T350000_eye_points.csv` | the values of every image that was followed: x, y and likelihood of each body part, and [those of the pupil](#pupil) |
 | `S1-T350000_eye_exposures.csv` | begin and end of the exposure of each image in ms, and its arrival, if the [exposure pulses](#true-times-of-the-images) are recorded |
 | `S1-T350000_eye_camera.csv` | the time stamp of the camera for each image (`camera_ns`), and the same moment in ms since the start signal rose, if the camera [gives any](#cameras-of-basler-flir-and-allied-vision) |
 | `S1-T350000_eye_stim.csv` | the pulses of the [stimulation](#stimulation), if there were any |
 | `S1-T350000_eye.json` | camera, network, settings, lost images |
 
-With *All images* there is, in place of the few,
+In place of the video there is
 
 | File | Content |
 |---|---|
-| `S1-T350000_eye.avi` | every image at full size, Motion JPEG |
-| `S1-T350000.eye` | with *Uncompressed*: images and times in one file, as from eye_monitor. It has no `_times.csv` |
+| `S1-T350000.eye` | with *Uncompressed*: every image and its time in one file, as from eye_monitor. It has no `_times.csv` |
+| `S1-T350000_few.eye` | with [*A few images*](#which-images-are-saved): these, and those that were saved in place of their values, uncompressed. With *Only the values* it is only there if there were any of the latter |
 
 - **x and y are pixels of the camera image**, whatever part and binning the tracking used. The center of the first pixel is 0, 0.
 - `image` counts all images of the recording, from 0. `saved` is the number of the image in the file with the images, from 0, and empty if it is not there. With a few images look it up in `_times.csv`:
@@ -349,7 +351,7 @@ A camera under a transparent floor or maze sees all four paws. To follow each of
 4. **Tick *The animal can face any direction*** in the same window, then *Send for training* ([how](#with-the-images-that-were-clicked)). In the training the images are then turned by any angle, never mirrored.
 5. **Look at the points** in recordings of your own, above all where paws cross or are exchanged, click these images too, and train again.
 
-**Live, or every image?** Few processors follow 125 images per second live ([how fast it is](#how-fast-is-it)). So choose *Saved are: All images* ([why](#which-images-are-saved)). Then the network leaves out images while
+**Live, or every image?** Few processors follow 125 images per second live ([how fast it is](#how-fast-is-it)). So keep *Saved are: All images* ([why](#which-images-are-saved)). Then the network leaves out images while
 recording, and all of them can be followed afterwards: `uv run --extra behaviour python -m pyris.engine.behaviour.offline S1-T350000_eye.avi --model paws.onnx --binning 2`.
 
 **Tried with drawn mice only**, not with an animal (`simulation.view: below`, 640 x 480 pixels, binning 2). Two networks were trained with the same 32 images, in which the mouse goes only to the right half of the

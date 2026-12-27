@@ -112,7 +112,6 @@ def test_the_size_of_the_marks_can_be_set(opened):
 
 def test_images_of_a_recording_with_proposals(opened, tmp_path):
     w, p = opened()
-    w.engine.set_saving(images="all")
     w.engine.record_by_hand(True)
     w.until(lambda: w.engine.state == "recording" and w.engine.now["images"] > 30)
     p.take_from(w.engine.folder() / f"{w.engine._current.base}_eye.avi")

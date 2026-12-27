@@ -233,10 +233,10 @@ def test_a_network_that_cannot_be_used_is_said_and_the_recording_goes_on(make, t
 def test_the_format_counts_from_the_next_recording_on(make, tmp_path):
     w = make(first_s=60)
     w.until(lambda: w.engine.listening)
-    choose(w.what, "all")
+    assert w.what.currentData() == w.cfg["save"]["images"] == "all"  # as it comes: the whole video, and the values beside it
     assert w.format.currentText().startswith("Motion JPEG") and w.format_field.isVisibleTo(w) and not (w.every_field.isVisibleTo(w) or w.few_note.isVisibleTo(w))
     choose(w.format, "eye")
-    assert w.cfg["save"]["format"] == "eye" and w.cfg["save"]["images"] == "all"
+    assert w.cfg["save"]["format"] == "eye"
     record_by_hand(w)
     file, = (tmp_path / "data").glob("*.eye")
     assert file.stat().st_size == w.engine.recordings[0]["images"] * (72 + 744 * 480) and not file.stem.endswith("_few")
@@ -251,7 +251,8 @@ def choose(combo, data):
 def test_not_every_image_is_saved_and_the_window_says_so(make, tmp_path):
     w = make(first_s=60)
     w.until(lambda: w.engine.listening and w.engine.tracking_status == "ready")
-    assert w.cfg["save"]["images"] == "some" and w.every_field.isVisibleTo(w) and not w.format_field.isVisibleTo(w)  # as it comes
+    choose(w.what, "some")
+    assert w.cfg["save"]["images"] == "some" and w.every_field.isVisibleTo(w) and not w.format_field.isVisibleTo(w)
     assert w.few_note.isVisibleTo(w) and "Of the others only the values are saved" in w.few_note.text()
     choose(w.what, "none")
     assert "No images are saved" in w.few_note.text() and not (w.every_field.isVisibleTo(w) or w.format_field.isVisibleTo(w))
