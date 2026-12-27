@@ -419,6 +419,10 @@ def modes(p: Program) -> None:
     p.shot("report", w.problems.report)
     w.problems.report.close()
     w.problems.clear()
+    w.request_btn.click()
+    until(lambda: w.request_btn.window_.report is not None, "the request")
+    p.shot("request", w.request_btn.window_)
+    w.request_btn.window_.close()
 
     # a folder of its own for each camera
     w.split_folders.click()
@@ -2008,6 +2012,8 @@ PARTS = (*PROGRAMS, *WINDOWS)
 def main() -> None:
     global WORK
     from labstyle import apply_plot_style, apply_style
+    from pyris.engine import journal
+    from pyris.gui.actions import Actions
     a = argparse.ArgumentParser(description=__doc__)
     a.add_argument("folder", nargs="?")
     a.add_argument("--parts", default="", help=", ".join(PARTS))
@@ -2033,6 +2039,8 @@ def main() -> None:
     try:
         shots = WORK / "shots"
         shots.mkdir(parents=True)
+        journal.start(folder=WORK / "logs")  # its end is in the picture of a report
+        actions = Actions(QtWidgets.QApplication.instance())  # noqa: F841 (it lives as long as this name)
         for name, change, steps in (PROGRAMS[k] for k in parts if k in PROGRAMS):
             p = Program(WORK / name, shots, change)
             try:
@@ -2058,6 +2066,7 @@ def main() -> None:
             shutil.copy(shots / name, docs / name)
         print(len(new), "pictures in", out)
     finally:
+        journal.stop()
         shutil.rmtree(WORK, ignore_errors=True)
 
 
