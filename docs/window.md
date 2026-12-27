@@ -2,7 +2,7 @@
 
 What the two-photon and the widefield window have in common. The auxiliary recorder and the VR controller have fewer pages.
 
-**On this page:** [Parts of the window](#parts-of-the-window) · [Starting and closing](#starting-and-closing) · [Reporting an error](#reporting-an-error) · [Profiles](#profiles) ·
+**On this page:** [Parts of the window](#parts-of-the-window) · [Starting and closing](#starting-and-closing) · [Reporting an error](#reporting-an-error) · [Requesting a feature](#requesting-a-feature) · [Profiles](#profiles) ·
 [Images and contrast](#images-and-contrast) · [Which channels are saved](#which-channels-are-saved) · [Recording](#recording) ·
 [Mouse ID and notes](#mouse-id-and-notes) · [Devices and test outputs](#devices-and-test-outputs) · [Settings](#settings) ·
 [Data viewer for any folder](#data-viewer-for-any-folder) · [Files of other microscopes, and NWB](#files-of-other-microscopes-and-nwb) · [Borders between panels](#borders-between-panels) · [Windows of their own](#windows-of-their-own) · [Look](#look)
@@ -60,9 +60,19 @@ drive of the save folder, and below it the MB/s that all programs together write
 - **Everybody can read the issues.** Folders, servers, computers, users, mice, recordings, stack IDs and serial numbers are taken out before you see the text, and
   once more from what you write. Look through it all the same: pyRIS cannot know every name.
 - **While something is recorded** the report can be written, but the browser opens only when the recording has ended.
-- On a computer without a browser or GitHub account, *Copy* takes the text along.
+- **The end of the log,** its last 100 lines up to the error, stands below the report. It is too long for a link, so pyRIS copies it when GitHub opens: select the marked line
+  there and press Ctrl+V. If you do not want it in the issue, delete the marked line in pyRIS or on GitHub.
+- On a computer without a browser or GitHub account, *Copy* takes the text along, with the end of the log.
 
 ![The report of a problem](screenshots/report.png)
+
+## Requesting a feature
+
+Is something missing in pyRIS, or a device that you have? Press the light bulb in the bar at the top of the window (also in the start window and in the data viewer), or
+*Not listed? Request it* while you define a new setup. Say in the title and the text what you wish for, and press *Open on GitHub*. It goes the same way as the report of an
+error: you send it with your own GitHub account, everybody can read it, and what is private is taken out.
+
+![A request for a feature](screenshots/request.png)
 
 ## Users, profiles and themes
 
