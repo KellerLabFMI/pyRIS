@@ -106,6 +106,7 @@ The setups that come with pyRIS, those of the Keller lab, are listed with their 
 |---|---|
 | [Two-photon](docs/two-photon.md) | the two-photon window: scanning, stage, saved locations, opto stimulation, laser power, PSF |
 | [Fluorescence lifetimes](docs/flim.md) | FLIM on new two-photon setups: photon timing units, cables, calibration, the window for lifetimes |
+| [FRET and FRAP](docs/fret-frap.md) | for new two-photon setups: the ratio of two channels live and in recordings, its calibration; bleaching with the opto laser and the recovery |
 | [Training](docs/training.md) | water and air puffs for licks: the Training page of the auxiliary recorder |
 | [Stimulation](docs/stimulation.md) | the Stimulation page: opto, ECT, TMS, DBS, transcranial, tTIS and tDCS stimulation, the page Sensory stimuli with sound and air puffs, and which computer gives the pulses |
 | [Triggers and behaviour events](docs/triggers.md) | start a stimulation, an air puff, water or your own event by any recorded trace, or by a script of your own |

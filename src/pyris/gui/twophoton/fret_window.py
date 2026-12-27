@@ -437,11 +437,11 @@ class FretWindow(QtWidgets.QWidget):
             if k < len(shown):
                 i = shown[k]
                 y = fret.change(r[i]) if change else r[i]
-                ok = np.isfinite(y)
                 curve.setPen(plot_pen(i))
-                curve.setData(t[ok], y[ok])
-            else:
-                curve.setData([], [])
+                if np.isfinite(y).any():
+                    curve.setData(t, y, connect="finite")
+                    continue
+            curve.setData([], [])
 
     def _save_values(self):
         path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save ratios", "fret.csv", "CSV (*.csv)")
