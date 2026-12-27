@@ -12,6 +12,15 @@ hardware:
   analog_in: ni
   pulse_out: ni  # stimulation lines; touched only when a module of the Stimulation page is armed
   opto: false
+  led_switch: ni-pcie-6363-leds  # this board switches the LEDs of the imaging computer, see led_switch
+
+# LEDs of the imaging computer (../rig2-wf-1c, board.leds_by: listener). Planned wiring, TODO.md. In the LabVIEW settings (GK_RIG02_WFX.ini) line6 is
+# the input of the camera's exposure output, line2 and line4 the outputs to the LEDs: here they are inputs, to check the light of every exposure
+led_switch:
+  device: Dev1
+  exposure_in: PFI2  # exposure output of the camera
+  leds: {LED 470: PFI14, LED 405: PFI15}  # outputs of counters 2 and 3
+  watch: {exposure: port0/line6, leds: {LED 470: port0/line2, LED 405: port0/line4}}
 
 # current_stack_id_file: a path in the lab's network, so it is in the lab's private settings, not here.
 
@@ -37,3 +46,6 @@ ephys: {rig2-wf-1c: aux}
 
 # The virtual reality and the VR controller that belong to this setup, and on which computer each is (imaging or aux). Page VR controller
 vr: {rig2-wf-1c-aux: aux}
+
+# Its behaviour camera, on the auxiliary computer. Page Behaviour
+behaviour: {rig2-wf-1c-aux: aux}

@@ -1374,7 +1374,7 @@ class Core:
         elif (short := round(float(self.cfg["recorder"]["pre_s"]) * self.rate) - (part.rise - part.first)) > 0:
             problems.append(f"{short} samples fewer before the start than set: listening had only just started")
         base = f"ephys_{started:%Y%m%d_%H%M%S}_{number}"
-        channels = [{**c, "per_bit": k} for c, k in zip(self.cfg["channels"], self.per_bit)]
+        channels = [{**c, **self.device.place(c), "per_bit": k} for c, k in zip(self.cfg["channels"], self.per_bit)]
         d = self.device
         ending = self.cfg["file_ending"]
         folder = Path(self.cfg["_folder"])

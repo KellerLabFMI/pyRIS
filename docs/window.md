@@ -5,7 +5,7 @@ What the two-photon and the widefield window have in common. The auxiliary recor
 **On this page:** [Parts of the window](#parts-of-the-window) · [Starting and closing](#starting-and-closing) · [Reporting an error](#reporting-an-error) · [Profiles](#profiles) ·
 [Images and contrast](#images-and-contrast) · [Which channels are saved](#which-channels-are-saved) · [Recording](#recording) ·
 [Mouse ID and notes](#mouse-id-and-notes) · [Devices and test outputs](#devices-and-test-outputs) · [Settings](#settings) ·
-[Data viewer for any folder](#data-viewer-for-any-folder) · [Borders between panels](#borders-between-panels) · [Windows of their own](#windows-of-their-own) · [Look](#look)
+[Data viewer for any folder](#data-viewer-for-any-folder) · [Files of other microscopes, and NWB](#files-of-other-microscopes-and-nwb) · [Borders between panels](#borders-between-panels) · [Windows of their own](#windows-of-their-own) · [Look](#look)
 
 ## Parts of the window
 
@@ -45,7 +45,8 @@ drive of the save folder, and below it the MB/s that all programs together write
 - **Closing:** a checklist shows every step of the shutdown: settings kept, files closed, lights and lasers off, shutters closed, every
   device released. Green is done and confirmed. Red is failed, with what to check.
 - Both close by themselves after 2 s if all is well, and stay open if a step failed.
-- The iris of the logo opens at the start and closes at the end, for about a second. A click skips it.
+- The iris of the logo opens at the start and closes at the end, for about a second. A click skips it. It is violet until a user is chosen,
+  and closes in the accent colour of that user's theme.
 - **Size of the window:** the first time you use a window it fills the screen (maximised). Make it smaller, or move it, and update your profile: it
   then opens like that, on the same monitor. *Train models*, the *Data viewer* for any folder and several setups in one window belong to no profile; they
   open as you last closed them on this computer.
@@ -181,7 +182,7 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 
 The Devices page has a card for each device, with its address and status, *Connect all*, and the log with INFO, WARN and ERROR.
 
-*Test outputs* switches light sources, shutters and trigger lines by hand to check the wiring. All of them go off when you leave the
+*Test outputs*, on the page *Channels*, switches light sources, shutters and trigger lines by hand to check the wiring. All of them go off when you leave the
 page or start Live or a recording.
 
 ![Devices](screenshots/devices.png)
@@ -215,6 +216,37 @@ that belongs to no setup. The page *Data viewer* of every imaging setup is the s
 - What only a setup has: its flips of the view (without a setup images are shown as in the files) and the recordings of linked computers.
 - While a program on the same computer records, the viewer waits. On a setup, finished files of the running recording can be seen meanwhile.
 
+## Files of other microscopes, and NWB
+
+The data viewer also opens recordings that were not made with pyRIS. Choose their folder above the list, or use *Open file*. Images,
+ROIs, traces, ΔF/F, z series with their check, *Average each depth*, *Deconvolve*, *Hologram* and *3D*, and the search for cells work as with recordings of pyRIS.
+The files are only read.
+
+| | Files | Tried with |
+|---|---|---|
+| Bruker two-photon (Prairie View) | the `.xml` of the recording, or any file of a cycle, with the `.ome.tif` images beside it; the voltage recording becomes signals | real files |
+| Zeiss | `.czi`; `.lsm` | `.czi`: real files |
+| Nikon | `.nd2` | real files |
+| TIFF | `.tif`, `.tiff`, `.btf`: OME, ImageJ, ScanImage, MetaMorph (`.stk`), plain ones, and numbered files with one image each | ImageJ: a real file; others: files made by the tests |
+| Leica | `.lif`, `.lof` | not with a real file |
+| Olympus | `.oib`, `.oif` with its folder | `.oif`: real files |
+| Imaris | `.ims`, from version 5.5 on | files made by the tests |
+| NWB | `.nwb`: image series, all signals with a time, trials | real files with signals; images: files made by the tests |
+
+- **Time series or z series?** If there are more times than depths, each depth is a time series, and *Layer* chooses it, as with a piezo. Otherwise it is
+  a z series, or several one after the other. ImageJ calls all images "slices" if nobody has told it what they are: more than 200 without a step in z are taken
+  for times. Positions, scenes and the images of a Leica project are chosen with *Layer*, too.
+- **Size of a pixel, step in z and frame rate** come from the file. What the file does not say stays unknown, and the line above the images says so.
+- **Values** of 8 and 16 bits stay as they are. Others (32 bits, decimals) are shown in 16 bits, multiplied by a power of ten if needed; the line above the images says
+  by how much. ΔF/F does not change by it.
+- **Whole slides** and other images above 67 million pixels are shown at a smaller size, if the file has one.
+- **Bruker:** the voltage recording is lined up with the first image of its cycle if the scan has started it, otherwise only roughly, by the times in the `.xml`. The
+  signals line says which. Raw data that Prairie View has not converted to TIFF yet cannot be opened. Pulses of *Mark Points* are not shown.
+- **NWB:** signals and images have the times of the file, counted from the first image. Trials can be chosen as events, for the mean response around them. Images are
+  taken as [time, x, y], as the standard says; a file that has them the other way round is seen mirrored at its diagonal. Not shown: ROI masks, spike times,
+  and images that are in a file beside it.
+- **In the list,** a TIFF counts as a recording if it has more than one image. Figures and masks are left out.
+
 ## Borders between panels
 
 - Drag the short line between two panels or images; they change their sizes when you let go. A double click on it brings back the usual ones.
@@ -224,7 +256,8 @@ that belongs to no setup. The page *Data viewer* of every imaging setup is the s
 
 ## Windows of their own
 
-- Right click on an image, a plot, a panel, or a page in the list on the left, and choose *Detach*.
+- Right click on an image, a plot, a panel, a table or a log, or on a page in the list on the left, and choose *Detach*. This works on every page of
+  every window, also in *Train models*, the *Data viewer*, *Spine3D* and *Hologram*, and in the overview of several setups.
 - Any number of them can be out, in any size, maximised or full screen (F11, Esc goes back), on any monitor.
 - The arrow into the frame, or closing the window, returns it to its place, in its old size.
 - Windows that come close snap to each other or to the main window.

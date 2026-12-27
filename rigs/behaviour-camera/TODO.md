@@ -7,6 +7,8 @@ program eye_monitor stays in use until this list is done. How it works: `docs/be
 
 - [ ] On which computer the camera is, and its Windows name: `rig.computers` in the lab's private settings
 - [ ] Which camera it is (The Imaging Source DMK 22BUC03 on USB?) and its name in NI MAX: `camera.name`. Does NI MAX show it?
+      Seen in NI MAX on 26 December 2026: rig1-wf-1c-4x has four DMK 22BUC03, rig1-wf-optostim a FLIR Blackfly S BFS-U3-16S2M and a DMK 22BUC03,
+      the auxiliary computer of rig1-wf-2c a FLIR Blackfly BFLY-U3-23S6M, the auxiliary computer of rig2-2p two DMK 22BUC03 and a Logitech camera, that of rig2-wf-1c a DMK 22BUC03. The imaging computers of rig1-wf-2c, rig2-2p and rig2-wf-1c have none
 - [ ] Its present size and kind of image, and images per second, in NI MAX. They are used as they are set there
 - [ ] The name of its exposure in NI MAX, Camera Attributes: `camera.exposure_attribute`, and its unit
 - [ ] Board and digital input with the start signal: `trigger.device`, `trigger.line`. Without a signal, recordings are started by hand
@@ -14,7 +16,7 @@ program eye_monitor stays in use until this list is done. How it works: `docs/be
       line that the Main computer drives, on lines of port0 of the same board, so that short pulses are not missed. The pulses need more than 2.2 V
 - [ ] `current_stack_id_file` in the lab's private settings: the file that the Main computer writes, in a folder that both computers reach
 - [ ] `training.folder`: the folder that this computer and the one with the graphics card share. It is entered in the window and stays in the profile
-- [ ] A network for the body parts of this setup: does one of `networks/` fit, or has one to be trained? `tracking.model`
+- [ ] A network for the body parts of this setup: does one of `models/behaviour/` fit, or has one to be trained? `tracking.model`
 - [ ] Whether the camera is to be triggered by the imaging. The manual of the colour twin of the DMK 22BUC03 (DFK 22BUC03) lists a trigger input (optocoupler, 3.3
       to 24 V) in its 4-pin connector. pyRIS does not use it yet: the images follow the clock of the camera, at 76 per second at most with 744 x 480 pixels
 

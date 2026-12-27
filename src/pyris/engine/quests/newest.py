@@ -19,7 +19,8 @@ class Newest:
     def __init__(self, game: str, rests=helpers.recording, folder=None, here=None):
         """rests: this computer has something more important to do. folder: that all setups share; None: the one that is entered."""
         self.game, self.rests, self.folder, self.here = game, rests, folder, Path(here or networks.COPIES)
-        self.file: Path | None = networks.here(self.here, game)
+        networks.bring_over()
+        self.file: Path | None = networks.at_hand(self.here, game)
         self._looked = -self.LOOK_S
         self._thread: threading.Thread | None = None
 
@@ -39,7 +40,7 @@ class Newest:
         try:
             folder = self.folder or sources.shared_folder()[0]
             found = networks.fetch(folder, self.game, self.here, self.rests) if folder else None
-            self.file = found[0] if found else networks.here(self.here, self.game)
+            self.file = found[0] if found else networks.at_hand(self.here, self.game)
         except InterruptedError:  # a recording has begun: next time
             self._looked = -self.LOOK_S
         except (OSError, ValueError):  # the one that is here stays

@@ -201,7 +201,7 @@ class StackCheck:
             job.waits, job.part = False, k / of
         step(0, 1)
         movies = [m for m in job.rec.movies if m.n == job.rec.movies[0].n]
-        key = *((str(m.path), m.path.stat().st_mtime_ns) for m in movies), job.rec.layer, job.layout, job.stack
+        key = *((m.source, m.path.stat().st_mtime_ns) for m in movies), job.rec.layer, job.layout, job.stack
         if key not in self._known:
             with LOADING:
                 from .stacklook import Alone, Together, look

@@ -519,3 +519,34 @@ def test_an_electrode_that_starts_at_events_is_an_output_of_the_rules(make):
     view.remove_btn.click()
     w.until(lambda: "The rule Rule of the closed loop starts DBS A1-3. Remove the rule first" in view.arm.status.text())
     assert view.table.rowCount() == 1
+
+
+def test_the_fields_for_a_neuropixels_probe_are_only_there_with_one(make):
+    from pyris.gui.ephys import window
+    from pyris.gui.ephys.channels_page import ChannelsPage
+    from pyris.gui.settings_page import SettingsPage
+    names = [title for title, *_ in window.sections(ELECTRODES)]
+    cfg = {**ELECTRODES, "hardware": {**ELECTRODES["hardware"], "electrodes": "neuropixels-pxi"}}
+    assert [title for title, *_ in window.sections(cfg) if title not in names] == ["Neuropixels probe"] and "Neuropixels probe" not in names
+    w = make(ELECTRODES)
+    page = w.findChild(ChannelsPage)
+    w.engine.cfg["_pending"] = {"hardware": cfg["hardware"]}  # chosen in Settings, and not restarted yet
+    next(b for b in page.findChildren(QtWidgets.QPushButton) if b.text() == "Usual channels").click()
+    assert page.table.rowCount() == 384 and page.table.item(383, 1).text() == "P1-384"
+    page.load()
+    assert page.table.rowCount() == len(ELECTRODES["channels"])
+    settings = SettingsPage(w.engine, sections=window._probe_section(cfg))
+    port, site = (next(f for f in settings.fields["Neuropixels probe"] if f.path[1] == key) for key in ("port", "red_site"))
+    assert port.value() is None and site.value() == 0
+    port.widget.setCurrentIndex(2)
+    assert port.value() == 2
+
+
+def test_a_board_that_cannot_stimulate_has_no_page_for_it_and_all_others_are_in_their_place(make):
+    from pyris.gui.ephys.channels_page import ChannelsPage
+    from pyris.gui.settings_page import SettingsPage
+    w = make({**ELECTRODES, "hardware": {**ELECTRODES["hardware"], "electrodes": "openephys-board"}}, _simulate=True)
+    assert w.stim is None and "Stim" in w.page_list.locked
+    for page, cls in (("Channels", ChannelsPage), ("Settings", SettingsPage)):
+        w.show_page(page)
+        assert isinstance(w.pages.currentWidget(), cls)

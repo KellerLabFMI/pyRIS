@@ -30,7 +30,7 @@ Known, from pictures of Open Ephys 0.6.7 and HACER-MAN and from the LabVIEW sett
 
 **In line with the images**
 
-- The data viewer of rig2-wf-1c finds the files of this part by itself, because both are on the same computer
+- [ ] The files are on another computer than the images: enter its folder for the data viewer of rig2-wf-1c (`ephys_folders`)
 - [ ] A light that is seen by the camera and by an input of this board, at the start and at the end of a long recording: are both at the same time in the data viewer?
       Once with the imaging as main, and once with this program (*Main: EEG, listener: Imaging*). The cable of the start trigger is needed
       in both cases

@@ -54,9 +54,10 @@ def _main(argv) -> int:
     from labstyle import apply_plot_style, apply_style
 
     from . import rigs
-    from .engine import journal, lightpath, newrig, profiles, users
+    from .engine import journal, lab_shared, lightpath, newrig, profiles, users
     from .engine.config import around_part, load_config, private_missing, setup_id
 
+    lab_shared.start()  # the common lab-config, before anything reads it
     try:
         known = {} if a.config else rigs.rigs()
     except ValueError as error:
@@ -78,6 +79,8 @@ def _main(argv) -> int:
     steps("Qt and the setups loaded")
     journal.start(a.debug)
     rigs.carry_old_settings()
+    if lab_shared.state()[0] == "warning":
+        journal.write("WARN", lab_shared.state()[1].replace("\n", " "))
     from .gui import iris, theme
     from .loader import Loader
     users.start(journal.write)  # looks for newer profiles on the NAS while the logo is shown
@@ -125,7 +128,8 @@ def _main(argv) -> int:
         elif rig:
             loader.load(*rigs.modules(known[rig]))
         steps("dialog for the profile made" if name is None else "ready for the window")
-    iris.play(load=lambda: loader.load(*WINDOWS).is_set, prepare=prepare)
+    # In its own violet until somebody is chosen; from then on the logo has the accent of that user's theme, also when it closes
+    iris.play(load=lambda: loader.load(*WINDOWS).is_set, prepare=prepare, colors=None if name else theme.colors(theme.LOGO))
     steps("rest of the logo", own=False)
     from .gui.startup_panel import opened, start_up
     if dialog is not None:

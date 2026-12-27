@@ -199,6 +199,29 @@ def test_made_setup_is_offered_beside_those_of_this_computer(folder, app):
     assert rigs.preselect(rigs.rigs(), folder, "pc-1")[1:] == ("made", True)
 
 
+def test_recommended_computer_follows_the_devices(folder, app, monkeypatch):
+    monkeypatch.setattr(computer, "here", lambda: computer.Here(16, 31.9, "D:", 2e12))
+    d = RigDialog()
+    d.engine_box.setCurrentIndex(d.engine_box.findData("widefield"))
+    d.name_edit.setText("rig9-wf")
+    d.title_edit.setText("Widefield, test")
+    d.next_btn.click()
+    assert d.computer_table.isHidden() and not d.no_camera.isHidden()
+    pick(d, "device camera", "pco-edge-42-cl")
+    assert not d.computer_table.isHidden() and d.no_camera.isHidden()
+    (_, _, cores), (_, memory, has), (_, _, disk) = d.computer_rows
+    end = time.monotonic() + 20
+    while d.this_computer is None and time.monotonic() < end:
+        app.processEvents()
+    assert memory.text() == "64 GB" and (cores.text(), has.text()) == ("16 cores", "32 GB") and "2.0 TB free on D:" in disk.text()
+    pick(d, "number of cameras", 2)
+    assert memory.text() == "128 GB" and d.next_btn.isEnabled()  # it only informs
+    for _ in range(3):
+        d.next_btn.click()
+    todo = (folder / "rig9-wf" / "TODO.md").read_text(encoding="utf-8")
+    assert "- Memory: 128 GB." in todo and "D:" not in todo  # nothing about this computer
+
+
 def test_a_listener_is_offered_only_the_modules_that_are_free(folder, app, tmp_path):
     other = tmp_path / "other" / "rigs" / "rig9-wf"  # the pyRIS of the Main machine
     other.mkdir(parents=True)
@@ -251,26 +274,3 @@ def test_a_main_machine_in_a_room(folder, app):
         d.next_btn.click()
     s = rigs.setups()["surgery-wf"]
     assert (s.room, s.title, s.machines[0].modules) == ("surgery", "Epifluorescence", ("imaging",))
-
-
-def test_recommended_computer_follows_the_devices(folder, app, monkeypatch):
-    monkeypatch.setattr(computer, "here", lambda: computer.Here(16, 31.9, "D:", 2e12))
-    d = RigDialog()
-    d.engine_box.setCurrentIndex(d.engine_box.findData("widefield"))
-    d.name_edit.setText("rig9-wf")
-    d.title_edit.setText("Widefield, test")
-    d.next_btn.click()
-    assert d.computer_table.isHidden() and not d.no_camera.isHidden()
-    pick(d, "device camera", "pco-edge-42-cl")
-    assert not d.computer_table.isHidden() and d.no_camera.isHidden()
-    (_, _, cores), (_, memory, has), (_, _, disk) = d.computer_rows
-    end = time.monotonic() + 20
-    while d.this_computer is None and time.monotonic() < end:
-        app.processEvents()
-    assert memory.text() == "64 GB" and (cores.text(), has.text()) == ("16 cores", "32 GB") and "2.0 TB free on D:" in disk.text()
-    pick(d, "number of cameras", 2)
-    assert memory.text() == "128 GB" and d.next_btn.isEnabled()  # it only informs
-    for _ in range(3):
-        d.next_btn.click()
-    todo = (folder / "rig9-wf" / "TODO.md").read_text(encoding="utf-8")
-    assert "- Memory: 128 GB." in todo and "D:" not in todo  # nothing about this computer

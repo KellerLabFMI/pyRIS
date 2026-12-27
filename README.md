@@ -40,6 +40,7 @@ To look at recordings in any folder, no setup is needed: press [Data viewer](doc
 
 3. Clone the lab's private settings, [lab-config](https://github.com/KellerLabFMI/lab-config), beside the pyRIS folder.
    Without them only simulated devices are used.
+   Or choose one folder on the file server for all computers in the start window (*Choose lab-config*), where a lab without one can also make it.
 4. Start it with `uv run pyris`.
 
 Until the wiring of a setup has been checked (`ready: true` in its `rig.yaml`), it runs with simulated devices only.
@@ -90,6 +91,7 @@ Each imaging setup is followed by its auxiliary computer (`-aux`) and by what el
 | [Files](docs/files.md) | every output file, compression, stack IDs |
 | [Setups and devices](docs/setups-and-devices.md) | hardware of each setup, private settings, how to add or swap a device |
 | [Hardware of the lab](docs/lab-hardware.md) | what the lab has, on which setup, and what pyRIS can use of it |
+| [NI DAQ cards](docs/ni-cards.md) | to-do list: every NI card of the setups, its model and its limits |
 | [Specification](docs/specification.md) | design and the reasons for it |
 | [Screenshot library](https://claude.ai/artifact/5m3kWZwCQPbDZN8vHnHeM8) | pictures of every page and feature |
 

@@ -29,7 +29,7 @@ from .traces_page import TracesPage
 
 UNITS = (("ms", 1e-3), ("s", 1.0), ("min", 60.0))
 PAGES = ("Acquire", "Traces", "ePhys", "Record", "Behaviour", "Stim", "VR", "Playback", "Quests", "Fiber scan", "Optics", "Recordings", "Devices", "Settings")
-PAGE_ICONS = ("camera", "pulse", "ephys", "time-series", "mouse", "lightning", "virtual-reality", "play", "quests", "crosshair", "prism", "clipboard", "plug", "gear")
+PAGE_ICONS = ("camera", "pulse", "ephys", "channels", "mouse", "lightning", "virtual-reality", "film-strip", "quests", "crosshair", "prism", "clipboard", "plug", "gear")
 
 
 class DurationField(QtWidgets.QWidget):

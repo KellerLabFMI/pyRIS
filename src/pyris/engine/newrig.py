@@ -11,6 +11,7 @@ checked (`rig.ready`). Computer names are private: they go into the lab's privat
 from __future__ import annotations
 
 import copy
+import os
 import re
 import socket
 import time
@@ -18,10 +19,12 @@ from pathlib import Path
 
 import yaml
 
+from . import computer
 from ..drivers import NONE, SIMULATED, catalogue
-from . import computer, lightpath, profiles, users
-from .config import LAB_KEYS, LAB_REPO, _merge, camera_timed, complete, defaults, installed_cameras, kind_of, load_config, private_file, read_rig, read_yaml, setup_id
-from .savefile import write_text
+from . import lab_shared, lightpath, profiles, users
+from .config import LAB_KEYS, LAB_REPO, _merge, camera_timed, complete, defaults, installed_cameras, kind_of, load_config, private_file, read_rig, read_yaml, setup_id, shared_lab
+from .ephys.device import usual_channels
+from .savefile import read_bytes, write_text
 
 IMAGING = ("widefield", "twophoton", "fiber")
 RECORDERS = ("auxrec", "photometry")
@@ -138,7 +141,9 @@ def not_chosen(engine: str, kind: str) -> str:
 
 def choose(cfg: dict, kind: str, device_id: str) -> None:
     """A device for this kind; empty: not chosen yet."""
-    cfg["hardware"][kind] = device_id or not_chosen(cfg["rig"]["engine"], kind)
+    before, cfg["hardware"][kind] = cfg["hardware"][kind], device_id or not_chosen(cfg["rig"]["engine"], kind)
+    if kind == "electrodes" and cfg["channels"] == usual_channels(before):  # not changed by hand
+        cfg["channels"] = usual_channels(cfg["hardware"][kind])
     if kind == "camera" and "usual_camera" in cfg["hardware"]:
         cfg["hardware"]["usual_camera"] = device_id
 
@@ -366,8 +371,13 @@ def private_place(path: Path) -> tuple[Path | None, str]:
     file = private_file(path)
     if file is None:
         return None, "This setup is outside the folder rigs/."
-    if not file.parents[3].is_dir():
-        return file, (f"The lab's private settings are not on this computer: clone KellerLabFMI/{LAB_REPO} beside the pyRIS folder. "
+    if shared_lab():
+        try:
+            lab_shared.within(5, lambda: os.listdir(lab_shared.original()))
+        except OSError:
+            return file, "The common lab-config cannot be reached now, so nothing can be entered there. Save the setup, and add this computer later."
+    elif not file.parents[3].is_dir():
+        return file, ("The lab's private settings are not on this computer: choose or make a lab-config in the start window. "
                       "Until then the setup runs with simulated devices only.")
     return file, ""
 
@@ -378,14 +388,16 @@ def write_private(path: Path, this_computer: bool) -> Path | None:
     file, problem = private_place(path)
     if problem:
         return None
-    data = read_yaml(file)
+    there = lab_shared.original_file(file)  # that on the server may be newer than the copy here
+    before = lab_shared.within(lab_shared.PRESSED_S, lambda: read_bytes(there) if there.exists() else None)
+    text = (before or b"").decode("utf-8")
+    data = yaml.safe_load(text) or {}
     names = [str(n) for n in (data.get("rig") or {}).get("computers") or []]
     add_it = this_computer and host().lower() not in [n.lower() for n in names]
-    if file.exists() and not add_it:
+    if before is not None and not add_it:
         return file
-    if file.exists() and any(line.lstrip().startswith("#") for line in file.read_text(encoding="utf-8").splitlines()[1:]):
-        raise ValueError(f"{file} has comments, which would be lost. Add {host()} under rig: computers: by hand.")
+    if any(line.lstrip().startswith("#") for line in text.splitlines()[1:]):
+        raise ValueError(f"{there} has comments, which would be lost. Add {host()} under rig: computers: by hand.")
     data["rig"] = {**(data.get("rig") or {}), "computers": names + ([host()] if add_it else [])}
-    file.parent.mkdir(parents=True, exist_ok=True)
-    return write_text(file, f"# Private settings of the setup {path.parent.name}: see the README of {LAB_REPO}. Commit it there.\n"
-                      + yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
+    return lab_shared.write(file, f"# Private settings of the setup {path.parent.name}: see the README of {LAB_REPO}. Commit it there.\n"
+                            + yaml.safe_dump(data, sort_keys=False, allow_unicode=True), before)

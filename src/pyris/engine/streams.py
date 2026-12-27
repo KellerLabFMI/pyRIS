@@ -9,7 +9,7 @@ of each one is:
     vr: {rig4-2p-aux: aux}
     behaviour: {behaviour-camera: aux}
 
-A setup named there stands for its parts too (rigs.py): the VR controller and the virtual reality of rig4-2p-aux.
+A setup named there stands for its parts too (rigs.py): the VR controller and the virtual reality of rig4-2p-aux, the behaviour camera of rig2-wf-1c-aux.
 The setup of an auxiliary recorder needs no such line about the images: it is found from the other side, in the rig files. If the private settings name the computers
 of a setup (`rig.computers`), these count and not the word imaging or aux. The window locks the page of a stream whose device is not here, and shows
 the reason (page_list.py)."""
@@ -86,6 +86,16 @@ def choices(stream: str) -> dict:
     """name -> Rig of the setups that can be named in the settings: without the parts, they go with their setup."""
     known = rigs.rigs()
     return {name: known[name] for name in dict.fromkeys(r.setup for r in known.values() if r.engine in STREAMS[stream].engines)}
+
+
+def offered(stream: str, cfg: dict) -> dict:
+    """The choices that make sense for these settings. The behaviour camera in the folder of another setup is on the computer of that one, so it is
+    left out, and a setup that uses its own needs no other. What the settings name is always there, so that it can be taken out again."""
+    found, named = choices(stream), cfg.get(stream) or {}
+    if stream != "behaviour":
+        return found
+    own = any(place and name in found and found[name].engine != stream for name, place in named.items())
+    return {name: r for name, r in found.items() if name in named or (r.engine == stream and not own)}
 
 
 def title(stream: str, name: str) -> str:

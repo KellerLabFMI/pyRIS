@@ -11,7 +11,7 @@ from PySide6 import QtCore, QtWidgets
 
 from .. import rigs as rigs_mod
 from ..engine import optics as om
-from ..engine import aliases, machines, profiles, users
+from ..engine import aliases, journal, lab_shared, machines, profiles, users
 from ..engine.config import load_config
 from ..engine.renamed import new_name
 from labstyle import SIZE, icon, set_kind
@@ -186,6 +186,12 @@ class ProfileDialog(QtWidgets.QDialog):
         lay.addWidget(self.user_info)
         self.nas = theme.Status()
         lay.addWidget(self.nas)
+        self.lab = theme.Status()  # the lab's private settings
+        self.lab_btn = QtWidgets.QPushButton("Choose lab-config")
+        self.lab_btn.setToolTip("The folder with the private settings of your lab, for example on the file server. It can also be made there")
+        self.lab_btn.clicked.connect(self._choose_lab_config)
+        if self.starting:
+            lay.addLayout(theme.side_by_side((self.lab, 1), (self.lab_btn, 0)))
         row = QtWidgets.QHBoxLayout()
         self.new_user_btn = QtWidgets.QPushButton("New user")
         self.new_user_btn.clicked.connect(self._new_user)
@@ -196,6 +202,7 @@ class ProfileDialog(QtWidgets.QDialog):
         self.train_btn.setToolTip("Quests, and the training of the networks that learn from the answers. No setup is needed")
         self.train_btn.clicked.connect(self._train)
         self.view_btn = QtWidgets.QPushButton("Data viewer")
+        self.view_btn.setIcon(theme.own_icon("film-strip"))
         self.view_btn.setToolTip("Look at the recordings in any folder. No setup is needed")
         self.view_btn.clicked.connect(self._view)
         self.next_btn = QtWidgets.QPushButton("Next")
@@ -266,9 +273,12 @@ class ProfileDialog(QtWidgets.QDialog):
     def _show_nas(self) -> None:
         self.nas.setVisible(self.root == users.LOCAL)
         self.nas.set(*users.state())
+        self.lab.set(*lab_shared.state())
 
     def _look_at_nas(self) -> None:
         """The NAS may answer only now and have newer files."""
+        if self.starting and lab_shared.look():
+            self._lab_is_new()
         if self._rounds != users.rounds():
             self._rounds = users.rounds()
             if self.steps.currentIndex() == 0:
@@ -459,6 +469,26 @@ class ProfileDialog(QtWidgets.QDialog):
             return
         self.rigs[name] = rigs_mod.rigs()[name]
         self._fill_rooms(name)
+
+    def _choose_lab_config(self) -> None:
+        from .lab_config_dialog import LabConfigDialog
+        d = LabConfigDialog(self)
+        changed = d.exec() == QtWidgets.QDialog.DialogCode.Accepted
+        d.deleteLater()
+        if changed:
+            users.again(journal.write)
+            self._lab_is_new()
+
+    def _lab_is_new(self) -> None:
+        """Other private settings: which setups may use their hardware, and where the users are."""
+        try:
+            known = rigs_mod.rigs()
+        except ValueError as error:  # a damaged file is named
+            return self.lab.set("error", str(error))
+        self.rigs = {name: known.get(name, rig) for name, rig in self.rigs.items()}
+        self._fill_users(self._value(self.user_list))
+        if self.rigs:
+            self._fill_rooms(self.rig.path.parent.name)
 
     def _rig_chosen(self, *_):
         rig = self.rig

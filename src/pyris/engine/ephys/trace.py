@@ -30,10 +30,12 @@ import csv
 import glob
 import json
 import threading
+from importlib import import_module
 from pathlib import Path
 
 import numpy as np
 
+from .. import formats
 from ..auxrec.lvdfile import HEAD, read_ach, read_head
 from ..files import record_folder
 from ..stim.rows import Row, source_nm
@@ -151,6 +153,7 @@ class Board(Source):
             stream = about["continuous"][0]
             self.rate, self.count = float(stream["sample_rate"]), int(stream["num_channels"])
             self.channels = [(str(c["channel_name"]), str(c.get("units") or "uV")) for c in stream["channels"]]
+            self._lfp = {k for k, c in enumerate(stream["channels"]) if str(c.get("input") or "").lower().endswith("lfp")}  # a band beside the electrode
             self.per_bit = np.array([float(c["bit_volts"]) for c in stream["channels"]])
         except (KeyError, IndexError, TypeError, ValueError) as error:
             raise ValueError(f"{path.name} is not a description of raw data: {type(error).__name__} {error}") from None
@@ -168,7 +171,7 @@ class Board(Source):
         self._ready()
 
     def together(self, channel: int) -> bool:
-        return self.kind != "patch" and self.channels[channel][1] == "uV"
+        return self.kind != "patch" and self.channels[channel][1] == "uV" and channel not in self._lfp
 
     def signals(self) -> dict[str, list[int]]:
         out: dict = {}
@@ -427,8 +430,16 @@ def places_of(base: str, folders) -> list[Path]:
     return list(dict.fromkeys(f for one in folders for f in (Path(one), record_folder(one, base))))
 
 
-def find(base: str, folders) -> tuple[list[Source], list[str]]:
-    """The signals of the recording `base` in these folders or in the subfolder of its stack ID, and what is wrong with others."""
+def find(base: str, folders, zero: float = 0.0) -> tuple[list[Source], list[str]]:
+    """The signals of the recording `base` in these folders or in the subfolder of its stack ID, and what is wrong with others. A file that was not made by
+    pyRIS has the signals that are in itself. zero: time of the first image by their clock."""
+    if (kind := next((k for f in folders if (path := Path(f) / base).suffix and path.is_file() and (k := formats.kind_of(path))), None)):
+        if kind[1] not in formats.WITH_SIGNALS:
+            return [], []
+        try:
+            return import_module(f"..formats.{kind[1]}", __package__).signals_of(next(path for f in folders if (path := Path(f) / base).is_file()), zero)
+        except (OSError, ValueError, KeyError) as error:
+            return [], [f"its signals cannot be read: {error}"]
     from ..behaviour import film  # it needs Timed
     kinds = [(make, lambda folder, ending=ending: sorted(folder.glob(glob.escape(base) + ending)), words) for make, ending, words in KINDS]
     kinds.append((film.Camera, lambda folder: film.cameras_of(folder, base), "the behaviour camera"))
