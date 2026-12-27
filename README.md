@@ -7,7 +7,7 @@
   </picture>
 </h1>
 
-One program to record and control neural activity, structure and behaviour: two-photon, widefield, ePhys, fibre photometry and more.
+One program to record and control neural activity, structure and behaviour: two-photon, widefield, ephys, fibre photometry and more.
 
 [![Tests of the last night](https://raw.githubusercontent.com/KellerLabFMI/pyRIS/coverage/tests.svg)](https://github.com/KellerLabFMI/pyRIS/tree/coverage#night-by-night)
 [![Test coverage](https://raw.githubusercontent.com/KellerLabFMI/pyRIS/coverage/coverage.svg)](https://github.com/KellerLabFMI/pyRIS/tree/coverage)
