@@ -30,6 +30,12 @@ BEHAVIOUR: dict = {
         "buffers": 200,  # images that the driver keeps while the program is busy
     },
     "exposure_ms": 0.0,  # 0: left as it is in the camera
+    "genicam": {  # only for cameras with the driver genicam. Their camera.name is the serial number
+        "fps": 0.0,  # images per second. 0: left as it is in the camera
+        "line": "",  # name of the output of the camera that is on during each exposure, such as Line2. Empty: none is changed
+        "ptp": False,  # the clock of the camera follows the one of the network (IEEE 1588)
+        "settings": [],  # others of the camera, by the names that the maker's software shows: ["Width=1280", "Gain=6"]. Set in this order when it is opened
+    },
     # High: the Main computer records, images are saved. Not used with hardware.trigger_in: recorder-start-signal, which takes it from the trigger
     # channel of the auxiliary recorder on the same computer
     "trigger": {"device": "Dev1", "line": "port0/line1"},
@@ -87,7 +93,7 @@ BEHAVIOUR: dict = {
                 "parts": {},  # name of a body part: true or false, whether it is drawn. Not named: true, but false on the edge of a pupil
                 "marker_px": 11},  # size of the marks of the body parts in the image, in pixels of the screen
     "simulation": {"first_s": 3.0, "high_s": 8.0, "period_s": 14.0, "speed": 1.0, "fps": 30.0, "exposure_ms": 10.0, "width": 744, "height": 480,
-                   "lose_frames": [], "file": ""},  # file: play this .avi or .eye file of a real recording
+                   "lose_frames": [], "own_clock": False, "file": ""},  # file: play this .avi or .eye file of a real recording
 }
 
 FORMATS = {"avi 1": "Motion JPEG (.avi), finest, about 4 times smaller", "avi 2": "Motion JPEG (.avi), about 10 times smaller",
@@ -99,7 +105,7 @@ LOOKS = {"bright": "Bright (two-photon laser)", "dark": "Dark (infrared lamp)"} 
 NETWORKS = {"models/behaviour/pupil.onnx": "Pupil, dark or bright", "models/behaviour/mouse_from_the_side.onnx": "Mouse from the side: snout, ear, eye, tail, paw"}
 FOLDER = REPO_ROOT / "models" / "behaviour"  # also for those that were trained with clicked images
 # words in the names of other files of a recording, see engine/recorded.py
-NOT_AN_ENDING = ("few", "acq", "rois", "brain", "config", "aux", "stim", "opto", "estim", "frames", "times", "points", "exposures", "tracked", "repaired", "events", "units", "photometry", "ephys")
+NOT_AN_ENDING = ("few", "camera", "acq", "rois", "brain", "config", "aux", "stim", "opto", "estim", "frames", "times", "points", "exposures", "tracked", "repaired", "events", "units", "photometry", "ephys")
 SMALLEST = 32  # pixels of a region, after binning
 
 

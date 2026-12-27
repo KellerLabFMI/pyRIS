@@ -55,10 +55,17 @@ def sections(cfg: dict) -> list[tuple]:
                     f"A longer recording by hand goes on in a new file, without a gap. {WITH_SIGNAL}")),
         ("Camera", ("hardware", "camera"), RESTART, [
             F(("hardware", "behaviour_camera"), "Camera", "choice", choices("behaviour_camera")),
-            F(("camera", "name"), "Name in NI MAX"),
+            F(("camera", "name"), "Name or serial number", tip="With NI-IMAQdx its name in NI MAX, such as cam0. With GenICam its serial number"),
             F(("camera", "exposure_attribute"), "Attribute of the exposure time", tip="NI MAX, Camera Attributes"),
             F(("camera", "exposure_unit_ms"), "One unit of it", "float", lo=1e-6, hi=1e6, decimals=6, suffix=" ms"),
             F(("camera", "buffers"), "Memory of the driver", "int", lo=2, hi=10000, suffix=" images")]),
+        ("GenICam camera (Basler, FLIR, Allied Vision)", ("genicam",), RESTART, [
+            F(("genicam", "fps"), "Images per second", "float", lo=0, hi=2000, decimals=2, tip="0: left as it is in the camera"),
+            F(("genicam", "line"), "Output for the exposure pulses",
+              tip="Name of the output in the software of the maker, such as Line2. It is then on while an image is exposed. Empty: no output is changed"),
+            F(("genicam", "ptp"), "Clock follows the network (PTP)", "bool",
+              tip="For cameras with a network plug. The time stamps of all cameras and devices that do the same have one clock"),
+            F(("genicam", "settings"), "Other settings", "list", tip="By the names in the software of the maker, for example Width=1280, Gain=6")]),
         ("Start signal", ("hardware", "trigger"), RESTART, [
             F(("hardware", "trigger_in"), "Read by", "choice", choices("trigger_in"),
               tip="The trigger channel of the auxiliary recorder needs no wire here, but the recorder has to be listening on this computer"),
@@ -308,6 +315,7 @@ class BehaviourWindow(BaseWindow):
         self.stack_id_state = theme.Status("idle", "", short=True)
         self.stim_state = theme.Status("idle", "", short=True)
         self.exposure_state = theme.Status("idle", "", short=True)
+        self.clock_state = theme.Status("idle", "", short=True)
         self.room_state = theme.Status("warning", "")
         self.room_state.setToolTip("Images waited until they were saved. They are all kept in the memory meanwhile; what is on the screen gives way.\n"
                                    "It comes back step by step when the recording has caught up.")
@@ -317,6 +325,7 @@ class BehaviourWindow(BaseWindow):
         g.body.addWidget(self.stack_id_state)
         g.body.addWidget(self.stim_state)
         g.body.addWidget(self.exposure_state)
+        g.body.addWidget(self.clock_state)
         save = self.cfg["save"]
         self.what = QtWidgets.QComboBox()
         self.what.addItem("All images", "all")
@@ -859,6 +868,8 @@ class BehaviourWindow(BaseWindow):
         self.room_state.set("warning", f"The recording goes first. {e.room.step.words}")
         self.exposure_state.set(*e.exposure_state())
         self.exposure_state.setVisible(e.exposures is not None)
+        self.clock_state.set(*(clock := e.clock_state()))
+        self.clock_state.setVisible(bool(clock[1]))
         self.stim_state.set(*e.stimulation_state())
         self.stim_state.setVisible(bool(e.pulses.names))
         if recording and self._drawing:

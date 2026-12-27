@@ -339,7 +339,7 @@ class Plan:
 
 
 class Camera:
-    width, height, label = 8, 4, "test"
+    width, height, label, stamp, clock = 8, 4, "test", None, None
 
     def __init__(self, plan, count=60, lose=(), fail=None):
         self.plan, self.count, self.lose, self.fail, self.n = plan, count, set(lose), fail, 0

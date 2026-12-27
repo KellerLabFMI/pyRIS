@@ -57,6 +57,7 @@ from .frames import Frame, Frames, many
 from .labels import Labels, Points, part_name
 from .room import Room
 from .settings import EXAMPLE, SMALLER, SMALLEST, check, format_of, pulse_inputs
+from .stamps import StampsWriter, on_computer
 from .stimulation import Pulses
 from .tracking import tracking_worker
 from .training import Training, set_name
@@ -82,6 +83,9 @@ class _File:
         self.stim: PulseWriter | None = None
         self.stim_lost = ""
         self.exposures: dict = {}  # about the file with them
+        self.stamps: list[tuple] = []  # of the camera: image, time of arrival, ns
+        self.unix_ns = told["unix_ns"]  # when the start signal rose, on the calendar of the computer
+        self.clock: dict = {}  # about the time stamps of the camera
         self.given: collections.Counter = collections.Counter()  # pulses in the file, of each input
         self.closed = False  # points and pulses that come now are too late
         self.newest_t = 0.0  # of the images with points, also those after this recording
@@ -95,7 +99,7 @@ class _File:
         return self.save["images"] == "none"
 
 
-@commands(but=("wait_ready", "stack_id_state", "stimulation_state", "exposure_state", "stimulation", "tracking_state", "folder", "networks_folder", "new_network", "latest", "values", "current", "check_region",
+@commands(but=("wait_ready", "stack_id_state", "stimulation_state", "exposure_state", "clock_state", "stimulation", "tracking_state", "folder", "networks_folder", "new_network", "latest", "values", "current", "check_region",
                "being_written"))
 class BehaviourEngine(StartsUp):
     LOOK_S = 5.0  # try again to read the file of the Main computer
@@ -349,11 +353,15 @@ class BehaviourEngine(StartsUp):
             if (f := self._current) is not None and self.pulses.names:
                 self._save_pulses(f, value["t"])
         elif what == "came":
-            with self._exposures_lock:
-                self.exposures.arrived(value)
-                self.exposures.look()
-                if not self._files:
-                    self.exposures.tidy()
+            for _, t, file, index, stamp in value:
+                if stamp is not None and (f := self._files.get(file)) is not None:
+                    f.stamps.append((index, t, stamp))
+            if self.exposures is not None:
+                with self._exposures_lock:
+                    self.exposures.arrived(value)
+                    self.exposures.look()
+                    if not self._files:
+                        self.exposures.tidy()
         elif what == "pulses":
             with self._lock:
                 over = self.pulses.changed(*value)
@@ -980,6 +988,8 @@ class BehaviourEngine(StartsUp):
             self._end_pulses(f, told.get("fall") or told.get("last_t") or self.now.get("t", f.rise))
         if self.exposures is not None and told and told["images"]:
             self._save_exposures(f)
+        if f.stamps:
+            self._save_stamps(f)
         with self._lock:
             f.closed = True
         if f.points is not None:
@@ -1061,6 +1071,39 @@ class BehaviourEngine(StartsUp):
             self._msg(f"{f.base}: which exposure belongs to which image is not certain, it may be off by whole images. Listen with the camera only while the auxiliary "
                       "recorder is listening already, and let the camera give its pulses only while it runs.", "WARN")
 
+    def _save_stamps(self, f) -> None:
+        clock = self.now.get("clock")
+        try:
+            images, arrived, stamps = zip(*f.stamps)
+            stamps = np.array(stamps, np.int64)
+            times = on_computer(stamps, np.array(arrived))
+            writer = StampsWriter(f.folder / f"{f.base}{f.ends['camera']}")
+            try:
+                writer.write(images, stamps, times, f.rise)
+            finally:
+                writer.close()
+        except Exception as error:
+            f.problems.append(f"the time stamps of the camera could not be saved: {error or type(error).__name__}")
+            return
+        f.clock = {"steady": times is not None, "network": clock}
+        if times is None:
+            f.problems.append("the clock of the camera was set during the recording, so its time stamps do not fit together")
+        if clock is not None and not clock["together"]:
+            f.problems.append(f"the clock of the camera did not follow the one of the network (PTP: {clock['state']})")
+
+    def clock_state(self) -> tuple[str, str]:
+        """(status kind, words) for the window. Empty words: the clock of the camera follows no other."""
+        if not self.cfg["genicam"]["ptp"] or self.cfg["hardware"]["behaviour_camera"] == "simulated":
+            return "idle", ""
+        clock = self.now.get("clock") if self.listening else None
+        if clock is None:
+            return "idle", "Network clock (PTP): not watched"
+        if not clock["together"]:
+            return "warning", f"The camera does not follow the network clock (PTP): {clock['state']}"
+        if clock["state"] == "Master":
+            return "ok", "Network clock (PTP): this camera leads"
+        return "ok", "Network clock (PTP): followed" + ("" if clock["offset_ns"] is None else f", {abs(clock['offset_ns']) / 1000:.3g} µs apart")
+
     def exposure_state(self) -> tuple[str, str]:
         """(status kind, words) for the window. Empty words: the setup does not use the exposure pulses."""
         e = self.exposures
@@ -1083,14 +1126,14 @@ class BehaviourEngine(StartsUp):
             tracking.update({**f.tracked, "images_per_s": round(len(f.delays) / span, 2) if span > 0 else 0,
                              "delay_ms": {"median": round(low, 1), "95_percent": round(high, 1), "longest": round(most, 1)}})
         return {"program": "pyRIS behaviour camera", "stack_id": number, "started": f.started.isoformat(timespec="milliseconds"),
-                "started_by": "hand" if f.by_hand else "signal", "recorded_as": temporary, "computer": socket.gethostname().lower(),
+                "start_unix_ns": f.unix_ns, "started_by": "hand" if f.by_hand else "signal", "recorded_as": temporary, "computer": socket.gethostname().lower(),
                 "seconds": round(fall - f.rise, 3), "images": images, "images_in_file": told.get("saved", 0), "image_size": told.get("size"),
                 "images_per_s": round((images + told["lost"] - 1) / span, 3) if span > 0 else 0,
                 "images_lost": told.get("lost", 0), "images_not_saved": told.get("unsaved", 0), "saved": f.save,
                 **({"images_without_values": images - len(f.delays)} if f.values_only else {}),
-                "exposure_ms": c["exposure_ms"], "camera": {**c["camera"], "found": self.camera.get("camera", ""),
+                "exposure_ms": c["exposure_ms"], "genicam": c["genicam"], "camera": {**c["camera"], "found": self.camera.get("camera", ""),
                                                             "size": [self.camera.get("width"), self.camera.get("height")]},
-                "start_signal": self.camera.get("trigger", ""), "tracking": tracking, **({"exposures": f.exposures} if f.exposures else {}),
+                "start_signal": self.camera.get("trigger", ""), "tracking": tracking, **({"exposures": f.exposures} if f.exposures else {}), **({"camera_clock": f.clock} if f.clock else {}),
                 **({"stimulation": {"inputs": self.pulses.names, "read_by": self.pulses_from, "pulses": dict(f.given)}} if self.pulses.names else {}),
                 "problems": f.problems}
 

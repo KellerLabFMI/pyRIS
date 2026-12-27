@@ -10,7 +10,8 @@ Which files there are, says eyefile.py. Another word than eye in their names is 
 recording: a body part has no place where its likelihood was below the least one.
 
 Times are s from the start signal, by the clock of the computer with the camera. The end of the signal shows how much that clock differs from the one of the
-images, as for all other devices. An image is at the beginning of its exposure if that was recorded (exposures.py) and is certain, else at its arrival.
+images, as for all other devices. An image is at the beginning of its exposure if that was recorded (exposures.py) and is certain, else at the time
+stamp of the camera (stamps.py), else at its arrival.
 """
 
 from __future__ import annotations
@@ -72,6 +73,8 @@ class Camera(Timed):
         self.kind, self.label = ("Camera", "Behaviour camera") if word == "eye" else (f"Camera {word}", f"Behaviour camera, {word}")
         self.by_hand, self.problems = told.get("started_by") == "hand", list(told.get("problems") or ())
         exposed = _exposures(about.with_name(f"{base}_{word}_exposures.csv")) if (told.get("exposures") or {}).get("certain") else None
+        if exposed is None:
+            exposed = _stamps(about.with_name(f"{base}_{word}_camera.csv"))
         self.film = _film(about, base, word, told.get("image_size"), exposed)
         self.corner = tuple(((told.get("saved") or {}).get("region") or (0, 0))[:2])  # where its first pixel is in the whole image of the camera
         points = about.with_name(f"{base}_{word}_points.csv")
@@ -143,15 +146,25 @@ def _exposures(path) -> dict[str, np.ndarray] | None:
     return {c: values[there] for c, values in columns.items()} if there.any() else None
 
 
+def _stamps(path) -> dict[str, np.ndarray] | None:
+    """The same of the time stamps of the camera, where they are known on the clock of the computer."""
+    try:
+        columns = _table(path)
+        there = np.isfinite(columns["ms"])
+        return {"image": columns["image"][there], "on_ms": columns["ms"][there]} if there.any() else None
+    except (OSError, KeyError):
+        return None
+
+
 def _when(image: np.ndarray, arrived: np.ndarray, exposed: dict) -> np.ndarray:
-    """The time in ms of each of these images: the beginning of its exposure, where that is not known its arrival."""
+    """The time in ms of each of these images: the beginning of its exposure or the time stamp of the camera, where that is not known its arrival."""
     began = dict(zip(exposed["image"].tolist(), exposed["on_ms"].tolist()))
     return np.array([began.get(n, t) for n, t in zip(image.tolist(), arrived.tolist())], float)
 
 
 # ------------------------------------------------------------------ images
 def _film(about: Path, base: str, word: str, size, exposed=None):
-    """size: (width, height) of the images, if it is known. exposed: of _exposures()."""
+    """size: (width, height) of the images, if it is known. exposed: of _exposures() or _stamps()."""
     times = about.with_name(f"{base}_{word}_times.csv")
     for name in (f"{base}_{word}_repaired.avi", f"{base}_{word}.avi"):  # the first is a copy with an index
         if (path := about.with_name(name)).exists():

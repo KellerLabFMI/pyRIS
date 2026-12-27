@@ -78,7 +78,7 @@ def test_which_inputs_are_used():
 
 
 def told(number, rise, **more):
-    return {"file": number, "rise": rise, "seen": True, "follows": False, "by_hand": True, "started": __import__("datetime").datetime.now(), **more}
+    return {"file": number, "rise": rise, "unix_ns": 0, "seen": True, "follows": False, "by_hand": True, "started": __import__("datetime").datetime.now(), **more}
 
 
 def test_each_recording_gets_its_pulses_and_they_are_read_like_those_of_other_programs(make, tmp_path):
@@ -159,7 +159,7 @@ def test_a_thread_of_its_own_reads_them(tmp_path):
             Broken.stopped += 1
 
     class Camera:
-        n = 0
+        n, stamp, clock = 0, None, None
 
         def start(self):
             pass

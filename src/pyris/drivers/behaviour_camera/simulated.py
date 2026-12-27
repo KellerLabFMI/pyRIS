@@ -1,6 +1,6 @@
 """Simulated behaviour camera: a drawn eye in fur, with a bright pupil that moves and changes its size, a small reflection and
 noise. truth() says what was drawn. If a channel with
-the pulses of its exposures is entered, it gives them too, in place of the auxiliary recorder. With simulation.file it plays the beginning of a real recording (.avi, .eye) instead, over and over.
+the pulses of its exposures is entered, it gives them too, in place of the auxiliary recorder. With simulation.own_clock its images have time stamps. With simulation.file it plays the beginning of a real recording (.avi, .eye) instead, over and over.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from ...engine.config import resolve_path
 class SimulatedBehaviourCamera(BehaviourCamera):
     driver, title, simulated = "simulated", "Simulated behaviour camera", True
     PULSES_HZ = 10_000.0
+    CLOCK_NS, FASTER = 7_000_000_000, 3e-5  # of its own clock, with simulation.own_clock: when the first image is taken, and by how much it is faster
     MOVIE_BYTES = 4e8  # so much of a recording is played: from the memory, because a camera does not wait for the disk
 
     def __init__(self, cfg: dict, **_):
@@ -58,6 +59,8 @@ class SimulatedBehaviourCamera(BehaviourCamera):
         if wait > 0:
             time.sleep(wait)
         now = time.perf_counter()
+        if self.s["own_clock"]:
+            self.stamp = self.CLOCK_NS + round(1e9 * (1 + self.FASTER) * n / float(self.s["fps"]) / float(self.s["speed"]))
         if self._tells is not None:
             self._tell(now)
         return image, n, now

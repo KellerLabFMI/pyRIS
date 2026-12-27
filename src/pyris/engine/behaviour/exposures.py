@@ -110,8 +110,8 @@ class Exposures:
         self._rate, self._since = 1.0, np.inf
 
     def arrived(self, images) -> None:
-        """images: (number of the driver, time of arrival, file or 0, index in the recording) of each, oldest first."""
-        for number, t, file, index in images:
+        """images: (number of the driver, time of arrival, file or 0, index in the recording, ...) of each, oldest first."""
+        for number, t, file, index, *_ in images:
             self._number.append(number)
             self._arrived.append(t)
             self._file.append(file)

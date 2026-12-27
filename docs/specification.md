@@ -1727,6 +1727,10 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
 - **Motion JPEG** (`video.py`): each image is compressed for itself, so there is no delay, any image can be read alone, and a file that
   was cut off can be read up to there. H.264 makes smaller files, but needs three to six times longer for an image, and loses the end of a file that was cut off.
   Lossless formats save only half. The `.csv` with the times is needed because the images follow the clock of the camera.
+- **GenICam cameras** (`drivers/genicam.py`, used by `drivers/behaviour_camera/genicam.py`): through the maker's GenTL producer with Harvesters (Apache 2.0) and the package genicam (EMVA,
+  free licence; installed, not copied), so one driver does for all makers and none of their own Python packages is needed. The packages hold all threads of Python while they wait, so the driver
+  asks without waiting, every half millisecond. An image that arrived damaged is thrown away there, which shows as a gap in the numbers.
+- **Time stamps of the camera** (`stamps.py`): mapped to the clock of the computer after each recording, by the images that came soonest in each second.
 - **Uncompressed** (`eyefile.py`): the `.eye` format of eye_monitor, for programs that read only that. `video.py --to-eye` makes it of a video.
 - **A changed setting** of the files counts from the next recording on. Of the tracking only on/off and rate can be changed during one: the likelihood decides
   which points make the pupil, so it has one value for a whole file.

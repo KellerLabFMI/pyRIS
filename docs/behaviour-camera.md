@@ -57,7 +57,7 @@ A computer can have several behaviour cameras. All record along with the same st
   all do less; no camera leaves out an image for that. Each camera needs its share of the disk and of its USB or network connection.
 - **The start signal:** take the *Trigger channel of the auxiliary recorder*, which any number of cameras can read. Whether several cameras can read the same digital input
   of an NI board at the same time has not been tried. Enter the lines of the [stimulation](#stimulation) at one camera only.
-- The cameras are not synchronized with each other: each follows its own clock, and each image has its own time.
+- The cameras are not synchronized with each other: each follows its own clock, and each image has its own time. Network cameras can [share one clock](#one-clock-for-cameras-and-other-devices-ptp).
 
 ## Recording
 
@@ -74,7 +74,8 @@ files of the start signal are as long as those of the Main computer.
   the names that they have meanwhile (`behaviour_` with date and time), and the camera is free for a new start of pyRIS only after that.
 - *Saved part*: draw a rectangle in the image, and only that is saved. *Saved are*: all images, one every few seconds, or [only the values](#only-the-values). The body parts
   are followed in each case, and saved.
-- The camera is used as it is set in NI MAX: size, kind of image, images per second. Only the exposure time can be changed here.
+- The camera is used as it is set in the software of its maker or in NI MAX: size, images per second. The exposure time can be changed here, and more with a
+  [GenICam camera](#cameras-of-basler-flir-and-allied-vision).
 - **The images follow the clock of the camera**, as its trigger input is not used. Each has the time at which it arrived, counted from the start signal. The time
   at which it was taken needs [one more cable](#true-times-of-the-images).
 - **Contrast, gamma and colour** of the picture are set at its right, with the same histogram as for all other images ([how](window.md#images-and-contrast)).
@@ -104,6 +105,46 @@ clock as for running, visual flow and everything else that it records. The data 
   exposure would be matched wrongly without a notice. So **check it once** with a new camera: film an LED that the recorder sees too.
 - Not tried with a real camera yet.
 
+## Cameras of Basler, FLIR and Allied Vision
+
+These and many other cameras speak GenICam. pyRIS reads them through the file (`.cti`, a *GenTL producer*) that comes with the free software of the maker. **Not tried with a real
+camera yet**, only with a simulated one.
+
+1. Install the software of the maker, with the GenTL producer: pylon (Basler), Spinnaker (FLIR, Teledyne) or Vimba X (Allied Vision). Look there whether the camera gives images,
+   then close that program: only one at a time can have the camera.
+2. In the folder of pyRIS: `uv sync --extra behaviour`. Restart the computer or log in again, so that pyRIS sees `GENICAM_GENTL64_PATH`, which the installation has set.
+3. Choose the camera when a new setup is made, or in *Settings*, *Camera*, and enter its serial number.
+
+*Settings*, *GenICam camera* has the images per second, the output that is on during each exposure (for the [exposure pulses](#true-times-of-the-images)), and *Other settings*: any
+setting of the camera by the name that the software of the maker shows, for example `Width=1280`, `Height=1024`, `Gain=6`. What the camera cannot do is refused, with its limits.
+
+| Known by name | Images per second at full size |
+|---|---|
+| Basler ace 2 a2A1920-160umBAS | 160 |
+| FLIR Chameleon3 CM3-U3-13Y3M | 149 |
+| Allied Vision Manta G-158 | see its data sheet; its clock can follow the network |
+| Other GenICam camera | |
+
+**Such a camera gives each image a time stamp**, from its own clock. pyRIS saves it as it is, and works out the same moment on the clock of the computer: an image can come late but never
+early, so those that came soonest show how the two clocks belong together. The times then come as evenly as the camera took the images, whatever the computer was doing. They still
+lie late by the shortest way from the camera to the computer, usually some milliseconds, which only the [exposure pulses](#true-times-of-the-images) show. The data viewer takes the
+exposure pulses if there are any, else the time stamps, else the times of arrival.
+
+## One clock for cameras and other devices (PTP)
+
+Many cameras with a network plug (GigE), not those with USB, can set their clock by the network (PTP, IEEE 1588). All devices on it then have one clock, which differs by about a microsecond
+between them. Tick *Clock follows the network (PTP)* for each camera. The page says whether the camera follows, and by how much its clock differs.
+
+- **Several cameras, one switch, Windows:** nothing else is needed. One of the cameras leads (*Master*), the others follow (*Slave*). `camera_ns` in the files of all cameras can be compared
+  directly. It counts from an arbitrary moment.
+- **Cameras and a recording of neurons:** the recording system has to take part in PTP too, on the same network, or something has to lead that both follow. [SpikeGadgets](https://docs.spikegadgets.com/en/latest/advanced/PrecisionTimeProtocol.html) describes this
+  with Allied Vision cameras and a computer with Linux (Ubuntu) that leads, and says that there is no tested way on Windows. Windows itself can only follow a PTP clock, through its time service, and is not exact enough to lead.
+- **On Windows the exposure pulse is the surer way:** the output of the camera goes to an input of the system that records the neurons. This needs no network clock, works with USB cameras
+  too, and gives the exposures on the clock of the neural data.
+- The `.json` has `camera_clock`: whether the clock followed the network at the end of the recording, and `start_unix_ns`: when the start signal rose, by the clock of the computer. If the
+  clock was set during the recording, that is a problem in the list of recordings. So wait until the page says that the clock is followed before you record.
+- **Not tried:** neither with real cameras nor with a system for neurons.
+
 ## Files
 
 All in the save folder, for the recording with stack ID 350000. `eye` is the setting *Word in the names of the files*: `eyeR` for the right eye, as in LabVIEW, or
@@ -114,6 +155,7 @@ any other word of letters and numbers.
 | `S1-T350000_eye.avi` | the images at full size, Motion JPEG |
 | `S1-T350000_eye_times.csv` | when each image of the video was taken, in ms since the start signal rose. With [only the values](#only-the-values): of every image |
 | `S1-T350000_eye_exposures.csv` | begin and end of the exposure of each image in ms, and its arrival, if the [exposure pulses](#true-times-of-the-images) are recorded |
+| `S1-T350000_eye_camera.csv` | the time stamp of the camera for each image (`camera_ns`), and the same moment in ms since the start signal rose, if the camera [gives any](#cameras-of-basler-flir-and-allied-vision) |
 | `S1-T350000_eye_points.csv` | the body parts of every image that was followed: x, y and likelihood of each |
 | `S1-T350000_eye_stim.csv` | the pulses of the [stimulation](#stimulation), if there were any |
 | `S1-T350000_eye.json` | camera, network, settings, lost images |
