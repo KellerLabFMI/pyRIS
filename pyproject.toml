@@ -1,7 +1,7 @@
 [project]
 name = "pyris"
 version = "0.1.0"
-description = "pyRIS: one program to record and control neural activity and behaviour"
+description = "pyRIS: one program to record and control neural activity, structure and behaviour"
 readme = "README.md"
 license = "GPL-3.0-only"
 license-files = ["LICENSE", "labstyle/fonts/*.md", "labstyle/fonts/*.txt", "labstyle/icons/*.txt", "src/pyris/drivers/*/LICENSE-*"]
