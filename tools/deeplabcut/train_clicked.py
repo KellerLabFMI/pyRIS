@@ -181,6 +181,7 @@ def main():
     p.add_argument("--any-direction", action="store_true", help="the animal can face any direction, as seen from below or above")
     p.add_argument("--work", type=Path, help="an empty folder, or one that does not exist yet")
     a = p.parse_args()
+    a.out = a.out.resolve()  # PoseModel looks for others beside pyRIS
     images = images_of(Labels(a.images), a.region, a.binning)
     if len(images) < 2:
         raise SystemExit(f"At least 2 images are needed in which body parts were clicked. {a.images} has {len(images)}.")

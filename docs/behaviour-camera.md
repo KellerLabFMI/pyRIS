@@ -322,7 +322,15 @@ A camera under a transparent floor or maze sees all four paws. To follow each of
 **Live, or every image?** Live, the network leaves out images if the processor cannot follow 125 per second ([how fast it is](#how-fast-is-it)). All images are saved, and all of them can be followed after the
 recording: `uv run --extra behaviour python -m pyris.engine.behaviour.offline S1-T350000_eye.avi --model paws.onnx --binning 2`.
 
-**Tried with drawn mice only**, not with an animal. @@
+**Tried with drawn mice only**, not with an animal (`simulation.view: below`, 640 x 480 pixels, binning 2). Two networks were trained with the same 32 images, in which the mouse goes only to the right half of the
+picture. This is how many of the paws they found, within 10 pixels, in 300 other images:
+
+| Training | The mouse goes to the right half | The mouse goes to the left half |
+|---|---|---|
+| without the tick | 99.7 % | 20 % |
+| *The animal can face any direction* | 100 % | 100 % |
+
+A real animal, whose paws are blurred, hidden and crossed, is much harder: expect to click more images. One image took 15 ms on 4 cores, so not every image of 125 per second is followed live there.
 
 ## Stimulation
 
