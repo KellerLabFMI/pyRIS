@@ -22,6 +22,7 @@ from ...engine.device import Wire
 from ...engine.twophoton.devices import Device, Scanner, do_all
 from ...engine.twophoton.flicker import is_timed, pattern, problem
 from ...engine.twophoton.scan import waveforms
+from .aim import AimOutput
 
 
 class PulseOutput:
@@ -231,6 +232,21 @@ class MonitorOutput:
             self.steady(True)
 
 
+def has_head(cfg):
+    return plays_opto(cfg) and bool(cfg["hardware"].get("opto_scan_head"))
+
+
+AIM = (  # a scan head for the opto laser, see aim.py
+    Wire("hardware.opto_scan_head", "The opto laser is aimed", "choice", start=True, applies=plays_opto,
+         options=((False, "no, it lights the whole field"), (True, "by two galvos of its own"))),
+    Wire("galvo.device", "Board of the opto laser's galvos, in NI MAX", "board", applies=has_head, hint="Not the board of the imaging scanner"),
+    Wire("galvo.galvo_x", "Opto laser: galvo x", "ao", applies=has_head),
+    Wire("galvo.galvo_y", "Opto laser: galvo y", "ao", applies=has_head),
+    Wire("galvo.clock_in", "Clock of the imaging scanner on that board", "terminal", full=True, applies=has_head,
+         hint="Its line pulse; with two imaging galvos the pulse for each pixel (scanner.pixel_clock_out). Over a cable or RTSI"),
+)
+
+
 class NiResonant(Scanner):
     driver, title = "ni_resonant", "Resonant scanner on an NI board"
     wiring = (
@@ -245,6 +261,7 @@ class NiResonant(Scanner):
         Wire("scanner.opto_line", "TTL input of the opto laser", "do_timed", applies=plays_opto),
         Wire("scanner.opto_counters.*", "Free counter for the opto pulses", "counter", needed=False, applies=plays_opto,
              hint="Two, for light in the turn-round of the lines only"),
+        *AIM,
         Wire("flicker.line", "Monitor flicker", "do_timed", needed=False),
         Wire("flicker.inverted_line", "Monitor flicker, inverted", "do_timed", needed=False, hint="For a projector"),
         Wire("flicker.second_line", "Monitor flicker, gate", "do_timed", needed=False, hint="Goes on when the monitor is dark"),
@@ -255,7 +272,7 @@ class NiResonant(Scanner):
     def __init__(self, cfg, world=None):
         super().__init__(cfg, world)
         self.s = cfg["scanner"]
-        self.task = self.output = None
+        self.task = self.output = self.aim = None
         self.piezo_at = None  # V, None: not known
         self.piezo_rest_v, self.layered = 0.0, False
         self.is_open = True  # the shutter; not known at first
@@ -285,6 +302,25 @@ class NiResonant(Scanner):
         finally:
             self.connected = False
 
+    @property
+    def _gated(self):
+        """The pulses are on a digital line; else the modulator makes them."""
+        return self.cfg["laser"]["power_control"] != "analog" or self.cfg["laser"]["gate"] == "ttl"
+
+    def _can_aim(self, pulses):
+        if AimOutput.needed(self.cfg, pulses):
+            missing = AimOutput.missing(self.cfg, pulses.galvo_v is not None)
+            if missing:
+                raise RuntimeError(f"not entered in the rig file: {', '.join(missing)}")
+            if str(self.cfg["galvo"]["device"]).lower() == str(self.s["device"]).lower():
+                raise RuntimeError("the scan head and modulator of the stimulation laser need a board of their own (galvo.device): the outputs of this one "
+                                   "already move the imaging scanner")
+
+    def _stop_light(self):
+        """The gate first, then the modulator and the galvos of the stimulation laser."""
+        output, aim, self.output, self.aim = self.output, self.aim, None, None
+        do_all(*(o.stop for o in (output, aim) if o is not None))
+
     def _opto_dark(self):
         if not self.s["opto_line"]:
             return
@@ -295,8 +331,9 @@ class NiResonant(Scanner):
 
     @property
     def problem(self):
-        if self.output is not None and self.output.problem:
-            return self.output.problem
+        for output in (self.aim, self.output):
+            if output is not None and output.problem:
+                return output.problem
         if self.task is not None:
             try:
                 ended = self.task.is_task_done()  # raises what went wrong on the board
@@ -323,11 +360,11 @@ class NiResonant(Scanner):
         import nidaqmx
         from nidaqmx.constants import AcquisitionType, RegenerationMode
         if pulses is not None:
-            self.need(self.s, "scanner", "opto_line")
-            if self.monitor.tasks:
+            if self._gated:
+                self.need(self.s, "scanner", "opto_line")
+            if self.monitor.tasks and self._gated:
                 raise RuntimeError("the opto pulses and the monitor flicker need the same timing of the board")
-            if pulses.galvo_v is not None:
-                raise RuntimeError("the scan head of the opto laser has no driver yet (hardware.opto_scan_head)")
+            self._can_aim(pulses)
             if pulses.turn_us is not None and not all(self.s["opto_counters"]):
                 raise RuntimeError("not entered in the rig file: scanner.opto_counters")
         wave = waveforms(plan, self.s, self.cfg["piezo"])
@@ -352,7 +389,10 @@ class NiResonant(Scanner):
         t.out_stream.regen_mode = RegenerationMode.ALLOW_REGENERATION
         t.write(data, auto_start=False)
         t.start()  # moves with the first line pulse
-        if pulses is not None:
+        if AimOutput.needed(self.cfg, pulses):  # before the gate: no light goes where nobody has aimed
+            self.aim = AimOutput(self.cfg, pulses)
+            self.aim.start()
+        if pulses is not None and self._gated:
             self.output = PulseOutput(self.s, pulses)
             self.output.start()
 
@@ -415,9 +455,7 @@ class NiResonant(Scanner):
 
     def stop(self):
         try:
-            if self.output is not None:  # the light first
-                output, self.output = self.output, None
-                output.stop()
+            self._stop_light()
         finally:
             # the beam moves until the blade is closed: it never stands still on the sample
             do_all(lambda: self.set_shutter(False), self._end_task,
