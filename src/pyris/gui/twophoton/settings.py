@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...drivers import choices, devices, drivers, kinds, load
+from ...drivers import catalogue, choices, devices, drivers, kinds, load
 from ...engine.twophoton.engine import NAMES
 from ...engine.twophoton.scan import GALVOS, MIRRORS, why_not
 from ..ephys_traces import SETTING as EPHYS_FOLDERS
@@ -122,6 +122,7 @@ def sections(cfg: dict) -> list[tuple]:
                   F(("stage", "axes", a, "min"), f"{AXES[a]}: lowest position", "number"),
                   F(("stage", "axes", a, "max"), f"{AXES[a]}: highest position", "number"),
                   F(("stage", "axes", a, "invert"), f"{AXES[a]}: other direction", "bool")]
+    inputs = [(v, words) for v, words in catalogue.choices_of(cfg, "laser.input") if not v.endswith("_analog")]  # the power is not set by a voltage here
     return [
         ("General", ("file_prefix", "stack_id_folder", "records_folder", "ephys_folders", "min_free_disk_gb", "hardware"), RESTART, [
             F(("file_prefix",), "File name prefix"),
@@ -185,6 +186,7 @@ def sections(cfg: dict) -> list[tuple]:
         ("Laser", ("laser",), RESTART, [
             F(("laser", "name"), "Name"), F(("laser", "com_port"), "Serial port"),
             F(("laser", "wavelength_nm"), "Wavelength", "float", lo=0, hi=2000, decimals=0, suffix=" nm"),
+            *([F(("laser", "input"), "Light follows", "choice", inputs, tip="The input of the laser at which the TTL line is plugged in")] if inputs else []),
             F(("laser", "shutter_open_ms"), "Shutter: opening time", "float", lo=0, hi=1000, suffix=" ms",
               tip="Only for a laser whose TTL line moves a shutter: from the edge of the TTL until the light is full"),
             F(("laser", "shutter_close_ms"), "Shutter: closing time", "float", lo=0, hi=1000, suffix=" ms",

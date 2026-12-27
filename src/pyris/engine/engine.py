@@ -631,7 +631,7 @@ class Engine(StartsUp):
     def _power_analog(self):
         lc = self.cfg["laser"]
         if self.has_opto and lc.get("power_control") == "analog":
-            return {"v_per_mw": float(lc.get("analog_v_per_mw", 5.0 / max(1e-9, float(lc["max_power_mw"]))))}
+            return {"v_per_mw": float(lc.get("analog_v_per_mw") or 5.0 / max(1e-9, float(lc["max_power_mw"])))}
         return None
 
     # ------------------------------------------------------------------ actions

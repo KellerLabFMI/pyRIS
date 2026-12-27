@@ -159,9 +159,14 @@ DEFAULTS: dict = {
     "laser": {
         "name": "OBIS 594",
         "com_port": "",
+        "wavelength_nm": 0,  # 0: from its name
         "max_power_mw": 50.0,
         "min_pulse_us": 20,
         "switched_by": "modulation",  # what its TTL line does: modulation | shutter (in the beam, see engine/laser.py)
+        "input": "digital",  # of the laser, where that line is plugged in: digital | enable, each also with _analog (drivers/serial_laser.py)
+        "power_control": "usb",  # usb: set in the laser before a recording | analog: a voltage of the board, also from pulse to pulse
+        "analog_line": "",  # its output
+        "analog_v_per_mw": 0.0,  # 0: 5 V at max_power_mw
         "shutter_open_ms": 0.0,  # from the edge of the TTL until the light is full; 0: not measured
         "shutter_close_ms": 0.0,  # until it is gone
     },

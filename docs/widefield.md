@@ -4,7 +4,7 @@ What it drives:
 
 - one or more cameras (pco.edge 4.2, pco.panda or Photometrics Prime 95B): one channel per camera, or several channels on one camera
 - LEDs with a TTL input (up to 1 kHz). LED drivers with USB (Thorlabs DC22) are put into TTL mode at a set current when the program starts
-- optionally an opto laser (Coherent OBIS, or any laser with a TTL input), aimed by a Thorlabs galvo scan head
+- optionally an opto laser (Coherent OBIS, Cobolt, Omicron LuxX, Vortran Stradus, or any laser with a TTL input), aimed by a Thorlabs galvo scan head
 - one NI board, the master clock for every camera trigger, LED, laser pulse and galvo sample
 
 What all windows share (top bar, contrast, profiles, data viewer, settings) is described in [The window](window.md). The files are

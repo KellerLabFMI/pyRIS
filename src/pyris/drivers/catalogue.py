@@ -141,6 +141,11 @@ def places(cfg: dict) -> list[Place]:
     return list(out.values())
 
 
+def choices_of(cfg: dict, path: str) -> list[tuple]:
+    """(value, words) that the devices of this setup offer for one setting. Empty: none of them has it."""
+    return next(([(v, words[:1].upper() + words[1:]) for v, words in p.wire.options] for p in places(cfg) if p.wire.path == path), [])
+
+
 def missing(cfg: dict) -> list[str]:
     """What has to be entered or chosen before the setup can use its hardware, in words."""
     out = [f"{kind_name(k)}: not chosen yet" for k in present(cfg) if cfg["hardware"][k] == SIMULATED and k not in OPTIONAL]

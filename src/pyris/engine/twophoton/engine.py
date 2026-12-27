@@ -404,7 +404,8 @@ class TwoPhotonEngine(StartsUp):
             d.set_power(pulses.power_mw)
             d.set_emission(True)
         try:
-            self.links["laser"].do(do, quiet=True).result(timeout=5)
+            link = self.links["laser"]
+            link.do(do, quiet=True).result(timeout=5 + getattr(link.driver, "START_S", 0.0))
         except Exception as error:
             self.make_safe()
             raise RuntimeError(f"Opto laser: {str(error) or 'no answer'}") from None

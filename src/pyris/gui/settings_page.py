@@ -225,6 +225,7 @@ def default_sections(cfg):
              _Field(("led_limits", "min_off_us"), "Shortest off time", "float", lo=0, hi=100000, decimals=0,
                     suffix=" µs")]
     limits[0].new_row = True
+    inputs = catalogue.choices_of(cfg, "laser.input")
     sections = [
         ("General", ("file_prefix", "stack_id_folder", "records_folder", "ephys_folders", "min_free_disk_gb", "hardware"), RESTART, [
             _Field(("file_prefix",), "File name prefix"),
@@ -258,8 +259,14 @@ def default_sections(cfg):
         ("LEDs", ("leds", "led_limits"), RESTART, leds + limits),
         ("Laser", ("laser", "board"), RESTART, [
             _Field(("laser", "name"), "Name"),
+            _Field(("laser", "wavelength_nm"), "Wavelength", "float", lo=0, hi=2000, decimals=0, suffix=" nm", tip="0: the number in its name"),
             _Field(("laser", "com_port"), "Serial port"),
             _Field(("laser", "max_power_mw"), "Maximum power (refused above)", "float", lo=0, hi=10000, suffix=" mW"),
+            *([_Field(("laser", "input"), "Light follows", "choice", inputs, tip="The input of the laser at which the TTL line is plugged in")] if inputs else []),
+            _Field(("laser", "power_control"), "Power is set by", "choice", [("usb", "The laser, before a recording"), ("analog", "A voltage of the board")],
+                   tip="With a voltage each pulse can have its own power. It goes to the analog input of the laser."),
+            _Field(("laser", "analog_line"), "Voltage for the power: output"),
+            _Field(("laser", "analog_v_per_mw"), "Voltage for 1 mW", "float", lo=0, hi=10, decimals=4, suffix=" V", tip="0: 5 V at the maximum power"),
             _Field(("laser", "min_pulse_us"), "Shortest pulse", "float", lo=1, hi=1e6, decimals=0, suffix=" µs"),
             _Field(("laser", "shutter_open_ms"), "Shutter: opening time", "float", lo=0, hi=1000, suffix=" ms",
               tip="Only for a laser whose TTL line moves a shutter: from the edge of the TTL until the light is full"),
