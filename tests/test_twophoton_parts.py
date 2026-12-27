@@ -199,7 +199,7 @@ def test_stage_controller_speaks_as_expected(cfg, monkeypatch):
 
     class Port:
         def __init__(self, *a, **k):
-            self.at = {"1": 0, "3": 2560}
+            self.at = {"1": 700, "3": 2560}  # steps. The encoder of motor 1 has 2 counts for 25.6 of them, and another zero
 
         def reset_input_buffer(self): ...
 
@@ -208,6 +208,8 @@ def test_stage_controller_speaks_as_expected(cfg, monkeypatch):
             sent.append(text)
             m, c = text[1], text[2:].strip()
             if c == "?8R":
+                self.answer = f"/0{round((self.at[m] - 700) / 12.8) if m == '1' else round(self.at[m] / 2.56)}R\r"
+            elif c == "?0R":
                 self.answer = f"/0{self.at[m]}R\r"
             else:
                 if c[0] == "A":
@@ -220,8 +222,8 @@ def test_stage_controller_speaks_as_expected(cfg, monkeypatch):
         def close(self): ...
     monkeypatch.setattr(serial, "Serial", Port)
     cfg["stage"]["com_port"] = "COM9"
-    cfg["stage"]["axes"]["x"].update(motor=1, counts=2.0, min=-500, max=500)
-    cfg["stage"]["axes"]["z_fine"].update(motor=3, counts=25.6, invert=True, min=-500, max=500)
+    cfg["stage"]["axes"]["x"].update(motor=1, counts=2.0, steps=25.6, min=-500, max=500)
+    cfg["stage"]["axes"]["z_fine"].update(motor=3, counts=10.0, steps=25.6, invert=True, min=-500, max=500)
     cfg["hardware"]["stage"] = "mcm5000"
     for shared, why in ((None, "shared_line"), (True, "same serial line")):
         cfg["stage"]["shared_line"] = shared
@@ -232,7 +234,7 @@ def test_stage_controller_speaks_as_expected(cfg, monkeypatch):
     stage = drivers.connect(cfg, "stage")[0]
     assert stage.axes == ("x", "z_fine") and stage.position() == {"x": 0, "z_fine": -100}
     stage.move_to({"x": 10.0, "z_fine": 50.0})
-    assert "/1A20R\r" in sent and "/3A-1280R\r" in sent and stage.position() == {"x": 10, "z_fine": 50}
+    assert "/1A956R\r" in sent and "/3A-1280R\r" in sent and stage.position() == {"x": 10, "z_fine": 50}
     n = len(sent)
     with pytest.raises(ValueError):
         stage.move_to({"x": 10.0, "z_fine": 501.0})

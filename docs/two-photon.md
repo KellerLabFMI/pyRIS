@@ -140,7 +140,7 @@ with coarse z, then *go to* the kept z.
 
 ### Find motor, counts and travel by moving the stage by hand
 
-pyRIS has to know for each axis which motor it is, how much the motor counts per µm (rotation: per degree), and how far it may go. *Measure by moving it by hand*
+pyRIS has to know for each axis which motor it is, how many counts of the encoder and how many steps of the motor make one µm (rotation: one degree), and how far it may go. The position is read in counts and a move is ordered in steps; they are not alike. *Measure by moving it by hand*
 in Settings, *Stage x, y, rotation* and *Stage z*, finds this. You move the stage with the control box; pyRIS only reads what the motors count and moves nothing.
 
 > **Reading is sending too.** Close Iris first. The control box may stay connected: move with the box, take your hands off it, wait until the stage stands still, then
@@ -153,7 +153,8 @@ in Settings, *Stage x, y, rotation* and *Stage z*, finds this. You move the stag
 2. Move only this axis, with the control box and not at the knob of the motor, by a distance that you measure: with a dial gauge, a caliper, or the scale of a rotation. x and y: a few mm; fine z: 0.5 mm or more, **up**, away from
    the sample; rotation: 10 degrees or more. Enter the distance and press *Read*.
 3. Go back to the start and press *Read*. If there and back differ by more than 2 %, measure again.
-4. If pyRIS says that encoder and steps do not agree, do not enter this axis: a go-to would end somewhere else.
+4. Compare with Iris: x and y 2 counts and 25.6 steps per µm, fine z 10 and 25.6, coarse z 1 and 5, rotation 873 and 23571 per degree. If yours are far from these, do not enter
+   them: a go-to would end somewhere else.
 5. *Enter in the settings*. It holds from the next start.
 
 **Travel:** press *Measure travel*, go to one end that is safe, *Read*, go to the other end, *Read*. An end is as far as nothing touches, not as far as the motor goes.
@@ -163,7 +164,7 @@ controller off and on. First raise the objective, because z may sink without pow
 
 | | Found this way? |
 | --- | --- |
-| Motor of an axis, counts per µm or degree | Yes. Not more exact than the distance that you measured |
+| Motor of an axis, counts and steps per µm or degree | Yes. Not more exact than the distance that you measured |
 | Direction | z: yes. x, y and rotation: pyRIS keeps what is entered, because either direction can be the positive one |
 | Allowed travel | Yes, the ends that you choose |
 | Zero kept when switched off | Yes |

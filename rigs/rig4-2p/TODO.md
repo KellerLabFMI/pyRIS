@@ -71,14 +71,13 @@ refuses to guess: the device then stays "not found", with the missing setting in
       commands, which have no checksum. pyRIS therefore does not open the stage (`stage.shared_line: true`), and the lab's present program
       must not be used together with the box either. Needed: a switch or a small filter device that lets only one of them send, first measured
       which pins the box uses and whether it needs the controller's answers. Then `shared_line: false`
-- [ ] MCM5000: motors 1, 2, 3 are x, y and z with 25.6 counts per µm (from Iris, entered in `stage.axes`). To be measured: direction and
+- [ ] MCM5000: motors 1, 2, 3 are x, y and z (counts and steps from Iris, entered in `stage.axes`). To be measured: direction and
       allowed travel (`min`, `max`; without them the stage is not opened), with Settings, *Stage x, y, rotation* and *Stage z*, *Measure by moving it by hand*. Iris has `stage.z.invert` True. Try the direction of z first,
       with small steps and nothing under the objective. Iris also knows motor 4 (rotation) and 5 (coarse z): are they on this rig?
       Motors, from their labels (of rig2-2p, likely the same here): three Lin Engineering 4418S-51D-02RO, 1 A (likely x, y, fine z), one 5718L-01P-RO, 2.8 A (likely coarse z), one Lin
-      Engineering motor on a 7:1 gearbox, label not readable (likely the rotation). Both types have 200 full steps per turn. Expected, not measured: x, y,
-      fine z 25.6 steps per µm (Thorlabs' list of commands gives `µm * 100 * 256 / 1000` for the objective on motor 3; that is 256 microsteps and 2 mm per turn).
-      Coarse z: 51200 steps per turn if it has 256 microsteps too, the pitch of its screw is not known. Rotation: 996 steps per degree if nothing
-      but the gearbox is between motor and axis, else more. Whether the encoder counts in steps is not known: the measurement checks it
+      Engineering motor on a 7:1 gearbox, label not readable (likely the rotation). Both types have 200 full steps per turn. In Iris, not measured here, per µm: x and y 2 counts
+      of the encoder and 25.6 steps, fine z 10 and 25.6, coarse z 1 and 5; rotation, per degree, 873 and 23571. The measurement has to come near these.
+      25.6 steps are 2 mm per turn with 256 microsteps, and 23571 are a gear of about 24:1 after the 7:1 gearbox
 - [ ] Rotation stage: counts per degree and the angle with the least light (`power.zero_deg`). Iris uses neither: it moves by counts from
       where the plate is. When it starts and finds no valid position, it calls the present one 200000 (`/1z200000R`), so the zero is most
       likely lost when the controller was off. Then `power.zero_deg` would be wrong, and with it the power: pyRIS has to notice this

@@ -1,5 +1,5 @@
-"""What has to be entered for the axes of the stage, found by moving it by hand: motor, counts per µm (rotation: per degree), direction of z, and the
-allowed travel. pyRIS moves nothing. The user moves one axis with the control box, and pyRIS reads what each motor of the controller counts.
+"""What has to be entered for the axes of the stage, found by moving it by hand: motor, counts and steps per µm (rotation: per degree), direction of z,
+and the allowed travel. pyRIS moves nothing. The user moves one axis with the control box, and pyRIS reads what each motor of the controller counts.
 
   begin(axis, "counts")  reads the start; then `read` after a known distance, and after the way back
   begin(axis, "travel")  then `read` at the one end that is safe, and at the other
@@ -17,19 +17,18 @@ from __future__ import annotations
 
 import copy
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from ... import drivers
 from ..config import save_overrides
 from ..journal import commands
 from .devices import locked
 
-LEAST = 200  # counts: a move that is shorter says too little
+LEAST = 100  # counts: a move that is shorter says too little
 STILL = 3  # counts, between two readings of a stage that stands
 ALONE = 0.05  # share of the move: another motor that moved by more was moved too
 GOOD = 0.02  # way there and way back differ by less
-AGREE = 0.02  # share: encoder and steps of a move differ by less
-SAME = 250  # counts: after the controller was off
+SAME = 50  # counts: after the controller was off
 NEXT = {"counts": ("start", "away", "back"), "travel": ("one end", "other end"), "zero": ("before", "after")}
 HANDS_OFF = ("Reading sends to the controller too. First take the hands off the control box and close Iris, so that nothing gives the stage an order "
              "meanwhile. Then say so here.")
@@ -45,6 +44,7 @@ class Found:
     error: float = 0.0  # share by which the way there and the way back differ
     low: float | None = None
     high: float | None = None
+    steps: float | None = None  # as counts; negative if the motor counts against its encoder
 
 
 @dataclass
@@ -85,23 +85,20 @@ def same(one: dict, other: dict) -> bool:
                                               for m in one for a, b in zip(one[m], other[m]))
 
 
-def check_steps(motor: int | None, start: tuple, away: tuple) -> None:
-    """pyRIS reads the encoder and orders steps, with one number of counts for both. An error if this motor does not count them alike: then a go-to would
-    end somewhere else. start, away: (counts of the encoders, steps). motor None: none was found by its encoder."""
+def steps_of(motor: int | None, start: tuple, away: tuple) -> float | None:
+    """Steps that the motor was ordered for each count of its encoder; pyRIS reads counts and orders steps. Negative: they run against each other. None: the
+    controller does not tell its steps. start, away: (counts of the encoders, steps). motor None: none was found by its encoder."""
     went = {m: away[1][m] - start[1][m] for m in start[1] if start[1][m] is not None and away[1].get(m) is not None}
     if motor is None:
-        blind = [m for m, v in went.items() if abs(v) >= LEAST and abs(away[0][m] - start[0][m]) < LEAST]
+        blind = [m for m, v in went.items() if abs(v) >= LEAST and abs(away[0][m] - start[0][m]) < STILL]
         if blind:
             raise ValueError(f"Motor {blind[0]} moved by {abs(went[blind[0]])} steps, but its encoder counts nothing. pyRIS cannot use this axis yet.")
-        return
+        return None
     if motor not in went:
-        return
-    counted, ordered = away[0][motor] - start[0][motor], went[motor]
-    if abs(ordered) < STILL:
+        return None
+    if abs(went[motor]) < STILL:
         raise ValueError(f"Motor {motor} was turned, but not by the controller. Move it with the control box, not at its knob.")
-    if abs(counted - ordered) > AGREE * abs(counted):
-        raise ValueError(f"The encoder of motor {motor} counted {counted}, but it was moved by {ordered} steps. pyRIS uses one number for both, so do not enter "
-                         "this axis: a go-to would end somewhere else.")
+    return went[motor] / (away[0][motor] - start[0][motor])
 
 
 @commands(name="stage_values", but=("entered", "travel"))
@@ -173,6 +170,8 @@ class StageValues:
         if c.kind == "counts" and self.travel(c.axis) != (f.motor, f.counts, f.invert):
             x.update(min=None, max=None)
         x.update(motor=f.motor, counts=f.counts, invert=f.invert)
+        if c.kind == "counts":
+            x["steps"] = f.steps
         if f.low is not None:
             x.update(min=f.low, max=f.high)
         save_overrides(self.e.cfg, {"stage": stage})
@@ -231,10 +230,10 @@ class StageValues:
         readings = [*c.readings, now]
         if c.kind == "counts" and len(readings) > 1:
             here = (c.readings[0], c.steps[0]), (readings[1], [*c.steps, steps][1])
-            check_steps(None, *here)
+            steps_of(None, *here)
             found = scale(c.axis, readings, c.by, bool(self.entered(c.axis).get("invert")))
-            check_steps(found.motor, *here)
-            self.found = found
+            each = steps_of(found.motor, *here)
+            self.found = found if each is None else replace(found, steps=round(each * found.counts, 4))
         elif c.kind == "travel":
             motor, counts, invert = self.travel(c.axis)
             if motor not in now:
