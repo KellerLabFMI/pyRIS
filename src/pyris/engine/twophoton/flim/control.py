@@ -78,7 +78,7 @@ class Flim:
             self.show_again()
 
     def _save(self) -> None:
-        save_overrides(self.e.cfg, {"lifetime": {k: self.d[k] for k in ("calibration", "shift_us", "seconds", "sine", "tau_ns", "least_photons", "smooth")}})
+        save_overrides(self.e.cfg, {"lifetime": self.d})
 
     def align(self) -> float:
         """Brings the two scan directions in line in the photon image. The unit gets the line pulse over another cable than the digitizer. Returns the change in µs."""

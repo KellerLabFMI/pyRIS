@@ -293,6 +293,28 @@ def test_live_view_and_lifetimes(engine, tmp_path):
     e.wait_idle(20)
 
 
+@pytest.mark.parametrize("wrong_us", [0.1, -0.12])
+def test_lines_are_brought_in_line(tmp_path, wrong_us):
+    """The unit gets the line pulses earlier or later than the settings say: the button finds it."""
+    cfg = with_unit(tmp_path)
+    cfg["acquisition"]["roi"] = None
+    e = TwoPhotonEngine(cfg)
+    try:
+        e.wait_ready()
+        light(e)
+        e.start_live()
+        until(e, lambda: e.flim.count >= 1)
+        e.flim.d["shift_us"] = wrong_us  # the simulated unit began with 0
+        e.flim.show_again()
+        until(e, lambda: e.flim.view is not None and e.flim.view.scans > 60)
+        e.flim.align()
+        assert e.flim.d["shift_us"] == pytest.approx(0, abs=0.01)
+        e.stop()
+        e.wait_idle(20)
+    finally:
+        e.shutdown()
+
+
 def test_images_go_on_without_the_unit(engine):
     e = engine
     light(e)
@@ -445,3 +467,78 @@ def test_the_library_is_named_when_it_is_missing(tmp_path):
     cfg["lifetime"].update(sync_level_mv=-100, input_level_mv=-50, library=str(tmp_path))
     with pytest.raises(RuntimeError, match="cannot be loaded"):
         drivers.load("lifetime", "multiharp150")(cfg).open()
+
+
+# ------------------------------------------------------------------ the window
+@pytest.fixture
+def window(tmp_path):
+    from PySide6 import QtWidgets
+
+    from labstyle import apply_plot_style, apply_style
+    from pyris.gui.twophoton.window import TwoPhotonWindow
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    apply_style(app)
+    apply_plot_style()
+    e = TwoPhotonEngine(with_unit(tmp_path))
+    e.wait_ready()
+    w = TwoPhotonWindow(e)
+    w.show()
+
+    def wait(true, seconds=20):
+        end = time.monotonic() + seconds
+        while not true():
+            assert time.monotonic() < end
+            app.processEvents()
+            time.sleep(0.005)
+    yield w, e, wait
+    if e.state != "idle":
+        e.stop()
+        wait(lambda: e.state == "idle")
+    w.close()
+    app.processEvents()
+
+
+def test_the_window_for_lifetimes(window):
+    w, e, wait = window
+    light(e)
+    e.set_regions([Region("R1", "circle", 250, 130, radius=8)])
+    w.lifetime_btn.click()
+    f = w.lifetimes
+    assert f.isVisible() and f.detector.count() == 2 and not f.align_btn.isEnabled()
+    e.flim.calibrate(decay.Response(sim.T0_NS, sim.SIGMA_NS, "known"))
+    e.start_live()
+    wait(lambda: f.table.rowCount() == 2 and f.table.item(0, 2).text())
+    assert [f.table.item(r, 0).text() for r in (0, 1)] == ["Whole image", "R1"] and sim.BOUND_NS < float(f.table.item(0, 2).text()) < sim.FREE_NS + 0.1
+    assert f.picture.image.shape == (80 - e.flim.view.info["flyback"], 128, 3) and np.ptp(f.picture.image, axis=2).max() > 20  # coloured
+    f.parts.setCurrentIndex(1)
+    f.known[0].setValue(sim.FREE_NS), f.known[1].setValue(sim.BOUND_NS)
+    wait(lambda: f.table.item(0, 4).text())
+    assert 0 < float(f.table.item(0, 4).text()) < 60 and "with the second one" in f.words.text()
+    f.parts.setCurrentIndex(0)
+    wait(lambda: f.fit_btn.isEnabled())
+    f.fit_btn.click()
+    assert e.flim.response.source == "from a fit" and e.flim.response.t0_ns == pytest.approx(sim.T0_NS, abs=0.3)
+    e.stop()
+    wait(lambda: e.state == "idle" and e.flim.run is None)
+    e.start_recording()
+    wait(lambda: e.state == "idle" and e.flim.finished)
+    f.read(e.flim.finished["path"])
+    wait(lambda: f.saved and f.table.rowCount() == 2 and "File" in f.status.text())
+    assert f.saved[0].counts.sum() > 0.8 * e.flim.finished["photons"] and f.saved[1].source == "from a fit"
+    f.live_btn.click()
+    f.close()
+    assert not f.timer.isActive()
+
+
+def test_the_window_of_the_lab_setups_has_no_button(tmp_path):
+    from PySide6 import QtWidgets
+
+    from pyris.gui.twophoton.settings import sections
+    from pyris.gui.twophoton.window import TwoPhotonWindow
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    e = TwoPhotonEngine(make(tmp_path))
+    e.wait_ready()
+    w = TwoPhotonWindow(e)
+    assert not hasattr(w, "lifetime_btn") and "Photon timing unit" not in [s[0] for s in sections(e.cfg)]
+    w.close()
+    app.processEvents()

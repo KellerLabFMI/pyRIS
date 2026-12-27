@@ -133,7 +133,7 @@ class Show(threading.Thread):
             self._t = now
             view = self.collector.view()
             if view is not None:
-                view.info = {**self.state(), "layer": self.collector.layer, "roi": self.plan.roi, "flyback": self.plan.flyback_lines}
+                view.info = {**self.state(), "layer": self.collector.layer, "roi": self.plan.roi, "flyback": self.plan.flyback_lines, "aspect": self.plan.aspect}
                 self.tell("view", view)
 
     def state(self) -> dict:

@@ -274,6 +274,12 @@ class TwoPhotonWindow(BaseWindow):
         self.overlay_btn.toggled.connect(self._apply_show)
         self.overlay_btn.setVisible(len(self.panels) > 1)
         self.show_row.addWidget(self.overlay_btn)
+        self.lifetimes = None  # its window, once it was opened
+        if engine.flim:
+            self.lifetime_btn = QtWidgets.QPushButton("Lifetimes")
+            self.lifetime_btn.setToolTip("Fluorescence lifetimes from the photon timing unit: image, decays, phasors and ROIs, in a window of their own")
+            self.lifetime_btn.clicked.connect(self._open_lifetimes)
+            self.show_row.addWidget(self.lifetime_btn)
 
         # ---- the other pages
         self.playback = PlaybackPage(engine, self.guests)
@@ -821,6 +827,12 @@ class TwoPhotonWindow(BaseWindow):
             self._error(error)
 
     # ------------------------------------------------------------------ timer
+    def _open_lifetimes(self):
+        if self.lifetimes is None:
+            from .flim_window import FlimWindow
+            self.lifetimes = FlimWindow(self.engine, self)
+        self.lifetimes.open()
+
     def _tick(self):
         before = self.engine.state
         self.engine.poll()
