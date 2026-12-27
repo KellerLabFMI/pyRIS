@@ -35,7 +35,7 @@ ai16 and ai19 as told on 24 December 2026)
 - [ ] `terminal: RSE` for all inputs? The file does not say it. ai8, ai9 and ai13 have signals of their own, so ai0, ai1 and ai5 cannot be differential.
       hallEffect_sensor (ai19): with RSE its second wire must not be on ai27, but on the ground of the board
 - [ ] StimulusID: the key begins with 0 V for the direction 0, which cannot be told from no grating. Which volts does the present program send?
-- [ ] `current_stack_id_file` in the lab's private settings: the file that rig1-wf-2c writes, in a folder that both computers reach
+- [ ] Share the folder of the Main (rig1-wf-2c) once in Windows and look at *Settings, Main and Listeners* on this computer: [how](../../docs/setups-and-devices.md#main-and-listeners-on-several-computers)
 
 **Lines that GK_RIG01_2CX.ini names twice, or that clash with the plan of rig1-wf-2c**
 
@@ -56,3 +56,9 @@ ai16 and ai19 as told on 24 December 2026)
 - [ ] ECT: `Dev1/port0/line7`. Confirm the line, and that high fires the shock. More about ECT, TMS and the other modules is in the
       [list of rig1-wf-2c](../rig1-wf-2c/TODO.md)
 - [ ] Does the start trigger arrive on `/Dev1/PFI0` (`pulse_out.start_in`)?
+
+**Triggers and behaviour events** (nothing of this has run on a board; first without an animal)
+
+- [ ] The same checks as in `rigs/rig4-2p-aux/TODO.md`: the delay from a trace to the pulse with an oscilloscope, reading every 5 ms for an hour, two modules with triggers of their own
+- [ ] Reading 10 kHz per channel every 5 ms: does the board keep up while everything is recorded?
+- [ ] Which lines have the air puff and the water spouts? None is entered until somebody knows

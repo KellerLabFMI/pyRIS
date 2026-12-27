@@ -15,8 +15,6 @@ hardware:
   pulse_out: ni  # stimulation lines, on the same board; touched only when a module of the Stimulation page is armed
   opto: false  # rig1-wf-2c has no opto laser for now
 
-# current_stack_id_file: a path in the lab's network, so it is in the lab's private settings, not here.
-
 analog_in:
   device: Dev1
   sample_rate_hz: 10000  # per channel, as AuxRec here
@@ -47,6 +45,9 @@ channels:  # ECT_stim is missing, its input is not known: TODO.md
 # Stimulation: the modules of the Stimulation page whose lines are on this computer. A line that is not here is a placeholder: never driven.
 pulse_out:
   start_in: /Dev1/PFI0  # rms.trigger_playback of the LabVIEW settings. CHECK that the start trigger arrives there; the VR playback uses it too
+# Modules that the Stimulation page shows from the start; the user adds others there
+stim: {added: [ect, tms]}
+
 stim_lines:
   ect: {trigger: Dev1/port0/line7}  # ECT_trig.DOout; no line for the EEG relay is named
 

@@ -2,7 +2,7 @@
 
 What it drives:
 
-- one or two cameras (pco.edge 4.2, pco.panda or Photometrics Prime 95B): one channel per camera, or two channels on one camera
+- one or more cameras (pco.edge 4.2, pco.panda or Photometrics Prime 95B): one channel per camera, or several channels on one camera
 - LEDs with a TTL input (up to 1 kHz). LED drivers with USB (Thorlabs DC22) are put into TTL mode at a set current when the program starts
 - optionally an opto laser (Coherent OBIS, or any laser with a TTL input), aimed by a Thorlabs galvo scan head
 - one NI board, the master clock for every camera trigger, LED, laser pulse and galvo sample
@@ -50,7 +50,7 @@ Times are per camera. The frame rate is the rate of each channel.
 
 ### Simultaneous
 
-Both cameras expose together and both LEDs are on together. This is the fastest mode.
+All cameras expose together and all LEDs are on together. This is the fastest mode.
 
 ### Minimal crosstalk
 
@@ -72,6 +72,25 @@ other LED goes on, and so on. **The exposure you set is the camera exposure**, a
 - Cycle = 2 x (guard + exposure + readout), so the frame rate is the same as with minimal crosstalk.
 - The sample is lit longer: 15.4 ms instead of 9 ms per frame on the 1200 x 1108 ROI.
 - The LED must be steady while it is on.
+
+### Three or more cameras
+
+Several cameras on one optical path, with a dichroic for each further one, record at the same time: one channel, one LED and one `.wid` for each, all with one
+stack ID. Choose how many under *Camera* when you make or change a setup.
+
+| Mode | What happens | Frame rate of each channel, full frame of the pco.edge 4.2, 9 ms |
+|---|---|---|
+| Simultaneous | all cameras expose together, all lights on together: only the filters separate the channels | 99.8 Hz with three cameras |
+| Minimal crosstalk, Sequential | one camera after the other within each cycle, each with its own light | 16.7 Hz with three cameras |
+
+- **All cameras are the same model,** because the timing is computed for one sensor. Their serial numbers say which one sees which channel.
+- **Lines:** each camera needs a line for its trigger and each light one for its TTL input, all on port0 of one board.
+- **Lost frames:** the board can check the exposure output of as many cameras as it has counters: four on an X Series board (PCIe-6363). More can record, without this check.
+- **Disk and memory:** each camera adds its full data rate. *Own folder for each camera* divides them over several drives.
+- **Optics:** enter the splitters of each camera in the order in which the light meets them (*splitter 1*, *splitter 2*). Until then pyRIS computes no crosstalk that means anything.
+- Cameras that run at their own rate cannot record together: the lights can follow only one of them.
+- The new setup window offers up to eight cameras and eight lights. More are possible in `rig.yaml`.
+- Tried with simulated cameras only.
 
 ### Why the readout time matters
 
@@ -165,7 +184,9 @@ With a fluorescent slide it finds which galvo volts belong to which camera pixel
 - **Light path:** a diagram of the upright microscope. The beams have the colour they carry, and each element shows its transmission curve.
   Drag the elements; their places are kept per microscope. It follows the hardware live: LEDs on or pulsed, laser armed or firing, shutters
   open or closed (`shutters:` in `rig.yaml`, automatic or manual), cameras live or recording.
-- **Ray diagram:** a small optics simulator to try a layout before building it. It starts with an example, not with the optics of the setup.
+- **Ray diagram:** a small optics simulator to try a layout before building it. It starts from the light path of this setup: its
+  LEDs, filters, dichroics and cameras. Distances, focal lengths and the objective are not in the light path. They are assumed, and marked so until you
+  type in the real ones. It follows the light path until you change something, from then on your layout is kept. *Start again* goes back to the light path.
   - *Add* an LED, a laser, a sample that fluoresces, lenses, objective, iris, mirror, scan mirror, dichroic, filter, camera or detector, and
     click where it should stand. Drag it to move it.
   - *XY scan head*, *Beam expander* and *Beam condenser* are two mirrors or lenses that move and turn as one. The two lenses stay at the right

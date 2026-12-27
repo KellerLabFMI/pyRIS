@@ -38,7 +38,7 @@ SMOOTH = {"sine": 20, "raised_sine": 20, "triangle": 20, "ramp_up": 10, "ramp_do
 
 STEP = {"start_delay_s": 1.0, "shape": "square", "volts": 5.0, "pulse_ms": 10.0, "pulses_per_burst": 1, "intra_hz": 50.0, "inter_hz": 5.0,
         "train_on_s": 1.0, "train_off_s": 0.0, "trains": 1}
-FIELDS = (Field("start_delay_s", "Pause before", " s", tip="From the end of the step before; for the first one from the start of the recording"),
+FIELDS = (Field("start_delay_s", "Pause before", " s", tip="From the end of the step before; for the first one from the start of the recording, or from the trigger"),
           *PULSES[1:])
 
 
@@ -65,6 +65,10 @@ class OwnModule(Module):
 
     def defaults(self):
         return {"steps": [dict(STEP)]}
+
+    def without_pause(self, s):
+        first, *rest = self.steps(s) or [STEP]
+        return {"steps": [{**first, "start_delay_s": 0.0}, *rest]} if first["start_delay_s"] == STEP["start_delay_s"] else {}
 
     def steps(self, s: dict) -> list[dict]:
         return [{**STEP, **step} for step in s["steps"]]

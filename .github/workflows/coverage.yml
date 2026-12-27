@@ -6,8 +6,6 @@ on:
   schedule:
     - cron: "23 3 * * *"  # UTC
   workflow_dispatch:
-  push:
-    branches: [test-coverage]  # only to try it, removed before the merge
 
 permissions:
   contents: read

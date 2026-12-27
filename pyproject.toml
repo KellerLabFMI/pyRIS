@@ -20,6 +20,7 @@ dependencies = [
     "hdf5plugin",
     "tifffile>=2026.12.12",
     "scipy",  # filters of the ePhys engine
+    "cryptography",  # the certificate with which a VR headset can open the hologram (engine/twophoton/headset.py). Loaded only for that
     # Files of other microscopes in the data viewer (engine/formats/). Loaded only when such a file is opened.
     "czifile>=2026.12.12",  # Zeiss
     "imagecodecs",  # compressed images in them, and in TIFF

@@ -29,11 +29,15 @@ import numpy as np
 from ... import drivers
 from .. import journal, savefile, stackid
 from ..config import check_save_folder, resolve_path, save_session
+from ..events.control import BehaviourEvents
 from ..files import check_folders
 from ..journal import commands
 from ..licks.control import LickTraining
 from ..shutdown import Checklist, NotUsed
 from ..startup import StartsUp
+from ..triggers.link import Giver, Others, Taker
+from ..triggers.live import hub
+from ..triggers.sources import place_of
 from ..vr import runs
 from ..vrcontrol import status
 from .device import input_problem
@@ -65,7 +69,7 @@ class _File:
         self.failed = False  # writing: the rest is not tried any more
         self.missing = 0  # samples that could not be written
         self.base = ""
-        self.training = None  # licks/control.py, Journal
+        self.training = self.events = None  # licks/control.py and events/control.py, Journal
         self.vr: dict | str = {}  # lines of the VR controller at the start, or why there are none
         self.vr_look: threading.Thread | None = None
         self.started = datetime.datetime.now()
@@ -82,7 +86,7 @@ def _claim(file: Path) -> bool:
     return True
 
 
-@commands(but=("wait_ready", "read_leader", "leader_state", "folder", "latest", "input_problem", "current_name", "current_stack_id"))
+@commands(but=("wait_ready", "read_leader", "leader_state", "link_state", "folder", "latest", "input_problem", "current_name", "current_stack_id"))
 class AuxRecEngine(StartsUp):
     QUEUE_S = 30.0  # blocks that may wait for the disk; the driver holds analog_in.buffer_s more
     # what closing in the middle of a recording, or a start shortly before, does to a file
@@ -122,6 +126,9 @@ class AuxRecEngine(StartsUp):
         self.follower = Follower(self.read_leader)
         self.stim = AuxStim(self, FOLLOWS_S)  # the modules of the Stim page
         self.training = LickTraining(self)  # the Training page
+        self.events = BehaviourEvents(self)  # on that page as well
+        self.giver: Giver | None = None  # of the data of this program, to other computers; both are made with the board
+        self.others: Others | None = None  # what other computers record
         vr = str(cfg["vr_controller_file"]).strip()
         self.vr_file = status.file_for(resolve_path(cfg, vr), self.simulated) if vr else None
         shown = str(cfg["vr_stimulus_file"]).strip()
@@ -156,7 +163,41 @@ class AuxRecEngine(StartsUp):
             self.device_error = str(error) or type(error).__name__
             self._msg(f"The board cannot be used: {self.device_error}", "ERROR")
         finally:
+            self._open_links()
             self.starting = False
+
+    def _open_links(self) -> None:
+        """Data to and from other computers, if that is wanted. Without them everything else works."""
+        t = self.cfg["traces"]
+        try:
+            if t["give"] and self.giver is None:
+                self.giver = Giver(int(t["port"]), self._msg, place_of(self.cfg))
+            if str(t["from"]).strip() and self.others is None:
+                self.others = Others(t["from"], int(t["port"]), self._link_begins, self._link_block, self._msg)
+        except (OSError, ValueError) as error:
+            self._msg(f"The data cannot be shared with other computers: {error}", "ERROR")
+
+    @property
+    def link(self) -> Taker | None:
+        """The auxiliary recorder of another computer."""
+        return self.others.recorder if self.others is not None else None
+
+    def link_state(self) -> tuple[str, str]:
+        """(status kind, words) for the settings."""
+        if self.others is not None and self.others.takers:
+            return self.others.state()
+        if self.giver is not None:
+            return self.giver.state()
+        return "idle", "Only what this program records is used."
+
+    def _link_begins(self) -> None:
+        self.stim.link_begins()
+        self.events.link_begins()
+
+    def _link_block(self, block, first: int, since: int | None) -> None:
+        """In the thread of the connection."""
+        self.stim.feed_link(block, first, since)
+        self.events.feed_link(block, first, since)
 
     def connect(self) -> None:
         """Try again to open the board."""
@@ -181,7 +222,7 @@ class AuxRecEngine(StartsUp):
         if self.simulated:
             return self.device.leader()
         if self.leader_file is None:
-            raise RuntimeError("no file with the stack ID is set")
+            raise RuntimeError("the shared folder of the Main is not known")
         return stackid.read_current(self.leader_file)
 
     def leader_state(self) -> tuple[str, str]:
@@ -191,7 +232,7 @@ class AuxRecEngine(StartsUp):
         if self.simulated:
             return "ok", "Listener: simulated main program, test stack IDs"
         if self.leader_file is None:
-            return "warning", "No file with the stack ID is set"
+            return "warning", "The shared folder of the Main is not known"
         if self.follower.error:
             return "error", f"Stack ID of the main program cannot be read: {self.follower.error}"
         return ("ok", "Listener: has the stack ID of the main program") if self.follower.known else ("idle", "Not read yet")
@@ -222,12 +263,15 @@ class AuxRecEngine(StartsUp):
         self._saves_to = folder
         self._check_disk()
         if not self.simulated and self.leader_file is None and self.host is None:
-            self._msg("No file with the stack ID is set: recordings will only get temporary names.", "WARN")
+            self._msg("The shared folder of the Main is not known (Settings, Main and Listeners): recordings will only get temporary names.", "WARN")
         self.device.start()
         rate = self.device.rate
         self.follower.restart()
+        if self.giver is not None:
+            self.giver.begin(self.cfg["channels"], rate)
         self.stim.listen()
         self.training.listen()
+        self.events.listen()
         with self._lock:
             self._bin = max(1, round(2 * rate / SHOWN_HZ))
             self._shown_rate = 2 * rate / self._bin if self._bin > 1 else rate
@@ -235,7 +279,8 @@ class AuxRecEngine(StartsUp):
             self._ring = np.full((max(1, round(self._shown_rate * SHOWN_S)), len(self.cfg["channels"])), np.nan)
             self._at = 0
         self._halt = halt = threading.Event()
-        blocks: queue.Queue = queue.Queue(maxsize=max(10, round(self.QUEUE_S * rate / self.device.block)))
+        self._block = self.device.block  # as it is written; read() can give smaller ones
+        blocks: queue.Queue = queue.Queue(maxsize=max(10, round(self.QUEUE_S * rate / self._block)))
         self.listening = True
         self._threads = [threading.Thread(target=self._look_before, args=(halt,), name="leader", daemon=True),
                          threading.Thread(target=self._read_loop, args=(halt, blocks), name="read board", daemon=True),
@@ -305,11 +350,14 @@ class AuxRecEngine(StartsUp):
             self.device.use(sections)
 
     def make_safe(self) -> None:
-        """The only outputs are the lines of the stimulation and the valves of the training."""
+        """The only outputs are the lines of the stimulation, and the valves of the training and the behaviour events."""
         try:
             self.stim.abort()
         finally:
-            self.training.stop()
+            try:
+                self.events.stop()
+            finally:
+                self.training.stop()
 
     def folder(self) -> Path:
         """As entered now. While it listens, the recordings go to the one that was checked at the start of it, _saves_to."""
@@ -379,12 +427,15 @@ class AuxRecEngine(StartsUp):
     def _end_board(self, item) -> str:
         if self._opener.is_alive():
             raise RuntimeError("The board does not answer.")
-        try:
-            self.training.close()
-        except Exception as error:
-            valves = f"The valves may be open: {error}. Close the water and the air by hand."
-        else:
-            valves = ""
+        for other in (self.others, self.giver):
+            if other is not None:
+                other.close()
+        valves = ""
+        for part in (self.events, self.training):
+            try:
+                part.close()
+            except Exception as error:
+                valves = f"The valves may be open: {error}. Close the water and the air by hand."
         try:
             self.stim.close()
         except Exception as error:
@@ -401,26 +452,48 @@ class AuxRecEngine(StartsUp):
         reason = ""
         trigger = self.cfg["trigger"]
         k = [c["name"] for c in self.cfg["channels"]].index(trigger["channel"])
+        quick = max(1, min(self._block, round(self.device.rate * float(self.cfg["analog_in"]["trigger_block_ms"]) / 1000)))
+        parts, first = [], 0  # of the next block for the disk; samples since the start of listening
+
+        def pass_on():
+            block = parts[0] if len(parts) == 1 else np.concatenate(parts)
+            parts.clear()
+            blocks.put(block, timeout=5)
+            self._show(block)
         try:
             while not halt.is_set():
                 if self.host is not None and self.simulated:
                     self.device.led = self.host.running()  # in place of the wire
+                self.device.block = quick if self.stim.looks or self.events.looks or self.giver is not None and self.giver.asked else self._block
                 block = self.device.read()
                 self.stim.feed(block[:, k] > float(trigger["threshold_v"]), self.device.rate, block)  # before the disk, which may be slow
+                since = self.stim.recording_since
+                self.events.feed(block, self.device.rate, since)
+                if self.giver is not None:
+                    self.giver.give(block, first, since)
+                first += len(block)
                 self.training.feed(block)
-                blocks.put(block, timeout=5)
-                self._show(block)
+                parts.append(block)
+                if sum(map(len, parts)) >= self._block:
+                    pass_on()
         except queue.Full:
             reason = "The disk does not keep up with writing"
         except Exception as error:
             reason = str(error) or type(error).__name__
         finally:
+            if parts and not reason.startswith("The disk"):
+                try:
+                    pass_on()
+                except queue.Full:
+                    reason = reason or "The disk does not keep up with writing"
+            self.device.block = self._block
             try:
                 self.device.stop()
             except Exception as error:
                 reason = reason or f"The board could not be stopped: {error}"
             halt.set()
             self.stim.ended()
+            self.events.ended()
             self.training.ended()
             blocks.put(reason)  # what was read before is still written
             if reason:
@@ -492,7 +565,7 @@ class AuxRecEngine(StartsUp):
 
     def _begin(self, part, rate):
         f = self._files[part] = _File(part, rate, self.cfg)
-        f.training = self.training.journal
+        f.training, f.events = self.training.journal, self.events.journal
         self._recording += 1
         f.look = self.follower.rise(part.follows, part.whole)
 
@@ -641,6 +714,11 @@ class AuxRecEngine(StartsUp):
                 rule = ""
                 f.problems.append(f"the events of the training could not be written: {error}")
             trained = {"training": rule} if rule else {}
+            try:
+                if rule := self.events.save_part(f.events, folder / f.base, f.part.first, f.part.first + samples + f.missing, f.part.rise, f.rate):
+                    trained["behaviour_events"] = rule
+            except OSError as error:
+                f.problems.append(f"the behaviour events could not be written: {error}")
         else:
             trained = {}
         if f.writer is not None:

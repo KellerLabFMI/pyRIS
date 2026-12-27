@@ -50,6 +50,7 @@ class StageJob:
         e = self.e
         if e.state == "recording":
             raise RuntimeError("Not possible during a recording.")
+        e._require_light()
         e._not_finding()
         e._not_calibrating()
         e._need("scanner", "digitizer", "stage")
@@ -88,12 +89,12 @@ class StageJob:
 
     # ------------------------------------------------------------------ images
     def _grab_halves(self, frames: int) -> np.ndarray:
-        """Two mean images of every channel from frames taken from now on, those of the even and of the odd ones:
+        """Two mean images of every channel from frames taken from now on, as they are scanned (scan.look_rate_hz), those of the even and of the odd ones:
         [half, channel, line, pixel], with the lines of the flyback."""
         e, scan, number = self.e, self._job["scan"], next(_ids)
         e.commands.put(("grab", {"number": number, "frames": frames, "layer": e.layer,
                                  "skip": max(1, int(e.cfg["zseries"]["settle_frames"]))}))
-        end = time.monotonic() + 20 + 3 * frames / scan.rate_hz
+        end = time.monotonic() + 20 + 3 * frames / scan.look_rate_hz
         while time.monotonic() < end:
             if self._cancelled():
                 raise Cancelled

@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from .config import PARTS, REPO_ROOT, private_folder, read_rig, shared_lab
+from .config import REPO_ROOT, kind_of, private_folder, read_rig, shared_lab
 
 README = """# lab-config
 
@@ -77,12 +77,12 @@ rig:
 MARK = "  template: true  # delete this line when the file is filled in. Until then {until}\n"
 COMPUTERS = """  computers: []  # Windows names of the computers that start with this setup, for example [PC-NAME] (hostname in a terminal)
   # aliases: {main: 'Microscope PC', 1: 'Dome PC'}  # names of the machines in the start window
+  # shared_folder: '//server/pyRIS'  # shared folder of the Main, only if it is not shared as pyRIS on the computer named above
 """
 
 # (setting, explanation, example): written into the file of a setup that has this setting
 EXAMPLES = (
     ("stack_id_folder", "The lab's folder with the stack IDs, the same for all setups. Until it is entered, pyRIS gives test numbers", "//server/share/StackIDs"),
-    ("current_stack_id_file", "The file with the running stack ID, the same one on all computers that record together", "//server/share/current_stackid.json"),
     ("mouse_folder", "Places, ROIs and reference images of each mouse", "//server/share/mice"),
     ("save_folder", "Where the recordings go", "D:/RawData"),
     ("digitizer.bitfile", "The FPGA program (.lvbitx) on this computer", "C:/path/to/program.lvbitx"),
@@ -116,7 +116,7 @@ def _setup(path: Path) -> str:
     text = TOP.format(name=place, place=place)
     if "/" not in place:
         text += MARK.format(until="no hardware of the setup is used") + COMPUTERS
-    elif path.parent.name in PARTS:
+    elif kind_of(path.parent.name):
         text += MARK.format(until="it counts as if it was not there")
     else:
         text = text.removesuffix("rig:\n")

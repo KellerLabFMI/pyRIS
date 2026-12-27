@@ -14,8 +14,6 @@ hardware:
   pulse_out: ni  # stimulation lines; touched only when a module of the Stimulation page is armed
   opto: false
 
-# current_stack_id_file: a path in the lab's network, so it is in the lab's private settings, not here.
-
 trigger:
   channel: Shutter
   threshold_v: 2.0  # preset of AuxRec
@@ -23,6 +21,9 @@ trigger:
 channels:  # The board and the inputs are not known: TODO.md. More signals are added in the window
   - {name: Shutter, input: "", values: "[0 1]", key: "[closed,open]", description: "Digital shutter signal, triggers 2P and aux recording"}
   - {name: Running, input: "", values: "[-10:0.1:10]", key: analog, description: Running speed encoded as a virtual position - diff to get speed}
+
+# Modules that the Stimulation page shows from the start; the user adds others there
+stim: {added: [dbs, tdcs, ttis]}
 
 # Stimulation (DBS, tDCS, tTIS): no line is known, so all modules are placeholders, never driven. They go into stim_lines, see TODO.md
 pulse_out:

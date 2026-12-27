@@ -23,8 +23,8 @@ imaging, an EEG or an ephys recorder, on the same computer or on another one.
 - **One file per rise:** each file of a long widefield recording gets its own auxiliary file. The seconds before and after overlap; nothing
   is missing between them, even if both times are 0. The main program's limit for the length of a file (Settings, Storage there) therefore holds for these files too.
 - **Files:** `S1-T<stack ID>.lvd` and `.ach`, as AuxRec wrote them.
-- **Stack ID:** the one of the main program, read from its file (`current_stack_id_file`, see
-  [Files](files.md#for-an-auxiliary-program)). If there is no new number, the recording is kept as `aux_<date>_<time>`, with a message that
+- **Stack ID:** the one of the main program, read from the
+  [shared folder of the Main](setups-and-devices.md#main-and-listeners-on-several-computers) (its form: [Files](files.md#for-an-auxiliary-program)). If there is no new number, the recording is kept as `aux_<date>_<time>`, with a message that
   stays until it is acknowledged.
 - **Channels** are in the table of the Channels page. They count as soon as you press Apply, without a restart; listening is interrupted for
   a moment. During a recording only *Show* can be changed.
@@ -47,6 +47,8 @@ imaging, an EEG or an ephys recorder, on the same computer or on another one.
 
 - **Stimulation:** the page *Stimulation* gives the pulses for ECT, TMS, opto and so on, started by the start trigger: see [Stimulation](stimulation.md).
 - **Training:** the page *Training* gives the mouse water or an air puff for its licks: see [Training](training.md).
+- **Triggers:** every trace, and what the other programs record (ROIs, electrophysiology, behaviour camera and so on), can start a stimulation, an air puff, water or an event of your own, also from another
+  computer: see [Triggers](triggers.md).
 
 ## The page VR controller
 

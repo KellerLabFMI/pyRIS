@@ -23,7 +23,7 @@ import numpy as np
 from ..calibration import GalvoCalibration, _box_blur, apply_map, calibrate, fit_map, grid_points
 from ..journal import commands
 from .opto import Pulses, turn_round
-from .scan import RESONANT, make_plan
+from .scan import RESONANT, pixel_time, plain_plan
 
 START = 10  # frames before the first mean image
 MIN_SNR = 8.0
@@ -38,7 +38,7 @@ def seen(mark: dict) -> bool:
 def geometry(cfg: dict) -> dict:
     """What decides which place of the tissue a pixel is. After a change the calibration does not hold any more."""
     galvos = {} if cfg["scan"]["mirrors"] == RESONANT else {
-        "mirrors": cfg["scan"]["mirrors"], "galvo_x_v": [float(v) for v in cfg["scanner"]["galvo_x_v"]], "pixel_us": float(cfg["scan"]["pixel_us"])}
+        "mirrors": cfg["scan"]["mirrors"], "galvo_x_v": [float(v) for v in cfg["scanner"]["galvo_x_v"]], "pixel_us": pixel_time(cfg)}
     return {**galvos, "pixels": int(cfg["scan"]["pixels"]), "lines": int(cfg["scan"]["lines"]),
             "resonance_hz": float(cfg["scan"]["resonance_hz"]),
             "resonant_amplitude_v": float(cfg["scanner"]["resonant_amplitude_v"]),
@@ -139,13 +139,14 @@ class HeadCalibration:
     def _scan(self):
         """The full field, one layer."""
         cfg = self.e.cfg
-        return make_plan({**cfg, "acquisition": {**cfg["acquisition"], "roi": None, "layers": 1}})
+        return plain_plan(cfg)
 
     def _start(self, words, volts, places) -> None:
         if self.busy:
             raise RuntimeError("The scan head is being calibrated: wait, or press Stop.")
         e, scan = self.e, self._scan()
         e._require_idle()
+        e._require_light()
         e._not_finding()
         e._need("scanner", "digitizer", "laser")
         pulses, windows = mark_plan(volts, e.cfg, scan.line_rate_hz, scan.roi[3])

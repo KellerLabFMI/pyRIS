@@ -64,9 +64,10 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Opto pulses: a hardware timed digital line of the scanner's board to the TTL input of the OBIS (`scanner.opto_line`), and two
       free counters (`scanner.opto_counters`) for light in the turn-round only. The present
       auxiliary program gives its opto signal on Dev2/ao3
-- [ ] Piezo: µm per volt (`piezo.um_per_v`) and its limits (`piezo.limit_v`, now 0 to 10 V). Iris does not make steps: it moves the
-      piezo steadily through all layers and back within the last 150 lines (`AO_LineFrame.vi`), so its images are tilted in z. pyRIS stands still at each
-      layer. To be decided which one is wanted
+- [ ] Piezo: µm per volt (`piezo.um_per_v`) and its limits (`piezo.limit_v`, now 0 to 10 V). Iris moves
+      the piezo steadily through all layers and back within the last 150 lines (`AO_LineFrame.vi`). pyRIS does the same since 2026-12-26
+- [ ] Piezo: compare the steady movement with *Stand still at each layer* (`acquisition.piezo_movement: steps`) on the setup: vibration and distortion of
+      the image, and the last 150 lines of the last layer. Then decide whether the steps stay in pyRIS
 - [ ] **MCM5000: the control box sends on the same serial line as this PC** (confirmed 2026-12-24). Two that send at once garble each other's
       commands, which have no checksum. pyRIS therefore does not open the stage (`stage.shared_line: true`), and the lab's present program
       must not be used together with the box either. Needed: a switch or a small filter device that lets only one of them send, first measured
@@ -121,7 +122,7 @@ refuses to guess: the device then stays "not found", with the missing setting in
       and without a scan, lit after the program was closed. Not while Iris runs its flicker: both would use counter 2 and the same line
 - [ ] `load_bin` and `readini` read a new recording
 - [ ] Auxiliary program: it reads the stack ID from `TempData\ExpIDlocal\ExpID.txt` now; pyRIS writes
-      `current_stack_id_file` (json) and stack IDs from the lab's new folder
+      it into the shared folder of the Main (docs/setups-and-devices.md), and takes stack IDs from the lab's new folder
 
 - [ ] `stack_id_folder`: `StackIDs` on the lab's NAS. It is empty (2026-12-23), the first number is 350000. Enter it in the lab's private settings when the full setup
       passed its tests; until then pyRIS uses test numbers

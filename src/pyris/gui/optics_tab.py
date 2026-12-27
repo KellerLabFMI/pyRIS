@@ -4,7 +4,6 @@ whether the current channels suit them. All numbers come from engine/optics.py."
 from __future__ import annotations
 
 import copy
-import re
 import shutil
 from pathlib import Path
 
@@ -12,7 +11,7 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
 from ..engine import optics as om
-from ..engine import rays
+from ..engine import ray_start
 from ..engine.config import has_opto, installed_cameras, resolve_path
 from ..engine.timing import channels_from_config
 from . import tables, theme
@@ -356,7 +355,7 @@ class OpticsTab(QtWidgets.QWidget):
         for key in ("main_dichroic", "blocker"):
             if s.get(key) == old:
                 s[key] = new
-        for cp in s.get("camera_paths", {}).values():
+        for cp in [step for p in s.get("camera_paths", {}).values() for step in (p, *(p.get("more") or []))]:
             for key in ("splitter", "emission"):
                 if cp.get(key) == old:
                     cp[key] = new
@@ -433,21 +432,25 @@ class OpticsTab(QtWidgets.QWidget):
         self.main_box = self._combo(s.get("main_dichroic"), names)
         self.paths_form.addRow("Primary dichroic", self.main_box)
         self.cam_boxes = {}
+        n = max(1, len(installed_cameras(self.cfg)) - 1, *(1 + len(p.get("more") or []) for p in (s.get("camera_paths") or {}).values()))
         for i in installed_cameras(self.cfg):
             cam = self.cfg["cameras"][i]
             cp = s.get("camera_paths", {}).get(str(i), {})
-            sp = self._combo(cp.get("splitter"), names)
-            use = QtWidgets.QComboBox()
-            use.addItems(["transmit", "reflect"])
-            use.setCurrentText(cp.get("splitter_use", "transmit"))
-            use.currentTextChanged.connect(self._paths_edited)
+            steps = []
+            for k, step in enumerate([cp, *(cp.get("more") or []), *[{}] * n][:n]):  # one after the other, as the light meets them
+                sp = self._combo(step.get("splitter"), names)
+                use = QtWidgets.QComboBox()
+                use.addItems(["transmit", "reflect"])
+                use.setCurrentText(step.get("splitter_use") or "transmit")
+                use.currentTextChanged.connect(self._paths_edited)
+                row = QtWidgets.QHBoxLayout()
+                row.addWidget(sp, 2)
+                row.addWidget(use, 1)
+                self.paths_form.addRow(f"Camera {i} ({cam['suffix']}) splitter" + f" {k + 1}" * (n > 1), row)
+                steps.append((sp, use))
             em = self._combo(cp.get("emission"), names)
-            row = QtWidgets.QHBoxLayout()
-            row.addWidget(sp, 2)
-            row.addWidget(use, 1)
-            self.paths_form.addRow(f"Camera {i} ({cam['suffix']}) splitter", row)
             self.paths_form.addRow(f"Camera {i} emission filter", em)
-            self.cam_boxes[i] = (sp, use, em)
+            self.cam_boxes[i] = (*steps[0], em, steps[1:])
         self._busy = False
 
     def _paths_edited(self, *_):
@@ -463,8 +466,9 @@ class OpticsTab(QtWidgets.QWidget):
         s["main_dichroic"] = val(self.main_box)
         # the path of a camera that is not on this rig is kept as it was
         s["camera_paths"] = {**(s.get("camera_paths") or {}),
-                             **{str(i): {"splitter": val(sp), "splitter_use": use.currentText(), "emission": val(em)}
-                                for i, (sp, use, em) in self.cam_boxes.items()}}
+                             **{str(i): {"splitter": val(sp), "splitter_use": use.currentText(), "emission": val(em),
+                                         **({"more": [{"splitter": val(a), "splitter_use": b.currentText()} for a, b in more]} if more else {})}
+                                for i, (sp, use, em, more) in self.cam_boxes.items()}}
         if has_opto(self.cfg):
             s["laser_nm"] = float(self.laser_nm.value()) or None
         self._save()
@@ -663,18 +667,9 @@ class OpticsTab(QtWidgets.QWidget):
         self.explorer.show_key(key)
         self.view_bar.setCurrentIndex(self.view_stack.indexOf(self.explorer))
 
-    def _ray_example(self) -> list[dict]:
-        """The ray diagram until the user changes it, with the first light and channel of this setup."""
-        channels, leds = self.channels(), self.cfg["leds"]
-        led = leds[channels[0]["led"]] if channels else leds[0] if leds else {}
-        return rays.example(led_nm=float(led.get("center_nm") or 470), emission_nm=self._emission_nm(channels),
-                            sensor_px=int((self.cfg.get("sensor") or {}).get("width") or 2048))
-
-    @staticmethod
-    def _emission_nm(channels) -> float:
-        """From the name of the first channel, for example ch525."""
-        found = re.search(r"[4-9]\d\d", channels[0]["suffix"]) if channels else None
-        return float(found.group()) if found else 525.0
+    def _ray_start(self) -> tuple[list[dict], list[str]]:
+        """The ray diagram until the user changes it, and what is missing there: made from the light path of this set-up."""
+        return ray_start.widefield(self.cfg, self.optics, self.channels())
 
     def _rays_changed(self, elements):
         """The user changed the ray diagram: keep it for this microscope."""
@@ -714,7 +709,10 @@ class OpticsTab(QtWidgets.QWidget):
         except Exception as error:  # a drawing problem must not hide the assessment
             self.lightpath.scene().clear()
             self.lightpath.scene().addSimpleText(f"Cannot draw the light path: {error}")
-        self.rays.show_setup(self.scope.get("rays"), self._ray_example())
+        try:
+            self.rays.show_setup(self.scope.get("rays"), *self._ray_start())
+        except Exception as error:  # nor must this one
+            self.rays.show_setup(self.scope.get("rays"), [], [f"Cannot make a ray diagram from this light path: {error}"])
         self.explorer.set_context(self.cfg, self.optics, self.scope, res["dyes"], self.channels())
         if not self._explorer_seeded:
             self.explorer.select_defaults(self.channels(), sample)
