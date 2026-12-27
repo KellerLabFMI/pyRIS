@@ -2,7 +2,7 @@
 
 What the two-photon and the widefield window have in common. The auxiliary recorder and the VR controller have fewer pages.
 
-**On this page:** [Parts of the window](#parts-of-the-window) · [Starting and closing](#starting-and-closing) · [Reporting an error](#reporting-an-error) · [Profiles](#profiles) ·
+**On this page:** [Parts of the window](#parts-of-the-window) · [Starting and closing](#starting-and-closing) · [Reporting an error](#reporting-an-error) · [Cleaning up](#cleaning-up) · [Profiles](#profiles) ·
 [Images and contrast](#images-and-contrast) · [Which channels are saved](#which-channels-are-saved) · [Recording](#recording) ·
 [Mouse ID and notes](#mouse-id-and-notes) · [Devices and test outputs](#devices-and-test-outputs) · [Settings](#settings) ·
 [Data viewer for any folder](#data-viewer-for-any-folder) · [Files of other microscopes, and NWB](#files-of-other-microscopes-and-nwb) · [Borders between panels](#borders-between-panels) · [Windows of their own](#windows-of-their-own) · [Look](#look)
@@ -63,6 +63,18 @@ drive of the save folder, and below it the MB/s that all programs together write
 - On a computer without a browser or GitHub account, *Copy* takes the text along.
 
 ![The report of a problem](screenshots/report.png)
+
+## Cleaning up
+
+*Clean up* is in the start window and in *Settings*. It shows how much is in the pyRIS folder, of which kind, and opens the folder of a line.
+
+- **Deleted, and only when you press *Clean up now*:** log files of earlier starts, and temporary files that a crash or a killed job has left behind.
+- **Never deleted:** recordings and their details, snapshots, laser power logs, PSFs, 3D reconstructions, places, labels, networks, users with their profiles, settings and
+  calibrations. What pyRIS does not know is not deleted either.
+- Above 10 GB pyRIS says so, about a minute after its start. The usual reason is a save folder in the pyRIS folder: choose one on another drive.
+- To keep the folder small for good, choose another drive in *Settings, General, Folder for the details of recordings*, too. Move the old ones there by hand.
+- While anything is recorded on this computer nothing is counted or deleted.
+- As before, log files older than 90 days, or beyond 500 MB, are deleted when pyRIS starts.
 
 ## Users, profiles and themes
 
