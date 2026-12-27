@@ -16,6 +16,7 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE, icon
 
 from ...engine.twophoton.flim import decay, offline
+from ...engine.twophoton.flim.lens import ALL
 from ...engine.twophoton.settings import pmt_name
 from .. import tables, theme
 from ..image_panel import view_flip
@@ -195,6 +196,12 @@ class FlimWindow(QtWidgets.QWidget):
                 self.detector.addItem(pmt_name(self.engine.cfg, k), k)
         self.detector.currentIndexChanged.connect(self._draw_again)
         f.addRow("Detector", self.detector)
+        self.plane = QtWidgets.QComboBox()
+        self.plane.setToolTip("Depth of the focus with the TAG lens, downwards from where it is without the lens. ROIs count the photons of this depth")
+        if self.flim.lens:
+            f.addRow("Depth", self.plane)
+            self._planes()
+        self.plane.activated.connect(self._other_plane)
         self.low, self.high = (self._number("tau_ns", 0, 100, 0.1, " ns", 2, i) for i in (0, 1))
         f.addRow("Colours from, to", theme.side_by_side(self.low, self.high))
         self.seconds = self._number("seconds", 0.5, 600, 1, " s", 1)
@@ -237,6 +244,9 @@ class FlimWindow(QtWidgets.QWidget):
         theme.body_layout(panel).addWidget(self.words)
         v.addWidget(panel)
 
+        if self.flim.lens:
+            v.addWidget(self._lens())
+
         panel = theme.Panel("Calibration")
         body = theme.body_layout(panel)
         self.calibration = theme.label("", wrap=True)
@@ -270,6 +280,42 @@ class FlimWindow(QtWidgets.QWidget):
         v.addStretch(1)
         self._model()
         return w
+
+    def _lens(self):
+        panel = theme.Panel("TAG lens")
+        f = theme.body_layout(panel, QtWidgets.QFormLayout)
+        planes = self._number("lens_planes", 1, 100, 1, whole=True)
+        planes.setToolTip("Equally far apart. More planes: fewer photons in each")
+        reach = self._number("lens_range_um", 1, 1000, 5, " µm", 1)
+        reach.setToolTip("How far the focus goes up and down from its middle. Measure it with beads at the voltage of the lens that you use")
+        for box in (planes, reach):
+            box.valueChanged.connect(self._planes)
+        f.addRow("Depths", planes)
+        f.addRow("Travel ±", reach)
+        up = QtWidgets.QCheckBox("Turn the depths round")
+        up.setToolTip("The photons cannot tell up from down: move the stage up, and see whether the cells go to deeper planes")
+        up.setChecked(bool(self.d["lens_up"]))
+        up.toggled.connect(lambda on: self.flim.set(lens_up=on))
+        f.addRow("", up)
+        self.depth_btn = self._button("Align depths", "Finds from the photons where in its period the lens turns round. Once, on cells at different depths; again after "
+                                      "any change at the lens", lambda: self._try(self.flim.align_depths))
+        f.addRow("", self.depth_btn)
+        return panel
+
+    def _planes(self, *_):
+        lens, now = self.flim.lens, self.flim.plane
+        self.plane.clear()
+        self.plane.addItem("All together", ALL)
+        for k in range(lens.planes):
+            self.plane.addItem(f"{lens.z_um(k):+.0f} µm", k)
+        if now >= lens.planes:
+            self.flim.set_plane(ALL)
+        self.plane.setCurrentIndex(max(0, self.plane.findData(self.flim.plane)))
+
+    def _other_plane(self, *_):
+        self.flim.set_plane(self.plane.currentData())
+        if self.saved is not None:
+            self.read(self.saved[0].info["path"])
 
     def _inputs(self) -> list:
         n = len(self.engine.channels)
@@ -330,6 +376,8 @@ class FlimWindow(QtWidgets.QWidget):
         self.csv_btn.setEnabled(bool(f.courses) and saved is None)
         self.dye_btn.setEnabled(running and f.view is not None)
         self.align_btn.setEnabled(running and f.view is not None)
+        if f.lens:
+            self.depth_btn.setEnabled(running and f.view is not None)
         self.fit_btn.setEnabled(self._fit is not None and saved is None)
         self.record.setEnabled(self.engine.state != "recording")
         self.open_btn.setEnabled(self._job is None and self.engine.state != "recording")
@@ -494,6 +542,7 @@ class FlimWindow(QtWidgets.QWidget):
         job = self._job = {"stop": False}
         self._part = 0.0
         regions, layer, sine = list(self.engine.regions), self.engine.layer, bool(self.d["sine"])
+        plane, lens = self.flim.plane, self.flim.lens  # as it is set now: it can have been aligned after the recording
 
         def progress(part):
             self._part = part
@@ -501,7 +550,7 @@ class FlimWindow(QtWidgets.QWidget):
 
         def work():
             try:
-                got = offline.load(path, regions, layer, sine, progress=progress)
+                got = offline.load(path, regions, layer, sine, progress=progress, plane=plane, lens=lens)
             except InterruptedError:
                 got = None
             except Exception as error:

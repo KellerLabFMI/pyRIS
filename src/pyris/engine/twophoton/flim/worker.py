@@ -1,6 +1,6 @@
 """The process of the photon timing unit.
 
-  unit -> loop -> writer thread -> .ptu, every record
+  unit -> loop -> writer thread -> .ptu, every record (with several boards each has a file of its own)
                \\-> show thread: images and decays of the last seconds, twice a second
 
 Every record goes to the writer first. The show thread may leave photons out when the computer is busy, and says so; the file never does. An error here
@@ -22,7 +22,9 @@ from .... import drivers
 from ...alone import Alone
 from ...workers import _high_priority, _queue_bytes
 from .decay import Clock, arrivals, responses
-from .images import Collector, masks, pulses_per_pixel
+from .device import each_board
+from .images import BOARD, Collector, joined, masks, pulses_per_pixel
+from .lens import Lens
 from .ptu import PtuWriter
 from .records import Decoder, Placer, raster_of
 
@@ -64,14 +66,17 @@ class Show(threading.Thread):
     EACH_S = 0.05  # what came in this time is added up at once: each time costs as much as many photons
     ROOM = 1 << 23  # records that may wait; above it photons are left out here, never in the file
 
-    def __init__(self, job, unit: dict, rates: dict, inputs, digitizer, lifetime, tell):
+    def __init__(self, job, units: list, inputs: list, digitizer, lifetime, tell):
+        """units: what Run says about each board; inputs: for each board the input of every detector. Each board has a clock of its own. They all get the same line
+        pulses, and are started before the scanner: so a line has the same number on all."""
         super().__init__(name="lifetimes", daemon=True)
-        self.plan, self.unit, self.tell, self.inputs = job["plan"], unit, tell, inputs
-        self.digitizer, self.lifetime, self.sync = digitizer, dict(lifetime), rates["sync"]
+        self.plan, self.tell, self.inputs = job["plan"], tell, joined(inputs)
+        self.digitizer, self.lifetime, self.sync = digitizer, dict(lifetime), units[0]["sync_hz"]
         self.line_offset = job["line_offset"]
-        self.decoder = Decoder()
-        self.placer = Placer(self.plan, self._raster(job["show"]), unit, self.sync, arrivals(responses(lifetime["calibration"], len(inputs)), inputs))
-        self.clock = Clock(unit["resolution_ps"], 1e9 / self.sync, unit["divider"])
+        self.decoders = [Decoder() for _ in units]
+        known, raster = responses(lifetime["calibration"], len(self.inputs)), self._raster(job["show"])
+        self.placers = [Placer(self.plan, raster, u, u["sync_hz"], arrivals(known, own)) for u, own in zip(units, inputs)]
+        self.clock = Clock(units[0]["resolution_ps"], 1e9 / self.sync, units[0]["divider"])
         self.collector = None
         self.left_out, self._problem, self._t = 0, "", time.monotonic()
         self.todo, self.wake = deque(), threading.Event()
@@ -84,10 +89,17 @@ class Show(threading.Thread):
 
     def _set(self, show) -> None:
         self.show = show
-        self.placer.raster = self._raster(show)
+        for p in self.placers:
+            p.raster = self._raster(show)
+        lens = Lens(**show["lens"]) if show.get("lens") else None
         self.collector = Collector(self.plan, self.clock, self.inputs, masks(show["regions"], self.plan) if self.plan.zoom == 1 else (), show["seconds"],
-                                   min(show["layer"], self.plan.layers - 1))
-        self.collector.lines1 = self.placer.number + 1
+                                   min(show["layer"], self.plan.layers - 1), lens, show.get("plane", -1))
+        self.collector.lines1 = self.number + 1
+
+    @property
+    def number(self) -> int:
+        """Of the last line."""
+        return max(p.number for p in self.placers)
 
     def offer(self, what) -> None:
         self.todo.append(what)
@@ -100,32 +112,34 @@ class Show(threading.Thread):
             self.wake.clear()
             while self.todo:
                 what = self.todo.popleft()
-                if isinstance(what, np.ndarray):
-                    more = [what]
-                    while self.todo and isinstance(self.todo[0], np.ndarray):
-                        more.append(self.todo.popleft())
-                    what = np.concatenate(more)
+                if isinstance(what, tuple):
+                    board, more = what[0], [what[1]]
+                    while self.todo and isinstance(self.todo[0], tuple) and self.todo[0][0] == board:
+                        more.append(self.todo.popleft()[1])
+                    what = board, np.concatenate(more)
                 if what is None:
                     return
                 try:
                     if isinstance(what, dict):
                         self._set(what)
                     else:
-                        self._records(what)
+                        self._records(*what)
                 except Exception as error:
                     self.tell("show_failed", str(error) or type(error).__name__)
                     return
 
-    def _records(self, records) -> None:
-        placed = self.placer.feed(self.decoder.feed(records))
-        if self.placer.problem and self.placer.problem != self._problem:
-            self._problem = self.placer.problem
+    def _records(self, board: int, records) -> None:
+        placer = self.placers[board]
+        placed = placer.feed(self.decoders[board].feed(records))
+        if placer.problem and placer.problem != self._problem:
+            self._problem = placer.problem
             self.tell("warning", self._problem)
         if placed is None:
             return
+        placed.input = placed.input + BOARD * board
         if len(records) > self.ROOM:
             self.left_out += len(placed.pixel)
-            self.collector.lines1 = placed.lines
+            self.collector.lines1 = max(self.collector.lines1, placed.lines)
         else:
             self.collector.add(placed)
         now = time.monotonic()
@@ -133,15 +147,22 @@ class Show(threading.Thread):
             self._t = now
             view = self.collector.view()
             if view is not None:
-                view.info = {**self.state(), "layer": self.collector.layer, "pulses_per_pixel": pulses_per_pixel(self.plan, self.placer.raster, self.sync, view.scans),
+                view.info = {**self.state(), "layer": self.collector.layer, "plane": self.collector.plane, "lens": self.collector.lens,
+                             "pulses_per_pixel": pulses_per_pixel(self.plan, placer.raster, self.sync, view.scans)
+                             * (self.collector.lens.share(self.collector.plane) if self.collector.lens else 1.0),
                              "roi": self.plan.roi, "flyback": self.plan.flyback_lines, "aspect": self.plan.aspect}
                 view.info["crowded"] = view.crowded()
+                if self.collector.lens:
+                    try:
+                        view.info["turn"] = self.collector.turn.find(self.collector.lens.phase)
+                    except RuntimeError as error:
+                        view.info["turn"] = str(error)
                 self.tell("view", view)
 
     def state(self) -> dict:
-        p = self.placer
-        return {"missed_lines": p.missed, "extra_pulses": p.lines.extra if p.lines else 0, "slipped": p.slipped, "left_out": self.left_out,
-                "lost": p.lost, "lines": p.number + 1, "pulse_us": p.pulse_us}
+        p = self.placers
+        return {"missed_lines": sum(x.missed for x in p), "extra_pulses": sum(x.lines.extra for x in p if x.lines), "slipped": sum(x.slipped for x in p),
+                "left_out": self.left_out, "lost": sum(x.lost for x in p), "lines": self.number + 1, "pulse_us": p[0].pulse_us}
 
     def finish(self) -> None:
         self.todo.append(None)
@@ -150,78 +171,107 @@ class Show(threading.Thread):
 
 
 class Run:
-    def __init__(self, job, unit, tell):
-        self.job, self.unit, self.tell = job, unit, tell
-        rates = unit.rates()
-        words = unit.warnings()
-        if words:
-            tell("warning", f"The unit warns: {words}")
-        laser = float(unit.d["laser_mhz"]) * 1e6
-        if abs(rates["sync"] / laser - 1) > 0.05:
-            raise RuntimeError(f"it counts {rates['sync'] / 1e6:.3g} million laser pulses per second, not {laser / 1e6:g}. Check that the laser runs, the cable of its "
-                               "pulses, and their trigger level")
-        self.about = {"model": unit.model, "serial": unit.serial, "record_type": unit.record_type, "resolution_ps": unit.resolution_ps, "divider": unit.divider,
-                      "sync_hz": rates["sync"], "line_marker": int(unit.d["line_marker"]), "frame_marker": int(unit.d["frame_marker"])}
-        self.details = {**job["details"], "unit": self.about, "inputs": unit.used} if job["path"] else None
-        self.writer = Writer(PtuWriter(job["path"], self.about, self.details, job["room"])) if job["path"] else None
-        self.show = Show(job, self.about, rates, unit.used, unit.cfg["digitizer"], unit.d, tell)
+    """One scan, with one board or several."""
+
+    def __init__(self, job, units: list, cfg, tell):
+        self.job, self.units, self.tell = job, units, tell
+        self.about, self.writers, self.rates = [], [], []
+        d, laser = cfg["lifetime"], float(cfg["lifetime"]["laser_mhz"]) * 1e6
+        for unit in units:
+            name = f"Board {unit.serial}: " if len(units) > 1 else ""
+            rates = unit.rates()
+            self.rates.append(rates)
+            words = unit.warnings()
+            if words:
+                tell("warning", f"{name}The unit warns: {words}")
+            if abs(rates["sync"] / laser - 1) > 0.05:
+                raise RuntimeError(f"{name}it counts {rates['sync'] / 1e6:.3g} million laser pulses per second, not {laser / 1e6:g}. Check that the laser runs, the "
+                                   "cable of its pulses, and their trigger level")
+            self.about.append({"model": unit.model, "serial": unit.serial, "record_type": unit.record_type, "resolution_ps": unit.resolution_ps, "divider": unit.divider,
+                               "sync_hz": rates["sync"], **{k: int(d[k]) for k in ("line_marker", "frame_marker", "lens_marker")}})
+        first = self.about[0]
+        for a in self.about[1:]:
+            if a["divider"] != first["divider"] or abs(a["resolution_ps"] / first["resolution_ps"] - 1) > 0.01:
+                raise RuntimeError("the boards time in different steps, so their photons cannot be shown together: use boards of the same kind")
         self.photons, self.problem, self.heard = 0, "", time.monotonic()
         self.trouble: dict = {}  # in this scan, in words; also in the file
-        self._rates_at, self._lines = time.monotonic(), 0
+        self._rates_at, self._line = time.monotonic(), 0
+        self.paths = [board_path(job["path"], k) for k in range(len(units))] if job["path"] else []
+        self.details = [{**(job["details"] or {}), "unit": a, "inputs": u.used, "boards": len(units)} for a, u in zip(self.about, units)]
+        self.show = None
         try:
-            unit.start(job["plan"])
+            for path, a, details in zip(self.paths, self.about, self.details):
+                self.writers.append(Writer(PtuWriter(path, a, details, job["room"])))
+            self.show = Show(job, self.about, [u.used for u in units], cfg["digitizer"], d, tell)
+            for unit in units:
+                unit.start(job["plan"])
         except Exception:
             self.end(None)
             raise
 
     def step(self) -> bool:
         """False: nothing has come."""
-        records = self.unit.read()
-        if len(records):
-            if self.writer is not None:
-                if self.writer.error:
-                    raise RuntimeError(f"the photons could not be written: {self.writer.error}")
-                self.writer.put(records)
-            self.photons += int(np.count_nonzero(records < 1 << 31))
-            self.show.offer(records)
-        for name, words in self.unit.trouble.items():
-            if name not in self.trouble:
-                self.trouble[name] = words
-                self.tell("trouble", words)
+        came = False
+        for k, unit in enumerate(self.units):
+            records = unit.read()
+            if len(records):
+                came = True
+                if self.writers:
+                    if self.writers[k].error:
+                        raise RuntimeError(f"the photons could not be written: {self.writers[k].error}")
+                    self.writers[k].put(records)
+                self.photons += int(np.count_nonzero(records < 1 << 31))
+                self.show.offer((k, records))
+            for name, words in unit.trouble.items():
+                if name not in self.trouble:
+                    self.trouble[name] = words
+                    self.tell("trouble", words)
         now = time.monotonic()
         if now - self._rates_at > RATES_S:
             self._rates_at = now
-            self.tell("rates", {**self.unit.rates(), "photons": self.photons, "queue": self.writer.waiting if self.writer else 0})
-            if self.show.placer.number != self._lines:
-                self._lines, self.heard = self.show.placer.number, now
-        return len(records) > 0
+            every = [u.rates() for u in self.units]
+            self.tell("rates", {"sync": every[0]["sync"], "inputs": [n for r in every for n in r["inputs"]], "photons": self.photons,
+                                "queue": sum(w.waiting for w in self.writers)})
+            if self.show.number != self._line:
+                self._line, self.heard = self.show.number, now
+        return came
 
     def end(self, details) -> dict:
-        """The scan is over. All that is still in the unit first."""
+        """The scan is over. All that is still in the units first."""
         try:
-            for _ in range(50 if not self.problem else 0):
+            for _ in range(50 if not self.problem and self.show else 0):
                 if not self.step():
                     break
         except Exception as error:
             self.problem = str(error)
-        try:
-            self.unit.stop()
-        except Exception as error:
-            self.problem = self.problem or str(error)
-        self.show.finish()
-        out = {"run": self.job["run"], "photons": self.photons, "path": self.job["path"], **self.show.state()}
-        if self.writer is not None:
-            self.writer.finish()
-            pulse = out["pulse_us"]
-            out["records"] = self.writer.file.records
+        for unit in self.units:  # every one, whatever the others say
             try:
-                self.writer.file.close({**self.details, **(details or {}), "problem": self.problem, "trouble": list(self.trouble.values()), "scanned_lines": out["lines"],
-                                        **{k: out[k] for k in ("missed_lines", "slipped", "lost", "pulse_us")}},
-                                       pulse and pulse * 1e-6)
+                unit.stop()
+            except Exception as error:
+                self.problem = self.problem or str(error)
+        state = {"lines": 0, "missed_lines": 0, "slipped": 0, "lost": 0, "pulse_us": None}
+        if self.show is not None:
+            self.show.finish()
+            state = self.show.state()
+        out = {"run": self.job["run"], "photons": self.photons, "path": self.job["path"], "records": 0, **state}
+        for k, (writer, about) in enumerate(zip(self.writers, self.details)):
+            writer.finish()
+            pulse = self.show.placers[k].pulse_us if self.show else None
+            out["records"] += writer.file.records
+            try:
+                writer.file.close({**about, **(details or {}), "problem": self.problem, "trouble": list(self.trouble.values()), "scanned_lines": out["lines"],
+                                   **{key: out[key] for key in ("missed_lines", "slipped", "lost")}, "pulse_us": pulse},
+                                  pulse and pulse * 1e-6)
             except (OSError, ValueError) as error:
                 self.problem = self.problem or str(error)
-            self.problem = self.problem or self.writer.error
+            self.problem = self.problem or writer.error
         return {**out, "problem": self.problem}
+
+
+def board_path(path, k: int) -> str:
+    """File of each board: the name for the first one, with _2, _3 at its end for the others."""
+    path = str(path)
+    return path if k == 0 else f"{path[:-4]}_{k + 1}{path[-4:]}"
 
 
 def flim_worker(cfg, commands, status, world):
@@ -231,7 +281,7 @@ def flim_worker(cfg, commands, status, world):
     def tell(kind, data=None):
         if not alone.gone:
             status.put((kind, data))
-    unit, run = None, None
+    units, run = [], None
 
     def end(details=None):
         nonlocal run
@@ -239,20 +289,33 @@ def flim_worker(cfg, commands, status, world):
         if r is not None:
             tell("done", r.end(details))
 
-    def open_unit():
-        nonlocal unit
-        if unit is not None:
+    def close_units() -> list:
+        """What went wrong."""
+        problems = []
+        while units:
+            try:
+                units.pop().close()
+            except Exception as error:
+                problems.append(str(error) or type(error).__name__)
+        return problems
+
+    def open_units():
+        if units:
             return
         try:
-            unit, _, found = drivers.connect(cfg, "lifetime", world=world)
-            tell("opened", {"label": unit.label, "device": found})
+            found = ""
+            for own in each_board(cfg):
+                unit, _, found = drivers.connect(own, "lifetime", world=world)
+                units.append(unit)
+            tell("opened", {"label": " and ".join(u.label for u in units), "device": found})
         except Exception as error:
+            close_units()  # all or none: images from half of the detectors would mislead
             tell("opened", {"error": str(error) or type(error).__name__})
-    open_unit()
+    open_units()
     try:
         while True:
             if alone.look():  # a recording that goes on without the window: until the scanner stops
-                if run is None or run.writer is None or alone.stop_asked or time.monotonic() - run.heard > SILENT_S:
+                if run is None or not run.writers or alone.stop_asked or time.monotonic() - run.heard > SILENT_S:
                     status.cancel_join_thread()
                     break
                 alone.goes_on()
@@ -265,12 +328,12 @@ def flim_worker(cfg, commands, status, world):
                 if kind == "quit":
                     break
                 if kind == "open":
-                    open_unit()
+                    open_units()
                 elif kind == "start":
                     end()
-                    if unit is None:
+                    if not units:
                         raise RuntimeError("the unit is not connected")
-                    run = Run(data, unit, tell)
+                    run = Run(data, units, cfg, tell)
                     tell("started", data["run"])
                 elif kind == "show" and run is not None:
                     run.show.offer(data)
@@ -289,10 +352,6 @@ def flim_worker(cfg, commands, status, world):
         try:
             end()
         finally:
-            if unit is not None:
-                try:
-                    unit.close()
-                except Exception as error:
-                    problem = str(error) or type(error).__name__
+            problem = "; ".join(close_units())
             alone.end()
             tell("closed", problem)

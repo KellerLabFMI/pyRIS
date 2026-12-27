@@ -258,14 +258,21 @@ TWOPHOTON: dict = {
     "lifetime": {  # fluorescence lifetime imaging, only with hardware.lifetime (flim/)
         "laser_mhz": 80.0,  # pulses of the laser
         "inputs": [1, 2],  # of the unit, for each detector; 0: not connected
+        "boards": [1, 1],  # board of each detector, if there are several of the same kind
+        "serials": ["", "", "", ""],  # of the boards, only with several
         "line_marker": 1,  # marker input with one pulse for each line
         "frame_marker": 0,  # with one at the start of each frame; 0: none
+        "lens_marker": 0,  # with one for each period of a TAG lens, which moves the focus up and down all the time; 0: no such lens
+        "lens_planes": 10,  # depths that the images are made for
+        "lens_range_um": 50.0,  # the focus goes so far up and down from its middle
+        "lens_phase": 0.0,  # part of a period from the pulse of the lens to one end of its travel (Align depths in the window for lifetimes)
+        "lens_up": False,  # that end is the upper one
         "marker_edge": "rising",
         "sync_level_mv": None,  # trigger levels: they depend on the detectors and the laser
         "input_level_mv": None,
         "sync_edge": "falling",
         "input_edge": "falling",
-        "zero_cross_mv": -10,  # TimeHarp 260 P
+        "zero_cross_mv": -10,  # TimeHarp 260 P, boards of Becker & Hickl
         "sync_divider": 0,  # 0: as small as the unit allows for this laser
         "sync_offset_ps": 0,
         "input_offset_ps": 0,

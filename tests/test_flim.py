@@ -18,7 +18,7 @@ from pyris.drivers.lifetime import simulated as sim
 from pyris.engine.config import load_config
 from pyris.engine.playback import Region
 from pyris.engine.twophoton.engine import TwoPhotonEngine
-from pyris.engine.twophoton.flim import decay, ptu
+from pyris.engine.twophoton.flim import decay, offline, ptu
 from pyris.engine.twophoton.flim.images import Collector, masks
 from pyris.engine.twophoton.flim.records import Decoder, Lines, Placer, encode, raster_of
 from pyris.engine.twophoton.scan import make_plan
@@ -530,7 +530,7 @@ def test_the_library_is_named_when_it_is_missing(tmp_path):
 
 # ------------------------------------------------------------------ the window
 @pytest.fixture
-def window(tmp_path):
+def window(tmp_path, request):
     from PySide6 import QtWidgets
 
     from labstyle import apply_plot_style, apply_style
@@ -538,7 +538,9 @@ def window(tmp_path):
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     apply_style(app)
     apply_plot_style()
-    e = TwoPhotonEngine(with_unit(tmp_path))
+    cfg = with_unit(tmp_path)
+    cfg["lifetime"].update(getattr(request, "param", {}))
+    e = TwoPhotonEngine(cfg)
     e.wait_ready()
     w = TwoPhotonWindow(e)
     w.show()
@@ -589,6 +591,37 @@ def test_the_window_for_lifetimes(window):
     assert not f.timer.isActive()
 
 
+@pytest.mark.parametrize("window", [{"lens_marker": 3, "lens_planes": 4, "lens_range_um": 30.0, "lens_phase": 0.3}], indirect=True)
+def test_the_window_shows_one_depth_of_the_lens(window):
+    w, e, wait = window
+    light(e)
+    w.lifetime_btn.click()
+    f = w.lifetimes
+    assert [f.plane.itemText(k) for k in range(f.plane.count())] == ["All together", "-22 µm", "-8 µm", "+8 µm", "+22 µm"] and not f.depth_btn.isEnabled()
+    e.start_recording()
+    wait(lambda: e.state == "idle" and e.flim.finished)
+    f.read(e.flim.finished["path"])
+    wait(lambda: f.saved)
+    whole = f.saved[0].counts.sum()
+    f.plane.setCurrentIndex(2)
+    f.plane.activated.emit(2)
+    wait(lambda: f.saved and f.saved[0].info["plane"] == 1)
+    assert 0 < f.saved[0].counts.sum() < 0.5 * whole and e.flim.plane == 1
+    f.live_btn.click()
+    e.start_live()
+    wait(lambda: e.flim.view is not None and e.flim.view.info["plane"] == 1 and f.depth_btn.isEnabled())
+
+
+def test_settings_of_boards_and_lens(tmp_path):
+    from PySide6 import QtWidgets
+
+    from pyris.gui.twophoton.settings import sections
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    cfg = with_unit(tmp_path)
+    fields = {f.path: f for f in next(s for s in sections(cfg) if s[0] == "Photon timing unit")[3]}
+    assert ("lifetime", "lens_marker") in fields and ("lifetime", "boards", 1) in fields and ("lifetime", "serials", 0) in fields
+
+
 def test_the_window_of_the_lab_setups_has_no_button(tmp_path):
     from PySide6 import QtWidgets
 
@@ -603,7 +636,7 @@ def test_the_window_of_the_lab_setups_has_no_button(tmp_path):
     app.processEvents()
 
 
-@pytest.mark.parametrize("name", UNITS)
+@pytest.mark.parametrize("name", [*UNITS, "spc150", "spc180n"])
 def test_a_new_setup_with_a_photon_timing_unit(tmp_path, name):
     """As in the window for a new setup: the unit is chosen, its wires are asked for, and the setup opens with simulated devices."""
     from pyris.engine import newrig
@@ -616,5 +649,292 @@ def test_a_new_setup_with_a_photon_timing_unit(tmp_path, name):
     cfg = load_config(path)
     asked = {".".join(map(str, p.path)) for p in catalogue.places(cfg) if p.kind == "lifetime"}
     assert cfg["hardware"]["lifetime"] == name and {"lifetime.laser_mhz", "lifetime.inputs.0", "lifetime.line_marker", "lifetime.sync_level_mv"} <= asked
-    assert ("lifetime.zero_cross_mv" in asked) == (name == "timeharp260")
+    assert ("lifetime.zero_cross_mv" in asked) == (name in ("timeharp260", "spc150", "spc180n"))
     assert drivers.kinds(cfg).count("lifetime") == 1
+
+
+# ------------------------------------------------------------------ TAG lens
+def test_the_phase_of_the_lens():
+    from pyris.engine.twophoton.flim.records import LensClock
+    khz, mhz = 188.7, 80.0
+    period = mhz * 1000 / khz
+    marks = np.floor(np.arange(4000) * period).astype(np.int64)
+    marks = np.delete(marks, [900, 901, 2000])  # some were not seen
+    at = np.sort(np.random.default_rng(1).uniform(20 * period, marks[-1], 20_000))
+    clock = LensClock()
+    clock.feed(marks[:30])
+    got = []
+    for a in range(int(marks[30]), int(marks[-1]) - 50_000, 50_000):
+        clock.feed(marks[(marks >= a) & (marks < a + 50_000)])
+        got.append(clock.phase(at[(at >= a) & (at < a + 50_000)]))
+    got = np.concatenate(got)
+    late = at[at >= marks[30]][:len(got)]
+    off = (got - late / period + 0.5) % 1 - 0.5
+    assert len(got) > 18_000 and np.abs(off).max() < 0.005
+    assert np.isnan(clock.phase(np.array([marks[-1] + 30 * period]))).all()  # the lens was switched off
+
+
+def test_planes_of_the_lens():
+    from pyris.engine.twophoton.flim.lens import ALL, Lens
+    a = Lens(8, 40.0, 0.3, False)
+    assert a.plane_of(np.array([0.3, 0.8, np.nan])).tolist() == [7, 0, ALL] and Lens(8, 40.0, 0.3, True).plane_of(np.array([0.3])).tolist() == [0]
+    assert [a.z_um(k) for k in (0, 7)] == [-35, 35] and sum(a.share(k) for k in range(8)) == pytest.approx(1)
+    seen = np.bincount(a.plane_of(np.random.default_rng(0).random(200_000)), minlength=8) / 200_000
+    assert np.allclose(seen, [a.share(k) for k in range(8)], atol=0.005)
+
+
+def with_lens(tmp_path, **more):
+    cfg = with_unit(tmp_path)
+    cfg["acquisition"]["roi"] = None
+    cfg["lifetime"].update(lens_marker=3, lens_planes=5, lens_range_um=30.0, lens_phase=0.1, **more)
+    return cfg
+
+
+def test_depths_with_a_tag_lens(tmp_path):
+    from pyris.engine.twophoton.flim.lens import ALL, Lens
+    e = TwoPhotonEngine(with_lens(tmp_path, seconds=4.0))
+    try:
+        e.wait_ready()
+        light(e)
+        e.go({"z_fine": 150.0})
+        until(e, lambda: e._way is None and abs(e.position()["z_fine"] - 150) < 0.1)
+        e.start_live()
+        until(e, lambda: e.flim.view is not None and not isinstance(e.flim.view.info["turn"], str) and e.flim.view.seconds > 2.5, 40)
+        both = float(e.flim.view.counts.sum())
+        phase = e.flim.align_depths()
+        assert min(abs((phase - sim.SimulatedLifetime.LENS_PHASE - half + 0.5) % 1 - 0.5) for half in (0, 0.5)) < 0.02
+        e.flim.set(lens_phase=sim.SimulatedLifetime.LENS_PHASE)
+        e.flim.set_plane(2)
+        until(e, lambda: e.flim.view is not None and e.flim.view.info["plane"] == 2 and e.flim.view.seconds > 2.5, 30)
+        assert 0 < e.flim.view.counts.sum() < 0.5 * both
+        e.stop()
+        e.wait_idle(20)
+        e.start_recording()
+        e.wait_idle(30)
+        until(e, lambda: e.flim.finished)
+    finally:
+        e.shutdown()
+    path = e.flim.finished["path"]
+    whole, _ = offline.load(path)
+    parts = [offline.load(path, plane=k)[0] for k in range(5)]
+    assert whole.info["plane"] == ALL and 0.9 < sum(p.counts.sum() for p in parts) / whole.counts.sum() <= 1.0
+    turned = offline.load(path, plane=0, lens=Lens(5, 30.0, sim.SimulatedLifetime.LENS_PHASE, True))[0]
+    assert np.array_equal(turned.counts, parts[4].counts)
+
+
+# ------------------------------------------------------------------ several boards
+def test_two_boards_make_one_image(tmp_path):
+    cfg = with_unit(tmp_path)
+    cfg["lifetime"].update(inputs=[1, 1], boards=[1, 2], serials=["A1", "B2", "", ""])
+    e = TwoPhotonEngine(cfg)
+    try:
+        e.wait_ready()
+        assert e.flim.state["label"].count("simulated photon timing unit") == 2
+        light(e)
+        e.start_live()
+        until(e, lambda: e.flim.view is not None and e.flim.view.counts.sum(axis=(1, 2)).min() > 3000, 30)
+        assert e.flim.view.detectors == [0, 1]
+        e.stop()
+        e.wait_idle(20)
+        e.start_recording()
+        e.wait_idle(30)
+        until(e, lambda: e.flim.finished)
+        f = e.flim.finished
+        assert f["problem"] == ""
+    finally:
+        e.shutdown()
+    second = f["path"].replace("_photons.ptu", "_photons_2.ptu")
+    a, b = ptu.details_of(f["path"]), ptu.details_of(second)
+    assert (a["unit"]["serial"], b["unit"]["serial"], a["inputs"], b["inputs"], a["boards"]) == ("A1", "B2", [0, None], [None, 0], 2)
+    view, _ = offline.load(f["path"])
+    assert np.array_equal(view.counts, offline.load(second)[0].counts) and view.counts.sum(axis=(1, 2)).min() > 3000
+    os.remove(second)
+    with pytest.raises(ValueError, match="_photons_2.ptu"):
+        offline.load(f["path"])
+
+
+def test_boards_that_make_no_sense(tmp_path):
+    from pyris.engine.twophoton.flim.device import each_board
+    cfg = make(tmp_path)
+    assert each_board(cfg) == [cfg]
+    for more, words in (({"boards": [1, 3]}, "without a gap"), ({"boards": [1, 2]}, "serial"), ({"boards": [1, 2], "serials": ["7", "7"]}, "serial")):
+        cfg["lifetime"].update(serials=["", ""])
+        cfg["lifetime"].update(more)
+        with pytest.raises(RuntimeError, match=words):
+            each_board(cfg)
+    cfg["lifetime"].update(boards=[2, 2], inputs=[1, 2], serials=["1", "2"])
+    with pytest.raises(RuntimeError, match="gap"):
+        each_board(cfg)
+
+
+# ------------------------------------------------------------------ Becker & Hickl, with a stand-in for their library
+class Spcm:
+    """What SPCM-DLL does, as its manual says. Boards: {number: (kind, serial number)}."""
+
+    def __init__(self, boards, records=(), rates=(80e6, 1.5e6)):
+        self.boards, self.records, self.rates = boards, [np.asarray(r, np.uint32) for r in records], rates
+        self.calls, self.set, self.state, self.opened = [], {}, 0, 0
+
+    def __getattr__(self, name):
+        if not name.startswith("SPC_"):
+            raise AttributeError(name)
+
+        def f(*args):
+            plain = [a.value if isinstance(a, (ctypes.c_short, ctypes.c_float)) else a for a in args]
+            self.calls.append((name[4:], *[a for a in plain if isinstance(a, (int, float))]))
+            return getattr(self, "do_" + name[4:], lambda *a: 0)(*plain)
+        return f
+
+    def do_init(self, path):
+        assert b"SPCM" in open(path, "rb").readline()
+        self.opened += 1
+        return 0 if self.boards else -31
+
+    def do_close(self):
+        self.opened -= 1
+        return 0
+
+    def do_get_init_status(self, k): return 0 if k in self.boards else -1
+    def do_test_id(self, k): return self.boards[k][0]
+
+    def do_get_eeprom_data(self, k, ref):
+        ref._obj.serial = self.boards[k][1].encode()
+        return 0
+
+    def do_get_error_string(self, code, text, n):
+        text.value = b"a word of the maker"
+        return 0
+
+    def do_set_parameter(self, k, what, value):
+        self.set[k, what] = value
+        return 0
+
+    def do_get_parameter(self, k, what, ref):
+        ref._obj.value = self.set[k, what] * (1.0007 if what == 8 else 1)  # the range is rounded
+        return 0
+
+    def do_read_rates(self, k, ref):
+        ref._obj.sync, ref._obj.cfd = self.rates
+        return 0
+
+    def do_get_sync_state(self, k, ref):
+        ref._obj.value = 1
+        return 0
+
+    def do_test_state(self, k, ref):
+        ref._obj.value = self.state
+        return 0
+
+    def do_read_fifo(self, k, n, buffer):
+        r = self.records.pop(0) if self.records else np.empty(0, np.uint32)
+        assert n._obj.value >= 2 * len(r)
+        ctypes.memmove(buffer, r.ctypes.data, r.nbytes)
+        n._obj.value = 2 * len(r)
+        return 0
+
+
+def spc_board(tmp_path, monkeypatch, name, library, **settings):
+    from pyris.drivers import becker_hickl
+    monkeypatch.setattr(becker_hickl.Spcm, "load", classmethod(lambda cls, entered: library))
+    cfg = make(tmp_path)
+    cfg["lifetime"].update({"sync_level_mv": -100, "input_level_mv": -50, "inputs": [1, 0], "line_marker": 2, **settings})
+    return drivers.load("lifetime", name)(cfg)
+
+
+def spc_records(pulse, late, what, special, steps=4096):
+    """Photons and markers as such a board writes them: the time to the next laser pulse, turns of the clock in the next record or in one of their own."""
+    turns = np.diff(np.asarray(pulse) // steps, prepend=0)
+    out = []
+    for p, d, w, s, n in zip(np.asarray(pulse) % steps, late, what, special, turns):
+        if n > 1:
+            out.append(1 << 31 | 1 << 30 | int(n) - 1)
+        out.append((1 << 31 | 1 << 28 if s else (steps - 1 - int(d)) << 16) | int(w) << 12 | (1 << 30 if n else 0) | int(p))
+    return np.array(out, np.uint32)
+
+
+def test_records_of_becker_and_hickl():
+    from pyris.drivers.becker_hickl import SpcReader
+    rng = np.random.default_rng(3)
+    n = 20_000
+    pulse = np.cumsum(rng.integers(0, 400, n) + (rng.random(n) < 0.001) * 50_000)
+    special = rng.random(n) < 0.05
+    what = np.where(special, rng.choice([1, 2, 4], n), rng.integers(0, 16, n))
+    late = np.where(special, 0, rng.integers(0, 4096, n))
+    raw = spc_records(pulse, late, what, special)
+    raw = np.insert(raw, 100, 1 << 31)  # a photon that is not valid
+    reader, decoder = SpcReader(), Decoder()
+    blocks = [decoder.feed(reader.feed(x)) for x in pieces(raw, rng)]
+    got = [np.concatenate([getattr(b, k) for b in blocks]) for k in ("pulse", "dtime", "input", "marker", "bits")]
+    photon = ~special
+    for a, b in zip(got, (pulse[photon], late[photon], what[photon], pulse[special], what[special])):
+        assert np.array_equal(a, b)
+    with pytest.raises(RuntimeError, match="lost"):
+        reader.feed(np.array([1 << 29], np.uint32))
+
+
+@pytest.mark.parametrize("name, kind, model", [("spc150", 150, "SPC-150"), ("spc150", 151, "SPC-150N"), ("spc180n", 180, "SPC-180N")])
+def test_a_board_of_becker_and_hickl(tmp_path, monkeypatch, name, kind, model):
+    from pyris.drivers import becker_hickl as bh
+    library = Spcm({0: (kind, "3A0001")}, [spc_records([5, 9000], [10, 0], [0, 2], [0, 1])])
+    u = spc_board(tmp_path, monkeypatch, name, library)
+    u.open()
+    assert u.model == model and u.serial == "3A0001" and u.divider == 1
+    s = {k: v for (_, k), v in library.set.items()}
+    assert s[bh.MODE] == 5 and s[bh.MACRO_CLOCK] == 1 and s[bh.CFD_LOW] == -50 and s[bh.SYNC_LEVEL] == -100
+    assert s[bh.ROUTING] == 1 << 9 | 1 << 13 and s[bh.PIXEL_CLOCK] == 0  # only marker 1 of the maker, and its rising edge
+    assert s[bh.TAC_GAIN] == 3 and u.resolution_ps * 4096 > 12_500 / 0.95
+    assert u.rates()["sync"] == 80e6
+    u.start(None)
+    b = Decoder().feed(u.read())
+    assert b.pulse.tolist() == [5] and b.dtime.tolist() == [10] and b.marker.tolist() == [9000] and b.bits.tolist() == [2] and len(u.read()) == 0
+    library.state = 0x400
+    with pytest.raises(RuntimeError, match="lost"):
+        u.read()
+    u.close()
+    names = [c[0] for c in library.calls]
+    assert names.count("start_measurement") == names.count("stop_measurement") == 1 and names[-1] == "close" and library.opened == 0
+
+
+def test_two_boards_of_becker_and_hickl_share_the_library(tmp_path, monkeypatch):
+    library = Spcm({0: (150, "1"), 1: (150, "2")})
+    for k in "ab":
+        (tmp_path / k).mkdir()
+    a, b = (spc_board(tmp_path / f, monkeypatch, "spc150", library, serial=s) for f, s in (("a", "1"), ("b", "2")))
+    a.open(), b.open()
+    assert (a.number, b.number, library.opened) == (0, 1, 1)
+    a.close()
+    assert library.opened == 1
+    b.start(None)
+    b.close()
+    assert library.opened == 0
+
+
+def test_what_a_board_of_becker_and_hickl_refuses(tmp_path, monkeypatch):
+    for k, (words, name, boards, more) in enumerate((
+            ("no board", "spc150", {}, {}), ("2 boards found", "spc150", {0: (150, "1"), 1: (150, "2")}, {}), ("SPC-150, not one", "spc180n", {0: (150, "1")}, {}),
+            ("negative", "spc150", {0: (150, "1")}, {"sync_level_mv": 100}), ("1, 2 or 4", "spc150", {0: (150, "1")}, {"sync_divider": 8}),
+            ("not entered", "spc150", {0: (150, "1")}, {"input_level_mv": None}), ("lens_marker", "spc150", {0: (150, "1")}, {"lens_marker": 2}))):
+        (tmp_path / str(k)).mkdir()
+        library = Spcm(boards)
+        u = spc_board(tmp_path / str(k), monkeypatch, name, library, **more)
+        with pytest.raises(RuntimeError, match=words):
+            u.open()
+        u.close()
+        assert library.opened == 0
+
+
+def test_places_and_lifetimes_with_becker_and_hickl(tmp_path):
+    """The same photons as records of either maker make the same image."""
+    from pyris.drivers.becker_hickl import SpcReader
+    cfg, plan = scene(tmp_path)
+    records, _ = taken(cfg, plan, stripes(plan), frames=20)
+    b = Decoder().feed(records)
+    photons, marks = len(b.pulse), len(b.marker)
+    pulse = np.concatenate([b.pulse, b.marker])
+    order = np.argsort(pulse, kind="stable")
+    late = np.concatenate([b.dtime * 25 // 16 + 100, np.zeros(marks, int)]).astype(int)
+    raw = spc_records(pulse[order], late[order], np.concatenate([b.input, b.bits])[order], (np.arange(photons + marks) >= photons)[order])
+    a, _ = collect(cfg, plan, records, unit_of(cfg))
+    c, placer = collect(cfg, plan, SpcReader().feed(raw), unit_of(cfg, resolution=16.0))
+    assert placer.missed == 0 and c.counts.sum() == pytest.approx(a.counts.sum(), rel=0.01)
+    assert np.abs(c.counts[0] - a.counts[0]).sum() < 0.05 * a.counts[0].sum()

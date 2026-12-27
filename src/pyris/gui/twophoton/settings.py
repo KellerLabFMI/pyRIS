@@ -84,13 +84,17 @@ def _lifetime(cfg: dict) -> list:
               for k, d in enumerate(cfg["detectors"]) if k < len(cfg["lifetime"]["inputs"])),
             F(("lifetime", "line_marker"), "Marker input with the line pulses", "int", lo=1, hi=4),
             F(("lifetime", "frame_marker"), "Marker input with the start of each frame", "int", lo=0, hi=4, tip="0: none"),
+            F(("lifetime", "lens_marker"), "Marker input with the pulses of a TAG lens", "int", lo=0, hi=4, tip="0: there is no such lens"),
             F(("lifetime", "marker_edge"), "A marker begins when the voltage", "choice", edge),
             F(("lifetime", "sync_level_mv"), "Trigger level of the laser pulses (mV)", "number"),
             F(("lifetime", "input_level_mv"), "Trigger level of the photons (mV)", "number"),
             F(("lifetime", "sync_offset_ps"), "Laser pulses: delay", "int", lo=-99999, hi=99999, suffix=" ps"),
             F(("lifetime", "input_offset_ps"), "Photons: delay", "int", lo=-99999, hi=99999, suffix=" ps"),
             F(("lifetime", "serial"), "Serial number of the unit", tip="Only needed if several are connected"),
-            F(("lifetime", "library"), "Library of PicoQuant", tip="Folder or file. Only needed if Windows does not find it")]
+            F(("lifetime", "library"), "Library of its maker", tip="Folder or file. Only needed if Windows does not find it"),
+            *(F(("lifetime", "boards", k), f"{d['name']}: number of its board", "int", lo=1, hi=4, tip="With several boards at once. Each needs the pulses of the laser and of the lines")
+              for k, d in enumerate(cfg["detectors"]) if k < len(cfg["lifetime"]["boards"])),
+            *(F(("lifetime", "serials", k), f"Board {k + 1}: serial number", tip="Only with several boards") for k in range(len(cfg["lifetime"]["serials"])))]
 
 
 def sections(cfg: dict) -> list[tuple]:

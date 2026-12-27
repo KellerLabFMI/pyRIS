@@ -184,6 +184,38 @@ class Placed:
     input: np.ndarray
     line: np.ndarray  # as scanned, from the first pulse on
     lines: int  # so many lines have begun so far
+    phase: np.ndarray | None = None  # with a TAG lens: part of its period since its pulse, NaN where that is not known
+    seen: tuple | None = None  # with a TAG lens: pixels and phases at even steps of time, for how long each place was lit at each depth
+
+
+class LensClock:
+    """Where in its period a TAG lens was at each photon. It swings by itself at some 100 kHz and gives one pulse for each period."""
+
+    FEW = 20  # without its pulse for so many periods, nobody knows where it is
+    KEEP = 64
+
+    def __init__(self):
+        self.period, self._known = None, np.zeros(0)  # both in counted pulses; the last pulses of the lens
+
+    def feed(self, marks: np.ndarray) -> None:
+        """Its pulses in some records."""
+        known = self._known = np.concatenate([self._known[-self.KEEP:], marks])
+        if len(known) > 8:
+            steps = np.diff(known)
+            middle = float(np.median(steps))
+            even = steps[np.abs(steps - middle) < 0.25 * middle]
+            if len(even) and middle > 0:
+                now = float(even.mean())
+                self.period = now if self.period is None or abs(now / self.period - 1) > 0.02 else self.period + 0.1 * (now - self.period)
+
+    def phase(self, at: np.ndarray) -> np.ndarray:
+        """at: when light was made, during the records that came last."""
+        known = self._known
+        if self.period is None:
+            return np.full(len(at), np.nan, np.float32)
+        k = np.searchsorted(known, at, side="right") - 1
+        since = (at - known[np.maximum(k, 0)] - 0.5) / self.period  # its pulse came somewhere within a counted one
+        return np.where((k >= 0) & (since < self.FEW), since % 1.0, np.nan).astype(np.float32)
 
 
 class Placer:
@@ -204,6 +236,7 @@ class Placer:
         self.lines, self.at, self.number, self.slipped = None, None, -1, 0  # at, number: of the last line
         self._waiting: list = []
         self.problem = ""
+        self.lens = LensClock() if unit.get("lens_marker") else None
 
     @property
     def missed(self) -> int:
@@ -236,7 +269,8 @@ class Placer:
                 return None
             blocks, self._waiting = self._waiting, []
             done = [self._place(b) for b in blocks]
-            return Placed(*(np.concatenate([getattr(p, k) for p in done]) for k in ("pixel", "dtime", "input", "line")), done[-1].lines)
+            return Placed(*(np.concatenate([getattr(p, k) for p in done]) for k in ("pixel", "dtime", "input", "line")), done[-1].lines,
+                          *((np.concatenate([p.phase for p in done]), tuple(np.concatenate([p.seen[k] for p in done]) for k in (0, 1))) if self.lens else ()))
         return self._place(block)
 
     def _clock(self) -> bool:
@@ -273,7 +307,8 @@ class Placer:
         start = np.repeat(np.concatenate([[self.at or 0.0], begins]), gaps)
         if len(at):
             self.at, self.number = float(begins[-1]), int(number[-1])
-        t = (b.pulse - start) * self.pulse_us + self._pulse_of(b) * (self.period * 1e-3)
+        made = self._pulse_of(b) * (self.period * 1e-3 / self.pulse_us)  # counted from the pulse in the record
+        t = (b.pulse - start + made) * self.pulse_us
         later = np.floor(t / self.raster.line_us).astype(np.int64)  # lines whose own pulse is missing
         begun = line >= 0  # photons before the first line pulse belong nowhere
         line, t = line + later, t - later * self.raster.line_us
@@ -281,7 +316,20 @@ class Placer:
         use = begun & (x >= 0)
         line = line[use]
         y = line % self.plan.swept_lines // self.plan.line_average
-        return Placed(y * self.raster.pixels + x[use], b.dtime[use], b.input[use], line, self.number + 1)
+        depths = ()
+        if self.lens:
+            self.lens.feed(b.marker[(b.bits & 1 << self.unit["lens_marker"] - 1) != 0])
+            depths = self.lens.phase(b.pulse + made)[use], self._lit(begins, number)
+        return Placed(y * self.raster.pixels + x[use], b.dtime[use], b.input[use], line, self.number + 1, *depths)
+
+    def _lit(self, begins: np.ndarray, number: np.ndarray) -> tuple:
+        """What lines light at even steps of time, whether a photon comes or not: (pixels, phases of the lens)."""
+        r, step = self.raster, 8
+        t = np.tile(r.delay_us + (np.arange(r.width // step) + 0.5) * step * r.pixel_us, len(begins))
+        begins, number = (np.repeat(v, r.width // step) for v in (begins, number))
+        x = r.place(t, number % 2 == 1)
+        use = x >= 0
+        return number[use] % self.plan.swept_lines // self.plan.line_average * r.pixels + x[use], self.lens.phase(begins[use] + t[use] / self.pulse_us)
 
     def _by_frames(self, frames, at, number) -> np.ndarray:
         """A frame begins with a line whose number is a whole number of frames. If not, pulses were lost that the time between lines did not show."""

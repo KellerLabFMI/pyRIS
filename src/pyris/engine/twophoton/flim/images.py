@@ -8,8 +8,15 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .decay import Clock, Response, corrected, tau_of
+from .lens import ALL, PhaseFinder
 
 WHOLE = "Whole image"
+BOARD = 64  # with several boards the inputs of the second one are counted from here on, those of the third one from twice as many
+
+
+def joined(inputs: list) -> list:
+    """inputs: for each board the input of every detector, None: not at this board. -> The input of each detector, counted through all boards."""
+    return [next((BOARD * b + of[k] for b, of in enumerate(inputs) if of[k] is not None), None) for k in range(len(inputs[0]))]
 
 
 @dataclass
@@ -58,8 +65,12 @@ class Collector:
 
     PIECE_S = 0.25
 
-    def __init__(self, plan, clock: Clock, inputs: list, regions=(), seconds: float | None = 5.0, layer: int = 0):
-        """inputs: of each detector, None: not connected. regions: (name, layer, mask of the frame). seconds None: all."""
+    def __init__(self, plan, clock: Clock, inputs: list, regions=(), seconds: float | None = 5.0, layer: int = 0,
+                 lens=None, plane: int = ALL):
+        """inputs: of each detector, None: not connected. regions: (name, layer, mask of the frame). seconds None: all. lens, plane: with a TAG lens (lens.py), the
+        plane whose photons are taken."""
+        self.lens, self.plane = lens, plane
+        self.turn = PhaseFinder(plan.shape) if lens else None
         self.plan, self.clock, self.layer, self.seconds = plan, clock, layer, seconds
         self.detectors = [k for k, n in enumerate(inputs) if n is not None]
         self.row_of = np.full(256, -1, np.int16)
@@ -89,8 +100,13 @@ class Collector:
         first = self.lines1
         if self.now is None:
             self.now, self.now[2] = self._empty(), first
-        self.lines1 = self.now[3] = placed.lines
+        self.lines1 = self.now[3] = max(self.lines1, placed.lines)  # several boards: one can be a little behind the other
         self.photons += len(placed.pixel)
+        if self.lens is not None:
+            self.turn.add(placed)
+            if self.plane != ALL:
+                use = self.lens.plane_of(placed.phase) == self.plane
+                placed = type(placed)(*(getattr(placed, k)[use] for k in ("pixel", "dtime", "input", "line")), placed.lines)
         layer = placed.line // swept % self.plan.layers if self.plan.layers > 1 else None
         here = layer == self.layer if layer is not None else None
         rows = self.row_of[placed.input]
@@ -115,6 +131,8 @@ class Collector:
 
     def _cut(self) -> None:
         piece, self.now = self.now, None
+        if self.turn is not None and self.seconds is not None:
+            self.turn.forget()
         if self.sum is None:
             self.sum = [piece[0].copy(), piece[1].copy()]
         else:

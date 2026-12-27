@@ -10,6 +10,7 @@ import csv
 import multiprocessing as mp
 import queue
 import time
+from dataclasses import asdict
 
 from ... import journal
 from ...config import save_overrides
@@ -17,11 +18,14 @@ from ...savefile import write_text
 from ...shutdown import NotUsed, end_process
 from ..scan import line_shift
 from .decay import Response, response_from, responses
+from .device import boards_of
 from .images import View
+from .lens import ALL, Lens
 from .worker import flim_worker
 
 BYTES_PER_S = 40e6  # that are kept free on the disk: 10 million photons per second
-SHOWN = ("seconds", "sine")  # settings that change what is collected
+LENS = ("lens_planes", "lens_range_um", "lens_phase", "lens_up")
+SHOWN = ("seconds", "sine", *LENS)  # settings that change what is collected
 
 
 class Flim:
@@ -31,6 +35,7 @@ class Flim:
     def __init__(self, engine):
         self.e, self.d = engine, engine.cfg["lifetime"]
         self.state: dict | None = None  # {"label"} or {"error"}; None: not known yet
+        self.plane = ALL  # with a TAG lens: the one that is shown
         self.record = True  # photons of the next recordings are saved
         self.view: View | None = None
         self.count = 0  # of the views
@@ -77,7 +82,7 @@ class Flim:
         return done
 
     def set(self, **values) -> None:
-        """seconds, sine, tau_ns, least_photons, smooth."""
+        """seconds, sine, tau_ns, least_photons, smooth, and those of a TAG lens."""
         changed = {k: v for k, v in values.items() if self.d[k] != v}
         self.d.update(changed)
         if changed:
@@ -105,10 +110,36 @@ class Flim:
         self.show_again()
         return by
 
+    # ------------------------------------------------------------------ depths with a TAG lens
+    @property
+    def lens(self) -> Lens | None:
+        return Lens.of(self.d)
+
+    def set_plane(self, plane: int) -> None:
+        """ALL: all depths together."""
+        self.plane = int(plane)
+        self.show_again()
+
+    def align_depths(self) -> float:
+        """Finds where in its period the lens turns round, from the photons. Returns it, as part of a period."""
+        if self.lens is None:
+            raise RuntimeError("No marker input is set for a TAG lens.")
+        if self.view is None or self.run is None:
+            raise RuntimeError("Start the live view first.")
+        found = self.view.info.get("turn")
+        if isinstance(found, str) or found is None:
+            raise RuntimeError(found or "There are too few photons yet.")
+        phase, sure = found
+        if sure < 0.3:
+            raise RuntimeError("The images at different depths are too much alike to find where the lens turns round. Go to a place with cells at different depths, "
+                               "check that the lens is on, or average for longer.")
+        self.set(lens_phase=round(phase, 4))
+        return phase
+
     # ------------------------------------------------------------------ scans
     def _show(self) -> dict:
         return {"seconds": float(self.d["seconds"]), "sine": bool(self.d["sine"]), "shift_us": float(self.d["shift_us"]), "layer": self.e.layer,
-                "regions": list(self.e.regions)}
+                "regions": list(self.e.regions), "lens": asdict(self.lens) if self.lens else None, "plane": self.plane}
 
     def show_again(self) -> None:
         """Other ROIs, another layer or other settings: collected anew from now on."""
@@ -118,7 +149,7 @@ class Flim:
             self.commands.put(("show", show))
 
     def bytes_for(self, seconds: float) -> int:
-        return int(BYTES_PER_S * seconds) if self.record and self.connected else 0
+        return int(BYTES_PER_S * seconds) * max(b + 1 for b in boards_of(self.e.cfg) if b is not None) if self.record and self.connected else 0
 
     @property
     def connected(self) -> bool:
@@ -141,7 +172,7 @@ class Flim:
             details = {"stack_id": names["stack"], "base": names["base"], "pixels": scan.roi[2], "lines": scan.roi[3], "scan": scan.to_dict(),
                        "line_offset": int(self.e.cfg["acquisition"]["line_offset"]), "shift_us": float(self.d["shift_us"]),
                        "digitizer": {k: d[k] for k in ("start_delay", "samples_per_pixel", "sample_rate_mhz")},
-                       "channels": list(self.e.channels), "calibration": [dict(c or {}) for c in self.d["calibration"]], "segments": []}
+                       **({"lens": asdict(self.lens)} if self.lens else {}), "channels": list(self.e.channels), "calibration": [dict(c or {}) for c in self.d["calibration"]], "segments": []}
         room = 8192 + 60 * len(job["plan"].segments) if path else 0
         self.run = {"run": job["run"], "path": path, "plan": scan, "job": job, "dark": 0, "ready": False, "problem": "", "show": self._show()}
         self.commands.put(("start", {"run": job["run"], "plan": scan, "path": path, "details": details, "room": room, "show": self.run["show"],

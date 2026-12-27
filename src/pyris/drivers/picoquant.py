@@ -40,6 +40,7 @@ class PicoQuantUnit(LifetimeUnit):
     most_sync_mhz = 78.0  # it can time fewer pulses than this without a divider, the maker's manual says; above it loses some
     text = 24  # characters of the model
     dll, number, measures = None, None, False
+    held: set = set()  # (prefix, number) of the units that this process has open: another one of the same kind leaves them alone
 
     # ------------------------------------------------------------------ the library
     def _load(self):
@@ -102,17 +103,18 @@ class PicoQuantUnit(LifetimeUnit):
                 self._call("SetInputChannelEnable", n, int(n in used))
         self._call("SetOffset", 0)
         self._resolution()
-        rising, wanted = int(self.d["marker_edge"] == "rising"), (int(self.d["line_marker"]), int(self.d["frame_marker"]))
+        rising, wanted = int(self.d["marker_edge"] == "rising"), self.markers
         self._call("SetMarkerEdges", *([rising] * 4))
         self._call("SetMarkerEnable", *(int(k in wanted) for k in range(1, 5)))
         self._call("SetMarkerHoldoffTime", int(self._holdoff()))
         self.inputs, self._opened = inputs, time.monotonic()
+        self.held.add((self.prefix, self.number))
         self.label = f"{self.model} ({self.serial}), {inputs} input{'s' if inputs > 1 else ''}, {self.resolution_ps:g} ps"
 
     def _find(self) -> None:
         """The unit with the serial number that was entered, or the only one. Others are left alone."""
         wanted, found, reasons = str(self.d["serial"] or ""), {}, []
-        for i in range(self.most_units):
+        for i in (i for i in range(self.most_units) if (self.prefix, i) not in self.held):
             serial = create_string_buffer(64)
             code = self._raw("OpenDevice", i, serial)
             if code == 0:
@@ -156,7 +158,10 @@ class PicoQuantUnit(LifetimeUnit):
         raise RuntimeError(f"no resolution covers {span / 1000:g} ns from one laser pulse to the next")
 
     def _holdoff(self) -> float:
-        """ns in which a marker is not seen a second time: a fifth of a line, against ringing."""
+        """ns in which a marker is not seen a second time: a fifth of a line, against ringing. The time is the same for all markers, and a TAG lens gives a pulse
+        every 2 to 14 µs."""
+        if int(self.d["lens_marker"]):
+            return 400
         return min(25_000, 0.2 * 1e9 / (2 * float(self.cfg["scan"]["resonance_hz"])))
 
     # ------------------------------------------------------------------ measuring
@@ -210,4 +215,5 @@ class PicoQuantUnit(LifetimeUnit):
         finally:
             number, self.number = self.number, None
             if number is not None:
+                self.held.discard((self.prefix, number))
                 self._raw("CloseDevice", number)
